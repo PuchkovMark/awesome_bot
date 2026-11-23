@@ -154,6 +154,12 @@ export function createParticipantRegistry(connection: Connection, lifecycle: Lif
         return true;
       });
     },
+    lastAttemptIncomplete(scope: ConnectionScope) {
+      return lifecycle.transaction(
+        scope,
+        (db) => participantSync(db, scope).lastAttemptComplete === 0,
+      );
+    },
     read(scope: ConnectionScope) {
       return lifecycle.transaction(scope, (db) => {
         const meta = participantSync(db, scope);

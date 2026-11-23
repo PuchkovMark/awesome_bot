@@ -36,6 +36,7 @@ import { createTokenBudgetMembership } from '../core/chat-limits/token-budget-me
 import { createUsageCommand, isUsageCommand } from './token-budget';
 import { createPausedChatCommands } from './paused-chats';
 import { participantRegistryStore } from '../storage/participant-registry';
+import { createParticipantSync } from './participant-sync';
 import { createReminderHandlers } from './reminders';
 import { parseReminderCommand } from '../core/reminders/commands';
 
@@ -47,6 +48,8 @@ interface ApplicationDependencies {
   readonly onboardingIntervalMs?: number;
   readonly administrationIntervalMs?: number;
   readonly reminderIntervalMs?: number;
+  readonly membershipScanMs?: number;
+  readonly membershipStaggerMs?: number;
   readonly chatLimits?: Partial<ChatLimits>;
 }
 
@@ -67,6 +70,7 @@ export async function runApplication(
   let poll: Promise<void> | undefined;
   let introductionWork: Promise<void> | undefined;
   let administrationWork: Promise<void> | undefined;
+  let membershipWork: Promise<void> | undefined;
   let reminderWork: Promise<void> | undefined;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
   let stopTimer: ReturnType<typeof setTimeout> | undefined;
@@ -113,7 +117,7 @@ export async function runApplication(
       const controls = chatControlStore(storage);
       let ready = false;
       const registry = participantRegistryStore(storage);
-      const checkedMembership = new Map<ConnectionScope['chatId'], ConnectionScope>();
+      const adminStore = adminRecoveryStore(storage);
       const channel = createVkChannel(
         {
           ...config.vk,
@@ -139,7 +143,7 @@ export async function runApplication(
             }
           },
           async onMembershipChanged(scope, event, identity) {
-            if (registry.observe(scope, event, identity)) await refreshBudgetMembership(scope);
+            if (registry.observe(scope, event, identity)) membership.request(scope);
           },
           verifyFirstPrivate(message) {
             return (
@@ -157,6 +161,7 @@ export async function runApplication(
             clearTimeout(readyTimer);
             logger.event({ event: 'application_ready' }, 'info');
             introductionWork = onboarding.run().catch(() => stop('vk_failed'));
+            membershipWork = membership.run().catch(() => stop('storage_failed'));
             administrationWork = checkAdministration().catch(() => stop('vk_failed'));
             reminderWork = deliverReminders().catch(() => stop('storage_failed'));
           },
@@ -179,28 +184,22 @@ export async function runApplication(
         const local = vkLocalId(chatId);
         return local !== undefined && isVkGroupChat(local);
       };
-      const observeBudgetMembership = createTokenBudgetMembership(storage, channel.humanMembership);
-      async function refreshBudgetMembership(scope: ConnectionScope) {
-        if (!group(scope.chatId)) return;
-        const current = () => !signal.aborted && lifecycle.isAdmissionCurrent(scope);
-        if (await observeBudgetMembership(scope, signal, current)) {
-          checkedMembership.set(scope.chatId, scope);
-        }
-      }
+      const membership = createParticipantSync({
+        signal,
+        activeGroups: () => lifecycle.activeChatIds('vk').filter(group),
+        scopeFor: lifecycle.admissionScope,
+        isCurrent: lifecycle.isAdmissionCurrent,
+        refresh: createTokenBudgetMembership(storage, channel.humanMembership),
+        scanMs: dependencies.membershipScanMs ?? dependencies.administrationIntervalMs ?? 1_000,
+        staggerMs: dependencies.membershipStaggerMs ?? 5 * 60_000,
+      });
       async function checkAdministration() {
         while (!signal.aborted) {
-          const active = new Set(lifecycle.activeChatIds('vk').filter(group));
-          for (const chatId of checkedMembership.keys()) {
-            if (!active.has(chatId)) checkedMembership.delete(chatId);
-          }
-          for (const chatId of active) {
+          for (const chatId of lifecycle.activeChatIds('vk').filter(group)) {
             if (signal.aborted) return;
             try {
               const scope = lifecycle.admissionScope(chatId);
-              const checked = checkedMembership.get(chatId);
-              if (!checked || !lifecycle.isAdmissionCurrent(checked)) {
-                await refreshBudgetMembership(scope);
-              }
+              const role = adminStore.communityRole(chatId);
               const guard = {
                 signal,
                 isCurrent: () => !signal.aborted && lifecycle.isAdmissionCurrent(scope),
@@ -208,6 +207,10 @@ export async function runApplication(
               await lifecycle.refreshAdministration(scope, (input) =>
                 channel.administrationEvidence.observe(scope, input, guard),
               );
+              if (role !== true && adminStore.communityRole(chatId) === true) {
+                const active = lifecycle.admissionScope(chatId);
+                if (registry.lastAttemptIncomplete(active)) membership.request(active);
+              }
             } catch {
               /* Подключение и сведения будут проверены в следующем цикле. */
             }
@@ -425,6 +428,7 @@ export async function runApplication(
       poll,
       introductionWork,
       administrationWork,
+      membershipWork,
       reminderWork,
       ...typing,
       ...floodPublications,
