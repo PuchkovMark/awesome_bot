@@ -1,5 +1,5 @@
 import type { Database } from 'better-sqlite3';
-import type { ConnectionScope, MembershipEvent, UserId } from '../contracts/index';
+import type { ConnectionScope, HumanMember, MembershipEvent, UserId } from '../contracts/index';
 import type { LifecycleBackend } from './lifecycle-store';
 import type { ParticipantRecord } from './participant-types';
 import type { Storage } from './types';
@@ -72,6 +72,32 @@ function updateStatus(
     role_observed_at=CASE WHEN excluded.status='present' AND status<>'present' THEN NULL ELSE role_observed_at END,
     status=excluded.status,status_observed_at=excluded.status_observed_at`,
   ).run(scope.chatId, user, status === 'present' ? at : null, status, at);
+}
+
+export function applyParticipantSnapshot(
+  db: Database,
+  scope: ConnectionScope,
+  members: readonly HumanMember[],
+  at: number,
+) {
+  const data = JSON.stringify(members);
+  db.prepare(
+    `INSERT INTO chat_participants(chat_id,user_id,role,role_observed_at,status,status_observed_at)
+    SELECT ?,json_extract(value,'$.userId'),json_extract(value,'$.role'),
+      CASE WHEN json_extract(value,'$.role')='unknown' THEN NULL ELSE ? END,'present',?
+    FROM json_each(?) WHERE true
+    ON CONFLICT(chat_id,user_id) DO UPDATE SET
+    joined_at=CASE WHEN status='present' THEN joined_at ELSE NULL END,
+    role=CASE WHEN excluded.role<>'unknown' OR status<>'present' THEN excluded.role ELSE role END,
+    role_observed_at=CASE WHEN excluded.role<>'unknown' OR status<>'present'
+      THEN excluded.role_observed_at ELSE role_observed_at END,
+    status=excluded.status,status_observed_at=excluded.status_observed_at`,
+  ).run(scope.chatId, at, at, data);
+  db.prepare(
+    `UPDATE chat_participants SET status='absent',status_observed_at=?
+    WHERE chat_id=? AND status NOT IN ('left','removed')
+    AND user_id NOT IN (SELECT json_extract(value,'$.userId') FROM json_each(?))`,
+  ).run(at, scope.chatId, data);
 }
 
 export function createParticipantRegistry(connection: Connection, lifecycle: LifecycleBackend) {

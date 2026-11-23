@@ -152,15 +152,20 @@ export function checkCatalogBoundary(root = process.cwd()) {
                   'TokenReservation',
                 ].includes((e.propertyName ?? e.name).text),
               );
-            const queueMembership =
+            const membership =
               moduleName === 'participant-registry.ts' &&
-              file === resolve(root, 'src/storage/queue-store.ts') &&
               bindings &&
               ts.isNamedImports(bindings) &&
-              bindings.elements.every(
-                (e) => (e.propertyName ?? e.name).text === 'noteParticipantMessage',
-              );
-            if (!storageFactory && !registryType && !queueBudget && !queueMembership)
+              bindings.elements.every((element) => {
+                const name = (element.propertyName ?? element.name).text;
+                return (
+                  (file === resolve(root, 'src/storage/queue-store.ts') &&
+                    name === 'noteParticipantMessage') ||
+                  (file === resolve(root, 'src/storage/token-budget-store.ts') &&
+                    ['participantSync', 'applyParticipantSnapshot'].includes(name))
+                );
+              });
+            if (!storageFactory && !registryType && !queueBudget && !membership)
               result.privileged = true;
           }
         }
