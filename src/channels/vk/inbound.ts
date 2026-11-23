@@ -56,7 +56,11 @@ export interface VkInboundOptions {
   readonly lifecycle: Lifecycle;
   readonly signal?: AbortSignal;
   readonly onReady?: () => void;
-  readonly onMembershipChanged?: (scope: ConnectionScope) => Promise<void>;
+  readonly onMembershipChanged?: (
+    scope: ConnectionScope,
+    event: MembershipEvent,
+    membershipMessageId?: string,
+  ) => Promise<void>;
   readonly captureDisclosure?: (scope: ConnectionScope) => RoutedAdmissionGuard;
   readonly verifyFirstPrivate?: (message: VkIncoming) => boolean;
 }
@@ -214,9 +218,14 @@ export function createVkInbound(
             }
             observeMembership(chatId);
             const scope = membershipObservations.get(chatId);
-            if (scope && options.onMembershipChanged && event.change !== 'unknown') {
+            if (
+              scope &&
+              options.onMembershipChanged &&
+              !parsed.affectsConnection &&
+              (subject === null || /^vk:[1-9]\d*$/u.test(subject))
+            ) {
               const task = options
-                .onMembershipChanged(scope)
+                .onMembershipChanged(scope, event, parsed.signalKey)
                 .catch(() => {
                   counters.failed++;
                 })

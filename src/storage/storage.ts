@@ -60,7 +60,7 @@ export async function openStorage(
         connection.close();
       },
     };
-    registerParticipantRegistry(storage, createParticipantRegistry(backend));
+    registerParticipantRegistry(storage, createParticipantRegistry(connection, backend));
     registerReminders(storage, createReminderStore(connection, backend));
     registerHistoryClear(storage, createHistoryClearStore(connection, backend));
     registerDisclosureStore(storage, createDisclosureStore(connection, backend));

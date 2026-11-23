@@ -152,7 +152,16 @@ export function checkCatalogBoundary(root = process.cwd()) {
                   'TokenReservation',
                 ].includes((e.propertyName ?? e.name).text),
               );
-            if (!storageFactory && !registryType && !queueBudget) result.privileged = true;
+            const queueMembership =
+              moduleName === 'participant-registry.ts' &&
+              file === resolve(root, 'src/storage/queue-store.ts') &&
+              bindings &&
+              ts.isNamedImports(bindings) &&
+              bindings.elements.every(
+                (e) => (e.propertyName ?? e.name).text === 'noteParticipantMessage',
+              );
+            if (!storageFactory && !registryType && !queueBudget && !queueMembership)
+              result.privileged = true;
           }
         }
         if (!p.split(sep).includes('node_modules')) result.edges.push(p);

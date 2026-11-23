@@ -1,8 +1,11 @@
 import type { Database } from 'better-sqlite3';
-import type { ConnectionScope } from '../contracts/index';
+import type { ConnectionScope, MembershipEvent, UserId } from '../contracts/index';
 import type { LifecycleBackend } from './lifecycle-store';
 import type { ParticipantRecord } from './participant-types';
 import type { Storage } from './types';
+import type { Connection } from './connection';
+import { createChatStore } from './chats';
+import { compositeId, requireInput, timestamp } from './validation';
 
 interface SyncRow {
   readonly revision: number;
@@ -32,8 +35,99 @@ export function participantSync(db: Database, scope: ConnectionScope): SyncRow {
   );
 }
 
-export function createParticipantRegistry(lifecycle: LifecycleBackend) {
+export function noteParticipantMessage(
+  db: Database,
+  scope: ConnectionScope,
+  userId: UserId,
+  at: number,
+) {
+  db.prepare(
+    `INSERT INTO chat_participants(chat_id,user_id,role,status,last_seen_at)
+    VALUES(?,?,'unknown','unknown',?)
+    ON CONFLICT(chat_id,user_id) DO UPDATE SET last_seen_at=excluded.last_seen_at
+    WHERE last_seen_at IS NULL OR last_seen_at<excluded.last_seen_at`,
+  ).run(scope.chatId, userId, at);
+}
+
+function invalidateSnapshot(db: Database, scope: ConnectionScope) {
+  db.prepare(
+    `INSERT INTO participant_sync(chat_id,generation,revision,needs_sync)
+    VALUES(?,?,1,1) ON CONFLICT(chat_id,generation)
+    DO UPDATE SET revision=revision+1, needs_sync=1`,
+  ).run(scope.chatId, scope.generation);
+}
+
+function updateStatus(
+  db: Database,
+  scope: ConnectionScope,
+  user: UserId,
+  status: 'present' | 'left' | 'removed',
+  at: number,
+) {
+  db.prepare(
+    `INSERT INTO chat_participants(chat_id,user_id,joined_at,role,status,status_observed_at)
+    VALUES(?,?,?,'unknown',?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET
+    joined_at=CASE WHEN excluded.status='present' THEN excluded.joined_at ELSE joined_at END,
+    role=CASE WHEN excluded.status='present' AND status<>'present' THEN 'unknown' ELSE role END,
+    role_observed_at=CASE WHEN excluded.status='present' AND status<>'present' THEN NULL ELSE role_observed_at END,
+    status=excluded.status,status_observed_at=excluded.status_observed_at`,
+  ).run(scope.chatId, user, status === 'present' ? at : null, status, at);
+}
+
+export function createParticipantRegistry(connection: Connection, lifecycle: LifecycleBackend) {
+  const chats = createChatStore(connection);
   return {
+    observe(scope: ConnectionScope, event: MembershipEvent, identity?: string) {
+      requireInput(event.chatId === scope.chatId);
+      timestamp(event.timestamp);
+      if (event.subjectId !== null) compositeId(event.subjectId);
+      return lifecycle.transaction(scope, (db) => {
+        const key = identity
+          ? 'message:' + identity
+          : event.eventId
+            ? 'event:' + event.eventId
+            : null;
+        if (
+          key &&
+          db
+            .prepare(`INSERT INTO participant_events VALUES(?,?,?) ON CONFLICT DO NOTHING`)
+            .run(scope.chatId, scope.generation, key).changes === 0
+        )
+          return false;
+        const user = event.subjectId;
+        const status = event.change === 'joined' ? 'present' : event.change;
+        if (!user || !key || status === 'invited' || status === 'unknown') {
+          invalidateSnapshot(db, scope);
+          return true;
+        }
+        const prior = db
+          .prepare(
+            'SELECT status,status_observed_at AS at FROM chat_participants WHERE chat_id=? AND user_id=?',
+          )
+          .get(scope.chatId, user) as
+          { status: ParticipantRecord['status']; at: number | null } | undefined;
+        const meta = participantSync(db, scope);
+        const at = event.timestamp;
+        if (meta.lastCompleteStartedAt !== null && at < meta.lastCompleteStartedAt) return false;
+        if (prior?.at !== null && prior?.at !== undefined && prior.at >= at) {
+          const overlapsSnapshot =
+            meta.lastCompleteStartedAt !== null &&
+            meta.lastCompleteAt !== null &&
+            at >= meta.lastCompleteStartedAt &&
+            at <= meta.lastCompleteAt &&
+            prior.at <= meta.lastCompleteAt;
+          if (prior.status !== status && (at === prior.at || overlapsSnapshot)) {
+            invalidateSnapshot(db, scope);
+            return true;
+          }
+          return false;
+        }
+        chats.create(scope.chatId, { enabled: true, responseMode: 'normal', createdAt: at });
+        updateStatus(db, scope, user, status, at);
+        invalidateSnapshot(db, scope);
+        return true;
+      });
+    },
     read(scope: ConnectionScope) {
       return lifecycle.transaction(scope, (db) => {
         const meta = participantSync(db, scope);

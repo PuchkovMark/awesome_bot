@@ -35,6 +35,7 @@ import type { ChatLimits } from '../core/chat-limits/config';
 import { createTokenBudgetMembership } from '../core/chat-limits/token-budget-membership';
 import { createUsageCommand, isUsageCommand } from './token-budget';
 import { createPausedChatCommands } from './paused-chats';
+import { participantRegistryStore } from '../storage/participant-registry';
 import { createReminderHandlers } from './reminders';
 import { parseReminderCommand } from '../core/reminders/commands';
 
@@ -111,6 +112,7 @@ export async function runApplication(
       });
       const controls = chatControlStore(storage);
       let ready = false;
+      const registry = participantRegistryStore(storage);
       const checkedMembership = new Map<ConnectionScope['chatId'], ConnectionScope>();
       const channel = createVkChannel(
         {
@@ -136,7 +138,9 @@ export async function runApplication(
               return () => ({ journal: false, respond: false, version: null, ordinary: false });
             }
           },
-          onMembershipChanged: refreshBudgetMembership,
+          async onMembershipChanged(scope, event, identity) {
+            if (registry.observe(scope, event, identity)) await refreshBudgetMembership(scope);
+          },
           verifyFirstPrivate(message) {
             return (
               message.peerId > 0 &&
