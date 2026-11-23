@@ -16,6 +16,7 @@ import { createDisclosureStore, registerDisclosureStore } from './chat-disclosur
 import { createAdminRecoveryStore, registerAdminRecovery } from './admin-recovery-store';
 import { createChatControlStore, registerChatControl } from './chat-control-store';
 import { createReminderStore, registerReminders } from './reminder-store';
+import { createParticipantRegistry, registerParticipantRegistry } from './participant-registry';
 import { createScopedStorage } from './scoped-storage';
 import { openConnection } from './connection';
 import { migrate } from './migrate';
@@ -59,6 +60,7 @@ export async function openStorage(
         connection.close();
       },
     };
+    registerParticipantRegistry(storage, createParticipantRegistry(backend));
     registerReminders(storage, createReminderStore(connection, backend));
     registerHistoryClear(storage, createHistoryClearStore(connection, backend));
     registerDisclosureStore(storage, createDisclosureStore(connection, backend));

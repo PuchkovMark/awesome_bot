@@ -1,3 +1,4 @@
+import { participantRegistry } from './025-participant-registry';
 import { personalReminders } from './024-personal-reminders';
 import { autonomousReplies } from './023-autonomous-replies';
 import { chatAuthorLabels } from './022-chat-author-labels';
@@ -52,4 +53,5 @@ export const migrations: readonly Migration[] = [
   chatAuthorLabels,
   autonomousReplies,
   personalReminders,
+  participantRegistry,
 ];

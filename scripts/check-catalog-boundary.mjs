@@ -108,6 +108,7 @@ export function checkCatalogBoundary(root = process.cwd()) {
           ['notice-store.ts', 'registerNotices'],
           ['token-budget-store.ts', 'registerTokenBudgets'],
           ['reminder-store.ts', 'registerReminders'],
+          ['participant-registry.ts', 'registerParticipantRegistry'],
         ]) {
           if (p === resolve(root, 'src/storage/' + moduleName)) {
             const parent = node.parent;
@@ -127,7 +128,9 @@ export function checkCatalogBoundary(root = process.cwd()) {
                   (moduleName === 'token-budget-store.ts' &&
                     (e.propertyName ?? e.name).text === 'createTokenBudgetStore') ||
                   (moduleName === 'reminder-store.ts' &&
-                    (e.propertyName ?? e.name).text === 'createReminderStore'),
+                    (e.propertyName ?? e.name).text === 'createReminderStore') ||
+                  (moduleName === 'participant-registry.ts' &&
+                    (e.propertyName ?? e.name).text === 'createParticipantRegistry'),
               );
             const registryType =
               moduleName === 'queue-store.ts' &&
