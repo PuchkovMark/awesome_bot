@@ -37,6 +37,7 @@
 | № | Задача | Приоритет | Статус |
 | --- | --- | --- | --- |
 | 089 | [Прямые вопросы Пеньку по имени в беседе](tasks/completed/089-vk-bot-name-address.md) · [План фичи](plans/completed/089-vk-bot-name-address.md) · [План реализации и приёмка](impl-plans/completed/089-vk-bot-name-address.md#результаты-приёмки) | P2 | выполнено |
+| 090 | [Распознавание пересказа в собственном тексте запроса](tasks/completed/090-vk-recap-quoted-intent.md) · [План фичи](plans/completed/090-vk-recap-quoted-intent.md) · [План реализации и приёмка](impl-plans/completed/090-vk-recap-quoted-intent.md#результаты-приёмки) | P2 | выполнено |
 
 ## Веха 0. Процесс и документация
 

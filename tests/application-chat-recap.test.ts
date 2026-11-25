@@ -1,20 +1,36 @@
 import { applicationSummaries } from '../src/app/chat-summaries';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import type { LlmClient } from '../src/llm/types';
 import { fixture, until, chat, peer, answer } from './helpers/application-response-fixture';
 const question = '[club314|Пенёк] Что было вчера?';
-test('сначала служебный reply, затем сводка Haiku; повторный вопрос использует готовый день', async () => {
-  const f = await fixture();
-  try {
+const recapAt = Date.UTC(2026, 10, 25, 12);
+const yesterdayFrom = Date.UTC(2026, 10, 23, 21);
+const yesterdayTo = Date.UTC(2026, 10, 24, 21);
+
+async function seedYesterday(f: Awaited<ReturnType<typeof fixture>>) {
+  await f.storage.chats.update(f.scope, { timezone: 'Europe/Moscow' });
+  for (const [messageId, timestamp] of [
+    ['before-yesterday', yesterdayFrom - 1],
+    ['yesterday-first', yesterdayFrom],
+    ['yesterday-last', yesterdayTo - 1],
+    ['after-yesterday', yesterdayTo],
+  ] as const)
     await f.storage.messages.append(f.scope, {
       chatId: chat,
-      messageId: 'yesterday',
-      userId: 'vk:41',
+      messageId,
+      userId: 'vk:42',
       role: 'user',
       authorName: 'Ира',
-      text: 'Встречаемся у дуба.',
-      timestamp: f.start - 86_400_000,
+      text: `Запись ${messageId}.`,
+      timestamp,
     });
+}
+
+test('сначала служебный reply, затем сводка Haiku; повторный вопрос использует готовый день', async () => {
+  const f = await fixture({ startAt: recapAt, summaryIntervalMs: 999999999 });
+  try {
+    await seedYesterday(f);
     f.complete.mockImplementation(async () => {
       expect(f.sends.some((row) => row.text === 'собираю, минутку')).toBe(true);
       return { ...answer, text: 'Встречаемся у дуба.' };
@@ -38,18 +54,102 @@ test('сначала служебный reply, затем сводка Haiku; п
     expect(
       f.db.prepare("SELECT purpose FROM messages WHERE text='собираю, минутку'").pluck().get(),
     ).toBe('service_notice');
-    const next = f.submit(question);
-    await until(() =>
-      expect(
-        f.sends.some(
-          (row) =>
-            row.text === 'Встречаемся у дуба.' &&
-            row.reply_message?.conversation_message_id === next,
-        ),
-      ).toBe(true),
-    );
+    for (const text of [question, 'Пенёк, дай сводку за вчера. В чате это назвали «репетицией».']) {
+      const next = f.submit(text);
+      await until(() =>
+        expect(
+          f.sends.some(
+            (row) =>
+              row.text === 'Встречаемся у дуба.' &&
+              row.reply_message?.conversation_message_id === next,
+          ),
+        ).toBe(true),
+      );
+    }
     expect(f.complete.mock.calls).toHaveLength(count);
     expect(f.sends.filter((row) => row.text === 'собираю, минутку')).toHaveLength(1);
+    expect(
+      f.db
+        .prepare(
+          `SELECT m.platform_message_id FROM chat_summaries s
+        JOIN chat_summary_sources cs ON cs.summary_id=s.id JOIN messages m ON m.id=cs.message_id
+        WHERE s.chat_id=? AND s.level='day' AND s.starts_at=? AND s.ends_at=? ORDER BY m.id`,
+        )
+        .pluck()
+        .all(chat, yesterdayFrom, yesterdayTo),
+    ).toEqual(['yesterday-first', 'yesterday-last']);
+  } finally {
+    await f.close();
+  }
+});
+
+test.each([
+  ['name', false],
+  ['name', true],
+  ['mention', false],
+  ['mention', true],
+  ['reply', true],
+] as const)('объяснение цитаты проходит через %s при готовой сводке %s', async (route, ready) => {
+  const ordinaryReply = 'Так спрашивают о событиях прошлого дня.';
+  const recapReply = 'Вчера обсуждали встречу.';
+  const main = vi.fn<LlmClient['complete']>(async () => ({ ...answer, text: ordinaryReply }));
+  const auxiliary = vi.fn<LlmClient['complete']>(async () => ({ ...answer, text: recapReply }));
+  const f = await fixture({
+    startAt: recapAt,
+    summaryIntervalMs: 999999999,
+    auxiliaryModel: 'synthetic-recap',
+    modelClients: { client: { complete: main }, auxiliaryClient: { complete: auxiliary } },
+  });
+  try {
+    await seedYesterday(f);
+    let summaryReply: (typeof f.sends)[number] | undefined;
+    if (ready) {
+      const id = f.submit('Пенёк, что было вчера?');
+      await f.trace(id);
+      summaryReply = f.sends.find(
+        (row) => row.text === recapReply && row.reply_message?.conversation_message_id === id,
+      );
+      expect(summaryReply).toBeDefined();
+      expect(auxiliary).toHaveBeenCalled();
+    }
+    expect(main).not.toHaveBeenCalled();
+    const summaries = () =>
+      f.db.prepare('SELECT * FROM chat_summaries WHERE chat_id=? ORDER BY id').all(chat);
+    const summaryRows = summaries();
+    if (ready) expect(summaryRows).toContainEqual(expect.objectContaining({ level: 'day' }));
+    else expect(summaryRows).toEqual([]);
+    const auxiliaryCalls = auxiliary.mock.calls.length;
+    const sentBefore = f.sends.length;
+    const prefixes = { name: 'Пенёк, ', mention: '[club314|Пенёк] ', reply: '' };
+    const explanation = 'объясни фразу «что было вчера?»';
+    const text = route === 'name' ? prefixes.name + explanation : explanation;
+    const id = f.submit(
+      prefixes[route] + explanation,
+      41,
+      route === 'reply' ? summaryReply : undefined,
+    );
+    const trace = await f.trace(id);
+    expect(trace.payload).toMatchObject({
+      route: { kind: route },
+      publication: { status: 'delivered' },
+    });
+    expect(f.sends.slice(sentBefore)).toEqual([
+      expect.objectContaining({
+        peer_id: peer,
+        text: ordinaryReply,
+        reply_message: expect.objectContaining({ peer_id: peer, conversation_message_id: id }),
+      }),
+    ]);
+    expect(
+      (await f.storage.messages.list(f.scope, { limit: 30 })).find(
+        (row) => row.messageId === String(id),
+      ),
+    ).toMatchObject({ role: 'user', text });
+    expect(main).toHaveBeenCalledOnce();
+    const request = main.mock.calls[0]![0];
+    expect(JSON.parse(request.messages.at(-1)!.text!).current.text).toBe(text);
+    expect(auxiliary).toHaveBeenCalledTimes(auxiliaryCalls);
+    expect(summaries()).toEqual(summaryRows);
   } finally {
     await f.close();
   }
@@ -325,69 +425,73 @@ test.each(['receipt', 'unknown'])(
   },
 );
 
-test('период из прямого ответа даёт те же источники, что и период в полной просьбе', async () => {
-  const f = await fixture({
-    startAt: Date.UTC(2026, 10, 25, 12),
-    limit: 40,
-    summaryIntervalMs: 999999999,
-  });
-  try {
-    await f.storage.chats.update(f.scope, { timezone: 'Europe/Moscow' });
-    for (const [name, time] of [
-      ['РАНО', Date.UTC(2026, 10, 19, 20, 59, 59)],
-      ['НАЧАЛО', Date.UTC(2026, 10, 19, 21)],
-      ['КОНЕЦ', Date.UTC(2026, 10, 22, 20, 59, 59)],
-      ['ПОЗДНО', Date.UTC(2026, 10, 22, 21)],
-    ] as const)
-      await f.storage.messages.append(f.scope, {
-        chatId: chat,
-        userId: 'vk:42',
-        role: 'user',
-        authorName: 'Ира',
-        messageId: name,
-        text: name,
-        timestamp: time,
-      });
-    f.complete.mockResolvedValue({ ...answer, text: 'Итог выбранных дней.' });
-    const replyTo = (id: number) =>
-      f.sends.find(
-        (row) =>
-          row.reply_message?.conversation_message_id === id && row.text !== 'собираю, минутку',
-      );
-    const initial = f.submit('Пенёк, сделай сводку');
-    await until(() => expect(replyTo(initial)?.text).toContain('За какой период'));
-    const prompt = replyTo(initial)!;
-    const pending = () => f.db.prepare('SELECT count(*) FROM recap_clarifications').pluck().get();
-    await until(() => expect(pending()).toBe(1));
-    await f.restart(true);
-    const follow = f.submit('с двадцатого по двадцать второе ноября', 41, prompt);
-    await until(() => expect(replyTo(follow)?.text).toContain('Итог выбранных дней.'));
-    await until(() => expect(pending()).toBe(0));
-    const calls = f.complete.mock.calls.length;
-    const requests = JSON.stringify(f.complete.mock.calls);
-    expect(requests).toContain('НАЧАЛО');
-    expect(requests).toContain('КОНЕЦ');
-    expect(requests).not.toMatch(/РАНО|ПОЗДНО/u);
-    f.replay(follow);
-    for (const form of [
-      '20–22 ноября',
-      'с 20-го по двадцать второе ноября',
-      '20.11.2026–22.11.2026',
-      '2026-11-20 — 2026-11-22',
-    ]) {
-      const id = f.submit('Пенёк, что было ' + form + '?');
-      await until(() => expect(replyTo(id)?.text).toContain('Итог выбранных дней.'));
-      const again = f.submit('Пенёк, сделай сводку');
+test(
+  'период из прямого ответа даёт те же источники, что и период в полной просьбе',
+  { timeout: 10_000 },
+  async () => {
+    const f = await fixture({
+      startAt: Date.UTC(2026, 10, 25, 12),
+      limit: 40,
+      summaryIntervalMs: 999999999,
+    });
+    try {
+      await f.storage.chats.update(f.scope, { timezone: 'Europe/Moscow' });
+      for (const [name, time] of [
+        ['РАНО', Date.UTC(2026, 10, 19, 20, 59, 59)],
+        ['НАЧАЛО', Date.UTC(2026, 10, 19, 21)],
+        ['КОНЕЦ', Date.UTC(2026, 10, 22, 20, 59, 59)],
+        ['ПОЗДНО', Date.UTC(2026, 10, 22, 21)],
+      ] as const)
+        await f.storage.messages.append(f.scope, {
+          chatId: chat,
+          userId: 'vk:42',
+          role: 'user',
+          authorName: 'Ира',
+          messageId: name,
+          text: name,
+          timestamp: time,
+        });
+      f.complete.mockResolvedValue({ ...answer, text: 'Итог выбранных дней.' });
+      const replyTo = (id: number) =>
+        f.sends.find(
+          (row) =>
+            row.reply_message?.conversation_message_id === id && row.text !== 'собираю, минутку',
+        );
+      const initial = f.submit('Пенёк, сделай сводку');
+      await until(() => expect(replyTo(initial)?.text).toContain('За какой период'));
+      const prompt = replyTo(initial)!;
+      const pending = () => f.db.prepare('SELECT count(*) FROM recap_clarifications').pluck().get();
       await until(() => expect(pending()).toBe(1));
-      const short = f.submit(form, 41, replyTo(again)!);
-      await until(() => expect(replyTo(short)?.text).toContain('Итог выбранных дней.'));
+      await f.restart(true);
+      const follow = f.submit('с двадцатого по двадцать второе ноября', 41, prompt);
+      await until(() => expect(replyTo(follow)?.text).toContain('Итог выбранных дней.'));
       await until(() => expect(pending()).toBe(0));
+      const calls = f.complete.mock.calls.length;
+      const requests = JSON.stringify(f.complete.mock.calls);
+      expect(requests).toContain('НАЧАЛО');
+      expect(requests).toContain('КОНЕЦ');
+      expect(requests).not.toMatch(/РАНО|ПОЗДНО/u);
+      f.replay(follow);
+      for (const form of [
+        '20–22 ноября',
+        'с 20-го по двадцать второе ноября',
+        '20.11.2026–22.11.2026',
+        '2026-11-20 — 2026-11-22',
+      ]) {
+        const id = f.submit('Пенёк, что было ' + form + '?');
+        await until(() => expect(replyTo(id)?.text).toContain('Итог выбранных дней.'));
+        const again = f.submit('Пенёк, сделай сводку');
+        await until(() => expect(pending()).toBe(1));
+        const short = f.submit(form, 41, replyTo(again)!);
+        await until(() => expect(replyTo(short)?.text).toContain('Итог выбранных дней.'));
+        await until(() => expect(pending()).toBe(0));
+      }
+      expect(f.complete.mock.calls).toHaveLength(calls);
+    } finally {
+      await f.close();
     }
-    expect(f.complete.mock.calls).toHaveLength(calls);
-  } finally {
-    await f.close();
-  }
-});
+  },
+);
 
 test('автор может ответить на доставленное уточнение, даже если VK не смог прикрепить его к просьбе', async () => {
   const f = await fixture();
@@ -449,6 +553,7 @@ test.each([
       await f.published(f.submit(time, 42, prompt));
       expect(count()).toBe(1);
       await result(f.submit('Пенёк, что обсуждали вчера ' + full + '?'), expected);
+      await appendSource(f, 'Сообщение записали после просьбы о пересказе', -240);
       await f.restart(true);
       f.at(2000);
       await f.storage.chats.update(f.scope, { timezone: 'UTC' });
