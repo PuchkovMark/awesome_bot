@@ -3,16 +3,25 @@ import { canonicalTimezone } from '../chat-onboarding/timezone';
 const minute = 60_000;
 const day = 24 * 60 * minute;
 const maxDate = 8_640_000_000_000_000;
-const amount = /(\d+)\s+(минут[ауые]?|час(?:а|ов)?|день|дня|дней)(?![\p{L}\p{N}])/giu;
+const amount = /(\d+)\s+(мин(?:ут[ауые]?|\.)?|час(?:а|ов)?|день|дня|дней)(?![\p{L}\p{N}_])/giu;
 const impreciseAmount =
   /(?:полчаса|полтора(?:\s+часа)?|с\s+половиной|ещ[её]\s+немного|(?:ещ[её]\s+)?(?:несколько|пару)\s+(?:минут|часов|дней)|час|день|минуту|\d+\s*(?:ч\.|мин\.)|(?:\d+\s+)?(?:секунд[ауые]?|недел[юяиеь]?|месяц(?:а|ев)?|года?|лет))(?![\p{L}\p{N}])/iu;
-function components(unit: string) {
-  return unit + '(?:(?:\\s*,\\s*|\\s+)(?:и\\s+)?(?:ещ[её]\\s+)?' + unit + ')*';
+const amountWithoutUnit = /\d+(?![\p{L}\p{N}_]|[.,:]\d)/u;
+function components(first: string, subsequent = first) {
+  return first + '(?:(?:\\s*,\\s*|\\s+)(?:и\\s+)?(?:ещ[её]\\s+)?' + subsequent + ')*';
 }
 const exactDuration = new RegExp('^' + components(amount.source) + '$', 'iu');
-const duration = components('(?:' + amount.source + '|' + impreciseAmount.source + ')');
+const durationComponent = '(?:' + amount.source + '|' + impreciseAmount.source + ')';
+// Число без единицы относится к сроку внутри уже распознанной длительности или её альтернативы.
+const subsequentComponent = '(?:' + durationComponent + '|' + amountWithoutUnit.source + ')';
+const duration = components(durationComponent, subsequentComponent);
+const alternativeDuration = components(subsequentComponent);
 const interval = new RegExp(
-  '(?<![\\p{L}\\p{N}])через\\s+' + duration + '(?:\\s+или\\s+(?:через\\s+)?' + duration + ')*',
+  '(?<![\\p{L}\\p{N}])через\\s+' +
+    duration +
+    '(?:\\s+или\\s+(?:через\\s+)?' +
+    alternativeDuration +
+    ')*',
   'giu',
 );
 const clock =
@@ -174,7 +183,7 @@ export function extractReminderTime(text: string) {
     for (const part of relativeChoices[0]!.matchAll(amount)) {
       const unit = part[2]!;
       minutes +=
-        Number(part[1]) * (unit.startsWith('минут') ? 1 : unit.startsWith('час') ? 60 : 1440);
+        Number(part[1]) * (unit.startsWith('мин') ? 1 : unit.startsWith('час') ? 60 : 1440);
     }
     schedule = { kind: 'relative', minutes };
   } else if (!ambiguous && absolute.length === 1) {

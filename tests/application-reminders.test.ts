@@ -49,7 +49,6 @@ test.each([
   ['27.11.2026 забрать посылку в 18:00 по Москве', Date.UTC(2026, 10, 27, 15)],
   ['27.11.2026 в 18:00 по Москве забрать посылку', Date.UTC(2026, 10, 27, 15)],
   ['через 1 час 30 минут забрать посылку', Date.UTC(2026, 10, 25, 13, 30)],
-  ['через 1 час, 30 минут забрать посылку', Date.UTC(2026, 10, 25, 13, 30)],
   ['через 1 час и ещё несколько минут забрать посылку', Date.UTC(2026, 10, 25, 13, 30)],
   ['через 1 час или через 2 часа забрать посылку', Date.UTC(2026, 10, 25, 14)],
 ] as const)('подтверждение и доставка для «%s»', async (input, dueAt) => {
@@ -89,6 +88,120 @@ test.each([
         .filter((row) => row.text.startsWith('Напоминание.'))
         .map((row) => [row.peer_id, row.text]),
     ).toEqual([[41, 'Напоминание.\nзабрать посылку']]);
+    expect(f.complete).not.toHaveBeenCalled();
+  } finally {
+    await f.close();
+  }
+});
+
+test.each([
+  {
+    request: 'Пенёк, напомни мне через 1 час и 30 забрать посылку',
+    destination: peer,
+    text: 'забрать посылку',
+    clarify: true,
+  },
+  {
+    request: 'Напомни мне через 1 час 30 мин забрать билет',
+    destination: 41,
+    text: 'забрать билет',
+    clarify: false,
+  },
+  {
+    request: 'Напомни мне через 1 час, 30 минут забрать посылку',
+    destination: 41,
+    text: 'забрать посылку',
+    clarify: false,
+  },
+])('«$request» приводит к одной личной доставке через 90 минут', async (entry) => {
+  const f = await remindersFixture(Date.UTC(2026, 10, 25, 12));
+  const dueAt = f.origin + 90 * minute;
+  const deliveries = () =>
+    f.sends.filter(({ text }) => /^Напоминание(?: с опозданием)?\.\n/u.test(text));
+  try {
+    f.send(entry.request, 41, entry.destination);
+    let draftId: number | undefined;
+    if (entry.clarify) {
+      await until(() => expect(f.sends.at(-1)?.text).toContain('укажите его полностью'));
+      expect(f.pending()).toEqual([
+        expect.objectContaining({
+          chatId: 'vk:41',
+          state: 'draft',
+          text: entry.text,
+          dueAt: null,
+        }),
+      ]);
+      draftId = f.pending()[0]!.id;
+      const clarification = `уточни напоминание #${draftId} через 1 час 30 минут`;
+      expect(f.sends.at(-1)).toMatchObject({
+        peer_id: 41,
+        text: expect.stringContaining(clarification),
+      });
+      expect(f.sends.some(({ text }) => text.startsWith('Напомню вам'))).toBe(false);
+      f.at(f.origin + 5 * minute);
+      f.send(clarification);
+    }
+
+    await until(() => expect(f.sends.at(-1)?.text).toContain('Напомню вам'));
+    expect(f.pending()).toEqual([
+      expect.objectContaining({ chatId: 'vk:41', state: 'pending', dueAt, text: entry.text }),
+    ]);
+    const id = f.pending()[0]!.id;
+    if (draftId !== undefined) expect(id).toBe(draftId);
+    expect(f.sends.filter(({ text }) => text.startsWith('Напомню вам'))).toEqual([
+      expect.objectContaining({
+        peer_id: 41,
+        text: `Напомню вам в этой личке 25 ноября 2026 г. в 13:30 (UTC).\n${entry.text}`,
+      }),
+    ]);
+
+    f.at(f.origin + 60 * minute);
+    f.send('Мои напоминания');
+    await until(() => expect(f.sends.at(-1)?.text).toContain(`#${id} · `));
+    expect(f.pending()[0]).toMatchObject({ id, state: 'pending', dueAt });
+    expect(deliveries()).toEqual([]);
+
+    f.at(dueAt);
+    await until(() => expect(f.pending()[0]?.state).toBe('delivered'));
+    expect(deliveries()).toEqual([
+      expect.objectContaining({
+        peer_id: 41,
+        date: dueAt / 1_000,
+        text: `Напоминание.\n${entry.text}`,
+      }),
+    ]);
+    expect(f.sends.every(({ peer_id }) => peer_id === 41)).toBe(true);
+    expect(f.complete).not.toHaveBeenCalled();
+  } finally {
+    await f.close();
+  }
+});
+
+test('неполное уточнение сохраняет черновик, а «мин» назначает срок от исходной просьбы', async () => {
+  const f = await remindersFixture(Date.UTC(2026, 10, 25, 12));
+  const text = 'забрать посылку';
+  try {
+    f.send(`Напомни мне вечером ${text}`);
+    await until(() => expect(f.sends.at(-1)?.text).toContain('укажите точное время'));
+    const id = f.pending()[0]!.id;
+    const clarify = `Уточни напоминание #${id}`;
+    f.at(f.origin + 5 * minute);
+    f.send(`${clarify} через 1 час и 30`);
+    await until(() =>
+      expect(f.sends.at(-1)?.text).toContain(`${clarify.toLowerCase()} через 1 час 30 минут`),
+    );
+    expect(f.pending()).toEqual([
+      expect.objectContaining({ id, state: 'draft', text, dueAt: null }),
+    ]);
+    expect(f.sends.some(({ text }) => text.startsWith('Напомню вам'))).toBe(false);
+
+    f.at(f.origin + 6 * minute);
+    f.send(`${clarify} через 1 час 30 мин`);
+    await until(() => expect(f.sends.at(-1)?.text).toContain('13:30 (UTC).\n' + text));
+    expect(f.pending()).toEqual([
+      expect.objectContaining({ id, state: 'pending', text, dueAt: f.origin + 90 * minute }),
+    ]);
+    expect(f.sends.every(({ peer_id }) => peer_id === 41)).toBe(true);
     expect(f.complete).not.toHaveBeenCalled();
   } finally {
     await f.close();
