@@ -31,7 +31,8 @@ export function signedTestLaunch(now: number, overrides: Record<string, string> 
 
 export async function webFixture(
   options: Parameters<typeof createWebServer>[2] = {},
-  clock = Date.now,
+  clock = options.clock ?? Date.now,
+  runtime = { openWebAuthStore, createWebServer },
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'awesome-web-test-'));
   const config = loadWebConfig({
@@ -44,19 +45,41 @@ export async function webFixture(
     },
     readFile: () => '',
   });
-  const store = await openWebAuthStore(config.authPath, clock);
-  const server = createWebServer(config, store, options);
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return {
-    store,
-    config,
-    base,
-    dir,
-    async close() {
-      await new Promise<void>((done) => server.close(() => done()));
+  async function start() {
+    const store = await runtime.openWebAuthStore(config.authPath, clock);
+    const server = runtime.createWebServer(config, store, options);
+    try {
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+    } catch (error) {
       store.close();
+      throw error;
+    }
+    return {
+      store,
+      base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      async stop() {
+        await new Promise<void>((done) => server.close(() => done()));
+        store.close();
+      },
+    };
+  }
+  let running = await start();
+  return {
+    get store() {
+      return running.store;
+    },
+    get base() {
+      return running.base;
+    },
+    config,
+    dir,
+    async restart() {
+      await running.stop();
+      running = await start();
+    },
+    async close() {
+      await running.stop();
       rmSync(dir, { recursive: true, force: true });
     },
   };
