@@ -19,11 +19,29 @@ export const applicationFailures = [
   'stop_timeout',
 ] as const;
 export type ApplicationFailure = (typeof applicationFailures)[number];
+export const webFailureReasons = [
+  'wrong_origin',
+  'invalid_content_type',
+  'invalid_request',
+  'request_too_large',
+  'sign_in_required',
+  'forbidden',
+  'invalid_login',
+  'invalid_launch',
+  'vk_id_not_configured',
+  'mini_not_configured',
+  'vk_unavailable',
+  'profile_unverified',
+  'not_found',
+  'unavailable',
+] as const;
+export type WebFailureReason = (typeof webFailureReasons)[number];
 export type LogEvent =
   | {
       event: 'web_request';
       operation: 'owner' | 'logout' | 'vk_start' | 'vk_return' | 'mini' | 'unknown';
       status: number;
+      reason?: WebFailureReason;
     }
   | {
       event: 'vk_connection';

@@ -1,11 +1,11 @@
 import { createServer } from 'node:http';
-import type { ServerResponse } from 'node:http';
 import type { WebConfig } from '../config/application';
 import { isInstallationOwner } from '../core/authorization/policy';
-import type { SafeLogger, LogEvent } from '../logger/types';
+import type { SafeLogger, LogEvent, WebFailureReason } from '../logger/types';
 import type { WebAuthStore } from '../storage/web-auth-store';
 import {
   credential,
+  digest,
   flowCookie,
   loginLifetime,
   readCookie,
@@ -26,10 +26,8 @@ const routes = new Map<string, WebOperation>([
   ['/api/auth/mini', 'mini'],
 ]);
 
-export function reply(response: ServerResponse, status: number, body?: object) {
-  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-  response.end(body && JSON.stringify(body));
-}
+type WebReply =
+  { role: 'owner' } | { token: string } | { url: string } | { error: WebFailureReason };
 
 export function createWebServer(
   config: WebConfig,
@@ -43,22 +41,35 @@ export function createWebServer(
     response.setHeader('X-Content-Type-Options', 'nosniff');
     const path = request.url?.split('?', 1)[0];
     const operation = routes.get(path ?? '') ?? 'unknown';
+    let reason: WebFailureReason | undefined;
+    function reply(status: number, body?: WebReply) {
+      if (body && 'error' in body) reason = body.error;
+      response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+      response.end(body && JSON.stringify(body));
+    }
+    function endBrowser() {
+      const token = readCookie(request, sessionCookie);
+      const binding = readCookie(request, flowCookie);
+      if (token || binding)
+        store.endBrowser(token ? digest(token) : null, binding ? digest(binding) : null);
+    }
     response.once('finish', () =>
       options.logger?.event(
-        { event: 'web_request', operation, status: response.statusCode },
+        { event: 'web_request', operation, status: response.statusCode, ...(reason && { reason }) },
         'info',
       ),
     );
     try {
       if (request.method === 'POST' && request.headers.origin !== config.origin)
-        return reply(response, 403, { error: 'wrong_origin' });
+        return reply(403, { error: 'wrong_origin' });
       if (operation === 'vk_start' && request.method === 'POST') {
-        const started = beginVkId(config, store, readCookie(request, flowCookie), clock());
-        response.setHeader(
-          'Set-Cookie',
+        const started = beginVkId(config, store, clock());
+        endBrowser();
+        response.setHeader('Set-Cookie', [
           setCookie(flowCookie, started.binding, loginLifetime / 1000),
-        );
-        return reply(response, 200, { url: started.url });
+          setCookie(sessionCookie, '', 0),
+        ]);
+        return reply(200, { url: started.url });
       }
       if (operation === 'vk_return' && request.method === 'POST') {
         const token = await finishVkId(
@@ -69,31 +80,37 @@ export function createWebServer(
           options.fetcher ?? fetch,
           clock,
         );
-        response.setHeader('Set-Cookie', setCookie(sessionCookie, token, sessionLifetime / 1000));
-        return reply(response, 200, { role: 'owner' });
+        response.setHeader('Set-Cookie', [
+          setCookie(sessionCookie, token, sessionLifetime / 1000),
+          setCookie(flowCookie, '', 0),
+        ]);
+        return reply(200, { role: 'owner' });
       }
       if (operation === 'mini' && request.method === 'POST') {
         const body = await readBody(request);
-        return reply(response, 200, { token: miniSession(config, store, body.launch, clock()) });
+        return reply(200, { token: miniSession(config, store, body.launch, clock()) });
       }
       const auth = credential(request);
       if (operation === 'owner' && request.method === 'GET') {
         const user = auth && store.owner(auth.hash, auth.kind);
-        if (!user) return reply(response, 401, { error: 'sign_in_required' });
-        if (!isInstallationOwner(user, config.ownerId))
-          return reply(response, 403, { error: 'forbidden' });
-        return reply(response, 200, { role: 'owner' });
+        if (!user) return reply(401, { error: 'sign_in_required' });
+        if (!isInstallationOwner(user, config.ownerId)) return reply(403, { error: 'forbidden' });
+        return reply(200, { role: 'owner' });
       }
       if (operation === 'logout' && request.method === 'POST') {
-        if (auth) store.revoke(auth.hash, auth.kind);
-        if (request.headers.authorization === undefined)
-          response.setHeader('Set-Cookie', setCookie(sessionCookie, '', 0));
-        return reply(response, 204);
+        if (request.headers.authorization === undefined) {
+          endBrowser();
+          response.setHeader('Set-Cookie', [
+            setCookie(sessionCookie, '', 0),
+            setCookie(flowCookie, '', 0),
+          ]);
+        } else if (auth) store.revoke(auth.hash, auth.kind);
+        return reply(204);
       }
-      reply(response, 404, { error: 'not_found' });
+      reply(404, { error: 'not_found' });
     } catch (error) {
-      if (error instanceof WebError) return reply(response, error.status, { error: error.reason });
-      reply(response, 503, { error: 'unavailable' });
+      if (error instanceof WebError) return reply(error.status, { error: error.reason });
+      reply(503, { error: 'unavailable' });
     }
   });
 }

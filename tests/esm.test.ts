@@ -20,6 +20,7 @@ test('Node.js загружает собранные ESM-модули без за
   modules.push(pathToFileURL(resolve('dist/evals/runner.js')).href);
   modules.push(pathToFileURL(resolve('dist/evals/cli.js')).href);
   modules.push(pathToFileURL(resolve('dist/app/cli.js')).href);
+  modules.push(pathToFileURL(resolve('dist/web/cli.js')).href);
   const directory = mkdtempSync(join(tmpdir(), 'awesome-import-'));
   try {
     const script = `
@@ -68,5 +69,6 @@ test('Node.js загружает собранные ESM-модули без за
     'logger',
     'storage',
     'tools',
+    'web',
   ]);
 });

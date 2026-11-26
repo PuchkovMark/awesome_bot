@@ -11,7 +11,7 @@ const client = createCabinetClient(
   (path) => history.replaceState(null, '', path),
   (url) => location.assign(url),
   fetch,
-  window.self !== window.top,
+  bridge.isEmbedded(),
 );
 if (client.mini) void bridge.send('VKWebAppInit').catch(() => {});
 

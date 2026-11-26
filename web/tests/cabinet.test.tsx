@@ -13,25 +13,28 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-test('возврат VK ID очищает адрес и выдаёт один результат при повторном чтении', async () => {
-  const replace = vi.fn();
-  const fetcher = vi
-    .fn()
-    .mockResolvedValueOnce(Response.json({ role: 'owner' }))
-    .mockResolvedValueOnce(Response.json({ role: 'owner' }))
-    .mockResolvedValueOnce(new Response(null, { status: 204 }));
-  const client = createCabinetClient(
-    new URL('https://cabinet.example/auth/return?state=test&code=private&device_id=device'),
-    replace,
-    vi.fn(),
-    fetcher,
-  );
-  expect(replace).toHaveBeenCalledWith('/');
-  expect(await Promise.all([client.load(), client.load()])).toEqual(['owner', 'owner']);
-  expect(fetcher).toHaveBeenCalledTimes(2);
-  expect(fetcher.mock.calls[0]![0]).toBe('/api/auth/vk-id/finish');
-  expect(await client.logout()).toBe('signin');
-});
+test.each(['http://localhost/', 'https://cabinet.example/auth/return'])(
+  'возврат VK ID на %s очищает адрес и выдаёт один результат при повторном чтении',
+  async (callback) => {
+    const replace = vi.fn();
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ role: 'owner' }))
+      .mockResolvedValueOnce(Response.json({ role: 'owner' }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const client = createCabinetClient(
+      new URL(callback + '?state=test&code=private&device_id=device'),
+      replace,
+      vi.fn(),
+      fetcher,
+    );
+    expect(replace).toHaveBeenCalledWith('/');
+    expect(await Promise.all([client.load(), client.load()])).toEqual(['owner', 'owner']);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/auth/vk-id/finish');
+    expect(await client.logout()).toBe('signin');
+  },
+);
 
 test('кабинет показывает приглашение после ответа 401', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 401 })));

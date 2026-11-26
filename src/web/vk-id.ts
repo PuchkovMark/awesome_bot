@@ -7,21 +7,16 @@ import { digest, issueSession, loginLifetime, randomToken } from './session';
 
 const issuer = 'https://id.vk.ru';
 
-export function beginVkId(
-  config: WebConfig,
-  store: WebAuthStore,
-  existingBinding: string | undefined,
-  now: number,
-) {
+export function beginVkId(config: WebConfig, store: WebAuthStore, now: number) {
   if (!config.vkClientId) throw new WebError(503, 'vk_id_not_configured');
   const state = randomToken();
-  const binding = existingBinding ?? randomToken();
+  const binding = randomToken();
   const verifier = randomToken();
   const target = new URL('/authorize', issuer);
   target.search = new URLSearchParams({
     client_id: config.vkClientId,
     response_type: 'code',
-    redirect_uri: config.origin + '/auth/return',
+    redirect_uri: config.vkRedirectUri,
     code_challenge_method: 's256',
     code_challenge: digest(verifier),
     state,
@@ -73,7 +68,7 @@ export async function finishVkId(
     device_id: device,
     code_verifier: verifier,
     client_id: config.vkClientId,
-    redirect_uri: config.origin + '/auth/return',
+    redirect_uri: config.vkRedirectUri,
   });
   if (tokens.state !== state || typeof tokens.access_token !== 'string' || !tokens.access_token)
     throw new WebError(401, 'invalid_login');

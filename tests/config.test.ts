@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { ConfigError, loadConfig } from '../src/config/index';
 import { createRedactor } from '../src/config/secrets';
-import { loadApplicationConfig } from '../src/config/application';
+import { loadApplicationConfig, loadWebConfig } from '../src/config/application';
 
 const valid = {
   BOT_OWNER_ID: 'vk:owner',
@@ -15,6 +15,34 @@ const valid = {
 const absent = () => {
   throw Object.assign(new Error('private path'), { code: 'ENOENT' });
 };
+
+test('кабинет загружается отдельно, защищает происхождение запросов и изолирует файл сессий', () => {
+  const load = (extra: Record<string, string> = {}) =>
+    loadWebConfig({ cwd: '/project', env: { BOT_OWNER_ID: 'vk:17', ...extra }, readFile: absent });
+  expect(load()).toMatchObject({
+    origin: 'http://localhost',
+    vkRedirectUri: 'http://localhost',
+    authPath: '/project/.awesome-bot-web/auth.sqlite',
+    ownerId: 'vk:17',
+  });
+  expect(load({ WEB_ORIGIN: 'https://cabinet.example' }).vkRedirectUri).toBe(
+    'https://cabinet.example/auth/return',
+  );
+  for (const origin of [
+    'http://cabinet.example',
+    'https://cabinet.example/app',
+    'https://owner@cabinet.example',
+  ]) {
+    expect(() => load({ WEB_ORIGIN: origin })).toThrow('WEB_ORIGIN');
+  }
+  for (const path of ['web/auth.sqlite', 'dist/auth.sqlite', 'backups/web.sqlite', 'bot.sqlite']) {
+    expect(() => load({ WEB_AUTH_DATABASE_PATH: path, DATABASE_PATH: 'bot.sqlite' })).toThrow(
+      'WEB_AUTH_DATABASE_PATH',
+    );
+  }
+  expect(() => load({ BOT_OWNER_ID: 'vk:0017' })).toThrow('BOT_OWNER_ID');
+  expect(() => load({ VK_MINI_APP_ID: 'invalid' })).toThrow('VK_MINI_APP_ID');
+});
 
 test('пределы отправки модели имеют общие значения по умолчанию и проверяются при настройке', () => {
   const env = {

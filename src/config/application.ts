@@ -154,7 +154,7 @@ export type ApplicationConfig = ReturnType<typeof loadApplicationConfig>['config
 
 export function loadWebConfig(options?: ConfigOptions) {
   const { cwd, values } = readConfigParameters(options);
-  const origin = values.WEB_ORIGIN || 'http://localhost:5173';
+  const origin = values.WEB_ORIGIN || 'http://localhost';
   const url = URL.parse(origin);
   if (
     !url ||
@@ -181,6 +181,7 @@ export function loadWebConfig(options?: ConfigOptions) {
   }
   return {
     origin,
+    vkRedirectUri: url.hostname === 'localhost' && !url.port ? origin : origin + '/auth/return',
     authPath,
     ownerId: vkOwner(values),
     vkClientId: values.VK_ID_CLIENT_ID || undefined,

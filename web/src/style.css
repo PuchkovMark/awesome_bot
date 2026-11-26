@@ -1,5 +1,5 @@
 :root {
-  font-family: system-ui, sans-serif;
+  font-family: Roboto, system-ui, sans-serif;
   color: #18362b;
   background: #f5f4ef;
 }
@@ -42,7 +42,8 @@ body {
 }
 .panel h1 {
   font:
-    500 clamp(2.4rem, 6vw, 3.45rem)/1.03 Georgia,
+    500 clamp(2.4rem, 6vw, 3.45rem)/1.03 'PT Serif',
+    Georgia,
     serif;
   letter-spacing: -0.045em;
   margin: 0;
@@ -54,5 +55,13 @@ body {
   margin: 20px 0 0;
 }
 .panel .action {
+  --vkui--color_background_accent_themed: #23573e;
+  --vkui--color_background_accent_themed--hover: #1b4934;
+  --vkui--color_background_accent_themed--active: #143c29;
+  --vkui--color_text_contrast_themed: #ffffff;
   margin-top: 30px;
+}
+.panel .action:focus-visible {
+  outline: 3px solid #23573e;
+  outline-offset: 3px;
 }

@@ -9,6 +9,8 @@ const messages: Record<Screen, string> = {
   denied: 'Доступ только владельцу.',
   error: 'Не удалось соединиться с сервисом входа. Попробуйте ещё раз.',
   setup: 'Вход через VK ID пока не настроен.',
+  wrong_origin:
+    'Откройте кабинет по адресу из WEB_ORIGIN. Для локального входа через VK ID это http://localhost.',
   mini_setup: 'Для этого мини-приложения ещё не настроен защищённый ключ.',
   reopen: 'Чтобы войти, закройте и снова откройте мини-приложение в VK.',
   unverified: 'VK не подтвердил связь с профилем ВКонтакте. Доступ закрыт.',
@@ -65,7 +67,7 @@ export function Cabinet({ client }: { client: CabinetClient }) {
           <Button
             className="action"
             size="l"
-            mode={screen === 'owner' ? 'secondary' : 'primary'}
+            mode="primary"
             loading={busy}
             disabled={busy}
             onClick={click}

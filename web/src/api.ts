@@ -5,6 +5,7 @@ export type Screen =
   | 'denied'
   | 'error'
   | 'setup'
+  | 'wrong_origin'
   | 'mini_setup'
   | 'reopen'
   | 'unverified';
@@ -22,7 +23,10 @@ export function createCabinetClient(
     address.pathname === '/mini' ||
     params.has('sign') ||
     [...params.keys()].some((k) => k.startsWith('vk_'));
-  const callback = !mini && address.pathname === '/auth/return';
+  const callback =
+    !mini &&
+    (address.pathname === '/auth/return' ||
+      (address.pathname === '/' && (params.has('code') || params.has('error'))));
   let token: string | undefined;
   if (mini) replace('/mini');
   if (callback) replace('/');
@@ -46,8 +50,9 @@ export function createCabinetClient(
     if (response.status === 200)
       return (await response.json()).role === 'owner' ? 'owner' : 'error';
     if (response.status === 401) return mini ? 'reopen' : 'signin';
-    if (response.status === 403) return 'denied';
     const result = await response.json().catch(() => ({}));
+    if (result.error === 'wrong_origin') return 'wrong_origin';
+    if (response.status === 403) return 'denied';
     if (result.error === 'vk_id_not_configured') return 'setup';
     if (result.error === 'mini_not_configured') return 'mini_setup';
     if (result.error === 'profile_unverified') return 'unverified';

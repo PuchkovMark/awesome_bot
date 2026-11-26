@@ -74,6 +74,12 @@ export async function openWebAuthStore(path: string, clock = Date.now) {
         insert.run(session);
         return true;
       });
+      const endBrowser = db.transaction(
+        (sessionHash: string | null, bindingHash: string | null) => {
+          db.prepare("DELETE FROM sessions WHERE kind='browser' AND hash=?").run(sessionHash);
+          db.prepare('DELETE FROM attempts WHERE browser=?').run(bindingHash);
+        },
+      );
       return {
         begin(state: string, browser: string, verifier: string, expiresAt: number) {
           db.prepare('INSERT INTO attempts VALUES (?, ?, ?, ?)').run(
@@ -91,6 +97,7 @@ export async function openWebAuthStore(path: string, clock = Date.now) {
         },
         finishBrowser: finishBrowser.immediate,
         finishMini: finishMini.immediate,
+        endBrowser: endBrowser.immediate,
         owner(hash: string, kind: WebSessionKind) {
           return db
             .prepare('SELECT user_id FROM sessions WHERE hash=? AND kind=? AND expires_at>?')

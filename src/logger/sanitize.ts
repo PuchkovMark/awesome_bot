@@ -1,6 +1,6 @@
 import { ConfigError, configErrorCodes } from '../config/errors';
 import { configParameters } from '../config/types';
-import { applicationFailures } from './types';
+import { applicationFailures, webFailureReasons } from './types';
 import type { ErrorCategory, LogEvent } from './types';
 
 // Не читать геттеры, не вызывать toJSON и не передавать исходный объект сериализатору.
@@ -33,9 +33,13 @@ export function safeEvent(input: unknown): LogEvent | undefined {
         status >= 100 &&
         status <= 599
       ) {
-        return { event, operation: allowed, status };
+        const reason = ownData(input, 'reason');
+        if (reason === undefined) return { event, operation: allowed, status };
+        const safe = webFailureReasons.find((candidate) => candidate === reason);
+        return safe ? { event, operation: allowed, status, reason: safe } : undefined;
       }
     }
+    return undefined;
   }
   if (event === 'vk_connection') {
     const reason = ownData(input, 'reason');

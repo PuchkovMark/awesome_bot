@@ -11,6 +11,7 @@ test('VK ID связывает браузер, код и реальный про
     const fields = init!.body as URLSearchParams;
     if (String(input).endsWith('/oauth2/auth')) {
       expect(fields.get('device_id')).toBe('device');
+      expect(fields.get('redirect_uri')).toBe('http://localhost');
       expect(digest(fields.get('code_verifier')!)).toBe(challenge);
       return Response.json({
         access_token: 'current-token',
@@ -27,15 +28,15 @@ test('VK ID связывает браузер, код и реальный про
   const clock = () => now;
   const f = await webFixture({ fetcher: upstream, clock }, clock);
   try {
-    async function start() {
+    async function start(cookie = '') {
       const r = await fetch(f.base + '/api/auth/vk-id/start', {
         method: 'POST',
-        headers: { origin: f.config.origin },
+        headers: { origin: f.config.origin, cookie },
       });
       const result = (await r.json()) as { url: string };
       const url = new URL(result.url);
       expect(url.origin).toBe('https://id.vk.ru');
-      expect(url.searchParams.get('redirect_uri')).toBe(f.config.origin + '/auth/return');
+      expect(url.searchParams.get('redirect_uri')).toBe('http://localhost');
       state = url.searchParams.get('state')!;
       challenge = url.searchParams.get('code_challenge')!;
       return r.headers.get('set-cookie')!.split(';')[0]!;
@@ -69,8 +70,12 @@ test('VK ID связывает браузер, код и реальный про
     ).toEqual({ role: 'owner' });
     expect((await complete(a)).status).toBe(401);
     profile = 18;
-    const b = await start();
+    const previousSession = cookie.split(';')[0]!;
+    const b = await start(previousSession);
     expect((await complete(b)).status).toBe(403);
+    expect(
+      (await fetch(f.base + '/api/owner', { headers: { cookie: previousSession } })).status,
+    ).toBe(401);
     profile = null;
     const c = await start();
     expect((await complete(c)).status).toBe(503);
@@ -80,6 +85,18 @@ test('VK ID связывает браузер, код и реальный про
     const e = await start();
     now += 300_000;
     expect((await complete(e)).status).toBe(401);
+    const pending = await start();
+    expect(
+      (
+        await fetch(f.base + '/api/logout', {
+          method: 'POST',
+          headers: { origin: f.config.origin, cookie: pending },
+        })
+      ).status,
+    ).toBe(204);
+    const calls = upstream.mock.calls.length;
+    expect((await complete(pending)).status).toBe(401);
+    expect(upstream).toHaveBeenCalledTimes(calls);
   } finally {
     await f.close();
   }

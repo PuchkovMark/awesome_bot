@@ -17,6 +17,11 @@ export function createSkeletonFixture(): { directory: string; cleanup: () => voi
       'src',
       'scripts',
       'tests',
+      'web/index.html',
+      'web/src',
+      'web/tests',
+      'web/tsconfig.json',
+      'web/vite.config.ts',
     ]) {
       cpSync(resolve(path), join(directory, path), { recursive: true });
     }
