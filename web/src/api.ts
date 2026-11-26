@@ -1,47 +1,95 @@
-export type Screen = 'loading' | 'signin' | 'owner' | 'denied' | 'error' | 'setup' | 'unverified';
+export type Screen =
+  | 'loading'
+  | 'signin'
+  | 'owner'
+  | 'denied'
+  | 'error'
+  | 'setup'
+  | 'mini_setup'
+  | 'reopen'
+  | 'unverified';
 export function createCabinetClient(
   address: URL,
   replace: (path: string) => void,
   navigate: (url: string) => void,
   fetcher = fetch,
+  embedded = false,
 ) {
   let initial: Promise<Screen> | undefined;
   const params = new URLSearchParams(address.search);
-  const callback = address.pathname === '/auth/return';
+  const mini =
+    embedded ||
+    address.pathname === '/mini' ||
+    params.has('sign') ||
+    [...params.keys()].some((k) => k.startsWith('vk_'));
+  const callback = !mini && address.pathname === '/auth/return';
+  let token: string | undefined;
+  if (mini) replace('/mini');
   if (callback) replace('/');
 
   function post(path: string, body?: object) {
-    const options: RequestInit = { method: 'POST', cache: 'no-store', credentials: 'same-origin' };
+    const headers = new Headers();
+    if (mini && token) headers.set('Authorization', 'Bearer ' + token);
+    const options: RequestInit = {
+      method: 'POST',
+      cache: 'no-store',
+      credentials: mini ? 'omit' : 'same-origin',
+      headers,
+    };
     if (body) {
-      options.headers = { 'Content-Type': 'application/json' };
+      headers.set('Content-Type', 'application/json');
       options.body = JSON.stringify(body);
     }
     return fetcher(path, options);
   }
   async function access(response: Response): Promise<Screen> {
-    if (response.status === 200 && (await response.json()).role === 'owner') return 'owner';
-    if (response.status === 401) return 'signin';
+    if (response.status === 200)
+      return (await response.json()).role === 'owner' ? 'owner' : 'error';
+    if (response.status === 401) return mini ? 'reopen' : 'signin';
     if (response.status === 403) return 'denied';
     const result = await response.json().catch(() => ({}));
     if (result.error === 'vk_id_not_configured') return 'setup';
+    if (result.error === 'mini_not_configured') return 'mini_setup';
     if (result.error === 'profile_unverified') return 'unverified';
     return 'error';
   }
   async function read(): Promise<Screen> {
-    return access(await fetcher('/api/owner', { cache: 'no-store', credentials: 'same-origin' }));
+    if (mini && !token) return 'reopen';
+    return access(
+      await fetcher('/api/owner', {
+        cache: 'no-store',
+        credentials: mini ? 'omit' : 'same-origin',
+        headers: token ? { Authorization: 'Bearer ' + token } : {},
+      }),
+    );
   }
   async function initialize(): Promise<Screen> {
+    if (mini) {
+      if (!params.has('sign')) return 'reopen';
+      const result = await post('/api/auth/mini', { launch: address.search });
+      if (!result.ok) return access(result);
+      const session = await result.json();
+      if (typeof session.token !== 'string' || !session.token) return 'error';
+      token = session.token;
+      return read();
+    }
     if (!callback) return read();
     if (params.has('error')) return 'signin';
-    const result = await post('/api/auth/vk-id/finish', Object.fromEntries(params));
-    return access(result);
+    const result = await post('/api/auth/vk-id/finish', {
+      state: params.get('state'),
+      code: params.get('code'),
+      device_id: params.get('device_id'),
+    });
+    return result.ok ? read() : access(result);
   }
   return {
+    mini,
     load() {
       return (initial ??= initialize().catch(() => 'error' as const));
     },
     read,
     async signIn(): Promise<Screen> {
+      if (mini) return 'reopen';
       const response = await post('/api/auth/vk-id/start');
       if (!response.ok) return access(response);
       const result = await response.json();
@@ -53,7 +101,10 @@ export function createCabinetClient(
     async logout(): Promise<Screen> {
       const result = await post('/api/logout');
       if (result.status !== 204) throw new Error('logout_failed');
-      return 'signin';
+      token = undefined;
+      const next = mini ? 'reopen' : 'signin';
+      initial = Promise.resolve(next);
+      return next;
     },
   };
 }

@@ -15,6 +15,7 @@ import {
 } from './session';
 import { readBody, WebError } from './http';
 import { beginVkId, finishVkId } from './vk-id';
+import { miniSession } from './vk-mini-app';
 
 export type WebOperation = Extract<LogEvent, { event: 'web_request' }>['operation'];
 const routes = new Map<string, WebOperation>([
@@ -22,6 +23,7 @@ const routes = new Map<string, WebOperation>([
   ['/api/logout', 'logout'],
   ['/api/auth/vk-id/start', 'vk_start'],
   ['/api/auth/vk-id/finish', 'vk_return'],
+  ['/api/auth/mini', 'mini'],
 ]);
 
 export function reply(response: ServerResponse, status: number, body?: object) {
@@ -69,6 +71,10 @@ export function createWebServer(
         );
         response.setHeader('Set-Cookie', setCookie(sessionCookie, token, sessionLifetime / 1000));
         return reply(response, 200, { role: 'owner' });
+      }
+      if (operation === 'mini' && request.method === 'POST') {
+        const body = await readBody(request);
+        return reply(response, 200, { token: miniSession(config, store, body.launch, clock()) });
       }
       const auth = credential(request);
       if (operation === 'owner' && request.method === 'GET') {

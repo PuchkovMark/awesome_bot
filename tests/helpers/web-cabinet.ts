@@ -1,11 +1,33 @@
+import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { stringify } from 'node:querystring';
 import { loadWebConfig } from '../../src/config/application';
 import { openWebAuthStore } from '../../src/storage/web-auth-store';
 import { createWebServer } from '../../src/web/server';
+
+export function signedTestLaunch(now: number, overrides: Record<string, string> = {}) {
+  const values: Record<string, string> = {
+    vk_app_id: '42',
+    vk_ts: String(Math.floor(now / 1000)),
+    vk_user_id: '17',
+    vk_access_token_settings: '',
+    vk_ref: 'раздел + тест',
+    ...overrides,
+  };
+  const sorted = Object.fromEntries(
+    Object.keys(values)
+      .sort()
+      .map((key) => [key, values[key]]),
+  );
+  const sign = createHmac('sha256', 'test-only-secret')
+    .update(stringify(sorted))
+    .digest('base64url');
+  return new URLSearchParams({ ...values, sign }).toString();
+}
 
 export async function webFixture(
   options: Parameters<typeof createWebServer>[2] = {},

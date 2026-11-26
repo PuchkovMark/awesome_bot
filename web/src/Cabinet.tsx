@@ -9,6 +9,8 @@ const messages: Record<Screen, string> = {
   denied: 'Доступ только владельцу.',
   error: 'Не удалось соединиться с сервисом входа. Попробуйте ещё раз.',
   setup: 'Вход через VK ID пока не настроен.',
+  mini_setup: 'Для этого мини-приложения ещё не настроен защищённый ключ.',
+  reopen: 'Чтобы войти, закройте и снова откройте мини-приложение в VK.',
   unverified: 'VK не подтвердил связь с профилем ВКонтакте. Доступ закрыт.',
 };
 
@@ -59,7 +61,7 @@ export function Cabinet({ client }: { client: CabinetClient }) {
         <p role="status">
           {logoutError ? 'Не удалось завершить сессию. Повторите выход.' : messages[screen]}
         </p>
-        {screen !== 'loading' && (
+        {screen !== 'loading' && (!client.mini || screen === 'owner') && (
           <Button
             className="action"
             size="l"
