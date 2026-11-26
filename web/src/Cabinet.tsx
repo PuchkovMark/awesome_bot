@@ -1,23 +1,53 @@
 import { useEffect, useState } from 'react';
+import { Button } from '@vkontakte/vkui';
+import type { CabinetClient, Screen } from './api';
 
-export function Cabinet() {
-  const [message, setMessage] = useState('Проверяем вход…');
+const messages: Record<Screen, string> = {
+  loading: 'Проверяем вход…',
+  signin: 'Для доступа нужен аккаунт владельца бота.',
+  owner: 'Вы вошли как владелец бота.',
+  denied: 'Доступ только владельцу.',
+  error: 'Не удалось соединиться с сервисом входа. Попробуйте ещё раз.',
+  setup: 'Вход через VK ID пока не настроен.',
+  unverified: 'VK не подтвердил связь с профилем ВКонтакте. Доступ закрыт.',
+};
+
+export function Cabinet({ client }: { client: CabinetClient }) {
+  const [screen, setScreen] = useState<Screen>('loading');
+  const [busy, setBusy] = useState(false);
+  const [logoutError, setLogoutError] = useState(false);
   useEffect(() => {
-    const controller = new AbortController();
-    fetch('/api/owner', { signal: controller.signal, cache: 'no-store' })
-      .then((response) => {
-        if (!controller.signal.aborted)
-          setMessage(
-            response.status === 401
-              ? 'Для доступа нужен аккаунт владельца бота.'
-              : 'Не удалось проверить доступ.',
-          );
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setMessage('Не удалось соединиться с сервером кабинета.');
-      });
-    return () => controller.abort();
-  }, []);
+    let active = true;
+    void client.load().then((value) => {
+      if (active) setScreen(value);
+    });
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted)
+        void client
+          .read()
+          .catch(() => 'error' as const)
+          .then((value) => {
+            if (active) setScreen(value);
+          });
+    };
+    window.addEventListener('pageshow', restored);
+    return () => {
+      active = false;
+      window.removeEventListener('pageshow', restored);
+    };
+  }, [client]);
+  async function click() {
+    setBusy(true);
+    setLogoutError(false);
+    try {
+      setScreen(await (screen === 'owner' ? client.logout() : client.signIn()));
+    } catch {
+      if (screen === 'owner') setLogoutError(true);
+      else setScreen('error');
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <main className="cabinet">
       <header className="brand">
@@ -26,7 +56,21 @@ export function Cabinet() {
       </header>
       <section className="panel" aria-labelledby="cabinet-title">
         <h1 id="cabinet-title">Кабинет владельца</h1>
-        <p role="status">{message}</p>
+        <p role="status">
+          {logoutError ? 'Не удалось завершить сессию. Повторите выход.' : messages[screen]}
+        </p>
+        {screen !== 'loading' && (
+          <Button
+            className="action"
+            size="l"
+            mode={screen === 'owner' ? 'secondary' : 'primary'}
+            loading={busy}
+            disabled={busy}
+            onClick={click}
+          >
+            {screen === 'owner' ? 'Выйти' : 'Войти через VK ID'}
+          </Button>
+        )}
       </section>
     </main>
   );

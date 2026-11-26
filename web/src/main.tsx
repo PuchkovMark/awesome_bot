@@ -3,12 +3,19 @@ import { AdaptivityProvider, AppRoot, ConfigProvider } from '@vkontakte/vkui';
 import '@vkontakte/vkui/dist/vkui.css';
 import './style.css';
 import { Cabinet } from './Cabinet';
+import { createCabinetClient } from './api';
+
+const client = createCabinetClient(
+  new URL(location.href),
+  (path) => history.replaceState(null, '', path),
+  (url) => location.assign(url),
+);
 
 createRoot(document.getElementById('root')!).render(
   <ConfigProvider>
     <AdaptivityProvider>
       <AppRoot>
-        <Cabinet />
+        <Cabinet client={client} />
       </AppRoot>
     </AdaptivityProvider>
   </ConfigProvider>,
