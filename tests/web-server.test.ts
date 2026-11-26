@@ -1,23 +1,32 @@
-import { once } from 'node:events';
-import type { AddressInfo } from 'node:net';
 import { expect, test } from 'vitest';
-import { loadWebConfig } from '../src/config/application';
-import { createWebServer } from '../src/web/server';
+import { webFixture } from './helpers/web-cabinet';
+import { issueSession, sessionCookie } from '../src/web/session';
 
-test('отдельный локальный API закрывает прямой запрос без сессии', async () => {
-  const config = loadWebConfig({ env: { BOT_OWNER_ID: 'vk:17' }, readFile: () => '' });
-  expect(config.origin).toBe('http://localhost:5173');
-  const server = createWebServer();
-  server.listen(0, '127.0.0.1');
+test('прямой запрос закрыт, доступ и выход проверяются сервером', async () => {
+  const f = await webFixture();
   try {
-    await once(server, 'listening');
-    const response = await fetch(
-      `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/owner`,
-    );
-    expect(response.status).toBe(401);
-    expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(await response.json()).toEqual({ error: 'sign_in_required' });
+    const owner = () => fetch(f.base + '/api/owner');
+    const clean = await owner();
+    expect(clean.status).toBe(401);
+    expect(clean.headers.get('cache-control')).toBe('no-store');
+    expect(await clean.json()).toEqual({ error: 'sign_in_required' });
+    const session = issueSession('vk:17', 'browser', Date.now());
+    f.store.begin('state', 'binding', 'proof', Date.now() + 300_000);
+    f.store.finishBrowser('state', 'binding', session.record);
+    const headers = { cookie: sessionCookie + '=' + session.token };
+    const read = () => fetch(f.base + '/api/owner', { headers });
+    expect(await (await read()).json()).toEqual({ role: 'owner' });
+    f.config.ownerId = 'vk:18';
+    expect((await read()).status).toBe(403);
+    f.config.ownerId = 'vk:17';
+    const logout = (origin: string) =>
+      fetch(f.base + '/api/logout', { method: 'POST', headers: { ...headers, origin } });
+    expect((await logout('https://other.example')).status).toBe(403);
+    expect((await read()).status).toBe(200);
+    expect((await logout(f.config.origin)).status).toBe(204);
+    expect((await logout(f.config.origin)).status).toBe(204);
+    expect((await read()).status).toBe(401);
   } finally {
-    await new Promise<void>((done) => server.close(() => done()));
+    await f.close();
   }
 });

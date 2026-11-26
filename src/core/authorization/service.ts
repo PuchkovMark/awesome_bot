@@ -26,7 +26,7 @@ import type { ControlMessageEvent } from '../../storage/chat-control-store';
 import { chatControlAction, type ChatControlCommand } from '../chat-control/commands';
 import { applyChatControl, type ChatControlResult } from '../chat-control/service';
 import { createContextAuthority } from './context';
-import { botRole, evaluatePolicy } from './policy';
+import { botRole, evaluatePolicy, isInstallationOwner } from './policy';
 import { platformOf, validId, validTime } from './validation';
 
 export type AuthorizationResult<T> =
@@ -233,7 +233,7 @@ export async function createAuthorizationService(options: AuthorizationOptions) 
     checkInstallationOwner(userId: UserId, action: 'usage.read'): AuthorizationDecision {
       if (disposed) return deny('invalid_context');
       if (action !== 'usage.read') return deny('unknown_action');
-      return userId === config.ownerId ? { allowed: true } : deny('forbidden');
+      return isInstallationOwner(userId, config.ownerId) ? { allowed: true } : deny('forbidden');
     },
     async check(
       context: AuthorizationContext,

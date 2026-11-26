@@ -26,6 +26,15 @@ export default defineConfig(({ mode }) => {
     root,
     customLogger: logger,
     publicDir: false,
+    build: {
+      rolldownOptions: {
+        onLog(level, log, forward) {
+          // VKUI marks components for React Server Components. This bundle runs entirely in the browser.
+          if (log.code === 'MODULE_LEVEL_DIRECTIVE' && log.message.includes('"use client"')) return;
+          forward(level, log);
+        },
+      },
+    },
     server: {
       ...local,
       fs: {

@@ -51,13 +51,23 @@ const ownerScope = new Set<AuthorizationAction>([
   'usage.read',
   'usage.configure',
 ]);
+export function isInstallationOwner(userId: UserId, ownerId: UserId): boolean {
+  return userId === ownerId;
+}
+
 export function botRole(
   userId: UserId,
   ownerId: UserId,
   bases: readonly GrantBasis[],
   revoked: boolean,
 ): BotRole {
-  return userId === ownerId ? 'owner' : revoked ? 'member' : bases.length ? 'admin' : 'member';
+  return isInstallationOwner(userId, ownerId)
+    ? 'owner'
+    : revoked
+      ? 'member'
+      : bases.length
+        ? 'admin'
+        : 'member';
 }
 export interface PolicyInput {
   readonly context: AuthorizationContext;

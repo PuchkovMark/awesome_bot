@@ -2,11 +2,15 @@ import { loadWebConfig } from '../config/application';
 import { ConfigError } from '../config/errors';
 import { createLogger, reportConfigError } from '../logger/index';
 import { createWebServer } from './server';
+import { openWebAuthStore } from '../storage/web-auth-store';
 
 try {
-  loadWebConfig();
-  const server = createWebServer(createLogger());
+  const config = loadWebConfig();
+  const store = await openWebAuthStore(config.authPath);
+  const server = createWebServer(config, store, { logger: createLogger() });
+  server.once('close', () => store.close());
   server.on('error', () => {
+    server.close();
     process.stderr.write('Не удалось запустить API кабинета.\n');
     process.exitCode = 1;
   });
