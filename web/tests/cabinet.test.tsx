@@ -111,3 +111,26 @@ test('чужой аккаунт внутри VK видит отказ, посл�
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(fetcher.mock.calls[0]![1]).toMatchObject({ credentials: 'omit' });
 });
+
+test('при ошибке адреса внутри VK кабинет показывает только адрес своей страницы', async () => {
+  const address = new URL('/?vk_app_id=42&sign=test-signature', window.location.origin);
+  const client = createCabinetClient(
+    address,
+    vi.fn(),
+    vi.fn(),
+    vi.fn().mockResolvedValue(Response.json({ error: 'wrong_origin' }, { status: 403 })),
+    true,
+  );
+  const element = document.createElement('div');
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<Cabinet client={client} />));
+    const status = element.querySelector('[role="status"]')?.textContent;
+    expect(status).toContain(`Адрес кабинета внутри VK — ${address.origin}.`);
+    expect(status).toContain('URL для разработки');
+    expect(status).not.toContain('test-signature');
+    expect(status).not.toContain('VK ID');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

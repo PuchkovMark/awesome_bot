@@ -52,6 +52,10 @@ export function Cabinet({ client }: { client: CabinetClient }) {
       setBusy(false);
     }
   }
+  const message =
+    screen === 'wrong_origin' && client.mini
+      ? `Адрес кабинета внутри VK — ${window.location.origin}. Сверьте его с полем «URL для разработки» в настройках мини-приложения и с WEB_ORIGIN на сервере.`
+      : messages[screen];
   return (
     <main className="cabinet">
       <header className="brand">
@@ -61,7 +65,7 @@ export function Cabinet({ client }: { client: CabinetClient }) {
       <section className="panel" aria-labelledby="cabinet-title">
         <h1 id="cabinet-title">Кабинет владельца</h1>
         <p role="status">
-          {logoutError ? 'Не удалось завершить сессию. Повторите выход.' : messages[screen]}
+          {logoutError ? 'Не удалось завершить сессию. Повторите выход.' : message}
         </p>
         {screen !== 'loading' && (!client.mini || screen === 'owner') && (
           <Button
