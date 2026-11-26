@@ -40,7 +40,12 @@ export function readConfigParameters(options: ConfigOptions = {}) {
   const values: ConfigValues = Object.fromEntries(
     configParameters.map((key) => [key, env[key] ?? file[key]]),
   );
-  const secretParameters = ['VK_TOKEN', 'OPENCODE_API_KEY', 'LLM_SESSION_SECRET'] as const;
+  const secretParameters = [
+    'VK_TOKEN',
+    'OPENCODE_API_KEY',
+    'LLM_SESSION_SECRET',
+    'VK_MINI_APP_SECRET',
+  ] as const;
   const secrets = secretParameters
     .flatMap((key) => [env[key], file[key]])
     .filter((value): value is string => typeof value === 'string');

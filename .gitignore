@@ -6,4 +6,5 @@ coverage/
 !.env.example
 *.tsbuildinfo
 .awesome-bot-maintenance/
+.awesome-bot-web/
 backups/

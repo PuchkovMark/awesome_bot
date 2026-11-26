@@ -152,6 +152,44 @@ export function loadApplicationConfig(options?: ConfigOptions) {
 
 export type ApplicationConfig = ReturnType<typeof loadApplicationConfig>['config'];
 
+export function loadWebConfig(options?: ConfigOptions) {
+  const { cwd, values } = readConfigParameters(options);
+  const origin = values.WEB_ORIGIN || 'http://localhost:5173';
+  const url = URL.parse(origin);
+  if (
+    !url ||
+    url.origin !== origin ||
+    !(
+      url.protocol === 'https:' ||
+      (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+    )
+  ) {
+    throw new ConfigError('invalid', ['WEB_ORIGIN']);
+  }
+  for (const key of ['VK_ID_CLIENT_ID', 'VK_MINI_APP_ID'] as const) {
+    if (values[key] && !/^[1-9]\d*$/.test(values[key])) throw new ConfigError('invalid', [key]);
+  }
+  const authPath = resolve(cwd, values.WEB_AUTH_DATABASE_PATH || '.awesome-bot-web/auth.sqlite');
+  if (
+    authPath.startsWith(resolve(cwd, 'web') + '/') ||
+    authPath.startsWith(resolve(cwd, 'node_modules') + '/') ||
+    authPath.startsWith(resolve(cwd, 'dist') + '/') ||
+    authPath.split('/').some((part) => ['backups', '.awesome-bot-maintenance'].includes(part)) ||
+    (values.DATABASE_PATH && authPath === resolve(cwd, values.DATABASE_PATH))
+  ) {
+    throw new ConfigError('invalid', ['WEB_AUTH_DATABASE_PATH']);
+  }
+  return {
+    origin,
+    authPath,
+    ownerId: vkOwner(values),
+    vkClientId: values.VK_ID_CLIENT_ID || undefined,
+    miniAppId: values.VK_MINI_APP_ID || undefined,
+    miniSecret: values.VK_MINI_APP_SECRET || undefined,
+  };
+}
+export type WebConfig = ReturnType<typeof loadWebConfig>;
+
 export function loadPromptConfig(options?: ConfigOptions) {
   const { cwd, values } = readConfigParameters(options);
   return {

@@ -15,6 +15,28 @@ export function ownData(object: unknown, key: string): unknown {
 
 export function safeEvent(input: unknown): LogEvent | undefined {
   const event = ownData(input, 'event');
+  if (event === 'web_request') {
+    const operation = ownData(input, 'operation');
+    const status = ownData(input, 'status');
+    for (const allowed of [
+      'owner',
+      'logout',
+      'vk_start',
+      'vk_return',
+      'mini',
+      'unknown',
+    ] as const) {
+      if (
+        operation === allowed &&
+        typeof status === 'number' &&
+        Number.isInteger(status) &&
+        status >= 100 &&
+        status <= 599
+      ) {
+        return { event, operation: allowed, status };
+      }
+    }
+  }
   if (event === 'vk_connection') {
     const reason = ownData(input, 'reason');
     for (const supported of [

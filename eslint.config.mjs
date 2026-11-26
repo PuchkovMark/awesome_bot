@@ -3,10 +3,10 @@ import tseslint from 'typescript-eslint';
 import platformImports from './scripts/eslint/platform-imports.mjs';
 
 // Дополнять при подключении новой платформенной библиотеки.
-const platformPackages = ['vk-io'];
+const platformPackages = ['vk-io', '@vkontakte/vkui'];
 
 export default tseslint.config(
-  { ignores: ['node_modules/**', 'dist/**', 'coverage/**'] },
+  { ignores: ['node_modules/**', 'dist/**', 'web/dist/**', 'coverage/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

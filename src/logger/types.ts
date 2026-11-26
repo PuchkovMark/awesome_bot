@@ -21,6 +21,11 @@ export const applicationFailures = [
 export type ApplicationFailure = (typeof applicationFailures)[number];
 export type LogEvent =
   | {
+      event: 'web_request';
+      operation: 'owner' | 'logout' | 'vk_start' | 'vk_return' | 'mini' | 'unknown';
+      status: number;
+    }
+  | {
       event: 'vk_connection';
       reason:
         | 'startup'
