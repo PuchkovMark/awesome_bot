@@ -32,6 +32,7 @@
 | 032 | Ускорить сборку истории для ответа бота | выполнено | [Задача](tasks/completed/032-context-preparation-latency.md), [план фичи](plans/completed/032-context-preparation-latency.md), [план реализации и замеры](impl-plans/completed/032-context-preparation-latency.md#итог-проверки) |
 | 059 | Claude Haiku 5.5 для субагентов F5.10 | выполнено | [Задача](tasks/completed/059-subagent-model.md), [план фичи](plans/completed/059-subagent-model.md), [реализация и приёмка](impl-plans/completed/059-subagent-model.md#результаты-приёмки) |
 | 102 | Быстрый и экономный пересказ переписки | выполнено | [Задача](tasks/completed/102-efficient-chat-recaps.md) · [План фичи](plans/completed/102-efficient-chat-recaps.md) · [План реализации](impl-plans/completed/102-efficient-chat-recaps.md) |
+| 104 | Восстановить пересказы за прошлые дни после разрыва связи | в работе | [Задача](tasks/104-restore-past-chat-recaps.md) · [Утверждённый план фичи](plans/104-restore-past-chat-recaps.md) · [План реализации](impl-plans/104-restore-past-chat-recaps.md) |
 
 ## Находки сквозного аудита VK
 
