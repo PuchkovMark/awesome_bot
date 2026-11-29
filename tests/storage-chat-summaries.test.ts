@@ -148,3 +148,64 @@ test('отсрочка переживает перезапуск и действ
     files.cleanup();
   }
 });
+
+test('подтверждение старой редакции действует только для пересказа и отзывает зависимые итоги', async () => {
+  const files = storageFixture(),
+    storage = await openStorage(files.path);
+  const life = lifecycleBackend(storage);
+  try {
+    const initial = scopeFor(storage, 'vk:2000000005');
+    const { id } = await storage.messages.append(initial, {
+      chatId: initial.chatId,
+      messageId: '123',
+      userId: 'vk:6',
+      authorName: 'Ира',
+      role: 'user',
+      text: 'Старая версия',
+      timestamp: 10,
+      isGroupChat: true,
+    });
+    const db = new (await import('better-sqlite3')).default(files.path);
+    try {
+      db.pragma('foreign_keys=ON');
+      db.prepare('INSERT INTO connection_source_boundaries VALUES (?,?,2,?,0,0,0)').run(
+        initial.chatId,
+        initial.generation,
+        id,
+      );
+      const scope = life.current(initial.chatId, true);
+      const recap = chatSummaryStore(storage, 'recap'),
+        ordinary = chatSummaryStore(storage);
+      const period = { from: 0, to: 100, timezone: 'UTC' };
+      db.prepare("INSERT INTO recap_recovery_sources VALUES(?,?,?,'confirmed','Исправлено')").run(
+        id,
+        scope.chatId,
+        scope.generation,
+      );
+      expect(recap.ids(scope, period, id)).toEqual([id]);
+      expect(ordinary.ids(scope, period, id)).toEqual([]);
+      expect(recap.messages(scope, [id])[0]?.text).toBe('Исправлено');
+      const fragment = recap.claim(scope, period, 'fragment', [id], [], 10);
+      if (fragment?.kind !== 'owned') throw Error('ожидался захват');
+      expect(recap.finish(scope, fragment.id, fragment.token, 'заметка')).toBeTruthy();
+      const day = recap.claim(scope, period, 'day', [id], [fragment.id], 10);
+      if (day?.kind !== 'owned') throw Error('ожидался итог');
+      recap.finish(scope, day.id, day.token, 'итог');
+      expect(ordinary.entries(scope, period, 'day', id)).toEqual([]);
+      expect(recap.current(scope, [day.id])).toBe(true);
+      db.prepare(
+        "UPDATE recap_recovery_sources SET edited_text='Новая версия' WHERE message_id=?",
+      ).run(id);
+      expect(recap.current(scope, [fragment.id, day.id])).toBe(false);
+      db.prepare(
+        "UPDATE recap_recovery_sources SET outcome='deleted',edited_text=NULL WHERE message_id=?",
+      ).run(id);
+      expect(recap.messages(scope, [id])).toEqual([]);
+    } finally {
+      db.close();
+    }
+  } finally {
+    await storage.close();
+    files.cleanup();
+  }
+});

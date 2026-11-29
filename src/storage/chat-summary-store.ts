@@ -40,18 +40,29 @@ function sourceIds(db: Database, id: number): number[] {
     .pluck()
     .all(id) as number[];
 }
-function valid(db: Database, scope: ConnectionScope, id: number) {
-  const stored = db
-    .prepare('SELECT source_count FROM chat_summaries WHERE chat_id=? AND generation=? AND id=?')
-    .pluck()
-    .get(scope.chatId, scope.generation, id);
-  if (typeof stored !== 'number' || stored === 0) return false;
-  const ids = sourceIds(db, id);
-  return ids.length === stored && historySourcesVisible(db, scope.chatId, ids);
-}
-
-export function chatSummaryStore(storage: object) {
+export function chatSummaryStore(storage: object, access: 'ordinary' | 'recap' = 'ordinary') {
   const life = lifecycleBackend(storage);
+  const sourceView = access === 'recap' ? 'recap_visible_messages' : 'personal_visible_messages';
+  function sourcesCurrent(db: Database, scope: ConnectionScope, ids: readonly number[]) {
+    if (access === 'ordinary') return historySourcesVisible(db, scope.chatId, ids);
+    return (
+      db
+        .prepare(
+          `SELECT count(*) FROM recap_visible_messages m WHERE ${visible} AND m.id IN (SELECT value FROM json_each(?))`,
+        )
+        .pluck()
+        .get(...parameters(db, scope), JSON.stringify(ids)) === ids.length
+    );
+  }
+  function valid(db: Database, scope: ConnectionScope, id: number) {
+    const stored = db
+      .prepare('SELECT source_count FROM chat_summaries WHERE chat_id=? AND generation=? AND id=?')
+      .pluck()
+      .get(scope.chatId, scope.generation, id);
+    if (typeof stored !== 'number' || stored === 0) return false;
+    const ids = sourceIds(db, id);
+    return ids.length === stored && sourcesCurrent(db, scope, ids);
+  }
   return {
     recapInput(scope: ConnectionScope, input: number) {
       return life.transaction(scope, (db) => readRecapInput(db, scope, input));
@@ -68,7 +79,35 @@ export function chatSummaryStore(storage: object) {
       );
     },
     inputsCurrent(scope: ConnectionScope, ids: readonly number[]) {
-      return life.transaction(scope, (db) => historySourcesVisible(db, scope.chatId, ids));
+      return life.transaction(scope, (db) => sourcesCurrent(db, scope, ids));
+    },
+    recoveryCoverage(scope: ConnectionScope, period: SummaryPeriod, cutoff: number) {
+      return life.transaction(scope, (db) => {
+        const params = {
+          chatId: scope.chatId,
+          generation: scope.generation,
+          ...period,
+          cutoff,
+          ...historyBounds(db, scope.chatId),
+        };
+        const pass = db
+          .prepare(
+            `SELECT min(done) FROM recap_recovery_days
+          WHERE chat_id=@chatId AND generation=@generation AND starts_at<@to AND ends_at>@from`,
+          )
+          .pluck()
+          .get(params);
+        if (pass == null) return { pending: false, partial: false };
+        if (pass === 0) return { pending: true, partial: true };
+        const missing = db
+          .prepare(
+            `SELECT 1 FROM recap_recovery_candidates m LEFT JOIN recap_recovery_sources r ON r.message_id=m.id
+          WHERE m.chat_id=@chatId AND m.generation=@generation AND m.timestamp>=@from AND m.timestamp<@to
+          AND m.id<=@cutoff AND m.id>@clearedThrough AND m.timestamp>@expiredThrough AND (r.outcome IS NULL OR r.outcome IN ('missing','mismatch')) LIMIT 1`,
+          )
+          .get(params);
+        return { pending: false, partial: !!missing };
+      });
     },
     bounds(scope: ConnectionScope) {
       return life.transaction(
@@ -76,7 +115,7 @@ export function chatSummaryStore(storage: object) {
         (db) =>
           db
             .prepare(
-              `SELECT min(m.timestamp) AS first, max(m.timestamp) AS last, max(m.id) AS cutoff FROM personal_visible_messages m WHERE ${visible}`,
+              `SELECT min(m.timestamp) AS first, max(m.timestamp) AS last, max(m.id) AS cutoff FROM ${sourceView} m WHERE ${visible}`,
             )
             .get(...parameters(db, scope)) as {
             first: number | null;
@@ -89,7 +128,7 @@ export function chatSummaryStore(storage: object) {
       return life.transaction(scope, (db) => {
         const query = db
           .prepare(
-            `SELECT m.id FROM personal_visible_messages m WHERE ${visible} AND m.timestamp>=? AND m.timestamp<? AND m.id<=? AND m.id>? ORDER BY m.id LIMIT 512`,
+            `SELECT m.id FROM ${sourceView} m WHERE ${visible} AND m.timestamp>=? AND m.timestamp<? AND m.id<=? AND m.id>? ORDER BY m.id LIMIT 512`,
           )
           .pluck();
         const args = [...parameters(db, scope), period.from, period.to, cutoff];
@@ -107,7 +146,7 @@ export function chatSummaryStore(storage: object) {
         (db) =>
           db
             .prepare(
-              `SELECT m.id,m.timestamp,m.author_name AS author,m.text FROM personal_visible_messages m WHERE ${visible} AND m.id IN (SELECT value FROM json_each(?)) ORDER BY m.timestamp,m.id`,
+              `SELECT m.id,m.timestamp,m.author_name AS author,m.text FROM ${sourceView} m WHERE ${visible} AND m.id IN (SELECT value FROM json_each(?)) ORDER BY m.timestamp,m.id`,
             )
             .all(...parameters(db, scope), JSON.stringify(ids)) as SummaryMessage[],
       );
@@ -148,7 +187,7 @@ export function chatSummaryStore(storage: object) {
       return life.transaction(scope, (db) => {
         if (
           !ids.length ||
-          !historySourcesVisible(db, scope.chatId, ids) ||
+          !sourcesCurrent(db, scope, ids) ||
           !parts.every((id) => valid(db, scope, id))
         )
           return null;

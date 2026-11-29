@@ -41,6 +41,10 @@ END;
 CREATE TRIGGER recap_source_remove AFTER DELETE ON recap_recovery_sources WHEN OLD.outcome='confirmed' BEGIN
   DELETE FROM chat_summaries WHERE id IN (SELECT summary_id FROM chat_summary_sources WHERE message_id=OLD.message_id);
 END;
+CREATE TRIGGER recap_source_journal_edit AFTER UPDATE OF text,user_id,author_name,role,purpose,timestamp,platform_message_id ON messages
+WHEN OLD.text<>NEW.text OR OLD.user_id<>NEW.user_id OR OLD.author_name<>NEW.author_name OR OLD.role<>NEW.role OR OLD.purpose<>NEW.purpose OR OLD.timestamp<>NEW.timestamp OR OLD.platform_message_id<>NEW.platform_message_id BEGIN
+  DELETE FROM recap_recovery_sources WHERE message_id=OLD.id AND outcome<>'deleted';
+END;
 CREATE TRIGGER recap_source_hide AFTER INSERT ON personal_hidden_messages BEGIN
   DELETE FROM recap_recovery_sources WHERE message_id=NEW.message_id;
 END;
