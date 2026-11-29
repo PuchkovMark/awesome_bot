@@ -124,6 +124,15 @@ export function reconcileConnections(staged: Database, newer: Database): Restore
       WHERE c.chat_id=@chat AND c.generation=@generation AND m.platform_message_id=@platformId`);
     for (const row of deleted.iterate()) copy.run(row);
   }
+  if (newer.prepare("SELECT 1 FROM sqlite_schema WHERE name='recap_source_exclusions'").get()) {
+    const excluded =
+      newer.prepare(`SELECT x.chat_id AS chat,x.generation,m.platform_message_id AS platformId
+      FROM recap_source_exclusions x JOIN messages m ON m.id=x.message_id`);
+    const copy = staged.prepare(`INSERT OR IGNORE INTO recap_source_exclusions
+      SELECT m.id,c.chat_id,c.generation FROM messages m JOIN chat_connections c USING(chat_id)
+      WHERE c.chat_id=@chat AND c.generation=@generation AND m.platform_message_id=@platformId`);
+    for (const row of excluded.iterate()) copy.run(row);
+  }
   const scopes = staged.prepare('SELECT chat_id,generation FROM chat_connections').all() as Scope[];
   const active = newer.prepare(
     `SELECT 1 FROM chat_connections c LEFT JOIN chats s USING(chat_id) WHERE chat_id=? AND generation=?

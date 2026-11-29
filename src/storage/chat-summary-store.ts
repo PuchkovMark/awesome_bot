@@ -97,8 +97,17 @@ export function chatSummaryStore(storage: object, access: 'ordinary' | 'recap' =
           )
           .pluck()
           .get(params);
-        if (pass == null) return { pending: false, partial: false };
         if (pass === 0) return { pending: true, partial: true };
+        const excluded = db
+          .prepare(
+            `SELECT 1 FROM recap_source_exclusions x JOIN messages m ON m.id=x.message_id
+            WHERE x.chat_id=@chatId AND x.generation=@generation AND m.timestamp>=@from AND m.timestamp<@to
+            AND m.id<=@cutoff AND m.id>@clearedThrough AND m.timestamp>@expiredThrough
+            AND (EXISTS(SELECT 1 FROM personal_visible_messages v WHERE v.id=m.id)
+              OR EXISTS(SELECT 1 FROM recap_recovery_candidates c WHERE c.id=m.id)) LIMIT 1`,
+          )
+          .get(params);
+        if (excluded || pass == null) return { pending: false, partial: !!excluded };
         const missing = db
           .prepare(
             `SELECT 1 FROM recap_recovery_candidates m LEFT JOIN recap_recovery_sources r ON r.message_id=m.id

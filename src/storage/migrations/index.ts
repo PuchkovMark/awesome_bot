@@ -62,6 +62,7 @@ import { questionnaireInvitationDelivery } from './062-questionnaire-invitation-
 import { groupReplyGate } from './063-group-reply-gate';
 import { chatSummaryRetry } from './064-chat-summary-retry';
 import { recapHistoryRecovery } from './065-recap-history-recovery';
+import { recapSourceExclusions } from './066-recap-source-exclusions';
 import { controlCommandOrigin } from './057-control-command-origin';
 import { questionnaireReplacement } from './054-questionnaire-replacement';
 import { pausedResetRequests } from './053-paused-reset-requests';
@@ -135,4 +136,5 @@ export const migrations: readonly Migration[] = [
   groupReplyGate,
   chatSummaryRetry,
   recapHistoryRecovery,
+  recapSourceExclusions,
 ];

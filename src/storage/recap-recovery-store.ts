@@ -45,6 +45,12 @@ export function recoveryStatus(
 ) {
   const limits = historyBounds(db, chatId);
   const params = { chatId, generation, ...period, ...limits };
+  // Оператор может читать базу версии 65 до первого запуска обновлённого приложения.
+  const exclusion = db
+    .prepare("SELECT 1 FROM sqlite_schema WHERE name='recap_source_exclusions'")
+    .get()
+    ? "WHEN EXISTS(SELECT 1 FROM recap_source_exclusions x WHERE x.message_id=m.id AND x.generation=@generation) THEN 'operator_excluded'"
+    : '';
   const buckets = db
     .prepare(
       `SELECT CASE
@@ -52,6 +58,7 @@ export function recoveryStatus(
     WHEN m.id<=@clearedThrough THEN 'cleared'
     WHEN m.timestamp<=@expiredThrough THEN 'expired'
     WHEN v.id IS NOT NULL THEN 'available'
+    ${exclusion}
     WHEN c.id IS NULL THEN 'hidden'
     ELSE coalesce(r.outcome,'unverified') END AS reason, count(*) AS count
     FROM messages m LEFT JOIN recap_visible_messages v ON v.chat_id=m.chat_id AND v.id=m.id
@@ -163,6 +170,7 @@ export function recapRecoveryStore(storage: object) {
           .prepare(
             `SELECT m.id,m.platform_message_id AS platformId,m.user_id AS authorId,m.role,m.timestamp,m.text
           FROM recap_recovery_candidates m WHERE m.chat_id=? AND m.generation=? AND m.timestamp>=? AND m.timestamp<? AND m.id>? AND m.timestamp>?
+          AND NOT EXISTS(SELECT 1 FROM recap_source_exclusions x WHERE x.message_id=m.id)
           AND NOT EXISTS(SELECT 1 FROM recap_recovery_sources r WHERE r.message_id=m.id AND r.outcome='deleted') ORDER BY m.id LIMIT 100`,
           )
           .all(
@@ -202,6 +210,7 @@ export function recapRecoveryStore(storage: object) {
         const save =
           db.prepare(`INSERT INTO recap_recovery_sources(message_id,chat_id,generation,outcome,edited_text)
           SELECT id,chat_id,generation,?,? FROM recap_recovery_candidates WHERE id=? AND chat_id=? AND generation=? AND id>? AND timestamp>?
+          AND NOT EXISTS(SELECT 1 FROM recap_source_exclusions x WHERE x.message_id=recap_recovery_candidates.id)
           ON CONFLICT(message_id) DO UPDATE SET outcome=excluded.outcome,edited_text=excluded.edited_text
           WHERE recap_recovery_sources.outcome<>'deleted'`);
         for (const result of results)

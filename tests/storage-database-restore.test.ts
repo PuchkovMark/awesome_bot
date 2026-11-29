@@ -51,10 +51,18 @@ test('снимок до удаления отбрасывает архивные
     db.prepare("UPDATE recap_recovery_sources SET outcome='deleted' WHERE message_id=?").run(
       ids[0],
     );
+    db.prepare('INSERT INTO recap_source_exclusions VALUES(?,?,?)').run(
+      ids[1],
+      scope.chatId,
+      scope.generation,
+    );
     await openCandidate(snapshot, candidate, 'recap-restore', now + 1);
     const staged = openExisting(candidate, false);
     try {
       reconcileRestore(staged, reader, now + 1, 30 * 86400000);
+      expect(
+        staged.prepare('SELECT message_id FROM recap_source_exclusions').pluck().all(),
+      ).toEqual([ids[1]]);
       expect(staged.prepare('SELECT message_id,outcome FROM recap_recovery_sources').all()).toEqual(
         [{ message_id: ids[0], outcome: 'deleted' }],
       );
