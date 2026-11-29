@@ -142,7 +142,21 @@ export async function summarizeMessages(
     rows.push([local.toPlainTime().toString(), message.author, message.text]);
   }
   if (rows.length) await flush();
-  return notes.length > 1 ? compressTexts(notes, host, messages.length) : (notes[0] ?? '');
+  if (notes.length <= 1) return notes[0] ?? '';
+  try {
+    return await compressTexts(notes, host, messages.length);
+  } catch (error) {
+    // Все первичные порции уже обработаны. Дневной итог сможет объединить эти полные заметки.
+    if (
+      error instanceof SummaryFailure &&
+      error.reason === 'output_exhausted' &&
+      !host.signal.aborted
+    ) {
+      const completed = notes.join('\n');
+      if (Buffer.byteLength(JSON.stringify(completed)) <= host.inputLimit) return completed;
+    }
+    throw error;
+  }
 }
 
 export async function compressTexts(

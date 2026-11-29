@@ -241,6 +241,45 @@ async function appendSource(f: Awaited<ReturnType<typeof fixture>>, name: string
   });
 }
 
+test('при обрыве объединения готовые заметки всех порций доходят до участника и повторно выдаются из БД', async () => {
+  const f = await fixture({ startAt: recapAt, summaryIntervalMs: 999999999 });
+  try {
+    await f.storage.chats.update(f.scope, { timezone: 'Europe/Moscow' });
+    await appendSource(f, 'Пятница. ' + 'детали '.repeat(470), 0);
+    await appendSource(f, 'Суббота. ' + 'детали '.repeat(470), 1);
+    const notes = ['Ира предложила пятницу.', 'Встречу перенесли на субботу.'];
+    const merges: number[] = [];
+    let raw = 0;
+    f.complete.mockImplementation(async (request) => {
+      const data = JSON.parse(request.messages[0]!.text!) as { notes?: string[] };
+      if (data.notes) {
+        merges.push(request.maxOutputTokens);
+        return {
+          kind: 'incomplete',
+          text: 'Оборванное объединение.',
+          usage: { input: 40, output: request.maxOutputTokens },
+        };
+      }
+      return { ...answer, text: notes[raw++]! };
+    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const id = f.submit(question);
+      const trace = await f.trace(id);
+      expect(trace.payload.resultKind).toBe('complete');
+      expect(
+        f.sends.some(
+          (row) =>
+            row.reply_message?.conversation_message_id === id && row.text === notes.join('\n'),
+        ),
+      ).toBe(true);
+    }
+    expect(raw).toBe(2);
+    expect(merges).toEqual([512, 2048]);
+  } finally {
+    await f.close();
+  }
+});
+
 async function seedClockHistory(
   f: Awaited<ReturnType<typeof fixture>>,
   history: readonly (readonly [string, number])[] = [

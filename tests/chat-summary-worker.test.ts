@@ -5,6 +5,7 @@ import { scopeFor } from './helpers/connection-scope';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { chatSummaryStore } from '../src/storage/chat-summary-store';
 import { summaryEngine } from '../src/core/chat-summaries/worker';
+import { SummaryFailure, type Compression } from '../src/core/chat-summaries/compress';
 import { localDay } from '../src/core/chat-summaries/calendar';
 test.each([
   [Date.UTC(2026, 2, 29, 12), 23],
@@ -12,6 +13,61 @@ test.each([
 ])('местные полуночи учитывают смену смещения', (at, hours) => {
   const day = localDay(at, 'Europe/Berlin');
   expect(day.to - day.from).toBe(hours! * 3_600_000);
+});
+
+test('отложенный фрагмент оставляет другие части тех же суток доступными для фоновой подготовки', async () => {
+  const storage = await openStorage(':memory:');
+  try {
+    const scope = scopeFor(storage, 'vk:42'),
+      store = chatSummaryStore(storage);
+    const engine = summaryEngine(store, 2),
+      day = localDay(Date.UTC(2026, 10, 26, 12), 'UTC');
+    const ids = [];
+    for (let i = 0; i < 5; i++) {
+      const source = await storage.messages.append(scope, {
+        chatId: scope.chatId,
+        userId: 'vk:1',
+        role: 'user',
+        messageId: String(i + 1),
+        authorName: 'Ира',
+        timestamp: day.from + i,
+        text: i === 0 ? 'Перенесли в среду.' : 'Обсудили расписание.',
+      });
+      ids.push(source.id);
+    }
+    let calls = 0;
+    const compression: Compression = {
+      sessionId: 'test',
+      signal: new AbortController().signal,
+      inputLimit: 3500,
+      outputLimit: 512,
+      async invoke(request) {
+        calls++;
+        if (request.messages[0]!.text!.includes('Перенесли в среду.'))
+          throw new SummaryFailure('output_exhausted');
+        return { kind: 'complete', text: 'Обсудили расписание.', usage: { input: 1, output: 1 } };
+      },
+    };
+    const cutoff = ids.at(-1)!;
+    const maintain = () =>
+      engine.maintain(
+        { scope, cutoff, compression, current: () => true },
+        day.from,
+        day.to,
+        day.timezone,
+      );
+    await maintain();
+    const ready = store.entries(scope, day, 'fragment', cutoff);
+    expect(ready.flatMap((r) => store.sources(scope, r.id)).sort((a, b) => a - b)).toEqual(
+      ids.slice(2),
+    );
+    expect(store.entries(scope, day, 'day', cutoff)).toEqual([]);
+    expect(calls).toBe(3);
+    await maintain();
+    expect(calls).toBe(3);
+  } finally {
+    await storage.close();
+  }
 });
 test('порог 249 и 250, две полные части из 620, остаток, позднее дополнение и сдвиг недели', async () => {
   const db = await openStorage(':memory:');

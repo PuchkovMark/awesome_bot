@@ -1,5 +1,9 @@
 import { expect, test } from 'vitest';
-import { summarizeMessages, type Compression } from '../src/core/chat-summaries/compress';
+import {
+  summarizeMessages,
+  SummaryFailure,
+  type Compression,
+} from '../src/core/chat-summaries/compress';
 import { estimateRequestInput } from '../src/core/context/budget';
 
 type Row = [string, string, string];
@@ -24,6 +28,44 @@ function recorder() {
   };
   return { host, payloads };
 }
+
+test('при исчерпанном выходе на объединении фрагмент сохраняет только законченные заметки всех порций в пределах входа', async () => {
+  const rows = ['2026-11-26', '2026-11-27'].map((date) => ({
+    text: 'Обсудили время.',
+    author: 'Ира',
+    timestamp: Date.parse(date),
+  }));
+  const notes = ['Ира предложила пятницу.', 'Встречу перенесли на субботу.'];
+  let part = 0,
+    merging = 0,
+    firstFailure = false;
+  const host: Compression = {
+    ...recorder().host,
+    async invoke(request) {
+      const payload = JSON.parse(request.messages[0]!.text!) as Payload;
+      if ('notes' in payload) {
+        merging++;
+        throw new SummaryFailure('output_exhausted');
+      }
+      if (firstFailure && part === 1) throw new SummaryFailure('output_exhausted');
+      return { kind: 'complete', text: notes[part++]!, usage: { input: 1, output: 1 } };
+    },
+  };
+  expect(await summarizeMessages(rows, 'UTC', host)).toBe(notes.join('\n'));
+  expect([part, merging]).toEqual([2, 1]);
+  part = 0;
+  firstFailure = true;
+  await expect(summarizeMessages(rows, 'UTC', host)).rejects.toMatchObject({
+    reason: 'output_exhausted',
+  });
+  expect(merging).toBe(1);
+  part = 0;
+  firstFailure = false;
+  notes[0] = 'Длинная заметка. '.repeat(125);
+  await expect(summarizeMessages(rows, 'UTC', host)).rejects.toMatchObject({
+    reason: 'output_exhausted',
+  });
+});
 
 test('длинная реплика после разбиения сохраняет автора, время и весь недоверенный текст', async () => {
   const { host, payloads } = recorder();

@@ -135,6 +135,7 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
     }
     const pending = [...remaining];
     const width = run.beforeRaw ? 2 : 1;
+    let postponed: SummaryFailure | undefined;
     for (let start = 0; start < pending.length; start += fragmentSize * width) {
       const batches = [];
       for (let i = 0; i < width; i++) {
@@ -149,8 +150,19 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
           pieces.push(result.value);
           save?.(result.value);
         }
-      for (const result of completed) if (result.status === 'rejected') throw result.reason;
+      for (const result of completed) {
+        if (result.status === 'fulfilled') continue;
+        const error: unknown = result.reason;
+        if (
+          run.background &&
+          error instanceof SummaryFailure &&
+          (error.reason === 'output_exhausted' || error.reason === 'deferred')
+        )
+          postponed ??= error;
+        else throw error;
+      }
     }
+    if (postponed) throw postponed;
     return pieces.sort((a, b) => a.ids[0]! - b.ids[0]!);
   }
   async function day(run: Work, period: SummaryPeriod, closed: boolean) {
