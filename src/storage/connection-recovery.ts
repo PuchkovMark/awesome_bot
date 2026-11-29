@@ -9,6 +9,10 @@ import { compositeId } from './validation';
 /** Записываем границу до первого принятого сообщения после пропуска. */
 export function restrictPreviousSources(db: Database, scope: RecoveryVersion) {
   const chat = scope.chatId;
+  db.prepare("DELETE FROM recap_recovery_sources WHERE chat_id=? AND outcome<>'deleted'").run(chat);
+  db.prepare(
+    'UPDATE recap_recovery_days SET pass=pass+1,cursor=0,done=0,retry_at=0 WHERE chat_id=?',
+  ).run(chat);
   db.prepare(
     `INSERT INTO connection_source_boundaries
     SELECT @chatId,@generation,@revision,
