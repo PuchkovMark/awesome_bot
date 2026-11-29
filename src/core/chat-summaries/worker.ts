@@ -21,9 +21,12 @@ export interface SummaryPiece {
   entry: SummaryEntry;
   ids: readonly number[];
 }
+type Work = SummaryRun & { readonly background?: true };
+const backgroundRetryMs = 60 * 60_000;
+
 export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
   async function produce(
-    run: SummaryRun,
+    run: Work,
     period: SummaryPeriod,
     level: SummaryLevel,
     ids: readonly number[],
@@ -40,6 +43,7 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
         ids,
         children.map((child) => child.entry.id),
         Date.now(),
+        run.background,
       );
     let claim = acquire();
     if (!claim && run.beforeRaw) {
@@ -58,32 +62,41 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
       }
     }
     if (!claim) throw new SummaryFailure('busy');
+    if (claim.kind === 'deferred') throw new SummaryFailure('deferred');
     if (claim.kind === 'ready') return { entry: claim.entry, ids };
     const current = () =>
       !run.compression.signal.aborted && run.current() && store.hold(scope, claim.id, claim.token);
     try {
-      let texts: readonly string[];
-      if (level === 'fragment') {
-        await run.beforeRaw?.();
-        if (!current()) throw new SummaryFailure('cancelled');
-        const rows = store.messages(scope, ids);
-        if (rows.length !== ids.length) throw new SummaryFailure('cancelled');
-        texts = summarizeMessages(rows, period.timezone);
-      } else texts = children.map((child) => child.entry.text);
-      const summary = await compressTexts(texts, {
+      const compression: Compression = {
         ...run.compression,
         invoke(request) {
           if (!current()) throw new SummaryFailure('cancelled');
           return run.compression.invoke(request, current);
         },
-      });
+      };
+      let summary: string;
+      if (level === 'fragment') {
+        await run.beforeRaw?.();
+        if (!current()) throw new SummaryFailure('cancelled');
+        const rows = store.messages(scope, ids);
+        if (rows.length !== ids.length) throw new SummaryFailure('cancelled');
+        summary = await summarizeMessages(rows, period.timezone, compression);
+      } else {
+        const notes = children.map((child) => child.entry.text).filter(Boolean);
+        summary =
+          notes.length > 1 ? await compressTexts(notes, compression, ids.length) : (notes[0] ?? '');
+      }
       if (!current()) throw new SummaryFailure('cancelled');
       const entry = store.finish(scope, claim.id, claim.token, summary);
       if (!entry) throw new SummaryFailure('cancelled');
       return { entry, ids };
     } catch (error) {
       try {
-        store.release(scope, claim.id, claim.token);
+        const retryAfter =
+          error instanceof SummaryFailure && error.reason === 'output_exhausted'
+            ? Date.now() + backgroundRetryMs
+            : undefined;
+        store.release(scope, claim.id, claim.token, retryAfter);
       } catch {
         /* Старое поколение уже закрыто. */
       }
@@ -104,7 +117,7 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
     return entry ? { entry, ids } : undefined;
   }
   async function fragments(
-    run: SummaryRun,
+    run: Work,
     period: SummaryPeriod,
     ids: readonly number[],
     closeTail: boolean,
@@ -140,7 +153,7 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
     }
     return pieces.sort((a, b) => a.ids[0]! - b.ids[0]!);
   }
-  async function day(run: SummaryRun, period: SummaryPeriod, closed: boolean) {
+  async function day(run: Work, period: SummaryPeriod, closed: boolean) {
     const ids = store.ids(run.scope, period, run.cutoff);
     if (!ids.length) return;
     const cached = ready(run.scope, period, 'day', run.cutoff, ids);
@@ -148,21 +161,33 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
     const parts = await fragments(run, period, ids, closed);
     if (closed) return produce(run, period, 'day', ids, parts);
   }
-  async function maintain(run: SummaryRun, first: number, now: number, timezone: string) {
+  async function maintain(input: SummaryRun, first: number, now: number, timezone: string) {
+    const run: Work = { ...input, background: true };
     const today = localDay(now, timezone);
     const week = { ...today, from: localDay(now, timezone, -7).from, to: today.from };
     const days: SummaryPiece[] = [];
+    let weekComplete = true;
     for (
       let period = localDay(first, timezone);
       period.from <= today.from;
       period = localDay(period.to, timezone)
     ) {
       if (!run.current()) throw new SummaryFailure('cancelled');
-      const entry = await day(run, period, period.to <= today.from);
-      if (entry && period.from >= week.from && period.to <= week.to) days.push(entry);
+      const inWeek = period.from >= week.from && period.to <= week.to;
+      try {
+        const entry = await day(run, period, period.to <= today.from);
+        if (entry && inWeek) days.push(entry);
+      } catch (error) {
+        if (
+          !(error instanceof SummaryFailure) ||
+          (error.reason !== 'output_exhausted' && error.reason !== 'deferred')
+        )
+          throw error;
+        if (inWeek) weekComplete = false;
+      }
       await delay(0, undefined, { signal: run.compression.signal });
     }
-    if (days.length) {
+    if (weekComplete && days.length) {
       const ids = days.flatMap((piece) => piece.ids).sort((a, b) => a - b);
       if (!ready(run.scope, week, 'rolling', run.cutoff, ids))
         await produce(run, week, 'rolling', ids, days);

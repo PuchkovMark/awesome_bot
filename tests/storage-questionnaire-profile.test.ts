@@ -194,6 +194,7 @@ test('обновление переносит только проверяемы�
         DROP TABLE personal_dispute_reports;
         DROP TABLE personal_dispute_cases;
         DROP TABLE chat_metrics_publications;
+        ALTER TABLE chat_summaries DROP COLUMN retry_after;
         DROP TABLE group_reply_assessments;
         ALTER TABLE queue_jobs DROP COLUMN group_reply_assessment;
         ALTER TABLE chat_controls DROP COLUMN initiative_control_revision;
@@ -413,7 +414,8 @@ test('схема 60 сохраняет публичное, личное и не�
       seedLegacyPrivateForm(legacy, direct, 130, { '1': 'Имя из лички' });
       seedLegacyQuestionnaireRestriction(legacy, target, alice, 3, 145);
       seedLegacyQuestionnaireRestriction(legacy, other, alice, 1, 145, 'unknown');
-      legacy.exec(`DROP TABLE group_reply_assessments;
+      legacy.exec(`ALTER TABLE chat_summaries DROP COLUMN retry_after;
+        DROP TABLE group_reply_assessments;
         ALTER TABLE queue_jobs DROP COLUMN group_reply_assessment;
         ALTER TABLE chat_controls DROP COLUMN initiative_control_revision;
         DROP TRIGGER questionnaire_invitation_attempt_removed;

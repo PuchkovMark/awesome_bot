@@ -60,6 +60,7 @@ import { reminderConfirmationRecovery } from './060-reminder-confirmation-recove
 import { questionnairePublicAnswers } from './061-questionnaire-public-answers';
 import { questionnaireInvitationDelivery } from './062-questionnaire-invitation-delivery';
 import { groupReplyGate } from './063-group-reply-gate';
+import { chatSummaryRetry } from './064-chat-summary-retry';
 import { controlCommandOrigin } from './057-control-command-origin';
 import { questionnaireReplacement } from './054-questionnaire-replacement';
 import { pausedResetRequests } from './053-paused-reset-requests';
@@ -131,4 +132,5 @@ export const migrations: readonly Migration[] = [
   questionnairePublicAnswers,
   questionnaireInvitationDelivery,
   groupReplyGate,
+  chatSummaryRetry,
 ];

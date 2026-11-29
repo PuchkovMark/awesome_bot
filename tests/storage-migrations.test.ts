@@ -383,3 +383,40 @@ test('миграция 058 переносит только открытые сп
     files.cleanup();
   }
 });
+
+test('миграция 64 сохраняет готовый текст, источники и захват незавершённой сводки', () => {
+  const db = new Database(':memory:');
+  try {
+    db.pragma('foreign_keys=ON');
+    migrate(db, migrations.slice(0, 63));
+    db.exec(
+      "INSERT INTO chat_connections(chat_id,generation,revision,state) VALUES ('vk:1',1,0,'active')",
+    );
+    db.exec(insert);
+    db.exec(`INSERT INTO chat_summaries(id,chat_id,generation,level,timezone,starts_at,ends_at,fingerprint,last_id,source_count,text,claim,claimed_until) VALUES
+      (1,'vk:1',1,'fragment','UTC',0,100,'a',1,1,'Готовый текст',NULL,0),
+      (2,'vk:1',1,'day','UTC',0,100,'b',1,1,NULL,'owner',500);
+      INSERT INTO chat_summary_sources VALUES (1,1),(2,1);
+      INSERT INTO chat_summary_parts VALUES (2,1);`);
+    migrate(db);
+    expect(
+      db
+        .prepare('SELECT text,claim,claimed_until,retry_after FROM chat_summaries ORDER BY id')
+        .raw()
+        .all(),
+    ).toEqual([
+      ['Готовый текст', null, 0, 0],
+      [null, 'owner', 500, 0],
+    ]);
+    expect(
+      db.prepare('SELECT * FROM chat_summary_sources ORDER BY summary_id').raw().all(),
+    ).toEqual([
+      [1, 1],
+      [2, 1],
+    ]);
+    expect(db.prepare('SELECT * FROM chat_summary_parts').raw().all()).toEqual([[2, 1]]);
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+  } finally {
+    db.close();
+  }
+});

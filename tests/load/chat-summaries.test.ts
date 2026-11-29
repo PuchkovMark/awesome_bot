@@ -7,6 +7,59 @@ import { expect, test } from 'vitest';
 import { fixture, until, chat, answer } from '../helpers/application-response-fixture';
 import { estimateRequestInput } from '../../src/core/context/budget';
 import { tokenBudgetStore } from '../../src/storage/token-budget-store';
+import { denseRecapDate, denseRecapFacts, seedDenseRecapDay } from '../helpers/dense-recap-day';
+
+test('пересказ насыщенного дня из 1430 сообщений восстанавливается после обрыва большого фрагмента', async () => {
+  const modelContextTokens = 9024;
+  const f = await fixture({ modelContextTokens, startAt: denseRecapDate });
+  try {
+    const count = 1430;
+    seedDenseRecapDay(f.db, chat);
+    expect(
+      f.db
+        .prepare(
+          "SELECT count(*) FROM messages WHERE chat_id=? AND platform_message_id LIKE 'dense-%' AND text<>'👍'",
+        )
+        .pluck()
+        .get(chat),
+    ).toBe(1202);
+    let interruptedBatch: string | undefined;
+    let recovered = false;
+    const facts = [denseRecapFacts[0], 'Ира принесёт ключ от зала Б.', denseRecapFacts[2]];
+    f.complete.mockImplementation(async (request) => {
+      const input = estimateRequestInput(request);
+      expect(input + request.maxOutputTokens).toBeLessThanOrEqual(modelContextTokens);
+      const text = request.messages[0]!.text!;
+      if (text === interruptedBatch) {
+        expect(request.maxOutputTokens).toBe(4096);
+        recovered = true;
+      } else if (input > 4000) {
+        expect(request.maxOutputTokens).toBe(2048);
+        if (interruptedBatch === undefined) {
+          interruptedBatch = text;
+          return { kind: 'incomplete', text: 'Обрыв', usage: { input: 1000, output: 2048 } };
+        }
+      }
+      const found = facts.filter((fact) => text.includes(fact));
+      if (text.includes('Ира') && text.includes(denseRecapFacts[1])) found.push(facts[1]!);
+      return { ...answer, text: found.join(' ') || 'Обсудили репетицию.' };
+    });
+    f.submit('[club314|Пенёк] Что обсуждали вчера?');
+    await expect
+      .poll(() => f.sends.map((row) => row.text), { timeout: 15000 })
+      .toEqual(['собираю, минутку', facts.join(' ')]);
+    expect(recovered).toBe(true);
+    expect(
+      f.db
+        .prepare("SELECT source_count FROM chat_summaries WHERE level='day' AND text=?")
+        .pluck()
+        .get(facts.join(' ')),
+    ).toBe(count);
+  } finally {
+    await f.close();
+  }
+});
+
 test('пересказ 10 000 сообщений сохраняет факты из начала, середины и конца, затем использует кеш', async () => {
   const f = await fixture();
   try {

@@ -97,3 +97,54 @@ test.each(['срок', 'очистка'])(
     }
   },
 );
+
+test('отсрочка переживает перезапуск и действует только для фонового захвата той же редакции', async () => {
+  const files = storageFixture();
+  let db = await openStorage(files.path);
+  const period = { from: 0, to: 100, timezone: 'UTC' };
+  try {
+    let scope = scopeFor(db, 'vk:10');
+    const ids: number[] = [];
+    for (const text of ['Решение', 'Дополнение'])
+      ids.push(
+        (
+          await db.messages.append(scope, {
+            chatId: scope.chatId,
+            role: 'user',
+            userId: 'vk:5',
+            messageId: text,
+            authorName: 'Ира',
+            text,
+            timestamp: 10,
+          })
+        ).id,
+      );
+    let store = chatSummaryStore(db);
+    const claim = (time: number, background: boolean, sources = ids.slice(0, 1)) =>
+      store.claim(scope, period, 'fragment', sources, [], time, background);
+    const first = claim(100, true);
+    if (first?.kind !== 'owned') throw Error('Ожидался захват');
+    store.release(scope, first.id, first.token, 5000);
+    await db.close();
+    db = await openStorage(files.path);
+    store = chatSummaryStore(db);
+    scope = scopeFor(db, 'vk:10');
+    expect(claim(4999, true)?.kind).toBe('deferred');
+    expect(claim(4999, true, ids)?.kind).toBe('owned');
+    const direct = claim(4999, false);
+    if (direct?.kind !== 'owned') throw Error('Ожидался прямой захват');
+    expect(claim(5000, true)).toBeNull();
+    store.release(scope, first.id, first.token, 9000);
+    store.release(scope, direct.id, direct.token);
+    expect(claim(4999, true)?.kind).toBe('deferred');
+    const again = claim(5000, true);
+    if (again?.kind !== 'owned') throw Error('Ожидался фоновый захват после отсрочки');
+    expect(store.finish(scope, again.id, direct.token, 'Старый результат')).toBeNull();
+    store.finish(scope, again.id, again.token, 'Итог');
+    store.release(scope, first.id, first.token, 9000);
+    expect(claim(5001, true)).toMatchObject({ kind: 'ready', entry: { text: 'Итог' } });
+  } finally {
+    await db.close();
+    files.cleanup();
+  }
+});

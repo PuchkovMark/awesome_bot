@@ -1,4 +1,5 @@
 import { evaluateChatSummary, summaryFactChecks } from './chat-summaries';
+import { summaryPromptRevision } from '../core/chat-summaries/compress';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chatSummaryCase } from './scenarios';
 import { deniedGrantClient, seedPassport } from './passport';
@@ -544,14 +545,11 @@ export async function runLocalChatSummary(): Promise<EvaluationResult> {
   const result = await evaluateChatSummary(
     {
       async complete(request) {
-        const { parts } = JSON.parse(request.messages[0]!.text!) as { parts: string[] };
-        const text = parts
-          .map((part) => {
-            if (!part.startsWith('{')) return part;
-            const row = JSON.parse(part) as { author: string; text: string };
-            return row.author + ' — ' + row.text;
-          })
-          .join(' ');
+        const data = JSON.parse(request.messages[0]!.text!) as
+          { rows: [string, string, string][] } | { notes: string[] };
+        const text = (
+          'rows' in data ? data.rows.map(([, author, body]) => author + ' — ' + body) : data.notes
+        ).join(' ');
         return { kind: 'complete', text, usage: { input: null, output: null } };
       },
     },
@@ -562,7 +560,12 @@ export async function runLocalChatSummary(): Promise<EvaluationResult> {
     scenarioId: chatSummaryCase.id,
     scenarioRevision: chatSummaryCase.revision,
     model,
-    prompt: { area: 'global', kind: 'system_prompt', key: 'chat-summary', version: 1 },
+    prompt: {
+      area: 'global',
+      kind: 'system_prompt',
+      key: 'chat-summary',
+      version: summaryPromptRevision,
+    },
     outcome,
     reason: null,
     criteria: summaryFactChecks(result.text).map(({ id, matches }) => ({

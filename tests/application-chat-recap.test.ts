@@ -27,6 +27,79 @@ async function seedYesterday(f: Awaited<ReturnType<typeof fixture>>) {
     });
 }
 
+test.each(['empty', 'incomplete'] as const)(
+  'пересказ после %s на пределе выхода повторяет тот же фрагмент и учитывает обе попытки',
+  async (kind) => {
+    const f = await fixture({ startAt: recapAt });
+    try {
+      await seedYesterday(f);
+      f.complete.mockImplementationOnce(async (request) => {
+        const usage = { input: 100, output: request.maxOutputTokens };
+        return kind === 'incomplete'
+          ? { kind, text: 'Оборванный пересказ', usage }
+          : { kind, usage };
+      });
+      f.complete.mockResolvedValue({ ...answer, text: 'Встречаемся в зале Б.' });
+      const id = f.submit(question);
+      const trace = await f.trace(id);
+      expect(trace.payload.resultKind).toBe('complete');
+      expect(trace.payload.summary).toMatchObject({ steps: 1, attempts: 2, attemptsPerStep: [2] });
+      expect(
+        f.db
+          .prepare(
+            "SELECT steps,attempts FROM chat_metrics_buckets WHERE series='main' AND grain='day'",
+          )
+          .raw()
+          .get(),
+      ).toEqual([1, 2]);
+      const [first, retry] = f.complete.mock.calls.map(([request]) => request);
+      expect(first!.maxOutputTokens).toBe(512);
+      expect(retry!.maxOutputTokens).toBeGreaterThan(first!.maxOutputTokens);
+      expect(retry!.messages).toEqual(first!.messages);
+      expect(f.requests()).toBe(1);
+      expect(
+        f.db
+          .prepare(
+            "SELECT output_reserve,output_tokens FROM token_budget_attempts WHERE purpose='direct' ORDER BY rowid",
+          )
+          .raw()
+          .all(),
+      ).toEqual([
+        [first!.maxOutputTokens, first!.maxOutputTokens],
+        [retry!.maxOutputTokens, 1],
+      ]);
+      expect(f.sends.map((row) => row.text)).toEqual(['собираю, минутку', 'Встречаемся в зале Б.']);
+      expect(f.db.prepare("SELECT text FROM chat_summaries WHERE level='day'").pluck().get()).toBe(
+        'Встречаемся в зале Б.',
+      );
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test.each([false, true])(
+  'пустой ответ модели завершает пересказ с ограниченным числом попыток, выход исчерпан %s',
+  async (exhausted) => {
+    const f = await fixture({ startAt: recapAt });
+    try {
+      await seedYesterday(f);
+      f.complete.mockImplementation(async (request) => ({
+        kind: 'empty',
+        usage: { input: 100, output: exhausted ? request.maxOutputTokens : 0 },
+      }));
+      const trace = await f.trace(f.submit(question));
+      expect(trace.payload.resultKind).toBe('error');
+      expect(f.complete.mock.calls.map(([request]) => request.maxOutputTokens)).toEqual(
+        exhausted ? [512, 2048] : [512],
+      );
+      expect(f.db.prepare('SELECT count(text) FROM chat_summaries').pluck().get()).toBe(0);
+    } finally {
+      await f.close();
+    }
+  },
+);
+
 test('сначала служебный reply, затем сводка Haiku; повторный вопрос использует готовый день', async () => {
   const f = await fixture({ startAt: recapAt, summaryIntervalMs: 999999999 });
   try {
@@ -50,7 +123,7 @@ test('сначала служебный reply, затем сводка Haiku; п
       ).toBe(true),
     );
     const count = f.complete.mock.calls.length;
-    expect(count).toBe(2);
+    expect(count).toBe(1);
     expect(
       f.db.prepare("SELECT purpose FROM messages WHERE text='собираю, минутку'").pluck().get(),
     ).toBe('service_notice');
@@ -739,5 +812,64 @@ test('месяц уточняется после перезапуска, неи�
     expect(prompts()).toBe(0);
   } finally {
     await app.close();
+  }
+});
+
+test.each(['удаление', 'бюджет'] as const)(
+  'между обрывом и повтором снова проверяется %s',
+  async (reason) => {
+    const f = await fixture();
+    try {
+      const source = await appendSource(f, 'Личное обещание', 0);
+      if (reason === 'бюджет')
+        tokenBudgetStore(f.storage).update(f.scope, true, { total: 2000 }, f.start);
+      f.complete.mockImplementation(async (request) => {
+        if (reason === 'удаление') f.db.prepare('DELETE FROM messages WHERE id=?').run(source.id);
+        return {
+          kind: 'incomplete',
+          text: 'Оборванный текст',
+          usage: { input: 200, output: request.maxOutputTokens },
+        };
+      });
+      const id = f.submit(question);
+      if (reason === 'удаление') await f.interrupted(id);
+      else expect((await f.trace(id)).payload.resultKind).toBe('token_budget_exhausted');
+      expect(f.complete).toHaveBeenCalledOnce();
+      expect(f.requests()).toBe(1);
+      expect(
+        f.db
+          .prepare("SELECT count(*) FROM token_budget_attempts WHERE purpose='direct'")
+          .pluck()
+          .get(),
+      ).toBe(1);
+      expect(f.db.prepare('SELECT count(text) FROM chat_summaries').pluck().get()).toBe(0);
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test('прямой запрос дожидается готового фрагмента, уже захваченного фоном', async () => {
+  const f = await fixture({ summaryIntervalMs: 40, summaryFragmentSize: 1 });
+  const gate = Promise.withResolvers<void>();
+  try {
+    f.complete.mockImplementation(async () => {
+      await gate.promise;
+      return { ...answer, text: 'Ира принесёт ключ.' };
+    });
+    await appendSource(f, 'Обещание Иры', 0);
+    await until(() => expect(f.complete).toHaveBeenCalledOnce());
+    const id = f.submit(question);
+    await until(() => expect(f.sends.map((row) => row.text)).toEqual(['собираю, минутку']));
+    gate.resolve();
+    expect((await f.trace(id)).payload.resultKind).toBe('complete');
+    expect(f.sends.map((row) => row.text)).toEqual(['собираю, минутку', 'Ира принесёт ключ.']);
+    expect(f.complete).toHaveBeenCalledOnce();
+    expect(
+      f.db.prepare("SELECT count(text) FROM chat_summaries WHERE level='day'").pluck().get(),
+    ).toBe(1);
+  } finally {
+    gate.resolve();
+    await f.close();
   }
 });

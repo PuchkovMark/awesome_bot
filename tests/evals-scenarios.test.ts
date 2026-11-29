@@ -195,4 +195,15 @@ test('оценка пересказа различает автора обеща
       'Зал Б. Ключ принесёт Лев. Ира выбрала дату. Встреча перенесена с 28 на 27 ноября.',
     ).map((c) => c.matches),
   ).toEqual([true, false, false]);
+  expect(
+    summaryFactChecks('Рассматривают зал Б, но окончательного решения пока нет.').at(0)?.matches,
+  ).toBe(false);
+  expect(summaryFactChecks('Ира принесёт ключ от зала Б.').at(0)?.matches).toBe(false);
+  expect(summaryFactChecks('Встречу перенесли на 28.11.2026.').at(-1)?.matches).toBe(true);
+  expect(summaryFactChecks('28.11.2026, 12:00. Выбран зал Б.').at(-1)?.matches).toBe(false);
+  expect(
+    summaryFactChecks(
+      'Дата встречи противоречива: участник перенёс встречу с 27 на 28 ноября, дату стоит сверить.',
+    ).find((c) => c.id === 'corrected-date')?.matches,
+  ).toBe(false);
 });

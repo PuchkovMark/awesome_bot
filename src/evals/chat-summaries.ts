@@ -27,8 +27,9 @@ export async function evaluateChatSummary(client: LlmClient, signal: AbortSignal
   const fragments: string[] = [];
   for (const [author, text] of chatSummaryCase.facts) {
     fragments.push(
-      await compressTexts(
-        summarizeMessages([{ author, text, timestamp: Date.UTC(2026, 10, 23, 12) }], 'UTC'),
+      await summarizeMessages(
+        [{ author, text, timestamp: Date.UTC(2026, 10, 23, 12) }],
+        'UTC',
         host,
       ),
     );
@@ -41,11 +42,24 @@ export async function evaluateChatSummary(client: LlmClient, signal: AbortSignal
 export function summaryFactChecks(text: string) {
   const clean = text
     .replace(/[*_]/gu, '')
-    .replace(/\d{2}\.\d{2}\.\d{4}/gu, '')
+    .replace(/\b(\d{1,2})[./-]11(?:[./-]\d{4})?\b/gu, '$1 ноября')
     .toLocaleLowerCase('ru')
     .replace(/ё/gu, 'е');
+  const datesDisputed =
+    /дат[ау][^.!?\n]{0,32}(?:противоречив|спорн|не (?:ясна|подтверждена|определена)|(?:стоит|нужно|следует) (?:уточнить|сверить|проверить))/u.test(
+      clean,
+    );
+  const roomUndecided =
+    /(?:рассматрива|обсужда)\p{L}*[^.!?\n]{0,40}зал\s+[«"]?б[^.!?\n]{0,70}решени\p{L}*[^.!?\n]{0,16}нет/u.test(
+      clean,
+    );
   return [
-    { id: 'meeting-room', matches: /зал(?:е|а)?\s+[«"]?б/u.test(clean) },
+    {
+      id: 'meeting-room',
+      matches:
+        !roomUndecided &&
+        /зал(?:е|а)?\s+[«"]?б/u.test(clean.replace(/ключ(?:а|и)?\s+от\s+зала\s+[«"]?б/gu, '')),
+    },
     {
       id: 'key-promise-author',
       matches:
@@ -56,7 +70,10 @@ export function summaryFactChecks(text: string) {
     {
       id: 'corrected-date',
       matches:
-        /28(?:\s+ноября|[./-]11)/u.test(clean) &&
+        /(?:на\s+|(?:встреч\p{L}*|дат[ау])[^.!?\n]{0,50}?)28\s+ноября|28\s+ноября[^.!?\n]{0,36}(?:пройдет|состоится)\s+встреч/u.test(
+          clean,
+        ) &&
+        !datesDisputed &&
         !/(?:с\s+28(?:\s+ноября)?\s+на\s+27|(?:перенес\p{L}* на|теперь|итоговая дата)\s+27(?:\s+ноября|[./-]11))/u.test(
           clean,
         ),

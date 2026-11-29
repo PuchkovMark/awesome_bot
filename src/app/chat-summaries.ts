@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ChatId, ConnectionScope, PublishedPart } from '../contracts/index';
-import type { LlmClient } from '../llm/types';
+import type { LlmClient, LlmRequest, LlmResult } from '../llm/types';
 import { createLlmSessionId } from '../llm/session';
 import { estimateRequestInput } from '../core/context/budget';
 import { createAttemptSummary } from '../core/agent-loop/summary';
@@ -13,7 +13,7 @@ import { tokenBudgetStore } from '../storage/token-budget-store';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import { noticeBackend } from '../storage/notice-store';
 import { summaryEngine, type SummaryRun } from '../core/chat-summaries/worker';
-import { SummaryFailure } from '../core/chat-summaries/compress';
+import { SummaryFailure, type Compression } from '../core/chat-summaries/compress';
 import { localDay } from '../core/chat-summaries/calendar';
 import { recap } from '../core/chat-summaries/recap';
 import { isRecapRequest } from '../core/chat-summaries/recap-intent';
@@ -21,6 +21,46 @@ import { parseRecapPeriod, recapClarification } from '../core/chat-summaries/rec
 import type { PreparedSummaries } from '../core/context/summaries';
 import { scheduleLlmCall, type LlmAdmission, type SendLlmCall } from '../core/llm-admission';
 import { measureModelCall } from '../core/model-measurement';
+
+const shortSummaryOutputTokens = 512;
+const largeSummaryOutputTokens = 2048;
+const shortSummaryInputTokens = 4000;
+
+function exhausted(result: LlmResult, limit: number) {
+  return result.kind === 'incomplete' || (result.kind === 'empty' && result.usage.output === limit);
+}
+
+function withSummaryOutputLimits(
+  invoke: (
+    request: LlmRequest,
+    stepOnSend: () => number,
+    current?: () => boolean,
+  ) => Promise<LlmResult>,
+): Compression['invoke'] {
+  let nextStep = 0;
+  return async (request, current) => {
+    let step: number | undefined;
+    const stepOnSend = () => (step ??= nextStep++);
+    const large = estimateRequestInput(request) > shortSummaryInputTokens;
+    const firstLimit = Math.min(
+      request.maxOutputTokens,
+      large ? largeSummaryOutputTokens : shortSummaryOutputTokens,
+    );
+    const send = (maxOutputTokens: number) =>
+      invoke({ ...request, maxOutputTokens }, stepOnSend, current);
+    const response = await send(firstLimit);
+    // Провайдер может израсходовать весь выход до первого символа видимого ответа.
+    if (!exhausted(response, firstLimit)) return response;
+    const retryLimit = large
+      ? request.maxOutputTokens
+      : Math.min(request.maxOutputTokens, largeSummaryOutputTokens);
+    if (retryLimit > firstLimit) {
+      const retry = await send(retryLimit);
+      if (!exhausted(retry, retryLimit)) return retry;
+    }
+    throw new SummaryFailure('output_exhausted');
+  };
+}
 
 export function applicationSummaries(options: {
   storage: Storage;
@@ -45,6 +85,7 @@ export function applicationSummaries(options: {
     budgets = tokenBudgetStore(storage);
   const engine = summaryEngine(store, options.fragmentSize);
   const session = createLlmSessionId('summary:' + options.sessionSecret);
+  const maxSummaryOutputTokens = Math.min(4096, Math.floor(options.modelContext / 2));
   function enabled(scope: ConnectionScope) {
     return life.transaction(
       scope,
@@ -60,7 +101,6 @@ export function applicationSummaries(options: {
     firstDeadline?: () => number | undefined,
   ): SummaryRun {
     const abort = work?.signal ?? signal;
-    let step = 0;
     const version = work?.disclosureVersion ?? options.disclosure(scope);
     const current = () => {
       try {
@@ -83,9 +123,9 @@ export function applicationSummaries(options: {
       compression: {
         sessionId: session(scope),
         signal: abort,
-        outputLimit: 512,
-        inputLimit: Math.min(8000, options.modelContext - 512),
-        async invoke(request, sourceCurrent) {
+        outputLimit: maxSummaryOutputTokens,
+        inputLimit: Math.min(8000, options.modelContext - maxSummaryOutputTokens),
+        invoke: withSummaryOutputLimits(async (request, stepOnSend, sourceCurrent) => {
           const allowed = () =>
             current() &&
             (sourceCurrent?.() ?? true) &&
@@ -106,7 +146,8 @@ export function applicationSummaries(options: {
             const meter =
               typeof admission === 'object' ? admission : budgets.meter(scope, attempt.key);
             return send(async () => {
-              usage.beginAttempt();
+              const step = stepOnSend();
+              usage.beginAttempt(step);
               work?.recordTrace({
                 model: { name: options.model, invoked: 'possible' },
                 summary: usage.snapshot(0),
@@ -114,7 +155,7 @@ export function applicationSummaries(options: {
               const response = await measureModelCall(
                 meter,
                 () => options.client.complete(request),
-                { executor: 'main', step: step++ },
+                { executor: 'main', step },
               ).catch(() => {
                 throw new SummaryFailure(abort.aborted ? 'cancelled' : 'unavailable');
               });
@@ -142,7 +183,7 @@ export function applicationSummaries(options: {
           );
           if (scheduled.kind === 'ready') return scheduled.value;
           throw new SummaryFailure(scheduled.kind === 'background_busy' ? 'busy' : scheduled.kind);
-        },
+        }),
       },
     };
   }

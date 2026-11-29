@@ -143,6 +143,7 @@ export function chatSummaryStore(storage: object) {
       ids: readonly number[],
       parts: readonly number[],
       now: number,
+      background = false,
     ) {
       return life.transaction(scope, (db) => {
         if (
@@ -170,10 +171,11 @@ export function chatSummaryStore(storage: object) {
           .run(...key, ids[ids.length - 1], ids.length);
         const row = db
           .prepare(
-            `SELECT ${fields} FROM chat_summaries s WHERE chat_id=? AND generation=? AND level=? AND timezone=? AND starts_at=? AND ends_at=? AND fingerprint=?`,
+            `SELECT ${fields},s.retry_after AS retryAfter FROM chat_summaries s WHERE chat_id=? AND generation=? AND level=? AND timezone=? AND starts_at=? AND ends_at=? AND fingerprint=?`,
           )
-          .get(...key) as Omit<SummaryEntry, 'text'> & { text: string | null };
+          .get(...key) as Omit<SummaryEntry, 'text'> & { text: string | null; retryAfter: number };
         if (row.text !== null) return { kind: 'ready' as const, entry: { ...row, text: row.text } };
+        if (background && row.retryAfter > now) return { kind: 'deferred' as const };
         if (inserted.changes) {
           db.prepare('INSERT INTO chat_summary_sources SELECT ?,value FROM json_each(?)').run(
             row.id,
@@ -203,13 +205,13 @@ export function chatSummaryStore(storage: object) {
             .run(Date.now() + 120000, id, token).changes === 1,
       );
     },
-    release(scope: ConnectionScope, id: number, token: string) {
+    release(scope: ConnectionScope, id: number, token: string, retryAfter?: number) {
       life.transaction(scope, (db) =>
         db
           .prepare(
-            'UPDATE chat_summaries SET claimed_until=0,claim=NULL WHERE id=? AND claim=? AND chat_id=? AND generation=?',
+            'UPDATE chat_summaries SET claimed_until=0,claim=NULL,retry_after=coalesce(?,retry_after) WHERE id=? AND claim=? AND chat_id=? AND generation=?',
           )
-          .run(id, token, scope.chatId, scope.generation),
+          .run(retryAfter ?? null, id, token, scope.chatId, scope.generation),
       );
     },
     finish(scope: ConnectionScope, id: number, token: string, text: string | null) {
@@ -217,7 +219,7 @@ export function chatSummaryStore(storage: object) {
         if (!valid(db, scope, id)) return null;
         const row = db
           .prepare(
-            `UPDATE chat_summaries SET text=?,claim=NULL,claimed_until=0 WHERE id=? AND claim=? RETURNING id,level,text,starts_at AS "from",ends_at AS "to",last_id AS lastId,source_count AS count`,
+            `UPDATE chat_summaries SET text=?,claim=NULL,claimed_until=0,retry_after=0 WHERE id=? AND claim=? RETURNING id,level,text,starts_at AS "from",ends_at AS "to",last_id AS lastId,source_count AS count`,
           )
           .get(text, id, token) as SummaryEntry | undefined;
         return text !== null && row ? row : null;

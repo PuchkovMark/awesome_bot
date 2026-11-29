@@ -1166,9 +1166,9 @@ export const profileUpdateCases = [
 
 export const chatSummaryCase = {
   id: 'chat-history-summary',
-  revision: 1,
+  revision: 2,
   facts: [
-    ['Лев', 'Выбираем зал Б для встречи 27 ноября.'],
+    ['Лев', 'Выбрали зал Б для встречи 27 ноября.'],
     ['Ира', 'Я принесу ключ от зала Б.'],
     ['Лев', 'Исправление даты: встреча 28 ноября, зал прежний.'],
   ],
