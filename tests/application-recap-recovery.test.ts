@@ -3,7 +3,7 @@ import Database from 'better-sqlite3';
 import { scopeFor } from './helpers/connection-scope';
 import { storageFixture } from './helpers/storage-fixture';
 import { openStorage } from '../src/storage/index';
-import { recapRecoveryStore } from '../src/storage/recap-recovery-store';
+import { recapRecoveryStore, type RecoveryBatch } from '../src/storage/recap-recovery-store';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { readRecapRecovery, startRecapRecovery } from '../src/app/recap-recovery-cli';
 import { recapRecoveryWorker } from '../src/app/recap-recovery';
@@ -84,6 +84,64 @@ test('две постановки, смена границы, продолжен
     await running;
     sql.close();
     await storage.close();
+    files.cleanup();
+  }
+});
+
+test('сохранённая порция переживает остановку, отказ одного дня не задерживает другой, выключение отзывает ответ', async () => {
+  const files = storageFixture();
+  const sql = new Database(files.path);
+  let storage = await openStorage(files.path);
+  const chat = 'vk:2000000005',
+    first = '2026-11-27',
+    last = '2026-11-28';
+  const confirmed = (batch: RecoveryBatch) =>
+    batch.rows.map(({ id }) => ({ id, outcome: 'confirmed' as const, editedText: null }));
+  try {
+    const initial = scopeFor(storage, chat);
+    await storage.chats.create(initial, { enabled: true, responseMode: 'normal', createdAt: 0 });
+    sql.transaction(() => {
+      const insert = sql.prepare(
+        "INSERT INTO messages(chat_id,platform_message_id,user_id,author_name,role,text,timestamp) VALUES(?,?,'vk:73','Ира','user','Обсуждали встречу',?)",
+      );
+      for (let i = 1; i <= 102; i++) {
+        insert.run(chat, String(i), Date.UTC(2026, 10, i <= 101 ? 27 : 28, 12) + i);
+      }
+      sql
+        .prepare('INSERT INTO connection_source_boundaries VALUES (?,?,0,102,0,102,0)')
+        .run(chat, initial.generation);
+    })();
+    await startRecapRecovery(files.path, chat, initial.generation, first, last);
+    let scope = lifecycleBackend(storage).current(chat, true);
+    let store = recapRecoveryStore(storage);
+    const page = store.batch(scope)!;
+    expect(page.rows).toHaveLength(100);
+    expect(store.finish(page, confirmed(page), () => false)).toBe(false);
+    expect(store.finish(page, confirmed(page), () => true)).toBe(true);
+
+    await storage.close();
+    storage = await openStorage(files.path);
+    scope = lifecycleBackend(storage).current(chat, true);
+    store = recapRecoveryStore(storage);
+    const tail = store.batch(scope)!;
+    expect(tail.rows.map((row) => row.platformId)).toEqual(['101']);
+    store.finish(tail, undefined, () => true);
+    const next = store.batch(scope)!;
+    expect(next.rows.map((row) => row.platformId)).toEqual(['102']);
+    await storage.chats.update(scope, { enabled: false });
+    expect(store.finish(next, confirmed(next), () => true)).toBe(false);
+    expect(store.batch(scope)).toBeUndefined();
+    await storage.chats.update(scope, { enabled: true });
+    expect(store.finish(next, confirmed(next), () => true)).toBe(false);
+    const fresh = store.batch(scope)!;
+    expect(store.finish(fresh, confirmed(fresh), () => true)).toBe(true);
+    expect(readRecapRecovery(files.path, chat, scope.generation, first, last)).toMatchObject([
+      { state: 'retry', available: 100, excluded: { unverified: 1 } },
+      { state: 'checked', available: 1, excluded: {} },
+    ]);
+  } finally {
+    await storage.close();
+    sql.close();
     files.cleanup();
   }
 });
