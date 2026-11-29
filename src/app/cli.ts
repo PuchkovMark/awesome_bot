@@ -11,7 +11,7 @@ import type { ConfigOptions } from '../config/index';
 import { createLogger, reportConfigError } from '../logger/index';
 import type { ApplicationFailure } from '../logger/types';
 import { runApplication } from './service';
-import { readRecapRecovery } from './recap-recovery-cli';
+import { readRecapRecovery, startRecapRecovery } from './recap-recovery-cli';
 import { runBackup } from './database-backup';
 import {
   applicationChatId,
@@ -47,7 +47,7 @@ export async function runCli(args: readonly string[], options: CliOptions = {}):
       const generation = Number(version);
       if (
         args.length !== 6 ||
-        action !== 'status' ||
+        (action !== 'status' && action !== 'start') ||
         !target ||
         !Number.isSafeInteger(generation) ||
         generation < 1 ||
@@ -57,7 +57,8 @@ export async function runCli(args: readonly string[], options: CliOptions = {}):
       )
         return fail('invalid_arguments');
       try {
-        const result = readRecapRecovery(
+        const operation = action === 'start' ? startRecapRecovery : readRecapRecovery;
+        const result = await operation(
           loadResolutionConfig(options.config).databasePath,
           target,
           generation,

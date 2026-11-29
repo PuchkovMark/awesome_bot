@@ -33,6 +33,7 @@ import { addressPreferenceStore } from '../storage/address-preference-store';
 import type { AddressPreferenceReference } from '../contracts/index';
 import { createAddressPreferenceHandlers } from './address-preferences';
 import { createPersonalCommands, groupPersonalCommand } from './personal-data';
+import { recapRecoveryWorker } from './recap-recovery';
 import { personalDataStore } from '../storage/personal-data-store';
 import { departedProfileBatch } from '../storage/participant-departures';
 import { createVkChannel } from '../channels/index';
@@ -120,6 +121,7 @@ export async function runApplication(
   let membershipWork: Promise<void> | undefined;
   let greetingWork: Promise<void> | undefined;
   let reminderWork: Promise<void> | undefined;
+  let recapRecoveryWork: Promise<void> | undefined;
   let summaryWork: Promise<void> | undefined;
   let profileUpdateWork: Promise<void> | undefined;
   let groupReplyWork: Promise<void> | undefined;
@@ -255,6 +257,7 @@ export async function runApplication(
               (!message.attachments.length && !!message.text.trim())
             );
           },
+          onRecapChange: (chat, id, deleted) => recapRecovery.change(chat, id, deleted),
           onDiagnostic(reason) {
             logger.event({ event: 'vk_connection', reason }, 'info');
           },
@@ -268,12 +271,19 @@ export async function runApplication(
             administrationWork = checkAdministration().catch(() => stop('vk_failed'));
             greetingWork = deliverGreetings().catch(() => stop('storage_failed'));
             reminderWork = deliverReminders().catch(() => stop('storage_failed'));
+            recapRecoveryWork = recapRecovery.run().catch(() => stop('storage_failed'));
             summaryWork = summaries.run().catch(() => stop('storage_failed'));
             profileUpdateWork = profileUpdates.run().catch(() => stop('storage_failed'));
             groupReplyWork = groupReplyGate.run().catch(() => stop('storage_failed'));
           },
         },
         dependencies.vk,
+      );
+      const recapRecovery = recapRecoveryWorker(
+        storage,
+        channel.verifyRecapMessages,
+        () => queue?.isRunning() === true,
+        signal,
       );
       canWritePrivate = (chatId) =>
         channel.reminderDelivery(chatId).canWrite({ signal: input.signal });
@@ -973,6 +983,7 @@ export async function runApplication(
       profileUpdateWork,
       groupReplyWork,
       summaryWork,
+      recapRecoveryWork,
       ...typing,
     ]);
     input.abort();
