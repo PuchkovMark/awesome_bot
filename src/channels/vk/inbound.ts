@@ -15,6 +15,7 @@ import { createVkSdkApi } from './api';
 import type { VkInboundApi } from './api';
 import type { ReceivedInput } from '../../core/chat-queue/types';
 import { waitForVkRead } from './rate-limit';
+import { vkRecapChange } from './recap-recovery';
 import { createVkLongPoll } from './long-poll';
 import type { VkPollGap, VkPollTransport } from './long-poll';
 import {
@@ -80,6 +81,7 @@ export interface VkInboundOptions {
     current: () => boolean,
     message: VkIncoming,
   ) => Promise<boolean>;
+  readonly onRecapChange?: (chat: ChatId, messageId: string, deleted: boolean) => void;
   readonly onReady?: () => void;
   readonly onDiagnostic?: (
     reason:
@@ -314,6 +316,11 @@ export function createVkInbound(
       }
       for (const update of updates) {
         if (!observing || signal.aborted) break;
+        const change = options.onRecapChange && vkRecapChange(update, groupId);
+        if (change) {
+          options.onRecapChange?.(change.chat, change.platformId, change.deleted);
+          continue;
+        }
         const parsed = parseVkIncoming(update, groupId);
         if (parsed.kind === 'membership') {
           const { chatId, event } = parsed;

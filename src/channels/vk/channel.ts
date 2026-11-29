@@ -15,6 +15,7 @@ import type { PublicationGuard, PublicationPort } from '../../core/index';
 import type { Storage } from '../../storage/index';
 import { createVkSdkApi, readVkHumanMembership } from './api';
 import type { VkApi } from './api';
+import { vkRecapVerifier } from './recap-recovery';
 import { createVkInbound } from './inbound';
 import type { VkInboundOptions } from './inbound';
 import type { VkPollTransport } from './long-poll';
@@ -251,6 +252,7 @@ export function createVkChannel(
 
   return Object.freeze({
     ...adapter,
+    verifyRecapMessages: vkRecapVerifier(api, options.groupId, signal, verifyDelivery),
     administrationEvidence,
     retryGroups: inbound.retryGroups,
     administrationDelivery: options.owner
