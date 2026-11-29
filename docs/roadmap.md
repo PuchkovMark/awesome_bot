@@ -31,6 +31,7 @@
 | 031 | Стиль и читаемость TypeScript | выполнено | [Задача](tasks/completed/031-typescript-code-style.md), [план фичи](plans/completed/031-typescript-code-style.md), [план реализации и приёмка](impl-plans/completed/031-typescript-code-style.md) |
 | 032 | Ускорить сборку истории для ответа бота | выполнено | [Задача](tasks/completed/032-context-preparation-latency.md), [план фичи](plans/completed/032-context-preparation-latency.md), [план реализации и замеры](impl-plans/completed/032-context-preparation-latency.md#итог-проверки) |
 | 059 | Claude Haiku 5.5 для субагентов F5.10 | выполнено | [Задача](tasks/completed/059-subagent-model.md), [план фичи](plans/completed/059-subagent-model.md), [реализация и приёмка](impl-plans/completed/059-subagent-model.md#результаты-приёмки) |
+| 102 | Быстрый и экономный пересказ переписки | в реализации | [Задача](tasks/102-efficient-chat-recaps.md) · [План фичи](plans/102-efficient-chat-recaps.md) · [План реализации](impl-plans/102-efficient-chat-recaps.md) |
 
 ## Находки сквозного аудита VK
 
