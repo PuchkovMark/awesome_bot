@@ -111,6 +111,7 @@ export function createPublicationService(options: {
     outcome: unknown,
     details: {
       readonly recapReply?: QueueCompletion['recapReply'];
+      readonly recapSources?: QueueCompletion['recapSources'];
       readonly subjectIds?: readonly import('../../contracts/index').UserId[];
       readonly withoutJob?: boolean;
       readonly queueFull?: true;
@@ -131,6 +132,7 @@ export function createPublicationService(options: {
       participantCards,
       passportCurrent,
       toolResultsCurrent,
+      recapSources,
     } = details;
     const jobId = work.jobId;
     if (!withoutJob && (jobId === undefined || active.has(jobId))) return 'silence';
@@ -223,6 +225,7 @@ export function createPublicationService(options: {
           return (
             (participantCards?.current() ?? true) &&
             (toolResultsCurrent?.() ?? true) &&
+            (recapSources?.current() ?? true) &&
             (passportCurrent?.() ?? true)
           );
         } catch {
@@ -414,6 +417,7 @@ export function createPublicationService(options: {
                     work.messageId,
                     ...ids,
                     ...(decision.kind === 'answer' ? (details.toolSourceIds ?? []) : []),
+                    ...(decision.kind === 'answer' ? (recapSources?.sourceIds ?? []) : []),
                     ...(decision.kind === 'answer' ? (participantCards?.sourceIds ?? []) : []),
                   ]),
                 ],
@@ -462,6 +466,7 @@ export function createPublicationService(options: {
             addressPreference ||
             participantCards ||
             toolResultsCurrent ||
+            recapSources ||
             passportCurrent
               ? { beforeSend }
               : {}),
@@ -577,6 +582,7 @@ export function createPublicationService(options: {
           ? { kind: completion.preparationFailure }
           : (completion.result ?? { kind: completion.outcome }),
         {
+          ...(completion.recapSources && { recapSources: completion.recapSources }),
           ...(completion.recapReply && { recapReply: completion.recapReply }),
           toolSourceIds: completion.toolSourceIds ?? [],
           subjectIds: completion.subjectIds ?? [],

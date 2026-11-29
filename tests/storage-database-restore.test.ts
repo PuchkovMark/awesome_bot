@@ -16,6 +16,65 @@ import { migrate } from '../src/storage/migrate';
 import { migrations } from '../src/storage/migrations/index';
 import Database from 'better-sqlite3';
 
+test('снимок до удаления отбрасывает архивные подтверждения и сохраняет последующее удаление VK', async () => {
+  const files = storageFixture();
+  const live = await openStorage(files.path);
+  const db = openExisting(files.path, false);
+  const reader = openExisting(files.path);
+  const now = Date.now();
+  try {
+    const scope = scopeFor(live, 'vk:2000000005');
+    await live.chats.create(scope, { enabled: true, responseMode: 'normal', createdAt: now - 10 });
+    const ids = [];
+    for (const messageId of ['41', '42']) {
+      const row = await live.messages.append(scope, {
+        chatId: scope.chatId,
+        userId: 'vk:1',
+        role: 'user',
+        authorName: '',
+        messageId,
+        text: 'Выбрали место.',
+        timestamp: now - 5,
+      });
+      ids.push(row.id);
+    }
+    db.prepare('INSERT INTO connection_source_boundaries VALUES (?,?,0,?,0,42,0)').run(
+      scope.chatId,
+      scope.generation,
+      ids[1],
+    );
+    const confirm = db.prepare("INSERT INTO recap_recovery_sources VALUES(?,?,?,'confirmed',NULL)");
+    for (const id of ids) confirm.run(id, scope.chatId, scope.generation);
+    const snapshot = join(files.directory, 'saved'),
+      candidate = join(files.directory, 'candidate');
+    await createSnapshot(reader, snapshot, 'recap-restore', now);
+    db.prepare("UPDATE recap_recovery_sources SET outcome='deleted' WHERE message_id=?").run(
+      ids[0],
+    );
+    await openCandidate(snapshot, candidate, 'recap-restore', now + 1);
+    const staged = openExisting(candidate, false);
+    try {
+      reconcileRestore(staged, reader, now + 1, 30 * 86400000);
+      expect(staged.prepare('SELECT message_id,outcome FROM recap_recovery_sources').all()).toEqual(
+        [{ message_id: ids[0], outcome: 'deleted' }],
+      );
+      expect(
+        staged
+          .prepare('SELECT count(*) FROM recap_visible_messages WHERE chat_id=?')
+          .pluck()
+          .get(scope.chatId),
+      ).toBe(0);
+    } finally {
+      staged.close();
+    }
+  } finally {
+    reader.close();
+    db.close();
+    await live.close();
+    files.cleanup();
+  }
+});
+
 test('старая копия сохраняет выключение лички, созданной уже после снимка', async () => {
   const files = storageFixture();
   const live = await openStorage(files.path);

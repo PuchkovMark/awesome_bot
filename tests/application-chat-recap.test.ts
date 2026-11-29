@@ -1,5 +1,6 @@
 import { applicationSummaries } from '../src/app/chat-summaries';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
+import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { expect, test, vi } from 'vitest';
 import type { LlmClient } from '../src/llm/types';
 import { fixture, until, chat, peer, answer } from './helpers/application-response-fixture';
@@ -870,6 +871,91 @@ test('прямой запрос дожидается готового фрагм
     ).toBe(1);
   } finally {
     gate.resolve();
+    await f.close();
+  }
+});
+
+test('адресованный пересказ читает подтверждённую часть старого дня, повтор выдаёт готовый итог', async () => {
+  const f = await fixture({ startAt: recapAt, summaryIntervalMs: 999999999 });
+  try {
+    await f.storage.chats.update(f.scope, { timezone: 'Europe/Moscow' });
+    const first = await appendSource(f, 'Обсуждали концерт в пятницу', 0);
+    const missed = await appendSource(f, 'Недоступное предложение', 1);
+    f.db
+      .prepare(
+        'INSERT INTO connection_source_boundaries VALUES (?,?,0,?,0,0,0) ON CONFLICT(chat_id) DO UPDATE SET message_floor=excluded.message_floor',
+      )
+      .run(chat, f.scope.generation, missed.id);
+    f.db
+      .prepare(
+        "INSERT INTO recap_recovery_days(chat_id,generation,timezone,starts_at,ends_at,done) VALUES (?,?,'Europe/Moscow',?,?,1)",
+      )
+      .run(chat, f.scope.generation, yesterdayFrom, yesterdayTo);
+    f.db
+      .prepare("INSERT INTO recap_recovery_sources VALUES(?,?,?,'confirmed',NULL)")
+      .run(first.id, chat, f.scope.generation);
+    f.db
+      .prepare("INSERT INTO recap_recovery_sources VALUES(?,?,?,'missing',NULL)")
+      .run(missed.id, chat, f.scope.generation);
+    f.complete.mockResolvedValue({ ...answer, text: 'Концерт состоится в пятницу.' });
+    const expected = 'Пересказ по доступной части переписки. Концерт состоится в пятницу.';
+    for (let i = 0; i < 2; i++) {
+      const id = f.submit(question);
+      await until(() =>
+        expect(
+          f.sends.some(
+            (row) => row.text === expected && row.reply_message?.conversation_message_id === id,
+          ),
+        ).toBe(true),
+      );
+    }
+    expect(f.complete).toHaveBeenCalledTimes(1);
+    const input = JSON.stringify(f.complete.mock.calls[0]?.[0].messages);
+    expect(input).toContain('Обсуждали концерт');
+    expect(input).not.toContain('Недоступное предложение');
+    expect(
+      f.db
+        .prepare('SELECT count(*) FROM personal_answer_sources WHERE source_id=?')
+        .pluck()
+        .get(first.id),
+    ).toBe(2);
+  } finally {
+    await f.close();
+  }
+});
+
+test('отзыв подтверждённой реплики между частями пересказа останавливает отправку', async () => {
+  const f = await fixture({ startAt: recapAt, summaryIntervalMs: 999999999 });
+  const receipt = f.holdReceipt((text) => text.startsWith('Начали обсуждение.'));
+  try {
+    await f.storage.chats.update(f.scope, { timezone: 'Europe/Moscow' });
+    const source = await appendSource(f, 'Обсуждали поездку', 0);
+    f.db
+      .prepare('INSERT OR REPLACE INTO connection_source_boundaries VALUES (?,?,0,?,0,0,0)')
+      .run(chat, f.scope.generation, source.id);
+    f.db
+      .prepare("INSERT INTO recap_recovery_sources VALUES(?,?,?,'confirmed',NULL)")
+      .run(source.id, chat, f.scope.generation);
+    const body = 'Начали обсуждение. ' + 'Уточнили дату встречи. '.repeat(150) + 'Закончили.';
+    f.complete.mockResolvedValue({ ...answer, text: body });
+    const id = f.submit(question);
+    await receipt.entered;
+    f.db
+      .prepare("UPDATE recap_recovery_sources SET outcome='deleted' WHERE message_id=?")
+      .run(source.id);
+    receipt.release();
+    const current = lifecycleBackend(f.storage).current(chat);
+    await until(async () => {
+      const trace = await f.storage.traces.last(current);
+      expect(trace?.payload.publication.status).toMatch(/^(failed|unknown|suppressed)$/u);
+    });
+    const parts = f.sends.filter((row) => row.text !== 'собираю, минутку');
+    expect(parts).toHaveLength(1);
+    expect(parts[0]!.reply_message?.conversation_message_id).toBe(id);
+    expect(parts[0]!.text).toMatch(/^Начали обсуждение\./u);
+    expect(parts[0]!.text).not.toContain('Закончили.');
+  } finally {
+    receipt.release();
     await f.close();
   }
 });

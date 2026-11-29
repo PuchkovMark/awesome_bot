@@ -19,6 +19,7 @@ function verify(
   if (
     matches.length !== 1 ||
     !row ||
+    vkId(row.from_id) === undefined ||
     candidate.authorId !== `vk:${row.from_id}` ||
     typeof row.date !== 'number' ||
     row.date * 1000 !== candidate.timestamp ||
@@ -27,6 +28,8 @@ function verify(
     return { id, outcome: 'mismatch' };
   if (row.deleted === 1 || row.is_deleted === 1 || row.deleted === true || row.is_deleted === true)
     return { id, outcome: 'deleted' };
+  if ([row.deleted, row.is_deleted].some((flag) => flag != null && flag !== 0 && flag !== false))
+    return { id, outcome: 'mismatch' };
   if (typeof row.text !== 'string') return { id, outcome: 'mismatch' };
   let text = row.text;
   if (candidate.role === 'assistant') {

@@ -175,7 +175,9 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
       if (!run.current()) throw new SummaryFailure('cancelled');
       const inWeek = period.from >= week.from && period.to <= week.to;
       try {
-        const entry = await day(run, period, period.to <= today.from);
+        const { pending } = store.recoveryCoverage(run.scope, period, run.cutoff);
+        if (inWeek && pending) weekComplete = false;
+        const entry = await day(run, period, period.to <= today.from && !pending);
         if (entry && inWeek) days.push(entry);
       } catch (error) {
         if (

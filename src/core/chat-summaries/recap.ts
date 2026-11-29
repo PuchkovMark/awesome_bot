@@ -23,6 +23,7 @@ export async function recap(
   period: SummaryPeriod,
 ) {
   const complete: SummaryPiece[] = [];
+  const incomplete = store.recoveryCoverage(run.scope, period, run.cutoff).partial;
   let partial = false;
   try {
     // Пустые участки вне доступного журнала не требуют перебора календарных дней.
@@ -79,7 +80,9 @@ export async function recap(
   return {
     text: partial
       ? 'Удалось собрать только часть переписки. ' + body
-      : body || 'За этот период нет доступных содержательных сообщений.',
+      : body && (incomplete || store.recoveryCoverage(run.scope, period, run.cutoff).partial)
+        ? 'Пересказ по доступной части переписки. ' + body
+        : body || 'За этот период нет доступных содержательных сообщений.',
     entries: (partial ? used : complete).map((p) => p.entry.id),
     ids: (partial ? used : complete).flatMap((p) => p.ids),
   };

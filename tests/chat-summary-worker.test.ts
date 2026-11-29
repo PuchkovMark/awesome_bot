@@ -95,3 +95,57 @@ test('период пересказа учитывает местные часы
   expect(recapPeriod('Что было бы, если бы мы закрыли чат?', now, zone)).toBeNull();
   expect(recapPeriod('Перескажи книгу', now, zone)).toBeNull();
 });
+
+test('пока идёт сверка, фон готовит полные фрагменты и откладывает дневной и недельный итоги', async () => {
+  const storage = await openStorage(':memory:');
+  try {
+    const scope = scopeFor(storage, 'vk:42');
+    const store = chatSummaryStore(storage, 'recap');
+    const engine = summaryEngine(store, 2);
+    const day = localDay(Date.UTC(2026, 10, 26, 12), 'Europe/Moscow');
+    const life = lifecycleBackend(storage);
+    life.transaction(scope, (db) => {
+      const append = db.prepare(
+        "INSERT INTO messages(chat_id,platform_message_id,user_id,author_name,role,text,timestamp) VALUES(?,?,'vk:1','Ира','user','Выбрали время встречи',?)",
+      );
+      for (let n = 1; n <= 3; n++) append.run(scope.chatId, String(n), day.from + n);
+      db.prepare(
+        'INSERT INTO recap_recovery_days(chat_id,generation,timezone,starts_at,ends_at) VALUES (?,?,?,?,?)',
+      ).run(scope.chatId, scope.generation, day.timezone, day.from, day.to);
+    });
+    const run = {
+      scope,
+      cutoff: 3,
+      current: () => true,
+      compression: {
+        signal: new AbortController().signal,
+        inputLimit: 3500,
+        outputLimit: 512,
+        sessionId: 'synthetic',
+        async invoke() {
+          return {
+            kind: 'complete' as const,
+            text: 'Встреча состоится.',
+            usage: { input: 1, output: 1 },
+          };
+        },
+      },
+    };
+    const tick = () => engine.maintain(run, day.from, day.to, day.timezone);
+    const week = { ...day, from: localDay(day.to, day.timezone, -7).from };
+    await tick();
+    const [first] = store.entries(scope, day, 'fragment', 3);
+    expect(first?.count).toBe(2);
+    expect(store.entries(scope, day, 'day', 3)).toHaveLength(0);
+    expect(store.entries(scope, week, 'rolling', 3)).toHaveLength(0);
+    life.transaction(scope, (db) =>
+      db.prepare('UPDATE recap_recovery_days SET done=1 WHERE chat_id=?').run(scope.chatId),
+    );
+    await tick();
+    expect(store.entries(scope, day, 'fragment', 3).map((row) => row.id)).toContain(first!.id);
+    expect(store.entries(scope, day, 'day', 3)[0]?.count).toBe(3);
+    expect(store.entries(scope, week, 'rolling', 3)[0]?.count).toBe(3);
+  } finally {
+    await storage.close();
+  }
+});

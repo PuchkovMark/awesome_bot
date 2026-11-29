@@ -81,9 +81,11 @@ export function applicationSummaries(options: {
 }) {
   const { storage, signal } = options;
   const life = lifecycleBackend(storage),
-    store = chatSummaryStore(storage),
+    store = chatSummaryStore(storage, 'recap'),
+    ordinary = chatSummaryStore(storage),
     budgets = tokenBudgetStore(storage);
   const engine = summaryEngine(store, options.fragmentSize);
+  const ordinaryEngine = summaryEngine(ordinary, options.fragmentSize);
   const session = createLlmSessionId('summary:' + options.sessionSecret);
   const maxSummaryOutputTokens = Math.min(4096, Math.floor(options.modelContext / 2));
   function enabled(scope: ConnectionScope) {
@@ -264,7 +266,7 @@ export function applicationSummaries(options: {
       timezone: string,
       now: number,
     ): PreparedSummaries | undefined {
-      if (!store.hasComposites(scope)) return;
+      if (!ordinary.hasComposites(scope)) return;
       const today = localDay(now, timezone);
       const periods = [1, 2, 3].map((n) => ({
         level: 'day' as const,
@@ -278,12 +280,16 @@ export function applicationSummaries(options: {
         },
       ];
       const entries = choices.flatMap(({ period, level }) => {
-        const ids = store.ids(scope, period, cutoff);
-        const entry = engine.ready(scope, period, level, cutoff, ids)?.entry;
+        const ids = ordinary.ids(scope, period, cutoff);
+        const entry = ordinaryEngine.ready(scope, period, level, cutoff, ids)?.entry;
         return entry?.text ? [{ ...entry, timezone, ids }] : [];
       });
       return entries.length
-        ? { entries, inputBudget: options.inputBudget, current: (ids) => store.current(scope, ids) }
+        ? {
+            entries,
+            inputBudget: options.inputBudget,
+            current: (ids) => ordinary.current(scope, ids),
+          }
         : undefined;
     },
     async answer(work: QueueHandlerInput): Promise<QueueCompletion | null> {
@@ -429,8 +435,10 @@ export function applicationSummaries(options: {
               ...(parsed.kind === 'clarify' && { known: parsed.known }),
             },
           }),
-        toolResultsCurrent: () => bindingCurrent() && store.current(work.scope, entries),
-        toolSourceIds: pending ? [...new Set([root, pending.prompt, ...sources])] : sources,
+        recapSources: {
+          current: () => bindingCurrent() && store.current(work.scope, entries),
+          sourceIds: pending ? [...new Set([root, pending.prompt, ...sources])] : sources,
+        },
       };
     },
   };

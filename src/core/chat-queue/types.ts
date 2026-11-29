@@ -63,6 +63,10 @@ export interface QueueHandlerInput {
 }
 export type QueueHandler = (input: QueueHandlerInput) => Promise<QueueOutcome | QueueCompletion>;
 export interface QueueCompletion {
+  readonly recapSources?: {
+    readonly current: () => boolean;
+    readonly sourceIds: readonly number[];
+  };
   readonly recapReply?: import('../../storage/recap-clarifications').RecapReply;
   readonly subjectIds?: readonly import('../../contracts/index').UserId[];
   readonly toolSourceIds?: readonly number[];

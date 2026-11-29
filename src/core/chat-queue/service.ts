@@ -260,6 +260,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           if (task.done || phase !== 'running' || performance.now() >= task.deadline) return false;
           try {
             return (
+              (relevant?.recapSources?.current() ?? true) &&
               (relevant?.toolResultsCurrent?.() ?? true) &&
               backend.publicationValid(token, task.work)
             );

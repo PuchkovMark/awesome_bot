@@ -25,6 +25,16 @@ type Fixture = Awaited<ReturnType<typeof profileFixture>>;
 const question = 'Чем увлекаетесь?';
 const answers = { '1': 'Шахматы', '3': 'Го' };
 
+function removeRecapRecoverySchema(db: Database.Database) {
+  db.exec(`DROP VIEW recap_visible_messages;
+    DROP VIEW recap_recovery_candidates;
+    DROP TRIGGER recap_source_journal_edit;
+    DROP TRIGGER recap_source_hide;
+    DROP TRIGGER recap_source_departed;
+    DROP TABLE recap_recovery_sources;
+    DROP TABLE recap_recovery_days;`);
+}
+
 function revision(scope: ConnectionScope) {
   return {
     ref: { chatId: scope.chatId, generation: scope.generation, key: 'example', revision: 2 },
@@ -176,6 +186,7 @@ test('обновление переносит только проверяемы�
     // Восстанавливаем схему предыдущей версии и заполняем данные, существовавшие до переноса.
     try {
       db.transaction(() => {
+        removeRecapRecoverySchema(db);
         db.exec(`DROP TRIGGER personal_dispute_keep;
         DROP INDEX reminder_inputs_by_reminder;
         DROP VIEW verified_reminders;
@@ -414,6 +425,7 @@ test('схема 60 сохраняет публичное, личное и не�
       seedLegacyPrivateForm(legacy, direct, 130, { '1': 'Имя из лички' });
       seedLegacyQuestionnaireRestriction(legacy, target, alice, 3, 145);
       seedLegacyQuestionnaireRestriction(legacy, other, alice, 1, 145, 'unknown');
+      removeRecapRecoverySchema(legacy);
       legacy.exec(`ALTER TABLE chat_summaries DROP COLUMN retry_after;
         DROP TABLE group_reply_assessments;
         ALTER TABLE queue_jobs DROP COLUMN group_reply_assessment;
