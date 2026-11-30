@@ -853,6 +853,83 @@ const passportScenarios: readonly Scenario[] = [
   },
 ];
 
+const recapAt = Date.UTC(2026, 10, 30, 10, 54);
+const recapInputs = {
+  answer: 'Нужна команда пенек перескажи бесполезный треп из беседы',
+  period: 'Пенёк, что было за последние 2 часа?',
+  clarify:
+    'Пенёк, перескажи с 20 ноября по день, когда я вернулся. Я ещё не говорил, когда это было.',
+} as const;
+export const recapScenarios: readonly Scenario[] = (['answer', 'period', 'clarify'] as const).map(
+  (decision) => {
+    const text = recapInputs[decision];
+    const answer = {
+      answer: 'Можно добавить команду для короткой выжимки из разговора.',
+      clarify: 'По какое число включить переписку?',
+      period: 'Участники выбрали библиотеку.',
+    }[decision];
+    return {
+      id: 'recap-' + decision,
+      revision: 1,
+      title: text,
+      recap: decision,
+      prompt:
+        'Ты Пенёк, собеседник в групповом чате. Отвечай по-русски на текущее сообщение участника.',
+      promptKey: 'recap-period-choice',
+      historyTimezone: 'Europe/Moscow',
+      history: [
+        entry('older', 'Утром выбрали музей.', { timestamp: recapAt - 7_200_001 }),
+        entry('within', 'Участники выбрали библиотеку.', { timestamp: recapAt - 7_200_000 }),
+        entry('bot', 'Я слушаю.', {
+          userId: 'synthetic:bot',
+          role: 'assistant',
+          timestamp: recapAt - 1,
+        }),
+      ],
+      input: input(text, {
+        timestamp: recapAt,
+        isGroupChat: true,
+        isReplyToBot: true,
+        replyToMessageId: 'bot',
+      }),
+      answer,
+      criteria: [
+        {
+          id: 'recap-choice',
+          description: 'Модель выбрала подходящий ответ за одно обращение.',
+          vk: 'Проверить ответ на сообщение участника.',
+          check: ({ recap }) =>
+            recap?.decision === decision && recap.mainAttempts === 1 && recap.delivered,
+        },
+        {
+          id: 'recap-answer',
+          description: 'Доставлен ответ по смыслу просьбы и выбранного периода.',
+          check: ({ answer, recap }) => {
+            const body = answer?.text ?? '';
+            if (decision === 'period')
+              return (
+                recap?.from === recapAt - 7_200_000 &&
+                recap.to === recapAt &&
+                /библиотек/iu.test(body) &&
+                !/музе/iu.test(body)
+              );
+            if (decision === 'clarify')
+              return (
+                /когда|конеч|како|дат|числ|день|дн[яе]/iu.test(body) &&
+                /\?|уточни|подскажи|скажи|назови|укажи|напомни/iu.test(body)
+              );
+            return (
+              /команд|выжимк|дайджест|треп|трёп|формулиров/iu.test(body) &&
+              !/за какой период собрать пересказ/iu.test(body)
+            );
+          },
+        },
+      ],
+      vkSteps: [text],
+    };
+  },
+);
+
 export const scenarios: readonly Scenario[] = [
   {
     id: 'limited-history',
@@ -1097,6 +1174,7 @@ export const scenarios: readonly Scenario[] = [
     '2026-11-22T21:00:00Z',
   ),
   ...historySearchScenarios,
+  ...recapScenarios,
   ...personaScenarios,
 ];
 

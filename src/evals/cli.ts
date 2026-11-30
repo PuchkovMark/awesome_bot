@@ -8,7 +8,7 @@ import { runProfileUpdateMocks, runProfileUpdateModel } from './profile-updates'
 import { formatVkChecklist } from './checklist';
 import { writeLocalReport } from './report';
 import { runLocalChatSummary, runScenario } from './runner';
-import { historySearchScenarios, scenarios } from './scenarios';
+import { historySearchScenarios, recapScenarios, scenarios } from './scenarios';
 import type { EvaluationResult } from './types';
 
 async function main(args: readonly string[]): Promise<number> {
@@ -19,13 +19,14 @@ async function main(args: readonly string[]): Promise<number> {
   const profileModel = args[0] === '--profile-model';
   const historyModel = args[0] === '--history-model';
   const groupReplyRun = args[0] === '--group-reply-gate-model';
-  const modelRun = profileModel || historyModel || groupReplyRun;
+  const recapRun = args[0] === '--recap-model';
+  const modelRun = profileModel || historyModel || groupReplyRun || recapRun;
   const single = profileModel && args[1] === '--case';
   const caseId = single ? args[2] : undefined;
   const [flag, output, ...extra] = modelRun ? args.slice(single ? 3 : 1) : args;
   if (extra.length || flag !== '--out' || !output?.trim() || output.startsWith('--')) {
     process.stderr.write(
-      'Укажите --out <новый файл JSON>, --profile-model [--case <сценарий>] --out <новый файл JSON>, --history-model --out <новый файл JSON>, --group-reply-gate-model --out <новый файл JSON> или --checklist.\n',
+      'Укажите --out <новый файл JSON>, --profile-model [--case <сценарий>] --out <новый файл JSON>, --history-model --out <новый файл JSON>, --recap-model --out <новый файл JSON>, --group-reply-gate-model --out <новый файл JSON> или --checklist.\n',
     );
     return 1;
   }
@@ -68,7 +69,7 @@ async function main(args: readonly string[]): Promise<number> {
             }),
           );
       } else
-        for (const scenario of historySearchScenarios)
+        for (const scenario of recapRun ? recapScenarios : historySearchScenarios)
           results.push(
             await runScenario(scenario, client, { modelName: model, timeoutMs: 60_000 }),
           );

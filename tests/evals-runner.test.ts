@@ -1,11 +1,22 @@
 import { expect, test, vi } from 'vitest';
 import { runScenario } from '../src/evals/runner';
-import { historySearchScenarios, scenarios } from '../src/evals/scenarios';
+import { historySearchScenarios, recapScenarios, scenarios } from '../src/evals/scenarios';
 import { historySearchClient } from '../src/evals/history';
 import { deniedGrantClient } from '../src/evals/passport';
 import { personaScenarios } from '../src/evals/personas';
 import type { Observation } from '../src/evals/types';
 import type { LlmRequest } from '../src/llm/types';
+
+test.each(recapScenarios)(
+  'оценивается доставленный ответ и выбор периода для $id',
+  async (scenario) => {
+    const result = await runScenario(scenario);
+    expect(result).toMatchObject({
+      outcome: 'passed',
+      recap: { decision: scenario.recap, mainAttempts: 1, delivered: true },
+    });
+  },
+);
 
 test('ограниченная история, версия и опубликованный ответ воспроизводятся в отдельной БД', async () => {
   const scenario = scenarios.find((item) => item.id === 'limited-history')!;

@@ -6,8 +6,17 @@ import type { LlmRequest } from '../llm/types';
 import type { MessageInput } from '../storage/index';
 
 export type HistorySearchOutcome = 'found' | 'empty' | 'failed';
+export interface RecapObservation {
+  readonly model: string;
+  readonly decision: 'answer' | 'period' | 'clarify';
+  readonly from: number | null;
+  readonly to: number | null;
+  readonly mainAttempts: number;
+  readonly delivered: boolean;
+}
 
 export interface Observation {
+  readonly recap?: RecapObservation;
   readonly firstRequest?: LlmRequest;
   readonly request: LlmRequest | null;
   readonly answer: PublicationRequest | null;
@@ -28,6 +37,7 @@ interface Criterion {
 }
 
 export interface Scenario {
+  readonly recap?: RecapObservation['decision'];
   readonly id: string;
   readonly revision: number;
   readonly title: string;
@@ -110,6 +120,7 @@ interface ModelSample {
 }
 
 export interface EvaluationResult {
+  readonly recap?: RecapObservation;
   readonly scenarioId: string;
   readonly scenarioRevision: number;
   readonly model: string | null;

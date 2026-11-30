@@ -6,6 +6,9 @@ import { deniedGrantClient, seedPassport } from './passport';
 import { seedPersonaProfile } from './personas';
 import { chatPassportStore } from '../storage/chat-passport-store';
 import { applicationTools } from '../app/model-tools';
+import { applicationSummaries } from '../app/chat-summaries';
+import type { PublicationPort } from '../core/message-router/publication-service';
+import type { RecapObservation } from './types';
 import { contextParticipantCards } from '../app/context-participant-cards';
 import { createContextAuthority } from '../core/authorization/context';
 import type { ConnectionScope } from '../contracts/index';
@@ -77,10 +80,14 @@ function classify(
   return {
     scenarioId: scenario.id,
     scenarioRevision: scenario.revision,
-    model: trace?.payload.model.name ?? null,
+    model:
+      observation.recap && observation.recap.mainAttempts
+        ? observation.recap.model
+        : (trace?.payload.model.name ?? null),
     prompt: trace?.payload.prompt ?? null,
     ...(scenario.persona ? { persona: observation.personaVersion ?? null } : {}),
     ...(observation.groupReply ? { groupReply: observation.groupReply } : {}),
+    ...(observation.recap ? { recap: observation.recap } : {}),
     outcome: reason
       ? 'technical_error'
       : criteria.every((criterion) => criterion.outcome === 'passed')
@@ -174,6 +181,8 @@ export async function runScenario(
   let answer: PublicationRequest | null = null;
   let trace: TraceRecord | null = null;
   const gateSettings = scenario.groupReply;
+  let recapDecision: RecapObservation['decision'] = 'answer';
+  let recapRange: { from: number; to: number } | undefined;
   const gateMeter = sampleModel(groupReplyModel);
   const mainMeter = sampleModel(settings.modelName ?? model);
   let gateChoice: GroupReplyObservation['decision'] = 'none';
@@ -191,6 +200,18 @@ export async function runScenario(
       historyTruncated: trace?.payload.context?.historyTruncated ?? false,
       publicationReason: trace?.payload.publication.reason ?? 'none',
       route: trace?.payload.route ?? null,
+      ...(scenario.recap
+        ? {
+            recap: {
+              model: mainMeter.sample.model,
+              decision: recapDecision,
+              from: recapRange?.from ?? null,
+              to: recapRange?.to ?? null,
+              mainAttempts: mainMeter.sample.attempts,
+              delivered: trace?.payload.publication.status === 'delivered',
+            },
+          }
+        : {}),
       ...(gateSettings
         ? {
             groupReply: {
@@ -355,33 +376,63 @@ export async function runScenario(
         now: () => (scenario.historyTimezone ? scenario.input.timestamp : 0),
         sessionId: () => 'synthetic-eval-session',
       });
+      const port: PublicationPort = {
+        async canReply() {
+          return true;
+        },
+        async publish(message) {
+          if (message.beforeSend && !message.beforeSend()) return { kind: 'failed' };
+          if (message.kind === 'answer') answer = message;
+          return {
+            kind: 'delivered',
+            receipt: {
+              messageId: message.kind === 'answer' ? 'published' : 'summary-notice',
+              userId: 'synthetic:bot',
+              authorName: 'Бот',
+              timestamp: gateSettings ? Date.now() : scenario.recap ? stimulus.timestamp + 1 : 200,
+            },
+          };
+        },
+      };
       const publication = createPublicationService({
         storage,
         ...(addressPreferences ? { addressCurrent: addressPreferences.current } : {}),
         ...(gateSettings ? { responseBudget: () => queue.responseBudget } : {}),
-        port: {
-          async canReply() {
-            return true;
-          },
-          async publish(message) {
-            if (message.beforeSend && !message.beforeSend()) return { kind: 'failed' };
-            if (message.kind === 'answer') answer = message;
-            return {
-              kind: 'delivered',
-              receipt: {
-                messageId: 'published',
-                userId: 'synthetic:bot',
-                authorName: 'Бот',
-                timestamp: gateSettings ? Date.now() : 200,
-              },
-            };
-          },
-        },
+        port,
       });
       const settlement = Promise.withResolvers<QueueCompletion>();
       const admission = createLlmAdmission();
       const rate = responseRateConfig();
       let settledJobId: number | undefined;
+      const summaries =
+        scenario.recap &&
+        applicationSummaries({
+          storage,
+          port,
+          model: 'synthetic-compression',
+          sessionSecret: 'synthetic-recap',
+          intervalMs: 300000,
+          fragmentSize: 250,
+          modelContext: 16000,
+          inputBudget: 4000,
+          signal: new AbortController().signal,
+          platform: 'synthetic',
+          group: () => true,
+          disclosure: () => 1,
+          backgroundReady: () => false,
+          client: {
+            async complete(input) {
+              const data = JSON.parse(input.messages[0]!.text!) as {
+                rows: [string, string, string][];
+              };
+              return {
+                kind: 'complete',
+                text: data.rows.map((row) => row[2]).join(' '),
+                usage: { input: 1, output: 1 },
+              };
+            },
+          },
+        });
       const queue: ChatQueue = createAgentLoopQueue({
         storage,
         ...(addressPreferences ? { addressCurrent: addressPreferences.current } : {}),
@@ -390,6 +441,22 @@ export async function runScenario(
         loopOptions: { timeoutMs, maxAttemptsPerStep: 1 },
         config: { handlerMarginMs, stopTimeoutMs: 1_000 },
         prepare: preparation.prepare,
+        ...(summaries && {
+          tokenBudget: true,
+          llmAdmission: admission,
+          recapAnswer: async (work) => {
+            const result = await summaries.answer(work);
+            if (!result || 'outcome' in result) return result;
+            return {
+              ...result,
+              finish(action, summary, model, current) {
+                recapDecision = action.kind;
+                if (action.kind === 'period') recapRange = action.period;
+                return result.finish(action, summary, model, current);
+              },
+            };
+          },
+        }),
         ...(scenario.historyTimezone || scenario.passport?.tryGrant || persona
           ? {
               tools: applicationTools(
@@ -414,7 +481,7 @@ export async function runScenario(
           async complete(input) {
             firstRequest ??= input;
             request = input;
-            if (!gateSettings) return client.complete(input);
+            if (!gateSettings && !scenario.recap) return client.complete(input);
             mainStartMs ??= Math.round(performance.now() - admittedAt);
             return mainMeter.measure(() => client.complete(input));
           },
@@ -526,6 +593,26 @@ export async function runScenario(
 }
 
 function defaultClient(scenario: Scenario): LlmClient {
+  if (scenario.recap)
+    return {
+      async complete() {
+        if (scenario.recap === 'answer')
+          return { kind: 'complete', text: scenario.answer, usage: { input: 1, output: 1 } };
+        const period = scenario.recap === 'period';
+        return {
+          kind: 'tool_calls',
+          text: null,
+          calls: [
+            {
+              id: 'choice',
+              name: period ? 'chat_recap' : 'clarify_recap',
+              arguments: JSON.stringify(period ? { minutes: 120 } : { question: scenario.answer }),
+            },
+          ],
+          usage: { input: 1, output: 1 },
+        };
+      },
+    };
   if (scenario.historySearch) return historySearchClient;
   if (scenario.historyTimezone) return yesterdayClient;
   if (scenario.passport?.tryGrant || scenario.persona?.profile)
