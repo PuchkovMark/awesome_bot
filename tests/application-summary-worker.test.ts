@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { fixture, until, chat, answer } from './helpers/application-response-fixture';
+import { vkPollPages } from './helpers/vk-poll-pages';
 test('воркер приложения заполняет сводки в SQLite, после перезапуска использует готовые фрагменты', async () => {
   const f = await fixture({ summaryIntervalMs: 30, summaryFragmentSize: 2 });
   try {
@@ -33,7 +34,11 @@ test('воркер приложения заполняет сводки в SQLit
 });
 
 test('после двух обрывов фон завершает следующий день, прямой запрос закрывает пропуск в недельном итоге', async () => {
-  const f = await fixture({ summaryIntervalMs: 50, summaryFragmentSize: 1 });
+  const f = await fixture({
+    summaryIntervalMs: 50,
+    summaryFragmentSize: 1,
+    transport: vkPollPages().transport,
+  });
   try {
     let failures = 0;
     f.complete.mockImplementation(async (request) => {
@@ -79,7 +84,11 @@ test('после двух обрывов фон завершает следую�
         .pluck()
         .get(),
     ).toBe(2);
+    await f.restart();
     await new Promise((resolve) => setTimeout(resolve, 130));
+    expect(
+      db.prepare('SELECT retry_after FROM chat_summaries WHERE retry_after>0').pluck().all(),
+    ).toEqual([f.start + 3600000]);
     expect(f.complete).toHaveBeenCalledTimes(3);
     await f.trace(f.submit('[club314|Пенёк] Что обсуждали 21 ноября?'));
     await until(() => expect(ready('rolling')).toEqual([3]));

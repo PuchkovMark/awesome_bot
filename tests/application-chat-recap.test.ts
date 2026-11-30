@@ -4,6 +4,8 @@ import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { expect, test, vi } from 'vitest';
 import type { LlmClient } from '../src/llm/types';
 import { fixture, until, chat, peer, answer } from './helpers/application-response-fixture';
+import { pollMessage, vkPollPages } from './helpers/vk-poll-pages';
+import { recoveryStatus } from '../src/storage/recap-recovery-store';
 const question = '[club314|Пенёк] Что было вчера?';
 const recapAt = Date.UTC(2026, 10, 25, 12);
 const yesterdayFrom = Date.UTC(2026, 10, 23, 21);
@@ -229,10 +231,15 @@ test.each([
   }
 });
 
-async function appendSource(f: Awaited<ReturnType<typeof fixture>>, name: string, minutes: number) {
+async function appendSource(
+  f: Awaited<ReturnType<typeof fixture>>,
+  name: string,
+  minutes: number,
+  messageId = name,
+) {
   return f.storage.messages.append(f.scope, {
     chatId: chat,
-    messageId: name,
+    messageId,
     userId: 'vk:41',
     role: 'user',
     authorName: 'Ира',
@@ -242,7 +249,11 @@ async function appendSource(f: Awaited<ReturnType<typeof fixture>>, name: string
 }
 
 test('при обрыве объединения готовые заметки всех порций доходят до участника и повторно выдаются из БД', async () => {
-  const f = await fixture({ startAt: recapAt, summaryIntervalMs: 999999999 });
+  const f = await fixture({
+    startAt: recapAt,
+    summaryIntervalMs: 999999999,
+    transport: vkPollPages().transport,
+  });
   try {
     await f.storage.chats.update(f.scope, { timezone: 'Europe/Moscow' });
     await appendSource(f, 'Пятница. ' + 'детали '.repeat(470), 0);
@@ -263,6 +274,7 @@ test('при обрыве объединения готовые заметки �
       return { ...answer, text: notes[raw++]! };
     });
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt) await f.restart();
       const id = f.submit(question);
       const trace = await f.trace(id);
       expect(trace.payload.resultKind).toBe('complete');
@@ -915,11 +927,26 @@ test('прямой запрос дожидается готового фрагм
 });
 
 test('адресованный пересказ читает подтверждённую часть старого дня, повтор выдаёт готовый итог', async () => {
-  const f = await fixture({ startAt: recapAt, summaryIntervalMs: 999999999 });
+  const feed = vkPollPages();
+  let archiveReads = 0;
+  const f = await fixture({
+    startAt: recapAt,
+    summaryIntervalMs: 999999999,
+    transport: feed.transport,
+    async beforeVkRequest(method, params) {
+      if (
+        method === 'messages.getByConversationMessageId' &&
+        String(params.conversation_message_ids)
+          .split(',')
+          .some((id) => ['128', '129'].includes(id))
+      )
+        archiveReads++;
+    },
+  });
   try {
     await f.storage.chats.update(f.scope, { timezone: 'Europe/Moscow' });
-    const first = await appendSource(f, 'Обсуждали концерт в пятницу', 0);
-    const missed = await appendSource(f, 'Недоступное предложение', 1);
+    const first = await appendSource(f, 'Обсуждали концерт в пятницу', 0, '128');
+    const missed = await appendSource(f, 'Недоступное предложение', 1, '129');
     f.db
       .prepare(
         'INSERT INTO connection_source_boundaries VALUES (?,?,0,?,0,0,0) ON CONFLICT(chat_id) DO UPDATE SET message_floor=excluded.message_floor',
@@ -938,7 +965,31 @@ test('адресованный пересказ читает подтвержд�
       .run(missed.id, chat, f.scope.generation);
     f.complete.mockResolvedValue({ ...answer, text: 'Концерт состоится в пятницу.' });
     const expected = 'Пересказ по доступной части переписки. Концерт состоится в пятницу.';
-    for (let i = 0; i < 2; i++) {
+    const snapshot = () => ({
+      status: recoveryStatus(f.db, chat, f.scope.generation, {
+        date: '2026-11-24',
+        timezone: 'Europe/Moscow',
+        from: yesterdayFrom,
+        to: yesterdayTo,
+      }),
+      entries: f.db
+        .prepare(
+          "SELECT id,level,text FROM chat_summaries WHERE starts_at=? AND level IN ('day','fragment') ORDER BY id",
+        )
+        .all(yesterdayFrom),
+      sources: f.db
+        .prepare(
+          'SELECT summary_id,message_id FROM chat_summary_sources ORDER BY summary_id,message_id',
+        )
+        .all(),
+    });
+    let ready: ReturnType<typeof snapshot> | undefined;
+    for (let i = 0; i < 3; i++) {
+      if (i) {
+        await f.stop();
+        if (i === 2) feed.add(pollMessage(peer, 800, 'Сегодня другое обсуждение.'));
+        await f.restart();
+      }
       const id = f.submit(question);
       await until(() =>
         expect(
@@ -947,7 +998,18 @@ test('адресованный пересказ читает подтвержд�
           ),
         ).toBe(true),
       );
+      if (!ready) ready = snapshot();
+      else expect(snapshot()).toEqual(ready);
     }
+    expect(ready?.status).toMatchObject({
+      conversation: 2,
+      service: 0,
+      available: 1,
+      fragments: 1,
+      covered: 1,
+      dayReady: true,
+    });
+    expect(archiveReads).toBe(0);
     expect(f.complete).toHaveBeenCalledTimes(1);
     const input = JSON.stringify(f.complete.mock.calls[0]?.[0].messages);
     expect(input).toContain('Обсуждали концерт');
@@ -957,7 +1019,7 @@ test('адресованный пересказ читает подтвержд�
         .prepare('SELECT count(*) FROM personal_answer_sources WHERE source_id=?')
         .pluck()
         .get(first.id),
-    ).toBe(2);
+    ).toBe(3);
   } finally {
     await f.close();
   }
