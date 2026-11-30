@@ -34,7 +34,7 @@
 | 102 | Быстрый и экономный пересказ переписки | выполнено | [Задача](tasks/completed/102-efficient-chat-recaps.md) · [План фичи](plans/completed/102-efficient-chat-recaps.md) · [План реализации](impl-plans/completed/102-efficient-chat-recaps.md) |
 | 103 | Сохранение истории для пересказа при штатном перезапуске VK | выполнено | [Задача](tasks/completed/103-vk-recap-history-recovery.md) · [План фичи](plans/completed/103-vk-recap-history-recovery.md) · [План реализации](impl-plans/completed/103-vk-recap-history-recovery.md) |
 | 104 | Восстановить пересказы за прошлые дни после разрыва связи | выполнено | [Задача](tasks/completed/104-restore-past-chat-recaps.md) · [План фичи](plans/completed/104-restore-past-chat-recaps.md) · [План реализации](impl-plans/completed/104-restore-past-chat-recaps.md) |
-| 105 | Передавать модели запрос о пересказе с нераспознанным периодом | утверждено | [Задача](tasks/105-recap-period-model-fallback.md) · [Утверждённый план фичи](plans/105-recap-period-model-fallback.md) · [Утверждённый план реализации](impl-plans/105-recap-period-model-fallback.md) |
+| 105 | Передавать модели запрос о пересказе с нераспознанным периодом | выполнено | [Задача](tasks/completed/105-recap-period-model-fallback.md) · [План фичи](plans/completed/105-recap-period-model-fallback.md) · [План реализации](impl-plans/completed/105-recap-period-model-fallback.md#результаты-приёмки) |
 
 ## Находки сквозного аудита VK
 
