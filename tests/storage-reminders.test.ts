@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { createLifecycleService } from '../src/core/index';
 import { openStorage } from '../src/storage/index';
 import { reminderStore, reminderGraceMs, reminderStatusMs } from '../src/storage/reminder-store';
-import { storageFixture } from './helpers/storage-fixture';
+import { removeRecapRequestSchema, storageFixture } from './helpers/storage-fixture';
 
 const now = Date.parse('2026-11-23T12:00:00Z');
 const ownerId = 'vk:99';
@@ -505,6 +505,7 @@ test('существующий черновик версии 69 допускае
     );
     await storage.close();
     const db = new Database(files.path);
+    removeRecapRequestSchema(db);
     db.exec('DROP TABLE personal_reminder_prompts; DELETE FROM schema_migrations WHERE version=70');
     db.close();
     storage = await openStorage(files.path);

@@ -200,6 +200,7 @@ export async function runScenario(
   const evaluate = (reason: EvaluationResult['reason']) => {
     const personaVersion = trace?.payload.context?.persona?.version;
     return classify(scenario, trace, reason, {
+      toolNames: trace?.payload.tools.map((t) => t.name) ?? [],
       ...(topic && { topic }),
       ...(firstRequest ? { firstRequest } : {}),
       request,

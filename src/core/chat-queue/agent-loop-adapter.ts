@@ -292,7 +292,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             work.recordTrace({ model: { name: modelName, invoked: 'possible' }, summary }),
           (request) => {
             if (options.modelInputLimit && estimateRequestInput(request) > options.modelInputLimit)
-              return 'token_budget_exhausted';
+              return 'context_limit';
             const ids = [
               ...new Set([...(context?.messageIds ?? []), ...(session?.sourceIds() ?? [])]),
             ];
@@ -401,7 +401,13 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                       summaries.entries,
                       messageIndex,
                       withPassport,
-                      Math.min(summaries.inputBudget, options.modelInputLimit ?? Infinity),
+                      Math.min(
+                        summaries.inputBudget +
+                          (withPassport.tools
+                            ? Buffer.byteLength(JSON.stringify(withPassport.tools))
+                            : 0),
+                        options.modelInputLimit ?? Infinity,
+                      ),
                     )
                   : undefined;
                 candidateSummaries = enriched?.used ?? [];
@@ -424,7 +430,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             : undefined,
         );
         const input = { ...prepared.input, signal: lifetime };
-        if (recap) {
+        if (recap?.choice.explicit) {
           const guided = { ...input, system: input.system + '\n\n' + recapChoiceInstruction };
           if (!options.modelInputLimit || estimateRequestInput(guided) <= options.modelInputLimit)
             input.system = guided.system;
@@ -488,7 +494,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           ...(topicReceipt && { topicReceipt }),
           result,
           ...guards,
-          ...(recap && { recapSources: recap.sources }),
+          ...(recap?.choice.explicit && { recapSources: recap.sources }),
           ...(recap?.previous && result.kind === 'complete' && { recapReply: recap.previous }),
         };
       }

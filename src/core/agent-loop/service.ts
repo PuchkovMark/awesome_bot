@@ -128,6 +128,7 @@ export function createAgentLoop(
             if (
               admission === 'quota_exhausted' ||
               admission === 'token_budget_exhausted' ||
+              admission === 'context_limit' ||
               admission === 'initiative_budget_exhausted'
             )
               return { kind: admission };
@@ -254,7 +255,7 @@ export function createAgentLoop(
               ]);
               const helperFailure = tools.modelFailure?.();
               if (helperFailure) return finish({ kind: helperFailure });
-              if (tools.budgetExhausted?.()) return finish({ kind: 'token_budget_exhausted' });
+              if (tools.budgetExhausted?.()) return finish({ kind: 'context_limit' });
               if (!results || !safeCurrent()) return finish(stopped ?? { kind: 'cancelled' });
               for (const [index, call] of batch.entries()) {
                 const output = results[index]!;

@@ -23,6 +23,7 @@ export function createNoticeBackend(
       requireInput(
         kind === 'generic' ||
           kind === 'current_message_too_large' ||
+          kind === 'context_limit' ||
           isRateLimitedNotice(kind) ||
           isLlmAvailabilityNotice(kind),
       );

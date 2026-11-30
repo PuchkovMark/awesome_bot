@@ -75,11 +75,13 @@ export function createAttemptSummary(previous?: AgentLoopSummary) {
       return Object.freeze({
         steps: (previous?.steps ?? 0) + perStep.length + helperSteps.length,
         attempts: attempts + helpers.length,
-        attemptsPerStep: Object.freeze([
-          ...(previous?.attemptsPerStep ?? []),
-          ...perStep,
-          ...helperSteps.map((step) => step.length),
-        ]),
+        attemptsPerStep: Object.freeze(
+          [
+            ...(previous?.attemptsPerStep ?? []),
+            ...perStep,
+            ...helperSteps.map((step) => step.length),
+          ].slice(0, 64),
+        ),
         durationMs: (previous?.durationMs ?? 0) + durationMs,
         usage: Object.freeze({
           input: helperTotals('input', input.snapshot()),

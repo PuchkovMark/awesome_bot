@@ -8,17 +8,19 @@ export interface RecapReply {
   readonly actor: UserId;
   readonly previous?: number;
   readonly known?: RecapBounds;
+  readonly timezone?: string;
 }
 interface Prompt {
   root: number;
   source: number;
   prompt: number;
   calendar: string | null;
+  timezone: string | null;
   knownFrom: number | null;
   knownTo: number | null;
 }
 const fields =
-  'root_id AS root,source_id AS source,message_id AS prompt,calendar,known_from AS knownFrom,known_to AS knownTo';
+  'root_id AS root,source_id AS source,message_id AS prompt,calendar,timezone,known_from AS knownFrom,known_to AS knownTo';
 const scopeFilter = 'chat_id=? AND generation=?';
 function visible(db: Database, scope: ConnectionScope, row: Prompt) {
   return historySourcesVisible(db, scope.chatId, [...new Set([row.root, row.source, row.prompt])]);
@@ -59,6 +61,7 @@ export function readRecapInput(db: Database, scope: ConnectionScope, input: numb
   if (!row || !visible(db, scope, row)) return 'closed' as const;
   return {
     root: row.root,
+    ...(row.timezone && { timezone: row.timezone }),
     prompt: row.prompt,
     known: {
       ...(row.calendar && {
@@ -89,8 +92,8 @@ export function confirmRecapReply(
   }
   if (!reply.known) return;
   db.prepare(
-    `INSERT INTO recap_clarifications(chat_id,generation,receipt,user_id,message_id,root_id,source_id,known_from,known_to,calendar)
-    SELECT ?,?,?,?,id,?,?,?,?,? FROM messages WHERE chat_id=? AND platform_message_id=? AND role='assistant'
+    `INSERT INTO recap_clarifications(chat_id,generation,receipt,user_id,message_id,root_id,source_id,known_from,known_to,calendar,timezone)
+    SELECT ?,?,?,?,id,?,?,?,?,?,? FROM messages WHERE chat_id=? AND platform_message_id=? AND role='assistant'
     ON CONFLICT(chat_id,generation,receipt) DO NOTHING`,
   ).run(
     ...args,
@@ -101,6 +104,7 @@ export function confirmRecapReply(
     reply.known.from ?? null,
     reply.known.to ?? null,
     reply.known.calendar ? JSON.stringify(reply.known.calendar) : null,
+    reply.timezone ?? null,
     scope.chatId,
     receipt,
   );

@@ -18,6 +18,7 @@ import { questionnaireViewStore } from '../src/storage/questionnaire-view-store'
 import { questionnaireProgressStore } from '../src/storage/questionnaire-progress-store';
 import { questionnaireStore } from '../src/storage/questionnaire-store';
 import { questionnaireQuestions } from '../src/core/questionnaires/legacy-template';
+import { removeRecapRequestSchema } from './helpers/storage-fixture';
 import { openStorage, scopeFor } from './helpers/connection-scope';
 import { alice, group, neighbor, profileFixture, twin } from './helpers/profile-fact-fixture';
 
@@ -26,6 +27,7 @@ const question = 'Чем увлекаетесь?';
 const answers = { '1': 'Шахматы', '3': 'Го' };
 
 function removeRecentSchema(db: Database.Database) {
+  removeRecapRequestSchema(db);
   db.exec(`DROP TRIGGER topic_source_deleted;
     DROP TRIGGER topic_source_changed;
     DROP TRIGGER topic_source_hidden;

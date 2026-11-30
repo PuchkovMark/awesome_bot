@@ -18,6 +18,7 @@ import {
   recordFailedModelAttempt,
   recordSentModelAttempt,
   recoverMeasuredPublications,
+  finishMeasuredPublication,
 } from './chat-request-metrics-store';
 import type { JobMetricEvent, MetricsSeries, ModelStep } from '../contracts/chat-metrics';
 import type { LlmRecoverySettings } from '../core/llm-recovery';
@@ -165,7 +166,7 @@ export function createQueueBackend(
     const { total, local } = db
       .prepare(
         `SELECT count(*) AS total,count(CASE WHEN chat_id=? THEN 1 END) AS local
-      FROM queue_jobs WHERE state='queued' AND expires_at>?`,
+      FROM queue_jobs WHERE state='queued' AND (expires_at>? OR id IN (SELECT job_id FROM recap_requests))`,
       )
       .get(chatId, now) as { total: number; local: number };
     return total < config.maxQueuedTotal && local < config.maxQueuedPerChat;
@@ -635,6 +636,12 @@ export function createQueueBackend(
             recoverMeasuredPublications(db, now);
             if (pausePlatform !== undefined)
               lifecycle.pauseActivePlatform(db, pausePlatform, 'startup');
+            db.exec(`UPDATE chat_summaries SET claim=NULL, claimed_until=0,recap_job_id=NULL WHERE recap_job_id IS NOT NULL;
+              UPDATE queue_jobs SET state='queued',outcome=NULL,owner=NULL
+              WHERE (state='running' OR (state='terminal' AND outcome='completed' AND id IN (SELECT job_id FROM recap_requests WHERE publishing=1)))
+              AND id IN (SELECT job_id FROM recap_requests);
+              UPDATE response_traces SET finished_at=NULL,outcome=NULL WHERE job_id IN
+              (SELECT job_id FROM recap_requests JOIN queue_jobs ON id=job_id WHERE state='queued')`);
             const running = db
               .prepare(
                 `SELECT id,chat_id AS chatId,generation,message_id AS messageId,received_at AS receivedAt,
@@ -677,7 +684,9 @@ export function createQueueBackend(
               }
             }
             const open = db
-              .prepare('SELECT job_id,payload FROM response_traces WHERE finished_at IS NULL')
+              .prepare(
+                'SELECT job_id,payload FROM response_traces WHERE finished_at IS NULL AND job_id NOT IN (SELECT job_id FROM recap_requests)',
+              )
               .all() as { job_id: number; payload: string }[];
             for (const row of open) {
               const payload = JSON.parse(row.payload) as TracePayload;
@@ -782,7 +791,7 @@ export function createQueueBackend(
         const now = Date.now();
         const rows = db
           .prepare(
-            `UPDATE queue_jobs SET state='terminal',outcome='expired' WHERE state='queued' AND expires_at<=?
+            `UPDATE queue_jobs SET state='terminal',outcome='expired' WHERE state='queued' AND expires_at<=? AND id NOT IN (SELECT job_id FROM recap_requests)
              RETURNING chat_id AS chatId,generation,route_kind AS routeKind,
              received_at AS receivedAt,expires_at AS expiresAt`,
           )
@@ -940,11 +949,12 @@ export function createQueueBackend(
           j.group_reply_assessment AS assessment
           FROM queue_jobs j JOIN chat_connections c ON c.chat_id=j.chat_id AND c.generation=j.generation
           LEFT JOIN chats s ON s.chat_id=j.chat_id LEFT JOIN queue_turns t ON t.chat_id=j.chat_id
-          WHERE j.state='queued' AND j.expires_at>? AND c.state='active' AND coalesce(s.enabled,1)=1
+          LEFT JOIN recap_requests rr ON rr.job_id=j.id
+          WHERE j.state='queued' AND (j.expires_at>? OR rr.job_id IS NOT NULL) AND c.state='active' AND coalesce(s.enabled,1)=1
           AND (? IS NULL OR substr(j.chat_id,1,length(?))=?)
           AND NOT EXISTS(SELECT 1 FROM queue_jobs r WHERE r.chat_id=j.chat_id AND r.state='running')
           AND j.chat_id NOT IN (SELECT value FROM json_each(?))
-          ORDER BY coalesce(t.served,0),j.id LIMIT 1`,
+          ORDER BY coalesce(t.served,0),coalesce(nullif(rr.turn_after,0),j.id),j.id LIMIT 1`,
           )
           .get(now, prefix, prefix, prefix, JSON.stringify(excluded)) as
           | {
@@ -967,7 +977,14 @@ export function createQueueBackend(
         if (!row) return null;
         const scope = lifecycle.restore(row);
         db.prepare("UPDATE queue_jobs SET state='running',owner=? WHERE id=?").run(token, row.id);
+        const existingTrace = db
+          .prepare('SELECT payload FROM response_traces WHERE job_id=?')
+          .pluck()
+          .get(row.id);
         const work = Object.freeze({
+          ...(typeof existingTrace === 'string' && {
+            previousTrace: JSON.parse(existingTrace) as TracePayload,
+          }),
           id: row.id,
           scope,
           messageId: row.messageId,
@@ -989,7 +1006,7 @@ export function createQueueBackend(
           ...(row.disclosureVersion === null ? {} : { disclosureVersion: row.disclosureVersion }),
         });
         runningRevisions.set(work, lifecycle.assertScope(db, scope).revision);
-        if (work.route && work.route.kind !== 'initiative')
+        if (!existingTrace && work.route && work.route.kind !== 'initiative')
           addChatMetrics(
             db,
             scope,
@@ -1001,8 +1018,25 @@ export function createQueueBackend(
             },
             now,
           );
-        startTrace(db, work, traces.config());
+        if (!existingTrace) startTrace(db, work, traces.config());
         return work;
+      });
+    },
+    resumeRecap(token: string, work: QueueWork) {
+      return transaction(token, (db) => {
+        if (!running(db, token, work)) return false;
+        const changed = db
+          .prepare(
+            'UPDATE recap_requests SET turn_after=max((SELECT max(id) FROM queue_jobs),(SELECT max(turn_after) FROM recap_requests))+1 WHERE job_id=?',
+          )
+          .run(work.id);
+        if (!changed.changes) return false;
+        db.prepare(
+          'UPDATE chat_summaries SET claim=NULL,claimed_until=0,recap_job_id=NULL WHERE recap_job_id=?',
+        ).run(work.id);
+        db.prepare("UPDATE queue_jobs SET state='queued',owner=NULL WHERE id=?").run(work.id);
+        turn(db, work.scope);
+        return true;
       });
     },
     valid(token: string, work: QueueWork): boolean {
@@ -1192,10 +1226,22 @@ export function createQueueBackend(
           if (
             !isCurrent() ||
             !route.isGroupChat ||
-            !historySourcesVisible(db, scope.chatId, [messageId]) ||
-            responseAlreadyStarted(db, scope, key)
+            !historySourcesVisible(db, scope.chatId, [messageId])
           )
             return { allowed: false, reason: 'guard' };
+          if (responseAlreadyStarted(db, scope, key)) {
+            const continuation =
+              !notice &&
+              !flood &&
+              route.kind !== 'initiative' &&
+              db
+                .prepare(
+                  `SELECT 1 FROM recap_requests r JOIN queue_jobs j ON j.id=r.job_id
+                WHERE j.chat_id=? AND j.generation=? AND j.message_id=? AND 'job:'||j.id=? AND r.publishing=1`,
+                )
+                .get(scope.chatId, scope.generation, messageId, key);
+            return continuation ? { allowed: true } : { allowed: false, reason: 'guard' };
+          }
           if (
             flood &&
             (activeMentionFlood(db, scope, now) !== flood.messageId ||
@@ -1286,6 +1332,39 @@ export function createQueueBackend(
         requests: pruneRequestQuota(db, limits, now, prefix),
         autonomous: pruneAutonomousQuota(db, limits, now, prefix),
       }));
+    },
+    continuePublication(token: string, work: QueueWork) {
+      return transaction(token, (db) => {
+        if (!this.publicationValid(token, work)) {
+          const discarded = db
+            .prepare(
+              `DELETE FROM recap_requests WHERE job_id=?
+            AND job_id IN (SELECT id FROM queue_jobs WHERE chat_id=? AND generation=? AND state='terminal')`,
+            )
+            .run(work.id, work.scope.chatId, work.scope.generation);
+          if (discarded.changes) finishMeasuredPublication(db, work.scope, work.id, 'unknown');
+          return false;
+        }
+        const changed = db
+          .prepare(
+            'UPDATE recap_requests SET publication_retries=publication_retries+1,turn_after=(SELECT max(id)+1 FROM queue_jobs) WHERE job_id=? AND publishing=1 AND publication_retries<1',
+          )
+          .run(work.id);
+        if (!changed.changes) {
+          const discarded = db
+            .prepare('DELETE FROM recap_requests WHERE job_id=? AND publication_retries>=1')
+            .run(work.id);
+          if (discarded.changes) finishMeasuredPublication(db, work.scope, work.id, 'unknown');
+          return false;
+        }
+        db.prepare("UPDATE queue_jobs SET state='queued',outcome=NULL,owner=NULL WHERE id=?").run(
+          work.id,
+        );
+        db.prepare('UPDATE response_traces SET finished_at=NULL,outcome=NULL WHERE job_id=?').run(
+          work.id,
+        );
+        return true;
+      });
     },
     publicationValid(token: string, work: QueueWork): boolean {
       return transaction(token, (db) => {

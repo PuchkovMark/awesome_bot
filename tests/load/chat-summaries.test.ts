@@ -67,7 +67,7 @@ test('пересказ 10 000 сообщений сохраняет факты �
     const insert = f.db.prepare(
       "INSERT INTO messages(chat_id,platform_message_id,user_id,author_name,role,text,timestamp) VALUES(?,?,'vk:41','Ира','user',?,?)",
     );
-    const facts = ['Выбрали зал Б', 'Ира принесёт ключ', 'Перенос на 28 ноября'];
+    const facts = ['Предложили зал Б', 'Согласовали зал Б', 'Позже бронь зала отменили'];
     f.db.transaction(() => {
       for (let i = 1; i <= 10000; i++)
         insert.run(
@@ -85,6 +85,14 @@ test('пересказ 10 000 сообщений сохраняет факты �
           f.start - 86_400_000 + i,
         );
     })();
+    const store = chatSummaryStore(f.storage, 'recap');
+    const timezone = (await f.storage.contextState.settings(f.scope))!.timezone;
+    const day = localDay(f.start - 86_400_000, timezone);
+    const ids = store.chronologicalIds(f.scope, day, store.bounds(f.scope).cutoff!);
+    expect(ids).toHaveLength(10000);
+    const first = store.claim(f.scope, day, 'fragment', ids.slice(0, 250), [], f.start);
+    if (first?.kind !== 'owned') throw Error('Ожидалась готовая к сжатию часть');
+    store.finish(f.scope, first.id, first.token, facts[0]!);
     const other = await f.connectGroup(2000000777);
     await f.storage.messages.append(other, {
       chatId: other.chatId,
@@ -99,6 +107,7 @@ test('пересказ 10 000 сообщений сохраняет факты �
     f.complete.mockImplementation(async (request) => {
       const data = request.messages[0]!.text!;
       expect(data).not.toMatch(/👍|Чужая тайна/u);
+      if (JSON.parse(data).rows) expect(data).not.toContain(facts[0]);
       maximum = Math.max(maximum, estimateRequestInput(request));
       const found = facts.filter((fact) => data.includes(fact));
       return { ...answer, text: found.length ? found.join('. ') : 'Подготовка продолжается' };
@@ -113,7 +122,34 @@ test('пересказ 10 000 сообщений сохраняет факты �
       .toBe(true);
     expect(maximum).toBeLessThanOrEqual(8000);
     const calls = f.complete.mock.calls.length;
-    expect(calls).toBeGreaterThanOrEqual(41);
+    expect(calls).toBeGreaterThanOrEqual(40);
+    const final = store.entries(f.scope, day, 'day', ids.at(-1)!)[0]!;
+    expect(store.sources(f.scope, final.id)).toEqual(ids);
+    expect(f.sends.at(-1)?.text).toBe(facts.join('. '));
+    const usage = f.db
+      .prepare(
+        `SELECT count(*) AS calls,sum(input_tokens) AS input,
+      sum(output_tokens) AS output FROM token_budget_attempts WHERE chat_id=? AND generation=?`,
+      )
+      .get(chat, f.scope.generation);
+    expect(usage).toEqual({ calls, input: calls, output: calls });
+    if (process.env.RECAP_LOAD_REPORT) {
+      const { writeFileSync } = await import('node:fs');
+      writeFileSync(
+        process.env.RECAP_LOAD_REPORT,
+        JSON.stringify({
+          modelContextTokens: 16000,
+          inputLimit: 8000,
+          maxInput: maximum,
+          messages: ids.length,
+          cached: 250,
+          calls,
+          usage,
+          delivered: true,
+        }),
+        { flag: 'wx' },
+      );
+    }
     const again = ask();
     await until(() =>
       expect(

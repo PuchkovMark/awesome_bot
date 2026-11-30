@@ -43,8 +43,7 @@ const lookup = call('history_search', 'read', { query: 'Маяк', limit: 1 });
 
 test('после поиска четырём участникам хватает автоматического бюджета для продолжения', async () => {
   const spent = 49_317;
-  const previousLimit = 60_000;
-  const oldRemaining = previousLimit - spent;
+
   const startAt = Date.UTC(2026, 10, 25, 22, 52, 44);
   const searchUsage = { input: 700, output: 10 };
   const replyUsage = { input: 901, output: 27 };
@@ -94,10 +93,10 @@ test('после поиска четырём участникам хватает
       );
       expect(app.complete).not.toHaveBeenCalled();
 
-      const probe = { key: 'probe', purpose: 'direct', input: 11_000, output: 1000 } as const;
+      const probe = { key: 'probe', purpose: 'direct', input: 19_000, output: 1000 } as const;
       expect(store.reserve(group, true, probe, startAt)).toBe(override === null);
       if (override === null) {
-        expect(budget().total).toMatchObject({ remaining: 438_683, reserved: 12_000n });
+        expect(budget().total).toMatchObject({ remaining: 430_683, reserved: 20_000n });
         await store.meter(group, probe.key).cancelBeforeSend();
         expect(budget().total).toMatchObject({ remaining: 450_683, reserved: 0n });
       }
@@ -165,10 +164,11 @@ test('после поиска четырём участникам хватает
   }
 
   const [first, afterSearch] = await run(null);
-  expect(first).toBeLessThanOrEqual(oldRemaining);
-  expect(afterSearch).toBeGreaterThan(oldRemaining - searchUsage.input - searchUsage.output);
+  const restrictedRemaining = first!;
+  const restrictedLimit = spent + restrictedRemaining;
+  expect(afterSearch).toBeGreaterThan(restrictedRemaining - searchUsage.input - searchUsage.output);
   expect(afterSearch).toBeLessThanOrEqual(450_683 - searchUsage.input - searchUsage.output);
-  expect(await run(previousLimit)).toEqual([first]);
+  expect(await run(restrictedLimit)).toEqual([first]);
 }, 10_000);
 
 test('поиск, чтение периода и поиск по показанной метке работают через штатный маршрут', async () => {
@@ -377,5 +377,31 @@ test('личный диалог видит только свой журнал', 
     });
   } finally {
     await app.close();
+  }
+});
+
+test('переполненный контекст после чтения истории даёт отдельное уведомление при свободном суточном бюджете', async () => {
+  const f = await fixture();
+  try {
+    await seed(f);
+    const range = {
+      from: new Date(f.start - 10000).toISOString(),
+      to: new Date(f.start).toISOString(),
+    };
+    f.complete.mockResolvedValue(
+      calls(...Array.from({ length: 32 }, (_, i) => call('history_period', 'period-' + i, range))),
+    );
+    const id = f.submit(mention);
+    const trace = await f.trace(id);
+    expect(trace.payload).toMatchObject({
+      resultKind: 'context_limit',
+      publication: { status: 'delivered' },
+    });
+    expect(f.sends.at(-1)?.text).toBe(noticeTemplate('context_limit'));
+    expect(
+      tokenBudgetStore(f.storage).read(f.scope, true, f.start).total.remaining,
+    ).toBeGreaterThan(100000);
+  } finally {
+    await f.close();
   }
 });

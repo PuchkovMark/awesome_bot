@@ -259,7 +259,7 @@ export function recoverMeasuredPublications(db: Database, now: number) {
   requireInput(db.inTransaction);
   const unfinished = db
     .prepare(
-      `UPDATE chat_metrics_publications SET finished=1 WHERE finished=0
+      `UPDATE chat_metrics_publications SET finished=1 WHERE finished=0 AND job_id NOT IN (SELECT job_id FROM recap_requests WHERE publishing=1)
      RETURNING chat_id AS chatId,generation,received_at AS at,series,confirmed`,
     )
     .all() as DeliveryFact[];

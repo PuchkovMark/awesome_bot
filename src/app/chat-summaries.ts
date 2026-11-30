@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ChatId, ConnectionScope, PublishedPart } from '../contracts/index';
 import type { LlmClient, LlmRequest, LlmResult } from '../llm/types';
@@ -11,6 +11,7 @@ import type { QueueCompletion, QueueHandlerInput } from '../core/chat-queue/type
 import type { PublicationPort } from '../core/message-router/publication-service';
 import type { Storage } from '../storage/index';
 import type { ContextMessage } from '../storage/context-types';
+import { recapRequestStore } from '../storage/recap-request-store';
 import { chatSummaryStore } from '../storage/chat-summary-store';
 import { tokenBudgetStore } from '../storage/token-budget-store';
 import { lifecycleBackend } from '../storage/lifecycle-store';
@@ -19,7 +20,7 @@ import { summaryEngine, type SummaryRun } from '../core/chat-summaries/worker';
 import { SummaryFailure, type Compression } from '../core/chat-summaries/compress';
 import { localDay } from '../core/chat-summaries/calendar';
 import { recap } from '../core/chat-summaries/recap';
-import { isRecapRequest } from '../core/chat-summaries/recap-intent';
+import { discussesRecapCommand, isRecapRequest } from '../core/chat-summaries/recap-intent';
 import {
   parseRecapPeriod,
   type RecapAction,
@@ -109,6 +110,7 @@ export function applicationSummaries(options: {
     usage = createAttemptSummary(),
     firstDeadline?: () => number | undefined,
     previousSteps = 0,
+    saveUsage?: () => void,
   ): SummaryRun {
     const abort = work?.signal ?? signal;
     const version = work?.disclosureVersion ?? options.disclosure(scope);
@@ -152,12 +154,14 @@ export function applicationSummaries(options: {
               : budgets.reserve(scope, options.group(scope.chatId), attempt, Date.now());
             if (admission === 'quota_exhausted') throw new SummaryFailure('quota');
             if (!admission || admission === 'context_stale') throw new SummaryFailure('cancelled');
-            if (typeof admission === 'string') throw new SummaryFailure('limit');
+            if (admission === 'token_budget_exhausted') throw new SummaryFailure('limit');
+            if (typeof admission === 'string') throw new SummaryFailure('context_limit');
             const meter =
               typeof admission === 'object' ? admission : budgets.meter(scope, attempt.key);
             return send(async () => {
               const step = stepOnSend();
               usage.beginAttempt(step);
+              saveUsage?.();
               work?.recordTrace({
                 model: { name: options.model, invoked: 'possible' },
                 summary: usage.snapshot(0),
@@ -173,6 +177,7 @@ export function applicationSummaries(options: {
                 usage.recordUsage(response.usage);
                 if (typeof admission === 'object') admission.recordUsage(response.usage);
                 else budgets.reconcile(scope, attempt.key, response.usage);
+                if (current()) saveUsage?.();
               }
               return response;
             }, meter.cancelBeforeSend);
@@ -267,7 +272,10 @@ export function applicationSummaries(options: {
     action: RecapAction & { readonly known?: RecapBounds },
     decision?: { summary: AgentLoopSummary; model: string },
   ): Promise<QueueCompletion> {
-    const usage = createAttemptSummary(decision?.summary),
+    const progress = recapRequestStore(storage, work.scope, work.jobId);
+    let durable = !!progress.read();
+    const previous = decision?.summary ?? (durable ? progress.attempts() : undefined);
+    const usage = createAttemptSummary(previous),
       started = Date.now();
     let firstDeadline: number | undefined;
     const run = buildRun(
@@ -280,7 +288,10 @@ export function applicationSummaries(options: {
         firstDeadline = undefined;
         return deadline;
       },
-      decision?.summary.steps,
+      previous?.steps,
+      () => {
+        if (durable) progress.saveAttempts(usage.snapshot(Date.now() - started));
+      },
     );
     const current = () => run.current() && binding.current();
     let text = '',
@@ -288,6 +299,7 @@ export function applicationSummaries(options: {
       sources: readonly number[] = [];
     let failure:
       | 'quota_exhausted'
+      | 'context_limit'
       | 'token_budget_exhausted'
       | 'unavailable'
       | 'rate_limit'
@@ -298,14 +310,52 @@ export function applicationSummaries(options: {
     else
       try {
         let notification: Promise<void> | undefined;
+        let calls = 0;
+        function begin() {
+          if (durable || action.kind !== 'period') return;
+          progress.begin(reply.root, action.period);
+          durable = true;
+        }
         const result = await recap(
           engine,
           store,
           {
             ...run,
             current,
+            beforeCompute: begin,
+            jobId: work.jobId,
+            async checkpoint(summary, request, claimCurrent, send) {
+              begin();
+              const key = createHash('sha256')
+                .update(
+                  JSON.stringify([
+                    options.model,
+                    request.system,
+                    request.messages,
+                    request.maxOutputTokens,
+                  ]),
+                )
+                .digest('hex');
+              const existing = progress.note(summary, key);
+              if (existing !== undefined)
+                return { kind: 'complete', text: existing, usage: { input: 0, output: 0 } };
+              if (
+                calls >= 8 ||
+                (calls > 0 &&
+                  work.deadline !== undefined &&
+                  work.deadline - performance.now() < 5_000)
+              )
+                throw new SummaryFailure('resume');
+              calls++;
+              const response = await send();
+              if (!claimCurrent()) throw new SummaryFailure('cancelled');
+              if (response.kind === 'complete')
+                progress.remember(summary, key, response.text, claimCurrent);
+              return response;
+            },
             beforeRaw: () =>
               (notification ??= (async () => {
+                begin();
                 if (options.llmAdmission) {
                   firstDeadline = options.llmAdmission.waitUntil(work.deadline);
                   const ready = await options.llmAdmission.direct(
@@ -342,13 +392,20 @@ export function applicationSummaries(options: {
         sources = result.ids;
       } catch (error) {
         if (!(error instanceof SummaryFailure)) throw error;
-        if (error.reason === 'cancelled') return { outcome: 'interrupted' };
+        if (error.reason === 'resume') return { outcome: 'completed', resumeRecap: true };
+        if (error.reason === 'cancelled') {
+          if (durable && work.isCurrent() && binding.current() && !work.signal.aborted)
+            return { outcome: 'completed', resumeRecap: true };
+          return { outcome: 'interrupted' };
+        }
+        if (durable) progress.clear();
         failure =
           error.reason === 'limit'
             ? 'token_budget_exhausted'
             : error.reason === 'quota'
               ? 'quota_exhausted'
-              : error.reason === 'rate_limit' ||
+              : error.reason === 'context_limit' ||
+                  error.reason === 'rate_limit' ||
                   error.reason === 'llm_wait_timeout' ||
                   error.reason === 'llm_provider_paused'
                 ? error.reason
@@ -358,6 +415,13 @@ export function applicationSummaries(options: {
       const admission = work.admitModelAttempt?.(current, [work.messageId]);
       if (admission === 'quota_exhausted') failure = admission;
       else if (!admission || admission === 'context_stale') return { outcome: 'interrupted' };
+    }
+    if (durable && failure) progress.clear();
+    if (!failure && action.kind === 'period') {
+      if (!durable) progress.begin(reply.root, action.period);
+      durable = true;
+      progress.saveAttempts(usage.snapshot(Date.now() - started));
+      progress.publishing();
     }
     const summary = usage.snapshot(Date.now() - started);
     const result =
@@ -386,6 +450,7 @@ export function applicationSummaries(options: {
     });
     return {
       result,
+      ...(durable && !failure && { durableRecap: true }),
       outcome: failure === 'rate_limit' ? 'rate_limit' : failure ? 'failed' : 'completed',
       ...(!failure &&
         (reply.previous !== undefined || action.kind === 'clarify') && {
@@ -449,16 +514,13 @@ export function applicationSummaries(options: {
         ? store.recapInput(work.scope, work.messageId)
         : undefined;
       if (pending === 'closed') return { outcome: 'interrupted' };
-      if (!pending && !isRecapRequest(source.text)) return null;
+      const discussing = discussesRecapCommand(source.text);
+      const explicit = !!pending || isRecapRequest(source.text) || discussing;
       const settings = await storage.contextState.settings(work.scope);
       if (!settings?.enabled) return null;
-      const parsed = parseRecapPeriod(
-        source.text,
-        source.timestamp,
-        settings.timezone,
-        pending?.known,
-      );
+      const timezone = pending?.timezone ?? settings.timezone;
       const reply = {
+        timezone,
         root: pending?.root ?? work.messageId,
         actor: source.userId,
         ...(pending && { previous: pending.prompt }),
@@ -472,13 +534,37 @@ export function applicationSummaries(options: {
         },
         sourceIds: pending ? [pending.root, pending.prompt] : [],
       };
-      if (parsed.kind === 'period') return finishRecap(work, source, reply, binding, parsed);
+      const saved = recapRequestStore(storage, work.scope, work.jobId).read();
+      if (saved) {
+        if (reply.root !== saved.root || !binding.current()) return { outcome: 'interrupted' };
+        return finishRecap(work, source, reply, binding, {
+          kind: 'period',
+          period: { from: saved.from, to: saved.to, timezone: saved.timezone },
+        });
+      }
       const original = pending
         ? await storage.contextMessages.get(work.scope, pending.root)
         : source;
       if (!original) return { outcome: 'interrupted' };
+      const parsed =
+        explicit && !discussing
+          ? parseRecapPeriod(
+              source.text,
+              source.timestamp,
+              timezone,
+              pending?.known,
+              original.timestamp,
+            )
+          : { kind: 'clarify' as const, known: {} };
+      if (parsed.kind === 'period') return finishRecap(work, source, reply, binding, parsed);
       return {
-        choice: { timestamp: original.timestamp, timezone: settings.timezone, known: parsed.known },
+        choice: {
+          timestamp: original.timestamp,
+          timezone,
+          known: parsed.known,
+          explicit,
+          firstAvailable: () => store.bounds(work.scope, reply.root - 1).first,
+        },
         sources: binding,
         ...(pending && { previous: reply }),
         finish(action, summary, model, current) {

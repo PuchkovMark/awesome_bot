@@ -23,6 +23,7 @@ export interface TopicSample {
   hasSummary: boolean;
 }
 export interface Observation {
+  readonly toolNames?: readonly string[];
   readonly topic?: TopicSample;
   readonly recap?: RecapObservation;
   readonly firstRequest?: LlmRequest;

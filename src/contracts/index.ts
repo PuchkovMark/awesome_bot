@@ -23,6 +23,7 @@ export type {
   HumanMember,
   HumanMembership,
   EventHandler,
+  PublicationPartState,
   PublishedPart,
   SendResult,
 } from './adapter';

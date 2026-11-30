@@ -63,6 +63,8 @@ export interface QueueHandlerInput {
 }
 export type QueueHandler = (input: QueueHandlerInput) => Promise<QueueOutcome | QueueCompletion>;
 export interface QueueCompletion {
+  readonly resumeRecap?: true;
+  readonly durableRecap?: true;
   readonly topicReceipt?: import('../../contracts/conversation-topic').TopicReceipt;
   readonly recapSources?: {
     readonly current: () => boolean;

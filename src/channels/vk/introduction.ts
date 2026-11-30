@@ -12,7 +12,7 @@ import type { createVkOutbound } from './outbound';
 import { vkLocalId } from './outbound';
 
 // Повтор в Test Bot через 15,6 секунды вернул ту же запись. В рабочем окне оставляем запас.
-export const vkIntroductionReplayWindowMs = 14_000;
+export { vkReplayWindowMs as vkIntroductionReplayWindowMs } from './outbound';
 
 export function describeVkRights(administration: boolean): string {
   return administration

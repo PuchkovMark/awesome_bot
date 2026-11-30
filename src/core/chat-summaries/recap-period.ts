@@ -12,6 +12,8 @@ export type RecapPeriodResult =
   | { readonly kind: 'clarify'; readonly known: RecapBounds };
 
 export interface RecapChoice {
+  readonly explicit?: boolean;
+  readonly firstAvailable?: () => number | null;
   readonly timestamp: number;
   readonly timezone: string;
   readonly known: RecapBounds;
@@ -264,6 +266,7 @@ export function parseRecapPeriod(
   at: number,
   timezone: string,
   known: RecapBounds = {},
+  originAt = at,
 ): RecapPeriodResult {
   const clarify = (partial = known): RecapPeriodResult => ({ kind: 'clarify', known: partial });
   const finish = (from: number, to: number): RecapPeriodResult =>
@@ -299,9 +302,7 @@ export function parseRecapPeriod(
     const recent = /(?:последни[ехйя]+\s+(?:(\d{1,2})\s+д|недел)|за неделю)/u.exec(text);
     if (recent) {
       const n = Number(recent[1] ?? 7);
-      return n > 0
-        ? finish(localDay(at, timezone, -n).from, localDay(at, timezone).from)
-        : clarify();
+      return n > 0 ? finish(originAt - n * 86400000, originAt) : clarify();
     }
     if (/(?<!\p{L})(?:утром|вечером|ночью|днем|или)(?!\p{L})/u.test(text)) return clarify();
     const times: string[] = [];

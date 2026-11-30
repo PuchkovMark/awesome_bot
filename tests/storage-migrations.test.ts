@@ -420,3 +420,31 @@ test('миграция 64 сохраняет готовый текст, исто
     db.close();
   }
 });
+
+test('переход с 070 сохраняет готовый итог и доставленный вопрос о периоде', () => {
+  const db = new Database(':memory:');
+  try {
+    db.pragma('foreign_keys=ON');
+    migrate(db, migrations.slice(0, 70));
+    db.exec(`INSERT INTO chat_connections(chat_id,generation,revision,state) VALUES ('vk:1',1,0,'active');
+    INSERT INTO messages(chat_id,platform_message_id,user_id,author_name,role,text,timestamp) VALUES
+    ('vk:1','1','vk:2','Ира','user','Решили встретиться',100),('vk:1','2','vk:2','Ира','user','Перескажи',200),('vk:1','3','vk:3','Пенёк','assistant','За какой период?',201);
+    INSERT INTO chat_summaries(id,chat_id,generation,level,timezone,starts_at,ends_at,fingerprint,last_id,source_count,text)
+    VALUES(1,'vk:1',1,'day','UTC',0,200,'old',1,1,'Встреча согласована');
+    INSERT INTO chat_summary_sources VALUES(1,1);
+    INSERT INTO recap_clarifications(chat_id,generation,receipt,user_id,message_id,root_id,source_id,known_from)
+    VALUES('vk:1',1,'3','vk:2',3,2,2,0);`);
+    migrate(db);
+    expect(db.prepare('SELECT text,recap_job_id FROM chat_summaries').raw().get()).toEqual([
+      'Встреча согласована',
+      null,
+    ]);
+    expect(
+      db.prepare('SELECT root_id,receipt,known_from FROM recap_clarifications').raw().get(),
+    ).toEqual([2, '3', 0]);
+    expect(db.prepare('SELECT count(*) FROM recap_requests').pluck().get()).toBe(0);
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+  } finally {
+    db.close();
+  }
+});

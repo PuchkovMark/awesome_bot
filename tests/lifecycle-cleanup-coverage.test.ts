@@ -16,6 +16,9 @@ const tables = [
   'chat_summaries',
   'chat_summary_sources',
   'chat_summary_parts',
+  'recap_requests',
+  'recap_request_notes',
+  'recap_request_parts',
   'chat_summary_notices',
   'recap_clarifications',
   'recap_recovery_days',
@@ -124,6 +127,8 @@ const tables = [
   'sqlite_sequence',
 ];
 const others = [
+  'chat_summary_recap_claim',
+  'discard_revoked_recap',
   'conversation_topics_scope',
   'conversation_topics_expiry',
   'topic_messages_topic',

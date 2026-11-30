@@ -1,3 +1,4 @@
+import { recapRequests } from './071-recap-requests';
 import { reminderClarificationPrompts } from './070-reminder-clarification-prompts';
 import { conversationTopics } from './069-conversation-topics';
 import { chatRequestMetrics } from './049-chat-request-metrics';
@@ -145,4 +146,5 @@ export const migrations: readonly Migration[] = [
   pollRecovery,
   conversationTopics,
   reminderClarificationPrompts,
+  recapRequests,
 ];

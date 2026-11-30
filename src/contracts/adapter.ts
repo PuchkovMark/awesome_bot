@@ -7,6 +7,15 @@ export type EventHandler = (event: IncomingEvent) => Promise<void>;
 /** Id отправленных частей в области чата. Ошибка отправки отклоняет Promise. */
 export type SendResult = readonly [PlatformMessageId, ...PlatformMessageId[]];
 
+/** Состояние части длительной публикации перед отправкой или сверкой квитанции. */
+export interface PublicationPartState {
+  readonly sendId: number;
+  readonly attemptedAt: number | null;
+  readonly receipt: string | null;
+  attempted(): void;
+  received(messageId: string): void;
+}
+
 export interface PublishedPart {
   readonly messageId: PlatformMessageId;
   readonly userId: UserId;

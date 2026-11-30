@@ -189,6 +189,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
   function finish(task: Task, outcome: QueueOutcome, completion?: QueueCompletion) {
     if (task.done) return;
     if (task.publishing) {
+      backend.continuePublication(token, task.work);
       releaseTask(task);
       return;
     }
@@ -200,6 +201,15 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
     }
     if (outcome === 'interrupted' || now >= task.deadline) task.controller.abort();
     try {
+      if (
+        (completion?.resumeRecap ||
+          outcome === 'deadline_exceeded' ||
+          (outcome === 'interrupted' && phase === 'stopping')) &&
+        backend.resumeRecap(token, task.work)
+      ) {
+        releaseTask(task);
+        return;
+      }
       const actual = backend.valid(token, task.work) ? outcome : 'interrupted';
       const relevant = completion?.outcome === actual ? completion : undefined;
       const initiativeDenial =
@@ -288,7 +298,10 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           })
           .catch(() => {})
           .finally(() => {
-            if (!task.done) releaseTask(task);
+            if (!task.done) {
+              if (accepted.durableRecap) backend.continuePublication(token, task.work);
+              releaseTask(task);
+            }
           });
       } else releaseTask(task);
     } catch (error) {
@@ -301,7 +314,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
     const controller = new AbortController();
     const startedAt = performance.now();
     const task: Task = {
-      trace: initialTrace(work.route),
+      trace: work.previousTrace ?? initialTrace(work.route),
       startedAt,
       deadline: startedAt + config.handlerTimeoutMs,
       work,
@@ -751,7 +764,9 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
         completeStop();
       }, config.stopTimeoutMs);
       lifetime.abort();
-      for (const task of [...tasks.values()]) if (task.publishing) releaseTask(task);
+      for (const task of [...tasks.values()]) {
+        if (task.publishing || backend.resumeRecap(token, task.work)) releaseTask(task);
+      }
       completeStop();
       return stopPromise;
     },

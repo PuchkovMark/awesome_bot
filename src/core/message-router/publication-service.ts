@@ -15,6 +15,7 @@ import type { NoticeReceipt, NoticePermit } from '../../storage/notice-types';
 import type { TracePublication } from '../../storage/trace-types';
 import { traceBackend } from '../../storage/trace-store';
 import { confirmTopicDelivery } from '../../storage/conversation-topics';
+import { recapRequestStore } from '../../storage/recap-request-store';
 import { confirmRecapReply } from '../../storage/recap-clarifications';
 import { noticeBackend } from '../../storage/notice-store';
 import { lifecycleBackend } from '../../storage/lifecycle-store';
@@ -39,7 +40,11 @@ export interface PublicationRequest extends PublicationGuard {
   readonly text: string;
   readonly replyToMessageId?: string;
   readonly beforeSend?: () => boolean;
-  readonly confirmPart: (part: PublishedPart, last?: true) => void;
+  readonly recapPart?: (
+    ordinal: number,
+    text: string,
+  ) => import('../../contracts/index').PublicationPartState;
+  readonly confirmPart: (part: PublishedPart, last?: true, ordinal?: number) => void;
 }
 export type PublicationResult =
   | { readonly kind: 'delivered'; readonly receipt: NoticeReceipt }
@@ -112,6 +117,7 @@ export function createPublicationService(options: {
     outcome: unknown,
     details: {
       readonly topicReceipt?: QueueCompletion['topicReceipt'];
+      readonly durableRecap?: true;
       readonly recapReply?: QueueCompletion['recapReply'];
       readonly recapSources?: QueueCompletion['recapSources'];
       readonly subjectIds?: readonly import('../../contracts/index').UserId[];
@@ -294,7 +300,8 @@ export function createPublicationService(options: {
       // Проверка после await защищает и от второго экземпляра сервиса в одном процессе.
       if (!withoutJob && traces.get(scope, jobId)?.payload.publication.status !== 'pending_checks')
         return 'silence';
-      if (decision.kind === 'notice' && reply !== true) return suppressed('no_reply');
+      if ((decision.kind === 'notice' || details.durableRecap) && reply !== true)
+        return suppressed('no_reply');
       if (decision.kind === 'notice' && (!budget || !isRateLimitedNotice(decision.template))) {
         permit =
           notices.reserve(
@@ -375,11 +382,15 @@ export function createPublicationService(options: {
           : decision.text;
       const replyToMessageId = reply === true ? source.messageId : undefined;
       const replyFields = replyToMessageId === undefined ? {} : { replyToMessageId };
+      const progress =
+        decision.kind === 'answer' && details.durableRecap && jobId !== undefined
+          ? recapRequestStore(options.storage, scope, jobId)
+          : undefined;
       const parts = new Set<string>();
       let deliveredText = '';
       let journalFailed = false,
         accepting = true;
-      const confirmPart = (part: PublishedPart, last?: true): void => {
+      const confirmPart = (part: PublishedPart, last?: true, ordinal?: number): void => {
         if (!accepting || !isCurrent() || journalFailed)
           throw new Error('Publication: confirmation no longer current');
         try {
@@ -393,6 +404,8 @@ export function createPublicationService(options: {
           )
             throw new Error('Publication: invalid reply');
           lifecycle.transaction(scope, (db) => {
+            const newlyConfirmed =
+              ordinal === undefined || !progress || progress.confirm(ordinal, messageId);
             if (permit) {
               if (
                 part.replyToMessageId !== replyToMessageId ||
@@ -448,7 +461,8 @@ export function createPublicationService(options: {
                 (part.text === text && part.replyToMessageId === replyToMessageId))
             )
               confirmRecapReply(db, scope, work.messageId, messageId, details.recapReply);
-            if (measuredJob !== undefined) {
+            if (last && progress) progress.clear();
+            if (newlyConfirmed && measuredJob !== undefined) {
               measureStart(db);
               confirmMeasuredPart(db, scope, measuredJob, last === true && !samePart);
             }
@@ -478,6 +492,7 @@ export function createPublicationService(options: {
             passportCurrent
               ? { beforeSend }
               : {}),
+            ...(progress && { recapPart: progress.part }),
             confirmPart,
           }),
         );
@@ -550,7 +565,11 @@ export function createPublicationService(options: {
       return 'failed';
     } finally {
       closed = true;
-      if (measuredJob !== undefined && deliveryOutcome !== undefined) {
+      if (
+        measuredJob !== undefined &&
+        deliveryOutcome !== undefined &&
+        !(details.durableRecap && deliveryOutcome !== 'delivered')
+      ) {
         try {
           const job = measuredJob,
             outcome = deliveryOutcome;
@@ -591,6 +610,7 @@ export function createPublicationService(options: {
           : (completion.result ?? { kind: completion.outcome }),
         {
           ...(completion.topicReceipt && { topicReceipt: completion.topicReceipt }),
+          ...(completion.durableRecap && { durableRecap: true }),
           ...(completion.recapSources && { recapSources: completion.recapSources }),
           ...(completion.recapReply && { recapReply: completion.recapReply }),
           toolSourceIds: completion.toolSourceIds ?? [],

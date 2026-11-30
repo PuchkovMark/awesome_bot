@@ -15,7 +15,7 @@ const yesterdayTo = Date.UTC(2026, 10, 24, 21);
 async function clarificationFixture(options: Parameters<typeof fixture>[0] = {}) {
   const main = vi.fn<LlmClient['complete']>(async (request) => {
     const tool = request.tools?.find((schema) => schema.name === 'clarify_recap');
-    if (!tool) return answer;
+    if (!tool || !request.system.includes('Сначала определи намерение автора')) return answer;
     let question = 'За какой период тебе собрать события?';
     if (tool.description.includes('"direction":"после"'))
       question = 'После какого времени искать сообщения?';
@@ -57,41 +57,47 @@ async function seedYesterday(f: Awaited<ReturnType<typeof fixture>>) {
     });
 }
 
-test('предложение команды приходит модели целиком и получает один обычный ответ', async () => {
-  const f = await clarificationFixture();
-  try {
-    const first = f.submit('[club314|Пенёк] У меня есть идея.');
-    await f.published(first);
-    const bot = f.sends.find((row) => row.reply_message?.conversation_message_id === first)!;
-    expect(f.main.mock.calls[0]?.[0].tools?.map((t) => t.name)).not.toContain('chat_recap');
-    f.main.mockClear();
-    const idea = 'Нужна команда пенек перескажи бесполезный треп из беседы';
-    const text = 'Для такой команды можно выбирать короткую выжимку из разговора.';
-    f.main.mockResolvedValue({ ...answer, text });
-    const id = f.submit(idea, 41, bot);
-    await f.published(id);
-    expect(f.main).toHaveBeenCalledOnce();
-    const request = f.main.mock.calls[0]![0];
-    expect(
-      request.messages.some(
-        (message) => message.text && JSON.parse(message.text).current?.text === idea,
-      ),
-    ).toBe(true);
-    expect(request.tools?.map((tool) => tool.name)).toContain('chat_recap');
-    expect(
-      f.sends
-        .filter((row) => row.reply_message?.conversation_message_id === id)
-        .map((row) => row.text),
-    ).toEqual([text]);
-    expect(f.db.prepare('SELECT count(*) FROM recap_clarifications').pluck().get()).toBe(0);
-    expect(f.complete).not.toHaveBeenCalled();
-  } finally {
-    await f.close();
-  }
-});
+test.each([
+  'Нужна команда пенек перескажи бесполезный треп из беседы',
+  'Давайте добавим команду пересказа за два часа',
+])(
+  'предложение команды приходит модели целиком и получает один обычный ответ — %s',
+  async (idea) => {
+    const f = await clarificationFixture();
+    try {
+      const first = f.submit('[club314|Пенёк] У меня есть идея.');
+      await f.published(first);
+      const bot = f.sends.find((row) => row.reply_message?.conversation_message_id === first)!;
+      expect(f.main.mock.calls[0]?.[0].tools?.map((t) => t.name)).toContain('chat_recap');
+      f.main.mockClear();
+      const text = 'Для такой команды можно выбирать короткую выжимку из разговора.';
+      f.main.mockResolvedValue({ ...answer, text });
+      const id = f.submit(idea, 41, bot);
+      await f.published(id);
+      expect(f.main).toHaveBeenCalledOnce();
+      const request = f.main.mock.calls[0]![0];
+      expect(request.system).toContain('обсудить идею');
+      expect(
+        request.messages.some(
+          (message) => message.text && JSON.parse(message.text).current?.text === idea,
+        ),
+      ).toBe(true);
+      expect(request.tools?.map((tool) => tool.name)).toContain('chat_recap');
+      expect(
+        f.sends
+          .filter((row) => row.reply_message?.conversation_message_id === id)
+          .map((row) => row.text),
+      ).toEqual([text]);
+      expect(f.db.prepare('SELECT count(*) FROM recap_clarifications').pluck().get()).toBe(0);
+      expect(f.complete).not.toHaveBeenCalled();
+    } finally {
+      await f.close();
+    }
+  },
+);
 
 test('основная модель выбирает последние два часа, харнес пересказывает только источники внутри интервала', async () => {
-  const to = Date.UTC(2026, 10, 30, 10, 54),
+  const to = Date.UTC(2026, 10, 30, 15, 34, 38),
     from = to - 120 * 60_000;
   const f = await clarificationFixture({ startAt: to, summaryIntervalMs: 999999999 });
   try {
@@ -101,13 +107,18 @@ test('основная модель выбирает последние два �
       ['В середине назначили место', from + 60_000],
       ['Поздняя запись', to],
     ]);
+    const hello = f.submit('[club314|Пенёк] Ты тут?');
+    await f.published(hello);
+    const parent = f.sends.find((row) => row.reply_message?.conversation_message_id === hello)!;
+    f.sends.length = 0;
+    f.main.mockClear();
     f.main.mockResolvedValue({
       kind: 'tool_calls',
       calls: [{ id: 'period', name: 'chat_recap', arguments: '{"minutes":120}' }],
       text: null,
       usage: { input: 15, output: 9 },
     });
-    const id = f.submit('Пенёк, что было за последние 2 часа?');
+    const id = f.submit('так о чем тут говорили за последние 2 часа', 41, parent);
     await result(id, 'В начале решили встретиться, В середине назначили место');
     const trace = await f.trace(id);
     expect(f.main).toHaveBeenCalledOnce();
@@ -651,6 +662,11 @@ test.each(['receipt', 'unknown'])(
         messageId: 'synthetic-question',
         timestamp: f.start,
       });
+      const job = f.db
+        .prepare(
+          "INSERT INTO queue_jobs(chat_id,generation,message_id,received_at,expires_at,state,owner) VALUES(?,?,?,?,?,'running','fixture')",
+        )
+        .run(chat, f.scope.generation, source.id, f.start, f.start + 60_000);
       const signal = new AbortController().signal;
       const service = applicationSummaries({
         storage: f.storage,
@@ -694,7 +710,7 @@ test.each(['receipt', 'unknown'])(
         signal,
         route: { kind: 'mention', isGroupChat: true, mode: 'normal' },
         isCurrent: () => true,
-        jobId: 1,
+        jobId: Number(job.lastInsertRowid),
         recordTrace() {},
         admitModelAttempt: () => true,
       });
@@ -755,6 +771,7 @@ test(
       const pending = () => f.db.prepare('SELECT count(*) FROM recap_clarifications').pluck().get();
       await until(() => expect(pending()).toBe(1));
       await f.restart(true);
+      await f.storage.chats.update(f.scope, { timezone: 'Asia/Tokyo' });
       const follow = f.submit('с двадцатого по двадцать второе ноября', 41, prompt);
       await until(() => expect(replyTo(follow)?.text).toContain('Итог выбранных дней.'));
       await until(() => expect(pending()).toBe(0));
@@ -763,6 +780,7 @@ test(
       expect(requests).toContain('НАЧАЛО');
       expect(requests).toContain('КОНЕЦ');
       expect(requests).not.toMatch(/РАНО|ПОЗДНО/u);
+      await f.storage.chats.update(f.scope, { timezone: 'Europe/Moscow' });
       f.replay(follow);
       for (const form of [
         '20–22 ноября',
@@ -1012,8 +1030,10 @@ test.each(['удаление', 'бюджет'] as const)(
         };
       });
       const id = f.submit(question);
-      if (reason === 'удаление') await f.interrupted(id);
-      else expect((await f.trace(id)).payload.resultKind).toBe('token_budget_exhausted');
+      if (reason === 'удаление') {
+        expect((await f.trace(id)).payload.resultKind).toBe('complete');
+        expect(f.sends.at(-1)?.text).toContain('нет доступных');
+      } else expect((await f.trace(id)).payload.resultKind).toBe('token_budget_exhausted');
       expect(f.complete).toHaveBeenCalledOnce();
       expect(f.requests()).toBe(1);
       expect(
@@ -1185,6 +1205,90 @@ test('отзыв подтверждённой реплики между част
     expect(parts[0]!.text).not.toContain('Закончили.');
   } finally {
     receipt.release();
+    await f.close();
+  }
+});
+
+test.each([
+  {
+    text: 'Что обсуждали за последние 20 минут?',
+    args: { minutes: 20 },
+    from: '2026-11-30T15:14:38Z',
+    to: '2026-11-30T15:34:38Z',
+  },
+  {
+    text: 'Какие темы всплывали 27 ноября с 11:10 до 11:55?',
+    args: { from: '2026-11-27T11:10:00+03:00', to: '2026-11-27T11:55:00+03:00' },
+    from: '2026-11-27T08:10Z',
+    to: '2026-11-27T08:55Z',
+  },
+  {
+    text: 'О чём говорили с 26 ноября 23:40 до 29 ноября 09:15?',
+    args: { from: '2026-11-26T23:40:00+03:00', to: '2026-11-29T09:15:00+03:00' },
+    from: '2026-11-26T20:40Z',
+    to: '2026-11-29T06:15Z',
+  },
+  {
+    text: 'О чём говорили за всю доступную историю?',
+    args: { all: true },
+    from: '2026-11-25T23:45Z',
+    to: '2026-11-30T15:34:38Z',
+  },
+])('доставляет запрошенный интервал с точностью до границ — $text', async (spec) => {
+  const now = Date.UTC(2026, 10, 30, 15, 34, 38);
+  const f = await clarificationFixture({ startAt: now, summaryIntervalMs: 999999999 });
+  try {
+    const left = Date.parse(spec.from),
+      right = Date.parse(spec.to);
+    const history: [string, number][] = [
+      ['Начали обсуждение', left],
+      ['Приняли решение', Math.floor((left + right) / 2)],
+      ['Отменили решение', right - 1],
+      ['За верхней границей', right],
+    ];
+    if (!('all' in spec.args)) history.push(['До начала', left - 1]);
+    const delivered = await seedClockHistory(f, history);
+    f.main.mockResolvedValue({
+      kind: 'tool_calls',
+      calls: [{ id: 'range', name: 'chat_recap', arguments: JSON.stringify(spec.args) }],
+      usage: answer.usage,
+      text: null,
+    });
+    const id = f.submit('[club314|Пенёк] ' + spec.text);
+    await delivered(id, 'Начали обсуждение, Приняли решение, Отменили решение');
+    const trace = await f.trace(id);
+    expect(trace.payload.publication.status).toBe('delivered');
+    expect(trace.payload.tools?.map((x) => x.name)).toEqual(['chat_recap']);
+    const summarySources = f.db
+      .prepare(
+        `SELECT m.text FROM chat_summary_sources x JOIN messages m ON m.id=x.message_id
+      WHERE x.summary_id=(SELECT id FROM chat_summaries WHERE chat_id=? AND starts_at=? AND ends_at=? AND text=? ORDER BY id DESC LIMIT 1) ORDER BY m.timestamp,m.id`,
+      )
+      .pluck();
+    expect(
+      summarySources.all(chat, left, right, 'Начали обсуждение, Приняли решение, Отменили решение'),
+    ).toEqual(['Начали обсуждение', 'Приняли решение', 'Отменили решение']);
+  } finally {
+    await f.close();
+  }
+});
+
+test('вся доступная история в пустом чате даёт ответ без вызова модели сжатия', async () => {
+  const f = await clarificationFixture();
+  try {
+    f.main.mockResolvedValue({
+      kind: 'tool_calls',
+      text: null,
+      calls: [{ id: 'all', name: 'chat_recap', arguments: '{"all":true}' }],
+      usage: answer.usage,
+    });
+    const id = f.submit('[club314|Пенёк] Какие темы были за всю историю?');
+    expect((await f.trace(id)).payload.resultKind).toBe('complete');
+    expect(f.sends.map((x) => x.text)).toEqual([
+      'За этот период нет доступных содержательных сообщений.',
+    ]);
+    expect(f.complete).not.toHaveBeenCalled();
+  } finally {
     await f.close();
   }
 });

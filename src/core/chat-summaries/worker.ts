@@ -12,9 +12,17 @@ import { localDay } from './calendar';
 export interface SummaryRun {
   readonly scope: ConnectionScope;
   readonly cutoff: number;
+  readonly jobId?: number;
+  beforeCompute?(): void;
   readonly compression: Compression;
   current(): boolean;
   canStart?(): boolean;
+  checkpoint?(
+    summary: number,
+    request: Parameters<Compression['invoke']>[0],
+    current: () => boolean,
+    send: () => ReturnType<Compression['invoke']>,
+  ): ReturnType<Compression['invoke']>;
   beforeRaw?(): Promise<void>;
 }
 export interface SummaryPiece {
@@ -44,7 +52,9 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
         children.map((child) => child.entry.id),
         Date.now(),
         run.background,
+        run.jobId,
       );
+    run.beforeCompute?.();
     let claim = acquire();
     if (!claim && run.beforeRaw) {
       if (level === 'fragment' && store.inputsCurrent(scope, ids)) await run.beforeRaw();
@@ -64,14 +74,17 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
     if (!claim) throw new SummaryFailure('busy');
     if (claim.kind === 'deferred') throw new SummaryFailure('deferred');
     if (claim.kind === 'ready') return { entry: claim.entry, ids };
+    const owned = claim;
     const current = () =>
       !run.compression.signal.aborted && run.current() && store.hold(scope, claim.id, claim.token);
     try {
       const compression: Compression = {
         ...run.compression,
+        retainCompleteNotes: !!run.beforeRaw,
         invoke(request) {
           if (!current()) throw new SummaryFailure('cancelled');
-          return run.compression.invoke(request, current);
+          const send = () => run.compression.invoke(request, current);
+          return run.checkpoint ? run.checkpoint(owned.id, request, current, send) : send();
         },
       };
       let summary: string;
@@ -109,10 +122,20 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
     level: SummaryLevel,
     cutoff: number,
     ids: readonly number[],
+    chronological = false,
   ): SummaryPiece | undefined {
+    const expected = new Set(ids);
+    const highest = ids.reduce((a, b) => Math.max(a, b), 0);
     const entry = store
       .entries(scope, period, level, cutoff)
-      .find((row) => row.count === ids.length && row.lastId === ids.at(-1));
+      .find(
+        (row) =>
+          row.count === ids.length &&
+          row.lastId === highest &&
+          (chronological
+            ? store.chronologicalCoverage(scope, row.id, ids)
+            : store.sources(scope, row.id).every((id) => expected.has(id))),
+      );
     // Все источники видимы и входят в тот же период и границу. Равенство мощностей означает полное покрытие.
     return entry ? { entry, ids } : undefined;
   }
@@ -124,24 +147,37 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
     save?: (piece: SummaryPiece) => void,
   ) {
     const remaining = new Set(ids);
+    const order = new Map(ids.map((id, index) => [id, index]));
     const pieces: SummaryPiece[] = [];
     for (const row of store.entries(run.scope, period, 'fragment', run.cutoff)) {
       const covered = store.sources(run.scope, row.id);
       if (!covered.length || !covered.every((id) => remaining.has(id))) continue;
+      const positions = covered.map((id) => order.get(id)!);
+      const first = positions.reduce((a, b) => Math.min(a, b));
+      const last = positions.reduce((a, b) => Math.max(a, b));
+      if (run.beforeRaw && last - first + 1 !== covered.length) continue;
       for (const id of covered) remaining.delete(id);
-      const piece = { entry: row, ids: covered };
+      const piece = { entry: row, ids: covered.sort((a, b) => order.get(a)! - order.get(b)!) };
       pieces.push(piece);
       save?.(piece);
     }
-    const pending = [...remaining];
+    const batchesOfIds: number[][] = [];
+    let batch: number[] = [];
+    function flush() {
+      if (batch.length && (closeTail || batch.length === fragmentSize)) batchesOfIds.push(batch);
+      batch = [];
+    }
+    for (const id of ids) {
+      if (remaining.has(id)) {
+        batch.push(id);
+        if (batch.length === fragmentSize) flush();
+      } else if (run.beforeRaw) flush();
+    }
+    flush();
     const width = run.beforeRaw ? 2 : 1;
     let postponed: SummaryFailure | undefined;
-    for (let start = 0; start < pending.length; start += fragmentSize * width) {
-      const batches = [];
-      for (let i = 0; i < width; i++) {
-        const batch = pending.slice(start + i * fragmentSize, start + (i + 1) * fragmentSize);
-        if (batch.length && (closeTail || batch.length === fragmentSize)) batches.push(batch);
-      }
+    for (let start = 0; start < batchesOfIds.length; start += width) {
+      const batches = batchesOfIds.slice(start, start + width);
       const completed = await Promise.allSettled(
         batches.map((batch) => produce(run, period, 'fragment', batch, [])),
       );
@@ -163,7 +199,7 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
       }
     }
     if (postponed) throw postponed;
-    return pieces.sort((a, b) => a.ids[0]! - b.ids[0]!);
+    return pieces.sort((a, b) => order.get(a.ids[0]!)! - order.get(b.ids[0]!)!);
   }
   async function day(run: Work, period: SummaryPeriod, closed: boolean) {
     const ids = store.ids(run.scope, period, run.cutoff);

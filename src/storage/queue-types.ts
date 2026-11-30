@@ -67,6 +67,7 @@ export interface QueueStats {
   readonly interrupted: number;
 }
 export interface QueueWork {
+  readonly previousTrace?: import('./trace-types').TracePayload;
   readonly id: number;
   readonly scope: ConnectionScope;
   readonly messageId: number;

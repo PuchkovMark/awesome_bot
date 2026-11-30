@@ -138,6 +138,7 @@ test('F1.4 → версия 3 сохраняет историю, настрой�
             { version: 68 },
             { version: 69 },
             { version: 70 },
+            { version: 71 },
           ]);
           expect(db.prepare('SELECT * FROM chat_participants').all()).toEqual([]);
           expect(db.prepare('SELECT * FROM participant_profiles').all()).toEqual([]);

@@ -27,8 +27,11 @@ export async function recap(
   let partial = false;
   try {
     // Пустые участки вне доступного журнала не требуют перебора календарных дней.
-    const bounds = store.bounds(run.scope);
-    if (bounds.first !== null && bounds.last !== null) {
+    const bounds = store.bounds(run.scope, run.cutoff);
+    const all = store.chronologicalIds(run.scope, period, run.cutoff);
+    const cached = engine.ready(run.scope, period, 'rolling', run.cutoff, all, true);
+    if (cached) complete.push(cached);
+    else if (bounds.first !== null && bounds.last !== null) {
       for (
         let day = localDay(Math.max(period.from, bounds.first), period.timezone);
         day.from < period.to && day.from <= bounds.last;
@@ -40,27 +43,27 @@ export async function recap(
           from: Math.max(day.from, period.from),
           to: Math.min(day.to, period.to),
         };
-        const ids = store.ids(run.scope, slice, run.cutoff);
+        const ids = store.chronologicalIds(run.scope, slice, run.cutoff);
         if (!ids.length) continue;
-        const ready = engine.ready(run.scope, slice, 'day', run.cutoff, ids);
+        const ready = engine.ready(run.scope, slice, 'day', run.cutoff, ids, true);
         if (ready) {
           complete.push(ready);
           continue;
         }
         const parts: SummaryPiece[] = [];
         try {
-          await engine.fragments(run, day, ids, true, (part) => parts.push(part));
-          parts.sort((a, b) => a.ids[0]! - b.ids[0]!);
-          const daily = await engine.produce(run, slice, 'day', ids, parts);
+          const ordered = await engine.fragments(run, day, ids, true, (part) => parts.push(part));
+          const daily = await engine.produce(run, slice, 'day', ids, ordered);
           complete.push(daily);
         } catch (error) {
-          complete.push(...parts);
+          const order = new Map(ids.map((id, i) => [id, i]));
+          complete.push(...parts.sort((a, b) => order.get(a.ids[0]!)! - order.get(b.ids[0]!)!));
           throw error;
         }
       }
     }
     if (complete.length > 1) {
-      const ids = complete.flatMap((p) => p.ids).sort((a, b) => a - b);
+      const ids = complete.flatMap((p) => p.ids);
       const result = await engine.produce(run, period, 'rolling', ids, complete);
       complete.splice(0, complete.length, result);
     }
@@ -73,9 +76,7 @@ export async function recap(
       throw error;
     partial = true;
   }
-  const data = complete.filter((p) => p.entry.text);
-  // При исчерпании квоты выбираем целиком первый проверенный фрагмент.
-  const used = partial ? data.slice(0, 1) : data;
+  const used = complete.filter((p) => p.entry.text);
   const body = used.map((p) => p.entry.text).join('\n');
   return {
     text: partial

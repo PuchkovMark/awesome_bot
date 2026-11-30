@@ -304,6 +304,14 @@ export async function fixture(
         }
         if (method === 'messages.setActivity') return { response: 1 };
         if (method !== 'messages.send') throw new Error('Неожиданный метод тестового VK');
+        // VK возвращает прежнюю квитанцию при повторе того же random_id в окне дедупликации.
+        const previous = sends.find(
+          (row) =>
+            row.peer_id === Number(args.peer_ids) &&
+            row.sendId === Number(args.random_id) &&
+            Date.now() - row.date * 1000 < 14_000,
+        );
+        if (previous) return { response: [previous] };
         const fault = sendFault?.(String(args.message));
         if (fault === 'unknown') throw Error('Синтетическая потеря квитанции');
         if (typeof fault === 'number') return { error: { error_code: fault } };

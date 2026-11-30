@@ -6,6 +6,7 @@ const templates = {
   current_message_too_large: 'Сообщение слишком большое для ответа. Попробуйте сократить его.',
   mention_flood: 'Слишком много обращений подряд. Попробуйте чуть позже.',
   quota_exhausted: 'Сейчас слишком много запросов. Попробуй чуть позже.',
+  context_limit: 'Для этих материалов не хватило места в контексте. Уточни, какие сообщения найти.',
   token_budget_exhausted: 'Бюджет токенов этой беседы исчерпан. Попробуйте позже.',
   rate_limit: noticeText,
   llm_wait_timeout: noticeText,

@@ -67,6 +67,7 @@ export function pruneRequestQuota(
     SELECT a.job_id FROM request_quota_admissions a
     WHERE a.admitted_at<=? AND (? IS NULL OR substr(a.chat_id,1,length(?))=?)
       AND NOT EXISTS(SELECT 1 FROM queue_jobs j WHERE j.id=a.job_id AND j.state='running')
+      AND NOT EXISTS(SELECT 1 FROM recap_requests r WHERE r.job_id=a.job_id)
     ORDER BY a.admitted_at, a.job_id LIMIT 100)`,
     )
     .run(cutoff, prefix, prefix, prefix).changes;

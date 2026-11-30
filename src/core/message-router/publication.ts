@@ -34,6 +34,7 @@ export function publicationDecision(
     return { kind: 'notice', template: 'token_budget_exhausted' };
   if (route.mode === 'active' || (route.isGroupChat && current.responseMode === 'active'))
     return silence;
+  if (kind === 'context_limit') return { kind: 'notice', template: 'context_limit' };
   if (kind === 'current_message_too_large')
     return { kind: 'notice', template: 'current_message_too_large' };
   if (isLlmAvailabilityNotice(kind)) return { kind: 'notice', template: kind };
@@ -76,6 +77,7 @@ export function publicationRow(
       'queue_full',
       'quota_exhausted',
       'token_budget_exhausted',
+      'context_limit',
       'current_message_too_large',
       'static_budget_too_small',
       'trace_write_failed',

@@ -42,6 +42,7 @@ export type AttemptAdmission =
   | boolean
   | AttemptReservation
   | 'quota_exhausted'
+  | 'context_limit'
   | 'token_budget_exhausted'
   | 'initiative_budget_exhausted'
   | 'context_stale';
@@ -56,6 +57,7 @@ export type AgentLoopOutcome =
         | 'llm_wait_timeout'
         | 'llm_provider_paused'
         | 'quota_exhausted'
+        | 'context_limit'
         | 'token_budget_exhausted'
         | 'initiative_budget_exhausted'
         | 'tools_not_supported'

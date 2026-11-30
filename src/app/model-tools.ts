@@ -200,9 +200,10 @@ export function applicationTools(
       async schemas(request) {
         // Дополнительные карточки вписываются после выбора схем для базового ввода.
         offered = await schemas();
-        if (!recap.length && topics.focused())
+        if (!recapChoice?.explicit && topics.focused())
           offered = offered.flatMap((t) => {
-            if (topics.tools.some((x) => x.name === t.name)) return [t];
+            if (topics.tools.some((x) => x.name === t.name) || recap.some((r) => r.name === t.name))
+              return [t];
             if (topics.firstPrivate && histories.some((h) => h.name === t.name))
               return [
                 {
@@ -225,7 +226,13 @@ export function applicationTools(
           modelInputLimit &&
           estimateRequestInput({ ...request, tools: offered }) > modelInputLimit
         ) {
-          if (topics.hasTopics && !recap.length) {
+          if (topics.hasTopics && !recapChoice?.explicit) {
+            const focused = offered.filter(
+              (t) =>
+                topics.tools.some((x) => x.name === t.name) || recap.some((x) => x.name === t.name),
+            );
+            if (estimateRequestInput({ ...request, tools: focused }) <= modelInputLimit)
+              return (offered = focused);
             const memory = offered.filter((t) => topics.tools.some((x) => x.name === t.name));
             if (estimateRequestInput({ ...request, tools: memory }) <= modelInputLimit) {
               offered = memory;
@@ -238,7 +245,15 @@ export function applicationTools(
           modelInputLimit &&
           estimateRequestInput({ ...request, tools: offered }) > modelInputLimit
         ) {
-          // Сохраняем прежний набор инструментов, если новые схемы истории не помещаются.
+          // Если всё не помещается, оставляем прямой доступ к журналу и пересказу.
+          const direct = offered.filter((tool) => tool.name !== 'delegate');
+          if (estimateRequestInput({ ...request, tools: direct }) + 1024 <= modelInputLimit)
+            return (offered = direct);
+          const historyAndRecap = direct.filter((t) =>
+            [...histories, ...recap].some((tool) => tool.name === t.name),
+          );
+          if (estimateRequestInput({ ...request, tools: historyAndRecap }) <= modelInputLimit)
+            return (offered = historyAndRecap);
           offered = offered.filter(
             (tool) => !histories.some((history) => history.name === tool.name),
           );

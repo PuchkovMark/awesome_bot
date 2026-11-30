@@ -22,7 +22,7 @@ export function recapTools(choice: RecapChoice, principal: AuthorizationContext)
     {
       name: 'chat_recap',
       description:
-        'Пересказать переписку за выбранный период и сразу отправить итог. Выбирай для реальной просьбы о пересказе. Если участник обсуждает идею команды, ответь ему обычным текстом. Для последних N часов передай N × 60 в minutes, иначе обе границы ISO с Z или смещением. Конец интервала исключён. Вызывай отдельно.' +
+        'Пересказать, о чём говорили за период. Для последних N часов передай minutes=N×60, для всей истории all=true, иначе from/to ISO. Конец исключён. Вызывай отдельно только по просьбе автора.' +
         clock +
         bounds,
       access: 'read',
@@ -31,6 +31,7 @@ export function recapTools(choice: RecapChoice, principal: AuthorizationContext)
         additionalProperties: false,
         properties: {
           minutes: { type: 'integer', minimum: 1 },
+          all: { type: 'boolean', description: 'Вся доступная переписка.' },
           from: { type: 'string', maxLength: 40 },
           to: { type: 'string', maxLength: 40 },
         },
@@ -39,7 +40,17 @@ export function recapTools(choice: RecapChoice, principal: AuthorizationContext)
         const auth = toolAuthorization(context);
         if (!auth.allowed || auth.value !== principal) return denied;
         let from: number | undefined, to: number | undefined;
-        if (args.minutes !== undefined) {
+        if (args.all !== undefined) {
+          if (
+            args.all !== true ||
+            args.minutes !== undefined ||
+            args.from !== undefined ||
+            args.to !== undefined
+          )
+            return invalid;
+          from = Math.min(choice.firstAvailable?.() ?? timestamp - 1, timestamp - 1);
+          to = timestamp;
+        } else if (args.minutes !== undefined) {
           if (args.from !== undefined || args.to !== undefined) return invalid;
           to = timestamp;
           from = to - Number(args.minutes) * 60_000;
@@ -56,7 +67,7 @@ export function recapTools(choice: RecapChoice, principal: AuthorizationContext)
     {
       name: 'clarify_recap',
       description:
-        'Уточнить срок для пересказа, который автор уже попросил выполнить. Предложение добавить команду обсуди обычным ответом. Если нужен пересказ и его период нельзя понять из диалога, задай короткий вопрос своими словами. Вызывай отдельно.' +
+        'Спросить недостающий период действительной просьбы о пересказе. Вызывай отдельно.' +
         bounds,
       access: 'read',
       parameters: {

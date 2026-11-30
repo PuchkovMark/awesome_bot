@@ -107,6 +107,8 @@ export function reconcileRestoredWork(staged: Database, newer: Database, now: nu
     UPDATE questionnaire_invitation_parts SET state='unknown',next_check_at=NULL WHERE state IN ('sending','unknown');
     DELETE FROM autonomous_questions;
     UPDATE history_clear_requests SET state='invalidated' WHERE state='pending';`);
+  if (staged.prepare("SELECT 1 FROM sqlite_schema WHERE name='recap_requests'").get())
+    staged.exec('DELETE FROM recap_requests');
   reconcileReminders(staged, newer);
   reconcileInvitationAuthors(staged, newer);
   reconcileGroupReplyAssessments(staged, newer);

@@ -128,3 +128,11 @@ test.each(['последние 2 часа', 'последние два часа'
     expect(parseRecapPeriod(text, at, zone)).toEqual({ kind: 'clarify', known: {} });
   },
 );
+
+test('последние двое суток включают свежую переписку и отсчитываются от исходного обращения', () => {
+  const root = Date.UTC(2026, 10, 30, 15, 34, 38);
+  expect(parseRecapPeriod('последние 2 дня', root + 86400000, 'Europe/Moscow', {}, root)).toEqual({
+    kind: 'period',
+    period: { from: root - 2 * 86400000, to: root, timezone: 'Europe/Moscow' },
+  });
+});

@@ -22,13 +22,24 @@ export interface VkInlineKeyboard {
   readonly fallbackText: string;
 }
 
+// Проверенное окно повторной отправки VK с тем же random_id.
+export const vkReplayWindowMs = 14_000;
+
 export interface VkSendRequest extends OutgoingMessage, VkRequestGuard {
   readonly kind: 'answer' | 'notice' | 'service';
   readonly inlineKeyboard?: VkInlineKeyboard;
   readonly sendId?: number;
   readonly replayUntil?: number;
   readonly receivedId?: (messageId: string) => void;
-  readonly confirmPart: (part: PublishedPart, last?: true) => void | Promise<void>;
+  readonly recapPart?: (
+    ordinal: number,
+    text: string,
+  ) => import('../../contracts/index').PublicationPartState;
+  readonly confirmPart: (
+    part: PublishedPart,
+    last?: true,
+    ordinal?: number,
+  ) => void | Promise<void>;
 }
 
 interface VkInvitationRequest extends VkRequestGuard {
@@ -147,7 +158,7 @@ export function createVkOutbound(options: {
     input: VkSendRequest,
     invitation?: VkInvitationRequest,
   ) {
-    const sendId = input.kind === 'service' ? input.sendId : undefined;
+    const sendId = input.sendId;
     const replayUntil = input.replayUntil;
     const readGuard =
       replayUntil === undefined
@@ -270,7 +281,36 @@ export function createVkOutbound(options: {
       const expectedParent = confirmedParts === 0 ? parent : undefined;
       let sent: Awaited<ReturnType<typeof sendPart>>;
       try {
-        sent = await sendPart(peer, chunk, expectedParent, input, invitation);
+        const state = input.recapPart?.(index, chunk);
+        if (state?.receipt) {
+          const cmid = localMessageId(state.receipt);
+          if (
+            !cmid ||
+            input.signal?.aborted ||
+            input.isCurrent?.() === false ||
+            input.beforeSend?.() === false
+          )
+            return { kind: 'unknown', confirmedParts };
+          sent = { cmid, text: chunk };
+        } else if (state) {
+          const replayUntil =
+            state.attemptedAt === null ? undefined : state.attemptedAt + vkReplayWindowMs;
+          sent = await sendPart(peer, chunk, expectedParent, {
+            ...input,
+            sendId: state.sendId,
+            ...(replayUntil === undefined ? {} : { replayUntil }),
+            beforeSend() {
+              if (
+                (replayUntil !== undefined && Date.now() >= replayUntil) ||
+                input.beforeSend?.() === false
+              )
+                return false;
+              state.attempted();
+              return true;
+            },
+          });
+          state.received(String(sent.cmid));
+        } else sent = await sendPart(peer, chunk, expectedParent, input, invitation);
       } catch (error) {
         const denied =
           error instanceof VkRequestCancelled ||
@@ -288,7 +328,7 @@ export function createVkOutbound(options: {
         observed.reply.from_id === expectedParent.author &&
         observed.reply.date === expectedParent.date;
       const expectedLink = expectedParent === undefined ? observed.reply === undefined : linked;
-      if (invitation && (!text || observed.text !== text || !expectedLink))
+      if ((invitation || input.recapPart) && (!text || observed.text !== text || !expectedLink))
         return { kind: 'unknown', confirmedParts };
       if (input.kind === 'notice' && !linked) return { kind: 'unknown', confirmedParts };
       const part: PublishedPart = {
@@ -299,13 +339,13 @@ export function createVkOutbound(options: {
         timestamp: observed.date * 1000,
         ...(linked ? { replyToMessageId: String(expectedParent.cmid) } : {}),
       };
-      if (
+      const last =
         input.kind === 'answer' &&
         index === chunks.length - 1 &&
         observed.text === text &&
-        expectedLink
-      )
-        await input.confirmPart(part, true);
+        expectedLink;
+      if (input.recapPart) await input.confirmPart(part, last ? true : undefined, index);
+      else if (last) await input.confirmPart(part, true);
       else await input.confirmPart(part);
       confirmedIds.add(cmid);
       if (observed.text !== text || !expectedLink)
