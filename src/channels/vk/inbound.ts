@@ -5,6 +5,7 @@ import type {
   EventHandler,
   IncomingMessage,
   MembershipEvent,
+  PollCheckpoint,
   RecoveryVersion,
   UserId,
 } from '../../contracts/index';
@@ -83,6 +84,7 @@ export interface VkInboundOptions {
   ) => Promise<boolean>;
   readonly onRecapChange?: (chat: ChatId, messageId: string, deleted: boolean) => void;
   readonly onReady?: () => void;
+  readonly openCheckpoint?: () => PollCheckpoint;
   readonly onDiagnostic?: (
     reason:
       | VkPollGap
@@ -315,7 +317,10 @@ export function createVkInbound(
         pending.add(work);
       }
       for (const update of updates) {
-        if (!observing || signal.aborted) break;
+        if (!observing || signal.aborted) {
+          complete = false;
+          break;
+        }
         const change = options.onRecapChange && vkRecapChange(update, groupId);
         if (change) {
           options.onRecapChange?.(change.chat, change.platformId, change.deleted);
@@ -607,6 +612,7 @@ export function createVkInbound(
     try {
       await transport.run(
         {
+          ...(options.openCheckpoint ? { openCheckpoint: options.openCheckpoint } : {}),
           ...(options.onReady ? { onReady: options.onReady } : {}),
           ...(options.onDiagnostic ? { onResume: options.onDiagnostic } : {}),
           async onGap(reason) {

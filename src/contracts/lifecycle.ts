@@ -24,7 +24,7 @@ export interface RecoveryVersion extends ConnectionVersion {
 export interface PollCheckpoint {
   readonly position: string | null;
   acceptPage(position: string): void;
-  recordGap(): void;
+  recordGap(startPosition?: string): void;
 }
 export interface LifecycleObservation {
   readonly confidence: 'confirmed' | 'uncertain' | 'unavailable';

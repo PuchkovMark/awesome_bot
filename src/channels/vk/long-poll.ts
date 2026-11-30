@@ -3,6 +3,7 @@ import { VkApiError, vkCursor } from './api';
 import type { VkApi } from './api';
 import { waitForVkRead } from './rate-limit';
 import { vkRecord } from './normalize';
+import type { PollCheckpoint } from '../../contracts/index';
 
 const waitSeconds = 25;
 const accessDenied = new Set([5, 7, 15, 27]);
@@ -11,6 +12,7 @@ export type VkPollGap =
   'startup' | 'lost_position' | 'renew_server' | 'invalid_response' | 'transport_error';
 
 interface VkPollListener {
+  readonly openCheckpoint?: () => PollCheckpoint;
   readonly onGap: (reason: VkPollGap) => Promise<void>;
   readonly onUpdates: (updates: readonly unknown[]) => void | Promise<boolean>;
   readonly onResume?: (position: 'previous_position' | 'new_position') => void;
@@ -68,9 +70,11 @@ export function createVkLongPoll(options: {
       let backoff = 250;
       let ready = false;
       let lastGap: VkPollGap | undefined;
-      let retryCursor: string | undefined;
+      const checkpoint = listener.openCheckpoint?.();
+      let retryCursor = checkpoint?.position ?? undefined;
       let consecutiveReadErrors = 0;
-      let resume: 'new_position' | 'previous_position' | undefined = 'new_position';
+      let resume: 'new_position' | 'previous_position' | undefined =
+        retryCursor === undefined ? 'new_position' : 'previous_position';
       let session: { url: URL; key: string; cursor: string } | undefined;
 
       async function retry() {
@@ -114,6 +118,7 @@ export function createVkLongPoll(options: {
             await retry();
             continue;
           }
+          if (checkpoint && checkpoint.position === null) checkpoint.recordGap(session.cursor);
         }
 
         if (signal.aborted) return;
@@ -162,6 +167,8 @@ export function createVkLongPoll(options: {
             await retry();
             continue;
           }
+          if (signal.aborted) return;
+          checkpoint?.acceptPage(next);
           session.cursor = next;
           consecutiveReadErrors = 0;
           backoff = 250;
@@ -169,6 +176,7 @@ export function createVkLongPoll(options: {
           continue;
         }
         if (page?.failed === 1 && next !== undefined && next !== session.cursor) {
+          checkpoint?.recordGap(next);
           await gap('lost_position');
           resume = 'new_position';
           session.cursor = next;
@@ -183,6 +191,7 @@ export function createVkLongPoll(options: {
           continue;
         }
         const lost = page?.failed === 3 || page?.failed === 1;
+        if (lost) checkpoint?.recordGap();
         await gap(lost ? 'renew_server' : 'invalid_response');
         if (lost) resume = 'new_position';
         else {

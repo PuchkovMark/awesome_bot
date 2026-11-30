@@ -74,6 +74,7 @@ export async function fixture(
     vkAdmins?: readonly number[];
     administrationIntervalMs?: number;
     stopTimeoutMs?: number;
+    transport?: VkPollTransport;
     greetings?: {
       readonly members?: readonly number[];
       readonly rules?: string;
@@ -143,6 +144,17 @@ export async function fixture(
   const transport: VkPollTransport = {
     async run(callbacks, signal) {
       listener = callbacks;
+      if (options.transport)
+        return options.transport.run(
+          {
+            ...callbacks,
+            onReady() {
+              callbacks.onReady?.();
+              ready.resolve();
+            },
+          },
+          signal,
+        );
       await callbacks.onGap('startup');
       callbacks.onReady?.();
       ready.resolve();

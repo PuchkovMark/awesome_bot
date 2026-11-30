@@ -258,6 +258,7 @@ export async function runApplication(
             );
           },
           onRecapChange: (chat, id, deleted) => recapRecovery.change(chat, id, deleted),
+          openCheckpoint: () => queue!.pollCheckpoint(String(config.vk.groupId)),
           onDiagnostic(reason) {
             logger.event({ event: 'vk_connection', reason }, 'info');
           },

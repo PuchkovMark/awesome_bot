@@ -101,6 +101,83 @@ describe('Bots Long Poll', () => {
     expect(cursors).toEqual(['10', '10']);
   });
 
+  it('после перезапуска и смены ключа продолжает с сохранённой позиции и фиксирует только принятые страницы', async () => {
+    let position: string | null = '007';
+    const accepted: string[] = [];
+    const gaps: (string | undefined)[] = [];
+    const checkpoint = {
+      get position() {
+        return position;
+      },
+      acceptPage(value: string) {
+        position = value;
+        accepted.push(value);
+      },
+      recordGap(start?: string) {
+        position = start ?? null;
+        gaps.push(start);
+      },
+    };
+    const requested: string[] = [];
+    async function run(
+      pages: unknown[],
+      handle: (updates: readonly unknown[]) => Promise<boolean>,
+    ) {
+      const stop = new AbortController();
+      await createVkLongPoll({
+        api: { getLongPollServer: async () => server },
+        fetch: async (url) => {
+          if (!pages.length) {
+            stop.abort();
+            throw stop.signal.reason;
+          }
+          requested.push((url as URL).searchParams.get('ts')!);
+          const page = pages.shift();
+          if (page instanceof Error) throw page;
+          return Response.json(page);
+        },
+        wait: async () => {},
+      }).run(
+        { openCheckpoint: () => checkpoint, onGap: async () => {}, onUpdates: handle },
+        stop.signal,
+      );
+    }
+    await run(
+      [{ failed: 2 }, new Error('offline'), { ts: '10', updates: [] }, { ts: '12', updates: [1] }],
+      async (updates) => !updates.length,
+    );
+    expect(position).toBe('10');
+    await run(
+      [
+        { ts: '12', updates: [1] },
+        { failed: 1, ts: '14' },
+        { ts: '15', updates: [] },
+      ],
+      async () => true,
+    );
+    expect(requested).toEqual(['007', '007', '007', '10', '10', '12', '14']);
+    expect(accepted).toEqual(['10', '12', '15']);
+    expect(gaps).toEqual(['14']);
+  });
+
+  it('отмена между последним обработанным событием и записью страницы оставляет исходную позицию', async () => {
+    const stop = new AbortController();
+    const checkpoint = { position: '10', acceptPage: vi.fn(), recordGap: vi.fn() };
+    const received = vi.fn(async () => {
+      stop.abort();
+      return true;
+    });
+    await createVkLongPoll({
+      api: { getLongPollServer: async () => server },
+      fetch: async () => Response.json({ ts: '12', updates: [1, 2] }),
+    }).run(
+      { openCheckpoint: () => checkpoint, onGap: async () => {}, onUpdates: received },
+      stop.signal,
+    );
+    expect(received).toHaveBeenCalledOnce();
+    expect(checkpoint.acceptPage).not.toHaveBeenCalled();
+  });
+
   it('сообщает о потере позиции до первой пачки по новой позиции', async () => {
     const event = {
       type: 'message_new',

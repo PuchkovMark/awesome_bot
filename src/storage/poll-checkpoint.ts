@@ -54,10 +54,10 @@ export function openPollCheckpoint(
       throw new StorageError('stale_scope');
     return row;
   }
-  function save(position: string | null) {
+  function save(position: string | null, gap: boolean) {
     state = ownedTransaction((db) => {
       const row = current(db);
-      if (position === null) markConnections(db, platform);
+      if (gap) markConnections(db, platform);
       if (row.position === position) return row;
       db.prepare('UPDATE poll_checkpoints SET position=?,revision=revision+1 WHERE platform=?').run(
         position,
@@ -72,10 +72,11 @@ export function openPollCheckpoint(
     },
     acceptPage(position) {
       string(position, true);
-      save(position);
+      save(position, false);
     },
-    recordGap() {
-      save(null);
+    recordGap(startPosition) {
+      if (startPosition !== undefined) string(startPosition, true);
+      save(startPosition ?? null, true);
     },
   };
 }

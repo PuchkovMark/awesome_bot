@@ -3,6 +3,31 @@ import type { LlmResult } from '../src/llm/types';
 import { chatPassportStore } from '../src/storage/chat-passport-store';
 import { noticeText } from '../src/storage/notice-types';
 import { answer, fixture, peer, until } from './helpers/application-response-fixture';
+import { pollMessage, vkPollPages } from './helpers/vk-poll-pages';
+
+test('повтор незавершённой страницы после перезапуска сохраняет реплику и выполняет команду один раз', async () => {
+  const feed = vkPollPages();
+  const app = await fixture({ transport: feed.transport });
+  try {
+    const position = app.db
+      .prepare("SELECT position FROM poll_checkpoints WHERE platform='vk'")
+      .pluck();
+    const received = feed.stopBeforeAcknowledgement();
+    feed.add(pollMessage(peer, 701, 'Встреча в субботу'), pollMessage(peer, 702, '/помощь'));
+    await received;
+    await until(() => expect(app.sends.some((r) => r.text.includes('/помощь'))).toBe(true));
+    expect(position.get()).toBe('0');
+    const sent = app.sends.length;
+    await app.restart();
+    await until(() => expect(position.get()).toBe('1'));
+    expect(journalCount(app, peer, 701)).toBe(1);
+    expect(journalCount(app, peer, 702)).toBe(1);
+    expect(app.sends.length).toBe(sent);
+    expect(feed.requests.filter((cursor) => cursor === '0').length).toBeGreaterThanOrEqual(2);
+  } finally {
+    await app.close();
+  }
+});
 
 function journalCount(app: Awaited<ReturnType<typeof fixture>>, destination: number, id: number) {
   return app.db
