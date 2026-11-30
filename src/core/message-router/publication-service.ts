@@ -14,6 +14,7 @@ import type { QueueCompletion, QueueSettlement } from '../chat-queue/types';
 import type { NoticeReceipt, NoticePermit } from '../../storage/notice-types';
 import type { TracePublication } from '../../storage/trace-types';
 import { traceBackend } from '../../storage/trace-store';
+import { confirmTopicDelivery } from '../../storage/conversation-topics';
 import { confirmRecapReply } from '../../storage/recap-clarifications';
 import { noticeBackend } from '../../storage/notice-store';
 import { lifecycleBackend } from '../../storage/lifecycle-store';
@@ -110,6 +111,7 @@ export function createPublicationService(options: {
     work: QueueSettlement,
     outcome: unknown,
     details: {
+      readonly topicReceipt?: QueueCompletion['topicReceipt'];
       readonly recapReply?: QueueCompletion['recapReply'];
       readonly recapSources?: QueueCompletion['recapSources'];
       readonly subjectIds?: readonly import('../../contracts/index').UserId[];
@@ -374,6 +376,7 @@ export function createPublicationService(options: {
       const replyToMessageId = reply === true ? source.messageId : undefined;
       const replyFields = replyToMessageId === undefined ? {} : { replyToMessageId };
       const parts = new Set<string>();
+      let deliveredText = '';
       let journalFailed = false,
         accepting = true;
       const confirmPart = (part: PublishedPart, last?: true): void => {
@@ -430,6 +433,11 @@ export function createPublicationService(options: {
                     ]
                   : undefined,
               );
+            }
+            if (details.topicReceipt && decision.kind === 'answer' && !samePart) {
+              deliveredText += part.text;
+              if (last && deliveredText === text && contextCurrent())
+                confirmTopicDelivery(db, scope, details.topicReceipt, [...parts, messageId]);
             }
             if (
               details.recapReply &&
@@ -582,6 +590,7 @@ export function createPublicationService(options: {
           ? { kind: completion.preparationFailure }
           : (completion.result ?? { kind: completion.outcome }),
         {
+          ...(completion.topicReceipt && { topicReceipt: completion.topicReceipt }),
           ...(completion.recapSources && { recapSources: completion.recapSources }),
           ...(completion.recapReply && { recapReply: completion.recapReply }),
           toolSourceIds: completion.toolSourceIds ?? [],

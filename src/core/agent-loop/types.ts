@@ -79,6 +79,11 @@ export interface AgentLoop {
 
 /** Доверенный сеанс инструментов одного задания. Параметры модели не содержат этот порт. */
 export interface LoopTools {
+  topicReceipt?(): import('../../contracts/conversation-topic').TopicReceipt | undefined;
+  decorate?(
+    request: import('../../llm/types').LlmRequest,
+    index: number,
+  ): import('../../llm/types').LlmRequest;
   readonly recapToolNames?: readonly string[];
   schemas(
     request: import('../../llm/types').LlmRequest,
@@ -96,7 +101,7 @@ export interface LoopTools {
   execute(
     call: import('../../llm/types').LlmToolCall,
     issued: readonly import('../../llm/types').LlmToolDescription[],
-  ): Promise<string | RecapAction>;
+  ): Promise<string | RecapAction | { kind: 'topic_answer'; text: string }>;
   subjectIds?(): readonly import('../../contracts/index').UserId[];
   sourceIds(): readonly number[];
   trace(): readonly {

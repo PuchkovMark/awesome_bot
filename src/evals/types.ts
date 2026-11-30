@@ -15,7 +15,15 @@ export interface RecapObservation {
   readonly delivered: boolean;
 }
 
+export interface TopicSample {
+  attempts: number;
+  peak: number;
+  state: 'empty' | 'active' | 'closed';
+  facts: number;
+  hasSummary: boolean;
+}
 export interface Observation {
+  readonly topic?: TopicSample;
   readonly recap?: RecapObservation;
   readonly firstRequest?: LlmRequest;
   readonly request: LlmRequest | null;
@@ -37,6 +45,7 @@ interface Criterion {
 }
 
 export interface Scenario {
+  readonly topic?: { seed?: 'discard' | 'taken' | 'laptops'; expected: TopicSample['state'] };
   readonly recap?: RecapObservation['decision'];
   readonly id: string;
   readonly revision: number;
@@ -120,6 +129,7 @@ interface ModelSample {
 }
 
 export interface EvaluationResult {
+  readonly topic?: TopicSample;
   readonly recap?: RecapObservation;
   readonly scenarioId: string;
   readonly scenarioRevision: number;

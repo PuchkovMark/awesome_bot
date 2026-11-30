@@ -212,14 +212,14 @@ export function createAgentLoop(
               )
             )
               return finish(agentError('invalid_response'));
-            const recapCall = calls.find(
+            const terminalCall = calls.find(
               (call) =>
-                tools.recapToolNames?.includes(call.name) &&
+                (tools.recapToolNames?.includes(call.name) || call.name === 'respond_topic') &&
                 offered?.some((tool) => tool.name === call.name),
             );
-            if (recapCall && calls.length !== 1) return finish(agentError('invalid_response'));
+            if (terminalCall && calls.length !== 1) return finish(agentError('invalid_response'));
             const lastStep = parentStep + 1 + tools.helperSteps() >= config.maxSteps;
-            if (lastStep && !recapCall) return finish({ kind: 'step_limit' });
+            if (lastStep && !terminalCall) return finish({ kind: 'step_limit' });
             transcript.push({ role: 'assistant', toolCalls: calls });
             const pendingIds = calls.map((c) => c.id);
             const batchRequest = () => ({
@@ -259,7 +259,11 @@ export function createAgentLoop(
               for (const [index, call] of batch.entries()) {
                 const output = results[index]!;
                 if (typeof output !== 'string') {
-                  if (call !== recapCall) return finish(agentError('invalid_response'));
+                  if (call !== terminalCall) return finish(agentError('invalid_response'));
+                  if (output.kind === 'topic_answer')
+                    return call.name === 'respond_topic'
+                      ? finish({ kind: 'complete', text: output.text })
+                      : finish(agentError('invalid_response'));
                   return finish({ kind: 'recap_action', action: output });
                 }
                 transcript.push({ role: 'tool', callId: call.id, text: output });

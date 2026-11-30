@@ -2,6 +2,11 @@ import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { migrate } from '../src/storage/migrate';
 const tables = [
+  'conversation_topics',
+  'topic_messages',
+  'topic_facts',
+  'topic_fact_sources',
+  'topic_inputs',
   'chat_metrics_collection',
   'chat_metrics_buckets',
   'chat_metrics_job_events',
@@ -118,6 +123,14 @@ const tables = [
   'sqlite_sequence',
 ];
 const others = [
+  'conversation_topics_scope',
+  'conversation_topics_expiry',
+  'topic_messages_topic',
+  'topic_sources_fact',
+  'topic_source_deleted',
+  'topic_source_changed',
+  'topic_source_hidden',
+  'topic_source_departed',
   'questionnaire_invitation_receipt',
   'questionnaire_invitation_confirmations',
   'questionnaire_invitation_attempt_removed',

@@ -382,8 +382,9 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             return admission;
           },
           guardedSession,
-          compose || passport || summaries
+          compose || passport || summaries || session?.decorate
             ? (request) => {
+                request = session?.decorate?.(request, messageIndex) ?? request;
                 const result = compose?.(request);
                 candidateCards = result?.used ?? [];
                 const withCards = result?.request ?? request;
@@ -481,8 +482,10 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                 : result.kind === 'cancelled'
                   ? 'interrupted'
                   : 'failed';
+        const topicReceipt = result.kind === 'complete' ? session?.topicReceipt?.() : undefined;
         return {
           outcome,
+          ...(topicReceipt && { topicReceipt }),
           result,
           ...guards,
           ...(recap && { recapSources: recap.sources }),

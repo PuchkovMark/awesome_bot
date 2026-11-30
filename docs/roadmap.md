@@ -35,6 +35,7 @@
 | 103 | Сохранение истории для пересказа при штатном перезапуске VK | выполнено | [Задача](tasks/completed/103-vk-recap-history-recovery.md) · [План фичи](plans/completed/103-vk-recap-history-recovery.md) · [План реализации](impl-plans/completed/103-vk-recap-history-recovery.md) |
 | 104 | Восстановить пересказы за прошлые дни после разрыва связи | выполнено | [Задача](tasks/completed/104-restore-past-chat-recaps.md) · [План фичи](plans/completed/104-restore-past-chat-recaps.md) · [План реализации](impl-plans/completed/104-restore-past-chat-recaps.md) |
 | 105 | Передавать модели запрос о пересказе с нераспознанным периодом | выполнено | [Задача](tasks/completed/105-recap-period-model-fallback.md) · [План фичи](plans/completed/105-recap-period-model-fallback.md) · [План реализации](impl-plans/completed/105-recap-period-model-fallback.md#результаты-приёмки) |
+| 106 | Память о темах разговора | выполнено | [Задача](tasks/completed/106-conversation-topic-memory.md) · [План фичи](plans/completed/106-conversation-topic-memory.md) · [План реализации](impl-plans/completed/106-conversation-topic-memory.md#результаты-приёмки) |
 
 ## Находки сквозного аудита VK
 

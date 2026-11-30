@@ -5,6 +5,7 @@ import { toolAuthorization } from './authorization';
 
 export interface ToolReply {
   readonly text: string;
+  readonly topicAnswer?: { kind: 'topic_answer'; text: string };
   readonly recapAction?: import('../core/chat-summaries/recap-period').RecapAction;
   readonly budgetExhausted?: boolean;
   readonly authorLabels?: readonly string[];

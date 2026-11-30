@@ -1,3 +1,4 @@
+import { topicScenarios } from '../src/evals/conversation-topics';
 import { summaryFactChecks } from '../src/evals/chat-summaries';
 import { expect, test } from 'vitest';
 import { runScenario } from '../src/evals/runner';
@@ -43,6 +44,7 @@ test('сценарии имеют уникальные ключи сравнен
     'recap-answer',
     'recap-period',
     'recap-clarify',
+    ...topicScenarios.map((s) => s.id),
     'persona-alex',
     'persona-max',
     'persona-socrates',

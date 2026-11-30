@@ -1,3 +1,4 @@
+import { linkTopicReply } from './conversation-topics';
 import { claimRecapInput } from './recap-clarifications';
 import { openPollCheckpoint } from './poll-checkpoint';
 import { acceptQuestionnaireInput, answerableAttempt } from './questionnaire-input';
@@ -366,6 +367,18 @@ export function createQueueBackend(
                   "UPDATE messages SET purpose='service_notice' WHERE chat_id=? AND id=?",
                 ).run(scope.chatId, snapshot.message.id);
               }
+              if (
+                message.replyToMessageId &&
+                message.role === 'user' &&
+                message.senderBot === false &&
+                gate?.ordinary !== false &&
+                !serviceInput &&
+                !routed.privateCommand &&
+                !invitation &&
+                routed.reason !== 'service' &&
+                routed.reason !== 'forbidden'
+              )
+                linkTopicReply(db, scope, snapshot.message.id, message.replyToMessageId);
               const result: import('./queue-types').RoutedQueueDecision =
                 gate?.ordinary === false && routed.route
                   ? { route: null, reason: 'silent' }

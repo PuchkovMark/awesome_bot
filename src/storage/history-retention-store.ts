@@ -1,3 +1,4 @@
+import { topicLifetime } from '../contracts/conversation-topic';
 import { randomBytes } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { ChatId, ConnectionScope, UserId } from '../contracts/index';
@@ -100,6 +101,11 @@ interface Candidate {
 
 /** Called with the queue lease held, including for paused generations. */
 export function pruneHistoryMessages(db: Database, duration: number, now: number): boolean {
+  const expiredTopics = db
+    .prepare(
+      'DELETE FROM conversation_topics WHERE id IN (SELECT id FROM conversation_topics WHERE last_at<=? LIMIT ?)',
+    )
+    .run(now - topicLifetime, BATCH_SIZE);
   const deadline = now - duration;
   const rows = db
     .prepare(
@@ -138,7 +144,7 @@ export function pruneHistoryMessages(db: Database, duration: number, now: number
     remove.run(row.id);
   }
   for (const chatId of new Set(rows.map((row) => row.chatId))) removeUnknownFacts(db, chatId);
-  return rows.length === BATCH_SIZE;
+  return expiredTopics.changes === BATCH_SIZE || rows.length === BATCH_SIZE;
 }
 
 function removeUnknownFacts(db: Database, chatId: string) {

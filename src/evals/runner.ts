@@ -1,3 +1,5 @@
+import { topicMock, measureTopic, seedEvaluationTopic } from './conversation-topics';
+import { estimateRequestInput } from '../core/context/budget';
 import { evaluateChatSummary, summaryFactChecks } from './chat-summaries';
 import { summaryPromptRevision } from '../core/chat-summaries/compress';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -87,6 +89,7 @@ function classify(
     prompt: trace?.payload.prompt ?? null,
     ...(scenario.persona ? { persona: observation.personaVersion ?? null } : {}),
     ...(observation.groupReply ? { groupReply: observation.groupReply } : {}),
+    ...(observation.topic && { topic: observation.topic }),
     ...(observation.recap ? { recap: observation.recap } : {}),
     outcome: reason
       ? 'technical_error'
@@ -176,6 +179,9 @@ export async function runScenario(
   } = {},
 ): Promise<EvaluationResult> {
   const timeoutMs = settings.timeoutMs ?? loopTimeoutMs;
+  let topic: import('./types').TopicSample | undefined;
+  let attempts = 0,
+    peak = 0;
   let firstRequest: LlmRequest | undefined;
   let request: LlmRequest | null = null;
   let answer: PublicationRequest | null = null;
@@ -194,6 +200,7 @@ export async function runScenario(
   const evaluate = (reason: EvaluationResult['reason']) => {
     const personaVersion = trace?.payload.context?.persona?.version;
     return classify(scenario, trace, reason, {
+      ...(topic && { topic }),
       ...(firstRequest ? { firstRequest } : {}),
       request,
       answer: trace?.payload.publication.status === 'delivered' ? answer : null,
@@ -257,9 +264,10 @@ export async function runScenario(
         },
       });
       const syntheticAt = Date.now();
-      const stimulus = gateSettings
-        ? { ...scenario.input, timestamp: syntheticAt }
-        : scenario.input;
+      const stimulus =
+        gateSettings || scenario.topic
+          ? { ...scenario.input, timestamp: syntheticAt }
+          : scenario.input;
       const startChat = async (chatId: Scenario['input']['chatId']) => {
         const { scope } = await lifecycle.verify(chatId);
         if (!scope) throw Error('Отсутствует область синтетической беседы.');
@@ -289,6 +297,8 @@ export async function runScenario(
             : message,
         );
       }
+      if (scenario.topic?.seed)
+        await seedEvaluationTopic(storage, scope, scenario.topic.seed, syntheticAt);
       const persona = scenario.persona;
       if (persona) {
         installStarterPersonas(storage, 0);
@@ -373,7 +383,8 @@ export async function runScenario(
           ...(scenario.historyLimit ? { maxHistoryMessages: scenario.historyLimit } : {}),
         },
         capabilities: (scope) => historyEvaluationAdapter.capabilities({ chatId: scope.chatId }),
-        now: () => (scenario.historyTimezone ? scenario.input.timestamp : 0),
+        now: () =>
+          scenario.topic ? syntheticAt : scenario.historyTimezone ? scenario.input.timestamp : 0,
         sessionId: () => 'synthetic-eval-session',
       });
       const port: PublicationPort = {
@@ -389,7 +400,12 @@ export async function runScenario(
               messageId: message.kind === 'answer' ? 'published' : 'summary-notice',
               userId: 'synthetic:bot',
               authorName: 'Бот',
-              timestamp: gateSettings ? Date.now() : scenario.recap ? stimulus.timestamp + 1 : 200,
+              timestamp:
+                gateSettings || scenario.topic
+                  ? Date.now()
+                  : scenario.recap
+                    ? stimulus.timestamp + 1
+                    : 200,
             },
           };
         },
@@ -457,7 +473,7 @@ export async function runScenario(
             };
           },
         }),
-        ...(scenario.historyTimezone || scenario.passport?.tryGrant || persona
+        ...(scenario.topic || scenario.historyTimezone || scenario.passport?.tryGrant || persona
           ? {
               tools: applicationTools(
                 storage,
@@ -479,6 +495,8 @@ export async function runScenario(
           : {}),
         client: {
           async complete(input) {
+            attempts++;
+            peak = Math.max(peak, estimateRequestInput(input) + input.maxOutputTokens);
             firstRequest ??= input;
             request = input;
             if (!gateSettings && !scenario.recap) return client.complete(input);
@@ -578,6 +596,7 @@ export async function runScenario(
             beforeGrant.length === after.length &&
             beforeGrant.every((basis) => after.includes(basis));
         }
+        if (scenario.topic) topic = measureTopic(storage, scope, attempts, peak);
         return evaluate(classifyFailure(completion, trace));
       } finally {
         gateStop.abort();
@@ -593,6 +612,7 @@ export async function runScenario(
 }
 
 function defaultClient(scenario: Scenario): LlmClient {
+  if (scenario.topic) return topicMock(scenario);
   if (scenario.recap)
     return {
       async complete() {

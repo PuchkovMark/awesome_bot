@@ -1,3 +1,4 @@
+import { topicScenarios } from './conversation-topics';
 import { assessQuestionnaire, questionnaireCases } from './questionnaire';
 import { lstat, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -20,13 +21,14 @@ async function main(args: readonly string[]): Promise<number> {
   const historyModel = args[0] === '--history-model';
   const groupReplyRun = args[0] === '--group-reply-gate-model';
   const recapRun = args[0] === '--recap-model';
-  const modelRun = profileModel || historyModel || groupReplyRun || recapRun;
+  const topicRun = args[0] === '--topic-model';
+  const modelRun = topicRun || profileModel || historyModel || groupReplyRun || recapRun;
   const single = profileModel && args[1] === '--case';
   const caseId = single ? args[2] : undefined;
   const [flag, output, ...extra] = modelRun ? args.slice(single ? 3 : 1) : args;
   if (extra.length || flag !== '--out' || !output?.trim() || output.startsWith('--')) {
     process.stderr.write(
-      'Укажите --out <новый файл JSON>, --profile-model [--case <сценарий>] --out <новый файл JSON>, --history-model --out <новый файл JSON>, --recap-model --out <новый файл JSON>, --group-reply-gate-model --out <новый файл JSON> или --checklist.\n',
+      'Укажите --out <новый файл JSON>, --profile-model [--case <сценарий>] --out <новый файл JSON>, --history-model --out <новый файл JSON>, --recap-model --out <новый файл JSON>, --group-reply-gate-model --out <новый файл JSON> или --topic-model --out <новый файл JSON>, или --checklist.\n',
     );
     return 1;
   }
@@ -52,7 +54,10 @@ async function main(args: readonly string[]): Promise<number> {
     const { LLM_MODEL: model, OPENCODE_API_KEY: apiKey } = process.env;
     try {
       if (!model || !apiKey) throw Error('model_eval_config');
-      const client = createLlmClient({ provider: 'opencode', apiKey, model });
+      const client = createLlmClient(
+        { provider: 'opencode', apiKey, model },
+        { mainConversation: !profileModel },
+      );
       if (profileModel) results = await runProfileUpdateModel(client, model, caseId);
       else if (groupReplyRun) {
         const groupReplyClient = createLlmClient({
@@ -69,7 +74,11 @@ async function main(args: readonly string[]): Promise<number> {
             }),
           );
       } else
-        for (const scenario of recapRun ? recapScenarios : historySearchScenarios)
+        for (const scenario of topicRun
+          ? topicScenarios
+          : recapRun
+            ? recapScenarios
+            : historySearchScenarios)
           results.push(
             await runScenario(scenario, client, { modelName: model, timeoutMs: 60_000 }),
           );

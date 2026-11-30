@@ -1,3 +1,4 @@
+import { topicScenarios } from '../src/evals/conversation-topics';
 import { expect, test, vi } from 'vitest';
 import { runScenario } from '../src/evals/runner';
 import { historySearchScenarios, recapScenarios, scenarios } from '../src/evals/scenarios';
@@ -406,5 +407,13 @@ test('неверный период поиска проваливает крит
     id: 'search-yesterday',
     outcome: 'failed',
     reason: 'mismatch',
+  });
+});
+
+test.each(topicScenarios)('память беседы: $id', async (s) => {
+  const result = await runScenario(s);
+  expect(result, result.scenarioId).toMatchObject({
+    outcome: 'passed',
+    topic: { state: s.topic!.expected },
   });
 });

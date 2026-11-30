@@ -1,3 +1,4 @@
+import { conversationTopics } from './069-conversation-topics';
 import { chatRequestMetrics } from './049-chat-request-metrics';
 import { llmRecovery } from './048-llm-recovery';
 import { questionnairePresentation } from './047-questionnaire-presentation';
@@ -141,4 +142,5 @@ export const migrations: readonly Migration[] = [
   recapSourceExclusions,
   pollCheckpoints,
   pollRecovery,
+  conversationTopics,
 ];
