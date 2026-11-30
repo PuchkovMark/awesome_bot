@@ -36,7 +36,7 @@
 | 104 | Восстановить пересказы за прошлые дни после разрыва связи | выполнено | [Задача](tasks/completed/104-restore-past-chat-recaps.md) · [План фичи](plans/completed/104-restore-past-chat-recaps.md) · [План реализации](impl-plans/completed/104-restore-past-chat-recaps.md) |
 | 105 | Передавать модели запрос о пересказе с нераспознанным периодом | выполнено | [Задача](tasks/completed/105-recap-period-model-fallback.md) · [План фичи](plans/completed/105-recap-period-model-fallback.md) · [План реализации](impl-plans/completed/105-recap-period-model-fallback.md#результаты-приёмки) |
 | 106 | Память о темах разговора | выполнено | [Задача](tasks/completed/106-conversation-topic-memory.md) · [План фичи](plans/completed/106-conversation-topic-memory.md) · [План реализации](impl-plans/completed/106-conversation-topic-memory.md#результаты-приёмки) |
-| 107 | Уточнение напоминания обычным ответом | утверждено | [Задача](tasks/107-natural-reminder-clarification.md) · [Утверждённый план фичи](plans/107-natural-reminder-clarification.md) · [Черновик плана реализации](impl-plans/107-natural-reminder-clarification.md) |
+| 107 | Уточнение напоминания обычным ответом | выполнено | [Задача](tasks/completed/107-natural-reminder-clarification.md) · [План фичи](plans/completed/107-natural-reminder-clarification.md) · [План реализации и приёмка](impl-plans/completed/107-natural-reminder-clarification.md#результаты-приёмки) |
 
 ## Находки сквозного аудита VK
 
