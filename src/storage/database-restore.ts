@@ -113,6 +113,8 @@ export function reconcileConnections(staged: Database, newer: Database): Restore
     .run();
   // Архивный снимок не удостоверяет текущую доступность отдельного сообщения.
   staged.exec('DELETE FROM recap_recovery_sources; DELETE FROM recap_recovery_days;');
+  // После отката БД позиция снимка не подтверждает непрерывность потока.
+  staged.exec('DELETE FROM poll_checkpoints');
   staged.exec(`UPDATE queue_lease SET token=NULL,expires_at=0,safety_ms=0;
     CREATE TEMP TABLE IF NOT EXISTS restore_inventory AS SELECT count(*) AS total FROM chat_connections`);
   if (newer.prepare("SELECT 1 FROM sqlite_schema WHERE name='recap_recovery_sources'").get()) {

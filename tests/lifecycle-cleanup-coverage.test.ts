@@ -16,6 +16,8 @@ const tables = [
   'recap_recovery_days',
   'recap_recovery_sources',
   'recap_source_exclusions',
+  'poll_checkpoints',
+  'connection_poll_gaps',
   'profile_inference_rejections',
   'profile_update_waiting',
   'profile_update_runs',

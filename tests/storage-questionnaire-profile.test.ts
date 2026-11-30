@@ -29,6 +29,8 @@ function removeRecapRecoverySchema(db: Database.Database) {
   db.exec(`DROP VIEW recap_visible_messages;
     DROP VIEW recap_recovery_candidates;
     DROP TABLE recap_source_exclusions;
+    DROP TABLE connection_poll_gaps;
+    DROP TABLE poll_checkpoints;
     DROP TRIGGER recap_source_journal_edit;
     DROP TRIGGER recap_source_hide;
     DROP TRIGGER recap_source_departed;

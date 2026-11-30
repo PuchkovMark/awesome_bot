@@ -43,6 +43,7 @@ export type {
   LifecycleObservation,
   LifecycleSource,
   PausedConnection,
+  PollCheckpoint,
   RecoveryVersion,
 } from './lifecycle';
 export type {

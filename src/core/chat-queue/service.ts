@@ -584,6 +584,11 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
     ...(options.llmRecovery ? { llmRecovery: Object.freeze(llmRecovery) } : {}),
     ...(responseBudget ? { responseBudget: Object.freeze(responseBudget) } : {}),
     signal: lifetime.signal,
+    pollCheckpoint(stream) {
+      if (phase !== 'running') throw new QueueError('stopped');
+      if (!platform) throw new QueueError('invalid_input');
+      return backend.pollCheckpoint(token, platform, stream);
+    },
     wakeHistoryMaintenance() {
       historyCheckAt = 0;
       schedule();

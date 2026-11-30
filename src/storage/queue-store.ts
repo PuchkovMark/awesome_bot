@@ -1,4 +1,5 @@
 import { claimRecapInput } from './recap-clarifications';
+import { openPollCheckpoint } from './poll-checkpoint';
 import { acceptQuestionnaireInput, answerableAttempt } from './questionnaire-input';
 import { acceptInvitationInput } from './questionnaire-invitation-input';
 import {
@@ -585,6 +586,9 @@ export function createQueueBackend(
           return { status: 'queued', messageId: appended.id, jobId: inserted.id };
         }),
       );
+    },
+    pollCheckpoint(token: string, platform: string, stream: string) {
+      return openPollCheckpoint((operation) => transaction(token, operation), platform, stream);
     },
     acquire(
       token: string,

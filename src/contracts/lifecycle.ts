@@ -20,6 +20,12 @@ export interface PausedConnection extends ConnectionVersion {
 export interface RecoveryVersion extends ConnectionVersion {
   readonly controlRevision: number;
 }
+/** Позиция подтверждённой страницы в потоке событий одной установки. */
+export interface PollCheckpoint {
+  readonly position: string | null;
+  acceptPage(position: string): void;
+  recordGap(): void;
+}
 export interface LifecycleObservation {
   readonly confidence: 'confirmed' | 'uncertain' | 'unavailable';
   readonly bot: 'present' | 'absent' | 'unknown';

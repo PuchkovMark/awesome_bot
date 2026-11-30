@@ -4,7 +4,7 @@ import type {
   RoutedAdmission,
   RoutedAdmissionGuard,
 } from '../../storage/queue-types';
-import type { ChatId, ConnectionScope } from '../../contracts/index';
+import type { ChatId, ConnectionScope, PollCheckpoint } from '../../contracts/index';
 import type { SafeLogger } from '../../logger/types';
 import type { Storage, MessageInput } from '../../storage/index';
 import type {
@@ -118,6 +118,7 @@ export interface ChatQueue {
   readonly llmRecovery?: LlmRecovery;
   readonly signal: AbortSignal;
   isRunning(): boolean;
+  pollCheckpoint(stream: string): PollCheckpoint;
   promoteGroupReply?(scope: ConnectionScope, messageId: number): 'queued' | 'full' | 'closed';
   readonly responseBudget?: import('../../storage/queue-types').ResponsePublicationBudget;
   wakeHistoryMaintenance?(): void;

@@ -45,9 +45,11 @@ test('снимок до удаления отбрасывает архивные
     );
     const confirm = db.prepare("INSERT INTO recap_recovery_sources VALUES(?,?,?,'confirmed',NULL)");
     for (const id of ids) confirm.run(id, scope.chatId, scope.generation);
+    db.prepare("INSERT INTO poll_checkpoints VALUES ('vk','73','0090',1)").run();
     const snapshot = join(files.directory, 'saved'),
       candidate = join(files.directory, 'candidate');
     await createSnapshot(reader, snapshot, 'recap-restore', now);
+    db.prepare("UPDATE poll_checkpoints SET position='0092', revision=2").run();
     db.prepare("UPDATE recap_recovery_sources SET outcome='deleted' WHERE message_id=?").run(
       ids[0],
     );
@@ -60,6 +62,8 @@ test('снимок до удаления отбрасывает архивные
     const staged = openExisting(candidate, false);
     try {
       reconcileRestore(staged, reader, now + 1, 30 * 86400000);
+      expect(staged.prepare('SELECT * FROM poll_checkpoints').all()).toEqual([]);
+      expect(reader.prepare('SELECT position FROM poll_checkpoints').pluck().get()).toBe('0092');
       expect(
         staged.prepare('SELECT message_id FROM recap_source_exclusions').pluck().all(),
       ).toEqual([ids[1]]);
