@@ -5,6 +5,8 @@ import type { LlmClient, LlmRequest, LlmResult } from '../llm/types';
 import { createLlmSessionId } from '../llm/session';
 import { estimateRequestInput } from '../core/context/budget';
 import { createAttemptSummary } from '../core/agent-loop/summary';
+import type { AgentLoopSummary } from '../core/agent-loop/types';
+import type { RecapFallback } from '../core/chat-queue/agent-loop-adapter';
 import type { QueueCompletion, QueueHandlerInput } from '../core/chat-queue/types';
 import type { PublicationPort } from '../core/message-router/publication-service';
 import type { Storage } from '../storage/index';
@@ -20,8 +22,8 @@ import { recap } from '../core/chat-summaries/recap';
 import { isRecapRequest } from '../core/chat-summaries/recap-intent';
 import {
   parseRecapPeriod,
-  recapClarification,
-  type RecapPeriodResult,
+  type RecapAction,
+  type RecapBounds,
 } from '../core/chat-summaries/recap-period';
 import type { PreparedSummaries } from '../core/context/summaries';
 import { scheduleLlmCall, type LlmAdmission, type SendLlmCall } from '../core/llm-admission';
@@ -106,6 +108,7 @@ export function applicationSummaries(options: {
     work?: QueueHandlerInput,
     usage = createAttemptSummary(),
     firstDeadline?: () => number | undefined,
+    previousSteps = 0,
   ): SummaryRun {
     const abort = work?.signal ?? signal;
     const version = work?.disclosureVersion ?? options.disclosure(scope);
@@ -162,7 +165,7 @@ export function applicationSummaries(options: {
               const response = await measureModelCall(
                 meter,
                 () => options.client.complete(request),
-                { executor: 'main', step },
+                { executor: 'main', step: previousSteps + step },
               ).catch(() => {
                 throw new SummaryFailure(abort.aborted ? 'cancelled' : 'unavailable');
               });
@@ -259,27 +262,27 @@ export function applicationSummaries(options: {
   async function finishRecap(
     work: QueueHandlerInput,
     source: ContextMessage,
-    pending: Exclude<ReturnType<typeof store.recapInput>, 'closed'>,
-    parsed: RecapPeriodResult,
+    reply: NonNullable<QueueCompletion['recapReply']>,
+    binding: NonNullable<QueueCompletion['recapSources']>,
+    action: RecapAction & { readonly known?: RecapBounds },
+    decision?: { summary: AgentLoopSummary; model: string },
   ): Promise<QueueCompletion> {
-    const root = pending?.root ?? work.messageId;
-    const bindingCurrent = () => {
-      if (!pending) return true;
-      const fresh = store.recapInput(work.scope, work.messageId);
-      return fresh !== 'closed' && fresh?.prompt === pending.prompt;
-    };
-    const usage = createAttemptSummary(),
+    const usage = createAttemptSummary(decision?.summary),
       started = Date.now();
     let firstDeadline: number | undefined;
-    const run = buildRun(work.scope, root - 1, work, usage, () => {
-      const deadline = firstDeadline;
-      firstDeadline = undefined;
-      return deadline;
-    });
-    const current = () =>
-      run.current() &&
-      bindingCurrent() &&
-      noticeBackend(storage).sourceVisible(work.scope, work.messageId);
+    const run = buildRun(
+      work.scope,
+      reply.root - 1,
+      work,
+      usage,
+      () => {
+        const deadline = firstDeadline;
+        firstDeadline = undefined;
+        return deadline;
+      },
+      decision?.summary.steps,
+    );
+    const current = () => run.current() && binding.current();
     let text = '',
       entries: readonly number[] = [],
       sources: readonly number[] = [];
@@ -291,7 +294,7 @@ export function applicationSummaries(options: {
       | 'llm_wait_timeout'
       | 'llm_provider_paused'
       | undefined;
-    if (parsed.kind === 'clarify') text = recapClarification(parsed.known, source.timestamp);
+    if (action.kind === 'clarify') text = action.question;
     else
       try {
         let notification: Promise<void> | undefined;
@@ -332,7 +335,7 @@ export function applicationSummaries(options: {
                   );
               })()),
           },
-          parsed.period,
+          action.period,
         );
         text = result.text;
         entries = result.entries;
@@ -371,7 +374,12 @@ export function applicationSummaries(options: {
     work.recordTrace({
       summary,
       model: {
-        name: summary.attempts ? options.model : null,
+        name:
+          decision && summary.attempts === decision.summary.attempts
+            ? decision.model
+            : summary.attempts
+              ? options.model
+              : null,
         invoked: summary.attempts ? 'yes' : 'no',
       },
       resultKind: result.kind,
@@ -380,17 +388,15 @@ export function applicationSummaries(options: {
       result,
       outcome: failure === 'rate_limit' ? 'rate_limit' : failure ? 'failed' : 'completed',
       ...(!failure &&
-        (pending || parsed.kind === 'clarify') && {
+        (reply.previous !== undefined || action.kind === 'clarify') && {
           recapReply: {
-            root,
-            actor: source.userId,
-            ...(pending && { previous: pending.prompt }),
-            ...(parsed.kind === 'clarify' && { known: parsed.known }),
+            ...reply,
+            ...(action.kind === 'clarify' && { known: action.known ?? {} }),
           },
         }),
       recapSources: {
-        current: () => bindingCurrent() && store.current(work.scope, entries),
-        sourceIds: pending ? [...new Set([root, pending.prompt, ...sources])] : sources,
+        current: () => binding.current() && store.current(work.scope, entries),
+        sourceIds: [...new Set([...binding.sourceIds, ...sources])],
       },
     };
   }
@@ -435,7 +441,7 @@ export function applicationSummaries(options: {
           }
         : undefined;
     },
-    async answer(work: QueueHandlerInput): Promise<QueueCompletion | null> {
+    async answer(work: QueueHandlerInput): Promise<QueueCompletion | RecapFallback | null> {
       if (!work.route || work.route.kind === 'initiative') return null;
       const source = await storage.contextMessages.get(work.scope, work.messageId);
       if (!source) return null;
@@ -452,7 +458,40 @@ export function applicationSummaries(options: {
         settings.timezone,
         pending?.known,
       );
-      return finishRecap(work, source, pending, parsed);
+      const reply = {
+        root: pending?.root ?? work.messageId,
+        actor: source.userId,
+        ...(pending && { previous: pending.prompt }),
+      };
+      const binding = {
+        current() {
+          if (!noticeBackend(storage).sourceVisible(work.scope, work.messageId)) return false;
+          if (!pending) return true;
+          const fresh = store.recapInput(work.scope, work.messageId);
+          return fresh !== 'closed' && fresh?.prompt === pending.prompt;
+        },
+        sourceIds: pending ? [pending.root, pending.prompt] : [],
+      };
+      if (parsed.kind === 'period') return finishRecap(work, source, reply, binding, parsed);
+      const original = pending
+        ? await storage.contextMessages.get(work.scope, pending.root)
+        : source;
+      if (!original) return { outcome: 'interrupted' };
+      return {
+        choice: { timestamp: original.timestamp, timezone: settings.timezone, known: parsed.known },
+        sources: binding,
+        ...(pending && { previous: reply }),
+        finish(action, summary, model, current) {
+          return finishRecap(
+            { ...work, isCurrent: () => work.isCurrent() && current() },
+            source,
+            reply,
+            binding,
+            { ...action, known: parsed.known },
+            { summary, model },
+          );
+        },
+      };
     },
   };
 }

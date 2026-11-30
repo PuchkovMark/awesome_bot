@@ -25,6 +25,21 @@ import { QueueError } from './errors';
 import type { ChatQueueOptions, QueueHandlerInput, QueueConfig, QueueCompletion } from './types';
 import type { PreparationResult } from '../context/types';
 import type { LlmAdmission } from '../llm-admission';
+import type { RecapChoice, RecapAction } from '../chat-summaries/recap-period';
+import { recapChoiceInstruction } from '../chat-summaries/recap-intent';
+import type { AgentLoopSummary } from '../agent-loop/types';
+
+export interface RecapFallback {
+  readonly choice: RecapChoice;
+  readonly sources: NonNullable<QueueCompletion['recapSources']>;
+  readonly previous?: QueueCompletion['recapReply'];
+  finish(
+    action: RecapAction,
+    summary: AgentLoopSummary,
+    model: string,
+    current: () => boolean,
+  ): Promise<QueueCompletion>;
+}
 export type QueuePreparation =
   | {
       readonly kind: 'ready';
@@ -46,9 +61,12 @@ export interface AgentLoopQueueOptions extends Omit<ChatQueueOptions, 'handler' 
     client: LlmClient;
     attempts: ReturnType<typeof createJobModelAttempts>;
     settings: Required<AgentLoopOptions>;
+    recapChoice?: RecapChoice;
   }) => Promise<LoopTools | undefined>;
   readonly modelInputLimit?: number;
-  readonly recapAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
+  readonly recapAnswer?: (
+    work: QueueHandlerInput,
+  ) => Promise<QueueCompletion | RecapFallback | null>;
   readonly questionnaireAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
   readonly modelName: string;
   readonly client: LlmClient;
@@ -116,7 +134,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
       const questionnaire = await options.questionnaireAnswer?.({ ...work, signal: lifetime });
       if (questionnaire) return questionnaire;
       const recap = await options.recapAnswer?.({ ...work, signal: lifetime });
-      if (recap) return recap;
+      if (recap && 'outcome' in recap) return recap;
       const preparationDeadline = performance.now() + prep;
       async function prepare(): Promise<QueuePreparation> {
         const remaining = preparationDeadline - performance.now();
@@ -222,6 +240,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           }
           if (
             lifetime.aborted ||
+            (recap && !recap.sources.current()) ||
             (session && !session.current()) ||
             (prepared.addressPreference &&
               options.addressCurrent?.(work.scope, prepared.addressPreference) !== true)
@@ -239,6 +258,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           ...(options.modelInputLimit ? { modelInputLimit: options.modelInputLimit } : {}),
           attempts: jobAttempts,
           settings,
+          ...(recap && { recapChoice: recap.choice }),
         });
         const guardedSession: LoopTools | undefined =
           session && (cards || passport || summaries)
@@ -402,8 +422,46 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
               }
             : undefined,
         );
-        const result = await loop.run({ ...prepared.input, signal: lifetime });
+        const input = { ...prepared.input, signal: lifetime };
+        if (recap) {
+          const guided = { ...input, system: input.system + '\n\n' + recapChoiceInstruction };
+          if (!options.modelInputLimit || estimateRequestInput(guided) <= options.modelInputLimit)
+            input.system = guided.system;
+        }
+        const result = await loop.run(input);
         if (staleContext && result.summary.attempts === 0) continue;
+        const guards = {
+          ...(prepared.addressPreference ? { addressPreference: prepared.addressPreference } : {}),
+          ...(session || usedSummaries.size
+            ? {
+                toolResultsCurrent: () => (session?.current() ?? true) && summaryCurrent(),
+                toolSourceIds: [
+                  ...new Set([
+                    ...(session?.sourceIds() ?? []),
+                    ...[...usedSummaries.values()].flatMap((s) => s.ids),
+                  ]),
+                ],
+              }
+            : {}),
+          ...(usedPassport.size ? { passportCurrent: () => passportCurrent() } : {}),
+          ...(cardSubjects.size
+            ? { participantCards: { current: cardsCurrent, sourceIds: [...cardSources] } }
+            : {}),
+          subjectIds: [...new Set([...(session?.subjectIds?.() ?? []), ...cardSubjects])],
+          authorLabels: [...(prepared.authorLabels ?? []), ...(session?.labels() ?? [])],
+        };
+        if (result.kind === 'recap_action') {
+          if (!recap || !allowed() || !work.isCurrent()) return 'interrupted';
+          work.recordTrace({
+            tools: session?.trace() ?? [],
+            summary: result.summary,
+            model: { name: modelName, invoked: 'yes' },
+          });
+          return {
+            ...guards,
+            ...(await recap.finish(result.action, result.summary, modelName, allowed)),
+          };
+        }
         work.recordTrace({
           model: {
             name: result.summary.attempts ? modelName : null,
@@ -426,24 +484,9 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
         return {
           outcome,
           result,
-          ...(prepared.addressPreference ? { addressPreference: prepared.addressPreference } : {}),
-          ...(session || usedSummaries.size
-            ? {
-                toolResultsCurrent: () => (session?.current() ?? true) && summaryCurrent(),
-                toolSourceIds: [
-                  ...new Set([
-                    ...(session?.sourceIds() ?? []),
-                    ...[...usedSummaries.values()].flatMap((s) => s.ids),
-                  ]),
-                ],
-              }
-            : {}),
-          ...(usedPassport.size ? { passportCurrent: () => passportCurrent() } : {}),
-          ...(cardSubjects.size
-            ? { participantCards: { current: cardsCurrent, sourceIds: [...cardSources] } }
-            : {}),
-          subjectIds: [...new Set([...(session?.subjectIds?.() ?? []), ...cardSubjects])],
-          authorLabels: [...(prepared.authorLabels ?? []), ...(session?.labels() ?? [])],
+          ...guards,
+          ...(recap && { recapSources: recap.sources }),
+          ...(recap?.previous && result.kind === 'complete' && { recapReply: recap.previous }),
         };
       }
     },

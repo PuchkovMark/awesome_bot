@@ -14,7 +14,7 @@ const interval = {
   description: 'Дата и время ISO 8601 с Z или смещением.',
 } as const;
 
-function instant(raw: unknown) {
+export function historyInstant(raw: unknown) {
   if (raw === undefined) return undefined;
   if (
     typeof raw !== 'string' ||
@@ -137,8 +137,8 @@ export function historyTools(options: {
         const auth = toolAuthorization(context);
         if (!auth.allowed || auth.value !== options.principal)
           return { text: '{"error":"tool_denied"}', outcome: 'denied' };
-        const from = instant(args.from),
-          to = instant(args.to);
+        const from = historyInstant(args.from),
+          to = historyInstant(args.to);
         if (
           (from !== undefined && to !== undefined && from >= to) ||
           (!search && (from === undefined || to === undefined))

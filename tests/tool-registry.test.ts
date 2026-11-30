@@ -4,6 +4,74 @@ import { authorizationFixture } from './helpers/authorization-fixture';
 import { scopeForService } from './helpers/connection-scope';
 import { FakeAdapter } from './helpers/fake-adapters';
 import { createToolRegistry, type RuntimeTool } from '../src/tools/registry';
+import { recapTools } from '../src/tools/recap';
+
+test('выбор пересказа требует текущего автора, выдачи инструмента и одной корректной формы периода', async () => {
+  const f = await authorizationFixture();
+  try {
+    const platform = 'test-a',
+      adapter = new FakeAdapter(platform),
+      chatId = 'test-a:one',
+      userId = 'test-a:actor';
+    const scope = scopeForService(f.service, chatId);
+    const principal = f.service.context({ scope, userId });
+    const ctx: ToolContext = {
+      platform,
+      adapter,
+      chatId,
+      userId,
+      authorization: principal,
+      isAdmin: false,
+    };
+    const timezone = 'Europe/Moscow',
+      timestamp = Date.UTC(2026, 10, 30, 10, 54);
+    const tools = recapTools({ timestamp, timezone, known: {} }, principal);
+    let active = true;
+    const registry = createToolRegistry(tools, ctx, () => active);
+    const issued = await registry.schemas();
+    const choose = (args: object) =>
+      registry.execute(
+        { id: 'select', name: 'chat_recap', arguments: JSON.stringify(args) },
+        issued,
+      );
+    const from = '2026-11-30T11:54:00+03:00',
+      to = '2026-11-30T13:54:00+03:00';
+    const expected = {
+      kind: 'period',
+      period: { from: timestamp - 7_200_000, to: timestamp, timezone },
+    };
+    expect((await choose({ from, to })).recapAction).toEqual(expected);
+    expect((await choose({ minutes: 120 })).recapAction).toEqual(expected);
+    for (const args of [
+      {},
+      { from },
+      { from: to, to: from },
+      { minutes: 0 },
+      { minutes: 1.5 },
+      { minutes: 120, to },
+      { minutes: Number.MAX_SAFE_INTEGER },
+      { from: '2026-11-30T11:54', to },
+      { minutes: 120, chatId: 'other' },
+    ])
+      expect((await choose(args)).recapAction).toBeUndefined();
+    const call = { id: 'test', name: 'clarify_recap', arguments: '{"question":"До какого дня?"}' };
+    expect((await registry.execute(call, [])).outcome).toBe('denied');
+    const other = createToolRegistry(
+      tools,
+      {
+        ...ctx,
+        userId: 'test-a:second',
+        authorization: f.service.context({ scope, userId: 'test-a:second' }),
+      },
+      () => true,
+    );
+    expect((await other.execute(call, await other.schemas())).outcome).toBe('denied');
+    active = false;
+    expect((await choose({ minutes: 120 })).outcome).toBe('denied');
+  } finally {
+    await f.close();
+  }
+});
 
 test.each(['test-a', 'test-b'] as const)(
   'реестр использует платформу, выданные схемы и свежие возможности %s',

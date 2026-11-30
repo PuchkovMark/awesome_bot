@@ -11,6 +11,15 @@ export type RecapPeriodResult =
   | { readonly kind: 'period'; readonly period: CalendarPeriod }
   | { readonly kind: 'clarify'; readonly known: RecapBounds };
 
+export interface RecapChoice {
+  readonly timestamp: number;
+  readonly timezone: string;
+  readonly known: RecapBounds;
+}
+export type RecapAction =
+  | { readonly kind: 'period'; readonly period: CalendarPeriod }
+  | { readonly kind: 'clarify'; readonly question: string };
+
 const months = [
   'январь января январе',
   'февраль февраля феврале',
@@ -250,34 +259,6 @@ function selectionPeriod(
     : { kind: 'clarify', known: {} };
 }
 
-export function recapClarification(known: RecapBounds, at: number) {
-  if (known.calendar) {
-    if ('day' in known.calendar) {
-      const when =
-        known.calendar.direction === 'после' ? 'После какого времени' : 'До какого времени';
-      const date = Temporal.PlainDate.from(known.calendar.day);
-      const yesterday = Temporal.Instant.fromEpochMilliseconds(at)
-        .toZonedDateTimeISO(known.calendar.timezone)
-        .toPlainDate()
-        .subtract({ days: 1 });
-      const day = date.equals(yesterday) ? 'вчера' : date.toLocaleString('ru-RU');
-      const hint =
-        known.calendar.direction === 'конец'
-          ? 'Ответь временем окончания.'
-          : 'Ответь временем, например «18:00».';
-      return when + ' ' + day + ' собрать пересказ? ' + hint;
-    }
-    if (!known.calendar.first.month && !known.calendar.second?.month)
-      return 'В каком месяце собрать пересказ? Ответь месяцем или полным периодом.';
-    return 'За какой год собрать пересказ? Ответь годом или полным периодом.';
-  }
-  if (known.from !== undefined)
-    return 'По какую дату собрать пересказ? Ответь датой конца или новым периодом.';
-  if (known.to !== undefined)
-    return 'С какой даты собрать пересказ? Ответь датой начала или новым периодом.';
-  return 'За какой период собрать пересказ? Ответь на это сообщение, например «вчера» или «с 20 по 22 ноября».';
-}
-
 export function parseRecapPeriod(
   input: string,
   at: number,
@@ -312,6 +293,9 @@ export function parseRecapPeriod(
         timezone,
       );
     }
+    // Число перед единицей длительности нельзя сохранять как день месяца.
+    if (/(?<![\p{L}\d])\d+\s*(?:час(?:а|ов)?|ч|минут[ауые]?|мин)(?!\p{L})/u.test(text))
+      return clarify();
     const recent = /(?:последни[ехйя]+\s+(?:(\d{1,2})\s+д|недел)|за неделю)/u.exec(text);
     if (recent) {
       const n = Number(recent[1] ?? 7);

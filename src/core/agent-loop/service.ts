@@ -11,7 +11,7 @@ import type {
   AgentLoopInput,
   AgentLoopOptions,
   AgentLoopOutcome,
-  AgentLoopResult,
+  AgentLoopExecution,
   AttemptAdmission,
 } from './types';
 
@@ -41,10 +41,13 @@ export function createAgentLoop(
     throw new TypeError('Некорректный клиент агентного цикла.');
   }
   return Object.freeze({
-    async run(input: AgentLoopInput): Promise<AgentLoopResult> {
+    async run(input: AgentLoopInput): Promise<AgentLoopExecution> {
       const started = performance.now();
       const summary = createAttemptSummary();
-      const finish = (outcome: AgentLoopOutcome): AgentLoopResult =>
+      const finish = (
+        outcome:
+          AgentLoopOutcome | Omit<Extract<AgentLoopExecution, { kind: 'recap_action' }>, 'summary'>,
+      ): AgentLoopExecution =>
         Object.freeze({
           ...outcome,
           summary: summary.snapshot(
@@ -91,7 +94,10 @@ export function createAgentLoop(
           parentStep = 0,
           stepAttempts = 0;
         const transcript: LlmMessage[] = prepared.messages.map((m) => ({ ...m }));
-        const executions = new Map<string, { call: LlmToolCall; text: Promise<string> }>();
+        const executions = new Map<
+          string,
+          { call: LlmToolCall; text: ReturnType<LoopTools['execute']> }
+        >();
         const safeCurrent = () => !tools || tools.current();
         for (;;) {
           const offered = tools
@@ -206,8 +212,14 @@ export function createAgentLoop(
               )
             )
               return finish(agentError('invalid_response'));
-            if (parentStep + 1 + tools.helperSteps() >= config.maxSteps)
-              return finish({ kind: 'step_limit' });
+            const recapCall = calls.find(
+              (call) =>
+                tools.recapToolNames?.includes(call.name) &&
+                offered?.some((tool) => tool.name === call.name),
+            );
+            if (recapCall && calls.length !== 1) return finish(agentError('invalid_response'));
+            const lastStep = parentStep + 1 + tools.helperSteps() >= config.maxSteps;
+            if (lastStep && !recapCall) return finish({ kind: 'step_limit' });
             transcript.push({ role: 'assistant', toolCalls: calls });
             const pendingIds = calls.map((c) => c.id);
             const batchRequest = () => ({
@@ -244,10 +256,17 @@ export function createAgentLoop(
               if (helperFailure) return finish({ kind: helperFailure });
               if (tools.budgetExhausted?.()) return finish({ kind: 'token_budget_exhausted' });
               if (!results || !safeCurrent()) return finish(stopped ?? { kind: 'cancelled' });
-              for (const [index, call] of batch.entries())
-                transcript.push({ role: 'tool', callId: call.id, text: results[index]! });
+              for (const [index, call] of batch.entries()) {
+                const output = results[index]!;
+                if (typeof output !== 'string') {
+                  if (call !== recapCall) return finish(agentError('invalid_response'));
+                  return finish({ kind: 'recap_action', action: output });
+                }
+                transcript.push({ role: 'tool', callId: call.id, text: output });
+              }
               tools.beginBatch(batchRequest(), pendingIds.slice(i), parentStep + 1, isLoopCurrent);
             }
+            if (lastStep) return finish({ kind: 'step_limit' });
             parentStep++;
             stepAttempts = 0;
             continue;

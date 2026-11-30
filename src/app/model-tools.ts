@@ -15,6 +15,7 @@ import type {
 import type { createAuthorizationService } from '../core/authorization/service';
 import { createToolRegistry, type RuntimeTool, type ToolExecution } from '../tools/registry';
 import { historyTools } from '../tools/history';
+import { recapTools } from '../tools/recap';
 import { participantTools } from '../tools/participants';
 import { participantRegistryStore } from '../storage/participant-registry';
 import { addressPreferenceStore } from '../storage/address-preference-store';
@@ -57,7 +58,7 @@ export function applicationTools(
 ): NonNullable<AgentLoopQueueOptions['tools']> {
   const members = participantRegistryStore(storage),
     addresses = addressPreferenceStore(storage);
-  return async ({ work, prepared, attempts, settings, modelInputLimit }) => {
+  return async ({ work, prepared, attempts, settings, modelInputLimit, recapChoice }) => {
     if (!work.route || !prepared.metadata || work.route.kind === 'initiative') return;
     const scope = work.scope,
       ids = new Set<number>(),
@@ -152,6 +153,7 @@ export function applicationTools(
       },
     });
     const used = [...(group ? participants.definitions : []), ...histories];
+    const recap = recapChoice ? recapTools(recapChoice, principal) : [];
     let budgetExhausted = false;
     const delegate: RuntimeTool = {
       ...delegateDescription,
@@ -170,7 +172,7 @@ export function applicationTools(
       },
     };
     const registry = createToolRegistry(
-      [...used, delegate],
+      [...used, ...recap, delegate],
       context,
       () => work.isCurrent() && valid(),
     );
@@ -178,6 +180,7 @@ export function applicationTools(
     let offered: readonly LlmToolDescription[] = [];
     let toolOrdinal = 0;
     const session: LoopTools = {
+      ...(recap.length && { recapToolNames: recap.map((tool) => tool.name) }),
       async schemas(request) {
         // Дополнительные карточки вписываются после выбора схем для базового ввода.
         offered = await schemas();
@@ -189,7 +192,11 @@ export function applicationTools(
           offered = offered.filter(
             (tool) => !histories.some((history) => history.name === tool.name),
           );
-          if (estimateRequestInput({ ...request, tools: offered }) > modelInputLimit) offered = [];
+          if (estimateRequestInput({ ...request, tools: offered }) > modelInputLimit) {
+            offered = offered.filter((tool) => recap.some((r) => r.name === tool.name));
+            if (estimateRequestInput({ ...request, tools: offered }) > modelInputLimit)
+              offered = [];
+          }
         }
         return offered;
       },
@@ -239,7 +246,7 @@ export function applicationTools(
           (text) => toolMessageInputCost(call.id, text) <= available,
         );
         if (result.budgetExhausted) budgetExhausted = true;
-        return result.text;
+        return result.recapAction ?? result.text;
       },
       subjectIds: () => [...subjects],
       sourceIds: () => [...ids],

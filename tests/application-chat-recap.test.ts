@@ -11,6 +11,33 @@ const recapAt = Date.UTC(2026, 10, 25, 12);
 const yesterdayFrom = Date.UTC(2026, 10, 23, 21);
 const yesterdayTo = Date.UTC(2026, 10, 24, 21);
 
+// В этих сценариях основная модель выбирает свой вопрос. Сжатие проверяется отдельным клиентом.
+async function clarificationFixture(options: Parameters<typeof fixture>[0] = {}) {
+  const main = vi.fn<LlmClient['complete']>(async (request) => {
+    const tool = request.tools?.find((schema) => schema.name === 'clarify_recap');
+    if (!tool) return answer;
+    let question = 'За какой период тебе собрать события?';
+    if (tool.description.includes('"direction":"после"'))
+      question = 'После какого времени искать сообщения?';
+    else if (tool.description.includes('"direction"'))
+      question = 'До какого времени вчера взять сообщения?';
+    else if (tool.description.includes('"first"')) question = 'В каком месяце были эти события?';
+    else if (tool.description.includes('"from"')) question = 'По какую дату включать события?';
+    return {
+      kind: 'tool_calls',
+      text: null,
+      calls: [{ id: 'ask', name: tool.name, arguments: JSON.stringify({ question }) }],
+      usage: answer.usage,
+    };
+  });
+  const complete = vi.fn<LlmClient['complete']>(async () => answer);
+  const f = await fixture({
+    ...options,
+    modelClients: { client: { complete: main }, auxiliaryClient: { complete } },
+  });
+  return { ...f, main, complete };
+}
+
 async function seedYesterday(f: Awaited<ReturnType<typeof fixture>>) {
   await f.storage.chats.update(f.scope, { timezone: 'Europe/Moscow' });
   for (const [messageId, timestamp] of [
@@ -29,6 +56,85 @@ async function seedYesterday(f: Awaited<ReturnType<typeof fixture>>) {
       timestamp,
     });
 }
+
+test('предложение команды приходит модели целиком и получает один обычный ответ', async () => {
+  const f = await clarificationFixture();
+  try {
+    const first = f.submit('[club314|Пенёк] У меня есть идея.');
+    await f.published(first);
+    const bot = f.sends.find((row) => row.reply_message?.conversation_message_id === first)!;
+    expect(f.main.mock.calls[0]?.[0].tools?.map((t) => t.name)).not.toContain('chat_recap');
+    f.main.mockClear();
+    const idea = 'Нужна команда пенек перескажи бесполезный треп из беседы';
+    const text = 'Для такой команды можно выбирать короткую выжимку из разговора.';
+    f.main.mockResolvedValue({ ...answer, text });
+    const id = f.submit(idea, 41, bot);
+    await f.published(id);
+    expect(f.main).toHaveBeenCalledOnce();
+    const request = f.main.mock.calls[0]![0];
+    expect(
+      request.messages.some(
+        (message) => message.text && JSON.parse(message.text).current?.text === idea,
+      ),
+    ).toBe(true);
+    expect(request.tools?.map((tool) => tool.name)).toContain('chat_recap');
+    expect(
+      f.sends
+        .filter((row) => row.reply_message?.conversation_message_id === id)
+        .map((row) => row.text),
+    ).toEqual([text]);
+    expect(f.db.prepare('SELECT count(*) FROM recap_clarifications').pluck().get()).toBe(0);
+    expect(f.complete).not.toHaveBeenCalled();
+  } finally {
+    await f.close();
+  }
+});
+
+test('основная модель выбирает последние два часа, харнес пересказывает только источники внутри интервала', async () => {
+  const to = Date.UTC(2026, 10, 30, 10, 54),
+    from = to - 120 * 60_000;
+  const f = await clarificationFixture({ startAt: to, summaryIntervalMs: 999999999 });
+  try {
+    const result = await seedClockHistory(f, [
+      ['Старая запись', from - 1],
+      ['В начале решили встретиться', from],
+      ['В середине назначили место', from + 60_000],
+      ['Поздняя запись', to],
+    ]);
+    f.main.mockResolvedValue({
+      kind: 'tool_calls',
+      calls: [{ id: 'period', name: 'chat_recap', arguments: '{"minutes":120}' }],
+      text: null,
+      usage: { input: 15, output: 9 },
+    });
+    const id = f.submit('Пенёк, что было за последние 2 часа?');
+    await result(id, 'В начале решили встретиться, В середине назначили место');
+    const trace = await f.trace(id);
+    expect(f.main).toHaveBeenCalledOnce();
+    expect(f.complete).toHaveBeenCalledOnce();
+    expect(trace.payload.summary).toMatchObject({
+      steps: 2,
+      attempts: 2,
+      attemptsPerStep: [1, 1],
+      usage: { input: { knownTokens: 16 }, output: { knownTokens: 10 } },
+    });
+    expect(
+      f.db.prepare("SELECT starts_at,ends_at FROM chat_summaries WHERE level='day'").raw().get(),
+    ).toEqual([from, to]);
+    const raw = JSON.stringify(f.complete.mock.calls[0]![0].messages);
+    expect(raw).not.toMatch(/Старая запись|Поздняя запись/u);
+    expect(f.sends.map((row) => row.text)).toEqual([
+      'собираю, минутку',
+      'В начале решили встретиться, В середине назначили место',
+    ]);
+    const second = f.submit('Пенёк, что было за последние 2 часа?');
+    await result(second, 'В начале решили встретиться, В середине назначили место');
+    expect(f.main).toHaveBeenCalledTimes(2);
+    expect(f.complete).toHaveBeenCalledOnce();
+  } finally {
+    await f.close();
+  }
+});
 
 test.each(['empty', 'incomplete'] as const)(
   'пересказ после %s на пределе выхода повторяет тот же фрагмент и учитывает обе попытки',
@@ -375,7 +481,11 @@ test.each([false, true])(
 test.each([false, true])(
   'пересказ до полудня исключает 12:00, готовая дневная сводка %s',
   async (ready) => {
-    const f = await fixture({ startAt: recapAt, limit: 40, summaryIntervalMs: 999999999 });
+    const f = await clarificationFixture({
+      startAt: recapAt,
+      limit: 40,
+      summaryIntervalMs: 999999999,
+    });
     const noon = Date.UTC(2026, 10, 24, 9);
     try {
       const result = await seedClockHistory(f, [
@@ -588,7 +698,10 @@ test.each(['receipt', 'unknown'])(
         recordTrace() {},
         admitModelAttempt: () => true,
       });
-      expect(result?.result).toMatchObject({ kind: 'complete', text: 'Подтверждённое решение' });
+      expect(result && 'result' in result && result.result).toMatchObject({
+        kind: 'complete',
+        text: 'Подтверждённое решение',
+      });
       expect(f.db.prepare('SELECT delivered FROM chat_summary_notices').pluck().get()).toBe(
         delivery === 'receipt' ? 1 : 0,
       );
@@ -608,7 +721,7 @@ test(
   'период из прямого ответа даёт те же источники, что и период в полной просьбе',
   { timeout: 10_000 },
   async () => {
-    const f = await fixture({
+    const f = await clarificationFixture({
       startAt: Date.UTC(2026, 10, 25, 12),
       limit: 40,
       summaryIntervalMs: 999999999,
@@ -673,7 +786,7 @@ test(
 );
 
 test('автор может ответить на доставленное уточнение, даже если VK не смог прикрепить его к просьбе', async () => {
-  const f = await fixture();
+  const f = await clarificationFixture();
   try {
     await appendSource(f, 'Вчера договорились о встрече.', 0);
     f.complete.mockResolvedValue({ ...answer, text: 'Договорились о встрече.' });
@@ -712,7 +825,7 @@ test.each([
 ])(
   'ответ для «вчера %s» после полуночи и перезапуска использует исходный пояс',
   async (incomplete, hint, time, full, expected) => {
-    const f = await fixture({
+    const f = await clarificationFixture({
       startAt: Date.UTC(2026, 10, 25, 20, 59, 59),
       limit: 40,
       summaryIntervalMs: 999999999,
@@ -759,7 +872,7 @@ test.each([
 );
 
 test('уточнение привязано к сообщению и автору, недостающую границу можно прислать отдельно', async () => {
-  const f = await fixture();
+  const f = await clarificationFixture();
   try {
     const count = () => f.db.prepare('SELECT count(*) FROM recap_clarifications').pluck().get();
     const reply = (id: number) =>
@@ -767,6 +880,21 @@ test('уточнение привязано к сообщению и автор�
     const a = f.submit('Пенёк, что было с 20 ноября?');
     const b = f.submit('Пенёк, сделай сводку', 42);
     await until(() => expect(count()).toBe(2));
+    const request = f.main.mock.calls
+      .map(([input]) => input)
+      .find((input) =>
+        input.messages.some((message) => message.text?.includes('Пенёк, что было с 20 ноября?')),
+      );
+    expect(request?.tools?.find((tool) => tool.name === 'clarify_recap')?.description).toContain(
+      new Date(
+        Number(
+          f.db
+            .prepare('SELECT known_from FROM recap_clarifications WHERE known_from IS NOT NULL')
+            .pluck()
+            .get(),
+        ),
+      ).toISOString(),
+    );
     expect(reply(a)?.text).toContain('По какую дату');
     expect(reply(b)?.text).toContain('За какой период');
     const other = f.submit('вчера', 42, reply(a)!);
@@ -784,7 +912,7 @@ test('уточнение привязано к сообщению и автор�
 });
 
 test('после полуночи «вчера» относится ко дню ответа, а граница истории остаётся у исходной просьбы', async () => {
-  const f = await fixture({ startAt: Date.UTC(2026, 10, 24, 20, 59, 59) });
+  const f = await clarificationFixture({ startAt: Date.UTC(2026, 10, 24, 20, 59, 59) });
   try {
     const neighbor = await f.connectGroup(peer + 1);
     await f.storage.chats.update(f.scope, { timezone: 'Europe/Moscow' });
@@ -838,7 +966,7 @@ test('после полуночи «вчера» относится ко дню 
 });
 
 test('месяц уточняется после перезапуска, неизвестная доставка и удалённая просьба не открывают продолжение', async () => {
-  const app = await fixture();
+  const app = await clarificationFixture();
   try {
     const prompts = () => app.db.prepare('SELECT count(*) FROM recap_clarifications').pluck().get();
     const reply = (id: number) =>

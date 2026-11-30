@@ -1,5 +1,6 @@
 import type { LlmErrorCode, LlmUsage } from '../../llm/types';
 import type { ModelAttemptMeter } from '../../contracts/chat-metrics';
+import type { RecapAction } from '../chat-summaries/recap-period';
 
 export interface AgentLoopMessage {
   readonly role: 'user' | 'assistant';
@@ -65,12 +66,20 @@ export type AgentLoopOutcome =
   | { readonly kind: 'attempt_limit'; readonly lastErrorCode: 'server' }
   | { readonly kind: 'error'; readonly code: AgentLoopErrorCode; readonly message: string };
 export type AgentLoopResult = AgentLoopOutcome & { readonly summary: AgentLoopSummary };
+export type AgentLoopExecution =
+  | AgentLoopResult
+  | {
+      readonly kind: 'recap_action';
+      readonly action: RecapAction;
+      readonly summary: AgentLoopSummary;
+    };
 export interface AgentLoop {
-  run(input: AgentLoopInput): Promise<AgentLoopResult>;
+  run(input: AgentLoopInput): Promise<AgentLoopExecution>;
 }
 
 /** Доверенный сеанс инструментов одного задания. Параметры модели не содержат этот порт. */
 export interface LoopTools {
+  readonly recapToolNames?: readonly string[];
   schemas(
     request: import('../../llm/types').LlmRequest,
   ): Promise<readonly import('../../llm/types').LlmToolDescription[]>;
@@ -87,7 +96,7 @@ export interface LoopTools {
   execute(
     call: import('../../llm/types').LlmToolCall,
     issued: readonly import('../../llm/types').LlmToolDescription[],
-  ): Promise<string>;
+  ): Promise<string | RecapAction>;
   subjectIds?(): readonly import('../../contracts/index').UserId[];
   sourceIds(): readonly number[];
   trace(): readonly {

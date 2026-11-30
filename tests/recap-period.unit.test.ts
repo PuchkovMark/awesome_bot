@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { parseRecapPeriod, recapClarification } from '../src/core/chat-summaries/recap-period';
+import { parseRecapPeriod } from '../src/core/chat-summaries/recap-period';
 
 const zone = 'Europe/Moscow';
 const at = Date.UTC(2026, 10, 24, 22); // Уже 25 ноября в беседе.
@@ -71,9 +71,6 @@ test('при известном дне уточняются только час�
   for (const direction of ['после', 'до']) {
     const pending = parseRecapPeriod('вчера ' + direction + ' обеда', at, zone);
     if (pending.kind !== 'clarify') throw Error('Ожидалось уточнение часов');
-    expect(recapClarification(pending.known, at)).toContain(
-      'какого времени вчера собрать пересказ?',
-    );
     expect(pending.known.calendar).toEqual({ day: '2026-11-24', timezone: zone, direction });
     expect(parseRecapPeriod('28:90', at, zone, pending.known)).toEqual(pending);
     expect(parseRecapPeriod('18:00', at + 86400000, 'UTC', pending.known)).toEqual(
@@ -97,7 +94,6 @@ test('короткий интервал и ответ о конце исполь
     },
   });
   if (pending.kind !== 'clarify') throw Error('Ожидался вопрос о конце');
-  expect(recapClarification(pending.known, at)).toContain('До какого времени');
   for (const invalid of ['18:00', '16:00', '27:61']) {
     expect(parseRecapPeriod(invalid, at, zone, pending.known)).toEqual(pending);
   }
@@ -125,3 +121,10 @@ test('обе односторонние границы строги и огра�
       period: { from, to, timezone: zone },
     });
 });
+
+test.each(['последние 2 часа', 'последние два часа', 'за 30 минут'])(
+  'длительность «%s» не становится календарным днём',
+  (text) => {
+    expect(parseRecapPeriod(text, at, zone)).toEqual({ kind: 'clarify', known: {} });
+  },
+);

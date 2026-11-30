@@ -3,10 +3,10 @@ import type { AgentLoopSummary, TokenCounter } from './types';
 export function usageCount(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
-function counter() {
-  let knownTokens: number | null = 0,
-    unknownAttempts = 0,
-    overflowed = false;
+function counter(initial?: TokenCounter) {
+  let knownTokens: number | null = initial ? initial.knownTokens : 0,
+    unknownAttempts = initial?.unknownAttempts ?? 0,
+    overflowed = initial?.overflowed ?? false;
   return {
     begin() {
       unknownAttempts++;
@@ -30,11 +30,11 @@ function counter() {
     },
   };
 }
-export function createAttemptSummary() {
-  let attempts = 0;
+export function createAttemptSummary(previous?: AgentLoopSummary) {
+  let attempts = previous?.attempts ?? 0;
   const perStep: number[] = [];
-  const input = counter(),
-    output = counter();
+  const input = counter(previous?.usage.input),
+    output = counter(previous?.usage.output);
   return {
     beginAttempt(step = 0) {
       perStep[step] = (perStep[step] ?? 0) + 1;
@@ -73,10 +73,14 @@ export function createAttemptSummary() {
         return Object.freeze({ knownTokens, unknownAttempts, overflowed });
       };
       return Object.freeze({
-        steps: perStep.length + helperSteps.length,
+        steps: (previous?.steps ?? 0) + perStep.length + helperSteps.length,
         attempts: attempts + helpers.length,
-        attemptsPerStep: Object.freeze([...perStep, ...helperSteps.map((step) => step.length)]),
-        durationMs,
+        attemptsPerStep: Object.freeze([
+          ...(previous?.attemptsPerStep ?? []),
+          ...perStep,
+          ...helperSteps.map((step) => step.length),
+        ]),
+        durationMs: (previous?.durationMs ?? 0) + durationMs,
         usage: Object.freeze({
           input: helperTotals('input', input.snapshot()),
           output: helperTotals('output', output.snapshot()),
