@@ -8,6 +8,7 @@ import { createAttemptSummary } from '../core/agent-loop/summary';
 import type { QueueCompletion, QueueHandlerInput } from '../core/chat-queue/types';
 import type { PublicationPort } from '../core/message-router/publication-service';
 import type { Storage } from '../storage/index';
+import type { ContextMessage } from '../storage/context-types';
 import { chatSummaryStore } from '../storage/chat-summary-store';
 import { tokenBudgetStore } from '../storage/token-budget-store';
 import { lifecycleBackend } from '../storage/lifecycle-store';
@@ -17,7 +18,11 @@ import { SummaryFailure, type Compression } from '../core/chat-summaries/compres
 import { localDay } from '../core/chat-summaries/calendar';
 import { recap } from '../core/chat-summaries/recap';
 import { isRecapRequest } from '../core/chat-summaries/recap-intent';
-import { parseRecapPeriod, recapClarification } from '../core/chat-summaries/recap-period';
+import {
+  parseRecapPeriod,
+  recapClarification,
+  type RecapPeriodResult,
+} from '../core/chat-summaries/recap-period';
 import type { PreparedSummaries } from '../core/context/summaries';
 import { scheduleLlmCall, type LlmAdmission, type SendLlmCall } from '../core/llm-admission';
 import { measureModelCall } from '../core/model-measurement';
@@ -251,6 +256,144 @@ export function applicationSummaries(options: {
     if (result?.kind === 'delivered' && 'receipt' in result)
       confirmPart({ ...result.receipt, text, replyToMessageId: source });
   }
+  async function finishRecap(
+    work: QueueHandlerInput,
+    source: ContextMessage,
+    pending: Exclude<ReturnType<typeof store.recapInput>, 'closed'>,
+    parsed: RecapPeriodResult,
+  ): Promise<QueueCompletion> {
+    const root = pending?.root ?? work.messageId;
+    const bindingCurrent = () => {
+      if (!pending) return true;
+      const fresh = store.recapInput(work.scope, work.messageId);
+      return fresh !== 'closed' && fresh?.prompt === pending.prompt;
+    };
+    const usage = createAttemptSummary(),
+      started = Date.now();
+    let firstDeadline: number | undefined;
+    const run = buildRun(work.scope, root - 1, work, usage, () => {
+      const deadline = firstDeadline;
+      firstDeadline = undefined;
+      return deadline;
+    });
+    const current = () =>
+      run.current() &&
+      bindingCurrent() &&
+      noticeBackend(storage).sourceVisible(work.scope, work.messageId);
+    let text = '',
+      entries: readonly number[] = [],
+      sources: readonly number[] = [];
+    let failure:
+      | 'quota_exhausted'
+      | 'token_budget_exhausted'
+      | 'unavailable'
+      | 'rate_limit'
+      | 'llm_wait_timeout'
+      | 'llm_provider_paused'
+      | undefined;
+    if (parsed.kind === 'clarify') text = recapClarification(parsed.known, source.timestamp);
+    else
+      try {
+        let notification: Promise<void> | undefined;
+        const result = await recap(
+          engine,
+          store,
+          {
+            ...run,
+            current,
+            beforeRaw: () =>
+              (notification ??= (async () => {
+                if (options.llmAdmission) {
+                  firstDeadline = options.llmAdmission.waitUntil(work.deadline);
+                  const ready = await options.llmAdmission.direct(
+                    {
+                      signal: work.signal,
+                      jobSignal: work.signal,
+                      waitDeadline: firstDeadline,
+                      ...(work.deadline === undefined ? {} : { deadline: work.deadline }),
+                      current,
+                    },
+                    () => true,
+                  );
+                  if (ready.kind !== 'ready')
+                    throw new SummaryFailure(
+                      ready.kind === 'background_busy' ? 'busy' : ready.kind,
+                    );
+                }
+                const quota = work.checkRequestQuota?.();
+                if (quota === 'quota_exhausted') throw new SummaryFailure('quota');
+                if (quota === false) throw new SummaryFailure('cancelled');
+                const noticeStarted = performance.now();
+                await notify(work, source.messageId, current);
+                if (firstDeadline !== undefined)
+                  firstDeadline = Math.min(
+                    firstDeadline + performance.now() - noticeStarted,
+                    work.deadline ?? Infinity,
+                  );
+              })()),
+          },
+          parsed.period,
+        );
+        text = result.text;
+        entries = result.entries;
+        sources = result.ids;
+      } catch (error) {
+        if (!(error instanceof SummaryFailure)) throw error;
+        if (error.reason === 'cancelled') return { outcome: 'interrupted' };
+        failure =
+          error.reason === 'limit'
+            ? 'token_budget_exhausted'
+            : error.reason === 'quota'
+              ? 'quota_exhausted'
+              : error.reason === 'rate_limit' ||
+                  error.reason === 'llm_wait_timeout' ||
+                  error.reason === 'llm_provider_paused'
+                ? error.reason
+                : 'unavailable';
+      }
+    if (!failure && !usage.snapshot(0).attempts) {
+      const admission = work.admitModelAttempt?.(current, [work.messageId]);
+      if (admission === 'quota_exhausted') failure = admission;
+      else if (!admission || admission === 'context_stale') return { outcome: 'interrupted' };
+    }
+    const summary = usage.snapshot(Date.now() - started);
+    const result =
+      failure === 'unavailable'
+        ? {
+            kind: 'error' as const,
+            code: 'client_failure' as const,
+            message: 'Сводка временно недоступна.',
+            summary,
+          }
+        : failure
+          ? { kind: failure, summary }
+          : { kind: 'complete' as const, text, summary };
+    work.recordTrace({
+      summary,
+      model: {
+        name: summary.attempts ? options.model : null,
+        invoked: summary.attempts ? 'yes' : 'no',
+      },
+      resultKind: result.kind,
+    });
+    return {
+      result,
+      outcome: failure === 'rate_limit' ? 'rate_limit' : failure ? 'failed' : 'completed',
+      ...(!failure &&
+        (pending || parsed.kind === 'clarify') && {
+          recapReply: {
+            root,
+            actor: source.userId,
+            ...(pending && { previous: pending.prompt }),
+            ...(parsed.kind === 'clarify' && { known: parsed.known }),
+          },
+        }),
+      recapSources: {
+        current: () => bindingCurrent() && store.current(work.scope, entries),
+        sourceIds: pending ? [...new Set([root, pending.prompt, ...sources])] : sources,
+      },
+    };
+  }
   return {
     async run() {
       while (!signal.aborted) {
@@ -309,137 +452,7 @@ export function applicationSummaries(options: {
         settings.timezone,
         pending?.known,
       );
-      const root = pending?.root ?? work.messageId;
-      const bindingCurrent = () => {
-        if (!pending) return true;
-        const fresh = store.recapInput(work.scope, work.messageId);
-        return fresh !== 'closed' && fresh?.prompt === pending.prompt;
-      };
-      const usage = createAttemptSummary(),
-        started = Date.now();
-      let firstDeadline: number | undefined;
-      const run = buildRun(work.scope, root - 1, work, usage, () => {
-        const deadline = firstDeadline;
-        firstDeadline = undefined;
-        return deadline;
-      });
-      const current = () =>
-        run.current() &&
-        bindingCurrent() &&
-        noticeBackend(storage).sourceVisible(work.scope, work.messageId);
-      let text = '',
-        entries: readonly number[] = [],
-        sources: readonly number[] = [];
-      let failure:
-        | 'quota_exhausted'
-        | 'token_budget_exhausted'
-        | 'unavailable'
-        | 'rate_limit'
-        | 'llm_wait_timeout'
-        | 'llm_provider_paused'
-        | undefined;
-      if (parsed.kind === 'clarify') text = recapClarification(parsed.known, source.timestamp);
-      else
-        try {
-          let notification: Promise<void> | undefined;
-          const result = await recap(
-            engine,
-            store,
-            {
-              ...run,
-              current,
-              beforeRaw: () =>
-                (notification ??= (async () => {
-                  if (options.llmAdmission) {
-                    firstDeadline = options.llmAdmission.waitUntil(work.deadline);
-                    const ready = await options.llmAdmission.direct(
-                      {
-                        signal: work.signal,
-                        jobSignal: work.signal,
-                        waitDeadline: firstDeadline,
-                        ...(work.deadline === undefined ? {} : { deadline: work.deadline }),
-                        current,
-                      },
-                      () => true,
-                    );
-                    if (ready.kind !== 'ready')
-                      throw new SummaryFailure(
-                        ready.kind === 'background_busy' ? 'busy' : ready.kind,
-                      );
-                  }
-                  const quota = work.checkRequestQuota?.();
-                  if (quota === 'quota_exhausted') throw new SummaryFailure('quota');
-                  if (quota === false) throw new SummaryFailure('cancelled');
-                  const noticeStarted = performance.now();
-                  await notify(work, source.messageId, current);
-                  if (firstDeadline !== undefined)
-                    firstDeadline = Math.min(
-                      firstDeadline + performance.now() - noticeStarted,
-                      work.deadline ?? Infinity,
-                    );
-                })()),
-            },
-            parsed.period,
-          );
-          text = result.text;
-          entries = result.entries;
-          sources = result.ids;
-        } catch (error) {
-          if (!(error instanceof SummaryFailure)) throw error;
-          if (error.reason === 'cancelled') return { outcome: 'interrupted' };
-          failure =
-            error.reason === 'limit'
-              ? 'token_budget_exhausted'
-              : error.reason === 'quota'
-                ? 'quota_exhausted'
-                : error.reason === 'rate_limit' ||
-                    error.reason === 'llm_wait_timeout' ||
-                    error.reason === 'llm_provider_paused'
-                  ? error.reason
-                  : 'unavailable';
-        }
-      if (!failure && !usage.snapshot(0).attempts) {
-        const admission = work.admitModelAttempt?.(current, [work.messageId]);
-        if (admission === 'quota_exhausted') failure = admission;
-        else if (!admission || admission === 'context_stale') return { outcome: 'interrupted' };
-      }
-      const summary = usage.snapshot(Date.now() - started);
-      const result =
-        failure === 'unavailable'
-          ? {
-              kind: 'error' as const,
-              code: 'client_failure' as const,
-              message: 'Сводка временно недоступна.',
-              summary,
-            }
-          : failure
-            ? { kind: failure, summary }
-            : { kind: 'complete' as const, text, summary };
-      work.recordTrace({
-        summary,
-        model: {
-          name: summary.attempts ? options.model : null,
-          invoked: summary.attempts ? 'yes' : 'no',
-        },
-        resultKind: result.kind,
-      });
-      return {
-        result,
-        outcome: failure === 'rate_limit' ? 'rate_limit' : failure ? 'failed' : 'completed',
-        ...(!failure &&
-          (pending || parsed.kind === 'clarify') && {
-            recapReply: {
-              root,
-              actor: source.userId,
-              ...(pending && { previous: pending.prompt }),
-              ...(parsed.kind === 'clarify' && { known: parsed.known }),
-            },
-          }),
-        recapSources: {
-          current: () => bindingCurrent() && store.current(work.scope, entries),
-          sourceIds: pending ? [...new Set([root, pending.prompt, ...sources])] : sources,
-        },
-      };
+      return finishRecap(work, source, pending, parsed);
     },
   };
 }
