@@ -37,6 +37,7 @@
 | 105 | Передавать модели запрос о пересказе с нераспознанным периодом | выполнено | [Задача](tasks/completed/105-recap-period-model-fallback.md) · [План фичи](plans/completed/105-recap-period-model-fallback.md) · [План реализации](impl-plans/completed/105-recap-period-model-fallback.md#результаты-приёмки) |
 | 106 | Память о темах разговора | выполнено | [Задача](tasks/completed/106-conversation-topic-memory.md) · [План фичи](plans/completed/106-conversation-topic-memory.md) · [План реализации](impl-plans/completed/106-conversation-topic-memory.md#результаты-приёмки) |
 | 107 | Уточнение напоминания обычным ответом | выполнено | [Задача](tasks/completed/107-natural-reminder-clarification.md) · [План фичи](plans/completed/107-natural-reminder-clarification.md) · [План реализации и приёмка](impl-plans/completed/107-natural-reminder-clarification.md#результаты-приёмки) |
+| 109 | Пересказ переписки за любой запрошенный период | выполнено | [Задача](tasks/completed/109-natural-recap-and-history-limits.md) · [План фичи](plans/completed/109-natural-recap-and-history-limits.md) · [План реализации и приёмка](impl-plans/completed/109-natural-recap-and-history-limits.md#результаты-приёмки) |
 
 ## Находки сквозного аудита VK
 
