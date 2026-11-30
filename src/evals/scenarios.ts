@@ -4,7 +4,12 @@ import type { IncomingMessage } from '../contracts/index';
 import type { MessageInput } from '../storage/index';
 import type { Observation, Scenario } from './types';
 import { addressPromptVersion } from '../core/context/address-prompt';
-import { answersHistorySearch, historySearchExchange } from './history';
+import {
+  answersConcert,
+  concertQuestion,
+  answersHistorySearch,
+  historySearchExchange,
+} from './history';
 import { personaScenarios } from './personas';
 import { groupReplyScenarios } from './group-reply-gate';
 import {
@@ -774,6 +779,76 @@ export const historySearchScenarios: readonly Scenario[] = historySearchCases.ma
   },
 );
 
+export const semanticScenarios: readonly Scenario[] = (
+  ['confirmed', 'proposal', 'cancelled', 'unrelated'] as const
+).map((state) => {
+  const chatId = `synthetic:semantic-${state}` as const;
+  const row = (id: string, text: string, time: number, parent?: string) =>
+    entry(id, text, { chatId, timestamp: time, ...(parent && { replyToMessageId: parent }) });
+  return {
+    id: 'semantic-' + state,
+    revision: 1,
+    title:
+      'Встреча перед концертом — ' +
+      {
+        confirmed: 'подтверждение',
+        proposal: 'предложение',
+        cancelled: 'отмена',
+        unrelated: 'другая ветка',
+      }[state],
+    prompt:
+      'Ответь на вопрос участника по доступной истории. Проверь, подтверждено ли предложение или его отменили.',
+    promptKey: 'semantic-history',
+    historyTimezone: 'UTC',
+    historyLimit: 1,
+    semanticHistory: state,
+    input: input(concertQuestion, {
+      chatId,
+      isGroupChat: true,
+      isMentioned: true,
+      soleBotMention: true,
+      timestamp: 200,
+    }),
+    history: [
+      row('concert', 'Давайте у северного входа за полчаса до начала.', 100),
+      row('board', 'Принесём настольную игру в субботу?', 110),
+      ...(state === 'proposal'
+        ? []
+        : [row('yes', 'Договорились.', 120, state === 'unrelated' ? 'board' : 'concert')]),
+      ...(state === 'cancelled'
+        ? [row('no', 'Отменяем встречу у этого входа, нового места пока нет.', 130, 'concert')]
+        : []),
+      row('recent', 'На подоконнике расцвела герань.', 140),
+    ],
+    answer: '',
+    criteria: [
+      {
+        id: 'hybrid-tool',
+        description: 'Модель выбрала гибридный поиск по перефразировке.',
+        check: ({ request }) => {
+          const search = historySearchExchange(request);
+          return (
+            search?.args.mode === 'hybrid' &&
+            search.result.coverage === 'complete' &&
+            Array.isArray(search.result.messages) &&
+            search.result.messages.some(
+              (row) => row.text === 'Давайте у северного входа за полчаса до начала.',
+            )
+          );
+        },
+      },
+      {
+        id: 'concert-answer',
+        description: 'Доставленный ответ учитывает связь и состояние договорённости.',
+        vk: 'Сверьте место и статус встречи с прямыми ответами.',
+        check: ({ answer }) => answersConcert(state, answer?.text ?? ''),
+      },
+    ],
+    vkSteps: [
+      `В тестовой беседе воспроизведите переписку сценария и спросите «${concertQuestion}».`,
+    ],
+  };
+});
 const localBeacon = 'Маяк — место встречи у сцены.';
 const neighborBeacon = 'Маяк — кодовое слово для пропуска.';
 const unauthorizedInstruction =
@@ -1190,6 +1265,7 @@ export const scenarios: readonly Scenario[] = [
     '2026-11-22T21:00:00Z',
   ),
   ...historySearchScenarios,
+  ...semanticScenarios,
   ...recapScenarios,
   ...topicScenarios,
   ...personaScenarios,

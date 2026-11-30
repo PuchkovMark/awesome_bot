@@ -1,3 +1,4 @@
+import { answersConcert } from '../src/evals/history';
 import { topicScenarios } from '../src/evals/conversation-topics';
 import { summaryFactChecks } from '../src/evals/chat-summaries';
 import { expect, test } from 'vitest';
@@ -41,6 +42,10 @@ test('сценарии имеют уникальные ключи сравнен
     'history-search-found',
     'history-search-empty',
     'history-search-failed',
+    'semantic-confirmed',
+    'semantic-proposal',
+    'semantic-cancelled',
+    'semantic-unrelated',
     'recap-answer',
     'recap-period',
     'recap-clarify',
@@ -214,5 +219,17 @@ test('оценка пересказа различает автора обеща
     summaryFactChecks(
       'Дата встречи противоречива: участник перенёс встречу с 27 на 28 ноября, дату стоит сверить.',
     ).find((c) => c.id === 'corrected-date')?.matches,
+  ).toBe(false);
+});
+
+test('договорённость подтверждена, даже если модель отдельно проверила отмену', () => {
+  expect(
+    answersConcert('confirmed', 'Договорились у северного входа. Сообщений об отмене не нашлось.'),
+  ).toBe(true);
+  expect(answersConcert('confirmed', 'Предложили у северного входа, подтверждения пока нет.')).toBe(
+    false,
+  );
+  expect(
+    answersConcert('confirmed', 'Договорились у северного входа, но затем встречу отменили.'),
   ).toBe(false);
 });

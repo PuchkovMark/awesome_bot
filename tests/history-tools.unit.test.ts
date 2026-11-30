@@ -1,3 +1,5 @@
+import { formatHybrid } from '../src/tools/history-hybrid';
+import { createHistoryFormatter } from '../src/core/context/format';
 import { expect, test, vi } from 'vitest';
 import { historyTools } from '../src/tools/history';
 import type { ContextRecord } from '../src/storage/context-types';
@@ -120,4 +122,53 @@ test('валидация дат, области и автора происход
   expect((await f.call({ chatId: 'test-a:other' })).outcome).toBe('denied');
   expect(JSON.parse((await f.call({ author: 'Саша' })).text).clarify).toBeTruthy();
   expect(f.read).not.toHaveBeenCalled();
+});
+
+test('короткий бюджет гибридной выдачи оставляет позднюю отмену и отмечает пропущенные ответы', () => {
+  const row = (id: number, text: string): ContextRecord => ({
+    id,
+    chatId: scope.chatId,
+    messageId: 'p' + id,
+    userId: 'test-a:actor',
+    authorName: 'Я',
+    role: 'user',
+    timestamp: id,
+    purpose: 'conversation',
+    text,
+    truncated: false,
+  });
+  const hits = [
+    {
+      message: row(1, 'Предлагаю встретиться'),
+      replies: [row(3, 'Отмена'), row(2, 'Договорились')],
+      replyCount: 2,
+    },
+  ];
+  const result = formatHybrid(
+    { hits, found: 1, coverage: 'partial', current: () => true },
+    createHistoryFormatter(true, 'UTC'),
+    2,
+    null,
+    null,
+    (text) => cost(text) <= 2048,
+  );
+  expect(JSON.parse(result.text)).toMatchObject({
+    found: 1,
+    shown: 1,
+    incompleteReplies: true,
+    coverage: 'partial',
+    messages: [{ ref: 'm1' }, { replyTo: 'm1', text: 'Отмена' }],
+  });
+  expect(result.sourceIds).toEqual([1, 3]);
+  const long = [{ message: row(5, '🌊'.repeat(10000)), replies: [], replyCount: 0 }];
+  const clipped = formatHybrid(
+    { hits: long, found: 1, coverage: 'unavailable', current: () => true },
+    createHistoryFormatter(true, 'UTC'),
+    40,
+    null,
+    null,
+    (text) => cost(text) <= 500,
+  );
+  expect(cost(clipped.text)).toBeLessThanOrEqual(500);
+  expect(JSON.parse(clipped.text).messages[0].truncated).toBe(true);
 });

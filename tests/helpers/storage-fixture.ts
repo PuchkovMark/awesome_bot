@@ -12,7 +12,18 @@ export function storageFixture() {
   };
 }
 
+export function removeSemanticHistorySchema(db: Database.Database) {
+  db.exec(`DROP INDEX messages_semantic_replies;
+    DROP TRIGGER semantic_history_insert;
+    DROP TRIGGER semantic_history_edit;
+    DROP TRIGGER semantic_history_hide;
+    DROP TRIGGER semantic_history_depart;
+    DROP TABLE semantic_history_items;
+    DROP TABLE semantic_history_state;
+    DELETE FROM schema_migrations WHERE version=72;`);
+}
 export function removeRecapRequestSchema(db: Database.Database) {
+  removeSemanticHistorySchema(db);
   db.exec(`DROP TRIGGER discard_revoked_recap;
     DROP INDEX chat_summary_recap_claim;
     ALTER TABLE recap_clarifications DROP COLUMN timezone;

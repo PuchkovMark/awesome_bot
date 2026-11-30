@@ -14,6 +14,7 @@ export const configParameters = [
   'LLM_PROVIDER_MAX_PAUSE_MS',
   'SUMMARY_INTERVAL_MS',
   'SUMMARY_FRAGMENT_SIZE',
+  'HISTORY_MODEL_PATH',
   'LOG_LEVEL',
   'BOT_OWNER_ID',
   'WEB_ORIGIN',

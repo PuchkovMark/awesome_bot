@@ -14,7 +14,15 @@ import type { RecapObservation } from './types';
 import { contextParticipantCards } from '../app/context-participant-cards';
 import { createContextAuthority } from '../core/authorization/context';
 import type { ConnectionScope } from '../contracts/index';
-import { historyEvaluationAdapter, historySearchClient, yesterdayClient } from './history';
+import type { HistoryEncoder } from '../embeddings/e5';
+import { applicationSemanticHistory } from '../app/semantic-history';
+import { semanticHistoryStore } from '../storage/semantic-history-store';
+import {
+  semanticEvaluationClient,
+  historyEvaluationAdapter,
+  historySearchClient,
+  yesterdayClient,
+} from './history';
 import {
   createAgentLoopQueue,
   createContextPreparation,
@@ -173,6 +181,7 @@ export async function runScenario(
   scenario: Scenario,
   client: LlmClient = defaultClient(scenario),
   settings: {
+    readonly historyEncoder?: HistoryEncoder;
     readonly modelName?: string;
     readonly timeoutMs?: number;
     readonly groupReplyClient?: LlmClient;
@@ -296,6 +305,38 @@ export async function runScenario(
                   : {}),
               }
             : message,
+        );
+      }
+      let semantic: ReturnType<typeof applicationSemanticHistory> | undefined;
+      if (scenario.semanticHistory) {
+        const encoder =
+          settings.historyEncoder ??
+          ({
+            async encode(_kind, texts) {
+              return texts.map((text) => {
+                const vector = new Float32Array(384);
+                vector[/концерт|северного/iu.test(text) ? 0 : 1] = 1;
+                return vector;
+              });
+            },
+          } satisfies HistoryEncoder);
+        const store = semanticHistoryStore(storage);
+        store.prepare(scope);
+        let batch;
+        while ((batch = store.take(scope, true)))
+          store.finish(
+            scope,
+            batch,
+            await encoder.encode(
+              'passage',
+              batch.rows.map((r) => r.text),
+            ),
+          );
+        semantic = applicationSemanticHistory(
+          storage,
+          encoder,
+          'synthetic',
+          new AbortController().signal,
         );
       }
       if (scenario.topic?.seed)
@@ -481,6 +522,7 @@ export async function runScenario(
                 historyEvaluationAdapter,
                 { context: createContextAuthority('synthetic:owner').create },
                 client,
+                semantic?.search,
               ),
               modelInputLimit: 16000 - preparation.config.maxOutputTokens,
             }
@@ -634,6 +676,7 @@ function defaultClient(scenario: Scenario): LlmClient {
         };
       },
     };
+  if (scenario.semanticHistory) return semanticEvaluationClient;
   if (scenario.historySearch) return historySearchClient;
   if (scenario.historyTimezone) return yesterdayClient;
   if (scenario.passport?.tryGrant || scenario.persona?.profile)

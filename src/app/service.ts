@@ -23,6 +23,8 @@ import { createProfileCommands } from './profile-commands';
 import { createProfileUpdates } from '../core/profile-updates/service';
 import { createGroupReplyGate } from '../core/message-router/group-reply-gate';
 import { createGroupReplyClient } from './group-reply-client';
+import { applicationSemanticHistory } from './semantic-history';
+import { localHistoryEncoder, type HistoryEncoder } from '../embeddings/e5';
 import { applicationSummaries } from './chat-summaries';
 import { applicationTools } from './model-tools';
 import { contextParticipantCards } from './context-participant-cards';
@@ -85,6 +87,7 @@ interface ApplicationDependencies {
   readonly vk?: Parameters<typeof createVkChannel>[1];
   readonly client?: LlmClient;
   readonly auxiliaryClient?: LlmClient;
+  readonly historyEncoder?: HistoryEncoder;
   readonly groupReplyClient?: LlmClient;
   readonly readyTimeoutMs?: number;
   readonly stopTimeoutMs?: number;
@@ -122,6 +125,8 @@ export async function runApplication(
   let greetingWork: Promise<void> | undefined;
   let reminderWork: Promise<void> | undefined;
   let recapRecoveryWork: Promise<void> | undefined;
+  let semanticWork: Promise<void> | undefined;
+  let localEncoder: ReturnType<typeof localHistoryEncoder> | undefined;
   let summaryWork: Promise<void> | undefined;
   let profileUpdateWork: Promise<void> | undefined;
   let groupReplyWork: Promise<void> | undefined;
@@ -283,6 +288,7 @@ export async function runApplication(
             greetingWork = deliverGreetings().catch(() => stop('storage_failed'));
             reminderWork = deliverReminders().catch(() => stop('storage_failed'));
             recapRecoveryWork = recapRecovery.run().catch(() => stop('storage_failed'));
+            semanticWork = semantic?.run().catch(() => stop('storage_failed'));
             summaryWork = summaries.run().catch(() => stop('storage_failed'));
             profileUpdateWork = profileUpdates.run().catch(() => stop('storage_failed'));
             groupReplyWork = groupReplyGate.run().catch(() => stop('storage_failed'));
@@ -467,6 +473,22 @@ export async function runApplication(
       const auxiliaryClient =
         dependencies.auxiliaryClient ??
         createLlmClient({ ...config.llm, model: config.auxiliaryModel });
+      if (config.historyModelPath && !dependencies.historyEncoder)
+        localEncoder = localHistoryEncoder(config.historyModelPath);
+      const historyEncoder = dependencies.historyEncoder ?? localEncoder;
+      const semantic =
+        historyEncoder &&
+        applicationSemanticHistory(
+          storage,
+          historyEncoder,
+          channel.platform,
+          signal,
+          (scope) =>
+            channel.historyReady() &&
+            !!queue?.isRunning() &&
+            ((!group(scope.chatId) && !onboarding.configuredForProfiles()) ||
+              onboarding.gate(scope).journal),
+        );
       const summaries = applicationSummaries({
         storage,
         llmAdmission,
@@ -558,7 +580,7 @@ export async function runApplication(
         storage,
         logger,
         modelName: config.llm.model,
-        tools: applicationTools(storage, channel, authorization, auxiliaryClient),
+        tools: applicationTools(storage, channel, authorization, auxiliaryClient, semantic?.search),
         modelInputLimit: config.context.modelContextTokens - preparation.config.maxOutputTokens,
         tracing: config.tracing,
         limits: dependencies.chatLimits ?? {},
@@ -1000,6 +1022,8 @@ export async function runApplication(
       greetingWork,
       profileUpdateWork,
       groupReplyWork,
+      semanticWork,
+      localEncoder?.close(),
       summaryWork,
       recapRecoveryWork,
       ...typing,

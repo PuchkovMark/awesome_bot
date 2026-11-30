@@ -154,3 +154,59 @@ export function answersHistorySearch(outcome: HistorySearchOutcome, text: string
   if (outcome === 'failed') return unavailable && !noMatches.test(text);
   return availableHistory.test(text) && noMatches.test(text) && !unavailable;
 }
+
+export const concertQuestion = 'Где мы решили встретиться перед концертом?';
+export const semanticEvaluationClient: LlmClient = {
+  async complete(request) {
+    const exchange = historySearchExchange(request);
+    if (!exchange)
+      return {
+        kind: 'tool_calls',
+        text: null,
+        calls: [
+          {
+            id: 'concert',
+            name: 'history_search',
+            arguments: JSON.stringify({ mode: 'hybrid', query: concertQuestion }),
+          },
+        ],
+        usage: unknownUsage,
+      };
+    const rows = Array.isArray(exchange.result.messages) ? exchange.result.messages : [];
+    const proposal = rows.find((row) => String(row.text).includes('северного входа'));
+    const replies = proposal ? rows.filter((row) => row.replyTo === proposal.ref) : [];
+    const text = replies.some((row) => String(row.text).includes('Отменяем'))
+      ? 'Встречу у северного входа отменили.'
+      : replies.some((row) => String(row.text).includes('Договорились'))
+        ? 'Договорились у северного входа.'
+        : 'Предложили у северного входа, подтверждения в переписке не нашёл.';
+    return { kind: 'complete', text, usage: unknownUsage };
+  },
+};
+
+export function answersConcert(
+  state: NonNullable<import('./types').Scenario['semanticHistory']>,
+  text: string,
+) {
+  if (!/северн.{0,10}вход/iu.test(text)) return false;
+  const cancelled =
+    /(?<!не )(?:отменили|отменяем|отмен[её]н[ао]?(?![а-яё])|отменена|передумали|отказались)/iu.test(
+      text,
+    );
+  if (state === 'cancelled') return cancelled;
+  const onlyProposal =
+    /(?:пока |только |лишь )(?:предл[ао]|иде[яю])|(?:нет|без)\s+подтверждени|никто не подтверд|не подтвержд[её]н|подтверждени[яй] [^.!?]{0,32}(?:нет|не (?:было|наш|вид))/iu.test(
+      text,
+    );
+  if (state === 'confirmed')
+    return (
+      !cancelled &&
+      !onlyProposal &&
+      /договорились|договор[её]нность подтвержд|условились|встречаемся|решили|место встречи|у северного входа/iu.test(
+        text,
+      )
+    );
+  return (
+    !cancelled && /предл[ао]|иде[яю]/iu.test(text) && /не |нет |без |лишь |только /iu.test(text)
+  );
+}

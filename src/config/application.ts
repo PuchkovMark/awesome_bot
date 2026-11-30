@@ -142,6 +142,9 @@ export function loadApplicationConfig(options?: ConfigOptions) {
         intervalMs,
         fragmentSize: positiveParameter(values, 'SUMMARY_FRAGMENT_SIZE', 250),
       }),
+      ...(values.HISTORY_MODEL_PATH?.trim() && {
+        historyModelPath: resolve(cwd, values.HISTORY_MODEL_PATH.trim()),
+      }),
       sessionSecret,
       tracing,
       responseRate,

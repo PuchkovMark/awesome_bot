@@ -11,19 +11,21 @@ function positive(n: number, max = Number.MAX_SAFE_INTEGER) {
 }
 const columns = `m.id,m.chat_id AS chatId,m.platform_message_id AS messageId,m.user_id AS userId,m.role,
  m.reply_to_message_id AS replyToMessageId,m.timestamp,m.purpose,m.attachment_count AS attachmentCount,m.sender_bot AS senderBot`;
-const projection = `${columns},
+export const projection = `${columns},
  coalesce(CAST(substr(CAST(m.text AS BLOB),1,?) AS TEXT),'') AS text,
  coalesce(CAST(substr(CAST(m.author_name AS BLOB),1,?) AS TEXT),'') AS authorName,
  length(CAST(m.text AS BLOB)) AS textBytes,length(CAST(m.author_name AS BLOB)) AS nameBytes`;
-const authorJoin = `LEFT JOIN chat_author_labels a
+export const authorJoin = `LEFT JOIN chat_author_labels a
  ON a.chat_id=m.chat_id AND a.generation=? AND a.user_id=m.user_id AND m.role='user'`;
-const visible = `m.chat_id=? AND m.purpose='conversation' AND m.id>? AND m.timestamp>?`;
+export const visibleHistory = `m.chat_id=? AND m.purpose='conversation' AND m.id>? AND m.timestamp>?`;
+export const searchableHistoryText =
+  "trim(m.text, ' \t\r\n\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff') NOT IN ('', '+', '👍', 'ок', 'ОК', 'Ок', 'оК')";
 type MessageRow = Omit<ContextMessage, 'replyToMessageId' | 'authorNumber' | 'senderBot'> & {
   replyToMessageId: string | null;
   senderBot: number | null;
   authorNumber: number | null;
 };
-type Row = MessageRow & {
+export type HistoryRow = MessageRow & {
   textBytes: number;
   nameBytes: number;
 };
@@ -36,7 +38,7 @@ function contextMessage(row: MessageRow): ContextMessage {
     ...(authorNumber !== null ? { authorNumber } : {}),
   };
 }
-function result(row: Row, limit: number): ContextRecord {
+export function historyRecord(row: HistoryRow, limit: number): ContextRecord {
   const { textBytes, nameBytes, ...rest } = row;
   const text = Array.from(row.text),
     name = Array.from(row.authorName);
@@ -59,6 +61,18 @@ export interface HistorySelection {
   readonly limit: number;
 }
 
+export interface HybridHit {
+  message: ContextRecord;
+  replies: ContextRecord[];
+  replyCount: number;
+}
+export interface HybridSnapshot {
+  hits: HybridHit[];
+  found: number;
+  coverage: 'complete' | 'partial' | 'unavailable';
+  current(): boolean;
+}
+
 export interface HistorySnapshot {
   readonly found: number;
   readonly rows: readonly ContextRecord[];
@@ -78,7 +92,7 @@ function selectHistory(
   if (from !== undefined) requireInput(Number.isSafeInteger(from));
   if (to !== undefined) requireInput(Number.isSafeInteger(to));
   if (from !== undefined && to !== undefined) requireInput(from < to);
-  const filters = [visible, 'm.id<=?'];
+  const filters = [visibleHistory, 'm.id<=?'];
   const values: (string | number)[] = [cutoffId];
   if (from !== undefined) {
     filters.push('m.timestamp>=?');
@@ -104,10 +118,7 @@ function selectHistory(
   }
   if (kind === 'search') {
     // SQLite lower() распознаёт только ASCII. Варианты русской реакции перечислены явно.
-    filters.push("trim(m.text, ?) NOT IN ('', '+', '👍', 'ок', 'ОК', 'Ок', 'оК')");
-    values.push(
-      ' \t\r\n\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff',
-    );
+    filters.push(searchableHistoryText);
   }
   const source = `FROM personal_visible_messages m ${authorJoin} WHERE ${filters.join(' AND ')}`;
   function parameters(db: Database) {
@@ -130,10 +141,10 @@ function selectHistory(
         `SELECT ${projection},a.author_number AS authorNumber ${source}
       ORDER BY m.timestamp DESC,m.id DESC LIMIT ?`,
       )
-      .all(textLimit * 4, textLimit * 4, ...args, limit) as Row[];
+      .all(textLimit * 4, textLimit * 4, ...args, limit) as HistoryRow[];
     return {
       found,
-      rows: rows.map((row) => result(row, textLimit)),
+      rows: rows.map((row) => historyRecord(row, textLimit)),
       countsCurrent: () =>
         lifecycle.transaction(scope, (db) => count.get(...parameters(db)) === found),
     };
@@ -165,7 +176,7 @@ export function createContextReader(
         const row = db
           .prepare(
             `SELECT ${columns},m.text,m.author_name AS authorName,a.author_number AS authorNumber
-            FROM personal_visible_messages m ${authorJoin} WHERE ${visible} AND m.id=?`,
+            FROM personal_visible_messages m ${authorJoin} WHERE ${visibleHistory} AND m.id=?`,
           )
           .get(scope.generation, scope.chatId, bounds.clearedThrough, bounds.expiredThrough, id) as
           MessageRow | undefined;
@@ -185,7 +196,7 @@ export function createContextReader(
         const rows = db
           .prepare(
             `SELECT ${projection},a.author_number AS authorNumber FROM personal_visible_messages m ${authorJoin}
-            WHERE ${visible} AND m.id<=? AND m.id<? ORDER BY m.id DESC LIMIT ?`,
+            WHERE ${visibleHistory} AND m.id<=? AND m.id<? ORDER BY m.id DESC LIMIT ?`,
           )
           .all(
             q.textLimit * 4,
@@ -197,8 +208,8 @@ export function createContextReader(
             q.cutoffId,
             q.beforeId ?? Number.MAX_SAFE_INTEGER,
             q.limit,
-          ) as Row[];
-        return rows.map((r) => result(r, q.textLimit));
+          ) as HistoryRow[];
+        return rows.map((r) => historyRecord(r, q.textLimit));
       });
     },
     async reply(scope, id, cutoff, limit) {
@@ -210,7 +221,7 @@ export function createContextReader(
         const row = db
           .prepare(
             `SELECT ${projection},a.author_number AS authorNumber FROM personal_visible_messages m ${authorJoin}
-            WHERE ${visible} AND m.platform_message_id=? AND m.id<=?`,
+            WHERE ${visibleHistory} AND m.platform_message_id=? AND m.id<=?`,
           )
           .get(
             limit * 4,
@@ -221,8 +232,8 @@ export function createContextReader(
             bounds.expiredThrough,
             id,
             cutoff,
-          ) as Row | undefined;
-        return row ? result(row, limit) : null;
+          ) as HistoryRow | undefined;
+        return row ? historyRecord(row, limit) : null;
       });
     },
     async search(scope, query, limit, textLimit) {
@@ -248,8 +259,8 @@ export function createContextReader(
             bounds.clearedThrough,
             bounds.expiredThrough,
             limit,
-          ) as Row[];
-        return rows.map((row) => result(row, textLimit));
+          ) as HistoryRow[];
+        return rows.map((row) => historyRecord(row, textLimit));
       });
     },
   } satisfies ContextMessageReader & ContextSearch);

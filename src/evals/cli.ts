@@ -9,7 +9,9 @@ import { runProfileUpdateMocks, runProfileUpdateModel } from './profile-updates'
 import { formatVkChecklist } from './checklist';
 import { writeLocalReport } from './report';
 import { runLocalChatSummary, runScenario } from './runner';
-import { historySearchScenarios, recapScenarios, scenarios } from './scenarios';
+import { resolve } from 'node:path';
+import { localHistoryEncoder } from '../embeddings/e5';
+import { semanticScenarios, historySearchScenarios, recapScenarios, scenarios } from './scenarios';
 import type { EvaluationResult } from './types';
 
 async function main(args: readonly string[]): Promise<number> {
@@ -73,15 +75,28 @@ async function main(args: readonly string[]): Promise<number> {
               groupReplyClient,
             }),
           );
-      } else
-        for (const scenario of topicRun
-          ? topicScenarios
-          : recapRun
-            ? recapScenarios
-            : historySearchScenarios)
-          results.push(
-            await runScenario(scenario, client, { modelName: model, timeoutMs: 60_000 }),
-          );
+      } else {
+        const encoder =
+          historyModel && process.env.HISTORY_MODEL_PATH
+            ? localHistoryEncoder(resolve(process.env.HISTORY_MODEL_PATH))
+            : undefined;
+        try {
+          for (const scenario of topicRun
+            ? topicScenarios
+            : recapRun
+              ? recapScenarios
+              : [...historySearchScenarios, ...(encoder ? semanticScenarios : [])])
+            results.push(
+              await runScenario(scenario, client, {
+                modelName: model,
+                timeoutMs: 60_000,
+                ...(encoder && { historyEncoder: encoder }),
+              }),
+            );
+        } finally {
+          await encoder?.close();
+        }
+      }
     } catch {
       process.stderr.write(
         'Не удалось выполнить оценку модели. Проверьте настройки и лимит прогона.\n',

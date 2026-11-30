@@ -56,6 +56,7 @@ export async function fixture(
     systemPrompt?: string;
     auxiliaryModel?: string;
     llmEnv?: Partial<Record<`LLM_${string}`, string>>;
+    historyEncoder?: import('../../src/embeddings/e5').HistoryEncoder;
     modelClients?: { client?: LlmClient; auxiliaryClient?: LlmClient };
     groupReplyClient?: LlmClient;
     logger?: SafeLogger;
@@ -384,6 +385,7 @@ export async function fixture(
         },
         transport,
       },
+      ...(options.historyEncoder && { historyEncoder: options.historyEncoder }),
       ...(options.modelClients ?? { client: { complete }, auxiliaryClient: { complete } }),
       groupReplyClient: options.groupReplyClient ?? { complete: assess },
       onboardingIntervalMs: 5,

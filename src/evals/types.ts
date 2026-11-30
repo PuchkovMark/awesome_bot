@@ -84,6 +84,7 @@ export interface Scenario {
   readonly history: readonly MessageInput[];
   readonly historyLimit?: number;
   readonly historyTimezone?: string;
+  readonly semanticHistory?: 'confirmed' | 'proposal' | 'cancelled' | 'unrelated';
   readonly historySearch?: HistorySearchOutcome;
   readonly input: IncomingMessage;
   readonly answer: string;

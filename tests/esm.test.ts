@@ -64,6 +64,7 @@ test('Node.js загружает собранные ESM-модули без за
     'config',
     'contracts',
     'core',
+    'embeddings',
     'evals',
     'llm',
     'logger',

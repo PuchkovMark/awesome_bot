@@ -1,3 +1,4 @@
+import { historyAppended } from './history-wakeup';
 import type { Database } from 'better-sqlite3';
 import { historyBounds } from './history-retention-store';
 import type { SyncStore } from './legacy-types';
@@ -87,6 +88,7 @@ export function appendMessage(db: Database, message: MessageInput): AppendResult
       requireInput(db.inTransaction);
       assignAuthorNumber(db, message);
     }
+    historyAppended(db);
     return { status: 'inserted', id: inserted.id };
   }
   const existing = db

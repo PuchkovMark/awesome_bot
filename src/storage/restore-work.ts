@@ -109,6 +109,8 @@ export function reconcileRestoredWork(staged: Database, newer: Database, now: nu
     UPDATE history_clear_requests SET state='invalidated' WHERE state='pending';`);
   if (staged.prepare("SELECT 1 FROM sqlite_schema WHERE name='recap_requests'").get())
     staged.exec('DELETE FROM recap_requests');
+  if (staged.prepare("SELECT 1 FROM sqlite_schema WHERE name='semantic_history_state'").get())
+    staged.exec('DELETE FROM semantic_history_state');
   reconcileReminders(staged, newer);
   reconcileInvitationAuthors(staged, newer);
   reconcileGroupReplyAssessments(staged, newer);

@@ -2,6 +2,8 @@ import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { migrate } from '../src/storage/migrate';
 const tables = [
+  'semantic_history_items',
+  'semantic_history_state',
   'conversation_topics',
   'topic_messages',
   'topic_facts',
@@ -127,6 +129,13 @@ const tables = [
   'sqlite_sequence',
 ];
 const others = [
+  'semantic_history_insert',
+  'semantic_history_edit',
+  'semantic_history_depart',
+  'semantic_history_hide',
+  'semantic_history_pending',
+  'semantic_history_source',
+  'messages_semantic_replies',
   'chat_summary_recap_claim',
   'discard_revoked_recap',
   'conversation_topics_scope',

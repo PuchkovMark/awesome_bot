@@ -58,6 +58,7 @@ export function applicationTools(
   authorization: Pick<Awaited<ReturnType<typeof createAuthorizationService>>, 'context'> &
     Partial<Pick<Awaited<ReturnType<typeof createAuthorizationService>>, 'clearHistory'>>,
   auxiliaryClient: LlmClient,
+  hybrid?: import('../tools/history').HybridSearch,
 ): NonNullable<AgentLoopQueueOptions['tools']> {
   const members = participantRegistryStore(storage),
     addresses = addressPreferenceStore(storage);
@@ -148,6 +149,7 @@ export function applicationTools(
       group,
       timezone: prepared.timezone ?? 'UTC',
       read: storage.contextMessages.history,
+      ...(hybrid && { hybrid }),
       author(ref) {
         const user = anchors.get(ref);
         if (user) return { author: user };
@@ -305,7 +307,11 @@ export function applicationTools(
       },
       async execute(call, issued) {
         const available =
-          modelInputLimit === undefined ? Infinity : modelInputLimit - estimateRequestInput(frame);
+          modelInputLimit === undefined
+            ? Infinity
+            : Math.floor(
+                (modelInputLimit - estimateRequestInput(frame)) / Math.max(1, pending.length),
+              );
         const result = await execute(
           call,
           issued,
