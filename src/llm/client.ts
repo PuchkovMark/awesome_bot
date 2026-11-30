@@ -92,11 +92,12 @@ export function createLlmClient(config: LlmConfig, options: LlmClientOptions = {
   } catch {
     throw new TypeError('Некорректная конфигурация клиента LLM.');
   }
+  const maxThinking = options.mainConversation === true && model === 'deepseek-v4.1-flash';
   return Object.freeze({
     async complete(request: LlmRequest): Promise<LlmResult> {
       let prepared: PreparedRequest;
       try {
-        prepared = prepareRequest(request, model);
+        prepared = prepareRequest(request, model, maxThinking);
       } catch {
         return llmFailure('invalid_request');
       }

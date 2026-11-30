@@ -130,3 +130,18 @@ test('служебные поля запроса считываются один
   expect(result.kind).toBe('complete');
   expect(reads).toBe(1);
 });
+
+test.each([
+  ['deepseek-v4.1-flash', true, true],
+  ['deepseek-v4.1-flash', false, false],
+  ['claude-haiku-5-5', false, false],
+  ['other-model', true, false],
+] as const)('мышление %s, основной разговор %s', async (model, mainConversation, expected) => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json(completion()));
+  const client = createLlmClient({ ...llmConfig, model }, { mainConversation, fetch });
+  await client.complete(llmRequest());
+  const payload = JSON.parse(String(fetch.mock.calls[0]![1]!.body));
+  expect(payload.reasoning_effort).toBe(expected ? 'max' : undefined);
+  expect(payload.thinking).toEqual(expected ? { type: 'enabled' } : undefined);
+  expect(payload.max_tokens).toBe(llmRequest().maxOutputTokens);
+});

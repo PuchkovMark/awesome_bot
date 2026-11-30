@@ -566,7 +566,7 @@ export async function runApplication(
         autonomousReplies: true,
         groupReplyGate: true,
         responseRate: config.responseRate,
-        client: modelClient,
+        client: dependencies.client ?? createLlmClient(config.llm, { mainConversation: true }),
         disclosure: checkDisclosure,
         addressCurrent,
         platform: channel.platform,

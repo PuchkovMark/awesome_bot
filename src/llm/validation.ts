@@ -62,7 +62,11 @@ export interface PreparedRequest {
   readonly sessionId: string;
   readonly signal: AbortSignal | undefined;
 }
-export function prepareRequest(request: LlmRequest, model: string): PreparedRequest {
+export function prepareRequest(
+  request: LlmRequest,
+  model: string,
+  maxThinking = false,
+): PreparedRequest {
   requireInput(isRecord(request));
   const {
     system,
@@ -129,6 +133,7 @@ export function prepareRequest(request: LlmRequest, model: string): PreparedRequ
       model,
       messages,
       max_tokens: maxOutputTokens,
+      ...(maxThinking && { thinking: { type: 'enabled' }, reasoning_effort: 'max' }),
       ...(tools?.length ? { tools } : {}),
     }),
     sessionId,

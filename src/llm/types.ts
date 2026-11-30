@@ -76,6 +76,7 @@ export interface LlmConfig {
 }
 export type LlmFetch = (url: string, init: RequestInit) => Promise<Response>;
 export interface LlmClientOptions {
+  readonly mainConversation?: boolean;
   readonly fetch?: LlmFetch;
   readonly timeoutMs?: number;
   readonly maxResponseBytes?: number;
