@@ -6,7 +6,7 @@
 - Дата: 2026-11-30
 - Утверждение: 2026-12-01 владелец подтвердил задачу и запросил план фичи.
 - Дата завершения: —
-- Связанные документы: [План фичи](../plans/108-semantic-history-search.md) · [Дорожная карта](../roadmap.md#технические-задачи) · [Поиск по истории](completed/055-chat-history-tools.md) · [Память о темах разговора](completed/106-conversation-topic-memory.md)
+- Связанные документы: [План фичи](../plans/108-semantic-history-search.md) · [План реализации](../impl-plans/108-semantic-history-search.md) · [Дорожная карта](../roadmap.md#технические-задачи) · [Поиск по истории](completed/055-chat-history-tools.md) · [Память о темах разговора](completed/106-conversation-topic-memory.md)
 
 ## Проблема или цель
 
