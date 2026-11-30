@@ -192,6 +192,38 @@ test('выход сообщества и пауза владельца на по
   }
 });
 
+test('выключение владельцем в группе попадает в журнал до открытия истории, включение допускает только последующие реплики', async () => {
+  const feed = vkPollPages(),
+    app = await fixture({ transport: feed.transport });
+  const enable = `/включить-бота ${chat}@${app.scope.generation}`;
+  try {
+    await app.stop();
+    feed.add(pollMessage(peer, 860, mention), pollMessage(73, 861, enable, 73));
+    feed.add(pollMessage(peer, 862, '/выключить-бота', 73));
+    feed.add(pollMessage(peer, 863, mention));
+    await app.restart();
+    const position = app.db.prepare('SELECT position FROM poll_checkpoints').pluck();
+    await until(() => expect(position.get()).toBe('3'));
+    expect(app.db.prepare('SELECT enabled FROM chats WHERE chat_id=?').pluck().get(chat)).toBe(0);
+    expect(
+      app.db
+        .prepare(
+          "SELECT platform_message_id FROM messages WHERE chat_id=? AND platform_message_id IN ('860','862','863')",
+        )
+        .pluck()
+        .all(chat),
+    ).toEqual(['862']);
+    expect(app.complete).not.toHaveBeenCalled();
+    feed.add(pollMessage(73, 864, enable, 73));
+    await until(() => expect(position.get()).toBe('4'));
+    feed.add(pollMessage(peer, 865, mention));
+    await app.published(865);
+    expect(app.complete).toHaveBeenCalledOnce();
+  } finally {
+    await app.close();
+  }
+});
+
 test('ночь пустых опросов и повтор страницы сохраняют одну запись и один ответ в личке и группе', async () => {
   const app = await fixture({ active: true });
   try {

@@ -88,7 +88,11 @@ export interface VkInboundOptions {
   readonly openCheckpoint?: () => PollCheckpoint;
   readonly onPollProgress?: () => void;
   readonly onPendingMembership?: (event: MembershipEvent, identity?: string) => void;
-  readonly onPendingControl?: (message: VkIncoming) => void;
+  readonly ownerToggle?: (
+    message: VkIncoming,
+  ) =>
+    | { readonly target: ChatId; readonly generation?: number; readonly enabled: boolean }
+    | undefined;
   readonly onDiagnostic?: (
     reason:
       | VkPollGap
@@ -156,6 +160,7 @@ export function createVkInbound(
   >();
   let retryGroups: () => void = () => {};
   let started = false;
+  let historyReady = false;
 
   function current(chatId: ChatId): ConnectionScope | undefined {
     try {
@@ -236,6 +241,8 @@ export function createVkInbound(
     let subscription = Symbol();
     const tails = new Map<ChatId, { tail: Promise<void>; openingScope?: ConnectionScope }>();
     const pending = new Set<Promise<unknown>>();
+    const ownerControls = new Map<string, unknown>();
+    const lastPause = new Map<ChatId, { key: string; generation?: number }>();
     let observing = true;
     let drainFailed = false;
     let available = false;
@@ -308,9 +315,13 @@ export function createVkInbound(
       await handler(event);
     }
 
-    function onUpdates(updates: readonly unknown[], inspecting = false) {
-      const firstPage = !inspecting && !available;
-      if (!inspecting) {
+    function onUpdates(
+      updates: readonly unknown[],
+      mode: 'inspect' | 'controls' | 'messages' = 'messages',
+    ) {
+      const firstPage = mode === 'messages' && !available;
+      if (mode === 'messages') {
+        historyReady = true;
         available = true;
         checkpoint?.commands?.beginPage();
       }
@@ -336,9 +347,19 @@ export function createVkInbound(
           continue;
         }
         const parsed = parseVkIncoming(update, groupId);
-        if (inspecting && (parsed.kind !== 'membership' || !parsed.affectsConnection)) {
-          if (parsed.kind === 'message' && parsed.message.peerId === parsed.message.authorId)
-            options.onPendingControl?.(parsed.message);
+        if (mode === 'inspect' && (parsed.kind !== 'membership' || !parsed.affectsConnection)) {
+          if (parsed.kind === 'message') {
+            const m = parsed.message;
+            const toggle = options.ownerToggle?.(m);
+            if (toggle && !toggle.enabled) {
+              const key = vkChatId(m.peerId) + '/' + m.cmid;
+              ownerControls.set(key, update);
+              lastPause.set(toggle.target, {
+                key,
+                ...(toggle.generation === undefined ? {} : { generation: toggle.generation }),
+              });
+            }
+          }
           if (
             parsed.kind === 'membership' &&
             parsed.event &&
@@ -471,6 +492,17 @@ export function createVkInbound(
         const receipts = message.peerId === message.authorId ? checkpoint?.commands : undefined;
         const commandId = String(message.cmid);
         const key = chatId + '/' + commandId;
+        if (mode === 'messages' && lastPause.size) {
+          const toggle = options.ownerToggle?.(message);
+          const newer = toggle && lastPause.get(toggle.target);
+          if (newer?.key === key) lastPause.delete(toggle!.target);
+          else if (
+            toggle?.enabled &&
+            newer &&
+            (newer.generation === undefined || newer.generation === toggle.generation)
+          )
+            continue;
+        }
         const pendingCommand = commands.get(key);
         if (pendingCommand || receipts?.handled(chatId, commandId)) continue;
         const invoke = () =>
@@ -657,17 +689,31 @@ export function createVkInbound(
                   checkpoint = options.openCheckpoint!();
                   return checkpoint;
                 },
-                inspect: (updates: readonly unknown[]) => onUpdates(updates, true),
+                inspect: (updates: readonly unknown[]) => onUpdates(updates, 'inspect'),
+                async beforeReplay() {
+                  // Выключение проходит обычные права и журнал до вопросов. Включение ждёт своей страницы.
+                  for (const update of ownerControls.values())
+                    if (!(await onUpdates([update], 'controls')) || signal.aborted) return false;
+                  ownerControls.clear();
+                  historyReady = true;
+                  return true;
+                },
               }
             : {}),
           ...(options.onPollProgress ? { onProgress: options.onPollProgress } : {}),
-          ...(options.onReady ? { onReady: options.onReady } : {}),
+          onReady() {
+            historyReady = true;
+            options.onReady?.();
+          },
           ...(options.onDiagnostic ? { onResume: options.onDiagnostic } : {}),
           async onGap(reason) {
             gaps[reason]++;
             options.onDiagnostic?.(reason);
             if (!checkpoint && (reason === 'transport_error' || reason === 'invalid_response'))
               return;
+            historyReady = false;
+            ownerControls.clear();
+            lastPause.clear();
             available = false;
             groupChecks.clear();
             retryAt.clear();
@@ -694,6 +740,7 @@ export function createVkInbound(
         throw error;
       graceful = !inputSignal.aborted;
     } finally {
+      historyReady = false;
       available = false;
       retryGroups = () => {};
       observing = false;
@@ -707,6 +754,7 @@ export function createVkInbound(
 
   return Object.freeze({
     platform: 'vk' as const,
+    historyReady: () => historyReady,
     retryGroups: () => retryGroups(),
     start(handler: EventHandler) {
       return run((message) => handler(message), handler);

@@ -14,6 +14,7 @@ export type VkPollGap =
 interface VkPollListener {
   readonly openCheckpoint?: () => PollCheckpoint;
   readonly inspect?: (updates: readonly unknown[]) => Promise<boolean>;
+  readonly beforeReplay?: () => Promise<boolean>;
   readonly onProgress?: () => void;
   readonly onGap: (reason: VkPollGap) => Promise<void>;
   readonly onUpdates: (updates: readonly unknown[]) => void | Promise<boolean>;
@@ -186,6 +187,14 @@ export function createVkLongPoll(options: {
               } else session.cursor = next;
               continue;
             }
+            if (listener.beforeReplay && !(await listener.beforeReplay())) {
+              if (signal.aborted) return;
+              await gap('transport_error');
+              reconnect();
+              await retry();
+              continue;
+            }
+            if (signal.aborted) return;
             // Несколько страниц сначала проверяем на отзывы. До повтора сохраняется прежняя позиция.
             if (session.cursor !== catchUp.from) replayFrom = catchUp.from;
             catchUp = undefined;

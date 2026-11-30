@@ -1,6 +1,12 @@
 import { createQuestionnaireEditor } from './questionnaire-editor';
 import type { createVkChannel } from '../channels/vk/channel';
-import { isVkGroupChat, vkChatId, type VkIncoming } from '../channels/vk/normalize';
+import {
+  isVkGroupChat,
+  normalizeVkIncoming,
+  vkChatId,
+  type VkIncoming,
+} from '../channels/vk/normalize';
+import { commandInput } from './command-help';
 import type { AuthorizationContext, ChatId, IncomingMessage, UserId } from '../contracts/index';
 import { chatControlAction, parseChatControl } from '../core/chat-control/commands';
 import { formatChatControl } from '../core/chat-control/service';
@@ -109,26 +115,36 @@ export function createChatControlHandlers(options: {
         );
       }
     },
-    observeOwnerPause(message: VkIncoming) {
+    ownerToggle(message: VkIncoming, groupId: number) {
+      if (message.authorId <= 0 || vkChatId(message.authorId) !== ownerId || signal.aborted) return;
+      if (isVkGroupChat(message.peerId)) {
+        const candidate = commandInput(
+          normalizeVkIncoming(message, groupId, { isBot: false }),
+          groupId,
+        );
+        const request = parseChatControl(candidate.text, 'group');
+        if (typeof request?.command === 'object' && request.command.kind === 'off')
+          return { target: vkChatId(message.peerId), enabled: false };
+        return;
+      }
       if (
         message.peerId !== message.authorId ||
-        message.authorId <= 0 ||
-        isVkGroupChat(message.peerId) ||
-        vkChatId(message.authorId) !== ownerId ||
         message.isMentioned ||
         message.reply ||
-        message.hasForwarded ||
-        signal.aborted
+        message.hasForwarded
       )
         return;
       const request = parseChatControl(message.text, 'private');
-      if (!request?.target || typeof request.command !== 'object' || request.command.kind !== 'off')
-        return;
-      lifecycle.setPausedEnabled(request.target, ownerId, false, {
-        sourceChatId: ownerId,
-        messageId: message.cmid,
-        timestamp: message.timestamp,
-      });
+      if (
+        request?.target &&
+        typeof request.command === 'object' &&
+        (request.command.kind === 'off' || request.command.kind === 'on')
+      )
+        return {
+          target: request.target.chatId,
+          generation: request.target.generation,
+          enabled: request.command.kind === 'on',
+        };
     },
     privateCommand(message: VkIncoming, current: () => boolean) {
       if (isVkGroupChat(message.peerId)) return undefined;

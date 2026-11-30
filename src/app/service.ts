@@ -260,9 +260,7 @@ export async function runApplication(
           onRecapChange: (chat, id, deleted) => recapRecovery.change(chat, id, deleted),
           openCheckpoint: () => queue!.pollCheckpoint(String(config.vk.groupId)),
           onPollProgress: () => readyTimer?.refresh(),
-          onPendingControl: (message) => {
-            if (queue?.isRunning()) chatControl.observeOwnerPause(message);
-          },
+          ownerToggle: (message) => chatControl.ownerToggle(message, config.vk.groupId),
           onPendingMembership(event, identity) {
             registry.observePending(
               event,
@@ -487,6 +485,7 @@ export async function runApplication(
             ? 0
             : onboarding.gate(scope).version,
         backgroundReady: () =>
+          channel.historyReady() &&
           !!queue?.isRunning() &&
           !queue.signal.aborted &&
           queue.stats().depthQueued === 0 &&

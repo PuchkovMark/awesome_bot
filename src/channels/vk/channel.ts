@@ -438,6 +438,7 @@ export function createVkChannel(
       ? createVkIntroduction({ owner: options.owner, groupId: options.groupId, api, outbound })
       : undefined,
     startRouted: inbound.startRouted,
+    historyReady: inbound.historyReady,
     async sendTypingForWork(
       scope: ConnectionScope,
       work: Pick<PublicationGuard, 'signal' | 'isCurrent'>,

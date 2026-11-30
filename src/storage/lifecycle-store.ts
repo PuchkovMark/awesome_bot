@@ -559,8 +559,13 @@ export function createLifecycleBackend(connection: Connection) {
       messageId: number,
       at: number,
     ) {
-      return this.transaction(scope, (db) =>
-        applyAdminMembership(db, scope, userId, present, messageId, at),
+      return connection.run((db) =>
+        db
+          .transaction(() => {
+            assertScope(db, scope);
+            return applyAdminMembership(db, scope, userId, present, messageId, at);
+          })
+          .immediate(),
       );
     },
     observePendingMembership(
