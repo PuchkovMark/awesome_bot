@@ -41,7 +41,12 @@ export function createVkAdministrationDelivery(
     }
   }
   const canWrite = async (guard: VkRequestGuard) => (await permission(guard)) === 'allowed';
-  async function deliver(text: string, guard: VkRequestGuard, inlineKeyboard?: VkInlineKeyboard) {
+  async function deliver(
+    text: string,
+    guard: VkRequestGuard,
+    inlineKeyboard?: VkInlineKeyboard,
+    confirmed?: (id: string) => void,
+  ) {
     if (chatId === undefined) return 'failed' as const;
     const access = await permission(guard);
     if (access !== 'allowed') return access;
@@ -52,8 +57,9 @@ export function createVkAdministrationDelivery(
         text,
         kind: 'answer',
         ...(inlineKeyboard ? { inlineKeyboard } : {}),
-        confirmPart() {
-          /* Служебный текст вне журнала. */
+        confirmPart(part, last) {
+          if (last && part.text === text && guard.isCurrent?.() !== false)
+            confirmed?.(part.messageId);
         },
       })
     ).kind;
@@ -61,6 +67,9 @@ export function createVkAdministrationDelivery(
   return Object.freeze({
     canWrite,
     deliver,
+    question(text: string, guard: VkRequestGuard, confirmed: (id: string) => void) {
+      return deliver(text, guard, undefined, confirmed);
+    },
     async reply(text: string, guard: VkRequestGuard, inlineKeyboard?: VkInlineKeyboard) {
       await deliver(text, guard, inlineKeyboard);
     },

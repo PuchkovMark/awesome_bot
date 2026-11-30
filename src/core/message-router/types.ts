@@ -3,7 +3,9 @@ import type { ChatSettings } from '../../storage/types';
 import type { DirectRoute } from '../../storage/queue-types';
 import type { InitiativeCause } from './autonomous-rules';
 import type { glossaryBotNames } from './name-address';
+import type { ReminderReply } from '../reminders/commands';
 export interface ServiceCommand {
+  readonly reminderReply?: ReminderReply;
   readonly action: AuthorizationAction;
   readonly minimumRole: BotRole;
   readonly replayRequest?: boolean;

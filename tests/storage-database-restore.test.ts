@@ -118,7 +118,7 @@ test('старая копия сохраняет выключение лички
   }
 });
 
-test.each([59, 60])(
+test.each([59, 60, 70])(
   'старый снимок напоминания сверяется с рабочей схемой %s по именам полей',
   async (version) => {
     const files = storageFixture();
@@ -146,6 +146,12 @@ test.each([59, 60])(
               (12,'confirmation',1,9,'Вторая','unknown',?,'81')`,
         )
         .run(now, now);
+      live
+        .prepare(
+          `INSERT INTO personal_reminders(id,chat_id,generation,origin_at,text,draft,expires_at,state,confirmation)
+        VALUES(13,'vk:41',1,?,'взять документы','{"needs":"time"}',?,'draft','pending')`,
+        )
+        .run(now, now + 900000);
       const before = openExisting(files.path);
       try {
         await createSnapshot(before, snapshot, 'one', now);
@@ -153,8 +159,9 @@ test.each([59, 60])(
         before.close();
       }
       migrate(live, migrations.slice(0, version));
-      if (version === 60) {
-        live.exec(`UPDATE personal_reminders SET schedule_key='relative:1',hint_claimed=1;
+      if (version === 70) live.exec("INSERT INTO personal_reminder_prompts VALUES(13,4,'19')");
+      if (version >= 60) {
+        live.exec(`UPDATE personal_reminders SET schedule_key='relative:1',hint_claimed=1 WHERE id=12;
         UPDATE personal_reminder_parts SET state='ready',receipt=NULL,definite_failure=1 WHERE part=1;`);
       }
       await openCandidate(snapshot, candidate, 'one', now + 1);
@@ -164,13 +171,20 @@ test.each([59, 60])(
         reconcileRestore(restored, authority, now + 1, 30 * 86_400_000);
         expect(
           restored
-            .prepare('SELECT id,due_at,schedule_key,hint_claimed FROM personal_reminders')
+            .prepare('SELECT reminder_id,revision,message_id FROM personal_reminder_prompts')
+            .all(),
+        ).toEqual(version === 70 ? [{ reminder_id: 13, revision: 4, message_id: '19' }] : []);
+        expect(
+          restored
+            .prepare(
+              'SELECT id,due_at,schedule_key,hint_claimed FROM personal_reminders WHERE id=12',
+            )
             .get(),
         ).toEqual({
           id: 12,
           due_at: dueAt,
-          schedule_key: version === 60 ? 'relative:1' : null,
-          hint_claimed: version === 60 ? 1 : 0,
+          schedule_key: version >= 60 ? 'relative:1' : null,
+          hint_claimed: version >= 60 ? 1 : 0,
         });
         expect(
           restored
@@ -180,7 +194,7 @@ test.each([59, 60])(
             .all(),
         ).toEqual([
           { state: 'confirmed', receipt: '80', send_id: 8, definite_failure: 0 },
-          version === 60
+          version >= 60
             ? { state: 'ready', receipt: null, send_id: 9, definite_failure: 1 }
             : { state: 'unknown', receipt: '81', send_id: 9, definite_failure: 0 },
         ]);

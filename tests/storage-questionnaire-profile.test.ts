@@ -260,6 +260,7 @@ test('обновление переносит только проверяемы�
         ALTER TABLE questionnaire_progress DROP COLUMN legacy_access_prompt_id;
         ALTER TABLE questionnaire_progress DROP COLUMN response_message_id;
         DROP INDEX questionnaire_progress_attempt;
+        DROP TABLE personal_reminder_prompts;
         DELETE FROM schema_migrations WHERE version>=45;
         UPDATE messages SET purpose='conversation' WHERE id IN (SELECT message_id FROM questionnaire_inputs);`);
         db.prepare(
@@ -458,6 +459,7 @@ test('схема 60 сохраняет публичное, личное и не�
         ALTER TABLE greeting_members DROP COLUMN invitation_attempt;
         ALTER TABLE greeting_members DROP COLUMN invitation_participation;
         ALTER TABLE profile_facts DROP COLUMN questionnaire_public_attempt;
+        DROP TABLE personal_reminder_prompts;
         DELETE FROM schema_migrations WHERE version>=61;`);
     } finally {
       legacy.close();

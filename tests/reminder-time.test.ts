@@ -1,5 +1,9 @@
 import { expect, test } from 'vitest';
-import { extractReminderTime, resolveReminderTime } from '../src/core/reminders/time';
+import {
+  extractReminderTime,
+  reminderReplyValue,
+  resolveReminderTime,
+} from '../src/core/reminders/time';
 
 function resolve(text: string, origin: string, timezone?: string) {
   return resolveReminderTime({
@@ -219,4 +223,17 @@ test('отдельная числовая дата и перечисление �
     schedule: { kind: 'local', date: '27.11.2026', hour: 18, minute: 0 },
     content: 'проверить версию 2.10',
   });
+});
+
+test('короткий ответ задаёт только время или пояс текущего напоминания', () => {
+  expect(reminderReplyValue('Москва')).toEqual({ field: 'zone', input: 'Europe/Moscow' });
+  expect(reminderReplyValue('UTC+3')).toEqual({ field: 'zone', input: 'UTC+3' });
+  expect(reminderReplyValue('13:00')).toEqual({ field: 'time', input: 'в 13:00' });
+  for (const reply of [
+    'Как дела?',
+    'Москва сегодня красивая',
+    'В 13:00 забрать билет',
+    'В 13:00 или в 17:00',
+  ])
+    expect(reminderReplyValue(reply)).toBeUndefined();
 });

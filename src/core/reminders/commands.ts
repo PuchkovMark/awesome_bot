@@ -1,5 +1,5 @@
 import type { IncomingMessage } from '../../contracts/index';
-import { startsWithNamedReminderDate } from './time';
+import { reminderReplyValue, startsWithNamedReminderDate } from './time';
 
 export type ReminderCommand =
   | { readonly kind: 'create'; readonly input: string }
@@ -79,4 +79,33 @@ export function incomingReminderCommand(message: IncomingMessage) {
   }
   const command = parseReminderCommand(message.text, message.isGroupChat);
   return replyToOther && command?.kind !== 'create' ? undefined : command;
+}
+
+export interface ReminderReply {
+  readonly value: NonNullable<ReturnType<typeof reminderReplyValue>>;
+  readonly expected: { readonly id: number; readonly revision: number } | null;
+  readonly replyTo?: string;
+}
+
+export function privateReminderReply(message: IncomingMessage) {
+  if (
+    message.isBot !== false ||
+    message.isGroupChat ||
+    message.chatId !== message.userId ||
+    message.hasOtherAddress ||
+    message.hasForwarded ||
+    message.attachments.length
+  )
+    return;
+  const quoted =
+    message.replyAddress !== undefined ||
+    message.isReplyToBot ||
+    message.replyToMessageId !== undefined ||
+    message.unverifiedReplyToMessageId !== undefined;
+  if (
+    quoted &&
+    !(message.replyAddress === 'bot' && message.isReplyToBot && message.replyToMessageId)
+  )
+    return;
+  return reminderReplyValue(message.text);
 }

@@ -21,6 +21,15 @@ function reconcileReminders(staged: Database, newer: Database) {
     `INSERT INTO personal_reminder_parts(${partColumns.join(',')})
      VALUES (${partColumns.map(() => '?').join(',')})`,
   );
+  const hasPrompts = newer
+    .prepare("SELECT 1 FROM sqlite_schema WHERE name='personal_reminder_prompts'")
+    .get();
+  const prompt = hasPrompts
+    ? newer.prepare('SELECT revision,message_id FROM personal_reminder_prompts WHERE reminder_id=?')
+    : undefined;
+  const insertPrompt = staged.prepare(
+    'INSERT INTO personal_reminder_prompts(reminder_id,revision,message_id) VALUES(?,?,?)',
+  );
   const remove = staged.prepare('DELETE FROM personal_reminders WHERE id=?');
   for (const saved of staged
     .prepare('SELECT id,chat_id,generation FROM personal_reminders')
@@ -29,6 +38,9 @@ function reconcileReminders(staged: Database, newer: Database) {
     remove.run(saved.id);
     if (!current) continue;
     insert.run(...current);
+    const question = prompt?.get(saved.id) as
+      { revision: number; message_id: string | null } | undefined;
+    if (question) insertPrompt.run(saved.id, question.revision, question.message_id);
     for (const part of parts.iterate(saved.id) as Iterable<unknown[]>) insertPart.run(...part);
   }
 }

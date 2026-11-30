@@ -241,7 +241,7 @@ test('перечень источников F5.8 охватывает табли
       authority:
         'paused_reset_requests admin_presence admin_observations admin_recovery_operations bot_admin_grants unverified_admin_grants bot_admin_revocations bot_admin_revocation_audit personal_retained_denials',
       privateReminders:
-        'personal_reminders personal_reminder_parts personal_reminder_inputs personal_reminder_timezones',
+        'personal_reminders personal_reminder_prompts personal_reminder_parts personal_reminder_inputs personal_reminder_timezones',
       erasureAndReplay:
         'topic_inputs poll_command_receipts questionnaire_removals personal_deletions personal_dispute_cases personal_dispute_reports personal_hidden_messages history_deleted_inputs participant_departures participant_events profile_command_events profile_fact_rejections profile_inference_rejections profile_update_runs',
       sharedSettingsAndUsage:

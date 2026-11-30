@@ -57,6 +57,7 @@ const tables = [
   'personal_reminders',
   'personal_reminder_inputs',
   'personal_reminder_parts',
+  'personal_reminder_prompts',
   'personal_profile_choices',
   'personal_deletions',
   'personal_dispute_cases',

@@ -2,7 +2,11 @@ import type { ConnectionScope, IncomingMessage, UserId } from '../contracts/inde
 import type { createLifecycleService } from '../core/index';
 import type { createVkChannel } from '../channels/index';
 import { splitVkText } from '../channels/vk/outbound-text';
-import { incomingReminderCommand } from '../core/reminders/commands';
+import {
+  incomingReminderCommand,
+  privateReminderReply,
+  type ReminderReply,
+} from '../core/reminders/commands';
 import {
   extractReminderTime,
   formatReminderTime,
@@ -107,7 +111,7 @@ function prompt(item: Reminder, proposedZone: string | undefined) {
     case 'zone':
       return (
         lead +
-        `укажите часовой пояс, например ${command} Europe/Moscow».\n` +
+        `укажите часовой пояс. Можно ответить «Москва». Например, ${command} Europe/Moscow».\n` +
         (proposedZone ? `Часовой пояс беседы — ${proposedZone}. Можно выбрать его.` : '')
       ).trim();
     case 'overlap': {
@@ -132,8 +136,14 @@ function prompt(item: Reminder, proposedZone: string | undefined) {
           `выберите один срок и укажите его полностью. Например, ${command} ${item.draft.timeExample}».`
         );
       if (item.draft.date && !item.draft.schedule)
-        return lead + `укажите точное время по выбранной дате. Например, ${command} 18:00».`;
-      return lead + `укажите точное время в будущем. Например, ${command} завтра в 18:00».`;
+        return (
+          lead +
+          `укажите точное время по выбранной дате. Можно ответить «В 13:00». Например, ${command} 18:00».`
+        );
+      return (
+        lead +
+        `укажите точное время в будущем. Можно ответить «завтра в 13:00». Например, ${command} завтра в 18:00».`
+      );
     default:
       return missing;
   }
@@ -242,24 +252,45 @@ export function createReminderHandlers(options: {
   }
 
   return Object.freeze({
-    recognize(message: IncomingMessage) {
+    recognize(scope: ConnectionScope, message: IncomingMessage) {
       const command = incomingReminderCommand(message);
-      return command
-        ? ({
-            action: 'reminder.manage',
-            minimumRole: 'member',
-            replayRequest:
-              command.kind === 'create' || command.kind === 'clarify' || command.kind === 'copy',
-          } as const)
-        : null;
+      if (!command) {
+        const value = privateReminderReply(message);
+        if (!value) return null;
+        const expected = store.matchReply(
+          { scope, userId: message.userId },
+          { scope, messageId: message.messageId, originAt: message.timestamp },
+          value.field,
+          message.replyToMessageId,
+          Date.now(),
+        );
+        if (expected === undefined) return null;
+        return {
+          action: 'reminder.manage',
+          minimumRole: 'member',
+          replayRequest: true,
+          reminderReply: {
+            value,
+            expected,
+            ...(message.replyToMessageId && { replyTo: message.replyToMessageId }),
+          },
+        } as const;
+      }
+      return {
+        action: 'reminder.manage',
+        minimumRole: 'member',
+        replayRequest:
+          command.kind === 'create' || command.kind === 'clarify' || command.kind === 'copy',
+      } as const;
     },
     async execute(
       scope: ConnectionScope,
       event: IncomingMessage,
       current: () => boolean,
       replayOnly?: boolean,
+      natural?: ReminderReply,
     ) {
-      const command = incomingReminderCommand(event);
+      const command = natural ? ({ kind: 'natural' } as const) : incomingReminderCommand(event);
       if (!command) return;
       function isCurrent() {
         if (signal.aborted || !current()) return false;
@@ -379,7 +410,33 @@ export function createReminderHandlers(options: {
       }
       const origin = { scope, messageId: event.messageId, originAt: event.timestamp };
       let item: Reminder | null | undefined;
-      if (replayOnly) {
+      if (command.kind === 'natural' && natural) {
+        if (replayOnly) return;
+        const zone = store.timezone(target);
+        const result = store.applyReply(
+          target,
+          origin,
+          natural,
+          (selected) => fields(natural.value.input, selected.originAt, zone, selected),
+          Date.now,
+        );
+        if (!result) return;
+        if (result.kind === 'choose') {
+          const choices = result.items.map(
+            ({ id, text }) =>
+              '#' +
+              id +
+              ' · ' +
+              (text.trim().replace(/\s+/gu, ' ').slice(0, 80) || 'поручение пока не указано'),
+          );
+          reply(
+            'Какое напоминание уточнить? Ответьте на его вопрос или напишите «Уточни напоминание #номер …».\n' +
+              choices.join('\n'),
+          );
+          return;
+        }
+        item = result.item;
+      } else if (replayOnly) {
         item = store.replay(target, origin, now);
         if (item?.state !== 'draft') return;
       } else if (command.kind === 'create') {
@@ -419,7 +476,7 @@ export function createReminderHandlers(options: {
           reply(recoveryStatus(item) + next);
           return;
         }
-      } else {
+      } else if (command.kind === 'clarify') {
         const candidates = store
           .list(target, now)
           .filter(({ id, state }) =>
@@ -451,7 +508,27 @@ export function createReminderHandlers(options: {
       if (!item || !isCurrent()) return;
       if (item.state === 'draft') {
         const proposed = event.isGroupChat ? controls.read(scope).timezone : undefined;
-        reply(prompt(item, proposed));
+        const text = prompt(item, proposed);
+        if (
+          item.draft?.needs === 'time' ||
+          item.draft?.needs === 'zone' ||
+          item.draft?.needs === 'skipped'
+        ) {
+          const id = item.id;
+          const version = store.beginPrompt(
+            target,
+            id,
+            item.promptRevision,
+            Date.now(),
+            replayOnly,
+          );
+          if (version !== undefined)
+            options.track(
+              channel.reminderDelivery(target.userId).question(text, privateGuard, (cmid) => {
+                if (recipientCurrent()) store.confirmPrompt(target, id, version, cmid, Date.now());
+              }),
+            );
+        } else reply(text);
         return;
       }
       if (item.state === 'pending') {

@@ -422,3 +422,107 @@ test('достоверный отказ допускает повтор на г�
     await storage.close();
   }
 });
+
+test('привязка вопроса к версии черновика переживает перезапуск и защищает от поздних ответов', async () => {
+  const files = storageFixture();
+  let storage = await openStorage(files.path);
+  try {
+    let f = await fixture(storage);
+    const draft = { text: 'забрать посылку', draft: { needs: 'time' as const } };
+    const item = created(f.store.create(f.one, { scope: f.one.scope, ...source }, draft, now));
+    const first = f.store.beginPrompt(f.one, item.id, item.promptRevision, now)!;
+    const next = f.store.revise(
+      f.one,
+      { scope: f.one.scope, messageId: '2', originAt: now },
+      item.id,
+      draft,
+      now,
+    )!;
+    const version = f.store.beginPrompt(f.one, item.id, next.promptRevision, now)!;
+    f.store.confirmPrompt(f.one, item.id, version, '15', now);
+    f.store.confirmPrompt(f.one, item.id, first, '10', now);
+    await storage.close();
+    storage = await openStorage(files.path);
+    f = await fixture(storage);
+    const origin = { scope: f.one.scope, messageId: '3', originAt: now };
+    expect(f.store.matchReply(f.one, origin, 'time', '10', now)).toBeUndefined();
+    expect(
+      f.store.matchReply(f.two, { ...origin, scope: f.two.scope }, 'time', '15', now),
+    ).toBeUndefined();
+    expect(f.store.matchReply(f.one, origin, 'time', '15', now + reminderGraceMs)).toBeUndefined();
+    const expected = f.store.matchReply(f.one, origin, 'time', '15', now);
+    expect(expected).toEqual({ id: item.id, revision: version });
+    const reply = {
+      expected: expected!,
+      value: { field: 'time' as const, input: '13:00' },
+      replyTo: '15',
+    };
+    expect(
+      f.store.applyReply(
+        f.one,
+        origin,
+        reply,
+        () => fields,
+        () => now,
+      )?.kind,
+    ).toBe('updated');
+    expect(
+      f.store.applyReply(
+        f.one,
+        { ...origin, messageId: '4' },
+        reply,
+        () => fields,
+        () => now,
+      ),
+    ).toBeUndefined();
+    expect(
+      f.store.applyReply(
+        f.one,
+        origin,
+        reply,
+        () => fields,
+        () => now,
+      ),
+    ).toBeUndefined();
+  } finally {
+    await storage.close();
+    files.cleanup();
+  }
+});
+
+test('существующий черновик версии 69 допускает отдельную реплику после миграции', async () => {
+  const files = storageFixture();
+  let storage = await openStorage(files.path);
+  try {
+    const f = await fixture(storage);
+    const item = created(
+      f.store.create(
+        f.one,
+        { scope: f.one.scope, ...source },
+        { draft: { needs: 'zone' }, text: 'взять билет' },
+        now,
+      ),
+    );
+    await storage.close();
+    const db = new Database(files.path);
+    db.exec('DROP TABLE personal_reminder_prompts; DELETE FROM schema_migrations WHERE version=70');
+    db.close();
+    storage = await openStorage(files.path);
+    const g = await fixture(storage);
+    const origin = { scope: g.one.scope, messageId: '2', originAt: now };
+    const expected = g.store.matchReply(g.one, origin, 'zone', undefined, now);
+    expect(expected).toEqual({ id: item.id, revision: 0 });
+    expect(
+      g.store.applyReply(
+        g.one,
+        origin,
+        { expected: expected!, value: { field: 'zone', input: 'Europe/Moscow' } },
+        () => fields,
+        () => now,
+      )?.kind,
+    ).toBe('updated');
+  } finally {
+    await storage.close();
+    files.cleanup();
+  }
+});

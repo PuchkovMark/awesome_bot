@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { ChatId, ConnectionScope, UserId } from '../contracts/index';
+import type { ReminderReply } from '../core/reminders/commands';
 import type { ReminderSchedule } from '../core/reminders/time';
 import type { Connection } from './connection';
 import type { LifecycleBackend } from './lifecycle-store';
@@ -14,7 +15,7 @@ const retryMs = 15_000;
 const startedDelivery = `SELECT state FROM personal_reminder_parts
   WHERE reminder_id=r.id AND stage='delivery' AND state!='ready'
   ORDER BY state='unknown' DESC,part LIMIT 1`;
-const reminderDetails = `r.*, (${startedDelivery}) AS delivery_state,
+const reminderDetails = `r.*, coalesce((SELECT revision FROM personal_reminder_prompts WHERE reminder_id=r.id),0) AS prompt_revision, (${startedDelivery}) AS delivery_state,
   (SELECT definite_failure FROM personal_reminder_parts
     WHERE reminder_id=r.id AND stage='confirmation' AND state!='confirmed'
     ORDER BY part LIMIT 1) AS confirmation_failed`;
@@ -42,6 +43,7 @@ export type ReminderFields =
     };
 
 interface ReminderRecord {
+  readonly prompt_revision: number;
   readonly id: number;
   readonly chat_id: ChatId;
   readonly generation: number;
@@ -117,6 +119,7 @@ function view(row: ReminderRecord) {
   return {
     id: row.id,
     originAt: row.origin_at,
+    promptRevision: row.prompt_revision,
     state: row.state,
     confirmation:
       row.confirmation === 'delivered'
@@ -133,6 +136,41 @@ function view(row: ReminderRecord) {
     deliveryStarted: row.delivery_state !== null,
     deliveryUnknown: row.delivery_state === 'unknown',
   };
+}
+
+function advancePrompt(db: Database, id: number) {
+  const row = db
+    .prepare(
+      `INSERT INTO personal_reminder_prompts(reminder_id,revision) VALUES(?,1)
+    ON CONFLICT(reminder_id) DO UPDATE SET revision=revision+1,message_id=NULL RETURNING revision`,
+    )
+    .get(id) as { revision: number };
+  return row.revision;
+}
+
+function replyCandidates(
+  db: Database,
+  scope: ConnectionScope,
+  field: 'time' | 'zone',
+  replyTo: string | undefined,
+  now: number,
+) {
+  // Считаем все действующие черновики до фильтра по ожидаемому параметру.
+  return db
+    .prepare(
+      `SELECT id,revision,text,total FROM (
+    SELECT r.id,r.text,json_extract(r.draft,'$.needs') AS needs,coalesce(p.revision,0) AS revision,
+    count(*) OVER () AS total FROM verified_reminders r
+    LEFT JOIN personal_reminder_prompts p ON p.reminder_id=r.id
+    WHERE r.chat_id=? AND r.generation=? AND r.state='draft' AND r.expires_at>? AND (? IS NULL OR p.message_id=?)
+  ) WHERE needs=? OR (needs='skipped' AND ?='time') ORDER BY id`,
+    )
+    .all(scope.chatId, scope.generation, now, replyTo ?? null, replyTo ?? null, field, field) as {
+    id: number;
+    revision: number;
+    text: string;
+    total: number;
+  }[];
 }
 
 function finishConfirmation(db: Database, id: number) {
@@ -154,6 +192,7 @@ function finish(
     WHERE id=?`,
   ).run(state, at, id);
   db.prepare('DELETE FROM personal_reminder_parts WHERE reminder_id=?').run(id);
+  db.prepare('DELETE FROM personal_reminder_prompts WHERE reminder_id=?').run(id);
 }
 
 function insertParts(db: Database, id: number, stage: ReminderStage, chunks: readonly string[]) {
@@ -288,6 +327,7 @@ export function createReminderStore(connection: Connection, lifecycle: Lifecycle
 
   function save(db: Database, id: number, fields: ReminderFields, expiresAt: number) {
     if ('draft' in fields) {
+      advancePrompt(db, id);
       db.prepare('UPDATE personal_reminders SET text=?,draft=?,expires_at=? WHERE id=?').run(
         fields.text,
         JSON.stringify(fields.draft),
@@ -300,6 +340,7 @@ export function createReminderStore(connection: Connection, lifecycle: Lifecycle
       `UPDATE personal_reminders SET text=?,state='pending',draft=NULL,expires_at=NULL,
       due_at=?,timezone=?,next_at=?,schedule_key=? WHERE id=?`,
     ).run(fields.text, fields.dueAt, fields.timezone, fields.dueAt, fields.scheduleKey ?? null, id);
+    db.prepare('DELETE FROM personal_reminder_prompts WHERE reminder_id=?').run(id);
     insertParts(db, id, 'confirmation', fields.confirmation(id));
   }
 
@@ -331,6 +372,88 @@ export function createReminderStore(connection: Connection, lifecycle: Lifecycle
   }
 
   return Object.freeze({
+    matchReply(
+      recipient: Recipient,
+      source: Source,
+      field: 'time' | 'zone',
+      replyTo: string | undefined,
+      now: number,
+    ): ReminderReply['expected'] | undefined {
+      return connection.run((db) => {
+        if (recipient.userId !== recipient.scope.chatId || source.scope !== recipient.scope) return;
+        if (pendingFromOrigin(db, recipient, source)) return null;
+        const [row] = replyCandidates(db, recipient.scope, field, replyTo, now);
+        return row && (row.total === 1 ? { id: row.id, revision: row.revision } : null);
+      });
+    },
+    applyReply(
+      recipient: Recipient,
+      source: Source,
+      reply: ReminderReply,
+      build: (item: ReturnType<typeof view>) => ReminderFields,
+      clock: () => number,
+    ) {
+      return transaction((db) => {
+        assertRecipient(db, recipient);
+        requireInput(source.scope === recipient.scope);
+        if (pendingFromOrigin(db, recipient, source)) return;
+        const candidates = replyCandidates(
+          db,
+          recipient.scope,
+          reply.value.field,
+          reply.replyTo,
+          clock(),
+        );
+        const [first] = candidates;
+        if (!first) return;
+        if (first.total > 1 || !reply.expected) {
+          rememberOrigin(db, recipient, source, first.id, true);
+          return {
+            kind: 'choose',
+            items: candidates.map(({ id, text }) => ({ id, text })),
+          } as const;
+        }
+        if (reply.expected.id !== first.id || reply.expected.revision !== first.revision) return;
+        const row = recipientRecord(db, recipient, first.id)!;
+        save(db, row.id, build(view(row)), row.expires_at!);
+        rememberOrigin(db, recipient, source, row.id);
+        return { kind: 'updated', item: view(record(db, row.id)!) } as const;
+      });
+    },
+    beginPrompt(recipient: Recipient, id: number, revision: number, now: number, replay = false) {
+      return transaction((db) => {
+        assertRecipient(db, recipient);
+        const row = recipientRecord(db, recipient, id);
+        if (row?.state !== 'draft' || row.expires_at! <= now || row.prompt_revision !== revision)
+          return;
+        if (
+          replay &&
+          db
+            .prepare(
+              'SELECT 1 FROM personal_reminder_prompts WHERE reminder_id=? AND message_id IS NOT NULL',
+            )
+            .get(id)
+        )
+          return;
+        return advancePrompt(db, id);
+      });
+    },
+    confirmPrompt(
+      recipient: Recipient,
+      id: number,
+      revision: number,
+      messageId: string,
+      now: number,
+    ) {
+      return transaction((db) => {
+        assertRecipient(db, recipient);
+        const row = recipientRecord(db, recipient, id);
+        if (row?.state === 'draft' && row.expires_at! > now)
+          db.prepare(
+            'UPDATE personal_reminder_prompts SET message_id=? WHERE reminder_id=? AND revision=?',
+          ).run(messageId, id, revision);
+      });
+    },
     replay(recipient: Recipient, source: Source, now: number) {
       return transaction((db) => {
         assertRecipient(db, recipient);

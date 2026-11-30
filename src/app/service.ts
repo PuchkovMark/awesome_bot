@@ -779,7 +779,7 @@ export async function runApplication(
             personas.recognize(message) ??
             history.recognize(message) ??
             chatControl.recognize(message, replyToOther) ??
-            reminders.recognize(message) ??
+            reminders.recognize(scope, message) ??
             address.recognize(message) ??
             (message.isGroupChat &&
             message.isBot === false &&
@@ -886,8 +886,14 @@ export async function runApplication(
           }
           if (history.recognize(message))
             return history.execute(context, message, isCurrent, replayOnly);
-          if (reminders.recognize(message))
-            return reminders.execute(context.scope, message, isCurrent, replayOnly);
+          if (command?.action === 'reminder.manage')
+            return reminders.execute(
+              context.scope,
+              message,
+              isCurrent,
+              replayOnly,
+              command.reminderReply,
+            );
           if (address.recognize(message)) return address.execute(context.scope, message, isCurrent);
           const input = parseTimezoneCommand(message.text);
           if (input === null) return chatControl.execute(context, message, isCurrent);

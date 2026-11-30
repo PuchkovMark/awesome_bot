@@ -92,6 +92,27 @@ function explicitReminderTimezone(value: string): string | null {
   return sign + hour!.padStart(2, '0') + ':' + minutes;
 }
 
+export function reminderReplyValue(text: string) {
+  const answer = text.trim().replace(/[.!]$/u, '').trimEnd();
+  if (!answer || answer.length > 256) return;
+  if (/^москва$/iu.test(answer)) return { field: 'zone', input: 'Europe/Moscow' } as const;
+  if (/^(?:по\s+москве|[a-z][a-z0-9_+:/.-]*)$/iu.test(answer) && explicitReminderTimezone(answer))
+    return { field: 'zone', input: answer } as const;
+  if (!/\d/u.test(answer)) return;
+  const input = /^\d{1,2}:\d{2}(?:\s|$)/u.test(answer) ? 'в ' + answer : answer;
+  const parsed = extractReminderTime(input);
+  if (
+    !parsed.content &&
+    !parsed.ambiguous &&
+    parsed.schedule &&
+    (parsed.schedule.kind === 'local'
+      ? parsed.schedule.hour < 24 && parsed.schedule.minute < 60
+      : Number.isSafeInteger(parsed.schedule.minutes) && parsed.schedule.minutes > 0) &&
+    (!parsed.explicitTimezone || explicitReminderTimezone(parsed.explicitTimezone))
+  )
+    return { field: 'time', input } as const;
+}
+
 function normalizeCalendarDate(value: string) {
   const text = value.toLowerCase();
   const [date, name, year] = text.split(/\s+/u);

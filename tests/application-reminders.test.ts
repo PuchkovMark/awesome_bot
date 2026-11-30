@@ -1296,3 +1296,161 @@ test('отменённый черновик виден семь суток вм�
     await f.close();
   }
 });
+
+test('короткое время в личке дополняет просьбу из беседы после полуночи', async () => {
+  const f = await remindersFixture(Date.UTC(2026, 10, 23, 20, 56));
+  try {
+    f.send('/пояс-напоминаний Europe/Moscow');
+    await until(() => expect(f.sends.at(-1)?.text).toContain('Europe/Moscow'));
+    f.send('Пенёк, напомни мне завтра настроить тебе погоду', 41, peer);
+    await until(() => expect(f.sends.at(-1)?.text).toContain('В 13:00'));
+    expect(f.sends.at(-1)?.peer_id).toBe(41);
+    f.at(f.origin + 6 * minute);
+    const clarification = f.send('В 13:00');
+    await until(() => expect(f.sends.at(-1)?.text).toContain('Напомню вам'));
+    expect(f.pending()).toMatchObject([
+      {
+        text: 'настроить тебе погоду',
+        dueAt: Date.UTC(2026, 10, 24, 10),
+        timezone: 'Europe/Moscow',
+      },
+    ]);
+    expect(f.sends.at(-1)?.text).toContain('настроить тебе погоду');
+    expect(
+      f.db
+        .prepare(
+          "SELECT 1 FROM personal_visible_messages WHERE chat_id=? AND platform_message_id=? AND purpose='conversation'",
+        )
+        .get('vk:41', String(clarification.conversation_message_id)),
+    ).toBeUndefined();
+    expect(
+      f.db
+        .prepare(
+          "SELECT rowid FROM messages_fts WHERE messages_fts MATCH '13' AND rowid=(SELECT id FROM messages WHERE chat_id=? AND platform_message_id=?)",
+        )
+        .get('vk:41', String(clarification.conversation_message_id)),
+    ).toBeUndefined();
+    expect(f.complete).not.toHaveBeenCalled();
+  } finally {
+    await f.close();
+  }
+});
+
+test('Москва с цитатой после перезапуска назначает одно напоминание и сохраняет разовый пояс', async () => {
+  const f = await remindersFixture();
+  try {
+    const originalRequest = f.send('Напомни мне завтра в 13:00 настроить тебе погоду');
+    await until(() => expect(f.sends.at(-1)?.text).toContain('Можно ответить «Москва»'));
+    const question = f.sends.at(-1)!;
+    await until(() =>
+      expect(f.db.prepare('SELECT message_id FROM personal_reminder_prompts').pluck().get()).toBe(
+        String(question.conversation_message_id),
+      ),
+    );
+    await f.halt();
+    await f.launch();
+    await f.resolve('vk:41');
+    f.repeat(originalRequest);
+    const answer = f.send('Москва', 41, 41, f.origin, question);
+    f.repeat(answer);
+    await until(() => expect(f.sends.at(-1)?.text).toContain('Напомню вам'));
+    f.send('Мои напоминания');
+    await until(() => expect(f.sends.at(-1)?.text).toContain('#1 ·'));
+    expect(f.pending()).toMatchObject([
+      {
+        state: 'pending',
+        dueAt: Date.UTC(2026, 10, 24, 10),
+        timezone: 'Europe/Moscow',
+        text: 'настроить тебе погоду',
+      },
+    ]);
+    expect(f.sends.filter((s) => s.text.includes('Напомню вам'))).toHaveLength(1);
+    expect(f.db.prepare('SELECT 1 FROM personal_reminder_timezones').get()).toBeUndefined();
+    expect(f.complete).not.toHaveBeenCalled();
+  } finally {
+    await f.close();
+  }
+});
+
+test('выбор по вопросу при двух черновиках и повтор события с предложением выбора', async () => {
+  const f = await remindersFixture();
+  try {
+    f.send('/пояс-напоминаний Europe/Moscow');
+    f.send('Напомни мне завтра забрать посылку');
+    await until(() => expect(f.sends.at(-1)?.text).toContain('Для напоминания #1'));
+    const first = f.sends.at(-1)!;
+    f.send('Напомни мне завтра взять билет');
+    await until(() => expect(f.sends.at(-1)?.text).toContain('Для напоминания #2'));
+    const undecided = f.send('В 13:00');
+    await until(() => expect(f.sends.at(-1)?.text).toContain('Какое напоминание'));
+    expect(f.sends.at(-1)?.text).toContain('взять билет');
+    expect(f.pending().map((r) => r.state)).toEqual(['draft', 'draft']);
+    const chosen = f.send('В 13:00', 41, 41, f.origin, first);
+    await until(() => expect(f.sends.at(-1)?.text).toContain('Напомню вам'));
+    f.repeat(undecided);
+    f.repeat(chosen);
+    f.send('Мои напоминания');
+    await until(() => expect(f.sends.at(-1)?.text).toContain('#2 · ожидается уточнение'));
+    expect(f.pending().map((r) => r.state)).toEqual(['pending', 'draft']);
+    expect(f.complete).not.toHaveBeenCalled();
+    f.send('Уточни напоминание #2 13:00');
+    await until(() => expect(f.pending()[1]?.state).toBe('pending'));
+  } finally {
+    await f.close();
+  }
+});
+
+test('разговор при открытом черновике и цитата просроченного вопроса оставляют назначения пустыми', async () => {
+  const f = await remindersFixture();
+  try {
+    f.send('Напомни мне завтра в 13:00 взять билет');
+    await until(() => expect(f.sends.at(-1)?.text).toContain('Для напоминания #1'));
+    const question = f.sends.at(-1)!;
+    f.send('Как дела?');
+    await until(() => expect(f.complete).toHaveBeenCalled());
+    f.send('Мои напоминания');
+    await until(() => expect(f.sends.at(-1)?.text).toContain('#1 · ожидается уточнение'));
+    f.at(f.origin + 15 * minute);
+    f.send('Напомни мне завтра в 13:00 забрать посылку');
+    await until(() => expect(f.sends.at(-1)?.text).toContain('Для напоминания #2'));
+    f.send('Москва', 41, 41, f.origin + 15 * minute, question);
+    f.send('Мои напоминания');
+    await until(() =>
+      expect(f.sends.some((row) => row.text.includes('#2 · ожидается уточнение'))).toBe(true),
+    );
+    expect(f.pending().map((r) => r.state)).toEqual(['draft']);
+  } finally {
+    await f.close();
+  }
+});
+
+test('цитата вопроса с неподтверждённой доставкой не выбирает единственный черновик', async () => {
+  const f = await remindersFixture();
+  try {
+    f.hide('Для напоминания');
+    f.send('Напомни мне завтра в 13:00 взять документы');
+    await until(() => expect(f.sends.at(-1)?.text).toContain('Для напоминания #1'));
+    const question = f.sends.at(-1)!;
+    // Дожидаемся попытки сверки скрытого вопроса. Затем цитату можно подтвердить на входе.
+    await until(() =>
+      expect(
+        f.attempt.mock.calls.some(
+          ([method, args]) =>
+            method === 'messages.getByConversationMessageId' &&
+            String(args.conversation_message_ids) === String(question.conversation_message_id),
+        ),
+      ).toBe(true),
+    );
+    f.reveal();
+    f.send('Москва', 41, 41, f.origin, question);
+    f.send('Мои напоминания');
+    await until(() =>
+      expect(f.sends.some((row) => row.text.includes('#1 · ожидается уточнение'))).toBe(true),
+    );
+    expect(f.pending().map((r) => r.state)).toEqual(['draft']);
+    f.send('Уточни напоминание #1 Europe/Moscow');
+    await until(() => expect(f.pending()[0]?.state).toBe('pending'));
+  } finally {
+    await f.close();
+  }
+});
