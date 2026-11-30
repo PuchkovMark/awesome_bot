@@ -17,6 +17,7 @@ import type { VkInboundApi } from './api';
 import type { ReceivedInput } from '../../core/chat-queue/types';
 import { waitForVkRead } from './rate-limit';
 import { vkRecapChange } from './recap-recovery';
+import { withVkCommandDelivery } from './command-delivery';
 import { createVkLongPoll } from './long-poll';
 import type { VkPollGap, VkPollTransport } from './long-poll';
 import {
@@ -85,6 +86,9 @@ export interface VkInboundOptions {
   readonly onRecapChange?: (chat: ChatId, messageId: string, deleted: boolean) => void;
   readonly onReady?: () => void;
   readonly openCheckpoint?: () => PollCheckpoint;
+  readonly onPollProgress?: () => void;
+  readonly onPendingMembership?: (event: MembershipEvent, identity?: string) => void;
+  readonly onPendingControl?: (message: VkIncoming) => void;
   readonly onDiagnostic?: (
     reason:
       | VkPollGap
@@ -235,6 +239,7 @@ export function createVkInbound(
     let observing = true;
     let drainFailed = false;
     let available = false;
+    let checkpoint: PollCheckpoint | undefined;
     const retryAt = new Map<ChatId, number>();
     function recoverGroup(expected: RecoveryVersion, current: () => boolean) {
       const chatId = expected.chatId;
@@ -259,7 +264,7 @@ export function createVkInbound(
         }
         const recovered = await lifecycle.recover(
           expected,
-          true,
+          checkpoint ? 'checkpoint' : true,
           () => options.verifyDelivery!(chatId, current),
           current,
         );
@@ -303,10 +308,14 @@ export function createVkInbound(
       await handler(event);
     }
 
-    function onUpdates(updates: readonly unknown[]) {
-      const firstPage = !available;
-      available = true;
+    function onUpdates(updates: readonly unknown[], inspecting = false) {
+      const firstPage = !inspecting && !available;
+      if (!inspecting) {
+        available = true;
+        checkpoint?.commands?.beginPage();
+      }
       const pageWork: Promise<unknown>[] = [];
+      const commands = new Map<string, Promise<void>>();
       let complete = true;
       function failed() {
         complete = false;
@@ -327,6 +336,17 @@ export function createVkInbound(
           continue;
         }
         const parsed = parseVkIncoming(update, groupId);
+        if (inspecting && (parsed.kind !== 'membership' || !parsed.affectsConnection)) {
+          if (parsed.kind === 'message' && parsed.message.peerId === parsed.message.authorId)
+            options.onPendingControl?.(parsed.message);
+          if (
+            parsed.kind === 'membership' &&
+            parsed.event &&
+            (parsed.event.subjectId === null || /^vk:[1-9]\d*$/u.test(parsed.event.subjectId))
+          )
+            options.onPendingMembership?.(parsed.event, parsed.signalKey);
+          continue;
+        }
         if (parsed.kind === 'membership') {
           const { chatId, event } = parsed;
           if (!event) counters.invalid++;
@@ -448,19 +468,38 @@ export function createVkInbound(
         const message = parsed.message;
         const chatId = vkChatId(message.peerId);
         const receivedIn = subscription;
-        const command = administration?.command(
-          message,
-          () => !signal.aborted && receivedIn === subscription,
-        );
+        const receipts = message.peerId === message.authorId ? checkpoint?.commands : undefined;
+        const commandId = String(message.cmid);
+        const key = chatId + '/' + commandId;
+        const pendingCommand = commands.get(key);
+        if (pendingCommand || receipts?.handled(chatId, commandId)) continue;
+        const invoke = () =>
+          administration?.command(message, () => !signal.aborted && receivedIn === subscription);
+        const command = receipts
+          ? withVkCommandDelivery(groupId, message.authorId, message.cmid, invoke)
+          : invoke();
         if (command) {
+          const received =
+            receipts &&
+            registerInput?.(
+              chatId,
+              undefined,
+              () => !inputSignal.aborted && receivedIn === subscription,
+            );
           const work = command
+            .then(() => {
+              if (!inputSignal.aborted && receivedIn === subscription)
+                receipts?.finish(chatId, commandId);
+            })
             .catch(() => {
               failed();
             })
             .finally(() => {
+              received?.complete();
               pending.delete(work);
             });
           track(work);
+          commands.set(key, work);
           continue;
         }
         let receivedScope: ReturnType<typeof admission>;
@@ -612,13 +651,23 @@ export function createVkInbound(
     try {
       await transport.run(
         {
-          ...(options.openCheckpoint ? { openCheckpoint: options.openCheckpoint } : {}),
+          ...(options.openCheckpoint
+            ? {
+                openCheckpoint() {
+                  checkpoint = options.openCheckpoint!();
+                  return checkpoint;
+                },
+                inspect: (updates: readonly unknown[]) => onUpdates(updates, true),
+              }
+            : {}),
+          ...(options.onPollProgress ? { onProgress: options.onPollProgress } : {}),
           ...(options.onReady ? { onReady: options.onReady } : {}),
           ...(options.onDiagnostic ? { onResume: options.onDiagnostic } : {}),
           async onGap(reason) {
             gaps[reason]++;
             options.onDiagnostic?.(reason);
-            if (reason === 'transport_error' || reason === 'invalid_response') return;
+            if (!checkpoint && (reason === 'transport_error' || reason === 'invalid_response'))
+              return;
             available = false;
             groupChecks.clear();
             retryAt.clear();

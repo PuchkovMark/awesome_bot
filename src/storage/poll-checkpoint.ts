@@ -1,5 +1,5 @@
 import type { Database } from 'better-sqlite3';
-import type { PollCheckpoint } from '../contracts/index';
+import type { ChatId, PollCheckpoint } from '../contracts/index';
 import { StorageError } from './errors';
 import { requireInput, string } from './validation';
 
@@ -40,6 +40,7 @@ export function openPollCheckpoint(
       return row;
     }
     markConnections(db, platform);
+    if (row) db.prepare('DELETE FROM poll_command_receipts WHERE platform=?').run(platform);
     return db
       .prepare(
         `INSERT INTO poll_checkpoints VALUES (?,?,NULL,0)
@@ -54,10 +55,17 @@ export function openPollCheckpoint(
       throw new StorageError('stale_scope');
     return row;
   }
+  let delivered: [ChatId, string][] = [];
   function save(position: string | null, gap: boolean) {
     state = ownedTransaction((db) => {
       const row = current(db);
       if (gap) markConnections(db, platform);
+      else if (delivered.length) {
+        const remove = db.prepare(
+          'DELETE FROM poll_command_receipts WHERE platform=? AND chat_id=? AND message_id=?',
+        );
+        for (const [chat, id] of delivered) remove.run(platform, chat, id);
+      }
       if (row.position === position) return row;
       db.prepare('UPDATE poll_checkpoints SET position=?,revision=revision+1 WHERE platform=?').run(
         position,
@@ -67,6 +75,34 @@ export function openPollCheckpoint(
     });
   }
   return {
+    commands: {
+      beginPage() {
+        delivered = [];
+      },
+      handled(chatId, id) {
+        const handled = ownedTransaction((db) => {
+          current(db);
+          return !!db
+            .prepare(
+              'SELECT 1 FROM poll_command_receipts WHERE platform=? AND chat_id=? AND message_id=?',
+            )
+            .get(platform, chatId, id);
+        });
+        if (handled) delivered.push([chatId, id]);
+        return handled;
+      },
+      finish(chatId, id) {
+        ownedTransaction((db) => {
+          current(db);
+          db.prepare('INSERT OR IGNORE INTO poll_command_receipts VALUES(?,?,?)').run(
+            platform,
+            chatId,
+            id,
+          );
+        });
+        delivered.push([chatId, id]);
+      },
+    },
     get position() {
       return ownedTransaction(current).position;
     },

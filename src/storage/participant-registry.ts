@@ -141,91 +141,104 @@ export function applyParticipantSnapshot(
 
 export function createParticipantRegistry(connection: Connection, lifecycle: LifecycleBackend) {
   const chats = createChatStore(connection);
-  return {
-    observe(scope: ConnectionScope, event: MembershipEvent, identity?: string, greeting = false) {
-      requireInput(event.chatId === scope.chatId);
-      timestamp(event.timestamp);
-      if (event.subjectId !== null) compositeId(event.subjectId);
-      return lifecycle.transaction(scope, (db) => {
-        const key = identity
-          ? 'message:' + identity
-          : event.eventId
-            ? 'event:' + event.eventId
-            : null;
-        if (
-          key &&
-          db
-            .prepare(`INSERT INTO participant_events VALUES(?,?,?) ON CONFLICT DO NOTHING`)
-            .run(scope.chatId, scope.generation, key).changes === 0
-        )
-          return false;
-        const user = event.subjectId;
-        if (!user || !key || participantErased(db, scope, user)) {
-          invalidateSnapshot(db, scope);
-          return true;
-        }
-        const prior = db
-          .prepare(
-            'SELECT status,status_observed_at AS at FROM chat_participants WHERE chat_id=? AND user_id=?',
-          )
-          .get(scope.chatId, user) as
-          { status: ParticipantRecord['status']; at: number | null } | undefined;
-        const meta = participantSync(db, scope);
-        const at = event.timestamp;
-        const number = Number(identity);
-        const sequence =
-          Number.isSafeInteger(number) && number > 0 && String(number) === identity
-            ? number
-            : undefined;
-        const status = event.change === 'joined' ? 'present' : event.change;
-        if (
-          status === 'invited' ||
-          status === 'unknown' ||
-          (greeting && status === 'present' && event.actorId !== user)
-        ) {
-          if (
-            greeting &&
-            prior?.status !== 'present' &&
-            (meta.lastCompleteStartedAt === null || at >= meta.lastCompleteStartedAt) &&
-            (prior?.at == null || at > prior.at)
-          )
-            rememberGreetingCandidate(db, scope, user, at, Date.now(), sequence);
-          invalidateSnapshot(db, scope);
-          return true;
-        }
-        if (meta.lastCompleteStartedAt !== null && at < meta.lastCompleteStartedAt) return false;
-        if (prior?.at !== null && prior?.at !== undefined && prior.at >= at) {
-          const overlapsSnapshot =
-            meta.lastCompleteStartedAt !== null &&
-            meta.lastCompleteAt !== null &&
-            at >= meta.lastCompleteStartedAt &&
-            at <= meta.lastCompleteAt &&
-            prior.at <= meta.lastCompleteAt;
-          if (prior.status !== status && (at === prior.at || overlapsSnapshot)) {
-            invalidateSnapshot(db, scope);
-            return true;
-          }
-          return false;
-        }
-        chats.create(scope.chatId, { enabled: true, responseMode: 'normal', createdAt: at });
-        if (status === 'present')
-          returnDepartedParticipant(db, scope, user, at, Math.max(at, Date.now()));
-        else startParticipantDeparture(db, scope, user, at);
-        updateStatus(db, scope, user, status, at);
-        if (status === 'present') {
-          if (greeting && prior?.status !== 'present')
-            recordGreetingEntry(
-              db,
-              scope,
-              user,
-              hasPriorDeparture(prior?.status),
-              at,
-              Date.now(),
-              sequence,
-            );
-        } else forgetGreetingEntry(db, scope, user);
+  function applyEvent(
+    db: Database,
+    scope: ConnectionScope,
+    event: MembershipEvent,
+    identity: string | undefined,
+    greeting: boolean,
+  ) {
+    requireInput(event.chatId === scope.chatId);
+    timestamp(event.timestamp);
+    if (event.subjectId !== null) compositeId(event.subjectId);
+    const key = identity ? 'message:' + identity : event.eventId ? 'event:' + event.eventId : null;
+    if (
+      key &&
+      db
+        .prepare(`INSERT INTO participant_events VALUES(?,?,?) ON CONFLICT DO NOTHING`)
+        .run(scope.chatId, scope.generation, key).changes === 0
+    )
+      return false;
+    const user = event.subjectId;
+    if (!user || !key || participantErased(db, scope, user)) {
+      invalidateSnapshot(db, scope);
+      return true;
+    }
+    const prior = db
+      .prepare(
+        'SELECT status,status_observed_at AS at FROM chat_participants WHERE chat_id=? AND user_id=?',
+      )
+      .get(scope.chatId, user) as
+      { status: ParticipantRecord['status']; at: number | null } | undefined;
+    const meta = participantSync(db, scope);
+    const at = event.timestamp;
+    const number = Number(identity);
+    const sequence =
+      Number.isSafeInteger(number) && number > 0 && String(number) === identity
+        ? number
+        : undefined;
+    const status = event.change === 'joined' ? 'present' : event.change;
+    if (
+      status === 'invited' ||
+      status === 'unknown' ||
+      (greeting && status === 'present' && event.actorId !== user)
+    ) {
+      if (
+        greeting &&
+        prior?.status !== 'present' &&
+        (meta.lastCompleteStartedAt === null || at >= meta.lastCompleteStartedAt) &&
+        (prior?.at == null || at > prior.at)
+      )
+        rememberGreetingCandidate(db, scope, user, at, Date.now(), sequence);
+      invalidateSnapshot(db, scope);
+      return true;
+    }
+    if (meta.lastCompleteStartedAt !== null && at < meta.lastCompleteStartedAt) return false;
+    if (prior?.at !== null && prior?.at !== undefined && prior.at >= at) {
+      const overlapsSnapshot =
+        meta.lastCompleteStartedAt !== null &&
+        meta.lastCompleteAt !== null &&
+        at >= meta.lastCompleteStartedAt &&
+        at <= meta.lastCompleteAt &&
+        prior.at <= meta.lastCompleteAt;
+      if (prior.status !== status && (at === prior.at || overlapsSnapshot)) {
         invalidateSnapshot(db, scope);
         return true;
+      }
+      return false;
+    }
+    chats.create(scope.chatId, { enabled: true, responseMode: 'normal', createdAt: at });
+    if (status === 'present')
+      returnDepartedParticipant(db, scope, user, at, Math.max(at, Date.now()));
+    else startParticipantDeparture(db, scope, user, at);
+    updateStatus(db, scope, user, status, at);
+    if (status === 'present') {
+      if (greeting && prior?.status !== 'present')
+        recordGreetingEntry(
+          db,
+          scope,
+          user,
+          hasPriorDeparture(prior?.status),
+          at,
+          Date.now(),
+          sequence,
+        );
+    } else forgetGreetingEntry(db, scope, user);
+    invalidateSnapshot(db, scope);
+    return true;
+  }
+  return {
+    observe(scope: ConnectionScope, event: MembershipEvent, identity?: string, greeting = false) {
+      return lifecycle.transaction(scope, (db) => applyEvent(db, scope, event, identity, greeting));
+    },
+    observePending(
+      event: MembershipEvent,
+      identity: string | undefined,
+      greeting: boolean,
+      owns: () => boolean,
+    ) {
+      lifecycle.observePendingMembership(event, identity, owns, (db, scope) => {
+        applyEvent(db, scope, event, identity, greeting);
       });
     },
     sourcesVisible(scope: ConnectionScope, ids: readonly number[]) {

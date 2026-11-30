@@ -27,9 +27,16 @@ const answers = { '1': 'Шахматы', '3': 'Го' };
 
 function removeRecapRecoverySchema(db: Database.Database) {
   db.exec(`DROP VIEW recap_visible_messages;
+    DROP VIEW personal_visible_messages;
+    CREATE VIEW personal_visible_messages AS SELECT m.* FROM messages m
+      WHERE m.id NOT IN (SELECT message_id FROM personal_hidden_messages)
+      AND m.id NOT IN (SELECT answer_id FROM departed_profile_answers)
+      AND NOT EXISTS (SELECT 1 FROM connection_source_boundaries b WHERE b.chat_id=m.chat_id AND m.id<=b.message_floor);
+    ALTER TABLE connection_observations DROP COLUMN resumed_revision;
     DROP VIEW recap_recovery_candidates;
     DROP TABLE recap_source_exclusions;
     DROP TABLE connection_poll_gaps;
+    DROP TABLE poll_command_receipts;
     DROP TABLE poll_checkpoints;
     DROP TRIGGER recap_source_journal_edit;
     DROP TRIGGER recap_source_hide;

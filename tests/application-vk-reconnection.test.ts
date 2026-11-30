@@ -8,6 +8,189 @@ import {
   until,
 } from './helpers/application-response-fixture';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
+import { pollMessage, vkPollPages } from './helpers/vk-poll-pages';
+
+test('проверяет отзыв на последней странице до ответа, сохраняет соседнюю переписку и прежнюю границу', async () => {
+  const feed = vkPollPages(),
+    app = await fixture({ transport: feed.transport });
+  const other = peer + 1;
+  const state = (chatId: string) =>
+    app.db.prepare('SELECT state FROM chat_connections WHERE chat_id=?').pluck().get(chatId);
+  const accessible = (chatId: string, id: number) =>
+    app.db
+      .prepare(
+        'SELECT count(*) FROM recap_visible_messages v JOIN messages m ON m.id=v.id WHERE v.chat_id=? AND m.platform_message_id=?',
+      )
+      .pluck()
+      .get(chatId, String(id));
+  let held: ReturnType<typeof feed.holdRead> | undefined;
+  try {
+    await app.connectGroup(other);
+    feed.add(
+      pollMessage(peer, 801, 'Детали прежнего обсуждения'),
+      pollMessage(other, 801, 'Отдельная беседа'),
+    );
+    await until(() => expect(accessible(chat, 801)).toBe(1));
+    await until(() => expect(accessible('vk:' + other, 801)).toBe(1));
+    await app.stop();
+    feed.add(
+      pollMessage(peer, 802, mention),
+      pollMessage(peer, 803, 'Запись с последующей правкой'),
+    );
+    feed.add(
+      { ...pollMessage(peer, 801, ''), type: 'message_delete' },
+      { ...pollMessage(peer, 803, ''), type: 'message_edit' },
+    );
+    held = feed.holdRead(2);
+    const restart = app.restart();
+    await held.entered;
+    expect(state(chat)).toBe('uncertain');
+    expect(app.complete).not.toHaveBeenCalled();
+    expect(
+      app.db.prepare("SELECT position FROM poll_checkpoints WHERE platform='vk'").pluck().get(),
+    ).toBe('1');
+    held.release();
+    await restart;
+    await app.published(802);
+    expect(accessible(chat, 801)).toBe(0);
+    expect(accessible(chat, 803)).toBe(0);
+    expect(accessible('vk:' + other, 801)).toBe(1);
+    expect(JSON.stringify(app.complete.mock.calls)).not.toContain('Детали прежнего обсуждения');
+    expect(
+      app.db
+        .prepare('SELECT count(*) FROM messages WHERE chat_id=? AND platform_message_id=?')
+        .pluck()
+        .get(chat, '802'),
+    ).toBe(1);
+    expect(
+      app.db
+        .prepare('SELECT count(*) FROM connection_source_boundaries WHERE chat_id=?')
+        .pluck()
+        .get(chat),
+    ).toBe(0);
+  } finally {
+    held?.release();
+    await app.close();
+  }
+});
+
+test('помнит реальный разрыв для недоступной группы через ещё один непрерывный перезапуск', async () => {
+  const feed = vkPollPages(),
+    app = await fixture({ transport: feed.transport, administrationIntervalMs: 20 });
+  const other = peer + 1,
+    neighbor = 'vk:' + other;
+  const floor = (id: string) =>
+    app.db
+      .prepare('SELECT message_floor FROM connection_source_boundaries WHERE chat_id=?')
+      .pluck()
+      .get(id);
+  const pending = (id: string) =>
+    app.db.prepare('SELECT count(*) FROM connection_poll_gaps WHERE chat_id=?').pluck().get(id);
+  try {
+    await app.connectGroup(other);
+    feed.add(pollMessage(peer, 810, 'Первая беседа'), pollMessage(other, 810, 'Вторая беседа'));
+    await until(() =>
+      expect(app.db.prepare('SELECT position FROM poll_checkpoints').pluck().get()).toBe('1'),
+    );
+    await app.stop();
+    app.setGroupAllowed(other, false);
+    feed.add();
+    feed.forgetBefore(2);
+    await app.restart();
+    await until(() => expect(floor(chat)).toBeGreaterThan(0));
+    expect(pending(neighbor)).toBe(1);
+    const first = floor(chat);
+    await app.stop();
+    app.setGroupAllowed(other, true);
+    feed.add(pollMessage(peer, 812, 'Новая реплика'));
+    await app.restart();
+    await until(() => expect(floor(neighbor)).toBeGreaterThan(0));
+    expect(pending(neighbor)).toBe(0);
+    expect(floor(chat)).toBe(first);
+    expect(
+      app.db
+        .prepare("SELECT count(*) FROM recap_visible_messages WHERE text='Вторая беседа'")
+        .pluck()
+        .get(),
+    ).toBe(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('выход участника на последней странице отзывает его права до открытия беседы', async () => {
+  const feed = vkPollPages(),
+    app = await fixture({ transport: feed.transport });
+  try {
+    await app.storage.authorization.transaction(app.scope, (tx) =>
+      tx.grant({ userId: 'vk:41', basis: 'explicit', grantedAt: 1, grantedBy: 'vk:73' }),
+    );
+    await app.stop();
+    feed.add(pollMessage(peer, 845, 'Обсуждаем концерт'));
+    const leaving = pollMessage(peer, 846, '', 73);
+    feed.add({
+      ...leaving,
+      object: {
+        message: { ...leaving.object.message, action: { type: 'chat_kick_user', member_id: 41 } },
+      },
+    });
+    await app.restart();
+    await until(() =>
+      expect(app.db.prepare('SELECT position FROM poll_checkpoints').pluck().get()).toBe('2'),
+    );
+    expect(
+      app.db
+        .prepare(
+          "SELECT 1 FROM bot_admin_grants WHERE chat_id=? AND user_id='vk:41' AND basis='explicit'",
+        )
+        .get(chat),
+    ).toBeUndefined();
+    expect(
+      app.db
+        .prepare(
+          "SELECT count(*) FROM participant_events WHERE chat_id=? AND generation=? AND event_key='message:846'",
+        )
+        .pluck()
+        .get(chat, app.scope.generation),
+    ).toBe(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('выход сообщества и пауза владельца на последних страницах закрывают обе беседы до обработки вопросов', async () => {
+  const feed = vkPollPages(),
+    app = await fixture({ transport: feed.transport });
+  try {
+    const neighbor = await app.connectGroup(peer + 1);
+    await app.stop();
+    feed.add(pollMessage(peer, 851, mention), pollMessage(peer + 1, 851, mention));
+    const leaving = pollMessage(peer, 852, '', 73);
+    feed.add({
+      ...leaving,
+      object: {
+        message: { ...leaving.object.message, action: { type: 'chat_kick_user', member_id: -314 } },
+      },
+    });
+    feed.add(pollMessage(73, 852, `/выключить-бота ${neighbor.chatId}@${neighbor.generation}`, 73));
+    await app.restart();
+    await until(() =>
+      expect(app.db.prepare('SELECT position FROM poll_checkpoints').pluck().get()).toBe('3'),
+    );
+    expect(
+      app.db.prepare('SELECT pause_reason FROM chat_connections WHERE chat_id=?').pluck().get(chat),
+    ).toBe('membership_signal');
+    expect(
+      app.db.prepare('SELECT enabled FROM chats WHERE chat_id=?').pluck().get(neighbor.chatId),
+    ).toBe(0);
+    expect(app.complete).not.toHaveBeenCalled();
+    expect(app.sends.filter((row) => row.reply_message?.conversation_message_id === 851)).toEqual(
+      [],
+    );
+  } finally {
+    await app.close();
+  }
+});
 
 test('ночь пустых опросов и повтор страницы сохраняют одну запись и один ответ в личке и группе', async () => {
   const app = await fixture({ active: true });

@@ -59,11 +59,12 @@ export function recoveryStatus(
     WHEN m.timestamp<=@expiredThrough THEN 'expired'
     WHEN v.id IS NOT NULL THEN 'available'
     ${exclusion}
+    WHEN r.outcome IN ('mismatch','deleted') THEN r.outcome
     WHEN c.id IS NULL THEN 'hidden'
     ELSE coalesce(r.outcome,'unverified') END AS reason, count(*) AS count
     FROM messages m LEFT JOIN recap_visible_messages v ON v.chat_id=m.chat_id AND v.id=m.id
     LEFT JOIN recap_recovery_candidates c ON c.chat_id=m.chat_id AND c.id=m.id AND c.generation=@generation
-    LEFT JOIN recap_recovery_sources r ON r.message_id=c.id AND r.generation=c.generation
+    LEFT JOIN recap_recovery_sources r ON r.message_id=m.id AND r.generation=@generation
     WHERE m.chat_id=@chatId AND m.timestamp>=@from AND m.timestamp<@to GROUP BY reason`,
     )
     .all(params) as { reason: string; count: number }[];
@@ -229,25 +230,6 @@ export function recapRecoveryStore(storage: object) {
           batch.id,
         );
         return true;
-      });
-    },
-    invalidate(scope: ConnectionScope, platformId: string, deleted: boolean) {
-      return life.transaction(scope, (db) => {
-        const row = db
-          .prepare(
-            `SELECT m.id,m.timestamp FROM recap_recovery_candidates m WHERE m.chat_id=? AND m.generation=? AND m.platform_message_id=?
-          AND EXISTS(SELECT 1 FROM recap_recovery_days d WHERE d.chat_id=m.chat_id AND d.generation=m.generation AND m.timestamp>=d.starts_at AND m.timestamp<d.ends_at)`,
-          )
-          .get(scope.chatId, scope.generation, platformId) as
-          { id: number; timestamp: number } | undefined;
-        if (!row) return;
-        db.prepare(
-          `INSERT INTO recap_recovery_sources VALUES(?,?,?,?,NULL)
-          ON CONFLICT(message_id) DO UPDATE SET edited_text=NULL,outcome=excluded.outcome WHERE outcome<>'deleted'`,
-        ).run(row.id, scope.chatId, scope.generation, deleted ? 'deleted' : 'mismatch');
-        db.prepare(
-          'UPDATE recap_recovery_days SET pass=pass+1,cursor=min(cursor,?),done=0,retry_at=0 WHERE chat_id=? AND generation=? AND starts_at<=? AND ends_at>?',
-        ).run(row.id - 1, scope.chatId, scope.generation, row.timestamp, row.timestamp);
       });
     },
   };

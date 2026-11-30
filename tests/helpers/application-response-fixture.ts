@@ -148,6 +148,16 @@ export async function fixture(
         return options.transport.run(
           {
             ...callbacks,
+            async onUpdates(updates) {
+              rememberPage(updates);
+              return (await callbacks.onUpdates(updates)) !== false;
+            },
+            ...(callbacks.inspect && {
+              async inspect(updates: readonly unknown[]) {
+                rememberPage(updates);
+                return callbacks.inspect!(updates);
+              },
+            }),
             onReady() {
               callbacks.onReady?.();
               ready.resolve();
@@ -179,6 +189,22 @@ export async function fixture(
   const messageKey = (destination: number, cmid: number) => destination + '/' + cmid;
   function remember(message: Message) {
     messages.set(messageKey(message.peer_id, message.conversation_message_id), message);
+  }
+  const withdrawn = new Set<string>();
+  function rememberPage(updates: readonly unknown[]) {
+    for (const update of updates) {
+      const event = update as { group_id?: number; type?: string; object?: { message?: Message } };
+      const row = event.object?.message;
+      if (event.group_id !== group || !row) continue;
+      const key = messageKey(row.peer_id, row.conversation_message_id);
+      if (event.type === 'message_delete') {
+        withdrawn.add(key);
+        messages.delete(key);
+      } else if (!withdrawn.has(key) && (event.type === 'message_edit' || !messages.has(key))) {
+        remember(row);
+        serial = Math.max(serial, row.conversation_message_id);
+      }
+    }
   }
   const names = new Map<number, { first_name: string; last_name: string }>();
   const sends: (Message & { readonly disableMentions: number; readonly sendId: number })[] = [];

@@ -7,6 +7,8 @@ export function vkPollPages() {
   const pages: unknown[][] = [];
   let changed = Promise.withResolvers<void>();
   let afterPage: (() => void) | undefined;
+  let held: { cursor: string; entered: () => void; release: Promise<void> } | undefined;
+  let floor = 0;
   const requests: string[] = [];
   let key = 0;
   const transport: VkPollTransport = {
@@ -24,7 +26,14 @@ export function vkPollPages() {
           const url = new URL(String(input)),
             cursor = url.searchParams.get('ts')!;
           requests.push(cursor);
+          if (held?.cursor === cursor) {
+            const gate = held;
+            held = undefined;
+            gate.entered();
+            await waitForVkRead(gate.release, signal);
+          }
           const i = Number(cursor);
+          if (i < floor) return Response.json({ failed: 1, ts: String(floor) });
           if (!first && !pages[i] && url.searchParams.get('wait') !== '0')
             await waitForVkRead(changed.promise, signal);
           first = false;
@@ -54,6 +63,15 @@ export function vkPollPages() {
   return {
     transport,
     requests,
+    holdRead(cursor: number) {
+      const entered = Promise.withResolvers<void>(),
+        release = Promise.withResolvers<void>();
+      held = { cursor: String(cursor), entered: entered.resolve, release: release.promise };
+      return { entered: entered.promise, release: release.resolve };
+    },
+    forgetBefore(cursor: number) {
+      floor = cursor;
+    },
     add(...updates: unknown[]) {
       pages.push(updates);
       changed.resolve();

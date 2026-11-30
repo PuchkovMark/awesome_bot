@@ -259,6 +259,18 @@ export async function runApplication(
           },
           onRecapChange: (chat, id, deleted) => recapRecovery.change(chat, id, deleted),
           openCheckpoint: () => queue!.pollCheckpoint(String(config.vk.groupId)),
+          onPollProgress: () => readyTimer?.refresh(),
+          onPendingControl: (message) => {
+            if (queue?.isRunning()) chatControl.observeOwnerPause(message);
+          },
+          onPendingMembership(event, identity) {
+            registry.observePending(
+              event,
+              identity,
+              event.subjectId !== null,
+              () => queue?.isRunning() === true,
+            );
+          },
           onDiagnostic(reason) {
             logger.event({ event: 'vk_connection', reason }, 'info');
           },

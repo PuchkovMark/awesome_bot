@@ -62,35 +62,44 @@ test('поздний результат после deadline не вызывае�
     vi.useRealTimers();
   }
 });
-test('новое поколение во время canReply не получает старую отправку', async () => {
-  const storage = await openStorage(':memory:'),
-    scope = scopeFor(storage, 'vk:a');
-  await storage.chats.create(scope, { responseMode: 'normal', enabled: true, createdAt: 0 });
-  const m = await storage.messages.append(scope, queueMessage('vk:a', '1'));
-  let release: (x: boolean) => void = () => {};
-  const publish = vi.fn(async () => ({ kind: 'unknown' as const }));
-  const service = createPublicationService({
-    storage,
-    port: {
-      canReply: () =>
-        new Promise((r) => {
-          release = r;
-        }),
-      publish,
-    },
-  });
-  const pending = service.queueFull(scope, m.id, route, {
-    signal: new AbortController().signal,
-    isCurrent: () => true,
-  });
-  await flushQueue();
-  const life = lifecycleBackend(storage);
-  life.ownerDecision(life.begin(scope.chatId), 'new');
-  release(true);
-  await pending;
-  expect(publish).not.toHaveBeenCalled();
-  await storage.close();
-});
+test.each(['смена поколения', 'потеря наблюдения'] as const)(
+  '%s во время canReply отменяет старую отправку',
+  async (reason) => {
+    const storage = await openStorage(':memory:'),
+      scope = scopeFor(storage, 'vk:a');
+    await storage.chats.create(scope, { responseMode: 'normal', enabled: true, createdAt: 0 });
+    const m = await storage.messages.append(scope, queueMessage('vk:a', '1'));
+    let release: (x: boolean) => void = () => {};
+    const publish = vi.fn(async () => ({ kind: 'unknown' as const }));
+    const service = createPublicationService({
+      storage,
+      port: {
+        canReply: () =>
+          new Promise((r) => {
+            release = r;
+          }),
+        publish,
+      },
+    });
+    const pending = service.queueFull(scope, m.id, route, {
+      signal: new AbortController().signal,
+      isCurrent: () => true,
+    });
+    await flushQueue();
+    const life = lifecycleBackend(storage);
+    if (reason === 'смена поколения') life.ownerDecision(life.begin(scope.chatId), 'new');
+    else
+      life.apply(
+        life.begin(scope.chatId),
+        { confidence: 'uncertain', bot: 'unknown' },
+        'observation_lost',
+      );
+    release(true);
+    await pending;
+    expect(publish).not.toHaveBeenCalled();
+    await storage.close();
+  },
+);
 test('выключение отменяет уже ожидающий порт и освобождает слот до общего срока', async () => {
   vi.useFakeTimers();
   const storage = await openStorage(':memory:'),

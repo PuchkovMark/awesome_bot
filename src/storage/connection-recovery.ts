@@ -5,6 +5,7 @@ import { claimControlMessage } from './chat-control-store';
 import { createChatStore } from './chats';
 import type { Connection } from './connection';
 import { compositeId } from './validation';
+import { StorageError } from './errors';
 
 /** Записываем границу до первого принятого сообщения после пропуска. */
 export function restrictPreviousSources(db: Database, scope: RecoveryVersion) {
@@ -92,6 +93,50 @@ export function recoveryVersion(db: Database, chatId: ChatId) {
 export function createRecoveryReader(connection: Connection) {
   const chats = createChatStore(connection);
   return {
+    observeRecapChange(chatId: ChatId, platformId: string, deleted: boolean, owns: () => boolean) {
+      if (!owns()) return;
+      connection.run((db) =>
+        db
+          .transaction(() => {
+            if (!owns()) throw new StorageError('queue_lost_ownership');
+            const chat = db
+              .prepare(
+                `SELECT c.generation,coalesce(s.enabled,1) AS enabled FROM chat_connections c LEFT JOIN chats s USING(chat_id)
+          WHERE c.chat_id=? AND c.established=1`,
+              )
+              .get(chatId) as { generation: number; enabled: number } | undefined;
+            if (!chat) return;
+            const { generation } = chat;
+            const row = db
+              .prepare(
+                'SELECT id,timestamp,purpose FROM messages WHERE chat_id=? AND platform_message_id=?',
+              )
+              .get(chatId, platformId) as
+              { id: number; timestamp: number; purpose: string } | undefined;
+            if (!row) {
+              if (!chat.enabled) return;
+              // Старая редакция может прийти во втором проходе с более ранней страницы.
+              db.prepare('INSERT OR IGNORE INTO history_deleted_inputs VALUES(?,?,?)').run(
+                chatId,
+                generation,
+                platformId,
+              );
+            } else if (row.purpose === 'conversation') {
+              db.prepare(
+                `INSERT INTO recap_recovery_sources VALUES(?,?,?,?,NULL)
+            ON CONFLICT(message_id) DO UPDATE SET edited_text=NULL,outcome=excluded.outcome WHERE outcome<>'deleted'`,
+              ).run(row.id, chatId, generation, deleted ? 'deleted' : 'mismatch');
+              db.prepare(
+                `UPDATE recap_recovery_days SET pass=pass+1,cursor=min(cursor,?),done=0,retry_at=0
+            WHERE chat_id=? AND generation=? AND starts_at<=? AND ends_at>?
+            AND EXISTS(SELECT 1 FROM recap_recovery_candidates WHERE id=?)`,
+              ).run(row.id - 1, chatId, generation, row.timestamp, row.timestamp, row.id);
+            }
+            if (!owns()) throw new StorageError('queue_lost_ownership');
+          })
+          .immediate(),
+      );
+    },
     rememberInput(scope: { chatId: ChatId; generation: number }, sequence: number) {
       if (!Number.isSafeInteger(sequence) || sequence < 1) return;
       connection.run((db) =>

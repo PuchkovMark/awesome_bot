@@ -6,6 +6,7 @@ import type {
   ConnectionVersion,
   KnownBoolean,
   LifecycleObservation,
+  MembershipEvent,
   PausedConnection,
   RecoveryVersion,
   UserId,
@@ -192,10 +193,76 @@ export function createLifecycleBackend(connection: Connection) {
       throw new StorageError('stale_scope');
     return state;
   }
+  function applyAdminMembership(
+    db: Database,
+    scope: ConnectionScope,
+    userId: UserId,
+    present: boolean,
+    messageId: number,
+    at: number,
+  ) {
+    if (
+      db
+        .prepare(
+          'SELECT 1 FROM participant_events WHERE chat_id=? AND generation=? AND event_key=?',
+        )
+        .get(scope.chatId, scope.generation, 'message:' + messageId)
+    )
+      return false;
+    compositeId(userId);
+    timestamp(at);
+    requireInput(
+      userId.split(':')[0] === scope.chatId.split(':')[0] &&
+        Number.isSafeInteger(messageId) &&
+        messageId > 0,
+    );
+    const previous = db
+      .prepare(
+        `SELECT last_membership_id AS last,opened_at AS opened
+          FROM admin_observations WHERE chat_id=? AND generation=?`,
+      )
+      .get(scope.chatId, scope.generation) as { last: number; opened: number | null } | undefined;
+    if (
+      previous &&
+      (messageId <= previous.last ||
+        (previous.opened !== null && at < Math.ceil(previous.opened / 1000) * 1000))
+    )
+      return false;
+    const member = db
+      .prepare(
+        'SELECT event_id AS id FROM admin_presence WHERE chat_id=? AND generation=? AND user_id=?',
+      )
+      .get(scope.chatId, scope.generation, userId) as { id: number | null } | undefined;
+    if (member?.id != null && member.id >= messageId) return false;
+    if (
+      db
+        .prepare('SELECT 1 FROM bot_admin_grants WHERE chat_id=? AND user_id=?')
+        .get(scope.chatId, userId)
+    ) {
+      setAdminPresence(db, scope, userId, present, messageId);
+      if (!present)
+        db.prepare(
+          "DELETE FROM bot_admin_grants WHERE chat_id=? AND user_id=? AND basis='explicit'",
+        ).run(scope.chatId, userId);
+    }
+    bump(db, scope.chatId);
+    return true;
+  }
   return {
     assertScope,
     sourceRevision(scope: ConnectionScope) {
       return connection.run((db) => assertScope(db, scope).sourceRevision);
+    },
+    wasRecovered(scope: ConnectionScope) {
+      return connection.run(
+        (db) =>
+          assertScope(db, scope).sourceRevision !== null ||
+          !!db
+            .prepare(
+              'SELECT 1 FROM connection_observations WHERE chat_id=? AND generation=? AND resumed_revision IS NOT NULL',
+            )
+            .get(scope.chatId, scope.generation),
+      );
     },
     recovery: createRecoveryReader(connection),
     recoveredAdmission(expected: RecoveryVersion) {
@@ -204,19 +271,20 @@ export function createLifecycleBackend(connection: Connection) {
         if (
           state?.state !== 'active' ||
           state.generation !== expected.generation ||
-          state.sourceRevision !== expected.revision
+          state.revision !== expected.revision + 1
         )
           return;
         const allowed = db
           .prepare(
             `SELECT 1 FROM chat_connections c LEFT JOIN chats s USING(chat_id)
-          LEFT JOIN chat_controls k USING(chat_id,generation) WHERE c.chat_id=? AND coalesce(s.enabled,1)=1 AND coalesce(k.response_revision,0)=?`,
+          JOIN connection_observations o USING(chat_id,generation)
+          LEFT JOIN chat_controls k USING(chat_id,generation) WHERE c.chat_id=? AND coalesce(s.enabled,1)=1 AND coalesce(k.response_revision,0)=? AND o.resumed_revision=?`,
           )
-          .get(expected.chatId, expected.controlRevision);
+          .get(expected.chatId, expected.controlRevision, expected.revision);
         if (allowed) return issue(state, true);
       });
     },
-    resume(expected: RecoveryVersion, freshSources: boolean) {
+    resume(expected: RecoveryVersion, freshSources: boolean | 'checkpoint') {
       return connection.run((db) =>
         db
           .transaction(() => {
@@ -228,12 +296,20 @@ export function createLifecycleBackend(connection: Connection) {
               valid.controlRevision !== expected.controlRevision
             )
               return undefined;
-            if (freshSources) restrictPreviousSources(db, expected);
-            else
+            const gap = db
+              .prepare('DELETE FROM connection_poll_gaps WHERE chat_id=? AND generation=?')
+              .run(expected.chatId, expected.generation).changes;
+            if (freshSources === true || (freshSources === 'checkpoint' && gap))
+              restrictPreviousSources(db, expected);
+            else if (freshSources === false)
               db.prepare(
                 `INSERT INTO connection_source_boundaries VALUES (?,?,?,0,0,0,0)
           ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision`,
               ).run(expected.chatId, expected.generation, expected.revision);
+            db.prepare(
+              `INSERT INTO connection_observations(chat_id,generation,resumed_revision) VALUES(?,?,?)
+              ON CONFLICT(chat_id) DO UPDATE SET resumed_revision=excluded.resumed_revision`,
+            ).run(expected.chatId, expected.generation, expected.revision);
             bump(db, expected.chatId);
             db.prepare(
               "UPDATE chat_connections SET state='active',pause_reason=NULL WHERE chat_id=?",
@@ -483,49 +559,35 @@ export function createLifecycleBackend(connection: Connection) {
       messageId: number,
       at: number,
     ) {
-      compositeId(userId);
-      timestamp(at);
-      requireInput(
-        userId.split(':')[0] === scope.chatId.split(':')[0] &&
-          Number.isSafeInteger(messageId) &&
-          messageId > 0,
+      return this.transaction(scope, (db) =>
+        applyAdminMembership(db, scope, userId, present, messageId, at),
       );
-      return connection.run((db) =>
+    },
+    observePendingMembership(
+      event: MembershipEvent,
+      identity: string | undefined,
+      owns: () => boolean,
+      observe: (db: Database, scope: ConnectionScope) => void,
+    ) {
+      connection.run((db) =>
         db
           .transaction(() => {
-            const state = assertScope(db, scope);
-            const previous = db
-              .prepare(
-                `SELECT last_membership_id AS last,opened_at AS opened
-          FROM admin_observations WHERE chat_id=? AND generation=?`,
-              )
-              .get(scope.chatId, scope.generation) as
-              { last: number; opened: number | null } | undefined;
-            if (
-              previous &&
-              (messageId <= previous.last ||
-                (previous.opened !== null && at < Math.ceil(previous.opened / 1000) * 1000))
-            )
-              return false;
-            const member = db
-              .prepare(
-                'SELECT event_id AS id FROM admin_presence WHERE chat_id=? AND generation=? AND user_id=?',
-              )
-              .get(scope.chatId, scope.generation, userId) as { id: number | null } | undefined;
-            if (member?.id != null && member.id >= messageId) return false;
-            if (
-              db
-                .prepare('SELECT 1 FROM bot_admin_grants WHERE chat_id=? AND user_id=?')
-                .get(scope.chatId, userId)
-            ) {
-              setAdminPresence(db, scope, userId, present, messageId);
-              if (!present)
-                db.prepare(
-                  "DELETE FROM bot_admin_grants WHERE chat_id=? AND user_id=? AND basis='explicit'",
-                ).run(scope.chatId, userId);
+            if (!owns()) throw new StorageError('queue_lost_ownership');
+            if (!recoveryVersion(db, event.chatId)) return;
+            const state = read(db, event.chatId)!;
+            const scope = issue(state, true);
+            if (event.subjectId && identity && event.change !== 'unknown') {
+              applyAdminMembership(
+                db,
+                scope,
+                event.subjectId,
+                event.change === 'joined' || event.change === 'invited',
+                Number(identity),
+                event.timestamp,
+              );
             }
-            bump(db, state.chatId);
-            return true;
+            observe(db, scope);
+            if (!owns()) throw new StorageError('queue_lost_ownership');
           })
           .immediate(),
       );

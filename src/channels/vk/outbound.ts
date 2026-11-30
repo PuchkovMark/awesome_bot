@@ -8,6 +8,7 @@ import { splitVkText } from './outbound-text';
 import { VkRequestCancelled, waitForVkRead, waitForVkRetry } from './rate-limit';
 import type { VkRequestGuard } from './rate-limit';
 import { formatQuestionnaireInvitation } from './questionnaire-invitation';
+import { vkCommandSendId } from './command-delivery';
 
 const rejected = new Set([5, 6, 7, 15, 27, 100, 900, 901, 902, 910, 914, 917, 921, 925, 927, 932]);
 const issuedIdsLimit = 65_536;
@@ -158,7 +159,7 @@ export function createVkOutbound(options: {
     const params = {
       peer_ids: String(peer),
       message: text,
-      random_id: sendId ?? nextRandomId(),
+      random_id: sendId ?? vkCommandSendId(peer) ?? nextRandomId(),
       dont_parse_links: 1,
       disable_mentions: 1,
       ...(input.inlineKeyboard ? { keyboard: input.inlineKeyboard.json } : {}),
@@ -213,7 +214,7 @@ export function createVkOutbound(options: {
         ) {
           delete params.keyboard;
           params.message = input.inlineKeyboard.fallbackText;
-          params.random_id = nextRandomId();
+          params.random_id = vkCommandSendId(peer) ?? nextRandomId();
           continue;
         }
         if (

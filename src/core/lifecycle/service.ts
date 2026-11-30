@@ -81,7 +81,7 @@ export function createLifecycleService(options: {
       if (this.isAdmissionCurrent(scope)) backend.recovery.rememberInput(scope, sequence);
     },
     wasRecovered(scope: ConnectionScope) {
-      return backend.sourceRevision(scope) !== null;
+      return backend.wasRecovered(scope);
     },
     sourceRevision: backend.sourceRevision,
     recoveryCandidates(platform: string) {
@@ -90,7 +90,7 @@ export function createLifecycleService(options: {
     },
     async recover(
       expected: RecoveryVersion,
-      freshSources: boolean,
+      freshSources: boolean | 'checkpoint',
       verifyDelivery: () => Promise<boolean>,
       current: () => boolean,
     ) {

@@ -118,13 +118,13 @@ export function reconcileConnections(staged: Database, newer: Database): Restore
   staged.exec(`UPDATE queue_lease SET token=NULL,expires_at=0,safety_ms=0;
     CREATE TEMP TABLE IF NOT EXISTS restore_inventory AS SELECT count(*) AS total FROM chat_connections`);
   if (newer.prepare("SELECT 1 FROM sqlite_schema WHERE name='recap_recovery_sources'").get()) {
-    const deleted =
-      newer.prepare(`SELECT r.chat_id AS chat,r.generation,m.platform_message_id AS platformId
-      FROM recap_recovery_sources r JOIN messages m ON m.id=r.message_id WHERE r.outcome='deleted'`);
+    const revoked =
+      newer.prepare(`SELECT r.chat_id AS chat,r.generation,m.platform_message_id AS platformId,r.outcome
+      FROM recap_recovery_sources r JOIN messages m ON m.id=r.message_id WHERE r.outcome IN ('deleted','mismatch')`);
     const copy = staged.prepare(`INSERT OR IGNORE INTO recap_recovery_sources
-      SELECT m.id,c.chat_id,c.generation,'deleted',NULL FROM messages m JOIN chat_connections c USING(chat_id)
+      SELECT m.id,c.chat_id,c.generation,@outcome,NULL FROM messages m JOIN chat_connections c USING(chat_id)
       WHERE c.chat_id=@chat AND c.generation=@generation AND m.platform_message_id=@platformId`);
-    for (const row of deleted.iterate()) copy.run(row);
+    for (const row of revoked.iterate()) copy.run(row);
   }
   if (newer.prepare("SELECT 1 FROM sqlite_schema WHERE name='recap_source_exclusions'").get()) {
     const excluded =

@@ -36,6 +36,59 @@ function journalCount(app: Awaited<ReturnType<typeof fixture>>, destination: num
     .get(`vk:${destination}`, String(id));
 }
 
+test('квитанция адресной команды владельца переживает остановку до подтверждения страницы', async () => {
+  const feed = vkPollPages(),
+    app = await fixture({ transport: feed.transport });
+  try {
+    const handled = feed.stopBeforeAcknowledgement();
+    feed.add(
+      pollMessage(73, 801, `/выключить-бота ${app.scope.chatId}@${app.scope.generation}`, 73),
+    );
+    await handled;
+    const confirmations = () =>
+      app.sends.filter((row) => row.peer_id === 73 && row.text.includes('выключен'));
+    expect(confirmations()).toHaveLength(1);
+    expect(app.db.prepare('SELECT count(*) FROM poll_command_receipts').pluck().get()).toBe(1);
+    await app.restart();
+    await until(() =>
+      expect(app.db.prepare('SELECT position FROM poll_checkpoints').pluck().get()).toBe('1'),
+    );
+    expect(confirmations()).toHaveLength(1);
+    expect(app.db.prepare('SELECT count(*) FROM poll_command_receipts').pluck().get()).toBe(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('при утрате квитанции команды VK получает прежний random_id подтверждения', async () => {
+  const feed = vkPollPages();
+  const attempts: number[] = [];
+  const app = await fixture({
+    transport: feed.transport,
+    async beforeVkRequest(method, params) {
+      if (method === 'messages.send' && String(params.message).includes('выключен'))
+        attempts.push(Number(params.random_id));
+    },
+  });
+  try {
+    const handled = feed.stopBeforeAcknowledgement();
+    feed.add(
+      pollMessage(73, 809, `/выключить-бота ${app.scope.chatId}@${app.scope.generation}`, 73),
+    );
+    await handled;
+    // Состояние SQLite в момент после приёма отправки VK и до фиксации локальной квитанции.
+    expect(app.db.prepare('DELETE FROM poll_command_receipts').run().changes).toBe(1);
+    await app.restart();
+    await until(() =>
+      expect(app.db.prepare('SELECT position FROM poll_checkpoints').pluck().get()).toBe('1'),
+    );
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1]).toBe(attempts[0]);
+  } finally {
+    await app.close();
+  }
+});
+
 function holdAuthorCheck(app: Awaited<ReturnType<typeof fixture>>, author: number) {
   return app.holdRequest(
     (method, args) =>

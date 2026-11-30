@@ -21,11 +21,7 @@ export function recapRecoveryWorker(
     store = recapRecoveryStore(storage);
   return {
     change(chatId: ChatId, id: string, deleted: boolean) {
-      try {
-        if (owns()) store.invalidate(life.current(chatId, true), id, deleted);
-      } catch (error) {
-        if (!stale(error)) throw error;
-      }
+      life.recovery.observeRecapChange(chatId, id, deleted, owns);
     },
     async run() {
       while (!signal.aborted) {

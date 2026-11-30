@@ -2,6 +2,7 @@ import type { QuestionnaireInvitationPort } from '../../core/greetings/invitatio
 import type { VkIncoming } from './normalize';
 import type { PublishedPart } from '../../contracts/index';
 import { randomInt } from 'node:crypto';
+import { vkCommandSendId } from './command-delivery';
 import type {
   CapabilityState,
   ChannelAdapter,
@@ -108,7 +109,7 @@ export function createVkChannel(
       chatId: scope.chatId,
       kind: 'service',
       text,
-      sendId: randomInt(1, 0x80000000),
+      sendId: vkCommandSendId(scope.chatId) ?? randomInt(1, 0x80000000),
       confirmPart(part) {
         receipt = part;
       },
@@ -286,7 +287,7 @@ export function createVkChannel(
         return false;
       const result = await api.request(
         'messages.send',
-        { peer_id: peer, attachment, random_id: randomInt(1, 0x80000000) },
+        { peer_id: peer, attachment, random_id: vkCommandSendId(peer) ?? randomInt(1, 0x80000000) },
         guard,
       );
       return typeof result === 'number' && result > 0;

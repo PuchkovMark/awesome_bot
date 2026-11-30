@@ -23,6 +23,11 @@ export interface RecoveryVersion extends ConnectionVersion {
 /** Позиция подтверждённой страницы в потоке событий одной установки. */
 export interface PollCheckpoint {
   readonly position: string | null;
+  readonly commands?: {
+    beginPage(): void;
+    handled(chatId: ChatId, messageId: string): boolean;
+    finish(chatId: ChatId, messageId: string): void;
+  };
   acceptPage(position: string): void;
   recordGap(startPosition?: string): void;
 }

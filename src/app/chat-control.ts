@@ -109,6 +109,27 @@ export function createChatControlHandlers(options: {
         );
       }
     },
+    observeOwnerPause(message: VkIncoming) {
+      if (
+        message.peerId !== message.authorId ||
+        message.authorId <= 0 ||
+        isVkGroupChat(message.peerId) ||
+        vkChatId(message.authorId) !== ownerId ||
+        message.isMentioned ||
+        message.reply ||
+        message.hasForwarded ||
+        signal.aborted
+      )
+        return;
+      const request = parseChatControl(message.text, 'private');
+      if (!request?.target || typeof request.command !== 'object' || request.command.kind !== 'off')
+        return;
+      lifecycle.setPausedEnabled(request.target, ownerId, false, {
+        sourceChatId: ownerId,
+        messageId: message.cmid,
+        timestamp: message.timestamp,
+      });
+    },
     privateCommand(message: VkIncoming, current: () => boolean) {
       if (isVkGroupChat(message.peerId)) return undefined;
       const request = parseChatControl(message.text, 'private');
