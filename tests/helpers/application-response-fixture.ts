@@ -60,6 +60,10 @@ export async function fixture(
     modelClients?: { client?: LlmClient; auxiliaryClient?: LlmClient };
     groupReplyClient?: LlmClient;
     photoFetch?: typeof globalThis.fetch;
+    voice?: {
+      client: import('../../src/speech/openai').SpeechClient;
+      fetch: typeof globalThis.fetch;
+    };
     logger?: SafeLogger;
     upload?: (peer: number, data: Buffer) => Promise<string>;
     loseFileReceipt?: () => boolean;
@@ -222,6 +226,7 @@ export async function fixture(
         .get() as number)
     : 0;
   let tick = 0;
+  let nextVoiceId = 1;
   let sendFault:
     ((text: string) => number | 'unknown' | 'unknownAfterDelivery' | undefined) | undefined;
   let receiptHold:
@@ -297,9 +302,23 @@ export async function fixture(
           }
           return { response: { items } };
         }
+        if (method === 'docs.getMessagesUploadServer' && options.voice)
+          return { response: { upload_url: 'https://voice.vk.ru/upload' } };
+        if (method === 'docs.save' && options.voice)
+          return {
+            response: {
+              type: 'audio_message',
+              audio_message: {
+                owner_id: -group,
+                id: nextVoiceId++,
+                duration: 1,
+                link_ogg: 'https://voice.userapi.com/test.ogg',
+              },
+            },
+          };
         if (method === 'messages.isMessagesFromGroupAllowed')
           return { response: { is_allowed: Number(privateAllowed) } };
-        if (method === 'messages.send' && args.attachment) {
+        if (method === 'messages.send' && args.attachment && args.peer_ids === undefined) {
           filesSent.push({ peer: Number(args.peer_id), attachment: String(args.attachment) });
           if (options.loseFileReceipt?.())
             throw Error('Синтетическая потеря ответа после отправки файла');
@@ -325,12 +344,29 @@ export async function fixture(
         const parent =
           forward &&
           messages.get(messageKey(Number(args.peer_ids), forward.conversation_message_ids[0]!));
+        const voiceReference =
+          typeof args.attachment === 'string'
+            ? /^audio_message(-?\d+)_(\d+)$/.exec(args.attachment)
+            : undefined;
         const row: Message = {
           peer_id: Number(args.peer_ids),
           conversation_message_id: ++serial,
           from_id: -group,
           date: Math.floor(Date.now() / 1000),
           text: String(args.message),
+          ...(voiceReference && {
+            attachments: [
+              {
+                type: 'audio_message',
+                audio_message: {
+                  owner_id: Number(voiceReference[1]),
+                  id: Number(voiceReference[2]),
+                  duration: 1,
+                  link_ogg: 'https://voice.userapi.com/test.ogg',
+                },
+              },
+            ],
+          }),
           ...(parent ? { reply_message: parent } : {}),
         };
         remember(row);
@@ -387,8 +423,10 @@ export async function fixture(
         },
         transport,
         ...(options.photoFetch && { photoFetch: options.photoFetch }),
+        ...(options.voice && { voiceFetch: options.voice.fetch }),
       },
       ...(options.historyEncoder && { historyEncoder: options.historyEncoder }),
+      ...(options.voice && { speech: options.voice.client }),
       ...(options.modelClients ?? { client: { complete }, auxiliaryClient: { complete } }),
       groupReplyClient: options.groupReplyClient ?? { complete: assess },
       onboardingIntervalMs: 5,
@@ -439,7 +477,11 @@ export async function fixture(
       options.resume || options.existingChat ? 'continue' : 'new',
     );
     const scope = lifecycleBackend(storage).current(chat);
-    await until(() => expect(disclosure.gate(scope).version).toBe(version));
+    await until(() =>
+      expect(disclosure.gate(scope).version).toBe(
+        options.voice ? disclosure.latest()?.version : version,
+      ),
+    );
     if (options.active) await storage.chats.update(scope, { responseMode: 'active' });
     sends.length = 0;
     return {
@@ -515,7 +557,11 @@ export async function fixture(
         const id = `vk:${destination}` as const;
         await resolveApplicationChat({ databasePath: files.path, ownerId }, id, 'new');
         const connected = lifecycleBackend(storage).current(id);
-        await until(() => expect(disclosure.gate(connected).version).toBe(version));
+        await until(() =>
+          expect(disclosure.gate(connected).version).toBe(
+            options.voice ? disclosure.latest()?.version : version,
+          ),
+        );
         return connected;
       },
       filesSent,

@@ -42,10 +42,18 @@ test('300000 сообщений с FTS, профилями и заданиями
   const {queueBackend}=await import(process.argv[2]+'/storage/queue-registry.js');
   const storage=await openStorage(process.argv[1]);
   process.stdout.write('ready\\n');setTimeout(async()=>{try {
-   try{queueBackend(storage).acquire('contender',30000,10000);throw Error('unexpected_owner');}
-   catch(error){if(error.code!=='queue_owned')throw error;}
+   const deadline=performance.now()+20000;
+   // SQLite может завершить ожидание блокировки до освобождения транзакции очистки.
+   for(;;){
+    try{queueBackend(storage).acquire('contender',30000,10000);throw Error('unexpected_owner');}
+    catch(error){
+     if(error.code==='queue_owned')break;
+     if(error.code!=='operation_failed'||performance.now()>=deadline)throw error;
+     await new Promise(resolve=>setTimeout(resolve,50));
+    }
+   }
    process.stdout.write('checked\\n');
-  }catch{process.exitCode=1;}finally{await storage.close();}},20);
+  }catch(error){console.error(error.code??error.message);process.exitCode=1;}finally{await storage.close();}},20);
  `,
         f.path,
         resolve('dist'),

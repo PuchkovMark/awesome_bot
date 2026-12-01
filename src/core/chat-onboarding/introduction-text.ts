@@ -6,6 +6,13 @@ export const activeGroupReplyDisclosure =
 export const messagePhotoDisclosure =
   'Если вы спрашиваете о картинке, выбранное фото из этого чата передаётся в OpenCode Go вместе с вопросом.';
 
+export const speechDisclosure =
+  'Пенёк отвечает синтезированным голосом. Для голосового ответа или команды /скажи текст передаётся в OpenAI. Если у адресованной Пеньку записи нет готовой расшифровки VK, для распознавания в OpenAI передаётся запись.';
+
+export function includesSpeechDisclosure(version: DisclosureVersion | undefined): boolean {
+  return version?.detailsText.includes(speechDisclosure) === true;
+}
+
 export function introductionText(
   version: DisclosureVersion,
   timezone: string,
@@ -18,6 +25,7 @@ export function introductionText(
     `Для ответа в ${version.provider} передаются обращение и последние сообщения этой беседы.`,
     activeGroupReplyDisclosure,
     ...(version.provider === 'OpenCode Go' ? [messagePhotoDisclosure] : []),
+    ...(includesSpeechDisclosure(version) ? [speechDisclosure] : []),
     `Подробности раскрытия (версия ${version.version}): ${version.detailsUrl}`,
     `По вопросам о данных обращайтесь к владельцу бота: ${version.ownerContact}. Владелец может вручную удалить данные беседы.`,
     ...(version.profileNotice ? [version.profileNotice] : []),

@@ -17,6 +17,7 @@ export async function commandAccess(
     command.minimumRole === 'member' &&
     [
       'commands.read',
+      'speech.say',
       'chat.pause',
       'chat.passport.read',
       'chat.persona.read',

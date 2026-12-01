@@ -77,6 +77,9 @@ import { createHistoryHandlers } from './history-retention';
 import { chatLimits, type ChatLimits } from '../core/chat-limits/config';
 import { createTokenBudgetMembership } from '../core/chat-limits/token-budget-membership';
 import { createUsageCommand, isUsageCommand } from './token-budget';
+import { createVoiceWork } from '../core/chat-queue/voice';
+import { createOpenAiSpeech, type SpeechClient } from '../speech/openai';
+import { recognizesSay, sayAction } from '../core/message-router/voice-intent';
 import { createPausedChatCommands } from './paused-chats';
 import { participantRegistryStore } from '../storage/participant-registry';
 import { createParticipantSync } from './participant-sync';
@@ -86,6 +89,7 @@ import { parseReminderCommand } from '../core/reminders/commands';
 interface ApplicationDependencies {
   readonly vk?: Parameters<typeof createVkChannel>[1];
   readonly client?: LlmClient;
+  readonly speech?: SpeechClient;
   readonly auxiliaryClient?: LlmClient;
   readonly historyEncoder?: HistoryEncoder;
   readonly groupReplyClient?: LlmClient;
@@ -192,6 +196,9 @@ export async function runApplication(
       const controls = chatControlStore(storage);
       let ready = false;
       const adminStore = adminRecoveryStore(storage);
+      const speech =
+        dependencies.speech ??
+        (config.speech ? createOpenAiSpeech(config.speech.apiKey) : undefined);
       const channel: ReturnType<typeof createVkChannel> = createVkChannel(
         {
           ...config.vk,
@@ -219,9 +226,9 @@ export async function runApplication(
             }
           },
           capturePrivateDisclosure: (scope) =>
-            onboarding.configuredForProfiles() ? onboarding.capture(scope) : undefined,
+            onboarding.configuredForPrivate() ? onboarding.capture(scope) : undefined,
           notifyPrivate: async (scope, current, message) => {
-            if (!onboarding.configuredForProfiles()) return true;
+            if (!onboarding.configuredForPrivate()) return true;
             if (onboarding.privatePending(scope)) {
               const command = (message.literalText ?? message.text).trim();
               const commandAllowed = !message.hasForwarded && !message.attachments.length;
@@ -257,7 +264,8 @@ export async function runApplication(
           },
           verifyFirstPrivate(message) {
             return (
-              onboarding.configuredForProfiles() ||
+              onboarding.configuredForPrivate() ||
+              message.attachments.some(({ voiceTranscript }) => voiceTranscript !== undefined) ||
               !!parseReminderCommand(message.text, false) ||
               (!message.attachments.length && !!message.text.trim())
             );
@@ -389,10 +397,11 @@ export async function runApplication(
           ? {}
           : { intervalMs: dependencies.onboardingIntervalMs }),
       });
+      if (speech) onboarding.configureSpeech();
       function checkDisclosure(work: { scope: ConnectionScope; disclosureVersion?: number }) {
         if (
           !group(work.scope.chatId) &&
-          !onboarding.configuredForProfiles() &&
+          !onboarding.configuredForPrivate() &&
           work.disclosureVersion === undefined
         )
           return undefined;
@@ -567,6 +576,12 @@ export async function runApplication(
       });
       const questionnaireAttempts = questionnaireProgressStore(storage);
       queue = createAgentLoopQueue({
+        prepareVoice: createVoiceWork({
+          storage,
+          ...(speech && { speech }),
+          port: channel.voiceMessage,
+          disclosed: onboarding.speechDisclosed,
+        }),
         llmAdmission,
         llmRecovery: config.llmRecovery,
         recapAnswer: summaries.answer,
@@ -783,6 +798,7 @@ export async function runApplication(
         commandInput: (message) => commandInput(message, config.vk.groupId),
         recognizeCommand: (message, replyToOther, scope) => {
           if (isPrivateStart(message)) return helpAction;
+          if (recognizesSay(message)) return sayAction;
           const adminCommand = botAdministrators.recognizeGroup(message);
           // Личная команда может содержать закрытую причину отзыва.
           if (adminCommand?.minimumRole === 'owner') return adminCommand;

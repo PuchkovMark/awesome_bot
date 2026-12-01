@@ -115,10 +115,18 @@ export function readPersonalExport(
       : [],
     messages: db
       .prepare(
-        `SELECT platform_message_id,text,timestamp,author_name FROM personal_visible_messages
-      WHERE chat_id=? AND user_id=? AND role='user' AND id>? AND timestamp>? ORDER BY timestamp,id`,
+        `SELECT m.platform_message_id,m.text,m.timestamp,m.author_name,
+        coalesce(v.recognition,v.transcript_text) AS voice_transcript
+      FROM personal_visible_messages m LEFT JOIN message_voice_recordings v
+        ON v.message_id=m.id AND v.chat_id=m.chat_id AND v.generation=?
+      WHERE m.chat_id=? AND m.user_id=? AND m.role='user' AND m.id>? AND m.timestamp>?
+      ORDER BY m.timestamp,m.id`,
       )
-      .all(chat, user, bounds.clearedThrough, bounds.expiredThrough),
+      .all(generation, chat, user, bounds.clearedThrough, bounds.expiredThrough)
+      .map((entry) => {
+        const { voice_transcript, ...message } = entry as { voice_transcript: string | null };
+        return voice_transcript === null ? message : { ...message, voice_transcript };
+      }),
     notices: db
       .prepare(
         "SELECT version,delivered_at FROM disclosure_publications WHERE chat_id=? AND generation=? AND state='delivered' AND kind<>'owner' ORDER BY id",

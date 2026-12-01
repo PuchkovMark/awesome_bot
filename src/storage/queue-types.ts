@@ -82,6 +82,7 @@ export interface QueueWork {
 export type QueueMessage = MessageInput;
 
 export interface DirectRoute {
+  readonly voiceCommand?: 'say' | 'unavailable_reply';
   readonly kind: 'direct_message' | 'mention' | 'reply' | 'name';
   readonly mode: 'normal' | 'active';
   readonly isGroupChat: boolean;

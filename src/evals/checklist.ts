@@ -1,5 +1,5 @@
 import type { Scenario } from './types';
-import { vkPhotoScenarios } from './scenarios';
+import { vkPhotoScenarios, vkVoiceScenarios } from './scenarios';
 
 export function formatVkChecklist(scenarios: readonly Scenario[]): string {
   const lines = [
@@ -37,6 +37,18 @@ export function formatVkChecklist(scenarios: readonly Scenario[]): string {
     '',
   );
   for (const scenario of vkPhotoScenarios) {
+    lines.push(`### ${scenario.title} — ${scenario.id}`, '');
+    scenario.steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
+    lines.push('', scenario.expected, '');
+  }
+  lines.push(
+    '## Голосовые сообщения Пенька в VK — задача 111',
+    '',
+    'Проверьте доставку уведомления об OpenAI в обоих каналах. Используйте только синтетические записи.',
+    'Запишите состояние расшифровки в событии VK, модель, формат доставки и услышанный текст. Для проверки имени сверяйте платные вызовы распознавания.',
+    '',
+  );
+  for (const scenario of vkVoiceScenarios) {
     lines.push(`### ${scenario.title} — ${scenario.id}`, '');
     scenario.steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
     lines.push('', scenario.expected, '');

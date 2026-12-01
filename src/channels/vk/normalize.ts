@@ -156,7 +156,8 @@ function vkVoiceTranscript(audio: Record<string, unknown> | undefined): VoiceTra
   if (typeof audio?.transcript_error === 'number' && audio.transcript_error !== 0)
     return { state: 'absent' };
   if (state !== undefined && state !== 'done') {
-    return ['pending', 'processing', 'in_progress', 'requested', 'waiting'].includes(String(state))
+    return typeof state === 'string' &&
+      ['pending', 'processing', 'in_progress', 'requested', 'waiting'].includes(state)
       ? { state: 'pending' }
       : { state: 'absent' };
   }

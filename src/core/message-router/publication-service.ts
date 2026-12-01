@@ -28,6 +28,7 @@ import {
 } from '../../storage/chat-request-metrics-store';
 import { noticeInterval } from './notice-config';
 import { publicationDecision, publicationRow, noticeTemplate } from './publication';
+import { voiceSourceUnavailable } from '../chat-queue/voice';
 import { disclosesAuthorLabel } from './author-label-disclosure';
 export interface PublicationGuard {
   readonly signal: AbortSignal;
@@ -40,6 +41,7 @@ export interface PublicationRequest extends PublicationGuard {
   readonly text: string;
   readonly replyToMessageId?: string;
   readonly beforeSend?: () => boolean;
+  readonly voice?: import('../../contracts/voice-message').VoicePublication;
   readonly recapPart?: (
     ordinal: number,
     text: string,
@@ -131,6 +133,7 @@ export function createPublicationService(options: {
       readonly toolSourceIds?: readonly number[];
       readonly toolResultsCurrent?: QueueCompletion['toolResultsCurrent'];
       readonly photoAccess?: QueueCompletion['photoAccess'];
+      readonly voiceAccess?: QueueCompletion['voiceAccess'];
     } = {},
   ): Promise<string> {
     const {
@@ -143,6 +146,7 @@ export function createPublicationService(options: {
       toolResultsCurrent,
       recapSources,
       photoAccess,
+      voiceAccess,
     } = details;
     const jobId = work.jobId;
     if (!withoutJob && (jobId === undefined || active.has(jobId))) return 'silence';
@@ -202,6 +206,23 @@ export function createPublicationService(options: {
       return false;
     };
     const suppressed = (reason: TracePublication['reason']) => {
+      if (
+        reason === 'guard' &&
+        voiceAccess?.status() === 'source_unavailable' &&
+        !started &&
+        !measurementStarted
+      ) {
+        if (
+          save({
+            rowId,
+            tableVersion: 1,
+            reaction: 'silence',
+            status: 'pending_checks',
+            reason: 'none',
+          })
+        )
+          return 'voice_source_unavailable';
+      }
       if (reason === 'guard' && photoAccess && !measurementStarted && !started) {
         const photoStatus = photoAccess.status();
         if (photoStatus === 'photo_unavailable' || photoStatus === 'photo_not_disclosed') {
@@ -249,6 +270,7 @@ export function createPublicationService(options: {
         try {
           return (
             (!photoAccess || photoAccess.status() === 'current') &&
+            (!voiceAccess || voiceAccess.status() === 'current') &&
             (participantCards?.current() ?? true) &&
             (toolResultsCurrent?.() ?? true) &&
             (recapSources?.current() ?? true) &&
@@ -318,7 +340,7 @@ export function createPublicationService(options: {
       // Проверка после await защищает и от второго экземпляра сервиса в одном процессе.
       if (!withoutJob && traces.get(scope, jobId)?.payload.publication.status !== 'pending_checks')
         return 'silence';
-      if ((decision.kind === 'notice' || details.durableRecap) && reply !== true)
+      if ((decision.kind === 'notice' || details.durableRecap || voiceAccess) && reply !== true)
         return suppressed('no_reply');
       if (decision.kind === 'notice' && (!budget || !isRateLimitedNotice(decision.template))) {
         permit =
@@ -396,6 +418,9 @@ export function createPublicationService(options: {
           lifecycle.transaction(scope, measureStart);
         return true;
       };
+      const voice = decision.kind === 'answer' ? voiceAccess : undefined;
+      if (voice && (await voice.verify(work.signal, isCurrent)) !== 'current')
+        return suppressed('guard');
       const text =
         decision.kind === 'notice'
           ? noticeTemplate(traceFailed ? 'generic' : (decision.template ?? 'generic'))
@@ -439,7 +464,15 @@ export function createPublicationService(options: {
                 throw new Error('Publication: missing initiative admission');
               budget.confirmInitiative(meter, receipt, part.text, part.replyToMessageId, isCurrent);
             } else {
-              notices.recordAnswer(scope, receipt, part.text, part.replyToMessageId, isCurrent);
+              notices.recordAnswer(
+                scope,
+                receipt,
+                part.text,
+                part.replyToMessageId,
+                isCurrent,
+                voice ? 1 : undefined,
+              );
+              voice?.confirm(messageId);
             }
             if (!permit) {
               const ids =
@@ -503,6 +536,7 @@ export function createPublicationService(options: {
             text,
             ...replyFields,
             ...guard,
+            ...(voice && { voice: voice.publication }),
             ...(meter ||
             measuredJob !== undefined ||
             addressPreference ||
@@ -645,8 +679,11 @@ export function createPublicationService(options: {
             ? { addressPreference: completion.addressPreference }
             : {}),
           ...(completion.photoAccess && { photoAccess: completion.photoAccess }),
+          ...(completion.voiceAccess && { voiceAccess: completion.voiceAccess }),
         },
       );
+      if (result === 'voice_source_unavailable')
+        await publish(work, { kind: 'complete', text: voiceSourceUnavailable });
       if (result === 'photo_unavailable' || result === 'photo_not_disclosed')
         await publish(work, { kind: result });
     },

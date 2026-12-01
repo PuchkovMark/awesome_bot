@@ -335,7 +335,9 @@ export function createQueueBackend(
                   ['direct_message', 'mention', 'reply', 'name'].includes(routed.route.kind) &&
                     ['normal', 'active'].includes(routed.route.mode) &&
                     typeof routed.route.isGroupChat === 'boolean' &&
-                    routed.reason === routed.route.kind,
+                    routed.reason === routed.route.kind &&
+                    (routed.route.voiceCommand === undefined ||
+                      ['say', 'unavailable_reply'].includes(routed.route.voiceCommand)),
                 );
               }
               if (routed.initiative !== undefined)
@@ -517,13 +519,14 @@ export function createQueueBackend(
             }
             const revision = readChatControl(db, scope.chatId).responseRevision;
             db.prepare(
-              'UPDATE queue_jobs SET route_kind=?,route_mode=?,route_group=?,disclosure_version=?,control_revision=? WHERE id=?',
+              'UPDATE queue_jobs SET route_kind=?,route_mode=?,route_group=?,disclosure_version=?,control_revision=?,voice_command=? WHERE id=?',
             ).run(
               route.kind,
               route.mode,
               route.isGroupChat ? 1 : 0,
               gate?.version ?? null,
               revision,
+              route.voiceCommand === 'unavailable_reply' ? 2 : route.voiceCommand ? 1 : 0,
               admission.jobId,
             );
           }
@@ -642,6 +645,18 @@ export function createQueueBackend(
               AND id IN (SELECT job_id FROM recap_requests);
               UPDATE response_traces SET finished_at=NULL,outcome=NULL WHERE job_id IN
               (SELECT job_id FROM recap_requests JOIN queue_jobs ON id=job_id WHERE state='queued')`);
+            db.prepare(
+              `UPDATE queue_jobs SET state='queued',outcome=NULL,owner=NULL,
+              expires_at=CASE WHEN expires_at<=@now THEN @now+30000 ELSE expires_at END
+              WHERE id IN (SELECT job_id FROM speech_jobs WHERE confirmed=0)
+              AND (state='running' OR (state='terminal' AND outcome IN ('completed','interrupted')))
+              AND (expires_at>@now OR id IN (SELECT job_id FROM speech_jobs WHERE attempted_at IS NOT NULL))
+              AND (@prefix IS NULL OR substr(chat_id,1,length(@prefix))=@prefix)
+              AND NOT (state='terminal' AND outcome='completed' AND id IN
+                (SELECT job_id FROM speech_jobs WHERE attachment IS NULL))`,
+            ).run({ prefix, now });
+            db.exec(`UPDATE response_traces SET finished_at=NULL,outcome=NULL WHERE job_id IN
+              (SELECT job_id FROM speech_jobs JOIN queue_jobs ON id=job_id WHERE state='queued')`);
             const running = db
               .prepare(
                 `SELECT id,chat_id AS chatId,generation,message_id AS messageId,received_at AS receivedAt,
@@ -685,7 +700,9 @@ export function createQueueBackend(
             }
             const open = db
               .prepare(
-                'SELECT job_id,payload FROM response_traces WHERE finished_at IS NULL AND job_id NOT IN (SELECT job_id FROM recap_requests)',
+                `SELECT job_id,payload FROM response_traces WHERE finished_at IS NULL
+                 AND job_id NOT IN (SELECT job_id FROM recap_requests)
+                 AND job_id NOT IN (SELECT job_id FROM speech_jobs JOIN queue_jobs ON id=job_id WHERE state='queued')`,
               )
               .all() as { job_id: number; payload: string }[];
             for (const row of open) {
@@ -946,7 +963,7 @@ export function createQueueBackend(
           .prepare(
             `SELECT j.id,j.chat_id AS chatId,j.generation,j.message_id AS messageId,j.received_at AS receivedAt,j.route_kind AS routeKind,j.route_mode AS routeMode,j.route_group AS routeGroup,j.disclosure_version AS disclosureVersion,j.control_revision AS controlRevision,
           j.initiative_cause AS initiativeCause,j.initiative_evidence AS evidenceId,j.expires_at AS expiresAt,
-          j.group_reply_assessment AS assessment
+          j.group_reply_assessment AS assessment,j.voice_command AS voiceCommand
           FROM queue_jobs j JOIN chat_connections c ON c.chat_id=j.chat_id AND c.generation=j.generation
           LEFT JOIN chats s ON s.chat_id=j.chat_id LEFT JOIN queue_turns t ON t.chat_id=j.chat_id
           LEFT JOIN recap_requests rr ON rr.job_id=j.id
@@ -961,6 +978,7 @@ export function createQueueBackend(
               routeKind: DirectRoute['kind'] | null;
               routeMode: RouteMetadata['mode'] | null;
               routeGroup: number | null;
+              voiceCommand: number;
               disclosureVersion: number | null;
               controlRevision: number;
               id: number;
@@ -997,6 +1015,14 @@ export function createQueueBackend(
                     kind: row.routeKind,
                     mode: row.routeMode,
                     isGroupChat: row.routeGroup === 1,
+                    ...(row.voiceCommand
+                      ? {
+                          voiceCommand:
+                            row.voiceCommand === 2
+                              ? ('unavailable_reply' as const)
+                              : ('say' as const),
+                        }
+                      : {}),
                   })
                 : null,
           controlRevision: row.controlRevision,
@@ -1240,7 +1266,24 @@ export function createQueueBackend(
                 WHERE j.chat_id=? AND j.generation=? AND j.message_id=? AND 'job:'||j.id=? AND r.publishing=1`,
                 )
                 .get(scope.chatId, scope.generation, messageId, key);
-            return continuation ? { allowed: true } : { allowed: false, reason: 'guard' };
+            if (continuation) return { allowed: true };
+            const speech =
+              !notice &&
+              !flood &&
+              route.kind !== 'initiative' &&
+              db
+                .prepare(
+                  `SELECT 1 FROM speech_jobs v JOIN queue_jobs j ON j.id=v.job_id
+                WHERE j.chat_id=? AND j.generation=? AND j.message_id=? AND 'job:'||j.id=?
+                AND v.confirmed=0 AND v.attachment IS NOT NULL`,
+                )
+                .get(scope.chatId, scope.generation, messageId, key);
+            if (!speech) return { allowed: false, reason: 'guard' };
+            db.prepare(
+              `UPDATE response_rate_publications SET outcome='open'
+              WHERE chat_id=? AND generation=? AND publication_key=? AND outcome='unknown'`,
+            ).run(scope.chatId, scope.generation, key);
+            return { allowed: true };
           }
           if (
             flood &&

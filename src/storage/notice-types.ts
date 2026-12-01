@@ -75,6 +75,7 @@ export interface NoticeBackend {
     text: string,
     replyToMessageId?: string,
     isCurrent?: () => boolean,
+    attachmentCount?: number,
   ): void;
   retarget(permit: NoticePermit): void;
   discard(permit: NoticePermit): void;

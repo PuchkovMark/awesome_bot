@@ -3,6 +3,7 @@ import type { UserId } from '../contracts/index';
 export const configParameters = [
   'VK_TOKEN',
   'OPENCODE_API_KEY',
+  'OPENAI_API_KEY',
   'LLM_MODEL',
   'LLM_AUX_MODEL',
   'LLM_CONCURRENT_CALLS',

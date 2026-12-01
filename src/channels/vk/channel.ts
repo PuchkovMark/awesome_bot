@@ -26,6 +26,7 @@ import type { VkInlineKeyboard } from './outbound';
 import { createVkIntroduction } from './introduction';
 import { createVkAdministrationEvidence } from './administration-evidence';
 import { createVkAdministrationDelivery } from './administration-delivery';
+import { vkVoiceMessage } from './voice-message';
 import { vkMessagePhoto } from './message-photo';
 import { vkMessageLength } from './outbound-text';
 import type { waitForVkRetry } from './rate-limit';
@@ -40,6 +41,7 @@ interface VkChannelDependencies {
   readonly transport?: VkPollTransport;
   readonly wait?: typeof waitForVkRetry;
   readonly photoFetch?: typeof globalThis.fetch;
+  readonly voiceFetch?: typeof globalThis.fetch;
 }
 
 type ControlGuard = PublicationGuard & { readonly receivedId?: (messageId: string) => void };
@@ -148,6 +150,7 @@ export function createVkChannel(
   const adapter = {
     platform: 'vk',
     messagePhoto: vkMessagePhoto(api, dependencies.photoFetch),
+    voiceMessage: vkVoiceMessage(api, options.groupId, dependencies.voiceFetch),
     mentionedPeople(text) {
       return [
         ...new Set(

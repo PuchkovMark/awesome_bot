@@ -37,6 +37,7 @@ export interface ContextWork {
   readonly isCurrent: () => boolean;
   readonly initiativeEvidenceId?: number;
   readonly disclosureVersion?: number;
+  readonly voiceTranscript?: string;
 }
 export interface ContextBuilderOptions {
   readonly messages: ContextMessageReader;
@@ -97,9 +98,11 @@ export function createContextBuilder(options: ContextBuilderOptions) {
     const { scope, route } = work;
     if (!route) return { kind: 'unavailable' };
 
-    const currentMessage = await options.messages.get(scope, work.messageId);
+    const journaled = await options.messages.get(scope, work.messageId);
     if (!isWorkCurrent()) return { kind: 'cancelled' };
-    if (!currentMessage || currentMessage.role !== 'user') return { kind: 'unavailable' };
+    if (!journaled || journaled.role !== 'user') return { kind: 'unavailable' };
+    const currentMessage =
+      work.voiceTranscript === undefined ? journaled : { ...journaled, text: work.voiceTranscript };
     const currentJournalId = currentMessage.id;
     const currentUser = currentMessage.userId;
     const { isGroupChat } = route;

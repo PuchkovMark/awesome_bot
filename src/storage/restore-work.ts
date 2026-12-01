@@ -111,6 +111,8 @@ export function reconcileRestoredWork(staged: Database, newer: Database, now: nu
     staged.exec('DELETE FROM recap_requests');
   if (staged.prepare("SELECT 1 FROM sqlite_schema WHERE name='semantic_history_state'").get())
     staged.exec('DELETE FROM semantic_history_state');
+  if (staged.prepare("SELECT 1 FROM sqlite_schema WHERE name='speech_jobs'").get())
+    staged.exec('DELETE FROM speech_jobs WHERE confirmed=0');
   reconcileReminders(staged, newer);
   reconcileInvitationAuthors(staged, newer);
   reconcileGroupReplyAssessments(staged, newer);

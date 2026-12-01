@@ -5,6 +5,7 @@ export type BotRole = 'member' | 'admin' | 'owner';
 export type GrantBasis = 'creator' | 'inviter' | 'explicit';
 export type AuthorizationAction =
   | 'commands.read'
+  | 'speech.say'
   | 'chat.configure'
   | 'chat.enable'
   | 'chat.history.clear'

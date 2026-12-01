@@ -17,6 +17,7 @@ test('Node.js загружает собранные ESM-модули без за
     'contracts',
   ].map((layer) => pathToFileURL(resolve('dist', layer, 'index.js')).href);
   modules.push(pathToFileURL(resolve('dist/storage/catalog-admin.js')).href);
+  modules.push(pathToFileURL(resolve('dist/speech/openai.js')).href);
   modules.push(pathToFileURL(resolve('dist/evals/runner.js')).href);
   modules.push(pathToFileURL(resolve('dist/evals/cli.js')).href);
   modules.push(pathToFileURL(resolve('dist/app/cli.js')).href);
@@ -68,6 +69,7 @@ test('Node.js загружает собранные ESM-модули без за
     'evals',
     'llm',
     'logger',
+    'speech',
     'storage',
     'tools',
     'web',

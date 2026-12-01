@@ -8,6 +8,7 @@ import {
 } from './name-address';
 import { validIncoming } from './validation';
 import { autonomousCause } from './autonomous-rules';
+import { voiceAddressesName } from './voice-intent';
 
 function unavailablePhotoReply(message: IncomingMessage): boolean {
   return (
@@ -76,6 +77,26 @@ export function routeMessage(input: RoutingInput): RoutingDecision {
     return silent('invalid_input');
   if (service) {
     const action = service.command.action;
+    if (action === 'speech.say') {
+      if (
+        !service.allowed ||
+        !settings.enabled ||
+        settings.responseMode === 'silent' ||
+        message.isBot !== false
+      )
+        return silent('forbidden');
+      const kind = message.isGroupChat ? 'name' : 'direct_message';
+      return {
+        kind: 'ordinary',
+        reason: kind,
+        route: {
+          kind,
+          mode: message.isGroupChat ? settings.responseMode : 'normal',
+          isGroupChat: message.isGroupChat,
+          voiceCommand: message.replyAddress === 'unknown' ? 'unavailable_reply' : 'say',
+        },
+      };
+    }
     const privatePreference = [
       'reminder.manage',
       'profile.self.address',
@@ -118,6 +139,32 @@ export function routeMessage(input: RoutingInput): RoutingDecision {
   if (message.isBot === 'unknown') return silent('sender_unknown');
   if (message.isBot) return silent('sender_bot');
   if (settings.responseMode === 'silent') return silent('silent');
+  const recording = message.attachments?.find(
+    ({ voiceTranscript }) => voiceTranscript !== undefined,
+  );
+  if (recording && message.isGroupChat) {
+    if (message.hasOtherAddress) return silent('reply_other');
+    const platform = platformGroupRoute(message);
+    if (
+      platform === 'reply_unknown' ||
+      platform === 'reply_other' ||
+      message.replyAddress === 'other'
+    )
+      return silent(platform === 'reply_unknown' ? platform : 'reply_other');
+    const transcript = recording.voiceTranscript;
+    const named =
+      !message.hasForwarded &&
+      (directlyAddressesName(message.text) ||
+        (transcript?.state === 'ready' && voiceAddressesName(transcript.text)));
+    const kind = platform ?? (named ? 'name' : null);
+    return kind
+      ? {
+          kind: 'ordinary',
+          reason: kind,
+          route: { kind, mode: settings.responseMode, isGroupChat: true },
+        }
+      : silent('not_addressed');
+  }
   const gate = message.isGroupChat ? input.replyGate : undefined;
   const photoName =
     gate &&

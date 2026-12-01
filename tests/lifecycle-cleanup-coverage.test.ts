@@ -2,6 +2,9 @@ import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { migrate } from '../src/storage/migrate';
 const tables = [
+  'message_voice_recordings',
+  'speech_jobs',
+  'speech_usage',
   'message_photos',
   'semantic_history_items',
   'semantic_history_state',
@@ -130,6 +133,16 @@ const tables = [
   'sqlite_sequence',
 ];
 const others = [
+  'message_voice_connection',
+  'message_voice_personal_erasure',
+  'message_voice_confirm_erasure',
+  'message_voice_platform_delete',
+  'message_voice_platform_update',
+  'speech_pending_sources',
+  'speech_job_source_removed',
+  'speech_job_source_hidden',
+  'speech_job_platform_delete',
+  'speech_job_platform_update',
   'message_photos_connection',
   'message_photos_personal_erasure',
   'message_photos_confirm_erasure',

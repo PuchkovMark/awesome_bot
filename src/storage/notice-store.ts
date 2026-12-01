@@ -124,7 +124,7 @@ export function createNoticeBackend(
         data.confirmed = receipt.messageId;
       });
     },
-    recordAnswer(scope, receipt, text, replyToMessageId, isCurrent) {
+    recordAnswer(scope, receipt, text, replyToMessageId, isCurrent, attachmentCount) {
       lifecycle.transaction(scope, (db) => {
         requireInput(isCurrent?.() !== false);
         requireInput(
@@ -138,6 +138,7 @@ export function createNoticeBackend(
           ...receipt,
           role: 'assistant',
           text,
+          ...(attachmentCount !== undefined && { attachmentCount }),
           ...(replyToMessageId ? { replyToMessageId } : {}),
         });
         if (appended.status === 'duplicate') {

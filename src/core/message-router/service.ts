@@ -159,7 +159,10 @@ export function createMessageRouter(options: RouterOptions) {
             transcript: recording.voiceTranscript ?? { state: 'absent' as const },
           },
         }),
-        text: command?.journalLabel ?? message.text,
+        text:
+          command?.action === 'speech.say'
+            ? commandMessage.text
+            : (command?.journalLabel ?? message.text),
         timestamp: message.timestamp,
         ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
       };
@@ -173,7 +176,7 @@ export function createMessageRouter(options: RouterOptions) {
             message.replyAddress !== 'unknown' &&
             (message.isGroupChat || message.chatId === message.userId);
           const receipt =
-            !command && message.isGroupChat && message.replyAddress === 'bot'
+            !command && !recording && message.isGroupChat && message.replyAddress === 'bot'
               ? message.replyToMessageId
               : undefined;
           const invitation =
@@ -244,13 +247,16 @@ export function createMessageRouter(options: RouterOptions) {
                 },
               }),
             ...(!command &&
+            !recording &&
             message.isBot === false &&
             !message.hasForwarded &&
             !message.text.trimStart().startsWith('/') &&
             (message.isGroupChat || message.chatId === message.userId)
               ? { profileUpdate: true as const }
               : {}),
-            ...(answerForm ? {} : { skipQuestionnaire: true as const }),
+            ...(!answerForm || recording || command?.action === 'speech.say'
+              ? { skipQuestionnaire: true as const }
+              : {}),
             ...(decision.kind === 'service' &&
             command &&
             ['reminder.manage', 'profile.self.address'].includes(command.action)

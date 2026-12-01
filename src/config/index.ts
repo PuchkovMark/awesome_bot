@@ -43,6 +43,7 @@ export function readConfigParameters(options: ConfigOptions = {}) {
   const secretParameters = [
     'VK_TOKEN',
     'OPENCODE_API_KEY',
+    'OPENAI_API_KEY',
     'LLM_SESSION_SECRET',
     'VK_MINI_APP_SECRET',
   ] as const;

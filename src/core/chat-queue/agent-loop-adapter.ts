@@ -70,6 +70,9 @@ export interface AgentLoopQueueOptions extends Omit<ChatQueueOptions, 'handler' 
     work: QueueHandlerInput,
   ) => Promise<QueueCompletion | RecapFallback | null>;
   readonly questionnaireAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
+  readonly prepareVoice?: (
+    work: QueueHandlerInput,
+  ) => Promise<QueueCompletion | import('./voice').VoiceQuestion | null>;
   readonly modelName: string;
   readonly client: LlmClient;
   readonly llmAdmission?: LlmAdmission;
@@ -122,7 +125,16 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
     ...(options.llmRecovery ? { llmRecovery: options.llmRecovery } : {}),
     ...(options.autonomousReplies ? { autonomousReplies: true } : {}),
     ...(options.groupReplyGate ? { groupReplyGate: true } : {}),
-    handler: async (work) => {
+    handler: async (queued) => {
+      const voice = await options.prepareVoice?.(queued);
+      if (voice && 'outcome' in voice) return voice;
+      const work: QueueHandlerInput = voice
+        ? {
+            ...queued,
+            voiceAnswer: true,
+            ...(voice.transcript === undefined ? {} : { voiceTranscript: voice.transcript }),
+          }
+        : queued;
       const zero = createAttemptSummary().snapshot(0);
       work.recordTrace({ summary: zero });
       const initialDisclosure = options.disclosure?.(work);
@@ -133,10 +145,16 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
       const lifetime = options.signal
         ? AbortSignal.any([work.signal, options.signal])
         : work.signal;
-      const questionnaire = await options.questionnaireAnswer?.({ ...work, signal: lifetime });
-      if (questionnaire) return questionnaire;
-      const recap = await options.recapAnswer?.({ ...work, signal: lifetime });
-      if (recap && 'outcome' in recap) return recap;
+      const questionnaire =
+        work.voiceTranscript === undefined
+          ? await options.questionnaireAnswer?.({ ...work, signal: lifetime })
+          : undefined;
+      if (questionnaire) return voice ? voice.finish(questionnaire) : questionnaire;
+      const recap =
+        work.voiceTranscript === undefined
+          ? await options.recapAnswer?.({ ...work, signal: lifetime })
+          : undefined;
+      if (recap && 'outcome' in recap) return voice ? voice.finish(recap) : recap;
       const preparationDeadline = performance.now() + prep;
       async function prepare(): Promise<QueuePreparation> {
         const remaining = preparationDeadline - performance.now();
@@ -501,10 +519,11 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             summary: result.summary,
             model: { name: modelName, invoked: 'yes' },
           });
-          return {
+          const completion = {
             ...guards,
             ...(await recap.finish(result.action, result.summary, modelName, allowed)),
           };
+          return voice ? voice.finish(completion) : completion;
         }
         work.recordTrace({
           model: {
@@ -526,7 +545,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                   ? 'interrupted'
                   : 'failed';
         const topicReceipt = result.kind === 'complete' ? session?.topicReceipt?.() : undefined;
-        return {
+        const completion: QueueCompletion = {
           outcome,
           ...(photo && result.kind === 'complete' && { photoAccess: photo }),
           ...(topicReceipt && { topicReceipt }),
@@ -535,6 +554,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           ...(recap?.choice.explicit && { recapSources: recap.sources }),
           ...(recap?.previous && result.kind === 'complete' && { recapReply: recap.previous }),
         };
+        return voice ? voice.finish(completion) : completion;
       }
     },
   });

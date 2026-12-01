@@ -4,6 +4,8 @@ import type { ConnectionScope } from '../contracts/index';
 import {
   activeGroupReplyDisclosure,
   messagePhotoDisclosure,
+  includesSpeechDisclosure,
+  speechDisclosure,
 } from '../core/chat-onboarding/introduction-text';
 import type { Connection } from './connection';
 import type { LifecycleBackend } from './lifecycle-store';
@@ -244,6 +246,23 @@ export function createDisclosureStore(connection: Connection, lifecycle: Lifecyc
              AND state='delivered' AND instr(text,?)>0`,
             )
             .get(scope.chatId, scope.generation, version, messagePhotoDisclosure)
+        );
+      });
+    },
+    speechDisclosed(scope: ConnectionScope, id: number) {
+      return lifecycle.transaction(scope, (db) => {
+        const gate = readDisclosureGate(db, scope);
+        return (
+          gate.journal &&
+          gate.version === id &&
+          includesSpeechDisclosure(latest(db)) &&
+          !!db
+            .prepare(
+              `SELECT 1 FROM disclosure_publications
+            WHERE chat_id=? AND generation=? AND version=? AND kind IN ('introduction','update')
+            AND state='delivered' AND instr(text,?)>0`,
+            )
+            .get(scope.chatId, scope.generation, id, speechDisclosure)
         );
       });
     },

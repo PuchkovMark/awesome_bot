@@ -1,5 +1,6 @@
 import type { BotRole, ConnectionScope, IncomingMessage } from '../contracts/index';
 import { vkMentionCommand } from '../channels/vk/normalize';
+import { sayWords } from '../core/message-router/voice-intent';
 import { privateQuestionnaireHint, privateQuestionnaireViewHint } from '../core/questionnaire/text';
 
 export const helpAction = {
@@ -52,6 +53,8 @@ export function commandHelp(
     topics.push(
       '/помощь профиль — посмотреть и исправить свои факты.',
       '/помощь напоминания — создать, посмотреть или отменить.',
+      '/скажи Доброе утро — прочитать эти слова вслух.',
+      '/скажи в ответ на сообщение — прочитать выбранную реплику.',
     );
   if (manage) topics.push('/помощь управление — продлить паузу или узнать, почему бот ответил.');
   if (topic === 'анкета' && (ordinary || manage)) {
@@ -148,6 +151,14 @@ export function commandHelp(
 const namedSlash = /^\s*пен[её]к\s*,\s*(\/[\s\S]*)$/iu;
 
 export function commandInput(message: IncomingMessage, groupId: number): IncomingMessage {
+  const literal = message.literalText ?? message.text;
+  if (message.isBot === false && !message.hasForwarded && message.attachments.length === 0) {
+    const candidates = [literal, namedSlash.exec(literal)?.[1], vkMentionCommand(literal, groupId)];
+    const voiceCommand = candidates.find(
+      (text) => text !== undefined && sayWords(text) !== undefined,
+    );
+    if (voiceCommand !== undefined) return { ...message, text: voiceCommand, literalText: literal };
+  }
   if (
     !message.isGroupChat ||
     message.isBot !== false ||
@@ -157,7 +168,6 @@ export function commandInput(message: IncomingMessage, groupId: number): Incomin
     message.replyAddress === 'unknown'
   )
     return message;
-  const literal = message.literalText ?? message.text;
   const command =
     namedSlash.exec(literal)?.[1] ??
     (message.isMentioned

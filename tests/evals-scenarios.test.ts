@@ -7,6 +7,7 @@ import {
   historySearchScenarios,
   scenarios,
   vkPhotoScenarios,
+  vkVoiceScenarios,
   yesterdayScenario,
 } from '../src/evals/scenarios';
 import { formatVkChecklist } from '../src/evals/checklist';
@@ -111,6 +112,16 @@ test('чек-лист VK проверяет чтение и выбор карт�
     for (const step of scenario.steps) expect(checklist).toContain(step);
   }
   expect(checklist).toContain('DeepSeek V4.1 Flash через OpenCode Go');
+});
+
+test('чек-лист VK включает восемь проверок голосовых сообщений', () => {
+  const checklist = formatVkChecklist([]);
+  expect(vkVoiceScenarios).toHaveLength(8);
+  for (const scenario of vkVoiceScenarios) {
+    expect(checklist).toContain(scenario.id);
+    expect(checklist).toContain(scenario.expected);
+    for (const step of scenario.steps) expect(checklist).toContain(step);
+  }
 });
 
 test('исходы поиска сравниваются на одном вопросе, промпте и недавнем окне', () => {

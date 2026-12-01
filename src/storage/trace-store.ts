@@ -24,7 +24,10 @@ export function initialTrace(route: TracePayload['route'] = null): TracePayload 
         output: { knownTokens: 0, unknownAttempts: 0, overflowed: false },
       },
     },
-    route,
+    route:
+      route && route.kind !== 'initiative'
+        ? { kind: route.kind, mode: route.mode, isGroupChat: route.isGroupChat }
+        : route,
     resultKind: null,
     preparationFailure: null,
     publication: {

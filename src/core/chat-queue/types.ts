@@ -30,6 +30,8 @@ export interface QueueHandlerInput {
   readonly jobId: number;
   /** Монотонный срок задания, включая подготовку. */
   readonly deadline?: number;
+  readonly voiceTranscript?: string;
+  readonly voiceAnswer?: true;
   readonly recordTrace: (
     update: Partial<
       Pick<
@@ -63,6 +65,7 @@ export interface QueueHandlerInput {
 }
 export type QueueHandler = (input: QueueHandlerInput) => Promise<QueueOutcome | QueueCompletion>;
 export interface QueueCompletion {
+  readonly voiceAccess?: import('./voice').PreparedVoiceAccess;
   readonly photoAccess?: import('../context/message-photo').PreparedPhotoAccess;
   readonly resumeRecap?: true;
   readonly durableRecap?: true;

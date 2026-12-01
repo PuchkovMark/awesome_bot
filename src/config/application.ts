@@ -96,8 +96,11 @@ export function loadApplicationConfig(options?: ConfigOptions) {
   const { cwd, values, redact } = readConfigParameters(options);
   const base = baseConfig(values);
   const ownerId = vkOwner(values);
+  const speechApiKey = values.OPENAI_API_KEY?.trim()
+    ? requiredParameter(values, 'OPENAI_API_KEY')
+    : undefined;
   const sessionSecret = requiredParameter(values, 'LLM_SESSION_SECRET');
-  if (sessionSecret === base.vk.token || sessionSecret === base.llm.apiKey) {
+  if ([base.vk.token, base.llm.apiKey, speechApiKey].includes(sessionSecret)) {
     throw new ConfigError('invalid', ['LLM_SESSION_SECRET']);
   }
   const tracing = retentionConfig(values);
@@ -146,6 +149,7 @@ export function loadApplicationConfig(options?: ConfigOptions) {
         historyModelPath: resolve(cwd, values.HISTORY_MODEL_PATH.trim()),
       }),
       sessionSecret,
+      ...(speechApiKey && { speech: Object.freeze({ apiKey: speechApiKey }) }),
       tracing,
       responseRate,
     }),

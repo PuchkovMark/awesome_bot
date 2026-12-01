@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { LlmClient, LlmRequest, LlmUsage } from '../../llm/types';
 import {
   createDelegation,
@@ -58,6 +59,8 @@ export function createJobModelAttempts(
   admission?: LlmAdmission,
   photoSourceId?: number,
 ) {
+  // Возобновлённый голосовой запрос сохраняет расход прежней попытки.
+  const attemptPrefix = 'job:' + work.jobId + (work.voiceAnswer ? ':' + randomUUID() : '');
   let ordinal = 0;
   let helperFailure: 'rate_limit' | 'llm_wait_timeout' | 'llm_provider_paused' | undefined;
   // Повтор сохраняет объект запроса. Продолжение после чтения получает новый.
@@ -79,7 +82,7 @@ export function createJobModelAttempts(
       allow,
       photoSourceId === undefined ? ids : ids.filter((id) => id !== photoSourceId),
       {
-        key: 'job:' + work.jobId + ':' + ++ordinal,
+        key: attemptPrefix + ':' + ++ordinal,
         purpose: work.route.kind === 'initiative' ? 'initiative' : 'direct',
         input: estimateRequestInput(request),
         output: request.maxOutputTokens,

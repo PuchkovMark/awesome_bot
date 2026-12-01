@@ -10,6 +10,7 @@ import { platformOf, validId } from './validation';
 
 const minimum: Record<AuthorizationAction, BotRole> = {
   'commands.read': 'member',
+  'speech.say': 'member',
   'chat.configure': 'admin',
   'chat.enable': 'owner',
   'chat.history.clear': 'admin',

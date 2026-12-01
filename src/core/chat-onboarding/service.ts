@@ -8,7 +8,12 @@ import {
 } from '../../storage/chat-disclosure-store';
 import type { Storage } from '../../storage/index';
 import type { createLifecycleService } from '../lifecycle/service';
-import { introductionText, messagePhotoDisclosure } from './introduction-text';
+import {
+  includesSpeechDisclosure,
+  introductionText,
+  messagePhotoDisclosure,
+  speechDisclosure,
+} from './introduction-text';
 import type { IntroductionGuard, IntroductionPort } from './ports';
 
 export function createChatOnboarding(options: {
@@ -92,6 +97,12 @@ export function createChatOnboarding(options: {
     if (!isCurrent()) return;
     store.recover(scope);
     const introduction = store.ensure(scope, 'introduction', current.version);
+    if (
+      introduction.state === 'delivered' &&
+      includesSpeechDisclosure(current) &&
+      gate(scope).version === null
+    )
+      store.ensure(scope, 'update', current.version);
     const publications = store.publications(scope);
     const warnings = publications.find((row) => row.kind === 'owner');
     const updates = publications.filter((row) => row.kind === 'update' && row.state === 'pending');
@@ -173,16 +184,53 @@ export function createChatOnboarding(options: {
         return false;
       }
     },
+    speechDisclosed(scope: ConnectionScope, version: number | undefined) {
+      if (version === undefined) return false;
+      try {
+        return store.speechDisclosed(scope, version);
+      } catch {
+        return false;
+      }
+    },
+    configureSpeech() {
+      const current = store.latest();
+      if (!current || current.provider !== options.provider || includesSpeechDisclosure(current))
+        return;
+      store.register(
+        {
+          provider: current.provider,
+          dataPolicy: current.dataPolicy,
+          storagePolicy: current.storagePolicy,
+          detailsText: current.detailsText + '\n\n' + speechDisclosure,
+          detailsUrl: current.detailsUrl,
+          ownerContact: current.ownerContact,
+          profileNotice: current.profileNotice ?? null,
+          change: 'material',
+        },
+        Date.now(),
+      );
+    },
+    configuredForPrivate() {
+      const latest = store.latest();
+      return Boolean(latest?.profileNotice || includesSpeechDisclosure(latest));
+    },
     privatePending(scope: ConnectionScope) {
       const latest = store.latest();
-      return Boolean(latest?.profileNotice && gate(scope).version === null);
+      return Boolean(
+        (latest?.profileNotice || includesSpeechDisclosure(latest)) && gate(scope).version === null,
+      );
     },
     configuredForProfiles() {
       return Boolean(store.latest()?.profileNotice);
     },
     async notifyPrivate(scope: ConnectionScope, current: () => boolean) {
       const latest = store.latest();
-      if (!latest?.profileNotice || latest.provider !== options.provider) return;
+      if (
+        !latest ||
+        (!latest.profileNotice && !includesSpeechDisclosure(latest)) ||
+        latest.provider !== options.provider
+      )
+        return;
       const guard = {
         signal: options.signal,
         isCurrent: () =>
@@ -206,9 +254,10 @@ export function createChatOnboarding(options: {
       const row =
         intro.version === latest.version ? intro : store.ensure(scope, 'update', latest.version);
       const text = [
-        latest.profileNotice,
+        latest.profileNotice ?? 'Условия работы с сообщениями Пенька.',
         `Провайдер: ${latest.provider}. Подробности: ${latest.detailsUrl}`,
         ...(latest.provider === 'OpenCode Go' ? [messagePhotoDisclosure] : []),
+        ...(includesSpeechDisclosure(latest) ? [speechDisclosure] : []),
       ].join('\n');
       await send(scope, row, 'chat', text, guard, 'unavailable');
     },

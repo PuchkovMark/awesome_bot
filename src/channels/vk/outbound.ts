@@ -2,8 +2,9 @@ import { randomInt } from 'node:crypto';
 import type { QuestionnaireInvitationDispatch } from '../../core/greetings/invitation';
 import type { OutgoingMessage, PublishedPart } from '../../contracts/index';
 import { VkApiError, vkErrorCode, vkReadRetryable } from './api';
+import type { VoicePublication } from '../../contracts/voice-message';
 import type { VkApi } from './api';
-import { isVkGroupChat, vkCmid, vkId, vkRecord } from './normalize';
+import { attachmentReference, isVkGroupChat, vkCmid, vkId, vkRecord } from './normalize';
 import { splitVkText } from './outbound-text';
 import { VkRequestCancelled, waitForVkRead, waitForVkRetry } from './rate-limit';
 import type { VkRequestGuard } from './rate-limit';
@@ -28,6 +29,7 @@ export const vkReplayWindowMs = 14_000;
 export interface VkSendRequest extends OutgoingMessage, VkRequestGuard {
   readonly kind: 'answer' | 'notice' | 'service';
   readonly inlineKeyboard?: VkInlineKeyboard;
+  readonly voice?: VoicePublication;
   readonly sendId?: number;
   readonly replayUntil?: number;
   readonly receivedId?: (messageId: string) => void;
@@ -57,6 +59,7 @@ interface VkMessage {
   readonly date: number;
   readonly text: string;
   readonly reply: Record<string, unknown> | undefined;
+  readonly voice: string | undefined;
 }
 
 export function vkLocalId(value: string): number | undefined {
@@ -68,6 +71,20 @@ export function vkLocalId(value: string): number | undefined {
 function localMessageId(value: string | undefined): number | undefined {
   const id = vkCmid(Number(value));
   return id !== undefined && value === String(id) ? id : undefined;
+}
+
+function confirmedVoice(row: Record<string, unknown> | undefined): string | undefined {
+  if (!Array.isArray(row?.attachments) || row.attachments.length !== 1) return;
+  const attachment = vkRecord(row.attachments[0]);
+  const audio = vkRecord(attachment?.audio_message);
+  if (attachment?.type !== 'audio_message' || !vkCmid(audio?.duration)) return;
+  if (
+    ![audio?.link_ogg, audio?.link_mp3].some(
+      (link) => typeof link === 'string' && link.startsWith('https://'),
+    )
+  )
+    return;
+  return attachmentReference(audio);
 }
 
 export function createVkOutbound(options: {
@@ -128,7 +145,16 @@ export function createVkOutbound(options: {
       typeof row.text !== 'string'
     )
       return undefined;
-    return { cmid, author, date: row.date, text: row.text, reply: vkRecord(row.reply_message) };
+    if ([row.is_deleted, row.deleted].some((flag) => flag != null && flag !== 0 && flag !== false))
+      return;
+    return {
+      cmid,
+      author,
+      date: row.date,
+      text: row.text,
+      reply: vkRecord(row.reply_message),
+      voice: confirmedVoice(row),
+    };
   }
 
   async function lookupConfirmed(
@@ -173,6 +199,7 @@ export function createVkOutbound(options: {
       random_id: sendId ?? vkCommandSendId(peer) ?? nextRandomId(),
       dont_parse_links: 1,
       disable_mentions: 1,
+      ...(input.voice && { attachment: 'audio_message' + input.voice.reference.replace(':', '_') }),
       ...(input.inlineKeyboard ? { keyboard: input.inlineKeyboard.json } : {}),
       ...(parent
         ? {
@@ -241,6 +268,109 @@ export function createVkOutbound(options: {
     }
   }
 
+  async function sendVoice(
+    peer: number,
+    parent: VkMessage,
+    input: VkSendRequest & { voice: VoicePublication },
+  ): Promise<SendOutcome> {
+    const failed = { kind: 'failed', confirmedParts: 0 } as const;
+    const unknown = { kind: 'unknown', confirmedParts: 0 } as const;
+    const { reference, part } = input.voice;
+    if (!/^-?[1-9]\d*:[1-9]\d*$/u.test(reference)) return failed;
+
+    const matches = (observed: VkMessage | undefined) =>
+      observed?.author === -groupId &&
+      observed.voice === reference &&
+      observed.text === '' &&
+      observed.reply?.conversation_message_id === parent.cmid &&
+      observed.reply.from_id === parent.author &&
+      observed.reply.date === parent.date;
+
+    async function reconcile(attemptedAt: number) {
+      const known = localMessageId(part.observedThrough ?? undefined) ?? parent.cmid;
+      const start = Math.max(parent.cmid + 1, known - 10);
+      // Для токена сообщества в беседе доступно чтение по локальным номерам.
+      const count = 100;
+      try {
+        const ids = Array.from({ length: count }, (_, index) => start + index).join(',');
+        const response = vkRecord(
+          await waitForVkRead(
+            request(
+              'messages.getByConversationMessageId',
+              {
+                peer_id: peer,
+                conversation_message_ids: ids,
+              },
+              input,
+            ),
+            input.signal,
+          ),
+        );
+        if (!Array.isArray(response?.items)) return;
+        const found = response.items
+          .map(vkRecord)
+          .filter(
+            (row) =>
+              row?.peer_id === peer &&
+              row.from_id === -groupId &&
+              typeof row.date === 'number' &&
+              row.date >= Math.floor(attemptedAt / 1000) &&
+              confirmedVoice(row) === reference,
+          );
+        if (found.length !== 1) return;
+        const cmid = vkCmid(found[0]?.conversation_message_id);
+        if (cmid) return lookupConfirmed(peer, cmid, input);
+      } catch {
+        return;
+      }
+    }
+
+    let observed: VkMessage | undefined;
+    if (part.receipt !== null) {
+      const id = localMessageId(part.receipt);
+      if (id !== undefined) observed = await lookupConfirmed(peer, id, input);
+    }
+    if (!matches(observed) && part.attemptedAt !== null)
+      observed = await reconcile(part.attemptedAt);
+    if (part.attemptedAt === null && part.receipt === null) {
+      let attempted = false;
+      try {
+        const sent = await sendPart(peer, '', parent, {
+          ...input,
+          sendId: part.sendId,
+          beforeSend() {
+            if (input.beforeSend?.() === false) return false;
+            part.attempted();
+            attempted = true;
+            return true;
+          },
+        });
+        part.received(String(sent.cmid));
+        observed = await lookupConfirmed(peer, sent.cmid, input);
+      } catch (error) {
+        if (!attempted || (error instanceof VkApiError && rejected.has(error.code ?? 0)))
+          return failed;
+        observed = await reconcile(part.attemptedAt ?? Date.now());
+      }
+    }
+    if (!observed || !matches(observed) || input.signal?.aborted || input.isCurrent?.() === false)
+      return unknown;
+    if (input.beforeSend?.() === false) return unknown;
+    part.received(String(observed.cmid));
+    await input.confirmPart(
+      {
+        messageId: String(observed.cmid),
+        userId: `vk:${observed.author}`,
+        authorName: '',
+        text: input.text,
+        timestamp: observed.date * 1000,
+        replyToMessageId: String(parent.cmid),
+      },
+      true,
+    );
+    return { kind: 'delivered', confirmedParts: 1 };
+  }
+
   async function send(
     input: VkSendRequest,
     invitation?: VkInvitationRequest,
@@ -248,7 +378,7 @@ export function createVkOutbound(options: {
     const peer = vkLocalId(input.chatId);
     if (peer === undefined || (invitation && !isVkGroupChat(peer)))
       return { kind: 'failed', confirmedParts: 0 };
-    const chunks = invitation ? [''] : splitVkText(input.text);
+    const chunks = invitation || input.voice ? [''] : splitVkText(input.text);
     const replyId = localMessageId(input.replyToMessageId);
     if (
       chunks.length === 0 ||
@@ -274,6 +404,10 @@ export function createVkOutbound(options: {
         /* Перед отправкой проверяется область источника. */
       }
       if (!parent) return { kind: 'failed', confirmedParts: 0 };
+    }
+    if (input.voice) {
+      if (!parent || input.kind !== 'answer') return { kind: 'failed', confirmedParts: 0 };
+      return sendVoice(peer, parent, { ...input, voice: input.voice });
     }
     const confirmedIds = new Set<number>();
     for (const [index, chunk] of chunks.entries()) {

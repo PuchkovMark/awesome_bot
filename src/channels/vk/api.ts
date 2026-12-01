@@ -13,6 +13,8 @@ import type { VkRequestGuard } from './rate-limit';
 type ApiMethod =
   | 'groups.getLongPollServer'
   | 'users.get'
+  | 'docs.getMessagesUploadServer'
+  | 'docs.save'
   | 'messages.getConversationMembers'
   | 'messages.getByConversationMessageId'
   | 'messages.getConversationsById'

@@ -2,6 +2,7 @@ import type { CapabilityContext, CapabilitySnapshot } from './capabilities';
 import type { IncomingEvent, OutgoingMessage } from './events';
 import type { ChatId, PlatformId, PlatformMessageId, Timestamp, UserId } from './identifiers';
 import type { ConnectionScope } from './lifecycle';
+import type { VoiceMessagePort } from './voice-message';
 import type { MessagePhotoPort } from './message-image';
 
 export type EventHandler = (event: IncomingEvent) => Promise<void>;
@@ -44,4 +45,5 @@ export interface ChannelAdapter {
   mentionedPeople?(text: string): readonly UserId[];
   humanMembership?(scope: ConnectionScope, signal: AbortSignal): Promise<HumanMembership>;
   readonly messagePhoto?: MessagePhotoPort;
+  readonly voiceMessage?: VoiceMessagePort;
 }
