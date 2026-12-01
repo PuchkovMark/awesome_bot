@@ -53,6 +53,37 @@ test('находит в нужной беседе одну актуальную 
   });
 });
 
+test('при задержке одной копии открывает другую копию выбранного фото в общем сроке', async () => {
+  const file = photoAttachment(5);
+  const attachment = {
+    ...file,
+    photo: {
+      ...file.photo,
+      sizes: [
+        ...file.photo.sizes,
+        { width: 800, height: 516, url: 'https://sun9.userapi.com/slow.png' },
+      ],
+    },
+  };
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockImplementationOnce(() => new Promise(() => {}))
+    .mockImplementationOnce(async () => photoResponse());
+  const read = vkMessagePhoto(
+    {
+      request: async () => ({ items: [row, { ...parent, attachments: [attachment] }] }),
+    },
+    fetch,
+  );
+  const found = await read(scope, question, source, '42:5', guard);
+  if (found.kind !== 'found') throw Error();
+  expect(await found.download()).toMatchObject({ base64: testPhotoBytes[0] });
+  expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+    '/slow.png',
+    '/5.png',
+  ]);
+});
+
 test.each([
   [[], 'question_unavailable'],
   [[row, { ...parent, peer_id: peer + 1 }], 'photo_unavailable'],

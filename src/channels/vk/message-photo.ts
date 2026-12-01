@@ -7,7 +7,8 @@ import { waitForVkRead } from './rate-limit';
 
 const maxSide = 2048;
 const lookupTimeoutMs = 600;
-const downloadTimeoutMs = 1000;
+const downloadTimeoutMs = 1250;
+const firstDownloadTimeoutMs = 800;
 
 function withinSize(width: unknown, height: unknown): width is number {
   return (
@@ -37,20 +38,19 @@ function cdnUrl(value: unknown): URL | undefined {
   }
 }
 
-function photoUrl(photo: Record<string, unknown>): URL | undefined {
-  let selected: URL | undefined;
-  let pixels = 0;
-  for (const value of [photo.orig_photo, ...(Array.isArray(photo.sizes) ? photo.sizes : [])]) {
+function photoUrls(photo: Record<string, unknown>): readonly URL[] {
+  const copies: { url: URL; pixels: number }[] = [];
+  for (const value of [...(Array.isArray(photo.sizes) ? photo.sizes : []), photo.orig_photo]) {
     const size = vkRecord(value);
     const width = vkCmid(size?.width),
       height = vkCmid(size?.height);
-    if (!width || !height || !withinSize(width, height) || width * height <= pixels) continue;
+    if (!width || !height || !withinSize(width, height)) continue;
     const url = cdnUrl(size?.url);
     if (!url) continue;
-    selected = url;
-    pixels = width * height;
+    copies.push({ url, pixels: width * height });
   }
-  return selected;
+  copies.sort((a, b) => b.pixels - a.pixels);
+  return [...new Map(copies.map(({ url }) => [url.href, url])).values()].slice(0, 2);
 }
 
 function jpegSize(bytes: Buffer): readonly [number, number] | undefined {
@@ -224,20 +224,28 @@ export function vkMessagePhoto(
     const reference = vkPhotoReference(photo);
     if (!photo || !reference || (expected !== undefined && expected !== reference))
       return { kind: 'photo_unavailable' };
-    const url = photoUrl(photo);
-    if (!url) return { kind: 'photo_unavailable' };
+    const urls = photoUrls(photo);
+    if (!urls.length) return { kind: 'photo_unavailable' };
     return {
       kind: 'found',
       reference,
       async download() {
         if (!current()) return null;
-        const signal = AbortSignal.any([guard.signal, AbortSignal.timeout(downloadTimeoutMs)]);
-        try {
-          const image = await waitForVkRead(readImage(url, signal, fetch), signal);
-          return current() ? image : null;
-        } catch {
-          return null;
+        const deadline = AbortSignal.any([guard.signal, AbortSignal.timeout(downloadTimeoutMs)]);
+        for (const [index, url] of urls.entries()) {
+          if (deadline.aborted || !current()) break;
+          const signal =
+            index === 0 && urls.length > 1
+              ? AbortSignal.any([deadline, AbortSignal.timeout(firstDownloadTimeoutMs)])
+              : deadline;
+          try {
+            const image = await waitForVkRead(readImage(url, signal, fetch), signal);
+            if (image && current()) return image;
+          } catch {
+            // Следующая копия относится к тому же проверенному фото и делит общий срок.
+          }
         }
+        return null;
       },
     };
   };
