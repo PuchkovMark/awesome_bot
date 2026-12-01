@@ -16,7 +16,7 @@ export function contextConfig(
 ): ContextConfig {
   const defaults = {
     inputBudgetTokens: 8000,
-    maxOutputTokens: 1024,
+    maxOutputTokens: 2048,
     environmentReserveTokens: 1024,
     historyPageSize: 32,
     maxHistoryMessages: 128,
@@ -32,8 +32,13 @@ export function contextConfig(
   )
     throw new TypeError('Context: invalid_configuration');
   const c = { ...defaults, ...input };
+  if (Object.values(c).some((v) => !Number.isSafeInteger(v) || v <= 0 || v > 2147483647))
+    throw new TypeError('Context: invalid_configuration');
+  if (!Object.hasOwn(input, 'maxOutputTokens')) {
+    const outputRoom = c.modelContextTokens - c.inputBudgetTokens;
+    c.maxOutputTokens = Math.min(c.maxOutputTokens, Math.max(1024, outputRoom));
+  }
   if (
-    Object.values(c).some((v) => !Number.isSafeInteger(v) || v <= 0 || v > 2147483647) ||
     c.inputBudgetTokens + c.maxOutputTokens > c.modelContextTokens ||
     c.historyPageSize > 256 ||
     c.maxScannedMessages > 4096 ||

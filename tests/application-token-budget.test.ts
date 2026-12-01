@@ -52,9 +52,9 @@ test('отчёт владельца показывает базовый лими
       );
     await until(() => expect(report()).toBeDefined());
     expect(report()!.text).toContain(
-      chat + ' — подтверждено 0 из 500000, удержано 0, попыток без полного usage 0.',
+      chat + ' — подтверждено 0 из 1500000, удержано 0, попыток без полного usage 0.',
     );
-    expect(report()!.text).toContain('Обновление профилей — подтверждено 0 из 25000');
+    expect(report()!.text).toContain('Обновление профилей — подтверждено 0 из 75000');
     expect(app.complete).not.toHaveBeenCalled();
   } finally {
     await app.close();
@@ -345,7 +345,7 @@ test('изменение обоих лимитов доступно владел
       await reopened.update(owner, { total: null, initiative: null }, () => true),
     ).toMatchObject({
       allowed: true,
-      value: { total: { limit: 500_000 }, initiative: { limit: 10_000 } },
+      value: { total: { limit: 1_500_000 }, initiative: { limit: 10_000 } },
     });
     const lifecycle = lifecycleBackend(storage);
     lifecycle.ownerDecision(lifecycle.begin(scope.chatId), 'new');
@@ -394,7 +394,7 @@ test('существующая SQLite сразу применяет ступен
       {
         chatId: first,
         people: 4,
-        total: { limit: 500_000, confirmed: 5900n, reserved: 300n, remaining: 493_800 },
+        total: { limit: 1_500_000, confirmed: 5900n, reserved: 300n, remaining: 1_493_800 },
       },
       {
         chatId: second,
@@ -418,13 +418,13 @@ test('существующая SQLite сразу применяет ступен
       confirmed: 900n,
       reserved: 300n,
       incompleteAttempts: 1,
-      remaining: 498_800,
+      remaining: 1_498_800,
     });
     expect(store.read(a, true, now + tokenBudgetWindowMs).total).toMatchObject({
       confirmed: 0n,
       reserved: 0n,
       incompleteAttempts: 0,
-      remaining: 500_000,
+      remaining: 1_500_000,
     });
 
     authorization = await createAuthorizationService({
@@ -461,7 +461,7 @@ test('существующая SQLite сразу применяет ступен
     ).toBe(false);
     expect(await admin.update(context, { total: null }, () => true)).toMatchObject({
       allowed: true,
-      value: { people: 20, total: { limit: 800_000, remaining: 799_400, confirmed: 600n } },
+      value: { people: 20, total: { limit: 1_800_000, remaining: 1_799_400, confirmed: 600n } },
     });
     expect(
       store.overview(isGroupChat, now).chats.filter(({ chatId }) => chatId !== second),
@@ -545,7 +545,7 @@ test('исчерпание инициативы сохраняет прямой 
         { kind: 'initiative_budget_exhausted' },
       ),
     ).toEqual({ kind: 'silence' });
-    expect(budget.read(scope, true, now).total.remaining).toBe(490_000);
+    expect(budget.read(scope, true, now).total.remaining).toBe(1_490_000);
     await queue.start();
     const send = (id: string) =>
       queue.admitRouted(scope, queueMessage(scope.chatId, id), () => ({

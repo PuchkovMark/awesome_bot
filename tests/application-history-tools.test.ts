@@ -68,7 +68,7 @@ test('после поиска четырём участникам хватает
         ),
       ).toBe(true);
       expect(store.reconcile(group, 'previous', { input: spent, output: 0 })).toBe(true);
-      const limit = override ?? 500_000;
+      const limit = override ?? 1_500_000;
       expect(budget().total).toMatchObject({
         limit,
         confirmed: 49_317n,
@@ -96,9 +96,9 @@ test('после поиска четырём участникам хватает
       const probe = { key: 'probe', purpose: 'direct', input: 19_000, output: 1000 } as const;
       expect(store.reserve(group, true, probe, startAt)).toBe(override === null);
       if (override === null) {
-        expect(budget().total).toMatchObject({ remaining: 430_683, reserved: 20_000n });
+        expect(budget().total).toMatchObject({ remaining: 1_430_683, reserved: 20_000n });
         await store.meter(group, probe.key).cancelBeforeSend();
-        expect(budget().total).toMatchObject({ remaining: 450_683, reserved: 0n });
+        expect(budget().total).toMatchObject({ remaining: 1_450_683, reserved: 0n });
       }
 
       app.complete
@@ -115,6 +115,7 @@ test('после поиска четырём участникам хватает
         .map(({ text }) => text);
       const requests = app.complete.mock.calls.map(([request]) => request);
       const [initial, continued] = requests;
+      expect(initial?.maxOutputTokens).toBe(2048);
       expect(initial?.tools?.map(({ name }) => name)).toContain('history_search');
       expect(JSON.stringify(initial?.messages)).not.toContain('Маяк');
       const charges = [searchUsage];
@@ -167,7 +168,7 @@ test('после поиска четырём участникам хватает
   const restrictedRemaining = first!;
   const restrictedLimit = spent + restrictedRemaining;
   expect(afterSearch).toBeGreaterThan(restrictedRemaining - searchUsage.input - searchUsage.output);
-  expect(afterSearch).toBeLessThanOrEqual(450_683 - searchUsage.input - searchUsage.output);
+  expect(afterSearch).toBeLessThanOrEqual(1_450_683 - searchUsage.input - searchUsage.output);
   expect(await run(restrictedLimit)).toEqual([first]);
 }, 10_000);
 

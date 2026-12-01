@@ -16,7 +16,8 @@ import { createChatStore } from './chats';
 import { applyParticipantSnapshot, participantSync } from './participant-registry';
 
 export const tokenBudgetWindowMs = 86_400_000;
-const baseTokenLimit = 500_000n;
+const privateTokenLimit = 500_000n;
+const baseGroupTokenLimit = 1_500_000n;
 const peoplePerStep = 20n;
 const tokensPerStep = 300_000n;
 const maxStoredPeople = 600_479_950_316;
@@ -130,10 +131,10 @@ function readBudget(
     if (hold.initiative === 1) initiative.reserved += BigInt(hold.final_budget);
   }
   const people = group ? settings.people : null;
-  const totalLimit =
-    settings.total === null
-      ? baseTokenLimit + (BigInt(people ?? 0) / peoplePerStep) * tokensPerStep
-      : BigInt(settings.total);
+  const defaultTotalLimit = group
+    ? baseGroupTokenLimit + (BigInt(people ?? 0) / peoplePerStep) * tokensPerStep
+    : privateTokenLimit;
+  const totalLimit = settings.total === null ? defaultTotalLimit : BigInt(settings.total);
   return {
     period: { from: now - tokenBudgetWindowMs, through: now },
     people,

@@ -28,7 +28,7 @@ test('обновление с 019 и независимость расхода �
     try {
       const scope = scopeFor(storage, 'vk:budget');
       const store = tokenBudgetStore(storage);
-      expect(store.read(scope, true, noon).total.limit).toBe(500_000);
+      expect(store.read(scope, true, noon).total.limit).toBe(1_500_000);
       store.update(scope, true, { total: 15000 }, noon);
       expect(store.reserve(scope, true, attempt, noon)).toBe(true);
       store.reconcile(scope, attempt.key, { input: 2000, output: 0 });
@@ -50,11 +50,11 @@ test('обновление с 019 и независимость расхода �
       });
       expect(reopened.read(current, true, noon + tokenBudgetWindowMs).total.remaining).toBe(15000);
       expect(reopened.read(scopeFor(storage, 'vk:neighbour'), true, noon).total.remaining).toBe(
-        500_000,
+        1_500_000,
       );
       const life = lifecycleBackend(storage);
       const replacement = life.ownerDecision(life.begin(current.chatId), 'new');
-      expect(reopened.read(replacement, true, noon).total.remaining).toBe(500_000);
+      expect(reopened.read(replacement, true, noon).total.remaining).toBe(1_500_000);
       expect(() => reopened.read(current, true, noon)).toThrow('stale_scope');
       expect(db.prepare('SELECT count(*) FROM token_budget_attempts').pluck().get()).toBe(0);
       expect(db.prepare('SELECT count(*) FROM chat_token_budgets').pluck().get()).toBe(0);
@@ -76,14 +76,15 @@ test('отчёт и допуск одинаково применяют ступ�
       role: 'member' as const,
     }));
     const cases = [
-      [null, 500_000, 25_000],
-      [0, 500_000, 25_000],
-      [4, 500_000, 25_000],
-      [19, 500_000, 25_000],
-      [20, 800_000, 40_000],
-      [39, 800_000, 40_000],
-      [40, 1_100_000, 55_000],
-      [100, 2_000_000, 100_000],
+      [null, 1_500_000, 75_000],
+      [0, 1_500_000, 75_000],
+      [4, 1_500_000, 75_000],
+      [19, 1_500_000, 75_000],
+      [20, 1_800_000, 90_000],
+      [39, 1_800_000, 90_000],
+      [40, 2_100_000, 105_000],
+      [80, 2_700_000, 135_000],
+      [100, 3_000_000, 150_000],
     ] as const;
     for (const [index, [people, limit, profile]] of cases.entries()) {
       const scope = scopeFor(storage, `vk:${2000000041 + index}`);
@@ -135,18 +136,18 @@ test('предел, остаток и точный резерв сохраняю
     expect(store.reserve(scope, true, { ...attempt, input: 1, output: 0 }, noon)).toBe(true);
     expect(store.reconcile(scope, attempt.key, { input: 1, output: 0 })).toBe(true);
     expect(store.read(scope, true, noon).total).toEqual({
-      limit: 9_007_199_255_000_000n,
-      remaining: 9_007_199_254_999_999n,
+      limit: 9_007_199_256_000_000n,
+      remaining: 9_007_199_255_999_999n,
       confirmed: 1n,
       reserved: 0n,
       incompleteAttempts: 0,
     });
-    expect(profileUpdateAllowance(db, scope, true, noon)).toBe(450_359_962_750_000);
-    const rest = { ...attempt, key: 'rest', input: Number.MAX_SAFE_INTEGER, output: 259_008 };
+    expect(profileUpdateAllowance(db, scope, true, noon)).toBe(450_359_962_800_000);
+    const rest = { ...attempt, key: 'rest', input: Number.MAX_SAFE_INTEGER, output: 1_259_008 };
     expect(store.reserve(scope, true, { ...rest, output: rest.output + 1 }, noon)).toBe(false);
     expect(store.reserve(scope, true, rest, noon)).toBe(true);
     expect(store.read(scope, true, noon).total).toMatchObject({
-      reserved: 9_007_199_254_999_999n,
+      reserved: 9_007_199_255_999_999n,
       remaining: 0,
     });
     expect(profileUpdateAllowance(db, scope, true, noon)).toBe(0);
@@ -209,15 +210,15 @@ test('фоновая доля 5% входит в общий остаток, пе
       );
     expect(refresh(20, noon)).toBe(true);
     const initial = store.read(scope, true, noon);
-    expect(initial.total.limit).toBe(800_000);
-    expect(initial.profileUpdate.limit).toBe(40_000);
+    expect(initial.total.limit).toBe(1_800_000);
+    expect(initial.profileUpdate.limit).toBe(90_000);
     const background = {
       key: 'profile-1',
       purpose: 'profile_update',
-      input: 39_900,
+      input: 89_900,
       output: 100,
     } as const;
-    expect(store.reserve(scope, true, { ...background, input: 39_901 }, noon)).toBe(false);
+    expect(store.reserve(scope, true, { ...background, input: 89_901 }, noon)).toBe(false);
     expect(store.reserve(scope, true, background, noon)).toBe(true);
     expect(
       tokenBudgetStore(second).reserve(
@@ -227,8 +228,12 @@ test('фоновая доля 5% входит в общий остаток, пе
         noon,
       ),
     ).toBe(false);
-    expect(store.reserve(scope, true, { ...attempt, input: 760_001, output: 0 }, noon)).toBe(false);
-    expect(store.reserve(scope, true, { ...attempt, input: 760_000, output: 0 }, noon)).toBe(true);
+    expect(store.reserve(scope, true, { ...attempt, input: 1_710_001, output: 0 }, noon)).toBe(
+      false,
+    );
+    expect(store.reserve(scope, true, { ...attempt, input: 1_710_000, output: 0 }, noon)).toBe(
+      true,
+    );
     expect(store.reconcile(scope, background.key, { input: null, output: 100 })).toBe(true);
     expect(store.read(scope, true, noon).initiative?.remaining).toBe(10_000);
     expect(refresh(19, noon + 10)).toBe(true);
@@ -237,14 +242,14 @@ test('фоновая доля 5% входит в общий остаток, пе
     scope = scopeFor(first, chat);
     store = tokenBudgetStore(first);
     expect(store.read(scope, true, noon + 10).profileUpdate).toEqual({
-      limit: 25_000,
+      limit: 75_000,
       remaining: 0,
       confirmed: 100n,
-      reserved: 39_900n,
+      reserved: 89_900n,
       incompleteAttempts: 1,
     });
     expect(store.read(scope, true, noon + tokenBudgetWindowMs).profileUpdate.remaining).toBe(
-      25_000,
+      75_000,
     );
     expect(
       store.update(scope, false, { total: 319 }, noon + tokenBudgetWindowMs).profileUpdate.limit,

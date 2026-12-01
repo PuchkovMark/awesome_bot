@@ -268,7 +268,7 @@ test.each([true, false])('точный снимок с приоритетом в
     expect(result.input).toEqual({
       system: expectedSystem,
       messages,
-      maxOutputTokens: 1024,
+      maxOutputTokens: 2048,
       sessionId: 'session',
     });
     expect(result.metadata).toMatchObject({

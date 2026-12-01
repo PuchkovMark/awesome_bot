@@ -108,24 +108,24 @@ test('сверка VK пересекает порог 19 → 20 → 19 с сох
       store.reserve(scope, true, { key, input, output: 0, purpose: 'direct' }, now);
     expect(snapshot()).toMatchObject({
       people: null,
-      total: { limit: 500_000 },
+      total: { limit: 1_500_000 },
       initiative: { limit: 10_000 },
     });
     api.mockResolvedValueOnce(page(nineteen));
     expect(await observe()).toBe(true);
-    expect(snapshot()).toMatchObject({ people: 19, total: { limit: 500_000 } });
-    expect(reserve('paid', 480_000)).toBe(true);
-    expect(store.reconcile(scope, 'paid', { input: 480_000, output: 0 })).toBe(true);
+    expect(snapshot()).toMatchObject({ people: 19, total: { limit: 1_500_000 } });
+    expect(reserve('paid', 1_480_000)).toBe(true);
+    expect(store.reconcile(scope, 'paid', { input: 1_480_000, output: 0 })).toBe(true);
     expect(reserve('held', 30_000)).toBe(false);
 
     api.mockResolvedValueOnce(page(twenty));
     expect(await observe()).toBe(true);
     expect(reserve('held', 30_000)).toBe(true);
-    const spending = { confirmed: 480_000n, reserved: 30_000n, incompleteAttempts: 1 };
+    const spending = { confirmed: 1_480_000n, reserved: 30_000n, incompleteAttempts: 1 };
     const raised = snapshot();
     expect(raised).toMatchObject({
       people: 20,
-      total: { limit: 800_000, remaining: 290_000, ...spending },
+      total: { limit: 1_800_000, remaining: 290_000, ...spending },
     });
     expect(reserve('fits', 290_001)).toBe(false);
     expect(reserve('fits', 290_000)).toBe(true);
@@ -148,19 +148,19 @@ test('сверка VK пересекает порог 19 → 20 → 19 с сох
     expect(await pending).toBe(false);
     expect(snapshot()).toMatchObject({
       people: 19,
-      total: { limit: 500_000, remaining: 0, ...spending },
+      total: { limit: 1_500_000, remaining: 0, ...spending },
     });
     expect(reserve('later', 1)).toBe(false);
 
-    store.update(scope, true, { total: 700000, initiative: 9000 }, now);
+    store.update(scope, true, { total: 1_700_000, initiative: 9000 }, now);
     api.mockResolvedValueOnce(page(twenty));
     expect(await observe()).toBe(true);
     expect(snapshot()).toMatchObject({
-      total: { limit: 700_000, remaining: 190_000, ...spending },
+      total: { limit: 1_700_000, remaining: 190_000, ...spending },
       initiative: { limit: 9000 },
     });
     store.update(scope, true, { total: null }, now);
-    expect(snapshot().total.limit).toBe(800_000);
+    expect(snapshot().total.limit).toBe(1_800_000);
 
     const replacement = Promise.withResolvers<ReturnType<typeof page>>();
     api.mockReturnValueOnce(replacement.promise);

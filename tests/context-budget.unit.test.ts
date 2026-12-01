@@ -7,6 +7,13 @@ const c = contextConfig({ modelContextTokens: 16000 });
 
 test('конфигурация ограничивает общий ввод и резерв независимо от провайдера', () => {
   expect(c.inputBudgetTokens).toBe(8000);
+  expect(c.maxOutputTokens).toBe(2048);
+  expect(contextConfig({ modelContextTokens: 9500 }).maxOutputTokens).toBe(1500);
+  expect(contextConfig({ modelContextTokens: 9024 }).maxOutputTokens).toBe(1024);
+  expect(() => contextConfig({ modelContextTokens: 9023 })).toThrow('invalid_configuration');
+  expect(contextConfig({ modelContextTokens: 9000, maxOutputTokens: 1000 }).maxOutputTokens).toBe(
+    1000,
+  );
   expect(Object.isFrozen(c)).toBe(true);
   for (const patch of [
     { modelContextTokens: 8000 },
