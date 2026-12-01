@@ -1,7 +1,7 @@
 import type { PublicationDecision } from './types';
 import type { RouteMetadata } from '../../storage/queue-types';
 import type { ResponseMode } from '../../storage/index';
-import { isLlmAvailabilityNotice } from '../../storage/notice-types';
+import { isLlmAvailabilityNotice, isPhotoNotice } from '../../storage/notice-types';
 export { noticeText, noticeTemplate } from '../../storage/notice-types';
 export function publicationDecision(
   route: RouteMetadata | null,
@@ -32,6 +32,7 @@ export function publicationDecision(
   if (kind === 'quota_exhausted') return { kind: 'notice', template: 'quota_exhausted' };
   if (kind === 'token_budget_exhausted')
     return { kind: 'notice', template: 'token_budget_exhausted' };
+  if (isPhotoNotice(kind)) return { kind: 'notice', template: kind };
   if (route.mode === 'active' || (route.isGroupChat && current.responseMode === 'active'))
     return silence;
   if (kind === 'context_limit') return { kind: 'notice', template: 'context_limit' };
@@ -70,6 +71,7 @@ export function publicationRow(
       : undefined;
   if (typeof kind !== 'string') return 'silent_outcome';
   if (kind === 'llm_wait_timeout' || kind === 'llm_provider_paused') return kind;
+  if (isPhotoNotice(kind)) return kind;
   if (['incomplete', 'refused', 'empty'].includes(kind)) return 'unusable_response';
   if (
     [

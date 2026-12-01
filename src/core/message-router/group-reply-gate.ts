@@ -47,8 +47,10 @@ export function groupReplyRequests(
     };
   }
   const current = describe(context.current);
-  const quote = context.quote && describe(context.quote);
-  const nearby = context.nearby.map(describe);
+  // Выбор чужого фото задаёт предмет вопроса. Адресат определяется по словам автора.
+  const quote = context.photoReply ? undefined : context.quote && describe(context.quote);
+  const adjacent = context.photoReply ? [] : context.nearby;
+  const nearby = adjacent.map(describe);
   const aliases = context.glossary && glossaryBotNames(context.glossary).names;
   for (const includeQuote of quote ? [true, false] : [false]) {
     for (let length = nearby.length; length >= 0; length--) {
@@ -74,7 +76,7 @@ export function groupReplyRequests(
       };
       const input = estimateRequestInput(request);
       if (input > maxInput) continue;
-      const sources = context.nearby.slice(0, length).map(({ id }) => id);
+      const sources = adjacent.slice(0, length).map(({ id }) => id);
       if (includeQuote && context.quote) sources.push(context.quote.id);
       candidates.push({ request, input, sources });
     }

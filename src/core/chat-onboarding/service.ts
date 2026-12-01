@@ -8,7 +8,7 @@ import {
 } from '../../storage/chat-disclosure-store';
 import type { Storage } from '../../storage/index';
 import type { createLifecycleService } from '../lifecycle/service';
-import { introductionText } from './introduction-text';
+import { introductionText, messagePhotoDisclosure } from './introduction-text';
 import type { IntroductionGuard, IntroductionPort } from './ports';
 
 export function createChatOnboarding(options: {
@@ -165,6 +165,14 @@ export function createChatOnboarding(options: {
   return {
     gate,
     capture,
+    photoDisclosed(scope: ConnectionScope, version: number | undefined) {
+      if (version === undefined) return false;
+      try {
+        return store.photoDisclosed(scope, version, options.provider);
+      } catch {
+        return false;
+      }
+    },
     privatePending(scope: ConnectionScope) {
       const latest = store.latest();
       return Boolean(latest?.profileNotice && gate(scope).version === null);
@@ -200,6 +208,7 @@ export function createChatOnboarding(options: {
       const text = [
         latest.profileNotice,
         `Провайдер: ${latest.provider}. Подробности: ${latest.detailsUrl}`,
+        ...(latest.provider === 'OpenCode Go' ? [messagePhotoDisclosure] : []),
       ].join('\n');
       await send(scope, row, 'chat', text, guard, 'unavailable');
     },

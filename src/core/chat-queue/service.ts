@@ -271,7 +271,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           try {
             return (
               (relevant?.recapSources?.current() ?? true) &&
-              (relevant?.toolResultsCurrent?.() ?? true) &&
+              (relevant?.photoAccess !== undefined || (relevant?.toolResultsCurrent?.() ?? true)) &&
               backend.publicationValid(token, task.work)
             );
           } catch {

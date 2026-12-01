@@ -130,6 +130,7 @@ export function createPublicationService(options: {
       readonly passportCurrent?: QueueCompletion['passportCurrent'];
       readonly toolSourceIds?: readonly number[];
       readonly toolResultsCurrent?: QueueCompletion['toolResultsCurrent'];
+      readonly photoAccess?: QueueCompletion['photoAccess'];
     } = {},
   ): Promise<string> {
     const {
@@ -141,6 +142,7 @@ export function createPublicationService(options: {
       passportCurrent,
       toolResultsCurrent,
       recapSources,
+      photoAccess,
     } = details;
     const jobId = work.jobId;
     if (!withoutJob && (jobId === undefined || active.has(jobId))) return 'silence';
@@ -200,6 +202,21 @@ export function createPublicationService(options: {
       return false;
     };
     const suppressed = (reason: TracePublication['reason']) => {
+      if (reason === 'guard' && photoAccess && !measurementStarted && !started) {
+        const photoStatus = photoAccess.status();
+        if (photoStatus === 'photo_unavailable' || photoStatus === 'photo_not_disclosed') {
+          if (
+            save({
+              rowId,
+              tableVersion: 1,
+              reaction: 'silence',
+              status: 'pending_checks',
+              reason: 'none',
+            })
+          )
+            return photoStatus;
+        }
+      }
       save({ rowId, tableVersion: 1, reaction: 'silence', status: 'suppressed', reason });
       return 'silence';
     };
@@ -231,6 +248,7 @@ export function createPublicationService(options: {
       const contextCurrent = () => {
         try {
           return (
+            (!photoAccess || photoAccess.status() === 'current') &&
             (participantCards?.current() ?? true) &&
             (toolResultsCurrent?.() ?? true) &&
             (recapSources?.current() ?? true) &&
@@ -333,6 +351,8 @@ export function createPublicationService(options: {
             undefined;
         if (!permit) return 'silence';
       }
+      if (photoAccess && (await photoAccess.verify(work.signal, isCurrent)) !== 'current')
+        return suppressed('guard');
       if (!(await guard.allow()) || !readyToSend()) return suppressed(guardReason());
       if (!withoutJob && decision.kind === 'answer') measuredJob = jobId;
       const notice =
@@ -603,7 +623,7 @@ export function createPublicationService(options: {
       return Object.freeze({ ...counters });
     },
     async onSettled(work: QueueSettlement, completion: QueueCompletion) {
-      await publish(
+      const result = await publish(
         work,
         completion.preparationFailure
           ? { kind: completion.preparationFailure }
@@ -624,8 +644,11 @@ export function createPublicationService(options: {
           ...(completion.addressPreference
             ? { addressPreference: completion.addressPreference }
             : {}),
+          ...(completion.photoAccess && { photoAccess: completion.photoAccess }),
         },
       );
+      if (result === 'photo_unavailable' || result === 'photo_not_disclosed')
+        await publish(work, { kind: result });
     },
     async flood(
       scope: ConnectionScope,

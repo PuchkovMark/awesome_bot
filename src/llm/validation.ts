@@ -1,8 +1,6 @@
 import type { JsonValue } from '../contracts/json';
-import { copyMessageImage } from '../contracts/message-image';
+import { copyMessageImage, maxImageRequestBytes } from './request-image';
 import type { LlmRequest, LlmToolCall } from './types';
-
-const maxImageRequestBytes = 4 * 1024 * 1024;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);

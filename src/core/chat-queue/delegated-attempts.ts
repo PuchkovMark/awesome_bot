@@ -56,6 +56,7 @@ export function createJobModelAttempts(
   work: QueueHandlerInput,
   allow: () => boolean,
   admission?: LlmAdmission,
+  photoSourceId?: number,
 ) {
   let ordinal = 0;
   let helperFailure: 'rate_limit' | 'llm_wait_timeout' | 'llm_provider_paused' | undefined;
@@ -76,7 +77,7 @@ export function createJobModelAttempts(
       return false;
     return work.admitModelAttempt(
       allow,
-      ids,
+      photoSourceId === undefined ? ids : ids.filter((id) => id !== photoSourceId),
       {
         key: 'job:' + work.jobId + ':' + ++ordinal,
         purpose: work.route.kind === 'initiative' ? 'initiative' : 'direct',

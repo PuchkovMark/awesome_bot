@@ -4,7 +4,9 @@ import type { PreparedCards } from './participant-cards';
 import type { AddressPreferenceReference } from '../../contracts/index';
 import type { GlobalVersionRef, VersionRef } from '../../contracts/versioning';
 import type { AgentLoopInput } from '../agent-loop/types';
+import type { PhotoPreparationFailure, PreparedPhotoAccess } from './message-photo';
 export type PreparationFailure =
+  | PhotoPreparationFailure
   | 'missing_system_prompt'
   | 'static_budget_too_small'
   | 'current_message_too_large'
@@ -37,6 +39,7 @@ export type PreparationResult =
       readonly participantCards?: PreparedCards;
       readonly passport?: PreparedPassport;
       readonly summaries?: import('./summaries').PreparedSummaries;
+      readonly photoAccess?: PreparedPhotoAccess;
     }
   | { readonly kind: 'failed'; readonly reason: PreparationFailure }
   | { readonly kind: 'cancelled' | 'unavailable' | 'deadline_exceeded' };

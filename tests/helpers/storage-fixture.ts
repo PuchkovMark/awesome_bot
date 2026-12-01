@@ -15,6 +15,8 @@ export function storageFixture() {
 export function removeSemanticHistorySchema(db: Database.Database) {
   db.exec(`DROP TRIGGER message_photos_personal_erasure;
     DROP TRIGGER message_photos_confirm_erasure;
+    DROP TRIGGER message_photos_platform_delete;
+    DROP TRIGGER message_photos_platform_update;
     DROP TABLE message_photos;
     DELETE FROM schema_migrations WHERE version=73;
     DROP INDEX messages_semantic_replies;

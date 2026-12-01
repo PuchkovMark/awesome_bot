@@ -28,6 +28,7 @@ import type { LlmAdmission } from '../llm-admission';
 import type { RecapChoice, RecapAction } from '../chat-summaries/recap-period';
 import { recapChoiceInstruction } from '../chat-summaries/recap-intent';
 import type { AgentLoopSummary } from '../agent-loop/types';
+import type { PreparedPhotoAccess } from '../context/message-photo';
 
 export interface RecapFallback {
   readonly choice: RecapChoice;
@@ -51,6 +52,7 @@ export type QueuePreparation =
       readonly participantCards?: PreparedCards;
       readonly passport?: PreparedPassport;
       readonly summaries?: PreparedSummaries;
+      readonly photoAccess?: PreparedPhotoAccess;
     }
   | Exclude<PreparationResult, { kind: 'ready' }>;
 export interface AgentLoopQueueOptions extends Omit<ChatQueueOptions, 'handler' | 'config'> {
@@ -173,6 +175,9 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             'missing_system_prompt',
             'static_budget_too_small',
             'current_message_too_large',
+            'photo_unavailable',
+            'photo_multiple',
+            'photo_not_disclosed',
             'internal_error',
           ];
           return {
@@ -194,6 +199,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           context: baseContext ?? null,
         });
         const cards = prepared.participantCards;
+        const photo = prepared.photoAccess;
         const compose = cards
           ? createParticipantCardComposer(cards, options.modelInputLimit)
           : undefined;
@@ -240,6 +246,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           }
           if (
             lifetime.aborted ||
+            (photo && photo.status() !== 'current') ||
             (recap && !recap.sources.current()) ||
             (session && !session.current()) ||
             (prepared.addressPreference &&
@@ -250,7 +257,14 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           if (checked) work.recordTrace({ disclosure: checked });
           return checked?.allowed ?? true;
         };
-        const jobAttempts = createJobModelAttempts(work, allowed, options.llmAdmission);
+        // Для фото действует собственная проверка. При отзыве источника вопрос
+        // остаётся основанием для служебного ответа.
+        const jobAttempts = createJobModelAttempts(
+          work,
+          allowed,
+          options.llmAdmission,
+          photo?.sourceId,
+        );
         const session: LoopTools | undefined = await options.tools?.({
           work,
           prepared,
@@ -311,7 +325,10 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                       : undefined,
                   )
                 : work.admitModelAttempt
-                  ? work.admitModelAttempt(allowed, ids)
+                  ? work.admitModelAttempt(
+                      allowed,
+                      photo ? ids.filter((id) => id !== photo.sourceId) : ids,
+                    )
                   : work.isCurrent() && allowed();
             if (admission === 'context_stale') staleContext = true;
             if (admission === true || (admission !== null && typeof admission === 'object')) {
@@ -428,6 +445,12 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                 current: () => !lifetime.aborted && work.isCurrent(),
               }
             : undefined,
+          photo
+            ? async (signal) =>
+                (await photo.verify(signal, work.isCurrent)) === 'current' &&
+                work.isCurrent() &&
+                allowed()
+            : undefined,
         );
         const input = { ...prepared.input, signal: lifetime };
         if (recap?.choice.explicit) {
@@ -436,16 +459,30 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             input.system = guided.system;
         }
         const result = await loop.run(input);
+        const photoStatus = photo?.status();
+        if (photoStatus === 'question_unavailable') return 'interrupted';
+        if (photoStatus === 'photo_unavailable' || photoStatus === 'photo_not_disclosed') {
+          work.recordTrace({
+            resultKind: result.kind === 'recap_action' ? 'cancelled' : result.kind,
+            summary: result.summary,
+            model: {
+              name: result.summary.attempts ? modelName : null,
+              invoked: result.summary.attempts ? 'yes' : 'no',
+            },
+          });
+          return { outcome: 'failed', preparationFailure: photoStatus };
+        }
         if (staleContext && result.summary.attempts === 0) continue;
         const guards = {
           ...(prepared.addressPreference ? { addressPreference: prepared.addressPreference } : {}),
-          ...(session || usedSummaries.size
+          ...(session || usedSummaries.size || photo
             ? {
                 toolResultsCurrent: () => (session?.current() ?? true) && summaryCurrent(),
                 toolSourceIds: [
                   ...new Set([
                     ...(session?.sourceIds() ?? []),
                     ...[...usedSummaries.values()].flatMap((s) => s.ids),
+                    ...(photo ? [photo.sourceId] : []),
                   ]),
                 ],
               }
@@ -491,6 +528,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
         const topicReceipt = result.kind === 'complete' ? session?.topicReceipt?.() : undefined;
         return {
           outcome,
+          ...(photo && result.kind === 'complete' && { photoAccess: photo }),
           ...(topicReceipt && { topicReceipt }),
           result,
           ...guards,

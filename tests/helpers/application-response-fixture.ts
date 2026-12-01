@@ -59,6 +59,7 @@ export async function fixture(
     historyEncoder?: import('../../src/embeddings/e5').HistoryEncoder;
     modelClients?: { client?: LlmClient; auxiliaryClient?: LlmClient };
     groupReplyClient?: LlmClient;
+    photoFetch?: typeof globalThis.fetch;
     logger?: SafeLogger;
     upload?: (peer: number, data: Buffer) => Promise<string>;
     loseFileReceipt?: () => boolean;
@@ -184,6 +185,7 @@ export async function fixture(
     text: string;
     reply_message?: Message;
     fwd_messages?: readonly unknown[];
+    attachments?: readonly unknown[];
     action?: { type: string; member_id?: number };
   };
   const messages = new Map<string, Message>();
@@ -384,6 +386,7 @@ export async function fixture(
           ...(options.upload ? { uploadPrivateDocument: options.upload } : {}),
         },
         transport,
+        ...(options.photoFetch && { photoFetch: options.photoFetch }),
       },
       ...(options.historyEncoder && { historyEncoder: options.historyEncoder }),
       ...(options.modelClients ?? { client: { complete }, auxiliaryClient: { complete } }),
@@ -583,6 +586,9 @@ export async function fixture(
       hideVkMessage(id: number, destination = peer) {
         messages.delete(messageKey(destination, id));
       },
+      message(id: number, destination = peer) {
+        return messages.get(messageKey(destination, id))!;
+      },
       replay(id: number, destination?: number) {
         const message =
           destination === undefined
@@ -598,6 +604,7 @@ export async function fixture(
         destination = peer,
         forwarded: boolean | string = false,
         cmid = serial + 1,
+        attachments?: readonly unknown[],
       ) {
         serial = Math.max(serial, cmid);
         const row: Message = {
@@ -607,6 +614,7 @@ export async function fixture(
           date: Math.floor(Date.now() / 1000),
           text,
           ...(parent ? { reply_message: parent } : {}),
+          ...(attachments ? { attachments } : {}),
           ...(forwarded === false
             ? {}
             : {

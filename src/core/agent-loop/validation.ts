@@ -1,6 +1,5 @@
 import { agentError, isAgentErrorCode } from './errors';
 import { usageCount } from './summary';
-import { copyMessageImage } from '../../contracts/message-image';
 import type { AgentLoopInput, AgentLoopMessage, AgentLoopOptions, AgentLoopOutcome } from './types';
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -70,11 +69,16 @@ export function prepareLoopInput(input: AgentLoopInput): AgentLoopInput {
     const { role, text, image } = message;
     requireInput((role === 'user' || role === 'assistant') && typeof text === 'string');
     if (image !== undefined) {
-      requireInput(!hasImage && role === 'user');
-      const copy = copyMessageImage(image);
-      requireInput(copy);
+      requireInput(!hasImage && role === 'user' && record(image));
+      onlyKeys(image, ['mediaType', 'base64']);
+      const { mediaType, base64 } = image;
+      requireInput(
+        (mediaType === 'image/jpeg' || mediaType === 'image/png' || mediaType === 'image/webp') &&
+          typeof base64 === 'string' &&
+          base64.length > 0,
+      );
       hasImage = true;
-      return Object.freeze({ role, text, image: copy });
+      return Object.freeze({ role, text, image: Object.freeze({ mediaType, base64 }) });
     }
     return Object.freeze({ role, text });
   });

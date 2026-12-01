@@ -1,22 +1,58 @@
 import type { IncomingMessage } from '../../contracts/index';
 import type { RoutingInput, RoutingDecision } from './types';
-import { directlyAddressesName, addressesRecapByName, matchGroupBotName } from './name-address';
+import {
+  directlyAddressesName,
+  addressesRecapByName,
+  matchGroupBotName,
+  ownNameText,
+} from './name-address';
 import { validIncoming } from './validation';
 import { autonomousCause } from './autonomous-rules';
-function platformGroupRoute(message: IncomingMessage) {
+
+function unavailablePhotoReply(message: IncomingMessage): boolean {
+  return (
+    message.replyAddress === 'unknown' &&
+    message.replyHasPhoto === true &&
+    !!message.unverifiedReplyToMessageId &&
+    !message.hasOtherAddress &&
+    !message.hasForwarded
+  );
+}
+
+function photoReplyAddress(message: IncomingMessage): boolean {
+  return (
+    !!message.text.trim() &&
+    !message.text.trimStart().startsWith('/') &&
+    (unavailablePhotoReply(message) ||
+      (message.replyAddress === 'other' &&
+        !!message.replyToMessageId &&
+        !!message.replyAuthorId &&
+        !message.hasOtherAddress &&
+        !message.hasForwarded &&
+        (message.replyHasPhoto === true ||
+          message.attachments.some(({ kind }) => kind === 'photo'))))
+  );
+}
+
+function platformGroupRoute(message: IncomingMessage, photoName = false) {
   const address =
     message.replyAddress ??
     (message.isReplyToBot ? 'bot' : message.replyToMessageId !== undefined ? 'unknown' : undefined);
-  if (address === 'unknown') return 'reply_unknown';
+  if (address === 'unknown' && !unavailablePhotoReply(message)) return 'reply_unknown';
+  if (address === 'unknown' && message.soleBotMention !== true)
+    return photoName ? null : 'reply_unknown';
   if (address === 'other' && (!message.isMentioned || message.soleBotMention !== true))
-    return 'reply_other';
+    return photoName ? null : 'reply_other';
   if (message.isMentioned) return 'mention';
   if (message.isReplyToBot) return 'reply';
   return null;
 }
 
 export function ordinaryGroupRoute(message: IncomingMessage, questionnaireName = false) {
-  const platform = platformGroupRoute(message);
+  const platform = platformGroupRoute(
+    message,
+    photoReplyAddress(message) && directlyAddressesName(message.text),
+  );
   if (platform) return platform;
   return questionnaireName ||
     (!message.hasForwarded && addressesRecapByName(message.text)) ||
@@ -83,9 +119,14 @@ export function routeMessage(input: RoutingInput): RoutingDecision {
   if (message.isBot) return silent('sender_bot');
   if (settings.responseMode === 'silent') return silent('silent');
   const gate = message.isGroupChat ? input.replyGate : undefined;
+  const photoName =
+    gate &&
+    photoReplyAddress(message) &&
+    matchGroupBotName(ownNameText(message.literalText ?? message.text), gate.glossary);
   const kind = message.isGroupChat
     ? gate
-      ? (platformGroupRoute(message) ?? (input.questionnaireName ? 'name' : null))
+      ? (platformGroupRoute(message, !!photoName) ??
+        (!photoName && input.questionnaireName ? 'name' : null))
       : ordinaryGroupRoute(message, input.questionnaireName)
     : 'direct_message';
   if (kind === 'reply_unknown' || kind === 'reply_other') return silent(kind);

@@ -262,30 +262,37 @@ async function verifyReply(
     const current = local.find((row) => row?.conversation_message_id === message.cmid);
     const parent = local.find((row) => row?.conversation_message_id === reply.cmid);
     const embedded = vkRecord(current?.reply_message);
-    const authorId = vkId(parent?.from_id);
+    const selected = parent ?? embedded;
+    const authorId = vkId(selected?.from_id);
     if (
       authorId === undefined ||
       current?.from_id !== message.authorId ||
       current.date !== message.timestamp / 1000 ||
       embedded?.conversation_message_id !== reply.cmid ||
-      typeof parent?.date !== 'number' ||
-      !Number.isSafeInteger(parent.date) ||
-      parent.date < 0 ||
-      parent.date > current.date ||
-      embedded.date !== parent.date ||
+      typeof selected?.date !== 'number' ||
+      !Number.isSafeInteger(selected.date) ||
+      selected.date < 0 ||
+      selected.date > current.date ||
+      embedded.date !== selected.date ||
       (embedded.peer_id != null && embedded.peer_id !== message.peerId) ||
-      (reply.date !== undefined && reply.date !== parent.date * 1000) ||
+      (reply.date !== undefined && reply.date !== selected.date * 1000) ||
       (reply.authorId !== undefined && reply.authorId !== authorId) ||
       (embedded.from_id != null && embedded.from_id !== authorId)
     )
+      return undefined;
+    const hasPhoto =
+      parseVkAttachments(selected.attachments).some(({ kind }) => kind === 'photo') ||
+      (!parent && reply.hasPhoto === true);
+    // Сверенная копия ссылки у вопроса позволяет сообщить об ошибке.
+    // Для цитаты и команд требуется само доступное родительское сообщение.
+    if (!parent && (!hasPhoto || reply.authorId === undefined || reply.date === undefined))
       return undefined;
     return {
       cmid: reply.cmid,
       authorId,
       ...(typeof parent?.text === 'string' ? { text: parent.text } : {}),
-      ...(parseVkAttachments(parent?.attachments).some(({ kind }) => kind === 'photo')
-        ? { hasPhoto: true }
-        : {}),
+      ...(hasPhoto ? { hasPhoto: true } : {}),
+      ...(!parent && { unavailablePhoto: true }),
     };
   } catch {
     return undefined;

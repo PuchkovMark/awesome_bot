@@ -87,6 +87,8 @@ test('удаление скрывает источники сразу, сохр�
         authorName: 'Имя',
         role: 'user',
         timestamp: at,
+        attachmentCount: 1,
+        photoReferences: ['10:51'],
       });
     }
     const saved = await storage.messages.append(scope, {
@@ -122,6 +124,14 @@ test('удаление скрывает источники сразу, сохр�
     expect(privacy.confirmDeletion(other, user, request.code, at)).toBe(false);
     expect(privacy.confirmDeletion(scope, 'vk:11', request.code, at)).toBe(false);
     expect(privacy.confirmDeletion(scope, user, request.code, at + 899999)).toBe(true);
+    const photos = new Database(f.path, { readonly: true });
+    try {
+      expect(photos.prepare('SELECT chat_id,photo_references FROM message_photos').all()).toEqual([
+        { chat_id: other.chatId, photo_references: '["10:51"]' },
+      ]);
+    } finally {
+      photos.close();
+    }
     expect(privacy.confirmDeletion(scope, user, request.code, at + 899999)).toBe(false);
     expect(summaries.current(scope, [claim.id])).toBe(false);
     expect(await storage.contextMessages.search(scope, 'закрытый', 5, 128)).toEqual([]);
@@ -237,7 +247,7 @@ test('перечень источников F5.8 охватывает табли
       personal:
         'chat_participants participant_profiles profile_facts chat_author_labels messages request_quota_admissions chat_control_commands history_clear_requests personal_profile_choices personal_exports address_preferences greeting_candidates greeting_members profile_command_lists profile_command_positions profile_command_parts chat_passport_prompts recap_clarifications questionnaire_editor_prompts questionnaire_progress questionnaire_presentations questionnaire_management_prompts',
       dependent:
-        'conversation_topics topic_messages topic_facts topic_fact_sources recap_source_exclusions recap_recovery_sources messages_fts messages_fts_config messages_fts_data messages_fts_docsize messages_fts_idx personal_answer_sources tool_answer_subjects departed_profile_answers greeting_windows queue_jobs response_traces mention_flood_inputs autonomous_questions autonomous_reply_parts group_reply_assessments questionnaire_inputs questionnaire_invitation_parts questionnaire_answer_facts profile_update_waiting chat_summaries chat_summary_sources chat_summary_parts semantic_history_items semantic_history_state recap_requests recap_request_notes recap_request_parts chat_summary_notices',
+        'conversation_topics topic_messages topic_facts topic_fact_sources recap_source_exclusions recap_recovery_sources message_photos messages_fts messages_fts_config messages_fts_data messages_fts_docsize messages_fts_idx personal_answer_sources tool_answer_subjects departed_profile_answers greeting_windows queue_jobs response_traces mention_flood_inputs autonomous_questions autonomous_reply_parts group_reply_assessments questionnaire_inputs questionnaire_invitation_parts questionnaire_answer_facts profile_update_waiting chat_summaries chat_summary_sources chat_summary_parts semantic_history_items semantic_history_state recap_requests recap_request_notes recap_request_parts chat_summary_notices',
       authority:
         'paused_reset_requests admin_presence admin_observations admin_recovery_operations bot_admin_grants unverified_admin_grants bot_admin_revocations bot_admin_revocation_audit personal_retained_denials',
       privateReminders:

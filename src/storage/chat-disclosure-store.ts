@@ -1,7 +1,10 @@
 import { randomInt } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope } from '../contracts/index';
-import { activeGroupReplyDisclosure } from '../core/chat-onboarding/introduction-text';
+import {
+  activeGroupReplyDisclosure,
+  messagePhotoDisclosure,
+} from '../core/chat-onboarding/introduction-text';
 import type { Connection } from './connection';
 import type { LifecycleBackend } from './lifecycle-store';
 import type { Storage } from './types';
@@ -226,6 +229,23 @@ export function createDisclosureStore(connection: Connection, lifecycle: Lifecyc
     },
     gate(scope: ConnectionScope) {
       return lifecycle.transaction(scope, (db) => readDisclosureGate(db, scope));
+    },
+    photoDisclosed(scope: ConnectionScope, version: number, provider: string) {
+      return lifecycle.transaction(scope, (db) => {
+        const gate = readDisclosureGate(db, scope);
+        return (
+          gate.journal &&
+          gate.version === version &&
+          gate.provider === provider &&
+          !!db
+            .prepare(
+              `SELECT 1 FROM disclosure_publications
+             WHERE chat_id=? AND generation=? AND version=? AND kind IN ('introduction','update')
+             AND state='delivered' AND instr(text,?)>0`,
+            )
+            .get(scope.chatId, scope.generation, version, messagePhotoDisclosure)
+        );
+      });
     },
     publications(scope: ConnectionScope) {
       return lifecycle.transaction(

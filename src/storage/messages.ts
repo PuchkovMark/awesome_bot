@@ -1,5 +1,6 @@
 import { historyAppended } from './history-wakeup';
 import type { Database } from 'better-sqlite3';
+import type { ConnectionScope } from '../contracts/lifecycle';
 import { historyBounds } from './history-retention-store';
 import type { SyncStore } from './legacy-types';
 import type { Connection } from './connection';
@@ -50,13 +51,27 @@ export function validateMessage(message: MessageInput): void {
             (typeof reference === 'string' && /^[\w:-]{1,64}$/u.test(reference)),
         ),
     );
-  if (message.replyHasPhoto !== undefined)
-    requireInput(message.replyHasPhoto === true && message.replyToMessageId !== undefined);
+  if (message.replyHasPhoto !== undefined) requireInput(message.replyHasPhoto === true);
 }
 const columns = `id, chat_id AS chatId, platform_message_id AS messageId,
   user_id AS userId, author_name AS authorName, role, text,
   reply_to_message_id AS replyToMessageId, timestamp, purpose, attachment_count AS attachmentCount`;
 type MessageRow = Omit<StoredMessage, 'replyToMessageId'> & { replyToMessageId: string | null };
+
+export function readMessagePhotoMetadata(db: Database, scope: ConnectionScope, id: number) {
+  const row = db
+    .prepare(
+      `SELECT photo_references AS refs,reply_has_photo AS replyHasPhoto FROM message_photos
+     WHERE chat_id=? AND generation=? AND message_id=?`,
+    )
+    .get(scope.chatId, scope.generation, id) as { refs: string; replyHasPhoto: number } | undefined;
+  return (
+    row && {
+      refs: JSON.parse(row.refs) as readonly (string | null)[],
+      replyHasPhoto: row.replyHasPhoto === 1,
+    }
+  );
+}
 function fromRow(row: MessageRow): StoredMessage {
   const { replyToMessageId, ...message } = row;
   return replyToMessageId === null ? message : { ...message, replyToMessageId };

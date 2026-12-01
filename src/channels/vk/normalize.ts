@@ -37,6 +37,7 @@ export interface VkReply {
   readonly authorId: number | undefined;
   readonly date: number | undefined;
   readonly text?: string;
+  readonly hasPhoto?: true;
 }
 
 export interface VkIncoming {
@@ -75,6 +76,7 @@ export interface VkEnrichment {
   readonly verifiedReply?: Pick<VkReply, 'cmid' | 'authorId'> & {
     readonly text?: string;
     readonly hasPhoto?: true;
+    readonly unavailablePhoto?: true;
   };
 }
 
@@ -132,6 +134,9 @@ function parseReply(value: unknown): VkReply | undefined {
     authorId: vkId(row.from_id),
     date: toTimestamp(row.date),
     ...(typeof row.text === 'string' ? { text: row.text } : {}),
+    ...(parseVkAttachments(row.attachments).some(({ kind }) => kind === 'photo')
+      ? { hasPhoto: true }
+      : {}),
   };
 }
 
@@ -292,8 +297,9 @@ export function normalizeVkIncoming(
   groupId: number,
   enrichment: VkEnrichment = {},
 ): IncomingMessage {
-  const reply =
+  const selection =
     enrichment.verifiedReply?.cmid === message.reply?.cmid ? enrichment.verifiedReply : undefined;
+  const reply = selection?.unavailablePhoto ? undefined : selection;
   const botQuote = reply ?? message.reply;
   return {
     kind: 'message',
@@ -312,7 +318,7 @@ export function normalizeVkIncoming(
         ? { unverifiedReplyToMessageId: String(message.reply.cmid) }
         : {}),
     ...(reply?.authorId === undefined ? {} : { replyAuthorId: vkChatId(reply.authorId) }),
-    ...(reply?.hasPhoto ? { replyHasPhoto: true } : {}),
+    ...(selection?.hasPhoto ? { replyHasPhoto: true } : {}),
     isReplyToBot: reply?.authorId === -groupId,
     ...(botQuote?.authorId === -groupId && botQuote.text !== undefined
       ? { botReplyText: botQuote.text }

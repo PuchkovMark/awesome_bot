@@ -16,5 +16,11 @@ END;
 CREATE TRIGGER message_photos_confirm_erasure AFTER UPDATE OF disputed ON personal_hidden_messages WHEN NEW.disputed=0 BEGIN
  DELETE FROM message_photos WHERE message_id=NEW.message_id;
 END;
+CREATE TRIGGER message_photos_platform_delete AFTER INSERT ON recap_recovery_sources WHEN NEW.outcome='deleted' BEGIN
+ DELETE FROM message_photos WHERE message_id=NEW.message_id;
+END;
+CREATE TRIGGER message_photos_platform_update AFTER UPDATE OF outcome ON recap_recovery_sources WHEN NEW.outcome='deleted' BEGIN
+ DELETE FROM message_photos WHERE message_id=NEW.message_id;
+END;
 `,
 } as const;

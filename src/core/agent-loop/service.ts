@@ -30,6 +30,7 @@ export function createAgentLoop(
     readonly jobSignal?: AbortSignal;
     readonly current: () => boolean;
   },
+  verifyInput?: (signal: AbortSignal) => Promise<boolean>,
 ): AgentLoop {
   const config = loopOptions(options);
   let invoke: LlmClient['complete'];
@@ -136,40 +137,52 @@ export function createAgentLoop(
             const reservation = admission === true ? undefined : admission;
             let counted = false;
             let pending: Promise<ParsedAttempt> | undefined;
+            const beginAttempt = () => {
+              summary.beginAttempt(parentStep);
+              counted = true;
+              onAttempt?.(
+                summary.snapshot(
+                  Math.max(0, performance.now() - started),
+                  tools?.helperSummary?.(),
+                ),
+              );
+              return !checkStopped();
+            };
             try {
-              if (!checkStopped()) {
-                summary.beginAttempt(parentStep);
-                counted = true;
-                onAttempt?.(
-                  summary.snapshot(
-                    Math.max(0, performance.now() - started),
-                    tools?.helperSummary?.(),
-                  ),
-                );
-                if (!checkStopped()) {
-                  let parsed: ParsedAttempt | undefined;
-                  pending = send(async () => {
-                    const value = await measureModelCall(
-                      reservation,
-                      () => {
-                        attempts++;
-                        stepAttempts++;
-                        return invoke(request);
-                      },
-                      { executor: 'main', step: parentStep },
-                    );
-                    if (tools && value?.kind === 'tool_calls') calls = value.calls;
-                    parsed = parseAttempt(value);
-                    if (parsed.outcome.kind === 'error' && parsed.outcome.code === 'client_failure')
-                      reservation?.failed?.();
-                    if (parsed.usage.input !== null || parsed.usage.output !== null)
-                      reservation?.recordUsage(parsed.usage);
-                    return value;
-                  }).then(
-                    () => parsed ?? parseAttempt(undefined),
-                    () => parseAttempt(undefined),
+              if (!checkStopped() && (verifyInput || beginAttempt())) {
+                let parsed: ParsedAttempt | undefined;
+                pending = send(async () => {
+                  if (
+                    verifyInput &&
+                    (!(await verifyInput(controller.signal).catch(() => false)) ||
+                      checkStopped() ||
+                      !beginAttempt())
+                  ) {
+                    if (counted) summary.cancelAttempt(parentStep);
+                    reservation?.cancelBeforeSend();
+                    parsed = parseAttempt({ kind: 'error', code: 'cancelled' });
+                    return { kind: 'error', code: 'cancelled', message: 'Источник недоступен.' };
+                  }
+                  const value = await measureModelCall(
+                    reservation,
+                    () => {
+                      attempts++;
+                      stepAttempts++;
+                      return invoke(request);
+                    },
+                    { executor: 'main', step: parentStep },
                   );
-                }
+                  if (tools && value?.kind === 'tool_calls') calls = value.calls;
+                  parsed = parseAttempt(value);
+                  if (parsed.outcome.kind === 'error' && parsed.outcome.code === 'client_failure')
+                    reservation?.failed?.();
+                  if (parsed.usage.input !== null || parsed.usage.output !== null)
+                    reservation?.recordUsage(parsed.usage);
+                  return value;
+                }).then(
+                  () => parsed ?? parseAttempt(undefined),
+                  () => parseAttempt(undefined),
+                );
               }
             } finally {
               if (!pending) {

@@ -3,7 +3,13 @@ import { topicScenarios } from '../src/evals/conversation-topics';
 import { summaryFactChecks } from '../src/evals/chat-summaries';
 import { expect, test } from 'vitest';
 import { runScenario } from '../src/evals/runner';
-import { historySearchScenarios, scenarios, yesterdayScenario } from '../src/evals/scenarios';
+import {
+  historySearchScenarios,
+  scenarios,
+  vkPhotoScenarios,
+  yesterdayScenario,
+} from '../src/evals/scenarios';
+import { formatVkChecklist } from '../src/evals/checklist';
 import { starterPersonas } from '../src/core/personas/catalog';
 import { personaScenarios } from '../src/evals/personas';
 import { groupReplyScenarios } from '../src/evals/group-reply-gate';
@@ -90,6 +96,21 @@ test('оценка ведёт все шесть карточек, обычног
     'persona-private-field',
     'persona-unknown-fact',
   ]);
+});
+
+test('чек-лист VK проверяет чтение и выбор картинки, ошибку доступа и закрытые буквы', () => {
+  const checklist = formatVkChecklist([]);
+  expect(vkPhotoScenarios.map(({ id }) => id)).toEqual([
+    'vk-photo-question',
+    'vk-photo-reply',
+    'vk-photo-unavailable',
+    'vk-photo-illegible',
+  ]);
+  for (const scenario of vkPhotoScenarios) {
+    expect(checklist).toContain(scenario.expected);
+    for (const step of scenario.steps) expect(checklist).toContain(step);
+  }
+  expect(checklist).toContain('DeepSeek V4.1 Flash через OpenCode Go');
 });
 
 test('исходы поиска сравниваются на одном вопросе, промпте и недавнем окне', () => {

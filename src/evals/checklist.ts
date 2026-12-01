@@ -1,4 +1,5 @@
 import type { Scenario } from './types';
+import { vkPhotoScenarios } from './scenarios';
 
 export function formatVkChecklist(scenarios: readonly Scenario[]): string {
   const lines = [
@@ -26,6 +27,19 @@ export function formatVkChecklist(scenarios: readonly Scenario[]): string {
       );
     }
     lines.push('');
+  }
+  lines.push(
+    '## Вопросы о картинках в VK — задача 110',
+    '',
+    'Используйте DeepSeek V4.1 Flash через OpenCode Go и доставленную версию уведомления о передаче фото.',
+    'Тестовые файлы находятся в tests/fixtures/vk-image-questions. В подписи к фото указывайте только вопрос из сценария.',
+    'Для каждого способа обращения зафиксируйте доставленный текст или отсутствие ответа.',
+    '',
+  );
+  for (const scenario of vkPhotoScenarios) {
+    lines.push(`### ${scenario.title} — ${scenario.id}`, '');
+    scenario.steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
+    lines.push('', scenario.expected, '');
   }
   return lines.join('\n');
 }

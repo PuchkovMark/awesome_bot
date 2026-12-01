@@ -11,6 +11,7 @@ import { groupInitiativeDisclosed, readDisclosureGate } from './chat-disclosure-
 import { recordFailedModelAttempt, recordSentModelAttempt } from './chat-request-metrics-store';
 import type { Connection } from './connection';
 import { historyBounds, historySourcesVisible } from './history-retention-store';
+import { readMessagePhotoMetadata } from './messages';
 import type { LifecycleBackend } from './lifecycle-store';
 import { activeMentionFlood } from './mention-flood-store';
 import type { InitiativeDenial } from './queue-types';
@@ -50,6 +51,7 @@ export interface GroupReplySource {
 }
 
 export interface GroupReplyContext {
+  readonly photoReply?: true;
   readonly current: GroupReplySource;
   readonly quote?: GroupReplySource;
   readonly nearby: readonly GroupReplySource[];
@@ -457,6 +459,8 @@ export function createGroupReplyGateStore(connection: Connection, lifecycle: Lif
           (GroupReplySource & { reply: string | null }) | undefined;
         if (!source || source.text === null) return null;
         const { reply, ...input } = source;
+        const photo =
+          row.kind === 'name' ? readMessagePhotoMetadata(db, scope, messageId) : undefined;
         const quote =
           reply && row.replyAuthorId
             ? (db
@@ -502,6 +506,9 @@ export function createGroupReplyGateStore(connection: Connection, lifecycle: Lif
                 ) as GroupReplyContext['glossary']);
         return {
           current: input,
+          ...((photo?.replyHasPhoto || (reply && row.replyAuthorId && photo?.refs.length)) && {
+            photoReply: true as const,
+          }),
           ...(quote && quote.text !== null ? { quote } : {}),
           nearby: nearby.filter(({ text }) => text !== null),
           ...(glossary ? { glossary } : {}),

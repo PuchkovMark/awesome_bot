@@ -18,8 +18,10 @@ export function validIncoming(message: IncomingMessage): boolean {
     (message.replyAuthorId === undefined || typeof message.replyAuthorId === 'string') &&
     (message.replyHasPhoto === undefined ||
       (message.replyHasPhoto === true &&
-        typeof message.replyToMessageId === 'string' &&
-        typeof message.replyAuthorId === 'string')) &&
+        ((typeof message.replyToMessageId === 'string' &&
+          typeof message.replyAuthorId === 'string') ||
+          (message.replyAddress === 'unknown' &&
+            typeof message.unverifiedReplyToMessageId === 'string')))) &&
     (message.unverifiedReplyToMessageId === undefined ||
       typeof message.unverifiedReplyToMessageId === 'string') &&
     typeof message.chatId === 'string' &&

@@ -13,6 +13,9 @@ export const traceRows = [
   'token_budget_exhausted',
   'context_limit',
   'current_message_too_large',
+  'photo_unavailable',
+  'photo_multiple',
+  'photo_not_disclosed',
   'static_budget_too_small',
   'trace_write_failed',
   'silent_outcome',
@@ -125,6 +128,9 @@ export function validateTrace(value: unknown): asserts value is TracePayload {
     'missing_system_prompt',
     'static_budget_too_small',
     'current_message_too_large',
+    'photo_unavailable',
+    'photo_multiple',
+    'photo_not_disclosed',
     'internal_error',
   ]);
   requireInput(typeof p.degraded === 'boolean');

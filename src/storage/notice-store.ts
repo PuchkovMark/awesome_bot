@@ -3,7 +3,12 @@ import type { Connection } from './connection';
 import type { LifecycleBackend } from './lifecycle-store';
 import type { ConnectionScope } from '../contracts/index';
 import type { NoticeBackend, NoticePermit } from './notice-types';
-import { isLlmAvailabilityNotice, isRateLimitedNotice, noticeTemplate } from './notice-types';
+import {
+  isLlmAvailabilityNotice,
+  isPhotoNotice,
+  isRateLimitedNotice,
+  noticeTemplate,
+} from './notice-types';
 import { readMessage, createMessageStore } from './messages';
 import { requireInput, timestamp, string } from './validation';
 export function createNoticeBackend(
@@ -24,6 +29,7 @@ export function createNoticeBackend(
         kind === 'generic' ||
           kind === 'current_message_too_large' ||
           kind === 'context_limit' ||
+          isPhotoNotice(kind) ||
           isRateLimitedNotice(kind) ||
           isLlmAvailabilityNotice(kind),
       );
@@ -42,6 +48,7 @@ export function createNoticeBackend(
           return null;
         if (
           !isRateLimitedNotice(kind) &&
+          !isPhotoNotice(kind) &&
           (route.mode !== 'normal' || (route.isGroupChat && settings.mode === 'active'))
         )
           return null;

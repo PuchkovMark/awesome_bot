@@ -4,6 +4,10 @@ export const noticeText = 'Сейчас не получилось ответит
 const templates = {
   generic: noticeText,
   current_message_too_large: 'Сообщение слишком большое для ответа. Попробуйте сократить его.',
+  photo_unavailable: 'Не удалось открыть эту картинку.',
+  photo_multiple: 'Пришлите одну картинку, чтобы я мог ответить о ней.',
+  photo_not_disclosed:
+    'Чтобы я мог ответить по фото, нужно уведомление о передаче картинок в OpenCode Go.',
   mention_flood: 'Слишком много обращений подряд. Попробуйте чуть позже.',
   quota_exhausted: 'Сейчас слишком много запросов. Попробуй чуть позже.',
   context_limit: 'Для этих материалов не хватило места в контексте. Уточни, какие сообщения найти.',
@@ -14,6 +18,14 @@ const templates = {
 };
 export type NoticeKind = keyof typeof templates;
 export type RateLimitedNotice = 'quota_exhausted' | 'mention_flood' | 'token_budget_exhausted';
+
+export function isPhotoNotice(
+  kind: unknown,
+): kind is 'photo_unavailable' | 'photo_multiple' | 'photo_not_disclosed' {
+  return (
+    kind === 'photo_unavailable' || kind === 'photo_multiple' || kind === 'photo_not_disclosed'
+  );
+}
 
 export function isLlmAvailabilityNotice(
   kind: unknown,

@@ -20,20 +20,25 @@ export const authorJoin = `LEFT JOIN chat_author_labels a
 export const visibleHistory = `m.chat_id=? AND m.purpose='conversation' AND m.id>? AND m.timestamp>?`;
 export const searchableHistoryText =
   "trim(m.text, ' \t\r\n\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff') NOT IN ('', '+', '👍', 'ок', 'ОК', 'Ок', 'оК')";
-type MessageRow = Omit<ContextMessage, 'replyToMessageId' | 'authorNumber' | 'senderBot'> & {
+type MessageRow = Omit<
+  ContextMessage,
+  'replyToMessageId' | 'authorNumber' | 'senderBot' | 'replyHasPhoto'
+> & {
   replyToMessageId: string | null;
   senderBot: number | null;
   authorNumber: number | null;
+  replyHasPhoto?: number;
 };
 export type HistoryRow = MessageRow & {
   textBytes: number;
   nameBytes: number;
 };
 function contextMessage(row: MessageRow): ContextMessage {
-  const { replyToMessageId, authorNumber, senderBot, ...message } = row;
+  const { replyToMessageId, authorNumber, senderBot, replyHasPhoto, ...message } = row;
   return {
     ...message,
     ...(senderBot == null ? {} : { senderBot: senderBot !== 0 }),
+    ...(replyHasPhoto === 1 ? { replyHasPhoto: true } : {}),
     ...(replyToMessageId !== null ? { replyToMessageId } : {}),
     ...(authorNumber !== null ? { authorNumber } : {}),
   };
@@ -175,11 +180,19 @@ export function createContextReader(
         const bounds = historyBounds(db, scope.chatId);
         const row = db
           .prepare(
-            `SELECT ${columns},m.text,m.author_name AS authorName,a.author_number AS authorNumber
+            `SELECT ${columns},m.text,m.author_name AS authorName,a.author_number AS authorNumber,
+            (SELECT p.reply_has_photo FROM message_photos p
+            WHERE p.message_id=m.id AND p.chat_id=m.chat_id AND p.generation=?) AS replyHasPhoto
             FROM personal_visible_messages m ${authorJoin} WHERE ${visibleHistory} AND m.id=?`,
           )
-          .get(scope.generation, scope.chatId, bounds.clearedThrough, bounds.expiredThrough, id) as
-          MessageRow | undefined;
+          .get(
+            scope.generation,
+            scope.generation,
+            scope.chatId,
+            bounds.clearedThrough,
+            bounds.expiredThrough,
+            id,
+          ) as MessageRow | undefined;
         return row ? contextMessage(row) : null;
       });
     },

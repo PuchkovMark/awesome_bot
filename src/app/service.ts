@@ -520,6 +520,9 @@ export async function runApplication(
         logger,
         sessionId: createLlmSessionId(config.sessionSecret, historyRevision),
         capabilities: ({ chatId }) => channel.capabilities({ chatId }),
+        ...(config.llm.model === 'deepseek-v4.1-flash' && {
+          photo: { lookup: channel.messagePhoto, disclosed: onboarding.photoDisclosed },
+        }),
         addressForm: addressPreferences.resolve,
         participantCards: contextParticipantCards(storage),
         passport: { read: passport.read, current: passport.current },

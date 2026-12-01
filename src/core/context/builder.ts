@@ -23,6 +23,9 @@ import { formatEnvironment, type ContextRoute } from './environment';
 import { createContextMessageFormatter, personaPrompt, serializePersonaField } from './format';
 import type { AgentLoopMessage } from '../agent-loop/types';
 import type { ContextMetadata, PreparationResult } from './types';
+import type { PhotoPreparation } from './message-photo';
+import { photoQuestionInstruction } from './message-photo';
+import { messageImageInputTokens } from '../../contracts/message-image';
 import { createContextMetrics } from './metrics';
 const unavailableReplyJson = JSON.stringify({ unavailable: true });
 
@@ -33,6 +36,7 @@ export interface ContextWork {
   readonly signal: AbortSignal;
   readonly isCurrent: () => boolean;
   readonly initiativeEvidenceId?: number;
+  readonly disclosureVersion?: number;
 }
 export interface ContextBuilderOptions {
   readonly messages: ContextMessageReader;
@@ -44,6 +48,12 @@ export interface ContextBuilderOptions {
   ) => void;
   readonly sessionId: (scope: ConnectionScope) => string;
   readonly now?: () => number;
+  readonly preparePhoto?: (
+    work: ContextWork,
+    question: ContextMessage,
+    reply: ContextMessage | null,
+    signal: AbortSignal,
+  ) => Promise<PhotoPreparation>;
   readonly participantCards?: ContextCardReader;
   readonly passport?: PassportContextReader;
   readonly summaries?: (
@@ -135,7 +145,7 @@ export function createContextBuilder(options: ContextBuilderOptions) {
     if (environmentBytes > config.environmentReserveTokens) {
       return { kind: 'failed', reason: 'internal_error' };
     }
-    const system = systemPrompt.text + contextSeparator + environment;
+    const baseSystem = systemPrompt.text + contextSeparator + environment;
 
     const address = options.addressForm?.(
       scope,
@@ -199,6 +209,36 @@ export function createContextBuilder(options: ContextBuilderOptions) {
       includeAuthor(evidence, true);
       evidenceField = ',"initiativeEvidence":' + formatter.serializeEntry({ message: evidence });
     }
+    const replyPlatformMessageId = currentMessage.replyToMessageId;
+    const candidateReply = replyPlatformMessageId
+      ? await options.messages.reply(
+          scope,
+          replyPlatformMessageId,
+          currentJournalId,
+          config.replyTextCodePoints,
+        )
+      : null;
+    if (!isWorkCurrent()) return { kind: 'cancelled' };
+    const quotedMessage = candidateReply?.id !== currentJournalId ? candidateReply : null;
+    const photo =
+      options.preparePhoto &&
+      route.kind !== 'initiative' &&
+      currentMessage.text.trim() &&
+      (currentMessage.attachmentCount || replyPlatformMessageId || currentMessage.replyHasPhoto)
+        ? await options.preparePhoto(work, currentMessage, quotedMessage, signal)
+        : undefined;
+    if (!isWorkCurrent() || photo?.kind === 'cancelled') return { kind: 'cancelled' };
+    if (photo?.kind === 'failed') return photo;
+    const system =
+      photo?.kind === 'ready'
+        ? baseSystem +
+          '\n\nК вопросу приложено изображение из ' +
+          (photo.access.sourceId === currentJournalId
+            ? 'текущего сообщения.'
+            : 'сообщения, на которое ответил участник.') +
+          ' ' +
+          photoQuestionInstruction
+        : baseSystem;
     // Неиспользованный резерв окружения не увеличивает окно истории.
     const fixedInputCost =
       systemInputCost(system) +
@@ -206,11 +246,11 @@ export function createContextBuilder(options: ContextBuilderOptions) {
       Buffer.byteLength(evidenceField) +
       personaBytes +
       config.environmentReserveTokens -
-      environmentBytes;
+      environmentBytes +
+      (photo?.kind === 'ready' ? messageImageInputTokens : 0);
     const inputCostWithReply = (replyJson: string) =>
       fixedInputCost + Buffer.byteLength(replyJson, 'utf8');
 
-    const replyPlatformMessageId = currentMessage.replyToMessageId;
     let replyState: ContextMetadata['reply'] = replyPlatformMessageId ? 'unavailable' : 'none';
     let replyJson = replyPlatformMessageId ? unavailableReplyJson : 'null';
     if (inputCostWithReply(replyJson) > config.inputBudgetTokens) {
@@ -218,52 +258,42 @@ export function createContextBuilder(options: ContextBuilderOptions) {
     }
 
     let replyJournalId: number | undefined;
-    if (replyPlatformMessageId) {
-      const quotedMessage = await options.messages.reply(
-        scope,
-        replyPlatformMessageId,
-        currentJournalId,
-        config.replyTextCodePoints,
-      );
-      if (!isWorkCurrent()) return { kind: 'cancelled' };
+    if (quotedMessage) {
+      replyJournalId = quotedMessage.id;
+      replyJson = formatter.serializeEntry({
+        message: quotedMessage,
+        truncated: quotedMessage.truncated,
+      });
+      replyState = quotedMessage.truncated ? 'truncated' : 'included';
 
-      if (quotedMessage && quotedMessage.id !== currentJournalId) {
-        replyJournalId = quotedMessage.id;
-        replyJson = formatter.serializeEntry({
-          message: quotedMessage,
-          truncated: quotedMessage.truncated,
-        });
-        replyState = quotedMessage.truncated ? 'truncated' : 'included';
+      if (inputCostWithReply(replyJson) > config.inputBudgetTokens) {
+        // Каждый кандидат пересчитывает только стоимость выдержки.
+        const codePoints = Array.from(quotedMessage.text);
+        let minCodePoints = 0;
+        let maxCodePoints = codePoints.length;
+        let fittingReply: string | undefined;
 
-        if (inputCostWithReply(replyJson) > config.inputBudgetTokens) {
-          // Каждый кандидат пересчитывает только стоимость выдержки.
-          const codePoints = Array.from(quotedMessage.text);
-          let minCodePoints = 0;
-          let maxCodePoints = codePoints.length;
-          let fittingReply: string | undefined;
-
-          while (minCodePoints < maxCodePoints) {
-            const candidateCodePoints = Math.ceil((minCodePoints + maxCodePoints) / 2);
-            const candidate = formatter.serializeEntry({
-              message: {
-                ...quotedMessage,
-                text: codePoints.slice(0, candidateCodePoints).join(''),
-              },
-              truncated: true,
-            });
-            if (inputCostWithReply(candidate) <= config.inputBudgetTokens) {
-              minCodePoints = candidateCodePoints;
-              fittingReply = candidate;
-            } else {
-              maxCodePoints = candidateCodePoints - 1;
-            }
+        while (minCodePoints < maxCodePoints) {
+          const candidateCodePoints = Math.ceil((minCodePoints + maxCodePoints) / 2);
+          const candidate = formatter.serializeEntry({
+            message: {
+              ...quotedMessage,
+              text: codePoints.slice(0, candidateCodePoints).join(''),
+            },
+            truncated: true,
+          });
+          if (inputCostWithReply(candidate) <= config.inputBudgetTokens) {
+            minCodePoints = candidateCodePoints;
+            fittingReply = candidate;
+          } else {
+            maxCodePoints = candidateCodePoints - 1;
           }
-
-          replyJson = fittingReply ?? unavailableReplyJson;
-          replyState = fittingReply === undefined ? 'unavailable' : 'truncated';
         }
-        if (replyState !== 'unavailable') includeAuthor(quotedMessage);
+
+        replyJson = fittingReply ?? unavailableReplyJson;
+        replyState = fittingReply === undefined ? 'unavailable' : 'truncated';
       }
+      if (replyState !== 'unavailable') includeAuthor(quotedMessage);
     }
 
     const includedReplyId =
@@ -346,7 +376,13 @@ export function createContextBuilder(options: ContextBuilderOptions) {
           replyJson,
           personaField + evidenceField,
         )
-        .map((message) => Object.freeze(message)),
+        .map((message, index, all) =>
+          Object.freeze(
+            photo?.kind === 'ready' && message.role === 'user' && index === all.length - 1
+              ? { ...message, image: photo.image }
+              : message,
+          ),
+        ),
     );
     const estimatedTokens = estimateInput(system, messages);
     if (estimatedTokens > config.inputBudgetTokens) {
@@ -416,6 +452,7 @@ export function createContextBuilder(options: ContextBuilderOptions) {
       ...(participantCards ? { participantCards } : {}),
       ...(passport ? { passport } : {}),
       ...(summaries ? { summaries } : {}),
+      ...(photo?.kind === 'ready' ? { photoAccess: photo.access } : {}),
       ...(address ? { addressPreference: address.reference } : {}),
       ...(authorLabels.size ? { authorLabels: Object.freeze([...authorLabels]) } : {}),
     };
