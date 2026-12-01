@@ -2,6 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { openStorage } from '../src/storage/index';
 import { createAgentLoopQueue } from '../src/core/index';
 import { createLlmAdmission } from '../src/core/llm-admission';
+import { estimateRequestInput } from '../src/core/context/budget';
 import type { LlmResult } from '../src/llm/types';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
 import { scopeFor } from './helpers/connection-scope';
@@ -15,6 +16,75 @@ const prepare = async () => ({
     sessionId: 'opaque',
   },
 });
+
+test.each(['точно', 'окно', 'суточный лимит'])(
+  'картинка учитывается при допуске на границе: %s',
+  async (limit) => {
+    vi.useFakeTimers();
+    const storage = await openStorage(':memory:');
+    const scope = scopeFor(storage, 'vk:a');
+    const { input } = await prepare();
+    const request = {
+      ...input,
+      messages: [
+        {
+          ...input.messages[0]!,
+          image: { mediaType: 'image/png' as const, base64: 'AQID' },
+        },
+      ],
+    };
+    const cost = estimateRequestInput(request);
+    const complete = vi.fn(
+      async () =>
+        ({
+          kind: 'complete',
+          text: 'Видно фото',
+          usage: { input: 200, output: 1 },
+        }) satisfies LlmResult,
+    );
+    const budget = tokenBudgetStore(storage);
+    const queue = createAgentLoopQueue({
+      storage,
+      tokenBudget: true,
+      modelName: 'synthetic',
+      modelInputLimit: cost - Number(limit === 'окно'),
+      tracing: { messageRetentionDays: 30 },
+      prepare: async () => ({ kind: 'ready', input: request }),
+      client: { complete },
+    });
+    try {
+      await storage.chats.create(scope, { enabled: true, responseMode: 'normal', createdAt: 0 });
+      budget.update(
+        scope,
+        true,
+        { total: cost + 1 - Number(limit === 'суточный лимит') },
+        Date.now(),
+      );
+      await queue.start();
+      await queue.admitRouted(scope, queueMessage(scope.chatId, '1'), () => ({
+        reason: 'mention',
+        route: { kind: 'mention', mode: 'normal', isGroupChat: true },
+      }));
+      await flushQueue();
+      expect((await storage.traces.last(scope))?.payload).toMatchObject({
+        resultKind:
+          limit === 'окно'
+            ? 'context_limit'
+            : limit === 'суточный лимит'
+              ? 'token_budget_exhausted'
+              : 'complete',
+      });
+      expect(complete).toHaveBeenCalledTimes(Number(limit === 'точно'));
+      expect(budget.read(scope, true, Date.now()).total.confirmed).toBe(
+        limit === 'точно' ? 201n : 0n,
+      );
+    } finally {
+      await queue.stop();
+      await storage.close();
+      vi.useRealTimers();
+    }
+  },
+);
 
 test('ожидание места не расходует бюджет и сохраняет порядок обработки в чате', async () => {
   vi.useFakeTimers();

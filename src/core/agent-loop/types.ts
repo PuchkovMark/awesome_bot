@@ -1,11 +1,11 @@
 import type { LlmErrorCode, LlmUsage } from '../../llm/types';
 import type { ModelAttemptMeter } from '../../contracts/chat-metrics';
 import type { RecapAction } from '../chat-summaries/recap-period';
+import type { MessageImage } from '../../contracts/message-image';
 
-export interface AgentLoopMessage {
-  readonly role: 'user' | 'assistant';
-  readonly text: string;
-}
+export type AgentLoopMessage =
+  | { readonly role: 'user'; readonly text: string; readonly image?: MessageImage }
+  | { readonly role: 'assistant'; readonly text: string };
 export interface AgentLoopInput {
   readonly system: string;
   readonly messages: readonly AgentLoopMessage[];

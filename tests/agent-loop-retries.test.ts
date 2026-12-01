@@ -1,5 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { createAgentLoop } from '../src/core/agent-loop/service';
+import { estimateRequestInput } from '../src/core/context/budget';
+import { messageImageInputTokens } from '../src/contracts/message-image';
 import type { AttemptAdmission } from '../src/core/agent-loop/types';
 import type { LlmRequest, LlmResult } from '../src/llm/types';
 import { agentInput, failure, response, sequence } from './helpers/agent-loop';
@@ -117,6 +119,33 @@ test('повтор не дополняет историю ошибкой и не
   expect(second).not.toBe(first);
   expect(second?.messages).not.toBe(first?.messages);
   expect(JSON.stringify(second)).not.toContain('UNTRUSTED');
+});
+
+test('повтор передаёт исходные байты картинки и заново учитывает визуальные токены', async () => {
+  clock();
+  const admitted: number[] = [];
+  const complete = vi.fn().mockResolvedValueOnce(failure()).mockResolvedValueOnce(response());
+  const loop = createAgentLoop({ complete }, { retryDelayMs: 5 }, undefined, (request) => {
+    admitted.push(estimateRequestInput(request));
+    return true;
+  });
+  const image = { mediaType: 'image/jpeg' as const, base64: 'AQID' };
+  const input = {
+    ...agentInput(),
+    messages: [{ role: 'user' as const, text: 'Что здесь?', image }],
+  };
+  const running = loop.run(input);
+  image.base64 = 'AAAA';
+  await vi.advanceTimersByTimeAsync(5);
+  expect(await running).toMatchObject({ kind: 'complete' });
+  const expected =
+    estimateRequestInput({
+      ...input,
+      messages: [{ role: 'user', text: 'Что здесь?' }],
+    }) + messageImageInputTokens;
+  expect(admitted).toEqual([expected, expected]);
+  for (const [request] of complete.mock.calls)
+    expect(request.messages[0].image.base64).toBe('AQID');
 });
 
 test('каждый повтор запрашивает допуск перед вызовом и останавливается при нехватке токенов', async () => {

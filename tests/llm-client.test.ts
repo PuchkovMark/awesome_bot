@@ -39,6 +39,50 @@ test('точный Go endpoint, модель, авторизация и букв
     ],
   });
 });
+test('передаёт одно изображение и текст в пользовательском блоке Chat Completions', async () => {
+  const { client, fetch } = fakeClient();
+  const bytes = Buffer.from([137, 80, 78, 71, 0xff]);
+  await expect(
+    client.complete(
+      llmRequest({
+        messages: [
+          {
+            role: 'user',
+            text: 'Что видно?',
+            image: { mediaType: 'image/png', base64: bytes.toString('base64') },
+          },
+        ],
+      }),
+    ),
+  ).resolves.toMatchObject({ kind: 'complete' });
+  const body = JSON.parse(String(fetch.mock.calls[0]![1]!.body));
+  expect(body.messages[1]).toEqual({
+    role: 'user',
+    content: [
+      { type: 'text', text: 'Что видно?' },
+      {
+        type: 'image_url',
+        image_url: { url: 'data:image/png;base64,' + bytes.toString('base64') },
+      },
+    ],
+  });
+});
+test('не отправляет несколько фото, URL, чужую роль или слишком большое тело запроса', async () => {
+  const { client, fetch } = fakeClient();
+  const image = { mediaType: 'image/png', base64: 'AQID' } as const;
+  const message = { role: 'user', text: 'Вопрос', image } as const;
+  for (const messages of [
+    [message, message],
+    [{ ...message, role: 'assistant' }],
+    [{ ...message, image: { ...image, base64: 'https://private.example/file' } }],
+    [{ ...message, text: '⚡'.repeat(1_500_000) }],
+  ]) {
+    expect(
+      await client.complete(llmRequest({ messages: messages as LlmRequest['messages'] })),
+    ).toMatchObject({ kind: 'error', code: 'invalid_request' });
+  }
+  expect(fetch).not.toHaveBeenCalled();
+});
 test.each([
   null,
   {},

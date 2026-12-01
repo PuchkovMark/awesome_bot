@@ -25,7 +25,7 @@ export function completion(
   };
 }
 export function fakeClient(value: unknown = completion(), options: LlmClientOptions = {}) {
-  const fetch = vi.fn(async () => Response.json(value));
+  const fetch = vi.fn<NonNullable<LlmClientOptions['fetch']>>(async () => Response.json(value));
   return { client: createLlmClient(llmConfig, { fetch, ...options }), fetch };
 }
 export function toolCall(id = 'call-1', name = 'lookup', args = '{не JSON') {

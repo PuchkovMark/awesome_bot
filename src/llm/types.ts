@@ -1,4 +1,5 @@
 import type { ObjectParameterSchema } from '../contracts/json';
+import type { MessageImage } from '../contracts/message-image';
 
 /** Только транспортные данные. Разрешения и execute остаются в харнесе. */
 export interface LlmToolDescription {
@@ -13,7 +14,7 @@ export interface LlmToolCall {
   readonly arguments: string;
 }
 export type LlmMessage =
-  | { readonly role: 'user'; readonly text: string }
+  | { readonly role: 'user'; readonly text: string; readonly image?: MessageImage }
   | {
       readonly role: 'assistant';
       readonly text?: string;

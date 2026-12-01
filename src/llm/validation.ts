@@ -1,5 +1,8 @@
 import type { JsonValue } from '../contracts/json';
+import { copyMessageImage } from '../contracts/message-image';
 import type { LlmRequest, LlmToolCall } from './types';
+
+const maxImageRequestBytes = 4 * 1024 * 1024;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -85,11 +88,24 @@ export function prepareRequest(
     signal === undefined || (signal instanceof AbortSignal && typeof signal.aborted === 'boolean'),
   );
   const messages: unknown[] = [{ role: 'system', content: system }];
+  let hasImage = false;
   for (const message of inputMessages as readonly unknown[]) {
     requireInput(isRecord(message));
+    const image = message.image;
+    requireInput(image === undefined || (!hasImage && message.role === 'user'));
     if (message.role === 'user') {
       requireInput(typeof message.text === 'string');
-      messages.push({ role: 'user', content: message.text });
+      let content: unknown = message.text;
+      if (image !== undefined) {
+        const copy = copyMessageImage(image);
+        requireInput(copy);
+        hasImage = true;
+        content = [
+          { type: 'text', text: message.text },
+          { type: 'image_url', image_url: { url: `data:${copy.mediaType};base64,${copy.base64}` } },
+        ];
+      }
+      messages.push({ role: 'user', content });
     } else if (message.role === 'tool') {
       requireInput(nonblank(message.callId) && typeof message.text === 'string');
       messages.push({ role: 'tool', tool_call_id: message.callId, content: message.text });
@@ -128,15 +144,13 @@ export function prepareRequest(
             },
           };
         });
-  return {
-    body: JSON.stringify({
-      model,
-      messages,
-      max_tokens: maxOutputTokens,
-      ...(maxThinking && { thinking: { type: 'enabled' }, reasoning_effort: 'max' }),
-      ...(tools?.length ? { tools } : {}),
-    }),
-    sessionId,
-    signal,
-  };
+  const body = JSON.stringify({
+    model,
+    messages,
+    max_tokens: maxOutputTokens,
+    ...(maxThinking && { thinking: { type: 'enabled' }, reasoning_effort: 'max' }),
+    ...(tools?.length ? { tools } : {}),
+  });
+  if (hasImage) requireInput(Buffer.byteLength(body) <= maxImageRequestBytes);
+  return { body, sessionId, signal };
 }
