@@ -93,6 +93,19 @@ describe('нормализация входящего сообщения VK', ()
     ]);
   });
 
+  it('берёт идентификатор фото без ссылки, ключа доступа и пересланных вложений', () => {
+    const photo = {
+      type: 'photo',
+      photo: { owner_id: -73, id: 5, access_key: 'key', sizes: [{ url: 'private' }] },
+    };
+    expect(
+      parse({
+        attachments: [photo, { type: 'doc' }, { type: 'photo', photo: { id: 5 } }],
+        fwd_messages: [{ attachments: [photo] }],
+      }).attachments,
+    ).toEqual([{ kind: 'photo', reference: '-73:5' }, { kind: 'doc' }, { kind: 'photo' }]);
+  });
+
   it.each([
     ['Вот что прислали', 'Пенёк, во сколько выходим?'],
     ['Пенёк, где встречаемся завтра?', 'Пенёк, во сколько выходим?'],

@@ -1,3 +1,4 @@
+import { messagePhotos } from './073-message-photos';
 import { semanticHistory } from './072-semantic-history';
 import { recapRequests } from './071-recap-requests';
 import { reminderClarificationPrompts } from './070-reminder-clarification-prompts';
@@ -149,4 +150,5 @@ export const migrations: readonly Migration[] = [
   reminderClarificationPrompts,
   recapRequests,
   semanticHistory,
+  messagePhotos,
 ];

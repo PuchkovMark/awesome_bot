@@ -24,6 +24,8 @@ export interface IncomingMessage {
   readonly replyToMessageId?: PlatformMessageId;
   /** Автор проверенного сообщения, на которое пришёл прямой ответ. */
   readonly replyAuthorId?: UserId;
+  /** Подтверждённое адаптером фото в сообщении, выбранном через «Ответить». */
+  readonly replyHasPhoto?: true;
   /** Непроверенная ссылка позволяет отклонить действие, но не подтверждает ответ. */
   readonly unverifiedReplyToMessageId?: PlatformMessageId;
   readonly isReplyToBot: boolean;

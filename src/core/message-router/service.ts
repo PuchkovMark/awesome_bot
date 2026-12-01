@@ -144,6 +144,12 @@ export function createMessageRouter(options: RouterOptions) {
         senderBot: message.isBot,
         role: 'user' as const,
         attachmentCount: message.attachments.length,
+        ...(message.attachments.length > 0 && {
+          photoReferences: message.attachments
+            .filter(({ kind }) => kind === 'photo')
+            .map(({ reference }) => reference ?? null),
+        }),
+        ...(message.replyHasPhoto && { replyHasPhoto: message.replyHasPhoto }),
         text: command?.journalLabel ?? message.text,
         timestamp: message.timestamp,
         ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),

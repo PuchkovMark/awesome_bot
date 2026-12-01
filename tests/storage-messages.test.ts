@@ -105,6 +105,62 @@ test('файловая БД сохраняет записи и распозна�
     fixture.cleanup();
   }
 });
+
+test('дескрипторы фото сохраняются с вопросом, переживают перезапуск и удаляются с источником', async () => {
+  const file = storageFixture();
+  const other = 'test-a:other';
+  try {
+    const first = await setup(file.path);
+    first.connection.run((db) => {
+      const connect = db.prepare(
+        "INSERT INTO chat_connections (chat_id,generation,revision,state) VALUES(?,?,0,'active')",
+      );
+      connect.run(base.chatId, 1);
+      connect.run(other, 2);
+    });
+    const message = {
+      ...base,
+      attachmentCount: 3,
+      photoReferences: ['73:5', '73:6'],
+      replyToMessageId: 'earlier',
+      replyHasPhoto: true as const,
+    };
+    const one = await first.store.append(message);
+    await first.store.append({ ...message, chatId: other, photoReferences: ['88:123'] });
+    first.connection.close();
+    const second = await setup(file.path);
+    expect(await second.store.append({ ...message, photoReferences: ['73:9'] })).toEqual({
+      status: 'duplicate',
+      id: one.id,
+    });
+    second.connection.run((db) => {
+      const rows = db.prepare(
+        'SELECT message_id,chat_id,generation,photo_references,reply_has_photo FROM message_photos ORDER BY message_id',
+      );
+      expect(rows.all()).toEqual([
+        {
+          message_id: one.id,
+          chat_id: base.chatId,
+          generation: 1,
+          photo_references: '["73:5","73:6"]',
+          reply_has_photo: 1,
+        },
+        {
+          message_id: one.id + 1,
+          chat_id: other,
+          generation: 2,
+          photo_references: '["88:123"]',
+          reply_has_photo: 1,
+        },
+      ]);
+      db.prepare('DELETE FROM messages WHERE id=?').run(one.id);
+      expect(rows.all()).toMatchObject([{ chat_id: other }]);
+    });
+    second.connection.close();
+  } finally {
+    file.cleanup();
+  }
+});
 for (const patch of [
   { chatId: ':bad' },
   { userId: 'test-b:user' },

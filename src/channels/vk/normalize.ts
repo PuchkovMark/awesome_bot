@@ -72,7 +72,10 @@ export interface VkEnrichment {
   readonly authorName?: string;
   readonly isAdmin?: KnownBoolean;
   readonly isBot?: KnownBoolean;
-  readonly verifiedReply?: Pick<VkReply, 'cmid' | 'authorId'> & { readonly text?: string };
+  readonly verifiedReply?: Pick<VkReply, 'cmid' | 'authorId'> & {
+    readonly text?: string;
+    readonly hasPhoto?: true;
+  };
 }
 
 export function vkRecord(value: unknown): Record<string, unknown> | undefined {
@@ -132,11 +135,23 @@ function parseReply(value: unknown): VkReply | undefined {
   };
 }
 
-function parseAttachments(value: unknown): readonly Attachment[] {
+export function vkPhotoReference(value: unknown): string | undefined {
+  const photo = vkRecord(value);
+  const owner = vkId(photo?.owner_id);
+  const id = vkCmid(photo?.id);
+  return owner !== undefined && id !== undefined ? `${owner}:${id}` : undefined;
+}
+
+export function parseVkAttachments(value: unknown): readonly Attachment[] {
   if (!Array.isArray(value)) return [];
   return value.map((attachment) => {
-    const type = vkRecord(attachment)?.type;
-    return { kind: typeof type === 'string' && attachmentKinds.has(type) ? type : 'unknown' };
+    const row = vkRecord(attachment);
+    const type = row?.type;
+    const reference = type === 'photo' ? vkPhotoReference(row?.photo) : undefined;
+    return {
+      kind: typeof type === 'string' && attachmentKinds.has(type) ? type : 'unknown',
+      ...(reference === undefined ? {} : { reference }),
+    };
   });
 }
 
@@ -266,7 +281,7 @@ export function parseVkIncoming(update: unknown, groupId: number): ParseResult {
       ...(hasForwarded ? { hasForwarded: true } : {}),
       text: isMentioned ? withoutMention.trim() : row.text,
       ...(isMentioned ? { literalText: row.text } : {}),
-      attachments: parseAttachments(row.attachments),
+      attachments: parseVkAttachments(row.attachments),
       reply: reply && reply.cmid < cmid ? reply : undefined,
     },
   };
@@ -297,6 +312,7 @@ export function normalizeVkIncoming(
         ? { unverifiedReplyToMessageId: String(message.reply.cmid) }
         : {}),
     ...(reply?.authorId === undefined ? {} : { replyAuthorId: vkChatId(reply.authorId) }),
+    ...(reply?.hasPhoto ? { replyHasPhoto: true } : {}),
     isReplyToBot: reply?.authorId === -groupId,
     ...(botQuote?.authorId === -groupId && botQuote.text !== undefined
       ? { botReplyText: botQuote.text }

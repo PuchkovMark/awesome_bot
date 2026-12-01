@@ -348,6 +348,12 @@ describe('VK API на входной границе', () => {
       peer_id: peerId,
       conversation_message_ids: '8,7',
     });
+    items = [reply, { ...parent, attachments: [{ type: 'photo' }] }];
+    expect((await api.enrich(message)).verifiedReply).toEqual({
+      cmid: 7,
+      authorId: -groupId,
+      hasPhoto: true,
+    });
     items = [reply, { ...parent, peer_id: peerId + 1 }];
     expect((await api.enrich(message)).verifiedReply).toBeUndefined();
     items = [{ ...reply, reply_message: { ...reply.reply_message, from_id: 79 } }, parent];

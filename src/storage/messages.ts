@@ -16,6 +16,8 @@ const fields = [
   'replyToMessageId',
   'timestamp',
   'attachmentCount',
+  'photoReferences',
+  'replyHasPhoto',
   'isGroupChat',
   'senderBot',
 ];
@@ -38,6 +40,18 @@ export function validateMessage(message: MessageInput): void {
   if (message.attachmentCount !== undefined && message.attachmentCount !== null)
     requireInput(Number.isSafeInteger(message.attachmentCount) && message.attachmentCount >= 0);
   if ('replyToMessageId' in message) string(message.replyToMessageId, true);
+  if (message.photoReferences !== undefined)
+    requireInput(
+      Array.isArray(message.photoReferences) &&
+        message.photoReferences.length <= (message.attachmentCount ?? 0) &&
+        message.photoReferences.every(
+          (reference) =>
+            reference === null ||
+            (typeof reference === 'string' && /^[\w:-]{1,64}$/u.test(reference)),
+        ),
+    );
+  if (message.replyHasPhoto !== undefined)
+    requireInput(message.replyHasPhoto === true && message.replyToMessageId !== undefined);
 }
 const columns = `id, chat_id AS chatId, platform_message_id AS messageId,
   user_id AS userId, author_name AS authorName, role, text,
@@ -64,6 +78,8 @@ function assignAuthorNumber(db: Database, message: MessageInput) {
 
 export function appendMessage(db: Database, message: MessageInput): AppendResult {
   validateMessage(message);
+  const hasPhotoMetadata = message.photoReferences !== undefined || message.replyHasPhoto;
+  if (hasPhotoMetadata) requireInput(db.inTransaction);
   const inserted = db
     .prepare(
       `INSERT INTO messages
@@ -84,6 +100,20 @@ export function appendMessage(db: Database, message: MessageInput): AppendResult
       typeof message.senderBot === 'boolean' ? Number(message.senderBot) : null,
     ) as { id: number } | undefined;
   if (inserted) {
+    if (hasPhotoMetadata) {
+      const result = db
+        .prepare(
+          `INSERT INTO message_photos(message_id,chat_id,generation,photo_references,reply_has_photo)
+          SELECT ?,chat_id,generation,?,? FROM chat_connections WHERE chat_id=? AND state='active'`,
+        )
+        .run(
+          inserted.id,
+          JSON.stringify(message.photoReferences ?? []),
+          Number(message.replyHasPhoto === true),
+          message.chatId,
+        );
+      requireInput(result.changes === 1);
+    }
     if (message.isGroupChat && message.role === 'user') {
       requireInput(db.inTransaction);
       assignAuthorNumber(db, message);
@@ -103,7 +133,11 @@ export function createMessageStore(
 ): SyncStore<MessageStore> {
   return {
     append(message) {
-      return connection.run((db) => appendMessage(db, message));
+      return connection.run((db) =>
+        !db.inTransaction && (message.photoReferences !== undefined || message.replyHasPhoto)
+          ? db.transaction(() => appendMessage(db, message))()
+          : appendMessage(db, message),
+      );
     },
     list(chatId, query) {
       return connection.run((db) => {

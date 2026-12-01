@@ -1,6 +1,6 @@
 import { API, APIRequest, Upload } from 'vk-io';
 import type { HumanMember, HumanMembership, KnownBoolean } from '../../contracts/index';
-import { isVkGroupChat, vkId, vkRecord } from './normalize';
+import { isVkGroupChat, parseVkAttachments, vkId, vkRecord } from './normalize';
 import type { VkEnrichment, VkIncoming } from './normalize';
 import {
   createVkRateLimiter,
@@ -283,6 +283,9 @@ async function verifyReply(
       cmid: reply.cmid,
       authorId,
       ...(typeof parent?.text === 'string' ? { text: parent.text } : {}),
+      ...(parseVkAttachments(parent?.attachments).some(({ kind }) => kind === 'photo')
+        ? { hasPhoto: true }
+        : {}),
     };
   } catch {
     return undefined;

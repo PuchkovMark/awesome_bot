@@ -8,6 +8,27 @@ import { storageFixture } from './helpers/storage-fixture';
 const insert =
   "INSERT INTO messages(chat_id,platform_message_id,user_id,author_name,role,text,timestamp) VALUES ('vk:1','1','vk:2','Имя','user','старый',0)";
 
+test('миграция 73 сохраняет старый счётчик и оставляет тип старых вложений неизвестным', () => {
+  const db = new Database(':memory:');
+  try {
+    migrate(db, migrations.slice(0, 72));
+    db.exec(
+      insert +
+        '; UPDATE messages SET attachment_count=1; ' +
+        insert.replace("'1','vk:2'", "'2','vk:2'"),
+    );
+    migrate(db);
+    expect(db.prepare('SELECT attachment_count FROM messages ORDER BY id').pluck().all()).toEqual([
+      1,
+      null,
+    ]);
+    expect(db.prepare('SELECT * FROM message_photos').all()).toEqual([]);
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
+
 test.each([58, 59])(
   'миграция 60 сохраняет старое задание схемы %s и не считает готовую часть отказом',
   (version) => {
