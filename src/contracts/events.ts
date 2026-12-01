@@ -1,4 +1,5 @@
 import type { ChatId, PlatformMessageId, Timestamp, UserId } from './identifiers';
+import type { VoiceTranscript } from './voice-message';
 
 export type KnownBoolean = boolean | 'unknown';
 export type NeutralText = string;
@@ -7,6 +8,7 @@ export type NeutralText = string;
 export interface Attachment {
   readonly kind: string;
   readonly reference?: string;
+  readonly voiceTranscript?: VoiceTranscript;
 }
 
 export interface IncomingMessage {

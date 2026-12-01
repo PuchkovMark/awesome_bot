@@ -23,6 +23,7 @@ test('миграция 73 сохраняет старый счётчик и ос
       null,
     ]);
     expect(db.prepare('SELECT * FROM message_photos').all()).toEqual([]);
+    expect(db.prepare('SELECT * FROM message_voice_recordings').all()).toEqual([]);
     expect(db.pragma('foreign_key_check')).toEqual([]);
   } finally {
     db.close();

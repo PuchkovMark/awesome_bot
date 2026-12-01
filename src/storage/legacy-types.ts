@@ -1,5 +1,6 @@
 import type { AuthorizationStore } from './legacy-authorization-types';
 import type { ChatId, UserId, PlatformMessageId, Timestamp } from '../contracts/index';
+import type { VoiceRecording } from '../contracts/voice-message';
 
 export interface MessageInput {
   readonly chatId: ChatId;
@@ -10,6 +11,7 @@ export interface MessageInput {
   readonly text: string;
   readonly attachmentCount?: number | null;
   readonly photoReferences?: readonly (string | null)[];
+  readonly voiceRecording?: VoiceRecording;
   readonly replyHasPhoto?: true;
   readonly isGroupChat?: boolean;
   readonly senderBot?: import('../contracts/index').KnownBoolean;

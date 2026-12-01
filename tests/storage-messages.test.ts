@@ -106,6 +106,52 @@ test('файловая БД сохраняет записи и распозна�
   }
 });
 
+test('источник голосового переживает перезапуск и удаляется вместе с сообщением', async () => {
+  const file = storageFixture();
+  try {
+    const first = await setup(file.path);
+    first.connection.run((db) =>
+      db
+        .prepare(
+          "INSERT INTO chat_connections(chat_id,generation,revision,state) VALUES(?,1,0,'active')",
+        )
+        .run(base.chatId),
+    );
+    const message = {
+      ...base,
+      text: 'Подпись',
+      attachmentCount: 1,
+      voiceRecording: { reference: '42:5', transcript: { state: 'ready', text: 'Устный вопрос' } },
+    } as const;
+    const result = await first.store.append(message);
+    first.connection.close();
+    const reopened = await setup(file.path);
+    expect(
+      await reopened.store.append({
+        ...message,
+        voiceRecording: { transcript: { state: 'pending' } },
+      }),
+    ).toEqual({ status: 'duplicate', id: result.id });
+    reopened.connection.run((db) => {
+      const select = db.prepare('SELECT * FROM message_voice_recordings WHERE message_id=?');
+      expect(select.get(result.id)).toEqual({
+        message_id: result.id,
+        chat_id: base.chatId,
+        generation: 1,
+        reference: '42:5',
+        transcript_state: 'ready',
+        transcript_text: 'Устный вопрос',
+        recognition: null,
+      });
+      db.prepare('DELETE FROM messages WHERE id=?').run(result.id);
+      expect(select.get(result.id)).toBeUndefined();
+    });
+    reopened.connection.close();
+  } finally {
+    file.cleanup();
+  }
+});
+
 test('дескрипторы фото сохраняются с вопросом, переживают перезапуск и удаляются с источником', async () => {
   const file = storageFixture();
   const other = 'test-a:other';

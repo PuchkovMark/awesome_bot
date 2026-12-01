@@ -135,6 +135,9 @@ export function createMessageRouter(options: RouterOptions) {
         const decision = routeMessage({ message, settings, ...(service ? { service } : {}) });
         return { decision, admission: null };
       }
+      const recording = message.attachments.find(
+        ({ voiceTranscript }) => voiceTranscript !== undefined,
+      );
       const record = {
         chatId: message.chatId,
         messageId: message.messageId,
@@ -150,6 +153,12 @@ export function createMessageRouter(options: RouterOptions) {
             .map(({ reference }) => reference ?? null),
         }),
         ...(message.replyHasPhoto && { replyHasPhoto: message.replyHasPhoto }),
+        ...(recording && {
+          voiceRecording: {
+            ...(recording.reference === undefined ? {} : { reference: recording.reference }),
+            transcript: recording.voiceTranscript ?? { state: 'absent' as const },
+          },
+        }),
         text: command?.journalLabel ?? message.text,
         timestamp: message.timestamp,
         ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),

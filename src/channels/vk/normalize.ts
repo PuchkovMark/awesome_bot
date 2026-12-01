@@ -5,6 +5,7 @@ import type {
   KnownBoolean,
   MembershipEvent,
 } from '../../contracts/index';
+import type { VoiceTranscript } from '../../contracts/voice-message';
 
 const chatPeerStart = 2_000_000_000;
 const attachmentKinds = new Set([
@@ -141,10 +142,27 @@ function parseReply(value: unknown): VkReply | undefined {
 }
 
 export function vkPhotoReference(value: unknown): string | undefined {
-  const photo = vkRecord(value);
-  const owner = vkId(photo?.owner_id);
-  const id = vkCmid(photo?.id);
+  return attachmentReference(vkRecord(value));
+}
+
+export function attachmentReference(row: Record<string, unknown> | undefined): string | undefined {
+  const owner = vkId(row?.owner_id);
+  const id = vkCmid(row?.id);
   return owner !== undefined && id !== undefined ? `${owner}:${id}` : undefined;
+}
+
+function vkVoiceTranscript(audio: Record<string, unknown> | undefined): VoiceTranscript {
+  const state = audio?.transcript_state;
+  if (typeof audio?.transcript_error === 'number' && audio.transcript_error !== 0)
+    return { state: 'absent' };
+  if (state !== undefined && state !== 'done') {
+    return ['pending', 'processing', 'in_progress', 'requested', 'waiting'].includes(String(state))
+      ? { state: 'pending' }
+      : { state: 'absent' };
+  }
+  const text = typeof audio?.transcript === 'string' ? audio.transcript.trim() : undefined;
+  if (text && text.length <= 16_384) return { state: 'ready', text };
+  return text === '' || state === 'done' ? { state: 'empty' } : { state: 'absent' };
 }
 
 export function parseVkAttachments(value: unknown): readonly Attachment[] {
@@ -152,10 +170,12 @@ export function parseVkAttachments(value: unknown): readonly Attachment[] {
   return value.map((attachment) => {
     const row = vkRecord(attachment);
     const type = row?.type;
-    const reference = type === 'photo' ? vkPhotoReference(row?.photo) : undefined;
+    const audio = type === 'audio_message' ? vkRecord(row?.audio_message) : undefined;
+    const reference = type === 'photo' ? vkPhotoReference(row?.photo) : attachmentReference(audio);
     return {
       kind: typeof type === 'string' && attachmentKinds.has(type) ? type : 'unknown',
       ...(reference === undefined ? {} : { reference }),
+      ...(type === 'audio_message' ? { voiceTranscript: vkVoiceTranscript(audio) } : {}),
     };
   });
 }

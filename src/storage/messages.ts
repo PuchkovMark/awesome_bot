@@ -18,6 +18,7 @@ const fields = [
   'timestamp',
   'attachmentCount',
   'photoReferences',
+  'voiceRecording',
   'replyHasPhoto',
   'isGroupChat',
   'senderBot',
@@ -52,6 +53,27 @@ export function validateMessage(message: MessageInput): void {
         ),
     );
   if (message.replyHasPhoto !== undefined) requireInput(message.replyHasPhoto === true);
+  const recording = message.voiceRecording;
+  if (recording !== undefined) {
+    object(recording, ['reference', 'transcript']);
+    requireInput((message.attachmentCount ?? 0) > 0);
+    if (recording.reference !== undefined)
+      requireInput(
+        typeof recording.reference === 'string' && /^[\w:-]{1,64}$/u.test(recording.reference),
+      );
+    object(recording.transcript, ['state', 'text']);
+    if (recording.transcript.state === 'ready')
+      requireInput(
+        typeof recording.transcript.text === 'string' &&
+          !!recording.transcript.text.trim() &&
+          recording.transcript.text.length <= 16_384,
+      );
+    else
+      requireInput(
+        ['absent', 'pending', 'empty'].includes(recording.transcript.state) &&
+          !('text' in recording.transcript),
+      );
+  }
 }
 const columns = `id, chat_id AS chatId, platform_message_id AS messageId,
   user_id AS userId, author_name AS authorName, role, text,
@@ -94,7 +116,7 @@ function assignAuthorNumber(db: Database, message: MessageInput) {
 export function appendMessage(db: Database, message: MessageInput): AppendResult {
   validateMessage(message);
   const hasPhotoMetadata = message.photoReferences !== undefined || message.replyHasPhoto;
-  if (hasPhotoMetadata) requireInput(db.inTransaction);
+  if (hasPhotoMetadata || message.voiceRecording) requireInput(db.inTransaction);
   const inserted = db
     .prepare(
       `INSERT INTO messages
@@ -129,6 +151,22 @@ export function appendMessage(db: Database, message: MessageInput): AppendResult
         );
       requireInput(result.changes === 1);
     }
+    if (message.voiceRecording) {
+      const { reference, transcript } = message.voiceRecording;
+      const result = db
+        .prepare(
+          `INSERT INTO message_voice_recordings(message_id,chat_id,generation,reference,transcript_state,transcript_text)
+        SELECT ?,chat_id,generation,?,?,? FROM chat_connections WHERE chat_id=? AND state='active'`,
+        )
+        .run(
+          inserted.id,
+          reference ?? null,
+          transcript.state,
+          transcript.state === 'ready' ? transcript.text : null,
+          message.chatId,
+        );
+      requireInput(result.changes === 1);
+    }
     if (message.isGroupChat && message.role === 'user') {
       requireInput(db.inTransaction);
       assignAuthorNumber(db, message);
@@ -149,7 +187,8 @@ export function createMessageStore(
   return {
     append(message) {
       return connection.run((db) =>
-        !db.inTransaction && (message.photoReferences !== undefined || message.replyHasPhoto)
+        !db.inTransaction &&
+        (message.photoReferences !== undefined || message.replyHasPhoto || message.voiceRecording)
           ? db.transaction(() => appendMessage(db, message))()
           : appendMessage(db, message),
       );

@@ -106,6 +106,41 @@ describe('нормализация входящего сообщения VK', ()
     ).toEqual([{ kind: 'photo', reference: '-73:5' }, { kind: 'doc' }, { kind: 'photo' }]);
   });
 
+  it('хранит состояния расшифровки отдельно от музыки, подписи и адресов файлов', () => {
+    const voice = { owner_id: 73, id: 5, link_ogg: 'secret-url', access_key: 'secret-key' };
+    const parsed = parse({
+      text: 'Подпись',
+      attachments: [
+        { type: 'audio', audio: voice },
+        {
+          type: 'audio_message',
+          audio_message: { ...voice, transcript: ' Пенёк, вопрос. ', transcript_state: 'done' },
+        },
+        {
+          type: 'audio_message',
+          audio_message: { ...voice, transcript_state: 'processing', transcript: 'часть' },
+        },
+        {
+          type: 'audio_message',
+          audio_message: { ...voice, transcript: ' ', transcript_state: 'done' },
+        },
+        { type: 'audio_message', audio_message: voice },
+      ],
+    });
+    expect(parsed.text).toBe('Подпись');
+    expect(parsed.attachments).toEqual([
+      { kind: 'audio' },
+      {
+        kind: 'audio_message',
+        reference: '73:5',
+        voiceTranscript: { state: 'ready', text: 'Пенёк, вопрос.' },
+      },
+      { kind: 'audio_message', reference: '73:5', voiceTranscript: { state: 'pending' } },
+      { kind: 'audio_message', reference: '73:5', voiceTranscript: { state: 'empty' } },
+      { kind: 'audio_message', reference: '73:5', voiceTranscript: { state: 'absent' } },
+    ]);
+  });
+
   it.each([
     ['Вот что прислали', 'Пенёк, во сколько выходим?'],
     ['Пенёк, где встречаемся завтра?', 'Пенёк, во сколько выходим?'],
