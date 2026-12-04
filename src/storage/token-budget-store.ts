@@ -17,7 +17,7 @@ import { applyParticipantSnapshot, participantSync } from './participant-registr
 
 export const tokenBudgetWindowMs = 86_400_000;
 const privateTokenLimit = 500_000n;
-const baseGroupTokenLimit = 1_500_000n;
+const baseGroupTokenLimit = 2_500_000n;
 const peoplePerStep = 20n;
 const tokensPerStep = 300_000n;
 const maxStoredPeople = 600_479_950_316;
