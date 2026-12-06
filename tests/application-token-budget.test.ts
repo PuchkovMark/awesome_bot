@@ -45,14 +45,27 @@ test('отчёт владельца показывает базовый лими
   try {
     const store = tokenBudgetStore(app.storage);
     expect(store.read(app.scope, true, at).people).toBeNull();
+    expect(
+      store.reserve(
+        app.scope,
+        true,
+        { key: 'warmup', purpose: 'summary', input: 20, output: 15 },
+        at,
+      ),
+    ).toBe(true);
+    expect(store.reconcile(app.scope, 'warmup', { input: 18, output: null })).toBe(true);
     app.submit('Показать расход', owner, undefined, owner);
     const report = () =>
       app.sends.find(
         ({ peer_id, text }) => peer_id === owner && text.startsWith('Расход за 24 часа'),
       );
     await until(() => expect(report()).toBeDefined());
+    expect(report()!.text).toContain(`${chat} — всего подтверждено 18.`);
     expect(report()!.text).toContain(
-      chat + ' — подтверждено 0 из 2500000, удержано 0, попыток без полного usage 0.',
+      'Общение — подтверждено 0 из 2500000, удержано 0, попыток без полного usage 0, остаток 2500000.',
+    );
+    expect(report()!.text).toContain(
+      'Сжатие истории — подтверждено 18 из 1500000, удержано 15, попыток без полного usage 1, остаток 1499967.',
     );
     expect(report()!.text).toContain('Обновление профилей — подтверждено 0 из 125000');
     expect(app.complete).not.toHaveBeenCalled();
@@ -380,10 +393,14 @@ test('существующая SQLite сразу применяет ступен
       `INSERT INTO token_budget_attempts VALUES
       ('vk:2000000041',1,'paid',?,'direct',5000,500,4800,200),
       ('vk:2000000041',1,'partial',?,'direct',1000,300,900,NULL),
+      ('vk:2000000041',1,'compressed',?,'summary',1500000,100,1500100,0),
+      ('vk:2000000041',1,'summary-held',?,'summary',1200,300,700,NULL),
       ('vk:2000000042',2,'paid',?,'direct',600,0,600,0),
       ('vk:41',3,'paid',?,'direct',70,0,70,0)`,
-    ).run(at, now, at, at);
-    const ledger = db.prepare('SELECT * FROM token_budget_attempts ORDER BY chat_id,admitted_at');
+    ).run(at, now, at, now, at, at);
+    const ledger = db.prepare(
+      'SELECT * FROM token_budget_attempts ORDER BY chat_id,admitted_at,attempt_key',
+    );
     const stored = ledger.all();
     const schema = db.prepare('SELECT * FROM schema_migrations ORDER BY version');
     const migrationsBefore = schema.all();
@@ -395,17 +412,20 @@ test('существующая SQLite сразу применяет ступен
         chatId: first,
         people: 4,
         total: { limit: 2_500_000, confirmed: 5900n, reserved: 300n, remaining: 2_493_800 },
+        summary: { limit: 1_500_000, confirmed: 1_500_800n, reserved: 300n, remaining: 0 },
       },
       {
         chatId: second,
         people: 19,
         total: { limit: 60_000, confirmed: 600n, reserved: 0n, remaining: 59_400 },
+        summary: { limit: 1_500_000, confirmed: 0n, reserved: 0n, remaining: 1_500_000 },
       },
       {
         chatId: personal,
         people: null,
         total: { limit: 500_000, confirmed: 70n, reserved: 0n, remaining: 499_930 },
         initiative: null,
+        summary: null,
       },
     ]);
     await storage.close();
@@ -414,11 +434,9 @@ test('существующая SQLite сразу применяет ступен
     expect(store.overview(isGroupChat, now)).toEqual(before);
     const a = scopeFor(storage, first);
     expect(store.read(a, true, at + tokenBudgetWindowMs - 1).total).toEqual(before.chats[0]!.total);
-    expect(store.read(a, true, at + tokenBudgetWindowMs).total).toMatchObject({
-      confirmed: 900n,
-      reserved: 300n,
-      incompleteAttempts: 1,
-      remaining: 2_498_800,
+    expect(store.read(a, true, at + tokenBudgetWindowMs)).toMatchObject({
+      total: { confirmed: 900n, reserved: 300n, incompleteAttempts: 1, remaining: 2_498_800 },
+      summary: { confirmed: 700n, reserved: 300n, incompleteAttempts: 1, remaining: 1_499_000 },
     });
     expect(store.read(a, true, now + tokenBudgetWindowMs).total).toMatchObject({
       confirmed: 0n,
@@ -440,7 +458,7 @@ test('существующая SQLite сразу применяет ступен
     const b = scopeFor(storage, second);
     const context = authorization.context({ scope: b, userId: authConfig.ownerId, kind: 'owner' });
     expect(await admin.update(context, { total: 0 }, () => true)).toMatchObject({ allowed: true });
-    const members = Array.from({ length: 20 }, (_, i) => ({
+    const members = Array.from({ length: 69 }, (_, i) => ({
       userId: `vk:${i + 1}` as const,
       role: 'member' as const,
     }));
@@ -448,20 +466,28 @@ test('существующая SQLite сразу применяет ступен
       store.finishObservation(
         b,
         store.beginObservation(b, now),
-        { complete: true, people: 20, members },
+        { complete: true, people: 69, members },
         now,
       ),
     ).toBe(true);
     expect(await admin.read(context)).toMatchObject({
       allowed: true,
-      value: { people: 20, total: { limit: 0, remaining: 0, confirmed: 600n } },
+      value: {
+        people: 69,
+        total: { limit: 0, remaining: 0, confirmed: 600n },
+        summary: { remaining: 1_500_000 },
+      },
     });
     expect(
       store.reserve(b, true, { key: 'over-zero', purpose: 'direct', input: 1, output: 0 }, now),
     ).toBe(false);
     expect(await admin.update(context, { total: null }, () => true)).toMatchObject({
       allowed: true,
-      value: { people: 20, total: { limit: 2_800_000, remaining: 2_799_400, confirmed: 600n } },
+      value: {
+        people: 69,
+        total: { limit: 3_400_000, remaining: 3_399_400, confirmed: 600n },
+        summary: { remaining: 1_500_000 },
+      },
     });
     expect(
       store.overview(isGroupChat, now).chats.filter(({ chatId }) => chatId !== second),

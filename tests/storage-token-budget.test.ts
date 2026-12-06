@@ -188,6 +188,56 @@ test('раздельные резервы, нулевая и поздняя св
   }
 });
 
+test('общение и фоновое сжатие резервируют токены в независимых окнах группы', async () => {
+  const storage = await openStorage(':memory:');
+  try {
+    const store = tokenBudgetStore(storage);
+    const scope = scopeFor(storage, 'vk:2000000041');
+    const neighbor = scopeFor(storage, 'vk:2000000042');
+    const personal = scopeFor(storage, 'vk:41');
+    const direct = { ...attempt, input: 2_499_999, output: 1 };
+    const summary = { key: 'summary', purpose: 'summary', input: 1_499_000, output: 1000 } as const;
+    expect(store.reserve(scope, true, { ...direct, output: 2 }, noon)).toBe(false);
+    expect(store.reserve(scope, true, direct, noon)).toBe(true);
+    expect(store.reserve(scope, true, { ...summary, output: 1001 }, noon)).toBe(false);
+    expect(store.reserve(scope, true, summary, noon)).toBe(true);
+    expect(
+      lifecycleBackend(storage).transaction(scope, (db) =>
+        db.prepare('SELECT count(*) FROM token_budget_attempts').pluck().get(),
+      ),
+    ).toBe(2);
+
+    store.reconcile(scope, summary.key, { input: 1_499_000, output: null });
+    const beforeExpiry = noon + tokenBudgetWindowMs - 1;
+    expect(store.read(scope, true, beforeExpiry)).toMatchObject({
+      total: { reserved: 2_500_000n, remaining: 0 },
+      summary: { confirmed: 1_499_000n, reserved: 1000n, remaining: 0, incompleteAttempts: 1 },
+    });
+    store.reconcile(scope, summary.key, { input: null, output: 9 });
+    expect(store.read(scope, true, beforeExpiry).summary).toMatchObject({
+      confirmed: 1_499_009n,
+      reserved: 0n,
+      remaining: 991,
+      incompleteAttempts: 0,
+    });
+    expect(store.read(scope, true, noon + tokenBudgetWindowMs)).toMatchObject({
+      total: { remaining: 2_500_000 },
+      summary: { remaining: 1_500_000 },
+    });
+    expect(store.read(neighbor, true, noon).summary?.remaining).toBe(1_500_000);
+
+    store.update(personal, false, { total: 10 }, noon);
+    expect(store.reserve(personal, false, { ...summary, input: 10, output: 0 }, noon)).toBe(true);
+    expect(store.reserve(personal, false, { ...attempt, input: 1, output: 0 }, noon)).toBe(false);
+    expect(store.read(personal, false, noon)).toMatchObject({
+      total: { reserved: 10n, remaining: 0 },
+      summary: null,
+    });
+  } finally {
+    await storage.close();
+  }
+});
+
 test('фоновая доля 5% входит в общий остаток, переживает рестарт и меняется вместе с численностью', async () => {
   const files = storageFixture();
   let first = await openStorage(files.path);

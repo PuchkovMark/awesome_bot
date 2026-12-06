@@ -20,9 +20,15 @@ function formatOverview(overview: Overview) {
   if (overview.chats.length === 0) return `${window}\nБесед пока нет.`;
   return [
     window,
-    ...overview.chats.map(({ chatId, total, initiative, profileUpdate }) =>
+    ...overview.chats.map(({ chatId, total, summary, initiative, profileUpdate }) =>
       [
-        `${chatId} — ${describe(total)}.`,
+        ...(summary
+          ? [
+              `${chatId} — всего подтверждено ${total.confirmed + summary.confirmed}.`,
+              `Общение — ${describe(total)}, остаток ${total.remaining}.`,
+              `Сжатие истории — ${describe(summary)}, остаток ${summary.remaining}.`,
+            ]
+          : [`${chatId} — ${describe(total)}.`]),
         ...(initiative ? [`Инициатива — ${describe(initiative)}.`] : []),
         `Обновление профилей — ${describe(profileUpdate)}.`,
       ].join('\n'),

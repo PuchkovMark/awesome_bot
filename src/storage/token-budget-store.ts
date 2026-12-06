@@ -18,6 +18,7 @@ import { applyParticipantSnapshot, participantSync } from './participant-registr
 export const tokenBudgetWindowMs = 86_400_000;
 const privateTokenLimit = 500_000n;
 const baseGroupTokenLimit = 2_500_000n;
+const groupSummaryTokenLimit = 1_500_000n;
 const peoplePerStep = 20n;
 const tokensPerStep = 300_000n;
 const maxStoredPeople = 600_479_950_316;
@@ -102,6 +103,7 @@ function readBudget(
   timestamp(now);
   const settings = limits(db, scope);
   const total: Spending = { confirmed: 0n, reserved: 0n, incompleteAttempts: 0 };
+  const summary: Spending = { ...total };
   const initiative: Spending = { ...total };
   const profileUpdate: Spending = { ...total };
   for (const attempt of db
@@ -111,7 +113,7 @@ function readBudget(
        FROM token_budget_attempts WHERE chat_id=? AND generation=? AND admitted_at>? AND admitted_at<=?`,
     )
     .iterate(scope.chatId, scope.generation, now - tokenBudgetWindowMs, now) as Iterable<Attempt>) {
-    addUsage(total, attempt);
+    addUsage(group && attempt.purpose === 'summary' ? summary : total, attempt);
     if (attempt.purpose === 'initiative' || attempt.purpose === 'gate_initiative')
       addUsage(initiative, attempt);
     if (attempt.purpose === 'profile_update') addUsage(profileUpdate, attempt);
@@ -139,6 +141,7 @@ function readBudget(
     period: { from: now - tokenBudgetWindowMs, through: now },
     people,
     total: balance(totalLimit, total),
+    summary: group ? balance(groupSummaryTokenLimit, summary) : null,
     profileUpdate: balance(totalLimit / 20n, profileUpdate),
     initiative: group ? balance(BigInt(settings.initiative ?? 10_000), initiative) : null,
   };
@@ -190,8 +193,8 @@ export function canReserveTokens(
   }
   timestamp(protectedAmount);
   const requested = BigInt(attempt.input) + BigInt(attempt.output) + BigInt(protectedAmount);
-  if (current.total.confirmed + current.total.reserved + requested > BigInt(current.total.limit))
-    return false;
+  const budget = attempt.purpose === 'summary' ? (current.summary ?? current.total) : current.total;
+  if (budget.confirmed + budget.reserved + requested > BigInt(budget.limit)) return false;
   if (
     (attempt.purpose === 'initiative' || attempt.purpose === 'gate_initiative') &&
     (!current.initiative ||
