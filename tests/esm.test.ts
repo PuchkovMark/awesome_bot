@@ -76,5 +76,6 @@ test('Node.js загружает собранные ESM-модули без за
     'storage',
     'tools',
     'web',
+    'web-search',
   ]);
 });

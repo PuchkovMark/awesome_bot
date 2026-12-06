@@ -1,4 +1,3 @@
-import sharp from 'sharp';
 import type { FoundPresentationImage } from '../contracts/presentation-image';
 import { cleanText, type openPublicPage } from './public-page';
 import { publicUrl, type publicResources } from './public-resource';
@@ -49,6 +48,7 @@ export async function findPublicImage(
       types: (type) => /^image\/(?:jpeg|png|webp)(?:;|$)/iu.test(type),
     });
     if (result.kind !== 'ok' || signal.aborted) return;
+    const { default: sharp } = await import('sharp');
     const input = sharp(result.body, { limitInputPixels: 20_000_000, failOn: 'error' });
     const properties = await input.metadata();
     if (
