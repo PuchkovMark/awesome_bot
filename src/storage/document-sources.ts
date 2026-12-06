@@ -2,10 +2,18 @@ import type { ConnectionScope } from '../contracts/index';
 import type { Storage } from './types';
 import { lifecycleBackend } from './lifecycle-store';
 import { historySourcesVisible } from './history-retention-store';
+import { readMessagePhotoMetadata } from './messages';
 
 export function documentSources(storage: Storage) {
   const lifecycle = lifecycleBackend(storage);
   return {
+    photo(scope: ConnectionScope, id: number) {
+      return lifecycle.transaction(scope, (db) =>
+        historySourcesVisible(db, scope.chatId, [id])
+          ? readMessagePhotoMetadata(db, scope, id)
+          : undefined,
+      );
+    },
     metadata(scope: ConnectionScope, id: number) {
       return lifecycle.transaction(scope, (db) => {
         if (!historySourcesVisible(db, scope.chatId, [id])) return;

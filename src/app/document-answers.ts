@@ -4,6 +4,7 @@ import { unquotedParts } from '../core/author-text';
 import { createHash } from 'node:crypto';
 import type { ChannelAdapter } from '../contracts/index';
 import type { DocumentOutput } from '../contracts/message-document';
+import type { MessagePhoto } from '../contracts/message-image';
 import type {
   PresentationImage,
   PresentationImageProviders,
@@ -114,7 +115,7 @@ export function documentAnswers(options: {
       return { outcome: 'completed', result: { ...result, summary } satisfies AgentLoopResult };
     }
     const answer = (text: string) => finish({ kind: 'complete', text } as const);
-    const ids = source?.ids ?? [work.messageId];
+    const ids = [...(source?.ids ?? [work.messageId])];
     const visible = () => options.disclosed(work) && sources.visible(work.scope, ids);
     const current = () => work.isCurrent() && !work.signal.aborted && visible();
     if (!options.disclosed(work)) return answer(describeDocumentProblem('not_disclosed'));
@@ -141,17 +142,41 @@ export function documentAnswers(options: {
       ? [access.verify]
       : [];
     const photo = options.adapter.messagePhoto;
+    let photoSource = question;
     let photoRef: string | undefined;
-    if (
-      presentation &&
-      photo &&
-      sourcePhoto.test(question.text) &&
-      (question.attachmentCount ?? 0) > 0
-    ) {
-      const selected = await photo(work.scope, question, question, undefined, {
-        signal: work.signal,
-        isCurrent: current,
-      });
+    if (presentation && photo && sourcePhoto.test(question.text)) {
+      const selectPhoto = async (candidate: typeof question): Promise<MessagePhoto> => {
+        const known = sources.photo(work.scope, candidate.id);
+        if (!known?.refs.length && (known || candidate.attachmentCount !== 1))
+          return { kind: 'not_photo' };
+        if ((known?.refs.length ?? 0) > 1) return { kind: 'multiple_photos' };
+        if (known?.refs[0] === null) return { kind: 'photo_unavailable' };
+        return photo(work.scope, question, candidate, known?.refs[0] ?? undefined, {
+          signal: work.signal,
+          isCurrent: () => current() && sources.visible(work.scope, [candidate.id]),
+        });
+      };
+      let selected = await selectPhoto(question);
+      if (selected.kind === 'not_photo' && question.replyToMessageId) {
+        const replied = await options.storage.contextMessages.reply(
+          work.scope,
+          question.replyToMessageId,
+          question.id,
+          16,
+        );
+        if (replied) {
+          photoSource = replied;
+          selected = await selectPhoto(replied);
+        }
+      }
+      if (selected.kind === 'question_unavailable') return { outcome: 'interrupted' };
+      if (
+        selected.kind === 'photo_unavailable' ||
+        (selected.kind === 'not_photo' && sources.photo(work.scope, question.id)?.replyHasPhoto)
+      ) {
+        progress.clear();
+        return answer('Выбранное фото недоступно. Пришли его вместе с просьбой о презентации.');
+      }
       if (selected.kind === 'multiple_photos') {
         progress.clear();
         return answer(
@@ -160,10 +185,11 @@ export function documentAnswers(options: {
       }
       if (selected.kind === 'found') {
         photoRef = selected.reference;
+        if (!ids.includes(photoSource.id)) ids.push(photoSource.id);
         remoteChecks.push(
           async (signal) =>
             (
-              await photo(work.scope, question, question, selected.reference, {
+              await photo(work.scope, question, photoSource, selected.reference, {
                 signal,
                 isCurrent: visible,
               })
@@ -422,11 +448,22 @@ export function documentAnswers(options: {
           if (!picture) continue;
           let image: unknown;
           if (picture.kind === 'photo' && photo && photoRef) {
-            const selected = await photo(work.scope, question, question, photoRef, {
+            const selected = await photo(work.scope, question, photoSource, photoRef, {
               signal: work.signal,
               isCurrent: current,
             });
-            if (selected.kind === 'found') image = await selected.download();
+            if (selected.kind === 'found') {
+              const downloaded = await selected.download();
+              if (downloaded?.mediaType === 'image/webp') {
+                const { default: sharp } = await import('sharp');
+                const bytes = await sharp(Buffer.from(downloaded.base64, 'base64'))
+                  .png()
+                  .toBuffer();
+                image = { mediaType: 'image/png', base64: bytes.toString('base64') };
+              } else {
+                image = downloaded;
+              }
+            }
           } else if (picture.kind === 'document') {
             if (!picture.index && (read?.images.length ?? 0) > 1) {
               progress.clear();

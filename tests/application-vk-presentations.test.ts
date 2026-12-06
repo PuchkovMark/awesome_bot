@@ -284,3 +284,50 @@ test('веб-поиск находит один исходник для слай
     await app.close();
   }
 });
+
+test('берёт фото из выбранной через «Ответить» реплики и встраивает WebP в PPTX', async () => {
+  const [{ default: sharp }, { photoAttachment, photoResponse }] = await Promise.all([
+    import('sharp'),
+    import('./helpers/vk-photos'),
+  ]);
+  const webp = await sharp({
+    create: { width: 8, height: 8, channels: 3, background: '#335599' },
+  })
+    .webp()
+    .toBuffer();
+  const expected = await sharp(webp).png().toBuffer();
+  const photoFetch = vi.fn(async (url: string | URL | Request) =>
+    String(url).includes('/51.webp')
+      ? new Response(new Uint8Array(webp), { headers: { 'content-type': 'image/webp' } })
+      : photoResponse(),
+  );
+  const uploadDocument = vi.fn<(peer: number, file: DocumentOutput) => Promise<string>>(
+    async () => 'doc-' + group + '_51',
+  );
+  const app = await fixture({ documentFetch: vi.fn(), photoFetch, uploadDocument });
+  try {
+    const chosen = app.submit('Первое фото', 73, undefined, peer, false, undefined, [
+      photoAttachment(51, 'https://sun9.userapi.com/51.webp'),
+    ]);
+    const other = app.submit('Следующее фото', 73, undefined, peer, false, undefined, [
+      photoAttachment(52),
+    ]);
+    await app.journaled(other);
+    app.complete.mockResolvedValueOnce({
+      ...answer,
+      text: JSON.stringify(frames(4, { kind: 'photo', description: 'Выбранное фото' })),
+    });
+    const id = app.submit(
+      mention + ' Сделай презентацию на четыре слайда. Поставь это фото на второй слайд.',
+      41,
+      app.message(chosen),
+    );
+    expect((await app.trace(id, 6500)).payload.publication.status).toBe('delivered');
+    const file = uploadDocument.mock.calls[0]![1];
+    expect(Buffer.from(file.bytes).includes(expected)).toBe(true);
+    expect(photoFetch).toHaveBeenCalledTimes(1);
+    expect(String(photoFetch.mock.calls[0]![0])).toContain('/51.webp');
+  } finally {
+    await app.close();
+  }
+});
