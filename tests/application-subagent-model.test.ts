@@ -1,7 +1,13 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { opencodeGoEndpoint } from '../src/llm/opencode';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
-import { answer, chat, fixture, mention, until } from './helpers/application-response-fixture';
+import {
+  answer,
+  chat,
+  standardFixture as fixture,
+  mention,
+  until,
+} from './helpers/application-response-fixture';
 import { completion, toolCall } from './helpers/llm-http';
 
 const mainModel = 'synthetic-other-main';

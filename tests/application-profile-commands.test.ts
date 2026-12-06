@@ -9,7 +9,7 @@ import type { ProfileFactChange } from '../src/storage/participant-types';
 import {
   answer,
   chat,
-  fixture,
+  standardFixture as fixture,
   mention,
   peer,
   until,

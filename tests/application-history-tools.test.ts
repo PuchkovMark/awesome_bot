@@ -6,7 +6,7 @@ import { noticeTemplate } from '../src/storage/notice-types';
 import {
   answer,
   chat,
-  fixture,
+  standardFixture as fixture,
   mention,
   peer,
   until,

@@ -4,7 +4,7 @@ import { seedLegacyQuestionnaireRestriction } from './helpers/questionnaire-upgr
 import {
   answer,
   chat,
-  fixture,
+  standardFixture as fixture,
   mention,
   peer,
   until,

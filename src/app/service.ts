@@ -101,6 +101,7 @@ import { isSourceFollowup } from '../tools/web-search';
 import { createAttemptSummary } from '../core/agent-loop/summary';
 
 interface ApplicationDependencies {
+  readonly toolMode?: 'code' | 'standard';
   readonly vk?: Parameters<typeof createVkChannel>[1];
   readonly client?: LlmClient;
   readonly speech?: SpeechClient;
@@ -729,7 +730,7 @@ export async function runApplication(
           authorization,
           auxiliaryClient,
           semantic?.search,
-          'code',
+          dependencies.toolMode ?? 'code',
           documents,
           searchService && { create: searchService, disclosed: searchDisclosed },
         ),

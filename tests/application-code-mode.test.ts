@@ -17,72 +17,64 @@ const calls = (...tools: ReturnType<typeof call>[]) => ({
 const output = (request: LlmRequest, id: string) =>
   JSON.parse(request.messages.find((m) => m.role === 'tool' && m.callId === id)?.text ?? 'null');
 
-test('обычный вход: Артёма находят по словоформе, читают только его историю и ветку', async () => {
-  const app = await fixture({ greetings: { members: [41, 42, 73, 74] } });
-  try {
-    for (const [messageId, userId, authorName, text, replyToMessageId] of [
-      ['root', 'vk:73', 'Артём Лесной', 'Маяк у ворот.', undefined],
-      ['other', 'vk:74', 'Маша Полевая', 'Маяк незнакомого автора.', undefined],
-      ['reply', 'vk:73', 'Артём Лесной', 'Договорились в шесть.', 'root'],
-    ] as const)
-      await app.storage.messages.append(app.scope, {
-        chatId: chat,
-        role: 'user',
-        isGroupChat: true,
-        timestamp: app.start - 1000,
-        userId,
-        authorName,
-        text,
-        messageId,
-        ...(replyToMessageId && { replyToMessageId }),
-      });
+test.each(['Рассуди слова Артёма', 'Что писал Артём?'])(
+  'поиск автора и ветки первым скриптом: %s',
+  async (question) => {
+    const app = await fixture({ greetings: { members: [41, 42, 73, 74] } });
+    try {
+      for (const [messageId, userId, authorName, text, replyToMessageId] of [
+        ['root', 'vk:73', 'Артём Лесной', 'Маяк у ворот.', undefined],
+        ['other', 'vk:74', 'Маша Полевая', 'Маяк незнакомого автора.', undefined],
+        ['reply', 'vk:73', 'Артём Лесной', 'Договорились в шесть.', 'root'],
+      ] as const)
+        await app.storage.messages.append(app.scope, {
+          chatId: chat,
+          role: 'user',
+          isGroupChat: true,
+          timestamp: app.start - 1000,
+          userId,
+          authorName,
+          text,
+          messageId,
+          ...(replyToMessageId && { replyToMessageId }),
+        });
 
-    app.complete
-      .mockImplementationOnce(async (request) => {
-        expect(request.tools?.map(({ name }) => name)).toEqual(['find_tools', 'run_code']);
-        expect(request.messages.at(-1)?.text).not.toContain('"authorLabel"');
-        return calls(
-          call('find_tools', 'catalog', {
-            query: 'участник по имени, поиск истории, дочитать ветку',
-          }),
-        );
-      })
-      .mockImplementationOnce(async (request) => {
-        expect(output(request, 'catalog').tools.map(({ name }: { name: string }) => name)).toEqual([
-          'participant_search',
-          'history_search',
-          'history_read',
-        ]);
-        return calls(
-          call('run_code', 'facts', {
-            finish: true,
-            code: `const person = (await callTool("participant_search", {query: "Артёма"})).participants[0];
+      app.complete
+        .mockImplementationOnce(async (request) => {
+          expect(request.tools?.find((t) => t.name === 'run_code')?.description).toContain(
+            'history_read',
+          );
+          return calls(
+            call('run_code', 'facts', {
+              finish: true,
+              code: `const person = (await callTool("participant_search", {query: "Артёма"})).participants[0];
             const history = await callTool("history_search", {
               author: person.ref, query: "Маяк", from: ${JSON.stringify(new Date(app.start - 2000).toISOString())}
             });
             const branch = await callTool("history_read", {ref: history.messages[0].ref, replies: 1});
             const denied = await callTool("history_search", {chatId: "vk:1", query: "Маяк"});
             return {history: history.messages.map(m => m.text), branch: branch.messages.map(m => m.text), denied};`,
-          }),
-        );
-      })
-      .mockImplementationOnce(async (request) => {
-        expect(request.tools).toBeUndefined();
-        expect(JSON.parse(request.messages[0]?.text ?? '{}').evidence[0]).toEqual({
-          history: ['Маяк у ворот.'],
-          branch: ['Маяк у ворот.', 'Договорились в шесть.'],
-          denied: { error: 'tool_denied' },
+            }),
+          );
+        })
+        .mockImplementationOnce(async (request) => {
+          expect(request.tools).toBeUndefined();
+          expect(JSON.parse(request.messages[0]?.text ?? '{}').evidence[0]).toEqual({
+            history: ['Маяк у ворот.'],
+            branch: ['Маяк у ворот.', 'Договорились в шесть.'],
+            denied: { error: 'tool_denied' },
+          });
+          return answer;
         });
-        return answer;
-      });
-    const id = app.submit(mention + ' почему ты игнорируешь Артёма?');
-    const trace = await app.trace(id, 6500);
-    expect(trace.payload.publication).toMatchObject({ rowId: 'complete', status: 'delivered' });
-    expect(app.complete).toHaveBeenCalledTimes(3);
-  } finally {
-    await app.close();
-  }
-});
+      const id = app.submit(mention + ' ' + question);
+      const trace = await app.trace(id, 6500);
+      expect(trace.payload.publication).toMatchObject({ rowId: 'complete', status: 'delivered' });
+      expect(app.complete).toHaveBeenCalledTimes(2);
+    } finally {
+      await app.close();
+    }
+  },
+);
 
 test('справка по профилю и финальный текст после переполнения выдачи', async () => {
   const app = await fixture();

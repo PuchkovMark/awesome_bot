@@ -2,7 +2,12 @@ import { expect, test, vi } from 'vitest';
 import { applicationSemanticHistory } from '../src/app/semantic-history';
 import { semanticFixture } from './helpers/semantic-history';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
-import { fixture, answer, mention, until } from './helpers/application-response-fixture';
+import {
+  standardFixture as fixture,
+  answer,
+  mention,
+  until,
+} from './helpers/application-response-fixture';
 import type { EmbeddingKind } from '../src/embeddings/e5';
 const encode = async (_kind: EmbeddingKind, texts: readonly string[]) =>
   texts.map((text) => {

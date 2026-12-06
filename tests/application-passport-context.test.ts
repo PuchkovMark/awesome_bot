@@ -9,7 +9,12 @@ import { createContextBuilder } from '../src/core/context/index';
 import { contextConfig } from '../src/core/context/config';
 import { disclosureStore } from '../src/storage/chat-disclosure-store';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
-import { answer, fixture, peer, until } from './helpers/application-response-fixture';
+import {
+  answer,
+  standardFixture as fixture,
+  peer,
+  until,
+} from './helpers/application-response-fixture';
 import { queueMessage } from './helpers/chat-queue';
 import { contextFixture } from './helpers/context';
 

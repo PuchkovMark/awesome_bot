@@ -57,6 +57,7 @@ export async function fixture(
     summaryIntervalMs?: number;
     summaryFragmentSize?: number;
     modelContextTokens?: number;
+    toolMode?: 'standard' | 'code';
     model?: string;
     systemPrompt?: string;
     auxiliaryModel?: string;
@@ -459,6 +460,7 @@ export async function fixture(
       ...(options.webSearch && { webSearch: options.webSearch }),
       ...(options.historyEncoder && { historyEncoder: options.historyEncoder }),
       ...(options.voice && { speech: options.voice.client }),
+      ...(options.toolMode && { toolMode: options.toolMode }),
       ...(options.modelClients ?? { client: { complete }, auxiliaryClient: { complete } }),
       groupReplyClient: options.groupReplyClient ?? { complete: assess },
       onboardingIntervalMs: 5,
@@ -775,3 +777,6 @@ export async function fixture(
     throw error;
   }
 }
+
+export const standardFixture = (options: Parameters<typeof fixture>[0] = {}) =>
+  fixture({ ...options, toolMode: 'standard' });

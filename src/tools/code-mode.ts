@@ -132,6 +132,7 @@ export async function runCode(
 
 export function codeModeTools(port: {
   readonly help: boolean;
+  readonly initial?: readonly LlmToolDescription[];
   readonly topic?: string;
   readonly document?: true;
   schemas(): Promise<readonly LlmToolDescription[]>;
@@ -144,7 +145,8 @@ export function codeModeTools(port: {
     current: () => boolean,
   ): Promise<ToolReply>;
 }): readonly RuntimeTool[] {
-  const issued = new Map<string, LlmToolDescription>();
+  const issued = new Map((port.initial ?? []).map((tool) => [tool.name, tool]));
+  const initialHelp = (port.initial ?? []).map((tool) => describe(tool));
   const noRoom: ToolReply = { text: '{}', outcome: 'failed', budgetExhausted: true };
   return [
     {
@@ -153,7 +155,7 @@ export function codeModeTools(port: {
         ? 'Для вопроса о выбранном файле сначала найди read_document. Затем прочитай файл через run_code и используй его текст.'
         : port.help
           ? `Первый вызов для справки о командах.${port.topic ? ` Подходящая тема — «${port.topic}».` : ''}`
-          : 'Первый вызов для поиска: найди все нужные операции чтения одним запросом. Вызови find_tools напрямую перед run_code.',
+          : 'Найди дополнительные операции чтения по названию или назначению.',
       access: 'read',
       parameters: {
         type: 'object',
@@ -191,7 +193,10 @@ export function codeModeTools(port: {
     {
       name: 'run_code',
       description:
-        'После find_tools собери всю цепочку в одном теле async-функции с await callTool(name, args). Передай результат через return. В среде исполнения нет console.log. Для последнего чтения укажи finish=true, чтобы перейти прямо к ответу по данным без инструментов.',
+        'Выполни чтения в одной async-функции через await callTool(name,args). Верни нужные выдержки через return. finish=true завершает чтение.' +
+        (initialHelp.length
+          ? '\nДоступны сразу: ' + JSON.stringify(initialHelp)
+          : ' Сначала вызови find_tools.'),
       access: 'read',
       parameters: {
         type: 'object',

@@ -4,7 +4,13 @@ import { participantRegistryStore } from '../src/storage/participant-registry';
 import { authConfig } from './helpers/authorization-fixture';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
 import { expect, test } from 'vitest';
-import { fixture, mention, answer, until, chat } from './helpers/application-response-fixture';
+import {
+  standardFixture as fixture,
+  mention,
+  answer,
+  until,
+  chat,
+} from './helpers/application-response-fixture';
 import type { LlmToolCall } from '../src/llm/types';
 
 const calls = (...calls: LlmToolCall[]) => ({

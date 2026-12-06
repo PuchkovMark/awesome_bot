@@ -15,7 +15,13 @@ import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import type { Storage } from '../src/storage/types';
 import type { LlmRequest, LlmResult, LlmToolCall } from '../src/llm/types';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
-import { answer, fixture, mention, peer, until } from './helpers/application-response-fixture';
+import {
+  answer,
+  standardFixture as fixture,
+  mention,
+  peer,
+  until,
+} from './helpers/application-response-fixture';
 import { flushQueue, queueMessage } from './helpers/chat-queue';
 import { scopeFor } from './helpers/connection-scope';
 import { storageFixture } from './helpers/storage-fixture';

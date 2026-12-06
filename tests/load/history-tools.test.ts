@@ -2,7 +2,12 @@ import { recordQueueLoad } from '../helpers/queue-load-fixture';
 import { tokenBudgetStore } from '../../src/storage/token-budget-store';
 import { expect, test } from 'vitest';
 import { estimateRequestInput, messageInputCost } from '../../src/core/context/budget';
-import { answer, chat, fixture, mention } from '../helpers/application-response-fixture';
+import {
+  answer,
+  chat,
+  standardFixture as fixture,
+  mention,
+} from '../helpers/application-response-fixture';
 
 test('обе выдачи при 10 000 сообщениях в сутках остаются в пределах полного запроса', async () => {
   const app = await fixture();

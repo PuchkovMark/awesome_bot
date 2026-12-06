@@ -4,7 +4,13 @@ import type { SafeLogger } from '../src/logger/index';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { noticeText } from '../src/storage/notice-types';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
-import { answer, fixture, mention, peer, until } from './helpers/application-response-fixture';
+import {
+  answer,
+  standardFixture as fixture,
+  mention,
+  peer,
+  until,
+} from './helpers/application-response-fixture';
 
 type App = Awaited<ReturnType<typeof fixture>>;
 const other = peer + 1;
