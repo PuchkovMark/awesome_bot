@@ -8,7 +8,7 @@ import type { DocumentPublication } from '../../contracts/message-document';
 import type { VoicePublication } from '../../contracts/voice-message';
 import type { VkApi } from './api';
 import { attachmentReference, isVkGroupChat, vkCmid, vkId, vkRecord } from './normalize';
-import { splitVkText } from './outbound-text';
+import { splitVkText, vkMentionParts } from './outbound-text';
 import { VkRequestCancelled, waitForVkRead, waitForVkRetry } from './rate-limit';
 import type { VkRequestGuard } from './rate-limit';
 import { formatQuestionnaireInvitation } from './questionnaire-invitation';
@@ -31,6 +31,7 @@ export const vkReplayWindowMs = 14_000;
 
 export interface VkSendRequest extends OutgoingMessage, VkRequestGuard {
   readonly kind: 'answer' | 'notice' | 'service';
+  readonly mention?: import('../../contracts/adapter').ParticipantMention;
   readonly replyAuthor?: PublishedPart['userId'];
   readonly inlineKeyboard?: VkInlineKeyboard;
   readonly voice?: VoicePublication;
@@ -207,6 +208,7 @@ export function createVkOutbound(options: {
     parent: VkMessage | undefined,
     input: VkSendRequest,
     invitation?: VkInvitationRequest,
+    notify = false,
   ) {
     const sendId = input.sendId;
     const replayUntil = input.replayUntil;
@@ -222,7 +224,7 @@ export function createVkOutbound(options: {
       message: text,
       random_id: sendId ?? vkCommandSendId(peer) ?? nextRandomId(),
       dont_parse_links: 1,
-      disable_mentions: 1,
+      disable_mentions: notify ? 0 : 1,
       ...(input.mediaReferences && { attachment: input.mediaReferences }),
       ...(input.voice && { attachment: 'audio_message' + input.voice.reference.replace(':', '_') }),
       ...(input.inlineKeyboard ? { keyboard: input.inlineKeyboard.json } : {}),
@@ -438,7 +440,22 @@ export function createVkOutbound(options: {
     const peer = vkLocalId(input.chatId);
     if (peer === undefined || (invitation && !isVkGroupChat(peer)))
       return { kind: 'failed', confirmedParts: 0 };
-    const chunks = invitation || input.voice ? [''] : splitVkText(input.text);
+    const account = input.mention && vkLocalId(input.mention.user);
+    if (
+      input.mention &&
+      (!account ||
+        account < 0 ||
+        isVkGroupChat(account) ||
+        !isVkGroupChat(peer) ||
+        input.kind !== 'answer')
+    )
+      return { kind: 'failed', confirmedParts: 0 };
+    const chunks =
+      account && input.mention
+        ? vkMentionParts(account, input.mention.name, input.text)
+        : invitation || input.voice
+          ? ['']
+          : splitVkText(input.text);
     const replyId = localMessageId(input.replyToMessageId);
     if (
       chunks.length === 0 ||
@@ -631,7 +648,15 @@ export function createVkOutbound(options: {
             },
           });
           state.received(String(sent.cmid));
-        } else sent = await sendPart(peer, chunk, expectedParent, input, invitation);
+        } else
+          sent = await sendPart(
+            peer,
+            chunk,
+            expectedParent,
+            input,
+            invitation,
+            !!input.mention && index === 0,
+          );
       } catch (error) {
         const denied =
           error instanceof VkRequestCancelled ||
@@ -650,7 +675,7 @@ export function createVkOutbound(options: {
         observed.reply.date === expectedParent.date;
       const expectedLink = expectedParent === undefined ? observed.reply === undefined : linked;
       if (
-        (invitation || input.recapPart || input.replyAuthor) &&
+        (invitation || input.recapPart || input.replyAuthor || input.mention) &&
         (!text || observed.text !== text || !expectedLink)
       )
         return { kind: 'unknown', confirmedParts };

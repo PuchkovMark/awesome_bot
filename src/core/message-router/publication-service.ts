@@ -1,4 +1,5 @@
 import type { AddressPreferenceReference } from '../../contracts/index';
+import { participantRegistryStore } from '../../storage/participant-registry';
 import { personalDataStore } from '../../storage/personal-data-store';
 import { isRateLimitedNotice } from '../../storage/notice-types';
 import type { ConnectionScope, PublishedPart } from '../../contracts/index';
@@ -44,6 +45,7 @@ export interface PublicationRequest extends PublicationGuard {
   readonly kind: 'answer' | 'notice';
   readonly text: string;
   readonly replyToMessageId?: string;
+  readonly mention?: import('../../contracts/adapter').ParticipantMention;
   readonly replyAuthor?: import('../../contracts/index').UserId;
   readonly beforeSend?: () => boolean;
   readonly generatedPhoto?: import('../../contracts/image-generation').GeneratedPhotoPublication;
@@ -67,6 +69,11 @@ export interface PublicationPort {
     sourceId?: string,
     guard?: PublicationGuard,
     author?: import('../../contracts/index').UserId,
+  ): Promise<boolean>;
+  mentionPresent?(
+    scope: ConnectionScope,
+    user: import('../../contracts/index').UserId,
+    signal: AbortSignal,
   ): Promise<boolean>;
   publish(input: PublicationRequest): Promise<PublicationResult>;
 }
@@ -107,6 +114,7 @@ export function createPublicationService(options: {
     notices = noticeBackend(options.storage),
     traces = traceBackend(options.storage);
   const lifecycle = lifecycleBackend(options.storage);
+  const participants = participantRegistryStore(options.storage);
   const measurements = chatRequestMetricsStore(options.storage);
   const counters = {
     publication_failed: 0,
@@ -184,6 +192,7 @@ export function createPublicationService(options: {
       measurementStarted = true;
       deliveryOutcome ??= 'unknown';
     }
+    let addressing: TracePublication['addressing'];
     let preferenceDenied = false;
     let contextDenied = false;
     let meteredOutcome: import('../../storage/response-rate-store').ResponseRateOutcome = 'unknown';
@@ -192,6 +201,7 @@ export function createPublicationService(options: {
     const rowId = publicationRow(work.route, outcome);
     const fixedContextNotice = rowId === 'context_limit' && !photoAccess && !voiceAccess;
     const save = (pub: TracePublication): boolean => {
+      if (addressing) pub = { ...pub, addressing };
       if (withoutJob) return true;
       if (jobId === undefined) return false;
       // Ревизия запрещает отправку. Итог допуска относится к тому же поколению.
@@ -440,7 +450,9 @@ export function createPublicationService(options: {
           ...(flood ? { flood } : {}),
         };
       }
+      let targetCurrent = () => true;
       const beforeSend = () => {
+        if (!targetCurrent()) return false;
         if (!isCurrent()) return false;
         if (!contextCurrent()) {
           contextDenied = true;
@@ -470,7 +482,7 @@ export function createPublicationService(options: {
       const voice = decision.kind === 'answer' ? voiceAccess : undefined;
       if (voice && (await voice.verify(work.signal, isCurrent)) !== 'current')
         return suppressed('guard');
-      const text =
+      let text =
         decision.kind === 'notice'
           ? noticeTemplate(traceFailed ? 'generic' : (decision.template ?? 'generic'))
           : decision.text;
@@ -478,23 +490,63 @@ export function createPublicationService(options: {
       const target =
         decision.kind === 'answer' && route.isGroupChat ? details.recipient : undefined;
       let replyAuthor: import('../../contracts/index').UserId | undefined;
+      let mention: PublicationRequest['mention'];
       if (target) {
-        if (!reply || target.kind !== 'message' || target.id > work.messageId)
+        if (!reply || !source.messageId || !options.port || !readyToSend())
           return suppressed('no_reply');
-        const row = await options.storage.contextMessages.get(scope, target.id);
-        if (
-          !row ||
-          row.userId !== target.user ||
-          row.messageId !== target.messageId ||
-          !(await bounded(
-            work.signal,
-            options.port.canReply(scope, work.signal, target.messageId, guard, target.user),
-          )) ||
-          !readyToSend()
-        )
-          return suppressed('no_reply');
-        replyToMessageId = target.messageId;
-        replyAuthor = target.user;
+        const member = () =>
+          participants
+            .publicMembers(scope, work.messageId)
+            .rows.find((p) => p.user === target.user && p.status === 'present');
+        if (target.kind === 'message') {
+          if (target.id > work.messageId) return suppressed('guard');
+          const row = await options.storage.contextMessages.get(scope, target.id);
+          if (
+            row?.userId === target.user &&
+            row.messageId === target.messageId &&
+            (await bounded(
+              work.signal,
+              options.port.canReply(scope, work.signal, target.messageId, guard, target.user),
+            ))
+          ) {
+            replyToMessageId = target.messageId;
+            replyAuthor = target.user;
+            addressing = 'reply';
+            targetCurrent = () => participants.sourcesVisible(scope, [target.id]);
+          }
+        }
+        if (!replyAuthor) {
+          const currentMember = member();
+          // При исчезновении реплики безопасно передать текст, дословно заданный автором.
+          const independent = target.kind === 'participant' || source.text.includes(text);
+          if (
+            independent &&
+            (target.kind === 'participant' || target.allowMention) &&
+            currentMember &&
+            (await bounded(
+              work.signal,
+              options.port.mentionPresent?.(scope, target.user, work.signal) ??
+                Promise.resolve(false),
+            ))
+          ) {
+            mention = { user: target.user, name: currentMember.name ?? 'Участник' };
+            targetCurrent = () => {
+              const fresh = member();
+              return (
+                fresh?.participationRevision === currentMember.participationRevision &&
+                fresh.name === currentMember.name
+              );
+            };
+            addressing = target.kind === 'message' ? 'fallback_mention' : 'mention';
+            replyToMessageId = undefined;
+          } else {
+            if (route.kind === 'initiative') return suppressed('no_reply');
+            text =
+              'Не удалось подтвердить адресата для этого ответа. Укажи участника или ответь на его доступное сообщение.';
+            addressing = 'clarification';
+          }
+        }
+        if (!readyToSend()) return suppressed(guardReason());
       }
       const replyFields = replyToMessageId === undefined ? {} : { replyToMessageId };
       const progress =
@@ -574,7 +626,7 @@ export function createPublicationService(options: {
                 [
                   ...new Set([
                     work.messageId,
-                    ...(target?.kind === 'message' ? [target.id] : []),
+                    ...(target?.kind === 'message' && replyAuthor ? [target.id] : []),
                     ...ids,
                     ...(decision.kind === 'answer' ? (details.toolSourceIds ?? []) : []),
                     ...(decision.kind === 'answer' ? (recapSources?.sourceIds ?? []) : []),
@@ -630,12 +682,14 @@ export function createPublicationService(options: {
             text,
             ...replyFields,
             ...(replyAuthor && { replyAuthor }),
+            ...(mention && { mention }),
             ...guard,
             ...(voice && { voice: voice.publication }),
             ...(document && { document }),
             ...(generatedPhoto && { generatedPhoto }),
             ...(foundPhotos && { foundPhotos }),
-            ...(meter ||
+            ...(target ||
+            meter ||
             measuredJob !== undefined ||
             addressPreference ||
             participantCards ||

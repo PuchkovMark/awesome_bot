@@ -136,7 +136,13 @@ export function validateTrace(value: unknown): asserts value is TracePayload {
   ]);
   requireInput(typeof p.degraded === 'boolean');
   one(p.degradation, ['none', 'write_failed', 'size_exceeded', 'legacy_metadata_missing']);
-  const pub = plain(p.publication, ['rowId', 'tableVersion', 'reaction', 'status', 'reason']);
+  const pub = plain(
+    p.publication,
+    ['rowId', 'tableVersion', 'reaction', 'status', 'reason'],
+    ['addressing'],
+  );
+  if (pub.addressing !== undefined)
+    one(pub.addressing, ['reply', 'mention', 'fallback_mention', 'clarification']);
   one(pub.rowId, traceRows);
   one(pub.tableVersion, [1]);
   one(pub.reaction, ['answer', 'notice', 'silence']);

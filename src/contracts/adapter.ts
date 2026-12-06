@@ -28,6 +28,11 @@ export interface PublishedPart {
   readonly replyToMessageId?: PlatformMessageId;
 }
 
+export interface ParticipantMention {
+  readonly user: UserId;
+  readonly name: string;
+}
+
 export type ReplyRecipient =
   | {
       readonly kind: 'message';

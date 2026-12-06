@@ -139,6 +139,10 @@ export function createVkChannel(
         author,
       );
     },
+    async mentionPresent(scope, user, requestSignal) {
+      const snapshot = await adapter.humanMembership(scope, requestSignal);
+      return snapshot.complete && snapshot.members.some((m) => m.userId === user);
+    },
     async publish(input) {
       if (
         options.lifecycle.wasRecovered?.(input.scope) &&

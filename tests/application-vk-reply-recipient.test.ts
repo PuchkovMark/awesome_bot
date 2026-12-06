@@ -99,3 +99,48 @@ test('выдуманный адресат не меняет получателя
     await f.close();
   }
 });
+
+test.each(['есть', 'вышел', 'исчезла реплика'] as const)(
+  'упоминание проверенного участника и изменение цели: %s',
+  async (state) => {
+    const f = await fixture({ greetings: { members: [41, 42] } });
+    try {
+      const target = f.submit('Куда идти?', 42);
+      await f.journaled(target);
+      const body = 'Идём в парк. @all [id777|Ира]';
+      f.complete.mockImplementationOnce(async () => {
+        if (state === 'вышел') f.setMembers([41]);
+        if (state === 'исчезла реплика') f.hideVkMessage(target);
+        return calls(
+          call('respond_to', {
+            kind: state === 'исчезла реплика' ? 'message' : 'participant',
+            ref: state === 'исчезла реплика' ? 'history1' : 'mention1',
+            text: body,
+          }),
+        );
+      });
+      const id = f.submit(mention + ' Передай [id42|Максим] дословно: ' + body);
+      const trace = await f.trace(id, 5500);
+      expect(trace.payload.publication).toMatchObject({
+        status: 'delivered',
+        addressing:
+          state === 'вышел'
+            ? 'clarification'
+            : state === 'исчезла реплика'
+              ? 'fallback_mention'
+              : 'mention',
+      });
+      if (state === 'вышел') {
+        expect(f.sends.at(-1)?.reply_message?.conversation_message_id).toBe(id);
+        expect(f.sends.at(-1)?.text).toMatch(/подтвердить адресата/);
+      } else {
+        const notified = f.sends.filter((s) => s.disableMentions === 0);
+        expect(notified).toHaveLength(1);
+        expect(notified[0]?.text).toMatch(/^\[id42\|[^\]]+\]$/u);
+        expect(f.sends.at(-1)).toMatchObject({ text: body, disableMentions: 1 });
+      }
+    } finally {
+      await f.close();
+    }
+  },
+);
