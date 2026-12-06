@@ -1,0 +1,218 @@
+import { Worker } from 'node:worker_threads';
+import type { JsonValue } from '../contracts/json';
+import type { LlmToolDescription } from '../llm/types';
+import type { RuntimeTool, ToolReply } from './registry';
+
+const maxSource = 8192;
+const maxReads = 8;
+const operationTerms: Record<string, RegExp> = {
+  participant_search: /участник|люд|человек|автор|имен|имя|person|participant|author|name/iu,
+  participant_card: /карточк|профил|кто такой|public|card|profile/iu,
+  history_search: /истори|сообщени|иск|поиск|писал|слов|фраз|history|search|message/iu,
+  history_period: /период|дат|вчера|дн[ия]|день|period|date/iu,
+  history_read: /ветк|дочит|подроб|ответ|thread|read|detail/iu,
+  command_help: /команд|справ|помощ|расход|профил|как |command|help|usage/iu,
+};
+const contracts: Record<string, string> = {
+  participant_search:
+    'Поиск человека. При однозначном совпадении используй participants[0].ref в author. При clarify уточни человека.',
+  participant_card:
+    'Публичная карточка по ref из поиска, current, reply или mentionN. Результат participants[].facts.',
+  history_search:
+    'Поиск одной фразы. author принимает ref из поиска человека, reply или mentionN. Для разных фраз сделай отдельные чтения. Результат messages[].text и messages[].ref.',
+  history_period:
+    'Чтение между from и to с фильтром author. Результат messages[].text и messages[].ref.',
+  history_read:
+    'Прочитать реплику по ref из истории и до replies ответов ветки. Результат messages[].text.',
+  command_help: 'Справка по теме для автора. Результат entries содержит syntax и usage.',
+};
+
+function describe(tool: LlmToolDescription) {
+  const fields = (tool.parameters.properties ?? {}) as Record<
+    string,
+    {
+      type: string;
+      enum?: string[];
+    }
+  >;
+  return {
+    name: tool.name,
+    description: contracts[tool.name] ?? tool.description,
+    args: Object.fromEntries(
+      Object.entries(fields).map(([name, field]) => [
+        name,
+        field.enum ?? (name === 'from' || name === 'to' ? 'ISO 8601 со смещением' : field.type),
+      ]),
+    ),
+    ...(Array.isArray(tool.parameters.required) && tool.parameters.required.length
+      ? { required: tool.parameters.required }
+      : {}),
+  };
+}
+
+function json(text: string): JsonValue {
+  if (Buffer.byteLength(text) > 8192) throw Error('json_size');
+  const parsed: JsonValue = JSON.parse(text);
+  function check(value: JsonValue, depth: number): void {
+    if (depth > 12 || (typeof value === 'number' && !Number.isFinite(value)))
+      throw Error('json_value');
+    if (value !== null && typeof value === 'object')
+      for (const item of Object.values(value)) check(item, depth + 1);
+  }
+  check(parsed, 0);
+  return parsed;
+}
+
+type GuestEvent =
+  | { kind: 'read'; operation: string; json: string }
+  | { kind: 'failed' }
+  | { kind: 'done'; text: string };
+
+export async function runCode(
+  source: string,
+  signal: AbortSignal,
+  read: (operation: string, args: string, current: () => boolean) => Promise<string>,
+  duration = 3000,
+): Promise<string | undefined> {
+  if (signal.aborted || Buffer.byteLength(source) > maxSource) return;
+  const suffix = import.meta.url.endsWith('.ts') ? '.ts' : '.js';
+  return new Promise((resolve) => {
+    const worker = new Worker(new URL('code-mode-worker' + suffix, import.meta.url), {
+      workerData: { source, duration },
+      execArgv: [],
+      env: {},
+    });
+    let closed = false;
+    let reads = 0;
+    let pending = false;
+    function finish(result?: string) {
+      if (closed) return;
+      closed = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+      void worker.terminate().catch(() => {});
+      resolve(result);
+    }
+    const abort = () => finish();
+    const timer = setTimeout(abort, duration);
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+    worker.on('error', abort);
+    worker.on('exit', abort);
+    worker.on('message', (event: GuestEvent) => {
+      if (closed) return;
+      try {
+        if (event.kind === 'done' && !pending) {
+          json(event.text);
+          return finish(event.text);
+        }
+        if (event.kind !== 'read' || pending || ++reads > maxReads) return finish();
+        const args = json(event.json);
+        if (!args || typeof args !== 'object' || Array.isArray(args)) return finish();
+        pending = true;
+        void read(event.operation, event.json, () => !closed && !signal.aborted)
+          .then((value) => {
+            if (closed) return;
+            json(value);
+            pending = false;
+            worker.postMessage(value);
+          })
+          .catch(abort);
+      } catch {
+        finish();
+      }
+    });
+  });
+}
+
+export function codeModeTools(port: {
+  readonly help: boolean;
+  readonly topic?: string;
+  schemas(): Promise<readonly LlmToolDescription[]>;
+  current(): boolean;
+  signal(): AbortSignal;
+  execute(
+    name: string,
+    args: string,
+    issued: readonly LlmToolDescription[],
+    current: () => boolean,
+  ): Promise<ToolReply>;
+}): readonly RuntimeTool[] {
+  const issued = new Map<string, LlmToolDescription>();
+  const noRoom: ToolReply = { text: '{}', outcome: 'failed', budgetExhausted: true };
+  return [
+    {
+      name: 'find_tools',
+      description: port.help
+        ? `Первый вызов для справки о командах.${port.topic ? ` Подходящая тема — «${port.topic}».` : ''}`
+        : 'Первый вызов для поиска: найди все нужные операции чтения одним запросом. Вызови find_tools напрямую перед run_code.',
+      access: 'read',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['query'],
+        properties: { query: { type: 'string', minLength: 1, maxLength: 256 } },
+      },
+      async execute(args, _ctx, _call, fits) {
+        const query = String(args.query);
+        const available = await port.schemas();
+        const matches = available.filter(
+          (tool) => query.includes(tool.name) || operationTerms[tool.name]?.test(query),
+        );
+        const found: LlmToolDescription[] = [];
+        const serialize = () =>
+          JSON.stringify({
+            tools: found.map(describe),
+            ...(port.topic && { topic: port.topic }),
+            ...(found.some(({ name }) => name === 'participant_search') &&
+              found.some(({ name }) => name === 'history_search') && {
+                hint: 'В одном run_code получи участника, передай participants[0].ref как author и прочитай каждую нужную фразу отдельно.',
+              }),
+          });
+        for (const item of matches.length ? matches : available) {
+          found.push(item);
+          if (found.length > 5 || (fits && !fits(serialize()))) {
+            found.pop();
+          }
+        }
+        if (fits && (!fits(serialize()) || (!found.length && available.length))) return noRoom;
+        for (const item of found) issued.set(item.name, item);
+        return { text: serialize() };
+      },
+    },
+    {
+      name: 'run_code',
+      description:
+        'После find_tools собери всю цепочку в одном теле async-функции с await callTool(name, args). Верни нужные факты. Для последнего чтения укажи finish=true, чтобы перейти прямо к ответу по данным без инструментов.',
+      access: 'read',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['code'],
+        properties: {
+          code: { type: 'string', minLength: 1, maxLength: maxSource },
+          finish: { type: 'boolean', description: 'true, если это все чтения для ответа.' },
+        },
+      },
+      async execute(args, _context, _call, fits) {
+        if (!issued.size) return { text: '{"error":"discover_first"}', outcome: 'denied' };
+        let overflow = false;
+        const text = await runCode(
+          String(args.code),
+          port.signal(),
+          async (name, parameters, current) => {
+            if (!port.current()) return '{"error":"tool_denied"}';
+            const result = await port.execute(name, parameters, [...issued.values()], current);
+            if (result.budgetExhausted) overflow = true;
+            return result.text;
+          },
+        );
+        if (!port.current()) return { text: '{"error":"tool_denied"}', outcome: 'denied' };
+        if (overflow || (text !== undefined && fits && !fits(text))) return noRoom;
+        return text === undefined
+          ? { text: '{"error":"code_failed"}', outcome: 'failed' }
+          : { text, ...(args.finish === true && { readyForAnswer: true }) };
+      },
+    },
+  ];
+}

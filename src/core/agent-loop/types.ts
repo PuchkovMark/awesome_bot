@@ -67,7 +67,10 @@ export type AgentLoopOutcome =
     }
   | { readonly kind: 'attempt_limit'; readonly lastErrorCode: 'server' }
   | { readonly kind: 'error'; readonly code: AgentLoopErrorCode; readonly message: string };
-export type AgentLoopResult = AgentLoopOutcome & { readonly summary: AgentLoopSummary };
+export type AgentLoopResult = AgentLoopOutcome & {
+  readonly summary: AgentLoopSummary;
+  readonly contextRecovery?: true;
+};
 export type AgentLoopExecution =
   | AgentLoopResult
   | {
@@ -92,6 +95,11 @@ export interface LoopTools {
   ): Promise<readonly import('../../llm/types').LlmToolDescription[]>;
   current(): boolean;
   budgetExhausted?(): boolean;
+  readyForAnswer?(): boolean;
+  compact?(
+    request: import('../../llm/types').LlmRequest,
+    recovery: boolean,
+  ): import('../../llm/types').LlmRequest | undefined;
   modelFailure?(): 'rate_limit' | 'llm_wait_timeout' | 'llm_provider_paused' | undefined;
   helperSteps(): number;
   beginBatch(

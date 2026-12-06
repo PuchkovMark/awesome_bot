@@ -158,6 +158,7 @@ function selectHistory(
 
 export interface ContextSearch {
   history(scope: ConnectionScope, selection: HistorySelection): HistorySnapshot;
+  thread(scope: ConnectionScope, id: number, cutoffId: number, limit: number): ContextRecord[];
   search(
     scope: import('../contracts/index').ConnectionScope,
     query: string,
@@ -173,6 +174,41 @@ export function createContextReader(
   return Object.freeze({
     history(scope, selection) {
       return selectHistory(lifecycle, scope, selection);
+    },
+    thread(scope, id, cutoffId, limit) {
+      positive(id);
+      positive(cutoffId);
+      positive(limit, 17);
+      const textLimit = 2048;
+      return lifecycle.transaction(scope, (db) => {
+        const bounds = historyBounds(db, scope.chatId);
+        const visibility = [scope.chatId, bounds.clearedThrough, bounds.expiredThrough, cutoffId];
+        const rows = db
+          .prepare(
+            `WITH RECURSIVE branch(id, message_id) AS (
+            SELECT m.id,m.platform_message_id FROM personal_visible_messages m
+            WHERE ${visibleHistory} AND m.id<=? AND m.id=?
+            UNION ALL
+            SELECT m.id,m.platform_message_id FROM branch b
+            JOIN personal_visible_messages m ON m.reply_to_message_id=b.message_id AND m.id>b.id
+            WHERE ${visibleHistory} AND m.id<=? AND m.id<>?
+            ORDER BY 1 LIMIT ?
+          )
+          SELECT ${projection},a.author_number AS authorNumber FROM branch b
+          JOIN personal_visible_messages m ON m.id=b.id ${authorJoin} ORDER BY m.id`,
+          )
+          .all(
+            ...visibility,
+            id,
+            ...visibility,
+            cutoffId,
+            limit,
+            textLimit * 4,
+            textLimit * 4,
+            scope.generation,
+          ) as HistoryRow[];
+        return rows.map((row) => historyRecord(row, textLimit));
+      });
     },
     async get(scope, id) {
       return lifecycle.transaction(scope, (db) => {

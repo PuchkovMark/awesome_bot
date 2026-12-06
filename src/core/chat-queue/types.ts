@@ -40,6 +40,7 @@ export interface QueueHandlerInput {
         | 'model'
         | 'prompt'
         | 'context'
+        | 'contextRecovery'
         | 'summary'
         | 'preparationFailure'
         | 'resultKind'

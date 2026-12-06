@@ -8,6 +8,7 @@ export interface ToolReply {
   readonly topicAnswer?: { kind: 'topic_answer'; text: string };
   readonly recapAction?: import('../core/chat-summaries/recap-period').RecapAction;
   readonly budgetExhausted?: boolean;
+  readonly readyForAnswer?: true;
   readonly authorLabels?: readonly string[];
   readonly subjectIds?: readonly import('../contracts/index').UserId[];
   readonly sourceIds?: readonly number[];

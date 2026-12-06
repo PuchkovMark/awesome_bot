@@ -13,6 +13,7 @@ import { resolve } from 'node:path';
 import { localHistoryEncoder } from '../embeddings/e5';
 import { semanticScenarios, historySearchScenarios, recapScenarios, scenarios } from './scenarios';
 import type { EvaluationResult } from './types';
+import { codeModeComparison, codeModeHelpScenarios, codeModeMock } from './code-mode';
 
 async function main(args: readonly string[]): Promise<number> {
   if (args.length === 1 && args[0] === '--checklist') {
@@ -24,13 +25,15 @@ async function main(args: readonly string[]): Promise<number> {
   const groupReplyRun = args[0] === '--group-reply-gate-model';
   const recapRun = args[0] === '--recap-model';
   const topicRun = args[0] === '--topic-model';
-  const modelRun = topicRun || profileModel || historyModel || groupReplyRun || recapRun;
+  const codeModeRun = args[0] === '--code-mode-model';
+  const modelRun =
+    topicRun || profileModel || historyModel || groupReplyRun || recapRun || codeModeRun;
   const single = profileModel && args[1] === '--case';
   const caseId = single ? args[2] : undefined;
   const [flag, output, ...extra] = modelRun ? args.slice(single ? 3 : 1) : args;
   if (extra.length || flag !== '--out' || !output?.trim() || output.startsWith('--')) {
     process.stderr.write(
-      'Укажите --out <новый файл JSON>, --profile-model [--case <сценарий>] --out <новый файл JSON>, --history-model --out <новый файл JSON>, --recap-model --out <новый файл JSON>, --group-reply-gate-model --out <новый файл JSON> или --topic-model --out <новый файл JSON>, или --checklist.\n',
+      'Укажите --out <новый файл JSON>, --profile-model [--case <сценарий>] --out <новый файл JSON>, --history-model --out <новый файл JSON>, --recap-model --out <новый файл JSON>, --group-reply-gate-model --out <новый файл JSON>, --topic-model --out <новый файл JSON>, --code-mode-model --out <новый файл JSON> или --checklist.\n',
     );
     return 1;
   }
@@ -61,7 +64,17 @@ async function main(args: readonly string[]): Promise<number> {
         { mainConversation: !profileModel },
       );
       if (profileModel) results = await runProfileUpdateModel(client, model, caseId);
-      else if (groupReplyRun) {
+      else if (codeModeRun) {
+        const window = Number(process.env.MODEL_CONTEXT_TOKENS ?? 16_384);
+        if (!Number.isSafeInteger(window) || window < 4096) throw Error('model_eval_window');
+        const settings = { modelName: model, timeoutMs: 60_000, modelContextTokens: window };
+        for (let pair = 0; pair < 3; pair++) {
+          for (const arm of ['standard', 'code'] as const)
+            results.push(await runScenario(codeModeComparison(arm), client, settings));
+        }
+        for (const scenario of [...codeModeHelpScenarios, ...recapScenarios.slice(0, 1)])
+          results.push(await runScenario(scenario, client, settings));
+      } else if (groupReplyRun) {
         const groupReplyClient = createLlmClient({
           provider: 'opencode',
           apiKey,
@@ -105,6 +118,8 @@ async function main(args: readonly string[]): Promise<number> {
     }
   } else {
     for (const scenario of scenarios) results.push(await runScenario(scenario));
+    for (const scenario of [codeModeComparison('code'), ...codeModeHelpScenarios])
+      results.push(await runScenario(scenario, codeModeMock(scenario)));
     for (const sample of questionnaireCases)
       results.push(assessQuestionnaire(sample, sample.mockOutput));
     results.push(...runProfileUpdateMocks(), await runLocalChatSummary());
@@ -123,6 +138,20 @@ async function main(args: readonly string[]): Promise<number> {
   process.stdout.write(
     `${modelRun ? 'Оценка модели на синтетических репликах' : 'Локальная оценка на подменах'}. Пройдено ${passed}, нарушений ${failed}, технических сбоев ${results.length - passed - failed}.\n`,
   );
+  if (codeModeRun) {
+    const paired = results.filter((result) => result.scenarioId === 'code-mode-artem');
+    const totals = { standard: 0, code: 0 };
+    const counts = { standard: 0, code: 0 };
+    for (const { codeMode } of paired) {
+      if (!codeMode || codeMode.inputTokens === null || codeMode.unknownInput) continue;
+      totals[codeMode.arm] += codeMode.inputTokens;
+      counts[codeMode.arm]++;
+    }
+    process.stdout.write(
+      `Входные токены в парных прогонах. Штатный режим — ${totals.standard} (${counts.standard}/3). Code Mode — ${totals.code} (${counts.code}/3).\n`,
+    );
+    if (counts.standard !== 3 || counts.code !== 3 || totals.code >= totals.standard) return 1;
+  }
   return passed === results.length ? 0 : 1;
 }
 

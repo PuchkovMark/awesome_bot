@@ -533,6 +533,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           ...(session ? { tools: session.trace() } : {}),
           summary: result.summary,
           resultKind: result.kind,
+          ...(result.contextRecovery && { contextRecovery: true }),
         });
         const outcome =
           result.kind === 'complete'

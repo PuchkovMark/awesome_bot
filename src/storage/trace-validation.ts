@@ -86,8 +86,9 @@ export function validateTrace(value: unknown): asserts value is TracePayload {
       'degradation',
       'tools',
     ],
-    ['disclosure'],
+    ['disclosure', 'contextRecovery'],
   );
+  if (Object.hasOwn(p, 'contextRecovery')) requireInput(p.contextRecovery === true);
   if (Object.hasOwn(p, 'disclosure')) {
     const disclosure = plain(p.disclosure, ['version', 'allowed']);
     requireInput(typeof disclosure.allowed === 'boolean');
@@ -144,6 +145,8 @@ export function validateTrace(value: unknown): asserts value is TracePayload {
     'none',
     'no_port',
     'guard',
+    'tool_source_unavailable',
+    'response_mode',
     'no_reply',
     'notice_period',
     'response_rate',

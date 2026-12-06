@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
 import { historySearchScenarios, profileUpdateCases, scenarios } from '../src/evals/scenarios';
+import { codeModeHelpScenarios } from '../src/evals/code-mode';
 
 function cli(directory: string, args: string[], before = '', timeoutMs = 10_000) {
   const importHook = `data:text/javascript,${encodeURIComponent(before)}`;
@@ -33,13 +34,18 @@ test('собранная команда запускает набор, а чек
       60_000,
     );
     expect(out.status, out.stderr).toBe(0);
-    expect(out.stdout).toContain(
-      `Пройдено ${scenarios.length + questionnaireCases.length + profileUpdateCases.length + 1}`,
-    );
+    const total =
+      scenarios.length +
+      questionnaireCases.length +
+      profileUpdateCases.length +
+      codeModeHelpScenarios.length +
+      2;
+    expect(out.stdout).toContain(`Пройдено ${total}`);
     const report = JSON.parse(readFileSync(join(directory, 'results.json'), 'utf8'));
     expect(report).toMatchObject({ kind: 'local', schemaVersion: 1 });
-    expect(report.runs).toHaveLength(
-      scenarios.length + questionnaireCases.length + profileUpdateCases.length + 1,
+    expect(report.runs).toHaveLength(total);
+    expect(report.runs.filter(({ codeMode }: { codeMode?: unknown }) => codeMode)).toHaveLength(
+      codeModeHelpScenarios.length + 1,
     );
     const checklist = cli(
       directory,

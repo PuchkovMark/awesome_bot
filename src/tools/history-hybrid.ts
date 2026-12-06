@@ -10,6 +10,7 @@ export function formatHybrid(
   from: unknown,
   to: unknown,
   fits: (text: string) => boolean,
+  reference?: (id: number) => string,
 ): ToolReply {
   type Entry = ReturnType<typeof formatter.entry>;
   const shown = new Map<
@@ -37,6 +38,7 @@ export function formatHybrid(
       ),
       messages: entries.map(({ entry, ref, match, replyTo }) => ({
         ...entry,
+        ...(reference && { authorLabel: undefined }),
         ref,
         match,
         replyTo,
@@ -58,7 +60,7 @@ export function formatHybrid(
       row,
       entry,
       match: primaries.has(row.id),
-      ref: 'm' + (shown.size + 1),
+      ref: reference?.(row.id) ?? 'm' + (shown.size + 1),
       ...(replyTo && { replyTo }),
     };
     shown.set(row.id, item);

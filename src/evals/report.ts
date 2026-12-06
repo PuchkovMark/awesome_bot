@@ -80,6 +80,7 @@ export async function writeLocalReport(
       groupReply,
       recap,
       topic,
+      codeMode,
     }) => {
       const key = `${scenarioId}:${scenarioRevision}`;
       const attempt = (attempts.get(key) ?? 0) + 1;
@@ -117,6 +118,20 @@ export async function writeLocalReport(
             }
           : {}),
         ...(groupReply ? { groupReply: groupReplyRun(groupReply) } : {}),
+        ...(codeMode
+          ? {
+              codeMode: {
+                arm: codeMode.arm,
+                attempts: codeMode.attempts,
+                inputTokens: codeMode.inputTokens,
+                unknownInput: codeMode.unknownInput,
+                delivered: codeMode.delivered,
+                ...(codeMode.publicationReason && {
+                  publicationReason: codeMode.publicationReason,
+                }),
+              },
+            }
+          : {}),
         ...(topic && {
           topic: {
             attempts: topic.attempts,

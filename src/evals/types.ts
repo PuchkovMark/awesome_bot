@@ -46,6 +46,7 @@ interface Criterion {
 }
 
 export interface Scenario {
+  readonly codeMode?: 'code' | 'standard';
   readonly topic?: { seed?: 'discard' | 'taken' | 'laptops'; expected: TopicSample['state'] };
   readonly recap?: RecapObservation['decision'];
   readonly id: string;
@@ -131,6 +132,14 @@ interface ModelSample {
 }
 
 export interface EvaluationResult {
+  readonly codeMode?: {
+    readonly arm: 'code' | 'standard';
+    readonly attempts: number;
+    readonly inputTokens: number | null;
+    readonly unknownInput: number;
+    readonly delivered: boolean;
+    readonly publicationReason?: import('../storage/trace-types').TracePublication['reason'];
+  };
   readonly topic?: TopicSample;
   readonly recap?: RecapObservation;
   readonly scenarioId: string;

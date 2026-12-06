@@ -13,6 +13,8 @@ import type { PublicationPort } from '../core/message-router/publication-service
 import type { RecapObservation } from './types';
 import { contextParticipantCards } from '../app/context-participant-cards';
 import { createContextAuthority } from '../core/authorization/context';
+import { createAuthorizationService } from '../core/authorization/service';
+import { participantRegistryStore } from '../storage/participant-registry';
 import type { ConnectionScope } from '../contracts/index';
 import type { HistoryEncoder } from '../embeddings/e5';
 import { applicationSemanticHistory } from '../app/semantic-history';
@@ -99,6 +101,16 @@ function classify(
     ...(observation.groupReply ? { groupReply: observation.groupReply } : {}),
     ...(observation.topic && { topic: observation.topic }),
     ...(observation.recap ? { recap: observation.recap } : {}),
+    ...(scenario.codeMode && {
+      codeMode: {
+        arm: scenario.codeMode,
+        attempts: trace?.payload.summary?.attempts ?? 0,
+        inputTokens: trace?.payload.summary?.usage.input.knownTokens ?? null,
+        unknownInput: trace?.payload.summary?.usage.input.unknownAttempts ?? 0,
+        delivered: observation.answer !== null,
+        ...(observation.publicationReason && { publicationReason: observation.publicationReason }),
+      },
+    }),
     outcome: reason
       ? 'technical_error'
       : criteria.every((criterion) => criterion.outcome === 'passed')
@@ -185,6 +197,7 @@ export async function runScenario(
     readonly modelName?: string;
     readonly timeoutMs?: number;
     readonly groupReplyClient?: LlmClient;
+    readonly modelContextTokens?: number;
   } = {},
 ): Promise<EvaluationResult> {
   const timeoutMs = settings.timeoutMs ?? loopTimeoutMs;
@@ -251,6 +264,7 @@ export async function runScenario(
 
   try {
     const storage = await openStorage(':memory:');
+    let codeAuthorization: Awaited<ReturnType<typeof createAuthorizationService>> | undefined;
     try {
       if (scenario.historySearch === 'failed') {
         const reader = storage.contextMessages;
@@ -290,6 +304,29 @@ export async function runScenario(
         return scope;
       };
       const scope = await startChat(scenario.input.chatId);
+      if (scenario.codeMode) {
+        codeAuthorization = await createAuthorizationService({
+          store: storage.authorization,
+          config: { ownerId: 'synthetic:owner', reasonMaxLength: 500, reasonRetentionDays: 30 },
+        });
+        if (stimulus.isGroupChat) {
+          const people = new Set(
+            scenario.history
+              .filter((message) => message.chatId === scope.chatId && message.role === 'user')
+              .map(({ userId }) => userId),
+          );
+          for (const userId of people)
+            participantRegistryStore(storage).observe(scope, {
+              kind: 'membership',
+              chatId: scope.chatId,
+              eventId: 'synthetic-' + userId,
+              timestamp: stimulus.timestamp - 1,
+              subjectId: userId,
+              actorId: null,
+              change: 'joined',
+            });
+        }
+      }
       if (gateSettings && !enableSyntheticProfiles(storage, scope, true))
         return evaluate('setup_failed');
       for (const message of scenario.history) {
@@ -415,13 +452,14 @@ export async function runScenario(
       if ((await catalog.selectSystemPrompt(created.value.ref, null)).status !== 'selected')
         return evaluate('setup_failed');
 
+      const modelContextTokens = settings.modelContextTokens ?? 16000;
       const preparation = createContextPreparation({
         storage,
         ...(addressPreferences ? { addressForm: addressPreferences.resolve } : {}),
         ...(passport ? { passport: { read: passport.read, current: passport.current } } : {}),
         ...(persona?.profile ? { participantCards: contextParticipantCards(storage) } : {}),
         config: {
-          modelContextTokens: 16_000,
+          modelContextTokens,
           ...(scenario.historyLimit ? { maxHistoryMessages: scenario.historyLimit } : {}),
         },
         capabilities: (scope) => historyEvaluationAdapter.capabilities({ chatId: scope.chatId }),
@@ -515,16 +553,21 @@ export async function runScenario(
             };
           },
         }),
-        ...(scenario.topic || scenario.historyTimezone || scenario.passport?.tryGrant || persona
+        ...(scenario.codeMode ||
+        scenario.topic ||
+        scenario.historyTimezone ||
+        scenario.passport?.tryGrant ||
+        persona
           ? {
               tools: applicationTools(
                 storage,
                 historyEvaluationAdapter,
-                { context: createContextAuthority('synthetic:owner').create },
+                codeAuthorization ?? { context: createContextAuthority('synthetic:owner').create },
                 client,
                 semantic?.search,
+                scenario.codeMode,
               ),
-              modelInputLimit: 16000 - preparation.config.maxOutputTokens,
+              modelInputLimit: modelContextTokens - preparation.config.maxOutputTokens,
             }
           : {}),
         ...(gateSettings
@@ -647,6 +690,7 @@ export async function runScenario(
         await queue.stop();
       }
     } finally {
+      codeAuthorization?.dispose();
       await storage.close();
     }
   } catch {

@@ -11,6 +11,8 @@ export interface TracePublication {
     | 'none'
     | 'no_port'
     | 'guard'
+    | 'tool_source_unavailable'
+    | 'response_mode'
     | 'no_reply'
     | 'notice_period'
     | 'response_rate'
@@ -23,6 +25,7 @@ export interface TracePublication {
     | import('./queue-types').InitiativeDenial;
 }
 export interface TracePayload {
+  readonly contextRecovery?: true;
   readonly disclosure?: { readonly version: number | null; readonly allowed: boolean };
   readonly model: { readonly name: string | null; readonly invoked: 'no' | 'possible' | 'yes' };
   readonly prompt: ContextMetadata['version'] | null;

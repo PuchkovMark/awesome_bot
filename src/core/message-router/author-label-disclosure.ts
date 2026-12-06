@@ -28,6 +28,8 @@ export function disclosesAuthorLabel(
   if (authorLabels.length === 0) return false;
   const issued = new Set(authorLabels);
   const response = normalized(answer);
+  if ([...response.matchAll(/ref_[0-9a-f]{18}/giu)].some(([ref]) => issued.has(ref.toLowerCase())))
+    return true;
   const matches = [...response.matchAll(labelToken)].filter((match) =>
     issued.has(match[0].toLowerCase()),
   );

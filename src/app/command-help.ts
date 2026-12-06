@@ -2,6 +2,7 @@ import type { BotRole, ConnectionScope, IncomingMessage } from '../contracts/ind
 import { vkMentionCommand } from '../channels/vk/normalize';
 import { sayWords } from '../core/message-router/voice-intent';
 import { privateQuestionnaireHint, privateQuestionnaireViewHint } from '../core/questionnaire/text';
+import { usageCommandText } from './token-budget';
 
 export const helpAction = {
   action: 'commands.read',
@@ -37,11 +38,13 @@ export function commandHelp(
   mode: 'normal' | 'active' | 'silent',
   actor: string,
   request = '/помощь',
+  forModel = false,
 ) {
   const group = groupScope !== undefined;
   const ordinary = enabled && mode !== 'silent';
   const manage = enabled && groupScope !== undefined && role !== 'member';
   const topic = helpRequest.exec(request.trim())?.[1]?.toLowerCase();
+  const usage = !group && role === 'owner';
   const topics: string[] = [];
   if (ordinary || manage) {
     const actions = [ordinary && 'заполнение и просмотр', manage && 'вопросы беседы'].filter(
@@ -65,7 +68,9 @@ export function commandHelp(
         '/анкета показать — посмотреть свою анкету.',
         '/анкета пауза · /анкета отмена — приостановить или отменить заполнение.',
         '/анкета вопросы — посмотреть действующий список вопросов.',
-        `/анкета @id${actor.slice(3)} — пример просмотра по упоминанию.`,
+        forModel
+          ? '/анкета @имя — пример просмотра по упоминанию.'
+          : `/анкета @id${actor.slice(3)} — пример просмотра по упоминанию.`,
         '/анкета изменить — исправить свой ответ.',
         '/анкета удалить — удалить свою анкету с подтверждением.',
       );
@@ -105,8 +110,12 @@ export function commandHelp(
       '/продлить-паузу 5',
       '',
       'Чтобы узнать, почему бот ответил в этой беседе, скопируйте следующую строку в личку сообщества.',
-      `почему ты так ответил ${groupScope.chatId}@${groupScope.generation}`,
+      forModel
+        ? 'почему ты так ответил <ID беседы>@<поколение>'
+        : `почему ты так ответил ${groupScope.chatId}@${groupScope.generation}`,
     ].join('\n');
+  const usageLine = usageCommandText + ' — расход по беседам.';
+  if (topic === 'расход' && usage) return usageLine;
   if (topic)
     return topics.length
       ? ['Доступные темы', ...topics].join('\n')
@@ -130,13 +139,13 @@ export function commandHelp(
       '/приветствие · /приглашение — посмотреть состояние и варианты.',
       '/назначить-админа · /снять-админа — ответом на сообщение человека или с VK ID, например /назначить-админа vk:42.',
     );
-  if (!group && role === 'owner') {
+  if (usage) {
     const target = 'vk:2000000041@7 vk:42';
     lines.push(
       'Приостановленные беседы — управление подключениями.',
       'Владелец может включить или выключить ранее подключённую беседу или личку. Примеры команд из лички владельца — /выключить-бота vk:2000000041@7 и /включить-бота vk:42@3.',
       '/беседы-без-админов — восстановление управления.',
-      'Показать расход — расход по беседам.',
+      usageLine,
       'ID беседы и поколение показывает /настройки в беседе.',
       `/назначить-админа ${target}`,
       `/снять-админа ${target}`,

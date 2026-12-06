@@ -43,6 +43,7 @@ interface Task {
   timer: ReturnType<typeof setTimeout>;
   done: boolean;
   publishing: boolean;
+  publicationOriginalOnly?: boolean;
   initiativeDenial?: import('../../storage/queue-types').InitiativeDenial;
 }
 function disclosureVersion(work: QueueWork) {
@@ -210,7 +211,10 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
         releaseTask(task);
         return;
       }
-      const actual = backend.valid(token, task.work) ? outcome : 'interrupted';
+      const contextNotice = completion?.result?.kind === 'context_limit';
+      const recovered = completion?.result?.contextRecovery === true;
+      const originalOnly = contextNotice || recovered;
+      const actual = backend.valid(token, task.work, originalOnly) ? outcome : 'interrupted';
       const relevant = completion?.outcome === actual ? completion : undefined;
       const initiativeDenial =
         completion?.initiativeDenial ??
@@ -247,6 +251,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           preparationFailure: completion?.preparationFailure ?? task.trace.preparationFailure,
           resultKind: completion?.result?.kind ?? task.trace.resultKind,
           summary: completion?.result?.summary ?? task.trace.summary,
+          ...(completion?.result?.contextRecovery && { contextRecovery: true }),
         },
         {
           processingMs: Math.max(0, Math.round(now - task.startedAt)),
@@ -266,20 +271,32 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
         performance.now() < task.deadline
       ) {
         task.publishing = true;
+        task.publicationOriginalOnly = originalOnly;
         const isCurrent = () => {
           if (task.done || phase !== 'running' || performance.now() >= task.deadline) return false;
           try {
             return (
               (relevant?.recapSources?.current() ?? true) &&
-              (relevant?.photoAccess !== undefined || (relevant?.toolResultsCurrent?.() ?? true)) &&
-              backend.publicationValid(token, task.work)
+              (relevant?.photoAccess !== undefined ||
+                originalOnly ||
+                (relevant?.toolResultsCurrent?.() ?? true)) &&
+              backend.publicationValid(token, task.work, originalOnly)
             );
           } catch {
             return false;
           }
         };
-        const accepted =
+        const settled =
           completion && committed === completion.outcome ? completion : { outcome: committed };
+        const accepted =
+          recovered && !contextNotice
+            ? {
+                ...settled,
+                toolResultsCurrent: () =>
+                  backend.publicationValid(token, task.work) &&
+                  (relevant?.toolResultsCurrent?.() ?? true),
+              }
+            : settled;
         void Promise.resolve()
           .then(() => {
             if (isCurrent())
@@ -453,8 +470,8 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
       for (const task of [...tasks.values()])
         if (
           !(task.publishing
-            ? backend.publicationValid(token, task.work)
-            : backend.valid(token, task.work))
+            ? backend.publicationValid(token, task.work, task.publicationOriginalOnly)
+            : backend.valid(token, task.work, task.trace.contextRecovery))
         )
           finish(task, 'interrupted');
       if (phase === 'running') {

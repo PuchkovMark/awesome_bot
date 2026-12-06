@@ -2,11 +2,12 @@
 import type { AuthorizationContext, ConnectionScope } from '../contracts/index';
 import { createHistoryFormatter } from '../core/context/format';
 import { toolMessageInputCost } from '../core/context/budget';
-import type { HistorySelection, HistorySnapshot } from '../storage/context-reader';
+import type { ContextSearch, HistorySelection, HistorySnapshot } from '../storage/context-reader';
 import { formatHybrid } from './history-hybrid';
 import type { HybridSnapshot } from '../storage/context-reader';
 import { toolAuthorization } from './authorization';
 import type { RuntimeTool, ToolReply } from './registry';
+import type { readingReferences } from './reading-references';
 
 const maximumCost = 2048;
 const narrow = 'Уточни период или поисковую фразу.';
@@ -38,20 +39,28 @@ function formatResult(
   from: unknown,
   to: unknown,
   withinBudget: (text: string) => boolean,
+  reference?: (id: number) => string,
+  ordered = false,
 ): ToolReply {
   const shown: { entry: Entry; id: number; at: number }[] = [];
   function serialize() {
-    const messages = (search ? shown : [...shown].reverse()).map((row) => row.entry);
+    const messages = (search || ordered ? shown : [...shown].reverse()).map((row) => ({
+      ...row.entry,
+      ...(reference && { ref: reference(row.id), authorLabel: undefined }),
+    }));
     return JSON.stringify({
       kind: 'untrusted_chat_data',
       from,
       to,
       found: snapshot.found,
       shown: shown.length,
+      ...(reference && {
+        incomplete: shown.length < snapshot.found || messages.some((m) => m.truncated),
+      }),
       ...(shown.length
         ? {
-            first: new Date(shown[shown.length - 1]!.at).toISOString(),
-            last: new Date(shown[0]!.at).toISOString(),
+            first: new Date(Math.min(...shown.map((row) => row.at))).toISOString(),
+            last: new Date(Math.max(...shown.map((row) => row.at))).toISOString(),
           }
         : {}),
       ...(search
@@ -112,6 +121,8 @@ export function historyTools(options: {
   readonly author: (ref: string) => Filter | undefined;
   readonly hybrid?: HybridSearch;
   readonly read: (scope: ConnectionScope, query: HistorySelection) => HistorySnapshot;
+  readonly references?: ReturnType<typeof readingReferences<number>>;
+  readonly thread?: ContextSearch['thread'];
 }): readonly RuntimeTool[] {
   const formatter = createHistoryFormatter(options.group, options.timezone);
   function definition(kind: HistorySelection['kind']): RuntimeTool {
@@ -129,16 +140,18 @@ export function historyTools(options: {
         additionalProperties: false,
         required: search ? [] : ['from', 'to'],
         properties: {
-          ...(search
-            ? {
-                ...(options.hybrid && { mode: { type: 'string', enum: ['hybrid'] } }),
-                query: { type: 'string', minLength: 1, maxLength: 512 },
-                author: {
-                  type: 'string',
-                  description: 'current, reply, mention1 и далее или показанная метка uN.',
-                },
-              }
-            : {}),
+          ...(search && {
+            ...(options.hybrid && { mode: { type: 'string', enum: ['hybrid'] } }),
+            query: { type: 'string', minLength: 1, maxLength: 512 },
+          }),
+          ...((search || options.references) && {
+            author: {
+              type: 'string',
+              description: options.references
+                ? 'Ссылка из поиска участника, current, reply или mentionN.'
+                : 'current, reply, mention1 и далее или показанная метка uN.',
+            },
+          }),
           from: interval,
           to: interval,
           limit: { type: 'integer', minimum: 1 },
@@ -165,7 +178,7 @@ export function historyTools(options: {
         const selection: HistorySelection = {
           kind,
           cutoffId: options.cutoffId,
-          limit: Math.min(40, Number(args.limit ?? 40)),
+          limit: Math.min(40, Number(args.limit ?? (options.references ? 4 : 40))),
           ...author,
           ...(args.query !== undefined ? { query: String(args.query).trim() } : {}),
           ...(from !== undefined ? { from } : {}),
@@ -181,6 +194,7 @@ export function historyTools(options: {
             args.from,
             args.to,
             withinBudget,
+            options.references?.issue,
           );
         }
         return formatResult(
@@ -190,9 +204,58 @@ export function historyTools(options: {
           args.from ?? null,
           args.to ?? null,
           withinBudget,
+          options.references?.issue,
         );
       },
     };
   }
-  return [definition('search'), definition('period')];
+  const tools = [definition('search'), definition('period')];
+  const { references, thread } = options;
+  if (references && thread)
+    tools.push({
+      name: 'history_read',
+      description: 'Дочитать реплику или её ветку по ссылке из поиска истории.',
+      access: 'read',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['ref'],
+        properties: {
+          ref: { type: 'string', maxLength: 64 },
+          replies: { type: 'integer', minimum: 0, maximum: 12 },
+        },
+      },
+      async execute(args, context, call, fits) {
+        const auth = toolAuthorization(context);
+        const id = references.resolve(String(args.ref));
+        if (!auth.allowed || auth.value !== options.principal || id === undefined)
+          return { text: '{"error":"unknown_message"}', outcome: 'denied' };
+        const replyLimit = Number(args.replies ?? 0);
+        const rows = thread(auth.value.scope, id, options.cutoffId, replyLimit + 2);
+        if (!rows.length) return { text: '{"error":"unknown_message"}', outcome: 'denied' };
+        return formatResult(
+          {
+            found: replyLimit ? rows.length : 1,
+            rows: rows.slice(0, replyLimit + 1),
+            countsCurrent: () => {
+              const latest = thread(auth.value.scope, id, options.cutoffId, replyLimit + 2);
+              return (
+                latest.length === rows.length &&
+                latest.every(
+                  (row, index) => row.id === rows[index]?.id && row.text === rows[index]?.text,
+                )
+              );
+            },
+          },
+          formatter,
+          true,
+          null,
+          null,
+          (text) => toolMessageInputCost(call.id, text) <= maximumCost && (fits?.(text) ?? true),
+          references.issue,
+          true,
+        );
+      },
+    });
+  return tools;
 }

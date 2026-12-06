@@ -246,11 +246,15 @@ export function createQueueBackend(
       return 'initiative_rate';
     return undefined;
   }
-  function running(db: Database, token: string, work: QueueWork): boolean {
+  function running(db: Database, token: string, work: QueueWork, originalOnly = false): boolean {
     return (
       currentWork(db, work) &&
       (work.groupReplyAssessment !== 'name' || currentGroupReply(db, work, Date.now()) !== null) &&
-      historySourcesVisible(db, work.scope.chatId, sources.get(work) ?? [work.messageId]) &&
+      historySourcesVisible(
+        db,
+        work.scope.chatId,
+        originalOnly ? [work.messageId] : (sources.get(work) ?? [work.messageId]),
+      ) &&
       !!db
         .prepare(
           `SELECT j.id FROM queue_jobs j
@@ -1065,8 +1069,8 @@ export function createQueueBackend(
         return true;
       });
     },
-    valid(token: string, work: QueueWork): boolean {
-      return transaction(token, (db) => running(db, token, work));
+    valid(token: string, work: QueueWork, originalOnly = false): boolean {
+      return transaction(token, (db) => running(db, token, work, originalOnly));
     },
     checkInitiative(
       token: string,
@@ -1409,14 +1413,18 @@ export function createQueueBackend(
         return true;
       });
     },
-    publicationValid(token: string, work: QueueWork): boolean {
+    publicationValid(token: string, work: QueueWork, originalOnly = false): boolean {
       return transaction(token, (db) => {
         return (
           currentWork(db, work) &&
           (work.groupReplyAssessment !== 'name' ||
             currentGroupReply(db, work, Date.now()) !== null) &&
           !currentInitiative(db, work, Date.now()) &&
-          historySourcesVisible(db, work.scope.chatId, sources.get(work) ?? [work.messageId]) &&
+          historySourcesVisible(
+            db,
+            work.scope.chatId,
+            originalOnly ? [work.messageId] : (sources.get(work) ?? [work.messageId]),
+          ) &&
           !!db
             .prepare(
               "SELECT j.id FROM queue_jobs j JOIN chats s ON s.chat_id=j.chat_id WHERE j.id=? AND j.chat_id=? AND j.generation=? AND j.state='terminal' AND s.enabled=1 AND (j.route_kind IS NULL OR s.response_mode<>'silent')",

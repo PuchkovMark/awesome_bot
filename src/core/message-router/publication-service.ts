@@ -132,6 +132,7 @@ export function createPublicationService(options: {
       readonly passportCurrent?: QueueCompletion['passportCurrent'];
       readonly toolSourceIds?: readonly number[];
       readonly toolResultsCurrent?: QueueCompletion['toolResultsCurrent'];
+      readonly contextRecovery?: true;
       readonly photoAccess?: QueueCompletion['photoAccess'];
       readonly voiceAccess?: QueueCompletion['voiceAccess'];
     } = {},
@@ -173,6 +174,7 @@ export function createPublicationService(options: {
     const denial: { reason?: Extract<ResponsePublicationAdmission, { allowed: false }>['reason'] } =
       {};
     const rowId = publicationRow(work.route, outcome);
+    const fixedContextNotice = rowId === 'context_limit' && !photoAccess && !voiceAccess;
     const save = (pub: TracePublication): boolean => {
       if (withoutJob) return true;
       if (jobId === undefined) return false;
@@ -206,6 +208,14 @@ export function createPublicationService(options: {
       return false;
     };
     const suppressed = (reason: TracePublication['reason']) => {
+      if (
+        reason === 'tool_source_unavailable' &&
+        details.contextRecovery &&
+        !started &&
+        !measurementStarted &&
+        save({ rowId, tableVersion: 1, reaction: 'silence', status: 'pending_checks', reason })
+      )
+        return 'context_notice_required';
       if (
         reason === 'guard' &&
         voiceAccess?.status() === 'source_unavailable' &&
@@ -255,7 +265,7 @@ export function createPublicationService(options: {
       if (flood && !budget) return suppressed('guard');
       scope = lifecycle.transaction(work.scope, () => lifecycle.current(work.scope.chatId, true));
       const addressCurrent = () => {
-        if (!addressPreference) return true;
+        if (!addressPreference || fixedContextNotice) return true;
         try {
           const current = lifecycle.current(scope.chatId);
           return (
@@ -267,6 +277,7 @@ export function createPublicationService(options: {
         }
       };
       const contextCurrent = () => {
+        if (fixedContextNotice) return true;
         try {
           return (
             (!photoAccess || photoAccess.status() === 'current') &&
@@ -280,14 +291,19 @@ export function createPublicationService(options: {
           return false;
         }
       };
-      const guardReason = () =>
-        addressCurrent() ? ('guard' as const) : ('address_preference_changed' as const);
+      const guardReason = (): TracePublication['reason'] => {
+        if (!addressCurrent()) return 'address_preference_changed';
+        if (details.contextRecovery && !contextCurrent() && isCurrent())
+          return 'tool_source_unavailable';
+        return 'guard';
+      };
       function isCurrent(): boolean {
         if (closed || work.signal.aborted || !work.isCurrent()) return false;
         try {
           lifecycle.revision(scope);
           return (
-            (!withoutJob || notices.sourceVisible(scope, work.messageId)) &&
+            ((!withoutJob && !fixedContextNotice) ||
+              notices.sourceVisible(scope, work.messageId)) &&
             (options.disclosureCurrent?.(work) ?? true)
           );
         } catch {
@@ -298,7 +314,8 @@ export function createPublicationService(options: {
       const settings = await options.storage.chats.get(scope);
       if (!settings || !readyToSend()) return suppressed(guardReason());
       let decision = publicationDecision(route, settings, outcome);
-      if (decision.kind === 'silence') return suppressed('none');
+      if (decision.kind === 'silence')
+        return suppressed(fixedContextNotice ? 'response_mode' : 'none');
       const guard: PublicationGuard = {
         signal: work.signal,
         isCurrent,
@@ -321,7 +338,6 @@ export function createPublicationService(options: {
       if (!source || !readyToSend()) return suppressed(guardReason());
       if (
         decision.kind === 'answer' &&
-        route.isGroupChat &&
         disclosesAuthorLabel(decision.text, source.text, authorLabels)
       )
         return suppressed('author_label_disclosure');
@@ -566,7 +582,8 @@ export function createPublicationService(options: {
       if (parts.size > 0) meteredOutcome = 'delivered';
       else if (!journalFailed && result?.kind === 'failed') meteredOutcome = 'failed';
       if (denial.reason && !started) return suppressed(denial.reason);
-      if (parts.size === 0 && (contextDenied || !contextCurrent())) return suppressed('guard');
+      if (parts.size === 0 && (contextDenied || !contextCurrent()))
+        return suppressed(guardReason());
       if (
         parts.size === 0 &&
         (preferenceDenied || (result?.kind === 'failed' && !addressCurrent()))
@@ -674,6 +691,7 @@ export function createPublicationService(options: {
           ...(completion.toolResultsCurrent
             ? { toolResultsCurrent: completion.toolResultsCurrent }
             : {}),
+          ...(completion.result?.contextRecovery && { contextRecovery: true }),
           authorLabels: completion.authorLabels ?? [],
           ...(completion.addressPreference
             ? { addressPreference: completion.addressPreference }
@@ -686,6 +704,7 @@ export function createPublicationService(options: {
         await publish(work, { kind: 'complete', text: voiceSourceUnavailable });
       if (result === 'photo_unavailable' || result === 'photo_not_disclosed')
         await publish(work, { kind: result });
+      if (result === 'context_notice_required') await publish(work, { kind: 'context_limit' });
     },
     async flood(
       scope: ConnectionScope,

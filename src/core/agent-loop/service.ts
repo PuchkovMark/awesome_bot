@@ -45,12 +45,15 @@ export function createAgentLoop(
     async run(input: AgentLoopInput): Promise<AgentLoopExecution> {
       const started = performance.now();
       const summary = createAttemptSummary();
+      let contextRecovery = false;
       const finish = (
         outcome:
           AgentLoopOutcome | Omit<Extract<AgentLoopExecution, { kind: 'recap_action' }>, 'summary'>,
       ): AgentLoopExecution =>
         Object.freeze({
           ...outcome,
+          ...(contextRecovery &&
+            outcome.kind !== 'recap_action' && { contextRecovery: true as const }),
           summary: summary.snapshot(
             Math.max(0, performance.now() - started),
             tools?.helperSummary?.(),
@@ -100,13 +103,25 @@ export function createAgentLoop(
           { call: LlmToolCall; text: ReturnType<LoopTools['execute']> }
         >();
         const safeCurrent = () => !tools || tools.current();
-        for (;;) {
-          const offered = tools
-            ? await Promise.race([
-                tools.schemas({ ...prepared, messages: transcript }),
-                halted.then(() => undefined),
-              ])
-            : undefined;
+        let compact: LlmRequest | undefined;
+        function prepareFinal(afterAttempt: boolean, recovery = true) {
+          if (compact || !safeCurrent() || parentStep + Number(afterAttempt) >= config.maxSteps)
+            return false;
+          compact = tools?.compact?.(prepared, recovery);
+          if (!compact) return false;
+          contextRecovery = recovery;
+          if (afterAttempt) parentStep++;
+          stepAttempts = 0;
+          return true;
+        }
+        continuation: for (;;) {
+          const offered =
+            !compact && tools && (!tools.compact || parentStep + 1 < config.maxSteps)
+              ? await Promise.race([
+                  tools.schemas({ ...prepared, messages: transcript }),
+                  halted.then(() => undefined),
+                ])
+              : undefined;
           if (!safeCurrent()) return finish({ kind: 'cancelled' });
           const base: LlmRequest = {
             system: prepared.system,
@@ -116,7 +131,9 @@ export function createAgentLoop(
             sessionId: prepared.sessionId,
             signal: controller.signal,
           };
-          const request = decorateRequest?.(base) ?? base;
+          const request = compact
+            ? { ...compact, signal: controller.signal }
+            : (decorateRequest?.(base) ?? base);
           let calls: readonly LlmToolCall[] | undefined;
           const perform = (
             send: SendLlmCall,
@@ -172,7 +189,7 @@ export function createAgentLoop(
                     },
                     { executor: 'main', step: parentStep },
                   );
-                  if (tools && value?.kind === 'tool_calls') calls = value.calls;
+                  if (!compact && tools && value?.kind === 'tool_calls') calls = value.calls;
                   parsed = parseAttempt(value);
                   if (parsed.outcome.kind === 'error' && parsed.outcome.code === 'client_failure')
                     reservation?.failed?.();
@@ -207,15 +224,23 @@ export function createAgentLoop(
           if (scheduled.kind !== 'ready') {
             if (scheduled.kind === 'llm_wait_timeout' || scheduled.kind === 'llm_provider_paused')
               return finish(checkStopped() ?? { kind: scheduled.kind });
-            return finish(checkStopped() ?? { kind: 'cancelled' });
+            return finish(
+              checkStopped() ?? { kind: contextRecovery ? 'context_limit' : 'cancelled' },
+            );
           }
-          if (scheduled.value.kind !== 'started') return finish(scheduled.value);
+          if (scheduled.value.kind !== 'started') {
+            if (scheduled.value.kind === 'context_limit' && prepareFinal(false)) continue;
+            if (contextRecovery && scheduled.value.kind === 'cancelled' && !checkStopped())
+              return finish({ kind: 'context_limit' });
+            return finish(scheduled.value);
+          }
           const result = await Promise.race([scheduled.value.pending, halted]);
           const after = checkStopped();
           if (after) return finish(after);
           summary.recordUsage(result.usage);
           const outcome = result.outcome;
-          if (tools && !safeCurrent()) return finish({ kind: 'cancelled' });
+          if (tools && !safeCurrent())
+            return finish({ kind: contextRecovery ? 'context_limit' : 'cancelled' });
           if (tools && calls) {
             if (
               !calls.length ||
@@ -268,7 +293,10 @@ export function createAgentLoop(
               ]);
               const helperFailure = tools.modelFailure?.();
               if (helperFailure) return finish({ kind: helperFailure });
-              if (tools.budgetExhausted?.()) return finish({ kind: 'context_limit' });
+              if (tools.budgetExhausted?.()) {
+                if (prepareFinal(true)) continue continuation;
+                return finish({ kind: 'context_limit' });
+              }
               if (!results || !safeCurrent()) return finish(stopped ?? { kind: 'cancelled' });
               for (const [index, call] of batch.entries()) {
                 const output = results[index]!;
@@ -284,6 +312,7 @@ export function createAgentLoop(
               }
               tools.beginBatch(batchRequest(), pendingIds.slice(i), parentStep + 1, isLoopCurrent);
             }
+            if (tools.readyForAnswer?.() && prepareFinal(true, false)) continue;
             if (lastStep) return finish({ kind: 'step_limit' });
             parentStep++;
             stepAttempts = 0;
@@ -303,7 +332,9 @@ export function createAgentLoop(
             }
             continue;
           }
-          return finish(outcome);
+          return finish(
+            contextRecovery && outcome.kind !== 'complete' ? { kind: 'context_limit' } : outcome,
+          );
         }
       } catch {
         return finish(stopped ?? agentError('client_failure'));
