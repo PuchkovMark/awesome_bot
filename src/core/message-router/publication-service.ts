@@ -32,6 +32,8 @@ import { noticeInterval } from './notice-config';
 import { publicationDecision, publicationRow, noticeTemplate } from './publication';
 import { voiceSourceUnavailable } from '../chat-queue/voice';
 import { disclosesAuthorLabel } from './author-label-disclosure';
+import { recordWebSources, webPhotoPublication } from '../../storage/web-answer-sources';
+import type { FoundPhotoPublication } from '../../contracts/presentation-image';
 export interface PublicationGuard {
   readonly signal: AbortSignal;
   readonly isCurrent: () => boolean;
@@ -44,6 +46,7 @@ export interface PublicationRequest extends PublicationGuard {
   readonly replyToMessageId?: string;
   readonly beforeSend?: () => boolean;
   readonly generatedPhoto?: import('../../contracts/image-generation').GeneratedPhotoPublication;
+  readonly foundPhotos?: FoundPhotoPublication;
   readonly document?: import('../../contracts/message-document').DocumentPublication;
   readonly voice?: import('../../contracts/voice-message').VoicePublication;
   readonly recapPart?: (
@@ -127,6 +130,8 @@ export function createPublicationService(options: {
       readonly durableDocument?: true;
       readonly document?: QueueCompletion['document'];
       readonly generatedPhoto?: QueueCompletion['generatedPhoto'];
+      readonly foundPhotos?: QueueCompletion['foundPhotos'];
+      readonly webSources?: QueueCompletion['webSources'];
       readonly recapReply?: QueueCompletion['recapReply'];
       readonly recapSources?: QueueCompletion['recapSources'];
       readonly subjectIds?: readonly import('../../contracts/index').UserId[];
@@ -378,6 +383,7 @@ export function createPublicationService(options: {
           details.durableRecap ||
           details.document ||
           details.generatedPhoto ||
+          details.foundPhotos ||
           voiceAccess) &&
         reply !== true
       )
@@ -472,6 +478,10 @@ export function createPublicationService(options: {
           ? recapRequestStore(options.storage, scope, jobId)
           : undefined;
       const generatedPhoto = decision.kind === 'answer' ? details.generatedPhoto : undefined;
+      const foundPhotos =
+        decision.kind === 'answer' && details.foundPhotos?.length && jobId !== undefined
+          ? webPhotoPublication(options.storage, scope, jobId, details.foundPhotos)
+          : undefined;
       const imageProgress =
         generatedPhoto && jobId !== undefined
           ? imageGenerationStore(options.storage, scope, jobId)
@@ -524,10 +534,10 @@ export function createPublicationService(options: {
                   ? document.file.replyPhoto
                     ? 2
                     : 1
-                  : voice || generatedPhoto
-                    ? 1
-                    : undefined,
+                  : (foundPhotos?.photos.length ?? (voice || generatedPhoto ? 1 : undefined)),
               );
+              if (decision.kind === 'answer' && details.webSources?.length)
+                recordWebSources(db, scope, messageId, work.messageId, details.webSources);
               voice?.confirm(messageId);
             }
             if (!permit) {
@@ -597,6 +607,7 @@ export function createPublicationService(options: {
             ...(voice && { voice: voice.publication }),
             ...(document && { document }),
             ...(generatedPhoto && { generatedPhoto }),
+            ...(foundPhotos && { foundPhotos }),
             ...(meter ||
             measuredJob !== undefined ||
             addressPreference ||
@@ -634,7 +645,7 @@ export function createPublicationService(options: {
       )
         return suppressed('address_preference_changed');
       if (
-        (generatedPhoto || (document && !started && !measurementStarted)) &&
+        (foundPhotos || generatedPhoto || (document && !started && !measurementStarted)) &&
         result?.kind === 'failed' &&
         parts.size === 0 &&
         readyToSend() &&
@@ -647,7 +658,11 @@ export function createPublicationService(options: {
         })
       ) {
         report('publication_failed');
-        return generatedPhoto ? 'generated_photo_delivery_failed' : 'document_upload_failed';
+        return foundPhotos
+          ? 'found_photo_delivery_failed'
+          : generatedPhoto
+            ? 'generated_photo_delivery_failed'
+            : 'document_upload_failed';
       }
       if (
         measurementStarted ||
@@ -748,6 +763,8 @@ export function createPublicationService(options: {
           ...(completion.durableDocument && { durableDocument: true }),
           ...(completion.document && { document: completion.document }),
           ...(completion.generatedPhoto && { generatedPhoto: completion.generatedPhoto }),
+          ...(completion.foundPhotos && { foundPhotos: completion.foundPhotos }),
+          ...(completion.webSources && { webSources: completion.webSources }),
           ...(completion.recapSources && { recapSources: completion.recapSources }),
           ...(completion.recapReply && { recapReply: completion.recapReply }),
           toolSourceIds: completion.toolSourceIds ?? [],
@@ -785,6 +802,11 @@ export function createPublicationService(options: {
         if (work.jobId !== undefined)
           imageGenerationStore(options.storage, work.scope, work.jobId).clear();
       }
+      if (result === 'found_photo_delivery_failed')
+        await publish(work, {
+          kind: 'complete',
+          text: 'Не получилось отправить найденные фото в VK.',
+        });
       if (result === 'context_notice_required') await publish(work, { kind: 'context_limit' });
     },
     async flood(

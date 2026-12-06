@@ -1,0 +1,131 @@
+import { parse, type DefaultTreeAdapterTypes } from 'parse5';
+import type { publicResources } from './public-resource';
+
+type Node = DefaultTreeAdapterTypes.Node;
+const ignored = new Set(['script', 'style', 'noscript', 'template', 'svg', 'nav', 'footer']);
+const blocks = new Set([
+  'title',
+  'h1',
+  'h2',
+  'h3',
+  'p',
+  'li',
+  'div',
+  'td',
+  'dd',
+  'dt',
+  'br',
+  'article',
+]);
+export function cleanText(value: string, limit: number) {
+  return value
+    .replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ')
+    .trim()
+    .slice(0, limit);
+}
+
+function extract(html: string) {
+  const root = parse(html);
+  const text: string[] = [];
+  const meta = new Map<string, string>();
+  const licenses: string[] = [];
+  const stack: Node[] = [root];
+  let audio = false;
+  let video = false;
+  while (stack.length) {
+    const node = stack.pop()!;
+    const tag = 'tagName' in node ? node.tagName : '';
+    if (ignored.has(tag)) continue;
+    if (node.nodeName === '#text' && 'value' in node) text.push(node.value);
+    if (blocks.has(tag)) text.push('\n');
+    if ('attrs' in node) {
+      const attr = (name: string) => node.attrs.find((item) => item.name === name)?.value;
+      if (tag === 'meta') {
+        const key = attr('property') ?? attr('name');
+        const value = attr('content');
+        if (key && value && !meta.has(key)) meta.set(key, cleanText(value, 2048));
+      }
+      if ((tag === 'a' || tag === 'link') && attr('rel')?.split(/\s+/u).includes('license')) {
+        const link = attr('href');
+        if (link) licenses.push(link);
+      }
+      if (tag === 'audio') audio = true;
+      if (tag === 'video') video = true;
+    }
+    if ('childNodes' in node) {
+      for (let index = node.childNodes.length - 1; index >= 0; index -= 1) {
+        stack.push(node.childNodes[index]!);
+      }
+    }
+  }
+  return {
+    text: text
+      .join(' ')
+      .split('\n')
+      .map((line) => cleanText(line, 1800))
+      .filter(Boolean)
+      .join('\n'),
+    title: cleanText(meta.get('og:title') ?? '', 160),
+    license: licenses,
+    credit: meta.get('image:credit') ?? meta.get('og:image:credit'),
+    image: meta.get('og:image'),
+    audio: audio || meta.has('og:audio') || meta.get('og:type')?.startsWith('music.') === true,
+    video: video || meta.has('og:video') || meta.get('og:type')?.startsWith('video.') === true,
+  };
+}
+
+export async function openPublicPage(
+  read: ReturnType<typeof publicResources>,
+  value: string,
+  signal: AbortSignal,
+) {
+  const result = await read(value, {
+    signal,
+    bytes: 480_000,
+    partial: true,
+    types: (type) =>
+      /^(?:(?:text\/(?:html|plain)|application\/(?:xhtml\+xml|pdf)|video\/[\w.+-]+|audio\/[\w.+-]+)(?:;|$))/iu.test(
+        type,
+      ),
+  });
+  if (result.kind !== 'ok') return result;
+  const type = result.type.toLowerCase();
+  let text = '';
+  if (/^text\/|^application\/xhtml/iu.test(type)) {
+    const charset = /charset=["']?([\w-]+)/iu.exec(type)?.[1] ?? 'utf-8';
+    try {
+      text = new TextDecoder(charset).decode(result.body);
+    } catch {
+      text = result.body.toString('utf8');
+    }
+  }
+  const data = /^text\/plain/iu.test(type)
+    ? {
+        text: cleanText(text, 1800),
+        title: '',
+        license: [],
+        credit: undefined,
+        image: undefined,
+        audio: false,
+        video: false,
+      }
+    : extract(text);
+  return { kind: 'ok' as const, url: result.url, type, ...data };
+}
+
+export function pageExcerpt(text: string, query: string, limit = 820) {
+  const words =
+    query
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]{4,}/gu)
+      ?.slice(0, 16) ?? [];
+  const lines = text.split('\n');
+  const best =
+    lines
+      .map((line, index) => ({
+        index,
+        score: words.filter((word) => line.toLowerCase().includes(word)).length,
+      }))
+      .sort((left, right) => right.score - left.score)[0]?.index ?? 0;
+  return cleanText(lines.slice(Math.max(0, best - 1), best + 3).join(' '), limit);
+}

@@ -44,6 +44,8 @@ export function readConfigParameters(options: ConfigOptions = {}) {
     'VK_TOKEN',
     'OPENCODE_API_KEY',
     'OPENAI_API_KEY',
+    'SERPER_API_KEY',
+    'TAVILY_API_KEY',
     'LLM_SESSION_SECRET',
     'VK_MINI_APP_SECRET',
   ] as const;

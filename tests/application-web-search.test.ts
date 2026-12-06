@@ -1,0 +1,187 @@
+import { expect, test, vi } from 'vitest';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { LlmRequest, LlmResult } from '../src/llm/types';
+import { webSearch } from '../src/web-search/search';
+import { answer, fixture, mention, until } from './helpers/application-response-fixture';
+import { photoAttachment, photoResponse, testPhotoBytes } from './helpers/vk-photos';
+
+export function call(name: string, id: string, args: object): LlmResult {
+  return {
+    kind: 'tool_calls',
+    text: null,
+    usage: { input: 5, output: 5 },
+    calls: [{ id, name, arguments: JSON.stringify(args) }],
+  };
+}
+
+function results(request: LlmRequest) {
+  if (!request.tools?.length) return JSON.parse(request.messages[0]?.text ?? '{}').evidence?.[0];
+  return JSON.parse(
+    request.messages.find((message) => message.role === 'tool' && message.callId === 'search')
+      ?.text ?? '{}',
+  );
+}
+
+test('поиск выбирается в обычной беседе и выдаёт источник после перезапуска', async () => {
+  const url = 'https://museum.example/hours';
+  const search = vi.fn(async () => [{ url, title: 'Музей', excerpt: '' }]);
+  const backup = vi.fn();
+  const app = await fixture({
+    webSearch: webSearch({
+      serper: search,
+      tavily: backup,
+      read: async () => ({
+        kind: 'ok',
+        url,
+        type: 'text/html',
+        body: Buffer.from('<p>Музей открывается в 11:00.</p>'),
+      }),
+    }),
+  });
+  try {
+    app.complete
+      .mockImplementationOnce(async (req) => {
+        expect(req.tools?.map(({ name }) => name)).toEqual(['find_tools', 'run_code']);
+        return call('find_tools', 'catalog', { query: 'веб поиск' });
+      })
+      .mockResolvedValueOnce(
+        call('run_code', 'search', {
+          finish: true,
+          code: 'return await callTool("web_search", {kind:"facts",query:"расписание музея"});',
+        }),
+      )
+      .mockImplementationOnce(async (req) => {
+        const found = results(req).results[0];
+        expect(found.excerpt).toContain('11:00');
+        return { ...answer, text: 'Музей откроется в 11:00. [[source:' + found.ref + ']]' };
+      });
+    const id = app.submit(mention + ' Во сколько завтра откроется музей?');
+    await app.trace(id, 6500);
+    expect(app.sends.at(-1)?.text).toBe('Музей откроется в 11:00.');
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(backup).not.toHaveBeenCalled();
+    expect(app.db.prepare('SELECT url FROM web_answer_sources').pluck().all()).toEqual([url]);
+    await app.restart(true);
+    app.submit(mention + ' Дай источник');
+    await until(() => expect(app.sends.at(-1)?.text).toBe(url));
+    expect(app.complete).toHaveBeenCalledTimes(3);
+    app.db
+      .prepare('DELETE FROM messages WHERE id IN (SELECT question_id FROM web_answer_sources)')
+      .run();
+    expect(app.db.prepare('SELECT url FROM web_answer_sources').pluck().all()).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+test.each([
+  ['ozon', 'Ozon', 'https://ozon.ru/product/wristwatch-12345/'],
+  ['wildberries', 'Wildberries', 'https://www.wildberries.ru/catalog/12345/detail.aspx'],
+] as const)(
+  'модель видит фото, а запрос к %s содержит только видимые признаки товара',
+  async (marketplace, title, url) => {
+    const search = vi.fn(async () => 'quota' as const);
+    const backup = vi.fn(async () => [{ url, title: 'Часы', excerpt: '' }]);
+    const app = await fixture({
+      model: 'deepseek-v4.1-flash',
+      photoFetch: async () => photoResponse(),
+      webSearch: webSearch({
+        serper: search,
+        tavily: backup,
+        read: async () => ({
+          kind: 'ok',
+          url,
+          type: 'text/html',
+          body: Buffer.from('<p>Квадратные часы с зелёным ремешком.</p>'),
+        }),
+      }),
+    });
+    try {
+      app.complete
+        .mockImplementationOnce(async (req) => {
+          expect(
+            req.messages.some(
+              (message) => message.role === 'user' && message.image?.base64 === testPhotoBytes[0],
+            ),
+          ).toBe(true);
+          return call('find_tools', 'catalog', { query: 'web_search' });
+        })
+        .mockResolvedValueOnce(
+          call('run_code', 'search', {
+            finish: true,
+            code:
+              'return await callTool("web_search", ' +
+              JSON.stringify({
+                kind: 'product',
+                marketplace,
+                query: 'квадратные часы с зелёным ремешком',
+              }) +
+              ');',
+          }),
+        )
+        .mockImplementationOnce(async (req) => ({
+          ...answer,
+          text: 'Вот часы с зелёным ремешком. [[material:' + results(req).results[0].ref + ']]',
+        }));
+      const id = app.submit(
+        mention + ' Найди такие часы на ' + title,
+        42,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        [photoAttachment(5)],
+      );
+      await app.trace(id, 6500);
+      const input = {
+        kind: 'product',
+        marketplace,
+        query: 'квадратные часы с зелёным ремешком',
+      };
+      expect(search).toHaveBeenCalledWith(input, expect.any(AbortSignal));
+      expect(backup).toHaveBeenCalledWith(input, expect.any(AbortSignal));
+      expect(app.sends.at(-1)?.text).toContain(url);
+    } finally {
+      await app.close();
+    }
+  },
+);
+
+test('Code Mode ждёт медленную страницу и открывает конкретный адрес без поисковиков', async () => {
+  const url = 'https://museum.example/short';
+  const primary = vi.fn();
+  const backup = vi.fn();
+  const read = vi.fn(async () => {
+    await delay(3150);
+    return {
+      kind: 'ok' as const,
+      url: 'https://museum.example/card',
+      type: 'text/html',
+      body: Buffer.from('<p>Диаметр основания — 42 мм.</p>'),
+    };
+  });
+  const app = await fixture({ webSearch: webSearch({ serper: primary, tavily: backup, read }) });
+  try {
+    app.complete
+      .mockResolvedValueOnce(call('find_tools', 'catalog', { query: 'открыть ссылку' }))
+      .mockResolvedValueOnce(
+        call('run_code', 'search', {
+          finish: true,
+          code: 'return await callTool("open_web_page", {target:"https://museum.example/short",query:"диаметр"});',
+        }),
+      )
+      .mockImplementationOnce(async (request) => {
+        const opened = results(request);
+        expect(opened.text).toContain('42 мм');
+        return { ...answer, text: 'Диаметр — 42 мм. [[source:' + opened.ref + ']]' };
+      });
+    const id = app.submit(mention + ' Какой диаметр? ' + url);
+    await app.trace(id, 6500);
+    expect(read).toHaveBeenCalledWith(url, expect.any(Object));
+    expect(primary).not.toHaveBeenCalled();
+    expect(backup).not.toHaveBeenCalled();
+    expect(app.sends.at(-1)?.text).toBe('Диаметр — 42 мм.');
+  } finally {
+    await app.close();
+  }
+}, 9000);

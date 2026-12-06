@@ -6,6 +6,8 @@ import type { RuntimeTool, ToolReply } from './registry';
 const maxSource = 8192;
 const maxReads = 8;
 const operationTerms: Record<string, RegExp> = {
+  web_search: /веб|интернет|сеть|актуальн|картинк|фото|товар|ozon|wildberries|web|online/iu,
+  open_web_page: /страниц|ссылк|сайт|page|url|link/iu,
   read_document: /документ|файл|вложени|pdf|office|attachment|document|file/iu,
   participant_search: /участник|люд|человек|автор|имен|имя|person|participant|author|name/iu,
   participant_card: /карточк|профил|кто такой|public|card|profile/iu,
@@ -215,7 +217,11 @@ export function codeModeTools(port: {
               documentReads.push(json(result.text));
             return result.text;
           },
-          port.document ? 28_000 : undefined,
+          issued.has('web_search') || issued.has('open_web_page')
+            ? 30_000
+            : port.document
+              ? 28_000
+              : undefined,
         );
         if (!port.current()) return { text: '{"error":"tool_denied"}', outcome: 'denied' };
         const reading =

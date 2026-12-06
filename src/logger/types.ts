@@ -75,6 +75,12 @@ export type LogEvent =
       >
     >)
   | { event: 'router_stats'; window: 'run'; senderUnknown: number }
+  | {
+      event: 'web_search';
+      provider: 'serper' | 'tavily';
+      outcome: 'ok' | 'empty' | 'quota' | 'unavailable';
+      durationMs: number;
+    }
   | { event: 'llm_admission'; outcome: import('../core/llm-admission').LlmAdmissionEvent }
   | {
       event: 'router_silence';

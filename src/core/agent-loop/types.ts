@@ -84,6 +84,7 @@ export interface AgentLoop {
 
 /** Доверенный сеанс инструментов одного задания. Параметры модели не содержат этот порт. */
 export interface LoopTools {
+  webAnswer?(text: string): import('../../contracts/presentation-image').WebAnswer;
   verifySources?(signal: AbortSignal): Promise<boolean>;
   topicReceipt?(): import('../../contracts/conversation-topic').TopicReceipt | undefined;
   decorate?(

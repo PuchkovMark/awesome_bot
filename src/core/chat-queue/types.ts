@@ -66,6 +66,8 @@ export interface QueueHandlerInput {
 }
 export type QueueHandler = (input: QueueHandlerInput) => Promise<QueueOutcome | QueueCompletion>;
 export interface QueueCompletion {
+  readonly webSources?: readonly string[];
+  readonly foundPhotos?: readonly import('../../contracts/presentation-image').PresentationImage[];
   readonly generatedPhoto?: import('../../contracts/image-generation').GeneratedPhotoPublication;
   readonly verifyToolSources?: (signal: AbortSignal) => Promise<boolean>;
   readonly voiceAccess?: import('./voice').PreparedVoiceAccess;

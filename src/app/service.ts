@@ -92,6 +92,13 @@ import { createReminderHandlers } from './reminders';
 import { parseReminderCommand } from '../core/reminders/commands';
 import { documentAccess } from './document-tools';
 import { readDocument } from '../documents/reader';
+import { webSearch, type WebSearch } from '../web-search/search';
+import { serper } from '../web-search/serper';
+import { tavily } from '../web-search/tavily';
+import { readWebSources } from '../storage/web-answer-sources';
+import { documentSources } from '../storage/document-sources';
+import { isSourceFollowup } from '../tools/web-search';
+import { createAttemptSummary } from '../core/agent-loop/summary';
 
 interface ApplicationDependencies {
   readonly vk?: Parameters<typeof createVkChannel>[1];
@@ -99,6 +106,7 @@ interface ApplicationDependencies {
   readonly speech?: SpeechClient;
   readonly generateImage?: import('../contracts/image-generation').GenerateImage;
   readonly presentationImages?: import('../contracts/presentation-image').PresentationImageProviders;
+  readonly webSearch?: WebSearch;
   readonly auxiliaryClient?: LlmClient;
   readonly historyEncoder?: HistoryEncoder;
   readonly groupReplyClient?: LlmClient;
@@ -414,6 +422,18 @@ export async function runApplication(
       const imageDisclosed = (work: { scope: ConnectionScope; disclosureVersion?: number }) =>
         onboarding.imageGenerationDisclosed(work.scope, work.disclosureVersion);
       const imageService = generateImage && imageGeneration(storage, generateImage, imageDisclosed);
+      const searchService =
+        dependencies.webSearch ??
+        (config.webSearch &&
+          webSearch({
+            serper: serper(config.webSearch.serper),
+            tavily: tavily(config.webSearch.tavily),
+            observe: (provider, outcome, durationMs) =>
+              logger.event({ event: 'web_search', provider, outcome, durationMs }, 'info'),
+          }));
+      if (searchService) onboarding.configureWebSearch();
+      const searchDisclosed = (work: { scope: ConnectionScope; disclosureVersion?: number }) =>
+        onboarding.webSearchDisclosed(work.scope, work.disclosureVersion);
       const documents = config.documents
         ? {
             reader: readDocument,
@@ -599,6 +619,7 @@ export async function runApplication(
         maxOutputTokens: preparation.config.maxOutputTokens,
       });
       const connectedStorage = storage;
+      const webSources = documentSources(connectedStorage);
       const questionnaireAttempts = questionnaireProgressStore(storage);
       const mainClient =
         dependencies.client ?? createLlmClient(config.llm, { mainConversation: true });
@@ -618,6 +639,7 @@ export async function runApplication(
           admission: llmAdmission,
           ...(imageService && { imageGeneration: imageService }),
           ...(dependencies.presentationImages && { images: dependencies.presentationImages }),
+          ...(searchService && { web: { create: searchService, disclosed: searchDisclosed } }),
         });
       const answerImage =
         imageService &&
@@ -644,6 +666,39 @@ export async function runApplication(
         llmRecovery: config.llmRecovery,
         ...(answerDocument && { documentAnswer: answerDocument }),
         ...(answerImage && { imageAnswer: answerImage }),
+        ...(searchService && {
+          async webSourceAnswer(work: import('../core/chat-queue/types').QueueHandlerInput) {
+            if (!work.route || work.route.kind === 'initiative' || !searchDisclosed(work))
+              return null;
+            const question = await connectedStorage.contextMessages.get(work.scope, work.messageId);
+            if (!question || !work.isCurrent() || !isSourceFollowup(question.text)) return null;
+            const sources = readWebSources(
+              connectedStorage,
+              work.scope,
+              question.id,
+              question.userId,
+              question.replyToMessageId,
+            );
+            const text =
+              sources?.urls.join('\n') ??
+              (question.replyToMessageId
+                ? 'Для этого сообщения ссылка на источник не сохранилась.'
+                : 'Укажи сообщение, к которому нужна ссылка на источник.');
+            return {
+              outcome: 'completed' as const,
+              result: {
+                kind: 'complete' as const,
+                text,
+                summary: createAttemptSummary().snapshot(0),
+              },
+              ...(sources && {
+                toolSourceIds: sources.ids,
+                toolResultsCurrent: () =>
+                  searchDisclosed(work) && webSources.visible(work.scope, sources.ids),
+              }),
+            };
+          },
+        }),
         async recapAnswer(work) {
           if (selectDocument) {
             const question = await connectedStorage.contextMessages.get(work.scope, work.messageId);
@@ -676,6 +731,7 @@ export async function runApplication(
           semantic?.search,
           'code',
           documents,
+          searchService && { create: searchService, disclosed: searchDisclosed },
         ),
         modelInputLimit: config.context.modelContextTokens - preparation.config.maxOutputTokens,
         tracing: config.tracing,

@@ -1,0 +1,214 @@
+import type { FoundPresentationImage, WebAnswer } from '../contracts/presentation-image';
+import { cleanText } from '../web-search/public-page';
+import { publicUrl } from '../web-search/public-resource';
+import type { VerifiedCandidate, WebSearch } from '../web-search/search';
+import { searchKinds, type SearchQuery } from '../web-search/types';
+import { readingReferences } from './reading-references';
+import type { RuntimeTool, ToolReply } from './registry';
+
+const unavailable = { text: '{"status":"unavailable"}' } as const;
+const denied = { text: '{"status":"denied"}', outcome: 'denied' } as const;
+const webMarker = /\[\[(material|photo|source):(ref_[a-f0-9]{18})\]\]/gu;
+export const asksForSource =
+  /(?:источник|ссылк\p{L}*\s+на\s+(?:оригинал|источник)|откуда\s+(?:это|этот|эта|эти|данн)|где\s+(?:прочитал|наш[её]л|взял))/iu;
+export function isSourceFollowup(text: string) {
+  const question = text
+    .replace(/^\s*\[club\d+\|[^\]]+\]/iu, '')
+    .replace(/^\s*(?:Пен[её]к|вопрос)[,\s:]+/iu, '')
+    .trim();
+  return /^(?:(?:(?:дай|пришли|покажи|укажи|скажи|можно)\s+)?(?:источник(?:и)?(?:\s+(?:этого\s+ответа|снимка|фото))?|ссылк[ау]\s+на\s+(?:оригинал|источник))|откуда\s+(?:это|этот\s+снимок|эта\s+информация|эти\s+данные))[.!?\s]*$/iu.test(
+    question,
+  );
+}
+export const webSearchInstruction =
+  '\nВ интернете можно проверить актуальные факты, открыть присланную публичную ссылку и найти материалы. ' +
+  'При необходимости найди web_search и open_web_page через find_tools. Формулируй короткий запрос по нужному предмету. ' +
+  'По присланному фото ищи по различимым признакам. Не передавай личные данные, реплики, вложения и закрытые URL. ' +
+  'Учитывай только данные из доступных страниц. Если сведений мало, сообщи об этом. ' +
+  'В итоговом тексте отметь использованные источники как [[source:ref_...]], ссылки на запрошенные материалы как [[material:ref_...]], ' +
+  'а фото для отправки как [[photo:ref_...]]. Вместо ref_... подставь идентификатор результата. Не пиши URL самостоятельно.';
+
+type SearchSession = ReturnType<WebSearch>;
+type Evidence = VerifiedCandidate & { readonly kind: SearchQuery['kind'] | 'page' };
+
+export function webTools(options: {
+  readonly session: SearchSession;
+  readonly text: string;
+  readonly current: () => boolean;
+}) {
+  const references = readingReferences<Evidence>();
+  const rounds =
+    readingReferences<NonNullable<Awaited<ReturnType<SearchSession['search']>>['round']>>();
+  const incoming = new Set(
+    (options.text.match(/https?:\/\/[^\s<>"\u00ab\u00bb]+/giu) ?? [])
+      .map((raw) => publicUrl(raw.replace(/[.,!?;)\]]+$/u, ''))?.href)
+      .filter(Boolean),
+  );
+
+  function results(
+    found: readonly VerifiedCandidate[],
+    kind: SearchQuery['kind'],
+    round: string,
+    unavailable: boolean,
+    fits?: (text: string) => boolean,
+  ): ToolReply {
+    const output: { ref: string; title: string; excerpt: string }[] = [];
+    const serialize = () =>
+      JSON.stringify({
+        status: output.length ? 'ok' : unavailable ? 'unavailable' : 'empty',
+        round,
+        results: output,
+      });
+    for (const item of found) {
+      output.push({
+        ref: references.issue({ ...item, kind }),
+        title: cleanText(item.title, 120),
+        excerpt: item.excerpt,
+      });
+      if (fits && !fits(serialize())) output.pop();
+    }
+    return fits && (!fits(serialize()) || (!output.length && found.length))
+      ? { text: '{}', outcome: 'failed', budgetExhausted: true }
+      : { text: serialize() };
+  }
+
+  const tools: readonly RuntimeTool[] = [
+    {
+      name: 'web_search',
+      description:
+        'Веб-поиск актуальных сведений, картинок, видео, аудио, PDF и товаров. Для поиска нужны query и kind. marketplace ограничивает карточки. reserve принимает round из выдачи для однократного перехода на резерв, когда первый поиск не дал нужного факта.',
+      access: 'read',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          query: { type: 'string', minLength: 1, maxLength: 260 },
+          kind: { type: 'string', enum: searchKinds },
+          marketplace: { type: 'string', enum: ['ozon', 'wildberries'] },
+          reserve: { type: 'string', maxLength: 32 },
+        },
+      },
+      async execute(args, _context, _call, fits) {
+        if (!options.current()) return denied;
+        if (typeof args.reserve === 'string') {
+          const round = rounds.resolve(args.reserve);
+          if (!round || args.query || args.kind || args.marketplace) return denied;
+          const found = await options.session.reserve(round);
+          return options.current()
+            ? results(found, round.query.kind, args.reserve, round.unavailable, fits)
+            : denied;
+        }
+        if (
+          typeof args.query !== 'string' ||
+          !searchKinds.includes(args.kind as SearchQuery['kind'])
+        )
+          return denied;
+        const kind = args.kind as SearchQuery['kind'];
+        if (args.marketplace && kind !== 'product') return denied;
+        const { found, round } = await options.session.search({
+          query: args.query,
+          kind,
+          ...(args.marketplace === 'ozon' || args.marketplace === 'wildberries'
+            ? { marketplace: args.marketplace }
+            : {}),
+        });
+        if (!options.current()) return denied;
+        return round
+          ? results(found, kind, rounds.issue(round), round.unavailable, fits)
+          : unavailable;
+      },
+    },
+    {
+      name: 'open_web_page',
+      description:
+        'Прочитать короткий фрагмент конкретной публичной страницы. target — ссылка из сообщения или ref из web_search. query — нужная деталь.',
+      access: 'read',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['target'],
+        properties: {
+          target: { type: 'string', maxLength: 2048 },
+          query: { type: 'string', maxLength: 160 },
+        },
+      },
+      async execute(args, _context, _call, fits) {
+        if (!options.current() || typeof args.target !== 'string') return denied;
+        const given = publicUrl(args.target)?.href;
+        const candidate = references.resolve(args.target);
+        const url = candidate?.url ?? (given && incoming.has(given) ? given : undefined);
+        if (!url) return denied;
+        const page = await options.session.open(
+          url,
+          typeof args.query === 'string' ? args.query : '',
+        );
+        if (!options.current()) return denied;
+        if (page.kind !== 'ok' || !page.text) return unavailable;
+        const ref = candidate
+          ? args.target
+          : references.issue({
+              url: page.url,
+              title: page.title,
+              excerpt: page.text,
+              kind: 'page',
+            });
+        for (const limit of [820, 460, 230, 95]) {
+          const text = JSON.stringify({
+            status: 'ok',
+            ref,
+            title: page.title,
+            text: page.text.slice(0, limit),
+          });
+          if (!fits || fits(text)) return { text };
+        }
+        return { text: '{}', outcome: 'failed', budgetExhausted: true };
+      },
+    },
+  ];
+
+  return {
+    tools,
+    finish(text: string): WebAnswer {
+      const sources = new Set<string>();
+      const photos = new Map<string, FoundPresentationImage>();
+      const urls = new Set<string>();
+      const response = references.issued().length
+        ? text.replace(/https?:\/\/[^\s<>"\u00ab\u00bb]+/giu, '')
+        : text;
+      const formatted = response
+        .replace(webMarker, (_full: string, marker: string, ref: string) => {
+          const candidate = references.resolve(ref);
+          if (!candidate) return '';
+          if (marker === 'photo' && candidate.photo && photos.size < 3) {
+            photos.set(ref, candidate.photo);
+            sources.add(candidate.photo.source);
+            return '';
+          }
+          const material =
+            marker === 'material' && ['audio', 'video', 'pdf', 'product'].includes(candidate.kind);
+          if (marker === 'source' || material) {
+            sources.add(candidate.url);
+            if ((material || asksForSource.test(options.text)) && !urls.has(candidate.url)) {
+              urls.add(candidate.url);
+              return candidate.url;
+            }
+          }
+          return '';
+        })
+        .trim();
+      const credits = [
+        ...new Set([...photos.values()].flatMap((photo) => (photo.credit ? [photo.credit] : []))),
+      ];
+      return {
+        text:
+          (formatted ||
+            (photos.size
+              ? 'Вот найденные фото.'
+              : 'Не удалось подтвердить подходящий результат.')) +
+          (credits.length ? '\nФото: ' + credits.join(', ') : ''),
+        sources: [...sources].slice(0, 6),
+        photos: [...photos.values()],
+      };
+    },
+  };
+}

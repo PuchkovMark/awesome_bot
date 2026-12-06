@@ -70,6 +70,7 @@ export interface AgentLoopQueueOptions extends Omit<ChatQueueOptions, 'handler' 
     work: QueueHandlerInput,
   ) => Promise<QueueCompletion | RecapFallback | null>;
   readonly imageAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
+  readonly webSourceAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
   readonly documentAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
   readonly questionnaireAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
   readonly prepareVoice?: (
@@ -152,6 +153,10 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           ? await options.questionnaireAnswer?.({ ...work, signal: lifetime })
           : undefined;
       if (questionnaire) return voice ? voice.finish(questionnaire) : questionnaire;
+      const webSource =
+        work.voiceTranscript === undefined &&
+        (await options.webSourceAnswer?.({ ...work, signal: lifetime }));
+      if (webSource) return webSource;
       const document =
         work.voiceTranscript === undefined
           ? await options.documentAnswer?.({ ...work, signal: lifetime })
@@ -559,11 +564,14 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                   ? 'interrupted'
                   : 'failed';
         const topicReceipt = result.kind === 'complete' ? session?.topicReceipt?.() : undefined;
+        const web = result.kind === 'complete' ? session?.webAnswer?.(result.text) : undefined;
         const completion: QueueCompletion = {
           outcome,
           ...(photo && result.kind === 'complete' && { photoAccess: photo }),
           ...(topicReceipt && { topicReceipt }),
-          result,
+          ...(web?.sources.length && { webSources: web.sources }),
+          ...(web?.photos.length && { foundPhotos: web.photos }),
+          result: web && result.kind === 'complete' ? { ...result, text: web.text } : result,
           ...guards,
           ...(recap?.choice.explicit && { recapSources: recap.sources }),
           ...(recap?.previous && result.kind === 'complete' && { recapReply: recap.previous }),

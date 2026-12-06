@@ -2,6 +2,8 @@ import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { migrate } from '../src/storage/migrate';
 const tables = [
+  'web_answer_sources',
+  'web_photo_publications',
   'message_documents',
   'document_requests',
   'document_request_notes',
@@ -138,6 +140,12 @@ const tables = [
   'sqlite_sequence',
 ];
 const others = [
+  'web_answer_sources_question',
+  'web_source_hide',
+  'web_source_confirm_hide',
+  'web_source_platform_delete',
+  'web_source_platform_update',
+  'web_source_dependency_delete',
   'message_documents_connection',
   'message_documents_personal_erasure',
   'message_documents_confirm_erasure',

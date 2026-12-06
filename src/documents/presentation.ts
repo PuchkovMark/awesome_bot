@@ -168,8 +168,9 @@ export async function buildPresentation(
           fontSize: 10,
           hyperlink: { url },
         });
-      if (item.illustration?.caption) {
-        slide.addText(item.illustration.caption, {
+      const caption = image.credit ?? item.illustration?.caption;
+      if (caption) {
+        slide.addText(caption, {
           x: 6.55,
           y: 6.44,
           w: 6.02,

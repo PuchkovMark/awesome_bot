@@ -15,6 +15,7 @@ import {
   messageDocumentDisclosure,
   imageGenerationDisclosure,
   speechDisclosure,
+  webSearchDisclosure,
 } from './introduction-text';
 import type { IntroductionGuard, IntroductionPort } from './ports';
 
@@ -198,7 +199,8 @@ export function createChatOnboarding(options: {
       latest?.profileNotice ||
       includesSpeechDisclosure(latest) ||
       latest?.detailsText.includes(messageDocumentDisclosure) ||
-      latest?.detailsText.includes(imageGenerationDisclosure),
+      latest?.detailsText.includes(imageGenerationDisclosure) ||
+      latest?.detailsText.includes(webSearchDisclosure),
     );
 
   return {
@@ -223,6 +225,17 @@ export function createChatOnboarding(options: {
     configureSpeech: () => configureDisclosure(speechDisclosure),
     configureDocuments: () => configureDisclosure(messageDocumentDisclosure),
     configureImageGeneration: () => configureDisclosure(imageGenerationDisclosure),
+    configureWebSearch: () => configureDisclosure(webSearchDisclosure),
+    webSearchDisclosed(scope: ConnectionScope, version: number | undefined) {
+      try {
+        return (
+          version !== undefined &&
+          store.textDisclosed(scope, version, options.provider, webSearchDisclosure)
+        );
+      } catch {
+        return false;
+      }
+    },
     documentDisclosed(scope: ConnectionScope, version: number | undefined) {
       try {
         return (
@@ -289,6 +302,7 @@ export function createChatOnboarding(options: {
         ...(latest.detailsText.includes(imageGenerationDisclosure)
           ? [imageGenerationDisclosure]
           : []),
+        ...(latest.detailsText.includes(webSearchDisclosure) ? [webSearchDisclosure] : []),
       ].join('\n');
       await send(scope, row, 'chat', text, guard, 'unavailable');
     },

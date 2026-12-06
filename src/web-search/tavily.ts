@@ -1,0 +1,40 @@
+import { marketplaceDomains, providerJson, rows, string, type SearchProvider } from './types';
+
+export function tavily(key: string, request = fetch): SearchProvider {
+  return async ({ query, kind, marketplace }, signal) => {
+    const suffix =
+      kind === 'video'
+        ? 'видео'
+        : kind === 'audio'
+          ? 'аудиозапись слушать'
+          : kind === 'pdf'
+            ? 'filetype:pdf'
+            : '';
+    const result = await providerJson(
+      request,
+      'https://api.tavily.com/search',
+      { authorization: 'Bearer ' + key },
+      {
+        query: suffix ? query + ' ' + suffix : query,
+        max_results: 8,
+        include_images: kind === 'image',
+        ...(marketplace && { include_domains: [marketplaceDomains[marketplace]] }),
+      },
+      signal,
+    );
+    if (typeof result === 'string') return result;
+    return rows(result.results).flatMap((row) => {
+      const candidate = {
+        url: string(row.url),
+        title: string(row.title),
+        excerpt: string(row.content),
+      };
+      if (kind !== 'image') return [candidate];
+      if (!Array.isArray(row.images)) return [candidate];
+      return row.images.slice(0, 2).map((item: unknown) => ({
+        ...candidate,
+        imageUrl: typeof item === 'string' ? item : string(rows([item])[0]?.url),
+      }));
+    });
+  };
+}

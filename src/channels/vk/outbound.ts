@@ -35,6 +35,7 @@ export interface VkSendRequest extends OutgoingMessage, VkRequestGuard {
   readonly voice?: VoicePublication;
   readonly document?: DocumentPublication;
   readonly generatedPhoto?: GeneratedPhotoPublication;
+  readonly foundPhotos?: import('../../contracts/presentation-image').FoundPhotoPublication;
   readonly mediaReferences?: string;
   readonly sendId?: number;
   readonly replayUntil?: number;
@@ -95,14 +96,14 @@ function confirmedVoice(row: Record<string, unknown> | undefined): string | unde
 }
 
 function confirmedMedia(row: Record<string, unknown> | undefined): string | undefined {
-  if (!Array.isArray(row?.attachments) || row.attachments.length < 1 || row.attachments.length > 2)
+  if (!Array.isArray(row?.attachments) || row.attachments.length < 1 || row.attachments.length > 3)
     return;
   const identities: string[] = [];
   for (const value of row.attachments) {
     const item = vkRecord(value);
     if (item?.type !== 'doc' && item?.type !== 'photo') return;
     const ref = attachmentReference(vkRecord(item[item.type]));
-    if (!ref || identities.some((id) => id.startsWith(String(item.type)))) return;
+    if (!ref) return;
     identities.push(item.type + ref.replace(':', '_'));
   }
   return identities.sort().join(',');
@@ -491,6 +492,45 @@ export function createVkOutbound(options: {
         parent,
         { ...input, mediaReferences: reference },
         part,
+        input.text,
+        confirmedMedia,
+        identity,
+        (observed) => observed.media === identity,
+      );
+    }
+    if (input.foundPhotos) {
+      const failed = { kind: 'failed', confirmedParts: 0 } as const;
+      const publication = input.foundPhotos;
+      if (
+        !parent ||
+        input.kind !== 'answer' ||
+        chunks.length !== 1 ||
+        !publication.photos.length ||
+        publication.photos.length > 3
+      )
+        return failed;
+      const attachments: string[] = [];
+      for (const [index, photo] of publication.photos.entries()) {
+        const reference = await preparePhoto(
+          peer,
+          input,
+          photo,
+          () => publication.uploaded(index),
+          (attachment) => publication.rememberUpload(index, attachment),
+        );
+        if (!reference) return failed;
+        attachments.push(reference);
+      }
+      const references = attachments.join(',');
+      const identity = attachments
+        .map((reference) => reference.split('_').slice(0, 2).join('_'))
+        .sort()
+        .join(',');
+      return sendAttachment(
+        peer,
+        parent,
+        { ...input, mediaReferences: references },
+        publication.part,
         input.text,
         confirmedMedia,
         identity,

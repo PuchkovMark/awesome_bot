@@ -55,6 +55,7 @@
     "@vkontakte/vk-bridge": "3.0.2",
     "@vkontakte/vkui": "8.5.2",
     "better-sqlite3": "13.2.0",
+    "parse5": "8.1.1",
     "pino": "10.4.0",
     "pptxgenjs": "4.0.1",
     "quickjs-emscripten": "0.32.0",

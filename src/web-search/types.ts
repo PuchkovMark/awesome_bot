@@ -1,0 +1,65 @@
+export const searchKinds = ['facts', 'image', 'video', 'audio', 'pdf', 'product'] as const;
+export type SearchKind = (typeof searchKinds)[number];
+export type Marketplace = 'ozon' | 'wildberries';
+
+export interface SearchQuery {
+  readonly query: string;
+  readonly kind: SearchKind;
+  readonly marketplace?: Marketplace;
+}
+
+export interface SearchCandidate {
+  readonly url: string;
+  readonly title: string;
+  readonly excerpt: string;
+  readonly imageUrl?: string;
+}
+
+export type ProviderResult = readonly SearchCandidate[] | 'unavailable' | 'quota';
+export type SearchProvider = (query: SearchQuery, signal: AbortSignal) => Promise<ProviderResult>;
+export const marketplaceDomains = { ozon: 'ozon.ru', wildberries: 'wildberries.ru' } as const;
+
+export async function providerJson(
+  request: typeof fetch,
+  endpoint: string,
+  headers: Record<string, string>,
+  body: object,
+  signal: AbortSignal,
+): Promise<Record<string, unknown> | 'unavailable' | 'quota'> {
+  try {
+    const response = await request(endpoint, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      signal,
+      redirect: 'error',
+      body: JSON.stringify(body),
+    });
+    if (!response.ok || !response.body) {
+      await response.body?.cancel();
+      return [402, 429, 432, 433].includes(response.status) ? 'quota' : 'unavailable';
+    }
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > 256_000) return 'unavailable';
+      chunks.push(chunk);
+    }
+    const value: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+export function rows(value: unknown): readonly Record<string, unknown>[] {
+  return Array.isArray(value)
+    ? value.slice(0, 12).filter((item) => item && typeof item === 'object' && !Array.isArray(item))
+    : [];
+}
+
+export function string(value: unknown) {
+  return typeof value === 'string' ? value : '';
+}

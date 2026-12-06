@@ -1,5 +1,6 @@
 import { vkImageGenerationScenarios } from './image-generation';
 import { vkDocumentScenarios } from './documents';
+import { vkWebSearchScenarios } from './web-search';
 import type { Scenario } from './types';
 import { vkPhotoScenarios, vkVoiceScenarios } from './scenarios';
 
@@ -76,6 +77,22 @@ export function formatVkChecklist(scenarios: readonly Scenario[]): string {
     lines.push(`### ${scenario.title} — ${scenario.id}`, '');
     scenario.steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
     lines.push('', scenario.expected, '');
+  }
+  lines.push(
+    '## Поиск информации и медиа в интернете — задача 114',
+    '',
+    'Используйте тестовую конфигурацию с WEB_SEARCH_ENABLED=1 и доставленным уведомлением о передаче поискового запроса.',
+    '',
+  );
+  for (const scenario of vkWebSearchScenarios) {
+    lines.push(
+      `### ${scenario.title} — ${scenario.id}`,
+      '',
+      scenario.step,
+      '',
+      scenario.expected,
+      '',
+    );
   }
   return lines.join('\n');
 }

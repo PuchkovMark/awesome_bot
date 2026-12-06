@@ -15,6 +15,23 @@ export function ownData(object: unknown, key: string): unknown {
 
 export function safeEvent(input: unknown): LogEvent | undefined {
   const event = ownData(input, 'event');
+  if (event === 'web_search') {
+    const provider = ownData(input, 'provider');
+    const outcome = ownData(input, 'outcome');
+    const durationMs = ownData(input, 'durationMs');
+    if (
+      (provider === 'serper' || provider === 'tavily') &&
+      (outcome === 'ok' ||
+        outcome === 'empty' ||
+        outcome === 'quota' ||
+        outcome === 'unavailable') &&
+      typeof durationMs === 'number' &&
+      Number.isSafeInteger(durationMs) &&
+      durationMs >= 0
+    )
+      return { event, provider, outcome, durationMs };
+    return undefined;
+  }
   if (event === 'web_request') {
     const operation = ownData(input, 'operation');
     const status = ownData(input, 'status');

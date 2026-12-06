@@ -106,8 +106,22 @@ export function loadApplicationConfig(options?: ConfigOptions) {
   if (images !== undefined && images !== '' && images !== '0' && images !== '1')
     throw new ConfigError('invalid', ['VK_IMAGE_GENERATION_ENABLED']);
   const imageApiKey = images === '1' ? requiredParameter(values, 'OPENAI_API_KEY') : undefined;
+  const search = values.WEB_SEARCH_ENABLED;
+  if (search !== undefined && search !== '' && search !== '0' && search !== '1')
+    throw new ConfigError('invalid', ['WEB_SEARCH_ENABLED']);
+  const webSearch =
+    search === '1'
+      ? Object.freeze({
+          serper: requiredParameter(values, 'SERPER_API_KEY'),
+          tavily: requiredParameter(values, 'TAVILY_API_KEY'),
+        })
+      : undefined;
   const sessionSecret = requiredParameter(values, 'LLM_SESSION_SECRET');
-  if ([base.vk.token, base.llm.apiKey, speechApiKey].includes(sessionSecret)) {
+  if (
+    [base.vk.token, base.llm.apiKey, speechApiKey, webSearch?.serper, webSearch?.tavily].includes(
+      sessionSecret,
+    )
+  ) {
     throw new ConfigError('invalid', ['LLM_SESSION_SECRET']);
   }
   const tracing = retentionConfig(values);
@@ -158,6 +172,7 @@ export function loadApplicationConfig(options?: ConfigOptions) {
       sessionSecret,
       ...(documents === '1' && { documents: true as const }),
       ...(imageApiKey && { images: Object.freeze({ apiKey: imageApiKey }) }),
+      ...(webSearch && { webSearch }),
       ...(speechApiKey && { speech: Object.freeze({ apiKey: speechApiKey }) }),
       tracing,
       responseRate,

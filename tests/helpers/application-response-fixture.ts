@@ -19,6 +19,7 @@ import type { SafeLogger } from '../../src/logger/index';
 import {
   imageGenerationDisclosure,
   messageDocumentDisclosure,
+  webSearchDisclosure,
 } from '../../src/core/chat-onboarding/introduction-text';
 import { disclosureStore } from '../../src/storage/chat-disclosure-store';
 import { openStorage } from '../../src/storage/index';
@@ -69,6 +70,7 @@ export async function fixture(
     uploadDocument?: NonNullable<import('../../src/channels/vk/api').VkApi['uploadDocument']>;
     generateImage?: import('../../src/contracts/image-generation').GenerateImage;
     presentationImages?: import('../../src/contracts/presentation-image').PresentationImageProviders;
+    webSearch?: import('../../src/web-search/search').WebSearch;
     voice?: {
       client: import('../../src/speech/openai').SpeechClient;
       fetch: typeof globalThis.fetch;
@@ -151,7 +153,8 @@ export async function fixture(
       detailsText:
         'Тестовая формулировка' +
         (options.documentFetch ? '\n\n' + messageDocumentDisclosure : '') +
-        (options.generateImage ? '\n\n' + imageGenerationDisclosure : ''),
+        (options.generateImage ? '\n\n' + imageGenerationDisclosure : '') +
+        (options.webSearch ? '\n\n' + webSearchDisclosure : ''),
       detailsUrl: 'https://example.test/info',
       ownerContact: 'Тест',
       change: 'material',
@@ -453,6 +456,7 @@ export async function fixture(
       },
       ...(options.generateImage && { generateImage: options.generateImage }),
       ...(options.presentationImages && { presentationImages: options.presentationImages }),
+      ...(options.webSearch && { webSearch: options.webSearch }),
       ...(options.historyEncoder && { historyEncoder: options.historyEncoder }),
       ...(options.voice && { speech: options.voice.client }),
       ...(options.modelClients ?? { client: { complete }, auxiliaryClient: { complete } }),

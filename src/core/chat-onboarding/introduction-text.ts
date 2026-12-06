@@ -10,6 +10,8 @@ export const messageDocumentDisclosure =
 
 export const imageGenerationDisclosure =
   'По просьбе нарисовать картинку OpenAI получает описание рисунка. Это также касается новых рисунков для презентаций.';
+export const webSearchDisclosure =
+  'Для поиска в интернете Serper и при необходимости Tavily получают текст поискового запроса и параметры поиска. Фото из беседы этим сервисам не передаются.';
 
 export const speechDisclosure =
   'Пенёк отвечает синтезированным голосом. Для голосового ответа или команды /скажи текст передаётся в OpenAI. Если у адресованной Пеньку записи нет готовой расшифровки VK, для распознавания в OpenAI передаётся запись.';
@@ -33,6 +35,7 @@ export function introductionText(
     ...(includesSpeechDisclosure(version) ? [speechDisclosure] : []),
     ...(version.detailsText.includes(messageDocumentDisclosure) ? [messageDocumentDisclosure] : []),
     ...(version.detailsText.includes(imageGenerationDisclosure) ? [imageGenerationDisclosure] : []),
+    ...(version.detailsText.includes(webSearchDisclosure) ? [webSearchDisclosure] : []),
     `Подробности раскрытия (версия ${version.version}): ${version.detailsUrl}`,
     `По вопросам о данных обращайтесь к владельцу бота: ${version.ownerContact}. Владелец может вручную удалить данные беседы.`,
     ...(version.profileNotice ? [version.profileNotice] : []),
