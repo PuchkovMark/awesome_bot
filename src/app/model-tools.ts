@@ -219,6 +219,16 @@ export function applicationTools(
       parentSteps = 0;
     let helper: ReturnType<typeof createJobDelegation> | undefined;
     const compactEvidence: string[] = [];
+    let evidenceBytes = 0;
+    function saveEvidence(text: string) {
+      const bytes = Buffer.byteLength(text);
+      const limit = modelInputLimit ?? 32768;
+      if (bytes > limit || compactEvidence.includes(text)) return;
+      while (compactEvidence.length && evidenceBytes + bytes > limit)
+        evidenceBytes -= Buffer.byteLength(compactEvidence.shift()!);
+      compactEvidence.push(text);
+      evidenceBytes += bytes;
+    }
     let scriptEvidence: string[] = [];
     const traces: ReturnType<LoopTools['trace']>[number][] = [];
     const remember = (result: ToolExecution) => {
@@ -486,8 +496,8 @@ export function applicationTools(
         : topics.decorate,
       current: () => valid() && topics.current(),
       budgetExhausted: () => budgetExhausted,
-      ...(useCodeMode && {
-        readyForAnswer: () => readyForAnswer,
+      ...(useCodeMode && { readyForAnswer: () => readyForAnswer }),
+      ...((useCodeMode || (group && !recapChoice?.explicit)) && {
         compact(request: LlmRequest, recovery: boolean) {
           if (!valid() || !compactEvidence.length) return;
           const latest = prepared.input.messages.at(-1);
@@ -583,10 +593,16 @@ export function applicationTools(
         );
         if (result.budgetExhausted) budgetExhausted = true;
         if (useCodeMode && call.name === 'run_code') {
-          if (result.outcome === 'success') compactEvidence.push(result.text);
-          else if (result.budgetExhausted) compactEvidence.push(...scriptEvidence);
+          if (result.outcome === 'success') saveEvidence(result.text);
+          else if (result.budgetExhausted) scriptEvidence.forEach(saveEvidence);
           if (result.readyForAnswer && scriptEvidence.length) readyForAnswer = true;
         }
+        if (
+          !useCodeMode &&
+          result.outcome === 'success' &&
+          [...histories, ...participants.definitions].some((tool) => tool.name === call.name)
+        )
+          saveEvidence(result.text);
         return result.topicAnswer ?? result.recapAction ?? result.text;
       },
       subjectIds: () => [...subjects],

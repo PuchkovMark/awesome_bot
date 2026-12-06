@@ -406,3 +406,35 @@ test('переполненный контекст после чтения ист
     await f.close();
   }
 });
+
+test('два прямых поиска сохраняют выдержки для ответа после переполнения', async () => {
+  const f = await fixture();
+  try {
+    await seed(f);
+    const range = {
+      from: new Date(f.start - 10000).toISOString(),
+      to: new Date(f.start).toISOString(),
+    };
+    f.complete
+      .mockResolvedValueOnce(calls(lookup, call('history_search', 'morning', { query: 'утром' })))
+      .mockResolvedValueOnce(
+        calls(...Array.from({ length: 32 }, (_, i) => call('history_period', 'full-' + i, range))),
+      )
+      .mockImplementationOnce(async (req) => {
+        expect(req.tools).toBeUndefined();
+        const values = JSON.parse(req.messages[0]!.text!).evidence;
+        expect(JSON.stringify(values)).toContain('Маяк утром');
+        expect(JSON.stringify(values)).toContain('Маяк вечером');
+        return { ...answer, text: 'Ты имеешь в виду утреннее или вечернее сообщение о маяке?' };
+      });
+    const id = f.submit(mention);
+    expect((await f.trace(id)).payload).toMatchObject({
+      contextRecovery: true,
+      resultKind: 'complete',
+      publication: { status: 'delivered' },
+    });
+    expect(f.sends.at(-1)?.text).toContain('утреннее или вечернее');
+  } finally {
+    await f.close();
+  }
+});

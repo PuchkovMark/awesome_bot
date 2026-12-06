@@ -116,7 +116,7 @@ export function createAgentLoop(
         }
         continuation: for (;;) {
           const offered =
-            !compact && tools && (!tools.compact || parentStep + 1 < config.maxSteps)
+            !compact && tools && (!tools.readyForAnswer || parentStep + 1 < config.maxSteps)
               ? await Promise.race([
                   tools.schemas({ ...prepared, messages: transcript }),
                   halted.then(() => undefined),
