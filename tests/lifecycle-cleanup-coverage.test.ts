@@ -2,6 +2,11 @@ import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { migrate } from '../src/storage/migrate';
 const tables = [
+  'message_documents',
+  'document_requests',
+  'document_request_notes',
+  'image_generation_requests',
+  'image_generation_attempts',
   'message_voice_recordings',
   'speech_jobs',
   'speech_usage',
@@ -133,6 +138,26 @@ const tables = [
   'sqlite_sequence',
 ];
 const others = [
+  'message_documents_connection',
+  'message_documents_personal_erasure',
+  'message_documents_confirm_erasure',
+  'message_documents_platform_delete',
+  'message_documents_platform_update',
+  'document_requests_source',
+  'document_requests_revocation',
+  'document_requests_personal_erasure',
+  'document_requests_confirm_erasure',
+  'document_requests_platform_delete',
+  'document_requests_platform_update',
+  'image_generation_requests_material',
+  'image_generation_budget',
+  'image_generation_expiry',
+  'image_generation_release',
+  'image_generation_revoke',
+  'image_generation_hide',
+  'image_generation_confirm_hide',
+  'image_generation_platform_delete',
+  'image_generation_platform_update',
   'message_voice_connection',
   'message_voice_personal_erasure',
   'message_voice_confirm_erasure',

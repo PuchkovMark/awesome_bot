@@ -135,8 +135,13 @@ for (const mode of ['normal', 'active'] as const)
       try {
         await q.start();
         await router.receive(scope, message);
-        await flushQueue();
-        expect(publish).toHaveBeenCalledTimes(mode === 'active' && kind !== 'complete' ? 0 : 1);
+        const sendsReply = mode === 'normal' || kind === 'complete';
+        await vi.waitFor(async () =>
+          expect((await storage.traces.get(scope, 1))?.payload.publication.status).toBe(
+            sendsReply ? 'delivered' : 'suppressed',
+          ),
+        );
+        expect(publish).toHaveBeenCalledTimes(sendsReply ? 1 : 0);
         if (publish.mock.calls.length) {
           expect(await storage.messages.list(scope, { limit: 5 })).toHaveLength(2);
           expect(await storage.contextMessages.list(scope, { limit: 5 })).toHaveLength(

@@ -89,3 +89,42 @@ test('личный и общий пределы атомарны, окно ск�
     files.cleanup();
   }
 }, 20_000);
+
+test('отзыв исходника стирает рабочий рисунок и оставляет только расход в квоте', async () => {
+  const files = storageFixture();
+  const storage = await openStorage(files.path);
+  const db = new Database(files.path);
+  db.pragma('foreign_keys=ON');
+  const backend = queueBackend(storage);
+  const token = 'image-erasure-queue';
+  try {
+    const scope = scopeFor(storage, 'vk:chat');
+    await storage.chats.create(scope, { enabled: true, responseMode: 'normal', createdAt: 0 });
+    backend.acquire(token, 30_000, 1000);
+    const original = { ...queueMessage(scope.chatId, '1'), timestamp: Date.now() };
+    backend.admitRouted(
+      token,
+      scope,
+      original,
+      () => ({
+        reason: 'mention',
+        route: { kind: 'mention', mode: 'normal', isGroupChat: true },
+      }),
+      queueConfig({}),
+    );
+    const work = backend.take(token)!;
+    const store = imageGenerationStore(storage, scope, work.id);
+    expect(store.reserve([0, 2], work.messageId, false).kind).toBe('ready');
+    expect(store.attempt(0)).toBe(true);
+    store.remember(0, { mediaType: 'image/png', base64: 'c3ludGhldGlj' });
+    db.prepare('DELETE FROM messages WHERE id=?').run(work.messageId);
+    expect(store.read()).toBeUndefined();
+    expect(db.prepare('SELECT job_id,state,photo FROM image_generation_attempts').all()).toEqual([
+      { job_id: null, state: 'ready', photo: null },
+    ]);
+  } finally {
+    db.close();
+    await storage.close();
+    files.cleanup();
+  }
+});
