@@ -47,7 +47,11 @@ export type AttemptAdmission =
   | 'initiative_budget_exhausted'
   | 'context_stale';
 export type AgentLoopOutcome =
-  | { readonly kind: 'complete'; readonly text: string }
+  | {
+      readonly kind: 'complete';
+      readonly text: string;
+      readonly recipient?: import('../../contracts/adapter').ReplyRecipient;
+    }
   | { readonly kind: 'incomplete'; readonly partialText: string }
   | {
       readonly kind:
@@ -113,7 +117,16 @@ export interface LoopTools {
   execute(
     call: import('../../llm/types').LlmToolCall,
     issued: readonly import('../../llm/types').LlmToolDescription[],
-  ): Promise<string | RecapAction | { kind: 'topic_answer'; text: string }>;
+  ): Promise<
+    | string
+    | RecapAction
+    | { kind: 'topic_answer'; text: string }
+    | {
+        kind: 'addressed_answer';
+        text: string;
+        target: import('../../contracts/adapter').ReplyRecipient;
+      }
+  >;
   subjectIds?(): readonly import('../../contracts/index').UserId[];
   sourceIds(): readonly number[];
   trace(): readonly {

@@ -115,8 +115,9 @@ export function createAgentLoop(
           return true;
         }
         continuation: for (;;) {
-          const offered =
-            !compact && tools && (!tools.readyForAnswer || parentStep + 1 < config.maxSteps)
+          const offered = compact
+            ? compact.tools
+            : tools && (!tools.readyForAnswer || parentStep + 1 < config.maxSteps)
               ? await Promise.race([
                   tools.schemas({ ...prepared, messages: transcript }),
                   halted.then(() => undefined),
@@ -189,7 +190,15 @@ export function createAgentLoop(
                     },
                     { executor: 'main', step: parentStep },
                   );
-                  if (!compact && tools && value?.kind === 'tool_calls') calls = value.calls;
+                  if (
+                    tools &&
+                    value?.kind === 'tool_calls' &&
+                    (!compact ||
+                      (value.calls.length === 1 &&
+                        value.calls[0]?.name === 'respond_to' &&
+                        offered?.some((t) => t.name === 'respond_to')))
+                  )
+                    calls = value.calls;
                   parsed = parseAttempt(value);
                   if (parsed.outcome.kind === 'error' && parsed.outcome.code === 'client_failure')
                     reservation?.failed?.();
@@ -253,7 +262,9 @@ export function createAgentLoop(
               return finish(agentError('invalid_response'));
             const terminalCall = calls.find(
               (call) =>
-                (tools.recapToolNames?.includes(call.name) || call.name === 'respond_topic') &&
+                (tools.recapToolNames?.includes(call.name) ||
+                  call.name === 'respond_topic' ||
+                  call.name === 'respond_to') &&
                 offered?.some((tool) => tool.name === call.name),
             );
             if (terminalCall && calls.length !== 1) return finish(agentError('invalid_response'));
@@ -293,7 +304,7 @@ export function createAgentLoop(
               ]);
               const helperFailure = tools.modelFailure?.();
               if (helperFailure) return finish({ kind: helperFailure });
-              if (tools.budgetExhausted?.()) {
+              if (!compact && tools.budgetExhausted?.()) {
                 if (prepareFinal(true)) continue continuation;
                 return finish({ kind: 'context_limit' });
               }
@@ -302,12 +313,18 @@ export function createAgentLoop(
                 const output = results[index]!;
                 if (typeof output !== 'string') {
                   if (call !== terminalCall) return finish(agentError('invalid_response'));
+                  if (output.kind === 'addressed_answer')
+                    return call.name === 'respond_to'
+                      ? finish({ kind: 'complete', text: output.text, recipient: output.target })
+                      : finish(agentError('invalid_response'));
                   if (output.kind === 'topic_answer')
                     return call.name === 'respond_topic'
                       ? finish({ kind: 'complete', text: output.text })
                       : finish(agentError('invalid_response'));
                   return finish({ kind: 'recap_action', action: output });
                 }
+                if (compact)
+                  return finish({ kind: contextRecovery ? 'context_limit' : 'step_limit' });
                 transcript.push({ role: 'tool', callId: call.id, text: output });
               }
               tools.beginBatch(batchRequest(), pendingIds.slice(i), parentStep + 1, isLoopCurrent);

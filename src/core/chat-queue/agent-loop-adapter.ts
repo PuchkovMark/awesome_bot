@@ -568,6 +568,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
         const completion: QueueCompletion = {
           outcome,
           ...(photo && result.kind === 'complete' && { photoAccess: photo }),
+          ...(result.kind === 'complete' && result.recipient && { recipient: result.recipient }),
           ...(topicReceipt && { topicReceipt }),
           ...(web?.sources.length && { webSources: web.sources }),
           ...(web?.photos.length && { foundPhotos: web.photos }),

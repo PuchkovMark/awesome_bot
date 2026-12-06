@@ -41,11 +41,13 @@ function formatResult(
   withinBudget: (text: string) => boolean,
   reference?: (id: number) => string,
   ordered = false,
+  addressReference?: (id: number) => string,
 ): ToolReply {
   const shown: { entry: Entry; id: number; at: number }[] = [];
   function serialize() {
     const messages = (search || ordered ? shown : [...shown].reverse()).map((row) => ({
       ...row.entry,
+      ...(addressReference && { ref: addressReference(row.id) }),
       ...(reference && { ref: reference(row.id), authorLabel: undefined }),
     }));
     return JSON.stringify({
@@ -121,6 +123,7 @@ export function historyTools(options: {
   readonly author: (ref: string) => Filter | undefined;
   readonly hybrid?: HybridSearch;
   readonly read: (scope: ConnectionScope, query: HistorySelection) => HistorySnapshot;
+  readonly addressReferences?: (id: number) => string;
   readonly references?: ReturnType<typeof readingReferences<number>>;
   readonly thread?: ContextSearch['thread'];
 }): readonly RuntimeTool[] {
@@ -195,6 +198,7 @@ export function historyTools(options: {
             args.to,
             withinBudget,
             options.references?.issue,
+            options.addressReferences,
           );
         }
         return formatResult(
@@ -205,6 +209,8 @@ export function historyTools(options: {
           args.to ?? null,
           withinBudget,
           options.references?.issue,
+          false,
+          options.addressReferences,
         );
       },
     };

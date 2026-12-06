@@ -44,6 +44,7 @@ export interface PublicationRequest extends PublicationGuard {
   readonly kind: 'answer' | 'notice';
   readonly text: string;
   readonly replyToMessageId?: string;
+  readonly replyAuthor?: import('../../contracts/index').UserId;
   readonly beforeSend?: () => boolean;
   readonly generatedPhoto?: import('../../contracts/image-generation').GeneratedPhotoPublication;
   readonly foundPhotos?: FoundPhotoPublication;
@@ -65,6 +66,7 @@ export interface PublicationPort {
     signal: AbortSignal,
     sourceId?: string,
     guard?: PublicationGuard,
+    author?: import('../../contracts/index').UserId,
   ): Promise<boolean>;
   publish(input: PublicationRequest): Promise<PublicationResult>;
 }
@@ -125,6 +127,7 @@ export function createPublicationService(options: {
     work: QueueSettlement,
     outcome: unknown,
     details: {
+      readonly recipient?: QueueCompletion['recipient'];
       readonly topicReceipt?: QueueCompletion['topicReceipt'];
       readonly durableRecap?: true;
       readonly durableDocument?: true;
@@ -471,7 +474,28 @@ export function createPublicationService(options: {
         decision.kind === 'notice'
           ? noticeTemplate(traceFailed ? 'generic' : (decision.template ?? 'generic'))
           : decision.text;
-      const replyToMessageId = reply === true ? source.messageId : undefined;
+      let replyToMessageId = reply === true ? source.messageId : undefined;
+      const target =
+        decision.kind === 'answer' && route.isGroupChat ? details.recipient : undefined;
+      let replyAuthor: import('../../contracts/index').UserId | undefined;
+      if (target) {
+        if (!reply || target.kind !== 'message' || target.id > work.messageId)
+          return suppressed('no_reply');
+        const row = await options.storage.contextMessages.get(scope, target.id);
+        if (
+          !row ||
+          row.userId !== target.user ||
+          row.messageId !== target.messageId ||
+          !(await bounded(
+            work.signal,
+            options.port.canReply(scope, work.signal, target.messageId, guard, target.user),
+          )) ||
+          !readyToSend()
+        )
+          return suppressed('no_reply');
+        replyToMessageId = target.messageId;
+        replyAuthor = target.user;
+      }
       const replyFields = replyToMessageId === undefined ? {} : { replyToMessageId };
       const progress =
         decision.kind === 'answer' && details.durableRecap && jobId !== undefined
@@ -550,6 +574,7 @@ export function createPublicationService(options: {
                 [
                   ...new Set([
                     work.messageId,
+                    ...(target?.kind === 'message' ? [target.id] : []),
                     ...ids,
                     ...(decision.kind === 'answer' ? (details.toolSourceIds ?? []) : []),
                     ...(decision.kind === 'answer' ? (recapSources?.sourceIds ?? []) : []),
@@ -560,6 +585,7 @@ export function createPublicationService(options: {
                   ? [
                       ...new Set([
                         ...(details.subjectIds ?? []),
+                        ...(target ? [target.user] : []),
                         ...(addressPreference ? [addressPreference.userId] : []),
                       ]),
                     ]
@@ -603,6 +629,7 @@ export function createPublicationService(options: {
             kind: decision.kind,
             text,
             ...replyFields,
+            ...(replyAuthor && { replyAuthor }),
             ...guard,
             ...(voice && { voice: voice.publication }),
             ...(document && { document }),
@@ -758,6 +785,7 @@ export function createPublicationService(options: {
           ? { kind: completion.preparationFailure }
           : (completion.result ?? { kind: completion.outcome }),
         {
+          ...(completion.recipient && { recipient: completion.recipient }),
           ...(completion.topicReceipt && { topicReceipt: completion.topicReceipt }),
           ...(completion.durableRecap && { durableRecap: true }),
           ...(completion.durableDocument && { durableDocument: true }),

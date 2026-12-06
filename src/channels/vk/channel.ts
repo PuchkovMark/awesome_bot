@@ -125,14 +125,19 @@ export function createVkChannel(
   }
 
   const publicationPort: PublicationPort = Object.freeze({
-    canReply(scope, requestSignal, sourceId, guard) {
+    canReply(scope, requestSignal, sourceId, guard, author) {
       const combined = AbortSignal.any([signal, requestSignal]);
-      return outbound.canReply(scope.chatId, sourceId, {
-        ...guard,
-        signal: combined,
-        isCurrent: () =>
-          options.lifecycle.isAdmissionCurrent(scope) && (!guard || guard.isCurrent()),
-      });
+      return outbound.canReply(
+        scope.chatId,
+        sourceId,
+        {
+          ...guard,
+          signal: combined,
+          isCurrent: () =>
+            options.lifecycle.isAdmissionCurrent(scope) && (!guard || guard.isCurrent()),
+        },
+        author,
+      );
     },
     async publish(input) {
       if (
@@ -209,6 +214,7 @@ export function createVkChannel(
         support: Object.freeze({
           send,
           reply: send,
+          mention: peer !== undefined && isVkGroupChat(peer) ? send : 'unsupported',
           typing: peer !== undefined && peer > 0 && !isVkGroupChat(peer) ? send : 'unknown',
           getUserName: user !== undefined && user > 0 ? 'supported' : 'unknown',
           adminInfo: 'unknown',

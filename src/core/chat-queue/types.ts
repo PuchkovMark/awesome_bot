@@ -77,6 +77,7 @@ export interface QueueCompletion {
   readonly document?: import('../../contracts/message-document').DocumentPublication;
   readonly durableDocument?: true;
   readonly resumeDocument?: true;
+  readonly recipient?: import('../../contracts/adapter').ReplyRecipient;
   readonly topicReceipt?: import('../../contracts/conversation-topic').TopicReceipt;
   readonly recapSources?: {
     readonly current: () => boolean;

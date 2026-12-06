@@ -11,6 +11,7 @@ export function formatHybrid(
   to: unknown,
   fits: (text: string) => boolean,
   reference?: (id: number) => string,
+  addressReference?: (id: number) => string,
 ): ToolReply {
   type Entry = ReturnType<typeof formatter.entry>;
   const shown = new Map<
@@ -60,7 +61,7 @@ export function formatHybrid(
       row,
       entry,
       match: primaries.has(row.id),
-      ref: reference?.(row.id) ?? 'm' + (shown.size + 1),
+      ref: reference?.(row.id) ?? addressReference?.(row.id) ?? 'm' + (shown.size + 1),
       ...(replyTo && { replyTo }),
     };
     shown.set(row.id, item);

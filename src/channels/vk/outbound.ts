@@ -31,6 +31,7 @@ export const vkReplayWindowMs = 14_000;
 
 export interface VkSendRequest extends OutgoingMessage, VkRequestGuard {
   readonly kind: 'answer' | 'notice' | 'service';
+  readonly replyAuthor?: PublishedPart['userId'];
   readonly inlineKeyboard?: VkInlineKeyboard;
   readonly voice?: VoicePublication;
   readonly document?: DocumentPublication;
@@ -462,7 +463,8 @@ export function createVkOutbound(options: {
       } catch {
         /* Перед отправкой проверяется область источника. */
       }
-      if (!parent) return { kind: 'failed', confirmedParts: 0 };
+      if (!parent || (input.replyAuthor && input.replyAuthor !== `vk:${parent.author}`))
+        return { kind: 'failed', confirmedParts: 0 };
     }
     if (input.voice) {
       if (!parent || input.kind !== 'answer') return { kind: 'failed', confirmedParts: 0 };
@@ -647,7 +649,10 @@ export function createVkOutbound(options: {
         observed.reply.from_id === expectedParent.author &&
         observed.reply.date === expectedParent.date;
       const expectedLink = expectedParent === undefined ? observed.reply === undefined : linked;
-      if ((invitation || input.recapPart) && (!text || observed.text !== text || !expectedLink))
+      if (
+        (invitation || input.recapPart || input.replyAuthor) &&
+        (!text || observed.text !== text || !expectedLink)
+      )
         return { kind: 'unknown', confirmedParts };
       if (input.kind === 'notice' && !linked) return { kind: 'unknown', confirmedParts };
       const part: PublishedPart = {
@@ -696,12 +701,14 @@ export function createVkOutbound(options: {
       chatId: VkSendRequest['chatId'],
       sourceId: string | undefined,
       guard: VkRequestGuard,
+      author?: PublishedPart['userId'],
     ): Promise<boolean> {
       const peer = vkLocalId(chatId);
       const cmid = localMessageId(sourceId);
       if (peer === undefined || cmid === undefined) return false;
       try {
-        return (await lookup(peer, cmid, guard)) !== undefined;
+        const parent = await lookup(peer, cmid, guard);
+        return !!parent && (!author || author === `vk:${parent.author}`);
       } catch {
         return false;
       }

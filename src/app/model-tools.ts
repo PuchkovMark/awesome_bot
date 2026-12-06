@@ -22,6 +22,7 @@ import { addressPreferenceStore } from '../storage/address-preference-store';
 import type { Storage } from '../storage/types';
 
 import { conversationTopicSession } from './conversation-topics';
+import { replyRecipient } from './reply-recipient';
 import { codeModeRoute } from './code-mode-route';
 import { commandHelpTool } from './command-help-tool';
 import { chatControlStore } from '../storage/chat-control-store';
@@ -167,7 +168,15 @@ export function applicationTools(
     const useCodeMode = !!modeForRequest;
     const helpTopic =
       modeForRequest === 'profile' ? 'профиль' : modeForRequest === 'usage' ? 'расход' : undefined;
-    const messageRefs = useCodeMode ? readingReferences<number>() : undefined;
+    const capabilities =
+      group && !recapChoice?.explicit && !work.voiceTranscript
+        ? await adapter.capabilities({ chatId: scope.chatId, userId: current.userId })
+        : undefined;
+    const addressable =
+      capabilities?.context.chatId === scope.chatId &&
+      (!capabilities.context.userId || capabilities.context.userId === current.userId) &&
+      capabilities.support.reply === 'supported';
+    const messageRefs = useCodeMode || addressable ? readingReferences<number>() : undefined;
     const participantRefs = useCodeMode ? readingReferences<UserId>() : undefined;
     const roster = (interest?: string) => {
       const refs: import('../storage/participant-types').ProfileReadReference[] = [];
@@ -211,6 +220,16 @@ export function applicationTools(
         context.authorization.scope.generation === scope.generation,
       participantRefs?.issue,
     );
+    const recipient = addressable
+      ? replyRecipient({
+          mention: capabilities.support.mention === 'supported',
+          material,
+          anchors,
+          messageRef: (ref) => messageRefs?.resolve(ref),
+          participantRef: participants.resolve,
+          get: (id) => storage.contextMessages.get(scope, id),
+        })
+      : undefined;
     const subjects = new Set<UserId>();
     const valid = () =>
       guards.every((check) => check()) && (!ids.size || members.sourcesVisible(scope, [...ids]));
@@ -244,7 +263,9 @@ export function applicationTools(
       timezone: prepared.timezone ?? 'UTC',
       read: storage.contextMessages.history,
       ...(hybrid && { hybrid }),
-      ...(messageRefs && { references: messageRefs, thread: storage.contextMessages.thread }),
+      ...(useCodeMode && messageRefs
+        ? { references: messageRefs, thread: storage.contextMessages.thread }
+        : messageRefs && { addressReferences: messageRefs.issue }),
       author(ref) {
         const user = anchors.get(ref) ?? (useCodeMode ? participants.resolve(ref) : undefined);
         if (user) return { author: user };
@@ -281,10 +302,10 @@ export function applicationTools(
       },
     };
     const registry = createToolRegistry(
-      [...used, ...recap, delegate, ...topics.tools],
+      [...used, ...recap, delegate, ...topics.tools, ...(recipient ? [recipient.tool] : [])],
       context,
       () => work.isCurrent() && valid() && topics.current(),
-      async (name) => name === 'respond_topic' && work.isCurrent(),
+      async (name) => (name === 'respond_topic' || name === 'respond_to') && work.isCurrent(),
     );
     const readable = useCodeMode
       ? createToolRegistry(
@@ -376,7 +397,7 @@ export function applicationTools(
           () => loopCurrent() && work.isCurrent() && valid(),
         )
       : undefined;
-    const schemas = () => registry.schemas();
+    const schemas = async () => (await registry.schemas()).filter((t) => t.name !== 'respond_to');
     let offered: readonly LlmToolDescription[] = [];
     let toolOrdinal = 0;
     const session: LoopTools = {
@@ -384,91 +405,16 @@ export function applicationTools(
       ...(recap.length && { recapToolNames: recap.map((tool) => tool.name) }),
       ...(document && { verifySources: document.verify }),
       async schemas(request) {
-        if (codeRegistry) {
-          offered = await codeRegistry.schemas(true);
-          const fits = (tools: readonly LlmToolDescription[]) =>
-            estimateRequestInput({
-              ...request,
-              system: request.system + (webForRequest ? webSearchInstruction : ''),
-              tools,
-            }) +
-              256 <=
-            (modelInputLimit ?? Infinity);
-          if (!fits(offered)) return [];
-          if (nativeAlongside) {
-            const names = new Set([...topics.tools, ...recap, delegate].map((tool) => tool.name));
-            for (const tool of await schemas()) {
-              if (names.has(tool.name) && fits([...offered, tool])) offered = [...offered, tool];
-            }
-          }
-          return offered;
-        }
-        // Дополнительные карточки вписываются после выбора схем для базового ввода.
-        offered = await schemas();
-        if (!recapChoice?.explicit && topics.focused())
-          offered = offered.flatMap((t) => {
-            if (topics.tools.some((x) => x.name === t.name) || recap.some((r) => r.name === t.name))
-              return [t];
-            if (topics.firstPrivate && histories.some((h) => h.name === t.name))
-              return [
-                {
-                  ...t,
-                  description:
-                    'The journal has only the current message. Use solely for an explicit history request.',
-                },
-              ];
-            return [];
-          });
-        // Сохраняем место для результата уже доступных инструментов при почти полном окне.
+        const base = await selectSchemas(request);
+        if (!recipient || !work.isCurrent() || !valid()) return base;
+        recipient.observe(request, false);
+        const withRecipient = [...base, recipient.schema];
         if (
-          !topics.hasTopics &&
-          !topics.focused() &&
-          modelInputLimit &&
-          estimateRequestInput({ ...request, tools: offered }) + 2048 > modelInputLimit
+          estimateRequestInput({ ...request, tools: withRecipient }) + 256 >
+          (modelInputLimit ?? Infinity)
         )
-          offered = offered.filter((t) => !topics.tools.some((x) => x.name === t.name));
-        if (
-          modelInputLimit &&
-          estimateRequestInput({ ...request, tools: offered }) > modelInputLimit
-        ) {
-          if (topics.hasTopics && !recapChoice?.explicit) {
-            const focused = offered.filter(
-              (t) =>
-                topics.tools.some((x) => x.name === t.name) || recap.some((x) => x.name === t.name),
-            );
-            if (estimateRequestInput({ ...request, tools: focused }) <= modelInputLimit)
-              return (offered = focused);
-            const memory = offered.filter((t) => topics.tools.some((x) => x.name === t.name));
-            if (estimateRequestInput({ ...request, tools: memory }) <= modelInputLimit) {
-              offered = memory;
-              return offered;
-            }
-          }
-          offered = offered.filter((t) => !topics.tools.some((x) => x.name === t.name));
-        }
-        if (
-          modelInputLimit &&
-          estimateRequestInput({ ...request, tools: offered }) > modelInputLimit
-        ) {
-          // Если всё не помещается, оставляем прямой доступ к журналу и пересказу.
-          const direct = offered.filter((tool) => tool.name !== 'delegate');
-          if (estimateRequestInput({ ...request, tools: direct }) + 1024 <= modelInputLimit)
-            return (offered = direct);
-          const historyAndRecap = direct.filter((t) =>
-            [...histories, ...recap].some((tool) => tool.name === t.name),
-          );
-          if (estimateRequestInput({ ...request, tools: historyAndRecap }) <= modelInputLimit)
-            return (offered = historyAndRecap);
-          offered = offered.filter(
-            (tool) => !histories.some((history) => history.name === tool.name),
-          );
-          if (estimateRequestInput({ ...request, tools: offered }) > modelInputLimit) {
-            offered = offered.filter((tool) => recap.some((r) => r.name === tool.name));
-            if (estimateRequestInput({ ...request, tools: offered }) > modelInputLimit)
-              offered = [];
-          }
-        }
-        return offered;
+          return base;
+        return (offered = withRecipient);
       },
       topicReceipt: topics.receipt,
       decorate: useCodeMode
@@ -532,7 +478,12 @@ export function applicationTools(
           }
           if (!evidence.length) return;
           if (recovery) work.recordTrace({ contextRecovery: true });
-          return compact();
+          const final = compact();
+          if (recipient?.observe(final, true)) {
+            const addressed = { ...final, tools: [recipient.schema] };
+            if (estimateRequestInput(addressed) <= (modelInputLimit ?? Infinity)) return addressed;
+          }
+          return final;
         },
       }),
       helperSteps: () => helper?.helperSteps() ?? 0,
@@ -603,7 +554,7 @@ export function applicationTools(
           [...histories, ...participants.definitions].some((tool) => tool.name === call.name)
         )
           saveEvidence(result.text);
-        return result.topicAnswer ?? result.recapAction ?? result.text;
+        return result.addressedAnswer ?? result.topicAnswer ?? result.recapAction ?? result.text;
       },
       subjectIds: () => [...subjects],
       sourceIds: () => [...new Set([...ids, ...topics.sourceIds()])],
@@ -639,6 +590,92 @@ export function applicationTools(
         durationMs: Math.floor(performance.now() - started),
       });
       return result;
+    }
+    async function selectSchemas(request: LlmRequest) {
+      if (codeRegistry) {
+        offered = await codeRegistry.schemas(true);
+        const fits = (tools: readonly LlmToolDescription[]) =>
+          estimateRequestInput({
+            ...request,
+            system: request.system + (webForRequest ? webSearchInstruction : ''),
+            tools,
+          }) +
+            256 <=
+          (modelInputLimit ?? Infinity);
+        if (!fits(offered)) return [];
+        if (nativeAlongside) {
+          const names = new Set([...topics.tools, ...recap, delegate].map((tool) => tool.name));
+          for (const tool of await schemas()) {
+            if (names.has(tool.name) && fits([...offered, tool])) offered = [...offered, tool];
+          }
+        }
+        return offered;
+      }
+      // Дополнительные карточки вписываются после выбора схем для базового ввода.
+      offered = await schemas();
+      if (!recapChoice?.explicit && topics.focused())
+        offered = offered.flatMap((t) => {
+          if (topics.tools.some((x) => x.name === t.name) || recap.some((r) => r.name === t.name))
+            return [t];
+          if (topics.firstPrivate && histories.some((h) => h.name === t.name))
+            return [
+              {
+                ...t,
+                description:
+                  'The journal has only the current message. Use solely for an explicit history request.',
+              },
+            ];
+          return [];
+        });
+      // Сохраняем место для результата уже доступных инструментов при почти полном окне.
+      if (
+        !topics.hasTopics &&
+        !topics.focused() &&
+        modelInputLimit &&
+        estimateRequestInput({ ...request, tools: offered }) + 2048 > modelInputLimit
+      )
+        offered = offered.filter((t) => !topics.tools.some((x) => x.name === t.name));
+      if (
+        modelInputLimit &&
+        estimateRequestInput({ ...request, tools: offered }) > modelInputLimit
+      ) {
+        if (topics.hasTopics && !recapChoice?.explicit) {
+          const focused = offered.filter(
+            (t) =>
+              topics.tools.some((x) => x.name === t.name) || recap.some((x) => x.name === t.name),
+          );
+          if (estimateRequestInput({ ...request, tools: focused }) <= modelInputLimit)
+            return (offered = focused);
+          const memory = offered.filter((t) => topics.tools.some((x) => x.name === t.name));
+          if (estimateRequestInput({ ...request, tools: memory }) <= modelInputLimit) {
+            offered = memory;
+            return offered;
+          }
+        }
+        offered = offered.filter((t) => !topics.tools.some((x) => x.name === t.name));
+      }
+      if (
+        modelInputLimit &&
+        estimateRequestInput({ ...request, tools: offered }) > modelInputLimit
+      ) {
+        // Если всё не помещается, оставляем прямой доступ к журналу и пересказу.
+        const direct = offered.filter((tool) => tool.name !== 'delegate');
+        if (estimateRequestInput({ ...request, tools: direct }) + 1024 <= modelInputLimit)
+          return (offered = direct);
+        const historyAndRecap = direct.filter((t) =>
+          [...histories, ...recap].some((tool) => tool.name === t.name),
+        );
+        if (estimateRequestInput({ ...request, tools: historyAndRecap }) <= modelInputLimit)
+          return (offered = historyAndRecap);
+        offered = offered.filter(
+          (tool) => !histories.some((history) => history.name === tool.name),
+        );
+        if (estimateRequestInput({ ...request, tools: offered }) > modelInputLimit) {
+          offered = offered.filter((tool) => recap.some((r) => r.name === tool.name));
+          if (estimateRequestInput({ ...request, tools: offered }) > modelInputLimit) offered = [];
+        }
+      }
+      return offered;
     }
     return session;
   };

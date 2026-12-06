@@ -5,6 +5,11 @@ import { toolAuthorization } from './authorization';
 
 export interface ToolReply {
   readonly text: string;
+  readonly addressedAnswer?: {
+    kind: 'addressed_answer';
+    text: string;
+    target: import('../contracts/adapter').ReplyRecipient;
+  };
   readonly topicAnswer?: { kind: 'topic_answer'; text: string };
   readonly recapAction?: import('../core/chat-summaries/recap-period').RecapAction;
   readonly budgetExhausted?: boolean;
