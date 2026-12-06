@@ -43,6 +43,7 @@
 | 109 | Пересказ переписки за любой запрошенный период | выполнено | [Задача](tasks/completed/109-natural-recap-and-history-limits.md) · [План фичи](plans/completed/109-natural-recap-and-history-limits.md) · [План реализации и приёмка](impl-plans/completed/109-natural-recap-and-history-limits.md#результаты-приёмки) |
 | 122 | Раздельные бюджеты общения и сжатия истории | выполнено | [Задача](tasks/completed/122-separate-history-compression-budget.md) · [План фичи](plans/completed/122-separate-history-compression-budget.md) · [План реализации и приёмка](impl-plans/completed/122-separate-history-compression-budget.md#результаты-приёмки) |
 | 123 | Code Mode и подсказки по командам VK | выполнено | [Задача](tasks/completed/123-vk-code-mode-and-command-help.md) · [План фичи](plans/completed/123-vk-code-mode-and-command-help.md) · [План реализации и приёмка](impl-plans/completed/123-vk-code-mode-and-command-help.md#результаты-приёмки) |
+| 124 | Компактный поиск и выбор адресата в беседе VK | выполнено | [Задача](tasks/completed/124-vk-reply-recipient.md) · [План фичи](plans/completed/124-vk-reply-recipient.md) · [План реализации и приёмка](impl-plans/completed/124-vk-reply-recipient.md#проверка-реализации) |
 
 ## Находки сквозного аудита VK
 
