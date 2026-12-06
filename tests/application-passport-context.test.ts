@@ -6,6 +6,7 @@ import { createAgentLoopQueue } from '../src/core/chat-queue/agent-loop-adapter'
 import { estimateRequestInput } from '../src/core/context/budget';
 import type { PassportContextReader } from '../src/core/context/passport';
 import { createContextBuilder } from '../src/core/context/index';
+import { contextConfig } from '../src/core/context/config';
 import { disclosureStore } from '../src/storage/chat-disclosure-store';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { answer, fixture, peer, until } from './helpers/application-response-fixture';
@@ -178,7 +179,9 @@ test('после отправки первой части редакция бл�
 });
 
 test('результат инструмента вытесняет паспорт, а его прежняя ревизия всё ещё защищает публикацию', async () => {
-  const modelContextTokens = 13_100;
+  const inputWindow = 11_052;
+  const { maxOutputTokens } = contextConfig({ modelContextTokens: 128_000 });
+  const modelContextTokens = inputWindow + maxOutputTokens;
   const app = await fixture({ modelContextTokens, hold: true });
   try {
     const full = 'Правила рекламы. '.repeat(20);

@@ -73,3 +73,39 @@ test('оба адаптера передают только параметры �
   expect(bodies[0]).toMatchObject({ q: 'квадратные часы с зелёным ремешком site:ozon.ru' });
   expect(bodies[1]).toMatchObject({ query: query.query, include_domains: ['ozon.ru'] });
 });
+
+test.each([
+  ['video', 'video/mp4'],
+  ['audio', 'audio/mpeg'],
+  ['pdf', 'application/pdf'],
+] as const)('проверяет реальный вид материала %s перед выдачей ссылки', async (kind, type) => {
+  const requested = { ...candidate, url: 'https://museum.example/' + kind };
+  const primary = vi.fn(async () => [candidate]);
+  const backup = vi.fn(async () => [requested]);
+  const api = webSearch({
+    serper: primary,
+    tavily: backup,
+    read: async (url) => ({
+      kind: 'ok',
+      url,
+      type: url === requested.url ? type : 'text/html',
+      body: Buffer.from('<p>Анонс без самого материала</p>'),
+    }),
+  })(signal, () => true);
+
+  const result = await api.search({ kind, query: 'лекция о Сатурне' });
+  expect(primary).toHaveBeenCalledTimes(1);
+  expect(backup).toHaveBeenCalledTimes(1);
+  expect(result.found.map((item) => item.url)).toEqual([requested.url]);
+});
+
+test('при отказе двух поставщиков итог отмечен как недоступный без повторных вызовов', async () => {
+  const primary = vi.fn(async () => 'unavailable' as const);
+  const backup = vi.fn(async () => 'quota' as const);
+  const api = webSearch({ serper: primary, tavily: backup })(signal, () => true);
+  const result = await api.search(query);
+  expect(result).toMatchObject({ found: [], round: { unavailable: true, reserveUsed: true } });
+  expect(await api.reserve(result.round!)).toEqual([]);
+  expect(primary).toHaveBeenCalledTimes(1);
+  expect(backup).toHaveBeenCalledTimes(1);
+});
