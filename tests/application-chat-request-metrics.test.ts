@@ -118,9 +118,10 @@ test(
         .read(app.scope, 'day', 0, Date.now())
         .buckets.reduce((sum, row) => sum + row.totals.input_tokens + row.totals.output_tokens, 0n);
       expect(calculated).toBe(110n);
-      expect(tokenBudgetStore(app.storage).read(app.scope, true, Date.now()).total.confirmed).toBe(
-        calculated,
-      );
+      const { total, summary } = tokenBudgetStore(app.storage).read(app.scope, true, Date.now());
+      expect(total.confirmed).toBe(100n);
+      expect(summary?.confirmed).toBe(10n);
+      expect(total.confirmed + summary!.confirmed).toBe(calculated);
     } finally {
       await app.close();
     }

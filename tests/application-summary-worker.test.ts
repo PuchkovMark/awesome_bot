@@ -1,6 +1,66 @@
 import { expect, test } from 'vitest';
-import { fixture, until, chat, answer } from './helpers/application-response-fixture';
+import { tokenBudgetStore, tokenBudgetWindowMs } from '../src/storage/token-budget-store';
+import { fixture, until, chat, answer, mention } from './helpers/application-response-fixture';
 import { vkPollPages } from './helpers/vk-poll-pages';
+
+test('воркер и обычный ответ используют разные бюджеты, фон возобновляется после выхода расхода', async () => {
+  const f = await fixture({ summaryIntervalMs: 30, transport: vkPollPages().transport });
+  try {
+    const neighbor = await f.connectGroup(2_000_000_042);
+    const budget = tokenBudgetStore(f.storage);
+    const oldAttempt = {
+      key: 'old-summary',
+      purpose: 'summary',
+      input: 1_500_000,
+      output: 0,
+    } as const;
+    expect(budget.reserve(f.scope, true, oldAttempt, f.start - tokenBudgetWindowMs + 1)).toBe(true);
+    expect(budget.reconcile(f.scope, oldAttempt.key, { input: 1_500_000, output: 0 })).toBe(true);
+    budget.update(neighbor, true, { total: 0 }, f.start);
+
+    for (const [scope, text] of [
+      [f.scope, 'Ира принесёт ключ.'],
+      [neighbor, 'Миша забронировал зал.'],
+    ] as const) {
+      await f.storage.messages.append(scope, {
+        chatId: scope.chatId,
+        role: 'user',
+        messageId: 'old-message',
+        userId: 'vk:41',
+        authorName: 'Участник',
+        text,
+        timestamp: f.start - 86_400_000,
+      });
+    }
+
+    const charges = () =>
+      f.db
+        .prepare(
+          `SELECT chat_id AS chatId,purpose,input_tokens AS input,output_tokens AS output
+          FROM token_budget_attempts WHERE attempt_key<>? ORDER BY chat_id,purpose`,
+        )
+        .all(oldAttempt.key);
+    const neighborSummary = { chatId: neighbor.chatId, purpose: 'summary', ...answer.usage };
+    const direct = { chatId: chat, purpose: 'direct', ...answer.usage };
+    await until(() => expect(charges()).toEqual([neighborSummary]));
+
+    const question = f.submit(mention);
+    await f.published(question);
+    expect(charges()).toEqual([direct, neighborSummary]);
+
+    f.at(1);
+    await until(() =>
+      expect(charges()).toEqual([direct, { ...direct, purpose: 'summary' }, neighborSummary]),
+    );
+    expect(budget.read(f.scope, true, f.start + 1)).toMatchObject({
+      total: { confirmed: 2n },
+      summary: { confirmed: 2n, remaining: 1_499_998 },
+    });
+  } finally {
+    await f.close();
+  }
+});
+
 test('воркер приложения заполняет сводки в SQLite, после перезапуска использует готовые фрагменты', async () => {
   const f = await fixture({ summaryIntervalMs: 30, summaryFragmentSize: 2 });
   try {

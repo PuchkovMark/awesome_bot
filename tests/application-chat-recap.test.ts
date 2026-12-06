@@ -223,6 +223,15 @@ test.each([false, true])(
 test('сначала служебный reply, затем сводка Haiku; повторный вопрос использует готовый день', async () => {
   const f = await fixture({ startAt: recapAt, summaryIntervalMs: 999999999 });
   try {
+    const budget = tokenBudgetStore(f.storage);
+    const summary = {
+      key: 'previous-summary',
+      purpose: 'summary',
+      input: 1_500_000,
+      output: 0,
+    } as const;
+    expect(budget.reserve(f.scope, true, summary, f.start)).toBe(true);
+    expect(budget.reconcile(f.scope, summary.key, { input: 1_500_000, output: 0 })).toBe(true);
     await seedYesterday(f);
     f.complete.mockImplementation(async () => {
       expect(f.sends.some((row) => row.text === 'собираю, минутку')).toBe(true);
@@ -248,6 +257,7 @@ test('сначала служебный reply, затем сводка Haiku; п
       f.db.prepare("SELECT purpose FROM messages WHERE text='собираю, минутку'").pluck().get(),
     ).toBe('service_notice');
     for (const text of [question, 'Пенёк, дай сводку за вчера. В чате это назвали «репетицией».']) {
+      const assessments = f.assess.mock.calls.length;
       const next = f.submit(text);
       await until(() =>
         expect(
@@ -258,8 +268,22 @@ test('сначала служебный reply, затем сводка Haiku; п
           ),
         ).toBe(true),
       );
+      if (text === question) expect(f.assess).toHaveBeenCalledTimes(assessments);
     }
     expect(f.complete.mock.calls).toHaveLength(count);
+    expect(budget.read(f.scope, true, f.start)).toMatchObject({
+      total: { confirmed: 2n, reserved: 0n },
+      summary: { confirmed: 1_500_000n, reserved: 0n, remaining: 0 },
+    });
+    expect(
+      f.db
+        .prepare(
+          `SELECT purpose FROM token_budget_attempts WHERE chat_id=? AND generation=?
+          AND purpose IN ('summary','direct') ORDER BY rowid`,
+        )
+        .pluck()
+        .all(chat, f.scope.generation),
+    ).toEqual(['summary', 'direct']);
     expect(f.sends.filter((row) => row.text === 'собираю, минутку')).toHaveLength(1);
     expect(
       f.db
