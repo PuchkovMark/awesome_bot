@@ -42,6 +42,7 @@
 | 108 | Поиск по смыслу в истории беседы | выполнено | [Задача](tasks/completed/108-semantic-history-search.md) · [План фичи](plans/completed/108-semantic-history-search.md) · [План реализации](impl-plans/completed/108-semantic-history-search.md) |
 | 109 | Пересказ переписки за любой запрошенный период | выполнено | [Задача](tasks/completed/109-natural-recap-and-history-limits.md) · [План фичи](plans/completed/109-natural-recap-and-history-limits.md) · [План реализации и приёмка](impl-plans/completed/109-natural-recap-and-history-limits.md#результаты-приёмки) |
 | 122 | Раздельные бюджеты общения и сжатия истории | выполнено | [Задача](tasks/completed/122-separate-history-compression-budget.md) · [План фичи](plans/completed/122-separate-history-compression-budget.md) · [План реализации и приёмка](impl-plans/completed/122-separate-history-compression-budget.md#результаты-приёмки) |
+| 123 | Code Mode и подсказки по командам VK | выполнено | [Задача](tasks/completed/123-vk-code-mode-and-command-help.md) · [План фичи](plans/completed/123-vk-code-mode-and-command-help.md) · [План реализации и приёмка](impl-plans/completed/123-vk-code-mode-and-command-help.md#результаты-приёмки) |
 
 ## Находки сквозного аудита VK
 
