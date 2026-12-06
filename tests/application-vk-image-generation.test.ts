@@ -152,3 +152,23 @@ test.runIf(process.env.RUN_IMAGE_ROUTE_MODEL === '1')(
   },
   48_000,
 );
+
+test('просьба сгенерировать текст не открывает платную генерацию изображений', async () => {
+  const generateImage = vi.fn<GenerateImage>();
+  const app = await fixture({
+    generateImage,
+    uploadReplyPhoto: async () => 'photo-' + group + '_45',
+  });
+  try {
+    const id = app.submit('[club314|Пенёк] Сгенерируй текст приглашения');
+    expect((await app.trace(id, 6500)).payload.publication.status).toBe('delivered');
+    expect(generateImage).not.toHaveBeenCalled();
+    expect(
+      app.complete.mock.calls
+        .flatMap(([request]) => request.tools ?? [])
+        .some(({ name }) => name === 'generate_image'),
+    ).toBe(false);
+  } finally {
+    await app.close();
+  }
+});
