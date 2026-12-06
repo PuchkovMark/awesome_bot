@@ -152,7 +152,7 @@ async function readImage(
   }
 }
 
-function matchingMessage(items: unknown[], peer: number, source: PhotoMessage) {
+export function matchingVkMessage(items: unknown[], peer: number, source: PhotoMessage) {
   const matches = items
     .map(vkRecord)
     .filter(
@@ -199,9 +199,9 @@ export function vkMessagePhoto(
     } catch {
       return { kind: current() ? 'photo_unavailable' : 'question_unavailable' };
     }
-    const message = matchingMessage(items, peer, question);
+    const message = matchingVkMessage(items, peer, question);
     if (!message) return { kind: 'question_unavailable' };
-    const parent = ids.length === 1 ? message : matchingMessage(items, peer, source);
+    const parent = ids.length === 1 ? message : matchingVkMessage(items, peer, source);
     if (!parent) return { kind: 'photo_unavailable' };
     if (ids.length === 2) {
       const reply = vkRecord(message.reply_message);

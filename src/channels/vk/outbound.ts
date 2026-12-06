@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import type { QuestionnaireInvitationDispatch } from '../../core/greetings/invitation';
 import type { OutgoingMessage, PublishedPart } from '../../contracts/index';
 import { VkApiError, vkErrorCode, vkReadRetryable } from './api';
+import type { DocumentPublication } from '../../contracts/message-document';
 import type { VoicePublication } from '../../contracts/voice-message';
 import type { VkApi } from './api';
 import { attachmentReference, isVkGroupChat, vkCmid, vkId, vkRecord } from './normalize';
@@ -30,6 +31,8 @@ export interface VkSendRequest extends OutgoingMessage, VkRequestGuard {
   readonly kind: 'answer' | 'notice' | 'service';
   readonly inlineKeyboard?: VkInlineKeyboard;
   readonly voice?: VoicePublication;
+  readonly document?: DocumentPublication;
+  readonly documentReference?: string;
   readonly sendId?: number;
   readonly replayUntil?: number;
   readonly receivedId?: (messageId: string) => void;
@@ -60,6 +63,7 @@ interface VkMessage {
   readonly text: string;
   readonly reply: Record<string, unknown> | undefined;
   readonly voice: string | undefined;
+  readonly document: string | undefined;
 }
 
 export function vkLocalId(value: string): number | undefined {
@@ -87,9 +91,23 @@ function confirmedVoice(row: Record<string, unknown> | undefined): string | unde
   return attachmentReference(audio);
 }
 
+function confirmedDocument(row: Record<string, unknown> | undefined): string | undefined {
+  if (!Array.isArray(row?.attachments) || row.attachments.length < 1 || row.attachments.length > 2)
+    return;
+  const identities: string[] = [];
+  for (const value of row.attachments) {
+    const item = vkRecord(value);
+    if (item?.type !== 'doc' && item?.type !== 'photo') return;
+    const ref = attachmentReference(vkRecord(item[item.type]));
+    if (!ref || identities.some((id) => id.startsWith(String(item.type)))) return;
+    identities.push(item.type + ref.replace(':', '_'));
+  }
+  if (identities.some((id) => id.startsWith('doc'))) return identities.sort().join(',');
+}
+
 export function createVkOutbound(options: {
   readonly groupId: number;
-  readonly api: Pick<VkApi, 'request'>;
+  readonly api: Pick<VkApi, 'request' | 'uploadDocument' | 'uploadReplyPhoto'>;
   readonly wait?: typeof waitForVkRetry;
 }) {
   const { groupId } = options;
@@ -154,6 +172,7 @@ export function createVkOutbound(options: {
       text: row.text,
       reply: vkRecord(row.reply_message),
       voice: confirmedVoice(row),
+      document: confirmedDocument(row),
     };
   }
 
@@ -199,6 +218,7 @@ export function createVkOutbound(options: {
       random_id: sendId ?? vkCommandSendId(peer) ?? nextRandomId(),
       dont_parse_links: 1,
       disable_mentions: 1,
+      ...(input.documentReference && { attachment: input.documentReference }),
       ...(input.voice && { attachment: 'audio_message' + input.voice.reference.replace(':', '_') }),
       ...(input.inlineKeyboard ? { keyboard: input.inlineKeyboard.json } : {}),
       ...(parent
@@ -268,26 +288,29 @@ export function createVkOutbound(options: {
     }
   }
 
-  async function sendVoice(
+  async function sendAttachment(
     peer: number,
     parent: VkMessage,
-    input: VkSendRequest & { voice: VoicePublication },
+    input: VkSendRequest,
+    part: import('../../contracts/index').PublicationPartState,
+    caption: string,
+    readAttachment: (row: Record<string, unknown> | undefined) => string | undefined,
+    expectedAttachment: string,
+    matchesAttachment: (observed: VkMessage) => boolean,
+    observedThrough?: string | null,
   ): Promise<SendOutcome> {
     const failed = { kind: 'failed', confirmedParts: 0 } as const;
     const unknown = { kind: 'unknown', confirmedParts: 0 } as const;
-    const { reference, part } = input.voice;
-    if (!/^-?[1-9]\d*:[1-9]\d*$/u.test(reference)) return failed;
-
     const matches = (observed: VkMessage | undefined) =>
       observed?.author === -groupId &&
-      observed.voice === reference &&
-      observed.text === '' &&
+      matchesAttachment(observed) &&
+      observed.text === caption &&
       observed.reply?.conversation_message_id === parent.cmid &&
       observed.reply.from_id === parent.author &&
       observed.reply.date === parent.date;
 
     async function reconcile(attemptedAt: number) {
-      const known = localMessageId(part.observedThrough ?? undefined) ?? parent.cmid;
+      const known = localMessageId(observedThrough ?? undefined) ?? parent.cmid;
       const start = Math.max(parent.cmid + 1, known - 10);
       // Для токена сообщества в беседе доступно чтение по локальным номерам.
       const count = 100;
@@ -315,7 +338,7 @@ export function createVkOutbound(options: {
               row.from_id === -groupId &&
               typeof row.date === 'number' &&
               row.date >= Math.floor(attemptedAt / 1000) &&
-              confirmedVoice(row) === reference,
+              readAttachment(row) === expectedAttachment,
           );
         if (found.length !== 1) return;
         const cmid = vkCmid(found[0]?.conversation_message_id);
@@ -335,7 +358,7 @@ export function createVkOutbound(options: {
     if (part.attemptedAt === null && part.receipt === null) {
       let attempted = false;
       try {
-        const sent = await sendPart(peer, '', parent, {
+        const sent = await sendPart(peer, caption, parent, {
           ...input,
           sendId: part.sendId,
           beforeSend() {
@@ -407,7 +430,93 @@ export function createVkOutbound(options: {
     }
     if (input.voice) {
       if (!parent || input.kind !== 'answer') return { kind: 'failed', confirmedParts: 0 };
-      return sendVoice(peer, parent, { ...input, voice: input.voice });
+      const { reference, part } = input.voice;
+      if (!/^-?[1-9]\d*:[1-9]\d*$/u.test(reference)) return { kind: 'failed', confirmedParts: 0 };
+      return sendAttachment(
+        peer,
+        parent,
+        input,
+        part,
+        '',
+        confirmedVoice,
+        reference,
+        (observed) => observed.voice === reference,
+        part.observedThrough,
+      );
+    }
+    if (input.document) {
+      const failed = { kind: 'failed', confirmedParts: 0 } as const;
+      if (
+        !parent ||
+        input.kind !== 'answer' ||
+        chunks.length !== 1 ||
+        !options.api.uploadDocument ||
+        input.signal?.aborted ||
+        input.isCurrent?.() === false ||
+        (input.allow && !(await input.allow()))
+      )
+        return failed;
+      let reference = input.document.uploaded();
+      if (!reference) {
+        try {
+          reference = await waitForVkRead(
+            options.api.uploadDocument(peer, input.document.file),
+            input.signal,
+          );
+          if (
+            input.signal?.aborted ||
+            input.isCurrent?.() === false ||
+            !/^doc-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(reference)
+          )
+            return failed;
+          input.document.rememberUpload(reference);
+        } catch {
+          return failed;
+        }
+      }
+      const attachments = [reference];
+      if (input.document.file.replyPhoto) {
+        if (
+          !options.api.uploadReplyPhoto ||
+          input.signal?.aborted ||
+          input.isCurrent?.() === false ||
+          (input.allow && !(await input.allow()))
+        )
+          return failed;
+        let photo = input.document.uploadedPhoto();
+        if (!photo) {
+          try {
+            photo = await waitForVkRead(
+              options.api.uploadReplyPhoto(peer, input.document.file.replyPhoto),
+              input.signal,
+            );
+            if (
+              input.signal?.aborted ||
+              input.isCurrent?.() === false ||
+              !/^photo-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(photo)
+            )
+              return failed;
+            input.document.rememberPhoto(photo);
+          } catch {
+            return failed;
+          }
+        }
+        attachments.push(photo);
+      }
+      const referenceId = attachments
+        .map((item) => item.split('_').slice(0, 2).join('_'))
+        .sort()
+        .join(',');
+      return sendAttachment(
+        peer,
+        parent,
+        { ...input, documentReference: attachments.join(',') },
+        input.document.part,
+        input.text,
+        confirmedDocument,
+        referenceId,
+        (observed) => observed.document === referenceId,
+      );
     }
     const confirmedIds = new Set<number>();
     for (const [index, chunk] of chunks.entries()) {

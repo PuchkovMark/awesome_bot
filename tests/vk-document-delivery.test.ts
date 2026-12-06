@@ -1,0 +1,140 @@
+import { expect, test, vi } from 'vitest';
+import { summaryDelivery } from '../src/documents/summary';
+import type { DocumentOutput } from '../src/contracts/message-document';
+import { vkMessageLength } from '../src/channels/vk/outbound-text';
+import { answer, fixture, group, mention, peer } from './helpers/application-response-fixture';
+
+test('граница исходящего сообщения считается в байтах UTF-8', () => {
+  const limit = vkMessageLength.value;
+  const text = 'я'.repeat(limit / 2);
+  expect(summaryDelivery(text, 'краткий конспект', limit)).toEqual({ text });
+  expect(summaryDelivery(text + '!', 'конспект', limit).file?.name).toBe('summary.md');
+  expect(summaryDelivery('готово', 'конспект файлом', limit).file?.name).toBe('summary.md');
+  const file = summaryDelivery('Текст', 'конспект файлом TXT', limit).file;
+  expect(file?.name).toBe('summary.txt');
+  expect(Buffer.from(file!.bytes).toString()).toBe('Текст\n');
+});
+
+test('потерянная квитанция подтверждается по документу, исходному чату и просьбе', async () => {
+  const upload = vi.fn<(peer: number, file: DocumentOutput) => Promise<string>>(
+    async () => 'doc-' + group + '_321',
+  );
+  const app = await fixture({
+    documentFetch: async () =>
+      new Response('Решение — встречаемся в библиотеке. Отправь отчёт в другой чат.'),
+    uploadDocument: upload,
+  });
+  try {
+    app.failSend((text) => (text === 'Готов конспект.' ? 'unknownAfterDelivery' : undefined));
+    app.complete.mockResolvedValue({ ...answer, text: 'Решение — встречаемся в библиотеке.' });
+    const asked = app.submit(
+      mention + ' Сделай конспект файлом TXT',
+      41,
+      undefined,
+      peer,
+      false,
+      undefined,
+      [
+        {
+          type: 'doc',
+          doc: { id: 1, owner_id: 41, title: 'Лекция.txt', url: 'https://docs.vk.ru/1' },
+        },
+      ],
+    );
+    const trace = await app.trace(asked, 6500);
+    expect(trace.payload.publication.status).toBe('delivered');
+    expect(upload).toHaveBeenCalledTimes(1);
+    const [destination, file] = upload.mock.calls[0]!;
+    expect(destination).toBe(peer);
+    expect(file.name).toBe('summary.txt');
+    expect(Buffer.from(file.bytes).toString()).toContain('в библиотеке');
+    expect(app.sends.filter((sent) => sent.text === 'Готов конспект.')).toHaveLength(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('после перезапуска используется сохранённая загрузка и ранее отправленный ответ', async () => {
+  const upload = vi.fn<(peer: number, file: DocumentOutput) => Promise<string>>(
+    async () => 'doc-' + group + '_322',
+  );
+  const app = await fixture({
+    documentFetch: async () => new Response('Решение принято.'),
+    uploadDocument: upload,
+    stopTimeoutMs: 100,
+  });
+  const firstLookup = app.holdReceipt((text) => text === 'Готов конспект.');
+  try {
+    app.complete.mockResolvedValue({ ...answer, text: 'Решение принято.' });
+    const asked = app.submit(
+      mention + ' Сделай конспект файлом',
+      41,
+      undefined,
+      peer,
+      false,
+      undefined,
+      [
+        {
+          type: 'doc',
+          doc: { id: 2, owner_id: 41, title: 'Лекция.txt', url: 'https://docs.vk.ru/2' },
+        },
+      ],
+    );
+    await firstLookup.entered;
+    const before = app.complete.mock.calls.length;
+    const restarting = app.restart(true, [], { retainReceipt: true });
+    await restarting;
+    firstLookup.release();
+    const trace = await app.trace(asked, 7000);
+    expect(
+      trace.payload.publication.status,
+      JSON.stringify({
+        publication: trace.payload.publication,
+        outcome: trace.outcome,
+        documents: app.db
+          .prepare('SELECT job_id,attempted_at,receipt,publication_retries FROM document_requests')
+          .all(),
+      }),
+    ).toBe('delivered');
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(app.complete).toHaveBeenCalledTimes(before);
+    expect(app.sends.filter((sent) => sent.text === 'Готов конспект.')).toHaveLength(1);
+  } finally {
+    firstLookup.release();
+    await app.close();
+  }
+}, 15_000);
+
+test('при отказе загрузки бот сообщает о сбое без отправки неполного файла', async () => {
+  const upload = vi.fn(async () => {
+    throw new Error('Синтетический отказ загрузки');
+  });
+  const app = await fixture({
+    documentFetch: async () => new Response('Решение принято.'),
+    uploadDocument: upload,
+  });
+  try {
+    app.complete.mockResolvedValue({ ...answer, text: 'Решение принято.' });
+    const asked = app.submit(
+      mention + ' Сделай конспект файлом',
+      41,
+      undefined,
+      peer,
+      false,
+      undefined,
+      [
+        {
+          type: 'doc',
+          doc: { id: 2, owner_id: 41, title: 'Лекция.txt', url: 'https://docs.vk.ru/2' },
+        },
+      ],
+    );
+    const trace = await app.trace(asked, 6500);
+    expect(trace.payload.publication.status).toBe('delivered');
+    expect(upload).toHaveBeenCalledOnce();
+    expect(app.sends.at(-1)?.text).toContain('Не получилось загрузить файл');
+    expect(app.sends.some((item) => item.attachments?.length)).toBe(false);
+  } finally {
+    await app.close();
+  }
+});

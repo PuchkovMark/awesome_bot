@@ -1,3 +1,4 @@
+import { vkDocumentScenarios } from './documents';
 import type { Scenario } from './types';
 import { vkPhotoScenarios, vkVoiceScenarios } from './scenarios';
 
@@ -49,6 +50,17 @@ export function formatVkChecklist(scenarios: readonly Scenario[]): string {
     '',
   );
   for (const scenario of vkVoiceScenarios) {
+    lines.push(`### ${scenario.title} — ${scenario.id}`, '');
+    scenario.steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
+    lines.push('', scenario.expected, '');
+  }
+  lines.push(
+    '## Документы, конспекты и презентации в VK — задача 112',
+    '',
+    'Соберите обработчик из workers/document-reader и установите VK_DOCUMENTS_ENABLED=1 на тестовом стенде. Используйте синтетические файлы из tests/fixtures/documents.',
+    '',
+  );
+  for (const scenario of vkDocumentScenarios) {
     lines.push(`### ${scenario.title} — ${scenario.id}`, '');
     scenario.steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
     lines.push('', scenario.expected, '');

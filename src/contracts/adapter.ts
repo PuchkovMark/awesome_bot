@@ -1,4 +1,5 @@
 import type { CapabilityContext, CapabilitySnapshot } from './capabilities';
+import type { MessageDocumentPort } from './message-document';
 import type { IncomingEvent, OutgoingMessage } from './events';
 import type { ChatId, PlatformId, PlatformMessageId, Timestamp, UserId } from './identifiers';
 import type { ConnectionScope } from './lifecycle';
@@ -45,5 +46,6 @@ export interface ChannelAdapter {
   mentionedPeople?(text: string): readonly UserId[];
   humanMembership?(scope: ConnectionScope, signal: AbortSignal): Promise<HumanMembership>;
   readonly messagePhoto?: MessagePhotoPort;
+  readonly messageDocument?: MessageDocumentPort;
   readonly voiceMessage?: VoiceMessagePort;
 }

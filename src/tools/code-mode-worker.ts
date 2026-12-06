@@ -9,7 +9,7 @@ const { source, duration } = workerData as { source: string; duration: number };
 async function run() {
   const QuickJS = await getQuickJS();
   using vm = QuickJS.newContext();
-  const deadline = performance.now() + duration;
+  let deadline = performance.now() + Math.min(duration, 1500);
   vm.runtime.setMemoryLimit(16 * 1024 * 1024);
   vm.runtime.setMaxStackSize(256 * 1024);
   vm.runtime.setInterruptHandler(() => performance.now() >= deadline);
@@ -63,7 +63,9 @@ async function run() {
       if (!read) throw Error('pending_result');
       using promise = read.promise;
       port.postMessage({ kind: 'read', operation: read.operation, json: read.json });
+      const cpuTimeLeft = deadline - performance.now();
       const [response] = await once(port, 'message');
+      deadline = performance.now() + cpuTimeLeft;
       using reply = vm.newString(String(response));
       promise.resolve(reply);
     }

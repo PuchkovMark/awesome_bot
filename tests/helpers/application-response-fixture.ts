@@ -16,6 +16,7 @@ import { loadApplicationConfig } from '../../src/config/application';
 import type { LlmClient, LlmRequest, LlmResult } from '../../src/llm/types';
 import type { TraceRecord } from '../../src/storage/trace-types';
 import type { SafeLogger } from '../../src/logger/index';
+import { messageDocumentDisclosure } from '../../src/core/chat-onboarding/introduction-text';
 import { disclosureStore } from '../../src/storage/chat-disclosure-store';
 import { openStorage } from '../../src/storage/index';
 import { lifecycleBackend } from '../../src/storage/lifecycle-store';
@@ -60,6 +61,10 @@ export async function fixture(
     modelClients?: { client?: LlmClient; auxiliaryClient?: LlmClient };
     groupReplyClient?: LlmClient;
     photoFetch?: typeof globalThis.fetch;
+    documentFetch?: typeof globalThis.fetch;
+    uploadReplyPhoto?: NonNullable<import('../../src/channels/vk/api').VkApi['uploadReplyPhoto']>;
+    uploadDocument?: NonNullable<import('../../src/channels/vk/api').VkApi['uploadDocument']>;
+    presentationImages?: import('../../src/contracts/presentation-image').PresentationImageProviders;
     voice?: {
       client: import('../../src/speech/openai').SpeechClient;
       fetch: typeof globalThis.fetch;
@@ -120,6 +125,7 @@ export async function fixture(
       CHAT_RESPONSES_PER_MINUTE: String(options.limit ?? 6),
       CHAT_MENTION_FLOOD_THRESHOLD: String(options.threshold ?? 5),
       CHAT_MENTION_FLOOD_WINDOW_MS: String(options.window ?? 10000),
+      ...(options.documentFetch && { VK_DOCUMENTS_ENABLED: '1' }),
       ...options.llmEnv,
     },
     readFile: () => '',
@@ -138,7 +144,8 @@ export async function fixture(
       provider: 'OpenCode Go',
       dataPolicy: 'history',
       storagePolicy: 'test',
-      detailsText: 'Тестовая формулировка',
+      detailsText:
+        'Тестовая формулировка' + (options.documentFetch ? '\n\n' + messageDocumentDisclosure : ''),
       detailsUrl: 'https://example.test/info',
       ownerContact: 'Тест',
       change: 'material',
@@ -348,6 +355,15 @@ export async function fixture(
           typeof args.attachment === 'string'
             ? /^audio_message(-?\d+)_(\d+)$/.exec(args.attachment)
             : undefined;
+        const documentReferences =
+          typeof args.attachment === 'string'
+            ? args.attachment.split(',').flatMap((reference) => {
+                const match = /^(doc|photo)(-?\d+)_(\d+)/.exec(reference);
+                if (!match) return [];
+                const [, type, owner, id] = match;
+                return [{ type, [type!]: { owner_id: Number(owner), id: Number(id) } }];
+              })
+            : [];
         const row: Message = {
           peer_id: Number(args.peer_ids),
           conversation_message_id: ++serial,
@@ -367,6 +383,7 @@ export async function fixture(
               },
             ],
           }),
+          ...(documentReferences.length && { attachments: documentReferences }),
           ...(parent ? { reply_message: parent } : {}),
         };
         remember(row);
@@ -420,11 +437,15 @@ export async function fixture(
               }
             : {}),
           ...(options.upload ? { uploadPrivateDocument: options.upload } : {}),
+          ...(options.uploadReplyPhoto && { uploadReplyPhoto: options.uploadReplyPhoto }),
+          ...(options.uploadDocument && { uploadDocument: options.uploadDocument }),
         },
         transport,
+        ...(options.documentFetch && { documentFetch: options.documentFetch }),
         ...(options.photoFetch && { photoFetch: options.photoFetch }),
         ...(options.voice && { voiceFetch: options.voice.fetch }),
       },
+      ...(options.presentationImages && { presentationImages: options.presentationImages }),
       ...(options.historyEncoder && { historyEncoder: options.historyEncoder }),
       ...(options.voice && { speech: options.voice.client }),
       ...(options.modelClients ?? { client: { complete }, auxiliaryClient: { complete } }),

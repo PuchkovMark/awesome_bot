@@ -58,9 +58,11 @@ export function createJobModelAttempts(
   allow: () => boolean,
   admission?: LlmAdmission,
   photoSourceId?: number,
+  continued = false,
 ) {
   // Возобновлённый голосовой запрос сохраняет расход прежней попытки.
-  const attemptPrefix = 'job:' + work.jobId + (work.voiceAnswer ? ':' + randomUUID() : '');
+  const attemptPrefix =
+    'job:' + work.jobId + (work.voiceAnswer || continued ? ':' + randomUUID() : '');
   let ordinal = 0;
   let helperFailure: 'rate_limit' | 'llm_wait_timeout' | 'llm_provider_paused' | undefined;
   // Повтор сохраняет объект запроса. Продолжение после чтения получает новый.

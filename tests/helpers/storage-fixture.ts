@@ -13,7 +13,20 @@ export function storageFixture() {
 }
 
 export function removeSemanticHistorySchema(db: Database.Database) {
-  db.exec(`DROP TRIGGER speech_job_source_removed;
+  db.exec(`DROP TRIGGER document_requests_revocation;
+    DROP TRIGGER document_requests_personal_erasure;
+    DROP TRIGGER document_requests_confirm_erasure;
+    DROP TRIGGER document_requests_platform_delete;
+    DROP TRIGGER document_requests_platform_update;
+    DROP TABLE document_request_notes;
+    DROP TABLE document_requests;
+    DROP TRIGGER message_documents_personal_erasure;
+    DROP TRIGGER message_documents_confirm_erasure;
+    DROP TRIGGER message_documents_platform_delete;
+    DROP TRIGGER message_documents_platform_update;
+    DROP TABLE message_documents;
+    DELETE FROM schema_migrations WHERE version IN (76,77);
+    DROP TRIGGER speech_job_source_removed;
     DROP TRIGGER speech_job_source_hidden;
     DROP TRIGGER speech_job_platform_delete;
     DROP TRIGGER speech_job_platform_update;

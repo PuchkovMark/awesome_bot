@@ -13,6 +13,8 @@ export interface MessageInput {
   readonly photoReferences?: readonly (string | null)[];
   readonly voiceRecording?: VoiceRecording;
   readonly replyHasPhoto?: true;
+  readonly documentReferences?: readonly (string | null)[];
+  readonly replyHasDocument?: true;
   readonly isGroupChat?: boolean;
   readonly senderBot?: import('../contracts/index').KnownBoolean;
   readonly replyToMessageId?: PlatformMessageId;

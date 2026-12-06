@@ -259,10 +259,11 @@ export function recoverMeasuredPublications(db: Database, now: number) {
   requireInput(db.inTransaction);
   const unfinished = db
     .prepare(
-      `UPDATE chat_metrics_publications SET finished=1 WHERE finished=0 AND job_id NOT IN (SELECT job_id FROM recap_requests WHERE publishing=1)
+      `UPDATE chat_metrics_publications SET finished=1 WHERE finished=0 AND job_id NOT IN (SELECT job_id FROM recap_requests WHERE publishing=1
+       UNION ALL SELECT job_id FROM document_requests WHERE result_text IS NOT NULL AND expires_at>?)
      RETURNING chat_id AS chatId,generation,received_at AS at,series,confirmed`,
     )
-    .all() as DeliveryFact[];
+    .all(now) as DeliveryFact[];
   for (const fact of unfinished) countDelivery(db, fact, 'unknown', now);
 }
 

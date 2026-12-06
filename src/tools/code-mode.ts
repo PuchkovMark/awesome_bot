@@ -6,6 +6,7 @@ import type { RuntimeTool, ToolReply } from './registry';
 const maxSource = 8192;
 const maxReads = 8;
 const operationTerms: Record<string, RegExp> = {
+  read_document: /документ|файл|вложени|pdf|office|attachment|document|file/iu,
   participant_search: /участник|люд|человек|автор|имен|имя|person|participant|author|name/iu,
   participant_card: /карточк|профил|кто такой|public|card|profile/iu,
   history_search: /истори|сообщени|иск|поиск|писал|слов|фраз|history|search|message/iu,
@@ -14,6 +15,8 @@ const operationTerms: Record<string, RegExp> = {
   command_help: /команд|справ|помощ|расход|профил|как |command|help|usage/iu,
 };
 const contracts: Record<string, string> = {
+  read_document:
+    'Чтение выбранного файла. Начни с callTool("read_document", {}). query ищет одно слово или заголовок. start продолжает с позиции next. parts содержит места и выдержки.',
   participant_search:
     'Поиск человека. При однозначном совпадении используй participants[0].ref в author. При clarify уточни человека.',
   participant_card:
@@ -128,6 +131,7 @@ export async function runCode(
 export function codeModeTools(port: {
   readonly help: boolean;
   readonly topic?: string;
+  readonly document?: true;
   schemas(): Promise<readonly LlmToolDescription[]>;
   current(): boolean;
   signal(): AbortSignal;
@@ -143,9 +147,11 @@ export function codeModeTools(port: {
   return [
     {
       name: 'find_tools',
-      description: port.help
-        ? `Первый вызов для справки о командах.${port.topic ? ` Подходящая тема — «${port.topic}».` : ''}`
-        : 'Первый вызов для поиска: найди все нужные операции чтения одним запросом. Вызови find_tools напрямую перед run_code.',
+      description: port.document
+        ? 'Для вопроса о выбранном файле сначала найди read_document. Затем прочитай файл через run_code и используй его текст.'
+        : port.help
+          ? `Первый вызов для справки о командах.${port.topic ? ` Подходящая тема — «${port.topic}».` : ''}`
+          : 'Первый вызов для поиска: найди все нужные операции чтения одним запросом. Вызови find_tools напрямую перед run_code.',
       access: 'read',
       parameters: {
         type: 'object',
@@ -183,7 +189,7 @@ export function codeModeTools(port: {
     {
       name: 'run_code',
       description:
-        'После find_tools собери всю цепочку в одном теле async-функции с await callTool(name, args). Верни нужные факты. Для последнего чтения укажи finish=true, чтобы перейти прямо к ответу по данным без инструментов.',
+        'После find_tools собери всю цепочку в одном теле async-функции с await callTool(name, args). Передай результат через return. В среде исполнения нет console.log. Для последнего чтения укажи finish=true, чтобы перейти прямо к ответу по данным без инструментов.',
       access: 'read',
       parameters: {
         type: 'object',
@@ -197,17 +203,24 @@ export function codeModeTools(port: {
       async execute(args, _context, _call, fits) {
         if (!issued.size) return { text: '{"error":"discover_first"}', outcome: 'denied' };
         let overflow = false;
-        const text = await runCode(
+        const documentReads: JsonValue[] = [];
+        const returned = await runCode(
           String(args.code),
           port.signal(),
           async (name, parameters, current) => {
             if (!port.current()) return '{"error":"tool_denied"}';
             const result = await port.execute(name, parameters, [...issued.values()], current);
             if (result.budgetExhausted) overflow = true;
+            if (port.document && name === 'read_document' && result.outcome === 'success')
+              documentReads.push(json(result.text));
             return result.text;
           },
+          port.document ? 28_000 : undefined,
         );
         if (!port.current()) return { text: '{"error":"tool_denied"}', outcome: 'denied' };
+        const reading =
+          args.finish === true && documentReads.length ? JSON.stringify(documentReads) : undefined;
+        const text = returned ?? reading;
         if (overflow || (text !== undefined && fits && !fits(text))) return noRoom;
         return text === undefined
           ? { text: '{"error":"code_failed"}', outcome: 'failed' }

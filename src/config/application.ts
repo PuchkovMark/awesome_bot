@@ -96,6 +96,9 @@ export function loadApplicationConfig(options?: ConfigOptions) {
   const { cwd, values, redact } = readConfigParameters(options);
   const base = baseConfig(values);
   const ownerId = vkOwner(values);
+  const documents = values.VK_DOCUMENTS_ENABLED;
+  if (documents !== undefined && documents !== '' && documents !== '0' && documents !== '1')
+    throw new ConfigError('invalid', ['VK_DOCUMENTS_ENABLED']);
   const speechApiKey = values.OPENAI_API_KEY?.trim()
     ? requiredParameter(values, 'OPENAI_API_KEY')
     : undefined;
@@ -149,6 +152,7 @@ export function loadApplicationConfig(options?: ConfigOptions) {
         historyModelPath: resolve(cwd, values.HISTORY_MODEL_PATH.trim()),
       }),
       sessionSecret,
+      ...(documents === '1' && { documents: true as const }),
       ...(speechApiKey && { speech: Object.freeze({ apiKey: speechApiKey }) }),
       tracing,
       responseRate,

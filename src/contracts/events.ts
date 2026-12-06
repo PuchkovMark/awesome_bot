@@ -28,6 +28,7 @@ export interface IncomingMessage {
   readonly replyAuthorId?: UserId;
   /** Подтверждённое адаптером фото в сообщении, выбранном через «Ответить». */
   readonly replyHasPhoto?: true;
+  readonly replyHasDocument?: true;
   /** Непроверенная ссылка позволяет отклонить действие, но не подтверждает ответ. */
   readonly unverifiedReplyToMessageId?: PlatformMessageId;
   readonly isReplyToBot: boolean;

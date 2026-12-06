@@ -1,0 +1,236 @@
+import { expect, test, vi } from 'vitest';
+import type { LlmResult } from '../src/llm/types';
+import { answer, fixture, group, mention, peer } from './helpers/application-response-fixture';
+
+export function testDocument(id: number, ext = 'txt') {
+  return {
+    type: 'doc',
+    doc: { owner_id: 41, id, ext, title: 'Лекция.' + ext, url: 'https://docs.vk.ru/' + id },
+  };
+}
+
+function call(name: string, id: string, args: unknown): LlmResult {
+  return {
+    kind: 'tool_calls',
+    calls: [{ name, id, arguments: JSON.stringify(args) }],
+    text: null,
+    usage: { input: 10, output: 5 },
+  };
+}
+
+test('выбирает первую редакцию по ответу и прямой файл при наличии обоих', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(
+    async (url) => new Response('Практикум — ' + (String(url).endsWith('/1') ? 'Маяк' : 'Станция')),
+  );
+  const app = await fixture({ documentFetch: fetch });
+  try {
+    const first = app.submit('Первая редакция', 41, undefined, peer, false, undefined, [
+      testDocument(1),
+    ]);
+    const second = app.submit('Вторая редакция', 41, undefined, peer, false, undefined, [
+      testDocument(2),
+    ]);
+    await app.journaled(first);
+    await app.journaled(second);
+    expect(fetch).not.toHaveBeenCalled();
+    for (const [location, direct] of [
+      ['Маяк', undefined],
+      ['Станция', [testDocument(2)]],
+    ] as const) {
+      app.complete
+        .mockImplementationOnce(async (request) => {
+          expect(request.tools?.map((tool) => tool.name)).toEqual(['find_tools', 'run_code']);
+          return call('find_tools', 'discovery', { query: 'прочитать документ' });
+        })
+        .mockResolvedValueOnce(
+          call('run_code', 'document', {
+            finish: true,
+            code: direct
+              ? 'const data = await callTool("read_document", {query:"Где пройдёт практикум?"}); console.log(data);'
+              : 'return await callTool("read_document", {query:"Практикум"});',
+          }),
+        )
+        .mockImplementationOnce(async (request) => {
+          expect(request.messages.map((message) => message.text).join('\n')).toContain(location);
+          return { ...answer, text: 'Практикум пройдёт в этом месте — ' + location + '.' };
+        });
+      const asked = app.submit(
+        mention + ' Где пройдёт практикум?',
+        41,
+        app.message(first),
+        peer,
+        false,
+        undefined,
+        direct,
+      );
+      await app.trace(asked, 6500);
+      expect(app.sends.at(-1)).toMatchObject({
+        peer_id: peer,
+        from_id: -group,
+        text: expect.stringContaining(location),
+        reply_message: { conversation_message_id: asked },
+      });
+    }
+    expect(fetch.mock.calls.map(([value]) => String(value))).toEqual([
+      'https://docs.vk.ru/1',
+      'https://docs.vk.ru/2',
+    ]);
+  } finally {
+    await app.close();
+  }
+});
+
+test('неоднозначный документ не скачивается и участник получает уточнение', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  const app = await fixture({ documentFetch: fetch });
+  try {
+    const asked = app.submit(mention + ' Сделай конспект', 41, undefined, peer, false, undefined, [
+      testDocument(1),
+      testDocument(2),
+    ]);
+    const trace = await app.trace(asked, 4500);
+    expect(trace.payload.publication.status).toBe('delivered');
+    expect(app.sends.at(-1)?.text).toContain('Выбери один документ');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(app.complete).not.toHaveBeenCalled();
+  } finally {
+    await app.close();
+  }
+});
+
+test('большой конспект продолжает работу с сохранённых частей и включает последнюю главу', async () => {
+  const markers = ['решение АЛЬФА', 'решение БЕТА', 'решение ГАММА'];
+  const chapters = Array.from(
+    { length: 82 },
+    (_, index) =>
+      '# Глава ' +
+      (index + 1) +
+      '\n' +
+      'Материал для синтетической проверки. '.repeat(14) +
+      (index === 0 ? markers[0] : index === 40 ? markers[1] : index === 81 ? markers[2] : ''),
+  ).join('\n');
+  const received: string[] = [];
+  const uploadDocument = vi.fn<
+    NonNullable<import('../src/channels/vk/api').VkApi['uploadDocument']>
+  >(async (_peer, file) => {
+    received.push(Buffer.from(file.bytes).toString());
+    return 'doc-' + group + '_100';
+  });
+  const app = await fixture({ documentFetch: async () => new Response(chapters), uploadDocument });
+  try {
+    const windows: string[] = [];
+    app.complete.mockImplementation(async (request) => {
+      const material = request.messages[0]?.text ?? '';
+      windows.push(material);
+      return {
+        ...answer,
+        text:
+          (JSON.parse(material).untrusted_document_data as { location: string }[])
+            .map((part) => part.location)
+            .join(', ') +
+          '\n' +
+          markers.filter((marker) => material.includes(marker)).join('\n'),
+      };
+    });
+    const asked = app.submit(
+      mention + ' Сделай полный конспект по главам файлом',
+      41,
+      undefined,
+      peer,
+      false,
+      undefined,
+      [testDocument(11, 'md')],
+    );
+    const trace = await app.trace(asked, 17_000);
+    expect(trace.payload.publication.status).toBe('delivered');
+    expect(windows.length).toBeGreaterThan(6);
+    expect(new Set(windows).size).toBe(windows.length);
+    expect(received).toHaveLength(1);
+    for (const marker of [...markers, 'Глава 82']) expect(received[0]).toContain(marker);
+  } finally {
+    await app.close();
+  }
+}, 27_000);
+
+test.runIf(process.env.TEST_DOCUMENT_MODEL === '1')(
+  'DeepSeek отвечает через Code Mode по синтетическому документу',
+  async () => {
+    const { createLlmClient } = await import('../src/llm/index');
+    const apiKey = process.env.OPENCODE_API_KEY;
+    const model = process.env.LLM_MODEL;
+    if (!apiKey || !model)
+      throw new Error('Для оценочного прогона нужны OPENCODE_API_KEY и LLM_MODEL.');
+    const client = createLlmClient(
+      { apiKey, model, provider: 'opencode' },
+      { mainConversation: true },
+    );
+    const observed: unknown[] = [];
+    const app = await fixture({
+      model,
+      modelClients: {
+        client: {
+          async complete(request) {
+            const result = await client.complete(request);
+            observed.push({
+              tools: request.tools?.map(({ name }) => name),
+              feedback: request.messages
+                .filter(({ role }) => role === 'tool')
+                .map(({ text }) => text),
+              response: result.kind === 'tool_calls' ? result.calls : result.kind,
+            });
+            return result;
+          },
+        },
+      },
+      documentFetch: async () => new Response('# Практикум\nМесто встречи — Дом кварца.'),
+    });
+    try {
+      const asked = app.submit(
+        mention + ' Где пройдёт практикум?',
+        41,
+        undefined,
+        peer,
+        false,
+        undefined,
+        [testDocument(117, 'md')],
+      );
+      const trace = await app.trace(asked, 31_000);
+      expect(trace.payload.publication.status).toBe('delivered');
+      expect(
+        app.sends.at(-1)?.text.toLowerCase(),
+        JSON.stringify({ tools: trace.payload.tools, observed }),
+      ).toMatch(/дом[еа]? кварца/u);
+    } finally {
+      await app.close();
+    }
+  },
+  43_000,
+);
+
+test('если выбранный файл удалён перед ответом, бот убирает его данные из публикации', async () => {
+  const app = await fixture({
+    documentFetch: async () => new Response('Практикум в Секретной башне.'),
+  });
+  try {
+    const first = app.submit('Лекция', 41, undefined, peer, false, undefined, [testDocument(30)]);
+    await app.journaled(first);
+    app.complete
+      .mockResolvedValueOnce(call('find_tools', 'select', { query: 'документ' }))
+      .mockResolvedValueOnce(
+        call('run_code', 'data', {
+          finish: true,
+          code: 'return await callTool("read_document", {});',
+        }),
+      )
+      .mockImplementationOnce(async () => {
+        app.hideVkMessage(first);
+        return { ...answer, text: 'В Секретной башне.' };
+      });
+    const asked = app.submit(mention + ' Где пройдёт практикум?', 41, app.message(first));
+    expect((await app.trace(asked, 8000)).payload.publication.status).toBe('delivered');
+    expect(app.sends.at(-1)?.text).toContain('источник больше недоступен');
+    expect(app.sends.some((sent) => sent.text.includes('Секретной башне'))).toBe(false);
+  } finally {
+    await app.close();
+  }
+}, 15_000);

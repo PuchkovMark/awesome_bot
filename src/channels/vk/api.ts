@@ -1,3 +1,4 @@
+import type { DocumentOutput } from '../../contracts/message-document';
 import { API, APIRequest, Upload } from 'vk-io';
 import type { HumanMember, HumanMembership, KnownBoolean } from '../../contracts/index';
 import { isVkGroupChat, parseVkAttachments, vkId, vkRecord } from './normalize';
@@ -285,16 +286,24 @@ async function verifyReply(
     const hasPhoto =
       parseVkAttachments(selected.attachments).some(({ kind }) => kind === 'photo') ||
       (!parent && reply.hasPhoto === true);
+    const hasDocument =
+      parseVkAttachments(selected.attachments).some(({ kind }) => kind === 'doc') ||
+      (!parent && reply.hasDocument === true);
     // Сверенная копия ссылки у вопроса позволяет сообщить об ошибке.
     // Для цитаты и команд требуется само доступное родительское сообщение.
-    if (!parent && (!hasPhoto || reply.authorId === undefined || reply.date === undefined))
+    if (
+      !parent &&
+      ((!hasPhoto && !hasDocument) || reply.authorId === undefined || reply.date === undefined)
+    )
       return undefined;
     return {
       cmid: reply.cmid,
       authorId,
       ...(typeof parent?.text === 'string' ? { text: parent.text } : {}),
       ...(hasPhoto ? { hasPhoto: true } : {}),
-      ...(!parent && { unavailablePhoto: true }),
+      ...(hasDocument ? { hasDocument: true } : {}),
+      ...(!parent && hasPhoto && { unavailablePhoto: true }),
+      ...(!parent && hasDocument && { unavailableDocument: true }),
     };
   } catch {
     return undefined;
@@ -375,6 +384,11 @@ export function createVkApi(groupId: number, call: VkApiCall, signal?: AbortSign
 }
 
 export type VkApi = ReturnType<typeof createVkApi> & {
+  uploadReplyPhoto?: (
+    peer: number,
+    photo: import('../../contracts/presentation-image').PresentationImage,
+  ) => Promise<string>;
+  uploadDocument?: (peer: number, file: DocumentOutput) => Promise<string>;
   uploadPrivateDocument?: (peer: number, data: Buffer) => Promise<string>;
 };
 export type VkInboundApi = Pick<VkApi, 'getLongPollServer' | 'enrich'>;
@@ -389,6 +403,32 @@ export function createVkSdkApi(groupId: number, token: string, signal?: AbortSig
   const upload = new Upload({ api: sdk });
   return {
     ...client,
+    async uploadReplyPhoto(peer, photo) {
+      const results = await upload.messagePhoto({
+        peer_id: peer,
+        source: {
+          value: Buffer.from(photo.base64, 'base64'),
+          filename: photo.mediaType === 'image/png' ? 'image.png' : 'image.jpg',
+          contentType: photo.mediaType,
+        },
+      });
+      return results.toString();
+    },
+    async uploadDocument(peer, file) {
+      const doc = await upload.messageDocument({
+        peer_id: peer,
+        title: file.name,
+        source: {
+          value: Buffer.from(file.bytes),
+          filename: file.name,
+          contentType:
+            file.name === 'presentation.pptx'
+              ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+              : 'text/plain; charset=utf-8',
+        },
+      });
+      return doc.toString();
+    },
     async uploadPrivateDocument(peer, data) {
       const doc = await upload.messageDocument({
         peer_id: peer,

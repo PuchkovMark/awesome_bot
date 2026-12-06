@@ -11,6 +11,8 @@ export interface MessageInput {
   readonly attachmentCount?: number | null;
   readonly photoReferences?: readonly (string | null)[];
   readonly replyHasPhoto?: true;
+  readonly documentReferences?: readonly (string | null)[];
+  readonly replyHasDocument?: true;
   readonly isGroupChat?: boolean;
   readonly senderBot?: import('../contracts/index').KnownBoolean;
   readonly replyToMessageId?: PlatformMessageId;

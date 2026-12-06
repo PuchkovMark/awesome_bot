@@ -24,6 +24,7 @@ export function validIncoming(message: IncomingMessage): boolean {
             typeof message.unverifiedReplyToMessageId === 'string')))) &&
     (message.unverifiedReplyToMessageId === undefined ||
       typeof message.unverifiedReplyToMessageId === 'string') &&
+    (message.replyHasDocument === undefined || message.replyHasDocument === true) &&
     typeof message.chatId === 'string' &&
     typeof message.userId === 'string' &&
     typeof message.messageId === 'string' &&

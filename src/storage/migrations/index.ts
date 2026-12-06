@@ -1,4 +1,6 @@
 import { messagePhotos } from './073-message-photos';
+import { documentRequests } from './077-document-requests';
+import { messageDocuments } from './076-message-documents';
 import { speechJobs } from './075-speech-jobs';
 import { messageVoiceRecordings } from './074-message-voice-recordings';
 import { semanticHistory } from './072-semantic-history';
@@ -155,4 +157,6 @@ export const migrations: readonly Migration[] = [
   messagePhotos,
   messageVoiceRecordings,
   speechJobs,
+  messageDocuments,
+  documentRequests,
 ];

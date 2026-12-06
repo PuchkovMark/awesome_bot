@@ -15,6 +15,7 @@ import type { NoticeReceipt, NoticePermit } from '../../storage/notice-types';
 import type { TracePublication } from '../../storage/trace-types';
 import { traceBackend } from '../../storage/trace-store';
 import { confirmTopicDelivery } from '../../storage/conversation-topics';
+import { documentRequestStore } from '../../storage/document-request-store';
 import { recapRequestStore } from '../../storage/recap-request-store';
 import { confirmRecapReply } from '../../storage/recap-clarifications';
 import { noticeBackend } from '../../storage/notice-store';
@@ -41,6 +42,7 @@ export interface PublicationRequest extends PublicationGuard {
   readonly text: string;
   readonly replyToMessageId?: string;
   readonly beforeSend?: () => boolean;
+  readonly document?: import('../../contracts/message-document').DocumentPublication;
   readonly voice?: import('../../contracts/voice-message').VoicePublication;
   readonly recapPart?: (
     ordinal: number,
@@ -120,6 +122,8 @@ export function createPublicationService(options: {
     details: {
       readonly topicReceipt?: QueueCompletion['topicReceipt'];
       readonly durableRecap?: true;
+      readonly durableDocument?: true;
+      readonly document?: QueueCompletion['document'];
       readonly recapReply?: QueueCompletion['recapReply'];
       readonly recapSources?: QueueCompletion['recapSources'];
       readonly subjectIds?: readonly import('../../contracts/index').UserId[];
@@ -132,6 +136,7 @@ export function createPublicationService(options: {
       readonly passportCurrent?: QueueCompletion['passportCurrent'];
       readonly toolSourceIds?: readonly number[];
       readonly toolResultsCurrent?: QueueCompletion['toolResultsCurrent'];
+      readonly verifyToolSources?: QueueCompletion['verifyToolSources'];
       readonly contextRecovery?: true;
       readonly photoAccess?: QueueCompletion['photoAccess'];
       readonly voiceAccess?: QueueCompletion['voiceAccess'];
@@ -316,6 +321,15 @@ export function createPublicationService(options: {
       let decision = publicationDecision(route, settings, outcome);
       if (decision.kind === 'silence')
         return suppressed(fixedContextNotice ? 'response_mode' : 'none');
+      if (
+        decision.kind === 'answer' &&
+        details.verifyToolSources &&
+        !(await details.verifyToolSources(work.signal).catch(() => false))
+      ) {
+        if (readyToSend()) return 'document_source_unavailable';
+        return suppressed('tool_source_unavailable');
+      }
+      if (!readyToSend()) return suppressed(guardReason());
       const guard: PublicationGuard = {
         signal: work.signal,
         isCurrent,
@@ -356,7 +370,10 @@ export function createPublicationService(options: {
       // Проверка после await защищает и от второго экземпляра сервиса в одном процессе.
       if (!withoutJob && traces.get(scope, jobId)?.payload.publication.status !== 'pending_checks')
         return 'silence';
-      if ((decision.kind === 'notice' || details.durableRecap || voiceAccess) && reply !== true)
+      if (
+        (decision.kind === 'notice' || details.durableRecap || details.document || voiceAccess) &&
+        reply !== true
+      )
         return suppressed('no_reply');
       if (decision.kind === 'notice' && (!budget || !isRateLimitedNotice(decision.template))) {
         permit =
@@ -447,6 +464,11 @@ export function createPublicationService(options: {
         decision.kind === 'answer' && details.durableRecap && jobId !== undefined
           ? recapRequestStore(options.storage, scope, jobId)
           : undefined;
+      const document = decision.kind === 'answer' ? details.document : undefined;
+      const documentProgress =
+        decision.kind === 'answer' && details.durableDocument && jobId !== undefined
+          ? documentRequestStore(options.storage, scope, jobId)
+          : undefined;
       const parts = new Set<string>();
       let deliveredText = '';
       let journalFailed = false,
@@ -486,7 +508,7 @@ export function createPublicationService(options: {
                 part.text,
                 part.replyToMessageId,
                 isCurrent,
-                voice ? 1 : undefined,
+                document ? (document.file.replyPhoto ? 2 : 1) : voice ? 1 : undefined,
               );
               voice?.confirm(messageId);
             }
@@ -531,6 +553,7 @@ export function createPublicationService(options: {
             )
               confirmRecapReply(db, scope, work.messageId, messageId, details.recapReply);
             if (last && progress) progress.clear();
+            if (last && documentProgress) documentProgress.clear();
             if (newlyConfirmed && measuredJob !== undefined) {
               measureStart(db);
               confirmMeasuredPart(db, scope, measuredJob, last === true && !samePart);
@@ -553,6 +576,7 @@ export function createPublicationService(options: {
             ...replyFields,
             ...guard,
             ...(voice && { voice: voice.publication }),
+            ...(document && { document }),
             ...(meter ||
             measuredJob !== undefined ||
             addressPreference ||
@@ -589,6 +613,23 @@ export function createPublicationService(options: {
         (preferenceDenied || (result?.kind === 'failed' && !addressCurrent()))
       )
         return suppressed('address_preference_changed');
+      if (
+        document &&
+        result?.kind === 'failed' &&
+        !started &&
+        !measurementStarted &&
+        readyToSend() &&
+        save({
+          rowId,
+          tableVersion: 1,
+          reaction: 'silence',
+          status: 'pending_checks',
+          reason: 'none',
+        })
+      ) {
+        report('publication_failed');
+        return 'document_upload_failed';
+      }
       if (
         measurementStarted ||
         result?.kind === 'unknown' ||
@@ -639,7 +680,7 @@ export function createPublicationService(options: {
       if (
         measuredJob !== undefined &&
         deliveryOutcome !== undefined &&
-        !(details.durableRecap && deliveryOutcome !== 'delivered')
+        !((details.durableRecap || details.durableDocument) && deliveryOutcome !== 'delivered')
       ) {
         try {
           const job = measuredJob,
@@ -682,6 +723,8 @@ export function createPublicationService(options: {
         {
           ...(completion.topicReceipt && { topicReceipt: completion.topicReceipt }),
           ...(completion.durableRecap && { durableRecap: true }),
+          ...(completion.durableDocument && { durableDocument: true }),
+          ...(completion.document && { document: completion.document }),
           ...(completion.recapSources && { recapSources: completion.recapSources }),
           ...(completion.recapReply && { recapReply: completion.recapReply }),
           toolSourceIds: completion.toolSourceIds ?? [],
@@ -691,6 +734,7 @@ export function createPublicationService(options: {
           ...(completion.toolResultsCurrent
             ? { toolResultsCurrent: completion.toolResultsCurrent }
             : {}),
+          ...(completion.verifyToolSources && { verifyToolSources: completion.verifyToolSources }),
           ...(completion.result?.contextRecovery && { contextRecovery: true }),
           authorLabels: completion.authorLabels ?? [],
           ...(completion.addressPreference
@@ -704,6 +748,15 @@ export function createPublicationService(options: {
         await publish(work, { kind: 'complete', text: voiceSourceUnavailable });
       if (result === 'photo_unavailable' || result === 'photo_not_disclosed')
         await publish(work, { kind: result });
+      if (result === 'document_source_unavailable' || result === 'document_upload_failed') {
+        const text =
+          result === 'document_source_unavailable'
+            ? 'Выбранный источник больше недоступен. Пришли его вместе с просьбой.'
+            : 'Не получилось загрузить файл в VK. Попробуй повторить просьбу.';
+        await publish(work, { kind: 'complete', text });
+        if (completion.durableDocument && work.jobId !== undefined)
+          documentRequestStore(options.storage, work.scope, work.jobId).clear();
+      }
       if (result === 'context_notice_required') await publish(work, { kind: 'context_limit' });
     },
     async flood(

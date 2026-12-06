@@ -39,6 +39,7 @@ export interface VkReply {
   readonly date: number | undefined;
   readonly text?: string;
   readonly hasPhoto?: true;
+  readonly hasDocument?: true;
 }
 
 export interface VkIncoming {
@@ -77,7 +78,9 @@ export interface VkEnrichment {
   readonly verifiedReply?: Pick<VkReply, 'cmid' | 'authorId'> & {
     readonly text?: string;
     readonly hasPhoto?: true;
+    readonly hasDocument?: true;
     readonly unavailablePhoto?: true;
+    readonly unavailableDocument?: true;
   };
 }
 
@@ -138,6 +141,9 @@ function parseReply(value: unknown): VkReply | undefined {
     ...(parseVkAttachments(row.attachments).some(({ kind }) => kind === 'photo')
       ? { hasPhoto: true }
       : {}),
+    ...(parseVkAttachments(row.attachments).some(({ kind }) => kind === 'doc')
+      ? { hasDocument: true }
+      : {}),
   };
 }
 
@@ -172,7 +178,12 @@ export function parseVkAttachments(value: unknown): readonly Attachment[] {
     const row = vkRecord(attachment);
     const type = row?.type;
     const audio = type === 'audio_message' ? vkRecord(row?.audio_message) : undefined;
-    const reference = type === 'photo' ? vkPhotoReference(row?.photo) : attachmentReference(audio);
+    const reference =
+      type === 'photo'
+        ? vkPhotoReference(row?.photo)
+        : type === 'doc'
+          ? attachmentReference(vkRecord(row?.doc))
+          : attachmentReference(audio);
     return {
       kind: typeof type === 'string' && attachmentKinds.has(type) ? type : 'unknown',
       ...(reference === undefined ? {} : { reference }),
@@ -320,7 +331,8 @@ export function normalizeVkIncoming(
 ): IncomingMessage {
   const selection =
     enrichment.verifiedReply?.cmid === message.reply?.cmid ? enrichment.verifiedReply : undefined;
-  const reply = selection?.unavailablePhoto ? undefined : selection;
+  const reply =
+    selection?.unavailablePhoto || selection?.unavailableDocument ? undefined : selection;
   const botQuote = reply ?? message.reply;
   return {
     kind: 'message',
@@ -340,6 +352,7 @@ export function normalizeVkIncoming(
         : {}),
     ...(reply?.authorId === undefined ? {} : { replyAuthorId: vkChatId(reply.authorId) }),
     ...(selection?.hasPhoto ? { replyHasPhoto: true } : {}),
+    ...(selection?.hasDocument ? { replyHasDocument: true } : {}),
     isReplyToBot: reply?.authorId === -groupId,
     ...(botQuote?.authorId === -groupId && botQuote.text !== undefined
       ? { botReplyText: botQuote.text }

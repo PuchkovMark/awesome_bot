@@ -28,6 +28,7 @@ import { createVkAdministrationEvidence } from './administration-evidence';
 import { createVkAdministrationDelivery } from './administration-delivery';
 import { vkVoiceMessage } from './voice-message';
 import { vkMessagePhoto } from './message-photo';
+import { vkMessageDocument } from './message-document';
 import { vkMessageLength } from './outbound-text';
 import type { waitForVkRetry } from './rate-limit';
 
@@ -41,6 +42,7 @@ interface VkChannelDependencies {
   readonly transport?: VkPollTransport;
   readonly wait?: typeof waitForVkRetry;
   readonly photoFetch?: typeof globalThis.fetch;
+  readonly documentFetch?: typeof globalThis.fetch;
   readonly voiceFetch?: typeof globalThis.fetch;
 }
 
@@ -150,6 +152,7 @@ export function createVkChannel(
   const adapter = {
     platform: 'vk',
     messagePhoto: vkMessagePhoto(api, dependencies.photoFetch),
+    messageDocument: vkMessageDocument(api, dependencies.documentFetch),
     voiceMessage: vkVoiceMessage(api, options.groupId, dependencies.voiceFetch),
     mentionedPeople(text) {
       return [

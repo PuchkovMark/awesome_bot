@@ -12,6 +12,7 @@ import {
   includesSpeechDisclosure,
   introductionText,
   messagePhotoDisclosure,
+  messageDocumentDisclosure,
   speechDisclosure,
 } from './introduction-text';
 import type { IntroductionGuard, IntroductionPort } from './ports';
@@ -173,6 +174,31 @@ export function createChatOnboarding(options: {
       );
   }
 
+  function configureDisclosure(fragment: string) {
+    const current = store.latest();
+    if (!current || current.provider !== options.provider || current.detailsText.includes(fragment))
+      return;
+    store.register(
+      {
+        provider: current.provider,
+        dataPolicy: current.dataPolicy,
+        storagePolicy: current.storagePolicy,
+        detailsText: current.detailsText + '\n\n' + fragment,
+        detailsUrl: current.detailsUrl,
+        ownerContact: current.ownerContact,
+        profileNotice: current.profileNotice ?? null,
+        change: 'material',
+      },
+      Date.now(),
+    );
+  }
+  const privateDisclosure = (latest: ReturnType<typeof store.latest>) =>
+    Boolean(
+      latest?.profileNotice ||
+      includesSpeechDisclosure(latest) ||
+      latest?.detailsText.includes(messageDocumentDisclosure),
+    );
+
   return {
     gate,
     capture,
@@ -192,45 +218,28 @@ export function createChatOnboarding(options: {
         return false;
       }
     },
-    configureSpeech() {
-      const current = store.latest();
-      if (!current || current.provider !== options.provider || includesSpeechDisclosure(current))
-        return;
-      store.register(
-        {
-          provider: current.provider,
-          dataPolicy: current.dataPolicy,
-          storagePolicy: current.storagePolicy,
-          detailsText: current.detailsText + '\n\n' + speechDisclosure,
-          detailsUrl: current.detailsUrl,
-          ownerContact: current.ownerContact,
-          profileNotice: current.profileNotice ?? null,
-          change: 'material',
-        },
-        Date.now(),
-      );
+    configureSpeech: () => configureDisclosure(speechDisclosure),
+    configureDocuments: () => configureDisclosure(messageDocumentDisclosure),
+    documentDisclosed(scope: ConnectionScope, version: number | undefined) {
+      try {
+        return version !== undefined && store.documentDisclosed(scope, version, options.provider);
+      } catch {
+        return false;
+      }
     },
     configuredForPrivate() {
-      const latest = store.latest();
-      return Boolean(latest?.profileNotice || includesSpeechDisclosure(latest));
+      return privateDisclosure(store.latest());
     },
     privatePending(scope: ConnectionScope) {
       const latest = store.latest();
-      return Boolean(
-        (latest?.profileNotice || includesSpeechDisclosure(latest)) && gate(scope).version === null,
-      );
+      return privateDisclosure(latest) && gate(scope).version === null;
     },
     configuredForProfiles() {
       return Boolean(store.latest()?.profileNotice);
     },
     async notifyPrivate(scope: ConnectionScope, current: () => boolean) {
       const latest = store.latest();
-      if (
-        !latest ||
-        (!latest.profileNotice && !includesSpeechDisclosure(latest)) ||
-        latest.provider !== options.provider
-      )
-        return;
+      if (!latest || !privateDisclosure(latest) || latest.provider !== options.provider) return;
       const guard = {
         signal: options.signal,
         isCurrent: () =>
@@ -258,6 +267,9 @@ export function createChatOnboarding(options: {
         `Провайдер: ${latest.provider}. Подробности: ${latest.detailsUrl}`,
         ...(latest.provider === 'OpenCode Go' ? [messagePhotoDisclosure] : []),
         ...(includesSpeechDisclosure(latest) ? [speechDisclosure] : []),
+        ...(latest.detailsText.includes(messageDocumentDisclosure)
+          ? [messageDocumentDisclosure]
+          : []),
       ].join('\n');
       await send(scope, row, 'chat', text, guard, 'unavailable');
     },

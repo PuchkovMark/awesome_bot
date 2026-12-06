@@ -16,6 +16,7 @@ export const configParameters = [
   'SUMMARY_INTERVAL_MS',
   'SUMMARY_FRAGMENT_SIZE',
   'HISTORY_MODEL_PATH',
+  'VK_DOCUMENTS_ENABLED',
   'LOG_LEVEL',
   'BOT_OWNER_ID',
   'WEB_ORIGIN',

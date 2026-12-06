@@ -60,6 +60,20 @@ sudo socat TCP4-LISTEN:80,bind=127.0.0.1,reuseaddr,fork TCP4:127.0.0.1:5173
 
 Участник может спросить «Где мы решили встретиться перед концертом?». Для поиска и индексации работает отдельный локальный процесс E5 на CPU. Основная модель использует найденные реплики и прямые ответы, когда формулирует ответ участнику. [Правила поиска](docs/specs/tools.md#инструменты-истории-f63)
 
+## Документы и презентации в VK
+
+В тестовой установке соберите локальный обработчик, установите `VK_DOCUMENTS_ENABLED=1` и запустите приложение с этой конфигурацией. Боту нужен доступ к Docker для чтения Office и PDF. TXT и Markdown читаются в процессе Node.js.
+
+```sh
+docker build --tag awesome-bot-document-reader:112 workers/document-reader
+TEST_DOCUMENT_READER=1 npm test -- tests/document-reader.test.ts tests/application-vk-documents.test.ts tests/vk-document-delivery.test.ts tests/application-vk-presentations.test.ts
+npm run --silent eval:local -- --checklist
+```
+
+Проверьте доставку обновлённого уведомления OpenCode Go. Прикрепите документ к вопросу или ответьте на сообщение с нужной редакцией. В беседе обратитесь к Пеньку. Можно попросить конспект файлом в Markdown или TXT, а также презентацию по теме или по прикреплённой лекции. Для Office и PDF обработчик работает в отдельном контейнере без сети и без доступа к файлам бота. Страницы без извлечённого текста перечисляются в ответе.
+
+Генерация новых рисунков и поиск опубликованных фотографий требуют поставщиков задач [113](docs/tasks/113-vk-image-generation.md) и [114](docs/tasks/114-web-search.md). [Сценарии приёмки](docs/impl-plans/112-vk-documents-and-presentations.md)
+
 ## Запуск приложения
 
 Заполните `.env` по [примеру](.env.example) или передайте те же параметры через окружение. Для VK нужны `VK_GROUP_ID`, `VK_TOKEN` и `BOT_OWNER_ID` в виде `vk:<id пользователя>`. Для модели задайте `OPENCODE_API_KEY`, `LLM_MODEL` и `MODEL_CONTEXT_TOKENS`. `LLM_AUX_MODEL` задаёт общую модель для делегированных подзадач и сжатия переписки. По умолчанию это `claude-haiku-5-5`. Итоговый ответ формирует модель из `LLM_MODEL`. Укажите постоянный `DATABASE_PATH` и отдельный постоянный `LLM_SESSION_SECRET`. Путь к БД отсчитывается от рабочего каталога. `MESSAGE_RETENTION_DAYS` задаёт срок хранения локального журнала для всей установки. Он должен превышать отдельный срок трассировок в 7 дней.

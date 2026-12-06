@@ -66,10 +66,14 @@ export interface QueueHandlerInput {
 }
 export type QueueHandler = (input: QueueHandlerInput) => Promise<QueueOutcome | QueueCompletion>;
 export interface QueueCompletion {
+  readonly verifyToolSources?: (signal: AbortSignal) => Promise<boolean>;
   readonly voiceAccess?: import('./voice').PreparedVoiceAccess;
   readonly photoAccess?: import('../context/message-photo').PreparedPhotoAccess;
   readonly resumeRecap?: true;
   readonly durableRecap?: true;
+  readonly document?: import('../../contracts/message-document').DocumentPublication;
+  readonly durableDocument?: true;
+  readonly resumeDocument?: true;
   readonly topicReceipt?: import('../../contracts/conversation-topic').TopicReceipt;
   readonly recapSources?: {
     readonly current: () => boolean;

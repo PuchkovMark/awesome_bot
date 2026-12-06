@@ -10,28 +10,29 @@ import { validIncoming } from './validation';
 import { autonomousCause } from './autonomous-rules';
 import { voiceAddressesName } from './voice-intent';
 
-function unavailablePhotoReply(message: IncomingMessage): boolean {
+function unavailableAttachmentReply(message: IncomingMessage): boolean {
   return (
     message.replyAddress === 'unknown' &&
-    message.replyHasPhoto === true &&
+    (message.replyHasPhoto === true || message.replyHasDocument === true) &&
     !!message.unverifiedReplyToMessageId &&
     !message.hasOtherAddress &&
     !message.hasForwarded
   );
 }
 
-function photoReplyAddress(message: IncomingMessage): boolean {
+function attachmentReplyAddress(message: IncomingMessage): boolean {
   return (
     !!message.text.trim() &&
     !message.text.trimStart().startsWith('/') &&
-    (unavailablePhotoReply(message) ||
+    (unavailableAttachmentReply(message) ||
       (message.replyAddress === 'other' &&
         !!message.replyToMessageId &&
         !!message.replyAuthorId &&
         !message.hasOtherAddress &&
         !message.hasForwarded &&
         (message.replyHasPhoto === true ||
-          message.attachments.some(({ kind }) => kind === 'photo'))))
+          message.replyHasDocument === true ||
+          message.attachments.some(({ kind }) => kind === 'photo' || kind === 'doc'))))
   );
 }
 
@@ -39,7 +40,7 @@ function platformGroupRoute(message: IncomingMessage, photoName = false) {
   const address =
     message.replyAddress ??
     (message.isReplyToBot ? 'bot' : message.replyToMessageId !== undefined ? 'unknown' : undefined);
-  if (address === 'unknown' && !unavailablePhotoReply(message)) return 'reply_unknown';
+  if (address === 'unknown' && !unavailableAttachmentReply(message)) return 'reply_unknown';
   if (address === 'unknown' && message.soleBotMention !== true)
     return photoName ? null : 'reply_unknown';
   if (address === 'other' && (!message.isMentioned || message.soleBotMention !== true))
@@ -52,7 +53,7 @@ function platformGroupRoute(message: IncomingMessage, photoName = false) {
 export function ordinaryGroupRoute(message: IncomingMessage, questionnaireName = false) {
   const platform = platformGroupRoute(
     message,
-    photoReplyAddress(message) && directlyAddressesName(message.text),
+    attachmentReplyAddress(message) && directlyAddressesName(message.text),
   );
   if (platform) return platform;
   return questionnaireName ||
@@ -168,7 +169,7 @@ export function routeMessage(input: RoutingInput): RoutingDecision {
   const gate = message.isGroupChat ? input.replyGate : undefined;
   const photoName =
     gate &&
-    photoReplyAddress(message) &&
+    attachmentReplyAddress(message) &&
     matchGroupBotName(ownNameText(message.literalText ?? message.text), gate.glossary);
   const kind = message.isGroupChat
     ? gate

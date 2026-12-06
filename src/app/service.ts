@@ -26,6 +26,8 @@ import { createGroupReplyClient } from './group-reply-client';
 import { applicationSemanticHistory } from './semantic-history';
 import { localHistoryEncoder, type HistoryEncoder } from '../embeddings/e5';
 import { applicationSummaries } from './chat-summaries';
+import { documentAnswers } from './document-answers';
+import { vkMessageLength } from '../channels/vk/outbound-text';
 import { applicationTools } from './model-tools';
 import { contextParticipantCards } from './context-participant-cards';
 import { createGreetingService } from '../core/greetings/service';
@@ -85,11 +87,14 @@ import { participantRegistryStore } from '../storage/participant-registry';
 import { createParticipantSync } from './participant-sync';
 import { createReminderHandlers } from './reminders';
 import { parseReminderCommand } from '../core/reminders/commands';
+import { documentAccess } from './document-tools';
+import { readDocument } from '../documents/reader';
 
 interface ApplicationDependencies {
   readonly vk?: Parameters<typeof createVkChannel>[1];
   readonly client?: LlmClient;
   readonly speech?: SpeechClient;
+  readonly presentationImages?: import('../contracts/presentation-image').PresentationImageProviders;
   readonly auxiliaryClient?: LlmClient;
   readonly historyEncoder?: HistoryEncoder;
   readonly groupReplyClient?: LlmClient;
@@ -398,6 +403,15 @@ export async function runApplication(
           : { intervalMs: dependencies.onboardingIntervalMs }),
       });
       if (speech) onboarding.configureSpeech();
+      if (config.documents) onboarding.configureDocuments();
+      const documents = config.documents
+        ? {
+            reader: readDocument,
+            disclosed: (work: { scope: ConnectionScope; disclosureVersion?: number }) =>
+              onboarding.documentDisclosed(work.scope, work.disclosureVersion),
+          }
+        : undefined;
+      const selectDocument = documents && documentAccess(storage, channel);
       function checkDisclosure(work: { scope: ConnectionScope; disclosureVersion?: number }) {
         if (
           !group(work.scope.chatId) &&
@@ -574,7 +588,26 @@ export async function runApplication(
         modelContextTokens: config.context.modelContextTokens,
         maxOutputTokens: preparation.config.maxOutputTokens,
       });
+      const connectedStorage = storage;
       const questionnaireAttempts = questionnaireProgressStore(storage);
+      const mainClient =
+        dependencies.client ?? createLlmClient(config.llm, { mainConversation: true });
+      const answerDocument =
+        documents &&
+        documentAnswers({
+          storage,
+          adapter: channel,
+          reader: documents.reader,
+          disclosed: documents.disclosed,
+          client: mainClient,
+          sessionId: createLlmSessionId('document:' + config.sessionSecret, historyRevision),
+          maxOutputTokens: preparation.config.maxOutputTokens,
+          inputLimit: config.context.modelContextTokens - preparation.config.maxOutputTokens,
+          messageLength: vkMessageLength.value,
+          model: config.llm.model,
+          admission: llmAdmission,
+          ...(dependencies.presentationImages && { images: dependencies.presentationImages }),
+        });
       queue = createAgentLoopQueue({
         prepareVoice: createVoiceWork({
           storage,
@@ -584,7 +617,18 @@ export async function runApplication(
         }),
         llmAdmission,
         llmRecovery: config.llmRecovery,
-        recapAnswer: summaries.answer,
+        ...(answerDocument && { documentAnswer: answerDocument }),
+        async recapAnswer(work) {
+          if (selectDocument) {
+            const question = await connectedStorage.contextMessages.get(work.scope, work.messageId);
+            if (
+              question &&
+              (await selectDocument(work, question, () => documents!.disclosed(work)))
+            )
+              return null;
+          }
+          return summaries.answer(work);
+        },
         questionnaireAnswer: questionnaireAnswerHandler({
           llmAdmission,
           store: questionnaireAttempts,
@@ -598,7 +642,15 @@ export async function runApplication(
         storage,
         logger,
         modelName: config.llm.model,
-        tools: applicationTools(storage, channel, authorization, auxiliaryClient, semantic?.search),
+        tools: applicationTools(
+          storage,
+          channel,
+          authorization,
+          auxiliaryClient,
+          semantic?.search,
+          'code',
+          documents,
+        ),
         modelInputLimit: config.context.modelContextTokens - preparation.config.maxOutputTokens,
         tracing: config.tracing,
         limits: dependencies.chatLimits ?? {},
@@ -606,7 +658,7 @@ export async function runApplication(
         autonomousReplies: true,
         groupReplyGate: true,
         responseRate: config.responseRate,
-        client: dependencies.client ?? createLlmClient(config.llm, { mainConversation: true }),
+        client: mainClient,
         disclosure: checkDisclosure,
         addressCurrent,
         platform: channel.platform,
