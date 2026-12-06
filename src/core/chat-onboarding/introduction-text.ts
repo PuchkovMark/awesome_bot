@@ -8,6 +8,9 @@ export const messagePhotoDisclosure =
 export const messageDocumentDisclosure =
   'Если вы спрашиваете о документе или просите конспект или презентацию, текст выбранного файла из этого чата передаётся в OpenCode Go.';
 
+export const imageGenerationDisclosure =
+  'По просьбе нарисовать картинку OpenAI получает описание рисунка. Это также касается новых рисунков для презентаций.';
+
 export const speechDisclosure =
   'Пенёк отвечает синтезированным голосом. Для голосового ответа или команды /скажи текст передаётся в OpenAI. Если у адресованной Пеньку записи нет готовой расшифровки VK, для распознавания в OpenAI передаётся запись.';
 
@@ -29,6 +32,7 @@ export function introductionText(
     ...(version.provider === 'OpenCode Go' ? [messagePhotoDisclosure] : []),
     ...(includesSpeechDisclosure(version) ? [speechDisclosure] : []),
     ...(version.detailsText.includes(messageDocumentDisclosure) ? [messageDocumentDisclosure] : []),
+    ...(version.detailsText.includes(imageGenerationDisclosure) ? [imageGenerationDisclosure] : []),
     `Подробности раскрытия (версия ${version.version}): ${version.detailsUrl}`,
     `По вопросам о данных обращайтесь к владельцу бота: ${version.ownerContact}. Владелец может вручную удалить данные беседы.`,
     ...(version.profileNotice ? [version.profileNotice] : []),

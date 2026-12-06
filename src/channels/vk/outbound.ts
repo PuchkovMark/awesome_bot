@@ -2,6 +2,8 @@ import { randomInt } from 'node:crypto';
 import type { QuestionnaireInvitationDispatch } from '../../core/greetings/invitation';
 import type { OutgoingMessage, PublishedPart } from '../../contracts/index';
 import { VkApiError, vkErrorCode, vkReadRetryable } from './api';
+import type { GeneratedPhotoPublication } from '../../contracts/image-generation';
+import type { PresentationImage } from '../../contracts/presentation-image';
 import type { DocumentPublication } from '../../contracts/message-document';
 import type { VoicePublication } from '../../contracts/voice-message';
 import type { VkApi } from './api';
@@ -32,7 +34,8 @@ export interface VkSendRequest extends OutgoingMessage, VkRequestGuard {
   readonly inlineKeyboard?: VkInlineKeyboard;
   readonly voice?: VoicePublication;
   readonly document?: DocumentPublication;
-  readonly documentReference?: string;
+  readonly generatedPhoto?: GeneratedPhotoPublication;
+  readonly mediaReferences?: string;
   readonly sendId?: number;
   readonly replayUntil?: number;
   readonly receivedId?: (messageId: string) => void;
@@ -63,7 +66,7 @@ interface VkMessage {
   readonly text: string;
   readonly reply: Record<string, unknown> | undefined;
   readonly voice: string | undefined;
-  readonly document: string | undefined;
+  readonly media: string | undefined;
 }
 
 export function vkLocalId(value: string): number | undefined {
@@ -91,7 +94,7 @@ function confirmedVoice(row: Record<string, unknown> | undefined): string | unde
   return attachmentReference(audio);
 }
 
-function confirmedDocument(row: Record<string, unknown> | undefined): string | undefined {
+function confirmedMedia(row: Record<string, unknown> | undefined): string | undefined {
   if (!Array.isArray(row?.attachments) || row.attachments.length < 1 || row.attachments.length > 2)
     return;
   const identities: string[] = [];
@@ -102,7 +105,7 @@ function confirmedDocument(row: Record<string, unknown> | undefined): string | u
     if (!ref || identities.some((id) => id.startsWith(String(item.type)))) return;
     identities.push(item.type + ref.replace(':', '_'));
   }
-  if (identities.some((id) => id.startsWith('doc'))) return identities.sort().join(',');
+  return identities.sort().join(',');
 }
 
 export function createVkOutbound(options: {
@@ -172,7 +175,7 @@ export function createVkOutbound(options: {
       text: row.text,
       reply: vkRecord(row.reply_message),
       voice: confirmedVoice(row),
-      document: confirmedDocument(row),
+      media: confirmedMedia(row),
     };
   }
 
@@ -218,7 +221,7 @@ export function createVkOutbound(options: {
       random_id: sendId ?? vkCommandSendId(peer) ?? nextRandomId(),
       dont_parse_links: 1,
       disable_mentions: 1,
-      ...(input.documentReference && { attachment: input.documentReference }),
+      ...(input.mediaReferences && { attachment: input.mediaReferences }),
       ...(input.voice && { attachment: 'audio_message' + input.voice.reference.replace(':', '_') }),
       ...(input.inlineKeyboard ? { keyboard: input.inlineKeyboard.json } : {}),
       ...(parent
@@ -394,6 +397,38 @@ export function createVkOutbound(options: {
     return { kind: 'delivered', confirmedParts: 1 };
   }
 
+  async function preparePhoto(
+    peer: number,
+    input: VkSendRequest,
+    photo: PresentationImage,
+    uploaded: () => string | null,
+    remember: (attachment: string) => void,
+  ) {
+    const upload = options.api.uploadReplyPhoto;
+    if (
+      !upload ||
+      input.signal?.aborted ||
+      input.isCurrent?.() === false ||
+      (input.allow && !(await input.allow()))
+    )
+      return;
+    const existing = uploaded();
+    if (existing) return existing;
+    try {
+      const attachment = await waitForVkRead(upload(peer, photo), input.signal);
+      if (
+        input.signal?.aborted ||
+        input.isCurrent?.() === false ||
+        !/^photo-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(attachment)
+      )
+        return;
+      remember(attachment);
+      return attachment;
+    } catch {
+      return;
+    }
+  }
+
   async function send(
     input: VkSendRequest,
     invitation?: VkInvitationRequest,
@@ -444,6 +479,24 @@ export function createVkOutbound(options: {
         part.observedThrough,
       );
     }
+    if (input.generatedPhoto) {
+      const failed = { kind: 'failed', confirmedParts: 0 } as const;
+      if (!parent || input.kind !== 'answer' || chunks.length !== 1) return failed;
+      const { photo, uploaded, rememberUpload, part } = input.generatedPhoto;
+      const reference = await preparePhoto(peer, input, photo, uploaded, rememberUpload);
+      if (!reference) return failed;
+      const identity = reference.split('_').slice(0, 2).join('_');
+      return sendAttachment(
+        peer,
+        parent,
+        { ...input, mediaReferences: reference },
+        part,
+        input.text,
+        confirmedMedia,
+        identity,
+        (observed) => observed.media === identity,
+      );
+    }
     if (input.document) {
       const failed = { kind: 'failed', confirmedParts: 0 } as const;
       if (
@@ -476,31 +529,14 @@ export function createVkOutbound(options: {
       }
       const attachments = [reference];
       if (input.document.file.replyPhoto) {
-        if (
-          !options.api.uploadReplyPhoto ||
-          input.signal?.aborted ||
-          input.isCurrent?.() === false ||
-          (input.allow && !(await input.allow()))
-        )
-          return failed;
-        let photo = input.document.uploadedPhoto();
-        if (!photo) {
-          try {
-            photo = await waitForVkRead(
-              options.api.uploadReplyPhoto(peer, input.document.file.replyPhoto),
-              input.signal,
-            );
-            if (
-              input.signal?.aborted ||
-              input.isCurrent?.() === false ||
-              !/^photo-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(photo)
-            )
-              return failed;
-            input.document.rememberPhoto(photo);
-          } catch {
-            return failed;
-          }
-        }
+        const photo = await preparePhoto(
+          peer,
+          input,
+          input.document.file.replyPhoto,
+          input.document.uploadedPhoto,
+          input.document.rememberPhoto,
+        );
+        if (!photo) return failed;
         attachments.push(photo);
       }
       const referenceId = attachments
@@ -510,12 +546,12 @@ export function createVkOutbound(options: {
       return sendAttachment(
         peer,
         parent,
-        { ...input, documentReference: attachments.join(',') },
+        { ...input, mediaReferences: attachments.join(',') },
         input.document.part,
         input.text,
-        confirmedDocument,
+        confirmedMedia,
         referenceId,
-        (observed) => observed.document === referenceId,
+        (observed) => observed.media === referenceId,
       );
     }
     const confirmedIds = new Set<number>();

@@ -1,0 +1,223 @@
+import { randomInt } from 'node:crypto';
+import type { Database } from 'better-sqlite3';
+import type { ConnectionScope } from '../contracts/index';
+import { imageBudgetWindowMs, type GeneratedPhotoPublication } from '../contracts/image-generation';
+import type { PresentationImage } from '../contracts/presentation-image';
+import { lifecycleBackend } from './lifecycle-store';
+import { historySourcesVisible } from './history-retention-store';
+import { requireInput } from './validation';
+
+const day = imageBudgetWindowMs;
+const hour = 60 * 60 * 1000;
+const authorLimit = 10;
+const chatLimit = 30;
+
+interface ImageRequest {
+  readonly job_id: number;
+  readonly material_id: number;
+  readonly slots: string;
+  readonly standalone: number;
+  readonly send_id: number;
+  readonly attachment: string | null;
+  readonly vk_attempted_at: number | null;
+  readonly receipt: string | null;
+  readonly expires_at: number;
+}
+interface Usage {
+  readonly user_id: string;
+  readonly ends_at: number;
+}
+export type ImageReserve =
+  | { readonly kind: 'ready' | 'unavailable' | 'too_many' }
+  | { readonly kind: 'limit'; readonly available: number; readonly retryAt: number };
+type Slot =
+  | { readonly kind: 'ready'; readonly photo: PresentationImage }
+  | { readonly kind: 'reserved' | 'rejected' | 'unknown' | 'unavailable' };
+
+export function imageGenerationStore(storage: object, scope: ConnectionScope, jobId: number) {
+  const life = lifecycleBackend(storage);
+  const tx = <T>(read: (db: Database) => T) => life.transaction(scope, read);
+  function read(db: Database, now = Date.now()): ImageRequest | undefined {
+    return db
+      .prepare(
+        `SELECT r.* FROM image_generation_requests r JOIN queue_jobs q ON q.id=r.job_id
+      WHERE r.job_id=? AND q.chat_id=? AND q.generation=? AND r.expires_at>?`,
+      )
+      .get(jobId, scope.chatId, scope.generation, now) as ImageRequest | undefined;
+  }
+  function mutate(sql: string, ...params: unknown[]) {
+    return tx((db) => {
+      requireInput(read(db));
+      return db.prepare(sql).run(...params, jobId).changes;
+    });
+  }
+  return {
+    read: () => tx(read),
+    reserve(
+      ordinals: readonly number[],
+      material: number,
+      standalone: boolean,
+      now = Date.now(),
+    ): ImageReserve {
+      if (
+        !ordinals.length ||
+        new Set(ordinals).size !== ordinals.length ||
+        !ordinals.every((ordinal) => Number.isSafeInteger(ordinal) && ordinal >= 0)
+      )
+        return { kind: 'unavailable' };
+      if (ordinals.length > authorLimit) return { kind: 'too_many' };
+      const slots = JSON.stringify([...ordinals].sort((a, b) => a - b));
+      return tx((db) => {
+        const original = db
+          .prepare(
+            `SELECT m.user_id AS author,q.route_group AS room,m.id AS source
+          FROM queue_jobs q JOIN messages m ON m.id=q.message_id AND m.chat_id=q.chat_id
+          WHERE q.id=? AND q.chat_id=? AND q.generation=? AND q.state='running'
+          AND q.route_kind IS NOT NULL AND q.route_kind<>'initiative' AND m.role='user'`,
+          )
+          .get(jobId, scope.chatId, scope.generation) as
+          { author: string; room: number; source: number } | undefined;
+        if (
+          !original ||
+          !historySourcesVisible(db, scope.chatId, [...new Set([original.source, material])])
+        )
+          return { kind: 'unavailable' };
+        const previous = read(db, now);
+        if (previous)
+          return {
+            kind:
+              previous.slots === slots &&
+              previous.material_id === material &&
+              Boolean(previous.standalone) === standalone
+                ? 'ready'
+                : 'unavailable',
+          };
+        const usage = db
+          .prepare(
+            `SELECT a.user_id,
+          CASE WHEN attempted_at IS NOT NULL THEN attempted_at+@day ELSE r.expires_at END AS ends_at
+          FROM image_generation_attempts a LEFT JOIN image_generation_requests r ON r.job_id=a.job_id
+          WHERE a.chat_id=@chat AND a.generation=@generation AND coalesce(attempted_at,held_at)>@now-@day
+          AND (attempted_at>@now-@day OR (a.state='reserved' AND r.expires_at>@now))
+          ORDER BY ends_at`,
+          )
+          .all({ day, now, chat: scope.chatId, generation: scope.generation }) as Usage[];
+        const author = usage.filter(({ user_id }) => user_id === original.author);
+        const available = Math.max(
+          0,
+          Math.min(
+            authorLimit - author.length,
+            original.room ? chatLimit - usage.length : authorLimit,
+          ),
+        );
+        if (available < ordinals.length) {
+          const ends = (rows: Usage[], limit: number) =>
+            rows[rows.length + ordinals.length - limit - 1]?.ends_at ?? now;
+          return {
+            kind: 'limit',
+            available,
+            retryAt: Math.max(
+              ends(author, authorLimit),
+              original.room ? ends(usage, chatLimit) : now,
+            ),
+          };
+        }
+        const created = db
+          .prepare(
+            `INSERT INTO image_generation_requests
+          (job_id,material_id,slots,standalone,expires_at,send_id) VALUES(?,?,?,?,?,?)
+          ON CONFLICT DO NOTHING`,
+          )
+          .run(jobId, material, slots, Number(standalone), now + hour, randomInt(1, 0x80000000));
+        if (!created.changes) return { kind: 'unavailable' };
+        const add = db.prepare(`INSERT INTO image_generation_attempts
+          (job_id,chat_id,generation,user_id,ordinal,held_at,state) VALUES(?,?,?,?,?,?,'reserved')`);
+        for (const ordinal of ordinals)
+          add.run(jobId, scope.chatId, scope.generation, original.author, ordinal, now);
+        return { kind: 'ready' };
+      });
+    },
+    slot(ordinal: number): Slot {
+      return tx((db) => {
+        if (!read(db)) return { kind: 'unavailable' };
+        const row = db
+          .prepare('SELECT state,photo FROM image_generation_attempts WHERE job_id=? AND ordinal=?')
+          .get(jobId, ordinal) as { state: string; photo: string | null } | undefined;
+        if (row?.state === 'ready' && row.photo)
+          return { kind: 'ready', photo: JSON.parse(row.photo) as PresentationImage };
+        if (row?.state === 'rejected' || row?.state === 'reserved') return { kind: row.state };
+        return { kind: row?.state === 'attempted' ? 'unknown' : 'unavailable' };
+      });
+    },
+    attempt(ordinal: number) {
+      return (
+        mutate(
+          `UPDATE image_generation_attempts SET attempted_at=?,state='attempted'
+        WHERE ordinal=? AND state='reserved' AND job_id=?`,
+          Date.now(),
+          ordinal,
+        ) === 1
+      );
+    },
+    rejected(ordinal: number) {
+      mutate(
+        `UPDATE image_generation_attempts SET state='rejected',attempted_at=NULL
+        WHERE ordinal=? AND state='attempted' AND job_id=?`,
+        ordinal,
+      );
+    },
+    remember(
+      ordinal: number,
+      photo: PresentationImage,
+      inputTokens?: number,
+      outputTokens?: number,
+    ) {
+      mutate(
+        `UPDATE image_generation_attempts SET state='ready',photo=?,input_tokens=?,output_tokens=?
+        WHERE ordinal=? AND state='attempted' AND job_id=?`,
+        JSON.stringify(photo),
+        inputTokens ?? null,
+        outputTokens ?? null,
+        ordinal,
+      );
+    },
+    publication(photo: PresentationImage): GeneratedPhotoPublication {
+      mutate('UPDATE image_generation_requests SET publishing=1 WHERE standalone=1 AND job_id=?');
+      const row = tx(read);
+      requireInput(row?.standalone === 1);
+      return {
+        photo,
+        uploaded: () => tx(read)?.attachment ?? null,
+        rememberUpload(attachment) {
+          requireInput(/^photo-?[1-9]\d*_[1-9]\d*(?:_[a-zA-Z0-9]+)?$/u.test(attachment));
+          mutate(
+            'UPDATE image_generation_requests SET attachment=coalesce(attachment,?) WHERE job_id=?',
+            attachment,
+          );
+        },
+        part: {
+          sendId: row.send_id,
+          attemptedAt: row.vk_attempted_at,
+          receipt: row.receipt,
+          attempted() {
+            mutate(
+              'UPDATE image_generation_requests SET vk_attempted_at=coalesce(vk_attempted_at,?) WHERE job_id=?',
+              Date.now(),
+            );
+          },
+          received(receipt) {
+            mutate(
+              'UPDATE image_generation_requests SET receipt=coalesce(receipt,?) WHERE job_id=?',
+              receipt,
+            );
+          },
+        },
+      };
+    },
+    clear() {
+      tx((db) => {
+        if (read(db)) db.prepare('DELETE FROM image_generation_requests WHERE job_id=?').run(jobId);
+      });
+    },
+  };
+}

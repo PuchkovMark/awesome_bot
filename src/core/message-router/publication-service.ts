@@ -15,6 +15,7 @@ import type { NoticeReceipt, NoticePermit } from '../../storage/notice-types';
 import type { TracePublication } from '../../storage/trace-types';
 import { traceBackend } from '../../storage/trace-store';
 import { confirmTopicDelivery } from '../../storage/conversation-topics';
+import { imageGenerationStore } from '../../storage/image-generation-store';
 import { documentRequestStore } from '../../storage/document-request-store';
 import { recapRequestStore } from '../../storage/recap-request-store';
 import { confirmRecapReply } from '../../storage/recap-clarifications';
@@ -42,6 +43,7 @@ export interface PublicationRequest extends PublicationGuard {
   readonly text: string;
   readonly replyToMessageId?: string;
   readonly beforeSend?: () => boolean;
+  readonly generatedPhoto?: import('../../contracts/image-generation').GeneratedPhotoPublication;
   readonly document?: import('../../contracts/message-document').DocumentPublication;
   readonly voice?: import('../../contracts/voice-message').VoicePublication;
   readonly recapPart?: (
@@ -124,6 +126,7 @@ export function createPublicationService(options: {
       readonly durableRecap?: true;
       readonly durableDocument?: true;
       readonly document?: QueueCompletion['document'];
+      readonly generatedPhoto?: QueueCompletion['generatedPhoto'];
       readonly recapReply?: QueueCompletion['recapReply'];
       readonly recapSources?: QueueCompletion['recapSources'];
       readonly subjectIds?: readonly import('../../contracts/index').UserId[];
@@ -371,7 +374,11 @@ export function createPublicationService(options: {
       if (!withoutJob && traces.get(scope, jobId)?.payload.publication.status !== 'pending_checks')
         return 'silence';
       if (
-        (decision.kind === 'notice' || details.durableRecap || details.document || voiceAccess) &&
+        (decision.kind === 'notice' ||
+          details.durableRecap ||
+          details.document ||
+          details.generatedPhoto ||
+          voiceAccess) &&
         reply !== true
       )
         return suppressed('no_reply');
@@ -464,6 +471,11 @@ export function createPublicationService(options: {
         decision.kind === 'answer' && details.durableRecap && jobId !== undefined
           ? recapRequestStore(options.storage, scope, jobId)
           : undefined;
+      const generatedPhoto = decision.kind === 'answer' ? details.generatedPhoto : undefined;
+      const imageProgress =
+        generatedPhoto && jobId !== undefined
+          ? imageGenerationStore(options.storage, scope, jobId)
+          : undefined;
       const document = decision.kind === 'answer' ? details.document : undefined;
       const documentProgress =
         decision.kind === 'answer' && details.durableDocument && jobId !== undefined
@@ -508,7 +520,13 @@ export function createPublicationService(options: {
                 part.text,
                 part.replyToMessageId,
                 isCurrent,
-                document ? (document.file.replyPhoto ? 2 : 1) : voice ? 1 : undefined,
+                document
+                  ? document.file.replyPhoto
+                    ? 2
+                    : 1
+                  : voice || generatedPhoto
+                    ? 1
+                    : undefined,
               );
               voice?.confirm(messageId);
             }
@@ -554,6 +572,7 @@ export function createPublicationService(options: {
               confirmRecapReply(db, scope, work.messageId, messageId, details.recapReply);
             if (last && progress) progress.clear();
             if (last && documentProgress) documentProgress.clear();
+            if (last && imageProgress) imageProgress.clear();
             if (newlyConfirmed && measuredJob !== undefined) {
               measureStart(db);
               confirmMeasuredPart(db, scope, measuredJob, last === true && !samePart);
@@ -577,6 +596,7 @@ export function createPublicationService(options: {
             ...guard,
             ...(voice && { voice: voice.publication }),
             ...(document && { document }),
+            ...(generatedPhoto && { generatedPhoto }),
             ...(meter ||
             measuredJob !== undefined ||
             addressPreference ||
@@ -614,10 +634,9 @@ export function createPublicationService(options: {
       )
         return suppressed('address_preference_changed');
       if (
-        document &&
+        (generatedPhoto || (document && !started && !measurementStarted)) &&
         result?.kind === 'failed' &&
-        !started &&
-        !measurementStarted &&
+        parts.size === 0 &&
         readyToSend() &&
         save({
           rowId,
@@ -628,7 +647,7 @@ export function createPublicationService(options: {
         })
       ) {
         report('publication_failed');
-        return 'document_upload_failed';
+        return generatedPhoto ? 'generated_photo_delivery_failed' : 'document_upload_failed';
       }
       if (
         measurementStarted ||
@@ -680,7 +699,10 @@ export function createPublicationService(options: {
       if (
         measuredJob !== undefined &&
         deliveryOutcome !== undefined &&
-        !((details.durableRecap || details.durableDocument) && deliveryOutcome !== 'delivered')
+        !(
+          (details.durableRecap || details.durableDocument || details.generatedPhoto) &&
+          deliveryOutcome !== 'delivered'
+        )
       ) {
         try {
           const job = measuredJob,
@@ -725,6 +747,7 @@ export function createPublicationService(options: {
           ...(completion.durableRecap && { durableRecap: true }),
           ...(completion.durableDocument && { durableDocument: true }),
           ...(completion.document && { document: completion.document }),
+          ...(completion.generatedPhoto && { generatedPhoto: completion.generatedPhoto }),
           ...(completion.recapSources && { recapSources: completion.recapSources }),
           ...(completion.recapReply && { recapReply: completion.recapReply }),
           toolSourceIds: completion.toolSourceIds ?? [],
@@ -756,6 +779,11 @@ export function createPublicationService(options: {
         await publish(work, { kind: 'complete', text });
         if (completion.durableDocument && work.jobId !== undefined)
           documentRequestStore(options.storage, work.scope, work.jobId).clear();
+      }
+      if (result === 'generated_photo_delivery_failed') {
+        await publish(work, { kind: 'complete', text: 'Не получилось отправить рисунок в VK.' });
+        if (work.jobId !== undefined)
+          imageGenerationStore(options.storage, work.scope, work.jobId).clear();
       }
       if (result === 'context_notice_required') await publish(work, { kind: 'context_limit' });
     },

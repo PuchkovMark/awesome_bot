@@ -1,3 +1,4 @@
+import { imageBudgetWindowMs } from '../contracts/image-generation';
 import { linkTopicReply } from './conversation-topics';
 import { claimRecapInput } from './recap-clarifications';
 import { openPollCheckpoint } from './poll-checkpoint';
@@ -168,9 +169,10 @@ export function createQueueBackend(
         `SELECT count(*) AS total,count(CASE WHEN chat_id=? THEN 1 END) AS local
       FROM queue_jobs WHERE state='queued' AND (expires_at>? OR id IN (
         SELECT job_id FROM recap_requests UNION ALL SELECT job_id FROM document_requests WHERE expires_at>?
+        UNION ALL SELECT job_id FROM image_generation_requests WHERE standalone=1 AND expires_at>?
       ))`,
       )
-      .get(chatId, now, now) as { total: number; local: number };
+      .get(chatId, now, now, now) as { total: number; local: number };
     return total < config.maxQueuedTotal && local < config.maxQueuedPerChat;
   }
   function initializeTurn(db: Database, scope: ConnectionScope) {
@@ -672,6 +674,15 @@ export function createQueueBackend(
             ).run({ now, prefix });
             db.exec(`UPDATE response_traces SET finished_at=NULL,outcome=NULL WHERE job_id IN
               (SELECT job_id FROM document_requests JOIN queue_jobs ON id=job_id WHERE state='queued')`);
+            db.prepare(
+              `UPDATE queue_jobs SET state='queued',outcome=NULL,owner=NULL
+              WHERE id IN (SELECT job_id FROM image_generation_requests WHERE standalone=1 AND expires_at>@now
+                AND (queue_jobs.state='running' OR (queue_jobs.state='terminal'
+                AND queue_jobs.outcome='completed' AND image_generation_requests.publishing=1)))
+              AND (@prefix IS NULL OR substr(chat_id,1,length(@prefix))=@prefix)`,
+            ).run({ now, prefix });
+            db.exec(`UPDATE response_traces SET finished_at=NULL,outcome=NULL WHERE job_id IN
+              (SELECT job_id FROM image_generation_requests JOIN queue_jobs ON id=job_id WHERE state='queued')`);
             const running = db
               .prepare(
                 `SELECT id,chat_id AS chatId,generation,message_id AS messageId,received_at AS receivedAt,
@@ -718,7 +729,8 @@ export function createQueueBackend(
                 `SELECT job_id,payload FROM response_traces WHERE finished_at IS NULL
                  AND job_id NOT IN (SELECT job_id FROM recap_requests)
                  AND job_id NOT IN (SELECT job_id FROM speech_jobs JOIN queue_jobs ON id=job_id WHERE state='queued')
-                 AND job_id NOT IN (SELECT job_id FROM document_requests JOIN queue_jobs ON id=job_id WHERE state='queued')`,
+                 AND job_id NOT IN (SELECT job_id FROM document_requests JOIN queue_jobs ON id=job_id WHERE state='queued')
+                 AND job_id NOT IN (SELECT job_id FROM image_generation_requests JOIN queue_jobs ON id=job_id WHERE state='queued')`,
               )
               .all() as { job_id: number; payload: string }[];
             for (const row of open) {
@@ -823,9 +835,15 @@ export function createQueueBackend(
       return transaction(token, (db) => {
         const now = Date.now();
         db.prepare('DELETE FROM document_requests WHERE expires_at<=?').run(now);
+        const imageCutoff = now - imageBudgetWindowMs;
+        db.prepare('DELETE FROM image_generation_requests WHERE expires_at<=?').run(now);
+        db.prepare(
+          `DELETE FROM image_generation_attempts WHERE id IN (SELECT id
+          FROM image_generation_attempts WHERE held_at<=? AND coalesce(attempted_at,held_at)<=? LIMIT 250)`,
+        ).run(imageCutoff, imageCutoff);
         const rows = db
           .prepare(
-            `UPDATE queue_jobs SET state='terminal',outcome='expired' WHERE state='queued' AND expires_at<=? AND id NOT IN (SELECT job_id FROM recap_requests UNION ALL SELECT job_id FROM document_requests)
+            `UPDATE queue_jobs SET state='terminal',outcome='expired' WHERE state='queued' AND expires_at<=? AND id NOT IN (SELECT job_id FROM recap_requests UNION ALL SELECT job_id FROM document_requests UNION ALL SELECT job_id FROM image_generation_requests WHERE standalone=1)
              RETURNING chat_id AS chatId,generation,route_kind AS routeKind,
              received_at AS receivedAt,expires_at AS expiresAt`,
           )
@@ -985,13 +1003,14 @@ export function createQueueBackend(
           LEFT JOIN chats s ON s.chat_id=j.chat_id LEFT JOIN queue_turns t ON t.chat_id=j.chat_id
           LEFT JOIN recap_requests rr ON rr.job_id=j.id
           LEFT JOIN document_requests dr ON dr.job_id=j.id AND dr.expires_at>?
-          WHERE j.state='queued' AND (j.expires_at>? OR rr.job_id IS NOT NULL OR dr.job_id IS NOT NULL) AND c.state='active' AND coalesce(s.enabled,1)=1
+          LEFT JOIN image_generation_requests ir ON ir.job_id=j.id AND ir.standalone=1 AND ir.expires_at>?
+          WHERE j.state='queued' AND (j.expires_at>? OR rr.job_id IS NOT NULL OR dr.job_id IS NOT NULL OR ir.job_id IS NOT NULL) AND c.state='active' AND coalesce(s.enabled,1)=1
           AND (? IS NULL OR substr(j.chat_id,1,length(?))=?)
           AND NOT EXISTS(SELECT 1 FROM queue_jobs r WHERE r.chat_id=j.chat_id AND r.state='running')
           AND j.chat_id NOT IN (SELECT value FROM json_each(?))
           ORDER BY coalesce(t.served,0),coalesce(nullif(rr.turn_after,0),nullif(dr.turn_after,0),j.id),j.id LIMIT 1`,
           )
-          .get(now, now, prefix, prefix, prefix, JSON.stringify(excluded)) as
+          .get(now, now, now, prefix, prefix, prefix, JSON.stringify(excluded)) as
           | {
               routeKind: DirectRoute['kind'] | null;
               routeMode: RouteMetadata['mode'] | null;
@@ -1064,6 +1083,51 @@ export function createQueueBackend(
           );
         if (!existingTrace) startTrace(db, work, traces.config());
         return work;
+      });
+    },
+    resumeImage(token: string, work: QueueWork) {
+      return transaction(token, (db) => {
+        if (
+          !running(db, token, work) ||
+          !db
+            .prepare(
+              `SELECT 1 FROM image_generation_requests
+          WHERE job_id=? AND standalone=1 AND expires_at>?`,
+            )
+            .get(work.id, Date.now())
+        )
+          return false;
+        db.prepare("UPDATE queue_jobs SET state='queued',owner=NULL WHERE id=?").run(work.id);
+        turn(db, work.scope);
+        return true;
+      });
+    },
+    continueImagePublication(token: string, work: QueueWork) {
+      return transaction(token, (db) => {
+        const changed =
+          this.publicationValid(token, work) &&
+          db
+            .prepare(
+              `UPDATE image_generation_requests SET publication_retries=publication_retries+1
+            WHERE job_id=? AND standalone=1 AND publishing=1 AND expires_at>? AND publication_retries<1`,
+            )
+            .run(work.id, Date.now()).changes;
+        if (!changed) {
+          if (
+            db
+              .prepare('DELETE FROM image_generation_requests WHERE job_id=? AND standalone=1')
+              .run(work.id).changes
+          )
+            finishMeasuredPublication(db, work.scope, work.id, 'unknown');
+          return false;
+        }
+        db.prepare("UPDATE queue_jobs SET state='queued',outcome=NULL,owner=NULL WHERE id=?").run(
+          work.id,
+        );
+        db.prepare('UPDATE response_traces SET finished_at=NULL,outcome=NULL WHERE job_id=?').run(
+          work.id,
+        );
+        return true;
       });
     },
     resumeDocument(token: string, work: QueueWork) {
@@ -1325,7 +1389,10 @@ export function createQueueBackend(
                 WHERE j.chat_id=@chatId AND j.generation=@generation AND j.message_id=@messageId AND 'job:'||j.id=@key AND r.publishing=1
                 UNION ALL SELECT 1 FROM document_requests d JOIN queue_jobs j ON j.id=d.job_id
                 WHERE j.chat_id=@chatId AND j.generation=@generation AND j.message_id=@messageId AND 'job:'||j.id=@key
-                AND d.result_text IS NOT NULL AND d.expires_at>@now`,
+                AND d.result_text IS NOT NULL AND d.expires_at>@now
+                UNION ALL SELECT 1 FROM image_generation_requests i JOIN queue_jobs j ON j.id=i.job_id
+                WHERE j.chat_id=@chatId AND j.generation=@generation AND j.message_id=@messageId AND 'job:'||j.id=@key
+                AND i.standalone=1 AND i.publishing=1 AND i.expires_at>@now`,
                 )
                 .get({ chatId: scope.chatId, generation: scope.generation, messageId, key, now });
             if (continuation) return { allowed: true };

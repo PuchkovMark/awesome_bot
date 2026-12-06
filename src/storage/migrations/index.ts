@@ -1,4 +1,5 @@
 import { messagePhotos } from './073-message-photos';
+import { imageGeneration } from './078-image-generation';
 import { documentRequests } from './077-document-requests';
 import { messageDocuments } from './076-message-documents';
 import { speechJobs } from './075-speech-jobs';
@@ -159,4 +160,5 @@ export const migrations: readonly Migration[] = [
   speechJobs,
   messageDocuments,
   documentRequests,
+  imageGeneration,
 ];

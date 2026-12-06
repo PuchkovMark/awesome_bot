@@ -13,7 +13,16 @@ export function storageFixture() {
 }
 
 export function removeSemanticHistorySchema(db: Database.Database) {
-  db.exec(`DROP TRIGGER document_requests_revocation;
+  db.exec(`DROP TRIGGER image_generation_release;
+    DROP TRIGGER image_generation_revoke;
+    DROP TRIGGER image_generation_hide;
+    DROP TRIGGER image_generation_confirm_hide;
+    DROP TRIGGER image_generation_platform_delete;
+    DROP TRIGGER image_generation_platform_update;
+    DROP TABLE image_generation_attempts;
+    DROP TABLE image_generation_requests;
+    DELETE FROM schema_migrations WHERE version=78;
+    DROP TRIGGER document_requests_revocation;
     DROP TRIGGER document_requests_personal_erasure;
     DROP TRIGGER document_requests_confirm_erasure;
     DROP TRIGGER document_requests_platform_delete;

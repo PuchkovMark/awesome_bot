@@ -13,6 +13,7 @@ import {
   introductionText,
   messagePhotoDisclosure,
   messageDocumentDisclosure,
+  imageGenerationDisclosure,
   speechDisclosure,
 } from './introduction-text';
 import type { IntroductionGuard, IntroductionPort } from './ports';
@@ -196,7 +197,8 @@ export function createChatOnboarding(options: {
     Boolean(
       latest?.profileNotice ||
       includesSpeechDisclosure(latest) ||
-      latest?.detailsText.includes(messageDocumentDisclosure),
+      latest?.detailsText.includes(messageDocumentDisclosure) ||
+      latest?.detailsText.includes(imageGenerationDisclosure),
     );
 
   return {
@@ -220,9 +222,23 @@ export function createChatOnboarding(options: {
     },
     configureSpeech: () => configureDisclosure(speechDisclosure),
     configureDocuments: () => configureDisclosure(messageDocumentDisclosure),
+    configureImageGeneration: () => configureDisclosure(imageGenerationDisclosure),
     documentDisclosed(scope: ConnectionScope, version: number | undefined) {
       try {
-        return version !== undefined && store.documentDisclosed(scope, version, options.provider);
+        return (
+          version !== undefined &&
+          store.textDisclosed(scope, version, options.provider, messageDocumentDisclosure)
+        );
+      } catch {
+        return false;
+      }
+    },
+    imageGenerationDisclosed(scope: ConnectionScope, version: number | undefined) {
+      try {
+        return (
+          version !== undefined &&
+          store.textDisclosed(scope, version, options.provider, imageGenerationDisclosure)
+        );
       } catch {
         return false;
       }
@@ -269,6 +285,9 @@ export function createChatOnboarding(options: {
         ...(includesSpeechDisclosure(latest) ? [speechDisclosure] : []),
         ...(latest.detailsText.includes(messageDocumentDisclosure)
           ? [messageDocumentDisclosure]
+          : []),
+        ...(latest.detailsText.includes(imageGenerationDisclosure)
+          ? [imageGenerationDisclosure]
           : []),
       ].join('\n');
       await send(scope, row, 'chat', text, guard, 'unavailable');

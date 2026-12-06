@@ -16,7 +16,10 @@ import { loadApplicationConfig } from '../../src/config/application';
 import type { LlmClient, LlmRequest, LlmResult } from '../../src/llm/types';
 import type { TraceRecord } from '../../src/storage/trace-types';
 import type { SafeLogger } from '../../src/logger/index';
-import { messageDocumentDisclosure } from '../../src/core/chat-onboarding/introduction-text';
+import {
+  imageGenerationDisclosure,
+  messageDocumentDisclosure,
+} from '../../src/core/chat-onboarding/introduction-text';
 import { disclosureStore } from '../../src/storage/chat-disclosure-store';
 import { openStorage } from '../../src/storage/index';
 import { lifecycleBackend } from '../../src/storage/lifecycle-store';
@@ -64,6 +67,7 @@ export async function fixture(
     documentFetch?: typeof globalThis.fetch;
     uploadReplyPhoto?: NonNullable<import('../../src/channels/vk/api').VkApi['uploadReplyPhoto']>;
     uploadDocument?: NonNullable<import('../../src/channels/vk/api').VkApi['uploadDocument']>;
+    generateImage?: import('../../src/contracts/image-generation').GenerateImage;
     presentationImages?: import('../../src/contracts/presentation-image').PresentationImageProviders;
     voice?: {
       client: import('../../src/speech/openai').SpeechClient;
@@ -145,7 +149,9 @@ export async function fixture(
       dataPolicy: 'history',
       storagePolicy: 'test',
       detailsText:
-        'Тестовая формулировка' + (options.documentFetch ? '\n\n' + messageDocumentDisclosure : ''),
+        'Тестовая формулировка' +
+        (options.documentFetch ? '\n\n' + messageDocumentDisclosure : '') +
+        (options.generateImage ? '\n\n' + imageGenerationDisclosure : ''),
       detailsUrl: 'https://example.test/info',
       ownerContact: 'Тест',
       change: 'material',
@@ -445,6 +451,7 @@ export async function fixture(
         ...(options.photoFetch && { photoFetch: options.photoFetch }),
         ...(options.voice && { voiceFetch: options.voice.fetch }),
       },
+      ...(options.generateImage && { generateImage: options.generateImage }),
       ...(options.presentationImages && { presentationImages: options.presentationImages }),
       ...(options.historyEncoder && { historyEncoder: options.historyEncoder }),
       ...(options.voice && { speech: options.voice.client }),

@@ -1,3 +1,4 @@
+import { vkImageGenerationScenarios } from './image-generation';
 import { vkDocumentScenarios } from './documents';
 import type { Scenario } from './types';
 import { vkPhotoScenarios, vkVoiceScenarios } from './scenarios';
@@ -61,6 +62,17 @@ export function formatVkChecklist(scenarios: readonly Scenario[]): string {
     '',
   );
   for (const scenario of vkDocumentScenarios) {
+    lines.push(`### ${scenario.title} — ${scenario.id}`, '');
+    scenario.steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
+    lines.push('', scenario.expected, '');
+  }
+  lines.push(
+    '## Создание картинок в VK — задача 113',
+    '',
+    'На тестовом стенде задайте VK_IMAGE_GENERATION_ENABLED=1. Убедитесь, что уведомление о передаче описания в OpenAI доставлено.',
+    '',
+  );
+  for (const scenario of vkImageGenerationScenarios) {
     lines.push(`### ${scenario.title} — ${scenario.id}`, '');
     scenario.steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
     lines.push('', scenario.expected, '');

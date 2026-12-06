@@ -69,6 +69,7 @@ export interface AgentLoopQueueOptions extends Omit<ChatQueueOptions, 'handler' 
   readonly recapAnswer?: (
     work: QueueHandlerInput,
   ) => Promise<QueueCompletion | RecapFallback | null>;
+  readonly imageAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
   readonly documentAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
   readonly questionnaireAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
   readonly prepareVoice?: (
@@ -156,6 +157,11 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           ? await options.documentAnswer?.({ ...work, signal: lifetime })
           : undefined;
       if (document) return voice ? voice.finish(document) : document;
+      const image =
+        work.voiceTranscript === undefined
+          ? await options.imageAnswer?.({ ...work, signal: lifetime })
+          : undefined;
+      if (image) return voice ? voice.finish(image) : image;
       const recap =
         work.voiceTranscript === undefined
           ? await options.recapAnswer?.({ ...work, signal: lifetime })

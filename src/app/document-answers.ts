@@ -1,3 +1,6 @@
+import { describeImageLimit, type ImageGeneration } from './image-generation';
+import { imageTimeoutMs } from '../images/openai';
+import { unquotedParts } from '../core/author-text';
 import { createHash } from 'node:crypto';
 import type { ChannelAdapter } from '../contracts/index';
 import type { DocumentOutput } from '../contracts/message-document';
@@ -73,6 +76,7 @@ export function documentAnswers(options: {
   disclosed: (work: QueueHandlerInput) => boolean;
   admission: LlmAdmission;
   images?: PresentationImageProviders;
+  imageGeneration?: ImageGeneration;
 }) {
   const select = documentAccess(options.storage, options.adapter);
   const sources = documentSources(options.storage);
@@ -208,6 +212,7 @@ export function documentAnswers(options: {
       read = result;
     }
 
+    const newImages = options.imageGeneration?.(work, ids.at(-1)!, false);
     let calls = 0;
     const attempt = createJobModelAttempts(work, current, options.admission, undefined, true);
     function request(instruction: string, material: unknown): LlmRequest {
@@ -360,7 +365,7 @@ export function documentAnswers(options: {
           notes,
           omissions: read?.skipped.slice(0, 24) ?? [],
           attachedPhoto: photoRef !== undefined,
-          mayDraw: requestDraw.test(question.text),
+          mayDraw: unquotedParts(question.text).some((part) => requestDraw.test(part)),
           maySearch: requestSearch.test(question.text),
           embedded: read?.images.map(({ location }, index) => ({ index: index + 1, location })),
         };
@@ -383,6 +388,19 @@ export function documentAnswers(options: {
           return answer(
             'Не удалось уместить материал в запрошенное число слайдов. Уточни тему или число слайдов.',
           );
+        }
+        const requestedDrawings = material.mayDraw
+          ? plan.slides.flatMap((slide, index) =>
+              slide.illustration?.kind === 'generate' ? [index + 1] : [],
+            )
+          : [];
+        if (newImages && requestedDrawings.length) {
+          const reserve = newImages.reserve(requestedDrawings);
+          if (reserve.kind !== 'ready') {
+            progress.clear();
+            const timezone = (await options.storage.chats.get(work.scope))?.timezone ?? 'UTC';
+            return answer(describeImageLimit(reserve, timezone));
+          }
         }
         const pictures = new Map<number, PresentationImage>();
         const links = new Map<number, string>();
@@ -407,6 +425,29 @@ export function documentAnswers(options: {
               );
             }
             image = read?.images[(picture.index ?? 1) - 1];
+          } else if (
+            picture.kind === 'generate' &&
+            newImages &&
+            requestedDrawings.includes(index + 1)
+          ) {
+            const slot = newImages.progress.slot(index + 1);
+            if (
+              slot.kind === 'reserved' &&
+              (work.deadline ?? Infinity) - performance.now() < imageTimeoutMs + 5000
+            )
+              throw new DocumentAnswerFailure('resume');
+            const result = await newImages.generate(index + 1, picture.description, '1536x1024');
+            if (result.kind === 'ready') image = result.photo;
+            if (result.kind === 'unknown') {
+              if (!current()) throw new DocumentAnswerFailure('cancelled');
+              newImages.progress.clear();
+              progress.clear();
+              return answer(
+                'Не удалось подтвердить создание рисунка для слайда ' +
+                  (index + 1) +
+                  '. Запрос на рисунок учтён в лимите.',
+              );
+            }
           } else if (picture.kind === 'generate' || picture.kind === 'search') {
             const requested = picture.kind === 'generate' ? material.mayDraw : material.maySearch;
             if (!requested) continue;
@@ -441,6 +482,7 @@ export function documentAnswers(options: {
           }
           if (!current()) throw new DocumentAnswerFailure('cancelled');
           if (!isPresentationImage(image)) {
+            newImages?.progress.clear();
             progress.clear();
             return answer(
               'Иллюстрация для слайда ' +
@@ -480,6 +522,7 @@ export function documentAnswers(options: {
       if (!current()) throw new DocumentAnswerFailure('cancelled');
       if (delivery.file) progress.result(delivery.text, delivery.file);
       else progress.clear();
+      newImages?.progress.clear();
       return complete(delivery.text, delivery.file);
     } catch (error) {
       if (!current()) return { outcome: 'interrupted' };
@@ -493,10 +536,12 @@ export function documentAnswers(options: {
         }
         if (error.reason === 'cancelled') return { outcome: 'interrupted' };
         if (error.reason !== 'unavailable' && error.reason !== 'transient') {
+          newImages?.progress.clear();
           progress.clear();
           return finish({ kind: error.reason });
         }
       }
+      newImages?.progress.clear();
       progress.clear();
       return answer(
         'Не получилось подготовить ' +

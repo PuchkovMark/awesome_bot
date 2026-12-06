@@ -45,6 +45,8 @@ const requests = new Set([
   'покажи',
   'скажи',
   'ответь',
+  'нарисуй',
+  'сгенерируй',
 ]);
 const questionWords = new Set(['где', 'куда', 'откуда', 'когда', 'как', 'почему', 'зачем', 'что']);
 const questionModifiers = new Set([

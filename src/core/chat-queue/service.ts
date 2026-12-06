@@ -190,7 +190,10 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
   function finish(task: Task, outcome: QueueOutcome, completion?: QueueCompletion) {
     if (task.done) return;
     if (task.publishing) {
-      if (!backend.continueDocumentPublication(token, task.work))
+      if (
+        !backend.continueImagePublication(token, task.work) &&
+        !backend.continueDocumentPublication(token, task.work)
+      )
         backend.continuePublication(token, task.work);
       releaseTask(task);
       return;
@@ -208,7 +211,9 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           completion?.resumeDocument ||
           outcome === 'deadline_exceeded' ||
           (outcome === 'interrupted' && phase === 'stopping')) &&
-        (backend.resumeDocument(token, task.work) || backend.resumeRecap(token, task.work))
+        (backend.resumeImage(token, task.work) ||
+          backend.resumeDocument(token, task.work) ||
+          backend.resumeRecap(token, task.work))
       ) {
         releaseTask(task);
         return;
@@ -318,6 +323,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           .catch(() => {})
           .finally(() => {
             if (!task.done) {
+              if (accepted.generatedPhoto) backend.continueImagePublication(token, task.work);
               if (accepted.durableDocument) backend.continueDocumentPublication(token, task.work);
               if (accepted.durableRecap) backend.continuePublication(token, task.work);
               releaseTask(task);
@@ -787,6 +793,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
       for (const task of [...tasks.values()]) {
         if (
           task.publishing ||
+          backend.resumeImage(token, task.work) ||
           backend.resumeDocument(token, task.work) ||
           backend.resumeRecap(token, task.work)
         )

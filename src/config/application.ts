@@ -102,6 +102,10 @@ export function loadApplicationConfig(options?: ConfigOptions) {
   const speechApiKey = values.OPENAI_API_KEY?.trim()
     ? requiredParameter(values, 'OPENAI_API_KEY')
     : undefined;
+  const images = values.VK_IMAGE_GENERATION_ENABLED;
+  if (images !== undefined && images !== '' && images !== '0' && images !== '1')
+    throw new ConfigError('invalid', ['VK_IMAGE_GENERATION_ENABLED']);
+  const imageApiKey = images === '1' ? requiredParameter(values, 'OPENAI_API_KEY') : undefined;
   const sessionSecret = requiredParameter(values, 'LLM_SESSION_SECRET');
   if ([base.vk.token, base.llm.apiKey, speechApiKey].includes(sessionSecret)) {
     throw new ConfigError('invalid', ['LLM_SESSION_SECRET']);
@@ -153,6 +157,7 @@ export function loadApplicationConfig(options?: ConfigOptions) {
       }),
       sessionSecret,
       ...(documents === '1' && { documents: true as const }),
+      ...(imageApiKey && { images: Object.freeze({ apiKey: imageApiKey }) }),
       ...(speechApiKey && { speech: Object.freeze({ apiKey: speechApiKey }) }),
       tracing,
       responseRate,

@@ -1,0 +1,74 @@
+import type { GeneratedImageSize, GenerateImage } from '../contracts/image-generation';
+import type { Storage } from '../storage/types';
+import type { QueueHandlerInput } from '../core/chat-queue/types';
+import { documentSources } from '../storage/document-sources';
+import { imageGenerationStore, type ImageReserve } from '../storage/image-generation-store';
+
+export function describeImageLimit(
+  result: Exclude<ImageReserve, { kind: 'ready' }>,
+  timezone: string,
+) {
+  if (result.kind === 'too_many')
+    return 'В одном чате можно заказать до 10 новых рисунков за 24 часа. Укажи меньше рисунков.';
+  if (result.kind !== 'limit') return 'Запрос на рисунок больше недоступен.';
+  const retry = new Intl.DateTimeFormat('ru', {
+    timeZone: timezone,
+    day: 'numeric',
+    month: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(Math.ceil(result.retryAt / 60_000) * 60_000);
+  return (
+    'Доступно новых рисунков: ' +
+    result.available +
+    '. Укажи меньше рисунков или повтори просьбу после ' +
+    retry +
+    ' по времени чата.'
+  );
+}
+
+export function imageGeneration(
+  storage: Storage,
+  generate: GenerateImage,
+  disclosed: (work: QueueHandlerInput) => boolean,
+) {
+  const sources = documentSources(storage);
+  return (work: QueueHandlerInput, material: number, standalone: boolean) => {
+    const progress = imageGenerationStore(storage, work.scope, work.jobId);
+    const ids = [...new Set([work.messageId, material])];
+    const visible = () => disclosed(work) && sources.visible(work.scope, ids);
+    const current = () =>
+      !!work.route &&
+      work.route.kind !== 'initiative' &&
+      !work.signal.aborted &&
+      work.isCurrent() &&
+      visible();
+    return {
+      progress,
+      visible,
+      current,
+      reserve(ordinals: readonly number[]): ImageReserve {
+        return current()
+          ? progress.reserve(ordinals, material, standalone)
+          : { kind: 'unavailable' };
+      },
+      async generate(ordinal: number, description: string, size: GeneratedImageSize) {
+        if (!current()) return { kind: 'unavailable' } as const;
+        const saved = progress.slot(ordinal);
+        if (saved.kind !== 'reserved') return saved;
+        if (!progress.attempt(ordinal)) return { kind: 'unavailable' } as const;
+        const result = await generate(description, size, work.signal).catch(() => ({
+          kind: 'unknown' as const,
+        }));
+        // При возможной обработке запись о расходе уже сохранена.
+        if (!current()) return { kind: 'unavailable' } as const;
+        if (result.kind === 'rejected') progress.rejected(ordinal);
+        if (result.kind === 'ready')
+          progress.remember(ordinal, result.photo, result.inputTokens, result.outputTokens);
+        return result;
+      },
+    };
+  };
+}
+
+export type ImageGeneration = ReturnType<typeof imageGeneration>;

@@ -1,3 +1,6 @@
+import { imageGeneration } from './image-generation';
+import { imageAnswers } from './image-answers';
+import { openAiImageGenerator } from '../images/openai';
 import {
   addressedSlash,
   commandHelp,
@@ -94,6 +97,7 @@ interface ApplicationDependencies {
   readonly vk?: Parameters<typeof createVkChannel>[1];
   readonly client?: LlmClient;
   readonly speech?: SpeechClient;
+  readonly generateImage?: import('../contracts/image-generation').GenerateImage;
   readonly presentationImages?: import('../contracts/presentation-image').PresentationImageProviders;
   readonly auxiliaryClient?: LlmClient;
   readonly historyEncoder?: HistoryEncoder;
@@ -404,6 +408,12 @@ export async function runApplication(
       });
       if (speech) onboarding.configureSpeech();
       if (config.documents) onboarding.configureDocuments();
+      const generateImage =
+        dependencies.generateImage ?? (config.images && openAiImageGenerator(config.images.apiKey));
+      if (generateImage) onboarding.configureImageGeneration();
+      const imageDisclosed = (work: { scope: ConnectionScope; disclosureVersion?: number }) =>
+        onboarding.imageGenerationDisclosed(work.scope, work.disclosureVersion);
+      const imageService = generateImage && imageGeneration(storage, generateImage, imageDisclosed);
       const documents = config.documents
         ? {
             reader: readDocument,
@@ -606,7 +616,22 @@ export async function runApplication(
           messageLength: vkMessageLength.value,
           model: config.llm.model,
           admission: llmAdmission,
+          ...(imageService && { imageGeneration: imageService }),
           ...(dependencies.presentationImages && { images: dependencies.presentationImages }),
+        });
+      const answerImage =
+        imageService &&
+        imageAnswers({
+          storage,
+          adapter: channel,
+          context: authorization.context,
+          client: mainClient,
+          model: config.llm.model,
+          inputLimit: config.context.modelContextTokens - 1200,
+          session: createLlmSessionId('image:' + config.sessionSecret, historyRevision),
+          admission: llmAdmission,
+          generation: imageService,
+          disclosed: imageDisclosed,
         });
       queue = createAgentLoopQueue({
         prepareVoice: createVoiceWork({
@@ -618,6 +643,7 @@ export async function runApplication(
         llmAdmission,
         llmRecovery: config.llmRecovery,
         ...(answerDocument && { documentAnswer: answerDocument }),
+        ...(answerImage && { imageAnswer: answerImage }),
         async recapAnswer(work) {
           if (selectDocument) {
             const question = await connectedStorage.contextMessages.get(work.scope, work.messageId);

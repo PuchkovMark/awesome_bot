@@ -1,7 +1,14 @@
 import type { ChatId, Timestamp, UserId } from './identifiers';
 
 export type CapabilityName =
-  'send' | 'typing' | 'reply' | 'getUserName' | 'adminInfo' | 'membershipEvents' | 'directMessage';
+  | 'send'
+  | 'typing'
+  | 'reply'
+  | 'getUserName'
+  | 'adminInfo'
+  | 'membershipEvents'
+  | 'directMessage'
+  | 'uploadPhoto';
 export type CapabilityState = 'supported' | 'unsupported' | 'unknown';
 export type TextFormat = 'plain' | 'markdown' | 'html';
 export type MessageLengthLimit =
@@ -21,7 +28,10 @@ export interface CapabilityContext {
 export interface CapabilitySnapshot {
   readonly context: CapabilityContext;
   readonly observedAt: Timestamp;
-  readonly support: Readonly<Record<CapabilityName, CapabilityState>>;
+  readonly support: Readonly<
+    Record<Exclude<CapabilityName, 'uploadPhoto'>, CapabilityState> &
+      Partial<Record<'uploadPhoto', CapabilityState>>
+  >;
   readonly maxMessageLength: MessageLengthLimit;
   readonly textFormats: readonly TextFormat[];
 }
