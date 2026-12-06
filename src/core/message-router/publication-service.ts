@@ -61,7 +61,11 @@ export interface PublicationRequest extends PublicationGuard {
 export type PublicationResult =
   | { readonly kind: 'delivered'; readonly receipt: NoticeReceipt }
   | { readonly kind: 'delivered'; readonly confirmedParts: number }
-  | { readonly kind: 'failed' | 'unknown'; readonly confirmedParts?: number };
+  | {
+      readonly kind: 'failed' | 'unknown';
+      readonly confirmedParts?: number;
+      readonly recipientUnavailable?: true;
+    };
 export interface PublicationPort {
   canReply(
     scope: ConnectionScope,
@@ -328,7 +332,7 @@ export function createPublicationService(options: {
         try {
           lifecycle.revision(scope);
           return (
-            ((!withoutJob && !fixedContextNotice) ||
+            ((!withoutJob && !fixedContextNotice && !details.recipient) ||
               notices.sourceVisible(scope, work.messageId)) &&
             (options.disclosureCurrent?.(work) ?? true)
           );
@@ -451,8 +455,12 @@ export function createPublicationService(options: {
         };
       }
       let targetCurrent = () => true;
+      let recipientLost = false;
       const beforeSend = () => {
-        if (!targetCurrent()) return false;
+        if (!targetCurrent()) {
+          recipientLost = true;
+          return false;
+        }
         if (!isCurrent()) return false;
         if (!contextCurrent()) {
           contextDenied = true;
@@ -491,15 +499,19 @@ export function createPublicationService(options: {
         decision.kind === 'answer' && route.isGroupChat ? details.recipient : undefined;
       let replyAuthor: import('../../contracts/index').UserId | undefined;
       let mention: PublicationRequest['mention'];
-      if (target) {
-        if (!reply || !source.messageId || !options.port || !readyToSend())
-          return suppressed('no_reply');
+      const selectTarget = async (fallback: boolean) => {
+        if (!target) return true;
+        replyAuthor = undefined;
+        mention = undefined;
+        targetCurrent = () => true;
+        replyToMessageId = source.messageId;
+        if (!reply || !source.messageId || !options.port || !readyToSend()) return false;
         const member = () =>
           participants
             .publicMembers(scope, work.messageId)
             .rows.find((p) => p.user === target.user && p.status === 'present');
-        if (target.kind === 'message') {
-          if (target.id > work.messageId) return suppressed('guard');
+        if (!fallback && target.kind === 'message') {
+          if (target.id > work.messageId) return false;
           const row = await options.storage.contextMessages.get(scope, target.id);
           if (
             row?.userId === target.user &&
@@ -521,6 +533,7 @@ export function createPublicationService(options: {
           const independent = target.kind === 'participant' || source.text.includes(text);
           if (
             independent &&
+            !(fallback && target.kind === 'participant') &&
             (target.kind === 'participant' || target.allowMention) &&
             currentMember &&
             (await bounded(
@@ -540,15 +553,16 @@ export function createPublicationService(options: {
             addressing = target.kind === 'message' ? 'fallback_mention' : 'mention';
             replyToMessageId = undefined;
           } else {
-            if (route.kind === 'initiative') return suppressed('no_reply');
+            if (route.kind === 'initiative') return false;
             text =
               'Не удалось подтвердить адресата для этого ответа. Укажи участника или ответь на его доступное сообщение.';
             addressing = 'clarification';
           }
         }
-        if (!readyToSend()) return suppressed(guardReason());
-      }
-      const replyFields = replyToMessageId === undefined ? {} : { replyToMessageId };
+        return readyToSend() && targetCurrent();
+      };
+      if (!(await selectTarget(false))) return suppressed('no_reply');
+      const replyFields = () => (replyToMessageId === undefined ? {} : { replyToMessageId });
       const progress =
         decision.kind === 'answer' && details.durableRecap && jobId !== undefined
           ? recapRequestStore(options.storage, scope, jobId)
@@ -612,7 +626,11 @@ export function createPublicationService(options: {
                     : 1
                   : (foundPhotos?.photos.length ?? (voice || generatedPhoto ? 1 : undefined)),
               );
-              if (decision.kind === 'answer' && details.webSources?.length)
+              if (
+                decision.kind === 'answer' &&
+                addressing !== 'clarification' &&
+                details.webSources?.length
+              )
                 recordWebSources(db, scope, messageId, work.messageId, details.webSources);
               voice?.confirm(messageId);
             }
@@ -674,36 +692,62 @@ export function createPublicationService(options: {
       };
       let result: PublicationResult | null = null;
       try {
-        result = await bounded(
-          work.signal,
-          options.port.publish({
-            scope,
-            kind: decision.kind,
-            text,
-            ...replyFields,
-            ...(replyAuthor && { replyAuthor }),
-            ...(mention && { mention }),
-            ...guard,
-            ...(voice && { voice: voice.publication }),
-            ...(document && { document }),
-            ...(generatedPhoto && { generatedPhoto }),
-            ...(foundPhotos && { foundPhotos }),
-            ...(target ||
-            meter ||
-            measuredJob !== undefined ||
-            addressPreference ||
-            participantCards ||
-            toolResultsCurrent ||
-            recapSources ||
-            passportCurrent
-              ? { beforeSend }
-              : {}),
-            ...(progress && { recapPart: progress.part }),
-            confirmPart,
-          }),
-        );
+        const port = options.port;
+        const kind = decision.kind;
+        const dispatch = () =>
+          bounded(
+            work.signal,
+            port.publish({
+              scope,
+              kind,
+              text,
+              ...replyFields(),
+              ...(replyAuthor && { replyAuthor }),
+              ...(mention && { mention }),
+              ...guard,
+              ...(voice && { voice: voice.publication }),
+              ...(document && { document }),
+              ...(generatedPhoto && { generatedPhoto }),
+              ...(foundPhotos && addressing !== 'clarification' && { foundPhotos }),
+              ...(target ||
+              meter ||
+              measuredJob !== undefined ||
+              addressPreference ||
+              participantCards ||
+              toolResultsCurrent ||
+              recapSources ||
+              passportCurrent
+                ? { beforeSend }
+                : {}),
+              ...(progress && { recapPart: progress.part }),
+              confirmPart,
+            }),
+          );
+        result = await dispatch();
+        if (
+          target &&
+          result?.kind === 'failed' &&
+          !parts.size &&
+          result.confirmedParts === 0 &&
+          !started &&
+          !measurementStarted &&
+          (recipientLost || result.recipientUnavailable) &&
+          readyToSend()
+        ) {
+          recipientLost = false;
+          if (
+            !(await bounded(
+              work.signal,
+              port.canReply(scope, work.signal, source.messageId, guard),
+            )) ||
+            !(await selectTarget(true)) ||
+            !(await guard.allow())
+          )
+            return suppressed('no_reply');
+          result = await dispatch();
+        }
         if (result?.kind === 'delivered' && 'receipt' in result) {
-          if (parts.size === 0) confirmPart({ ...result.receipt, text, ...replyFields }, true);
+          if (parts.size === 0) confirmPart({ ...result.receipt, text, ...replyFields() }, true);
           else result = null;
         } else if (
           result?.kind === 'delivered' &&

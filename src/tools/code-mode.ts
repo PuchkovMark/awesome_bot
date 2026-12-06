@@ -146,7 +146,23 @@ export function codeModeTools(port: {
   ): Promise<ToolReply>;
 }): readonly RuntimeTool[] {
   const issued = new Map((port.initial ?? []).map((tool) => [tool.name, tool]));
-  const initialHelp = (port.initial ?? []).map((tool) => describe(tool));
+  const initialHelp = (port.initial ?? []).map((tool) => {
+    const { name, args, required } = describe(tool);
+    const fields = Object.entries(args).map(
+      ([key, type]) =>
+        key +
+        (required?.includes(key) ? '' : '?') +
+        ':' +
+        (Array.isArray(type) ? type.join('|') : type),
+    );
+    const output =
+      name === 'participant_search'
+        ? 'participants[].ref, clarify'
+        : name === 'history_read'
+          ? 'messages[].text'
+          : 'messages[].ref,text,author';
+    return name + '(' + fields.join(',') + ') → ' + output;
+  });
   const noRoom: ToolReply = { text: '{}', outcome: 'failed', budgetExhausted: true };
   return [
     {
@@ -195,7 +211,9 @@ export function codeModeTools(port: {
       description:
         'Выполни чтения в одной async-функции через await callTool(name,args). Верни нужные выдержки через return. finish=true завершает чтение.' +
         (initialHelp.length
-          ? '\nДоступны сразу: ' + JSON.stringify(initialHelp)
+          ? ' Для приветствия или достаточной цитаты ответь сразу. Доступны сразу: ' +
+            initialHelp.join('; ') +
+            '. В одном скрипте найди участника и передай participants[0].ref как author в history_search. Для слов человека начни только с author, без query: поиск по query требует точных слов. Если просят искать две фразы отдельно, выполни два поиска в том же скрипте. Для ветки вызови history_read({ref:messages[0].ref,replies:3}). Верни ref и выдержки. finish=true только когда данных хватает для ответа или уточнения.'
           : ' Сначала вызови find_tools.'),
       access: 'read',
       parameters: {

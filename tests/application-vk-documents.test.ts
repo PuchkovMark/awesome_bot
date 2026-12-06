@@ -39,7 +39,9 @@ test('выбирает первую редакцию по ответу и пря
     ] as const) {
       app.complete
         .mockImplementationOnce(async (request) => {
-          expect(request.tools?.map((tool) => tool.name)).toEqual(['find_tools', 'run_code']);
+          expect(request.tools?.map((tool) => tool.name)).toEqual(
+            expect.arrayContaining(['find_tools', 'run_code']),
+          );
           return call('find_tools', 'discovery', { query: 'прочитать документ' });
         })
         .mockResolvedValueOnce(

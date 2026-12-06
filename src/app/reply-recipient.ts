@@ -1,6 +1,6 @@
 import type { UserId } from '../contracts/index';
 import type { RuntimeTool } from '../tools/registry';
-import type { LlmRequest, LlmToolDescription } from '../llm/types';
+import type { LlmRequest } from '../llm/types';
 
 export function replyRecipient(options: {
   mention: boolean;
@@ -16,7 +16,8 @@ export function replyRecipient(options: {
     for (const message of request.messages) {
       if (!message.text || (message.role !== 'tool' && message.role !== 'user')) continue;
       if (message.role === 'tool') {
-        for (const match of message.text.matchAll(/ref_[0-9a-f]{18}/g)) visible.add(match[0]);
+        for (const match of message.text.matchAll(/\b(?:ref_[0-9a-f]{18}|participant[1-9]\d*)\b/g))
+          visible.add(match[0]);
         continue;
       }
       const data = JSON.parse(message.text);
@@ -27,21 +28,30 @@ export function replyRecipient(options: {
         for (const key of options.anchors.keys()) if (key.startsWith('mention')) visible.add(key);
       }
       if (compact && data.evidence) {
-        for (const match of JSON.stringify(data.evidence).matchAll(/ref_[0-9a-f]{18}/g))
+        for (const match of JSON.stringify(data.evidence).matchAll(
+          /\b(?:ref_[0-9a-f]{18}|participant[1-9]\d*)\b/g,
+        ))
           visible.add(match[0]);
       }
     }
     if (!compact) for (const ref of options.material.keys()) visible.add(ref);
-    return [...visible].some((ref) => ref !== 'current');
+    return [...visible].some(
+      (ref) =>
+        ref !== 'current' &&
+        (options.material.has(ref) ||
+          options.anchors.has(ref) ||
+          options.messageRef(ref) !== undefined ||
+          options.participantRef(ref) !== undefined),
+    );
   }
   const tool: RuntimeTool = {
     name: 'respond_to',
     description:
-      'Заверши ответ другому адресату по просьбе или по смыслу. Для reply укажи ref реплики из поиска, reply или history1, history2… по порядку от старых к новым. ' +
+      'Отправь сообщение бота выбранному адресату в этой беседе. По просьбе «передай» процитируй автора и используй этот вызов. Можно выбрать адресата и по смыслу. Для ответа на реплику укажи её ref (messageRef, если есть), reply или history1, history2… от старых к новым. ' +
       (options.mention
         ? 'Для упоминания — однозначный ref участника, reply или mentionN. При тёзках уточни. '
         : '') +
-      'Автору вопроса ответь обычным текстом.',
+      'Обычный текст придёт автору исходного вопроса.',
     access: 'write',
     parameters: {
       type: 'object',
@@ -95,7 +105,5 @@ export function replyRecipient(options: {
       return denied;
     },
   };
-  const { name, description, parameters } = tool;
-  const schema: LlmToolDescription = { name, description, parameters };
-  return { tool, schema, observe };
+  return { tool, observe };
 }

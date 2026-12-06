@@ -14,7 +14,7 @@ const calls = (...calls: LlmToolCall[]) => ({
   usage: { input: 1, output: 1 },
 });
 
-test.each(['Скажи Максиму, что встреча в шесть', 'Кто спрашивал про встречу? Ответь ему'])(
+test.each(['Скажи Максиму, что встреча в шесть', 'Время уже известно. Встреча в шесть.'])(
   'выбор видимой реплики: %s',
   async (question) => {
     const f = await fixture();
@@ -144,3 +144,93 @@ test.each(['есть', 'вышел', 'исчезла реплика'] as const)(
     }
   },
 );
+
+test('при неизвестном результате VK выбранный ответ не дублируется', async () => {
+  const f = await fixture({ greetings: { members: [41, 42] } });
+  try {
+    const id = f.submit('Какой адрес?', 42);
+    await f.journaled(id);
+    f.failSend((text) => (text === 'Северные ворота.' ? 'unknownAfterDelivery' : undefined));
+    f.complete.mockResolvedValueOnce(
+      calls(call('respond_to', { kind: 'message', ref: 'history1', text: 'Северные ворота.' })),
+    );
+    const request = f.submit(mention + ' Передай: Северные ворота.');
+    expect((await f.trace(request)).payload.publication).toMatchObject({
+      status: 'unknown',
+      addressing: 'reply',
+    });
+    expect(f.sends).toHaveLength(1);
+    expect(f.sends[0]?.reply_message?.conversation_message_id).toBe(id);
+  } finally {
+    await f.close();
+  }
+});
+
+test('исчезновение цели во время второй проверки VK допускает одну отметку до отправки', async () => {
+  const f = await fixture({ greetings: { members: [41, 42] } });
+  try {
+    const id = f.submit('Во сколько?', 42);
+    await f.journaled(id);
+    let lookups = 0;
+    const wait = f.holdRequest(
+      (method, params) =>
+        method === 'messages.getByConversationMessageId' &&
+        String(params.conversation_message_ids) === String(id) &&
+        ++lookups === 2,
+    );
+    f.complete.mockResolvedValueOnce(
+      calls(call('respond_to', { kind: 'message', ref: 'history1', text: 'Приду в шесть.' })),
+    );
+    const request = f.submit(mention + ' Передай: Приду в шесть.');
+    await wait.entered;
+    f.hideVkMessage(id);
+    wait.release();
+    expect((await f.trace(request)).payload.publication).toMatchObject({
+      status: 'delivered',
+      addressing: 'fallback_mention',
+    });
+    expect(f.sends.filter((s) => s.disableMentions === 0)).toHaveLength(1);
+    expect(f.sends).toHaveLength(1);
+  } finally {
+    await f.close();
+  }
+});
+
+test('при тёзках поиск не разрешает упоминание по первой строке', async () => {
+  const f = await fixture({ greetings: { members: [41, 42, 73] } });
+  try {
+    for (const user of [42, 73]) {
+      f.name(user, 'Максим', 'Иванов');
+      await f.journaled(f.submit('Добрый день.', user));
+    }
+    f.complete
+      .mockResolvedValueOnce(
+        calls(
+          call('run_code', {
+            code: 'return await callTool("participant_search",{query:"Максим"})',
+          }),
+        ),
+      )
+      .mockImplementationOnce(async (req) => {
+        const result = JSON.parse(req.messages.find((m) => m.role === 'tool')!.text!);
+        expect(result.clarify).toBeTruthy();
+        return calls(
+          call('respond_to', {
+            kind: 'participant',
+            ref: result.participants[0].ref,
+            text: 'Привет!',
+          }),
+        );
+      })
+      .mockImplementationOnce(async (req) => {
+        expect(req.messages.at(-1)?.text).toContain('Уточни адресата');
+        return { ...answer, text: 'Которому Максиму? Отметь его в сообщении.' };
+      });
+    const id = f.submit(mention + ' Передай Максиму привет');
+    await f.published(id);
+    expect(f.sends.at(-1)?.text).toContain('Которому Максиму');
+    expect(f.sends.filter((s) => s.disableMentions === 0)).toHaveLength(0);
+  } finally {
+    await f.close();
+  }
+});

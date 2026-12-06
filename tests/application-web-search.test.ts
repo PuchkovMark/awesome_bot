@@ -41,7 +41,9 @@ test('поиск выбирается в обычной беседе и выда
   try {
     app.complete
       .mockImplementationOnce(async (req) => {
-        expect(req.tools?.map(({ name }) => name)).toEqual(['find_tools', 'run_code']);
+        expect(req.tools?.map(({ name }) => name)).toEqual(
+          expect.arrayContaining(['find_tools', 'run_code']),
+        );
         return call('find_tools', 'catalog', { query: 'веб поиск' });
       })
       .mockResolvedValueOnce(

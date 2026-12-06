@@ -115,14 +115,23 @@ export function createAgentLoop(
           return true;
         }
         continuation: for (;;) {
-          const offered = compact
+          const available = compact
             ? compact.tools
-            : tools && (!tools.readyForAnswer || parentStep + 1 < config.maxSteps)
+            : tools
               ? await Promise.race([
                   tools.schemas({ ...prepared, messages: transcript }),
                   halted.then(() => undefined),
                 ])
               : undefined;
+          const offered =
+            !compact && tools?.readyForAnswer && parentStep + 1 >= config.maxSteps
+              ? available?.filter(
+                  (tool) =>
+                    tool.name === 'respond_to' ||
+                    tool.name === 'respond_topic' ||
+                    tools.recapToolNames?.includes(tool.name),
+                )
+              : available;
           if (!safeCurrent()) return finish({ kind: 'cancelled' });
           const base: LlmRequest = {
             system: prepared.system,

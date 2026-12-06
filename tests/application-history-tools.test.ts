@@ -421,7 +421,7 @@ test('два прямых поиска сохраняют выдержки дл�
         calls(...Array.from({ length: 32 }, (_, i) => call('history_period', 'full-' + i, range))),
       )
       .mockImplementationOnce(async (req) => {
-        expect(req.tools).toBeUndefined();
+        expect((req.tools ?? []).every((t) => t.name === 'respond_to')).toBe(true);
         const values = JSON.parse(req.messages[0]!.text!).evidence;
         expect(JSON.stringify(values)).toContain('Маяк утром');
         expect(JSON.stringify(values)).toContain('Маяк вечером');

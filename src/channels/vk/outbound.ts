@@ -19,7 +19,11 @@ const issuedIdsLimit = 65_536;
 
 type SendOutcome =
   | { readonly kind: 'delivered'; readonly confirmedParts: number }
-  | { readonly kind: 'failed' | 'unknown'; readonly confirmedParts: number };
+  | {
+      readonly kind: 'failed' | 'unknown';
+      readonly confirmedParts: number;
+      readonly recipientUnavailable?: true;
+    };
 
 export interface VkInlineKeyboard {
   readonly json: string;
@@ -481,7 +485,11 @@ export function createVkOutbound(options: {
         /* Перед отправкой проверяется область источника. */
       }
       if (!parent || (input.replyAuthor && input.replyAuthor !== `vk:${parent.author}`))
-        return { kind: 'failed', confirmedParts: 0 };
+        return {
+          kind: 'failed',
+          confirmedParts: 0,
+          ...(input.replyAuthor && { recipientUnavailable: true as const }),
+        };
     }
     if (input.voice) {
       if (!parent || input.kind !== 'answer') return { kind: 'failed', confirmedParts: 0 };

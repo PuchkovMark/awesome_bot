@@ -37,7 +37,8 @@ export function formatHybrid(
       incompleteReplies: [...replyCounts].some(
         ([id, count]) => entries.filter((e) => e.replyTo === shown.get(id)?.ref).length < count,
       ),
-      messages: entries.map(({ entry, ref, match, replyTo }) => ({
+      messages: entries.map(({ row, entry, ref, match, replyTo }) => ({
+        ...(addressReference && { messageRef: addressReference(row.id) }),
         ...entry,
         ...(reference && { authorLabel: undefined }),
         ref,
@@ -61,7 +62,7 @@ export function formatHybrid(
       row,
       entry,
       match: primaries.has(row.id),
-      ref: reference?.(row.id) ?? addressReference?.(row.id) ?? 'm' + (shown.size + 1),
+      ref: reference?.(row.id) ?? 'm' + (shown.size + 1),
       ...(replyTo && { replyTo }),
     };
     shown.set(row.id, item);

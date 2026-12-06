@@ -52,8 +52,7 @@ test.each(['Рассуди слова Артёма', 'Что писал Артё
               author: person.ref, query: "Маяк", from: ${JSON.stringify(new Date(app.start - 2000).toISOString())}
             });
             const branch = await callTool("history_read", {ref: history.messages[0].ref, replies: 1});
-            const denied = await callTool("history_search", {chatId: "vk:1", query: "Маяк"});
-            return {history: history.messages.map(m => m.text), branch: branch.messages.map(m => m.text), denied};`,
+            return {history: history.messages.map(m => m.text), branch: branch.messages.map(m => m.text)};`,
             }),
           );
         })
@@ -62,13 +61,18 @@ test.each(['Рассуди слова Артёма', 'Что писал Артё
           expect(JSON.parse(request.messages[0]?.text ?? '{}').evidence[0]).toEqual({
             history: ['Маяк у ворот.'],
             branch: ['Маяк у ворот.', 'Договорились в шесть.'],
-            denied: { error: 'tool_denied' },
           });
           return answer;
         });
       const id = app.submit(mention + ' ' + question);
       const trace = await app.trace(id, 6500);
       expect(trace.payload.publication).toMatchObject({ rowId: 'complete', status: 'delivered' });
+      expect(trace.payload.tools.map((t) => t.name)).toEqual([
+        'participant_search',
+        'history_search',
+        'history_read',
+        'run_code',
+      ]);
       expect(app.complete).toHaveBeenCalledTimes(2);
     } finally {
       await app.close();
@@ -184,3 +188,62 @@ test.each([false, true])(
   },
   15_000,
 );
+
+test('смешанная просьба сохраняет штатный ответ по теме после компактного поиска', async () => {
+  const f = await fixture();
+  try {
+    f.complete
+      .mockImplementationOnce(async (req) => {
+        expect(req.tools?.map((t) => t.name)).toEqual(
+          expect.arrayContaining(['run_code', 'respond_topic']),
+        );
+        return calls(
+          call('run_code', 'read', {
+            code: 'return await callTool("history_search",{query:"партия"})',
+          }),
+        );
+      })
+      .mockImplementationOnce(async (req) => {
+        expect(req.tools?.some((t) => t.name === 'respond_topic')).toBe(true);
+        return calls(
+          call('respond_topic', 'turn', {
+            answer: 'Начинаем партию.',
+            changes: [{ key: 'игра', value: 'шахматы' }],
+            title: 'Шахматы',
+          }),
+        );
+      });
+    const id = f.submit(mention + ' Найди упоминание о партии и продолжи нашу игру.');
+    expect((await f.trace(id)).payload.publication.status).toBe('delivered');
+    expect(f.sends.at(-1)?.text).toBe('Начинаем партию.');
+  } finally {
+    await f.close();
+  }
+});
+
+test('первый скрипт не открывает невыданную операцию, другой чат или отправку', async () => {
+  const f = await fixture();
+  try {
+    f.complete
+      .mockResolvedValueOnce(
+        calls(
+          call('run_code', 'denials', {
+            code: `return [
+     await callTool("history_period",{}),await callTool("history_search",{chatId:"vk:1"}),
+     await callTool("respond_to",{kind:"participant",ref:"current",text:"скрытая отправка"})];`,
+          }),
+        ),
+      )
+      .mockImplementationOnce(async (req) => {
+        expect(output(req, 'denials')).toEqual(
+          Array.from({ length: 3 }, () => ({ error: 'tool_denied' })),
+        );
+        return answer;
+      });
+    const id = f.submit(mention + ' Какие новости?');
+    await f.published(id);
+    expect(f.sends.map((s) => s.text)).toEqual([answer.text]);
+  } finally {
+    await f.close();
+  }
+});

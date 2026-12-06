@@ -201,7 +201,7 @@ export function participantTools(
         if (reference && fits && !fits(result.text))
           return { text: '{}', budgetExhausted: true, outcome: 'failed' };
         for (const [id, key] of result.next) shown.set(id, key);
-        if (reference && name === 'participant_search' && result.ambiguous)
+        if (name === 'participant_search' && result.ambiguous)
           for (const id of result.subjects) ambiguousRefs.add(result.next.get(id)!.key);
         return {
           text: result.text,
