@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
 import { historySearchScenarios, profileUpdateCases, scenarios } from '../src/evals/scenarios';
-import { codeModeHelpScenarios } from '../src/evals/code-mode';
+import { codeModeHelpScenarios, groupReadScenarios } from '../src/evals/code-mode';
 
 function cli(directory: string, args: string[], before = '', timeoutMs = 10_000) {
   const importHook = `data:text/javascript,${encodeURIComponent(before)}`;
@@ -38,6 +38,7 @@ test('собранная команда запускает набор, а чек
       scenarios.length +
       questionnaireCases.length +
       profileUpdateCases.length +
+      groupReadScenarios.length +
       codeModeHelpScenarios.length +
       2;
     expect(out.stdout).toContain(`Пройдено ${total}`);
@@ -45,7 +46,7 @@ test('собранная команда запускает набор, а чек
     expect(report).toMatchObject({ kind: 'local', schemaVersion: 1 });
     expect(report.runs).toHaveLength(total);
     expect(report.runs.filter(({ codeMode }: { codeMode?: unknown }) => codeMode)).toHaveLength(
-      codeModeHelpScenarios.length + 1,
+      groupReadScenarios.length + codeModeHelpScenarios.length + 1,
     );
     const checklist = cli(
       directory,

@@ -23,6 +23,8 @@ export interface TopicSample {
   hasSummary: boolean;
 }
 export interface Observation {
+  readonly elapsedMs?: number;
+  readonly schemaBytes?: number;
   readonly toolNames?: readonly string[];
   readonly topic?: TopicSample;
   readonly recap?: RecapObservation;
@@ -134,6 +136,11 @@ interface ModelSample {
 export interface EvaluationResult {
   readonly codeMode?: {
     readonly arm: 'code' | 'standard';
+    readonly schemaBytes?: number;
+    readonly durationMs?: number;
+    readonly reads?: number;
+    readonly scripts?: number;
+    readonly recipient?: 'source' | 'selected' | 'mention' | 'none';
     readonly attempts: number;
     readonly inputTokens: number | null;
     readonly unknownInput: number;

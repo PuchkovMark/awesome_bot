@@ -104,6 +104,20 @@ function classify(
     ...(scenario.codeMode && {
       codeMode: {
         arm: scenario.codeMode,
+        schemaBytes: observation.schemaBytes ?? 0,
+        durationMs: observation.elapsedMs ?? 0,
+        scripts: observation.toolNames?.filter((name) => name === 'run_code').length ?? 0,
+        reads:
+          observation.toolNames?.filter(
+            (n) => n.startsWith('history_') || n.startsWith('participant_'),
+          ).length ?? 0,
+        recipient: observation.answer?.mention
+          ? 'mention'
+          : observation.answer?.replyToMessageId === scenario.input.messageId
+            ? 'source'
+            : observation.answer?.replyToMessageId
+              ? 'selected'
+              : 'none',
         attempts: trace?.payload.summary?.attempts ?? 0,
         inputTokens: trace?.payload.summary?.usage.input.knownTokens ?? null,
         unknownInput: trace?.payload.summary?.usage.input.unknownAttempts ?? 0,
@@ -202,6 +216,7 @@ export async function runScenario(
 ): Promise<EvaluationResult> {
   const timeoutMs = settings.timeoutMs ?? loopTimeoutMs;
   let topic: import('./types').TopicSample | undefined;
+  let schemaBytes = 0;
   let attempts = 0,
     peak = 0;
   let firstRequest: LlmRequest | undefined;
@@ -222,6 +237,8 @@ export async function runScenario(
   const evaluate = (reason: EvaluationResult['reason']) => {
     const personaVersion = trace?.payload.context?.persona?.version;
     return classify(scenario, trace, reason, {
+      schemaBytes,
+      elapsedMs: admittedAt ? Math.round(performance.now() - admittedAt) : 0,
       toolNames: trace?.payload.tools.map((t) => t.name) ?? [],
       ...(topic && { topic }),
       ...(firstRequest ? { firstRequest } : {}),
@@ -565,7 +582,7 @@ export async function runScenario(
                 codeAuthorization ?? { context: createContextAuthority('synthetic:owner').create },
                 client,
                 semantic?.search,
-                scenario.codeMode,
+                scenario.codeMode ?? 'standard',
               ),
               modelInputLimit: modelContextTokens - preparation.config.maxOutputTokens,
             }
@@ -582,6 +599,7 @@ export async function runScenario(
         client: {
           async complete(input) {
             attempts++;
+            if (input.tools) schemaBytes += Buffer.byteLength(JSON.stringify(input.tools));
             peak = Math.max(peak, estimateRequestInput(input) + input.maxOutputTokens);
             firstRequest ??= input;
             request = input;

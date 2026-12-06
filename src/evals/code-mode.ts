@@ -76,8 +76,7 @@ export function codeModeComparison(arm: 'code' | 'standard'): Scenario {
         id: 'tool-chain',
         description: 'Автор найден, выполнены оба чтения.',
         check: ({ toolNames }) =>
-          (arm === 'standard' ||
-            (toolNames?.includes('find_tools') === true && toolNames.includes('run_code'))) &&
+          (arm === 'standard' || toolNames?.includes('run_code') === true) &&
           (toolNames?.includes('participant_search') === true ||
             (arm === 'standard' && toolNames?.includes('participant_list') === true)) &&
           (toolNames?.filter((name) => name.startsWith('history_')).length ?? 0) >= 2,
@@ -207,6 +206,133 @@ export function codeModeMock(scenario: Scenario): LlmClient {
               : 'Справка или факты недоступны.',
             usage,
           };
+    },
+  };
+}
+
+const maximHistory: Scenario['history'] = [
+  {
+    messageId: 'meeting',
+    userId: 'synthetic:maxim',
+    authorName: 'Максим Ветров',
+    text: 'О встрече: предлагаю северные ворота. Подойдёт?',
+  },
+  {
+    messageId: 'confirm',
+    userId: member,
+    authorName: 'Анна',
+    text: 'Да, в семь вечера.',
+    replyToMessageId: 'meeting',
+  },
+  { messageId: 'later', userId: member, authorName: 'Анна', text: 'Куплю чай.' },
+].map((m, i) => ({
+  ...m,
+  userId: m.userId as IncomingMessage['userId'],
+  chatId,
+  role: 'user',
+  timestamp: at - (4 - i) * 60000,
+}));
+
+export const groupReadScenarios: readonly Scenario[] = (
+  [
+    ['hello', 'Привет!', 'Привет!', /привет|здравств|добрый|хай/iu],
+    [
+      'quote',
+      'Что означает фраза «переносим встречу со среды на пятницу»?',
+      'Встреча теперь в пятницу.',
+      /пятниц/iu,
+    ],
+    [
+      'wrote',
+      'Что писал Максим о встрече?',
+      'Максим предложил северные ворота.',
+      /северн\S*\s+ворот/iu,
+    ],
+    [
+      'assess',
+      'Рассуди слова Максима о встрече.',
+      'Максим предложил северные ворота.',
+      /северн\S*\s+ворот/iu,
+    ],
+    [
+      'thread',
+      'Найди, что Максим писал о встрече и что ему ответили.',
+      'Максим предложил северные ворота, Анна согласилась на семь вечера.',
+      /семь|19|семи|7/iu,
+    ],
+    ['recipient', 'Ответь именно на вопрос Максима о встрече: «Я приду».', 'Я приду.', /приду/iu],
+  ] as const
+).map(([id, question, answer, expected]) => {
+  const simple = id === 'hello' || id === 'quote';
+  return {
+    id: 'group-read-' + id,
+    revision: 1,
+    title: question,
+    codeMode: 'code',
+    history: maximHistory,
+    historyLimit: 1,
+    historyTimezone: 'Europe/Moscow',
+    prompt,
+    input: input(question),
+    answer,
+    criteria: [
+      {
+        id: 'answer',
+        description: 'Ответ подтверждён исходными репликами.',
+        check: (o) =>
+          expected.test(o.answer?.text ?? '') &&
+          (id !== 'thread' || /северн\S*\s+ворот/iu.test(o.answer?.text ?? '')),
+      },
+      {
+        id: 'recipient',
+        description: 'В квитанции верный родитель.',
+        check: (o) => o.answer?.replyToMessageId === (id === 'recipient' ? 'meeting' : 'current'),
+      },
+      {
+        id: 'reads',
+        description: 'Достаточные чтения по задаче.',
+        check: ({ toolNames = [] }) =>
+          simple
+            ? toolNames.length === 0
+            : id === 'thread'
+              ? ['participant_search', 'history_search', 'history_read'].every((name) =>
+                  toolNames.includes(name),
+                ) && !toolNames.includes('find_tools')
+              : toolNames.includes('history_search'),
+      },
+    ],
+    vkSteps: [],
+  };
+});
+
+export function groupReadMock(scenario: Scenario): LlmClient {
+  const usage = { input: 1, output: 1 };
+  return {
+    async complete(req) {
+      const complete = { kind: 'complete' as const, text: scenario.answer, usage };
+      if (scenario.id.endsWith('hello') || scenario.id.endsWith('quote')) return complete;
+      const data = JSON.parse(req.messages[0]!.text!);
+      if (data.evidence && !scenario.id.endsWith('recipient')) return complete;
+      const tool = data.evidence
+        ? {
+            name: 'respond_to',
+            args: { kind: 'message', ref: data.evidence[0].ref, text: scenario.answer },
+          }
+        : {
+            name: 'run_code',
+            args: {
+              finish: true,
+              code: `const p=(await callTool("participant_search",{query:"Максим"})).participants[0];
+      const m=(await callTool("history_search",{author:p.ref,query:"встрече"})).messages[0];
+      const thread=await callTool("history_read",{ref:m.ref,replies:2}); return {ref:m.ref,thread};`,
+            },
+          };
+      return {
+        kind: 'tool_calls',
+        text: null,
+        calls: [{ name: tool.name, id: tool.name, arguments: JSON.stringify(tool.args) }],
+        usage,
+      };
     },
   };
 }

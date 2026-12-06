@@ -13,7 +13,13 @@ import { resolve } from 'node:path';
 import { localHistoryEncoder } from '../embeddings/e5';
 import { semanticScenarios, historySearchScenarios, recapScenarios, scenarios } from './scenarios';
 import type { EvaluationResult } from './types';
-import { codeModeComparison, codeModeHelpScenarios, codeModeMock } from './code-mode';
+import {
+  codeModeComparison,
+  codeModeHelpScenarios,
+  codeModeMock,
+  groupReadScenarios,
+  groupReadMock,
+} from './code-mode';
 
 async function main(args: readonly string[]): Promise<number> {
   if (args.length === 1 && args[0] === '--checklist') {
@@ -72,7 +78,11 @@ async function main(args: readonly string[]): Promise<number> {
           for (const arm of ['standard', 'code'] as const)
             results.push(await runScenario(codeModeComparison(arm), client, settings));
         }
-        for (const scenario of [...codeModeHelpScenarios, ...recapScenarios.slice(0, 1)])
+        for (const scenario of [
+          ...groupReadScenarios,
+          ...codeModeHelpScenarios,
+          ...recapScenarios.slice(0, 1),
+        ])
           results.push(await runScenario(scenario, client, settings));
       } else if (groupReplyRun) {
         const groupReplyClient = createLlmClient({
@@ -120,6 +130,8 @@ async function main(args: readonly string[]): Promise<number> {
     for (const scenario of scenarios) results.push(await runScenario(scenario));
     for (const scenario of [codeModeComparison('code'), ...codeModeHelpScenarios])
       results.push(await runScenario(scenario, codeModeMock(scenario)));
+    for (const scenario of groupReadScenarios)
+      results.push(await runScenario(scenario, groupReadMock(scenario)));
     for (const sample of questionnaireCases)
       results.push(assessQuestionnaire(sample, sample.mockOutput));
     results.push(...runProfileUpdateMocks(), await runLocalChatSummary());

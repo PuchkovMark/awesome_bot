@@ -123,6 +123,11 @@ export async function writeLocalReport(
               codeMode: {
                 arm: codeMode.arm,
                 attempts: codeMode.attempts,
+                schemaBytes: codeMode.schemaBytes,
+                durationMs: codeMode.durationMs,
+                reads: codeMode.reads,
+                scripts: codeMode.scripts,
+                recipient: codeMode.recipient,
                 inputTokens: codeMode.inputTokens,
                 unknownInput: codeMode.unknownInput,
                 delivered: codeMode.delivered,
