@@ -16,7 +16,7 @@ export function contextConfig(
 ): ContextConfig {
   const defaults = {
     inputBudgetTokens: 8000,
-    maxOutputTokens: 2048,
+    maxOutputTokens: 4096,
     environmentReserveTokens: 1024,
     historyPageSize: 32,
     maxHistoryMessages: 128,

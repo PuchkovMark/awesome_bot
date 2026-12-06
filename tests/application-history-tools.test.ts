@@ -112,7 +112,7 @@ test('после поиска четырём участникам хватает
         .map(({ text }) => text);
       const requests = app.complete.mock.calls.map(([request]) => request);
       const [initial, continued] = requests;
-      expect(initial?.maxOutputTokens).toBe(2048);
+      expect(initial?.maxOutputTokens).toBe(4096);
       expect(initial?.tools?.map(({ name }) => name)).toContain('history_search');
       expect(JSON.stringify(initial?.messages)).not.toContain('Маяк');
       const charges = [searchUsage];
@@ -170,7 +170,8 @@ test('после поиска четырём участникам хватает
 }, 10_000);
 
 test('поиск, чтение периода и поиск по показанной метке работают через штатный маршрут', async () => {
-  const app = await fixture();
+  const modelContextTokens = 32768;
+  const app = await fixture({ modelContextTokens });
   try {
     const { last } = await seed(app);
     const range = {
@@ -213,7 +214,9 @@ test('поиск, чтение периода и поиск по показан�
         expect(JSON.parse(req.messages.filter((m) => m.role === 'tool').at(-1)!.text).found).toBe(
           2,
         );
-        expect(estimateRequestInput(req) + req.maxOutputTokens).toBeLessThanOrEqual(16000);
+        expect(estimateRequestInput(req) + req.maxOutputTokens).toBeLessThanOrEqual(
+          modelContextTokens,
+        );
         return answer;
       });
     const id = app.submit(mention);
