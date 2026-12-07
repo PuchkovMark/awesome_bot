@@ -116,3 +116,45 @@ live(
   },
   30_000,
 );
+
+live(
+  'точечная правка длинного TXT сохраняет все остальные абзацы',
+  async () => {
+    const paragraphs = Array.from(
+      { length: 2000 },
+      (_, i) =>
+        `Абзац ${i + 1}. ${'Русский текст для проверки полноты страницы. '.repeat(12).trim()}`,
+    );
+    paragraphs[1000] = 'Уточнить текст дкумента в середине.';
+    const worker = createDocumentConverter();
+    const inspected = await worker(
+      { name: 'текст.txt', bytes: Buffer.from(paragraphs.join('\n')) },
+      { inspect: true },
+      admission,
+    );
+    if (inspected.kind !== 'inspected') throw new Error(inspected.kind);
+    const response = await worker(
+      inspected.file,
+      {
+        formats: ['docx', 'pdf'],
+        edits: [{ block: 1001, before: 'дкумента', after: 'документа' }],
+      },
+      admission,
+    );
+    if (response.kind !== 'converted') throw new Error(response.kind);
+    expect(response.errors).toEqual({});
+    const [docx, pdf] = response.files;
+    const actual = await worker(docx!, { inspect: true }, admission);
+    if (actual.kind !== 'inspected') throw new Error(actual.kind);
+    paragraphs[1000] = 'Уточнить текст документа в середине.';
+    expect(actual.blocks.map(({ text }) => text)).toEqual(paragraphs);
+    const text = execFileSync('pdftotext', ['-', '-'], {
+      input: pdf!.bytes,
+      encoding: 'utf8',
+      maxBuffer: 4_000_000,
+    });
+    expect(text.replace(/\s+/gu, ' ')).toContain(paragraphs[1000]);
+    expect(text).toMatch(/Абзац 1\.[\s\S]+Абзац 2000\./u);
+  },
+  45_000,
+);

@@ -18,7 +18,7 @@ from com.sun.star.task import XInteractionHandler
 MAX_FILE = 8 * 1024 * 1024
 MAX_PACKAGE = 64 * 1024 * 1024
 WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-W = "{" + WORD_NS + "}"
+WORD_NAMESPACES = {WORD_NS, "http://purl.oclc.org/ooxml/wordprocessingml/main"}
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 STORIES = re.compile(r"word/(document|header[0-9]+|footer[0-9]+|footnotes|endnotes)\.xml")
 OLE = bytes.fromhex("d0cf11e0a1b11ae1")
@@ -35,6 +35,7 @@ def send(result, files=()):
         with path.open("rb") as stream:
             while data := stream.read(65536):
                 sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
 
 
 def validate_package(path):
@@ -57,6 +58,29 @@ def validate_package(path):
                     count += len(data)
                     if count > MAX_PACKAGE:
                         raise Problem("package_limit")
+        settings = "word/settings.xml"
+        if settings in names:
+            root = parse_xml(archive.read(settings))
+            uri = etree.QName(root).namespace
+            if uri not in WORD_NAMESPACES:
+                raise Problem("invalid")
+            namespace = "{" + uri + "}"
+            protection = root.find(namespace + "documentProtection")
+            if protection is not None and protection.get(namespace + "enforcement") in ("1", "true", "on"):
+                raise Problem("protected")
+        root = parse_xml(archive.read("word/document.xml"))
+        if etree.QName(root).localname != "document" or etree.QName(root).namespace not in WORD_NAMESPACES:
+            raise Problem("invalid")
+
+
+def parse_xml(value):
+    root = etree.fromstring(
+        value,
+        parser=etree.XMLParser(resolve_entities=False, no_network=True, collect_ids=False),
+    )
+    if root.getroottree().docinfo.doctype:
+        raise Problem("invalid")
+    return root
 
 
 def text_to_word(source, output):
@@ -123,7 +147,7 @@ def properties(**values):
 
 
 def writer_convert(source, output, profile, pdf=False):
-    address = "pipe,name=awesome_bot_writer;urp;StarOffice.ComponentContext"
+    address = "pipe,name=awesome_bot_writer_" + profile.name + ";urp;StarOffice.ComponentContext"
     process = subprocess.Popen(
         [
             "soffice", "-env:UserInstallation=" + profile.as_uri(),
@@ -150,14 +174,19 @@ def writer_convert(source, output, profile, pdf=False):
             raise Problem("unavailable")
         desktop = context.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", context)
         handler = RejectInteractions()
-        document = desktop.loadComponentFromURL(
-            source.as_uri(), "_blank", 0,
-            properties(
-                Hidden=True, ReadOnly=True, Silent=True, InteractionHandler=handler,
-                MacroExecutionMode=uno.getConstantByName("com.sun.star.document.MacroExecMode.NEVER_EXECUTE"),
-                UpdateDocMode=uno.getConstantByName("com.sun.star.document.UpdateDocMode.NO_UPDATE"),
-            ),
-        )
+        try:
+            document = desktop.loadComponentFromURL(
+                source.as_uri(), "_blank", 0,
+                properties(
+                    Hidden=True, ReadOnly=True, Silent=True, InteractionHandler=handler,
+                    MacroExecutionMode=uno.getConstantByName("com.sun.star.document.MacroExecMode.NEVER_EXECUTE"),
+                    UpdateDocMode=uno.getConstantByName("com.sun.star.document.UpdateDocMode.NO_UPDATE"),
+                ),
+            )
+        except Exception:
+            if handler.locked:
+                raise Problem("protected")
+            raise
         if document is None:
             raise Problem("protected" if handler.locked else "invalid")
         try:
@@ -178,16 +207,16 @@ def writer_convert(source, output, profile, pdf=False):
                 process.wait()
 
 
-def paragraph_nodes(paragraph):
-    for node in paragraph.iter(W + "t", W + "tab", W + "br", W + "cr"):
-        if next(node.iterancestors(W + "p"), None) is paragraph:
+def paragraph_nodes(paragraph, namespace):
+    for node in paragraph.iter(namespace + "t", namespace + "tab", namespace + "br", namespace + "cr"):
+        if next(node.iterancestors(namespace + "p"), None) is paragraph:
             yield node
 
 
 def node_text(node):
-    if node.tag == W + "t":
+    if etree.QName(node).localname == "t":
         return node.text or ""
-    return "\t" if node.tag == W + "tab" else "\n"
+    return "\t" if etree.QName(node).localname == "tab" else "\n"
 
 
 def document_blocks(archive):
@@ -196,29 +225,28 @@ def document_blocks(archive):
     names.insert(0, "word/document.xml")
     number = 0
     for name in names:
-        root = etree.fromstring(
-            archive.read(name),
-            parser=etree.XMLParser(resolve_entities=False, no_network=True, collect_ids=False),
-        )
-        if root.getroottree().docinfo.doctype:
+        root = parse_xml(archive.read(name))
+        uri = etree.QName(root).namespace
+        if uri not in WORD_NAMESPACES:
             raise Problem("invalid")
+        namespace = "{" + uri + "}"
         heading = ""
-        for paragraph in root.iter(W + "p"):
-            nodes = list(paragraph_nodes(paragraph))
+        for paragraph in root.iter(namespace + "p"):
+            nodes = list(paragraph_nodes(paragraph, namespace))
             text = "".join(map(node_text, nodes))
             if not text.strip():
                 continue
             number += 1
-            style = paragraph.find("./" + W + "pPr/" + W + "pStyle")
-            if style is not None and re.search(r"heading|заголовок", style.get(W + "val", ""), re.I):
+            style = paragraph.find("./" + namespace + "pPr/" + namespace + "pStyle")
+            if style is not None and re.search(r"heading|заголовок", style.get(namespace + "val", ""), re.I):
                 heading = text[:160]
-            row = next(paragraph.iterancestors(W + "tr"), None)
+            row = next(paragraph.iterancestors(namespace + "tr"), None)
             location = heading or name
             if row is not None:
-                cells = row.findall(W + "tc")
-                cell = next(paragraph.iterancestors(W + "tc"), None)
+                cells = row.findall(namespace + "tc")
+                cell = next(paragraph.iterancestors(namespace + "tc"), None)
                 if cell in cells:
-                    labels = ["".join(item.text or "" for item in c.iter(W + "t"))[:100] for c in cells[:12]]
+                    labels = ["".join(item.text or "" for item in c.iter(namespace + "t"))[:100] for c in cells[:12]]
                     location += f". Строка таблицы: {' | '.join(labels)}. Ячейка {cells.index(cell) + 1}"
             yield number, location, text, nodes, name, root
 
@@ -250,7 +278,7 @@ def apply_edits(source, output, edits):
                     value = node_text(node)
                     following = offset + len(value)
                     if offset < end and following > start:
-                        if node.tag != W + "t":
+                        if etree.QName(node).localname != "t":
                             raise Problem("ambiguous")
                         left = max(start - offset, 0)
                         right = min(end - offset, len(value))
@@ -294,10 +322,11 @@ def run(directory):
     extension = header["extension"]
     if extension not in ("doc", "docx", "txt"):
         raise Problem("unsupported")
-    data = stream.read(MAX_FILE + 1)
+    input_limit = MAX_PACKAGE if "edits" in header and extension == "docx" else MAX_FILE
+    data = stream.read(input_limit + 1)
     if not data:
         raise Problem("invalid")
-    if len(data) > MAX_FILE:
+    if len(data) > input_limit:
         raise Problem("file_limit")
     source = directory / ("source." + extension)
     source.write_bytes(data)
@@ -316,8 +345,8 @@ def run(directory):
             writer_convert(source, working, directory / "import-profile")
         validate_package(working)
     if header.get("inspect"):
-        if working.stat().st_size > MAX_FILE:
-            raise Problem("file_limit")
+        if working.stat().st_size > MAX_PACKAGE:
+            raise Problem("package_limit")
         with zipfile.ZipFile(working) as archive:
             blocks = [
                 {"id": number, "location": location, "text": text}
@@ -330,6 +359,7 @@ def run(directory):
         working = edited
         validate_package(working)
     ready, formats, errors = [], [], {}
+    pair = header["formats"] == ["docx", "pdf"]
     for fmt in header["formats"]:
         try:
             if fmt == "docx":
@@ -340,8 +370,11 @@ def run(directory):
             else:
                 raise Problem("unsupported")
             valid_file(path, fmt)
-            formats.append(fmt)
-            ready.append(path)
+            if pair and fmt == "docx":
+                send({"kind": "prepared_word"}, [path])
+            else:
+                formats.append(fmt)
+                ready.append(path)
         except Problem as error:
             errors[fmt] = str(error)
         except Exception:

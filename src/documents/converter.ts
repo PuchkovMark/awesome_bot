@@ -10,7 +10,8 @@ import {
 export const conversionImage = 'awesome-bot-document-converter:125';
 export const conversionTimeoutMs = 60_000;
 const inputHeaderLimit = 8 * 1024 * 1024;
-const outputLimit = 64 * 1024 * 1024;
+const internalFileLimit = 64 * 1024 * 1024;
+const outputLimit = 96 * 1024 * 1024;
 const execute = promisify(execFile);
 
 export type ExchangeFormat = 'docx' | 'pdf';
@@ -105,7 +106,7 @@ function unpack(result: Buffer): ConversionResult {
     if (
       !Number.isSafeInteger(length) ||
       length < 1 ||
-      length > maxDocumentBytes ||
+      length > (header.kind === 'inspected' ? internalFileLimit : maxDocumentBytes) ||
       offset + length > result.length
     )
       return { kind: 'invalid' };
@@ -142,6 +143,29 @@ function unpack(result: Buffer): ConversionResult {
   return { kind: 'invalid' };
 }
 
+function unpackConversion(result: Buffer, interruption?: ConversionProblem): ConversionResult {
+  const end = result.indexOf(10);
+  const header = end < 0 ? null : JSON.parse(result.subarray(0, end).toString('utf8'));
+  if (header?.kind !== 'prepared_word')
+    return interruption ? { kind: interruption } : unpack(result);
+  const length: unknown = header.lengths?.[0];
+  if (
+    typeof length !== 'number' ||
+    !Number.isSafeInteger(length) ||
+    length <= 0 ||
+    length > maxDocumentBytes ||
+    end + 1 + length > result.length
+  )
+    return { kind: interruption ?? 'invalid' };
+  const word = { name: names.docx, bytes: result.subarray(end + 1, end + 1 + length) };
+  if (!interruption && end + 1 + length < result.length) {
+    const rest = unpack(result.subarray(end + 1 + length));
+    if (rest.kind === 'converted' && rest.files.every(({ name }) => name === names.pdf))
+      return { ...rest, files: [word, ...rest.files] };
+  }
+  return { kind: 'converted', files: [word], errors: { pdf: interruption ?? 'unavailable' } };
+}
+
 async function removeContainer(container: string) {
   try {
     await execute('docker', ['rm', '-f', container], { timeout: 5000 });
@@ -154,9 +178,11 @@ async function exchange(
   container: string,
   header: string,
   bytes: Uint8Array,
-  signal: AbortSignal,
+  cancellation: AbortSignal,
+  timeout: AbortSignal,
 ): Promise<ConversionResult> {
   return new Promise((resolve) => {
+    const signal = AbortSignal.any([cancellation, timeout]);
     const child = spawn('docker', ['start', '-ai', container], {
       stdio: ['pipe', 'pipe', 'ignore'],
     });
@@ -181,14 +207,19 @@ async function exchange(
     });
     child.once('close', (code) => {
       signal.removeEventListener('abort', stop);
-      if (signal.aborted) return resolve({ kind: 'cancelled' });
-      if (limited || code === 137) return resolve({ kind: 'package_limit' });
-      if (code === 124) return resolve({ kind: 'timeout' });
-      if (code !== 0) return resolve({ kind: 'unavailable' });
+      if (cancellation.aborted) return resolve({ kind: 'cancelled' });
+      const interruption =
+        timeout.aborted || code === 124
+          ? 'timeout'
+          : limited || code === 137
+            ? 'package_limit'
+            : code !== 0
+              ? 'unavailable'
+              : undefined;
       try {
-        resolve(unpack(Buffer.concat(chunks, size)));
+        resolve(unpackConversion(Buffer.concat(chunks), interruption));
       } catch {
-        resolve({ kind: 'invalid' });
+        resolve({ kind: interruption ?? 'invalid' });
       }
     });
     if (signal.aborted) stop();
@@ -218,7 +249,9 @@ export function createDocumentConverter(installation: string = randomUUID()): Do
   return async (file, request, controls) => {
     const extension = sourceDocumentFormat(file.name);
     if (!extension) return { kind: 'unsupported' };
-    if (file.bytes.length > maxDocumentBytes) return { kind: 'file_limit' };
+    const editedCopy = 'edits' in request && request.edits !== undefined && extension === 'docx';
+    if (file.bytes.length > (editedCopy ? internalFileLimit : maxDocumentBytes))
+      return { kind: 'file_limit' };
     if (!file.bytes.length) return { kind: 'invalid' };
     const header = JSON.stringify({ ...request, extension }) + '\n';
     if (Buffer.byteLength(header) > inputHeaderLimit) return { kind: 'package_limit' };
@@ -231,11 +264,11 @@ export function createDocumentConverter(installation: string = randomUUID()): Do
       const timeMs = Math.min(conversionTimeoutMs, Math.floor(controls.timeMs));
       if (timeMs < 1) return { kind: 'timeout' };
       const timeout = AbortSignal.timeout(timeMs);
-      const signal = AbortSignal.any([controls.signal, timeout]);
       await execute(
         'docker',
         [
           'create',
+          '--rm',
           '--pull=never',
           '-i',
           '--name',
@@ -268,8 +301,7 @@ export function createDocumentConverter(installation: string = randomUUID()): Do
       if (timeout.aborted) return { kind: 'timeout' };
       const allowed = controls.start();
       if (allowed !== true) return { kind: allowed === false ? 'cancelled' : allowed };
-      const result = await exchange(container, header, file.bytes, signal);
-      return timeout.aborted && !controls.signal.aborted ? { kind: 'timeout' } : result;
+      return await exchange(container, header, file.bytes, controls.signal, timeout);
     } catch {
       return { kind: controls.signal.aborted ? 'cancelled' : 'unavailable' };
     } finally {

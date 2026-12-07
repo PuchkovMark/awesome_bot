@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import type { LlmResult } from '../src/llm/types';
 import type { DocumentConverter } from '../src/documents/converter';
+import { maxDocumentBytes } from '../src/contracts/message-document';
 import { answer, fixture, group, mention, peer } from './helpers/application-response-fixture';
 
 export function testDocument(id: number, ext = 'txt') {
@@ -26,8 +27,11 @@ test('явный экспорт проходит через локальный �
     expect(controls.start()).toBe(true);
     return {
       kind: 'converted',
-      files: [{ name: 'document.docx', bytes: Buffer.from('синтетический Word') }],
-      errors: { pdf: 'file_limit' },
+      files: [
+        { name: 'document.docx', bytes: Buffer.alloc(maxDocumentBytes) },
+        { name: 'document.pdf', bytes: Buffer.alloc(maxDocumentBytes + 1) },
+      ],
+      errors: {},
     };
   });
   const upload = vi.fn(async () => 'doc-' + group + '_91');

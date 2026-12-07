@@ -43,7 +43,7 @@ const pdf = /(?<![\p{L}\d])(?:pdf|пдф)(?![\p{L}\d])/iu;
 const justPdf = /(?:только|один)\s+(?:pdf|пдф)(?!\p{L})/iu;
 const justWord = /(?:только|один)\s+(?:docx|word|ворд)(?!\p{L})/iu;
 const unknownFormat =
-  /(?<![\p{L}\d])(?:в\s+(?:excel|xlsx?|png|jpe?g|rtf|odt|pptx|txt)|формат[еа]?\s+(?:excel|xlsx?|doc|png|jpe?g|rtf|odt|pptx|txt))(?![\p{L}\d])/iu;
+  /(?<![\p{L}\d])(?:в\s+(?:excel|xlsx?|doc|png|jpe?g|rtf|odt|pptx|txt)|формат[еа]?\s+(?:excel|xlsx?|doc|png|jpe?g|rtf|odt|pptx|txt))(?![\p{L}\d])/iu;
 const explicit = /(?<!\p{L})(?:преобразуй|конвертируй|сконвертируй|экспортируй)(?!\p{L})/iu;
 const sourceFormat =
   /(?<!\p{L})из\s+(?:(?:этого\s+)?(?:файла|документа)\s+)?(?:word|docx|ворда|pdf|пдф|txt)(?!\p{L})/giu;
@@ -51,7 +51,7 @@ const sourceFormat =
 function conversionIntent(text: string) {
   const edit = requestsDocumentEdit(text);
   if (!convert.test(text) && !edit) return;
-  if (unknownFormat.test(text)) return { kind: 'unsupported' } as const;
+  if (unknownFormat.test(text)) return { kind: 'unsupported', edit } as const;
   const target = /\sв\s+(?:формат\s+)?(?=(?:pdf|пдф|word|ворд|docx)(?!\p{L}))/iu.exec(text);
   const names = (target ? text.slice(target.index + target[0].length) : text).replace(
     sourceFormat,
@@ -257,20 +257,31 @@ export function documentConversions(options: {
       return { outcome: 'interrupted' };
     }
     const localQuota = quota;
-    let localTimeMs = conversionTimeoutMs;
     async function runWorker(file: DocumentFile, request: ConversionRequest) {
       let started: number | undefined;
-      const result = await options.converter(file, request, {
-        signal: work.signal,
-        timeMs: localTimeMs,
-        start() {
-          const allowed = current() && localQuota.start();
-          if (allowed === true) started = performance.now();
-          return allowed;
-        },
-      });
-      if (started !== undefined) localTimeMs -= performance.now() - started;
-      return result;
+      let timedOut = false;
+      const remaining = progress.remainingLocalTime(conversionTimeoutMs);
+      if (remaining <= 0) return { kind: 'timeout' } as const;
+      try {
+        const result = await options.converter(file, request, {
+          signal: work.signal,
+          timeMs: remaining,
+          start() {
+            const allowed = current() && localQuota.start();
+            if (allowed !== true) return allowed;
+            if (!progress.startLocalTime(conversionTimeoutMs)) {
+              timedOut = true;
+              return false;
+            }
+            started = performance.now();
+            return true;
+          },
+        });
+        return timedOut && current() ? ({ kind: 'timeout' } as const) : result;
+      } finally {
+        if (started !== undefined && current())
+          progress.finishLocalTime(Math.max(0, Math.ceil(performance.now() - started)));
+      }
     }
 
     type ModelProblem =
@@ -386,10 +397,7 @@ export function documentConversions(options: {
 
     let result;
     try {
-      result = await runWorker(
-        selected.file,
-        intent.kind === 'convert' && intent.edit ? { inspect: true } : { formats },
-      );
+      result = await runWorker(selected.file, intent.edit ? { inspect: true } : { formats });
       if (result.kind === 'inspected') result = await edit(result);
     } finally {
       try {

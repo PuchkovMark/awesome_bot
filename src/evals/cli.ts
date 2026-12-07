@@ -13,6 +13,8 @@ import { resolve } from 'node:path';
 import { localHistoryEncoder } from '../embeddings/e5';
 import { semanticScenarios, historySearchScenarios, recapScenarios, scenarios } from './scenarios';
 import type { EvaluationResult } from './types';
+import { documentModelScenarios } from './documents';
+import { createDocumentConverter } from '../documents/converter';
 import {
   codeModeComparison,
   codeModeHelpScenarios,
@@ -32,14 +34,21 @@ async function main(args: readonly string[]): Promise<number> {
   const recapRun = args[0] === '--recap-model';
   const topicRun = args[0] === '--topic-model';
   const codeModeRun = args[0] === '--code-mode-model';
+  const documentRun = args[0] === '--document-model';
   const modelRun =
-    topicRun || profileModel || historyModel || groupReplyRun || recapRun || codeModeRun;
+    topicRun ||
+    profileModel ||
+    historyModel ||
+    groupReplyRun ||
+    recapRun ||
+    codeModeRun ||
+    documentRun;
   const single = profileModel && args[1] === '--case';
   const caseId = single ? args[2] : undefined;
   const [flag, output, ...extra] = modelRun ? args.slice(single ? 3 : 1) : args;
   if (extra.length || flag !== '--out' || !output?.trim() || output.startsWith('--')) {
     process.stderr.write(
-      'Укажите --out <новый файл JSON>, --profile-model [--case <сценарий>] --out <новый файл JSON>, --history-model --out <новый файл JSON>, --recap-model --out <новый файл JSON>, --group-reply-gate-model --out <новый файл JSON>, --topic-model --out <новый файл JSON>, --code-mode-model --out <новый файл JSON> или --checklist.\n',
+      'Укажите --out <новый файл JSON>, --profile-model [--case <сценарий>] --out <новый файл JSON>, --history-model --out <новый файл JSON>, --recap-model --out <новый файл JSON>, --group-reply-gate-model --out <новый файл JSON>, --topic-model --out <новый файл JSON>, --code-mode-model --out <новый файл JSON>, --document-model --out <новый файл JSON> или --checklist.\n',
     );
     return 1;
   }
@@ -70,7 +79,17 @@ async function main(args: readonly string[]): Promise<number> {
         { mainConversation: !profileModel },
       );
       if (profileModel) results = await runProfileUpdateModel(client, model, caseId);
-      else if (codeModeRun) {
+      else if (documentRun) {
+        const documentConverter = createDocumentConverter();
+        for (const scenario of documentModelScenarios)
+          results.push(
+            await runScenario(scenario, client, {
+              modelName: model,
+              timeoutMs: 90_000,
+              documentConverter,
+            }),
+          );
+      } else if (codeModeRun) {
         const window = Number(process.env.MODEL_CONTEXT_TOKENS ?? 16_384);
         if (!Number.isSafeInteger(window) || window < 4096) throw Error('model_eval_window');
         const settings = { modelName: model, timeoutMs: 60_000, modelContextTokens: window };

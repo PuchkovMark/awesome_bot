@@ -8,8 +8,8 @@ test('миграция 079 добавляет связи, которые тре�
   const db = new Database(':memory:');
   try {
     db.pragma('foreign_keys=ON');
-    migrate(db, migrations.slice(0, -1));
-    migrate(db);
+    migrate(db, migrations.slice(0, 78));
+    migrate(db, migrations.slice(0, 79));
     const tables = db
       .prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE 'web_%'")
       .pluck()

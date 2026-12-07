@@ -14,6 +14,7 @@ import { formatVkChecklist } from '../src/evals/checklist';
 import { starterPersonas } from '../src/core/personas/catalog';
 import { personaScenarios } from '../src/evals/personas';
 import { groupReplyScenarios } from '../src/evals/group-reply-gate';
+import { documentModelScenarios } from '../src/evals/documents';
 
 test('сценарии имеют уникальные ключи сравнения и шаги проверки в VK', () => {
   expect(scenarios.map((scenario) => scenario.id)).toEqual([
@@ -61,6 +62,7 @@ test('сценарии имеют уникальные ключи сравнен
     'recap-proposal',
     'recap-quote',
     ...topicScenarios.map((s) => s.id),
+    ...documentModelScenarios.map((s) => s.id),
     'persona-alex',
     'persona-max',
     'persona-socrates',

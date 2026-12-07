@@ -24,6 +24,13 @@ interface ResultFileRow {
   bytes: Buffer;
 }
 
+interface LocalClock {
+  readonly spent: number;
+  readonly started: number | null;
+}
+
+const localClockKey = 'local-processing-clock';
+
 export function documentRequestStore(storage: object, scope: ConnectionScope, jobId: number) {
   const life = lifecycleBackend(storage);
   const tx = <T>(read: (db: Database) => T) => life.transaction(scope, read);
@@ -39,6 +46,22 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
       requireInput(select(db));
       db.prepare(sql).run(...params, jobId);
     });
+  function readClock(db: Database): LocalClock {
+    const value = db
+      .prepare('SELECT note FROM document_request_notes WHERE job_id=? AND fingerprint=?')
+      .pluck()
+      .get(jobId, localClockKey) as string | undefined;
+    return value ? (JSON.parse(value) as LocalClock) : { spent: 0, started: null };
+  }
+  function elapsed(clock: LocalClock, now: number) {
+    return clock.spent + (clock.started === null ? 0 : Math.max(0, now - clock.started));
+  }
+  function saveClock(db: Database, clock: LocalClock) {
+    db.prepare(
+      `INSERT INTO document_request_notes(job_id,fingerprint,note) VALUES(?,?,?)
+       ON CONFLICT(job_id,fingerprint) DO UPDATE SET note=excluded.note`,
+    ).run(jobId, localClockKey, JSON.stringify(clock));
+  }
   return {
     read: () => tx(select),
     begin(sourceId: number, fingerprint: string) {
@@ -95,6 +118,26 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
     usage(summary: AgentLoopSummary) {
       run('UPDATE document_requests SET attempts_json=? WHERE job_id=?', JSON.stringify(summary));
     },
+    remainingLocalTime(limitMs: number, now = Date.now()) {
+      return tx((db) => (select(db) ? Math.max(0, limitMs - elapsed(readClock(db), now)) : 0));
+    },
+    startLocalTime(limitMs: number, now = Date.now()) {
+      return tx((db) => {
+        if (!select(db)) return false;
+        const spent = elapsed(readClock(db), now);
+        if (spent >= limitMs) return false;
+        saveClock(db, { spent, started: now });
+        return true;
+      });
+    },
+    finishLocalTime(durationMs: number) {
+      tx((db) => {
+        if (!select(db)) return;
+        const clock = readClock(db);
+        if (clock.started !== null)
+          saveClock(db, { spent: clock.spent + durationMs, started: null });
+      });
+    },
     result(text: string, files: readonly DocumentOutput[]) {
       requireInput(files.length >= 1 && files.length <= 2);
       const photo = files.find((file) => file.replyPhoto)?.replyPhoto;
@@ -123,9 +166,12 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
           .all(jobId) as ResultFileRow[],
       }));
       requireInput(row && row.result_text !== null && files.length > 0);
+      const replyPhoto = row.result_photo
+        ? (JSON.parse(row.result_photo) as NonNullable<DocumentPublication['replyPhoto']>)
+        : undefined;
       return {
         files: files.map(({ ordinal, filename, bytes }) => ({
-          file: { name: filename, bytes },
+          file: { name: filename, bytes, ...(ordinal === 0 && replyPhoto && { replyPhoto }) },
           uploaded: () =>
             tx((db) => {
               if (!select(db)) return null;
@@ -147,9 +193,7 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
             );
           },
         })),
-        ...(row.result_photo && {
-          replyPhoto: JSON.parse(row.result_photo) as DocumentPublication['replyPhoto'] & object,
-        }),
+        ...(replyPhoto && { replyPhoto }),
         uploadedPhoto: () => tx(select)?.photo_attachment ?? null,
         rememberPhoto(reference) {
           requireInput(/^photo-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(reference));

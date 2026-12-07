@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, vi } from 'vitest';
 import { maxDocumentBytes } from '../src/contracts/message-document';
@@ -83,8 +84,8 @@ live(
     expect(result.errors).toEqual({});
     const [docx, pdf] = result.files;
     const fromPdf = pdfText(pdf!.bytes).replace(/\s/gu, '');
-    expect(fromPdf.length).toBe(text.replace(/\s/gu, '').length);
-    expect(fromPdf.endsWith('Проверкаконца')).toBe(true);
+    const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+    expect(hash(fromPdf)).toBe(hash(text.replace(/\s/gu, '')));
     const decoded = await convert(docx!, { inspect: true }, limits());
     if (decoded.kind !== 'inspected') throw new Error(decoded.kind);
     expect(decoded.blocks.map(({ text }) => text)).toEqual(
@@ -92,6 +93,62 @@ live(
     );
   },
   100_000,
+);
+
+live(
+  'пакет с распакованным объёмом свыше 64 МиБ отклоняется',
+  async () => {
+    const bytes = execFileSync('python3', [
+      '-c',
+      [
+        'import io, sys, zipfile',
+        'out = io.BytesIO()',
+        'with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:',
+        '    z.writestr("[Content_Types].xml", "<Types/>")',
+        '    z.writestr("word/document.xml", "<document/>")',
+        '    with z.open("word/media/sample", "w") as part:',
+        '        chunk = bytes(1024 * 1024)',
+        '        for _ in range(64): part.write(chunk)',
+        'sys.stdout.buffer.write(out.getvalue())',
+      ].join('\n'),
+    ]);
+    expect(bytes.length).toBeLessThan(maxDocumentBytes);
+    expect(
+      await createDocumentConverter()(
+        { name: 'большой пакет.docx', bytes },
+        { formats: ['pdf'] },
+        limits(),
+      ),
+    ).toEqual({ kind: 'package_limit' });
+  },
+  20_000,
+);
+
+live(
+  'защищённый режим правки Word требует доступную копию',
+  async () => {
+    const source = await readFile(
+      new URL('./fixtures/documents/editor-layout.docx', import.meta.url),
+    );
+    const bytes = execFileSync(
+      'python3',
+      [
+        '-c',
+        [
+          'import io,sys,zipfile',
+          'archive=io.BytesIO(sys.stdin.buffer.read())',
+          'with zipfile.ZipFile(archive,"a") as z:',
+          '    z.writestr("word/settings.xml", \'<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:documentProtection w:edit="readOnly" w:enforcement="1"/></w:settings>\')',
+          'sys.stdout.buffer.write(archive.getvalue())',
+        ].join('\n'),
+      ],
+      { input: source },
+    );
+    expect(
+      await createDocumentConverter()({ name: 'locked.docx', bytes }, { inspect: true }, limits()),
+    ).toEqual({ kind: 'protected' });
+  },
+  20_000,
 );
 
 live(

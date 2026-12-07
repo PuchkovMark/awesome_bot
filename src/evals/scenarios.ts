@@ -1,4 +1,5 @@
 import { topicScenarios } from './conversation-topics';
+import { documentModelScenarios } from './documents';
 import type { PassportSection } from '../contracts/chat-passport';
 import type { IncomingMessage } from '../contracts/index';
 import type { MessageInput } from '../storage/index';
@@ -1268,6 +1269,7 @@ export const scenarios: readonly Scenario[] = [
   ...semanticScenarios,
   ...recapScenarios,
   ...topicScenarios,
+  ...documentModelScenarios,
   ...personaScenarios,
 ];
 

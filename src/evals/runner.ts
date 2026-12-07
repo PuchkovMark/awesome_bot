@@ -9,6 +9,9 @@ import { seedPersonaProfile } from './personas';
 import { chatPassportStore } from '../storage/chat-passport-store';
 import { applicationTools } from '../app/model-tools';
 import { applicationSummaries } from '../app/chat-summaries';
+import { documentConversions } from '../app/document-conversions';
+import { mockDocumentConverter } from './documents';
+import type { DocumentConverter, DocumentEdit, ExchangeFormat } from '../documents/converter';
 import type { PublicationPort } from '../core/message-router/publication-service';
 import type { RecapObservation } from './types';
 import { contextParticipantCards } from '../app/context-participant-cards';
@@ -101,6 +104,7 @@ function classify(
     ...(observation.groupReply ? { groupReply: observation.groupReply } : {}),
     ...(observation.topic && { topic: observation.topic }),
     ...(observation.recap ? { recap: observation.recap } : {}),
+    ...(observation.document ? { document: observation.document } : {}),
     ...(scenario.codeMode && {
       codeMode: {
         arm: scenario.codeMode,
@@ -212,6 +216,7 @@ export async function runScenario(
     readonly timeoutMs?: number;
     readonly groupReplyClient?: LlmClient;
     readonly modelContextTokens?: number;
+    readonly documentConverter?: DocumentConverter;
   } = {},
 ): Promise<EvaluationResult> {
   const timeoutMs = settings.timeoutMs ?? loopTimeoutMs;
@@ -222,6 +227,9 @@ export async function runScenario(
   let firstRequest: LlmRequest | undefined;
   let request: LlmRequest | null = null;
   let answer: PublicationRequest | null = null;
+  let documentSource: string | null = null;
+  let documentEdits: readonly DocumentEdit[] = [];
+  let documentFormats: readonly ExchangeFormat[] = [];
   let trace: TraceRecord | null = null;
   const gateSettings = scenario.groupReply;
   let recapDecision: RecapObservation['decision'] = 'answer';
@@ -244,6 +252,14 @@ export async function runScenario(
       ...(firstRequest ? { firstRequest } : {}),
       request,
       answer: trace?.payload.publication.status === 'delivered' ? answer : null,
+      ...(scenario.documents && {
+        document: {
+          source: documentSource,
+          edits: documentEdits,
+          formats: documentFormats,
+          delivered: trace?.payload.publication.status === 'delivered' && answer !== null,
+        },
+      }),
       historyTruncated: trace?.payload.context?.historyTruncated ?? false,
       publicationReason: trace?.payload.publication.reason ?? 'none',
       route: trace?.payload.route ?? null,
@@ -306,7 +322,7 @@ export async function runScenario(
       });
       const syntheticAt = Date.now();
       const stimulus =
-        gateSettings || scenario.topic
+        gateSettings || scenario.topic || scenario.documents
           ? { ...scenario.input, timestamp: syntheticAt }
           : scenario.input;
       const startChat = async (chatId: Scenario['input']['chatId']) => {
@@ -490,7 +506,13 @@ export async function runScenario(
         },
         async publish(message) {
           if (message.beforeSend && !message.beforeSend()) return { kind: 'failed' };
-          if (message.kind === 'answer') answer = message;
+          if (message.kind === 'answer') {
+            answer = message;
+            if (scenario.documents)
+              documentFormats = (message.document?.files ?? []).map(({ file }) =>
+                file.name === 'document.pdf' ? 'pdf' : 'docx',
+              );
+          }
           return {
             kind: 'delivered',
             receipt: {
@@ -498,7 +520,7 @@ export async function runScenario(
               userId: 'synthetic:bot',
               authorName: 'Бот',
               timestamp:
-                gateSettings || scenario.topic
+                gateSettings || scenario.topic || scenario.documents
                   ? Date.now()
                   : scenario.recap
                     ? stimulus.timestamp + 1
@@ -515,6 +537,54 @@ export async function runScenario(
       });
       const settlement = Promise.withResolvers<QueueCompletion>();
       const admission = createLlmAdmission();
+      const files = scenario.documents;
+      const convert = settings.documentConverter ?? mockDocumentConverter;
+      const documents =
+        files &&
+        documentConversions({
+          storage,
+          adapter: {
+            ...historyEvaluationAdapter,
+            async messageDocument(_scope, _question, _source, reference, guard) {
+              if (!guard.isCurrent()) return { kind: 'document_unavailable' };
+              if (files.length > 1 && reference === undefined)
+                return {
+                  kind: 'multiple_documents',
+                  choices: files.map(({ name }, index) => ({ name, reference: String(index + 1) })),
+                };
+              const item = files[Number(reference ?? 1) - 1];
+              if (!item) return { kind: 'document_unavailable' };
+              return {
+                kind: 'found',
+                reference: reference ?? '1',
+                async download() {
+                  if (!guard.isCurrent()) return null;
+                  documentSource = item.name;
+                  return { name: item.name, bytes: Buffer.from(item.text) };
+                },
+              };
+            },
+          },
+          async converter(file, request, controls) {
+            const result = await convert(file, request, controls);
+            if ('edits' in request && result.kind === 'converted' && result.files.length)
+              documentEdits = request.edits ?? [];
+            return result;
+          },
+          client: {
+            async complete(input) {
+              firstRequest ??= input;
+              request = input;
+              return client.complete(input);
+            },
+          },
+          model: settings.modelName ?? model,
+          admission,
+          inputLimit: modelContextTokens - preparation.config.maxOutputTokens,
+          maxOutputTokens: preparation.config.maxOutputTokens,
+          sessionId: () => 'synthetic-document-eval-' + scenario.id,
+          disclosed: () => true,
+        });
       const rate = responseRateConfig();
       let settledJobId: number | undefined;
       const summaries =
@@ -554,6 +624,14 @@ export async function runScenario(
         loopOptions: { timeoutMs, maxAttemptsPerStep: 1 },
         config: { handlerMarginMs, stopTimeoutMs: 1_000 },
         prepare: preparation.prepare,
+        ...(documents && {
+          tokenBudget: true,
+          llmAdmission: admission,
+          async documentAnswer(work) {
+            const question = await storage.contextMessages.get(work.scope, work.messageId);
+            return question ? documents(work, question) : null;
+          },
+        }),
         ...(summaries && {
           tokenBudget: true,
           llmAdmission: admission,
