@@ -621,9 +621,7 @@ export function createPublicationService(options: {
                 part.replyToMessageId,
                 isCurrent,
                 document
-                  ? document.file.replyPhoto
-                    ? 2
-                    : 1
+                  ? document.files.length + Number(!!document.replyPhoto)
                   : (foundPhotos?.photos.length ?? (voice || generatedPhoto ? 1 : undefined)),
               );
               if (

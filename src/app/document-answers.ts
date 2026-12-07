@@ -203,27 +203,21 @@ export function documentAnswers(options: {
       progress.clear();
       return answer('Содержимое выбранного файла изменилось. Повтори просьбу для новой редакции.');
     }
-    const complete = (text: string, file?: DocumentOutput): QueueCompletion => {
+    const complete = (text: string, hasFile: boolean): QueueCompletion => {
       const result = answer(text);
-      const links = file ? progress.note('web-sources') : undefined;
+      const links = hasFile ? progress.note('web-sources') : undefined;
       return {
         ...result,
         toolSourceIds: ids,
         toolResultsCurrent: () => options.disclosed(work) && sources.visible(work.scope, ids),
         verifyToolSources: async (signal) =>
           (await Promise.all(remoteChecks.map((verify) => verify(signal)))).every(Boolean),
-        ...(file && { durableDocument: true, document: progress.publication(file) }),
+        ...(hasFile && { durableDocument: true, document: progress.publication() }),
         ...(links && { webSources: JSON.parse(links) as string[] }),
       };
     };
-    if (previous?.result_text && previous.filename && previous.result_bytes)
-      return complete(previous.result_text, {
-        name: previous.filename,
-        bytes: previous.result_bytes,
-        ...(previous.result_photo && {
-          replyPhoto: JSON.parse(previous.result_photo) as PresentationImage,
-        }),
-      });
+    if (previous && previous.result_text !== null)
+      return complete(previous.result_text, true);
 
     if (access) {
       const result = await options.reader(access.file, work.signal);
@@ -588,10 +582,10 @@ export function documentAnswers(options: {
         delivery = summaryDelivery(text + omission, question.text, options.messageLength);
       }
       if (!current()) throw new DocumentAnswerFailure('cancelled');
-      if (delivery.file) progress.result(delivery.text, delivery.file);
+      if (delivery.file) progress.result(delivery.text, [delivery.file]);
       else progress.clear();
       newImages?.progress.clear();
-      return complete(delivery.text, delivery.file);
+      return complete(delivery.text, !!delivery.file);
     } catch (error) {
       if (!current()) return { outcome: 'interrupted' };
       if (error instanceof DocumentAnswerFailure) {

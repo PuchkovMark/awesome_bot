@@ -11,14 +11,17 @@ interface DocumentRequestRow {
   fingerprint: string;
   attempts_json: string | null;
   result_text: string | null;
-  filename: DocumentOutput['name'] | null;
-  result_bytes: Buffer | null;
   result_photo: string | null;
   send_id: number;
-  attachment: string | null;
   photo_attachment: string | null;
   attempted_at: number | null;
   receipt: string | null;
+}
+
+interface ResultFileRow {
+  ordinal: number;
+  filename: DocumentOutput['name'];
+  bytes: Buffer;
 }
 
 export function documentRequestStore(storage: object, scope: ConnectionScope, jobId: number) {
@@ -92,28 +95,61 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
     usage(summary: AgentLoopSummary) {
       run('UPDATE document_requests SET attempts_json=? WHERE job_id=?', JSON.stringify(summary));
     },
-    result(text: string, file?: DocumentOutput) {
-      run(
-        'UPDATE document_requests SET result_text=?,filename=?,result_bytes=?,result_photo=? WHERE result_text IS NULL AND job_id=?',
-        text,
-        file?.name ?? null,
-        file ? Buffer.from(file.bytes) : null,
-        file?.replyPhoto ? JSON.stringify(file.replyPhoto) : null,
-      );
+    result(text: string, files: readonly DocumentOutput[]) {
+      requireInput(files.length >= 1 && files.length <= 2);
+      const photo = files.find((file) => file.replyPhoto)?.replyPhoto;
+      tx((db) => {
+        requireInput(select(db));
+        const recorded = db
+          .prepare(
+            'UPDATE document_requests SET result_text=?,result_photo=? WHERE result_text IS NULL AND job_id=?',
+          )
+          .run(text, photo ? JSON.stringify(photo) : null, jobId);
+        if (!recorded.changes) return;
+        const insert = db.prepare(
+          'INSERT INTO document_request_files(job_id,ordinal,filename,bytes) VALUES(?,?,?,?)',
+        );
+        for (const [ordinal, file] of files.entries())
+          insert.run(jobId, ordinal, file.name, Buffer.from(file.bytes));
+      });
     },
-    publication(file: DocumentOutput): DocumentPublication {
-      const row = tx(select);
-      requireInput(row && row.filename === file.name);
+    publication(): DocumentPublication {
+      const { row, files } = tx((db) => ({
+        row: select(db),
+        files: db
+          .prepare(
+            'SELECT ordinal,filename,bytes FROM document_request_files WHERE job_id=? ORDER BY ordinal',
+          )
+          .all(jobId) as ResultFileRow[],
+      }));
+      requireInput(row && row.result_text !== null && files.length > 0);
       return {
-        file,
-        uploaded: () => tx(select)?.attachment ?? null,
-        rememberUpload(reference) {
-          requireInput(/^doc-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(reference));
-          run(
-            'UPDATE document_requests SET attachment=coalesce(attachment,?) WHERE job_id=?',
-            reference,
-          );
-        },
+        files: files.map(({ ordinal, filename, bytes }) => ({
+          file: { name: filename, bytes },
+          uploaded: () =>
+            tx((db) => {
+              if (!select(db)) return null;
+              return (
+                (db
+                  .prepare(
+                    'SELECT attachment FROM document_request_files WHERE job_id=? AND ordinal=?',
+                  )
+                  .pluck()
+                  .get(jobId, ordinal) as string | null | undefined) ?? null
+              );
+            }),
+          rememberUpload(reference) {
+            requireInput(/^doc-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(reference));
+            run(
+              'UPDATE document_request_files SET attachment=coalesce(attachment,?) WHERE ordinal=? AND job_id=?',
+              reference,
+              ordinal,
+            );
+          },
+        })),
+        ...(row.result_photo && {
+          replyPhoto: JSON.parse(row.result_photo) as DocumentPublication['replyPhoto'] & object,
+        }),
         uploadedPhoto: () => tx(select)?.photo_attachment ?? null,
         rememberPhoto(reference) {
           requireInput(/^photo-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(reference));

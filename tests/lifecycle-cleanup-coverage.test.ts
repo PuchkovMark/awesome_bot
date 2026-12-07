@@ -6,6 +6,7 @@ const tables = [
   'web_photo_publications',
   'message_documents',
   'document_requests',
+  'document_request_files',
   'document_request_notes',
   'image_generation_requests',
   'image_generation_attempts',

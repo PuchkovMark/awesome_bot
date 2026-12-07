@@ -24,15 +24,19 @@ export type MessageDocumentPort = (
 ) => Promise<MessageDocument>;
 
 export interface DocumentOutput {
-  readonly name: 'summary.md' | 'summary.txt' | 'presentation.pptx';
+  readonly name:
+    'summary.md' | 'summary.txt' | 'presentation.pptx' | 'document.docx' | 'document.pdf';
   readonly bytes: Uint8Array;
   readonly replyPhoto?: import('./presentation-image').PresentationImage;
 }
 
 export interface DocumentPublication {
-  readonly file: DocumentOutput;
-  readonly uploaded: () => string | null;
-  readonly rememberUpload: (reference: string) => void;
+  readonly files: readonly {
+    readonly file: DocumentOutput;
+    readonly uploaded: () => string | null;
+    readonly rememberUpload: (reference: string) => void;
+  }[];
+  readonly replyPhoto?: import('./presentation-image').PresentationImage;
   readonly uploadedPhoto: () => string | null;
   readonly rememberPhoto: (reference: string) => void;
   readonly part: import('./adapter').PublicationPartState;

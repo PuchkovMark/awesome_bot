@@ -424,7 +424,11 @@ export function createVkSdkApi(groupId: number, token: string, signal?: AbortSig
           contentType:
             file.name === 'presentation.pptx'
               ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
-              : 'text/plain; charset=utf-8',
+              : file.name === 'document.docx'
+                ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                : file.name === 'document.pdf'
+                  ? 'application/pdf'
+                  : 'text/plain; charset=utf-8',
         },
       });
       return doc.toString();

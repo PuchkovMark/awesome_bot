@@ -13,7 +13,9 @@ export function storageFixture() {
 }
 
 export function removeSemanticHistorySchema(db: Database.Database) {
-  db.exec(`DROP TRIGGER web_source_hide;
+  db.exec(`DROP TABLE document_request_files;
+    DELETE FROM schema_migrations WHERE version=80;
+    DROP TRIGGER web_source_hide;
     DROP TRIGGER web_source_confirm_hide;
     DROP TRIGGER web_source_platform_delete;
     DROP TRIGGER web_source_platform_update;

@@ -2,6 +2,8 @@ import { expect, test, vi } from 'vitest';
 import { summaryDelivery } from '../src/documents/summary';
 import type { DocumentOutput } from '../src/contracts/message-document';
 import { vkMessageLength } from '../src/channels/vk/outbound-text';
+import { createVkOutbound } from '../src/channels/vk/outbound';
+import type { VkApiCall } from '../src/channels/vk/api';
 import { answer, fixture, group, mention, peer } from './helpers/application-response-fixture';
 
 test('граница исходящего сообщения считается в байтах UTF-8', () => {
@@ -137,4 +139,84 @@ test('при отказе загрузки бот сообщает о сбое �
   } finally {
     await app.close();
   }
+});
+
+test('перезапущенная отправка пары подтверждается только по обоим вложениям', async () => {
+  const date = Math.floor(Date.now() / 1000);
+  const source = { peer_id: peer, conversation_message_id: 7, from_id: 41, date, text: 'Запрос' };
+  const docs = [31, 32].map((id) => ({ type: 'doc', doc: { id, owner_id: -group } }));
+  let accepted = false;
+  let visible = docs.slice(0, 1);
+  const request = vi.fn<VkApiCall>(async (method, parameters, guard) => {
+    if (method === 'messages.send') {
+      expect(guard?.beforeSend?.()).toBe(true);
+      accepted = true;
+      throw new Error('Квитанция потеряна');
+    }
+    const ids = String(parameters.conversation_message_ids).split(',');
+    const items: Record<string, unknown>[] = [];
+    if (ids.includes('7')) items.push(source);
+    if (accepted && ids.includes('8'))
+      items.push({
+        peer_id: peer,
+        conversation_message_id: 8,
+        from_id: -group,
+        date,
+        text: 'Готово',
+        reply_message: source,
+        attachments: visible,
+      });
+    return { items };
+  });
+  const uploadDocument = vi.fn(
+    async (_peer: number, file: DocumentOutput) =>
+      'doc-' + group + (file.name === 'document.docx' ? '_31' : '_32'),
+  );
+  const names = ['document.docx', 'document.pdf'] as const;
+  const uploaded = new Map<string, string>();
+  let attemptedAt: number | null = null;
+  let receipt: string | null = null;
+  const confirmPart = vi.fn();
+  const send = () =>
+    createVkOutbound({ groupId: group, api: { request, uploadDocument } }).send({
+      chatId: `vk:${peer}`,
+      kind: 'answer',
+      text: 'Готово',
+      replyToMessageId: '7',
+      document: {
+        files: names.map((name) => ({
+          file: { name, bytes: Buffer.from('test') },
+          uploaded: () => uploaded.get(name) ?? null,
+          rememberUpload(reference) {
+            uploaded.set(name, reference);
+          },
+        })),
+        uploadedPhoto: () => null,
+        rememberPhoto: vi.fn(),
+        part: {
+          sendId: 456,
+          attemptedAt,
+          receipt,
+          attempted() {
+            attemptedAt = date * 1000;
+          },
+          received(id) {
+            receipt = id;
+          },
+        },
+      },
+      confirmPart,
+    });
+  expect(await send()).toMatchObject({ kind: 'unknown', confirmedParts: 0 });
+  expect(confirmPart).not.toHaveBeenCalled();
+  visible = docs;
+  expect(await send()).toMatchObject({ kind: 'delivered', confirmedParts: 1 });
+  expect(uploadDocument).toHaveBeenCalledTimes(2);
+  expect(confirmPart).toHaveBeenCalledOnce();
+  const attempts = request.mock.calls.filter(([method]) => method === 'messages.send');
+  expect(attempts).toHaveLength(1);
+  expect(attempts[0]?.[1]).toMatchObject({
+    attachment: `doc-${group}_31,doc-${group}_32`,
+    random_id: 456,
+  });
 });
