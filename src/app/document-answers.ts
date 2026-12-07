@@ -216,8 +216,7 @@ export function documentAnswers(options: {
         ...(links && { webSources: JSON.parse(links) as string[] }),
       };
     };
-    if (previous && previous.result_text !== null)
-      return complete(previous.result_text, true);
+    if (previous && previous.result_text !== null) return complete(previous.result_text, true);
 
     if (access) {
       const result = await options.reader(access.file, work.signal);

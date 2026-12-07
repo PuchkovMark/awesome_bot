@@ -56,6 +56,11 @@ export interface QueueHandlerInput {
   readonly disclosureVersion?: number;
   readonly initiativeEvidenceId?: number;
   readonly checkRequestQuota?: () => boolean | 'quota_exhausted';
+  readonly documentQuota?: {
+    reserve(): import('../../storage/document-quota-store').DocumentQuotaAdmission;
+    start(): boolean | 'quota_exhausted';
+    release(): void;
+  };
   readonly recordMetric?: (event: JobMetricEvent, ordinal: number) => void;
   readonly admitModelAttempt?: (
     allow: () => boolean,
@@ -101,7 +106,12 @@ export interface QueueCompletion {
 }
 export interface QueueSettlement extends Omit<
   QueueHandlerInput,
-  'recordTrace' | 'jobId' | 'admitModelAttempt' | 'checkRequestQuota' | 'recordMetric'
+  | 'recordTrace'
+  | 'jobId'
+  | 'admitModelAttempt'
+  | 'checkRequestQuota'
+  | 'documentQuota'
+  | 'recordMetric'
 > {
   readonly jobId?: number;
   readonly route: import('../../storage/queue-types').RouteMetadata | null;
