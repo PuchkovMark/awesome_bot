@@ -44,6 +44,7 @@
 | 122 | Раздельные бюджеты общения и сжатия истории | выполнено | [Задача](tasks/completed/122-separate-history-compression-budget.md) · [План фичи](plans/completed/122-separate-history-compression-budget.md) · [План реализации и приёмка](impl-plans/completed/122-separate-history-compression-budget.md#результаты-приёмки) |
 | 123 | Code Mode и подсказки по командам VK | выполнено | [Задача](tasks/completed/123-vk-code-mode-and-command-help.md) · [План фичи](plans/completed/123-vk-code-mode-and-command-help.md) · [План реализации и приёмка](impl-plans/completed/123-vk-code-mode-and-command-help.md#результаты-приёмки) |
 | 124 | Компактный поиск и выбор адресата в беседе VK | выполнено | [Задача](tasks/completed/124-vk-reply-recipient.md) · [План фичи](plans/completed/124-vk-reply-recipient.md) · [План реализации и приёмка](impl-plans/completed/124-vk-reply-recipient.md#проверка-реализации) |
+| 126 | Личные напоминания и напоминания всей беседе VK | выполнено | [Задача](tasks/completed/126-reminders-via-model-tool.md) · [План фичи](plans/completed/126-reminders-via-model-tool.md) · [План реализации и приёмка](impl-plans/completed/126-reminders-via-model-tool.md#результаты-приёмки) |
 
 ## Находки сквозного аудита VK
 
@@ -151,6 +152,8 @@ F1.6b выполнена по утверждённым задаче и план�
 | F4.8 | Личные разовые напоминания | Создание по просьбе, доставка автору в личку VK, список и отмена | выполнено | [Задача 038](tasks/completed/038-personal-reminders.md), [план фичи](plans/completed/038-personal-reminders.md), [реализация и приёмка](impl-plans/completed/038-personal-reminders.md#результаты-приёмки), [команды](specs/commands-and-limits.md#личные-разовые-напоминания-f48), [хранение](specs/storage.md#личные-напоминания-f48) | 2026-11-23. Опоздание до 15 минут включительно. Текст удаляется при завершении, статус доступен семь суток |
 
 ### Напоминания F4.8
+
+Участник может поставить личное напоминание и спросить о своих планах в личке. Администратор бота или создатель бота может назначить разовую доставку всей беседе. Оба вида учитываются в общей квоте автора. [Правила и лимиты](specs/commands-and-limits.md#общие-лимиты-и-групповые-напоминания)
 
 Срок сохраняется в UTC. После перезапуска доставка идёт в личку автора по исходному сроку с проверкой подключения и границы опоздания. [Команды](specs/commands-and-limits.md#личные-разовые-напоминания-f48) · [Приёмка](impl-plans/completed/038-personal-reminders.md#результаты-приёмки)
 
@@ -311,8 +314,6 @@ F1.6b выполнена по утверждённым задаче и план�
 Генерация картинок для ответа в VK и слайдов реализована, задача закрыта по локальной приёмке. [Задача 113](tasks/completed/113-vk-image-generation.md) · [План фичи](plans/completed/113-vk-image-generation.md) · [Результаты](impl-plans/completed/113-vk-image-generation.md)
 
 Веб-поиск Serper с резервом Tavily, чтение публичных страниц и поиск по текстовым признакам на фото реализованы, задача закрыта по локальной приёмке. [Задача 114](tasks/completed/114-web-search.md) · [План фичи](plans/completed/114-web-search.md) · [Результаты](impl-plans/completed/114-web-search.md)
-
-Личные напоминания с просмотром в собственной личке и разовые напоминания всей беседе с `@all` по просьбе администратора бота или создателя бота. [Утверждённая задача 126](tasks/126-reminders-via-model-tool.md) · [Утверждённый план фичи](plans/126-reminders-via-model-tool.md) · [План реализации](impl-plans/126-reminders-via-model-tool.md)
 
 В бэклоге также остаются другие внешние инструменты, модерация, кнопки и клавиатуры, дни рождения и события из профилей, инициативные сообщения вне текущего диалога и выбор модели по сложности запроса.
 
