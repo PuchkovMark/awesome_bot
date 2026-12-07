@@ -159,3 +159,38 @@ test('при исчерпании общей квоты файл не запис
     await app.close();
   }
 });
+
+test.runIf(process.env.TEST_DOCUMENT_CONVERTER === '1').each(['docx', 'pdf'] as const)(
+  'отправляет новый %s с заказанной темой без исходного документа',
+  async (format) => {
+    const upload = vi.fn<(peer: number, file: DocumentOutput) => Promise<string>>(
+      async () => 'doc-' + group + '_49',
+    );
+    const app = await fixture({ documentFetch: vi.fn(), uploadDocument: upload });
+    try {
+      const title = format === 'pdf' ? 'Памятка для похода' : 'Повестка встречи';
+      app.complete.mockResolvedValue(
+        fileCall(format, {
+          blocks: [
+            { kind: 'heading', text: title },
+            { kind: 'paragraph', text: 'Последний пункт' },
+          ],
+        }),
+      );
+      const id = app.submit('[club314|Пенёк] Подготовь ' + title + ' в ' + format);
+      expect((await app.trace(id, 15000)).payload.publication.status).toBe('delivered');
+      expect(app.sends.at(-1)?.attachments).toHaveLength(1);
+      const file = upload.mock.calls[0]![1];
+      expect(file.name).toBe('document.' + format);
+      const { readDocument } = await import('../src/documents/reader');
+      const doc = await readDocument(file, new AbortController().signal);
+      if (doc.kind !== 'read') throw Error(doc.kind);
+      const text = doc.parts.map((p) => p.text).join('\n');
+      expect(text).toContain(title);
+      expect(text).toContain('Последний пункт');
+    } finally {
+      await app.close();
+    }
+  },
+  30_000,
+);

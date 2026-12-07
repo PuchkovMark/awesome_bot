@@ -171,3 +171,45 @@ live(
   },
   20_000,
 );
+
+live(
+  'создание Word и многостраничной памятки PDF из блоков',
+  async () => {
+    const create = createDocumentConverter().create;
+    const blocks = [
+      { kind: 'heading', text: 'Памятка для похода' },
+      ...Array.from({ length: 95 }, (_, i) => ({
+        kind: 'paragraph',
+        text: 'Пункт ' + (i + 1) + '. Проверь снаряжение.',
+      })),
+      { kind: 'paragraph', text: 'Последний пункт — взять карту.' },
+    ];
+    const content = JSON.stringify({ blocks });
+    const word = await create('docx', content, limits());
+    const pdf = await create('pdf', content, limits());
+    if (word.kind !== 'converted' || pdf.kind !== 'converted') throw Error('Документы не созданы');
+    const decoded = execFileSync(
+      'python3',
+      [
+        '-c',
+        [
+          'import io, sys, zipfile, xml.etree.ElementTree as ET',
+          'z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))',
+          'w="{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"',
+          'root=ET.fromstring(z.read("word/document.xml"))',
+          'print(root.find(".//"+w+"pStyle").attrib[w+"val"])',
+          'print("\\n".join(p.text or "" for p in root.iter(w+"t")))',
+        ].join('\n'),
+      ],
+      { input: word.files[0]!.bytes, encoding: 'utf8' },
+    )
+      .trim()
+      .split('\n');
+    expect(decoded).toEqual(['Heading1', ...blocks.map((b) => b.text)]);
+    const pages = pdfText(pdf.files[0]!.bytes).trimEnd().split('\f');
+    expect(pages.length).toBeGreaterThan(1);
+    expect(pages[0]).toContain('Памятка для похода');
+    expect(pages.at(-1)).toContain('Последний пункт — взять карту.');
+  },
+  30_000,
+);

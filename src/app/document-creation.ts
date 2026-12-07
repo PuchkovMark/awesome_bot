@@ -4,7 +4,8 @@ import { createdFormats } from '../contracts/message-document';
 import type { LlmRequest, LlmToolCall } from '../llm/types';
 import type { AgentLoopSummary } from '../core/agent-loop/types';
 import type { QueueHandlerInput } from '../core/chat-queue/types';
-import { buildCreatedFile } from '../documents/creation';
+import { conversionTimeoutMs, type OfficeCreator } from '../documents/converter';
+import { buildCreatedFile, createOfficeFile } from '../documents/creation';
 import { documentRequestStore } from '../storage/document-request-store';
 import type { Storage } from '../storage/types';
 import type { RuntimeTool } from '../tools/registry';
@@ -19,6 +20,7 @@ export function fileCreationSession(
   work: QueueHandlerInput,
   sources: () => readonly number[],
   current: () => boolean,
+  create: OfficeCreator,
 ) {
   const progress = documentRequestStore(storage, work.scope, work.jobId);
   const saved = progress.note(stepsKey);
@@ -39,7 +41,7 @@ export function fileCreationSession(
   const tool: RuntimeTool = {
     name: 'create_file',
     description:
-      'Создай один новый файл по явной просьбе, сразу с полным содержанием. content — строка JSON: для json любые заказанные данные без обёртки; для csv объект {"headers":["Имя"],"rows":[["чай"]]}. Сохрани исходные типы и значения.',
+      'Создай один новый файл по явной просьбе, сразу с полным содержанием. content — строка JSON: для json любые заказанные данные без обёртки; для csv объект {"headers":["Имя"],"rows":[["чай"]]}. Для docx и pdf объект {"blocks":[{"kind":"heading","text":"Название"},{"kind":"paragraph","text":"Текст"}]}. Сохрани исходные типы и значения.',
     access: 'write',
     requiredCapabilities: ['uploadDocument'],
     parameters: {
@@ -86,12 +88,32 @@ export function fileCreationSession(
       if (reserve.kind !== 'ready') return terminal('Обработка файла сейчас недоступна.');
       try {
         if (!current()) return { text: 'Источник недоступен.', outcome: 'denied' };
-        const started = quota.start();
-        if (started !== true) {
-          progress.clear();
-          return terminal('Не удалось начать обработку файла.');
+        const content = String(args.content);
+        let startedAt: number | undefined;
+        const start = () => {
+          if (!current() || !progress.remainingLocalTime(conversionTimeoutMs)) return false;
+          const allowed = quota.start();
+          if (allowed !== true || !progress.startLocalTime(conversionTimeoutMs))
+            return allowed === true ? false : allowed;
+          startedAt = performance.now();
+          return true;
+        };
+        let result;
+        try {
+          result =
+            format === 'json' || format === 'csv'
+              ? start() === true
+                ? buildCreatedFile(format, content)
+                : { kind: 'cancelled' as const }
+              : await createOfficeFile(format, content, create, {
+                  signal: work.signal,
+                  timeMs: progress.remainingLocalTime(conversionTimeoutMs),
+                  start,
+                });
+        } finally {
+          if (startedAt !== undefined && current())
+            progress.finishLocalTime(Math.ceil(performance.now() - startedAt));
         }
-        const result = buildCreatedFile(format, String(args.content));
         if (result.kind !== 'ready') {
           progress.clear();
           return terminal(

@@ -7,7 +7,7 @@ import {
   type DocumentOutput,
 } from '../contracts/message-document';
 
-export const conversionImage = 'awesome-bot-document-converter:125';
+export const conversionImage = 'awesome-bot-document-converter:127';
 export const conversionTimeoutMs = 60_000;
 const inputHeaderLimit = 8 * 1024 * 1024;
 const internalFileLimit = 64 * 1024 * 1024;
@@ -242,19 +242,21 @@ function waitForTurn(previous: Promise<void>, signal: AbortSignal) {
   });
 }
 
-export function createDocumentConverter(installation: string = randomUUID()): DocumentConverter {
+export type OfficeCreator = (
+  format: ExchangeFormat,
+  content: string,
+  controls: Parameters<DocumentConverter>[2],
+) => Promise<ConversionResult>;
+
+export function createDocumentConverter(installation: string = randomUUID()) {
   const container =
     'awesome-bot-convert-' + createHash('sha256').update(installation).digest('hex').slice(0, 24);
   let tail = Promise.resolve();
-  return async (file, request, controls) => {
-    const extension = sourceDocumentFormat(file.name);
-    if (!extension) return { kind: 'unsupported' };
-    const editedCopy = 'edits' in request && request.edits !== undefined && extension === 'docx';
-    if (file.bytes.length > (editedCopy ? internalFileLimit : maxDocumentBytes))
-      return { kind: 'file_limit' };
-    if (!file.bytes.length) return { kind: 'invalid' };
-    const header = JSON.stringify({ ...request, extension }) + '\n';
-    if (Buffer.byteLength(header) > inputHeaderLimit) return { kind: 'package_limit' };
+  async function run(
+    header: string,
+    bytes: Uint8Array,
+    controls: Parameters<DocumentConverter>[2],
+  ): Promise<ConversionResult> {
     const previous = tail;
     const turn = Promise.withResolvers<void>();
     tail = previous.then(() => turn.promise);
@@ -303,12 +305,29 @@ export function createDocumentConverter(installation: string = randomUUID()): Do
       if (timeout.aborted) return { kind: 'timeout' };
       const allowed = controls.start();
       if (allowed !== true) return { kind: allowed === false ? 'cancelled' : allowed };
-      return await exchange(created, header, file.bytes, controls.signal, timeout);
+      return await exchange(created, header, bytes, controls.signal, timeout);
     } catch {
       return { kind: controls.signal.aborted ? 'cancelled' : 'unavailable' };
     } finally {
       if (created) await removeContainer(created);
       turn.resolve();
     }
+  }
+  const convert: DocumentConverter = async (file, request, controls) => {
+    const extension = sourceDocumentFormat(file.name);
+    if (!extension) return { kind: 'unsupported' };
+    const editedCopy = 'edits' in request && request.edits !== undefined && extension === 'docx';
+    if (file.bytes.length > (editedCopy ? internalFileLimit : maxDocumentBytes))
+      return { kind: 'file_limit' };
+    if (!file.bytes.length) return { kind: 'invalid' };
+    const header = JSON.stringify({ ...request, extension }) + '\n';
+    if (Buffer.byteLength(header) > inputHeaderLimit) return { kind: 'package_limit' };
+    return run(header, file.bytes, controls);
   };
+  const create: OfficeCreator = (format, content, controls) => {
+    if (Buffer.byteLength(content) > maxDocumentBytes)
+      return Promise.resolve({ kind: 'file_limit' });
+    return run(JSON.stringify({ create: format }) + '\n', Buffer.from(content), controls);
+  };
+  return Object.assign(convert, { create });
 }

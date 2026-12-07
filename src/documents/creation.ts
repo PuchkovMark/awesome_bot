@@ -39,7 +39,10 @@ function csvCell(cell: TableCell) {
   const value = String(cell ?? '');
   return /[,"\r\n]/u.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value;
 }
-export function buildCreatedFile(format: CreatedFormat, content: string): CreationResult {
+export function buildCreatedFile(
+  format: Extract<CreatedFormat, 'json' | 'csv'>,
+  content: string,
+): CreationResult {
   let data: unknown;
   try {
     data = JSON.parse(content);
@@ -56,5 +59,48 @@ export function buildCreatedFile(format: CreatedFormat, content: string): Creati
   return {
     kind: 'ready',
     file: { name: createdFileTypes[format].name, bytes: Buffer.from(value) },
+  };
+}
+
+export async function createOfficeFile(
+  format: import('./converter').ExchangeFormat,
+  content: string,
+  create: import('./converter').OfficeCreator,
+  controls: Parameters<import('./converter').DocumentConverter>[2],
+): Promise<CreationResult> {
+  let data;
+  try {
+    data = JSON.parse(content);
+  } catch {
+    return { kind: 'invalid' };
+  }
+  if (
+    !Array.isArray(data?.blocks) ||
+    !data.blocks.length ||
+    !data.blocks.every(
+      (b: unknown) =>
+        !!b &&
+        typeof b === 'object' &&
+        'kind' in b &&
+        (b.kind === 'heading' || b.kind === 'paragraph') &&
+        'text' in b &&
+        typeof b.text === 'string',
+    ) ||
+    !data.blocks.some((b: { text: string }) => b.text.trim())
+  )
+    return { kind: 'invalid' };
+  const result = await create(format, content, controls);
+  if (result.kind === 'converted') {
+    const file = result.files.find((f) => f.name === createdFileTypes[format].name);
+    if (file?.bytes.length && file.bytes.length <= maxDocumentBytes) return { kind: 'ready', file };
+    if (file || result.errors[format] === 'file_limit') return { kind: 'file_limit' };
+  }
+  return {
+    kind:
+      result.kind === 'cancelled' ||
+      result.kind === 'file_limit' ||
+      result.kind === 'quota_exhausted'
+        ? result.kind
+        : 'unavailable',
   };
 }

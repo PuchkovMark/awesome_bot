@@ -89,11 +89,16 @@ def text_to_word(source, output):
     value = data.decode(encoding)
     if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", value):
         raise Problem("invalid")
+    write_word(output, (("paragraph", line.removesuffix("\n")) for line in io.StringIO(value, newline=None)))
+
+
+def write_word(output, blocks, headings=False):
+    style_type = ('<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' if headings else '')
     content_types = (
         '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
         '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
-        '</Types>'
+        f'{style_type}</Types>'
     )
     relations = (
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
@@ -103,15 +108,18 @@ def text_to_word(source, output):
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("[Content_Types].xml", content_types)
         archive.writestr("_rels/.rels", relations)
+        if headings:
+            archive.writestr("word/_rels/document.xml.rels", relations.replace('Target="word/document.xml"', 'Target="styles.xml"').replace('relationships/officeDocument"', 'relationships/styles"'))
+            archive.writestr("word/styles.xml", f'<w:styles xmlns:w="{WORD_NS}"><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:keepNext/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style></w:styles>')
         with archive.open("word/document.xml", "w") as stream:
             stream.write(f'<w:document xmlns:w="{WORD_NS}"><w:body>'.encode())
             expanded = 0
-            for line in io.StringIO(value, newline=None):
-                text = line.removesuffix("\n")
+            for kind, text in blocks:
+                style = '<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>' if kind == "heading" else ""
                 runs = '<w:tab/>'.join(
                     f'<w:t xml:space="preserve">{escape(item)}</w:t>' for item in text.split("\t")
                 )
-                paragraph = f"<w:p><w:r>{runs}</w:r></w:p>".encode()
+                paragraph = f"<w:p>{style}<w:r>{runs}</w:r></w:p>".encode()
                 expanded += len(paragraph)
                 if expanded > MAX_PACKAGE - 4096:
                     raise Problem("package_limit")
@@ -337,9 +345,39 @@ def valid_file(path, fmt):
                 raise Problem("invalid")
 
 
+def create_document(directory, fmt, data):
+    if fmt not in ("docx", "pdf"):
+        raise Problem("unsupported")
+    content = json.loads(data)
+    if not isinstance(content, dict) or not isinstance(content.get("blocks"), list) or not content["blocks"]:
+        raise Problem("invalid")
+
+    def paragraphs():
+        for block in content["blocks"]:
+            if not isinstance(block, dict) or block.get("kind") not in ("heading", "paragraph") or not isinstance(block.get("text"), str):
+                raise Problem("invalid")
+            for line in block["text"].replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+                yield block["kind"], line
+
+    path = directory / "created.docx"
+    write_word(path, paragraphs(), headings=True)
+    validate_package(path)
+    if fmt == "pdf":
+        pdf = directory / "created.pdf"
+        convert_with_writer(path, pdf, directory / "export-profile", pdf=True)
+        path = pdf
+    valid_file(path, fmt)
+    send({"kind": "converted", "formats": [fmt], "errors": {}}, [path])
+
+
 def run(directory):
     stream = sys.stdin.buffer
     header = json.loads(stream.readline(MAX_PACKAGE + 1))
+    if "create" in header:
+        data = stream.read(MAX_FILE + 1)
+        if len(data) > MAX_FILE:
+            raise Problem("file_limit")
+        return create_document(directory, header["create"], data)
     extension = header["extension"]
     if extension not in ("doc", "docx", "txt"):
         raise Problem("unsupported")

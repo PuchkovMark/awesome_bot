@@ -75,12 +75,12 @@ npm run --silent eval:local -- --checklist
 Для правки Word и преобразования DOC, DOCX и TXT соберите отдельный конвертер LibreOffice с кириллическими шрифтами.
 
 ```sh
-docker build --tag awesome-bot-document-converter:125 workers/document-converter
+docker build --tag awesome-bot-document-converter:127 workers/document-converter
 TEST_DOCUMENT_CONVERTER=1 npm test -- tests/document-converter.test.ts tests/document-editing.test.ts tests/application-vk-documents.test.ts
 npm run --silent eval:local -- --document-model --out /tmp/document-model-report.json
 ```
 
-После сборки можно приложить файл и попросить «Замени дату в строке “Срок сдачи” и пришли Word и PDF» или «Сделай из этого TXT PDF». Для следующей правки ответьте на сообщение с присланным файлом. Один исходник и каждый готовый файл могут занимать до 8 МиБ. За скользящие 24 часа доступны 10 обработок в личке, 10 на участника в беседе и 30 на всю беседу. Пара Word и PDF считается одной обработкой. Конвертер работает без сети с пределами 512 МиБ памяти, 128 МиБ временных файлов и до 60 секунд локальной обработки на просьбу. Для оценки модели в команде выше используются настроенные `LLM_MODEL` и `OPENCODE_API_KEY`.
+После сборки попросите «Сделай PDF с памяткой для похода» или «Подготовь повестку встречи в Word». Можно также приложить файл и попросить «Замени дату в строке “Срок сдачи” и пришли Word и PDF» или «Сделай из этого TXT PDF». Для следующей правки ответьте на сообщение с присланным файлом. Один исходник и каждый готовый файл могут занимать до 8 МиБ. За скользящие 24 часа доступны 10 обработок в личке, 10 на участника в беседе и 30 на всю беседу. Пара Word и PDF считается одной обработкой. Конвертер работает без сети с пределами 512 МиБ памяти, 128 МиБ временных файлов и до 60 секунд локальной обработки на просьбу. Для оценки модели в команде выше используются настроенные `LLM_MODEL` и `OPENCODE_API_KEY`.
 
 Генерация новых рисунков и поиск опубликованных фотографий требуют поставщиков задач [113](docs/tasks/completed/113-vk-image-generation.md) и [114](docs/tasks/completed/114-web-search.md). [Сценарии приёмки](docs/impl-plans/completed/112-vk-documents-and-presentations.md)
 

@@ -480,9 +480,12 @@ export async function runApplication(
       if (searchService) onboarding.configureWebSearch();
       const searchDisclosed = (work: { scope: ConnectionScope; disclosureVersion?: number }) =>
         onboarding.webSearchDisclosed(work.scope, work.disclosureVersion);
-      const documents = config.documents
+      const converter = config.documents && createDocumentConverter(config.databasePath);
+      const documents = converter
         ? {
             reader: readDocument,
+            create: converter.create,
+            converter: dependencies.documentConverter ?? converter,
             disclosed: (work: { scope: ConnectionScope; disclosureVersion?: number }) =>
               onboarding.documentDisclosed(work.scope, work.disclosureVersion),
           }
@@ -688,7 +691,7 @@ export async function runApplication(
           adapter: channel,
           mediaHelp,
           reader: documents.reader,
-          converter: dependencies.documentConverter ?? createDocumentConverter(config.databasePath),
+          converter: documents.converter,
           disclosed: documents.disclosed,
           client: mainClient,
           sessionId: createLlmSessionId('document:' + config.sessionSecret, historyRevision),

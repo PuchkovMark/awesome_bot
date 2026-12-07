@@ -84,6 +84,7 @@ export function applicationTools(
   mode: 'code' | 'standard' = 'code',
   documents?: {
     readonly reader: DocumentReader;
+    readonly create: import('../documents/converter').OfficeCreator;
     disclosed(work: import('../core/chat-queue/types').QueueHandlerInput): boolean;
   },
   web?: {
@@ -366,7 +367,7 @@ export function applicationTools(
       !recapChoice?.explicit &&
       !reminder &&
       fileCurrent()
-        ? fileCreationSession(storage, work, fileSources, fileCurrent)
+        ? fileCreationSession(storage, work, fileSources, fileCurrent, documents.create)
         : undefined;
     const registry = createToolRegistry(
       [

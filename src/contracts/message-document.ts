@@ -34,6 +34,11 @@ export type MessageDocumentPort = (
 ) => Promise<MessageDocument>;
 
 export const createdFileTypes = {
+  pdf: { name: 'document.pdf', mime: 'application/pdf' },
+  docx: {
+    name: 'document.docx',
+    mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  },
   json: { name: 'document.json', mime: 'application/json' },
   csv: { name: 'document.csv', mime: 'text/csv; charset=utf-8' },
 } as const;
@@ -45,8 +50,6 @@ export interface DocumentOutput {
     | 'summary.md'
     | 'summary.txt'
     | 'presentation.pptx'
-    | 'document.docx'
-    | 'document.pdf'
     | (typeof createdFileTypes)[CreatedFormat]['name'];
   readonly bytes: Uint8Array;
   readonly replyPhoto?: import('./presentation-image').PresentationImage;
@@ -67,10 +70,6 @@ export interface DocumentPublication {
 export function documentMime(name: DocumentOutput['name']) {
   for (const type of Object.values(createdFileTypes)) if (type.name === name) return type.mime;
   switch (name) {
-    case 'document.docx':
-      return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-    case 'document.pdf':
-      return 'application/pdf';
     case 'presentation.pptx':
       return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
     default:
