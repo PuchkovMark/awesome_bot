@@ -46,6 +46,7 @@
 | 124 | Компактный поиск и выбор адресата в беседе VK | выполнено | [Задача](tasks/completed/124-vk-reply-recipient.md) · [План фичи](plans/completed/124-vk-reply-recipient.md) · [План реализации и приёмка](impl-plans/completed/124-vk-reply-recipient.md#проверка-реализации) |
 | 125 | Редактирование Word и экспорт в PDF в VK | выполнено | [Задача](tasks/completed/125-vk-word-editing-and-pdf-export.md) · [План фичи](plans/completed/125-vk-word-editing-and-pdf-export.md) · [План реализации и приёмка](impl-plans/completed/125-vk-word-editing-and-pdf-export.md#результаты-приёмки) |
 | 126 | Личные напоминания и напоминания всей беседе VK | выполнено | [Задача](tasks/completed/126-reminders-via-model-tool.md) · [План фичи](plans/completed/126-reminders-via-model-tool.md) · [План реализации и приёмка](impl-plans/completed/126-reminders-via-model-tool.md#результаты-приёмки) |
+| 127 | Создание файлов по запросу и отказ на чрезмерный заказ | выполнено | [Задача](tasks/completed/127-bot-capability-limits.md) · [План фичи](plans/completed/127-bot-capability-limits.md) · [План реализации и приёмка](impl-plans/completed/127-bot-capability-limits.md#результаты-приёмки) |
 
 ## Находки сквозного аудита VK
 
