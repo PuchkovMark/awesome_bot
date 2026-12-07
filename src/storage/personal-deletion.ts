@@ -247,7 +247,16 @@ export function confirmDeletion(
   db.prepare(
     'DELETE FROM personal_reminder_inputs WHERE source_chat_id=? AND target_chat_id=?',
   ).run(chat, user);
+  db.prepare('DELETE FROM group_reminders WHERE chat_id=? AND generation=? AND author_id=?').run(
+    chat,
+    scope.generation,
+    user,
+  );
   if (chat === user) {
+    db.prepare('DELETE FROM reminder_list_disclosures WHERE chat_id=? AND generation=?').run(
+      chat,
+      scope.generation,
+    );
     db.prepare('DELETE FROM personal_reminders WHERE chat_id=? AND generation=?').run(
       chat,
       scope.generation,
@@ -288,6 +297,7 @@ export function confirmDeletion(
     UNION ALL SELECT 1 FROM admin_recovery_operations WHERE chat_id=@chat AND (user_id=@user OR owner_id=@user)
     UNION ALL SELECT 1 FROM bot_admin_revocation_audit WHERE chat_id=@chat AND user_id=@user
     UNION ALL SELECT 1 FROM personal_visible_messages WHERE chat_id=@chat AND user_id=@user AND role='user'
+    UNION ALL SELECT 1 FROM group_reminders WHERE chat_id=@chat AND author_id=@user
     UNION ALL SELECT 1 FROM personal_reminders WHERE chat_id=@chat AND chat_id=@user
     LIMIT 1`,
     )

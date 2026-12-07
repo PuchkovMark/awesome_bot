@@ -564,3 +564,101 @@ test('500 кодовых точек и десять мест, включая ч�
     files.cleanup();
   }
 });
+
+test('общая квота после открытия двумя соединениями, старые длинные назначения и истечение черновика', async () => {
+  const files = storageFixture();
+  const first = await openStorage(files.path),
+    second = await openStorage(files.path);
+  try {
+    const a = await fixture(first),
+      b = await fixture(second);
+    const origin = (n: number) => ({ scope: a.one.scope, messageId: 'p' + n, originAt: now });
+    for (let i = 0; i < 9; i++) created(a.store.create(a.one, origin(i), fields, now));
+    expect(() =>
+      b.store.group.save(
+        b.group,
+        b.one.userId,
+        'g',
+        now,
+        { ...fields, text: '🙂'.repeat(501) },
+        now,
+        10,
+      ),
+    ).toThrow('500');
+    expect(
+      b.store.group.save(
+        b.group,
+        b.one.userId,
+        'g',
+        now,
+        { draft: { needs: 'time' }, text: '🙂'.repeat(500) },
+        now,
+        10,
+      )?.kind,
+    ).toBe('saved');
+    expect(() => a.store.create(a.one, origin(9), fields, now)).toThrow('лимит');
+    expect(b.store.group.save(b.group, b.one.userId, 'g', now, fields, now, 10)?.kind).toBe(
+      'replay',
+    );
+    const db = new Database(files.path);
+    try {
+      const legacy = 'я'.repeat(600);
+      db.prepare('UPDATE personal_reminders SET text=?,due_at=?, next_at=?').run(
+        legacy,
+        now + 3600000,
+        now + 3600000,
+      );
+      expect(a.store.create(a.one, origin(9), fields, now + reminderGraceMs)?.kind).toBe('created');
+      expect(
+        a.store.list(a.one, now + reminderGraceMs).filter((r) => r.text === legacy),
+      ).toHaveLength(9);
+      const lease = a.store.claimDelivery(now + 3600000, (t) => [t])!;
+      expect(a.store.getPart(lease, now + 3600000)?.text).toBe(legacy);
+    } finally {
+      db.close();
+    }
+  } finally {
+    await second.close();
+    await first.close();
+    files.cleanup();
+  }
+});
+
+test('после обновления все одиннадцать прежних заданий читаются, доставляются и отменяются', async () => {
+  const files = storageFixture();
+  let storage = await openStorage(files.path);
+  try {
+    const f = await fixture(storage);
+    await storage.close();
+    const db = new Database(files.path);
+    const legacy = 'старое длинное поручение '.repeat(40).trim();
+    try {
+      db.exec(
+        'DROP TRIGGER group_reminders_boundary; DROP TRIGGER group_reminders_new_boundary; DROP TABLE group_reminder_inputs; DROP TABLE group_reminders; DROP TABLE reminder_list_disclosures; DELETE FROM schema_migrations WHERE version>=80;',
+      );
+      const insert = db.prepare(
+        "INSERT INTO personal_reminders(chat_id,generation,origin_at,text,state,due_at,next_at,timezone,confirmation) VALUES(?,?,?,?,'pending',?,?,'UTC','delivered')",
+      );
+      for (let i = 0; i < 11; i++)
+        insert.run(f.one.userId, f.one.scope.generation, now, legacy, dueAt, dueAt);
+    } finally {
+      db.close();
+    }
+    storage = await openStorage(files.path);
+    const after = await fixture(storage);
+    expect(after.store.list(after.one, now)).toHaveLength(11);
+    expect(() =>
+      after.store.create(after.one, { scope: after.one.scope, ...source }, fields, now),
+    ).toThrow('лимит');
+    const first = after.store.claimDelivery(dueAt, (t) => [t])!;
+    expect(after.store.getPart(first, dueAt)?.text).toBe(legacy);
+    for (const item of after.store.list(after.one, now).slice(1))
+      expect(after.store.cancel(after.one, item.id, now)).toBe('cancelled');
+    expect(
+      after.store.create(after.one, { scope: after.one.scope, ...source }, fields, now)?.kind,
+    ).toBe('created');
+  } finally {
+    await storage.close();
+    files.cleanup();
+  }
+});

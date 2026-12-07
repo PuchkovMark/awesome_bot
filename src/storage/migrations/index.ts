@@ -1,3 +1,4 @@
+import { reminderListDisclosure } from './081-reminder-list-disclosure';
 import { groupReminders } from './080-group-reminders';
 import { messagePhotos } from './073-message-photos';
 import { imageGeneration } from './078-image-generation';
@@ -165,4 +166,5 @@ export const migrations: readonly Migration[] = [
   imageGeneration,
   webAnswerSources,
   groupReminders,
+  reminderListDisclosure,
 ];

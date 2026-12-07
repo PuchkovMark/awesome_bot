@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { migrate } from '../src/storage/migrate';
 const tables = [
+  'reminder_list_disclosures',
   'group_reminders',
   'group_reminder_inputs',
   'web_answer_sources',

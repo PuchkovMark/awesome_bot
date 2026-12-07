@@ -138,6 +138,8 @@ test('ESM-выпуск открывает БД вне проекта без ис
         { version: 77 },
         { version: 78 },
         { version: 79 },
+        { version: 80 },
+        { version: 81 },
       ]);
       expect(inspection.pragma('foreign_key_check')).toEqual([]);
     } finally {

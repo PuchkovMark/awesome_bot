@@ -2,37 +2,40 @@ import { randomInt, randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { ChatId, ConnectionScope, UserId } from '../contracts/index';
 import type { ReminderReply } from '../core/reminders/commands';
-import type { ReminderSchedule } from '../core/reminders/time';
+import type { ReminderDraft, ReminderFields } from '../core/reminders/fields';
+export type { ReminderDraft, ReminderFields } from '../core/reminders/fields';
 import type { Connection } from './connection';
 import type { LifecycleBackend } from './lifecycle-store';
 import type { Storage } from './types';
 import { StorageError } from './errors';
+import { createGroupReminderStore } from './group-reminder-store';
 import { requireInput } from './validation';
 
 export class ReminderLimit extends StorageError {
-  constructor(message: string) {
+  readonly reason: 'length' | 'count';
+  constructor(reason: 'length' | 'count') {
     super('limit_exceeded');
-    this.message = message;
+    this.reason = reason;
+    this.message =
+      reason === 'length'
+        ? 'Сократите поручение до 500 символов.'
+        : 'Достигнут лимит активных напоминаний. Новое можно поставить после освобождения места.';
   }
 }
 function checkLength(text: string) {
-  if (Array.from(text.trim()).length > 500)
-    throw new ReminderLimit('Сократите поручение до 500 символов.');
+  if (Array.from(text.trim()).length > 500) throw new ReminderLimit('length');
 }
 function reserveSlot(db: Database, userId: UserId, now: number) {
   const row = db
     .prepare(
       `SELECT
     (SELECT count(*) FROM verified_reminders WHERE chat_id=? AND
-      (state='pending' OR (state='draft' AND expires_at>?))) +
+      ((state='pending' AND due_at+?>=?) OR (state='draft' AND expires_at>?))) +
     (SELECT count(*) FROM group_reminders WHERE author_id=? AND
       ((state IN ('pending','sending') AND due_at+?>=?) OR (state='draft' AND expires_at>?))) AS total`,
     )
-    .get(userId, now, userId, reminderGraceMs, now, now) as { total: number };
-  if (row.total >= 10)
-    throw new ReminderLimit(
-      'Достигнут лимит активных напоминаний. Новое можно поставить после освобождения места.',
-    );
+    .get(userId, reminderGraceMs, now, now, userId, reminderGraceMs, now, now) as { total: number };
+  if (row.total >= 10) throw new ReminderLimit('count');
 }
 
 export const reminderGraceMs = 15 * 60_000;
@@ -49,26 +52,6 @@ const reminderDetails = `r.*, coalesce((SELECT revision FROM personal_reminder_p
 
 export type ReminderStage = 'confirmation' | 'delivery';
 type ReminderState = 'draft' | 'pending' | 'delivered' | 'cancelled' | 'missed' | 'unknown';
-export interface ReminderDraft {
-  readonly needs: 'time' | 'zone' | 'skipped' | 'overlap' | 'text';
-  readonly date?: string | undefined;
-  readonly schedule?: ReminderSchedule | undefined;
-  readonly explicitTimezone?: string | undefined;
-  readonly choices?: readonly [number, number] | undefined;
-  readonly chosenAt?: number | undefined;
-  readonly timeExample?: string | undefined;
-}
-
-export type ReminderFields =
-  | { readonly draft: ReminderDraft; readonly text: string }
-  | {
-      readonly dueAt: number;
-      readonly timezone: string;
-      readonly text: string;
-      readonly confirmation: (id: number) => readonly string[];
-      readonly scheduleKey?: string;
-    };
-
 interface ReminderRecord {
   readonly prompt_revision: number;
   readonly id: number;
@@ -401,6 +384,12 @@ export function createReminderStore(connection: Connection, lifecycle: Lifecycle
   }
 
   return Object.freeze({
+    group: createGroupReminderStore(connection, lifecycle, {
+      checkLength,
+      reserveSlot,
+      grace: reminderGraceMs,
+      retention: reminderStatusMs,
+    }),
     matchReply(
       recipient: Recipient,
       source: Source,
@@ -618,6 +607,38 @@ export function createReminderStore(connection: Connection, lifecycle: Lifecycle
             )
             .get(chatId, generation) as { timezone: string } | undefined
         )?.timezone;
+      });
+    },
+    listDisclosed(scope: ConnectionScope, version: number, delivered = false) {
+      return lifecycle.transaction(scope, (db) => {
+        if (delivered)
+          db.prepare(
+            'INSERT INTO reminder_list_disclosures VALUES(?,?,?) ON CONFLICT(chat_id,generation) DO UPDATE SET version=excluded.version',
+          ).run(scope.chatId, scope.generation, version);
+        return !!db
+          .prepare(
+            'SELECT 1 FROM reminder_list_disclosures WHERE chat_id=? AND generation=? AND version=?',
+          )
+          .get(scope.chatId, scope.generation, version);
+      });
+    },
+    personalPage(recipient: Recipient, now: number, after?: { dueAt: number; id: number }) {
+      return connection.run((db) => {
+        assertRecipient(db, recipient);
+        return db
+          .prepare(
+            `SELECT id,text,due_at AS dueAt,timezone FROM verified_reminders
+          WHERE chat_id=? AND generation=? AND state='pending' AND due_at+?>=?
+          AND (due_at,id)>(?,?) ORDER BY due_at,id LIMIT 2`,
+          )
+          .all(
+            recipient.scope.chatId,
+            recipient.scope.generation,
+            reminderGraceMs,
+            now,
+            after?.dueAt ?? 0,
+            after?.id ?? 0,
+          ) as { id: number; text: string; dueAt: number; timezone: string }[];
       });
     },
     list(recipient: Recipient, now: number, filter?: 'cancellable') {
