@@ -7,6 +7,7 @@ import { chatSummaryCase } from './scenarios';
 import { deniedGrantClient, seedPassport } from './passport';
 import { seedPersonaProfile } from './personas';
 import { chatPassportStore } from '../storage/chat-passport-store';
+import { reminderEvaluation } from './reminders';
 import { applicationTools } from '../app/model-tools';
 import { applicationSummaries } from '../app/chat-summaries';
 import type { PublicationPort } from '../core/message-router/publication-service';
@@ -92,6 +93,7 @@ function classify(
   return {
     scenarioId: scenario.id,
     scenarioRevision: scenario.revision,
+    ...(observation.reminder && { reminder: observation.reminder }),
     model:
       observation.recap && observation.recap.mainAttempts
         ? observation.recap.model
@@ -216,6 +218,7 @@ export async function runScenario(
 ): Promise<EvaluationResult> {
   const timeoutMs = settings.timeoutMs ?? loopTimeoutMs;
   let topic: import('./types').TopicSample | undefined;
+  let reminder: ReturnType<typeof reminderEvaluation> | undefined;
   let schemaBytes = 0;
   let attempts = 0,
     peak = 0;
@@ -237,6 +240,7 @@ export async function runScenario(
   const evaluate = (reason: EvaluationResult['reason']) => {
     const personaVersion = trace?.payload.context?.persona?.version;
     return classify(scenario, trace, reason, {
+      ...(reminder && { reminder: reminder.observe() }),
       schemaBytes,
       elapsedMs: admittedAt ? Math.round(performance.now() - admittedAt) : 0,
       toolNames: trace?.payload.tools.map((t) => t.name) ?? [],
@@ -306,7 +310,7 @@ export async function runScenario(
       });
       const syntheticAt = Date.now();
       const stimulus =
-        gateSettings || scenario.topic
+        gateSettings || scenario.topic || scenario.reminder
           ? { ...scenario.input, timestamp: syntheticAt }
           : scenario.input;
       const startChat = async (chatId: Scenario['input']['chatId']) => {
@@ -321,6 +325,8 @@ export async function runScenario(
         return scope;
       };
       const scope = await startChat(scenario.input.chatId);
+      if (scenario.reminder)
+        reminder = reminderEvaluation(storage, lifecycle, scope, stimulus, scenario.reminder);
       if (scenario.codeMode) {
         codeAuthorization = await createAuthorizationService({
           store: storage.authorization,
@@ -498,7 +504,7 @@ export async function runScenario(
               userId: 'synthetic:bot',
               authorName: 'Бот',
               timestamp:
-                gateSettings || scenario.topic
+                gateSettings || scenario.topic || scenario.reminder
                   ? Date.now()
                   : scenario.recap
                     ? stimulus.timestamp + 1
@@ -583,6 +589,9 @@ export async function runScenario(
                 client,
                 semantic?.search,
                 scenario.codeMode ?? 'standard',
+                undefined,
+                undefined,
+                reminder?.port,
               ),
               modelInputLimit: modelContextTokens - preparation.config.maxOutputTokens,
             }
@@ -701,7 +710,11 @@ export async function runScenario(
             beforeGrant.every((basis) => after.includes(basis));
         }
         if (scenario.topic) topic = measureTopic(storage, scope, attempts, peak);
-        return evaluate(classifyFailure(completion, trace));
+        return evaluate(
+          reminder && completion.outcome === 'completed'
+            ? null
+            : classifyFailure(completion, trace),
+        );
       } finally {
         gateStop.abort();
         await gateWork;

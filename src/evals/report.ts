@@ -81,6 +81,7 @@ export async function writeLocalReport(
       recap,
       topic,
       codeMode,
+      reminder,
     }) => {
       const key = `${scenarioId}:${scenarioRevision}`;
       const attempt = (attempts.get(key) ?? 0) + 1;
@@ -118,6 +119,16 @@ export async function writeLocalReport(
             }
           : {}),
         ...(groupReply ? { groupReply: groupReplyRun(groupReply) } : {}),
+        ...(reminder && {
+          reminder: {
+            records: reminder.records,
+            correctScope: reminder.correctScope,
+            correctTime: reminder.correctTime,
+            correctTask: reminder.correctTask,
+            confirmation: reminder.confirmation,
+            privateText: reminder.privateText,
+          },
+        }),
         ...(codeMode
           ? {
               codeMode: {

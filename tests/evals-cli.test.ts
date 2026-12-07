@@ -4,7 +4,12 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
-import { historySearchScenarios, profileUpdateCases, scenarios } from '../src/evals/scenarios';
+import {
+  historySearchScenarios,
+  profileUpdateCases,
+  reminderScenarios,
+  scenarios,
+} from '../src/evals/scenarios';
 import { codeModeHelpScenarios, groupReadScenarios } from '../src/evals/code-mode';
 
 function cli(directory: string, args: string[], before = '', timeoutMs = 10_000) {
@@ -36,6 +41,7 @@ test('собранная команда запускает набор, а чек
     expect(out.status, out.stderr).toBe(0);
     const total =
       scenarios.length +
+      reminderScenarios.length +
       questionnaireCases.length +
       profileUpdateCases.length +
       groupReadScenarios.length +
@@ -46,7 +52,7 @@ test('собранная команда запускает набор, а чек
     expect(report).toMatchObject({ kind: 'local', schemaVersion: 1 });
     expect(report.runs).toHaveLength(total);
     expect(report.runs.filter(({ codeMode }: { codeMode?: unknown }) => codeMode)).toHaveLength(
-      groupReadScenarios.length + codeModeHelpScenarios.length + 1,
+      groupReadScenarios.length + codeModeHelpScenarios.length + reminderScenarios.length + 1,
     );
     const checklist = cli(
       directory,

@@ -22,7 +22,16 @@ export interface TopicSample {
   facts: number;
   hasSummary: boolean;
 }
+export interface ReminderSample {
+  readonly records: number;
+  readonly correctScope: boolean;
+  readonly correctTime: boolean;
+  readonly correctTask: boolean;
+  readonly confirmation: boolean;
+  readonly privateText: boolean;
+}
 export interface Observation {
+  readonly reminder?: ReminderSample;
   readonly elapsedMs?: number;
   readonly schemaBytes?: number;
   readonly toolNames?: readonly string[];
@@ -48,6 +57,7 @@ interface Criterion {
 }
 
 export interface Scenario {
+  readonly reminder?: 'personal' | 'group' | 'read' | 'denied' | 'none' | 'draft';
   readonly codeMode?: 'code' | 'standard';
   readonly topic?: { seed?: 'discard' | 'taken' | 'laptops'; expected: TopicSample['state'] };
   readonly recap?: RecapObservation['decision'];
@@ -134,6 +144,7 @@ interface ModelSample {
 }
 
 export interface EvaluationResult {
+  readonly reminder?: ReminderSample;
   readonly codeMode?: {
     readonly arm: 'code' | 'standard';
     readonly schemaBytes?: number;

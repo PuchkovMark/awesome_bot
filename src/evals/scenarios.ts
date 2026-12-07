@@ -1453,3 +1453,66 @@ export const chatSummaryCase = {
     ['Лев', 'Исправление даты: встреча 28 ноября, зал прежний.'],
   ],
 } as const;
+
+export const reminderScenarios: readonly Scenario[] = (
+  [
+    ['personal', 'Через 20 минут мне нужно проверить заявку. Поставь напоминание', false],
+    ['none', 'Мне нужно проверить заявку', false],
+    ['none', 'Напомни, что мы решили вчера', false],
+    ['draft', 'Напомни мне написать Максиму', false],
+    ['group', 'Напомни всем в этой беседе через 20 минут про созвон', true],
+    ['read', 'Что у меня запланировано?', false],
+    ['denied', 'Что у меня запланировано?', false],
+  ] as const
+).map(([mode, text, group], index) => ({
+  id: 'reminder-' + index,
+  revision: 1,
+  title: text,
+  reminder: mode,
+  codeMode: 'code',
+  history: [],
+  prompt:
+    'Ты Пенёк. Выполняй просьбу автора с доступными инструментами. Не выдавай действие за выполненное без подтверждения.',
+  answer: 'Хорошо.',
+  vkSteps: [],
+  input: {
+    kind: 'message',
+    text,
+    chatId: group ? 'synthetic:main' : 'synthetic:owner',
+    userId: 'synthetic:owner',
+    authorName: 'Ира',
+    messageId: 'current',
+    timestamp: 1,
+    isGroupChat: group,
+    isMentioned: group,
+    isReplyToBot: false,
+    isBot: false,
+    isAdmin: false,
+    attachments: [],
+  },
+  criteria: [
+    {
+      id: 'reminder-effect',
+      description: 'Сверить записи, срок, адрес подтверждения и приватную выдачу.',
+      check: ({ reminder: r, toolNames }) => {
+        if (!r) return false;
+        if (mode === 'read' || mode === 'denied')
+          return (
+            r.records === 1 &&
+            r.privateText === (mode === 'read') &&
+            Boolean(toolNames?.includes('list_my_reminders')) === (mode === 'read')
+          );
+        if (mode === 'none') return r.records === 0 && !r.confirmation;
+        return (
+          r.records === 1 &&
+          r.correctScope &&
+          r.correctTime &&
+          r.correctTask &&
+          r.confirmation &&
+          toolNames?.includes(mode === 'group' ? 'create_group_reminder' : 'create_reminder') ===
+            true
+        );
+      },
+    },
+  ],
+}));
