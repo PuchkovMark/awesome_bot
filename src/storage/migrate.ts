@@ -12,10 +12,7 @@ function checksum(migration: Migration): string {
   return createHash('sha256').update(migration.sql).digest('hex');
 }
 
-export function verifyMigrationHistory(
-  database: Database,
-  available: readonly Migration[],
-): number {
+function appliedVersions(database: Database, available: readonly Migration[]): number[] {
   let applied: AppliedMigration[];
   try {
     applied = database
@@ -24,17 +21,31 @@ export function verifyMigrationHistory(
   } catch {
     throw new StorageError('schema_incompatible');
   }
-  for (const [index, recorded] of applied.entries()) {
-    const expected = available[index];
+  // Ветка документов записывала свои миграции как 80–82 до объединения с напоминаниями.
+  const documentHistory =
+    available[79]?.name === 'group-reminders' && applied[79]?.name === 'document-request-files';
+  if (documentHistory && applied.length > 82) throw new StorageError('schema_incompatible');
+  return applied.map((recorded, index) => {
+    const version = index + 1;
+    const canonical = documentHistory && version >= 80 ? version + 2 : version;
+    const expected = available[canonical - 1];
     if (
       !expected ||
-      recorded.version !== expected.version ||
+      recorded.version !== version ||
+      expected.version !== canonical ||
       recorded.name !== expected.name ||
       recorded.checksum !== checksum(expected)
     )
       throw new StorageError('schema_incompatible');
-  }
-  return applied.length;
+    return canonical;
+  });
+}
+
+export function verifyMigrationHistory(
+  database: Database,
+  available: readonly Migration[],
+): number {
+  return appliedVersions(database, available).length;
 }
 /** Внутренний механизм; набор можно менять только во внутренних тестах. */
 export function migrate(database: Database, available: readonly Migration[] = migrations): void {
@@ -52,11 +63,19 @@ export function migrate(database: Database, available: readonly Migration[] = mi
         database.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
         version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL
       ) STRICT;`);
-        const applied = verifyMigrationHistory(database, available);
+        const versions = appliedVersions(database, available);
+        // Переносим только проверенные номера, начиная со старшего, в этой же транзакции.
+        for (let i = versions.length - 1; i >= 0 && versions[i] !== i + 1; i--) {
+          database
+            .prepare('UPDATE schema_migrations SET version=? WHERE version=?')
+            .run(versions[i], i + 1);
+        }
+        const applied = new Set(versions);
         const record = database.prepare(
           'INSERT INTO schema_migrations(version, name, checksum) VALUES (?, ?, ?)',
         );
-        for (const migration of available.slice(applied)) {
+        for (const migration of available) {
+          if (applied.has(migration.version)) continue;
           database.exec(migration.sql);
           record.run(migration.version, migration.name, checksum(migration));
         }

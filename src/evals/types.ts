@@ -4,6 +4,14 @@ import type { GlobalVersionRef, VersionRef } from '../contracts/versioning';
 import type { PublicationRequest, QueueCompletion } from '../core/index';
 import type { LlmRequest } from '../llm/types';
 import type { MessageInput } from '../storage/index';
+import type { DocumentEdit, ExchangeFormat } from '../documents/converter';
+
+export interface DocumentObservation {
+  readonly source: string | null;
+  readonly edits: readonly DocumentEdit[];
+  readonly formats: readonly ExchangeFormat[];
+  readonly delivered: boolean;
+}
 
 export type HistorySearchOutcome = 'found' | 'empty' | 'failed';
 export interface RecapObservation {
@@ -32,6 +40,7 @@ export interface ReminderSample {
 }
 export interface Observation {
   readonly reminder?: ReminderSample;
+  readonly document?: DocumentObservation;
   readonly elapsedMs?: number;
   readonly schemaBytes?: number;
   readonly toolNames?: readonly string[];
@@ -58,6 +67,7 @@ interface Criterion {
 
 export interface Scenario {
   readonly reminder?: 'personal' | 'group' | 'read' | 'denied' | 'none' | 'draft';
+  readonly documents?: readonly { readonly name: string; readonly text: string }[];
   readonly codeMode?: 'code' | 'standard';
   readonly topic?: { seed?: 'discard' | 'taken' | 'laptops'; expected: TopicSample['state'] };
   readonly recap?: RecapObservation['decision'];
@@ -145,6 +155,7 @@ interface ModelSample {
 
 export interface EvaluationResult {
   readonly reminder?: ReminderSample;
+  readonly document?: DocumentObservation;
   readonly codeMode?: {
     readonly arm: 'code' | 'standard';
     readonly schemaBytes?: number;

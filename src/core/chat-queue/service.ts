@@ -422,6 +422,18 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
             ...(limits && work.route && work.route.kind !== 'initiative'
               ? { checkRequestQuota: () => backend.checkRequestQuota(token, work, limits) }
               : {}),
+            ...(work.route && work.route.kind !== 'initiative'
+              ? {
+                  documentQuota: {
+                    reserve: () =>
+                      running()
+                        ? backend.reserveDocumentQuota(token, work)
+                        : ({ kind: 'unavailable' } as const),
+                    start: () => running() && backend.startDocumentProcessing(token, work, limits),
+                    release: () => backend.releaseDocumentQuota(token, work),
+                  },
+                }
+              : {}),
             ...((limits && work.route) ||
             responseRate ||
             options.tokenBudget ||

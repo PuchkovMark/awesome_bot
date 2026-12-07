@@ -310,6 +310,7 @@ export function createVkOutbound(options: {
     expectedAttachment: string,
     matchesAttachment: (observed: VkMessage) => boolean,
     observedThrough?: string | null,
+    documents?: PublishedPart['documents'],
   ): Promise<SendOutcome> {
     const failed = { kind: 'failed', confirmedParts: 0 } as const;
     const unknown = { kind: 'unknown', confirmedParts: 0 } as const;
@@ -400,6 +401,7 @@ export function createVkOutbound(options: {
         text: input.text,
         timestamp: observed.date * 1000,
         replyToMessageId: String(parent.cmid),
+        ...(documents && { documents }),
       },
       true,
     );
@@ -580,46 +582,55 @@ export function createVkOutbound(options: {
     }
     if (input.document) {
       const failed = { kind: 'failed', confirmedParts: 0 } as const;
+      const { files, replyPhoto, uploadedPhoto, rememberPhoto, part } = input.document;
       if (
         !parent ||
         input.kind !== 'answer' ||
         chunks.length !== 1 ||
+        !files.length ||
+        files.length > 2 ||
         !options.api.uploadDocument ||
         input.signal?.aborted ||
         input.isCurrent?.() === false ||
         (input.allow && !(await input.allow()))
       )
         return failed;
-      let reference = input.document.uploaded();
-      if (!reference) {
-        try {
-          reference = await waitForVkRead(
-            options.api.uploadDocument(peer, input.document.file),
-            input.signal,
-          );
-          if (
-            input.signal?.aborted ||
-            input.isCurrent?.() === false ||
-            !/^doc-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(reference)
-          )
+      const attachments: string[] = [];
+      for (const entry of files) {
+        if (input.signal?.aborted || input.isCurrent?.() === false) return failed;
+        let reference = entry.uploaded();
+        if (!reference) {
+          try {
+            reference = await waitForVkRead(
+              options.api.uploadDocument(peer, entry.file),
+              input.signal,
+            );
+            if (
+              input.signal?.aborted ||
+              input.isCurrent?.() === false ||
+              !/^doc-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(reference)
+            )
+              return failed;
+            entry.rememberUpload(reference);
+          } catch {
             return failed;
-          input.document.rememberUpload(reference);
-        } catch {
-          return failed;
+          }
         }
+        attachments.push(reference);
       }
-      const attachments = [reference];
-      if (input.document.file.replyPhoto) {
-        const photo = await preparePhoto(
-          peer,
-          input,
-          input.document.file.replyPhoto,
-          input.document.uploadedPhoto,
-          input.document.rememberPhoto,
-        );
+      if (replyPhoto) {
+        const photo = await preparePhoto(peer, input, replyPhoto, uploadedPhoto, rememberPhoto);
         if (!photo) return failed;
         attachments.push(photo);
       }
+      const references = attachments
+        .slice(0, files.length)
+        .map((item) => item.slice(3).split('_').slice(0, 2).join(':'));
+      const word = files.findIndex(({ file }) => file.name === 'document.docx');
+      const preferred =
+        word >= 0 && files.some(({ file }) => file.name === 'document.pdf')
+          ? references[word]
+          : undefined;
       const referenceId = attachments
         .map((item) => item.split('_').slice(0, 2).join('_'))
         .sort()
@@ -628,11 +639,13 @@ export function createVkOutbound(options: {
         peer,
         parent,
         { ...input, mediaReferences: attachments.join(',') },
-        input.document.part,
+        part,
         input.text,
         confirmedMedia,
         referenceId,
         (observed) => observed.media === referenceId,
+        undefined,
+        { references, ...(preferred && { preferred }) },
       );
     }
     const confirmedIds = new Set<number>();

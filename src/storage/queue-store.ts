@@ -56,6 +56,13 @@ import {
   releaseRequestQuota,
 } from './request-quota-store';
 import {
+  canStartDocumentProcessing,
+  pruneDocumentQuota,
+  releaseDocumentQuota,
+  reserveDocumentQuota,
+  startDocumentProcessing,
+} from './document-quota-store';
+import {
   canReserveTokens,
   type FinalBudget,
   deleteUnsentTokenReservation,
@@ -835,6 +842,7 @@ export function createQueueBackend(
       return transaction(token, (db) => {
         const now = Date.now();
         db.prepare('DELETE FROM document_requests WHERE expires_at<=?').run(now);
+        pruneDocumentQuota(db, now);
         const imageCutoff = now - imageBudgetWindowMs;
         db.prepare('DELETE FROM image_generation_requests WHERE expires_at<=?').run(now);
         db.prepare(
@@ -1210,6 +1218,26 @@ export function createQueueBackend(
         const quota = checkRequestQuota(db, work, limits, Date.now());
         return typeof quota === 'object' ? true : quota;
       });
+    },
+    reserveDocumentQuota(token: string, work: QueueWork) {
+      return transaction(token, (db) =>
+        running(db, token, work)
+          ? reserveDocumentQuota(db, work, Date.now())
+          : ({ kind: 'unavailable' } as const),
+      );
+    },
+    startDocumentProcessing(token: string, work: QueueWork, limits: ChatLimits | undefined) {
+      return transaction(token, (db) => {
+        const now = Date.now();
+        if (!running(db, token, work) || !canStartDocumentProcessing(db, work, now)) return false;
+        const quota = limits ? admitRequestQuota(db, work, limits, now) : true;
+        if (quota === false || quota === 'quota_exhausted') return quota;
+        startDocumentProcessing(db, work, now);
+        return true;
+      });
+    },
+    releaseDocumentQuota(token: string, work: QueueWork) {
+      transaction(token, (db) => releaseDocumentQuota(db, work));
     },
     recordMetric(token: string, work: QueueWork, event: JobMetricEvent, ordinal: number) {
       const events = {

@@ -82,6 +82,7 @@ export async function writeLocalReport(
       topic,
       codeMode,
       reminder,
+      document,
     }) => {
       const key = `${scenarioId}:${scenarioRevision}`;
       const attempt = (attempts.get(key) ?? 0) + 1;
@@ -129,6 +130,7 @@ export async function writeLocalReport(
             privateText: reminder.privateText,
           },
         }),
+        ...(document ? { document } : {}),
         ...(codeMode
           ? {
               codeMode: {

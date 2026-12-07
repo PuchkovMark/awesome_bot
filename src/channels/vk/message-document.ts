@@ -38,25 +38,35 @@ async function downloadDocument(url: URL, signal: AbortSignal, fetch: typeof glo
     if (!response.body) return;
     const stream = response.body.getReader();
     try {
-      if (
-        !response.ok ||
-        response.redirected ||
-        Number(response.headers.get('content-length')) > maxDocumentBytes
-      )
-        return;
+      if (!response.ok || response.redirected) return;
+      if (Number(response.headers.get('content-length')) > maxDocumentBytes)
+        return 'file_limit' as const;
       const chunks: Uint8Array[] = [];
       let size = 0;
       for (;;) {
         const chunk = await stream.read();
         if (chunk.done) return size ? Buffer.concat(chunks, size) : undefined;
         size += chunk.value.byteLength;
-        if (size > maxDocumentBytes) return;
+        if (size > maxDocumentBytes) return 'file_limit' as const;
         chunks.push(chunk.value);
       }
     } finally {
       void stream.cancel().catch(() => {});
     }
   }
+}
+
+function documentName(doc: Record<string, unknown> | undefined) {
+  const title = typeof doc?.title === 'string' ? doc.title : 'документ';
+  const extension = typeof doc?.ext === 'string' && /^[a-z\d]{1,8}$/i.test(doc.ext) ? doc.ext : '';
+  return (
+    Array.from(title.slice(0, 200), (char) =>
+      char < ' ' || char === '\x7f' || char === '/' || char === '\\' ? ' ' : char,
+    ).join('') +
+    (extension && !title.toLowerCase().endsWith('.' + extension.toLowerCase())
+      ? '.' + extension.toLowerCase()
+      : '')
+  );
 }
 
 export function vkMessageDocument(
@@ -101,30 +111,29 @@ export function vkMessageDocument(
       if (!Array.isArray(selected.attachments)) return { kind: 'document_unavailable' };
       const docs = selected.attachments
         .map(vkRecord)
-        .filter((attachment) => attachment?.type === 'doc');
-      if (docs.length > 1) return { kind: 'multiple_documents' };
+        .filter((attachment) => attachment?.type === 'doc')
+        .map((attachment) => vkRecord(attachment?.doc));
+      if (docs.length > 1 && expected === undefined)
+        return {
+          kind: 'multiple_documents',
+          choices: docs.flatMap((doc) => {
+            const reference = attachmentReference(doc);
+            return reference ? [{ reference, name: documentName(doc) }] : [];
+          }),
+        };
       if (!docs.length)
         return { kind: expected === undefined ? 'not_document' : 'document_unavailable' };
-      const doc = vkRecord(docs[0]?.doc);
+      const matching =
+        expected === undefined ? docs : docs.filter((doc) => attachmentReference(doc) === expected);
+      if (matching.length !== 1) return { kind: 'document_unavailable' };
+      const doc = matching[0];
       const reference = attachmentReference(doc);
       const url = documentUrl(doc?.url);
-      if (
-        !reference ||
-        !url ||
-        (expected !== undefined && reference !== expected) ||
-        (typeof doc?.size === 'number' && doc.size > maxDocumentBytes)
-      )
+      if (!reference || !url || (expected !== undefined && reference !== expected))
         return { kind: 'document_unavailable' };
-      const title = typeof doc?.title === 'string' ? doc.title : 'документ';
-      const extension =
-        typeof doc?.ext === 'string' && /^[a-z\d]{1,8}$/i.test(doc.ext) ? doc.ext : '';
-      const name =
-        Array.from(title.slice(0, 200), (char) =>
-          char < ' ' || char === '\x7f' || char === '/' || char === '\\' ? ' ' : char,
-        ).join('') +
-        (extension && !title.toLowerCase().endsWith('.' + extension.toLowerCase())
-          ? '.' + extension
-          : '');
+      if (typeof doc?.size === 'number' && doc.size > maxDocumentBytes)
+        return { kind: 'file_limit' };
+      const name = documentName(doc);
       return {
         kind: 'found',
         reference,
@@ -134,7 +143,8 @@ export function vkMessageDocument(
           const bytes = await waitForVkRead(downloadDocument(url, lifetime, fetch), lifetime).catch(
             () => undefined,
           );
-          return bytes && current() ? { name, bytes } : null;
+          if (!bytes || !current()) return null;
+          return bytes === 'file_limit' ? bytes : { name, bytes };
         },
       };
     } catch {

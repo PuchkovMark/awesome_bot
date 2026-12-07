@@ -1,6 +1,6 @@
 import type { QueueHandlerInput } from '../core/chat-queue/types';
 import type { ChannelAdapter } from '../contracts/index';
-import type { DocumentFile } from '../contracts/message-document';
+import type { DocumentChoice, DocumentFile } from '../contracts/message-document';
 import type { ContextMessage } from '../storage/context-types';
 import type { Storage } from '../storage/types';
 import { documentSources } from '../storage/document-sources';
@@ -11,11 +11,13 @@ type FileAccess =
   | {
       readonly kind: 'found';
       readonly file: DocumentFile;
+      readonly reference: string;
       verify(signal: AbortSignal): Promise<boolean>;
     }
+  | { readonly kind: 'multiple_documents'; readonly choices: readonly DocumentChoice[] }
   | {
       readonly kind:
-        'question_unavailable' | 'document_unavailable' | 'multiple_documents' | 'not_disclosed';
+        'question_unavailable' | 'document_unavailable' | 'not_disclosed' | 'file_limit';
     };
 
 export function documentAccess(storage: Storage, adapter: ChannelAdapter) {
@@ -36,30 +38,42 @@ export function documentAccess(storage: Storage, adapter: ChannelAdapter) {
     const parent = quoted ? sources.metadata(work.scope, quoted.id) : undefined;
     if (!attached?.refs.length && !attached?.reply && !parent?.refs.length) return;
     const source = attached?.refs.length ? question : quoted;
-    const refs = attached?.refs.length ? attached.refs : parent?.refs;
+    const metadata = attached?.refs.length ? attached : parent;
+    const refs = metadata?.refs;
+    const defaultReference = metadata?.preferred ?? (refs?.length === 1 ? refs[0] : undefined);
     const ids = source && source.id !== question.id ? [question.id, source.id] : [question.id];
     const current = () => sources.visible(work.scope, ids) && disclosed();
     return {
       ids,
       current,
-      async fetch(signal: AbortSignal): Promise<FileAccess> {
+      sourceId: source?.id,
+      async fetch(signal: AbortSignal, reference?: string): Promise<FileAccess> {
         if (!source) return { kind: 'document_unavailable' };
         if (!disclosed()) return { kind: 'not_disclosed' };
         if (!current() || signal.aborted) return { kind: 'question_unavailable' };
-        if (refs && refs.length > 1) return { kind: 'multiple_documents' };
-        const selected = await port(work.scope, question, source, refs?.[0] ?? undefined, {
-          signal,
-          isCurrent: current,
-        });
+        if (reference && refs && !refs.includes(reference)) return { kind: 'document_unavailable' };
+        const selected = await port(
+          work.scope,
+          question,
+          source,
+          reference ?? defaultReference ?? undefined,
+          {
+            signal,
+            isCurrent: current,
+          },
+        );
+        if (selected.kind === 'multiple_documents') return selected;
         if (selected.kind !== 'found')
           return {
             kind: selected.kind === 'not_document' ? 'document_unavailable' : selected.kind,
           };
         const file = await selected.download();
         if (!file || !current()) return { kind: 'document_unavailable' };
+        if (file === 'file_limit') return { kind: file };
         return {
           kind: 'found',
           file,
+          reference: selected.reference,
           async verify(signal) {
             return (
               current() &&
@@ -91,6 +105,8 @@ export function describeDocumentProblem(kind: string) {
       return 'Не получилось прочитать структуру документа. Попробуй прислать другую копию.';
     case 'limit':
       return 'Документ превышает предел обработки. Пришли нужную часть отдельным файлом.';
+    case 'file_limit':
+      return 'Исходный файл превышает 8 МиБ. Пришли меньший документ.';
     default:
       return 'Выбранный документ недоступен. Пришли его вместе с вопросом.';
   }

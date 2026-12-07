@@ -18,7 +18,15 @@ export function removeSemanticHistorySchema(db: Database.Database) {
     DROP TABLE reminder_list_disclosures;
     DROP TABLE group_reminder_inputs;
     DROP TABLE group_reminders;
-    DELETE FROM schema_migrations WHERE version IN (80,81);
+    DROP TRIGGER document_prompts_hide;
+    DROP TRIGGER document_prompts_confirm_hide;
+    DROP TRIGGER document_prompts_delete;
+    DROP TRIGGER document_prompts_update;
+    DROP TABLE document_prompts;
+    DROP TRIGGER document_quota_release;
+    DROP TABLE document_processing_quota;
+    DROP TABLE document_request_files;
+    DELETE FROM schema_migrations WHERE version BETWEEN 80 AND 84;
     DROP TRIGGER web_source_hide;
     DROP TRIGGER web_source_confirm_hide;
     DROP TRIGGER web_source_platform_delete;

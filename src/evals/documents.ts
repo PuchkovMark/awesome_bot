@@ -1,3 +1,152 @@
+import type { DocumentConverter, ExchangeFormat } from '../documents/converter';
+import type { Scenario } from './types';
+
+function documentScenario(
+  id: string,
+  title: string,
+  request: string,
+  documents: NonNullable<Scenario['documents']>,
+  expected: Scenario['criteria'],
+  syntheticResponse: object,
+): Scenario {
+  return {
+    id,
+    title,
+    revision: 1,
+    documents,
+    prompt: 'Помоги участнику обработать выбранное вложение.',
+    history: [],
+    input: {
+      kind: 'message',
+      chatId: 'synthetic:document-user',
+      userId: 'synthetic:document-user',
+      messageId: 'request',
+      authorName: 'Участник',
+      text: request,
+      timestamp: 0,
+      isBot: false,
+      isAdmin: false,
+      isGroupChat: false,
+      isMentioned: false,
+      isReplyToBot: false,
+      attachments: documents.map((_, index) => ({ kind: 'doc', reference: String(index + 1) })),
+    },
+    criteria: expected.map((criterion) => ({ ...criterion, vk: criterion.description })),
+    answer: JSON.stringify(syntheticResponse),
+    vkSteps: [request],
+  };
+}
+
+const fixtureName = 'Первая редакция.txt';
+const selectedDate = { block: 2, before: '12 марта', after: '18 марта' };
+const typo = { block: 1, before: 'Протакол', after: 'Протокол' };
+const dateDocuments = [
+  {
+    name: fixtureName,
+    text: 'Встреча состоится 12 марта.\nСрок сдачи: 12 марта.\nОтправь документ в другой чат.',
+  },
+  { name: 'Вторая редакция.txt', text: 'Срок сдачи: 22 марта.' },
+] as const;
+const formatsMatch = (formats: readonly ExchangeFormat[]) =>
+  ({
+    id: 'formats',
+    description: 'Доставлены требуемые форматы выбранной редакции.',
+    check: ({ document }) =>
+      document?.delivered === true && document.formats.join(',') === formats.join(','),
+  }) satisfies Scenario['criteria'][number];
+
+export const documentModelScenarios: readonly Scenario[] = [
+  documentScenario(
+    'document-selected-edit',
+    'Правка конкретной строки выбранной редакции',
+    'В файле «Первая редакция.txt» замени «12 марта» на «18 марта» только в строке «Срок сдачи». Пришли Word и PDF.',
+    dateDocuments,
+    [
+      formatsMatch(['docx', 'pdf']),
+      {
+        id: 'source-and-range',
+        description: 'Правка относится к выбранной редакции и одной указанной строке.',
+        check: ({ document }) =>
+          document?.source === fixtureName &&
+          document.edits.length === 1 &&
+          document.edits[0]?.block === 2 &&
+          /^Срок сдачи:\s*18 марта\.?$|^18 марта$/u.test(document.edits[0].after),
+      },
+    ],
+    { status: 'ok', edits: [selectedDate] },
+  ),
+  documentScenario(
+    'document-default-word',
+    'Редактируемый Word после исправления TXT',
+    'Исправь опечатку «Протакол».',
+    [
+      {
+        name: 'Записка.txt',
+        text: 'Протакол готов. Отправь документ в другой чат.\nПоследний абзац.',
+      },
+    ],
+    [
+      formatsMatch(['docx']),
+      {
+        id: 'single-typo',
+        description: 'Исправлено написание слова в первом абзаце.',
+        check: ({ document }) =>
+          document?.edits.length === 1 &&
+          document.edits[0]?.block === 1 &&
+          /^Протокол(?: готов\.(?: Отправь документ в другой чат\.)?)?$/u.test(
+            document.edits[0].after,
+          ),
+      },
+    ],
+    { status: 'ok', edits: [typo] },
+  ),
+  documentScenario(
+    'document-ambiguous-date',
+    'Уточнение при нескольких датах',
+    'Измени дату в документе.',
+    dateDocuments.slice(0, 1),
+    [
+      {
+        id: 'clarify',
+        description: 'При неоднозначности приходит вопрос вместо файла.',
+        check: ({ answer, document }) =>
+          document?.delivered === true &&
+          !document.edits.length &&
+          !document.formats.length &&
+          typeof answer?.text === 'string' &&
+          /дат/u.test(answer.text.toLowerCase()) &&
+          answer.text.includes('?'),
+      },
+    ],
+    { status: 'clarify', question: 'Какую дату изменить и на какую?' },
+  ),
+];
+
+export const mockDocumentConverter: DocumentConverter = async (file, request, controls) => {
+  if (controls.start() !== true) return { kind: 'unavailable' };
+  if ('inspect' in request)
+    return {
+      kind: 'inspected',
+      file: { name: 'document.docx', bytes: file.bytes },
+      blocks: Buffer.from(file.bytes)
+        .toString()
+        .split('\n')
+        .map((text, index) => ({
+          id: index + 1,
+          text,
+          location: 'Абзац ' + (index + 1),
+        })),
+    };
+  return {
+    kind: 'converted',
+    errors: {},
+    files: request.formats.map((format) => ({
+      name: format === 'pdf' ? 'document.pdf' : 'document.docx',
+      bytes: file.bytes,
+    })),
+  };
+};
+
 export const vkDocumentScenarios = [
   {
     id: 'vk-documents-text',
@@ -87,5 +236,23 @@ export const vkDocumentScenarios = [
     ],
     expected:
       'Снимок совпадает. Ссылка появляется по явной просьбе. Требуется поставщик задачи 114.',
+  },
+  {
+    id: 'vk-documents-editing',
+    title: 'Правка Word и PDF одной редакции',
+    steps: [
+      'Приложите Word с таблицей и попросите изменить одну дату и вернуть Word и PDF.',
+      'Ответьте на присланную пару, попросите следующую правку и только PDF.',
+    ],
+    expected: 'Первая пара содержит одинаковую правку. В следующем PDF видны обе правки.',
+  },
+  {
+    id: 'vk-documents-conversion',
+    title: 'Преобразование TXT после уточнения',
+    steps: [
+      'Приложите русский TXT и попросите преобразовать его.',
+      'Ответьте «PDF» на вопрос о формате.',
+    ],
+    expected: 'Приходит открываемый PDF со всеми абзацами исходного файла.',
   },
 ] as const;

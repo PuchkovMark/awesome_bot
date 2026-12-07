@@ -1,12 +1,71 @@
 import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { openConnection } from '../src/storage/connection';
-import { migrate } from '../src/storage/migrate';
+import { migrate, verifyMigrationHistory } from '../src/storage/migrate';
 import { migrations } from '../src/storage/migrations/index';
 import { storageFixture } from './helpers/storage-fixture';
 
 const insert =
   "INSERT INTO messages(chat_id,platform_message_id,user_id,author_name,role,text,timestamp) VALUES ('vk:1','1','vk:2','Имя','user','старый',0)";
+
+test.each([
+  'общая база',
+  'напоминания 80',
+  'напоминания 81',
+  'документы 80',
+  'документы 81',
+  'документы 82',
+])('слияние историй SQLite сохраняет вложение и квитанцию, исходная схема — %s', (history) => {
+  const db = new Database(':memory:');
+  try {
+    db.pragma('foreign_keys=ON');
+    migrate(db, migrations.slice(0, 79));
+    db.exec(insert);
+    db.exec(`
+      INSERT INTO chat_connections(chat_id,generation,revision,state) VALUES ('vk:1',1,0,'active');
+      INSERT INTO queue_jobs(id,chat_id,generation,message_id,received_at,expires_at,state)
+        VALUES (1,'vk:1',1,1,0,1000,'queued');
+      INSERT INTO document_requests(job_id,source_id,fingerprint,result_text,filename,result_bytes,send_id,attachment,attempted_at,receipt,expires_at)
+        VALUES (1,1,'source','Готов конспект.','summary.txt',x'3132',5,'doc-9_10',3,'11',1000);
+    `);
+    if (history.startsWith('документы')) {
+      const version = Number(history.slice(-2));
+      const branch = migrations
+        .slice(81, version + 2)
+        .map((m) => ({ ...m, version: m.version - 2 }));
+      migrate(db, [...migrations.slice(0, 79), ...branch]);
+      expect(verifyMigrationHistory(db, migrations)).toBe(version);
+    } else if (history.startsWith('напоминания')) {
+      migrate(db, migrations.slice(0, Number(history.slice(-2))));
+      db.exec(
+        "INSERT INTO group_reminders(chat_id,generation,author_id,origin_at,origin_event,state,send_id,text) VALUES ('vk:1',1,'vk:2',0,'event','draft',1,'встреча')",
+      );
+    }
+    migrate(db);
+    migrate(db);
+    expect(verifyMigrationHistory(db, migrations)).toBe(migrations.length);
+    expect(db.prepare('SELECT text FROM group_reminders').pluck().all()).toEqual(
+      history.startsWith('напоминания') ? ['встреча'] : [],
+    );
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+    expect(db.prepare('SELECT * FROM document_request_files').get()).toEqual({
+      job_id: 1,
+      ordinal: 0,
+      filename: 'summary.txt',
+      bytes: Buffer.from('12'),
+      attachment: 'doc-9_10',
+    });
+    expect(db.prepare('SELECT send_id,attempted_at,receipt FROM document_requests').get()).toEqual({
+      send_id: 5,
+      attempted_at: 3,
+      receipt: '11',
+    });
+    db.prepare('DELETE FROM document_requests').run();
+    expect(db.prepare('SELECT * FROM document_request_files').all()).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
 
 test('миграция 73 сохраняет старый счётчик и оставляет тип старых вложений неизвестным', () => {
   const db = new Database(':memory:');

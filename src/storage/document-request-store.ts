@@ -11,15 +11,25 @@ interface DocumentRequestRow {
   fingerprint: string;
   attempts_json: string | null;
   result_text: string | null;
-  filename: DocumentOutput['name'] | null;
-  result_bytes: Buffer | null;
   result_photo: string | null;
   send_id: number;
-  attachment: string | null;
   photo_attachment: string | null;
   attempted_at: number | null;
   receipt: string | null;
 }
+
+interface ResultFileRow {
+  ordinal: number;
+  filename: DocumentOutput['name'];
+  bytes: Buffer;
+}
+
+interface LocalClock {
+  readonly spent: number;
+  readonly started: number | null;
+}
+
+const localClockKey = 'local-processing-clock';
 
 export function documentRequestStore(storage: object, scope: ConnectionScope, jobId: number) {
   const life = lifecycleBackend(storage);
@@ -36,6 +46,22 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
       requireInput(select(db));
       db.prepare(sql).run(...params, jobId);
     });
+  function readClock(db: Database): LocalClock {
+    const value = db
+      .prepare('SELECT note FROM document_request_notes WHERE job_id=? AND fingerprint=?')
+      .pluck()
+      .get(jobId, localClockKey) as string | undefined;
+    return value ? (JSON.parse(value) as LocalClock) : { spent: 0, started: null };
+  }
+  function elapsed(clock: LocalClock, now: number) {
+    return clock.spent + (clock.started === null ? 0 : Math.max(0, now - clock.started));
+  }
+  function saveClock(db: Database, clock: LocalClock) {
+    db.prepare(
+      `INSERT INTO document_request_notes(job_id,fingerprint,note) VALUES(?,?,?)
+       ON CONFLICT(job_id,fingerprint) DO UPDATE SET note=excluded.note`,
+    ).run(jobId, localClockKey, JSON.stringify(clock));
+  }
   return {
     read: () => tx(select),
     begin(sourceId: number, fingerprint: string) {
@@ -92,28 +118,82 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
     usage(summary: AgentLoopSummary) {
       run('UPDATE document_requests SET attempts_json=? WHERE job_id=?', JSON.stringify(summary));
     },
-    result(text: string, file?: DocumentOutput) {
-      run(
-        'UPDATE document_requests SET result_text=?,filename=?,result_bytes=?,result_photo=? WHERE result_text IS NULL AND job_id=?',
-        text,
-        file?.name ?? null,
-        file ? Buffer.from(file.bytes) : null,
-        file?.replyPhoto ? JSON.stringify(file.replyPhoto) : null,
-      );
+    remainingLocalTime(limitMs: number, now = Date.now()) {
+      return tx((db) => (select(db) ? Math.max(0, limitMs - elapsed(readClock(db), now)) : 0));
     },
-    publication(file: DocumentOutput): DocumentPublication {
-      const row = tx(select);
-      requireInput(row && row.filename === file.name);
+    startLocalTime(limitMs: number, now = Date.now()) {
+      return tx((db) => {
+        if (!select(db)) return false;
+        const spent = elapsed(readClock(db), now);
+        if (spent >= limitMs) return false;
+        saveClock(db, { spent, started: now });
+        return true;
+      });
+    },
+    finishLocalTime(durationMs: number) {
+      tx((db) => {
+        if (!select(db)) return;
+        const clock = readClock(db);
+        if (clock.started !== null)
+          saveClock(db, { spent: clock.spent + durationMs, started: null });
+      });
+    },
+    result(text: string, files: readonly DocumentOutput[]) {
+      requireInput(files.length >= 1 && files.length <= 2);
+      const photo = files.find((file) => file.replyPhoto)?.replyPhoto;
+      tx((db) => {
+        requireInput(select(db));
+        const recorded = db
+          .prepare(
+            'UPDATE document_requests SET result_text=?,result_photo=? WHERE result_text IS NULL AND job_id=?',
+          )
+          .run(text, photo ? JSON.stringify(photo) : null, jobId);
+        if (!recorded.changes) return;
+        const insert = db.prepare(
+          'INSERT INTO document_request_files(job_id,ordinal,filename,bytes) VALUES(?,?,?,?)',
+        );
+        for (const [ordinal, file] of files.entries())
+          insert.run(jobId, ordinal, file.name, Buffer.from(file.bytes));
+      });
+    },
+    publication(): DocumentPublication {
+      const { row, files } = tx((db) => ({
+        row: select(db),
+        files: db
+          .prepare(
+            'SELECT ordinal,filename,bytes FROM document_request_files WHERE job_id=? ORDER BY ordinal',
+          )
+          .all(jobId) as ResultFileRow[],
+      }));
+      requireInput(row && row.result_text !== null && files.length > 0);
+      const replyPhoto = row.result_photo
+        ? (JSON.parse(row.result_photo) as NonNullable<DocumentPublication['replyPhoto']>)
+        : undefined;
       return {
-        file,
-        uploaded: () => tx(select)?.attachment ?? null,
-        rememberUpload(reference) {
-          requireInput(/^doc-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(reference));
-          run(
-            'UPDATE document_requests SET attachment=coalesce(attachment,?) WHERE job_id=?',
-            reference,
-          );
-        },
+        files: files.map(({ ordinal, filename, bytes }) => ({
+          file: { name: filename, bytes, ...(ordinal === 0 && replyPhoto && { replyPhoto }) },
+          uploaded: () =>
+            tx((db) => {
+              if (!select(db)) return null;
+              return (
+                (db
+                  .prepare(
+                    'SELECT attachment FROM document_request_files WHERE job_id=? AND ordinal=?',
+                  )
+                  .pluck()
+                  .get(jobId, ordinal) as string | null | undefined) ?? null
+              );
+            }),
+          rememberUpload(reference) {
+            requireInput(/^doc-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(reference));
+            run(
+              'UPDATE document_request_files SET attachment=coalesce(attachment,?) WHERE ordinal=? AND job_id=?',
+              reference,
+              ordinal,
+            );
+          },
+        })),
+        ...(replyPhoto && { replyPhoto }),
         uploadedPhoto: () => tx(select)?.photo_attachment ?? null,
         rememberPhoto(reference) {
           requireInput(/^photo-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(reference));

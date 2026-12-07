@@ -1,6 +1,8 @@
 import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { createLifecycleService } from '../src/core/index';
+import { migrate } from '../src/storage/migrate';
+import { migrations } from '../src/storage/migrations/index';
 import { openStorage } from '../src/storage/index';
 import { reminderStore, reminderGraceMs, reminderStatusMs } from '../src/storage/reminder-store';
 import { removeRecapRequestSchema, storageFixture } from './helpers/storage-fixture';
@@ -626,21 +628,19 @@ test('общая квота после открытия двумя соедин�
 
 test('после обновления все одиннадцать прежних заданий читаются, доставляются и отменяются', async () => {
   const files = storageFixture();
-  let storage = await openStorage(files.path);
+  let storage: Awaited<ReturnType<typeof openStorage>> | undefined;
   try {
-    const f = await fixture(storage);
-    await storage.close();
     const db = new Database(files.path);
     const legacy = 'старое длинное поручение '.repeat(40).trim();
     try {
+      migrate(db, migrations.slice(0, 79));
       db.exec(
-        'DROP TRIGGER group_reminders_boundary; DROP TRIGGER group_reminders_new_boundary; DROP TABLE group_reminder_inputs; DROP TABLE group_reminders; DROP TABLE reminder_list_disclosures; DELETE FROM schema_migrations WHERE version>=80;',
+        "INSERT INTO chat_connections(chat_id,generation,revision,state) VALUES ('vk:41',1,0,'active'); UPDATE lifecycle_clock SET value=1",
       );
       const insert = db.prepare(
         "INSERT INTO personal_reminders(chat_id,generation,origin_at,text,state,due_at,next_at,timezone,confirmation) VALUES(?,?,?,?,'pending',?,?,'UTC','delivered')",
       );
-      for (let i = 0; i < 11; i++)
-        insert.run(f.one.userId, f.one.scope.generation, now, legacy, dueAt, dueAt);
+      for (let i = 0; i < 11; i++) insert.run('vk:41', 1, now, legacy, dueAt, dueAt);
     } finally {
       db.close();
     }
@@ -658,7 +658,7 @@ test('после обновления все одиннадцать прежни
       after.store.create(after.one, { scope: after.one.scope, ...source }, fields, now)?.kind,
     ).toBe('created');
   } finally {
-    await storage.close();
+    await storage?.close();
     files.cleanup();
   }
 });

@@ -8,11 +8,21 @@ export interface DocumentFile {
   readonly bytes: Uint8Array;
 }
 
+export interface DocumentChoice {
+  readonly name: string;
+  readonly reference: string;
+}
+
 export type MessageDocument =
-  | { readonly kind: 'found'; readonly reference: string; download(): Promise<DocumentFile | null> }
+  | { readonly kind: 'multiple_documents'; readonly choices: readonly DocumentChoice[] }
+  | {
+      readonly kind: 'found';
+      readonly reference: string;
+      download(): Promise<DocumentFile | 'file_limit' | null>;
+    }
   | {
       readonly kind:
-        'not_document' | 'multiple_documents' | 'document_unavailable' | 'question_unavailable';
+        'not_document' | 'document_unavailable' | 'question_unavailable' | 'file_limit';
     };
 
 export type MessageDocumentPort = (
@@ -24,15 +34,19 @@ export type MessageDocumentPort = (
 ) => Promise<MessageDocument>;
 
 export interface DocumentOutput {
-  readonly name: 'summary.md' | 'summary.txt' | 'presentation.pptx';
+  readonly name:
+    'summary.md' | 'summary.txt' | 'presentation.pptx' | 'document.docx' | 'document.pdf';
   readonly bytes: Uint8Array;
   readonly replyPhoto?: import('./presentation-image').PresentationImage;
 }
 
 export interface DocumentPublication {
-  readonly file: DocumentOutput;
-  readonly uploaded: () => string | null;
-  readonly rememberUpload: (reference: string) => void;
+  readonly files: readonly {
+    readonly file: DocumentOutput;
+    readonly uploaded: () => string | null;
+    readonly rememberUpload: (reference: string) => void;
+  }[];
+  readonly replyPhoto?: import('./presentation-image').PresentationImage;
   readonly uploadedPhoto: () => string | null;
   readonly rememberPhoto: (reference: string) => void;
   readonly part: import('./adapter').PublicationPartState;

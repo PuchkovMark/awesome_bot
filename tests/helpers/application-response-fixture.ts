@@ -67,6 +67,7 @@ export async function fixture(
     groupReplyClient?: LlmClient;
     photoFetch?: typeof globalThis.fetch;
     documentFetch?: typeof globalThis.fetch;
+    documentConverter?: import('../../src/documents/converter').DocumentConverter;
     uploadReplyPhoto?: NonNullable<import('../../src/channels/vk/api').VkApi['uploadReplyPhoto']>;
     uploadDocument?: NonNullable<import('../../src/channels/vk/api').VkApi['uploadDocument']>;
     generateImage?: import('../../src/contracts/image-generation').GenerateImage;
@@ -458,6 +459,7 @@ export async function fixture(
       ...(options.generateImage && { generateImage: options.generateImage }),
       ...(options.presentationImages && { presentationImages: options.presentationImages }),
       ...(options.webSearch && { webSearch: options.webSearch }),
+      ...(options.documentConverter && { documentConverter: options.documentConverter }),
       ...(options.historyEncoder && { historyEncoder: options.historyEncoder }),
       ...(options.voice && { speech: options.voice.client }),
       ...(options.toolMode && { toolMode: options.toolMode }),
