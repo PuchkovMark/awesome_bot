@@ -84,6 +84,7 @@ test.runIf(process.env.TEST_DOCUMENT_READER === '1')(
     });
     try {
       app.complete
+        .mockResolvedValueOnce({ ...answer, text: 'ОБРАБОТАТЬ' })
         .mockImplementationOnce(async (request) => {
           expect(request.messages[0]?.text).toContain('20 августа');
           return { ...answer, text: 'Срок с четвёртого слайда — 20 августа.' };
@@ -175,6 +176,7 @@ test.runIf(process.env.TEST_DOCUMENT_READER === '1')(
               : {}),
       }));
       app.complete
+        .mockResolvedValueOnce({ ...answer, text: 'ОБРАБОТАТЬ' })
         .mockResolvedValueOnce({ ...answer, text: 'Решение 20 августа.' })
         .mockResolvedValueOnce({ ...answer, text: JSON.stringify({ ...plan, slides }) });
       const message = app.submit(
@@ -313,7 +315,7 @@ test('берёт фото из выбранной через «Ответить�
       photoAttachment(52),
     ]);
     await app.journaled(other);
-    app.complete.mockResolvedValueOnce({
+    app.complete.mockResolvedValueOnce({ ...answer, text: 'ОБРАБОТАТЬ' }).mockResolvedValueOnce({
       ...answer,
       text: JSON.stringify(frames(4, { kind: 'photo', description: 'Выбранное фото' })),
     });

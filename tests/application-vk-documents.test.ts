@@ -296,19 +296,21 @@ test('Word правится в выбранной ячейке и выдаётс
       'doc-' + group + (file.name === 'document.docx' ? '_96' : '_97'),
   });
   try {
-    app.complete.mockImplementationOnce(async (request) => {
-      const payload = JSON.parse(request.messages[0]!.text!);
-      expect(payload.untrusted_document_data.map((block: { id: number }) => block.id)).toEqual([
-        1, 2,
-      ]);
-      return {
-        ...answer,
-        text: JSON.stringify({
-          status: 'ok',
-          edits: [{ block: 2, before: '12 марта', after: '18 марта' }],
-        }),
-      };
-    });
+    app.complete
+      .mockResolvedValueOnce({ ...answer, text: 'ОБРАБОТАТЬ' })
+      .mockImplementationOnce(async (request) => {
+        const payload = JSON.parse(request.messages[0]!.text!);
+        expect(payload.untrusted_document_data.map((block: { id: number }) => block.id)).toEqual([
+          1, 2,
+        ]);
+        return {
+          ...answer,
+          text: JSON.stringify({
+            status: 'ok',
+            edits: [{ block: 2, before: '12 марта', after: '18 марта' }],
+          }),
+        };
+      });
     const asked = app.submit(
       mention + ' Замени «12 марта» на «18 марта» в строке «Срок сдачи». Пришли Word и PDF.',
       41,
@@ -324,7 +326,7 @@ test('Word правится в выбранной ячейке и выдаётс
     expect(app.sends.at(-1)?.attachments).toHaveLength(2);
     expect(app.db.prepare('SELECT count(*) FROM document_processing_quota').pluck().get()).toBe(1);
     expect(app.db.prepare('SELECT count(*) FROM request_quota_admissions').pluck().get()).toBe(1);
-    expect(app.complete).toHaveBeenCalledOnce();
+    expect(app.complete).toHaveBeenCalledTimes(2);
   } finally {
     await app.close();
   }
@@ -350,7 +352,7 @@ test('исчерпание бюджета при проверке всего д�
     uploadDocument: vi.fn(async () => 'doc-' + group + '_98'),
   });
   try {
-    app.complete.mockResolvedValueOnce({
+    app.complete.mockResolvedValueOnce({ ...answer, text: 'ОБРАБОТАТЬ' }).mockResolvedValueOnce({
       ...answer,
       usage: { input: 2_500_000, output: 1 },
       text: JSON.stringify({
@@ -370,7 +372,7 @@ test('исчерпание бюджета при проверке всего д�
     const trace = await app.trace(asked, 6500);
     expect(trace.payload.resultKind).toBe('token_budget_exhausted');
     expect(converter).toHaveBeenCalledOnce();
-    expect(app.complete).toHaveBeenCalledOnce();
+    expect(app.complete).toHaveBeenCalledTimes(2);
     expect(app.sends.some((sent) => sent.attachments?.length)).toBe(false);
   } finally {
     await app.close();

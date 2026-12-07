@@ -44,6 +44,7 @@ export interface ContextBuilderOptions {
   readonly state: ContextStateReader;
   readonly config: Pick<ContextConfig, 'modelContextTokens'> & Partial<ContextConfig>;
   readonly capabilities: (scope: ConnectionScope) => Promise<CapabilitySnapshot>;
+  readonly mediaHelp?: (work: ContextWork, capabilities: CapabilitySnapshot) => string;
   readonly onStats?: (
     stats: ReturnType<ReturnType<typeof createContextMetrics>['snapshot']>,
   ) => void;
@@ -148,7 +149,9 @@ export function createContextBuilder(options: ContextBuilderOptions) {
     if (environmentBytes > config.environmentReserveTokens) {
       return { kind: 'failed', reason: 'internal_error' };
     }
-    const baseSystem = systemPrompt.text + contextSeparator + environment;
+    const help = options.mediaHelp?.(work, capabilities);
+    const instructions = help ? systemPrompt.text + '\n\n' + help : systemPrompt.text;
+    const baseSystem = instructions + contextSeparator + environment;
 
     const address = options.addressForm?.(
       scope,
@@ -425,7 +428,7 @@ export function createContextBuilder(options: ContextBuilderOptions) {
         currentJournalId,
       ]),
       layerBytes: Object.freeze({
-        system: Buffer.byteLength(systemPrompt.text),
+        system: Buffer.byteLength(instructions),
         environment: environmentBytes,
         messages: messages.reduce((bytes, message) => bytes + Buffer.byteLength(message.text), 0),
       }),

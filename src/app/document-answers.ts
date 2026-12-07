@@ -1,3 +1,4 @@
+import { assessDocumentRequest } from './media-decision';
 import { describeImageLimit, type ImageGeneration } from './image-generation';
 import { imageTimeoutMs } from '../images/openai';
 import { unquotedParts } from '../core/author-text';
@@ -83,6 +84,7 @@ export function documentAnswers(options: {
   model: string;
   disclosed: (work: QueueHandlerInput) => boolean;
   admission: LlmAdmission;
+  mediaHelp(work: QueueHandlerInput): Promise<string>;
   images?: PresentationImageProviders;
   imageGeneration?: ImageGeneration;
   web?: { readonly create: WebSearch; disclosed(work: QueueHandlerInput): boolean };
@@ -134,11 +136,31 @@ export function documentAnswers(options: {
     if (quota === 'quota_exhausted') return finish({ kind: quota });
     if (quota === false || !current()) return { outcome: 'interrupted' };
 
+    const help = await options.mediaHelp(work);
+    const justSummary =
+      /^(?:(?:\[club\d+\|[^\]]+\]|пен[её]к)[,!: .-]*)?(?:вопрос\s+)?(?:сделай|подготовь) (?:полный |краткий )?конспект(?: по главам)?(?: файлом)?[.!]?$/iu.test(
+        question.text.trim(),
+      );
+    if (
+      !previous &&
+      !justSummary &&
+      (source || question.attachmentCount || question.replyToMessageId)
+    ) {
+      const decision = await assessDocumentRequest(
+        options,
+        work,
+        question.text,
+        presentation ? 'собрать презентацию PPTX' : 'подготовить конспект документа',
+        ids,
+        current,
+        usage,
+      );
+      if (decision)
+        return decision.kind === 'cancelled' ? { outcome: 'interrupted' } : finish(decision);
+    }
     const slides = requestedSlideCount(question.text);
     if (presentation && (slides < 1 || slides > 14))
-      return answer(
-        'Могу собрать презентацию на 1–14 слайдов. Укажи число слайдов в этом диапазоне.',
-      );
+      return answer('За презентацию такого объёма не возьмусь. Доступно от 1 до 14 слайдов.');
     const access = await source?.fetch(work.signal);
     if (access && access.kind !== 'found') {
       progress.clear();
@@ -253,7 +275,7 @@ export function documentAnswers(options: {
     const attempt = createJobModelAttempts(work, current, options.admission, undefined, true);
     function request(instruction: string, material: unknown): LlmRequest {
       return {
-        system: documentInstructions + instruction,
+        system: documentInstructions + help + '\n' + instruction,
         messages: [
           {
             role: 'user',
@@ -408,19 +430,29 @@ export function documentAnswers(options: {
           embedded: read?.images.map(({ location }, index) => ({ index: index + 1, location })),
         };
         const instruction =
-          'Составь ровно ' +
+          'Сначала оцени весь заказ. Для отказа или справки верни JSON с единственным полем answer и текстом участнику. Для выполнимой презентации составь ровно ' +
           slides +
           ' слайдов. Верни JSON с title и slides, у каждого слайда title и массив bullets (1–4 строки до 145 символов). ' +
           'По просьбе автора помести на нужный слайд illustration с kind (photo — приложенное фото, document — иллюстрация из файла, generate — новый рисунок, search — опубликованная фотография), description, при необходимости index и caption. Для слайда с изображением максимум 3 тезиса до 100 символов. Заголовки до 72 символов. Не задавай команды и URL. Используй расположение картинок из запроса. Для generate и search учитывай соответственно mayDraw и maySearch.';
-        let plan = parsePresentation(await model(instruction, material), slides);
-        if (!plan)
-          plan = parsePresentation(
-            await model(
-              instruction + ' Проверь число слайдов и сократи поля до заданных пределов.',
-              material,
-            ),
-            slides,
+        let raw = await model(instruction, material);
+        let plan = parsePresentation(raw, slides);
+        if (!plan) {
+          let decision: unknown;
+          try {
+            decision = JSON.parse(raw).answer;
+          } catch {
+            /* Для повреждённого плана сохраняется одна попытка исправления. */
+          }
+          if (typeof decision === 'string' && decision.trim()) {
+            progress.clear();
+            return answer(decision.trim());
+          }
+          raw = await model(
+            instruction + ' Проверь число слайдов и сократи поля до заданных пределов.',
+            material,
           );
+          plan = parsePresentation(raw, slides);
+        }
         if (!plan) {
           progress.clear();
           return answer(

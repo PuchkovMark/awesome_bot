@@ -172,3 +172,63 @@ test('просьба сгенерировать текст не открывае
     await app.close();
   }
 });
+
+test.each([false, true])('отказ на весь заказ до скачивания, вложение=%s', async (attached) => {
+  const generateImage = vi.fn<GenerateImage>();
+  const documentFetch = vi.fn<typeof fetch>();
+  const documentConverter = vi.fn<import('../src/documents/converter').DocumentConverter>();
+  const app = await fixture({
+    generateImage,
+    documentFetch,
+    documentConverter,
+    uploadReplyPhoto: async () => 'photo-' + group + '_45',
+    uploadDocument: async () => 'doc-' + group + '_46',
+  });
+  try {
+    const refusal = 'За пятнадцать пейзажей в 4К одним альбомом не возьмусь.';
+    app.complete.mockImplementation(async (request) => {
+      expect(request.system).toContain('1024×1024');
+      expect(request.system).toContain('Без альтернатив');
+      expect(request.messages.at(-1)?.text).toContain('15 пейзажей');
+      return { kind: 'complete', text: refusal, usage: { input: 10, output: 10 } };
+    });
+    const id = app.submit(
+      '[club314|Пенёк] Нарисуй 15 пейзажей в 4К и сделай один PDF',
+      41,
+      undefined,
+      peer,
+      false,
+      undefined,
+      attached
+        ? [
+            {
+              type: 'doc',
+              doc: {
+                owner_id: 41,
+                id: 21,
+                ext: 'docx',
+                title: 'Текст.docx',
+                url: 'https://docs.vk.ru/21',
+              },
+            },
+          ]
+        : [],
+    );
+    await app.trace(id, 6500);
+    expect(app.sends.at(-1)?.text).toBe(refusal);
+    expect(app.sends.at(-1)?.attachments).toBeUndefined();
+    expect(app.complete).toHaveBeenCalledOnce();
+    expect(documentFetch).not.toHaveBeenCalled();
+    expect(documentConverter).not.toHaveBeenCalled();
+    expect(generateImage).not.toHaveBeenCalled();
+    for (const table of ['document_processing_quota', 'image_generation_attempts'])
+      expect(
+        app.db
+          .prepare('SELECT count(*) FROM ' + table)
+          .pluck()
+          .get(),
+      ).toBe(0);
+  } finally {
+    await app.close();
+  }
+});

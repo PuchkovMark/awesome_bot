@@ -1,3 +1,4 @@
+import { assessDocumentRequest } from './media-decision';
 import { createHash } from 'node:crypto';
 import type { ChannelAdapter } from '../contracts/index';
 import { maxDocumentBytes, type DocumentChoice } from '../contracts/message-document';
@@ -47,6 +48,29 @@ const unknownFormat =
 const explicit = /(?<!\p{L})(?:преобразуй|конвертируй|сконвертируй|экспортируй)(?!\p{L})/iu;
 const sourceFormat =
   /(?<!\p{L})из\s+(?:(?:этого\s+)?(?:файла|документа)\s+)?(?:word|docx|ворда|pdf|пдф|txt)(?!\p{L})/giu;
+
+// Только целая просьба из слов локального экспорта допускает работу без решения модели.
+function simpleConversion(text: string) {
+  const body = text
+    .toLowerCase()
+    .trim()
+    .replace(/^(?:\[club\d+\|[^\]]+\]|пен[её]к)[,!: .-]*/iu, '')
+    .replace(/^(?:вопрос\s+|теперь\s+|пожалуйста[, ]+)+/iu, '')
+    .replace(/[.!]+$/u, '')
+    .trim();
+  const words = body.split(/\s+/u);
+  return (
+    convert.test(words[0] ?? '') &&
+    words.length > 1 &&
+    words
+      .slice(1)
+      .every((token) =>
+        /^(?:из|в|и|мне|формат[еа]?|этот|этого|этой|приложенн(?:ый|ого)|прикрепл[её]нн(?:ый|ого)|файл[а]?|документ[а]?|текст[а]?|только|word|docx?|ворд[ае]?|pdf|пдф|txt)$/iu.test(
+          token,
+        ),
+      )
+  );
+}
 
 function conversionIntent(text: string) {
   const edit = requestsDocumentEdit(text);
@@ -116,6 +140,7 @@ export function documentConversions(options: {
   readonly inputLimit: number;
   sessionId(scope: QueueHandlerInput['scope']): string;
   disclosed(work: QueueHandlerInput): boolean;
+  mediaHelp(work: QueueHandlerInput): Promise<string>;
 }) {
   const select = documentAccess(options.storage, options.adapter);
   const sources = documentSources(options.storage);
@@ -191,6 +216,19 @@ export function documentConversions(options: {
       toolResultsCurrent: visible,
       documentPrompt: { requestId: original.id, sourceId, formats, ...fields },
     });
+    if (!pending && !progress.read() && !simpleConversion(requestText)) {
+      const decision = await assessDocumentRequest(
+        options,
+        work,
+        requestText,
+        'преобразовать приложенный Word или TXT и при необходимости отредактировать его текст',
+        ids,
+        current,
+        usage,
+      );
+      if (decision)
+        return decision.kind === 'cancelled' ? { outcome: 'interrupted' } : finish(decision);
+    }
     let selected = await source.fetch(work.signal, reference);
     if (selected.kind === 'multiple_documents' && current()) {
       const choice = chosenDocument(original.text, selected.choices);
@@ -293,6 +331,7 @@ export function documentConversions(options: {
       | 'rate_limit'
       | 'cancelled'
       | 'unavailable';
+    const help = intent.edit ? await options.mediaHelp(work) : undefined;
     async function edit(
       snapshotFile: Extract<ConversionResult, { kind: 'inspected' }>,
     ): Promise<ConversionResult | { kind: 'clarify'; question: string } | { kind: ModelProblem }> {
@@ -301,7 +340,7 @@ export function documentConversions(options: {
       const attempt = createJobModelAttempts(work, current, options.admission, undefined, true);
       function request(batch: readonly DocumentBlock[]): LlmRequest {
         return {
-          system: documentEditingInstructions,
+          system: help + '\n' + documentEditingInstructions,
           messages: [{ role: 'user', text: editMaterial(requestText, batch) }],
           maxOutputTokens: options.maxOutputTokens,
           sessionId: options.sessionId(work.scope),

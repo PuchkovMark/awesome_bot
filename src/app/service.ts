@@ -1,3 +1,5 @@
+import type { QueueHandlerInput } from '../core/chat-queue/types';
+import { mediaCapabilities } from './media-capabilities';
 import { imageGeneration } from './image-generation';
 import { imageAnswers } from './image-answers';
 import { openAiImageGenerator } from '../images/openai';
@@ -485,6 +487,17 @@ export async function runApplication(
               onboarding.documentDisclosed(work.scope, work.disclosureVersion),
           }
         : undefined;
+      const describeMedia = (
+        work: { scope: ConnectionScope; disclosureVersion?: number },
+        caps: import('../contracts/capabilities').CapabilitySnapshot,
+      ) =>
+        mediaCapabilities(
+          caps,
+          !!imageService && imageDisclosed(work),
+          !!documents?.disclosed(work),
+        );
+      const mediaHelp = async (work: QueueHandlerInput) =>
+        describeMedia(work, await channel.capabilities({ chatId: work.scope.chatId }));
       const selectDocument = documents && documentAccess(storage, channel);
       function checkDisclosure(work: { scope: ConnectionScope; disclosureVersion?: number }) {
         if (
@@ -611,6 +624,7 @@ export async function runApplication(
           queue.stats().depthRunning === 0,
       });
       const preparation = createContextPreparation({
+        mediaHelp: describeMedia,
         summaries: summaries.context,
         storage,
         config: config.context,
@@ -672,6 +686,7 @@ export async function runApplication(
         documentAnswers({
           storage,
           adapter: channel,
+          mediaHelp,
           reader: documents.reader,
           converter: dependencies.documentConverter ?? createDocumentConverter(config.databasePath),
           disclosed: documents.disclosed,
@@ -697,6 +712,7 @@ export async function runApplication(
           inputLimit: config.context.modelContextTokens - 1200,
           session: createLlmSessionId('image:' + config.sessionSecret, historyRevision),
           admission: llmAdmission,
+          mediaHelp,
           generation: imageService,
           disclosed: imageDisclosed,
         });

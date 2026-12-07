@@ -119,6 +119,7 @@ export function createContextPreparation(
     state: options.storage.contextState,
     config: options.config,
     capabilities: options.capabilities,
+    ...(options.mediaHelp && { mediaHelp: options.mediaHelp }),
     sessionId: options.sessionId,
     ...(preparePhoto ? { preparePhoto } : {}),
     onStats: (stats) => {

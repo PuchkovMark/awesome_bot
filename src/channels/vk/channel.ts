@@ -251,6 +251,7 @@ export function createVkChannel(
           adminInfo: 'unknown',
           membershipEvents,
           ...(api.uploadReplyPhoto && { uploadPhoto: send }),
+          ...(api.uploadDocument && { uploadDocument: send }),
           directMessage:
             peer !== undefined && user === peer && peer > 0 && !isVkGroupChat(peer)
               ? send

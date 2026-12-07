@@ -8,6 +8,7 @@ export type CapabilityName =
   | 'adminInfo'
   | 'membershipEvents'
   | 'directMessage'
+  | 'uploadDocument'
   | 'uploadPhoto'
   | 'mention';
 export type CapabilityState = 'supported' | 'unsupported' | 'unknown';
@@ -30,8 +31,8 @@ export interface CapabilitySnapshot {
   readonly context: CapabilityContext;
   readonly observedAt: Timestamp;
   readonly support: Readonly<
-    Record<Exclude<CapabilityName, 'uploadPhoto' | 'mention'>, CapabilityState> &
-      Partial<Record<'uploadPhoto' | 'mention', CapabilityState>>
+    Record<Exclude<CapabilityName, 'uploadDocument' | 'uploadPhoto' | 'mention'>, CapabilityState> &
+      Partial<Record<'uploadDocument' | 'uploadPhoto' | 'mention', CapabilityState>>
   >;
   readonly maxMessageLength: MessageLengthLimit;
   readonly textFormats: readonly TextFormat[];

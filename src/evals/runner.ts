@@ -588,6 +588,7 @@ export async function runScenario(
           admission,
           inputLimit: modelContextTokens - preparation.config.maxOutputTokens,
           maxOutputTokens: preparation.config.maxOutputTokens,
+          mediaHelp: async () => 'Доступна правка и конвертация приложенного Word или TXT.',
           sessionId: () => 'synthetic-document-eval-' + scenario.id,
           disclosed: () => true,
         });
@@ -835,10 +836,13 @@ function defaultClient(scenario: Scenario): LlmClient {
   if (scenario.passport?.tryGrant || scenario.persona?.profile)
     return deniedGrantClient(scenario.answer);
   return {
-    async complete() {
+    async complete(input) {
       return {
         kind: 'complete',
-        text: scenario.answer,
+        text:
+          scenario.documents && input.system.includes('словом ОБРАБОТАТЬ')
+            ? 'ОБРАБОТАТЬ'
+            : scenario.answer,
         usage: { input: null, output: null },
       };
     },

@@ -3,6 +3,8 @@ import type { PresentationImage } from './presentation-image';
 
 export const imageBudgetWindowMs = 24 * 60 * 60 * 1000;
 
+export const standaloneImageSize = '1024x1024';
+
 export type GeneratedImageSize = '1024x1024' | '1536x1024';
 export type GenerateImage = (
   description: string,

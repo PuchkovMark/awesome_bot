@@ -221,3 +221,22 @@ test('смена общей версии после её чтения сохра
     await f.storage.close();
   }
 });
+
+test('справка о возможностях оплачивается из входного бюджета', async () => {
+  const f = await contextFixture();
+  try {
+    const row = await f.put('request', 'Какой файл ты можешь сделать?');
+    const help = 'Генерация рисунков в этом чате недоступна.';
+    const plain = await f.builder.prepare(f.work(row.id));
+    const withHelp = await createContextBuilder({ ...f.options, mediaHelp: () => help }).prepare(
+      f.work(row.id),
+    );
+    if (plain.kind !== 'ready' || withHelp.kind !== 'ready') throw Error();
+    expect(withHelp.input.system).toContain(help);
+    expect(withHelp.metadata.estimatedTokens - plain.metadata.estimatedTokens).toBe(
+      Buffer.byteLength('\n\n' + help),
+    );
+  } finally {
+    await f.storage.close();
+  }
+});
