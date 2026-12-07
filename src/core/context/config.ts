@@ -34,6 +34,12 @@ export function contextConfig(
   const c = { ...defaults, ...input };
   if (Object.values(c).some((v) => !Number.isSafeInteger(v) || v <= 0 || v > 2147483647))
     throw new TypeError('Context: invalid_configuration');
+  const mainInputBudget = 16_000;
+  if (
+    !Object.hasOwn(input, 'inputBudgetTokens') &&
+    c.modelContextTokens >= mainInputBudget + c.maxOutputTokens
+  )
+    c.inputBudgetTokens = mainInputBudget;
   if (!Object.hasOwn(input, 'maxOutputTokens')) {
     const outputRoom = c.modelContextTokens - c.inputBudgetTokens;
     c.maxOutputTokens = Math.min(c.maxOutputTokens, Math.max(1024, outputRoom));
