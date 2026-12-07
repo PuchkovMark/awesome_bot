@@ -194,3 +194,65 @@ test.runIf(process.env.TEST_DOCUMENT_CONVERTER === '1').each(['docx', 'pdf'] as 
   },
   30_000,
 );
+
+test.runIf(process.env.TEST_DOCUMENT_CONVERTER === '1')(
+  'отправляет открываемую книгу со строками и числами в ячейках',
+  async () => {
+    const upload = vi.fn<(peer: number, file: DocumentOutput) => Promise<string>>(
+      async () => 'doc-' + group + '_50',
+    );
+    const app = await fixture({ documentFetch: vi.fn(), uploadDocument: upload });
+    try {
+      app.complete.mockImplementationOnce(async (req) => {
+        for (const label of ['JSON', 'CSV', 'PDF', 'Word', 'Excel'])
+          expect(req.system).toContain(label);
+        return fileCall('xlsx', {
+          headers: ['Товар', 'Количество', 'Код', 'Примечание'],
+          rows: [
+            ['чай', 2, '0012', null],
+            ['кофе', 3, '=A1', true],
+          ],
+        });
+      });
+      const id = app.submit('[club314|Пенёк] Сделай Excel со списком закупок: чай — 2, кофе — 3');
+      expect((await app.trace(id, 12000)).payload.publication.status).toBe('delivered');
+      expect(app.sends.at(-1)?.attachments).toHaveLength(1);
+      const file = upload.mock.calls[0]![1];
+      expect(file.name).toBe('document.xlsx');
+      const { readDocument } = await import('../src/documents/reader');
+      const result = await readDocument(file, new AbortController().signal);
+      if (result.kind !== 'read') throw Error(result.kind);
+      const text = result.parts.map((p) => p.text).join(' ');
+      for (const value of ['Товар', 'чай', '2', '0012', 'кофе', '3', '=A1'])
+        expect(text).toContain(value);
+      const { execFileSync } = await import('node:child_process');
+      const cells = JSON.parse(
+        execFileSync(
+          'python3',
+          [
+            '-c',
+            [
+              'import io, sys, json, zipfile, xml.etree.ElementTree as ET',
+              'z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))',
+              'root=ET.fromstring(z.read("xl/worksheets/sheet1.xml"))',
+              'print(json.dumps({c.get("r"):[c.get("t","n"),"".join(c.itertext())] for c in root.findall(".//{*}c")}))',
+            ].join('\n'),
+          ],
+          { input: file.bytes, encoding: 'utf8' },
+        ),
+      );
+      expect(cells).toMatchObject({
+        A2: ['inlineStr', 'чай'],
+        B2: ['n', '2'],
+        C2: ['inlineStr', '0012'],
+        B3: ['n', '3'],
+        C3: ['inlineStr', '=A1'],
+        D3: ['b', '1'],
+      });
+      expect(cells.D2).toBeUndefined();
+    } finally {
+      await app.close();
+    }
+  },
+  25_000,
+);

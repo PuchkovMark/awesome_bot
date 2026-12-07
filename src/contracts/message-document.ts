@@ -34,6 +34,10 @@ export type MessageDocumentPort = (
 ) => Promise<MessageDocument>;
 
 export const createdFileTypes = {
+  xlsx: {
+    name: 'document.xlsx',
+    mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  },
   pdf: { name: 'document.pdf', mime: 'application/pdf' },
   docx: {
     name: 'document.docx',

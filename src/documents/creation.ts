@@ -63,7 +63,7 @@ export function buildCreatedFile(
 }
 
 export async function createOfficeFile(
-  format: import('./converter').ExchangeFormat,
+  format: import('./converter').OfficeFormat,
   content: string,
   create: import('./converter').OfficeCreator,
   controls: Parameters<import('./converter').DocumentConverter>[2],
@@ -74,7 +74,9 @@ export async function createOfficeFile(
   } catch {
     return { kind: 'invalid' };
   }
-  if (
+  if (format === 'xlsx') {
+    if (!tableContent(data)) return { kind: 'invalid' };
+  } else if (
     !Array.isArray(data?.blocks) ||
     !data.blocks.length ||
     !data.blocks.every(

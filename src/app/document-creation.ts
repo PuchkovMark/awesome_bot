@@ -41,7 +41,7 @@ export function fileCreationSession(
   const tool: RuntimeTool = {
     name: 'create_file',
     description:
-      'Создай один новый файл по явной просьбе, сразу с полным содержанием. content — строка JSON: для json любые заказанные данные без обёртки; для csv объект {"headers":["Имя"],"rows":[["чай"]]}. Для docx и pdf объект {"blocks":[{"kind":"heading","text":"Название"},{"kind":"paragraph","text":"Текст"}]}. Сохрани исходные типы и значения.',
+      'Создай один новый файл по явной просьбе, сразу с полным содержанием. content — строка JSON: для json любые заказанные данные без обёртки; для csv и xlsx объект {"headers":["Имя"],"rows":[["чай"]]}. Для docx и pdf объект {"blocks":[{"kind":"heading","text":"Название"},{"kind":"paragraph","text":"Текст"}]}. Сохрани исходные типы и значения.',
     access: 'write',
     requiredCapabilities: ['uploadDocument'],
     parameters: {

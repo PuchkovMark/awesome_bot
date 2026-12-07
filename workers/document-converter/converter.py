@@ -1,4 +1,6 @@
 import io
+import itertools
+import math
 import json
 import pathlib
 import re
@@ -345,7 +347,74 @@ def valid_file(path, fmt):
                 raise Problem("invalid")
 
 
+SHEET_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+OFFICE_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+PACKAGE_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
+
+
+def column_name(index):
+    name = ""
+    while index:
+        index, digit = divmod(index - 1, 26)
+        name = chr(65 + digit) + name
+    return name
+
+
+def write_workbook(directory, data):
+    headers, rows = data["headers"], data["rows"]
+    if not isinstance(headers, list) or not 1 <= len(headers) <= 16384 or not all(isinstance(h, str) for h in headers):
+        raise Problem("invalid")
+    if not isinstance(rows, list) or len(rows) >= 1048576:
+        raise Problem("invalid")
+    path = directory / "created.xlsx"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml",
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+            '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
+        archive.writestr("_rels/.rels", f'<Relationships xmlns="{PACKAGE_REL}"><Relationship Id="r1" Type="{OFFICE_REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+        archive.writestr("xl/workbook.xml", f'<workbook xmlns="{SHEET_NS}" xmlns:r="{OFFICE_REL}"><sheets><sheet name="Лист 1" sheetId="1" r:id="r1"/></sheets></workbook>')
+        archive.writestr("xl/_rels/workbook.xml.rels", f'<Relationships xmlns="{PACKAGE_REL}"><Relationship Id="r1" Type="{OFFICE_REL}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
+        with archive.open("xl/worksheets/sheet1.xml", "w") as sheet:
+            sheet.write(f'<worksheet xmlns="{SHEET_NS}"><sheetData>'.encode())
+            expanded = 0
+            for number, values in enumerate(itertools.chain([headers], rows), 1):
+                if not isinstance(values, list) or len(values) != len(headers):
+                    raise Problem("invalid")
+                row = etree.Element("row", r=str(number))
+                for index, value in enumerate(values, 1):
+                    if value is None:
+                        continue
+                    cell = etree.SubElement(row, "c", r=column_name(index) + str(number))
+                    if isinstance(value, str):
+                        if len(value) > 32767:
+                            raise Problem("file_limit")
+                        cell.set("t", "inlineStr")
+                        text = etree.SubElement(etree.SubElement(cell, "is"), "t")
+                        text.set(XML_SPACE, "preserve")
+                        text.text = value
+                    elif isinstance(value, bool):
+                        cell.set("t", "b")
+                        etree.SubElement(cell, "v").text = "1" if value else "0"
+                    elif isinstance(value, (int, float)) and math.isfinite(value):
+                        etree.SubElement(cell, "v").text = str(value)
+                    else:
+                        raise Problem("invalid")
+                encoded = etree.tostring(row, encoding="utf-8")
+                expanded += len(encoded)
+                if expanded > MAX_PACKAGE - 4096:
+                    raise Problem("package_limit")
+                sheet.write(encoded)
+            sheet.write(b"</sheetData></worksheet>")
+    if path.stat().st_size > MAX_FILE:
+        raise Problem("file_limit")
+    send({"kind": "converted", "formats": ["xlsx"], "errors": {}}, [path])
+
+
 def create_document(directory, fmt, data):
+    if fmt == "xlsx":
+        return write_workbook(directory, json.loads(data))
     if fmt not in ("docx", "pdf"):
         raise Problem("unsupported")
     content = json.loads(data)

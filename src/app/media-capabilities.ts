@@ -13,7 +13,11 @@ export function mediaCapabilities(caps: CapabilitySnapshot, images: boolean, doc
       : 'Генерация рисунков в этом чате недоступна.',
     files
       ? 'По теме или данным из разговора создай новый файл через create_file (' +
-        createdFormats.join(', ').toUpperCase() +
+        createdFormats
+          .map((f) =>
+            f === 'docx' ? 'Word (DOCX)' : f === 'xlsx' ? 'Excel (XLSX)' : f.toUpperCase(),
+          )
+          .join(', ') +
         '). При ясной просьбе сразу подготовь содержание. Если тема неизвестна, спроси о ней. Подтверждай только фактическое вложение. Доступны PPTX по теме и преобразование приложенного Word/TXT в Word или PDF. Предел файла ' +
         maxDocumentBytes / (1024 * 1024) +
         ' МиБ.'

@@ -15,6 +15,7 @@ const outputLimit = 96 * 1024 * 1024;
 const execute = promisify(execFile);
 
 export type ExchangeFormat = 'docx' | 'pdf';
+export type OfficeFormat = ExchangeFormat | 'xlsx';
 export type ConversionProblem =
   | 'invalid'
   | 'unsupported'
@@ -52,7 +53,7 @@ export type ConversionResult =
   | {
       readonly kind: 'converted';
       readonly files: readonly DocumentOutput[];
-      readonly errors: Readonly<Partial<Record<ExchangeFormat, ConversionProblem>>>;
+      readonly errors: Readonly<Partial<Record<OfficeFormat, ConversionProblem>>>;
     }
   | { readonly kind: ConversionProblem };
 
@@ -66,7 +67,7 @@ export type DocumentConverter = (
   },
 ) => Promise<ConversionResult>;
 
-const names = { docx: 'document.docx', pdf: 'document.pdf' } as const;
+const names = { docx: 'document.docx', pdf: 'document.pdf', xlsx: 'document.xlsx' } as const;
 const problems: readonly ConversionProblem[] = [
   'invalid',
   'unsupported',
@@ -94,8 +95,8 @@ function unpack(result: Buffer): ConversionResult {
     kind: string;
     lengths: number[];
     blocks?: DocumentBlock[];
-    formats?: ExchangeFormat[];
-    errors?: Partial<Record<ExchangeFormat, ConversionProblem>>;
+    formats?: OfficeFormat[];
+    errors?: Partial<Record<OfficeFormat, ConversionProblem>>;
   };
   if (problems.includes(header.kind as ConversionProblem))
     return { kind: header.kind as ConversionProblem };
@@ -132,7 +133,7 @@ function unpack(result: Buffer): ConversionResult {
     header.kind === 'converted' &&
     Array.isArray(header.formats) &&
     header.formats.length === data.length &&
-    header.formats.every((format) => format === 'docx' || format === 'pdf') &&
+    header.formats.every((format) => Object.hasOwn(names, format)) &&
     new Set(header.formats).size === data.length
   )
     return {
@@ -243,7 +244,7 @@ function waitForTurn(previous: Promise<void>, signal: AbortSignal) {
 }
 
 export type OfficeCreator = (
-  format: ExchangeFormat,
+  format: OfficeFormat,
   content: string,
   controls: Parameters<DocumentConverter>[2],
 ) => Promise<ConversionResult>;
