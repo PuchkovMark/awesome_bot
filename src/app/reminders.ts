@@ -18,6 +18,7 @@ import { StorageError } from '../storage/errors';
 import type { Storage } from '../storage/index';
 import type { TrackPublication } from './control-publications';
 import {
+  ReminderLimit,
   reminderGraceMs,
   reminderStore,
   type ReminderDraft,
@@ -409,146 +410,152 @@ export function createReminderHandlers(options: {
         return;
       }
       const origin = { scope, messageId: event.messageId, originAt: event.timestamp };
-      let item: Reminder | null | undefined;
-      if (command.kind === 'natural' && natural) {
-        if (replayOnly) return;
-        const zone = store.timezone(target);
-        const result = store.applyReply(
-          target,
-          origin,
-          natural,
-          (selected) => fields(natural.value.input, selected.originAt, zone, selected),
-          Date.now,
-        );
-        if (!result) return;
-        if (result.kind === 'choose') {
-          const choices = result.items.map(
-            ({ id, text }) =>
-              '#' +
-              id +
-              ' · ' +
-              (text.trim().replace(/\s+/gu, ' ').slice(0, 80) || 'поручение пока не указано'),
-          );
-          reply(
-            'Какое напоминание уточнить? Ответьте на его вопрос или напишите «Уточни напоминание #номер …».\n' +
-              choices.join('\n'),
-          );
-          return;
-        }
-        item = result.item;
-      } else if (replayOnly) {
-        item = store.replay(target, origin, now);
-        if (item?.state !== 'draft') return;
-      } else if (command.kind === 'create') {
-        const assignment = store.create(
-          target,
-          origin,
-          fields(command.input, event.timestamp, store.timezone(target)),
-          now,
-        );
-        if (!assignment) return;
-        if (assignment.kind === 'choose') {
-          const candidates = assignment.items.map(({ id }) => `#${id}`).join(', ');
-          reply(
-            `С этой просьбой могут совпадать напоминания ${candidates}. Откройте «Мои напоминания» и выберите нужное по номеру.`,
-          );
-          return;
-        }
-        item = assignment.item;
-        if (assignment.kind === 'existing' && item.state !== 'draft') {
-          const action =
-            item.state === 'pending' && !item.deliveryStarted && confirmationAction(item);
-          reply(recoveryStatus(item) + (action ? '\n' + action : ''));
-          return;
-        }
-      } else if (command.kind === 'copy') {
-        const copy = store.copy(target, origin, command.id, Date.now, confirmationParts);
-        if (!copy) {
-          reply(missing);
-          return;
-        }
-        if (copy.kind === 'replayed') return;
-        item = copy.item;
-        if (copy.kind === 'unavailable') {
-          const next = copy.deadlineReached
-            ? '\nДля нового напоминания отправьте просьбу с новым сроком.'
-            : '';
-          reply(recoveryStatus(item) + next);
-          return;
-        }
-      } else if (command.kind === 'clarify') {
-        const candidates = store
-          .list(target, now)
-          .filter(({ id, state }) =>
-            command.id === undefined ? state === 'draft' : id === command.id,
-          );
-        if (candidates.length > 1) {
-          reply(`Укажите номер черновика: ${candidates.map(({ id }) => '#' + id).join(', ')}.`);
-          return;
-        }
-        const [selected] = candidates;
-        if (!selected) {
-          reply(missing);
-          return;
-        }
-        if (selected.state !== 'draft') {
-          reply(`Напоминание #${selected.id} не ждёт уточнения.`);
-          return;
-        }
-        item = command.input
-          ? store.revise(
-              target,
-              origin,
-              selected.id,
-              fields(command.input, selected.originAt, store.timezone(target), selected),
-              now,
-            )
-          : selected;
-      }
-      if (!item || !isCurrent()) return;
-      if (item.state === 'draft') {
-        const proposed = event.isGroupChat ? controls.read(scope).timezone : undefined;
-        const text = prompt(item, proposed);
-        if (
-          item.draft?.needs === 'time' ||
-          item.draft?.needs === 'zone' ||
-          item.draft?.needs === 'skipped'
-        ) {
-          const id = item.id;
-          const version = store.beginPrompt(
+      try {
+        let item: Reminder | null | undefined;
+        if (command.kind === 'natural' && natural) {
+          if (replayOnly) return;
+          const zone = store.timezone(target);
+          const result = store.applyReply(
             target,
-            id,
-            item.promptRevision,
-            Date.now(),
-            replayOnly,
+            origin,
+            natural,
+            (selected) => fields(natural.value.input, selected.originAt, zone, selected),
+            Date.now,
           );
-          if (version !== undefined)
+          if (!result) return;
+          if (result.kind === 'choose') {
+            const choices = result.items.map(
+              ({ id, text }) =>
+                '#' +
+                id +
+                ' · ' +
+                (text.trim().replace(/\s+/gu, ' ').slice(0, 80) || 'поручение пока не указано'),
+            );
+            reply(
+              'Какое напоминание уточнить? Ответьте на его вопрос или напишите «Уточни напоминание #номер …».\n' +
+                choices.join('\n'),
+            );
+            return;
+          }
+          item = result.item;
+        } else if (replayOnly) {
+          item = store.replay(target, origin, now);
+          if (item?.state !== 'draft') return;
+        } else if (command.kind === 'create') {
+          const assignment = store.create(
+            target,
+            origin,
+            fields(command.input, event.timestamp, store.timezone(target)),
+            now,
+          );
+          if (!assignment) return;
+          if (assignment.kind === 'choose') {
+            const candidates = assignment.items.map(({ id }) => `#${id}`).join(', ');
+            reply(
+              `С этой просьбой могут совпадать напоминания ${candidates}. Откройте «Мои напоминания» и выберите нужное по номеру.`,
+            );
+            return;
+          }
+          item = assignment.item;
+          if (assignment.kind === 'existing' && item.state !== 'draft') {
+            const action =
+              item.state === 'pending' && !item.deliveryStarted && confirmationAction(item);
+            reply(recoveryStatus(item) + (action ? '\n' + action : ''));
+            return;
+          }
+        } else if (command.kind === 'copy') {
+          const copy = store.copy(target, origin, command.id, Date.now, confirmationParts);
+          if (!copy) {
+            reply(missing);
+            return;
+          }
+          if (copy.kind === 'replayed') return;
+          item = copy.item;
+          if (copy.kind === 'unavailable') {
+            const next = copy.deadlineReached
+              ? '\nДля нового напоминания отправьте просьбу с новым сроком.'
+              : '';
+            reply(recoveryStatus(item) + next);
+            return;
+          }
+        } else if (command.kind === 'clarify') {
+          const candidates = store
+            .list(target, now)
+            .filter(({ id, state }) =>
+              command.id === undefined ? state === 'draft' : id === command.id,
+            );
+          if (candidates.length > 1) {
+            reply(`Укажите номер черновика: ${candidates.map(({ id }) => '#' + id).join(', ')}.`);
+            return;
+          }
+          const [selected] = candidates;
+          if (!selected) {
+            reply(missing);
+            return;
+          }
+          if (selected.state !== 'draft') {
+            reply(`Напоминание #${selected.id} не ждёт уточнения.`);
+            return;
+          }
+          item = command.input
+            ? store.revise(
+                target,
+                origin,
+                selected.id,
+                fields(command.input, selected.originAt, store.timezone(target), selected),
+                now,
+              )
+            : selected;
+        }
+        if (!item || !isCurrent()) return;
+        if (item.state === 'draft') {
+          const proposed = event.isGroupChat ? controls.read(scope).timezone : undefined;
+          const text = prompt(item, proposed);
+          if (
+            item.draft?.needs === 'time' ||
+            item.draft?.needs === 'zone' ||
+            item.draft?.needs === 'skipped'
+          ) {
+            const id = item.id;
+            const version = store.beginPrompt(
+              target,
+              id,
+              item.promptRevision,
+              Date.now(),
+              replayOnly,
+            );
+            if (version !== undefined)
+              options.track(
+                channel.reminderDelivery(target.userId).question(text, privateGuard, (cmid) => {
+                  if (recipientCurrent())
+                    store.confirmPrompt(target, id, version, cmid, Date.now());
+                }),
+              );
+          } else reply(text);
+          return;
+        }
+        if (item.state === 'pending') {
+          const lease = store.claimConfirmation(target, item.id, Date.now());
+          if (lease)
             options.track(
-              channel.reminderDelivery(target.userId).question(text, privateGuard, (cmid) => {
-                if (recipientCurrent()) store.confirmPrompt(target, id, version, cmid, Date.now());
+              deliver(lease, target.scope, recipientCurrent).then(async (outcome) => {
+                if (
+                  event.isGroupChat &&
+                  (outcome === 'failed' || outcome === 'unknown') &&
+                  recipientCurrent() &&
+                  store.claimRecoveryHint(target, origin, lease.id)
+                )
+                  await channel.replyGroupControl(scope, recoveryHint, {
+                    signal,
+                    isCurrent: recipientCurrent,
+                    allow: async () => recipientCurrent(),
+                  });
               }),
             );
-        } else reply(text);
-        return;
-      }
-      if (item.state === 'pending') {
-        const lease = store.claimConfirmation(target, item.id, Date.now());
-        if (lease)
-          options.track(
-            deliver(lease, target.scope, recipientCurrent).then(async (outcome) => {
-              if (
-                event.isGroupChat &&
-                (outcome === 'failed' || outcome === 'unknown') &&
-                recipientCurrent() &&
-                store.claimRecoveryHint(target, origin, lease.id)
-              )
-                await channel.replyGroupControl(scope, recoveryHint, {
-                  signal,
-                  isCurrent: recipientCurrent,
-                  allow: async () => recipientCurrent(),
-                });
-            }),
-          );
+        }
+      } catch (error) {
+        if (!(error instanceof ReminderLimit)) throw error;
+        if (recipientCurrent()) reply(error.message);
       }
     },
     async due() {

@@ -1,16 +1,22 @@
 import { splitVkText } from '../src/channels/vk/outbound-text';
-import { expect, test } from 'vitest';
+import * as outboundText from '../src/channels/vk/outbound-text';
+import { expect, test, vi } from 'vitest';
 import { mention, peer, remindersFixture, until } from './helpers/application-reminders-fixture';
 
 const direct = '[club314|Пенёк] ';
 const minute = 60_000;
+function shortParts() {
+  const split = outboundText.splitVkText;
+  return vi.spyOn(outboundText, 'splitVkText').mockImplementation((text) => split(text, 640));
+}
 const future = Date.UTC(2026, 10, 24, 15);
 const recoveryHint = 'Проверить напоминание можно в личке по команде «Мои напоминания».';
 
 test('после отказа повтор по номеру отправляет только оставшуюся часть с прежним ключом', async () => {
   const f = await remindersFixture();
+  const split = shortParts();
   const ending = 'уникальная концовка подтверждения';
-  const text = 'а'.repeat(2400) + ' ' + ending;
+  const text = 'а'.repeat(450) + ' ' + ending;
   try {
     f.refuseOnce(ending);
     const original = f.send(direct + 'Напомни мне через 1 минуту ' + text, 41, peer);
@@ -69,6 +75,7 @@ test('после отказа повтор по номеру отправляе�
     expect(f.pending()).toEqual([item]);
     expect(f.complete).not.toHaveBeenCalled();
   } finally {
+    split.mockRestore();
     await f.close();
   }
 });
@@ -143,10 +150,11 @@ test.each(['скрытая квитанция', 'потеря ответа'] as 
 
 test('при сверке первой части подтверждения готовая вторая часть остаётся без отправки', async () => {
   const f = await remindersFixture();
+  const split = shortParts();
   const ending = 'конец второго фрагмента';
   try {
     f.hide('Напомню вам');
-    f.send(direct + 'Напомни мне через 1 минуту ' + 'а'.repeat(2400) + ' ' + ending, 41, peer);
+    f.send(direct + 'Напомни мне через 1 минуту ' + 'а'.repeat(450) + ' ' + ending, 41, peer);
     await until(() => expect(f.sends.find((row) => row.peer_id === peer)?.text).toBe(recoveryHint));
     const id = f.pending()[0]!.id;
     f.reveal();
@@ -164,6 +172,7 @@ test('при сверке первой части подтверждения г�
     expect(states.slice(1).every((state) => state === 'ready')).toBe(true);
     expect(f.complete).not.toHaveBeenCalled();
   } finally {
+    split.mockRestore();
     await f.close();
   }
 });
@@ -1196,7 +1205,8 @@ test('потерянный ответ VK блокирует повтор пос�
 
 test('отдельные части подтверждения и доставки имеют свои ключи, квитанция сверяется без повтора', async () => {
   const f = await remindersFixture();
-  const long = 'а'.repeat(2400) + ' конец';
+  const split = shortParts();
+  const long = 'а'.repeat(450) + ' конец';
   const chunks = splitVkText('Напоминание.\n' + long);
   try {
     f.send('Напомни мне через 20 минут ' + long);
@@ -1234,6 +1244,7 @@ test('отдельные части подтверждения и доставк
         .join(''),
     ).toBe('Напоминание.\n' + long);
   } finally {
+    split.mockRestore();
     await f.close();
   }
 });

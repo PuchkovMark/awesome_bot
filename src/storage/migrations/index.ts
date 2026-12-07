@@ -1,3 +1,4 @@
+import { groupReminders } from './080-group-reminders';
 import { messagePhotos } from './073-message-photos';
 import { imageGeneration } from './078-image-generation';
 import { webAnswerSources } from './079-web-answer-sources';
@@ -163,4 +164,5 @@ export const migrations: readonly Migration[] = [
   documentRequests,
   imageGeneration,
   webAnswerSources,
+  groupReminders,
 ];

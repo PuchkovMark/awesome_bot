@@ -6,7 +6,34 @@ import type { ReminderSchedule } from '../core/reminders/time';
 import type { Connection } from './connection';
 import type { LifecycleBackend } from './lifecycle-store';
 import type { Storage } from './types';
+import { StorageError } from './errors';
 import { requireInput } from './validation';
+
+export class ReminderLimit extends StorageError {
+  constructor(message: string) {
+    super('limit_exceeded');
+    this.message = message;
+  }
+}
+function checkLength(text: string) {
+  if (Array.from(text.trim()).length > 500)
+    throw new ReminderLimit('Сократите поручение до 500 символов.');
+}
+function reserveSlot(db: Database, userId: UserId, now: number) {
+  const row = db
+    .prepare(
+      `SELECT
+    (SELECT count(*) FROM verified_reminders WHERE chat_id=? AND
+      (state='pending' OR (state='draft' AND expires_at>?))) +
+    (SELECT count(*) FROM group_reminders WHERE author_id=? AND
+      ((state IN ('pending','sending') AND due_at+?>=?) OR (state='draft' AND expires_at>?))) AS total`,
+    )
+    .get(userId, now, userId, reminderGraceMs, now, now) as { total: number };
+  if (row.total >= 10)
+    throw new ReminderLimit(
+      'Достигнут лимит активных напоминаний. Новое можно поставить после освобождения места.',
+    );
+}
 
 export const reminderGraceMs = 15 * 60_000;
 export const reminderStatusMs = 7 * 86_400_000;
@@ -326,6 +353,7 @@ export function createReminderStore(connection: Connection, lifecycle: Lifecycle
   }
 
   function save(db: Database, id: number, fields: ReminderFields, expiresAt: number) {
+    checkLength(fields.text);
     if ('draft' in fields) {
       advancePrompt(db, id);
       db.prepare('UPDATE personal_reminders SET text=?,draft=?,expires_at=? WHERE id=?').run(
@@ -351,6 +379,7 @@ export function createReminderStore(connection: Connection, lifecycle: Lifecycle
     fields: ReminderFields,
     now: number,
   ) {
+    reserveSlot(db, recipient.userId, now);
     const expiresAt = now + reminderGraceMs;
     const row = db
       .prepare(

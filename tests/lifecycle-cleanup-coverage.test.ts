@@ -2,6 +2,8 @@ import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { migrate } from '../src/storage/migrate';
 const tables = [
+  'group_reminders',
+  'group_reminder_inputs',
   'web_answer_sources',
   'web_photo_publications',
   'message_documents',
@@ -140,6 +142,10 @@ const tables = [
   'sqlite_sequence',
 ];
 const others = [
+  'group_reminders_author',
+  'group_reminders_due',
+  'group_reminders_boundary',
+  'group_reminders_new_boundary',
   'web_answer_sources_question',
   'web_source_hide',
   'web_source_confirm_hide',

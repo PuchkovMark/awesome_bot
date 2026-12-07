@@ -527,3 +527,40 @@ test('существующий черновик версии 69 допускае
     files.cleanup();
   }
 });
+
+test('500 кодовых точек и десять мест, включая черновик, действуют внутри транзакции', async () => {
+  const files = storageFixture();
+  const storage = await openStorage(files.path);
+  try {
+    const { store, one } = await fixture(storage);
+    const origin = (n: number) => ({ scope: one.scope, originAt: now, messageId: String(n) });
+    const text = 'я🙂'.repeat(250);
+    expect(() => store.create(one, origin(1), { ...fields, text: text + 'ю' }, now)).toThrow('500');
+    const draft = created(
+      store.create(one, origin(1), { draft: { needs: 'text' }, text: '' }, now),
+    );
+    for (let n = 2; n <= 10; n++) created(store.create(one, origin(n), { ...fields, text }, now));
+    expect(store.create(one, origin(10), fields, now)?.kind).toBe('existing');
+    expect(() =>
+      store.copy(
+        one,
+        origin(11),
+        draft.id + 1,
+        () => now,
+        () => ['копия'],
+      ),
+    ).toThrow('лимит');
+    expect(() =>
+      store.revise(one, origin(12), draft.id, { ...fields, text: text + 'а' }, now),
+    ).toThrow('500');
+    expect(store.revise(one, origin(12), draft.id, { ...fields, text }, now)?.state).toBe(
+      'pending',
+    );
+    expect(() => store.create(one, origin(13), fields, now)).toThrow('лимит');
+    store.cancel(one, draft.id, now);
+    expect(store.create(one, origin(13), fields, now)?.kind).toBe('created');
+  } finally {
+    await storage.close();
+    files.cleanup();
+  }
+});
