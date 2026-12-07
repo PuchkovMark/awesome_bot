@@ -38,19 +38,16 @@ async function downloadDocument(url: URL, signal: AbortSignal, fetch: typeof glo
     if (!response.body) return;
     const stream = response.body.getReader();
     try {
-      if (
-        !response.ok ||
-        response.redirected ||
-        Number(response.headers.get('content-length')) > maxDocumentBytes
-      )
-        return;
+      if (!response.ok || response.redirected) return;
+      if (Number(response.headers.get('content-length')) > maxDocumentBytes)
+        return 'file_limit' as const;
       const chunks: Uint8Array[] = [];
       let size = 0;
       for (;;) {
         const chunk = await stream.read();
         if (chunk.done) return size ? Buffer.concat(chunks, size) : undefined;
         size += chunk.value.byteLength;
-        if (size > maxDocumentBytes) return;
+        if (size > maxDocumentBytes) return 'file_limit' as const;
         chunks.push(chunk.value);
       }
     } finally {
@@ -108,13 +105,10 @@ export function vkMessageDocument(
       const doc = vkRecord(docs[0]?.doc);
       const reference = attachmentReference(doc);
       const url = documentUrl(doc?.url);
-      if (
-        !reference ||
-        !url ||
-        (expected !== undefined && reference !== expected) ||
-        (typeof doc?.size === 'number' && doc.size > maxDocumentBytes)
-      )
+      if (!reference || !url || (expected !== undefined && reference !== expected))
         return { kind: 'document_unavailable' };
+      if (typeof doc?.size === 'number' && doc.size > maxDocumentBytes)
+        return { kind: 'file_limit' };
       const title = typeof doc?.title === 'string' ? doc.title : 'документ';
       const extension =
         typeof doc?.ext === 'string' && /^[a-z\d]{1,8}$/i.test(doc.ext) ? doc.ext : '';
@@ -134,7 +128,8 @@ export function vkMessageDocument(
           const bytes = await waitForVkRead(downloadDocument(url, lifetime, fetch), lifetime).catch(
             () => undefined,
           );
-          return bytes && current() ? { name, bytes } : null;
+          if (!bytes || !current()) return null;
+          return bytes === 'file_limit' ? bytes : { name, bytes };
         },
       };
     } catch {

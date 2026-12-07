@@ -92,6 +92,7 @@ import { createReminderHandlers } from './reminders';
 import { parseReminderCommand } from '../core/reminders/commands';
 import { documentAccess } from './document-tools';
 import { readDocument } from '../documents/reader';
+import { createDocumentConverter, type DocumentConverter } from '../documents/converter';
 import { webSearch, type WebSearch } from '../web-search/search';
 import { serper } from '../web-search/serper';
 import { tavily } from '../web-search/tavily';
@@ -108,6 +109,7 @@ interface ApplicationDependencies {
   readonly generateImage?: import('../contracts/image-generation').GenerateImage;
   readonly presentationImages?: import('../contracts/presentation-image').PresentationImageProviders;
   readonly webSearch?: WebSearch;
+  readonly documentConverter?: DocumentConverter;
   readonly auxiliaryClient?: LlmClient;
   readonly historyEncoder?: HistoryEncoder;
   readonly groupReplyClient?: LlmClient;
@@ -630,6 +632,7 @@ export async function runApplication(
           storage,
           adapter: channel,
           reader: documents.reader,
+          converter: dependencies.documentConverter ?? createDocumentConverter(config.databasePath),
           disclosed: documents.disclosed,
           client: mainClient,
           sessionId: createLlmSessionId('document:' + config.sessionSecret, historyRevision),

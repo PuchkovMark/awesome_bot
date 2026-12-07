@@ -9,10 +9,18 @@ export interface DocumentFile {
 }
 
 export type MessageDocument =
-  | { readonly kind: 'found'; readonly reference: string; download(): Promise<DocumentFile | null> }
+  | {
+      readonly kind: 'found';
+      readonly reference: string;
+      download(): Promise<DocumentFile | 'file_limit' | null>;
+    }
   | {
       readonly kind:
-        'not_document' | 'multiple_documents' | 'document_unavailable' | 'question_unavailable';
+        | 'not_document'
+        | 'multiple_documents'
+        | 'document_unavailable'
+        | 'question_unavailable'
+        | 'file_limit';
     };
 
 export type MessageDocumentPort = (

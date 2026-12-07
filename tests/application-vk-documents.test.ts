@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import type { LlmResult } from '../src/llm/types';
+import type { DocumentConverter } from '../src/documents/converter';
 import { answer, fixture, group, mention, peer } from './helpers/application-response-fixture';
 
 export function testDocument(id: number, ext = 'txt') {
@@ -17,6 +18,49 @@ function call(name: string, id: string, args: unknown): LlmResult {
     usage: { input: 10, output: 5 },
   };
 }
+
+test('явный экспорт проходит через локальный допуск и доставляет Word при сбое PDF', async () => {
+  const converter = vi.fn<DocumentConverter>(async (file, request, controls) => {
+    expect(file.name).toBe('Лекция.txt');
+    expect(request).toEqual({ formats: ['docx', 'pdf'] });
+    expect(controls.start()).toBe(true);
+    return {
+      kind: 'converted',
+      files: [{ name: 'document.docx', bytes: Buffer.from('синтетический Word') }],
+      errors: { pdf: 'file_limit' },
+    };
+  });
+  const upload = vi.fn(async () => 'doc-' + group + '_91');
+  const app = await fixture({
+    documentFetch: async () => new Response('Текст для экспорта'),
+    documentConverter: converter,
+    uploadDocument: upload,
+  });
+  try {
+    const id = app.submit(
+      mention + ' Сделай из этого Word и PDF',
+      41,
+      undefined,
+      peer,
+      false,
+      undefined,
+      [testDocument(92)],
+    );
+    const trace = await app.trace(id, 6500);
+    expect(trace.payload.publication.status).toBe('delivered');
+    expect(trace.payload.model.invoked).toBe('no');
+    expect(app.complete).not.toHaveBeenCalled();
+    expect(converter).toHaveBeenCalledOnce();
+    expect(upload).toHaveBeenCalledOnce();
+    expect(app.sends.at(-1)?.text).toContain('PDF превышает 8 МиБ');
+    expect(
+      app.db.prepare('SELECT started_at FROM document_processing_quota').pluck().all(),
+    ).toEqual([expect.any(Number)]);
+    expect(app.db.prepare('SELECT count(*) FROM request_quota_admissions').pluck().get()).toBe(1);
+  } finally {
+    await app.close();
+  }
+}, 15_000);
 
 test('выбирает первую редакцию по ответу и прямой файл при наличии обоих', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>(

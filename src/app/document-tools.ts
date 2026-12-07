@@ -15,7 +15,11 @@ type FileAccess =
     }
   | {
       readonly kind:
-        'question_unavailable' | 'document_unavailable' | 'multiple_documents' | 'not_disclosed';
+        | 'question_unavailable'
+        | 'document_unavailable'
+        | 'multiple_documents'
+        | 'not_disclosed'
+        | 'file_limit';
     };
 
 export function documentAccess(storage: Storage, adapter: ChannelAdapter) {
@@ -57,6 +61,7 @@ export function documentAccess(storage: Storage, adapter: ChannelAdapter) {
           };
         const file = await selected.download();
         if (!file || !current()) return { kind: 'document_unavailable' };
+        if (file === 'file_limit') return { kind: file };
         return {
           kind: 'found',
           file,
@@ -91,6 +96,8 @@ export function describeDocumentProblem(kind: string) {
       return 'Не получилось прочитать структуру документа. Попробуй прислать другую копию.';
     case 'limit':
       return 'Документ превышает предел обработки. Пришли нужную часть отдельным файлом.';
+    case 'file_limit':
+      return 'Исходный файл превышает 8 МиБ. Пришли меньший документ.';
     default:
       return 'Выбранный документ недоступен. Пришли его вместе с вопросом.';
   }

@@ -30,6 +30,8 @@ import { documentSources } from '../storage/document-sources';
 import type { Storage } from '../storage/types';
 import { describeDocumentProblem, documentAccess } from './document-tools';
 import type { WebSearch } from '../web-search/search';
+import type { DocumentConverter } from '../documents/converter';
+import { documentConversions } from './document-conversions';
 
 const summaryRequest =
   /конспект|перескажи|резюмируй|сожми|кратко\s+изложи|сделай\s+выжимку|резюме\s+документа/iu;
@@ -71,6 +73,7 @@ export function documentAnswers(options: {
   storage: Storage;
   adapter: ChannelAdapter;
   reader: DocumentReader;
+  converter: DocumentConverter;
   client: LlmClient;
   sessionId: (scope: QueueHandlerInput['scope']) => string;
   maxOutputTokens: number;
@@ -85,12 +88,13 @@ export function documentAnswers(options: {
 }) {
   const select = documentAccess(options.storage, options.adapter);
   const sources = documentSources(options.storage);
+  const conversion = documentConversions(options);
   return async (work: QueueHandlerInput): Promise<QueueCompletion | null> => {
     if (!work.route || work.route.kind === 'initiative') return null;
     const question = await options.storage.contextMessages.get(work.scope, work.messageId);
     if (!question) return null;
     const presentation = presentationRequest.test(question.text);
-    if (!presentation && !summaryRequest.test(question.text)) return null;
+    if (!presentation && !summaryRequest.test(question.text)) return conversion(work, question);
     const source = await select(work, question, () => options.disclosed(work));
     if (!source && !presentation) return null;
     if (!work.isCurrent() || work.signal.aborted) return { outcome: 'interrupted' };
