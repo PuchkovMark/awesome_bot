@@ -258,13 +258,13 @@ export function createDocumentConverter(installation: string = randomUUID()): Do
     const previous = tail;
     const turn = Promise.withResolvers<void>();
     tail = previous.then(() => turn.promise);
-    let created = false;
+    let created: string | undefined;
     try {
       if (!(await waitForTurn(previous, controls.signal))) return { kind: 'cancelled' };
       const timeMs = Math.min(conversionTimeoutMs, Math.floor(controls.timeMs));
       if (timeMs < 1) return { kind: 'timeout' };
       const timeout = AbortSignal.timeout(timeMs);
-      await execute(
+      const { stdout } = await execute(
         'docker',
         [
           'create',
@@ -296,16 +296,18 @@ export function createDocumentConverter(installation: string = randomUUID()): Do
         ],
         { timeout: timeMs },
       );
-      created = true;
+      const id = stdout.trim();
+      if (!/^[a-f0-9]{64}$/u.test(id)) return { kind: 'unavailable' };
+      created = id;
       if (controls.signal.aborted) return { kind: 'cancelled' };
       if (timeout.aborted) return { kind: 'timeout' };
       const allowed = controls.start();
       if (allowed !== true) return { kind: allowed === false ? 'cancelled' : allowed };
-      return await exchange(container, header, file.bytes, controls.signal, timeout);
+      return await exchange(created, header, file.bytes, controls.signal, timeout);
     } catch {
       return { kind: controls.signal.aborted ? 'cancelled' : 'unavailable' };
     } finally {
-      if (created) await removeContainer(container);
+      if (created) await removeContainer(created);
       turn.resolve();
     }
   };

@@ -4,6 +4,7 @@ import type { DocumentOutput } from '../src/contracts/message-document';
 import { vkMessageLength } from '../src/channels/vk/outbound-text';
 import { createVkOutbound } from '../src/channels/vk/outbound';
 import type { VkApiCall } from '../src/channels/vk/api';
+import type { DocumentConverter } from '../src/documents/converter';
 import { answer, fixture, group, mention, peer } from './helpers/application-response-fixture';
 
 test('граница исходящего сообщения считается в байтах UTF-8', () => {
@@ -220,3 +221,58 @@ test('перезапущенная отправка пары подтвержд�
     random_id: 456,
   });
 });
+
+test('после перезапуска SQLite восстанавливает одну публикацию Word и PDF', async () => {
+  const converter = vi.fn<DocumentConverter>(async (_file, _request, controls) => {
+    expect(controls.start()).toBe(true);
+    return {
+      kind: 'converted',
+      errors: {},
+      files: [
+        { name: 'document.docx', bytes: Buffer.from('Word') },
+        { name: 'document.pdf', bytes: Buffer.from('PDF') },
+      ],
+    };
+  });
+  const upload = vi.fn(
+    async (_peer: number, file: DocumentOutput) =>
+      'doc-' + group + (file.name === 'document.docx' ? '_331' : '_332'),
+  );
+  const app = await fixture({
+    documentFetch: async () => new Response('Текст документа'),
+    documentConverter: converter,
+    uploadDocument: upload,
+    stopTimeoutMs: 100,
+  });
+  const lookup = app.holdReceipt((text) => text === 'Готов документ.');
+  try {
+    app.failSend((text) => (text === 'Готов документ.' ? 'unknownAfterDelivery' : undefined));
+    const asked = app.submit(
+      mention + ' Сделай Word и PDF из этого файла',
+      41,
+      undefined,
+      peer,
+      false,
+      undefined,
+      [
+        {
+          type: 'doc',
+          doc: { id: 3, owner_id: 41, title: 'Лекция.txt', url: 'https://docs.vk.ru/3' },
+        },
+      ],
+    );
+    await lookup.entered;
+    await app.restart(true, [], { retainReceipt: true });
+    lookup.release();
+    const trace = await app.trace(asked, 7000);
+    expect(trace.payload.publication.status).toBe('delivered');
+    const messages = app.sends.filter((sent) => sent.text === 'Готов документ.');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.attachments).toHaveLength(2);
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(converter).toHaveBeenCalledOnce();
+  } finally {
+    lookup.release();
+    await app.close();
+  }
+}, 20_000);

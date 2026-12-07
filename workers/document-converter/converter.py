@@ -195,8 +195,15 @@ def writer_convert(source, output, profile, pdf=False):
                 properties(FilterName="writer_pdf_Export" if pdf else "Office Open XML Text"),
             )
         finally:
-            document.close(True)
-        desktop.terminate()
+            try:
+                document.close(True)
+            except Exception:
+                pass
+        try:
+            desktop.terminate()
+        except Exception:
+            # Мост UNO может закрыться прежде, чем Writer вернёт ответ о завершении.
+            pass
     finally:
         if process.poll() is None:
             process.terminate()
@@ -205,6 +212,20 @@ def writer_convert(source, output, profile, pdf=False):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+
+
+def convert_with_writer(source, output, profile, pdf=False):
+    for isolated_profile in (profile, profile.with_name(profile.name + "-retry")):
+        try:
+            writer_convert(source, output, isolated_profile, pdf)
+            return
+        except Problem as error:
+            if str(error) != "unavailable":
+                raise
+        except Exception:
+            pass
+        output.unlink(missing_ok=True)
+    raise Problem("unavailable")
 
 
 def paragraph_nodes(paragraph, namespace):
@@ -342,7 +363,7 @@ def run(directory):
         else:
             if not data.startswith(OLE):
                 raise Problem("invalid")
-            writer_convert(source, working, directory / "import-profile")
+            convert_with_writer(source, working, directory / "import-profile")
         validate_package(working)
     if header.get("inspect"):
         if working.stat().st_size > MAX_PACKAGE:
@@ -366,7 +387,7 @@ def run(directory):
                 path = working
             elif fmt == "pdf":
                 path = directory / "result.pdf"
-                writer_convert(working, path, directory / "export-profile", pdf=True)
+                convert_with_writer(working, path, directory / "export-profile", pdf=True)
             else:
                 raise Problem("unsupported")
             valid_file(path, fmt)
