@@ -32,6 +32,7 @@ import { describeDocumentProblem, documentAccess } from './document-tools';
 import type { WebSearch } from '../web-search/search';
 import type { DocumentConverter } from '../documents/converter';
 import { documentConversions } from './document-conversions';
+import { requestsDocumentEdit } from '../documents/editing';
 
 const summaryRequest =
   /конспект|перескажи|резюмируй|сожми|кратко\s+изложи|сделай\s+выжимку|резюме\s+документа/iu;
@@ -94,7 +95,13 @@ export function documentAnswers(options: {
     const question = await options.storage.contextMessages.get(work.scope, work.messageId);
     if (!question) return null;
     const presentation = presentationRequest.test(question.text);
-    if (!presentation && !summaryRequest.test(question.text)) return conversion(work, question);
+    if (
+      (!presentation && !summaryRequest.test(question.text)) ||
+      requestsDocumentEdit(unquotedParts(question.text).join(' '))
+    ) {
+      const converted = await conversion(work, question);
+      if (converted || (!presentation && !summaryRequest.test(question.text))) return converted;
+    }
     const source = await select(work, question, () => options.disclosed(work));
     if (!source && !presentation) return null;
     if (!work.isCurrent() || work.signal.aborted) return { outcome: 'interrupted' };

@@ -202,20 +202,24 @@ def document_blocks(archive):
         )
         if root.getroottree().docinfo.doctype:
             raise Problem("invalid")
+        heading = ""
         for paragraph in root.iter(W + "p"):
             nodes = list(paragraph_nodes(paragraph))
             text = "".join(map(node_text, nodes))
             if not text.strip():
                 continue
             number += 1
+            style = paragraph.find("./" + W + "pPr/" + W + "pStyle")
+            if style is not None and re.search(r"heading|заголовок", style.get(W + "val", ""), re.I):
+                heading = text[:160]
             row = next(paragraph.iterancestors(W + "tr"), None)
-            location = name
+            location = heading or name
             if row is not None:
                 cells = row.findall(W + "tc")
                 cell = next(paragraph.iterancestors(W + "tc"), None)
                 if cell in cells:
                     labels = ["".join(item.text or "" for item in c.iter(W + "t"))[:100] for c in cells[:12]]
-                    location = f"Строка таблицы: {' | '.join(labels)}. Ячейка {cells.index(cell) + 1}"
+                    location += f". Строка таблицы: {' | '.join(labels)}. Ячейка {cells.index(cell) + 1}"
             yield number, location, text, nodes, name, root
 
 

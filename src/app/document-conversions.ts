@@ -3,18 +3,36 @@ import type { ChannelAdapter } from '../contracts/index';
 import { maxDocumentBytes, type DocumentChoice } from '../contracts/message-document';
 import { unquotedParts } from '../core/author-text';
 import { createAttemptSummary } from '../core/agent-loop/summary';
-import type { AgentLoopOutcome } from '../core/agent-loop/types';
+import type { AgentLoopOutcome, AgentLoopSummary } from '../core/agent-loop/types';
+import { createJobModelAttempts } from '../core/chat-queue/delegated-attempts';
 import type { QueueCompletion, QueueHandlerInput } from '../core/chat-queue/types';
+import { estimateRequestInput } from '../core/context/budget';
+import { scheduleLlmCall, type LlmAdmission } from '../core/llm-admission';
+import { measureModelCall } from '../core/model-measurement';
 import {
   conversionTimeoutMs,
   type ConversionProblem,
+  type ConversionRequest,
+  type ConversionResult,
+  type DocumentBlock,
   type DocumentConverter,
+  type DocumentEdit,
   type ExchangeFormat,
 } from '../documents/converter';
+import {
+  documentEditingInstructions,
+  editBatches,
+  editDecision,
+  editFragments,
+  editMaterial,
+  requestsDocumentEdit,
+} from '../documents/editing';
+import type { LlmClient, LlmRequest } from '../llm/types';
 import type { ContextMessage } from '../storage/context-types';
 import { documentRequestStore } from '../storage/document-request-store';
 import { documentSources } from '../storage/document-sources';
 import type { Storage } from '../storage/types';
+import type { DocumentFile } from '../contracts/message-document';
 import { describeDocumentProblem, documentAccess } from './document-tools';
 
 const convert =
@@ -31,7 +49,8 @@ const sourceFormat =
   /(?<!\p{L})из\s+(?:(?:этого\s+)?(?:файла|документа)\s+)?(?:word|docx|ворда|pdf|пдф|txt)(?!\p{L})/giu;
 
 function conversionIntent(text: string) {
-  if (!convert.test(text)) return;
+  const edit = requestsDocumentEdit(text);
+  if (!convert.test(text) && !edit) return;
   if (unknownFormat.test(text)) return { kind: 'unsupported' } as const;
   const target = /\sв\s+(?:формат\s+)?(?=(?:pdf|пдф|word|ворд|docx)(?!\p{L}))/iu.exec(text);
   const names = (target ? text.slice(target.index + target[0].length) : text).replace(
@@ -39,7 +58,8 @@ function conversionIntent(text: string) {
     '',
   );
   const formats = namedFormats(names);
-  if (formats.length || explicit.test(text)) return { kind: 'convert', formats } as const;
+  if (edit && !formats.length) formats.push('docx');
+  if (formats.length || explicit.test(text)) return { kind: 'convert', formats, edit } as const;
 }
 
 function namedFormats(names: string) {
@@ -89,6 +109,12 @@ export function documentConversions(options: {
   readonly storage: Storage;
   readonly adapter: ChannelAdapter;
   readonly converter: DocumentConverter;
+  readonly client: LlmClient;
+  readonly model: string;
+  readonly admission: LlmAdmission;
+  readonly maxOutputTokens: number;
+  readonly inputLimit: number;
+  sessionId(scope: QueueHandlerInput['scope']): string;
   disclosed(work: QueueHandlerInput): boolean;
 }) {
   const select = documentAccess(options.storage, options.adapter);
@@ -102,15 +128,27 @@ export function documentConversions(options: {
       ? await options.storage.contextMessages.get(work.scope, pending.data.requestId)
       : question;
     if (!original) return null;
-    const intent = conversionIntent(unquotedParts(original.text).join(' '));
+    const requestText = original.text;
+    const intent = conversionIntent(unquotedParts(requestText).join(' '));
     if (!intent) return null;
     const source = await select(work, original, () => options.disclosed(work));
     if (!source) return null;
     const beginAt = performance.now();
-    const usage = createAttemptSummary();
+    const progress = documentRequestStore(options.storage, work.scope, work.jobId);
+    const recordedUsage = progress.read()?.attempts_json;
+    const usage = createAttemptSummary(
+      recordedUsage ? (JSON.parse(recordedUsage) as AgentLoopSummary) : undefined,
+    );
+    const snapshot = () => usage.snapshot(Math.max(0, Math.round(performance.now() - beginAt)));
     function finish(result: AgentLoopOutcome): QueueCompletion {
-      const summary = usage.snapshot(Math.max(0, Math.round(performance.now() - beginAt)));
-      work.recordTrace({ summary, model: { name: null, invoked: 'no' } });
+      const summary = snapshot();
+      work.recordTrace({
+        summary,
+        model: {
+          name: summary.attempts ? options.model : null,
+          invoked: summary.attempts ? 'yes' : 'no',
+        },
+      });
       return { outcome: 'completed', result: { ...result, summary } };
     }
     const answer = (text: string) => finish({ kind: 'complete', text });
@@ -175,7 +213,6 @@ export function documentConversions(options: {
       );
     const { verify } = selected;
 
-    const progress = documentRequestStore(options.storage, work.scope, work.jobId);
     const fingerprint = createHash('sha256')
       .update(original.text)
       .update('\0')
@@ -219,24 +256,163 @@ export function documentConversions(options: {
       progress.clear();
       return { outcome: 'interrupted' };
     }
+    const localQuota = quota;
+    let localTimeMs = conversionTimeoutMs;
+    async function runWorker(file: DocumentFile, request: ConversionRequest) {
+      let started: number | undefined;
+      const result = await options.converter(file, request, {
+        signal: work.signal,
+        timeMs: localTimeMs,
+        start() {
+          const allowed = current() && localQuota.start();
+          if (allowed === true) started = performance.now();
+          return allowed;
+        },
+      });
+      if (started !== undefined) localTimeMs -= performance.now() - started;
+      return result;
+    }
+
+    type ModelProblem =
+      | 'context_limit'
+      | 'token_budget_exhausted'
+      | 'quota_exhausted'
+      | 'llm_wait_timeout'
+      | 'llm_provider_paused'
+      | 'rate_limit'
+      | 'cancelled'
+      | 'unavailable';
+    async function edit(
+      snapshotFile: Extract<ConversionResult, { kind: 'inspected' }>,
+    ): Promise<ConversionResult | { kind: 'clarify'; question: string } | { kind: ModelProblem }> {
+      const all = new Map(snapshotFile.blocks.map((block) => [block.id, block]));
+      const fragments = editFragments(requestText, snapshotFile.blocks);
+      const attempt = createJobModelAttempts(work, current, options.admission, undefined, true);
+      function request(batch: readonly DocumentBlock[]): LlmRequest {
+        return {
+          system: documentEditingInstructions,
+          messages: [{ role: 'user', text: editMaterial(requestText, batch) }],
+          maxOutputTokens: options.maxOutputTokens,
+          sessionId: options.sessionId(work.scope),
+          signal: work.signal,
+        };
+      }
+      const fits = (batch: readonly DocumentBlock[]) =>
+        batch.length <= 30 && estimateRequestInput(request(batch)) <= options.inputLimit;
+      const edits: DocumentEdit[] = [];
+      for (const batch of editBatches(fragments, fits)) {
+        if (!current()) return { kind: 'cancelled' };
+        if (!fits(batch)) return { kind: 'context_limit' };
+        const input = request(batch);
+        const key = createHash('sha256')
+          .update(options.model)
+          .update(input.system)
+          .update(input.messages[0]!.text!)
+          .digest('hex');
+        let text = progress.note(key);
+        const cached = text !== undefined;
+        if (!cached) {
+          let denied: ModelProblem = 'cancelled';
+          const scheduled = await scheduleLlmCall(
+            options.admission,
+            {
+              current,
+              signal: work.signal,
+              jobSignal: work.signal,
+              ...(work.deadline === undefined ? {} : { deadline: work.deadline }),
+            },
+            (send) => {
+              const reservation = attempt.reserve(input, ids);
+              if (typeof reservation !== 'object') {
+                if (
+                  reservation === 'context_limit' ||
+                  reservation === 'quota_exhausted' ||
+                  reservation === 'token_budget_exhausted'
+                )
+                  denied = reservation;
+                return;
+              }
+              return send(async () => {
+                const step = snapshot().attempts;
+                usage.beginAttempt(step);
+                progress.usage(snapshot());
+                const response = await measureModelCall(
+                  reservation,
+                  () => options.client.complete(input),
+                  { executor: 'main', step },
+                );
+                if ('usage' in response) {
+                  reservation.recordUsage(response.usage);
+                  usage.recordUsage(response.usage);
+                  if (current()) progress.usage(snapshot());
+                }
+                return response;
+              }, reservation.cancelBeforeSend);
+            },
+          );
+          if (scheduled.kind !== 'ready') {
+            return {
+              kind:
+                scheduled.kind === 'llm_wait_timeout' || scheduled.kind === 'llm_provider_paused'
+                  ? scheduled.kind
+                  : 'cancelled',
+            };
+          }
+          if (!scheduled.value) return { kind: denied };
+          const response = await scheduled.value.catch(() => undefined);
+          if (!current()) return { kind: 'cancelled' };
+          if (response?.kind !== 'complete')
+            return {
+              kind:
+                response?.kind === 'error' && response.code === 'rate_limit'
+                  ? 'rate_limit'
+                  : 'unavailable',
+            };
+          text = response.text;
+        }
+        const decision = editDecision(text ?? '', batch, all);
+        if (decision.kind === 'invalid')
+          return {
+            kind: 'clarify',
+            question: 'Укажи исходный текст, его место в документе и нужную замену.',
+          };
+        if (decision.kind === 'clarify') return decision;
+        if (!cached && text !== undefined) progress.remember(key, text);
+        edits.push(...decision.edits);
+      }
+      if (!current()) return { kind: 'cancelled' };
+      return runWorker(snapshotFile.file, { formats, edits });
+    }
+
     let result;
     try {
-      result = await options.converter(
+      result = await runWorker(
         selected.file,
-        { formats },
-        {
-          signal: work.signal,
-          timeMs: conversionTimeoutMs,
-          start: () => current() && quota.start(),
-        },
+        intent.kind === 'convert' && intent.edit ? { inspect: true } : { formats },
       );
+      if (result.kind === 'inspected') result = await edit(result);
     } finally {
-      quota.release();
+      try {
+        quota.release();
+      } catch {
+        // При утрате владения очередью резерв удалится вместе с заявкой.
+      }
     }
     if (!current() || result.kind === 'cancelled') return { outcome: 'interrupted' };
-    if (result.kind === 'quota_exhausted') {
+    if (
+      result.kind === 'quota_exhausted' ||
+      result.kind === 'context_limit' ||
+      result.kind === 'token_budget_exhausted' ||
+      result.kind === 'llm_wait_timeout' ||
+      result.kind === 'llm_provider_paused' ||
+      result.kind === 'rate_limit'
+    ) {
       progress.clear();
-      return finish({ kind: 'quota_exhausted' });
+      return finish({ kind: result.kind });
+    }
+    if (result.kind === 'clarify') {
+      progress.clear();
+      return answer(result.question);
     }
     if (result.kind !== 'converted') {
       progress.clear();
