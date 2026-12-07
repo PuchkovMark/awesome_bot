@@ -44,6 +44,7 @@
 | 122 | Раздельные бюджеты общения и сжатия истории | выполнено | [Задача](tasks/completed/122-separate-history-compression-budget.md) · [План фичи](plans/completed/122-separate-history-compression-budget.md) · [План реализации и приёмка](impl-plans/completed/122-separate-history-compression-budget.md#результаты-приёмки) |
 | 123 | Code Mode и подсказки по командам VK | выполнено | [Задача](tasks/completed/123-vk-code-mode-and-command-help.md) · [План фичи](plans/completed/123-vk-code-mode-and-command-help.md) · [План реализации и приёмка](impl-plans/completed/123-vk-code-mode-and-command-help.md#результаты-приёмки) |
 | 124 | Компактный поиск и выбор адресата в беседе VK | выполнено | [Задача](tasks/completed/124-vk-reply-recipient.md) · [План фичи](plans/completed/124-vk-reply-recipient.md) · [План реализации и приёмка](impl-plans/completed/124-vk-reply-recipient.md#проверка-реализации) |
+| 125 | Редактирование Word и экспорт в PDF в VK | выполнено | [Задача](tasks/completed/125-vk-word-editing-and-pdf-export.md) · [План фичи](plans/completed/125-vk-word-editing-and-pdf-export.md) · [План реализации и приёмка](impl-plans/completed/125-vk-word-editing-and-pdf-export.md#результаты-приёмки) |
 | 126 | Личные напоминания и напоминания всей беседе VK | выполнено | [Задача](tasks/completed/126-reminders-via-model-tool.md) · [План фичи](plans/completed/126-reminders-via-model-tool.md) · [План реализации и приёмка](impl-plans/completed/126-reminders-via-model-tool.md#результаты-приёмки) |
 
 ## Находки сквозного аудита VK
@@ -314,8 +315,6 @@ F1.6b выполнена по утверждённым задаче и план�
 Генерация картинок для ответа в VK и слайдов реализована, задача закрыта по локальной приёмке. [Задача 113](tasks/completed/113-vk-image-generation.md) · [План фичи](plans/completed/113-vk-image-generation.md) · [Результаты](impl-plans/completed/113-vk-image-generation.md)
 
 Веб-поиск Serper с резервом Tavily, чтение публичных страниц и поиск по текстовым признакам на фото реализованы, задача закрыта по локальной приёмке. [Задача 114](tasks/completed/114-web-search.md) · [План фичи](plans/completed/114-web-search.md) · [Результаты](impl-plans/completed/114-web-search.md)
-
-Правка DOC, DOCX и TXT, выдача редактируемого Word и экспорт PDF реализованы. Задача выполнена по проверкам с целевым конвертером, настроенной моделью и подменой VK. [Задача 125](tasks/completed/125-vk-word-editing-and-pdf-export.md) · [План фичи](plans/completed/125-vk-word-editing-and-pdf-export.md) · [Результаты](impl-plans/completed/125-vk-word-editing-and-pdf-export.md#результаты-приёмки)
 
 В бэклоге также остаются другие внешние инструменты, модерация, кнопки и клавиатуры, дни рождения и события из профилей, инициативные сообщения вне текущего диалога и выбор модели по сложности запроса.
 

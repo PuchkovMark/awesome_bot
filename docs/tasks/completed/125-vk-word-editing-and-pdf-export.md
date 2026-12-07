@@ -8,7 +8,7 @@
 - Дата завершения: 2026-12-07
 - План фичи: [Подход и проверка результата](../../plans/completed/125-vk-word-editing-and-pdf-export.md)
 - План реализации: [Шаги и проверки](../../impl-plans/completed/125-vk-word-editing-and-pdf-export.md)
-- Связанные документы: [Бэклог](../../roadmap.md#бэклог) · [Чтение документов в VK](112-vk-documents-and-presentations.md) · [Документы в вопросах VK](../../specs/channels.md#документы-в-вопросах-vk)
+- Связанные документы: [Технические задачи](../../roadmap.md#технические-задачи) · [Чтение документов в VK](112-vk-documents-and-presentations.md) · [Документы в вопросах VK](../../specs/channels.md#документы-в-вопросах-vk)
 
 ## Проблема или цель
 
