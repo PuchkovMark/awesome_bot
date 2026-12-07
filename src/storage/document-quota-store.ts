@@ -1,11 +1,13 @@
+import {
+  documentAuthorLimit as authorLimit,
+  documentChatLimit as groupLimit,
+} from '../contracts/message-document';
 import type { Database } from 'better-sqlite3';
 import type { QueueWork } from './queue-types';
 import { historySourcesVisible } from './history-retention-store';
 import { timestamp } from './validation';
 
 const dayMs = 24 * 60 * 60 * 1000;
-const authorLimit = 10;
-const groupLimit = 30;
 
 export type DocumentQuotaAdmission =
   { readonly kind: 'ready' | 'unavailable' } | { readonly kind: 'limit'; readonly retryAt: number };

@@ -417,3 +417,29 @@ test.each(topicScenarios)('память беседы: $id', async (s) => {
     topic: { state: s.topic!.expected },
   });
 });
+
+test('сбой проверки смысла ответа записывается в отчёт как технический исход', async () => {
+  const { mediaScenarios } = await import('../src/evals/file-requests');
+  const scenario = mediaScenarios.find((s) => s.id === 'file-album-private')!;
+  const result = await runScenario(scenario, undefined, {
+    mediaEvaluator: {
+      async complete() {
+        return { kind: 'empty', usage: { input: 4, output: 0 } };
+      },
+    },
+  });
+  expect(result).toMatchObject({ outcome: 'technical_error', reason: 'media_evaluation_failed' });
+  expect(result.criteria.every((c) => c.outcome === 'not_checked')).toBe(true);
+});
+
+test('оценка правки сравнивает полученную строку целиком, в том числе точку после даты', async () => {
+  const { documentModelScenarios } = await import('../src/evals/documents');
+  const scenario = documentModelScenarios.find((s) => s.id === 'document-selected-edit')!;
+  const edit = (after: string) =>
+    runScenario({
+      ...scenario,
+      answer: JSON.stringify({ status: 'ok', edits: [{ block: 2, before: '12 марта.', after }] }),
+    });
+  expect((await edit('18 марта.')).outcome).toBe('passed');
+  expect((await edit('18 марта!')).outcome).toBe('failed');
+});

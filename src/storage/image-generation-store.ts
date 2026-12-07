@@ -1,7 +1,12 @@
 import { randomInt } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope } from '../contracts/index';
-import { imageBudgetWindowMs, type GeneratedPhotoPublication } from '../contracts/image-generation';
+import {
+  imageAuthorLimit as authorLimit,
+  imageChatLimit as chatLimit,
+  imageBudgetWindowMs,
+  type GeneratedPhotoPublication,
+} from '../contracts/image-generation';
 import type { PresentationImage } from '../contracts/presentation-image';
 import { lifecycleBackend } from './lifecycle-store';
 import { historySourcesVisible } from './history-retention-store';
@@ -9,8 +14,6 @@ import { requireInput } from './validation';
 
 const day = imageBudgetWindowMs;
 const hour = 60 * 60 * 1000;
-const authorLimit = 10;
-const chatLimit = 30;
 
 interface ImageRequest {
   readonly job_id: number;

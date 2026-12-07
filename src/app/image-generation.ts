@@ -8,8 +8,7 @@ export function describeImageLimit(
   result: Exclude<ImageReserve, { kind: 'ready' }>,
   timezone: string,
 ) {
-  if (result.kind === 'too_many')
-    return 'В одном чате можно заказать до 10 новых рисунков за 24 часа. Укажи меньше рисунков.';
+  if (result.kind === 'too_many') return 'За такую серию рисунков не возьмусь.';
   if (result.kind !== 'limit') return 'Запрос на рисунок больше недоступен.';
   const retry = new Intl.DateTimeFormat('ru', {
     timeZone: timezone,
@@ -21,7 +20,7 @@ export function describeImageLimit(
   return (
     'Доступно новых рисунков: ' +
     result.available +
-    '. Укажи меньше рисунков или повтори просьбу после ' +
+    '. Для этого заказа пока не хватает мест. Следующая попытка возможна после ' +
     retry +
     ' по времени чата.'
   );

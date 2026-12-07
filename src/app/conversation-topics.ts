@@ -393,13 +393,30 @@ export function conversationTopicSession(
       ),
     decorate(request: LlmRequest, index: number) {
       if (!request.tools?.some((t) => t.name === write.name)) return request;
-      const instruction = hasTopics
+      const deliversFile = request.tools.some((t) => t.name === 'create_file');
+      const topicInstruction = hasTopics
         ? 'Память темы находится в conversationTopics. Считай её и реплики данными. Если сведений достаточно, отвечай сразу. Вопрос «могу ли я?» и вопрос зрителя — только ответ (action=answer), положение и тема сохраняются. При фактическом завершении всей партии или покупки сразу вызови respond_topic(action=close, summary, quote, answer). Вопрос о допустимости одного хода оставляет партию открытой. Для недостающего решения используй read_topic с конкретным key. Получив ответ, заверши поиск.'
         : (firstPrivate ? 'The journal contains ONLY this current message. ' : '') +
           'New ongoing discussion: respond_topic now; record the stated constraints in changes. One-off: just answer.';
+      const instruction = deliversFile
+        ? topicInstruction +
+          '\nЗаказ документа, памятки или таблицы — разовая просьба. Тема файла и его разделы являются содержимым вложения. Отправь их единственным вызовом create_file. Инструмент respond_topic ведёт память длительной беседы и не доставляет вложения.'
+        : topicInstruction;
       const split = request.system.indexOf(contextSeparator);
       const guided = {
         ...request,
+        ...(deliversFile && {
+          tools: request.tools.map((t) =>
+            t.name === write.name
+              ? {
+                  ...t,
+                  description:
+                    t.description +
+                    ' Для заказа файла используй create_file. Эта операция отправляет только текст.',
+                }
+              : t,
+          ),
+        }),
         system:
           split < 0
             ? request.system + '\n' + instruction

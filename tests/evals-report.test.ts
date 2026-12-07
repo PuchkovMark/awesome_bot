@@ -15,9 +15,18 @@ test('отчёт сохраняет метаданные и каждый пов�
         return { kind: 'error', code: 'network', message: 'PRIVATE_PROVIDER_TEXT' };
       },
     });
+    const media = {
+      draws: 0,
+      imageCharges: 0,
+      documentCharges: 0,
+      conversions: 0,
+      photo: false,
+      contentMatches: false,
+    };
     const source = {
       ...result,
       raw: 'PRIVATE_CONTEXT',
+      media: { ...media, answer: 'PRIVATE_REPLY' },
       prompt: { ...result.prompt!, text: 'PRIVATE_PROMPT' },
       criteria: result.criteria.map((criterion) => ({
         ...criterion,
@@ -27,7 +36,7 @@ test('отчёт сохраняет метаданные и каждый пов�
     const timestamp = new Date('2026-11-22T09:00:00+03:00');
     await writeLocalReport(output, [source, source], timestamp);
     const contents = await readFile(output, 'utf8');
-    const record = { ...result, attempt: 1 };
+    const record = { ...result, media, attempt: 1 };
     expect(JSON.parse(contents)).toEqual({
       schemaVersion: 1,
       generatedAt: '2026-11-22T06:00:00.000Z',

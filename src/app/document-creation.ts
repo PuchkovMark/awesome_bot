@@ -25,6 +25,7 @@ export function fileCreationSession(
   const progress = documentRequestStore(storage, work.scope, work.jobId);
   const saved = progress.note(stepsKey);
   const replay: readonly SavedStep[] | undefined = saved ? JSON.parse(saved) : undefined;
+  const previous = replay && progress.read()?.attempts_json;
   const steps: SavedStep[] = [];
   let next = 0;
   let publication: DocumentPublication | undefined;
@@ -41,7 +42,7 @@ export function fileCreationSession(
   const tool: RuntimeTool = {
     name: 'create_file',
     description:
-      'Создай один новый файл по явной просьбе, сразу с полным содержанием. content — строка JSON: для json любые заказанные данные без обёртки; для csv и xlsx объект {"headers":["Имя"],"rows":[["чай"]]}. Для docx и pdf объект {"blocks":[{"kind":"heading","text":"Название"},{"kind":"paragraph","text":"Текст"}]}. Сохрани исходные типы и значения.',
+      'Создай один новый файл по явной просьбе, сразу с полным содержанием. Вызови create_file отдельно и заверши ход: харнес сам отправит файл с подписью. content — строка JSON: для json любые заказанные данные без обёртки; для csv и xlsx объект {"headers":["Имя"],"rows":[["чай"]]}. Для docx и pdf объект {"blocks":[{"kind":"heading","text":"Название"},{"kind":"paragraph","text":"Текст"}]}. Сохрани исходные типы и значения.',
     access: 'write',
     requiredCapabilities: ['uploadDocument'],
     parameters: {
@@ -59,9 +60,9 @@ export function fileCreationSession(
       if (!current() || !steps.length || !work.documentQuota)
         return { text: 'Операция недоступна.', outcome: 'denied' };
       const last = steps.at(-1)!;
-      if (!progress.begin(work.messageId, 'create-file:' + last.digest))
+      const note = replay ? undefined : { key: stepsKey, value: JSON.stringify(steps) };
+      if (!progress.begin(work.messageId, 'create-file:' + last.digest, note))
         return { text: 'Источник изменился.', outcome: 'denied' };
-      if (!saved) progress.remember(stepsKey, JSON.stringify(steps));
       const stored = progress.read()?.result_text;
       if (stored) {
         publication = progress.publication();
@@ -85,7 +86,10 @@ export function fileCreationSession(
             ').',
         );
       }
-      if (reserve.kind !== 'ready') return terminal('Обработка файла сейчас недоступна.');
+      if (reserve.kind !== 'ready') {
+        progress.clear();
+        return terminal('Обработка файла сейчас недоступна.');
+      }
       try {
         if (!current()) return { text: 'Источник недоступен.', outcome: 'denied' };
         const content = String(args.content);
@@ -93,8 +97,8 @@ export function fileCreationSession(
         const start = () => {
           if (!current() || !progress.remainingLocalTime(conversionTimeoutMs)) return false;
           const allowed = quota.start();
-          if (allowed !== true || !progress.startLocalTime(conversionTimeoutMs))
-            return allowed === true ? false : allowed;
+          if (allowed !== true) return allowed;
+          if (!progress.startLocalTime(conversionTimeoutMs)) return false;
           startedAt = performance.now();
           return true;
         };
@@ -114,6 +118,7 @@ export function fileCreationSession(
           if (startedAt !== undefined && current())
             progress.finishLocalTime(Math.ceil(performance.now() - startedAt));
         }
+        if (!current()) return { text: 'Источник недоступен.', outcome: 'denied' };
         if (result.kind !== 'ready') {
           progress.clear();
           return terminal(
@@ -122,7 +127,6 @@ export function fileCreationSession(
               : 'Не удалось подготовить файл ' + format.toUpperCase() + '.',
           );
         }
-        if (!current()) return { text: 'Источник недоступен.', outcome: 'denied' };
         const caption = 'Готов файл ' + format.toUpperCase() + '.';
         progress.result(caption, [result.file]);
         publication = progress.publication();
@@ -139,9 +143,7 @@ export function fileCreationSession(
       steps.push({ digest: digest(request), calls });
     },
     ...(replay && {
-      previous: progress.read()?.attempts_json
-        ? (JSON.parse(progress.read()!.attempts_json!) as AgentLoopSummary)
-        : undefined,
+      previous: previous ? (JSON.parse(previous) as AgentLoopSummary) : undefined,
       restore(request: LlmRequest) {
         const step = replay[next++];
         return step?.digest === digest(request) ? step.calls : ('stale' as const);

@@ -36,7 +36,7 @@ test('собранная команда запускает набор, а чек
       directory,
       ['--out', 'results.json'],
       `globalThis.fetch=()=>{throw Error('NETWORK');};`,
-      60_000,
+      120_000,
     );
     expect(out.status, out.stderr).toBe(0);
     const total =
@@ -96,7 +96,7 @@ test('собранная команда запускает набор, а чек
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-}, 60_000);
+}, 120_000);
 
 test('отдельная оценка фиксирует качество модели и токены в пределах семи попыток', () => {
   const directory = mkdtempSync(join(tmpdir(), 'awesome-evals-profile-model-'));

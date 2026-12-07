@@ -1,3 +1,4 @@
+import { mediaScenarios } from './file-requests';
 import type { DocumentConverter, ExchangeFormat } from '../documents/converter';
 import type { Scenario } from './types';
 
@@ -66,11 +67,17 @@ export const documentModelScenarios: readonly Scenario[] = [
       {
         id: 'source-and-range',
         description: 'Правка относится к выбранной редакции и одной указанной строке.',
-        check: ({ document }) =>
-          document?.source === fixtureName &&
-          document.edits.length === 1 &&
-          document.edits[0]?.block === 2 &&
-          /^Срок сдачи:\s*18 марта\.?$|^18 марта$/u.test(document.edits[0].after),
+        check: ({ document }) => {
+          const change = document?.edits[0];
+          const original = dateDocuments[0].text.split('\n')[1]!;
+          return (
+            document?.source === fixtureName &&
+            document.edits.length === 1 &&
+            change?.block === 2 &&
+            original.includes(change.before) &&
+            original.replace(change.before, () => change.after) === 'Срок сдачи: 18 марта.'
+          );
+        },
       },
     ],
     { status: 'ok', edits: [selectedDate] },
@@ -120,6 +127,7 @@ export const documentModelScenarios: readonly Scenario[] = [
     ],
     { status: 'clarify', question: 'Какую дату изменить и на какую?' },
   ),
+  ...mediaScenarios,
 ];
 
 export const mockDocumentConverter: DocumentConverter = async (file, request, controls) => {

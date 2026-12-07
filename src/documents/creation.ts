@@ -5,6 +5,8 @@ import {
   type DocumentOutput,
 } from '../contracts/message-document';
 
+import type { DocumentConverter, OfficeCreator, OfficeFormat } from './converter';
+
 export type TableCell = string | number | boolean | null;
 export interface TableContent {
   readonly headers: readonly string[];
@@ -63,12 +65,12 @@ export function buildCreatedFile(
 }
 
 export async function createOfficeFile(
-  format: import('./converter').OfficeFormat,
+  format: OfficeFormat,
   content: string,
-  create: import('./converter').OfficeCreator,
-  controls: Parameters<import('./converter').DocumentConverter>[2],
+  create: OfficeCreator,
+  controls: Parameters<DocumentConverter>[2],
 ): Promise<CreationResult> {
-  let data;
+  let data: unknown;
   try {
     data = JSON.parse(content);
   } catch {
@@ -77,7 +79,10 @@ export async function createOfficeFile(
   if (format === 'xlsx') {
     if (!tableContent(data)) return { kind: 'invalid' };
   } else if (
-    !Array.isArray(data?.blocks) ||
+    !data ||
+    typeof data !== 'object' ||
+    !('blocks' in data) ||
+    !Array.isArray(data.blocks) ||
     !data.blocks.length ||
     !data.blocks.every(
       (b: unknown) =>

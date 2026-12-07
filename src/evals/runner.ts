@@ -1,3 +1,15 @@
+import { readFile } from 'node:fs/promises';
+import { mediaMock, checkFileContent, assessMediaReply } from './file-requests';
+import { mediaCapabilities } from '../app/media-capabilities';
+import { evaluationImages } from './image-generation';
+import { imageAnswers } from '../app/image-answers';
+import {
+  createdFileTypes,
+  createdFormats,
+  type CreatedFormat,
+} from '../contracts/message-document';
+import { readDocument } from '../documents/reader';
+import type { ChannelAdapter } from '../contracts/index';
 import { topicMock, measureTopic, seedEvaluationTopic } from './conversation-topics';
 import { estimateRequestInput } from '../core/context/budget';
 import { evaluateChatSummary, summaryFactChecks } from './chat-summaries';
@@ -12,7 +24,7 @@ import { applicationTools } from '../app/model-tools';
 import { applicationSummaries } from '../app/chat-summaries';
 import { documentConversions } from '../app/document-conversions';
 import { mockDocumentConverter } from './documents';
-import type { DocumentConverter, DocumentEdit, ExchangeFormat } from '../documents/converter';
+import type { DocumentConverter, DocumentEdit, OfficeCreator } from '../documents/converter';
 import type { PublicationPort } from '../core/message-router/publication-service';
 import type { RecapObservation } from './types';
 import { contextParticipantCards } from '../app/context-participant-cards';
@@ -107,6 +119,7 @@ function classify(
     ...(observation.topic && { topic: observation.topic }),
     ...(observation.recap ? { recap: observation.recap } : {}),
     ...(observation.document ? { document: observation.document } : {}),
+    ...(observation.media && { media: observation.media }),
     ...(scenario.codeMode && {
       codeMode: {
         arm: scenario.codeMode,
@@ -219,6 +232,8 @@ export async function runScenario(
     readonly groupReplyClient?: LlmClient;
     readonly modelContextTokens?: number;
     readonly documentConverter?: DocumentConverter;
+    readonly officeCreator?: OfficeCreator;
+    readonly mediaEvaluator?: LlmClient;
   } = {},
 ): Promise<EvaluationResult> {
   const timeoutMs = settings.timeoutMs ?? loopTimeoutMs;
@@ -232,7 +247,12 @@ export async function runScenario(
   let answer: PublicationRequest | null = null;
   let documentSource: string | null = null;
   let documentEdits: readonly DocumentEdit[] = [];
-  let documentFormats: readonly ExchangeFormat[] = [];
+  let documentFormats: readonly CreatedFormat[] = [];
+  let images: ReturnType<typeof evaluationImages> | undefined;
+  let conversions = 0;
+  let contentMatches = false;
+  let mediaReplyMatches: boolean | undefined;
+  let photo = false;
   let trace: TraceRecord | null = null;
   const gateSettings = scenario.groupReply;
   let recapDecision: RecapObservation['decision'] = 'answer';
@@ -256,6 +276,9 @@ export async function runScenario(
       ...(firstRequest ? { firstRequest } : {}),
       request,
       answer: trace?.payload.publication.status === 'delivered' ? answer : null,
+      ...(mediaReplyMatches === undefined ? {} : { mediaReplyMatches }),
+      ...(!reason &&
+        images && { media: { ...images.counts(), conversions, photo, contentMatches } }),
       ...(scenario.documents && {
         document: {
           source: documentSource,
@@ -492,6 +515,29 @@ export async function runScenario(
         return evaluate('setup_failed');
 
       const modelContextTokens = settings.modelContextTokens ?? 16000;
+      const imagesEnabled = scenario.media !== 'disabled';
+      const adapter: ChannelAdapter = scenario.media
+        ? {
+            ...historyEvaluationAdapter,
+            platform: 'vk',
+            async capabilities(context) {
+              const caps = await historyEvaluationAdapter.capabilities(context);
+              return {
+                ...caps,
+                support: { ...caps.support, uploadPhoto: 'supported', uploadDocument: 'supported' },
+              };
+            },
+          }
+        : historyEvaluationAdapter;
+      if (scenario.media) images = evaluationImages(storage, scope, scenario.media === 'quota');
+      const help = async () =>
+        mediaCapabilities(
+          await adapter.capabilities({ chatId: scope.chatId }),
+          imagesEnabled,
+          true,
+          stimulus.isGroupChat,
+        );
+
       const preparation = createContextPreparation({
         storage,
         ...(addressPreferences ? { addressForm: addressPreferences.resolve } : {}),
@@ -501,7 +547,11 @@ export async function runScenario(
           modelContextTokens,
           ...(scenario.historyLimit ? { maxHistoryMessages: scenario.historyLimit } : {}),
         },
-        capabilities: (scope) => historyEvaluationAdapter.capabilities({ chatId: scope.chatId }),
+        ...(scenario.media && {
+          mediaHelp: (_work, caps) =>
+            mediaCapabilities(caps, imagesEnabled, true, stimulus.isGroupChat),
+        }),
+        capabilities: (scope) => adapter.capabilities({ chatId: scope.chatId }),
         now: () =>
           scenario.topic ? syntheticAt : scenario.historyTimezone ? scenario.input.timestamp : 0,
         sessionId: () => 'synthetic-eval-session',
@@ -514,16 +564,25 @@ export async function runScenario(
           if (message.beforeSend && !message.beforeSend()) return { kind: 'failed' };
           if (message.kind === 'answer') {
             answer = message;
-            if (scenario.documents)
-              documentFormats = (message.document?.files ?? []).map(({ file }) =>
-                file.name === 'document.pdf' ? 'pdf' : 'docx',
+            if (scenario.documents) {
+              documentFormats = (message.document?.files ?? []).flatMap(({ file }) =>
+                createdFormats.filter((fmt) => createdFileTypes[fmt].name === file.name),
               );
+              const file = message.document?.files[0]?.file;
+              if (scenario.media && file)
+                contentMatches = await checkFileContent(
+                  scenario.media,
+                  file,
+                  !!settings.officeCreator,
+                );
+              photo = !!message.generatedPhoto;
+            }
           }
           return {
             kind: 'delivered',
             receipt: {
               messageId: message.kind === 'answer' ? 'published' : 'summary-notice',
-              userId: 'synthetic:bot',
+              userId: scenario.media ? 'vk:-314' : 'synthetic:bot',
               authorName: 'Бот',
               timestamp:
                 gateSettings || scenario.topic || scenario.reminder || scenario.documents
@@ -550,7 +609,7 @@ export async function runScenario(
         documentConversions({
           storage,
           adapter: {
-            ...historyEvaluationAdapter,
+            ...adapter,
             async messageDocument(_scope, _question, _source, reference, guard) {
               if (!guard.isCurrent()) return { kind: 'document_unavailable' };
               if (files.length > 1 && reference === undefined)
@@ -566,12 +625,19 @@ export async function runScenario(
                 async download() {
                   if (!guard.isCurrent()) return null;
                   documentSource = item.name;
-                  return { name: item.name, bytes: Buffer.from(item.text) };
+                  const bytes =
+                    scenario.media && settings.officeCreator
+                      ? await readFile(
+                          new URL('../../tests/fixtures/documents/lecture.docx', import.meta.url),
+                        )
+                      : Buffer.from(item.text);
+                  return { name: item.name, bytes };
                 },
               };
             },
           },
           async converter(file, request, controls) {
+            conversions++;
             const result = await convert(file, request, controls);
             if ('edits' in request && result.kind === 'converted' && result.files.length)
               documentEdits = request.edits ?? [];
@@ -588,10 +654,42 @@ export async function runScenario(
           admission,
           inputLimit: modelContextTokens - preparation.config.maxOutputTokens,
           maxOutputTokens: preparation.config.maxOutputTokens,
-          mediaHelp: async () => 'Доступна правка и конвертация приложенного Word или TXT.',
+          mediaHelp: scenario.media
+            ? help
+            : async () => 'Доступна правка и конвертация приложенного Word или TXT.',
           sessionId: () => 'synthetic-document-eval-' + scenario.id,
           disclosed: () => true,
         });
+      const authority = codeAuthorization ?? {
+        context: createContextAuthority(scenario.media ? 'vk:73' : 'synthetic:owner').create,
+      };
+      const image =
+        images &&
+        imagesEnabled &&
+        imageAnswers({
+          storage,
+          adapter,
+          context: authority.context,
+          client,
+          model: settings.modelName ?? model,
+          admission,
+          inputLimit: modelContextTokens - 1200,
+          session: () => 'synthetic-image-eval-' + scenario.id,
+          generation: images.generation,
+          disclosed: () => true,
+          mediaHelp: help,
+        });
+      const create: OfficeCreator = async (format, content, controls) => {
+        conversions++;
+        if (settings.officeCreator) return settings.officeCreator(format, content, controls);
+        return controls.start() === true
+          ? {
+              kind: 'converted',
+              files: [{ name: createdFileTypes[format].name, bytes: Buffer.from(content) }],
+              errors: {},
+            }
+          : { kind: 'cancelled' };
+      };
       const rate = responseRateConfig();
       let settledJobId: number | undefined;
       const summaries =
@@ -631,6 +729,7 @@ export async function runScenario(
         loopOptions: { timeoutMs, maxAttemptsPerStep: 1 },
         config: { handlerMarginMs, stopTimeoutMs: 1_000 },
         prepare: preparation.prepare,
+        ...(image && { imageAnswer: image }),
         ...(documents && {
           tokenBudget: true,
           llmAdmission: admission,
@@ -656,6 +755,7 @@ export async function runScenario(
           },
         }),
         ...(scenario.codeMode ||
+        scenario.media ||
         scenario.topic ||
         scenario.historyTimezone ||
         scenario.passport?.tryGrant ||
@@ -663,12 +763,14 @@ export async function runScenario(
           ? {
               tools: applicationTools(
                 storage,
-                historyEvaluationAdapter,
-                codeAuthorization ?? { context: createContextAuthority('synthetic:owner').create },
+                adapter,
+                authority,
                 client,
                 semantic?.search,
-                scenario.codeMode ?? 'standard',
-                undefined,
+                scenario.codeMode ?? (scenario.media ? 'code' : 'standard'),
+                scenario.media
+                  ? { reader: readDocument, create, disclosed: () => true }
+                  : undefined,
                 undefined,
                 reminder?.port,
               ),
@@ -789,11 +891,20 @@ export async function runScenario(
             beforeGrant.every((basis) => after.includes(basis));
         }
         if (scenario.topic) topic = measureTopic(storage, scope, attempts, peak);
-        return evaluate(
+        const reason =
           reminder && completion.outcome === 'completed'
             ? null
-            : classifyFailure(completion, trace),
-        );
+            : classifyFailure(completion, trace);
+        if (!reason && scenario.media && settings.mediaEvaluator) {
+          stage = 'media_evaluation_failed';
+          mediaReplyMatches = await assessMediaReply(
+            settings.mediaEvaluator,
+            scenario.media,
+            (answer as PublicationRequest | null)?.text ?? '',
+            AbortSignal.timeout(timeoutMs),
+          );
+        }
+        return evaluate(reason);
       } finally {
         gateStop.abort();
         await gateWork;
@@ -809,6 +920,12 @@ export async function runScenario(
 }
 
 function defaultClient(scenario: Scenario): LlmClient {
+  if (scenario.media)
+    return {
+      async complete() {
+        return mediaMock(scenario.media!);
+      },
+    };
   if (scenario.topic) return topicMock(scenario);
   if (scenario.recap)
     return {

@@ -1,15 +1,33 @@
 import type { CapabilitySnapshot } from '../contracts/capabilities';
-import { standaloneImageSize } from '../contracts/image-generation';
-import { createdFormats, maxDocumentBytes } from '../contracts/message-document';
+import {
+  standaloneImageSize,
+  imageAuthorLimit,
+  imageChatLimit,
+} from '../contracts/image-generation';
+import {
+  createdFormats,
+  documentAuthorLimit,
+  documentChatLimit,
+  maxDocumentBytes,
+} from '../contracts/message-document';
 
-export function mediaCapabilities(caps: CapabilitySnapshot, images: boolean, documents: boolean) {
+export function mediaCapabilities(
+  caps: CapabilitySnapshot,
+  images: boolean,
+  documents: boolean,
+  group: boolean,
+) {
   const draw = images && caps.support.uploadPhoto === 'supported';
   const files = documents && caps.support.uploadDocument === 'supported';
+  if (!draw && !files) return 'Создание рисунков и файлов недоступно. Коротко откажи.';
   return [
     draw
       ? 'Самостоятельный рисунок: одно изображение ' +
         standaloneImageSize.replace('x', '×') +
-        ' за просьбу.'
+        ' за просьбу. Альбомы новых рисунков и 4К недоступны. Лимит за 24 ч: ' +
+        imageAuthorLimit +
+        ' на автора' +
+        (group ? ', ' + imageChatLimit + ' на беседу.' : '.')
       : 'Генерация рисунков в этом чате недоступна.',
     files
       ? 'По теме или данным из разговора создай новый файл через create_file (' +
@@ -18,10 +36,13 @@ export function mediaCapabilities(caps: CapabilitySnapshot, images: boolean, doc
             f === 'docx' ? 'Word (DOCX)' : f === 'xlsx' ? 'Excel (XLSX)' : f.toUpperCase(),
           )
           .join(', ') +
-        '). При ясной просьбе сразу подготовь содержание. Если тема неизвестна, спроси о ней. Подтверждай только фактическое вложение. Доступны PPTX по теме и преобразование приложенного Word/TXT в Word или PDF. Предел файла ' +
+        '). При ясной просьбе сразу подготовь содержание. Если из разговора известен лишь формат, весь ответ — один короткий вопрос о теме. Подтверждай только фактическое вложение. Доступны PPTX по теме и преобразование приложенного Word/TXT в Word или PDF. Предел файла ' +
         maxDocumentBytes / (1024 * 1024) +
-        ' МиБ.'
+        ' МиБ. Обработок за 24 ч: ' +
+        documentAuthorLimit +
+        ' на автора' +
+        (group ? ', ' + documentChatLimit + ' на беседу.' : '.')
       : 'Отправка документов в этом чате недоступна.',
-    'Оцени всю просьбу по смыслу до действий: сколько отдельных результатов нужно, размер, формат. На вопрос о возможностях ответь справкой. На чрезмерный или невыполнимый заказ коротко откажи в манере Пенька и закончи ответ. Без альтернатив, встречных вопросов и частичной работы. Не выдумывай остаток квоты или время сброса.',
+    'До действий оцени всю просьбу: число отдельных работ, размер и формат. На вопрос о возможности ответь только про то, о чём спросили. Чрезмерный заказ отклони целиком одной-двумя короткими фразами в манере Пенька. Назови причину и остановись. Без перечня возможностей, альтернатив, встречных вопросов и частичной работы. Не выдумывай остаток квоты или время сброса.',
   ].join(' ');
 }

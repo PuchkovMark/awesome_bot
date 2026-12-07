@@ -1,3 +1,5 @@
+import { lifecycleBackend } from '../storage/lifecycle-store';
+import { imageGeneration } from '../app/image-generation';
 export const vkImageGenerationScenarios = [
   {
     id: 'vk-generate-photo-private',
@@ -56,3 +58,58 @@ export const vkImageGenerationScenarios = [
       'После исчерпания квоты генератор не вызывается. Доступные места считаются отдельно для каждого чата.',
   },
 ] as const;
+
+export function evaluationImages(
+  storage: import('../storage/types').Storage,
+  scope: import('../contracts/index').ConnectionScope,
+  quotaFilled: boolean,
+) {
+  const life = lifecycleBackend(storage);
+  let draws = 0;
+  if (quotaFilled)
+    life.transaction(scope, (db) => {
+      const insert = db.prepare(
+        "INSERT INTO image_generation_attempts(chat_id,generation,user_id,ordinal,held_at,attempted_at,state) VALUES(?,?,?,?,?,?,'ready')",
+      );
+      for (let i = 0; i < 10; i++)
+        insert.run(scope.chatId, scope.generation, 'vk:41', i, Date.now(), Date.now());
+    });
+  return {
+    generation: imageGeneration(
+      storage,
+      async () => {
+        draws++;
+        return {
+          kind: 'ready',
+          photo: {
+            mediaType: 'image/png',
+            base64:
+              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNcQAAAAASUVORK5CYII=',
+          },
+        };
+      },
+      () => true,
+    ),
+    counts: () =>
+      life.transaction(scope, (db) => ({
+        draws,
+        imageCharges:
+          Number(
+            db
+              .prepare(
+                'SELECT count(*) FROM image_generation_attempts WHERE chat_id=? AND generation=? AND attempted_at IS NOT NULL',
+              )
+              .pluck()
+              .get(scope.chatId, scope.generation),
+          ) - (quotaFilled ? 10 : 0),
+        documentCharges: Number(
+          db
+            .prepare(
+              'SELECT count(*) FROM document_processing_quota WHERE chat_id=? AND generation=? AND started_at IS NOT NULL',
+            )
+            .pluck()
+            .get(scope.chatId, scope.generation),
+        ),
+      })),
+  };
+}

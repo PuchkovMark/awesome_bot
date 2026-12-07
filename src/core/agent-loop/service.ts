@@ -108,6 +108,7 @@ export function createAgentLoop(
         >();
         const safeCurrent = () => !tools || tools.current();
         let compact: LlmRequest | undefined;
+        let retryFileAlone = false;
         function prepareFinal(afterAttempt: boolean, recovery = true) {
           if (compact || !safeCurrent() || parentStep + Number(afterAttempt) >= config.maxSteps)
             return false;
@@ -127,8 +128,9 @@ export function createAgentLoop(
                   halted.then(() => undefined),
                 ])
               : undefined;
-          const offered =
-            !compact && tools?.readyForAnswer && parentStep + 1 >= config.maxSteps
+          const offered = retryFileAlone
+            ? available?.filter((tool) => tool.name === 'create_file')
+            : !compact && tools?.readyForAnswer && parentStep + 1 >= config.maxSteps
               ? available?.filter(
                   (tool) =>
                     tool.name === 'respond_to' ||
@@ -140,7 +142,10 @@ export function createAgentLoop(
               : available;
           if (!safeCurrent()) return finish({ kind: 'cancelled' });
           const base: LlmRequest = {
-            system: prepared.system,
+            system: retryFileAlone
+              ? prepared.system +
+                '\nВ предыдущем ходе действия не выполнялись. Для отправки файла вызови только create_file. Для уточнения или отказа ответь текстом.'
+              : prepared.system,
             messages: structuredClone(transcript),
             ...(offered?.length ? { tools: structuredClone(offered) } : {}),
             maxOutputTokens: prepared.maxOutputTokens,
@@ -310,8 +315,26 @@ export function createAgentLoop(
                   call.name === 'respond_to') &&
                 offered?.some((tool) => tool.name === call.name),
             );
-            if (terminalCall && calls.length !== 1) return finish(agentError('invalid_response'));
             const lastStep = parentStep + 1 + tools.helperSteps() >= config.maxSteps;
+            if (terminalCall && calls.length !== 1) {
+              // Файл и отдельная подпись конфликтуют. Повторяем выбор до выполнения обоих действий.
+              if (
+                !retryFileAlone &&
+                !compact &&
+                !lastStep &&
+                tools.fileCreation &&
+                calls.length === 2 &&
+                calls.some((c) => c.name === 'create_file') &&
+                calls.some((c) => c.name === 'respond_topic' || c.name === 'respond_to') &&
+                calls.every((c) => offered?.some((schema) => schema.name === c.name))
+              ) {
+                retryFileAlone = true;
+                parentStep++;
+                stepAttempts = 0;
+                continue;
+              }
+              return finish(agentError('invalid_response'));
+            }
             if (lastStep && !terminalCall) return finish({ kind: 'step_limit' });
             transcript.push({ role: 'assistant', toolCalls: calls });
             const pendingIds = calls.map((c) => c.id);

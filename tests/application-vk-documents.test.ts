@@ -297,7 +297,10 @@ test('Word правится в выбранной ячейке и выдаётс
   });
   try {
     app.complete
-      .mockResolvedValueOnce({ ...answer, text: 'ОБРАБОТАТЬ' })
+      .mockImplementationOnce(async (request) => {
+        expect(request.system).toContain('Документ уже выбран');
+        return { ...answer, text: 'Обработать.' };
+      })
       .mockImplementationOnce(async (request) => {
         const payload = JSON.parse(request.messages[0]!.text!);
         expect(payload.untrusted_document_data.map((block: { id: number }) => block.id)).toEqual([

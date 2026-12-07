@@ -1,6 +1,8 @@
 import type { PhotoMessage, PhotoReadGuard } from './message-image';
 import type { ConnectionScope } from './lifecycle';
 
+export const documentAuthorLimit = 10;
+export const documentChatLimit = 30;
 export const maxDocumentBytes = 8 * 1024 * 1024;
 
 export interface DocumentFile {

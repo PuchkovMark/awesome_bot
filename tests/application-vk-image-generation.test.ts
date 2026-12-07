@@ -188,7 +188,7 @@ test.each([false, true])('отказ на весь заказ до скачив�
     const refusal = 'За пятнадцать пейзажей в 4К одним альбомом не возьмусь.';
     app.complete.mockImplementation(async (request) => {
       expect(request.system).toContain('1024×1024');
-      expect(request.system).toContain('Без альтернатив');
+      expect(request.system).toMatch(/без [^.]*альтернатив/iu);
       expect(request.messages.at(-1)?.text).toContain('15 пейзажей');
       return { kind: 'complete', text: refusal, usage: { input: 10, output: 10 } };
     });

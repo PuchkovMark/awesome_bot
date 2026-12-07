@@ -64,7 +64,7 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
   }
   return {
     read: () => tx(select),
-    begin(sourceId: number, fingerprint: string) {
+    begin(sourceId: number, fingerprint: string, note?: { key: string; value: string }) {
       return tx((db) => {
         const previous = select(db);
         if (previous)
@@ -84,7 +84,12 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
           scope.generation,
           sourceId,
         );
-        return select(db)?.fingerprint === fingerprint;
+        if (select(db)?.fingerprint !== fingerprint) return false;
+        if (note)
+          db.prepare(
+            'INSERT INTO document_request_notes(job_id,fingerprint,note) VALUES(?,?,?)',
+          ).run(jobId, note.key, note.value);
+        return true;
       });
     },
     retryProcessing() {

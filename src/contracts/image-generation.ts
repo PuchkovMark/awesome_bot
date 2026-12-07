@@ -1,6 +1,8 @@
 import type { PublicationPartState } from './adapter';
 import type { PresentationImage } from './presentation-image';
 
+export const imageAuthorLimit = 10;
+export const imageChatLimit = 30;
 export const imageBudgetWindowMs = 24 * 60 * 60 * 1000;
 
 export const standaloneImageSize = '1024x1024';

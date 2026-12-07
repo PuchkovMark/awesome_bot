@@ -37,7 +37,7 @@ import type { DocumentFile } from '../contracts/message-document';
 import { describeDocumentProblem, documentAccess } from './document-tools';
 
 const convert =
-  /(?<!\p{L})(?:преобразуй|конвертируй|сконвертируй|переведи|экспортируй|перегон[иь]|сохрани|сделай|создай|пришли|верни|подготовь|оформи|нужен|нужна)(?!\p{L})/iu;
+  /(?<!\p{L})(?:преобразуй|конвертируй|сконвертируй|переведи|экспортируй|перегон[иь]|собери|сохрани|сделай|создай|пришли|верни|подготовь|оформи|нужен|нужна)(?!\p{L})/iu;
 const word =
   /(?<![\p{L}\d])(?:docx|word|ворд\p{L}*|редактируем\p{L}+\s+(?:документ|файл)\p{L}*)(?![\p{L}\d])/iu;
 const pdf = /(?<![\p{L}\d])(?:pdf|пдф)(?![\p{L}\d])/iu;
@@ -221,7 +221,10 @@ export function documentConversions(options: {
         options,
         work,
         requestText,
-        'преобразовать приложенный Word или TXT и при необходимости отредактировать его текст',
+        {
+          name: 'преобразовать приложенный Word или TXT и при необходимости отредактировать его текст',
+          selectedDocument: true,
+        },
         ids,
         current,
         usage,

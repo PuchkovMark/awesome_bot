@@ -4,12 +4,14 @@ import type { GlobalVersionRef, VersionRef } from '../contracts/versioning';
 import type { PublicationRequest, QueueCompletion } from '../core/index';
 import type { LlmRequest } from '../llm/types';
 import type { MessageInput } from '../storage/index';
-import type { DocumentEdit, ExchangeFormat } from '../documents/converter';
+import type { MediaOutcome, MediaSample } from './file-requests';
+import type { CreatedFormat } from '../contracts/message-document';
+import type { DocumentEdit } from '../documents/converter';
 
 export interface DocumentObservation {
   readonly source: string | null;
   readonly edits: readonly DocumentEdit[];
-  readonly formats: readonly ExchangeFormat[];
+  readonly formats: readonly CreatedFormat[];
   readonly delivered: boolean;
 }
 
@@ -39,8 +41,10 @@ export interface ReminderSample {
   readonly privateText: boolean;
 }
 export interface Observation {
+  readonly mediaReplyMatches?: boolean;
   readonly reminder?: ReminderSample;
   readonly document?: DocumentObservation;
+  readonly media?: MediaSample;
   readonly elapsedMs?: number;
   readonly schemaBytes?: number;
   readonly toolNames?: readonly string[];
@@ -66,6 +70,7 @@ interface Criterion {
 }
 
 export interface Scenario {
+  readonly media?: MediaOutcome;
   readonly reminder?: 'personal' | 'group' | 'read' | 'denied' | 'none' | 'draft';
   readonly documents?: readonly { readonly name: string; readonly text: string }[];
   readonly codeMode?: 'code' | 'standard';
@@ -117,6 +122,7 @@ export interface Scenario {
 
 type LoopResult = NonNullable<QueueCompletion['result']>;
 type TechnicalReason =
+  | 'media_evaluation_failed'
   | 'setup_failed'
   | 'not_queued'
   | 'settlement_timeout'
@@ -156,6 +162,7 @@ interface ModelSample {
 export interface EvaluationResult {
   readonly reminder?: ReminderSample;
   readonly document?: DocumentObservation;
+  readonly media?: MediaSample;
   readonly codeMode?: {
     readonly arm: 'code' | 'standard';
     readonly schemaBytes?: number;

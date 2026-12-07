@@ -95,12 +95,15 @@ async function main(args: readonly string[]): Promise<number> {
           );
       } else if (documentRun) {
         const documentConverter = createDocumentConverter();
+        const mediaEvaluator = createLlmClient({ provider: 'opencode', apiKey, model });
         for (const scenario of documentModelScenarios)
           results.push(
             await runScenario(scenario, client, {
               modelName: model,
               timeoutMs: 90_000,
               documentConverter,
+              officeCreator: documentConverter.create,
+              mediaEvaluator,
             }),
           );
       } else if (codeModeRun) {
@@ -162,7 +165,7 @@ async function main(args: readonly string[]): Promise<number> {
   } else {
     for (const scenario of scenarios) results.push(await runScenario(scenario));
     for (const scenario of [codeModeComparison('code'), ...codeModeHelpScenarios])
-      results.push(await runScenario(scenario, codeModeMock(scenario)));
+      results.push(await runScenario(scenario, codeModeMock(scenario), { timeoutMs: 5000 }));
     for (const scenario of groupReadScenarios)
       results.push(await runScenario(scenario, groupReadMock(scenario)));
     for (const scenario of reminderScenarios)

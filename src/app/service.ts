@@ -498,6 +498,7 @@ export async function runApplication(
           caps,
           !!imageService && imageDisclosed(work),
           !!documents?.disclosed(work),
+          group(work.scope.chatId),
         );
       const mediaHelp = async (work: QueueHandlerInput) =>
         describeMedia(work, await channel.capabilities({ chatId: work.scope.chatId }));

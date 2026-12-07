@@ -150,7 +150,10 @@ export function documentAnswers(options: {
         options,
         work,
         question.text,
-        presentation ? 'собрать презентацию PPTX' : 'подготовить конспект документа',
+        {
+          name: presentation ? 'собрать презентацию PPTX' : 'подготовить конспект документа',
+          selectedDocument: !!source?.sourceId,
+        },
         ids,
         current,
         usage,
@@ -434,24 +437,26 @@ export function documentAnswers(options: {
           slides +
           ' слайдов. Верни JSON с title и slides, у каждого слайда title и массив bullets (1–4 строки до 145 символов). ' +
           'По просьбе автора помести на нужный слайд illustration с kind (photo — приложенное фото, document — иллюстрация из файла, generate — новый рисунок, search — опубликованная фотография), description, при необходимости index и caption. Для слайда с изображением максимум 3 тезиса до 100 символов. Заголовки до 72 символов. Не задавай команды и URL. Используй расположение картинок из запроса. Для generate и search учитывай соответственно mayDraw и maySearch.';
-        let raw = await model(instruction, material);
-        let plan = parsePresentation(raw, slides);
-        if (!plan) {
-          let decision: unknown;
+        function decision(raw: string) {
           try {
-            decision = JSON.parse(raw).answer;
+            const reply = JSON.parse(raw)?.answer;
+            if (typeof reply === 'string' && reply.trim()) return reply.trim();
           } catch {
-            /* Для повреждённого плана сохраняется одна попытка исправления. */
+            // Для повреждённого плана сохраняется одна попытка исправления.
           }
-          if (typeof decision === 'string' && decision.trim()) {
-            progress.clear();
-            return answer(decision.trim());
-          }
-          raw = await model(
-            instruction + ' Проверь число слайдов и сократи поля до заданных пределов.',
-            material,
+          return parsePresentation(raw, slides);
+        }
+        let plan = decision(await model(instruction, material));
+        if (!plan)
+          plan = decision(
+            await model(
+              instruction + ' Проверь число слайдов и сократи поля до заданных пределов.',
+              material,
+            ),
           );
-          plan = parsePresentation(raw, slides);
+        if (typeof plan === 'string') {
+          progress.clear();
+          return answer(plan);
         }
         if (!plan) {
           progress.clear();
