@@ -1,3 +1,4 @@
+import { fileCreationSession } from './document-creation';
 import type { ChannelAdapter, UserId, ToolContext } from '../contracts/index';
 import type { LlmClient, LlmRequest, LlmToolDescription } from '../llm/types';
 import type { LoopTools } from '../core/agent-loop/types';
@@ -352,9 +353,25 @@ export function applicationTools(
         };
       },
     };
+    const fileSources = () => [
+      ...new Set([...(prepared.metadata?.messageIds ?? []), ...ids, ...topics.sourceIds()]),
+    ];
+    const fileVisible = () =>
+      !!documents?.disclosed(work) && members.sourcesVisible(scope, fileSources());
+    const fileCurrent = () => work.isCurrent() && !work.signal.aborted && valid() && fileVisible();
+    const creation =
+      documents &&
+      !initiative &&
+      !work.voiceAnswer &&
+      !recapChoice?.explicit &&
+      !reminder &&
+      fileCurrent()
+        ? fileCreationSession(storage, work, fileSources, fileCurrent)
+        : undefined;
     const registry = createToolRegistry(
       [
         ...used,
+        ...(creation ? [creation.tool] : []),
         ...recap,
         delegate,
         ...topics.tools,
@@ -364,10 +381,14 @@ export function applicationTools(
       context,
       () => work.isCurrent() && valid() && topics.current(),
       async (name) =>
-        writes.some((tool) => tool.name === name)
-          ? discoveredWrites.has(name) && !!(await reminder?.allowed())
-          : (name === 'respond_topic' || name === 'respond_to') && work.isCurrent(),
+        creation && name === creation.tool.name
+          ? fileCurrent() && loopCurrent()
+          : writes.some((tool) => tool.name === name)
+            ? discoveredWrites.has(name) && !!(await reminder?.allowed())
+            : (name === 'respond_topic' || name === 'respond_to') && work.isCurrent(),
     );
+    const creationSchema =
+      creation && (await registry.schemas()).find((tool) => tool.name === creation.tool.name);
     const recipientSchema =
       recipient && (await registry.schemas()).find((tool) => tool.name === recipient.tool.name);
     const readable = useCodeMode
@@ -475,10 +496,12 @@ export function applicationTools(
           () => loopCurrent() && work.isCurrent() && valid(),
         )
       : undefined;
-    const schemas = async () => (await registry.schemas()).filter((t) => t.name !== 'respond_to');
+    const schemas = async () =>
+      (await registry.schemas()).filter((t) => t.name !== 'respond_to' && t.name !== 'create_file');
     let offered: readonly LlmToolDescription[] = [];
     let toolOrdinal = 0;
     const session: LoopTools = {
+      ...(creation && { fileCreation: creation }),
       ...(reminder && {
         reminderToolNames: writes.map((t) => t.name),
         privateReminderAnswer: reminder.privateAnswer,
@@ -488,7 +511,14 @@ export function applicationTools(
       ...(recap.length && { recapToolNames: recap.map((tool) => tool.name) }),
       ...(document && { verifySources: document.verify }),
       async schemas(request) {
-        const base = await selectSchemas(request);
+        let base = await selectSchemas(request);
+        if (
+          creationSchema &&
+          fileCurrent() &&
+          estimateRequestInput({ ...request, tools: [...base, creationSchema] }) <=
+            (modelInputLimit ?? Infinity)
+        )
+          base = offered = [...base, creationSchema];
         if (!recipientSchema || !recipient || !work.isCurrent() || !valid()) return base;
         recipient.observe(request, false);
         const withRecipient = [...base, recipientSchema];
@@ -527,7 +557,7 @@ export function applicationTools(
               index,
             )
         : topics.decorate,
-      current: () => valid() && topics.current(),
+      current: () => valid() && topics.current() && (!creation?.bound() || fileVisible()),
       budgetExhausted: () => budgetExhausted,
       ...(useCodeMode && { readyForAnswer: () => readyForAnswer }),
       ...((useCodeMode || (group && !recapChoice?.explicit)) && {
@@ -641,11 +671,13 @@ export function applicationTools(
           [...histories, ...participants.definitions].some((tool) => tool.name === call.name)
         )
           saveEvidence(result.text);
+        if (result.fileAnswer) return { kind: 'file_answer', text: result.text };
         if (result.reminderHandled) return { kind: 'reminder_handled' };
         return result.addressedAnswer ?? result.topicAnswer ?? result.recapAction ?? result.text;
       },
       subjectIds: () => [...subjects],
-      sourceIds: () => [...new Set([...ids, ...topics.sourceIds()])],
+      sourceIds: () =>
+        creation?.bound() ? fileSources() : [...new Set([...ids, ...topics.sourceIds()])],
       trace: () => traces,
       labels: () => [...knownLabels, ...participants.labels(), ...(messageRefs?.issued() ?? [])],
     };

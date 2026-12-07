@@ -88,6 +88,19 @@ export interface AgentLoop {
 
 /** Доверенный сеанс инструментов одного задания. Параметры модели не содержат этот порт. */
 export interface LoopTools {
+  readonly fileCreation?: {
+    observe(
+      request: import('../../llm/types').LlmRequest,
+      calls: readonly import('../../llm/types').LlmToolCall[],
+    ): void;
+    readonly previous?: AgentLoopSummary | undefined;
+    restore?(
+      request: import('../../llm/types').LlmRequest,
+    ): readonly import('../../llm/types').LlmToolCall[] | 'stale';
+    publication(
+      summary: AgentLoopSummary,
+    ): import('../../contracts/message-document').DocumentPublication | undefined;
+  };
   verifyReminderRead?(signal: AbortSignal): Promise<boolean>;
   privateReminderAnswer?(text: string, current: () => boolean): Promise<boolean>;
   readonly reminderToolNames?: readonly string[];
@@ -124,6 +137,7 @@ export interface LoopTools {
     | string
     | RecapAction
     | { kind: 'reminder_handled' }
+    | { kind: 'file_answer'; text: string }
     | { kind: 'topic_answer'; text: string }
     | {
         kind: 'addressed_answer';

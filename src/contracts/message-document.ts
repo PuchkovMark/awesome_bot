@@ -33,9 +33,21 @@ export type MessageDocumentPort = (
   guard: PhotoReadGuard,
 ) => Promise<MessageDocument>;
 
+export const createdFileTypes = {
+  json: { name: 'document.json', mime: 'application/json' },
+  csv: { name: 'document.csv', mime: 'text/csv; charset=utf-8' },
+} as const;
+export type CreatedFormat = keyof typeof createdFileTypes;
+export const createdFormats = Object.keys(createdFileTypes) as CreatedFormat[];
+
 export interface DocumentOutput {
   readonly name:
-    'summary.md' | 'summary.txt' | 'presentation.pptx' | 'document.docx' | 'document.pdf';
+    | 'summary.md'
+    | 'summary.txt'
+    | 'presentation.pptx'
+    | 'document.docx'
+    | 'document.pdf'
+    | (typeof createdFileTypes)[CreatedFormat]['name'];
   readonly bytes: Uint8Array;
   readonly replyPhoto?: import('./presentation-image').PresentationImage;
 }
@@ -50,4 +62,18 @@ export interface DocumentPublication {
   readonly uploadedPhoto: () => string | null;
   readonly rememberPhoto: (reference: string) => void;
   readonly part: import('./adapter').PublicationPartState;
+}
+
+export function documentMime(name: DocumentOutput['name']) {
+  for (const type of Object.values(createdFileTypes)) if (type.name === name) return type.mime;
+  switch (name) {
+    case 'document.docx':
+      return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    case 'document.pdf':
+      return 'application/pdf';
+    case 'presentation.pptx':
+      return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    default:
+      return 'text/plain; charset=utf-8';
+  }
 }

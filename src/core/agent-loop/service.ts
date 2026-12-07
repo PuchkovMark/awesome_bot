@@ -21,7 +21,11 @@ export function createAgentLoop(
   client: LlmClient,
   options: AgentLoopOptions = {},
   onAttempt?: (summary: import('./types').AgentLoopSummary) => void,
-  allowAttempt?: (request: Readonly<LlmRequest>, ordinal: number) => AttemptAdmission,
+  allowAttempt?: (
+    request: Readonly<LlmRequest>,
+    ordinal: number,
+    restored?: boolean,
+  ) => AttemptAdmission,
   tools?: LoopTools,
   decorateRequest?: (request: LlmRequest) => LlmRequest,
   scheduling?: {
@@ -44,7 +48,7 @@ export function createAgentLoop(
   return Object.freeze({
     async run(input: AgentLoopInput): Promise<AgentLoopExecution> {
       const started = performance.now();
-      const summary = createAttemptSummary();
+      const summary = createAttemptSummary(tools?.fileCreation?.previous);
       let contextRecovery = false;
       const finish = (
         outcome:
@@ -129,6 +133,7 @@ export function createAgentLoop(
                   (tool) =>
                     tool.name === 'respond_to' ||
                     tool.name === 'respond_topic' ||
+                    tool.name === 'create_file' ||
                     tools.reminderToolNames?.includes(tool.name) ||
                     tools.recapToolNames?.includes(tool.name),
                 )
@@ -229,17 +234,42 @@ export function createAgentLoop(
             if (!pending) return checkStopped() ?? agentError('client_failure');
             return { kind: 'started', pending };
           };
-          const scheduled = scheduling
-            ? await scheduling.admission.direct(
-                {
-                  signal: controller.signal,
-                  ...(scheduling.jobSignal ? { jobSignal: scheduling.jobSignal } : {}),
-                  deadline: Math.min(deadline, scheduling.deadline ?? Infinity),
-                  current: () => scheduling.current() && safeCurrent(),
+          const restored = tools?.fileCreation?.restore?.(request);
+          if (restored === 'stale') return finish({ kind: 'cancelled' });
+          if (restored) {
+            if (
+              (allowAttempt && allowAttempt(request, attempts + 1, true) !== true) ||
+              (verifyInput && !(await verifyInput(controller.signal)))
+            )
+              return finish({ kind: 'cancelled' });
+            calls = restored;
+          }
+          const scheduled = restored
+            ? {
+                kind: 'ready' as const,
+                value: {
+                  kind: 'started' as const,
+                  pending: Promise.resolve(
+                    parseAttempt({
+                      kind: 'tool_calls',
+                      calls: restored,
+                      text: null,
+                      usage: { input: null, output: null },
+                    }),
+                  ),
                 },
-                perform,
-              )
-            : { kind: 'ready' as const, value: perform((send) => send()) };
+              }
+            : scheduling
+              ? await scheduling.admission.direct(
+                  {
+                    signal: controller.signal,
+                    ...(scheduling.jobSignal ? { jobSignal: scheduling.jobSignal } : {}),
+                    deadline: Math.min(deadline, scheduling.deadline ?? Infinity),
+                    current: () => scheduling.current() && safeCurrent(),
+                  },
+                  perform,
+                )
+              : { kind: 'ready' as const, value: perform((send) => send()) };
           if (scheduled.kind !== 'ready') {
             if (scheduled.kind === 'llm_wait_timeout' || scheduled.kind === 'llm_provider_paused')
               return finish(checkStopped() ?? { kind: scheduled.kind });
@@ -256,7 +286,7 @@ export function createAgentLoop(
           const result = await Promise.race([scheduled.value.pending, halted]);
           const after = checkStopped();
           if (after) return finish(after);
-          summary.recordUsage(result.usage);
+          if (!restored) summary.recordUsage(result.usage);
           const outcome = result.outcome;
           if (tools && !safeCurrent())
             return finish({ kind: contextRecovery ? 'context_limit' : 'cancelled' });
@@ -270,10 +300,12 @@ export function createAgentLoop(
               )
             )
               return finish(agentError('invalid_response'));
+            tools.fileCreation?.observe(request, calls);
             const terminalCall = calls.find(
               (call) =>
                 (tools.recapToolNames?.includes(call.name) ||
                   tools.reminderToolNames?.includes(call.name) ||
+                  (tools.fileCreation && call.name === 'create_file') ||
                   call.name === 'respond_topic' ||
                   call.name === 'respond_to') &&
                 offered?.some((tool) => tool.name === call.name),
@@ -324,6 +356,10 @@ export function createAgentLoop(
                 const output = results[index]!;
                 if (typeof output !== 'string') {
                   if (call !== terminalCall) return finish(agentError('invalid_response'));
+                  if (output.kind === 'file_answer')
+                    return call.name === 'create_file' && tools.fileCreation
+                      ? finish({ kind: 'complete', text: output.text })
+                      : finish(agentError('invalid_response'));
                   if (output.kind === 'reminder_handled')
                     return tools.reminderToolNames?.includes(call.name)
                       ? finish({ kind: 'complete', text: '' })

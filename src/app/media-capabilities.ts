@@ -1,6 +1,6 @@
 import type { CapabilitySnapshot } from '../contracts/capabilities';
 import { standaloneImageSize } from '../contracts/image-generation';
-import { maxDocumentBytes } from '../contracts/message-document';
+import { createdFormats, maxDocumentBytes } from '../contracts/message-document';
 
 export function mediaCapabilities(caps: CapabilitySnapshot, images: boolean, documents: boolean) {
   const draw = images && caps.support.uploadPhoto === 'supported';
@@ -12,7 +12,9 @@ export function mediaCapabilities(caps: CapabilitySnapshot, images: boolean, doc
         ' за просьбу.'
       : 'Генерация рисунков в этом чате недоступна.',
     files
-      ? 'Доступны PPTX по теме и преобразование приложенного Word/TXT в Word или PDF. Предел файла ' +
+      ? 'По теме или данным из разговора создай новый файл через create_file (' +
+        createdFormats.join(', ').toUpperCase() +
+        '). При ясной просьбе сразу подготовь содержание. Если тема неизвестна, спроси о ней. Подтверждай только фактическое вложение. Доступны PPTX по теме и преобразование приложенного Word/TXT в Word или PDF. Предел файла ' +
         maxDocumentBytes / (1024 * 1024) +
         ' МиБ.'
       : 'Отправка документов в этом чате недоступна.',

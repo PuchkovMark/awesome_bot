@@ -1,4 +1,4 @@
-import type { DocumentOutput } from '../../contracts/message-document';
+import { documentMime, type DocumentOutput } from '../../contracts/message-document';
 import { API, APIRequest, Upload } from 'vk-io';
 import type { HumanMember, HumanMembership, KnownBoolean } from '../../contracts/index';
 import { isVkGroupChat, parseVkAttachments, vkId, vkRecord } from './normalize';
@@ -421,14 +421,7 @@ export function createVkSdkApi(groupId: number, token: string, signal?: AbortSig
         source: {
           value: Buffer.from(file.bytes),
           filename: file.name,
-          contentType:
-            file.name === 'presentation.pptx'
-              ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
-              : file.name === 'document.docx'
-                ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-                : file.name === 'document.pdf'
-                  ? 'application/pdf'
-                  : 'text/plain; charset=utf-8',
+          contentType: documentMime(file.name),
         },
       });
       return doc.toString();

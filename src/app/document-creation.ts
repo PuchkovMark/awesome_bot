@@ -1,0 +1,133 @@
+import { createHash } from 'node:crypto';
+import type { CreatedFormat, DocumentPublication } from '../contracts/message-document';
+import { createdFormats } from '../contracts/message-document';
+import type { LlmRequest, LlmToolCall } from '../llm/types';
+import type { AgentLoopSummary } from '../core/agent-loop/types';
+import type { QueueHandlerInput } from '../core/chat-queue/types';
+import { buildCreatedFile } from '../documents/creation';
+import { documentRequestStore } from '../storage/document-request-store';
+import type { Storage } from '../storage/types';
+import type { RuntimeTool } from '../tools/registry';
+
+interface SavedStep {
+  readonly digest: string;
+  readonly calls: readonly LlmToolCall[];
+}
+const stepsKey = 'create-file-model-decisions';
+export function fileCreationSession(
+  storage: Storage,
+  work: QueueHandlerInput,
+  sources: () => readonly number[],
+  current: () => boolean,
+) {
+  const progress = documentRequestStore(storage, work.scope, work.jobId);
+  const saved = progress.note(stepsKey);
+  const replay: readonly SavedStep[] | undefined = saved ? JSON.parse(saved) : undefined;
+  const steps: SavedStep[] = [];
+  let next = 0;
+  let publication: DocumentPublication | undefined;
+  function digest(request: LlmRequest) {
+    // Время подачи запроса меняется после перезапуска. Все фактически показанные модели данные сверяются заново.
+    const system = request.system.replace(
+      /(Окружение харнеса:\n\{)"utc":"[^"]+","local":"[^"]+",/u,
+      '$1',
+    );
+    return createHash('sha256')
+      .update(JSON.stringify([system, request.messages, request.tools, sources()]))
+      .digest('hex');
+  }
+  const tool: RuntimeTool = {
+    name: 'create_file',
+    description:
+      'Создай один новый файл по явной просьбе, сразу с полным содержанием. content — строка JSON: для json любые заказанные данные без обёртки; для csv объект {"headers":["Имя"],"rows":[["чай"]]}. Сохрани исходные типы и значения.',
+    access: 'write',
+    requiredCapabilities: ['uploadDocument'],
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['format', 'content'],
+      properties: {
+        format: { type: 'string', enum: createdFormats },
+        content: { type: 'string', minLength: 1 },
+      },
+    },
+    async execute(args) {
+      const format = args.format as CreatedFormat;
+      const terminal = (text: string) => ({ text, fileAnswer: true as const });
+      if (!current() || !steps.length || !work.documentQuota)
+        return { text: 'Операция недоступна.', outcome: 'denied' };
+      const last = steps.at(-1)!;
+      if (!progress.begin(work.messageId, 'create-file:' + last.digest))
+        return { text: 'Источник изменился.', outcome: 'denied' };
+      if (!saved) progress.remember(stepsKey, JSON.stringify(steps));
+      const stored = progress.read()?.result_text;
+      if (stored) {
+        publication = progress.publication();
+        return terminal(stored);
+      }
+      const quota = work.documentQuota;
+      const reserve = quota.reserve();
+      if (reserve.kind === 'limit') {
+        progress.clear();
+        const timezone = (await storage.chats.get(work.scope))?.timezone ?? 'UTC';
+        const retry = new Intl.DateTimeFormat('ru-RU', {
+          dateStyle: 'short',
+          timeStyle: 'short',
+          timeZone: timezone,
+        }).format(reserve.retryAt);
+        return terminal(
+          'Лимит обработки документов исчерпан. Следующая попытка доступна ' +
+            retry +
+            ' (' +
+            timezone +
+            ').',
+        );
+      }
+      if (reserve.kind !== 'ready') return terminal('Обработка файла сейчас недоступна.');
+      try {
+        if (!current()) return { text: 'Источник недоступен.', outcome: 'denied' };
+        const started = quota.start();
+        if (started !== true) {
+          progress.clear();
+          return terminal('Не удалось начать обработку файла.');
+        }
+        const result = buildCreatedFile(format, String(args.content));
+        if (result.kind !== 'ready') {
+          progress.clear();
+          return terminal(
+            result.kind === 'file_limit'
+              ? 'Готовый файл превышает 8 МиБ.'
+              : 'Не удалось подготовить файл ' + format.toUpperCase() + '.',
+          );
+        }
+        if (!current()) return { text: 'Источник недоступен.', outcome: 'denied' };
+        const caption = 'Готов файл ' + format.toUpperCase() + '.';
+        progress.result(caption, [result.file]);
+        publication = progress.publication();
+        return terminal(caption);
+      } finally {
+        quota.release();
+      }
+    },
+  };
+  return {
+    tool,
+    bound: () => !!replay || !!publication,
+    observe(request: LlmRequest, calls: readonly LlmToolCall[]) {
+      steps.push({ digest: digest(request), calls });
+    },
+    ...(replay && {
+      previous: progress.read()?.attempts_json
+        ? (JSON.parse(progress.read()!.attempts_json!) as AgentLoopSummary)
+        : undefined,
+      restore(request: LlmRequest) {
+        const step = replay[next++];
+        return step?.digest === digest(request) ? step.calls : ('stale' as const);
+      },
+    }),
+    publication(summary: AgentLoopSummary) {
+      if (publication) progress.usage(summary);
+      return publication;
+    },
+  };
+}

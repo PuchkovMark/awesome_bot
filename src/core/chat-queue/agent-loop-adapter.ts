@@ -339,7 +339,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           settings,
           (summary) =>
             work.recordTrace({ model: { name: modelName, invoked: 'possible' }, summary }),
-          (request) => {
+          (request, _ordinal, restored) => {
             if (options.modelInputLimit && estimateRequestInput(request) > options.modelInputLimit)
               return 'context_limit';
             const ids = [
@@ -350,8 +350,9 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                 context: { ...context, messageIds: ids },
                 tools: session.trace(),
               });
-            const admission =
-              options.tokenBudget && work.route
+            const admission = restored
+              ? work.isCurrent() && allowed()
+              : options.tokenBudget && work.route
                 ? jobAttempts.reserve(
                     request,
                     ids,
@@ -575,8 +576,13 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           return { outcome: 'completed' };
         const topicReceipt = result.kind === 'complete' ? session?.topicReceipt?.() : undefined;
         const web = result.kind === 'complete' ? session?.webAnswer?.(result.text) : undefined;
+        const file =
+          result.kind === 'complete'
+            ? session?.fileCreation?.publication(result.summary)
+            : undefined;
         const completion: QueueCompletion = {
           outcome,
+          ...(file && { document: file, durableDocument: true }),
           ...(photo && result.kind === 'complete' && { photoAccess: photo }),
           ...(result.kind === 'complete' && result.recipient && { recipient: result.recipient }),
           ...(topicReceipt && { topicReceipt }),
