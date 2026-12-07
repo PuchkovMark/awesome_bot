@@ -18,6 +18,7 @@ import { traceBackend } from '../../storage/trace-store';
 import { confirmTopicDelivery } from '../../storage/conversation-topics';
 import { imageGenerationStore } from '../../storage/image-generation-store';
 import { documentRequestStore } from '../../storage/document-request-store';
+import { recordDocumentOutput, recordDocumentPrompt } from '../../storage/document-sources';
 import { recapRequestStore } from '../../storage/recap-request-store';
 import { confirmRecapReply } from '../../storage/recap-clarifications';
 import { noticeBackend } from '../../storage/notice-store';
@@ -144,6 +145,7 @@ export function createPublicationService(options: {
       readonly durableRecap?: true;
       readonly durableDocument?: true;
       readonly document?: QueueCompletion['document'];
+      readonly documentPrompt?: QueueCompletion['documentPrompt'];
       readonly generatedPhoto?: QueueCompletion['generatedPhoto'];
       readonly foundPhotos?: QueueCompletion['foundPhotos'];
       readonly webSources?: QueueCompletion['webSources'];
@@ -631,6 +633,9 @@ export function createPublicationService(options: {
               )
                 recordWebSources(db, scope, messageId, work.messageId, details.webSources);
               voice?.confirm(messageId);
+              if (part.documents) recordDocumentOutput(db, scope, messageId, part.documents);
+              if (details.documentPrompt && last && part.text === text)
+                recordDocumentPrompt(db, scope, messageId, details.documentPrompt);
             }
             if (!permit) {
               const ids =
@@ -886,6 +891,7 @@ export function createPublicationService(options: {
           ...(completion.durableRecap && { durableRecap: true }),
           ...(completion.durableDocument && { durableDocument: true }),
           ...(completion.document && { document: completion.document }),
+          ...(completion.documentPrompt && { documentPrompt: completion.documentPrompt }),
           ...(completion.generatedPhoto && { generatedPhoto: completion.generatedPhoto }),
           ...(completion.foundPhotos && { foundPhotos: completion.foundPhotos }),
           ...(completion.webSources && { webSources: completion.webSources }),

@@ -309,6 +309,7 @@ export function createVkOutbound(options: {
     expectedAttachment: string,
     matchesAttachment: (observed: VkMessage) => boolean,
     observedThrough?: string | null,
+    documents?: PublishedPart['documents'],
   ): Promise<SendOutcome> {
     const failed = { kind: 'failed', confirmedParts: 0 } as const;
     const unknown = { kind: 'unknown', confirmedParts: 0 } as const;
@@ -399,6 +400,7 @@ export function createVkOutbound(options: {
         text: input.text,
         timestamp: observed.date * 1000,
         replyToMessageId: String(parent.cmid),
+        ...(documents && { documents }),
       },
       true,
     );
@@ -607,6 +609,14 @@ export function createVkOutbound(options: {
         if (!photo) return failed;
         attachments.push(photo);
       }
+      const references = attachments
+        .slice(0, files.length)
+        .map((item) => item.slice(3).split('_').slice(0, 2).join(':'));
+      const word = files.findIndex(({ file }) => file.name === 'document.docx');
+      const preferred =
+        word >= 0 && files.some(({ file }) => file.name === 'document.pdf')
+          ? references[word]
+          : undefined;
       const referenceId = attachments
         .map((item) => item.split('_').slice(0, 2).join('_'))
         .sort()
@@ -620,6 +630,8 @@ export function createVkOutbound(options: {
         confirmedMedia,
         referenceId,
         (observed) => observed.media === referenceId,
+        undefined,
+        { references, ...(preferred && { preferred }) },
       );
     }
     const confirmedIds = new Set<number>();

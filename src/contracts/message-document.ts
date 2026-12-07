@@ -8,7 +8,13 @@ export interface DocumentFile {
   readonly bytes: Uint8Array;
 }
 
+export interface DocumentChoice {
+  readonly name: string;
+  readonly reference: string;
+}
+
 export type MessageDocument =
+  | { readonly kind: 'multiple_documents'; readonly choices: readonly DocumentChoice[] }
   | {
       readonly kind: 'found';
       readonly reference: string;
@@ -16,11 +22,7 @@ export type MessageDocument =
     }
   | {
       readonly kind:
-        | 'not_document'
-        | 'multiple_documents'
-        | 'document_unavailable'
-        | 'question_unavailable'
-        | 'file_limit';
+        'not_document' | 'document_unavailable' | 'question_unavailable' | 'file_limit';
     };
 
 export type MessageDocumentPort = (

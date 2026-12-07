@@ -81,6 +81,7 @@ export interface QueueCompletion {
   readonly durableRecap?: true;
   readonly document?: import('../../contracts/message-document').DocumentPublication;
   readonly durableDocument?: true;
+  readonly documentPrompt?: import('../../storage/document-sources').DocumentPrompt;
   readonly resumeDocument?: true;
   readonly recipient?: import('../../contracts/adapter').ReplyRecipient;
   readonly topicReceipt?: import('../../contracts/conversation-topic').TopicReceipt;

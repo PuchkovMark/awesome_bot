@@ -144,6 +144,114 @@ test('неоднозначный документ не скачивается и
   }
 });
 
+test('выбор одноимённого документа и формата продолжается в беседе после перезапуска', async () => {
+  const converter = vi.fn<DocumentConverter>(async (file, request, controls) => {
+    expect(Buffer.from(file.bytes).toString()).toBe('https://docs.vk.ru/92');
+    expect(request).toEqual({ formats: ['pdf'] });
+    expect(controls.start()).toBe(true);
+    return {
+      kind: 'converted',
+      errors: {},
+      files: [{ name: 'document.pdf', bytes: Buffer.from('PDF') }],
+    };
+  });
+  const app = await fixture({
+    documentFetch: async (url) => new Response(String(url)),
+    documentConverter: converter,
+    uploadDocument: async () => 'doc-' + group + '_93',
+  });
+  try {
+    const request = app.submit(
+      mention + ' Преобразуй документ',
+      41,
+      undefined,
+      peer,
+      false,
+      undefined,
+      [testDocument(91, 'docx'), testDocument(92, 'docx')],
+    );
+    await app.trace(request, 6500);
+    const pick = app.sends.at(-1)!;
+    expect(pick.text).toContain('2. Лекция.docx');
+    const answered = app.submit('2', 41, app.message(pick.conversation_message_id));
+    await app.trace(answered, 6500);
+    const format = app.sends.at(-1)!;
+    expect(format.text).toContain('В каком формате');
+    expect(converter).not.toHaveBeenCalled();
+    await app.restart(true);
+    const formatAnswer = app.submit('PDF', 41, app.message(format.conversation_message_id));
+    const trace = await app.trace(formatAnswer, 6500);
+    expect(trace.payload.publication.status).toBe('delivered');
+    expect(converter).toHaveBeenCalledOnce();
+    expect(app.sends.at(-1)?.attachments).toHaveLength(1);
+    expect(app.db.prepare('SELECT count(*) FROM document_processing_quota').pluck().get()).toBe(1);
+  } finally {
+    await app.close();
+  }
+}, 20_000);
+
+test('запрос в ответ на пару выбирает готовый Word как исходник', async () => {
+  const converter = vi
+    .fn<DocumentConverter>()
+    .mockImplementationOnce(async (_file, _request, controls) => {
+      expect(controls.start()).toBe(true);
+      return {
+        kind: 'converted',
+        errors: {},
+        files: [
+          { name: 'document.docx', bytes: Buffer.from('редакция 1') },
+          { name: 'document.pdf', bytes: Buffer.from('редакция 1 в PDF') },
+        ],
+      };
+    })
+    .mockImplementationOnce(async (file, request, controls) => {
+      expect(file.name).toBe('document.docx');
+      expect(Buffer.from(file.bytes).toString()).toBe('редакция 1');
+      expect(request).toEqual({ formats: ['pdf'] });
+      expect(controls.start()).toBe(true);
+      return {
+        kind: 'converted',
+        errors: {},
+        files: [{ name: 'document.pdf', bytes: Buffer.from('экспорт') }],
+      };
+    });
+  const app = await fixture({
+    documentFetch: async (url) =>
+      new Response(String(url).endsWith('/94') ? 'редакция 1' : 'исходник'),
+    documentConverter: converter,
+    uploadDocument: async (_peer, file) =>
+      'doc-' + group + (file.name === 'document.docx' ? '_94' : '_95'),
+  });
+  try {
+    const request = app.submit(
+      mention + ' Пришли Word и PDF',
+      41,
+      undefined,
+      peer,
+      false,
+      undefined,
+      [testDocument(93)],
+    );
+    await app.trace(request, 6500);
+    const sent = app.sends.at(-1)!;
+    const pair = app.message(sent.conversation_message_id);
+    expect(pair.attachments).toHaveLength(2);
+    for (const attachment of pair.attachments as { doc: { id: number } }[]) {
+      const { id } = attachment.doc;
+      Object.assign(attachment.doc, {
+        url: 'https://docs.vk.ru/' + id,
+        title: id === 94 ? 'document.docx' : 'document.pdf',
+      });
+    }
+    const followup = app.submit('Теперь сделай PDF', 41, pair);
+    expect((await app.trace(followup, 6500)).payload.publication.status).toBe('delivered');
+    expect(converter).toHaveBeenCalledTimes(2);
+    expect(app.sends.at(-1)?.attachments).toHaveLength(1);
+  } finally {
+    await app.close();
+  }
+}, 20_000);
+
 test('большой конспект продолжает работу с сохранённых частей и включает последнюю главу', async () => {
   const markers = ['решение АЛЬФА', 'решение БЕТА', 'решение ГАММА'];
   const chapters = Array.from(

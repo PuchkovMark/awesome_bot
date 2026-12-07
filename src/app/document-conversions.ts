@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ChannelAdapter } from '../contracts/index';
-import { maxDocumentBytes } from '../contracts/message-document';
+import { maxDocumentBytes, type DocumentChoice } from '../contracts/message-document';
 import { unquotedParts } from '../core/author-text';
 import { createAttemptSummary } from '../core/agent-loop/summary';
 import type { AgentLoopOutcome } from '../core/agent-loop/types';
@@ -13,6 +13,7 @@ import {
 } from '../documents/converter';
 import type { ContextMessage } from '../storage/context-types';
 import { documentRequestStore } from '../storage/document-request-store';
+import { documentSources } from '../storage/document-sources';
 import type { Storage } from '../storage/types';
 import { describeDocumentProblem, documentAccess } from './document-tools';
 
@@ -37,10 +38,25 @@ function conversionIntent(text: string) {
     sourceFormat,
     '',
   );
+  const formats = namedFormats(names);
+  if (formats.length || explicit.test(text)) return { kind: 'convert', formats } as const;
+}
+
+function namedFormats(names: string) {
   const formats: ExchangeFormat[] = [];
   if (word.test(names) && !justPdf.test(names)) formats.push('docx');
   if (pdf.test(names) && !justWord.test(names)) formats.push('pdf');
-  if (formats.length || explicit.test(text)) return { kind: 'convert', formats } as const;
+  return formats;
+}
+
+function chosenDocument(text: string, choices: readonly DocumentChoice[]) {
+  const number = /^\s*#?(\d+)\s*[.!]?\s*$/u.exec(text)?.[1];
+  if (number) return choices[Number(number) - 1];
+  const normalized = text.normalize('NFC').toLocaleLowerCase('ru');
+  const matching = choices.filter(({ name }) =>
+    normalized.includes(name.normalize('NFC').toLocaleLowerCase('ru')),
+  );
+  return matching.length === 1 ? matching[0] : undefined;
 }
 
 function problemText(problem: ConversionProblem, format?: ExchangeFormat) {
@@ -76,13 +92,19 @@ export function documentConversions(options: {
   disclosed(work: QueueHandlerInput): boolean;
 }) {
   const select = documentAccess(options.storage, options.adapter);
+  const sources = documentSources(options.storage);
   return async (
     work: QueueHandlerInput,
     question: ContextMessage,
   ): Promise<QueueCompletion | null> => {
-    const intent = conversionIntent(unquotedParts(question.text).join(' '));
+    const pending = sources.prompt(work.scope, question);
+    const original = pending
+      ? await options.storage.contextMessages.get(work.scope, pending.data.requestId)
+      : question;
+    if (!original) return null;
+    const intent = conversionIntent(unquotedParts(original.text).join(' '));
     if (!intent) return null;
-    const source = await select(work, question, () => options.disclosed(work));
+    const source = await select(work, original, () => options.disclosed(work));
     if (!source) return null;
     const beginAt = performance.now();
     const usage = createAttemptSummary();
@@ -92,26 +114,78 @@ export function documentConversions(options: {
       return { outcome: 'completed', result: { ...result, summary } };
     }
     const answer = (text: string) => finish({ kind: 'complete', text });
-    const current = () => work.isCurrent() && !work.signal.aborted && source.current();
+    const ids = [...new Set([...source.ids, question.id, ...(pending ? [pending.id] : [])])];
+    const visible = () => source.current() && sources.visible(work.scope, ids);
+    const current = () => work.isCurrent() && !work.signal.aborted && visible();
     if (!options.disclosed(work)) return answer(describeDocumentProblem('not_disclosed'));
     if (!current()) return { outcome: 'interrupted' };
-    if (intent.kind === 'unsupported') return answer('Доступные форматы результата — Word и PDF.');
-    if (!intent.formats.length) return answer('В каком формате прислать документ — Word или PDF?');
-    const selected = await source.fetch(work.signal);
+    const sourceId = source.sourceId;
+    if (!sourceId) return answer(describeDocumentProblem('document_unavailable'));
+    let reference = pending?.data.reference;
+    let formats = pending?.data.formats ?? (intent.kind === 'convert' ? intent.formats : []);
+    if (pending) {
+      if (sourceId !== pending.data.sourceId)
+        return answer(describeDocumentProblem('document_unavailable'));
+      if (pending.data.choices) {
+        reference = chosenDocument(question.text, pending.data.choices)?.reference;
+        if (!reference) return answer('Укажи имя файла или его номер из списка.');
+      } else {
+        const value = unquotedParts(question.text)
+          .join(' ')
+          .replace(/\[club\d+\|[^\]]+\]/giu, '')
+          .trim();
+        if (
+          !/^(?:(?:пенек[, ]+)?(?:в|пришли|давай)\s+)?(?:ворд|word|docx|пдф|pdf)(?:\s+и\s+(?:ворд|word|docx|пдф|pdf))?[.!?]?$/iu.test(
+            value,
+          )
+        )
+          return null;
+        formats = namedFormats(value);
+      }
+      if (!sources.consumePrompt(work.scope, pending.id, question)) return null;
+    }
+    const prompt = (
+      text: string,
+      fields: { reference?: string; choices?: readonly DocumentChoice[] },
+    ): QueueCompletion => ({
+      ...answer(text),
+      toolSourceIds: ids,
+      toolResultsCurrent: visible,
+      documentPrompt: { requestId: original.id, sourceId, formats, ...fields },
+    });
+    let selected = await source.fetch(work.signal, reference);
+    if (selected.kind === 'multiple_documents' && current()) {
+      const choice = chosenDocument(original.text, selected.choices);
+      if (choice) selected = await source.fetch(work.signal, choice.reference);
+      else if (selected.choices.length) {
+        const names = selected.choices.map(({ name }, i) => `${i + 1}. ${name}`).join('\n');
+        return prompt('Какой документ обработать? Ответь именем или номером.\n' + names, {
+          choices: selected.choices,
+        });
+      }
+    }
     if (!current() || selected.kind === 'question_unavailable') return { outcome: 'interrupted' };
     if (selected.kind !== 'found') return answer(describeDocumentProblem(selected.kind));
-    const { ids } = source;
+    if (!formats.length)
+      return prompt(
+        intent.kind === 'unsupported' && !pending
+          ? 'Доступные форматы результата — Word и PDF. Какой нужен?'
+          : 'В каком формате прислать документ — Word или PDF?',
+        { reference: selected.reference },
+      );
     const { verify } = selected;
 
     const progress = documentRequestStore(options.storage, work.scope, work.jobId);
     const fingerprint = createHash('sha256')
-      .update(question.text)
+      .update(original.text)
+      .update('\0')
+      .update(formats.join(','))
       .update('\0')
       .update(selected.file.name)
       .update('\0')
       .update(selected.file.bytes)
       .digest('hex');
-    if (!progress.begin(source.ids.at(-1)!, fingerprint)) {
+    if (!progress.begin(sourceId, fingerprint)) {
       progress.clear();
       return answer('Содержимое выбранного файла изменилось. Повтори просьбу для новой редакции.');
     }
@@ -121,7 +195,7 @@ export function documentConversions(options: {
         durableDocument: true,
         document: progress.publication(),
         toolSourceIds: ids,
-        toolResultsCurrent: source.current,
+        toolResultsCurrent: visible,
         verifyToolSources: verify,
       };
     }
@@ -149,7 +223,7 @@ export function documentConversions(options: {
     try {
       result = await options.converter(
         selected.file,
-        { formats: intent.formats },
+        { formats },
         {
           signal: work.signal,
           timeMs: conversionTimeoutMs,
@@ -171,7 +245,7 @@ export function documentConversions(options: {
     const files = result.files.filter(
       (file) => file.bytes.length > 0 && file.bytes.length <= maxDocumentBytes,
     );
-    const errors = intent.formats.flatMap((format) => {
+    const errors = formats.flatMap((format) => {
       const present = result.files.find((file) => file.name === `document.${format}`);
       const error =
         present && present.bytes.length > maxDocumentBytes

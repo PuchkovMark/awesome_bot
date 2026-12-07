@@ -26,6 +26,10 @@ export interface PublishedPart {
   readonly text: string;
   readonly timestamp: Timestamp;
   readonly replyToMessageId?: PlatformMessageId;
+  readonly documents?: {
+    readonly references: readonly string[];
+    readonly preferred?: string;
+  };
 }
 
 export interface ParticipantMention {
