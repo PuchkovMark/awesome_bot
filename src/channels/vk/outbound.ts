@@ -8,7 +8,7 @@ import type { DocumentPublication } from '../../contracts/message-document';
 import type { VoicePublication } from '../../contracts/voice-message';
 import type { VkApi } from './api';
 import { attachmentReference, isVkGroupChat, vkCmid, vkId, vkRecord } from './normalize';
-import { splitVkText, vkMentionParts } from './outbound-text';
+import { splitVkText, vkMentionParts, groupReminderText } from './outbound-text';
 import { VkRequestCancelled, waitForVkRead, waitForVkRetry } from './rate-limit';
 import type { VkRequestGuard } from './rate-limit';
 import { formatQuestionnaireInvitation } from './questionnaire-invitation';
@@ -35,6 +35,7 @@ export const vkReplayWindowMs = 14_000;
 
 export interface VkSendRequest extends OutgoingMessage, VkRequestGuard {
   readonly kind: 'answer' | 'notice' | 'service';
+  readonly massReminder?: true;
   readonly mention?: import('../../contracts/adapter').ParticipantMention;
   readonly replyAuthor?: PublishedPart['userId'];
   readonly inlineKeyboard?: VkInlineKeyboard;
@@ -454,8 +455,21 @@ export function createVkOutbound(options: {
         input.kind !== 'answer')
     )
       return { kind: 'failed', confirmedParts: 0 };
-    const chunks =
-      account && input.mention
+    if (
+      input.massReminder &&
+      (input.kind !== 'service' ||
+        !isVkGroupChat(peer) ||
+        !input.sendId ||
+        !input.beforeSend ||
+        input.mention ||
+        input.replyToMessageId ||
+        !input.text.trim() ||
+        [...input.text].length > 500)
+    )
+      return { kind: 'failed', confirmedParts: 0 };
+    const chunks = input.massReminder
+      ? [groupReminderText(input.text)]
+      : account && input.mention
         ? vkMentionParts(account, input.mention.name, input.text)
         : invitation || input.voice
           ? ['']
@@ -663,7 +677,7 @@ export function createVkOutbound(options: {
             expectedParent,
             input,
             invitation,
-            !!input.mention && index === 0,
+            (!!input.mention || !!input.massReminder) && index === 0,
           );
       } catch (error) {
         const denied =
@@ -683,7 +697,11 @@ export function createVkOutbound(options: {
         observed.reply.date === expectedParent.date;
       const expectedLink = expectedParent === undefined ? observed.reply === undefined : linked;
       if (
-        (invitation || input.recapPart || input.replyAuthor || input.mention) &&
+        (invitation ||
+          input.recapPart ||
+          input.replyAuthor ||
+          input.mention ||
+          input.massReminder) &&
         (!text || observed.text !== text || !expectedLink)
       )
         return { kind: 'unknown', confirmedParts };

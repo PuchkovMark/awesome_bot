@@ -76,3 +76,10 @@ export function vkMentionParts(id: number, name: string, text: string) {
   if (/[@*[]/u.test(text)) return [prefix, ...splitVkText(text)];
   return splitVkText(prefix + ', ' + text);
 }
+
+export function groupReminderText(task: string) {
+  return (
+    '@all Напоминание.\n' +
+    task.replaceAll('@', '＠').replaceAll('*', '＊').replaceAll('[', '［').replaceAll(']', '］')
+  );
+}

@@ -104,6 +104,33 @@ export function createVkChannel(
     };
   }
 
+  async function massMentionsAllowed(
+    chatId: ChatId,
+    guard: Pick<PublicationGuard, 'signal' | 'isCurrent'>,
+  ) {
+    const peer = vkLocalId(chatId);
+    if (!peer || !isVkGroupChat(peer) || !guard.isCurrent()) return false;
+    try {
+      const response = vkRecord(
+        await api.request('messages.getConversationsById', { peer_ids: String(peer) }, guard),
+      );
+      const row =
+        Array.isArray(response?.items) && response.items.length === 1
+          ? vkRecord(response.items[0])
+          : undefined;
+      const chat = vkRecord(row?.chat_settings);
+      return (
+        guard.isCurrent() &&
+        vkRecord(row?.peer)?.id === peer &&
+        vkRecord(row?.can_write)?.allowed === true &&
+        chat?.state === 'in' &&
+        vkRecord(chat.acl)?.can_use_mass_mentions === true
+      );
+    } catch {
+      return false;
+    }
+  }
+
   async function confirmServicePart(
     scope: ConnectionScope,
     text: string,
@@ -320,6 +347,35 @@ export function createVkChannel(
         ? String(reply.cmid)
         : null;
     },
+    massMentionsAllowed,
+    async sendGroupReminder(
+      scope: ConnectionScope,
+      text: string,
+      sendId: number,
+      receivedId: (id: string) => void,
+      guard: PublicationGuard & { beforeSend(): boolean },
+    ) {
+      if (
+        !(await massMentionsAllowed(scope.chatId, {
+          signal: guard.signal,
+          isCurrent: guard.isCurrent,
+        }))
+      )
+        return 'failed' as const;
+      return (
+        await outbound.send({
+          ...guard,
+          chatId: scope.chatId,
+          kind: 'service',
+          text,
+          massReminder: true,
+          sendId,
+          receivedId,
+          confirmPart() {},
+        })
+      ).kind;
+    },
+    confirmGroupReminder: outbound.confirmService,
     reminderDelivery(recipient: UserId) {
       return createVkAdministrationDelivery(api, outbound, recipient, options.groupId);
     },

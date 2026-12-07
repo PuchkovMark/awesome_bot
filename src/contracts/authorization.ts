@@ -17,6 +17,7 @@ export type AuthorizationAction =
   | 'chat.pause'
   | 'chat.pause.extend'
   | 'reminder.manage'
+  | 'reminder.group'
   | 'admin.grant'
   | 'admin.remove'
   | 'admin.revoke'

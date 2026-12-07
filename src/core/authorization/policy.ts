@@ -22,6 +22,7 @@ const minimum: Record<AuthorizationAction, BotRole> = {
   'chat.pause': 'member',
   'chat.pause.extend': 'admin',
   'reminder.manage': 'member',
+  'reminder.group': 'admin',
   'admin.grant': 'admin',
   'admin.remove': 'admin',
   'admin.revoke': 'owner',
