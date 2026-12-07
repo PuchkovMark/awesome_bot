@@ -88,7 +88,11 @@ import { recognizesSay, sayAction } from '../core/message-router/voice-intent';
 import { createPausedChatCommands } from './paused-chats';
 import { participantRegistryStore } from '../storage/participant-registry';
 import { createParticipantSync } from './participant-sync';
+import { reminderStore } from '../storage/reminder-store';
+import { createGroupReminderHandlers } from './group-reminders';
 import { createReminderHandlers } from './reminders';
+import { reminderDisclosure } from '../core/chat-onboarding/introduction-text';
+import { reminderIntent } from '../core/reminders/model-intent';
 import { parseReminderCommand } from '../core/reminders/commands';
 import { documentAccess } from './document-tools';
 import { readDocument } from '../documents/reader';
@@ -244,8 +248,33 @@ export async function runApplication(
             }
           },
           capturePrivateDisclosure: (scope) =>
-            onboarding.configuredForPrivate() ? onboarding.capture(scope) : undefined,
+            onboarding.configuredForPrivate() || onboarding.gate(scope).version !== null
+              ? onboarding.capture(scope)
+              : undefined,
           notifyPrivate: async (scope, current, message) => {
+            const intent =
+              !message.hasForwarded &&
+              !parseReminderCommand(message.text, false) &&
+              reminderIntent(message.text);
+            if (intent === 'personal' || intent === 'list') {
+              if (onboarding.gate(scope).version === null)
+                await onboarding.notifyPrivate(scope, current, true);
+              const version = onboarding.gate(scope).version;
+              if (version === null || !current()) return false;
+              if (intent === 'list' && !reminderStore(storage!).listDisclosed(scope, version)) {
+                const same = () =>
+                  current() &&
+                  lifecycle.isAdmissionCurrent(scope) &&
+                  onboarding.gate(scope).version === version;
+                const delivery = await channel.privateControlDelivery(
+                  scope.chatId,
+                  reminderDisclosure,
+                  { signal, isCurrent: same, allow: async () => same() },
+                );
+                if (delivery !== 'delivered' || !same()) return false;
+                reminderStore(storage!).listDisclosed(scope, version, true);
+              }
+            }
             if (!onboarding.configuredForPrivate()) return true;
             if (onboarding.privatePending(scope)) {
               const command = (message.literalText ?? message.text).trim();
@@ -337,9 +366,21 @@ export async function runApplication(
         signal,
         track: trackPublication,
       });
+      const groupReminders = createGroupReminderHandlers({
+        storage,
+        channel,
+        lifecycle,
+        signal,
+        limit: config.responseRate.responsesPerMinute,
+        authorized: async (scope, userId) =>
+          !!authorization &&
+          (await authorization.check(authorization.context({ scope, userId }), 'reminder.group'))
+            .allowed,
+      });
       async function deliverReminders() {
         while (!signal.aborted) {
-          if (await reminders.due()) continue;
+          const personalDue = await reminders.due();
+          if ((await groupReminders.due()) || personalDue) continue;
           try {
             await delay(dependencies.reminderIntervalMs ?? 1_000, undefined, { signal });
           } catch {
@@ -733,6 +774,65 @@ export async function runApplication(
           dependencies.toolMode ?? 'code',
           documents,
           searchService && { create: searchService, disclosed: searchDisclosed },
+          {
+            store: reminderStore(storage),
+            privateAvailable: (userId, isCurrent, signal) =>
+              channel.reminderDelivery(userId).canWrite({ signal, isCurrent }),
+            disclosed: (work, list) =>
+              list
+                ? work.disclosureVersion !== undefined &&
+                  checkDisclosure(work)?.allowed === true &&
+                  reminderStore(storage!).listDisclosed(work.scope, work.disclosureVersion)
+                : checkDisclosure(work)?.allowed === true,
+            allowed: async (scope, userId, everyone) =>
+              !!authorization &&
+              (
+                await authorization.check(
+                  authorization.context({ scope, userId }),
+                  everyone ? 'reminder.group' : 'reminder.manage',
+                )
+              ).allowed,
+            async assign(scope, event, everyone, text, current) {
+              if (everyone) return groupReminders.assign(scope, event, text, current);
+              const operations: Promise<unknown>[] = [];
+              await reminders.execute(scope, event, current, false, undefined, {
+                text,
+                track: (op) => {
+                  operations.push(op);
+                },
+              });
+              await Promise.all(operations);
+            },
+            async unassigned(scope, userId, inGroup, everyone, current, signal) {
+              const guard = { signal, isCurrent: current, allow: async () => current() };
+              if (everyone)
+                await channel.replyGroupControl(
+                  scope,
+                  'Общее напоминание не назначено. Для него нужны права администратора бота в этой беседе или создателя бота.',
+                  guard,
+                );
+              else if (inGroup)
+                await channel.replyGroupControl(
+                  scope,
+                  'Проверьте назначение в личке по команде «Мои напоминания».',
+                  guard,
+                );
+              else
+                await channel.replyPrivateControl(
+                  userId,
+                  'Напоминание не назначено. Можно написать «Напомни мне через 20 минут проверить заявку».',
+                  guard,
+                );
+            },
+            async privateReply(userId, text, current, signal) {
+              if (current())
+                await channel.replyPrivateControl(userId, text, {
+                  signal,
+                  isCurrent: current,
+                  allow: async () => current(),
+                });
+            },
+          },
         ),
         modelInputLimit: config.context.modelContextTokens - preparation.config.maxOutputTokens,
         tracing: config.tracing,
@@ -955,6 +1055,7 @@ export async function runApplication(
             personas.recognize(message) ??
             history.recognize(message) ??
             chatControl.recognize(message, replyToOther) ??
+            groupReminders.recognize(message) ??
             reminders.recognize(scope, message) ??
             address.recognize(message) ??
             (message.isGroupChat &&
@@ -1062,6 +1163,8 @@ export async function runApplication(
           }
           if (history.recognize(message))
             return history.execute(context, message, isCurrent, replayOnly);
+          if (command?.action === 'reminder.group')
+            return groupReminders.assign(context.scope, message, '', isCurrent);
           if (command?.action === 'reminder.manage')
             return reminders.execute(
               context.scope,

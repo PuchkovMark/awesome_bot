@@ -129,6 +129,7 @@ export function createAgentLoop(
                   (tool) =>
                     tool.name === 'respond_to' ||
                     tool.name === 'respond_topic' ||
+                    tools.reminderToolNames?.includes(tool.name) ||
                     tools.recapToolNames?.includes(tool.name),
                 )
               : available;
@@ -272,6 +273,7 @@ export function createAgentLoop(
             const terminalCall = calls.find(
               (call) =>
                 (tools.recapToolNames?.includes(call.name) ||
+                  tools.reminderToolNames?.includes(call.name) ||
                   call.name === 'respond_topic' ||
                   call.name === 'respond_to') &&
                 offered?.some((tool) => tool.name === call.name),
@@ -322,6 +324,10 @@ export function createAgentLoop(
                 const output = results[index]!;
                 if (typeof output !== 'string') {
                   if (call !== terminalCall) return finish(agentError('invalid_response'));
+                  if (output.kind === 'reminder_handled')
+                    return tools.reminderToolNames?.includes(call.name)
+                      ? finish({ kind: 'complete', text: '' })
+                      : finish(agentError('invalid_response'));
                   if (output.kind === 'addressed_answer')
                     return call.name === 'respond_to'
                       ? finish({ kind: 'complete', text: output.text, recipient: output.target })

@@ -6,6 +6,9 @@ import type { RuntimeTool, ToolReply } from './registry';
 const maxSource = 8192;
 const maxReads = 8;
 const operationTerms: Record<string, RegExp> = {
+  list_my_reminders: /напом|запланир|remind|schedul/iu,
+  create_reminder: /напом|назнач|remind|schedul/iu,
+  create_group_reminder: /напом|всем|remind|schedul/iu,
   web_search: /веб|интернет|сеть|актуальн|картинк|фото|товар|ozon|wildberries|web|online/iu,
   open_web_page: /страниц|ссылк|сайт|page|url|link/iu,
   read_document: /документ|файл|вложени|pdf|office|attachment|document|file/iu,
@@ -135,6 +138,8 @@ export function codeModeTools(port: {
   readonly initial?: readonly LlmToolDescription[];
   readonly topic?: string;
   readonly document?: true;
+  readonly reminders?: boolean;
+  discovered?(tool: LlmToolDescription): boolean;
   schemas(): Promise<readonly LlmToolDescription[]>;
   current(): boolean;
   signal(): AbortSignal;
@@ -167,11 +172,13 @@ export function codeModeTools(port: {
   return [
     {
       name: 'find_tools',
-      description: port.document
-        ? 'Для вопроса о выбранном файле сначала найди read_document. Затем прочитай файл через run_code и используй его текст.'
-        : port.help
-          ? `Первый вызов для справки о командах.${port.topic ? ` Подходящая тема — «${port.topic}».` : ''}`
-          : 'Найди дополнительные операции чтения по названию или назначению.',
+      description: port.reminders
+        ? 'Найди операцию для просьбы о напоминаниях. Назначение вызывается отдельно, чтение через run_code.'
+        : port.document
+          ? 'Для вопроса о выбранном файле сначала найди read_document. Затем прочитай файл через run_code и используй его текст.'
+          : port.help
+            ? `Первый вызов для справки о командах.${port.topic ? ` Подходящая тема — «${port.topic}».` : ''}`
+            : 'Найди дополнительные операции чтения по названию или назначению.',
       access: 'read',
       parameters: {
         type: 'object',
@@ -202,7 +209,7 @@ export function codeModeTools(port: {
           }
         }
         if (fits && (!fits(serialize()) || (!found.length && available.length))) return noRoom;
-        for (const item of found) issued.set(item.name, item);
+        for (const item of found) if (!port.discovered?.(item)) issued.set(item.name, item);
         return { text: serialize() };
       },
     },

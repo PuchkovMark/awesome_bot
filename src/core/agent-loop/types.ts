@@ -88,6 +88,9 @@ export interface AgentLoop {
 
 /** Доверенный сеанс инструментов одного задания. Параметры модели не содержат этот порт. */
 export interface LoopTools {
+  verifyReminderRead?(signal: AbortSignal): Promise<boolean>;
+  privateReminderAnswer?(text: string, current: () => boolean): Promise<boolean>;
+  readonly reminderToolNames?: readonly string[];
   webAnswer?(text: string): import('../../contracts/presentation-image').WebAnswer;
   verifySources?(signal: AbortSignal): Promise<boolean>;
   topicReceipt?(): import('../../contracts/conversation-topic').TopicReceipt | undefined;
@@ -120,6 +123,7 @@ export interface LoopTools {
   ): Promise<
     | string
     | RecapAction
+    | { kind: 'reminder_handled' }
     | { kind: 'topic_answer'; text: string }
     | {
         kind: 'addressed_answer';

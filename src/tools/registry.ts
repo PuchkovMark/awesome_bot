@@ -10,6 +10,7 @@ export interface ToolReply {
     text: string;
     target: import('../contracts/adapter').ReplyRecipient;
   };
+  readonly reminderHandled?: true;
   readonly topicAnswer?: { kind: 'topic_answer'; text: string };
   readonly recapAction?: import('../core/chat-summaries/recap-period').RecapAction;
   readonly budgetExhausted?: boolean;

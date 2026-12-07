@@ -1,6 +1,7 @@
 import type { ConnectionScope, IncomingMessage, UserId } from '../contracts/index';
 import type { createLifecycleService } from '../core/index';
 import type { createVkChannel } from '../channels/index';
+import { reminderTimeSource } from '../core/reminders/model-intent';
 import { splitVkText } from '../channels/vk/outbound-text';
 import {
   incomingReminderCommand,
@@ -54,7 +55,13 @@ function confirmationParts(text: string, dueAt: number, timezone: string, copyId
   );
 }
 
-function fields(input: string, originAt: number, timezone?: string, edited?: Reminder) {
+export function reminderFields(
+  input: string,
+  originAt: number,
+  timezone?: string,
+  edited?: Pick<Reminder, 'draft' | 'text'>,
+  taskText?: string,
+) {
   const draft = edited?.draft;
   const forContent = draft?.needs === 'text';
   const timeInput = forContent ? '' : input.trim();
@@ -76,7 +83,8 @@ function fields(input: string, originAt: number, timezone?: string, edited?: Rem
     chosenAt !== undefined && explicitTimezone
       ? { kind: 'scheduled' as const, dueAt: chosenAt, timezone: explicitTimezone }
       : resolveReminderTime({ originAt, schedule, explicitTimezone, timezone });
-  const text = edited?.draft?.needs === 'text' ? input.trim() : (edited?.text ?? parsed.content);
+  const text =
+    edited?.draft?.needs === 'text' ? input.trim() : (edited?.text ?? taskText ?? parsed.content);
   function clarify(
     needs: ReminderDraft['needs'],
     overrides: Partial<ReminderDraft> = {},
@@ -105,7 +113,10 @@ function fields(input: string, originAt: number, timezone?: string, edited?: Rem
   };
 }
 
-function prompt(item: Reminder, proposedZone: string | undefined) {
+export function reminderPrompt(
+  item: Pick<Reminder, 'id' | 'draft'>,
+  proposedZone: string | undefined,
+) {
   const lead = `Для напоминания #${item.id} `;
   const command = `«уточни напоминание #${item.id}`;
   switch (item.draft?.needs) {
@@ -194,7 +205,14 @@ function recoveryStatus(item: Reminder | undefined) {
 
 export function createReminderHandlers(options: {
   readonly storage: Storage;
-  readonly channel: Channel;
+  readonly channel: Pick<Channel, 'replyPrivateControl' | 'replyGroupControl'> & {
+    reminderDelivery(
+      user: UserId,
+    ): Pick<
+      ReturnType<Channel['reminderDelivery']>,
+      'canWrite' | 'publish' | 'confirm' | 'question'
+    >;
+  };
   readonly lifecycle: Lifecycle;
   readonly signal: AbortSignal;
   readonly track: TrackPublication;
@@ -290,8 +308,14 @@ export function createReminderHandlers(options: {
       current: () => boolean,
       replayOnly?: boolean,
       natural?: ReminderReply,
+      model?: { readonly text: string; readonly track: TrackPublication },
     ) {
-      const command = natural ? ({ kind: 'natural' } as const) : incomingReminderCommand(event);
+      const track = model?.track ?? options.track;
+      const command = model
+        ? ({ kind: 'create', input: reminderTimeSource(event.text) } as const)
+        : natural
+          ? ({ kind: 'natural' } as const)
+          : incomingReminderCommand(event);
       if (!command) return;
       function isCurrent() {
         if (signal.aborted || !current()) return false;
@@ -303,6 +327,16 @@ export function createReminderHandlers(options: {
         }
       }
       if (!isCurrent()) return;
+      if (command.kind === 'private-list-info') {
+        const text = 'Личный список доступен владельцу в его личке по команде «Мои напоминания».';
+        const guard = { signal, isCurrent, allow: async () => isCurrent() };
+        track(
+          event.isGroupChat
+            ? channel.replyGroupControl(scope, text, guard)
+            : channel.replyPrivateControl(event.userId, text, guard),
+        );
+        return;
+      }
       const target = event.isGroupChat
         ? await recipient(event.userId, isCurrent)
         : (await channel.reminderDelivery(event.userId).canWrite({ signal, isCurrent }))
@@ -311,7 +345,7 @@ export function createReminderHandlers(options: {
       if (!isCurrent()) return;
       if (!target) {
         if (event.isGroupChat && !replayOnly)
-          options.track(
+          track(
             channel.replyGroupControl(scope, closed, {
               signal,
               isCurrent,
@@ -327,7 +361,7 @@ export function createReminderHandlers(options: {
         allow: async () => recipientCurrent(),
       };
       const reply = (text: string) =>
-        options.track(channel.replyPrivateControl(target.userId, text, privateGuard));
+        track(channel.replyPrivateControl(target.userId, text, privateGuard));
       const now = Date.now();
       if (command.kind === 'cancel-options') {
         const items = store.list(target, now, 'cancellable');
@@ -358,7 +392,7 @@ export function createReminderHandlers(options: {
           reply(recoveryStatus(store.inspectConfirmation(target, command.id, now)?.item));
           return;
         }
-        options.track(
+        track(
           deliver(lease, target.scope, recipientCurrent).then((outcome) => {
             if (outcome !== 'delivered' && recipientCurrent())
               reply(
@@ -376,7 +410,7 @@ export function createReminderHandlers(options: {
         }
         const id = command.id;
         const endpoint = channel.reminderDelivery(target.userId);
-        options.track(
+        track(
           (async () => {
             for (const part of inspected.parts) {
               if (!recipientCurrent()) return;
@@ -419,7 +453,7 @@ export function createReminderHandlers(options: {
             target,
             origin,
             natural,
-            (selected) => fields(natural.value.input, selected.originAt, zone, selected),
+            (selected) => reminderFields(natural.value.input, selected.originAt, zone, selected),
             Date.now,
           );
           if (!result) return;
@@ -445,7 +479,13 @@ export function createReminderHandlers(options: {
           const assignment = store.create(
             target,
             origin,
-            fields(command.input, event.timestamp, store.timezone(target)),
+            reminderFields(
+              command.input,
+              event.timestamp,
+              store.timezone(target),
+              undefined,
+              model?.text,
+            ),
             now,
           );
           if (!assignment) return;
@@ -502,7 +542,7 @@ export function createReminderHandlers(options: {
                 target,
                 origin,
                 selected.id,
-                fields(command.input, selected.originAt, store.timezone(target), selected),
+                reminderFields(command.input, selected.originAt, store.timezone(target), selected),
                 now,
               )
             : selected;
@@ -510,7 +550,7 @@ export function createReminderHandlers(options: {
         if (!item || !isCurrent()) return;
         if (item.state === 'draft') {
           const proposed = event.isGroupChat ? controls.read(scope).timezone : undefined;
-          const text = prompt(item, proposed);
+          const text = reminderPrompt(item, proposed);
           if (
             item.draft?.needs === 'time' ||
             item.draft?.needs === 'zone' ||
@@ -525,7 +565,7 @@ export function createReminderHandlers(options: {
               replayOnly,
             );
             if (version !== undefined)
-              options.track(
+              track(
                 channel.reminderDelivery(target.userId).question(text, privateGuard, (cmid) => {
                   if (recipientCurrent())
                     store.confirmPrompt(target, id, version, cmid, Date.now());
@@ -537,7 +577,7 @@ export function createReminderHandlers(options: {
         if (item.state === 'pending') {
           const lease = store.claimConfirmation(target, item.id, Date.now());
           if (lease)
-            options.track(
+            track(
               deliver(lease, target.scope, recipientCurrent).then(async (outcome) => {
                 if (
                   event.isGroupChat &&

@@ -79,6 +79,8 @@ export async function remindersFixture(origin = Date.UTC(2026, 10, 23, 20, 55)) 
   const messages = new Map<string, Message>();
   const sends: Message[] = [];
   const closed = new Set<number>();
+  let massAllowed = false;
+  const vkAdmins = new Set<number>();
   const hidden = new Set<string>();
   const pausedReads = new Map<string, ReturnType<typeof Promise.withResolvers<void>>>();
   const holds: (() => void)[] = [];
@@ -115,13 +117,20 @@ export async function remindersFixture(origin = Date.UTC(2026, 10, 23, 20, 55)) 
               {
                 peer: { id: Number(args.peer_ids) },
                 can_write: { allowed: !closed.has(Number(args.peer_ids)) },
-                chat_settings: { state: 'in' },
+                chat_settings: { state: 'in', acl: { can_use_mass_mentions: massAllowed } },
               },
             ],
           },
         };
       case 'messages.getConversationMembers':
-        return { response: { items: [{ member_id: -group, is_admin: true }] } };
+        return {
+          response: {
+            items: [
+              { member_id: -group, is_admin: true },
+              ...[...vkAdmins].map((member_id) => ({ member_id, is_admin: true })),
+            ],
+          },
+        };
       case 'messages.getByConversationMessageId': {
         const addresses = String(args.conversation_message_ids)
           .split(',')
@@ -228,6 +237,12 @@ export async function remindersFixture(origin = Date.UTC(2026, 10, 23, 20, 55)) 
     await until(() => expect(disclosure.gate(scope).version).toBe(version));
     sends.length = 0;
     return {
+      vkAdmin(user: number) {
+        vkAdmins.add(user);
+      },
+      massAllowed(value: boolean) {
+        massAllowed = value;
+      },
       clock,
       db,
       sends,

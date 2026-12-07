@@ -480,9 +480,10 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                 current: () => !lifetime.aborted && work.isCurrent(),
               }
             : undefined,
-          photo
+          photo || session?.verifyReminderRead
             ? async (signal) =>
-                (await photo.verify(signal, work.isCurrent)) === 'current' &&
+                (!photo || (await photo.verify(signal, work.isCurrent)) === 'current') &&
+                (!session?.verifyReminderRead || (await session.verifyReminderRead(signal))) &&
                 work.isCurrent() &&
                 allowed()
             : undefined,
@@ -563,6 +564,15 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                 : result.kind === 'cancelled'
                   ? 'interrupted'
                   : 'failed';
+        if (
+          result.kind === 'complete' &&
+          session?.privateReminderAnswer &&
+          (await session.privateReminderAnswer(
+            result.text,
+            () => allowed() && work.isCurrent() && session.current(),
+          ))
+        )
+          return { outcome: 'completed' };
         const topicReceipt = result.kind === 'complete' ? session?.topicReceipt?.() : undefined;
         const web = result.kind === 'complete' ? session?.webAnswer?.(result.text) : undefined;
         const completion: QueueCompletion = {

@@ -266,9 +266,14 @@ export function createChatOnboarding(options: {
     configuredForProfiles() {
       return Boolean(store.latest()?.profileNotice);
     },
-    async notifyPrivate(scope: ConnectionScope, current: () => boolean) {
+    async notifyPrivate(scope: ConnectionScope, current: () => boolean, requested = false) {
       const latest = store.latest();
-      if (!latest || !privateDisclosure(latest) || latest.provider !== options.provider) return;
+      if (
+        !latest ||
+        (!requested && !privateDisclosure(latest)) ||
+        latest.provider !== options.provider
+      )
+        return;
       const guard = {
         signal: options.signal,
         isCurrent: () =>

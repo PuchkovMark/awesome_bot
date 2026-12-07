@@ -1,9 +1,11 @@
 import type { IncomingMessage } from '../../contracts/index';
+import { asksForRecall, foreignReminderList, reminderIntent } from './model-intent';
 import { reminderReplyValue, startsWithNamedReminderDate } from './time';
 
 export type ReminderCommand =
   | { readonly kind: 'create'; readonly input: string }
   | { readonly kind: 'list' }
+  | { readonly kind: 'private-list-info' }
   | { readonly kind: 'cancel-options' }
   | { readonly kind: 'cancel'; readonly id: number }
   | { readonly kind: 'clarify'; readonly id?: number; readonly input: string }
@@ -19,6 +21,9 @@ const timeFirst = /^(?:через|в|сегодня|завтра|послеза�
 export function parseReminderCommand(text: string, group: boolean): ReminderCommand | undefined {
   const own = text.trim().replace(botName, '');
   if (/^мои напоминания[.!?]?$/iu.test(own)) return { kind: 'list' };
+  if (asksForRecall(own)) return;
+  if (foreignReminderList(own) || (group && reminderIntent(own) === 'list'))
+    return { kind: 'private-list-info' };
   const create = /^напомни(?:те)?\s+(?:(мне)\s+)?([\s\S]+)$/iu.exec(own);
   if (create) {
     const input = create[2]!.trim();
