@@ -112,8 +112,9 @@ export function createAgentLoop(
         function prepareFinal(afterAttempt: boolean, recovery = true) {
           if (compact || !safeCurrent() || parentStep + Number(afterAttempt) >= config.maxSteps)
             return false;
-          compact = tools?.compact?.(prepared, recovery);
-          if (!compact) return false;
+          const final = tools?.compact?.(prepared, recovery);
+          if (!final || final === 'context_limit') return final;
+          compact = final;
           contextRecovery = recovery;
           if (afterAttempt) parentStep++;
           stepAttempts = 0;
@@ -283,7 +284,7 @@ export function createAgentLoop(
             );
           }
           if (scheduled.value.kind !== 'started') {
-            if (scheduled.value.kind === 'context_limit' && prepareFinal(false)) continue;
+            if (scheduled.value.kind === 'context_limit' && prepareFinal(false) === true) continue;
             if (contextRecovery && scheduled.value.kind === 'cancelled' && !checkStopped())
               return finish({ kind: 'context_limit' });
             return finish(scheduled.value);
@@ -371,7 +372,7 @@ export function createAgentLoop(
               const helperFailure = tools.modelFailure?.();
               if (helperFailure) return finish({ kind: helperFailure });
               if (!compact && tools.budgetExhausted?.()) {
-                if (prepareFinal(true)) continue continuation;
+                if (prepareFinal(true) === true) continue continuation;
                 return finish({ kind: 'context_limit' });
               }
               if (!results || !safeCurrent()) return finish(stopped ?? { kind: 'cancelled' });
@@ -403,7 +404,11 @@ export function createAgentLoop(
               }
               tools.beginBatch(batchRequest(), pendingIds.slice(i), parentStep + 1, isLoopCurrent);
             }
-            if (tools.readyForAnswer?.() && prepareFinal(true, false)) continue;
+            if (tools.readyForAnswer?.()) {
+              const final = prepareFinal(true, false);
+              if (final === true) continue;
+              if (final === 'context_limit') return finish({ kind: 'context_limit' });
+            }
             if (lastStep) return finish({ kind: 'step_limit' });
             parentStep++;
             stepAttempts = 0;

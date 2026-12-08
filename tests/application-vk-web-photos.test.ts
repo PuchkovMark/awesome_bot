@@ -38,6 +38,7 @@ test.each([
       { url: page, title: 'Венера', excerpt: '', imageUrl: media },
     ]);
     const app = await fixture({
+      modelContextTokens: 32768,
       uploadReplyPhoto: upload,
       webSearch: webSearch({
         serper: search,
@@ -62,7 +63,7 @@ test.each([
       }
       const code = direct
         ? 'return await callTool("open_web_page",{target:"' + media + '",kind:"image"});'
-        : 'return await callTool("web_search",{kind:"image",query:"Венера"});';
+        : 'return (await callTool("web_search",{kind:"image",query:"Венера"})).results.length;';
       app.complete
         .mockResolvedValueOnce(
           call('find_tools', 'catalog', { query: direct ? 'open_web_page' : 'web_search' }),
@@ -70,17 +71,24 @@ test.each([
         .mockResolvedValueOnce(call('run_code', 'image', { finish: true, code }))
         .mockImplementationOnce(async (request) => {
           const data = JSON.parse(request.messages[0]?.text ?? '{}');
+          if (!direct) expect(data.evidence).toEqual([1]);
+          expect(request.system).toContain('[[photo:ref_...]]');
+          expect(data.webResults[0]).toMatchObject({
+            status: 'ok',
+            kind: 'image',
+            results: [{ kind: 'photo' }],
+          });
           return {
             ...answer,
-            text: 'Вот Венера. [[photo:' + data.evidence[0].results[0].ref + ']]',
+            text: 'Вот Венера. [[photo:' + data.webResults[0].results[0].ref + ']]',
           };
         });
       const question =
         (destination === peer ? mention + ' ' : '') +
         (direct ? 'Пришли фото по ссылке ' + media : 'Найди картинку Венеры в интернете');
       const id = app.submit(question, 41, undefined, destination);
-      await app.trace(id, 8000, destination);
-      expect(upload).toHaveBeenCalledOnce();
+      const trace = await app.trace(id, 8000, destination);
+      expect(upload, trace.payload.resultKind).toHaveBeenCalledOnce();
       expect(upload.mock.calls[0]?.[1].base64).toBe(expected.toString('base64'));
       expect(app.sends.at(-1)).toMatchObject({
         peer_id: destination,

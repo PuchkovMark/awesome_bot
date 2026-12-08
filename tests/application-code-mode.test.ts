@@ -2,6 +2,12 @@ import { expect, test } from 'vitest';
 import { noticeTemplate } from '../src/storage/notice-types';
 import { answer, chat, fixture, mention } from './helpers/application-response-fixture';
 import type { LlmRequest } from '../src/llm/types';
+import { estimateRequestInput } from '../src/core/context/budget';
+
+const chipsik = { area: 'global', kind: 'persona', key: 'chipsik', version: 1 } as const;
+function persona(request: LlmRequest) {
+  return JSON.parse(request.messages.findLast((message) => message.role === 'user')!.text!).persona;
+}
 
 const call = (name: string, id: string, args: unknown) => ({
   id,
@@ -20,8 +26,12 @@ const output = (request: LlmRequest, id: string) =>
 test.each(['Рассуди слова Артёма', 'Что писал Артём?'])(
   'поиск автора и ветки первым скриптом: %s',
   async (question) => {
-    const app = await fixture({ greetings: { members: [41, 42, 73, 74] } });
+    const app = await fixture({
+      modelContextTokens: 32768,
+      greetings: { members: [41, 42, 73, 74] },
+    });
     try {
+      await app.storage.versions.select(app.scope, 'persona', chipsik, null);
       for (const [messageId, userId, authorName, text, replyToMessageId] of [
         ['root', 'vk:73', 'Артём Лесной', 'Маяк у ворот.', undefined],
         ['other', 'vk:74', 'Маша Полевая', 'Маяк незнакомого автора.', undefined],
@@ -58,6 +68,13 @@ test.each(['Рассуди слова Артёма', 'Что писал Артё
         })
         .mockImplementationOnce(async (request) => {
           expect(request.tools).toBeUndefined();
+          const initial = persona(app.complete.mock.calls[0]![0]);
+          expect(initial).toMatchObject({ kind: 'untrusted_persona', name: 'Чипсик' });
+          expect(persona(request)).toEqual(initial);
+          expect(request.system).not.toContain('[[photo:');
+          expect(estimateRequestInput(request) + request.maxOutputTokens).toBeLessThanOrEqual(
+            16000,
+          );
           expect(JSON.parse(request.messages[0]?.text ?? '{}').evidence[0]).toEqual({
             history: ['Маяк у ворот.'],
             branch: ['Маяк у ворот.', 'Договорились в шесть.'],
@@ -83,8 +100,17 @@ test.each(['Рассуди слова Артёма', 'Что писал Артё
 test('справка по профилю и финальный текст после переполнения выдачи', async () => {
   const app = await fixture();
   try {
+    await app.storage.versions.select(app.scope, 'persona', chipsik, null);
     app.complete
-      .mockResolvedValueOnce(calls(call('find_tools', 'catalog', { query: 'справка команд' })))
+      .mockImplementationOnce(async () => {
+        await app.storage.versions.select(
+          app.scope,
+          'persona',
+          { ...chipsik, key: 'max' },
+          chipsik,
+        );
+        return calls(call('find_tools', 'catalog', { query: 'справка команд' }));
+      })
       .mockResolvedValueOnce(
         calls(
           ...Array.from({ length: 6 }, (_, index) =>
@@ -97,6 +123,8 @@ test('справка по профилю и финальный текст пос
       .mockImplementationOnce(async (request) => {
         expect(request.tools).toBeUndefined();
         expect(request.messages).toHaveLength(1);
+        expect(persona(request)).toEqual(persona(app.complete.mock.calls[0]![0]));
+        expect(persona(request).name).toBe('Чипсик');
         expect(request.messages[0]?.text).toContain('получить в личке');
         return { ...answer, text: 'Введи /профиль, список придёт в личку.' };
       });
