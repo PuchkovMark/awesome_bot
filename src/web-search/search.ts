@@ -11,6 +11,8 @@ import {
 
 export interface VerifiedCandidate extends SearchCandidate {
   readonly photo?: FoundPresentationImage;
+  readonly width?: number;
+  readonly height?: number;
 }
 
 interface SearchRound {
@@ -74,6 +76,7 @@ export function webSearch(options: {
       candidate: SearchCandidate,
       signal: AbortSignal,
     ): Promise<VerifiedCandidate | undefined> {
+      if (query.kind === 'image') return findPublicImage(limitedRead, candidate, signal);
       const original = publicUrl(candidate.url);
       const domain = query.marketplace && marketplaceDomains[query.marketplace];
       if (!original || (domain && !hostMatches(original, domain))) return;
@@ -89,15 +92,10 @@ export function webSearch(options: {
         (!page.text || (domain && !/\/(?:product|catalog)\//u.test(url.pathname)))
       )
         return;
-      const photo =
-        query.kind === 'image'
-          ? await findPublicImage(limitedRead, page, candidate.imageUrl, signal)
-          : undefined;
-      if (!active() || (query.kind === 'image' && !photo)) return;
       const excerpt = pageExcerpt(page.text, query.query, 260) || cleanText(candidate.excerpt, 240);
       const title = page.title || cleanText(candidate.title, 100);
       if (query.kind === 'facts' && !excerpt) return;
-      return { url: url.href, title, excerpt, ...(photo && { photo }) };
+      return { url: url.href, title, excerpt };
     }
     async function attempt(provider: 'serper' | 'tavily', round: SearchRound) {
       if (!active()) return [];
@@ -117,10 +115,20 @@ export function webSearch(options: {
         const seen = new Set<string>();
         for (const item of result.slice(0, 6)) {
           if (!active() || verification.aborted || found.length === 3) break;
-          if (seen.has(item.url)) continue;
-          seen.add(item.url);
+          const key = item.imageUrl || item.url;
+          if (seen.has(key)) continue;
+          seen.add(key);
           const candidate = await verify(query, item, verification);
-          if (candidate && !found.some(({ url }) => url === candidate.url)) found.push(candidate);
+          if (
+            candidate &&
+            !found.some((entry) =>
+              candidate.photo
+                ? entry.imageUrl === candidate.imageUrl ||
+                  entry.photo?.base64 === candidate.photo.base64
+                : entry.url === candidate.url,
+            )
+          )
+            found.push(candidate);
         }
       }
       options.observe?.(
@@ -146,6 +154,15 @@ export function webSearch(options: {
       },
       reserve,
       open,
+      async openImage(url: string) {
+        if (!active()) return;
+        const image = await findPublicImage(
+          limitedRead,
+          { url, title: '', excerpt: '' },
+          sessionSignal(),
+        );
+        return active() ? image : undefined;
+      },
     };
   };
 }

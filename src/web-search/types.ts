@@ -9,6 +9,7 @@ export interface SearchQuery {
 }
 
 export interface SearchCandidate {
+  /** Страница публикации либо сам файл, когда страница неизвестна. */
   readonly url: string;
   readonly title: string;
   readonly excerpt: string;

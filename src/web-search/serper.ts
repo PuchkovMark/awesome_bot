@@ -17,7 +17,7 @@ export function serper(key: string, request = fetch): SearchProvider {
     );
     if (typeof result === 'string') return result;
     return rows(result[route === 'search' ? 'organic' : route]).map((row) => ({
-      url: string(row.link),
+      url: string(row.link) || (route === 'images' ? string(row.imageUrl) : ''),
       title: string(row.title),
       excerpt: string(row.snippet),
       ...(route === 'images' && { imageUrl: string(row.imageUrl) }),

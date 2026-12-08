@@ -109,3 +109,25 @@ test('при отказе двух поставщиков итог отмече�
   expect(primary).toHaveBeenCalledTimes(1);
   expect(backup).toHaveBeenCalledTimes(1);
 });
+
+test('поисковики сохраняют адрес файла и подпись даже без страницы', async () => {
+  const file = 'https://gallery.example/planet.png';
+  const response = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ images: [{ imageUrl: file, title: 'Венера' }] }))
+    .mockResolvedValueOnce(
+      Response.json({
+        results: [{ url: candidate.url, images: [{ url: file, description: 'Снимок Венеры' }] }],
+        images: [file, { url: file + '?2', description: 'Второй снимок' }],
+      }),
+    );
+  const request = { kind: 'image', query: 'Венера' } as const;
+  expect(await serper('test', response)(request, signal)).toMatchObject([
+    { url: file, imageUrl: file, title: 'Венера' },
+  ]);
+  expect(await tavily('test', response)(request, signal)).toMatchObject([
+    { url: candidate.url, imageUrl: file, title: 'Снимок Венеры' },
+    { url: file, imageUrl: file },
+    { url: file + '?2', imageUrl: file + '?2', title: 'Второй снимок' },
+  ]);
+});

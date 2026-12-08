@@ -22,7 +22,7 @@ export function isSourceFollowup(text: string) {
 }
 export const webSearchInstruction =
   '\nВ интернете можно проверить актуальные факты, открыть присланную публичную ссылку и найти материалы. ' +
-  'При необходимости найди web_search и open_web_page через find_tools. Формулируй короткий запрос по нужному предмету. ' +
+  'При необходимости найди web_search и open_web_page через find_tools. Для отправки фото по присланной ссылке используй open_web_page с kind=image. Формулируй короткий запрос по нужному предмету. ' +
   'По присланному фото ищи по различимым признакам. Не передавай личные данные, реплики, вложения и закрытые URL. ' +
   'Учитывай только данные из доступных страниц. Если сведений мало, сообщи об этом. ' +
   'В итоговом тексте отметь использованные источники как [[source:ref_...]], ссылки на запрошенные материалы как [[material:ref_...]], ' +
@@ -121,7 +121,7 @@ export function webTools(options: {
     {
       name: 'open_web_page',
       description:
-        'Прочитать короткий фрагмент конкретной публичной страницы. target — ссылка из сообщения или ref из web_search. query — нужная деталь.',
+        'Прочитать фрагмент публичной страницы или получить фото для отправки (kind=image). target — ссылка из сообщения или ref из web_search. query — нужная деталь.',
       access: 'read',
       parameters: {
         type: 'object',
@@ -129,6 +129,7 @@ export function webTools(options: {
         required: ['target'],
         properties: {
           target: { type: 'string', maxLength: 2048 },
+          kind: { type: 'string', enum: ['image'] },
           query: { type: 'string', maxLength: 160 },
         },
       },
@@ -138,6 +139,11 @@ export function webTools(options: {
         const candidate = references.resolve(args.target);
         const url = candidate?.url ?? (given && incoming.has(given) ? given : undefined);
         if (!url) return denied;
+        if (args.kind === 'image') {
+          const image = candidate?.photo ? candidate : await options.session.openImage(url);
+          if (!options.current()) return denied;
+          return results(image ? [image] : [], 'image', '', false, fits);
+        }
         const page = await options.session.open(
           url,
           typeof args.query === 'string' ? args.query : '',

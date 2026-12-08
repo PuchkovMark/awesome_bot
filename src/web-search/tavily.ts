@@ -1,5 +1,14 @@
 import { marketplaceDomains, providerJson, rows, string, type SearchProvider } from './types';
 
+function images(value: unknown) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 12).flatMap((item: unknown) => {
+    const row = rows([item])[0];
+    const imageUrl = typeof item === 'string' ? item : string(row?.url);
+    return imageUrl ? [{ imageUrl, caption: string(row?.description) }] : [];
+  });
+}
+
 export function tavily(key: string, request = fetch): SearchProvider {
   return async ({ query, kind, marketplace }, signal) => {
     const suffix =
@@ -18,23 +27,38 @@ export function tavily(key: string, request = fetch): SearchProvider {
         query: suffix ? query + ' ' + suffix : query,
         max_results: 8,
         include_images: kind === 'image',
+        ...(kind === 'image' && { include_image_descriptions: true }),
         ...(marketplace && { include_domains: [marketplaceDomains[marketplace]] }),
       },
       signal,
     );
     if (typeof result === 'string') return result;
-    return rows(result.results).flatMap((row) => {
+    const candidates = rows(result.results).flatMap((row) => {
       const candidate = {
         url: string(row.url),
         title: string(row.title),
         excerpt: string(row.content),
       };
       if (kind !== 'image') return [candidate];
-      if (!Array.isArray(row.images)) return [candidate];
-      return row.images.slice(0, 2).map((item: unknown) => ({
+      const pictures = images(row.images);
+      if (!pictures.length) return [candidate];
+      return pictures.map(({ imageUrl, caption }) => ({
         ...candidate,
-        imageUrl: typeof item === 'string' ? item : string(rows([item])[0]?.url),
+        url: candidate.url || imageUrl,
+        imageUrl,
+        title: caption || candidate.title,
       }));
     });
+    if (kind !== 'image') return candidates;
+    return [
+      ...candidates.filter((item) => 'imageUrl' in item),
+      ...images(result.images).map(({ imageUrl, caption }) => ({
+        url: imageUrl,
+        imageUrl,
+        title: caption,
+        excerpt: '',
+      })),
+      ...candidates.filter((item) => !('imageUrl' in item)),
+    ];
   };
 }

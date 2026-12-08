@@ -1,74 +1,80 @@
 import type { FoundPresentationImage } from '../contracts/presentation-image';
-import { cleanText, type openPublicPage } from './public-page';
+import { cleanText, openPublicPage } from './public-page';
 import { publicUrl, type publicResources } from './public-resource';
+import type { SearchCandidate } from './types';
 
-type Page = Extract<Awaited<ReturnType<typeof openPublicPage>>, { kind: 'ok' }>;
+type Reader = ReturnType<typeof publicResources>;
+const imageType = (type: string) => /^image\/(?:jpeg|png|webp)(?:;|$)/iu.test(type);
 
-function photoRights(page: Page, image: URL): { credit?: string } | undefined {
-  const publisher = new URL(page.url);
-  const nasa = (host: string) => host === 'nasa.gov' || host.endsWith('.nasa.gov');
+export interface WebImageCandidate extends SearchCandidate {
+  readonly imageUrl: string;
+  readonly width: number;
+  readonly height: number;
+  readonly photo: FoundPresentationImage;
+}
+
+async function loadImage(read: Reader, url: URL, signal: AbortSignal) {
+  const resource = await read(url.href, { signal, bytes: 4 * 1024 * 1024, types: imageType });
+  if (resource.kind !== 'ok' || !imageType(resource.type) || signal.aborted) return;
+  const { default: sharp } = await import('sharp');
+  const input = sharp(resource.body, { limitInputPixels: 20_000_000, failOn: 'error' });
+  const properties = await input.metadata();
   if (
-    nasa(publisher.hostname) &&
-    nasa(image.hostname) &&
-    !/\b(?:copyrighted|all rights reserved)\b|©/iu.test(page.text)
-  ) {
-    const credit = /NASA\s*\/\s*JPL(?:-Caltech)?(?:\s*\/\s*Space Science Institute)?/iu.exec(
-      page.credit ?? page.text,
-    )?.[0];
-    if (credit) return { credit: cleanText(credit, 72) };
-  }
-  if (
-    page.license.some((link) => {
-      const license = publicUrl(new URL(link, page.url).href);
-      return (
-        license?.hostname === 'creativecommons.org' &&
-        /^\/publicdomain\/(?:zero|mark)\//u.test(license.pathname)
-      );
-    })
+    !properties.width ||
+    !properties.height ||
+    !['jpeg', 'png', 'webp'].includes(properties.format ?? '')
   )
-    return {};
+    return;
+  const bytes = await input
+    .rotate()
+    .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality: 88 })
+    .toBuffer();
+  if (signal.aborted || bytes.length > 2_000_000) return;
+  return {
+    imageUrl: resource.url,
+    width: properties.width,
+    height: properties.height,
+    base64: bytes.toString('base64'),
+  };
 }
 
 export async function findPublicImage(
-  read: ReturnType<typeof publicResources>,
-  page: Page,
-  candidate: string | undefined,
+  read: Reader,
+  candidate: SearchCandidate,
   signal: AbortSignal,
-): Promise<FoundPresentationImage | undefined> {
+): Promise<WebImageCandidate | undefined> {
   try {
-    const origin = page.image && publicUrl(new URL(page.image, page.url).href);
-    if (!origin) return;
-    const supplied = candidate && publicUrl(candidate);
-    const image = supplied && supplied.href === origin.href ? supplied : origin;
-    const rights = photoRights(page, image);
-    if (!rights) return;
-    const result = await read(image.href, {
-      signal,
-      bytes: 4 * 1024 * 1024,
-      types: (type) => /^image\/(?:jpeg|png|webp)(?:;|$)/iu.test(type),
-    });
-    if (result.kind !== 'ok' || signal.aborted) return;
-    const { default: sharp } = await import('sharp');
-    const input = sharp(result.body, { limitInputPixels: 20_000_000, failOn: 'error' });
-    const properties = await input.metadata();
-    if (
-      !properties.width ||
-      !properties.height ||
-      Math.max(properties.width, properties.height) < 350
-    )
-      return;
-    const bytes = await input
-      .rotate()
-      .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality: 88 })
-      .toBuffer();
-    if (signal.aborted || bytes.length > 2_000_000) return;
+    const source = publicUrl(candidate.url);
+    const target = publicUrl(candidate.imageUrl || candidate.url);
+    if (!target) return;
+    let image = await loadImage(read, target, signal);
+    if (signal.aborted || (!image && candidate.imageUrl)) return;
+    const page =
+      source && (!image || source.href !== target.href)
+        ? await openPublicPage(read, source.href, signal)
+        : undefined;
+    if (page?.kind === 'ok' && !image && page.image && URL.canParse(page.image, page.url)) {
+      const fromPage = publicUrl(new URL(page.image, page.url).href);
+      if (fromPage) image = await loadImage(read, fromPage, signal);
+    }
+    if (!image || signal.aborted) return;
+    const url = page?.kind === 'ok' ? page.url : image.imageUrl;
+    const title = cleanText(candidate.title || (page?.kind === 'ok' ? page.title : ''), 120);
     return {
-      kind: 'found',
-      mediaType: 'image/jpeg',
-      base64: bytes.toString('base64'),
-      source: page.url,
-      ...rights,
+      url,
+      title,
+      excerpt: cleanText(candidate.excerpt, 260),
+      imageUrl: image.imageUrl,
+      width: image.width,
+      height: image.height,
+      photo: {
+        kind: 'found',
+        mediaType: 'image/jpeg',
+        base64: image.base64,
+        source: url,
+        ...(page?.kind === 'ok' && page.credit && { credit: cleanText(page.credit, 72) }),
+      },
     };
   } catch {
     return;

@@ -28,7 +28,6 @@ function extract(html: string) {
   const root = parse(html);
   const text: string[] = [];
   const meta = new Map<string, string>();
-  const licenses: string[] = [];
   const stack: Node[] = [root];
   let audio = false;
   let video = false;
@@ -44,10 +43,6 @@ function extract(html: string) {
         const key = attr('property') ?? attr('name');
         const value = attr('content');
         if (key && value && !meta.has(key)) meta.set(key, cleanText(value, 2048));
-      }
-      if ((tag === 'a' || tag === 'link') && attr('rel')?.split(/\s+/u).includes('license')) {
-        const link = attr('href');
-        if (link) licenses.push(link);
       }
       if (tag === 'audio') audio = true;
       if (tag === 'video') video = true;
@@ -66,7 +61,6 @@ function extract(html: string) {
       .filter(Boolean)
       .join('\n'),
     title: cleanText(meta.get('og:title') ?? '', 160),
-    license: licenses,
     credit: meta.get('image:credit') ?? meta.get('og:image:credit'),
     image: meta.get('og:image'),
     audio: audio || meta.has('og:audio') || meta.get('og:type')?.startsWith('music.') === true,
@@ -103,7 +97,6 @@ export async function openPublicPage(
     ? {
         text: cleanText(text, 1800),
         title: '',
-        license: [],
         credit: undefined,
         image: undefined,
         audio: false,
