@@ -15,10 +15,26 @@ export interface VerifiedCandidate extends SearchCandidate {
   readonly height?: number;
 }
 
+type Provider = 'serper' | 'tavily';
+type AttemptOutcome =
+  'ok' | 'empty' | 'quota' | 'unavailable' | 'limit' | 'cancelled' | 'selection_unavailable';
+export type SearchStatus = Exclude<AttemptOutcome, 'quota'> | 'partial' | 'denied';
+
 interface SearchRound {
   readonly query: SearchQuery;
   reserveUsed: boolean;
-  unavailable: boolean;
+  readonly attempts: Partial<Record<Provider, AttemptOutcome>>;
+  readonly found: VerifiedCandidate[];
+}
+
+export function roundStatus(round: SearchRound): SearchStatus {
+  const values = Object.values(round.attempts);
+  if (values.includes('cancelled')) return 'cancelled';
+  if (values.includes('ok')) return 'ok';
+  if (values.includes('limit')) return 'limit';
+  if (values.includes('selection_unavailable')) return 'selection_unavailable';
+  if (values.every((value) => value === 'empty')) return 'empty';
+  return values.includes('empty') ? 'partial' : 'unavailable';
 }
 
 export type WebSearch = ReturnType<typeof webSearch>;
@@ -55,6 +71,12 @@ export function webSearch(options: {
     const sessionSignal = () => (budget ??= AbortSignal.any([signal, AbortSignal.timeout(28_000)]));
     let searches = 0;
     let reads = 0;
+    const stopped = () =>
+      signal.aborted || !current()
+        ? ('cancelled' as const)
+        : sessionSignal().aborted || reads >= 24
+          ? ('limit' as const)
+          : undefined;
     const active = () => !sessionSignal().aborted && current();
     const limitedRead: typeof read = (url, args) =>
       active() && reads++ < 24
@@ -97,8 +119,12 @@ export function webSearch(options: {
       if (query.kind === 'facts' && !excerpt) return;
       return { url: url.href, title, excerpt };
     }
-    async function attempt(provider: 'serper' | 'tavily', round: SearchRound) {
-      if (!active()) return [];
+    async function attempt(provider: Provider, round: SearchRound) {
+      const blocked = stopped();
+      if (blocked) {
+        round.attempts[provider] = blocked;
+        return [];
+      }
       const query = round.query;
       const started = performance.now();
       const attemptSignal = AbortSignal.any([sessionSignal(), AbortSignal.timeout(4800)]);
@@ -108,13 +134,17 @@ export function webSearch(options: {
       } catch {
         result = 'unavailable';
       }
-      if (typeof result === 'string') round.unavailable = true;
       const found: VerifiedCandidate[] = [];
+      let exhausted = false;
       if (typeof result !== 'string') {
         const verification = AbortSignal.any([sessionSignal(), AbortSignal.timeout(6000)]);
         const seen = new Set<string>();
         for (const item of result.slice(0, 6)) {
-          if (!active() || verification.aborted || found.length === 3) break;
+          if (!active() || verification.aborted || reads >= 24) {
+            exhausted = true;
+            break;
+          }
+          if (found.length === 3) break;
           const key = item.imageUrl || item.url;
           if (seen.has(key)) continue;
           seen.add(key);
@@ -130,29 +160,53 @@ export function webSearch(options: {
           )
             found.push(candidate);
         }
+        exhausted ||= verification.aborted;
       }
+      const outcome = !active()
+        ? (stopped() ?? 'cancelled')
+        : found.length
+          ? 'ok'
+          : exhausted
+            ? 'limit'
+            : typeof result === 'string'
+              ? result
+              : 'empty';
+      round.attempts[provider] = outcome;
+      if (outcome === 'ok') round.found.push(...found);
       options.observe?.(
         provider,
         typeof result === 'string' ? result : found.length ? 'ok' : 'empty',
         Math.floor(performance.now() - started),
       );
-      return found;
+      return outcome === 'ok' ? found : [];
     }
     async function reserve(round: SearchRound) {
-      if (round.reserveUsed || !active()) return [];
+      if (round.reserveUsed) return [];
       round.reserveUsed = true;
       return attempt('tavily', round);
     }
     return {
       async search(query: SearchQuery) {
         const input = coercedQuery(query);
-        if (!input || searches >= 6 || !active()) return { round: undefined, found: [] };
+        const blocked = stopped();
+        if (!input || searches >= 6 || blocked)
+          return {
+            round: undefined,
+            found: [],
+            status: blocked ?? (input ? ('limit' as const) : ('denied' as const)),
+          };
         searches += 1;
-        const round: SearchRound = { query: input, reserveUsed: false, unavailable: false };
+        const round: SearchRound = { query: input, reserveUsed: false, attempts: {}, found: [] };
         const initial = await attempt('serper', round);
-        return { round, found: initial.length ? initial : await reserve(round) };
+        if (
+          !initial.length &&
+          !['cancelled', 'limit', 'selection_unavailable'].includes(roundStatus(round))
+        )
+          await reserve(round);
+        return { round, found: round.found, status: roundStatus(round) };
       },
       reserve,
+      stopped,
       open,
       async openImage(url: string) {
         if (!active()) return;

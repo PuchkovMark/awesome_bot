@@ -1,7 +1,12 @@
 import type { FoundPresentationImage, WebAnswer } from '../contracts/presentation-image';
 import { cleanText } from '../web-search/public-page';
 import { publicUrl } from '../web-search/public-resource';
-import type { VerifiedCandidate, WebSearch } from '../web-search/search';
+import {
+  roundStatus,
+  type SearchStatus,
+  type VerifiedCandidate,
+  type WebSearch,
+} from '../web-search/search';
 import { searchKinds, type SearchQuery } from '../web-search/types';
 import { readingReferences } from './reading-references';
 import type { RuntimeTool, ToolReply } from './registry';
@@ -30,6 +35,12 @@ export const webSearchInstruction =
 
 type SearchSession = ReturnType<WebSearch>;
 type Evidence = VerifiedCandidate & { readonly kind: SearchQuery['kind'] | 'page' };
+type Material = { ref: string; kind: Evidence['kind'] | 'photo' };
+interface SearchEvidence {
+  readonly status: SearchStatus;
+  readonly kind: Evidence['kind'];
+  readonly results: readonly Material[];
+}
 
 export function webTools(options: {
   readonly session: SearchSession;
@@ -37,6 +48,8 @@ export function webTools(options: {
   readonly current: () => boolean;
 }) {
   const references = readingReferences<Evidence>();
+  const issued = new WeakMap<VerifiedCandidate, string>();
+  const summaries = new Map<string, SearchEvidence>();
   const rounds =
     readingReferences<NonNullable<Awaited<ReturnType<SearchSession['search']>>['round']>>();
   const incoming = new Set(
@@ -48,25 +61,37 @@ export function webTools(options: {
   function results(
     found: readonly VerifiedCandidate[],
     kind: SearchQuery['kind'],
-    round: string,
-    unavailable: boolean,
+    round: string | undefined,
+    status: SearchStatus,
     fits?: (text: string) => boolean,
+    providers?: Readonly<Record<string, string>>,
   ): ToolReply {
-    const output: { ref: string; title: string; excerpt: string }[] = [];
+    const output: (Material & { title: string; excerpt: string })[] = [];
+    const materials: Material[] = [];
     const serialize = () =>
       JSON.stringify({
-        status: output.length ? 'ok' : unavailable ? 'unavailable' : 'empty',
+        status,
         round,
+        providers,
         results: output,
       });
     for (const item of found) {
+      const ref = issued.get(item) ?? references.issue({ ...item, kind });
+      issued.set(item, ref);
+      const material = { ref, kind: item.photo ? ('photo' as const) : kind };
+      materials.push(material);
       output.push({
-        ref: references.issue({ ...item, kind }),
+        ...material,
         title: cleanText(item.title, 120),
         excerpt: item.excerpt,
       });
       if (fits && !fits(serialize())) output.pop();
     }
+    summaries.set(round ?? 'open:' + (materials[0]?.ref ?? kind), {
+      status,
+      kind,
+      results: materials,
+    });
     return fits && (!fits(serialize()) || (!output.length && found.length))
       ? { text: '{}', outcome: 'failed', budgetExhausted: true }
       : { text: serialize() };
@@ -93,9 +118,16 @@ export function webTools(options: {
         if (typeof args.reserve === 'string') {
           const round = rounds.resolve(args.reserve);
           if (!round || args.query || args.kind || args.marketplace) return denied;
-          const found = await options.session.reserve(round);
+          await options.session.reserve(round);
           return options.current()
-            ? results(found, round.query.kind, args.reserve, round.unavailable, fits)
+            ? results(
+                round.found,
+                round.query.kind,
+                args.reserve,
+                roundStatus(round),
+                fits,
+                round.attempts,
+              )
             : denied;
         }
         if (
@@ -105,7 +137,7 @@ export function webTools(options: {
           return denied;
         const kind = args.kind as SearchQuery['kind'];
         if (args.marketplace && kind !== 'product') return denied;
-        const { found, round } = await options.session.search({
+        const { found, round, status } = await options.session.search({
           query: args.query,
           kind,
           ...(args.marketplace === 'ozon' || args.marketplace === 'wildberries'
@@ -113,9 +145,7 @@ export function webTools(options: {
             : {}),
         });
         if (!options.current()) return denied;
-        return round
-          ? results(found, kind, rounds.issue(round), round.unavailable, fits)
-          : unavailable;
+        return results(found, kind, round && rounds.issue(round), status, fits, round?.attempts);
       },
     },
     {
@@ -142,7 +172,13 @@ export function webTools(options: {
         if (args.kind === 'image') {
           const image = candidate?.photo ? candidate : await options.session.openImage(url);
           if (!options.current()) return denied;
-          return results(image ? [image] : [], 'image', '', false, fits);
+          return results(
+            image ? [image] : [],
+            'image',
+            undefined,
+            image ? 'ok' : (options.session.stopped() ?? 'empty'),
+            fits,
+          );
         }
         const page = await options.session.open(
           url,
@@ -158,6 +194,11 @@ export function webTools(options: {
               excerpt: page.text,
               kind: 'page',
             });
+        summaries.set('open:' + ref, {
+          status: 'ok',
+          kind: 'page',
+          results: [{ ref, kind: 'page' }],
+        });
         for (const limit of [820, 460, 230, 95]) {
           const text = JSON.stringify({
             status: 'ok',
@@ -174,6 +215,7 @@ export function webTools(options: {
 
   return {
     tools,
+    summaries: () => [...summaries.values()],
     finish(text: string): WebAnswer {
       const sources = new Set<string>();
       const photos = new Map<string, FoundPresentationImage>();

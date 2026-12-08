@@ -42,6 +42,7 @@ test('полезная выдача Serper оставляет резерв дл�
   expect(await api.search({ ...query, query: 'https://vk.com/private' })).toEqual({
     found: [],
     round: undefined,
+    status: 'denied',
   });
   expect(serper).not.toHaveBeenCalled();
   const { found, round } = await api.search(query);
@@ -104,7 +105,11 @@ test('при отказе двух поставщиков итог отмече�
   const backup = vi.fn(async () => 'quota' as const);
   const api = webSearch({ serper: primary, tavily: backup })(signal, () => true);
   const result = await api.search(query);
-  expect(result).toMatchObject({ found: [], round: { unavailable: true, reserveUsed: true } });
+  expect(result).toMatchObject({
+    found: [],
+    status: 'unavailable',
+    round: { reserveUsed: true, attempts: { serper: 'unavailable', tavily: 'quota' } },
+  });
   expect(await api.reserve(result.round!)).toEqual([]);
   expect(primary).toHaveBeenCalledTimes(1);
   expect(backup).toHaveBeenCalledTimes(1);

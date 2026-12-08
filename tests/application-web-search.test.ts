@@ -187,3 +187,64 @@ test('Code Mode ждёт медленную страницу и открывае
     await app.close();
   }
 }, 9000);
+
+test.each([
+  ['empty', 'empty', 'empty'],
+  ['quota', 'empty', 'partial'],
+  ['empty', 'unavailable', 'partial'],
+  ['quota', 'unavailable', 'unavailable'],
+  ['empty', 'ok', 'ok'],
+  ['ok', 'empty', 'ok'],
+] as const)('web_search сообщает модели исход %s и %s', async (first, second, status) => {
+  const url = 'https://museum.example/venus';
+  const issue = (outcome: string) =>
+    outcome === 'ok'
+      ? [{ url, title: 'Венера', excerpt: '' }]
+      : outcome === 'empty'
+        ? []
+        : ('unavailable' as const);
+  const serper = vi.fn(async () => (first === 'quota' ? ('quota' as const) : issue(first)));
+  const tavily = vi.fn(async () => issue(second));
+  const app = await fixture({
+    webSearch: webSearch({
+      serper,
+      tavily,
+      read: async () => ({
+        kind: 'ok',
+        url,
+        type: 'text/html',
+        body: Buffer.from('<p>Венера рядом.</p>'),
+      }),
+    }),
+  });
+  try {
+    app.complete
+      .mockResolvedValueOnce(call('find_tools', 'catalog', { query: 'web_search' }))
+      .mockResolvedValueOnce(
+        call('run_code', 'search', {
+          finish: true,
+          code: 'const a=await callTool("web_search",{kind:"facts",query:"Венера"}); return a.providers.tavily ? await callTool("web_search",{reserve:a.round}) : a;',
+        }),
+      )
+      .mockImplementationOnce(async (req) => {
+        const found = results(req);
+        expect(found.status).toBe(status);
+        expect(found.providers).toEqual(
+          first === 'ok' ? { serper: first } : { serper: first, tavily: second },
+        );
+        if (status === 'ok')
+          expect(found.results[0]).toMatchObject({
+            kind: 'facts',
+            ref: expect.stringMatching(/^ref_/),
+          });
+        return { ...answer, text: 'Проверено ' + status };
+      });
+    const id = app.submit(mention + ' Найди сведения о Венере в интернете');
+    await app.trace(id);
+    expect(app.sends.at(-1)?.text).toBe('Проверено ' + status);
+    expect(serper).toHaveBeenCalledOnce();
+    expect(tavily).toHaveBeenCalledTimes(first === 'ok' ? 0 : 1);
+  } finally {
+    await app.close();
+  }
+});
