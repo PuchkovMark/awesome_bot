@@ -685,6 +685,11 @@ export async function runApplication(
       const questionnaireAttempts = questionnaireProgressStore(storage);
       const mainClient =
         dependencies.client ?? createLlmClient(config.llm, { mainConversation: true });
+      const web = searchService && {
+        create: searchService,
+        disclosed: searchDisclosed,
+        client: dependencies.client ?? createLlmClient(config.llm),
+      };
       const answerDocument =
         documents &&
         documentAnswers({
@@ -703,7 +708,7 @@ export async function runApplication(
           admission: llmAdmission,
           ...(imageService && { imageGeneration: imageService }),
           ...(dependencies.presentationImages && { images: dependencies.presentationImages }),
-          ...(searchService && { web: { create: searchService, disclosed: searchDisclosed } }),
+          ...(web && { web }),
         });
       const answerImage =
         imageService &&
@@ -796,7 +801,7 @@ export async function runApplication(
           semantic?.search,
           dependencies.toolMode ?? 'code',
           documents,
-          searchService && { create: searchService, disclosed: searchDisclosed },
+          web,
           {
             store: reminderStore(storage),
             privateAvailable: (userId, isCurrent, signal) =>

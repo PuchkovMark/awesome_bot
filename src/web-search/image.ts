@@ -80,3 +80,34 @@ export async function findPublicImage(
     return;
   }
 }
+
+export type ImageChoice = (
+  query: string,
+  images: readonly WebImageCandidate[],
+  signal: AbortSignal,
+) => Promise<number | 'limit' | 'cancelled' | 'selection_unavailable'>;
+
+function subjectWords(text: string) {
+  return (text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
+    .filter(
+      (word) => !/^(?:фото|изображени|картинк|снимок|снимк|планет|image|photo|picture)/u.test(word),
+    )
+    .map((word) => word.replace(/[аяыиеуё]$/u, ''));
+}
+
+export async function chooseImage(
+  query: string,
+  images: readonly WebImageCandidate[],
+  choose: ImageChoice | undefined,
+  signal: AbortSignal,
+) {
+  const words = subjectWords(query);
+  const matches = images.filter((image) =>
+    subjectWords(image.title).some((word) => words.includes(word)),
+  );
+  if (matches.length === 1 && images.every((image) => subjectWords(image.title).length))
+    return matches[0];
+  if (!choose) return 'selection_unavailable' as const;
+  const number = await choose(query, images, signal);
+  return typeof number === 'number' ? images[number - 1] : number;
+}

@@ -1,5 +1,5 @@
 import type { FoundPresentationImage } from '../contracts/presentation-image';
-import { findPublicImage } from './image';
+import { chooseImage, findPublicImage, type ImageChoice, type WebImageCandidate } from './image';
 import { cleanText, openPublicPage, pageExcerpt } from './public-page';
 import { abortable, publicResources, publicUrl } from './public-resource';
 import {
@@ -66,7 +66,7 @@ export function webSearch(options: {
   ) => void;
 }) {
   const read = options.read ?? publicResources();
-  return (signal: AbortSignal, current: () => boolean) => {
+  return (signal: AbortSignal, current: () => boolean, choose?: ImageChoice) => {
     let budget: AbortSignal | undefined;
     const sessionSignal = () => (budget ??= AbortSignal.any([signal, AbortSignal.timeout(28_000)]));
     let searches = 0;
@@ -144,7 +144,7 @@ export function webSearch(options: {
             exhausted = true;
             break;
           }
-          if (found.length === 3) break;
+          if (query.kind !== 'image' && found.length === 3) break;
           const key = item.imageUrl || item.url;
           if (seen.has(key)) continue;
           seen.add(key);
@@ -162,15 +162,32 @@ export function webSearch(options: {
         }
         exhausted ||= verification.aborted;
       }
+      let selection: AttemptOutcome | undefined;
+      if (query.kind === 'image' && found.length && active()) {
+        const images = found.filter(
+          (item): item is WebImageCandidate =>
+            !!item.photo && !!item.imageUrl && !!item.width && !!item.height,
+        );
+        try {
+          const selected = await chooseImage(query.query, images, choose, sessionSignal());
+          found.length = 0;
+          if (typeof selected === 'string') selection = selected;
+          else if (selected) found.push(selected);
+        } catch {
+          found.length = 0;
+          selection = 'selection_unavailable';
+        }
+      }
       const outcome = !active()
         ? (stopped() ?? 'cancelled')
-        : found.length
-          ? 'ok'
-          : exhausted
-            ? 'limit'
-            : typeof result === 'string'
-              ? result
-              : 'empty';
+        : (selection ??
+          (found.length
+            ? 'ok'
+            : exhausted
+              ? 'limit'
+              : typeof result === 'string'
+                ? result
+                : 'empty'));
       round.attempts[provider] = outcome;
       if (outcome === 'ok') round.found.push(...found);
       options.observe?.(

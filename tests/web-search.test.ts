@@ -136,3 +136,56 @@ test('поисковики сохраняют адрес файла и подп�
     { url: file + '?2', imageUrl: file + '?2', title: 'Второй снимок' },
   ]);
 });
+
+test.each([0, 'selection_unavailable', 'cancelled'] as const)(
+  'визуальный выбор с исходом %s правильно обрабатывает резерв',
+  async (choice) => {
+    const { readFile } = await import('node:fs/promises');
+    const body = await readFile(new URL('./fixtures/web-image-search/venus.jpg', import.meta.url));
+    const url = 'https://gallery.example/1';
+    const row = { url, imageUrl: url, title: 'Обзор', excerpt: '' };
+    const backup = vi.fn(async () => [{ ...row, title: 'Венера' }]);
+    const api = webSearch({
+      serper: async () => [row],
+      tavily: backup,
+      read: async () => ({ kind: 'ok', url, type: 'image/jpeg', body }),
+    })(
+      signal,
+      () => true,
+      async () => choice,
+    );
+    const result = await api.search({ kind: 'image', query: 'Венера' });
+    expect(result.status).toBe(choice === 0 ? 'ok' : choice);
+    expect(backup).toHaveBeenCalledTimes(choice === 0 ? 1 : 0);
+  },
+);
+
+test('визуальный выбор отклоняет номер вне обзора и отменённое сравнение', async () => {
+  const { webImageChoice } = await import('../src/app/web-image-choice');
+  const { readFile } = await import('node:fs/promises');
+  const bytes = await readFile(new URL('./fixtures/web-image-search/venus.jpg', import.meta.url));
+  const url = 'https://gallery.example/one';
+  const image = {
+    url,
+    imageUrl: url,
+    title: 'Снимок',
+    excerpt: '',
+    width: 420,
+    height: 420,
+    photo: {
+      kind: 'found' as const,
+      source: url,
+      mediaType: 'image/jpeg' as const,
+      base64: bytes.toString('base64'),
+    },
+  };
+  const invoke = vi.fn(async () => ({
+    kind: 'complete' as const,
+    text: '2',
+    usage: { input: 10, output: 1 },
+  }));
+  const choose = webImageChoice('test-session', 16000, 1024, invoke);
+  expect(await choose('Венера', [image], signal)).toBe('selection_unavailable');
+  expect(await choose('Венера', [image], AbortSignal.abort())).toBe('cancelled');
+  expect(invoke).toHaveBeenCalledOnce();
+});

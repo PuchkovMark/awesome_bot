@@ -88,7 +88,7 @@ test.each([
         (direct ? 'Пришли фото по ссылке ' + media : 'Найди картинку Венеры в интернете');
       const id = app.submit(question, 41, undefined, destination);
       const trace = await app.trace(id, 8000, destination);
-      expect(upload, trace.payload.resultKind).toHaveBeenCalledOnce();
+      expect(upload, trace.payload.resultKind ?? undefined).toHaveBeenCalledOnce();
       expect(upload.mock.calls[0]?.[1].base64).toBe(expected.toString('base64'));
       expect(app.sends.at(-1)).toMatchObject({
         peer_id: destination,
@@ -109,4 +109,87 @@ test.each([
     }
   },
   12000,
+);
+
+test.each([0, 2])(
+  'основная модель выбирает чёткую Венеру под номером %i и VK получает этот файл',
+  async (position) => {
+    const { readFile } = await import('node:fs/promises');
+    const venus = await readFile(new URL('./fixtures/web-image-search/venus.jpg', import.meta.url));
+    const mars = await sharp(
+      await readFile(new URL('./fixtures/web-image-search/mars.jpg', import.meta.url)),
+    )
+      .resize(640, 640)
+      .jpeg()
+      .toBuffer();
+    const blurred = await sharp(venus).resize(45, 45).blur(3).jpeg().toBuffer();
+    const images = [mars, blurred];
+    images.splice(position, 0, venus);
+    const root = 'https://pictures.example/';
+    const rows = images.map((_, i) => ({
+      url: root + i,
+      imageUrl: root + i,
+      title: 'Кадр',
+      excerpt: '',
+    }));
+    const upload = vi.fn<(peer: number, photo: PresentationImage) => Promise<string>>(
+      async () => 'photo-314_7',
+    );
+    const backup = vi.fn(async () => []);
+    const app = await fixture({
+      modelContextTokens: 32768,
+      model: 'deepseek-v4.1-flash',
+      uploadReplyPhoto: upload,
+      webSearch: webSearch({
+        serper: async () => rows,
+        tavily: backup,
+        read: async (url) => ({
+          kind: 'ok',
+          url,
+          type: 'image/jpeg',
+          body: images[Number(new URL(url).pathname.slice(1))]!,
+        }),
+      }),
+    });
+    try {
+      app.complete
+        .mockResolvedValueOnce(call('find_tools', 'catalog', { query: 'web_search' }))
+        .mockResolvedValueOnce(
+          call('run_code', 'search', {
+            finish: true,
+            code: 'return (await callTool("web_search",{kind:"image",query:"Венера"})).results.length;',
+          }),
+        )
+        .mockImplementationOnce(async (request) => {
+          const incoming = request.messages[0];
+          if (incoming?.role !== 'user' || !incoming.image) throw Error('Нет обзора');
+          const sheet = await sharp(Buffer.from(incoming.image.base64, 'base64')).metadata();
+          expect(sheet).toMatchObject({ width: 720, height: 208 });
+          expect(
+            JSON.parse(incoming.text).images.map((item: { width: number }) => item.width),
+          ).toEqual(
+            await Promise.all(images.map(async (img) => (await sharp(img).metadata()).width)),
+          );
+          return { ...answer, text: String(position + 1) };
+        })
+        .mockImplementationOnce(async (request) => {
+          const data = JSON.parse(request.messages[0]!.text!);
+          expect(data.webResults[0].results).toHaveLength(1);
+          return { ...answer, text: 'Венера [[photo:' + data.webResults[0].results[0].ref + ']]' };
+        });
+      const id = app.submit(mention + ' Найди снимок Венеры в интернете');
+      const trace = await app.trace(id, 10000);
+      expect(app.sends.at(-1)?.attachments, trace.payload.resultKind ?? undefined).toMatchObject([
+        { type: 'photo' },
+      ]);
+      expect(backup).not.toHaveBeenCalled();
+      expect(upload.mock.calls[0]?.[1].base64).toBe(
+        (await sharp(venus).jpeg({ quality: 88 }).toBuffer()).toString('base64'),
+      );
+      expect(trace.payload.summary?.attempts).toBe(4);
+    } finally {
+      await app.close();
+    }
+  },
+  15000,
 );

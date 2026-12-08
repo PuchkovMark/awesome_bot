@@ -8,6 +8,7 @@ import {
   createJobDelegation,
   delegateFeedback,
   fitsToolEnvelope,
+  finalRequestReserve,
 } from '../core/chat-queue/delegated-attempts';
 import type {
   AgentLoopQueueOptions,
@@ -35,6 +36,7 @@ import { readingReferences } from '../tools/reading-references';
 import { documentAccess, documentReaderTool } from './document-tools';
 import type { DocumentReader } from '../documents/reader';
 import { webAnswerInstruction, webSearchInstruction, webTools } from '../tools/web-search';
+import { webImageChoice } from './web-image-choice';
 import type { WebSearch } from '../web-search/search';
 
 const omitAuthorLabel = (key: string, value: unknown) =>
@@ -89,6 +91,7 @@ export function applicationTools(
   },
   web?: {
     readonly create: WebSearch;
+    readonly client?: LlmClient;
     disclosed(work: import('../core/chat-queue/types').QueueHandlerInput): boolean;
   },
   reminderPort?: ReminderToolPort,
@@ -98,7 +101,7 @@ export function applicationTools(
     controls = chatControlStore(storage),
     lifecycle = lifecycleBackend(storage);
   const selectDocument = documents && documentAccess(storage, adapter);
-  return async ({ work, prepared, attempts, settings, modelInputLimit, recapChoice }) => {
+  return async ({ work, prepared, client, attempts, settings, modelInputLimit, recapChoice }) => {
     if (!work.route || !prepared.metadata) return;
     const initiative = work.route.kind === 'initiative';
     if (initiative && mode !== 'code') return;
@@ -195,13 +198,37 @@ export function applicationTools(
       !initiative &&
       (!specializedMode ||
         (specializedMode === 'web' && !webMaterial && !codeModeRoute(current.text, group)));
+    let visualSteps = 0;
     const webForRequest =
       !initiative &&
       web &&
       webAllowed() &&
       (modeForRequest === 'read' || modeForRequest === 'web' || modeForRequest === 'document')
         ? webTools({
-            session: web.create(work.signal, () => webAllowed() && loopCurrent()),
+            session: web.create(
+              work.signal,
+              () => webAllowed() && loopCurrent(),
+              webImageChoice(
+                prepared.input.sessionId,
+                modelInputLimit ?? Infinity,
+                prepared.input.maxOutputTokens,
+                async (request) => {
+                  const step = parentSteps + visualSteps + (helper?.helperSteps() ?? 0);
+                  const current = () =>
+                    !request.signal?.aborted && loopCurrent() && webAllowed() && valid();
+                  if (step + 1 >= settings.maxSteps || !current()) return;
+                  visualSteps++;
+                  return attempts.helper(
+                    web.client ?? client,
+                    request,
+                    [work.messageId, ...ids],
+                    finalRequestReserve(frame, pending),
+                    current,
+                    { executor: 'main', step },
+                  );
+                },
+              ),
+            ),
             text: current.text,
             current: () => webAllowed() && loopCurrent(),
           })
@@ -610,15 +637,15 @@ export function applicationTools(
           return final;
         },
       }),
-      helperSteps: () => helper?.helperSteps() ?? 0,
+      helperSteps: () => visualSteps + (helper?.helperSteps() ?? 0),
       helperSummary: attempts.helperSummary,
       modelFailure: attempts.helperFailure,
       beginBatch(request, remaining, steps, isLoopCurrent) {
         frame = request;
         pending = remaining;
         loopCurrent = isLoopCurrent;
-        if (codeRegistry && !nativeAlongside) return;
         parentSteps = steps;
+        if (codeRegistry && !nativeAlongside) return;
         helper ??= createJobDelegation({
           work,
           principal: context,
@@ -627,7 +654,7 @@ export function applicationTools(
           signal: request.signal ?? work.signal,
           settings,
           isLoopCurrent,
-          parentSteps: () => parentSteps,
+          parentSteps: () => parentSteps + visualSteps,
           finalRequest: () => ({ request: frame, pending }),
           materials: {
             resolve: (ref) => material.get(ref),

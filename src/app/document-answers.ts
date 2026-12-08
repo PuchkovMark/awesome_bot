@@ -31,6 +31,7 @@ import { documentSources } from '../storage/document-sources';
 import type { Storage } from '../storage/types';
 import { describeDocumentProblem, documentAccess } from './document-tools';
 import type { WebSearch } from '../web-search/search';
+import { webImageChoice } from './web-image-choice';
 import type { DocumentConverter } from '../documents/converter';
 import { documentConversions } from './document-conversions';
 import { requestsDocumentEdit } from '../documents/editing';
@@ -87,7 +88,11 @@ export function documentAnswers(options: {
   mediaHelp(work: QueueHandlerInput): Promise<string>;
   images?: PresentationImageProviders;
   imageGeneration?: ImageGeneration;
-  web?: { readonly create: WebSearch; disclosed(work: QueueHandlerInput): boolean };
+  web?: {
+    readonly create: WebSearch;
+    readonly client?: LlmClient;
+    disclosed(work: QueueHandlerInput): boolean;
+  };
 }) {
   const select = documentAccess(options.storage, options.adapter);
   const sources = documentSources(options.storage);
@@ -115,7 +120,7 @@ export function documentAnswers(options: {
         ? (JSON.parse(previous.attempts_json) as AgentLoopSummary)
         : undefined,
     );
-    const snapshot = () => usage.snapshot(Date.now() - started);
+    const snapshot = () => usage.snapshot(Date.now() - started, attempt.helperSummary());
     function finish(result: AgentLoopOutcome): QueueCompletion {
       const summary = snapshot();
       work.recordTrace({
@@ -131,6 +136,7 @@ export function documentAnswers(options: {
     const ids = [...(source?.ids ?? [work.messageId])];
     const visible = () => options.disclosed(work) && sources.visible(work.scope, ids);
     const current = () => work.isCurrent() && !work.signal.aborted && visible();
+    const attempt = createJobModelAttempts(work, current, options.admission, undefined, true);
     if (!options.disclosed(work)) return answer(describeDocumentProblem('not_disclosed'));
     const quota = work.checkRequestQuota?.();
     if (quota === 'quota_exhausted') return finish({ kind: quota });
@@ -275,7 +281,7 @@ export function documentAnswers(options: {
 
     const newImages = options.imageGeneration?.(work, ids.at(-1)!, false);
     let calls = 0;
-    const attempt = createJobModelAttempts(work, current, options.admission, undefined, true);
+    let lastModelRequest: LlmRequest | undefined;
     function request(instruction: string, material: unknown): LlmRequest {
       return {
         system: documentInstructions + help + '\n' + instruction,
@@ -295,6 +301,7 @@ export function documentAnswers(options: {
     }
     async function model(instruction: string, material: unknown) {
       const input = request(instruction, material);
+      lastModelRequest = input;
       if (estimateRequestInput(input) > options.inputLimit)
         throw new DocumentAnswerFailure('context_limit');
       const key = createHash('sha256')
@@ -481,7 +488,33 @@ export function documentAnswers(options: {
         const sourceUrls = new Set<string>();
         const webCurrent = () => current() && options.web?.disclosed(work) === true;
         const web =
-          options.web && webCurrent() ? options.web.create(work.signal, webCurrent) : undefined;
+          options.web && webCurrent()
+            ? options.web.create(
+                work.signal,
+                webCurrent,
+                webImageChoice(
+                  options.sessionId(work.scope),
+                  options.inputLimit,
+                  options.maxOutputTokens,
+                  async (input) => {
+                    const step = calls + attempt.helperSummary().length;
+                    if (step + 1 >= 6 || !webCurrent()) return;
+                    const completion =
+                      lastModelRequest ?? request('Заверши ответ по документу.', {});
+                    const result = await attempt.helper(
+                      options.web?.client ?? options.client,
+                      input,
+                      ids,
+                      estimateRequestInput(completion) + completion.maxOutputTokens,
+                      () => !input.signal?.aborted && webCurrent() && current(),
+                      { executor: 'main', step },
+                    );
+                    if (current()) progress.usage(snapshot());
+                    return result;
+                  },
+                ),
+              )
+            : undefined;
         const links = new Map<number, string>();
         let replyPhoto: PresentationImage | undefined;
         for (const [index, slide] of plan.slides.entries()) {
