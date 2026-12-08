@@ -235,7 +235,7 @@ export function codeModeTools(port: {
       async execute(args, _context, _call, fits) {
         if (!issued.size) return { text: '{"error":"discover_first"}', outcome: 'denied' };
         let overflow = false;
-        const documentReads: JsonValue[] = [];
+        const finishedReads: JsonValue[] = [];
         const returned = await runCode(
           String(args.code),
           port.signal(),
@@ -243,8 +243,13 @@ export function codeModeTools(port: {
             if (!port.current()) return '{"error":"tool_denied"}';
             const result = await port.execute(name, parameters, [...issued.values()], current);
             if (result.budgetExhausted) overflow = true;
-            if (port.document && name === 'read_document' && result.outcome === 'success')
-              documentReads.push(json(result.text));
+            if (
+              result.outcome === 'success' &&
+              ((port.document && name === 'read_document') ||
+                name === 'web_search' ||
+                name === 'open_web_page')
+            )
+              finishedReads.push(json(result.text));
             return result.text;
           },
           issued.has('web_search') || issued.has('open_web_page')
@@ -255,7 +260,7 @@ export function codeModeTools(port: {
         );
         if (!port.current()) return { text: '{"error":"tool_denied"}', outcome: 'denied' };
         const reading =
-          args.finish === true && documentReads.length ? JSON.stringify(documentReads) : undefined;
+          args.finish === true && finishedReads.length ? JSON.stringify(finishedReads) : undefined;
         const text = returned ?? reading;
         if (overflow || (text !== undefined && fits && !fits(text))) return noRoom;
         return text === undefined

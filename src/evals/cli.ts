@@ -1,4 +1,5 @@
 import { topicScenarios } from './conversation-topics';
+import { webImageScenarios } from './web-search';
 import { assessQuestionnaire, questionnaireCases } from './questionnaire';
 import { lstat, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -110,6 +111,15 @@ async function main(args: readonly string[]): Promise<number> {
         const window = Number(process.env.MODEL_CONTEXT_TOKENS ?? 16_384);
         if (!Number.isSafeInteger(window) || window < 4096) throw Error('model_eval_window');
         const settings = { modelName: model, timeoutMs: 60_000, modelContextTokens: window };
+        const webImageClient = createLlmClient({ provider: 'opencode', apiKey, model });
+        for (const scenario of webImageScenarios)
+          results.push(
+            await runScenario(scenario, client, {
+              ...settings,
+              timeoutMs: 120_000,
+              webImageClient,
+            }),
+          );
         for (let pair = 0; pair < 3; pair++) {
           for (const arm of ['standard', 'code'] as const)
             results.push(await runScenario(codeModeComparison(arm), client, settings));
@@ -164,6 +174,10 @@ async function main(args: readonly string[]): Promise<number> {
     }
   } else {
     for (const scenario of scenarios) results.push(await runScenario(scenario));
+    for (const scenario of webImageScenarios)
+      results.push(
+        await runScenario(scenario, undefined, { timeoutMs: 8000, modelContextTokens: 32768 }),
+      );
     for (const scenario of [codeModeComparison('code'), ...codeModeHelpScenarios])
       results.push(await runScenario(scenario, codeModeMock(scenario), { timeoutMs: 5000 }));
     for (const scenario of groupReadScenarios)

@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { webImageEvaluation, webImageMock } from './web-search';
 import { mediaMock, checkFileContent, assessMediaReply } from './file-requests';
 import { mediaCapabilities } from '../app/media-capabilities';
 import { evaluationImages } from './image-generation';
@@ -120,6 +121,7 @@ function classify(
     ...(observation.recap ? { recap: observation.recap } : {}),
     ...(observation.document ? { document: observation.document } : {}),
     ...(observation.media && { media: observation.media }),
+    ...(observation.webImage && { webImage: observation.webImage }),
     ...(scenario.codeMode && {
       codeMode: {
         arm: scenario.codeMode,
@@ -234,15 +236,18 @@ export async function runScenario(
     readonly documentConverter?: DocumentConverter;
     readonly officeCreator?: OfficeCreator;
     readonly mediaEvaluator?: LlmClient;
+    readonly webImageClient?: LlmClient;
   } = {},
 ): Promise<EvaluationResult> {
   const timeoutMs = settings.timeoutMs ?? loopTimeoutMs;
+  const modelContextTokens = settings.modelContextTokens ?? 16000;
   let topic: import('./types').TopicSample | undefined;
   let reminder: ReturnType<typeof reminderEvaluation> | undefined;
   let schemaBytes = 0;
   let attempts = 0,
     peak = 0;
   let firstRequest: LlmRequest | undefined;
+  let web: Awaited<ReturnType<typeof webImageEvaluation>> | undefined;
   let request: LlmRequest | null = null;
   let answer: PublicationRequest | null = null;
   let documentSource: string | null = null;
@@ -274,6 +279,7 @@ export async function runScenario(
       toolNames: trace?.payload.tools.map((t) => t.name) ?? [],
       ...(topic && { topic }),
       ...(firstRequest ? { firstRequest } : {}),
+      ...(web && { webImage: web.sample(request, peak) }),
       request,
       answer: trace?.payload.publication.status === 'delivered' ? answer : null,
       ...(mediaReplyMatches === undefined ? {} : { mediaReplyMatches }),
@@ -349,7 +355,11 @@ export async function runScenario(
       });
       const syntheticAt = Date.now();
       const stimulus =
-        gateSettings || scenario.topic || scenario.reminder || scenario.documents
+        gateSettings ||
+        scenario.topic ||
+        scenario.reminder ||
+        scenario.documents ||
+        scenario.webImage
           ? { ...scenario.input, timestamp: syntheticAt }
           : scenario.input;
       const startChat = async (chatId: Scenario['input']['chatId']) => {
@@ -364,6 +374,7 @@ export async function runScenario(
         return scope;
       };
       const scope = await startChat(scenario.input.chatId);
+      if (scenario.webImage) web = await webImageEvaluation(scenario, modelContextTokens);
       if (scenario.reminder)
         reminder = reminderEvaluation(storage, lifecycle, scope, stimulus, scenario.reminder);
       if (scenario.codeMode) {
@@ -514,21 +525,25 @@ export async function runScenario(
       if ((await catalog.selectSystemPrompt(created.value.ref, null)).status !== 'selected')
         return evaluate('setup_failed');
 
-      const modelContextTokens = settings.modelContextTokens ?? 16000;
       const imagesEnabled = scenario.media !== 'disabled';
-      const adapter: ChannelAdapter = scenario.media
-        ? {
-            ...historyEvaluationAdapter,
-            platform: 'vk',
-            async capabilities(context) {
-              const caps = await historyEvaluationAdapter.capabilities(context);
-              return {
-                ...caps,
-                support: { ...caps.support, uploadPhoto: 'supported', uploadDocument: 'supported' },
-              };
-            },
-          }
-        : historyEvaluationAdapter;
+      const adapter: ChannelAdapter =
+        scenario.media || web
+          ? {
+              ...historyEvaluationAdapter,
+              platform: 'vk',
+              async capabilities(context) {
+                const caps = await historyEvaluationAdapter.capabilities(context);
+                return {
+                  ...caps,
+                  support: {
+                    ...caps.support,
+                    uploadPhoto: 'supported',
+                    uploadDocument: 'supported',
+                  },
+                };
+              },
+            }
+          : historyEvaluationAdapter;
       if (scenario.media) images = evaluationImages(storage, scope, scenario.media === 'quota');
       const help = async () =>
         mediaCapabilities(
@@ -561,6 +576,10 @@ export async function runScenario(
           return true;
         },
         async publish(message) {
+          if (web) {
+            if (message.kind === 'answer') answer = message;
+            return web.send(message);
+          }
           if (message.beforeSend && !message.beforeSend()) return { kind: 'failed' };
           if (message.kind === 'answer') {
             answer = message;
@@ -729,6 +748,7 @@ export async function runScenario(
         loopOptions: { timeoutMs, maxAttemptsPerStep: 1 },
         config: { handlerMarginMs, stopTimeoutMs: 1_000 },
         prepare: preparation.prepare,
+        ...(web && { tokenBudget: true, llmAdmission: admission }),
         ...(image && { imageAnswer: image }),
         ...(documents && {
           tokenBudget: true,
@@ -771,7 +791,13 @@ export async function runScenario(
                 scenario.media
                   ? { reader: readDocument, create, disclosed: () => true }
                   : undefined,
-                undefined,
+                web
+                  ? {
+                      create: web.create,
+                      disclosed: () => true,
+                      client: settings.webImageClient ?? client,
+                    }
+                  : undefined,
                 reminder?.port,
               ),
               modelInputLimit: modelContextTokens - preparation.config.maxOutputTokens,
@@ -895,6 +921,14 @@ export async function runScenario(
           reminder && completion.outcome === 'completed'
             ? null
             : classifyFailure(completion, trace);
+        if (!reason && web) {
+          stage = 'web_image_evaluation_failed';
+          await web.assessReply(
+            (answer as PublicationRequest | null)?.text ?? '',
+            settings.webImageClient,
+            AbortSignal.timeout(timeoutMs),
+          );
+        }
         if (!reason && scenario.media && settings.mediaEvaluator) {
           stage = 'media_evaluation_failed';
           mediaReplyMatches = await assessMediaReply(
@@ -920,6 +954,7 @@ export async function runScenario(
 }
 
 function defaultClient(scenario: Scenario): LlmClient {
+  if (scenario.webImage) return webImageMock(scenario.webImage);
   if (scenario.media)
     return {
       async complete() {

@@ -189,3 +189,74 @@ test('визуальный выбор отклоняет номер вне об�
   expect(await choose('Венера', [image], AbortSignal.abort())).toBe('cancelled');
   expect(invoke).toHaveBeenCalledOnce();
 });
+
+test('разные снимки одной статьи попадают в обзор один раз, подпись одного кандидата не скрывает остальные', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = 'https://journal.example/planets';
+  const first = 'https://images.example/1',
+    second = 'https://images.example/2';
+  const images = await Promise.all(
+    ['mars', 'venus'].map((name) =>
+      readFile(new URL('./fixtures/web-image-search/' + name + '.jpg', import.meta.url)),
+    ),
+  );
+  const row = { url: source, title: 'Венера', excerpt: '', imageUrl: first };
+  const choose = vi.fn(async () => 2);
+  const api = webSearch({
+    serper: async () => [row, row, { ...row, title: 'Кадр', imageUrl: second }],
+    tavily: vi.fn(),
+    read: async (url) =>
+      url === source
+        ? {
+            kind: 'ok',
+            url,
+            type: 'text/html',
+            body: Buffer.from('<meta property="og:image" content="/cover">'),
+          }
+        : { kind: 'ok', url, type: 'image/jpeg', body: images[url === first ? 0 : 1]! },
+  })(signal, () => true, choose);
+  expect(await api.search({ kind: 'image', query: 'Венера' })).toMatchObject({
+    status: 'ok',
+    found: [{ imageUrl: second, url: source }],
+  });
+  expect(choose).toHaveBeenCalledWith(
+    'Венера',
+    [expect.objectContaining({ imageUrl: first }), expect.objectContaining({ imageUrl: second })],
+    expect.any(AbortSignal),
+  );
+});
+
+test('источник только со страницей даёт встроенное фото, а остановка чтения страницы сохраняет уже загруженный файл', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { findPublicImage } = await import('../src/web-search/image');
+  const body = await readFile(new URL('./fixtures/web-image-search/venus.jpg', import.meta.url));
+  const page = 'https://gallery.example/page',
+    file = 'https://gallery.example/venus';
+  const row = { url: page, title: 'Венера', excerpt: '' };
+  const fromPage = await findPublicImage(
+    async (url) =>
+      url === page
+        ? {
+            kind: 'ok',
+            url,
+            type: 'text/html',
+            body: Buffer.from('<article><img src="/venus"></article>'),
+          }
+        : { kind: 'ok', url, type: 'image/jpeg', body },
+    row,
+    signal,
+  );
+  expect(fromPage).toMatchObject({ url: page, imageUrl: file });
+  const timer = new AbortController();
+  const ready = await findPublicImage(
+    async (url) => {
+      if (url === file) return { kind: 'ok', url, type: 'image/jpeg', body };
+      timer.abort();
+      return { kind: 'limit' };
+    },
+    { ...row, imageUrl: file },
+    timer.signal,
+    () => true,
+  );
+  expect(ready).toMatchObject({ url: file, imageUrl: file });
+});

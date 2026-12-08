@@ -11,6 +11,28 @@ import {
   scenarios,
 } from '../src/evals/scenarios';
 import { codeModeHelpScenarios, groupReadScenarios } from '../src/evals/code-mode';
+import { webImageEvaluation, webImageScenarios } from '../src/evals/web-search';
+
+test('оценка смысла веб-ответа получает только отправленный текст', async () => {
+  const scenario = webImageScenarios.find((item) => item.webImage === 'partial')!;
+  const web = await webImageEvaluation(scenario, 32768);
+  const answer = 'Первый ничего не нашёл, второй лёг.';
+  await web.assessReply(
+    answer,
+    {
+      async complete(request) {
+        expect(request.messages).toEqual([{ role: 'user', text: JSON.stringify({ answer }) }]);
+        return { kind: 'complete', text: 'other', usage: { input: 12, output: 1 } };
+      },
+    },
+    new AbortController().signal,
+  );
+  expect(web.sample(null, 12)).toMatchObject({
+    reply: 'other',
+    contextTokens: 32768,
+    peakTokens: 12,
+  });
+});
 
 function cli(directory: string, args: string[], before = '', timeoutMs = 10_000) {
   const importHook = `data:text/javascript,${encodeURIComponent(before)}`;
@@ -44,6 +66,7 @@ test('собранная команда запускает набор, а чек
       reminderScenarios.length +
       questionnaireCases.length +
       profileUpdateCases.length +
+      webImageScenarios.length +
       groupReadScenarios.length +
       codeModeHelpScenarios.length +
       2;
@@ -52,7 +75,11 @@ test('собранная команда запускает набор, а чек
     expect(report).toMatchObject({ kind: 'local', schemaVersion: 1 });
     expect(report.runs).toHaveLength(total);
     expect(report.runs.filter(({ codeMode }: { codeMode?: unknown }) => codeMode)).toHaveLength(
-      groupReadScenarios.length + codeModeHelpScenarios.length + reminderScenarios.length + 1,
+      groupReadScenarios.length +
+        codeModeHelpScenarios.length +
+        reminderScenarios.length +
+        webImageScenarios.length +
+        1,
     );
     const checklist = cli(
       directory,

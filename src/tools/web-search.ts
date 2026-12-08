@@ -11,7 +11,6 @@ import { searchKinds, type SearchQuery } from '../web-search/types';
 import { readingReferences } from './reading-references';
 import type { RuntimeTool, ToolReply } from './registry';
 
-const unavailable = { text: '{"status":"unavailable"}' } as const;
 const denied = { text: '{"status":"denied"}', outcome: 'denied' } as const;
 const webMarker = /\[\[(material|photo|source):(ref_[a-f0-9]{18})\]\]/gu;
 export const asksForSource =
@@ -29,11 +28,9 @@ export const webAnswerInstruction =
   '\nОформляй результат выполненного веб-поиска по полю status. empty означает, что подходящего результата нет, partial — часть поиска недоступна, unavailable — поиск временно недоступен. limit — проверку прервал предел, selection_unavailable — не удалось сравнить изображения. ' +
   'Отметь использованные источники как [[source:ref_...]], запрошенные ссылки на материалы как [[material:ref_...]], фото для отправки как [[photo:ref_...]]. Подставь выданный ref. Не пиши адреса самостоятельно.';
 export const webSearchInstruction =
-  '\nВ интернете можно проверить актуальные факты, открыть присланную публичную ссылку и найти материалы. ' +
-  'При необходимости найди web_search и open_web_page через find_tools. Для отправки фото по присланной ссылке используй open_web_page с kind=image. Формулируй короткий запрос по нужному предмету. ' +
-  'По присланному фото ищи по различимым признакам. Не передавай личные данные, реплики, вложения и закрытые URL. ' +
-  'Учитывай только данные из доступных страниц. Если сведений мало, сообщи об этом.' +
-  webAnswerInstruction;
+  '\nДля актуальных фактов и материалов найди web_search или open_web_page через find_tools. ' +
+  'Для одного фото вызови web_search с kind=image один раз через run_code с finish=true. Поиск сам проверяет резерв и выбирает снимок. Для фото по присланной ссылке используй open_web_page с kind=image. ' +
+  'Запрос должен быть коротким. По присланному фото ищи по видимым признакам. Не передавай поисковикам личные данные, реплики, файлы или закрытые URL. Учитывай неполноту сведений.';
 
 type SearchSession = ReturnType<WebSearch>;
 type Evidence = VerifiedCandidate & { readonly kind: SearchQuery['kind'] | 'page' };
@@ -51,6 +48,7 @@ export function webTools(options: {
 }) {
   const references = readingReferences<Evidence>();
   const issued = new WeakMap<VerifiedCandidate, string>();
+  const photoRefs = new Map<string, string>();
   const summaries = new Map<string, SearchEvidence>();
   const rounds =
     readingReferences<NonNullable<Awaited<ReturnType<SearchSession['search']>>['round']>>();
@@ -78,8 +76,12 @@ export function webTools(options: {
         results: output,
       });
     for (const item of found) {
-      const ref = issued.get(item) ?? references.issue({ ...item, kind });
+      const ref =
+        (item.photo && photoRefs.get(item.photo.base64)) ??
+        issued.get(item) ??
+        references.issue({ ...item, kind });
       issued.set(item, ref);
+      if (item.photo) photoRefs.set(item.photo.base64, ref);
       const material = { ref, kind: item.photo ? ('photo' as const) : kind };
       materials.push(material);
       output.push({
@@ -187,7 +189,11 @@ export function webTools(options: {
           typeof args.query === 'string' ? args.query : '',
         );
         if (!options.current()) return denied;
-        if (page.kind !== 'ok' || !page.text) return unavailable;
+        if (page.kind !== 'ok' || !page.text) {
+          const status = options.session.stopped() ?? (page.kind === 'ok' ? 'empty' : page.kind);
+          summaries.set('open:' + url, { status, kind: 'page', results: [] });
+          return { text: JSON.stringify({ status }) };
+        }
         const ref = candidate
           ? args.target
           : references.issue({
@@ -215,9 +221,35 @@ export function webTools(options: {
     },
   ];
 
+  function answerInstruction() {
+    const image = [...summaries.values()].findLast((entry) => entry.kind === 'image');
+    if (!image) return webAnswerInstruction;
+    const photos = image.results.filter((item) => item.kind === 'photo');
+    const guidance = {
+      ok:
+        'Снимок для этой просьбы уже выбран и готов к отправке. Вставь в итоговый ответ выданную метку фото: ' +
+        photos.map((item) => '[[photo:' + item.ref + ']]').join(' '),
+      empty: 'Поиск завершён. Скажи, что подходящего снимка не нашлось.',
+      partial:
+        'Поиск выполнен частично. Один поисковик не дал подходящего снимка, другой сейчас недоступен.',
+      unavailable: 'Поисковые сервисы временно недоступны. Скажи об этом участнику.',
+      limit: 'Проверку прервал лимит. Полнота поиска неизвестна.',
+      selection_unavailable: 'Кандидаты получены, но сравнить изображения не удалось.',
+      cancelled: 'Поиск прерван.',
+      denied: 'По этому запросу поиск не выполнен.',
+    };
+    return (
+      webAnswerInstruction +
+      '\n' +
+      guidance[image.status] +
+      ' Для этого же снимка повторять поиск не нужно.'
+    );
+  }
   return {
     tools,
     summaries: () => [...summaries.values()],
+    instruction: () => (summaries.size ? answerInstruction() : webSearchInstruction),
+    answerInstruction,
     finish(text: string): WebAnswer {
       const sources = new Set<string>();
       const photos = new Map<string, FoundPresentationImage>();

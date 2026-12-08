@@ -311,7 +311,10 @@ export function documentAnswers(options: {
         .digest('hex');
       const cached = progress.note(key);
       if (cached !== undefined) return cached;
-      if (calls >= 6 || (calls > 0 && (work.deadline ?? Infinity) - performance.now() < 8000))
+      if (
+        calls + attempt.helperSummary().length >= 6 ||
+        (calls > 0 && (work.deadline ?? Infinity) - performance.now() < 8000)
+      )
         throw new DocumentAnswerFailure('resume');
       const step = snapshot().attempts;
       calls++;

@@ -61,9 +61,15 @@ test.each([
         app.submit('Привет', 41, undefined, 41);
         await until(() => expect(app.sends.some((row) => row.peer_id === 41)).toBe(true));
       }
+      const repeat = !direct && destination === 41;
       const code = direct
-        ? 'return await callTool("open_web_page",{target:"' + media + '",kind:"image"});'
-        : 'return (await callTool("web_search",{kind:"image",query:"Венера"})).results.length;';
+        ? (destination === peer ? '' : 'return ') +
+          'await callTool("open_web_page",{target:"' +
+          media +
+          '",kind:"image"});'
+        : repeat
+          ? 'const refs=[]; for (const query of ["Венера","ВЕНЕРА","планета Венера"]) { const row=await callTool("web_search",{kind:"image",query}); refs.push(row.results[0].ref); } return refs;'
+          : 'return (await callTool("web_search",{kind:"image",query:"Венера"})).results.length;';
       app.complete
         .mockResolvedValueOnce(
           call('find_tools', 'catalog', { query: direct ? 'open_web_page' : 'web_search' }),
@@ -71,8 +77,11 @@ test.each([
         .mockResolvedValueOnce(call('run_code', 'image', { finish: true, code }))
         .mockImplementationOnce(async (request) => {
           const data = JSON.parse(request.messages[0]?.text ?? '{}');
-          if (!direct) expect(data.evidence).toEqual([1]);
+          const ref = data.webResults[0].results[0].ref;
+          if (repeat) expect(data.evidence).toEqual([[ref, ref, ref]]);
+          else if (!direct) expect(data.evidence).toEqual([1]);
           expect(request.system).toContain('[[photo:ref_...]]');
+          expect(request.system).toContain('[[photo:' + ref + ']]');
           expect(data.webResults[0]).toMatchObject({
             status: 'ok',
             kind: 'image',
@@ -80,7 +89,7 @@ test.each([
           });
           return {
             ...answer,
-            text: 'Вот Венера. [[photo:' + data.webResults[0].results[0].ref + ']]',
+            text: 'Вот Венера. ' + ('[[photo:' + ref + ']]').repeat(repeat ? 3 : 1),
           };
         });
       const question =
@@ -95,7 +104,7 @@ test.each([
         text: 'Вот Венера.',
         attachments: [{ type: 'photo', photo: { owner_id: -314, id: 7 } }],
       });
-      expect(search).toHaveBeenCalledTimes(direct ? 0 : 1);
+      expect(search).toHaveBeenCalledTimes(direct ? 0 : repeat ? 2 : 1);
       const source = direct ? media : new URL(page).href;
       app.submit(
         (destination === peer ? mention + ' ' : '') + 'Дай источник',

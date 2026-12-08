@@ -71,6 +71,7 @@ export function webSearch(options: {
     const sessionSignal = () => (budget ??= AbortSignal.any([signal, AbortSignal.timeout(28_000)]));
     let searches = 0;
     let reads = 0;
+    const imageRounds = new Map<string, { round: SearchRound; pending: Promise<void> }>();
     const stopped = () =>
       signal.aborted || !current()
         ? ('cancelled' as const)
@@ -98,7 +99,7 @@ export function webSearch(options: {
       candidate: SearchCandidate,
       signal: AbortSignal,
     ): Promise<VerifiedCandidate | undefined> {
-      if (query.kind === 'image') return findPublicImage(limitedRead, candidate, signal);
+      if (query.kind === 'image') return findPublicImage(limitedRead, candidate, signal, active);
       const original = publicUrl(candidate.url);
       const domain = query.marketplace && marketplaceDomains[query.marketplace];
       if (!original || (domain && !hostMatches(original, domain))) return;
@@ -134,6 +135,11 @@ export function webSearch(options: {
       } catch {
         result = 'unavailable';
       }
+      options.observe?.(
+        provider,
+        typeof result === 'string' ? result : result.length ? 'ok' : 'empty',
+        Math.floor(performance.now() - started),
+      );
       const found: VerifiedCandidate[] = [];
       let exhausted = false;
       if (typeof result !== 'string') {
@@ -190,15 +196,15 @@ export function webSearch(options: {
                 : 'empty'));
       round.attempts[provider] = outcome;
       if (outcome === 'ok') round.found.push(...found);
-      options.observe?.(
-        provider,
-        typeof result === 'string' ? result : found.length ? 'ok' : 'empty',
-        Math.floor(performance.now() - started),
-      );
       return outcome === 'ok' ? found : [];
     }
     async function reserve(round: SearchRound) {
-      if (round.reserveUsed) return [];
+      if (
+        round.reserveUsed ||
+        (round.query.kind === 'image' && roundStatus(round) === 'ok') ||
+        ['cancelled', 'limit', 'selection_unavailable'].includes(roundStatus(round))
+      )
+        return [];
       round.reserveUsed = true;
       return attempt('tavily', round);
     }
@@ -206,6 +212,16 @@ export function webSearch(options: {
       async search(query: SearchQuery) {
         const input = coercedQuery(query);
         const blocked = stopped();
+        const key = input?.kind === 'image' ? input.query.toLowerCase() : undefined;
+        const previous = key && imageRounds.get(key);
+        if (previous && !blocked) {
+          await previous.pending;
+          return {
+            round: previous.round,
+            found: previous.round.found,
+            status: roundStatus(previous.round),
+          };
+        }
         if (!input || searches >= 6 || blocked)
           return {
             round: undefined,
@@ -214,12 +230,12 @@ export function webSearch(options: {
           };
         searches += 1;
         const round: SearchRound = { query: input, reserveUsed: false, attempts: {}, found: [] };
-        const initial = await attempt('serper', round);
-        if (
-          !initial.length &&
-          !['cancelled', 'limit', 'selection_unavailable'].includes(roundStatus(round))
-        )
-          await reserve(round);
+        const pending = (async () => {
+          const initial = await attempt('serper', round);
+          if (!initial.length) await reserve(round);
+        })();
+        if (key) imageRounds.set(key, { round, pending });
+        await pending;
         return { round, found: round.found, status: roundStatus(round) };
       },
       reserve,

@@ -83,6 +83,7 @@ export async function writeLocalReport(
       codeMode,
       reminder,
       document,
+      webImage,
       media,
     }) => {
       const key = `${scenarioId}:${scenarioRevision}`;
@@ -132,6 +133,18 @@ export async function writeLocalReport(
           },
         }),
         ...(document ? { document } : {}),
+        ...(webImage && {
+          webImage: {
+            providers: webImage.providers,
+            status: webImage.status,
+            uploaded: webImage.uploaded,
+            correctPhoto: webImage.correctPhoto,
+            attached: webImage.attached,
+            peakTokens: webImage.peakTokens,
+            contextTokens: webImage.contextTokens,
+            reply: webImage.reply,
+          },
+        }),
         ...(media && {
           media: {
             draws: media.draws,

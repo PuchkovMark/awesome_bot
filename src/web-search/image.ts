@@ -43,6 +43,7 @@ export async function findPublicImage(
   read: Reader,
   candidate: SearchCandidate,
   signal: AbortSignal,
+  current: () => boolean = () => !signal.aborted,
 ): Promise<WebImageCandidate | undefined> {
   try {
     const source = publicUrl(candidate.url);
@@ -52,15 +53,22 @@ export async function findPublicImage(
     if (signal.aborted || (!image && candidate.imageUrl)) return;
     const page =
       source && (!image || source.href !== target.href)
-        ? await openPublicPage(read, source.href, signal)
+        ? await openPublicPage(read, source.href, signal).catch(() => undefined)
         : undefined;
     if (page?.kind === 'ok' && !image && page.image && URL.canParse(page.image, page.url)) {
       const fromPage = publicUrl(new URL(page.image, page.url).href);
       if (fromPage) image = await loadImage(read, fromPage, signal);
     }
-    if (!image || signal.aborted) return;
+    if (!image || !current()) return;
     const url = page?.kind === 'ok' ? page.url : image.imageUrl;
     const title = cleanText(candidate.title || (page?.kind === 'ok' ? page.title : ''), 120);
+    const nasa = (url: string) => /(?:^|\.)nasa\.gov$/iu.test(new URL(url).hostname);
+    const credit =
+      page?.kind === 'ok' && nasa(page.url) && nasa(image.imageUrl)
+        ? /NASA\s*\/\s*JPL(?:-Caltech)?(?:\s*\/\s*Space Science Institute)?/iu.exec(
+            page.credit ?? page.text,
+          )?.[0]
+        : undefined;
     return {
       url,
       title,
@@ -73,7 +81,7 @@ export async function findPublicImage(
         mediaType: 'image/jpeg',
         base64: image.base64,
         source: url,
-        ...(page?.kind === 'ok' && page.credit && { credit: cleanText(page.credit, 72) }),
+        ...(credit && { credit }),
       },
     };
   } catch {
@@ -102,11 +110,8 @@ export async function chooseImage(
   signal: AbortSignal,
 ) {
   const words = subjectWords(query);
-  const matches = images.filter((image) =>
-    subjectWords(image.title).some((word) => words.includes(word)),
-  );
-  if (matches.length === 1 && images.every((image) => subjectWords(image.title).length))
-    return matches[0];
+  const only = images.length === 1 ? images[0] : undefined;
+  if (only && subjectWords(only.title).some((word) => words.includes(word))) return only;
   if (!choose) return 'selection_unavailable' as const;
   const number = await choose(query, images, signal);
   return typeof number === 'number' ? images[number - 1] : number;

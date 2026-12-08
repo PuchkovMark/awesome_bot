@@ -7,6 +7,7 @@ import type { MessageInput } from '../storage/index';
 import type { MediaOutcome, MediaSample } from './file-requests';
 import type { CreatedFormat } from '../contracts/message-document';
 import type { DocumentEdit } from '../documents/converter';
+import type { ImageScenario, WebImageSample } from './web-search';
 
 export interface DocumentObservation {
   readonly source: string | null;
@@ -41,6 +42,7 @@ export interface ReminderSample {
   readonly privateText: boolean;
 }
 export interface Observation {
+  readonly webImage?: WebImageSample;
   readonly mediaReplyMatches?: boolean;
   readonly reminder?: ReminderSample;
   readonly document?: DocumentObservation;
@@ -70,6 +72,7 @@ interface Criterion {
 }
 
 export interface Scenario {
+  readonly webImage?: ImageScenario;
   readonly media?: MediaOutcome;
   readonly reminder?: 'personal' | 'group' | 'read' | 'denied' | 'none' | 'draft';
   readonly documents?: readonly { readonly name: string; readonly text: string }[];
@@ -123,6 +126,7 @@ export interface Scenario {
 type LoopResult = NonNullable<QueueCompletion['result']>;
 type TechnicalReason =
   | 'media_evaluation_failed'
+  | 'web_image_evaluation_failed'
   | 'setup_failed'
   | 'not_queued'
   | 'settlement_timeout'
@@ -160,6 +164,7 @@ interface ModelSample {
 }
 
 export interface EvaluationResult {
+  readonly webImage?: WebImageSample;
   readonly reminder?: ReminderSample;
   readonly document?: DocumentObservation;
   readonly media?: MediaSample;

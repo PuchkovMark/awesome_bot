@@ -1,4 +1,3 @@
-import sharp from 'sharp';
 import { estimateRequestInput } from '../core/context/budget';
 import type { LlmRequest, LlmResult } from '../llm/types';
 import type { ImageChoice } from '../web-search/image';
@@ -12,6 +11,7 @@ export function webImageChoice(
 ): ImageChoice {
   return async (query, images, signal) => {
     if (signal.aborted) return 'cancelled';
+    const { default: sharp } = await import('sharp');
     const width = 240,
       height = 208,
       labelHeight = 32;

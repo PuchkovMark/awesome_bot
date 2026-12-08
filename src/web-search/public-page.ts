@@ -28,6 +28,7 @@ function extract(html: string) {
   const root = parse(html);
   const text: string[] = [];
   const meta = new Map<string, string>();
+  let inlineImage: string | undefined;
   const stack: Node[] = [root];
   let audio = false;
   let video = false;
@@ -45,6 +46,7 @@ function extract(html: string) {
         if (key && value && !meta.has(key)) meta.set(key, cleanText(value, 2048));
       }
       if (tag === 'audio') audio = true;
+      if (tag === 'img' && !inlineImage) inlineImage = attr('src');
       if (tag === 'video') video = true;
     }
     if ('childNodes' in node) {
@@ -62,7 +64,7 @@ function extract(html: string) {
       .join('\n'),
     title: cleanText(meta.get('og:title') ?? '', 160),
     credit: meta.get('image:credit') ?? meta.get('og:image:credit'),
-    image: meta.get('og:image'),
+    image: meta.get('og:image') || inlineImage,
     audio: audio || meta.has('og:audio') || meta.get('og:type')?.startsWith('music.') === true,
     video: video || meta.has('og:video') || meta.get('og:type')?.startsWith('video.') === true,
   };
