@@ -58,5 +58,6 @@ case ${1:-} in
       --mount "type=bind,src=$root/ops/bot/tests/documents.mjs,dst=/opt/awesome-bot-app/check-documents.mjs,readonly" \
       --entrypoint node "$bot_image" check-documents.mjs
     ;;
-  *) echo "Usage: $0 image|sqlite|documents" >&2; exit 2 ;;
+  compose) bash ops/bot/tests/compose.sh ;;
+  *) echo "Usage: $0 image|sqlite|documents|compose" >&2; exit 2 ;;
 esac

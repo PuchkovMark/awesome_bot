@@ -16,20 +16,25 @@ if (mode === 'snapshot') {
   // A hot rollback journal can require recovery before SQLite allows even a read.
   // Work on the copy only, after the operator has stopped every writer.
   const files = [source, source + '-journal', source + '-wal'];
-  const inventory = () => files.map(path => {
-    if (!existsSync(path)) return null;
-    const { dev, ino, size, mtimeNs, ctimeNs } = statSync(path, { bigint: true });
-    return [dev, ino, size, mtimeNs, ctimeNs];
-  });
+  const inventory = () =>
+    files.map((path) => {
+      if (!existsSync(path)) return null;
+      const { dev, ino, size, mtimeNs, ctimeNs } = statSync(path, { bigint: true });
+      return [dev, ino, size, mtimeNs, ctimeNs];
+    });
   const before = inventory();
   const copied = join(mkdtempSync(join(dirname(target), 'recovery-')), 'main.sqlite');
-  files.forEach((path, i) => { if (before[i]) copyFileSync(path, copied + path.slice(source.length)); });
+  files.forEach((path, i) => {
+    if (before[i]) copyFileSync(path, copied + path.slice(source.length));
+  });
   assert.deepEqual(inventory(), before, 'Исходная база изменилась во время копирования');
-  const recovered = new Database(copied, {fileMustExist:true});
+  const recovered = new Database(copied, { fileMustExist: true });
   try {
-    assert.equal(recovered.pragma('quick_check', {simple:true}), 'ok');
+    assert.equal(recovered.pragma('quick_check', { simple: true }), 'ok');
     await recovered.backup(target);
-  } finally { recovered.close(); }
+  } finally {
+    recovered.close();
+  }
 } else {
   const { openStorage } = await import('./dist/storage/storage.js');
   const { migrate, verifyMigrationHistory } = await import('./dist/storage/migrate.js');
@@ -38,8 +43,16 @@ if (mode === 'snapshot') {
   function counts(path) {
     const db = new Database(path, { readonly: true, fileMustExist: true });
     try {
-      const count = (table) => db.prepare('SELECT count(*) FROM ' + table).pluck().get();
-      return { chats: count('chats'), participants: count('chat_participants'), messages: count('messages') };
+      const count = (table) =>
+        db
+          .prepare('SELECT count(*) FROM ' + table)
+          .pluck()
+          .get();
+      return {
+        chats: count('chats'),
+        participants: count('chat_participants'),
+        messages: count('messages'),
+      };
     } finally {
       db.close();
     }

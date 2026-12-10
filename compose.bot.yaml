@@ -1,0 +1,30 @@
+services:
+  bot:
+    image: ${BOT_IMAGE:?Set BOT_IMAGE}
+    build:
+      context: .
+      dockerfile: ops/bot/Dockerfile
+    pull_policy: never
+    restart: unless-stopped
+    user: "${BOT_UID:?Set BOT_UID}:${BOT_GID:?Set BOT_GID}"
+    env_file:
+      - path: ${BOT_ENV_FILE:?Set BOT_ENV_FILE}
+        format: raw
+    environment:
+      TZ: UTC
+      DATABASE_PATH: ${BOT_DATA_DIR:?Set BOT_DATA_DIR}/${BOT_DATABASE_NAME:?Set BOT_DATABASE_NAME}
+    volumes:
+      - type: bind
+        source: ${BOT_DATA_DIR:?Set BOT_DATA_DIR}
+        target: ${BOT_DATA_DIR:?Set BOT_DATA_DIR}
+        bind:
+          create_host_path: false
+    networks: [vk]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 30s
+
+networks:
+  vk: {}

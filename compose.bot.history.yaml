@@ -1,0 +1,11 @@
+services:
+  bot:
+    environment:
+      HISTORY_MODEL_PATH: /opt/history-model
+    volumes:
+      - type: bind
+        source: ${BOT_HISTORY_MODEL_DIR:?Set BOT_HISTORY_MODEL_DIR}
+        target: /opt/history-model
+        read_only: true
+        bind:
+          create_host_path: false
