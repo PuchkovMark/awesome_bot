@@ -59,5 +59,6 @@ case ${1:-} in
       --entrypoint node "$bot_image" check-documents.mjs
     ;;
   compose) bash ops/bot/tests/compose.sh ;;
-  *) echo "Usage: $0 image|sqlite|documents|compose" >&2; exit 2 ;;
+  backup) bash ops/bot/tests/backup.sh ;;
+  *) echo "Usage: $0 image|sqlite|documents|compose|backup" >&2; exit 2 ;;
 esac
