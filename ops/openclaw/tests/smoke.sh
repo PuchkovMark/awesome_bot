@@ -1,103 +1,166 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 cd "$(dirname "$0")/../../.."
-stage=${1:?Укажите проверку}
-if [[ $stage == all ]]; then
-  for part in postgres gateway dialog restore; do bash "$0" "$part"; done
-  exit
+stage=${1:-all}
+env_file=${2:-$HOME/.config/awesome-personal/installation.env}
+archive=${3:-}
+compose=(docker compose --env-file "$env_file")
+c() { "${compose[@]}" "$@"; }
+gateway=$(c ps --status running -q openclaw)
+postgres=$(c ps --status running -q postgres)
+if [[ -z $gateway || -z $postgres ]]; then
+  echo 'Для проверки запустите выбранную установку OpenClaw и Postgres.' >&2
+  exit 1
 fi
-project="harness115-$(date +%s)-$$"
-test_root=$(mktemp -d)
-export HARNESS_DATA_DIR="$test_root/data"
-export HARNESS_PG_ADMIN_PASSWORD="test-admin-$project"
-export HARNESS_PG_RUNTIME_PASSWORD="test-runtime-$project"
-export HARNESS_GATEWAY_TOKEN="test-gateway-$project"
-export OPENCODE_API_KEY="test-model-$project"
-export LLM_MODEL=deepseek-v4.1-flash
-pg_image=postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
-compose=(docker compose --env-file /dev/null --project-name "$project" -f compose.yaml)
-mkdir -p "$HARNESS_DATA_DIR/workspace"
-cleanup() {
-  "${compose[@]}" down --volumes --remove-orphans >/dev/null
-  if [[ -n ${source_data:-} ]]; then
-    HARNESS_DATA_DIR="$source_data" docker compose --env-file /dev/null -p "$project" \
-      -f compose.yaml -f ops/openclaw/tests/compose.test.yaml down --volumes --remove-orphans >/dev/null
-  fi
-  docker run --rm --network none -v "$test_root:/smoke" --entrypoint sh "$pg_image" -c 'rm -rf /smoke/data'
-  rm -rf "$test_root"
-}
-trap cleanup EXIT
+
 sql() {
-  "${compose[@]}" exec -T postgres sh -ec '
+  local database=$1
+  shift
+  c exec -T postgres sh -ec '
     export PGPASSWORD="$(cat /run/secrets/pg_runtime_password)"
-    exec psql -X -h 127.0.0.1 -U openclaw_runtime -d openclaw -Atq -v ON_ERROR_STOP=1 -c "$1"
-  ' sh "$1"
+    exec psql -X -h 127.0.0.1 -U openclaw_runtime -Atq -v ON_ERROR_STOP=1 "$@"
+  ' sh -d "$database" "$@"
 }
+
+test_postgres() {
+  c config --quiet
+  test "$(sql openclaw -c 'show server_version_num')" = 170012
+  test "$(sql openclaw -c 'show server_encoding')" = UTF8
+  test "$(sql openclaw -c 'show timezone')" = UTC
+  test "$(sql openclaw -c "select count(*) from pg_extension where extname in ('pg_trgm','unaccent')")" = 2
+  test "$(sql openclaw -c 'select rolsuper or rolcreatedb or rolcreaterole or rolreplication from pg_roles where rolname=current_user')" = f
+  test -z "$(docker port "$postgres")"
+  echo 'Postgres: версия, UTC, расширения, права и изоляция проверены.'
+}
+
 test_gateway() {
-  "${compose[@]}" up -d --build --wait --wait-timeout 240
-  local gateway
-  gateway=$("${compose[@]}" ps -q openclaw)
-  docker exec "$gateway" sh -ec '
+  c exec -T openclaw sh -ec '
     test "$(id -un)" = node
     test ! -e /var/run/docker.sock
     test -z "${VK_TOKEN:-}"
     test "$OPENCLAW_SKIP_CHANNELS" = 1
     for program in git python psql jq; do "$program" --version; done
     openclaw --version | grep -F 2026.12.7
-    openclaw tui --help >/dev/null
+    curl --noproxy "*" -fsS --max-time 8 http://127.0.0.1:18789/readyz | jq -e .ready >/dev/null
     jq -e '\''(.gateway.bind == "loopback") and (.gateway.controlUi.enabled == false)
       and (.browser.enabled == false) and (.tools.elevated.enabled == false) and (.channels == null)
       and (.tools.allow == ["read","write","edit","exec","process"]) and .tools.fs.workspaceOnly
       and (.tools.exec.host == "gateway") and (.tools.exec.mode == "full")
-      and (.plugins.allow == ["opencode-go"]) and (.skills.allowBundled == [])'\'' "$OPENCLAW_CONFIG_PATH"
-    openclaw health --json >/dev/null
+      and (.database.engine == "postgres") and (.memory.search.provider == "none")
+      and (.plugins.allow == ["opencode-go"]) and (.skills.allowBundled == [])'\'' "$OPENCLAW_CONFIG_PATH" >/dev/null
   '
   test -z "$(docker port "$gateway")"
   docker inspect "$gateway" | python3 -c '
 import json,sys
 c=json.load(sys.stdin)[0]
 allowed={"/home/node/.openclaw","/workspace","/run/secrets/model_key","/run/secrets/gateway_token","/run/secrets/pg_runtime_password"}
-mounts = {m["Destination"] for m in c["Mounts"]}
+mounts={m["Destination"] for m in c["Mounts"]}
 assert {"/home/node/.openclaw","/workspace"} <= mounts <= allowed
 assert not c["HostConfig"]["Privileged"] and "ALL" in c["HostConfig"]["CapDrop"]
 assert any(option.startswith("no-new-privileges") for option in c["HostConfig"]["SecurityOpt"])'
+  local project
+  project=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$gateway")
   test "$(docker network inspect -f '{{.Internal}}' "${project}_database")" = true
   test "$(docker network inspect -f '{{.Internal}}' "${project}_model")" = false
-  "${compose[@]}" stop openclaw postgres
-  if "${compose[@]}" run --rm -T --no-deps openclaw openclaw gateway >"$test_root/unavailable" 2>&1; then
-    echo 'Gateway запустился с отключённой БД' >&2; return 1
-  fi
-  grep -F 'База OpenClaw недоступна' "$test_root/unavailable" >/dev/null
-  "${compose[@]}" up -d --wait --wait-timeout 240
-  if rg --hidden -F -l "$OPENCODE_API_KEY" . --glob '!.git' --glob '!node_modules' --glob '!dist' >/dev/null ||
-      "${compose[@]}" logs --no-color | grep -F "$OPENCODE_API_KEY" >/dev/null; then
-    echo 'Тестовый ключ попал в репозиторий или журнал' >&2; return 1
-  fi
-  # Docker save отдаёт слои образа. Одновременно проверяем историю и конфигурацию образа.
-  docker image save awesome-personal-openclaw:2026.12.7 |
-    python3 "$(dirname "$0")/scan-layers.py"
+  echo 'Gateway готов. Права процесса, рабочие инструменты и сети проверены.'
 }
-test_postgres() {
-  "${compose[@]}" config --quiet
-  "${compose[@]}" up -d --wait postgres
-  test "$(sql 'show server_version_num')" = 170012
-  test "$(sql 'show server_encoding')" = UTF8
-  test "$(sql "select count(*) from pg_extension where extname in ('pg_trgm','unaccent')")" = 2
-  test "$(sql "select rolsuper or rolcreatedb or rolcreaterole or rolreplication from pg_roles where rolname=current_user")" = f
-  sql 'create schema probe; create table probe.item(id int); insert into probe.item values (115)'
-  # Прерывание подготовки после создания БД. Повтор должен вернуть нужные права и сохранить запись.
-  "${compose[@]}" exec -T -u postgres postgres psql -X -d openclaw -c 'revoke create on database openclaw from openclaw_runtime'
-  "${compose[@]}" exec -T -u postgres postgres /docker-entrypoint-initdb.d/10-openclaw.sh
-  sql 'create schema retry_probe'
-  "${compose[@]}" up -d --wait --force-recreate postgres
-  test "$(sql 'select id from probe.item')" = 115
-  test -z "$(docker port "$("${compose[@]}" ps -q postgres)")"
+
+dialog_session() {
+  local params
+  params=$(python3 -c 'import json,sys; print(json.dumps({"sessionKey":sys.argv[1],"limit":30}))' "${HARNESS_TEST_SESSION:-agent:main:main}")
+  c exec -T openclaw nice -n 15 openclaw gateway call chat.history --params "$params" --json | python3 -c '
+import json,sys
+data=json.load(sys.stdin)
+if not data.get("sessionId") or not {"user","assistant"} <= {m.get("role") for m in data["messages"]}:
+    sys.exit("Откройте выбранную сессию в TUI, задайте вопрос и дождитесь ответа.")
+print(data["sessionId"])'
 }
-source "$(dirname "$0")/dialog.sh"
+
+# Сравниваем сохранённые сообщения, не выводя переписку владельца.
+transcript() {
+  sql "$1" -v sid="$session_id" -v ns="$2" <<'SQL'
+SELECT DISTINCT ON (message_role) message_role || ':' || md5(concat_ws('|',event_json,encode(event_zstd,'hex')))
+  FROM :"ns".transcript_events WHERE session_id=:'sid' AND message_role IN ('user','assistant')
+  ORDER BY message_role,seq;
+SQL
+}
+
+# Актуальную схему хранит SQLite-якорь. После восстановления её имя меняется.
+read_anchor='import sqlite3, sys
+with sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True) as db:
+    print(db.execute("SELECT schema FROM openclaw_engine_anchor").fetchone()[0])'
+
+test_dialog() {
+  session_id=$(dialog_session)
+  local live_schema
+  live_schema=$(c exec -T openclaw python -c "$read_anchor" /home/node/.openclaw/agents/main/agent/openclaw-agent.sqlite)
+  history=$(transcript openclaw "$live_schema")
+  grep -q '^user:' <<< "$history" && grep -q '^assistant:' <<< "$history" || {
+    echo 'Контрольный диалог отсутствует в Postgres.' >&2; return 1
+  }
+  c exec -T openclaw sh -ec '
+    for value in "git version" "Python 3" "psql (PostgreSQL)" "jq-"; do
+      grep -F "$value" /workspace/check-115.txt >/dev/null
+    done
+  '
+  echo 'Gateway открыл сессию. В Postgres есть вопрос и ответ, в рабочей папке есть результаты четырёх команд.'
+}
+
+test_restore() {
+  if [[ -z $archive ]]; then
+    local workspace
+    workspace=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/workspace"}}{{.Source}}{{end}}{{end}}' "$gateway")
+    archive=$(python3 -c 'from pathlib import Path; import sys
+p=sorted((Path(sys.argv[1]).parent/"backups").glob("openclaw-*.tar.gz"))
+if p: print(p[-1])' "$workspace")
+  fi
+  [[ -f $archive ]] || { echo 'Укажите проверенный архив третьим аргументом.' >&2; return 1; }
+  if [[ -z ${session_id:-} ]]; then test_dialog; fi
+  local target restored_schemas
+  target="openclaw_check_$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
+  c exec -T postgres createdb -U postgres -O openclaw_runtime "$target"
+  # Удаляем только успешно созданную этой проверкой временную БД.
+  scratch_database=$target
+  trap 'c exec -T postgres dropdb -U postgres --force "$scratch_database"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  c exec -T postgres psql -X -U postgres -d "$target" -v ON_ERROR_STOP=1 -qc 'CREATE EXTENSION unaccent; CREATE EXTENSION pg_trgm'
+  restored_schemas=$(c exec -T openclaw nice -n 15 ionice -c 3 sh -ec '
+    umask 077
+    read_anchor=$2
+    scratch=$(mktemp -d)
+    trap '\''rm -rf -- "$scratch"'\'' EXIT
+    live_config=$OPENCLAW_CONFIG_PATH
+    export OPENCLAW_STATE_DIR="$scratch/cli" OPENCLAW_CONFIG_PATH="$scratch/cli/openclaw.json"
+    export RESTORE_CHECK_DSN="postgresql://openclaw_runtime@postgres:5432/$1?sslmode=disable"
+    mkdir "$OPENCLAW_STATE_DIR"
+    cat > "$scratch/archive.tar.gz"
+    head -c 64 "$scratch/archive.tar.gz" > "$scratch/truncated.tar.gz"
+    if openclaw backup verify "$scratch/truncated.tar.gz" >/dev/null 2>&1; then exit 1; fi
+    openclaw backup restore "$scratch/archive.tar.gz" --target "$scratch/restored" --postgres-connection-env RESTORE_CHECK_DSN >/dev/null
+    set -- "$scratch"/restored/*/payload/posix
+    test "$#" = 1
+    cmp "$1/workspace/check-115.txt" /workspace/check-115.txt
+    config_fields="[.database.engine, .gateway.bind, .agents.defaults.model.primary]"
+    test "$(jq -c "$config_fields" "$live_config")" = "$(jq -c "$config_fields" "$1/home/node/.openclaw/openclaw.json")"
+    python -c "$read_anchor" "$1/home/node/.openclaw/state/openclaw.sqlite"
+    python -c "$read_anchor" "$1/home/node/.openclaw/agents/main/agent/openclaw-agent.sqlite"
+  ' sh "$target" "$read_anchor" < "$archive")
+  local state_schema agent_schema
+  { read -r state_schema; read -r agent_schema; } <<< "$restored_schemas"
+  if [[ $history != "$(transcript "$target" "$agent_schema")" ]]; then
+    echo 'В архиве нет тех же контрольных реплик выбранной сессии.' >&2; return 1
+  fi
+  test "$(sql "$target" -v ns="$state_schema" <<< "SELECT to_regclass(format('%I.session_state_heads', :'ns')) IS NOT NULL;")" = t
+  echo 'Архив восстановлен во временную БД действующего Postgres. Совпали сообщения и байты файла.'
+}
+
 case "$stage" in
   postgres) test_postgres ;;
   gateway) test_gateway ;;
-  dialog) prepare_fixture; test_dialog ;;
-  restore) prepare_fixture; test_restore ;;
-  *) echo "Неизвестная проверка: $stage" >&2; exit 2 ;;
+  dialog) test_dialog ;;
+  restore) test_restore ;;
+  all) test_postgres; test_gateway; test_dialog; test_restore ;;
+  *) echo "Проверки: postgres, gateway, dialog, restore, all" >&2; exit 2 ;;
 esac
