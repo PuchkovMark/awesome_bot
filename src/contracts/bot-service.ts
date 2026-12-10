@@ -1,21 +1,66 @@
+import type { ChatId } from './identifiers';
+
 /** Закрытый интерфейс установки. Личность вызывающего определяется доступом к сокету. */
-export type BotServiceRequest = { readonly operation: 'status' };
+export type BotServiceRequest =
+  | { readonly operation: 'status' }
+  | { readonly operation: 'list_chats'; readonly after?: ChatId; readonly limit?: number }
+  | { readonly operation: 'chat_usage'; readonly chatId: ChatId; readonly generation: number };
 export type VkServiceState = 'starting' | 'connected' | 'disconnected';
 export interface ApplicationStatus {
   readonly state: 'starting' | 'running' | 'stopping';
   readonly vk: VkServiceState;
   readonly queue: { readonly queued: number; readonly running: number } | null;
 }
+export const serviceErrors = [
+  'invalid_request',
+  'unavailable',
+  'busy',
+  'forbidden',
+  'chat_not_found',
+] as const;
 export type ServiceReply =
   | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly error: 'invalid_request' | 'unavailable' | 'busy' };
+  | { readonly ok: false; readonly error: (typeof serviceErrors)[number] };
 export type ServiceHandler = (request: BotServiceRequest) => Promise<ServiceReply> | ServiceReply;
 export const serviceSocket = '/run/awesome-bot-service/service.sock';
 export function serviceRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
+function chatId(value: unknown): value is ChatId {
+  return (
+    typeof value === 'string' &&
+    /^vk:[1-9][0-9]{0,15}$/u.test(value) &&
+    Number.isSafeInteger(Number(value.slice(3)))
+  );
+}
+function integer(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+}
 export function parseServiceRequest(value: unknown): BotServiceRequest | undefined {
   if (!serviceRecord(value)) return;
-  if (value.operation === 'status' && Object.keys(value).length === 1)
-    return { operation: 'status' };
+  const only = (...keys: string[]) =>
+    Object.keys(value).every((key) => key === 'operation' || keys.includes(key));
+  switch (value.operation) {
+    case 'status':
+      if (only()) return { operation: 'status' };
+      break;
+    case 'list_chats': {
+      const { after, limit } = value;
+      if (
+        only('after', 'limit') &&
+        (after === undefined || chatId(after)) &&
+        (limit === undefined || (integer(limit) && limit <= 50))
+      )
+        return {
+          operation: 'list_chats',
+          ...(after !== undefined && { after }),
+          ...(limit !== undefined && { limit }),
+        };
+      break;
+    }
+    case 'chat_usage':
+      if (only('chatId', 'generation') && chatId(value.chatId) && integer(value.generation))
+        return { operation: 'chat_usage', chatId: value.chatId, generation: value.generation };
+      break;
+  }
 }

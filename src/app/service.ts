@@ -107,6 +107,7 @@ import { documentSources } from '../storage/document-sources';
 import { isSourceFollowup } from '../tools/web-search';
 import { createAttemptSummary } from '../core/agent-loop/summary';
 
+import { createServiceReads } from './bot-service';
 import type { ApplicationStatus, ServiceHandler, VkServiceState } from '../contracts/bot-service';
 
 interface ApplicationDependencies {
@@ -170,7 +171,12 @@ export async function runApplication(
 
   let ready = false;
   let vkStatus: VkServiceState = 'starting';
-  const releaseService = dependencies.bindService?.(() => {
+  let serviceReads: ReturnType<typeof createServiceReads> | undefined;
+  const releaseService = dependencies.bindService?.((request) => {
+    if (request.operation !== 'status')
+      return !signal.aborted && serviceReads
+        ? serviceReads(request)
+        : { ok: false, error: 'unavailable' };
     const stats = queue?.stats();
     const value: ApplicationStatus = {
       state: signal.aborted ? 'stopping' : ready ? 'running' : 'starting',
@@ -963,11 +969,17 @@ export async function runApplication(
         wakeMaintenance: queue.wakeHistoryMaintenance ?? (() => {}),
         track: trackPublication,
       });
+      const budget = createTokenBudgetAdministration({
+        storage,
+        authorization,
+        isGroupChat: group,
+      });
+      serviceReads = createServiceReads({ storage, authorization, budget, ownerId, group });
       const usage = createUsageCommand({
         channel,
         ownerId,
         signal,
-        budget: createTokenBudgetAdministration({ storage, authorization, isGroupChat: group }),
+        budget,
       });
       const personal = createPersonalCommands({
         privacy,

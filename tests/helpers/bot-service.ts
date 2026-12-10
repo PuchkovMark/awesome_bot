@@ -1,3 +1,4 @@
+import type { ServiceHandler, BotServiceRequest } from '../../src/contracts/bot-service';
 import { fork } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -64,6 +65,19 @@ export async function supervisorFixture(timeoutMs = 400) {
     booted,
     mode,
     supervisor,
+    async attach(handle: ServiceHandler) {
+      await mode('proxy');
+      children[0]!.on(
+        'message',
+        async (message: { fromSupervisor?: { id: string; request: BotServiceRequest } }) => {
+          const incoming = message.fromSupervisor;
+          if (incoming)
+            children[0]!.send({
+              fromApplication: { id: incoming.id, reply: await handle(incoming.request) },
+            });
+        },
+      );
+    },
     call: (body: unknown) => socketCall(path, body),
     async close() {
       for (const child of children)

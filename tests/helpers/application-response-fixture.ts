@@ -48,6 +48,7 @@ export function until(check: () => void | Promise<void>) {
 
 export async function fixture(
   options: {
+    bindService?: (handle: import('../../src/contracts/bot-service').ServiceHandler) => () => void;
     startAt?: number;
     files?: ReturnType<typeof storageFixture>;
     resume?: boolean;
@@ -438,6 +439,7 @@ export async function fixture(
   });
   const launch = () =>
     runApplication(config, options.logger ?? logger, stop.signal, {
+      ...(options.bindService && { bindService: options.bindService }),
       vk: {
         api: {
           ...api,

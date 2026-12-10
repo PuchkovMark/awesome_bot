@@ -343,6 +343,34 @@ export function createLifecycleBackend(connection: Connection) {
         WHERE ${where}`,
       ).run(reason, prefix.length, prefix);
     },
+    ownerConnections(
+      platform: string,
+      include: (chatId: ChatId) => boolean,
+      after: string,
+      limit: number,
+    ) {
+      return connection.run((db) => {
+        const rows: {
+          chatId: ChatId;
+          generation: number;
+          title: string | null;
+          state: 'active' | 'uncertain';
+          enabled: boolean;
+        }[] = [];
+        const prefix = platform + ':';
+        const query =
+          db.prepare(`SELECT c.chat_id AS chatId,c.generation,substr(s.title,1,256) AS title,c.state,coalesce(s.enabled,1) AS enabled
+          FROM chat_connections c LEFT JOIN chats s USING(chat_id) WHERE c.chat_id>? AND substr(c.chat_id,1,?)=? ORDER BY c.chat_id`);
+        for (const row of query.iterate(after, prefix.length, prefix) as Iterable<
+          Omit<(typeof rows)[number], 'enabled'> & { enabled: number }
+        >) {
+          if (!include(row.chatId)) continue;
+          rows.push({ ...row, enabled: row.enabled === 1 });
+          if (rows.length === limit) break;
+        }
+        return rows;
+      });
+    },
     activeChatIds(platform: string): readonly ChatId[] {
       return connection.run((db) => {
         const prefix = `${platform}:`;

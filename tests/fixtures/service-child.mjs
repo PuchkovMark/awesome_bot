@@ -1,8 +1,16 @@
 let mode = 'starting';
 process.on('message', (message) => {
+  if (message.fromApplication) {
+    process.send(message.fromApplication);
+    return;
+  }
   if (message.mode) {
     mode = message.mode;
     process.send({ configured: true });
+    return;
+  }
+  if (mode === 'proxy') {
+    process.send({ fromSupervisor: message });
     return;
   }
   if (message.request.operation === 'status') {

@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import {
   parseServiceRequest,
   serviceRecord,
+  serviceErrors,
   serviceSocket,
   type BotServiceRequest,
   type ServiceReply,
@@ -150,7 +151,10 @@ export async function startBotSupervisor(options: {
         return;
       const reply = message.reply;
       if (reply.ok === true) pending.get(message.id)?.({ ok: true, value: reply.value });
-      else if (reply.ok === false) pending.get(message.id)?.(unavailable);
+      else if (reply.ok === false) {
+        const error = serviceErrors.find((value) => value === reply.error) ?? 'unavailable';
+        pending.get(message.id)?.({ ok: false, error });
+      }
     });
     current.once('error', () => {
       if (!current.pid) end(1);
