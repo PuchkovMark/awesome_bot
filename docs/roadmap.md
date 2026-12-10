@@ -2,7 +2,7 @@
 
 Следующее направление проекта описано в [черновике дорожной карты личного харнеса и бота бесед](roadmap-personal-harness.md). Ниже приведены вехи VK-проекта, их статусы и материалы приёмки.
 
-Личный терминал OpenClaw с Postgres в Docker введён в работу. [Задача 115](tasks/completed/115-openclaw-postgres-docker.md) · [План фичи](plans/completed/115-openclaw-postgres-docker.md) · [План реализации и приёмка](impl-plans/completed/115-openclaw-postgres-docker.md)
+Задача 115 выполнена 10 декабря 2026 года. Личный терминал OpenClaw с Postgres работает в Docker. [Задача 115](tasks/completed/115-openclaw-postgres-docker.md) · [План фичи](plans/completed/115-openclaw-postgres-docker.md) · [План реализации и приёмка](impl-plans/completed/115-openclaw-postgres-docker.md)
 
 Задача 116 выполнена. VK-бот запускается в том же Compose с SQLite на хосте. В Test Bot проверены переход с systemd в Docker и обратно, ответы в личке и беседе при остановленном OpenClaw и доставка документа PDF. [Задача 116](tasks/completed/116-bot-docker.md) · [План фичи](plans/completed/116-bot-docker.md) · [План реализации и приёмка](impl-plans/completed/116-bot-docker.md)
 
