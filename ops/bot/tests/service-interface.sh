@@ -4,9 +4,14 @@ umask 077
 cd "$(dirname "$0")/../../.."
 harness_env=${HARNESS_ENV_FILE:-$HOME/.config/awesome-personal/installation.env}
 if [[ ${1:-} == gateway ]]; then
+  target='Test Bot'
+  if [[ -n ${BOT_CHECK_CHAT_ID:-} ]]; then
+    [[ $BOT_CHECK_CHAT_ID =~ ^vk:[1-9][0-9]{0,15}$ ]] || { echo 'Неверный ID контрольной беседы.' >&2; exit 2; }
+    target=$BOT_CHECK_CHAT_ID
+  fi
   docker compose --env-file "$harness_env" -f compose.yaml exec -T openclaw openclaw agent \
     --agent main --session-id "vk-service-check-$(date +%s)" --timeout 180 --json \
-    --message 'Прочитай через инструменты vkbot статус VK-бота, список групп и служебные уведомления. Для группы Test Bot покажи расход за сутки. Используй только инструменты чтения vkbot. Верни ID запуска и данные для сверки.'
+    --message "Прочитай через инструменты vkbot статус VK-бота, список групп и служебные уведомления. Для группы $target покажи расход за сутки. Используй только инструменты чтения vkbot. Верни ID запуска и данные для сверки."
   exit
 fi
 [[ ${1:-} == isolated ]] || { echo 'Usage: service-interface.sh isolated|gateway' >&2; exit 2; }
