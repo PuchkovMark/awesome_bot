@@ -1,3 +1,5 @@
+import { startServiceQueue } from '../src/app/bot-restart';
+import { QueueError } from '../src/core/chat-queue/errors';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { request } from 'node:http';
@@ -9,6 +11,26 @@ import { pollMessage, vkPollPages } from './helpers/vk-poll-pages';
 import type { ServiceHandler } from '../src/contracts/bot-service';
 import type { LlmResult } from '../src/llm/types';
 
+test('супервизируемое приложение ожидает действующую аренду перед запуском Long Poll', async () => {
+  let attempts = 0;
+  const queue = {
+    async start() {
+      if (++attempts === 1) throw new QueueError('owned');
+    },
+  };
+  await startServiceQueue(queue, new AbortController().signal);
+  expect(attempts).toBe(2);
+  await expect(
+    startServiceQueue(
+      {
+        async start() {
+          throw new QueueError('stopped');
+        },
+      },
+      new AbortController().signal,
+    ),
+  ).rejects.toMatchObject({ code: 'stopped' });
+});
 test.each([false, true])(
   'мягкая подготовка при активном ответе, истечение срока %s',
   async (timeout) => {

@@ -1,5 +1,22 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { QueueError } from '../core/chat-queue/errors';
+import { queueConfig } from '../core/chat-queue/validation';
+import type { ChatQueue } from '../core/chat-queue/types';
 import type { ServiceReply } from '../contracts/bot-service';
+
+/** После SIGKILL прежняя аренда живёт до срока, даже когда её держатель уже завершился. */
+export async function startServiceQueue(queue: Pick<ChatQueue, 'start'>, signal: AbortSignal) {
+  const deadline = AbortSignal.timeout(queueConfig().leaseMs + 2000);
+  while (!signal.aborted) {
+    try {
+      await queue.start();
+      return;
+    } catch (error) {
+      if (!(error instanceof QueueError) || error.code !== 'owned' || deadline.aborted) throw error;
+      await delay(300, undefined, { signal }).catch(() => {});
+    }
+  }
+}
 
 /** Позиция страницы сохраняется до выхода из enterPage. Уже полученные задания могут закончить публикацию. */
 export function botRestartDrain(signal: AbortSignal, idle: () => boolean, timeoutMs: number) {

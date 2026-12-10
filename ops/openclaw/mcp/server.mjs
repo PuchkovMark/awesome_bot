@@ -10,12 +10,20 @@ const socketPath = process.argv[2] ?? '/run/awesome-bot-service/service.sock';
 const unavailable = { ok: false, error: 'unavailable' };
 const noStatus = {
   state: 'unavailable',
+  serviceSocket: 'unavailable',
   instance: null,
   version: null,
   vk: 'unknown',
   queue: null,
 };
-const server = new Server({ name: 'vkbot', version: '1.0.0' }, { capabilities: { tools: {} } });
+const server = new Server(
+  { name: 'vkbot', version: '1.0.0' },
+  {
+    capabilities: { tools: {} },
+    instructions:
+      'Ответ на вопрос о состоянии бери из status. Ленту owner_notices открывай только по прямой просьбе владельца показать уведомления. Для перезапуска требуется отдельная явная просьба владельца.',
+  },
+);
 
 function call(body, signal) {
   return new Promise((resolve) => {

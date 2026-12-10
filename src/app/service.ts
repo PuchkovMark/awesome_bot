@@ -107,7 +107,7 @@ import { documentSources } from '../storage/document-sources';
 import { isSourceFollowup } from '../tools/web-search';
 import { createAttemptSummary } from '../core/agent-loop/summary';
 
-import { botRestartDrain } from './bot-restart';
+import { botRestartDrain, startServiceQueue } from './bot-restart';
 import { createServiceReads } from './bot-service';
 import type { ApplicationStatus, ServiceHandler, VkServiceState } from '../contracts/bot-service';
 
@@ -926,7 +926,8 @@ export async function runApplication(
         onSettled: publication.onSettled,
       });
       queue.signal.addEventListener('abort', () => stop('queue_failed'), { once: true });
-      await queue.start();
+      if (dependencies.bindService) await startServiceQueue(queue, signal);
+      else await queue.start();
       if (signal.aborted) return;
       const groupReplyGate = createGroupReplyGate({
         storage,

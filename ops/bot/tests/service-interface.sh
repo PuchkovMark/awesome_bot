@@ -25,7 +25,7 @@ services:
     networks: !reset []
     network_mode: none
     volumes:
-      - "$root/tests/fixtures/service-child.mjs:/opt/awesome-bot-app/dist/app/cli.js:ro"
+      - "$root/ops/bot/tests/service-child.mjs:/opt/awesome-bot-app/dist/app/cli.js:ro"
 YAML
 compose=(docker compose --env-file "$harness_env" -p "$project" -f compose.yaml -f compose.bot.yaml -f compose.bot.service.yaml -f "$work/offline.yaml")
 cleanup(){ "${compose[@]}" down --timeout 5 >/dev/null 2>&1 || true; rm -rf -- "$work"; }
@@ -34,7 +34,8 @@ trap cleanup EXIT
 "${compose[@]}" up --no-build --no-deps -d bot >/dev/null
 id=$("${compose[@]}" ps -q bot)
 wait_ready(){
-  for i in {1..160}; do
+  local end_at=$((SECONDS+50))
+  while (( SECONDS < end_at )); do
     if result=$(curl --noproxy '*' --max-time 2 -fsS --unix-socket "$BOT_SERVICE_DIR/service.sock" --json '{"operation":"status"}' http://localhost/v1/call 2>/dev/null) && jq -e '.value.vk=="connected"' <<<"$result" >/dev/null; then return; fi
     sleep 0.25
   done
@@ -42,6 +43,12 @@ wait_ready(){
 }
 wait_ready
 first=$(jq -r '.value.instance' <<<"$result")
+for i in {1..50}; do
+  notices=$(curl --noproxy '*' -fsS --unix-socket "$BOT_SERVICE_DIR/service.sock" --json '{"operation":"owner_notices"}' http://localhost/v1/call)
+  if jq -e '.value.notices|any(.kind=="chat_suspended" and .delivery=="delivered")' <<<"$notices" >/dev/null; then break; fi
+  sleep .2
+done
+jq -e '.value.notices|any(.kind=="chat_suspended" and .delivery=="delivered")' <<<"$notices" >/dev/null
 test "$(stat -c %a "$BOT_SERVICE_DIR/service.sock")" = 660
 # Отдельный UID имеет только групповой доступ к сокету. Запускается обычный клиент curl.
 client=(docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges --user 31001:31001 --group-add "$BOT_SERVICE_GID" --entrypoint curl)
