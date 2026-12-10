@@ -78,8 +78,10 @@ test_postgres() {
   test "$(sql 'select id from probe.item')" = 115
   test -z "$(docker port "$("${compose[@]}" ps -q postgres)")"
 }
+source "$(dirname "$0")/dialog.sh"
 case "$stage" in
   postgres) test_postgres ;;
   gateway) test_gateway ;;
+  dialog) prepare_fixture; test_dialog ;;
   *) echo "Неизвестная проверка: $stage" >&2; exit 2 ;;
 esac
