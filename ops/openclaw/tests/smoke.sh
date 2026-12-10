@@ -2,6 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 stage=${1:?Укажите проверку}
+if [[ $stage == all ]]; then
+  for part in postgres gateway dialog restore; do bash "$0" "$part"; done
+  exit
+fi
 project="harness115-$(date +%s)-$$"
 test_root=$(mktemp -d)
 export HARNESS_DATA_DIR="$test_root/data"
@@ -15,6 +19,10 @@ compose=(docker compose --env-file /dev/null --project-name "$project" -f compos
 mkdir -p "$HARNESS_DATA_DIR/workspace"
 cleanup() {
   "${compose[@]}" down --volumes --remove-orphans >/dev/null
+  if [[ -n ${source_data:-} ]]; then
+    HARNESS_DATA_DIR="$source_data" docker compose --env-file /dev/null -p "$project" \
+      -f compose.yaml -f ops/openclaw/tests/compose.test.yaml down --volumes --remove-orphans >/dev/null
+  fi
   docker run --rm --network none -v "$test_root:/smoke" --entrypoint sh "$pg_image" -c 'rm -rf /smoke/data'
   rm -rf "$test_root"
 }
@@ -30,14 +38,17 @@ test_gateway() {
   local gateway
   gateway=$("${compose[@]}" ps -q openclaw)
   docker exec "$gateway" sh -ec '
-    test "$(id -u)" -ne 0
+    test "$(id -un)" = node
     test ! -e /var/run/docker.sock
     test -z "${VK_TOKEN:-}"
+    test "$OPENCLAW_SKIP_CHANNELS" = 1
     for program in git python psql jq; do "$program" --version; done
     openclaw --version | grep -F 2026.12.7
     openclaw tui --help >/dev/null
     jq -e '\''(.gateway.bind == "loopback") and (.gateway.controlUi.enabled == false)
-      and (.browser.enabled == false) and (.tools.elevated.enabled == false)
+      and (.browser.enabled == false) and (.tools.elevated.enabled == false) and (.channels == null)
+      and (.tools.allow == ["read","write","edit","exec","process"]) and .tools.fs.workspaceOnly
+      and (.tools.exec.host == "gateway") and (.tools.exec.mode == "full")
       and (.plugins.allow == ["opencode-go"]) and (.skills.allowBundled == [])'\'' "$OPENCLAW_CONFIG_PATH"
     openclaw health --json >/dev/null
   '
@@ -46,8 +57,12 @@ test_gateway() {
 import json,sys
 c=json.load(sys.stdin)[0]
 allowed={"/home/node/.openclaw","/workspace","/run/secrets/model_key","/run/secrets/gateway_token","/run/secrets/pg_runtime_password"}
-assert all(m["Destination"] in allowed for m in c["Mounts"])
-assert not c["HostConfig"]["Privileged"]'
+mounts = {m["Destination"] for m in c["Mounts"]}
+assert {"/home/node/.openclaw","/workspace"} <= mounts <= allowed
+assert not c["HostConfig"]["Privileged"] and "ALL" in c["HostConfig"]["CapDrop"]
+assert any(option.startswith("no-new-privileges") for option in c["HostConfig"]["SecurityOpt"])'
+  test "$(docker network inspect -f '{{.Internal}}' "${project}_database")" = true
+  test "$(docker network inspect -f '{{.Internal}}' "${project}_model")" = false
   "${compose[@]}" stop openclaw postgres
   if "${compose[@]}" run --rm -T --no-deps openclaw openclaw gateway >"$test_root/unavailable" 2>&1; then
     echo 'Gateway запустился с отключённой БД' >&2; return 1
@@ -83,5 +98,6 @@ case "$stage" in
   postgres) test_postgres ;;
   gateway) test_gateway ;;
   dialog) prepare_fixture; test_dialog ;;
+  restore) prepare_fixture; test_restore ;;
   *) echo "Неизвестная проверка: $stage" >&2; exit 2 ;;
 esac

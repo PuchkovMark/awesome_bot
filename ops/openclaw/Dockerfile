@@ -10,4 +10,4 @@ COPY --chmod=444 openclaw.json /etc/awesome-personal/openclaw.json
 COPY --chmod=755 start.sh /usr/local/bin/openclaw
 USER node
 ENTRYPOINT ["tini", "-s", "--"]
-CMD ["openclaw", "gateway", "--bind", "loopback"]
+CMD ["openclaw", "gateway", "--bind", "loopback", "--port", "18789"]

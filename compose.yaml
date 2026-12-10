@@ -3,6 +3,7 @@ services:
     build: ./ops/openclaw
     image: awesome-personal-openclaw:2026.12.7
     restart: unless-stopped
+    stop_grace_period: 1m
     depends_on:
       postgres:
         condition: service_healthy
@@ -28,11 +29,11 @@ services:
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
     healthcheck:
-      test: ["CMD", "node", "/app/dist/docker-healthcheck.js"]
+      test: ["CMD", "curl", "--noproxy", "*", "--fail", "--silent", "--max-time", "8", "--output", "/dev/null", "http://127.0.0.1:18789/readyz"]
       interval: 10s
-      timeout: 5s
+      timeout: 10s
       retries: 12
-      start_period: 90s
+      start_period: 5m
 
   postgres:
     image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
@@ -52,8 +53,9 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "PGPASSWORD=\"$$(cat /run/secrets/pg_runtime_password)\" psql -X -h 127.0.0.1 -U openclaw_runtime -d openclaw -Atqc \"select 'ready' where (select count(*) from pg_extension where extname in ('unaccent','pg_trgm')) = 2\" | grep -qx ready"]
       interval: 5s
-      timeout: 4s
+      timeout: 10s
       retries: 12
+      start_period: 2m
 
 networks:
   model: {}
