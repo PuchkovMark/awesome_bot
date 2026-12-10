@@ -104,6 +104,7 @@ function reconcileSnapshot(staged: Database, newer: Database, now: number) {
           operation.userId,
           operation.code,
           operation.confirmed_at,
+          operation.request_event.startsWith('tui/') ? 'tui' : 'vk',
         );
         requireInput(
           staged

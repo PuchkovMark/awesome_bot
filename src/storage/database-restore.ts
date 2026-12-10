@@ -111,6 +111,14 @@ export function reconcileConnections(staged: Database, newer: Database): Restore
   staged
     .prepare("UPDATE paused_reset_requests SET state='closed' WHERE state IN ('pending','ready')")
     .run();
+  // Новая рабочая БД удостоверяет выполненные действия, архив не может возобновить открытую карточку.
+  if (newer.prepare("SELECT 1 FROM sqlite_schema WHERE name='owner_command_requests'").get()) {
+    staged.exec('DELETE FROM owner_command_requests');
+    copyRows(staged, newer, 'owner_command_requests');
+  }
+  staged.exec(
+    "UPDATE owner_command_requests SET state='stale',card=NULL,reference=NULL,ticket=NULL,result=NULL WHERE state IN ('working','pending','shown')",
+  );
   // Архивный снимок не удостоверяет текущую доступность отдельного сообщения.
   staged.exec('DELETE FROM recap_recovery_sources; DELETE FROM recap_recovery_days;');
   // После отката БД позиция снимка не подтверждает непрерывность потока.

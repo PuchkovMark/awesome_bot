@@ -1,10 +1,15 @@
 import { expect, test } from 'vitest';
-import { fixture, chat, ownerId, until } from './helpers/application-response-fixture';
+import { createHash } from 'node:crypto';
+import { personalDataStore } from '../src/storage/personal-data-store';
+import { parseServiceRequest } from '../src/contracts/bot-service';
+import { disclosureStore } from '../src/storage/chat-disclosure-store';
+import { fixture, chat, peer, ownerId, until } from './helpers/application-response-fixture';
 import type { ServiceHandler } from '../src/contracts/bot-service';
 
-async function setup() {
+async function setup(options: Parameters<typeof fixture>[0] = {}) {
   let call: ServiceHandler = () => ({ ok: false, error: 'unavailable' });
   const app = await fixture({
+    ...options,
     bindService(fn) {
       call = fn;
       return () => {};
@@ -121,6 +126,233 @@ test('восстановление сохраняет источник и при
     expect(
       await call({ operation: 'retry_recovery', operationId: id, requestId: 'again' }),
     ).toMatchObject({ value: { delivery: 'delivered' } });
+  } finally {
+    await app.close();
+  }
+});
+
+test('Выгрузка VK и локальный файл содержат одни данные, подтверждение требует свежего снимка', async () => {
+  let vkFile: Buffer | undefined;
+  const { app, call } = await setup({
+    upload: async (_, bytes) => {
+      vkFile = Buffer.from(bytes);
+      return 'doc1_2';
+    },
+  });
+  try {
+    const neighbor = await app.connectGroup(peer + 1);
+    await app.journaled(app.submit('Личное число 118', 73));
+    await app.journaled(app.submit('Чужая запись', 41));
+    app.submit('Только в соседней', 73, undefined, peer + 1);
+    await until(async () =>
+      expect(
+        (await app.storage.messages.list(neighbor, { limit: 10 })).some(
+          (m) => m.text === 'Только в соседней',
+        ),
+      ).toBe(true),
+    );
+    app.submit('/мои-данные ' + chat, 73, undefined, 73);
+    await until(() => expect(app.filesSent.length).toBe(1));
+    const req = {
+      operation: 'personal_export',
+      chatId: chat,
+      generation: app.scope.generation,
+      requestId: 'export',
+    } as const;
+    expect(await call(req)).toMatchObject({ value: { state: 'pending' } });
+    const claim = await nextCard(call);
+    const manifest = (
+      (await call({ ...claim, operation: 'operator_shown' })) as {
+        value: { hash: string; size: number };
+      }
+    ).value;
+    expect(
+      parseServiceRequest({
+        ...claim,
+        operation: 'operator_chunk',
+        hash: manifest.hash,
+        offset: 0,
+      }),
+    ).toBeUndefined();
+    const chunk = await call({
+      ...claim,
+      operation: 'operator_chunk',
+      hash: manifest.hash,
+      offset: 0,
+    });
+    const bytes = Buffer.from((chunk as { value: { data: string } }).value.data, 'base64');
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(manifest.hash);
+    expect(bytes.equals(vkFile!)).toBe(true);
+    expect(bytes.toString()).toContain('Личное число 118');
+    expect(bytes.toString()).not.toMatch(/Чужая запись|Только в соседней/u);
+    expect(await call({ ...claim, operation: 'operator_ack', hash: manifest.hash })).toMatchObject({
+      value: { state: 'delivered' },
+    });
+    expect(await call(req)).toMatchObject({ value: { state: 'delivered' } });
+    expect(await call({ ...req, requestId: 'closed' })).toMatchObject({
+      value: { state: 'pending' },
+    });
+    const other = await nextCard(call);
+    const old = (
+      (await call({ ...other, operation: 'operator_shown' })) as { value: { hash: string } }
+    ).value.hash;
+    const privacy = personalDataStore(app.storage);
+    expect(
+      app.db
+        .prepare("SELECT delivered FROM personal_exports WHERE event LIKE 'tui/%' ORDER BY rowid")
+        .pluck()
+        .all(),
+    ).toEqual([1, 0]);
+    const deletion = privacy.requestDeletion(app.scope, ownerId, 'vk-request', Date.now());
+    expect(privacy.confirmDeletion(app.scope, ownerId, deletion.code, Date.now())).toBe(true);
+    expect(
+      await call({ ...other, operation: 'operator_chunk', offset: 0, hash: old }),
+    ).toMatchObject({ error: 'stale_request' });
+    expect(await call({ ...other, operation: 'operator_ack', hash: old })).toMatchObject({
+      error: 'stale_request',
+    });
+  } finally {
+    await app.close();
+  }
+});
+
+test('граница очистки сохраняет новые сообщения, соседний чат и срок от запроса', async () => {
+  const { app, call } = await setup();
+  try {
+    const neighbor = await app.connectGroup(peer + 1);
+    await app.journaled(app.submit('До запроса'));
+    app.submit('Соседняя запись', 41, undefined, peer + 1);
+    await until(async () =>
+      expect(
+        (await app.storage.messages.list(neighbor, { limit: 20 })).some(
+          (m) => m.text === 'Соседняя запись',
+        ),
+      ).toBe(true),
+    );
+    const req = {
+      operation: 'prepare_history_clear',
+      chatId: chat,
+      generation: app.scope.generation,
+      requestId: 'clear',
+    } as const;
+    await call(req);
+    const claim = await nextCard(call);
+    await call({ ...claim, operation: 'operator_shown' });
+    await app.journaled(app.submit('После запроса'));
+    const choice = { ...claim, operation: 'operator_decide', decision: 'once' } as const;
+    const reply = await call(choice);
+    expect(reply).toMatchObject({ value: { state: 'confirmed' } });
+    expect(await call(choice)).toEqual(reply);
+    const visible = (await app.storage.messages.list(app.scope, { limit: 20 })).map((m) => m.text);
+    expect(visible).toContain('После запроса');
+    expect(visible).not.toContain('До запроса');
+    expect((await app.storage.messages.list(neighbor, { limit: 20 })).map((m) => m.text)).toContain(
+      'Соседняя запись',
+    );
+    await call({ ...req, requestId: 'late' });
+    const late = await nextCard(call);
+    expect(
+      app.db
+        .prepare("SELECT expires_at FROM owner_command_requests WHERE request_key='late'")
+        .pluck()
+        .get(),
+    ).toBe(app.start + 300000);
+    app.db
+      .prepare("UPDATE owner_command_requests SET expires_at=? WHERE request_key='late'")
+      .run(app.start);
+    expect(await call({ ...late, operation: 'operator_shown' })).toMatchObject({
+      error: 'stale_request',
+    });
+  } finally {
+    await app.close();
+  }
+});
+
+test('удаление, отключение профиля и разбор упоминания ограничены участником и поколением', async () => {
+  const { app, call } = await setup({ profileNotice: 'Тестовое уведомление' });
+  try {
+    const neighbor = await app.connectGroup(peer + 1);
+    await app.journaled(app.submit('Запись владельца', 73));
+    const messageId = app.submit('Разбор записи', 41);
+    await app.journaled(messageId);
+    app.submit('Соседняя запись владельца', 73, undefined, peer + 1);
+    const privacy = personalDataStore(app.storage);
+    await until(() => expect(privacy.hasData(neighbor, ownerId)).toBe(true));
+    const target = { chatId: chat, generation: app.scope.generation };
+    expect(
+      await call({ operation: 'disable_profile', ...target, requestId: 'disable' }),
+    ).toMatchObject({ value: { text: expect.stringContaining('отключено') } });
+    expect(privacy.profileAllowed(neighbor, ownerId, Date.now() + 1)).toBe(true);
+    expect(privacy.profileAllowed(app.scope, ownerId, Date.now() + 1)).toBe(false);
+    const req = { operation: 'prepare_personal_deletion', ...target, requestId: 'delete' } as const;
+    await call({ ...req, requestId: 'cancel' });
+    const cancel = await nextCard(call);
+    await call({ ...cancel, operation: 'operator_shown' });
+    expect(
+      await call({ ...cancel, operation: 'operator_decide', decision: 'cancel' }),
+    ).toMatchObject({ value: { state: 'cancelled' } });
+    expect(await call(req)).toMatchObject({ value: { state: 'pending' } });
+    const code = app.db
+      .prepare('SELECT code FROM personal_deletions ORDER BY rowid DESC LIMIT 1')
+      .pluck()
+      .get() as string;
+    expect(privacy.deletionScope(ownerId, code)).toBeUndefined();
+    expect(privacy.confirmDeletion(app.scope, ownerId, code, Date.now())).toBe(false);
+    const deleting = await nextCard(call);
+    await call({ ...deleting, operation: 'operator_shown' });
+    expect(
+      await call({ ...deleting, operation: 'operator_decide', decision: 'once' }),
+    ).toMatchObject({ value: { state: 'confirmed' } });
+    expect(await call({ operation: 'deletion_status', ...target })).toMatchObject({
+      value: { text: privacy.status(app.scope, ownerId, Date.now()) },
+    });
+    const report = {
+      operation: 'report_mention',
+      ...target,
+      messageId,
+      requestId: 'mention',
+    } as const;
+    expect(await call(report)).toMatchObject({ ok: true });
+    expect(await call({ operation: 'disputed_records', ...target })).toMatchObject({
+      value: { messages: [String(messageId)] },
+    });
+    expect(
+      await call({
+        operation: 'resolve_dispute',
+        ...target,
+        messageId,
+        decision: 'keep',
+        requestId: 'resolve',
+      }),
+    ).toMatchObject({ value: { text: 'Решение сохранено.' } });
+    await call(report);
+    expect(privacy.disputed(app.scope)).toEqual([]);
+    expect(privacy.disputed(neighbor)).toEqual([]);
+    expect((await app.storage.messages.list(neighbor, { limit: 20 })).map((m) => m.text)).toContain(
+      'Соседняя запись владельца',
+    );
+  } finally {
+    await app.close();
+  }
+});
+
+test('текст уведомления имеет единый предел в байтах и повтор не создаёт версию', async () => {
+  const { app, call } = await setup({ profileNotice: 'Изначальное уведомление' });
+  try {
+    const text = 'ы'.repeat(1024);
+    const req = { operation: 'update_notice', text, requestId: 'notice' } as const;
+    expect(parseServiceRequest({ ...req, text: text + 'ы' })).toBeUndefined();
+    expect(parseServiceRequest(req)).toEqual(req);
+    const initial = disclosureStore(app.storage).latest()!.version;
+    const results = await Promise.all([call(req), call(req)]);
+    expect(results[0]).toMatchObject({ value: { version: initial + 1 } });
+    expect(results[1]).toEqual(results[0]);
+    expect(await call(req)).toEqual(results[0]);
+    expect(disclosureStore(app.storage).latest()).toMatchObject({
+      version: initial + 1,
+      profileNotice: text,
+      requiredVersion: initial + 1,
+    });
   } finally {
     await app.close();
   }

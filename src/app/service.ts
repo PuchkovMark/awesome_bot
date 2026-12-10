@@ -1079,6 +1079,7 @@ export async function runApplication(
         track: trackPublication,
       });
       const ownerOptions = {
+        wakeHistory: queue.wakeHistoryMaintenance ?? (() => {}),
         admin: botAdministrators,
         recovery: administration,
         storage,

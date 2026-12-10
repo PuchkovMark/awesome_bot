@@ -1,6 +1,8 @@
 export type OperatorRequest =
   | { operation: 'operator_next' }
   | { operation: 'operator_shown' | 'operator_ack'; requestId: string; ticket: string }
+  | { operation: 'operator_chunk'; requestId: string; ticket: string; hash: string; offset: number }
+  | { operation: 'operator_ack'; requestId: string; ticket: string; hash: string }
   | {
       operation: 'operator_decide';
       requestId: string;
@@ -27,6 +29,18 @@ export function parseOperatorRequest(value: unknown): OperatorRequest | undefine
   const fields = { requestId: v.requestId, ticket: v.ticket };
   if ((v.operation === 'operator_shown' || v.operation === 'operator_ack') && keys.length === 3)
     return { operation: v.operation, ...fields };
+  if (typeof v.hash === 'string' && /^[a-f0-9]{64}$/u.test(v.hash)) {
+    if (v.operation === 'operator_ack' && keys.length === 4)
+      return { ...fields, operation: v.operation, hash: v.hash };
+    if (
+      v.operation === 'operator_chunk' &&
+      keys.length === 5 &&
+      typeof v.offset === 'number' &&
+      Number.isSafeInteger(v.offset) &&
+      v.offset >= 0
+    )
+      return { ...fields, operation: v.operation, hash: v.hash, offset: v.offset };
+  }
   if (
     v.operation === 'operator_decide' &&
     (v.decision === 'once' || v.decision === 'cancel') &&

@@ -159,15 +159,17 @@ export function createPersonalDataStore(connection: Connection, lifecycle: Lifec
       user: UserId,
       messageId: string,
       sourceMessageId: number,
+      source: 'vk' | 'tui' = 'vk',
     ) {
       requireInput(Number.isSafeInteger(sourceMessageId) && sourceMessageId > 0);
       return lifecycle.transaction(scope, (db) => {
         // Жалобы принимаются в личке самого заявителя. Номер события уникален внутри этой лички.
-        const args = { ...parameters(scope, user), messageId, sourceMessageId };
+        const origin = source === 'vk' ? user : 'tui:' + user;
+        const args = { ...parameters(scope, user), messageId, sourceMessageId, origin };
         if (
           db
             .prepare(
-              'SELECT 1 FROM personal_dispute_reports WHERE source_chat_id=@user AND source_message_id=@sourceMessageId',
+              'SELECT 1 FROM personal_dispute_reports WHERE source_chat_id=@origin AND source_message_id=@sourceMessageId',
             )
             .get(args)
         )
@@ -186,7 +188,7 @@ export function createPersonalDataStore(connection: Connection, lifecycle: Lifec
         if (!target) return false;
         db.prepare(
           'INSERT INTO personal_dispute_reports(source_chat_id,source_message_id,code,platform_message_id) VALUES(?,?,?,?)',
-        ).run(user, sourceMessageId, target.code, messageId);
+        ).run(origin, sourceMessageId, target.code, messageId);
         db.prepare(
           `INSERT INTO personal_dispute_cases(code,platform_message_id,state) VALUES(?,?,'open')
           ON CONFLICT(code,platform_message_id) DO UPDATE SET state=excluded.state`,
@@ -293,13 +295,21 @@ export function createPersonalDataStore(connection: Connection, lifecycle: Lifec
       return connection.run((db) =>
         db
           .prepare(
-            'SELECT chat_id AS chatId,generation FROM personal_deletions WHERE user_id=? AND code=?',
+            "SELECT chat_id AS chatId,generation FROM personal_deletions WHERE user_id=? AND code=? AND request_event NOT LIKE 'tui/%'",
           )
           .get(user, code),
       ) as Pick<ConnectionScope, 'chatId' | 'generation'> | undefined;
     },
-    confirmDeletion(scope: ConnectionScope, user: UserId, code: string, now: number) {
-      return lifecycle.transaction(scope, (db) => confirmDeletion(db, scope, user, code, now));
+    confirmDeletion(
+      scope: ConnectionScope,
+      user: UserId,
+      code: string,
+      now: number,
+      origin: 'vk' | 'tui' = 'vk',
+    ) {
+      return lifecycle.transaction(scope, (db) =>
+        confirmDeletion(db, scope, user, code, now, origin),
+      );
     },
     cleanup(now: number) {
       return connection.run((db) =>

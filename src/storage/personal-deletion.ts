@@ -72,15 +72,16 @@ export function confirmDeletion(
   user: UserId,
   code: string,
   now: number,
+  origin: 'vk' | 'tui' = 'vk',
 ) {
   timestamp(now);
   const chat = scope.chatId;
   const changed = db
     .prepare(
       `UPDATE personal_deletions SET confirmed_at=?,cutoff_id=(SELECT coalesce(max(id),0) FROM messages WHERE chat_id=?)
-    WHERE chat_id=? AND generation=? AND user_id=? AND code=? AND requested_at<=? AND requested_at+900000>? AND confirmed_at IS NULL`,
+    WHERE chat_id=? AND generation=? AND user_id=? AND code=? AND (request_event LIKE 'tui/%')=? AND requested_at<=? AND requested_at+900000>? AND confirmed_at IS NULL`,
     )
-    .run(now, chat, chat, scope.generation, user, code, now, now);
+    .run(now, chat, chat, scope.generation, user, code, Number(origin === 'tui'), now, now);
   if (!changed.changes) return false;
   db.prepare(
     'DELETE FROM questionnaire_inputs WHERE chat_id=? AND generation=? AND message_id IN (SELECT id FROM messages WHERE chat_id=? AND user_id=?)',

@@ -89,7 +89,7 @@ function createStore(connection: Connection) {
           .prepare(
             `INSERT INTO owner_command_requests(owner_id,request_key,operation,chat_id,generation,fingerprint,state,card,ticket,reference,created_at)
         VALUES(?,?,'recovery_receipt',?,?,'','pending',?,?,?,?)
-        ON CONFLICT(owner_id,request_key) DO UPDATE SET state='pending',card=excluded.card,ticket=excluded.ticket,reference=excluded.reference,expires_at=NULL,result=NULL WHERE owner_command_requests.state='expired'`,
+        ON CONFLICT(owner_id,request_key) DO UPDATE SET state='pending',card=excluded.card,ticket=excluded.ticket,reference=excluded.reference,expires_at=NULL,result=NULL WHERE owner_command_requests.state IN ('expired','stale')`,
           )
           .run(
             op.ownerId,
@@ -107,6 +107,14 @@ function createStore(connection: Connection) {
             Date.now(),
           ),
       );
+    },
+    bindReference(row: OwnerRequestRow, value: string) {
+      return connection.run((db) => {
+        db.prepare(
+          "UPDATE owner_command_requests SET reference=coalesce(reference,?) WHERE id=? AND state='working'",
+        ).run(value, row.id);
+        return get(row.owner_id, row.request_key)?.reference;
+      });
     },
     expire(owner: UserId) {
       connection.run((db) =>

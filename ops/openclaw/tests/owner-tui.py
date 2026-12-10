@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Проверка реального ввода PTY c тестовым операторским сокетом."""
+import base64
+import hashlib
 import http.server
 import json
 import os
@@ -9,6 +11,7 @@ import select
 import socketserver
 import subprocess
 import sys
+import runpy
 import tempfile
 import threading
 import time
@@ -69,7 +72,42 @@ def run(key, decision):
             server.server_close()
 
 
+def verify_file():
+    api = runpy.run_path(str(Path(__file__).resolve().parents[1] / "owner-tui.py"))
+    receive = api["receive_export"]
+    data = ("личная запись" * 6000).encode()
+    digest = hashlib.sha256(data).hexdigest()
+    fields = dict(ticket="2"*32, requestId="file")
+    manifest = dict(hash=digest, size=len(data))
+    with tempfile.TemporaryDirectory() as folder:
+        directory = Path(folder) / "exports"
+        operations = []
+        def server(path, op, **args):
+            operations.append(op)
+            assert args["hash"] == digest
+            if op == "operator_ack":
+                return {"state":"delivered"}
+            offset = args["offset"]
+            return {"data":base64.b64encode(data[offset:offset+49152]).decode()}
+        receive.__globals__["call"] = server
+        final = receive("isolated", fields, manifest, directory)
+        assert final.read_bytes() == data and final.stat().st_mode & 0o777 == 0o600
+        assert directory.stat().st_mode & 0o777 == 0o700 and operations[-1] == "operator_ack"
+        final.unlink()
+        def interrupted(path, op, **args):
+            if args.get("offset") == 0:
+                return server(path, op, **args)
+            raise ValueError("stale_request")
+        receive.__globals__["call"] = interrupted
+        try:
+            receive("isolated", fields, manifest, directory)
+            raise AssertionError("Прерванная передача признана успешной")
+        except ValueError:
+            assert not list(directory.iterdir())
+
+
 if __name__ == "__main__":
     run(b"1","once")
     run(b"2","cancel")
-    print("Обе карточки PTY обработаны локально.")
+    verify_file()
+    print("PTY подтвердил обе кнопки. Выгрузка получена с правами 0600, частичный файл удалён.")

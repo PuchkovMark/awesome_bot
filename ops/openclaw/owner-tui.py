@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Личный терминал OpenClaw с доверенными карточками VK-бота."""
 import argparse
+import base64
+import hashlib
 import errno
 import fcntl
 import http.client
@@ -8,10 +10,13 @@ import json
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import signal
 import socket
 import sys
+import stat
+import tempfile
 import termios
 import time
 import tty
@@ -56,7 +61,55 @@ def card_screen(card, reason=None):
     screen("\r\n\r\n".join(safe(line) for line in body))
 
 
-def run_terminal(command, operator_socket):
+def receive_export(operator_socket, fields, manifest, directory):
+    expected = manifest.get("hash", "")
+    size = manifest.get("size")
+    if (not re.fullmatch(r"[a-f0-9]{64}", expected) or type(size) is not int or size <= 0
+            or not re.fullmatch(r"[a-f0-9]{32}", fields["ticket"])):
+        raise ValueError("Некорректное описание выгрузки.")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = directory.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("Для выгрузок нужен личный каталог владельца с правами 0700.")
+    final = directory / ("vk-data-" + fields["ticket"] + ".json")
+    fd, partial = tempfile.mkstemp(dir=directory, prefix=".partial-")
+    try:
+        digest = hashlib.sha256()
+        offset = 0
+        with os.fdopen(fd, "wb") as output:
+            while offset < size:
+                value = call(operator_socket, "operator_chunk", **fields, hash=expected, offset=offset)
+                block = base64.b64decode(value.get("data", ""), validate=True)
+                if not 0 < len(block) <= min(49152, size-offset):
+                    raise ValueError("Неполная выгрузка.")
+                output.write(block)
+                digest.update(block)
+                offset += len(block)
+            if digest.hexdigest() != expected:
+                raise ValueError("Источник выгрузки изменился.")
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(partial, final)
+        directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+        try:
+            reply = call(operator_socket, "operator_ack", **fields, hash=expected)
+            if reply.get("state") != "delivered":
+                raise ValueError("Доставка не подтверждена.")
+        except ValueError:
+            final.unlink(missing_ok=True)
+            raise
+        return final
+    finally:
+        Path(partial).unlink(missing_ok=True)
+
+
+def run_terminal(command, operator_socket, export_directory=None):
+    if export_directory is None:
+        export_directory = Path.home() / ".local/share/awesome-bot/exports"
     stdin = sys.stdin.fileno()
     if not os.isatty(stdin) or not os.isatty(sys.stdout.fileno()):
         raise ValueError("Нужен интерактивный SSH-терминал.")
@@ -95,12 +148,16 @@ def run_terminal(command, operator_socket):
                         termios.tcflush(stdin, termios.TCIFLUSH)
                         fields = dict(requestId=card["requestId"], ticket=card["ticket"])
                         active = card
-                        if card.get("kind") in ("receipt", "audit"):
+                        if card.get("kind") in ("receipt", "audit", "export"):
                             result = call(operator_socket, "operator_shown", **fields)
                             content = result.get("text", card["consequences"])
+                            if card.get("kind") == "export":
+                                file = receive_export(operator_socket, fields, result, export_directory)
+                                content = "Файл сохранён: " + str(file)
                             screen(safe(card["title"]) + "\r\n" + safe(card["target"]) + "\r\n\r\n" +
                                    safe(content) + "\r\n\r\n[Enter  Вернуться в диалог]")
-                            call(operator_socket, "operator_ack", **fields)
+                            if card.get("kind") != "export":
+                                call(operator_socket, "operator_ack", **fields)
                             displaying = True
                         else:
                             card_screen(card)

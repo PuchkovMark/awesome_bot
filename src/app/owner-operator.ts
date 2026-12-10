@@ -10,6 +10,8 @@ import {
 } from '../storage/owner-command-store';
 import { adminRecoveryStore } from '../storage/admin-recovery-store';
 import { lifecycleBackend } from '../storage/lifecycle-store';
+import { applyPrivacyDecision, readOwnerExport } from './owner-privacy';
+import { personalDataStore } from '../storage/personal-data-store';
 import { StorageError } from '../storage/errors';
 
 export interface OperatorCard {
@@ -60,6 +62,36 @@ export function createOwnerOperator(options: OwnerOptions) {
     const card = JSON.parse(row.card!) as OperatorCard;
     try {
       if (!live(row, card)) return store.finish(row, stale);
+      if (card.kind === 'export') {
+        if (request.operation === 'operator_decide') return forbidden;
+        if (request.operation !== 'operator_shown' && row.state !== 'shown') return stale;
+        if (
+          request.operation !== 'operator_shown' &&
+          (!('hash' in request) || request.hash !== row.reference)
+        )
+          return forbidden;
+        return store.atomic(() => {
+          const snapshot = readOwnerExport(options, row);
+          try {
+            if (snapshot.hash !== row.reference) return store.finish(row, stale);
+            if (request.operation === 'operator_shown') {
+              store.shown(row);
+              return { ok: true, value: { hash: snapshot.hash, size: snapshot.data.length } };
+            }
+            if (request.operation === 'operator_chunk') {
+              if (request.offset >= snapshot.data.length) return forbidden;
+              const data = snapshot.data
+                .subarray(request.offset, request.offset + 49152)
+                .toString('base64');
+              return { ok: true, value: { data } };
+            }
+            personalDataStore(storage).finishExport(snapshot.scope, ownerId, 'tui/' + row.id);
+            return store.finish(row, { ok: true, value: { state: 'delivered' } });
+          } finally {
+            snapshot.data.fill(0);
+          }
+        });
+      }
       if (request.operation === 'operator_shown') {
         const shown = store.atomic(() => {
           if (row.state === 'pending') {
@@ -103,6 +135,14 @@ export function createOwnerOperator(options: OwnerOptions) {
         ok: true,
         value: { state: confirm ? 'confirmed' : 'cancelled', chatId: row.chat_id },
       } as const;
+      if (
+        row.operation === 'prepare_history_clear' ||
+        row.operation === 'prepare_personal_deletion'
+      ) {
+        if (request.reason !== undefined) return forbidden;
+        if (!confirm) return store.finish(row, reply, 'cancelled');
+        return await applyPrivacyDecision(options, row);
+      }
       if (row.operation === 'prepare_admin_revoke' && card.userId) {
         if (!confirm) return store.finish(row, reply, 'cancelled');
         if (!request.reason?.trim() || card.revision === undefined)
@@ -131,9 +171,16 @@ export function createOwnerOperator(options: OwnerOptions) {
     } catch (error) {
       if (
         error instanceof StorageError &&
-        ['stale_scope', 'uncertain_connection'].includes(error.code)
-      )
-        return stale;
+        (['stale_scope', 'uncertain_connection'].includes(error.code) ||
+          (card.kind === 'export' && error.code === 'invalid_input'))
+      ) {
+        const latest = store.get(ownerId, row.request_key);
+        return latest && (latest.state === 'shown' || latest.state === 'pending')
+          ? store.finish(latest, stale)
+          : latest
+            ? ownerOutcome(latest)
+            : stale;
+      }
       throw error;
     }
   };

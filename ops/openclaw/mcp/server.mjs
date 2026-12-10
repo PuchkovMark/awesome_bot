@@ -108,6 +108,7 @@ function validInput(schema, args) {
     const def = schema.properties[key];
     if (def.type === 'boolean') return typeof value === 'boolean';
     if (def.enum) return def.enum.includes(value);
+    if(def.maxLength) return typeof value==='string' && !!value.trim() && !value.includes('\0') && Buffer.byteLength(value)<=def.maxLength;
     if (def.type === 'integer')
       return Number.isSafeInteger(value) && value >= def.minimum && value <= def.maximum;
     return (

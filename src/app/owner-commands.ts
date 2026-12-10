@@ -1,3 +1,4 @@
+import { isPrivacyCommand, handleOwnerPrivacy, type OwnerPrivacyCommand } from './owner-privacy';
 import { isAdminCommand, handleOwnerAdmin, type OwnerAdminCommand } from './owner-admin';
 import type { ChatId, ConnectionScope, UserId } from '../contracts/index';
 import type { OwnerCommand } from '../contracts/owner-commands';
@@ -14,6 +15,7 @@ import {
 } from '../storage/owner-command-store';
 
 export interface OwnerOptions {
+  wakeHistory: () => void;
   admin: ReturnType<typeof import('./bot-admin-commands').createBotAdminCommands>;
   recovery: ReturnType<typeof import('../core/admin-recovery/service').createAdminRecoveryService>;
   storage: Storage;
@@ -33,6 +35,7 @@ const stale = { ok: false, error: 'stale_request' } as const;
 function control(
   request: Exclude<
     OwnerCommand,
+    | OwnerPrivacyCommand
     | OwnerAdminCommand
     | { operation: 'continue_chat' | 'prepare_chat_reset' | 'owner_request_status' }
   >,
@@ -82,6 +85,7 @@ export function createOwnerCommands(options: OwnerOptions) {
   const store = ownerCommandsStore(storage);
   const running = new Map<number, Promise<ServiceReply>>();
   async function execute(request: OwnerCommand, row?: OwnerRequestRow): Promise<ServiceReply> {
+    if (isPrivacyCommand(request)) return handleOwnerPrivacy(options, request, row);
     if (isAdminCommand(request)) return handleOwnerAdmin(options, request, row);
     if (request.operation === 'owner_request_status') {
       store.expire(ownerId);

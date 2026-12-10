@@ -5,6 +5,15 @@ const change = { ...target, requestId: 'key' } as const;
 const selected = { ...change, revision: 'revision' } as const;
 const subject = { ...change, userId: 'chat' } as const;
 const schemas = {
+  prepare_history_clear: change,
+  personal_export: change,
+  disable_profile: change,
+  prepare_personal_deletion: change,
+  deletion_status: target,
+  report_mention: { ...change, messageId: 'positive' },
+  disputed_records: target,
+  resolve_dispute: { ...change, messageId: 'positive', decision: 'resolution' },
+  update_notice: { requestId: 'key', text: 'notice' },
   grant_admin: subject,
   remove_admin: subject,
   restore_admin_rights: subject,
@@ -29,6 +38,8 @@ const schemas = {
 
 const topics = ['mode', 'quiet', 'greeting', 'invitation', 'extend'] as const;
 interface FieldTypes {
+  resolution: 'keep' | 'erase';
+  notice: string;
   chat: ChatId;
   positive: number;
   revision: number;
@@ -53,6 +64,15 @@ export function isOwnerCommand(request: { operation: string }): request is Owner
 }
 function valid(field: keyof FieldTypes, value: unknown) {
   switch (field) {
+    case 'resolution':
+      return value === 'keep' || value === 'erase';
+    case 'notice':
+      return (
+        typeof value === 'string' &&
+        !!value.trim() &&
+        !value.includes('\0') &&
+        Buffer.byteLength(value) <= 2048
+      );
     case 'chat':
       return (
         typeof value === 'string' &&

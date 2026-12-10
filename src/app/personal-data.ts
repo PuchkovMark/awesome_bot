@@ -28,6 +28,27 @@ export function groupPersonalCommand(message: import('../contracts/index').Incom
     : null;
 }
 
+export function registerOwnerNotice(
+  storage: Storage,
+  version: NonNullable<ReturnType<ReturnType<typeof disclosureStore>['latest']>>,
+  text: string,
+) {
+  const { provider, dataPolicy, storagePolicy, detailsText, detailsUrl, ownerContact } = version;
+  return disclosureStore(storage).register(
+    {
+      provider,
+      dataPolicy,
+      storagePolicy,
+      detailsText,
+      detailsUrl,
+      ownerContact,
+      profileNotice: text,
+      change: 'material',
+    },
+    Date.now(),
+  );
+}
+
 export function createPersonalCommands(options: {
   ownerId: UserId;
   storage: Storage;
@@ -159,21 +180,7 @@ export function createPersonalCommands(options: {
           version = store.latest();
         if (!current() || !allowed.allowed || !version || !lifecycle.isAdmissionCurrent(scope))
           return;
-        const { provider, dataPolicy, storagePolicy, detailsText, detailsUrl, ownerContact } =
-          version;
-        const next = store.register(
-          {
-            provider,
-            dataPolicy,
-            storagePolicy,
-            detailsText,
-            detailsUrl,
-            ownerContact,
-            profileNotice: edit[1]!,
-            change: 'material',
-          },
-          Date.now(),
-        );
+        const next = registerOwnerNotice(options.storage, version, edit[1]!);
         await channel.replyPrivateControl(sender, 'Сохранена версия уведомления ' + next, {
           signal,
           isCurrent: current,
