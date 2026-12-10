@@ -1,4 +1,9 @@
 import { expect, test, vi } from 'vitest';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { documentWorkerServer } from '../src/documents/worker-service';
 import type { LlmResult } from '../src/llm/types';
 import type { DocumentConverter } from '../src/documents/converter';
 import { maxDocumentBytes } from '../src/contracts/message-document';
@@ -65,6 +70,61 @@ test('явный экспорт проходит через локальный �
     await app.close();
   }
 }, 15_000);
+
+test.runIf(process.env.TEST_DOCUMENT_CONVERTER === '1')(
+  'ответ на исходный DOCX передаёт готовый PDF адаптеру через сокет',
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'awesome-doc-vk-'));
+    const socket = join(directory, 'worker.sock');
+    const shutdown = new AbortController();
+    const server = documentWorkerServer(shutdown.signal);
+    server.listen(socket);
+    await once(server, 'listening');
+    try {
+      const bytes = new Uint8Array(await readFile('tests/fixtures/documents/lecture.docx'));
+      const upload = vi.fn<NonNullable<import('../src/channels/vk/api').VkApi['uploadDocument']>>(
+        async (_peer, file) => {
+          expect(file.name).toBe('document.pdf');
+          expect(Buffer.from(file.bytes).subarray(0, 5).toString()).toBe('%PDF-');
+          return 'doc-' + group + '_116';
+        },
+      );
+      const app = await fixture({
+        documentFetch: async (input) => {
+          if (String(input) === 'https://docs.vk.ru/116')
+            return Response.redirect('https://psv4.vkuserphoto.ru/lecture.docx');
+          expect(String(input)).toBe('https://psv4.vkuserphoto.ru/lecture.docx');
+          return new Response(bytes);
+        },
+        documentWorkerSocket: socket,
+        uploadDocument: upload,
+      });
+      try {
+        const source = app.submit('Тестовый файл', 41, undefined, peer, false, undefined, [
+          testDocument(116, 'docx'),
+        ]);
+        await vi.waitFor(() =>
+          expect(app.db.prepare('SELECT count(*) AS n FROM message_documents').get()).toMatchObject(
+            { n: 1 },
+          ),
+        );
+        const request = app.submit(mention + ' Конвертируй в PDF', 41, app.message(source));
+        const trace = await app.trace(request, 40000);
+        expect(trace.payload.publication.status).toBe('delivered');
+        expect(upload).toHaveBeenCalledOnce();
+        expect(app.sends.at(-1)?.attachments).toHaveLength(1);
+      } finally {
+        await app.close();
+      }
+    } finally {
+      shutdown.abort();
+      server.closeAllConnections();
+      await new Promise<void>((done) => server.close(() => done()));
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+  45000,
+);
 
 test('выбирает первую редакцию по ответу и прямой файл при наличии обоих', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>(

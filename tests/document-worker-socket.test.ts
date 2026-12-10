@@ -122,3 +122,41 @@ test('сервер отклоняет неизвестную операцию и
     await f.close();
   }
 });
+
+test('два клиента используют один конвертер по очереди до завершения очистки', async () => {
+  const release = Promise.withResolvers<void>();
+  const bothRequests = Promise.withResolvers<void>();
+  let arrivals = 0;
+  let calls = 0;
+  const server = documentWorkerServer(new AbortController().signal, async (req, res) => {
+    calls++;
+    res.writeContinue();
+    for await (const chunk of req) expect(chunk.length).toBeGreaterThan(0);
+    res.writeHead(200, { Trailer: 'worker-status' });
+    res.write('done');
+    res.addTrailers({ 'worker-status': 'ok' });
+    res.end();
+    if (calls === 1) await release.promise;
+  });
+  server.on('checkContinue', () => {
+    if (++arrivals === 2) bothRequests.resolve();
+  });
+  const f = await fixture(server);
+  const run = () =>
+    requestWorker(f.path, 'convert', '{}\n', file.bytes, {
+      signal: AbortSignal.timeout(5000),
+      timeMs: 5000,
+    });
+  try {
+    expect((await run()).status).toBe('ok');
+    const pending = run();
+    await bothRequests.promise;
+    expect(calls).toBe(1);
+    release.resolve();
+    expect((await pending).status).toBe('ok');
+    expect(calls).toBe(2);
+  } finally {
+    release.resolve();
+    await f.close();
+  }
+});

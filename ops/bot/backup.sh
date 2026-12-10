@@ -7,8 +7,10 @@ test -f "$DATABASE_PATH"
 data_dir=$(realpath -e -- "$(dirname -- "$DATABASE_PATH")")
 database="$data_dir/$(basename -- "$DATABASE_PATH")"
 if [[ $data_dir = / || -L $database ]]; then echo 'Проверьте путь к файлу SQLite.' >&2; exit 1; fi
+# Docker parses --mount as CSV, including when the path contains commas or quotes.
+csv_dir=${data_dir//\"/\"\"}
 exec docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev \
   --user "$(stat -c '%u:%g' -- "$database")" --cap-drop ALL --security-opt no-new-privileges \
-  --mount "type=bind,src=$data_dir,dst=$data_dir" \
+  --mount "type=bind,\"src=$csv_dir\",\"dst=$csv_dir\"" \
   --env "DATABASE_PATH=$database" --env "MESSAGE_RETENTION_DAYS=$MESSAGE_RETENTION_DAYS" \
   "$BOT_IMAGE" backup "$action"

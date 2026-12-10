@@ -63,7 +63,15 @@ const transport = {
             .get(),
           1,
         );
-        assert.ok(db.prepare("SELECT 1 FROM chats WHERE chat_id='vk:73'").get());
+        assert.equal(
+          db.prepare("SELECT timezone FROM chats WHERE chat_id='vk:73'").pluck().get(),
+          'UTC',
+        );
+        assert.ok(
+          db
+            .prepare("SELECT 1 FROM chat_participants WHERE chat_id='vk:73' AND user_id='vk:116'")
+            .get(),
+        );
         assert.ok(db.prepare("SELECT 1 FROM queue_jobs WHERE outcome='interrupted'").get());
         marker('reopened');
       } finally {
@@ -78,6 +86,15 @@ const result = await runProcess(['start'], {
     vk: { api, transport },
     client: {
       async complete(request) {
+        const db = new Database(path, { fileMustExist: true });
+        try {
+          db.prepare("UPDATE chats SET timezone='UTC' WHERE chat_id='vk:73'").run();
+          db.prepare(
+            "INSERT INTO chat_participants(chat_id,user_id,role,status) VALUES ('vk:73','vk:116','unknown','unknown')",
+          ).run();
+        } finally {
+          db.close();
+        }
         marker('active');
         await once(request.signal, 'abort');
         return { kind: 'complete', text: 'Тест', usage: { input: 1, output: 1 } };

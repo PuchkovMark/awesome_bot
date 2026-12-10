@@ -15,7 +15,7 @@ function documentUrl(value: unknown, base?: URL): URL | undefined {
       !url.username &&
       !url.password &&
       !url.port &&
-      ['vk.com', 'vk.ru', 'userapi.com', 'vkuser.net', 'vkuserdocs.ru'].some(
+      ['vk.com', 'vk.ru', 'userapi.com', 'vkuser.net', 'vkuserdocs.ru', 'vkuserphoto.ru'].some(
         (host) => url.hostname === host || url.hostname.endsWith('.' + host),
       )
     )

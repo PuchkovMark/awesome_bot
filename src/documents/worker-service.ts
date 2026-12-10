@@ -26,6 +26,8 @@ async function serve(req: IncomingMessage, res: ServerResponse, shutdown: AbortS
   const signal = AbortSignal.any([shutdown, timeout, disconnected.signal]);
   const name = 'awesome-doc-' + randomUUID();
   res.once('close', () => disconnected.abort());
+  res.once('error', () => disconnected.abort());
+  req.once('error', () => disconnected.abort());
   let status = 'unavailable';
   try {
     await exec('docker', ['create', ...workerArgs(kind, name)], { signal });
@@ -69,10 +71,25 @@ async function serve(req: IncomingMessage, res: ServerResponse, shutdown: AbortS
   }
 }
 
-export function documentWorkerServer(shutdown: AbortSignal) {
+export function documentWorkerServer(shutdown: AbortSignal, handle = serve) {
   const server = createServer((_req, res) => res.writeHead(400, { Connection: 'close' }).end());
+  let conversions = Promise.resolve();
   server.on('checkContinue', (req, res) => {
-    void serve(req, res, shutdown);
+    async function run() {
+      if (res.destroyed) return;
+      if (shutdown.aborted) {
+        res.destroy();
+        return;
+      }
+      try {
+        await handle(req, res, shutdown);
+      } catch {
+        res.destroy();
+      }
+    }
+    // Один конвертер на установку, в том числе при смене процесса клиента.
+    if (req.method === 'POST' && req.url === '/convert') conversions = conversions.then(run);
+    else void run();
   });
   server.headersTimeout = 10_000;
   return server;

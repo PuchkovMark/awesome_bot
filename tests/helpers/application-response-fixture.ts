@@ -67,6 +67,7 @@ export async function fixture(
     groupReplyClient?: LlmClient;
     photoFetch?: typeof globalThis.fetch;
     documentFetch?: typeof globalThis.fetch;
+    documentWorkerSocket?: string;
     documentConverter?: import('../../src/documents/converter').DocumentConverter;
     uploadReplyPhoto?: NonNullable<import('../../src/channels/vk/api').VkApi['uploadReplyPhoto']>;
     uploadDocument?: NonNullable<import('../../src/channels/vk/api').VkApi['uploadDocument']>;
@@ -134,6 +135,7 @@ export async function fixture(
       CHAT_MENTION_FLOOD_THRESHOLD: String(options.threshold ?? 5),
       CHAT_MENTION_FLOOD_WINDOW_MS: String(options.window ?? 10000),
       ...(options.documentFetch && { VK_DOCUMENTS_ENABLED: '1' }),
+      ...(options.documentWorkerSocket && { DOCUMENT_WORKER_SOCKET: options.documentWorkerSocket }),
       ...options.llmEnv,
     },
     readFile: () => '',

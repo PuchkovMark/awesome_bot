@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 cd "$root"
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/awesome backup,116.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export DATABASE_PATH="$work/main.sqlite" MESSAGE_RETENTION_DAYS=30 BOT_IMAGE=${BOT_IMAGE:-awesome-bot:116}
 node ops/bot/tests/backup.mjs seed "$DATABASE_PATH"
