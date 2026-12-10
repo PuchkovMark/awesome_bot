@@ -211,3 +211,69 @@ test('прерванная установка 117 достраивается д�
     files.cleanup();
   }
 });
+
+test('отключение между записью расширения и закрытием манифеста возвращает исходную конфигурацию', async () => {
+  const files = storageFixture(),
+    path = join(files.directory, 'openclaw.json');
+  const legacy = [
+    'status',
+    'list_chats',
+    'chat_usage',
+    'owner_notices',
+    'restart',
+    'force_restart',
+  ];
+  try {
+    const add = ['prepare_history_clear'].map((n) => 'vkbot__' + n);
+    const original = {
+      mcp: { servers: { neighbor: { command: 'custom' } } },
+      tools: { allow: ['read'], deny: ['vkbot__personal_export'] },
+    };
+    await writeFile(
+      path,
+      JSON.stringify({
+        mcp: {
+          servers: {
+            ...original.mcp.servers,
+            vkbot: {
+              transport: 'stdio',
+              command: 'node',
+              args: ['/app/awesome-bot-mcp/server.mjs'],
+              requestTimeoutMs: 100000,
+              toolFilter: { include: [...legacy, 'prepare_history_clear'] },
+            },
+          },
+        },
+        tools: {
+          allow: ['read', ...legacy.map((n) => 'vkbot__' + n), ...add],
+          deny: original.tools.deny,
+        },
+      }),
+    );
+    await writeFile(
+      join(files.directory, '.awesome-bot-service.json'),
+      JSON.stringify({
+        ownServer: true,
+        added: legacy.map((n) => 'vkbot__' + n),
+        known: legacy,
+        managedInclude: legacy,
+        applied: false,
+        hadMcp: true,
+        hadServers: true,
+        pending: {
+          expand: true,
+          create: false,
+          previous: legacy,
+          includes: ['prepare_history_clear'],
+          add,
+        },
+      }),
+    );
+    execFileSync(process.execPath, [script('configure')], {
+      env: { ...process.env, OPENCLAW_CONFIG_PATH: path, AWESOME_BOT_SERVICE: '0' },
+    });
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(original);
+  } finally {
+    files.cleanup();
+  }
+});

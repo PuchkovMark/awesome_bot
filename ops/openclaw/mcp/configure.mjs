@@ -129,6 +129,7 @@ function configure() {
       installed.managedInclude,
       installed.known,
       installed.pending?.previous,
+      installed.pending?.expand && [...installed.pending.previous, ...installed.pending.includes],
       ['status', 'list_chats', 'chat_usage', 'owner_notices', 'restart', 'force_restart'],
     ].some(
       (include) => include && isDeepStrictEqual(existing, { ...entry, toolFilter: { include } }),

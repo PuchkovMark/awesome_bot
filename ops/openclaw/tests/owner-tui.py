@@ -115,6 +115,19 @@ def verify_file():
         except ValueError:
             assert not list(directory.iterdir())
 
+        # На Linux до полной проверки у открытого файла нет имени даже при потере процесса.
+        child = os.fork()
+        if not child:
+            def lost(path, op, **args):
+                if args.get("offset") == 0:
+                    return server(path, op, **args)
+                os._exit(71)
+            receive.__globals__["call"] = lost
+            receive("isolated", fields, manifest, directory)
+            os._exit(1)
+        assert os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == 71
+        assert not list(directory.iterdir())
+
 
 if __name__ == "__main__":
     run(b"1","once")

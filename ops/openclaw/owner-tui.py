@@ -13,6 +13,7 @@ import pty
 import re
 import select
 import signal
+import shutil
 import socket
 import sys
 import stat
@@ -21,6 +22,7 @@ import termios
 import time
 import tty
 import unicodedata
+import uuid
 
 
 def call(path, operation, **fields):
@@ -72,11 +74,20 @@ def receive_export(operator_socket, fields, manifest, directory):
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError("Для выгрузок нужен личный каталог владельца с правами 0700.")
     final = directory / ("vk-data-" + fields["ticket"] + ".json")
-    fd, partial = tempfile.mkstemp(dir=directory, prefix=".partial-")
+    directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    partial = None
     try:
+        try:
+            stream = os.fdopen(os.open(".", os.O_RDWR | os.O_TMPFILE, 0o600, dir_fd=directory_fd), "w+b")
+            linkable = True
+        except OSError as error:
+            if error.errno not in (errno.EOPNOTSUPP, errno.EINVAL, errno.EISDIR):
+                raise
+            stream = tempfile.TemporaryFile(mode="w+b", dir=directory)
+            linkable = False
         digest = hashlib.sha256()
         offset = 0
-        with os.fdopen(fd, "wb") as output:
+        with stream as output:
             while offset < size:
                 value = call(operator_socket, "operator_chunk", **fields, hash=expected, offset=offset)
                 block = base64.b64decode(value.get("data", ""), validate=True)
@@ -89,12 +100,19 @@ def receive_export(operator_socket, fields, manifest, directory):
                 raise ValueError("Источник выгрузки изменился.")
             output.flush()
             os.fsync(output.fileno())
+            if linkable:
+                partial = directory / (".ready-" + uuid.uuid4().hex)
+                os.link("/proc/self/fd/" + str(output.fileno()), partial.name,
+                        dst_dir_fd=directory_fd, follow_symlinks=True)
+            else:
+                fd, partial = tempfile.mkstemp(dir=directory, prefix=".ready-")
+                with os.fdopen(fd, "wb") as ready:
+                    output.seek(0)
+                    shutil.copyfileobj(output, ready)
+                    ready.flush()
+                    os.fsync(ready.fileno())
         os.replace(partial, final)
-        directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory_fd)
-        finally:
-            os.close(directory_fd)
+        os.fsync(directory_fd)
         try:
             reply = call(operator_socket, "operator_ack", **fields, hash=expected)
             if reply.get("state") != "delivered":
@@ -104,7 +122,9 @@ def receive_export(operator_socket, fields, manifest, directory):
             raise
         return final
     finally:
-        Path(partial).unlink(missing_ok=True)
+        if partial is not None:
+            Path(partial).unlink(missing_ok=True)
+        os.close(directory_fd)
 
 
 def run_terminal(command, operator_socket, export_directory=None):
@@ -121,6 +141,9 @@ def run_terminal(command, operator_socket, export_directory=None):
         size = fcntl.ioctl(stdin, termios.TIOCGWINSZ, bytes(8))
         fcntl.ioctl(master, termios.TIOCSWINSZ, size)
     previous = signal.signal(signal.SIGWINCH, resize)
+    def disconnected(signum, _):
+        raise SystemExit(128 + signum)
+    on_disconnect = {sig:signal.signal(sig, disconnected) for sig in (signal.SIGHUP, signal.SIGTERM)}
     active = None
     reason_bytes = bytearray()
     editing = False
@@ -223,6 +246,8 @@ def run_terminal(command, operator_socket, export_directory=None):
     finally:
         termios.tcsetattr(stdin, termios.TCSANOW, original)
         signal.signal(signal.SIGWINCH, previous)
+        for sig, handler in on_disconnect.items():
+            signal.signal(sig, handler)
         os.close(master)
         _, status = os.waitpid(child, 0)
     return os.waitstatus_to_exitcode(status)
