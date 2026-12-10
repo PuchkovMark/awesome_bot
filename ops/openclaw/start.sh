@@ -14,6 +14,9 @@ if [ ! -e "$OPENCLAW_CONFIG_PATH" ]; then
   rm -f "$initial"
   trap - EXIT
 fi
+if [ "${1:-}" = gateway ]; then
+  node /app/awesome-bot-mcp/configure.mjs
+fi
 OPENCODE_API_KEY=$(cat /run/secrets/model_key)
 OPENCLAW_GATEWAY_TOKEN=$(cat /run/secrets/gateway_token)
 PGPASSWORD=$(cat /run/secrets/pg_runtime_password)

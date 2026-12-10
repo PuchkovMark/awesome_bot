@@ -221,7 +221,10 @@ export async function startBotSupervisor(options: {
   return { stop, done: finished.promise };
 }
 
-if (import.meta.main) {
+if (import.meta.main && process.argv[2] !== 'start') {
+  const { runProcess } = await import('./cli');
+  process.exitCode = await runProcess(process.argv.slice(2));
+} else if (import.meta.main) {
   try {
     const supervisor = await startBotSupervisor({
       socketPath: serviceSocket,

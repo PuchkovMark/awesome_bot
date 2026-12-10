@@ -1,4 +1,4 @@
-let mode = 'starting';
+let mode = process.argv[2] === 'start' ? 'ready' : 'starting';
 process.on('message', (message) => {
   if (message.fromApplication) {
     process.send(message.fromApplication);

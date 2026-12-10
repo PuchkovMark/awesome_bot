@@ -2,3 +2,7 @@
 !Dockerfile
 !openclaw.json
 !start.sh
+!mcp/
+!mcp/server.mjs
+!mcp/configure.mjs
+!mcp/tools.mjs

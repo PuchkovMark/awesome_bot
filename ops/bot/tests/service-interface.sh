@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/../../.."
+harness_env=${HARNESS_ENV_FILE:-$HOME/.config/awesome-personal/installation.env}
+if [[ ${1:-} == gateway ]]; then
+  docker compose --env-file "$harness_env" -f compose.yaml exec -T openclaw openclaw agent \
+    --agent main --session-id "vk-service-check-$(date +%s)" --timeout 180 --json \
+    --message 'Прочитай через инструменты vkbot статус VK-бота, список групп и служебные уведомления. Для группы Test Bot покажи расход за сутки. Используй только инструменты чтения vkbot. Верни ID запуска и данные для сверки.'
+  exit
+fi
+[[ ${1:-} == isolated ]] || { echo 'Usage: service-interface.sh isolated|gateway' >&2; exit 2; }
+work=$(mktemp -d)
+project="vk117-${work##*.}"
+project=${project,,}
+export BOT_IMAGE=${BOT_IMAGE:-awesome-bot:117-local} BOT_DATA_DIR="$work/data" BOT_DATABASE_NAME=isolated.sqlite BOT_ENV_FILE="$work/test.env"
+export BOT_SERVICE_DIR="$work/socket" BOT_SERVICE_GID="$(id -g)" BOT_UID="$(id -u)" BOT_GID="$(id -g)"
+install -d -m 700 "$BOT_DATA_DIR"
+install -d -m 2750 "$BOT_SERVICE_DIR"
+touch "$BOT_ENV_FILE"
+root=$PWD
+cat > "$work/offline.yaml" <<YAML
+services:
+  bot:
+    networks: !reset []
+    network_mode: none
+    volumes:
+      - "$root/tests/fixtures/service-child.mjs:/opt/awesome-bot-app/dist/app/cli.js:ro"
+YAML
+compose=(docker compose --env-file "$harness_env" -p "$project" -f compose.yaml -f compose.bot.yaml -f compose.bot.service.yaml -f "$work/offline.yaml")
+cleanup(){ "${compose[@]}" down --timeout 5 >/dev/null 2>&1 || true; rm -rf -- "$work"; }
+trap cleanup EXIT
+"${compose[@]}" config --quiet
+"${compose[@]}" up --no-build --no-deps -d bot >/dev/null
+id=$("${compose[@]}" ps -q bot)
+wait_ready(){
+  for i in {1..160}; do
+    if result=$(curl --noproxy '*' --max-time 2 -fsS --unix-socket "$BOT_SERVICE_DIR/service.sock" --json '{"operation":"status"}' http://localhost/v1/call 2>/dev/null) && jq -e '.value.vk=="connected"' <<<"$result" >/dev/null; then return; fi
+    sleep 0.25
+  done
+  return 1
+}
+wait_ready
+first=$(jq -r '.value.instance' <<<"$result")
+test "$(stat -c %a "$BOT_SERVICE_DIR/service.sock")" = 660
+# Отдельный UID имеет только групповой доступ к сокету. Запускается обычный клиент curl.
+client=(docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges --user 31001:31001 --group-add "$BOT_SERVICE_GID" --entrypoint curl)
+image=${HARNESS_IMAGE:-awesome-personal-openclaw:2026.12.7}
+query=(--noproxy '*' --max-time 3 -fsS --unix-socket /run/awesome-bot-service/service.sock --json '{"operation":"status"}' http://localhost/v1/call)
+"${client[@]}" --mount "type=bind,src=$BOT_SERVICE_DIR,dst=/run/awesome-bot-service,readonly" "$image" "${query[@]}" | jq -e '.value.vk=="connected"' >/dev/null
+if "${client[@]}" "$image" "${query[@]}" >/dev/null 2>&1; then exit 1; fi
+curl --noproxy '*' -fsS --unix-socket "$BOT_SERVICE_DIR/service.sock" --json "$(jq -nc --arg id "$first" '{operation:"restart",instance:$id}')" http://localhost/v1/call | jq -e '.value.state=="restarting"' >/dev/null
+for i in {1..100}; do [[ $(docker inspect -f '{{.RestartCount}}' "$id") -ge 1 ]] && break; sleep 0.25; done
+wait_ready
+test "$first" != "$(jq -r '.value.instance' <<<"$result")"
+"${compose[@]}" stop bot >/dev/null
+sleep 2
+test "$(docker inspect -f '{{.State.Status}}' "$id")" = exited
+test ! -S "$BOT_SERVICE_DIR/service.sock"
+"${compose[@]}" config --format json | jq -e '.services.openclaw as $h | ($h.volumes[]|select(.target=="/run/awesome-bot-service")|.read_only) and ([$h.volumes[].target]|all(.!="/var/run/docker.sock" and .!="/run/docker.sock" and .!=env.BOT_DATA_DIR)) and ($h.environment | has("VK_TOKEN") | not)' >/dev/null
+echo 'Смена экземпляра, права отдельного UID, изоляция тома и операторская остановка подтверждены.'

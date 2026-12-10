@@ -1,0 +1,25 @@
+services:
+  bot:
+    entrypoint: ["node", "dist/app/bot-supervisor.js"]
+    command: ["start"]
+    build:
+      args:
+        BOT_BUILD_REVISION: ${BOT_BUILD_REVISION:-unknown}
+    group_add: ["${BOT_SERVICE_GID:?Set BOT_SERVICE_GID}"]
+    volumes:
+      - type: bind
+        source: ${BOT_SERVICE_DIR:?Set BOT_SERVICE_DIR}
+        target: /run/awesome-bot-service
+        bind:
+          create_host_path: false
+  openclaw:
+    environment:
+      AWESOME_BOT_SERVICE: "1"
+    group_add: ["${BOT_SERVICE_GID:?Set BOT_SERVICE_GID}"]
+    volumes:
+      - type: bind
+        source: ${BOT_SERVICE_DIR:?Set BOT_SERVICE_DIR}
+        target: /run/awesome-bot-service
+        read_only: true
+        bind:
+          create_host_path: false
