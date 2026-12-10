@@ -177,9 +177,7 @@ export async function runApplication(
   const drain = botRestartDrain(
     signal,
     () => {
-      if (!ready || !queue?.isRunning() || publications.size) return false;
-      const stats = queue.stats();
-      return stats.depthQueued === 0 && stats.depthRunning === 0;
+      return ready && publications.size === 0 && queue?.isDrained() === true;
     },
     dependencies.restartPreparationMs ?? 32_000,
   );

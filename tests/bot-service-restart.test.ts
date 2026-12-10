@@ -22,6 +22,7 @@ test.each([false, true])(
         return () => {};
       },
     });
+    const receipt = timeout ? undefined : app.holdReceipt((text) => text === answer.text);
     const model = Promise.withResolvers<LlmResult>();
     try {
       app.complete.mockImplementationOnce(() => model.promise);
@@ -44,6 +45,14 @@ test.each([false, true])(
             .get(),
         ).toBe(0);
         model.resolve(answer);
+        await receipt!.entered;
+        expect(
+          await Promise.race([
+            Promise.resolve(prepare).then(() => 'premature'),
+            delay(65).then(() => 'waiting'),
+          ]),
+        ).toBe('waiting');
+        receipt!.release();
         expect(await prepare).toEqual({ ok: true, value: { prepared: true } });
         expect(app.db.prepare('SELECT position FROM poll_checkpoints').pluck().get()).toBe('1');
         await app.restart();
@@ -55,6 +64,7 @@ test.each([false, true])(
           app.sends.filter((s) => s.reply_message?.conversation_message_id === id),
         ).toHaveLength(1);
     } finally {
+      receipt?.release();
       model.resolve(answer);
       await app.close();
     }

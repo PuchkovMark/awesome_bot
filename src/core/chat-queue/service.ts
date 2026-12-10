@@ -644,6 +644,11 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
       historyCheckAt = 0;
       schedule();
     },
+    isDrained() {
+      if (phase !== 'running' || tasks.size || receivedInputs.size) return false;
+      const depth = backend.depth(token);
+      return depth.depthQueued === 0 && depth.depthRunning === 0;
+    },
     isRunning() {
       if (phase !== 'running') return false;
       try {
