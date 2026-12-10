@@ -1,0 +1,31 @@
+services:
+  postgres:
+    image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      POSTGRES_DB: openclaw
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_admin_password
+      POSTGRES_INITDB_ARGS: --encoding=UTF8
+    volumes:
+      - ${HARNESS_DATA_DIR:?Set HARNESS_DATA_DIR}/postgres:/var/lib/postgresql/data
+      - ./ops/openclaw/postgres-init.sh:/docker-entrypoint-initdb.d/10-openclaw.sh:ro
+    secrets:
+      - pg_admin_password
+      - pg_runtime_password
+    networks: [database]
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$(cat /run/secrets/pg_runtime_password)\" psql -X -h 127.0.0.1 -U openclaw_runtime -d openclaw -Atqc \"select 'ready' where (select count(*) from pg_extension where extname in ('unaccent','pg_trgm')) = 2\" | grep -qx ready"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+networks:
+  database:
+    internal: true
+
+secrets:
+  pg_admin_password:
+    environment: HARNESS_PG_ADMIN_PASSWORD
+  pg_runtime_password:
+    environment: HARNESS_PG_RUNTIME_PASSWORD
