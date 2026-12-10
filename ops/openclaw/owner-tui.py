@@ -48,13 +48,13 @@ def screen(text):
     os.write(sys.stdout.fileno(), ("\033[2J\033[H" + text).encode())
 
 
-def card_screen(card, reason=None):
+def card_screen(card, reason="", editing=False):
     body = ["VK · решение владельца", card["title"], card["target"], card["consequences"]]
     if card.get("needsReason"):
         body.append("Причина: " + (reason or ""))
-        if reason is None:
+        if editing:
             body.append("Введите причину и нажмите Enter.")
-    if not card.get("needsReason") or reason:
+    if not editing:
         body.append("[1  Подтвердить один раз]   [2  Отмена]")
     else:
         body.append("[Esc  Отмена]")
@@ -160,7 +160,7 @@ def run_terminal(command, operator_socket, export_directory=None):
                                 call(operator_socket, "operator_ack", **fields)
                             displaying = True
                         else:
-                            card_screen(card)
+                            card_screen(card, editing=bool(card.get("needsReason")))
                             call(operator_socket, "operator_shown", **fields)
                         editing = bool(card.get("needsReason"))
                 except (OSError, ValueError, http.client.HTTPException):
@@ -191,14 +191,18 @@ def run_terminal(command, operator_socket, export_directory=None):
                     dismiss()
                 continue
             if editing and data != b"\x1b":
-                if data in (b"\r", b"\n"):
-                    if reason_bytes.decode("utf-8", "replace").strip():
-                        editing = False
-                elif data in (b"\x7f", b"\b"):
-                    reason_bytes[:] = reason_bytes.decode("utf-8", "ignore")[:-1].encode()
-                elif len(reason_bytes) + len(data) <= 4096:
-                    reason_bytes.extend(data)
-                card_screen(active, reason_bytes.decode("utf-8", "replace"))
+                # Данные буфера обмена и Enter могут прийти одним чтением PTY.
+                data = data.replace(b"\x1b[200~", b"").replace(b"\x1b[201~", b"")
+                for byte in data:
+                    if byte in (10, 13):
+                        if reason_bytes.decode("utf-8", "replace").strip():
+                            editing = False
+                            break
+                    elif byte in (8, 127):
+                        reason_bytes[:] = reason_bytes.decode("utf-8", "ignore")[:-1].encode()
+                    elif byte >= 32 and len(reason_bytes) < 4096:
+                        reason_bytes.append(byte)
+                card_screen(active, reason_bytes.decode("utf-8", "replace"), editing)
                 continue
             if data not in (b"1", b"2", b"\x1b"):
                 continue
@@ -207,7 +211,11 @@ def run_terminal(command, operator_socket, export_directory=None):
                 fields = dict(requestId=active["requestId"], ticket=active["ticket"], decision=decision)
                 if active.get("needsReason") and decision == "once":
                     fields["reason"] = reason_bytes.decode("utf-8").strip()
-                call(operator_socket, "operator_decide", **fields)
+                result = call(operator_socket, "operator_decide", **fields)
+                if result.get("allowed") is False:
+                    screen(safe(result["text"]) + "\r\n\r\n[Enter  Вернуться в диалог]")
+                    displaying = True
+                    continue
             except (OSError, ValueError, http.client.HTTPException):
                 pass  # Следующий опрос восстанавливает карточку по её сохранённому решению.
             dismiss()

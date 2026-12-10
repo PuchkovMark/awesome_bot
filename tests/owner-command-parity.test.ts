@@ -1,21 +1,65 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { storageFixture } from './helpers/storage-fixture';
+import { openStorage } from '../src/storage/index';
+import { ownerCommandsStore } from '../src/storage/owner-command-store';
+import { supervisorFixture, socketCall } from './helpers/bot-service';
 import { expect, test } from 'vitest';
 import { createHash } from 'node:crypto';
 import { personalDataStore } from '../src/storage/personal-data-store';
 import { parseServiceRequest } from '../src/contracts/bot-service';
 import { disclosureStore } from '../src/storage/chat-disclosure-store';
 import { fixture, chat, peer, ownerId, until } from './helpers/application-response-fixture';
-import type { ServiceHandler } from '../src/contracts/bot-service';
+import type { ServiceHandler, ServiceReply } from '../src/contracts/bot-service';
 
 async function setup(options: Parameters<typeof fixture>[0] = {}) {
-  let call: ServiceHandler = () => ({ ok: false, error: 'unavailable' });
+  let handler: ServiceHandler = () => ({ ok: false, error: 'unavailable' });
   const app = await fixture({
     ...options,
     bindService(fn) {
-      call = fn;
+      handler = fn;
       return () => {};
     },
   });
-  return { app, call };
+  const sockets = await supervisorFixture(3500, true);
+  const client = new Client({ name: 'owner-118-parity', version: '1' });
+  const closeApp = app.close;
+  app.close = async (expected) => {
+    try {
+      await client.close();
+    } finally {
+      try {
+        await sockets.close();
+      } finally {
+        await closeApp(expected);
+      }
+    }
+  };
+  try {
+    await sockets.attach(handler);
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [resolve('ops/openclaw/mcp/server.mjs'), sockets.path],
+        stderr: 'pipe',
+      }),
+    );
+    const call: ServiceHandler = async (req) => {
+      if (req.operation.startsWith('operator_'))
+        return (await socketCall(sockets.operatorPath, req)) as ServiceReply;
+      const { operation, ...args } = req;
+      const result = await client.callTool({ name: operation, arguments: args });
+      return result.isError
+        ? (result.structuredContent as ServiceReply)
+        : { ok: true, value: result.structuredContent };
+    };
+    return { app, call, client };
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
 }
 async function nextCard(call: ServiceHandler) {
   const next = await call({ operation: 'operator_next' });
@@ -353,6 +397,211 @@ test('текст уведомления имеет единый предел в 
       profileNotice: text,
       requiredVersion: initial + 1,
     });
+  } finally {
+    await app.close();
+  }
+});
+
+test('два одинаковых диалога выдают одинаковые ответы лички VK и stdio MCP на управление, справку и объяснение', async () => {
+  type Scenario = { vk: string; name: string; args?: Record<string, unknown>; mutation?: boolean };
+  const cases: Scenario[] = [
+    { vk: '/настройки', name: 'chat_settings' },
+    { vk: '/тихие-часы', name: 'chat_settings' },
+    ...[
+      ['/режим', 'mode'],
+      ['/тихие-часы # справка', 'quiet'],
+      ['/приветствие', 'greeting'],
+      ['/приглашение', 'invitation'],
+      ['/продлить-паузу', 'extend'],
+    ].map(([vk, topic]) => ({ vk: vk!, name: 'chat_setting_help', args: { topic } })),
+    ...[
+      ['активный', 'active'],
+      ['молчаливый', 'silent'],
+      ['нормальный', 'normal'],
+    ].map(([label, mode]) => ({
+      vk: '/режим # ' + label,
+      name: 'set_chat_mode',
+      args: { mode },
+      mutation: true,
+    })),
+    {
+      vk: '/тихие-часы # 22:15–08:20',
+      name: 'set_quiet_hours',
+      args: { interval: '22:15-08:20' },
+      mutation: true,
+    },
+    {
+      vk: '/тихие-часы # выкл',
+      name: 'set_quiet_hours',
+      args: { interval: 'off' },
+      mutation: true,
+    },
+    ...[
+      ['/приветствие', 'set_greeting'],
+      ['/приглашение', 'set_invitation'],
+    ].flatMap(([vk, name]) =>
+      [true, false].map((enabled) => ({
+        vk: vk + ' # ' + (enabled ? 'вкл' : 'выкл'),
+        name: name!,
+        args: { enabled },
+        mutation: true,
+      })),
+    ),
+    { vk: '/продлить-паузу # 5', name: 'extend_pause', args: { minutes: 5 }, mutation: true },
+    { vk: '/отключить-самостоятельные-реплики', name: 'disable_initiative', mutation: true },
+    { vk: '/выключить-бота', name: 'set_chat_enabled', args: { enabled: false }, mutation: true },
+    { vk: '/включить-бота', name: 'set_chat_enabled', args: { enabled: true }, mutation: true },
+    { vk: 'Почему ты так ответил', name: 'explain_reply' },
+    { vk: '/настройки', name: 'chat_settings' },
+  ];
+  const baselines: string[] = [];
+  const states: unknown[] = [];
+  async function scoped(mode: 'vk' | 'mcp') {
+    const { app, client } = await setup({ profileNotice: 'Тестовое уведомление' });
+    try {
+      const target = { chatId: chat, generation: app.scope.generation };
+      const binding = chat + '@' + target.generation;
+      for (const [index, scenario] of cases.entries()) {
+        if (mode === 'vk') {
+          const before = app.sends.length;
+          const message = scenario.vk.includes('#')
+            ? scenario.vk.replace('#', binding)
+            : scenario.vk + ' ' + binding;
+          app.submit(message, 73, undefined, 73);
+          await until(() =>
+            expect(
+              app.sends.slice(before).some((m) => m.peer_id === 73),
+              message,
+            ).toBe(true),
+          );
+          baselines.push(
+            app.sends
+              .slice(before)
+              .filter((m) => m.peer_id === 73)
+              .at(-1)!.text,
+          );
+        } else {
+          const tool = {
+            name: scenario.name,
+            arguments: {
+              ...target,
+              ...scenario.args,
+              ...(scenario.mutation && { requestId: 'case-' + index }),
+            },
+          };
+          const response = (await client.callTool(tool)).structuredContent;
+          expect(response, scenario.vk).toMatchObject({ text: baselines[index] });
+          if (scenario.mutation)
+            expect((await client.callTool(tool)).structuredContent).toEqual(response);
+        }
+        const state = app.db.prepare('SELECT * FROM chat_controls WHERE chat_id=?').get(chat);
+        if (mode === 'vk') states.push(state);
+        else expect(state, scenario.vk).toEqual(states[index]);
+      }
+    } finally {
+      await app.close();
+    }
+  }
+  await scoped('vk');
+  await scoped('mcp');
+}, 30000);
+
+test('восстановление из копии сохраняет подтверждённое удаление TUI и закрывает старую карточку', async () => {
+  const files = storageFixture();
+  let app: Awaited<ReturnType<typeof fixture>> | undefined;
+  const backup = (action: string) => {
+    const result = spawnSync(process.execPath, [resolve('dist/app/cli.js'), 'backup', action], {
+      cwd: files.directory,
+      env: { DATABASE_PATH: files.path, MESSAGE_RETENTION_DAYS: '30' },
+      encoding: 'utf8',
+      timeout: 20000,
+    });
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ ok: true });
+  };
+  try {
+    const setupResult = await setup({ files, startAt: Date.now() });
+    app = setupResult.app;
+    const { call } = setupResult;
+    await app.journaled(app.submit('Удаление после снимка', 73));
+    const target = { chatId: chat, generation: app.scope.generation };
+    backup('create');
+    await call({ operation: 'prepare_personal_deletion', ...target, requestId: 'after-backup' });
+    const claim = await nextCard(call);
+    await call({ ...claim, operation: 'operator_shown' });
+    expect(await call({ ...claim, operation: 'operator_decide', decision: 'once' })).toMatchObject({
+      value: { state: 'confirmed' },
+    });
+    await call({ operation: 'prepare_history_clear', ...target, requestId: 'open-card' });
+    await app.close();
+    app = undefined;
+    backup('restore');
+    const restored = await openStorage(files.path);
+    try {
+      const store = ownerCommandsStore(restored);
+      expect(store.get(ownerId, 'open-card')).toMatchObject({
+        state: 'stale',
+        card: null,
+        ticket: null,
+      });
+      expect(JSON.parse(store.get(ownerId, 'after-backup')!.result!)).toMatchObject({
+        value: { state: 'confirmed' },
+      });
+    } finally {
+      await restored.close();
+    }
+  } finally {
+    await app?.close();
+    files.cleanup();
+  }
+}, 30000);
+
+test('отзыв из VK закрывает устаревшую карточку, повтор аудита соблюдает срок причины', async () => {
+  const { app, call } = await setup();
+  try {
+    const target = { chatId: chat, generation: app.scope.generation, userId: 'vk:57' as const };
+    await app.storage.authorization.transaction(app.scope, (tx) =>
+      tx.grant({ userId: target.userId, basis: 'creator', grantedAt: Date.now(), grantedBy: null }),
+    );
+    await call({ operation: 'prepare_admin_revoke', ...target, requestId: 'first' });
+    const card = await nextCard(call);
+    await call({ ...card, operation: 'operator_shown' });
+    const text = 'Закрытая причина из VK';
+    app.submit(
+      '/отозвать-админа ' + chat + '@' + target.generation + ' ' + target.userId + ' ' + text,
+      73,
+      undefined,
+      73,
+    );
+    const audit = () =>
+      app.db
+        .prepare('SELECT reason FROM bot_admin_revocation_audit WHERE chat_id=? AND user_id=?')
+        .pluck()
+        .get(chat, target.userId);
+    await until(() => expect(audit()).toBe(text));
+    expect(
+      await call({
+        ...card,
+        operation: 'operator_decide',
+        decision: 'once',
+        reason: 'Позднее нажатие',
+      }),
+    ).toMatchObject({ error: 'stale_request' });
+    await call({ operation: 'admin_audit', ...target, requestId: 'see' });
+    const view = await nextCard(call);
+    expect(await call({ ...view, operation: 'operator_shown' })).toMatchObject({
+      value: { text: expect.stringContaining(text) },
+    });
+    app.db
+      .prepare('UPDATE bot_admin_revocations SET revoked_at=1 WHERE chat_id=? AND user_id=?')
+      .run(chat, target.userId);
+    expect(await call({ ...view, operation: 'operator_shown' })).toMatchObject({
+      value: { text: expect.stringContaining('Срок хранения причины истёк') },
+    });
+    await call({ ...view, operation: 'operator_ack' });
+    expect(
+      JSON.stringify(await call({ operation: 'owner_request_status', key: 'see' })),
+    ).not.toContain(text);
   } finally {
     await app.close();
   }

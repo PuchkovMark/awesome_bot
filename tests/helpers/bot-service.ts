@@ -32,16 +32,20 @@ export function socketCall(path: string, body: unknown) {
   });
 }
 
-export async function supervisorFixture(timeoutMs = 400, operator = false) {
+export async function supervisorFixture(
+  timeoutMs = 400,
+  operator = false,
+  endpoints?: { public: string; private: string; revision: string },
+) {
   const dir = await mkdtemp(join(tmpdir(), 'vk-service-'));
-  const path = join(dir, 'service.sock');
-  const operatorPath = join(dir, 'operator.sock');
+  const path = endpoints?.public ?? join(dir, 'service.sock');
+  const operatorPath = endpoints?.private ?? join(dir, 'operator.sock');
   const children: ReturnType<typeof fork>[] = [];
   const booted: Promise<unknown>[] = [];
   const supervisor = await startBotSupervisor({
     socketPath: path,
     ...(operator && { operatorPath }),
-    revision: 'test-117',
+    revision: endpoints?.revision ?? 'test-117',
     timeoutMs,
     spawnBot: () => {
       const child = fork(new URL('../fixtures/service-child.mjs', import.meta.url), [], {

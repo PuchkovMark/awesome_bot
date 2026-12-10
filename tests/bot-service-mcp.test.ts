@@ -167,3 +167,47 @@ test('обновление настроек 117 уважает отредакт�
     files.cleanup();
   }
 });
+
+test('прерванная установка 117 достраивается до действующего каталога с учётом исключений', async () => {
+  const files = storageFixture();
+  const path = join(files.directory, 'openclaw.json'),
+    manifest = join(files.directory, '.awesome-bot-service.json');
+  const legacy = [
+    'status',
+    'list_chats',
+    'chat_usage',
+    'owner_notices',
+    'restart',
+    'force_restart',
+  ];
+  const apply = (on: boolean) =>
+    execFileSync(process.execPath, [script('configure')], {
+      env: { ...process.env, OPENCLAW_CONFIG_PATH: path, AWESOME_BOT_SERVICE: on ? '1' : '0' },
+    });
+  try {
+    const original = {
+      mcp: { servers: { neighbor: { command: 'other' } } },
+      tools: { allow: ['read'], deny: ['vkbot__personal_export'] },
+    };
+    await writeFile(path, JSON.stringify(original));
+    await writeFile(
+      manifest,
+      JSON.stringify({
+        ownServer: true,
+        added: legacy.map((n) => 'vkbot__' + n),
+        applied: false,
+        hadMcp: true,
+        hadServers: true,
+      }),
+    );
+    apply(true);
+    const updated = JSON.parse(await readFile(path, 'utf8'));
+    expect(updated.tools.allow).toContain('vkbot__prepare_history_clear');
+    expect(updated.tools.allow).not.toContain('vkbot__personal_export');
+    expect(updated.mcp.servers.vkbot.toolFilter.include).toContain('prepare_history_clear');
+    apply(false);
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(original);
+  } finally {
+    files.cleanup();
+  }
+});

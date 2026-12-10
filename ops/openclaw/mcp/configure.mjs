@@ -39,29 +39,43 @@ function configure() {
       'force_restart',
     ];
     const previous = installed?.known ?? (installed ? legacy : []);
+    const baseInclude = installed?.managedInclude ?? previous;
     if (installed?.applied && isDeepStrictEqual(previous, names)) return;
     if (!installed && existing && !isDeepStrictEqual(existing, entry))
       throw Error('Имя сервера vkbot уже занято в настройках OpenClaw.');
     const allow = config.tools?.allow;
     const deny = config.tools?.deny ?? [];
+    const oldPending = installed && !installed.applied && !installed.pending;
+    const standard =
+      existing &&
+      existing.transport === entry.transport &&
+      existing.command === entry.command &&
+      isDeepStrictEqual(existing.args, entry.args);
+    const managed =
+      !installed ||
+      (!existing && oldPending && installed.ownServer) ||
+      (standard &&
+        installed.ownServer &&
+        isDeepStrictEqual(existing.toolFilter?.include, baseInclude));
+    const expand = Boolean(installed && existing && managed);
     const complete =
       !installed ||
       previous.every(
         (n) =>
-          !Array.isArray(allow) || allow.includes('vkbot__' + n) || deny.includes('vkbot__' + n),
+          !Array.isArray(allow) ||
+          allow.includes('vkbot__' + n) ||
+          deny.includes('vkbot__' + n) ||
+          (oldPending && installed.added.includes('vkbot__' + n)),
       );
+    const excluded = existing?.toolFilter?.exclude ?? [];
     const newNames = names.filter((n) => !previous.includes(n));
     const add =
-      Array.isArray(allow) && complete
-        ? newNames.map((n) => 'vkbot__' + n).filter((n) => !allow.includes(n) && !deny.includes(n))
+      Array.isArray(allow) && complete && managed
+        ? newNames
+            .filter((n) => !excluded.includes(n))
+            .map((n) => 'vkbot__' + n)
+            .filter((n) => !allow.includes(n) && !deny.includes(n))
         : [];
-    const standard =
-      existing &&
-      existing.command === entry.command &&
-      isDeepStrictEqual(existing.args, entry.args);
-    const expand =
-      installed?.ownServer && standard && isDeepStrictEqual(existing.toolFilter?.include, previous);
-    const oldPending = installed && !installed.applied && !installed.pending;
     installed ??= {
       ownServer: !existing,
       added: [],
@@ -71,7 +85,10 @@ function configure() {
     const pending = installed.pending ?? {
       create: !existing && !installed.applied,
       expand,
-      previous,
+      previous: baseInclude,
+      includes: expand
+        ? newNames.filter((n) => !excluded.includes(n) && !deny.includes('vkbot__' + n))
+        : [],
       add: oldPending ? [...new Set([...installed.added, ...add])] : add,
     };
     save(manifest, { ...installed, pending, applied: false });
@@ -83,7 +100,7 @@ function configure() {
       existing &&
       isDeepStrictEqual(existing.toolFilter?.include, pending.previous)
     ) {
-      existing.toolFilter.include = names;
+      existing.toolFilter.include = [...pending.previous, ...pending.includes];
     }
     if (Array.isArray(allow))
       for (const n of pending.add) if (!allow.includes(n) && !deny.includes(n)) allow.push(n);
@@ -93,6 +110,14 @@ function configure() {
       ...installed,
       added: [...new Set([...installed.added, ...pending.add])],
       known: names,
+      expandedIncludes: [
+        ...new Set([...(installed.expandedIncludes ?? []), ...(pending.includes ?? [])]),
+      ],
+      managedInclude: pending.expand
+        ? [...pending.previous, ...pending.includes]
+        : pending.create
+          ? names
+          : installed.managedInclude,
       applied: true,
     });
     return;
@@ -101,6 +126,7 @@ function configure() {
     installed.ownServer &&
     [
       names,
+      installed.managedInclude,
       installed.known,
       installed.pending?.previous,
       ['status', 'list_chats', 'chat_usage', 'owner_notices', 'restart', 'force_restart'],
@@ -109,6 +135,18 @@ function configure() {
     )
   )
     delete config.mcp.servers.vkbot;
+  else if (
+    installed.ownServer &&
+    existing?.command === entry.command &&
+    isDeepStrictEqual(existing.args, entry.args) &&
+    Array.isArray(existing.toolFilter?.include)
+  ) {
+    const added = new Set([
+      ...(installed.expandedIncludes ?? []),
+      ...(installed.pending?.includes ?? []),
+    ]);
+    existing.toolFilter.include = existing.toolFilter.include.filter((n) => !added.has(n));
+  }
   if (!installed.hadServers && config.mcp?.servers && !Object.keys(config.mcp.servers).length)
     delete config.mcp.servers;
   if (!installed.hadMcp && config.mcp && !Object.keys(config.mcp).length) delete config.mcp;

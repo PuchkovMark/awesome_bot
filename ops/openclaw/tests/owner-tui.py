@@ -21,7 +21,7 @@ class Server(socketserver.UnixStreamServer):
     pass
 
 
-def run(key, decision):
+def run(key, decision, reason=None):
     with tempfile.TemporaryDirectory() as folder:
         path = str(Path(folder) / "test.sock")
         response = []
@@ -33,10 +33,12 @@ def run(key, decision):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 op = body["operation"]
                 card = dict(title="Сброс", target="vk:200001", consequences="История", requestId="test", ticket="1"*32)
+                if reason:
+                    card["needsReason"] = True
                 if op == "operator_shown":
                     shown.set()
                 if op == "operator_decide":
-                    response.append(body["decision"])
+                    response.append((body["decision"], body.get("reason")))
                 encoded = json.dumps({"ok":True, "value":{"card":None if response else card}}).encode()
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(encoded)))
@@ -53,12 +55,20 @@ def run(key, decision):
         try:
             assert shown.wait(8), "карточка не показана"
             ready,_,_ = select.select([master], [], [], 3)
-            assert ready and "Подтвердить один раз".encode() in os.read(master, 8192)
+            assert ready
+            first = os.read(master, 8192)
+            if reason:
+                assert "Введите причину".encode() in first and "Подтвердить один раз".encode() not in first
+                os.write(master,b"\x1b[200~"+reason.encode()+b"\x1b[201~\r")
+                assert select.select([master], [], [], 3)[0]
+                assert "Подтвердить один раз".encode() in os.read(master,8192)
+            else:
+                assert "Подтвердить один раз".encode() in first
             os.write(master,key)
             end = time.monotonic()+5
             while not response and time.monotonic()<end:
                 time.sleep(.02)
-            assert response == [decision], response
+            assert response == [(decision, reason)], response
             time.sleep(.15)
             os.write(master,b"q")
             assert proc.wait(timeout=5)==0
@@ -109,5 +119,6 @@ def verify_file():
 if __name__ == "__main__":
     run(b"1","once")
     run(b"2","cancel")
+    run(b"1","once","Закрытая причина")
     verify_file()
     print("PTY подтвердил обе кнопки. Выгрузка получена с правами 0600, частичный файл удалён.")

@@ -153,8 +153,7 @@ export function createOwnerOperator(options: OwnerOptions) {
         });
         const latest = store.get(ownerId, row.request_key)!;
         if (latest.state !== 'shown') return ownerOutcome(latest);
-        if (response.ok) return { ok: false, error: 'invalid_request' };
-        return response;
+        return store.finish(latest, response);
       }
       if (row.operation !== 'prepare_chat_reset' || !row.reference || request.reason !== undefined)
         return forbidden;

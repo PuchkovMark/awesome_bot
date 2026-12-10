@@ -162,6 +162,15 @@ export async function startBotSupervisor(options: {
             chunks.push(chunk);
           }
           const input: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          if (
+            operator &&
+            serviceRecord(input) &&
+            input.operation === 'status' &&
+            Object.keys(input).length === 1
+          ) {
+            send(await call({ operation: 'status' }));
+            return;
+          }
           if (operator) {
             const request = parseOperatorRequest(input);
             send(request ? await rpc(request) : invalid);
