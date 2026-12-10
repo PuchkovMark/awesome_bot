@@ -1,3 +1,7 @@
+import { randomUUID } from 'node:crypto';
+import { createTraceDiagnostics } from '../core/response-tracing/diagnostics';
+import type { createLifecycleService } from '../core/lifecycle/service';
+import { StorageError } from '../storage/errors';
 import { parseServiceRequest, serviceRecord, type ServiceHandler } from '../contracts/bot-service';
 
 import { disclosureStore } from '../storage/chat-disclosure-store';
@@ -11,7 +15,20 @@ type ReadRequest = Exclude<
   BotServiceRequest,
   { operation: 'status' | 'restart' | 'force_restart' }
 >;
+function jsonNumbers(value: unknown): unknown {
+  // Сохраняем точность счётчиков, превышающих точность JSON.
+  return JSON.parse(
+    JSON.stringify(value, (_, v) =>
+      typeof v === 'bigint' ? (v <= Number.MAX_SAFE_INTEGER ? Number(v) : v.toString()) : v,
+    ),
+  );
+}
+type BudgetOverview = Extract<
+  ReturnType<ReturnType<typeof createTokenBudgetAdministration>['overview']>,
+  { allowed: true }
+>['value'];
 export function createServiceReads(options: {
+  readonly lifecycle: ReturnType<typeof createLifecycleService>;
   readonly storage: Storage;
   readonly retentionDays: number;
   readonly authorization: Awaited<ReturnType<typeof createAuthorizationService>>;
@@ -19,7 +36,89 @@ export function createServiceReads(options: {
   readonly ownerId: UserId;
   readonly group: (chatId: ChatId) => boolean;
 }) {
-  return (request: ReadRequest): ServiceReply => {
+  const { lifecycle, ownerId, authorization } = options;
+  const diagnostics = createTraceDiagnostics(options);
+  const snapshots = new Map<string, { expires: number; overview: BudgetOverview }>();
+  return async (request: ReadRequest): Promise<ServiceReply> => {
+    if (request.operation === 'paused_chats') {
+      const limit = request.limit ?? 25;
+      const rows = lifecycle
+        .pausedConnections('vk', ownerId)
+        .filter((row) => !request.after || row.chatId > request.after);
+      return {
+        ok: true,
+        value: {
+          chats: rows.slice(0, limit),
+          next: rows.length > limit ? rows[limit - 1]!.chatId : null,
+        },
+      };
+    }
+    if (request.operation === 'usage_overview') {
+      if (!authorization.checkInstallationOwner(ownerId, 'usage.read').allowed)
+        return { ok: false, error: 'forbidden' };
+      const now = Date.now();
+      for (const [key, entry] of snapshots) if (entry.expires <= now) snapshots.delete(key);
+      const [id, offset] = request.cursor?.split('/') ?? [randomUUID(), '0'];
+      const start = Number(offset);
+      const limit = request.limit ?? 25;
+      let snapshot = snapshots.get(id!);
+      if (!request.cursor) {
+        const result = options.budget.overview(ownerId);
+        if (!result.allowed) return { ok: false, error: 'forbidden' };
+        snapshot = { expires: now + 300_000, overview: result.value };
+        if (result.value.chats.length > limit) {
+          if (snapshots.size >= 8) snapshots.delete(snapshots.keys().next().value!);
+          snapshots.set(id!, snapshot);
+        }
+      }
+      if (!snapshot || (request.cursor && start >= snapshot.overview.chats.length))
+        return { ok: false, error: 'stale_request' };
+      const { chats, period } = snapshot.overview;
+      const rows = chats.slice(start, start + limit);
+      if (
+        request.cursor &&
+        rows.some(
+          (row) =>
+            lifecycleBackend(options.storage).begin(row.chatId).expected.generation !==
+            row.generation,
+        )
+      )
+        return { ok: false, error: 'stale_request' };
+      return {
+        ok: true,
+        value: {
+          from: new Date(period.from).toISOString(),
+          through: new Date(period.through).toISOString(),
+          chats: jsonNumbers(rows),
+          next: start + limit < chats.length ? id + '/' + (start + limit) : null,
+        },
+      };
+    }
+    if (request.operation === 'explain_reply') {
+      if (!options.group(request.chatId)) return { ok: false, error: 'chat_not_found' };
+      try {
+        const scope = lifecycle.admissionScope(request.chatId);
+        if (scope.generation !== request.generation) return { ok: false, error: 'chat_not_found' };
+        const context = authorization.context({ scope, kind: 'owner', userId: ownerId });
+        const answer = await diagnostics.explain(context);
+        if (!answer.allowed) return { ok: false, error: 'forbidden' };
+        const fresh = answer.value && (await diagnostics.explain(context, answer.value.jobId));
+        if (fresh && !fresh.allowed) return { ok: false, error: 'forbidden' };
+        return {
+          ok: true,
+          value: {
+            text: fresh?.value?.text ?? 'В этой беседе нет доступной сводки доставленного ответа.',
+          },
+        };
+      } catch (error) {
+        if (
+          error instanceof StorageError &&
+          ['stale_scope', 'uncertain_connection'].includes(error.code)
+        )
+          return { ok: false, error: 'chat_not_found' };
+        throw error;
+      }
+    }
     if (request.operation === 'owner_notices') {
       if (
         !options.authorization.checkInstallationOwner(options.ownerId, 'service.notices.read')
@@ -63,23 +162,12 @@ export function createServiceReads(options: {
       (chat) => chat.chatId === request.chatId && chat.generation === request.generation,
     );
     if (!row) return { ok: false, error: 'chat_not_found' };
-    // За пределами точности JSON передаём счётчик десятичной строкой.
-    const budgets = JSON.parse(
-      JSON.stringify(
-        {
-          total: row.total,
-          summary: row.summary,
-          initiative: row.initiative,
-          profileUpdate: row.profileUpdate,
-        },
-        (_, value) =>
-          typeof value === 'bigint'
-            ? value <= Number.MAX_SAFE_INTEGER
-              ? Number(value)
-              : value.toString()
-            : value,
-      ),
-    );
+    const budgets = jsonNumbers({
+      total: row.total,
+      summary: row.summary,
+      initiative: row.initiative,
+      profileUpdate: row.profileUpdate,
+    });
     return {
       ok: true,
       value: {

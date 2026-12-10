@@ -7,6 +7,9 @@ export type BotServiceRequest =
   | { readonly operation: 'force_restart'; readonly instance: string }
   | { readonly operation: 'owner_notices'; readonly cursor?: string; readonly limit?: number }
   | { readonly operation: 'list_chats'; readonly after?: ChatId; readonly limit?: number }
+  | { readonly operation: 'paused_chats'; readonly after?: ChatId; readonly limit?: number }
+  | { readonly operation: 'usage_overview'; readonly cursor?: string; readonly limit?: number }
+  | { readonly operation: 'explain_reply'; readonly chatId: ChatId; readonly generation: number }
   | { readonly operation: 'chat_usage'; readonly chatId: ChatId; readonly generation: number };
 export type VkServiceState = 'starting' | 'connected' | 'disconnected';
 export interface ApplicationStatus {
@@ -20,6 +23,7 @@ export const serviceErrors = [
   'busy',
   'forbidden',
   'chat_not_found',
+  'stale_request',
 ] as const;
 export type ServiceReply =
   | { readonly ok: true; readonly value: unknown }
@@ -56,6 +60,7 @@ export function parseServiceRequest(value: unknown): BotServiceRequest | undefin
     case 'status':
       if (only()) return { operation: 'status' };
       break;
+    case 'paused_chats':
     case 'list_chats': {
       const { after, limit } = value;
       if (
@@ -87,6 +92,22 @@ export function parseServiceRequest(value: unknown): BotServiceRequest | undefin
         };
       break;
     }
+    case 'usage_overview': {
+      const { cursor, limit } = value;
+      if (
+        only('cursor', 'limit') &&
+        (cursor === undefined ||
+          (typeof cursor === 'string' && /^[a-f0-9-]{36}\/[1-9]\d{0,8}$/u.test(cursor))) &&
+        (limit === undefined || (integer(limit) && limit <= 50))
+      )
+        return {
+          operation: value.operation,
+          ...(cursor !== undefined && { cursor }),
+          ...(limit !== undefined && { limit }),
+        };
+      break;
+    }
+    case 'explain_reply':
     case 'chat_usage':
       if (only('chatId', 'generation') && chatId(value.chatId) && integer(value.generation))
         return { operation: 'chat_usage', chatId: value.chatId, generation: value.generation };

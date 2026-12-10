@@ -90,3 +90,65 @@ test('сокет возвращает текущие группы и тот же
     await app.close();
   }
 });
+
+test('сводка использует общий снимок, список пауз и объяснение проверяют цель', async () => {
+  let call: ServiceHandler = () => ({ ok: false, error: 'unavailable' });
+  const app = await fixture({
+    bindService(fn) {
+      call = fn;
+      return () => {};
+    },
+  });
+  try {
+    const other = await app.connectGroup(peer + 1);
+    expect(await call({ operation: 'paused_chats' })).toMatchObject({
+      ok: true,
+      value: { chats: [] },
+    });
+    expect(
+      await call({ operation: 'explain_reply', chatId: chat, generation: app.scope.generation }),
+    ).toMatchObject({ ok: true, value: { text: expect.stringContaining('нет доступной сводки') } });
+    expect(
+      await call({
+        operation: 'explain_reply',
+        chatId: chat,
+        generation: app.scope.generation + 400,
+      }),
+    ).toMatchObject({ ok: false });
+    const reply = await call({ operation: 'usage_overview', limit: 1 });
+    expect(reply).toMatchObject({ ok: true, value: { next: expect.any(String) } });
+    if (!reply.ok) throw Error('missing first page');
+    const { next, from } = reply.value as { next: string; from: string };
+    const store = tokenBudgetStore(app.storage);
+    store.reserve(
+      other,
+      true,
+      { key: 'later', purpose: 'summary', input: 12, output: 5 },
+      app.start,
+    );
+    const second = await call({ operation: 'usage_overview', cursor: next, limit: 50 });
+    expect(second).toMatchObject({
+      ok: true,
+      value: {
+        from,
+        chats: expect.arrayContaining([
+          expect.objectContaining({
+            chatId: other.chatId,
+            summary: expect.objectContaining({ reserved: 0 }),
+          }),
+        ]),
+      },
+    });
+    app.db
+      .prepare(
+        "UPDATE chat_connections SET state='uncertain',pause_reason='startup' WHERE chat_id=?",
+      )
+      .run(other.chatId);
+    expect(await call({ operation: 'paused_chats' })).toMatchObject({
+      ok: true,
+      value: { chats: [{ chatId: other.chatId, reason: 'startup', revision: expect.any(Number) }] },
+    });
+  } finally {
+    await app.close();
+  }
+});

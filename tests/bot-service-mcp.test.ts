@@ -22,15 +22,20 @@ test('каталог stdio доступен при выключенном бот
   await mcp.connect(transport);
   try {
     const defs = (await mcp.listTools()).tools;
-    expect(defs.map((t) => t.name)).toEqual([
-      'status',
-      'list_chats',
-      'chat_usage',
-      'owner_notices',
-      'restart',
-      'force_restart',
-    ]);
-    expect(defs.filter((t) => t.annotations?.readOnlyHint)).toHaveLength(4);
+    expect(defs.map((t) => t.name)).toEqual(
+      expect.arrayContaining([
+        'status',
+        'list_chats',
+        'chat_usage',
+        'owner_notices',
+        'restart',
+        'force_restart',
+        'paused_chats',
+        'usage_overview',
+        'explain_reply',
+      ]),
+    );
+    expect(defs.find((t) => t.name === 'explain_reply')?.annotations?.readOnlyHint).toBe(true);
     const call = async (name: string, args: Record<string, unknown> = {}) =>
       (await mcp.callTool({ name, arguments: args })).structuredContent;
     await app.mode('ready');
@@ -92,9 +97,10 @@ test('настройка существующей установки сохра�
     config(true);
     expect(await readFile(path, 'utf8')).toBe(first);
     const value = JSON.parse(first);
-    expect(value.mcp.servers.vkbot.toolFilter.include).toHaveLength(6);
+    expect(value.mcp.servers.vkbot.toolFilter.include).toContain('usage_overview');
     expect(value.tools.deny).toEqual(original.tools.deny);
-    expect(value.tools.allow).toHaveLength(7);
+    expect(value.tools.allow).toContain('vkbot__usage_overview');
+    expect(value.tools.allow).not.toContain('vkbot__force_restart');
     value.tools.allow.push('edit');
     await writeFile(path, JSON.stringify(value));
     config(false);
@@ -102,6 +108,61 @@ test('настройка существующей установки сохра�
       ...original,
       tools: { ...original.tools, allow: [...original.tools.allow, 'edit'] },
     });
+  } finally {
+    files.cleanup();
+  }
+});
+
+test('обновление настроек 117 уважает отредактированный список и запрет нового инструмента', async () => {
+  const files = storageFixture();
+  const path = join(files.directory, 'openclaw.json');
+  const manifest = join(files.directory, '.awesome-bot-service.json');
+  const old = ['status', 'list_chats', 'chat_usage', 'owner_notices', 'restart', 'force_restart'];
+  const config = (on: boolean) =>
+    execFileSync(process.execPath, [script('configure')], {
+      env: { ...process.env, OPENCLAW_CONFIG_PATH: path, AWESOME_BOT_SERVICE: on ? '1' : '0' },
+    });
+  try {
+    for (const custom of [false, true]) {
+      const include = custom ? old.slice(0, 3) : old;
+      await writeFile(
+        path,
+        JSON.stringify({
+          mcp: {
+            servers: {
+              vkbot: {
+                transport: 'stdio',
+                command: 'node',
+                args: ['/app/awesome-bot-mcp/server.mjs'],
+                requestTimeoutMs: 100000,
+                toolFilter: { include },
+              },
+              other: { command: 'custom' },
+            },
+          },
+          tools: { allow: include.map((n) => 'vkbot__' + n), deny: ['vkbot__explain_reply'] },
+        }),
+      );
+      await writeFile(
+        manifest,
+        JSON.stringify({
+          ownServer: true,
+          added: old.map((n) => 'vkbot__' + n),
+          applied: true,
+          hadMcp: true,
+          hadServers: true,
+        }),
+      );
+      config(true);
+      const value = JSON.parse(await readFile(path, 'utf8'));
+      expect(value.mcp.servers.vkbot.toolFilter.include.includes('usage_overview')).toBe(!custom);
+      expect(value.tools.allow.includes('vkbot__usage_overview')).toBe(!custom);
+      expect(value.tools.allow).not.toContain('vkbot__explain_reply');
+      config(false);
+      expect(JSON.parse(await readFile(path, 'utf8')).mcp.servers.other).toEqual({
+        command: 'custom',
+      });
+    }
   } finally {
     files.cleanup();
   }

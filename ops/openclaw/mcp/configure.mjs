@@ -30,35 +30,92 @@ function configure() {
   const existing = config.mcp?.servers?.vkbot;
   let installed = existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')) : null;
   if (enabled) {
-    if (installed && installed.applied) return;
-    if (existing && !isDeepStrictEqual(existing, entry))
+    const legacy = [
+      'status',
+      'list_chats',
+      'chat_usage',
+      'owner_notices',
+      'restart',
+      'force_restart',
+    ];
+    const previous = installed?.known ?? (installed ? legacy : []);
+    if (installed?.applied && isDeepStrictEqual(previous, names)) return;
+    if (!installed && existing && !isDeepStrictEqual(existing, entry))
       throw Error('Имя сервера vkbot уже занято в настройках OpenClaw.');
     const allow = config.tools?.allow;
-    const add = Array.isArray(allow)
-      ? names.map((name) => 'vkbot__' + name).filter((name) => !allow.includes(name))
-      : [];
+    const deny = config.tools?.deny ?? [];
+    const complete =
+      !installed ||
+      previous.every(
+        (n) =>
+          !Array.isArray(allow) || allow.includes('vkbot__' + n) || deny.includes('vkbot__' + n),
+      );
+    const newNames = names.filter((n) => !previous.includes(n));
+    const add =
+      Array.isArray(allow) && complete
+        ? newNames.map((n) => 'vkbot__' + n).filter((n) => !allow.includes(n) && !deny.includes(n))
+        : [];
+    const standard =
+      existing &&
+      existing.command === entry.command &&
+      isDeepStrictEqual(existing.args, entry.args);
+    const expand =
+      installed?.ownServer && standard && isDeepStrictEqual(existing.toolFilter?.include, previous);
+    const oldPending = installed && !installed.applied && !installed.pending;
     installed ??= {
       ownServer: !existing,
-      added: add,
-      applied: false,
+      added: [],
       hadMcp: !!config.mcp,
       hadServers: !!config.mcp?.servers,
     };
-    save(manifest, installed);
-    (config.mcp ??= {}).servers ??= {};
-    config.mcp.servers.vkbot ??= entry;
+    const pending = installed.pending ?? {
+      create: !existing && !installed.applied,
+      expand,
+      previous,
+      add: oldPending ? [...new Set([...installed.added, ...add])] : add,
+    };
+    save(manifest, { ...installed, pending, applied: false });
+    if (pending.create) {
+      (config.mcp ??= {}).servers ??= {};
+      config.mcp.servers.vkbot ??= entry;
+    } else if (
+      pending.expand &&
+      existing &&
+      isDeepStrictEqual(existing.toolFilter?.include, pending.previous)
+    ) {
+      existing.toolFilter.include = names;
+    }
     if (Array.isArray(allow))
-      for (const name of installed.added) if (!allow.includes(name)) allow.push(name);
+      for (const n of pending.add) if (!allow.includes(n) && !deny.includes(n)) allow.push(n);
     save(path, config);
-    save(manifest, { ...installed, applied: true });
+    delete installed.pending;
+    save(manifest, {
+      ...installed,
+      added: [...new Set([...installed.added, ...pending.add])],
+      known: names,
+      applied: true,
+    });
     return;
   }
-  if (installed.ownServer && isDeepStrictEqual(existing, entry)) delete config.mcp.servers.vkbot;
+  if (
+    installed.ownServer &&
+    [
+      names,
+      installed.known,
+      installed.pending?.previous,
+      ['status', 'list_chats', 'chat_usage', 'owner_notices', 'restart', 'force_restart'],
+    ].some(
+      (include) => include && isDeepStrictEqual(existing, { ...entry, toolFilter: { include } }),
+    )
+  )
+    delete config.mcp.servers.vkbot;
   if (!installed.hadServers && config.mcp?.servers && !Object.keys(config.mcp.servers).length)
     delete config.mcp.servers;
   if (!installed.hadMcp && config.mcp && !Object.keys(config.mcp).length) delete config.mcp;
   if (Array.isArray(config.tools?.allow))
-    config.tools.allow = config.tools.allow.filter((name) => !installed.added.includes(name));
+    config.tools.allow = config.tools.allow.filter(
+      (name) => ![...installed.added, ...(installed.pending?.add ?? [])].includes(name),
+    );
   save(path, config);
   unlinkSync(manifest);
 }

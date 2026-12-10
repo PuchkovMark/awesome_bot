@@ -988,6 +988,7 @@ export async function runApplication(
         isGroupChat: group,
       });
       serviceReads = createServiceReads({
+        lifecycle,
         storage,
         authorization,
         budget,

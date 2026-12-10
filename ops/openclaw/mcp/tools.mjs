@@ -55,4 +55,20 @@ export const tools = [
     ['instance'],
     true,
   ),
+  tool(
+    'paused_chats',
+    'Показать приостановленные подключения VK, причины и версии. Для изменения выбери ID, поколение и ревизию из списка.',
+    { after: group, limit },
+  ),
+  tool(
+    'explain_reply',
+    'Показать объяснение последнего доставленного ответа выбранной группы.',
+    { chatId: group, generation: integer },
+    ['chatId', 'generation'],
+  ),
+  tool(
+    'usage_overview',
+    'Показать полный расход общения за 24 часа UTC во всех группах и личных диалогах. Для следующей страницы передай next как cursor.',
+    { cursor: { type: 'string', pattern: '^[a-f0-9-]{36}/[1-9][0-9]{0,8}$' }, limit },
+  ),
 ];
