@@ -1,10 +1,10 @@
-import { startServiceQueue } from '../src/app/bot-restart';
-import { QueueError } from '../src/core/chat-queue/errors';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { request } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { botRestartDrain, startServiceQueue } from '../src/app/bot-restart';
+import { QueueError } from '../src/core/chat-queue/errors';
 import { supervisorFixture } from './helpers/bot-service';
 import { answer, fixture, mention, peer, until } from './helpers/application-response-fixture';
 import { pollMessage, vkPollPages } from './helpers/vk-poll-pages';
@@ -31,6 +31,27 @@ test('супервизируемое приложение ожидает дей�
     ),
   ).rejects.toMatchObject({ code: 'stopped' });
 });
+
+test('после потери подтверждения следующая занятая попытка возобновляет приём', async () => {
+  const controller = new AbortController();
+  let idle = true;
+  const drain = botRestartDrain(controller.signal, () => idle, 50);
+  try {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    expect(await drain.prepare()).toEqual({ ok: true, value: { prepared: true } });
+    await vi.advanceTimersByTimeAsync(5000);
+    vi.useRealTimers();
+    idle = false;
+    expect(await drain.prepare()).toEqual({ ok: false, error: 'busy' });
+    const leave = await Promise.race([drain.enterPage(), delay(200)]);
+    expect(typeof leave).toBe('function');
+    leave?.();
+  } finally {
+    controller.abort();
+    vi.useRealTimers();
+  }
+});
+
 test.each([false, true])(
   'мягкая подготовка при активном ответе, истечение срока %s',
   async (timeout) => {

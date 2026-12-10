@@ -25,6 +25,7 @@ export function botRestartDrain(signal: AbortSignal, idle: () => boolean, timeou
   let lease: ReturnType<typeof setTimeout> | undefined;
   function resume() {
     clearTimeout(lease);
+    lease = undefined;
     parked?.resolve();
     parked = undefined;
   }
