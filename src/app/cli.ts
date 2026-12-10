@@ -10,6 +10,7 @@ import { ConfigError } from '../config/index';
 import type { ConfigOptions } from '../config/index';
 import { createLogger, reportConfigError } from '../logger/index';
 import type { ApplicationFailure } from '../logger/types';
+import { bindProcessService } from './bot-service';
 import { runApplication } from './service';
 import { readRecapRecovery, startRecapRecovery } from './recap-recovery-cli';
 import { runBackup } from './database-backup';
@@ -200,13 +201,23 @@ export async function runProcess(
 ) {
   const controller = new AbortController();
   const stop = () => controller.abort();
+  const supervised = args.length === 1 && args[0] === 'start' && !!process.send;
+  if (supervised) process.on('disconnect', stop);
   if (args[0] === 'start') {
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
   }
   try {
-    return await runCli(args, { ...options, signal: controller.signal });
+    return await runCli(args, {
+      ...options,
+      signal: controller.signal,
+      dependencies: {
+        ...options.dependencies,
+        ...(supervised ? { bindService: bindProcessService } : {}),
+      },
+    });
   } finally {
+    if (supervised) process.off('disconnect', stop);
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
   }

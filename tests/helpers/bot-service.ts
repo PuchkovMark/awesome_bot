@@ -1,0 +1,75 @@
+import { fork } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { request } from 'node:http';
+import { once } from 'node:events';
+import { startBotSupervisor } from '../../src/app/bot-supervisor';
+
+export function socketCall(path: string, body: unknown) {
+  return new Promise<Record<string, unknown>>((resolve, reject) => {
+    const req = request(
+      { socketPath: path, path: '/v1/call', method: 'POST', agent: false },
+      (res) => {
+        res.setEncoding('utf8');
+        let data = '';
+        res.on('data', (chunk: string) => {
+          data += chunk;
+        });
+        res.on('error', reject);
+        res.on('end', () => {
+          try {
+            resolve(JSON.parse(data));
+          } catch (error) {
+            reject(error);
+          }
+        });
+      },
+    );
+    req.on('error', reject);
+    req.end(JSON.stringify(body));
+  });
+}
+
+export async function supervisorFixture(timeoutMs = 400) {
+  const dir = await mkdtemp(join(tmpdir(), 'vk-service-'));
+  const path = join(dir, 'service.sock');
+  const children: ReturnType<typeof fork>[] = [];
+  const booted: Promise<unknown>[] = [];
+  const supervisor = await startBotSupervisor({
+    socketPath: path,
+    revision: 'test-117',
+    timeoutMs,
+    spawnBot: () => {
+      const child = fork(new URL('../fixtures/service-child.mjs', import.meta.url), [], {
+        execArgv: [],
+        stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+      });
+      children.push(child);
+      booted.push(once(child, 'message'));
+      return child;
+    },
+  });
+  await booted[0];
+  async function mode(value: string) {
+    const child = children.at(-1)!;
+    const ack = once(child, 'message');
+    child.send({ mode: value });
+    await ack;
+  }
+  return {
+    dir,
+    path,
+    children,
+    booted,
+    mode,
+    supervisor,
+    call: (body: unknown) => socketCall(path, body),
+    async close() {
+      for (const child of children)
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGCONT');
+      await supervisor.stop();
+      await rm(dir, { recursive: true, force: true });
+    },
+  };
+}

@@ -1,0 +1,202 @@
+import { fork, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { chmod, lstat, unlink } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { connect } from 'node:net';
+import { once } from 'node:events';
+import {
+  parseServiceRequest,
+  serviceRecord,
+  serviceSocket,
+  type BotServiceRequest,
+  type ServiceReply,
+} from '../contracts/bot-service';
+
+const unavailable = { ok: false, error: 'unavailable' } as const;
+const invalid = { ok: false, error: 'invalid_request' } as const;
+const maximumBody = 4096;
+
+async function removeStaleSocket(path: string) {
+  const existing = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (!existing) return;
+  if (!existing.isSocket()) throw new Error('service_path_occupied');
+  const probe = connect(path);
+  const [error] = await Promise.race([
+    once(probe, 'connect').then(() => [undefined]),
+    once(probe, 'error'),
+  ])
+    .catch((error: NodeJS.ErrnoException) => [error])
+    .finally(() => probe.destroy());
+  if (error?.code !== 'ECONNREFUSED') throw new Error('service_socket_in_use');
+  const current = await lstat(path);
+  if (current.ino !== existing.ino || current.dev !== existing.dev)
+    throw new Error('service_socket_changed');
+  await unlink(path);
+}
+
+export async function startBotSupervisor(options: {
+  readonly socketPath: string;
+  readonly spawnBot: () => ChildProcess;
+  readonly revision?: string;
+  readonly timeoutMs?: number;
+}) {
+  const timeoutMs = options.timeoutMs ?? 2500;
+  const version = options.revision?.match(/^[a-zA-Z0-9._-]{1,64}$/u)?.[0] ?? 'unknown';
+  const finished = Promise.withResolvers<number>();
+  const pending = new Map<string, (result: ServiceReply) => void>();
+  let child: ChildProcess | undefined;
+  let instance: string | null = null;
+  let stopping = false;
+
+  function rpc(request: BotServiceRequest): Promise<ServiceReply> {
+    if (!child?.connected || stopping) return Promise.resolve(unavailable);
+    if (pending.size >= 32) return Promise.resolve({ ok: false, error: 'busy' });
+    const target = child;
+    const id = randomUUID();
+    return new Promise((resolve) => {
+      function finish(result: ServiceReply) {
+        if (!pending.delete(id)) return;
+        clearTimeout(timer);
+        resolve(result);
+      }
+      const timer = setTimeout(() => finish(unavailable), timeoutMs);
+      pending.set(id, finish);
+      try {
+        target.send({ id, request }, (error) => {
+          if (error) finish(unavailable);
+        });
+      } catch {
+        finish(unavailable);
+      }
+    });
+  }
+
+  async function call(request: BotServiceRequest): Promise<ServiceReply> {
+    const target = instance;
+    const result = await rpc(request);
+    if (request.operation === 'status') {
+      const data =
+        target === instance && result.ok && serviceRecord(result.value)
+          ? result.value
+          : {
+              state: stopping ? 'stopping' : child ? 'unresponsive' : 'unavailable',
+              vk: 'unknown',
+              queue: null,
+            };
+      return { ok: true, value: { ...data, instance: target, version } };
+    }
+    return result;
+  }
+
+  const server = createServer(
+    {
+      requestTimeout: 5000,
+      headersTimeout: 5000,
+      maxHeaderSize: 2048,
+      connectionsCheckingInterval: 1000,
+    },
+    async (req, res) => {
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Connection', 'close');
+      const send = (reply: ServiceReply) => {
+        res.end(JSON.stringify(reply));
+      };
+      if (req.method !== 'POST' || req.url !== '/v1/call') {
+        send(invalid);
+        return;
+      }
+      const chunks: Buffer[] = [];
+      let size = 0;
+      try {
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > maximumBody) {
+            send(invalid);
+            return;
+          }
+          chunks.push(chunk);
+        }
+        const request = parseServiceRequest(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        send(request ? await call(request) : invalid);
+      } catch {
+        send(invalid);
+      }
+    },
+  );
+  server.maxConnections = 48;
+  server.setTimeout(65_000, (socket) => socket.destroy());
+  await removeStaleSocket(options.socketPath);
+  const listening = once(server, 'listening');
+  server.listen(options.socketPath);
+  await listening;
+  function end(code: number) {
+    for (const finish of pending.values()) finish(unavailable);
+    server.close(() => finished.resolve(code));
+    server.closeIdleConnections();
+  }
+  function spawn() {
+    const current = options.spawnBot();
+    child = current;
+    instance = randomUUID();
+    current.on('message', (message: unknown) => {
+      if (
+        current !== child ||
+        !serviceRecord(message) ||
+        typeof message.id !== 'string' ||
+        !serviceRecord(message.reply)
+      )
+        return;
+      const reply = message.reply;
+      if (reply.ok === true) pending.get(message.id)?.({ ok: true, value: reply.value });
+      else if (reply.ok === false) pending.get(message.id)?.(unavailable);
+    });
+    current.once('error', () => {
+      if (!current.pid) end(1);
+    });
+    current.once('exit', (code) => {
+      if (current !== child) return;
+      child = undefined;
+      end(stopping ? 0 : code || 1);
+    });
+  }
+  try {
+    await chmod(options.socketPath, 0o660);
+    spawn();
+  } catch (error) {
+    end(1);
+    throw error;
+  }
+  function stop() {
+    stopping = true;
+    if (child) child.kill('SIGTERM');
+    else end(0);
+    return finished.promise;
+  }
+  return { stop, done: finished.promise };
+}
+
+if (import.meta.main) {
+  try {
+    const supervisor = await startBotSupervisor({
+      socketPath: serviceSocket,
+      revision: process.env.BOT_BUILD_REVISION ?? 'unknown',
+      spawnBot: () =>
+        fork(new URL('./cli.js', import.meta.url), ['start'], {
+          stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+        }),
+    });
+    const stop = () => {
+      void supervisor.stop();
+    };
+    process.on('SIGTERM', stop);
+    process.on('SIGINT', stop);
+    process.exitCode = await supervisor.done;
+    process.off('SIGTERM', stop);
+    process.off('SIGINT', stop);
+  } catch {
+    process.stderr.write('{"event":"bot_service_unavailable"}\n');
+    process.exitCode = 1;
+  }
+}

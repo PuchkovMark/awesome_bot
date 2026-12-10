@@ -107,7 +107,10 @@ import { documentSources } from '../storage/document-sources';
 import { isSourceFollowup } from '../tools/web-search';
 import { createAttemptSummary } from '../core/agent-loop/summary';
 
+import type { ApplicationStatus, ServiceHandler, VkServiceState } from '../contracts/bot-service';
+
 interface ApplicationDependencies {
+  readonly bindService?: (handle: ServiceHandler) => () => void;
   readonly toolMode?: 'code' | 'standard';
   readonly vk?: Parameters<typeof createVkChannel>[1];
   readonly client?: LlmClient;
@@ -165,6 +168,18 @@ export async function runApplication(
   const typing = new Set<Promise<void>>();
   const publications = new Set<Promise<unknown>>();
 
+  let ready = false;
+  let vkStatus: VkServiceState = 'starting';
+  const releaseService = dependencies.bindService?.(() => {
+    const stats = queue?.stats();
+    const value: ApplicationStatus = {
+      state: signal.aborted ? 'stopping' : ready ? 'running' : 'starting',
+      vk: vkStatus,
+      queue: stats ? { queued: stats.depthQueued, running: stats.depthRunning } : null,
+    };
+    return { ok: true, value };
+  });
+
   function trackPublication(work: Promise<unknown>) {
     const operation = work
       .catch((error: unknown) => logger.componentError(error))
@@ -220,7 +235,6 @@ export async function runApplication(
       privacy.cleanup(Date.now());
       registry.purgeDeparted(Date.now());
       const controls = chatControlStore(storage);
-      let ready = false;
       const adminStore = adminRecoveryStore(storage);
       const speech =
         dependencies.speech ??
@@ -334,10 +348,14 @@ export async function runApplication(
             );
           },
           onDiagnostic(reason) {
+            if (reason === 'previous_position' || reason === 'new_position') vkStatus = 'connected';
+            else if (reason !== 'delivery_allowed' && reason !== 'delivery_unavailable')
+              vkStatus = reason === 'startup' ? 'starting' : 'disconnected';
             logger.event({ event: 'vk_connection', reason }, 'info');
           },
           onReady() {
             if (signal.aborted || ready) return;
+            vkStatus = 'connected';
             ready = true;
             clearTimeout(readyTimer);
             logger.event({ event: 'application_ready' }, 'info');
@@ -1332,6 +1350,7 @@ export async function runApplication(
   try {
     return await Promise.race([cleanup, deadline.promise]);
   } finally {
+    releaseService?.();
     clearTimeout(stopTimer);
     externalSignal.removeEventListener('abort', stopFromSignal);
   }

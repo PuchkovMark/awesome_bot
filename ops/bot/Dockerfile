@@ -14,7 +14,8 @@ COPY src/ src/
 RUN node scripts/build-esm.mjs && npm prune --omit=dev --no-fund --no-audit
 
 FROM base
-ENV NODE_ENV=production TZ=UTC
+ARG BOT_BUILD_REVISION=unknown
+ENV NODE_ENV=production TZ=UTC BOT_BUILD_REVISION=$BOT_BUILD_REVISION
 COPY --from=build /opt/awesome-bot-app/package.json ./
 COPY --from=build /opt/awesome-bot-app/dist ./dist
 COPY --from=build /opt/awesome-bot-app/node_modules ./node_modules
