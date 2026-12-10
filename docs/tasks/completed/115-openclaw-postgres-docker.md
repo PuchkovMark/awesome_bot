@@ -2,11 +2,11 @@
 
 - Номер: 115
 - Название: Личный харнес OpenClaw с Postgres в Docker
-- Статус: утверждено
+- Статус: выполнено
 - Дата: 2026-12-03
 - Утверждение: 2026-12-10 владелец утвердил задачу и поручил подготовить план фичи.
-- Дата завершения: —
-- Связанные документы: [План фичи](../plans/115-openclaw-postgres-docker.md) · [План реализации](../impl-plans/115-openclaw-postgres-docker.md) · [Веха 1 дорожной карты харнеса](../roadmap-personal-harness.md#1-сборка-в-docker-и-личный-харнес-в-терминале) · [Принятые решения](../roadmap-personal-harness.md#принятые-решения) · [Клиент модели бота](../specs/architecture.md#клиент-модели-f21) · [OpenClaw в Docker](https://docs.openclaw.ai/install/docker) · [PostgreSQL в OpenClaw](https://docs.openclaw.ai/gateway/postgresql) · [Инструменты OpenClaw](https://docs.openclaw.ai/gateway/config-tools) · [Свои провайдеры моделей](https://docs.openclaw.ai/concepts/model-providers/custom-providers)
+- Дата завершения: 2026-12-10
+- Связанные документы: [План фичи](../../plans/completed/115-openclaw-postgres-docker.md) · [План реализации](../../impl-plans/completed/115-openclaw-postgres-docker.md) · [Веха 1 дорожной карты харнеса](../../roadmap-personal-harness.md#1-сборка-в-docker-и-личный-харнес-в-терминале) · [Принятые решения](../../roadmap-personal-harness.md#принятые-решения) · [Клиент модели бота](../../specs/architecture.md#клиент-модели-f21) · [OpenClaw в Docker](https://docs.openclaw.ai/install/docker) · [PostgreSQL в OpenClaw](https://docs.openclaw.ai/gateway/postgresql) · [Инструменты OpenClaw](https://docs.openclaw.ai/gateway/config-tools) · [Свои провайдеры моделей](https://docs.openclaw.ai/concepts/model-providers/custom-providers)
 
 ## Проблема или цель
 
@@ -64,10 +64,10 @@
 
 ## Что явно не входит
 
-- Бот бесед в Docker — [задача 116](116-bot-docker.md).
+- Бот бесед в Docker — [задача 116](../116-bot-docker.md).
 - Связь харнеса с ботом, расход, перезапуск бота — вехи 2 и 3.
 - VK, Telegram и другие мессенджеры.
-- MCP-серверы и рабочая БД владельца — [задача 120](120-harness-mcp-owner-database.md).
+- MCP-серверы и рабочая БД владельца — [задача 120](../120-harness-mcp-owner-database.md).
 - Подключение к контейнеру OpenClaw каталогов хоста, кроме рабочей папки.
 - Веб-интерфейс OpenClaw и встроенный браузер.
 - Отдельный ключ модели и лимит расходов харнеса.
@@ -75,9 +75,9 @@
 
 ## Затрагиваемые спецификации
 
-- [Архитектура](../specs/architecture.md): появляется второй сервис вне приложения бота; ключ модели используют два сервиса.
-- [Безопасность](../specs/security.md): границы личного харнеса.
-- [Хранение](../specs/storage.md): расположение данных, рабочей папки и резервных копий вне контейнеров.
+- [Архитектура](../../specs/architecture.md): появляется второй сервис вне приложения бота; ключ модели используют два сервиса.
+- [Безопасность](../../specs/security.md): границы личного харнеса.
+- [Хранение](../../specs/storage.md): расположение данных, рабочей папки и резервных копий вне контейнеров.
 
 ## Открытые вопросы
 
