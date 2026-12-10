@@ -6,6 +6,7 @@ import type { ResponseMode, Storage } from './types';
 import { compositeId, requireInput, timestamp } from './validation';
 
 export interface ControlMessageEvent {
+  readonly origin?: 'tui';
   readonly sourceChatId: ChatId;
   readonly messageId: number;
   readonly timestamp: Timestamp;
@@ -201,11 +202,18 @@ export function claimControlMessage(
           SELECT 1 FROM chat_control_commands AS legacy
           WHERE legacy.chat_id=target.chat_id AND legacy.generation=target.generation
             AND legacy.actor_id=@actorId AND legacy.message_id=@messageId
-            AND legacy.source_chat_id IS NULL AND @eventAt < legacy.legacy_before
+            AND legacy.source_chat_id IS NULL AND @isVk=1 AND @eventAt < legacy.legacy_before
         )
         ON CONFLICT DO NOTHING`,
       )
-      .run({ chatId, actorId, sourceChatId, messageId, eventAt }).changes === 1
+      .run({
+        chatId,
+        actorId,
+        sourceChatId: event.origin === 'tui' ? 'tui:' + sourceChatId : sourceChatId,
+        messageId,
+        eventAt,
+        isVk: Number(event.origin !== 'tui'),
+      }).changes === 1
   );
 }
 

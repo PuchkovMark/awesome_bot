@@ -13,7 +13,7 @@ export function storageFixture() {
 }
 
 export function removeSemanticHistorySchema(db: Database.Database) {
-  db.exec(`DROP INDEX owner_service_notices_page;
+  db.exec(`DROP TRIGGER invalidate_owner_requests;\n    DROP TABLE owner_command_requests;\n    DELETE FROM schema_migrations WHERE version=86;\n    DROP INDEX owner_service_notices_page;
     ALTER TABLE disclosure_publications DROP COLUMN notice_created_at;
     DELETE FROM schema_migrations WHERE version=85;
     DROP TRIGGER group_reminders_boundary;

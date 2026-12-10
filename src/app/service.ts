@@ -1,3 +1,5 @@
+import { createOwnerCommands } from './owner-commands';
+import { isOwnerCommand } from '../contracts/owner-commands';
 import type { QueueHandlerInput } from '../core/chat-queue/types';
 import { mediaCapabilities } from './media-capabilities';
 import { imageGeneration } from './image-generation';
@@ -173,6 +175,7 @@ export async function runApplication(
 
   let ready = false;
   let vkStatus: VkServiceState = 'starting';
+  let ownerCommands: ReturnType<typeof createOwnerCommands> | undefined;
   let serviceReads: ReturnType<typeof createServiceReads> | undefined;
   const drain = botRestartDrain(
     signal,
@@ -184,6 +187,10 @@ export async function runApplication(
   const releaseService = dependencies.bindService?.((request) => {
     if (request.operation === 'restart') return drain.prepare();
     if (request.operation === 'force_restart') return { ok: false, error: 'invalid_request' };
+    if (isOwnerCommand(request))
+      return !signal.aborted && ownerCommands
+        ? ownerCommands(request)
+        : { ok: false, error: 'unavailable' };
     if (request.operation !== 'status')
       return !signal.aborted && serviceReads
         ? serviceReads(request)
@@ -1063,6 +1070,15 @@ export async function runApplication(
         channel,
         signal,
         track: trackPublication,
+      });
+      ownerCommands = createOwnerCommands({
+        storage,
+        ownerId,
+        group,
+        signal,
+        lifecycle,
+        authorization,
+        formatControl: chatControl.formatPrivate,
       });
       const pausedChats = createPausedChatCommands({ channel, lifecycle, ownerId, signal });
       function ownerServiceHelpOnly() {

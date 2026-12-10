@@ -11,9 +11,10 @@ import type { createAuthorizationService, createTokenBudgetAdministration } from
 import type { Storage } from '../storage/index';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 
-type ReadRequest = Exclude<
+export type ReadRequest = Exclude<
   BotServiceRequest,
-  { operation: 'status' | 'restart' | 'force_restart' }
+  | { operation: 'status' | 'restart' | 'force_restart' }
+  | import('../contracts/owner-commands').OwnerCommand
 >;
 function jsonNumbers(value: unknown): unknown {
   // Сохраняем точность счётчиков, превышающих точность JSON.

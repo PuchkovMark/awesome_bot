@@ -34,7 +34,19 @@ export function createChatControlHandlers(options: {
   const questionnaire = createQuestionnaireEditor(options);
   const diagnostics = createTraceDiagnostics({ storage: options.storage, authorization });
 
+  function formatPrivate(
+    scope: import('../contracts/index').ConnectionScope,
+    command: import('../core/chat-control/commands').ChatControlCommand,
+    result: import('../core/chat-control/service').ChatControlResult,
+  ) {
+    return command.kind === 'invitation' &&
+      command.enabled &&
+      result.state.invitationEnabledAt !== null
+      ? questionnaire.invitationPrivate(scope)
+      : formatChatControl(scope, command, result, Date.now(), true);
+  }
   return {
+    formatPrivate,
     editor: questionnaire,
     recognize(message: IncomingMessage, replyToOther?: boolean) {
       if (!message.isGroupChat || message.isBot !== false) return null;
@@ -229,12 +241,7 @@ export function createChatControlHandlers(options: {
           timestamp: message.timestamp,
         });
         if (!result.allowed) return;
-        const reply =
-          command.kind === 'invitation' &&
-          command.enabled &&
-          result.value.state.invitationEnabledAt !== null
-            ? questionnaire.invitationPrivate(scope)
-            : formatChatControl(scope, command, result.value, Date.now(), true);
+        const reply = formatPrivate(scope, command, result.value);
         if (reply)
           await channel.replyPrivateControl(sender, reply, {
             signal,

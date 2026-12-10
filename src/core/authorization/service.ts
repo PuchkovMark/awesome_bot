@@ -362,6 +362,7 @@ export async function createAuthorizationService(options: AuthorizationOptions) 
       command: ChatControlCommand,
       isCurrent: () => boolean,
       event?: ControlMessageEvent,
+      applied?: (result: ChatControlResult) => void,
     ): Promise<AuthorizationResult<ChatControlResult>> {
       return guarded<ChatControlResult>(
         context,
@@ -381,15 +382,14 @@ export async function createAuthorizationService(options: AuthorizationOptions) 
           ) {
             return { allowed: true, value: { status: 'duplicate', state } };
           }
-          return {
-            allowed: true,
-            value: applyChatControl(
-              tx,
-              command,
-              now(),
-              context.kind === 'chat' ? event?.messageId : undefined,
-            ),
-          };
+          const value = applyChatControl(
+            tx,
+            command,
+            now(),
+            context.kind === 'chat' ? event?.messageId : undefined,
+          );
+          applied?.(value);
+          return { allowed: true, value };
         },
         { allowInitialOwnerSettings: true },
       );

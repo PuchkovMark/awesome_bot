@@ -1,7 +1,9 @@
+import { parseOwnerCommand, type OwnerCommand } from './owner-commands';
 import type { ChatId } from './identifiers';
 
 /** Закрытый интерфейс установки. Личность вызывающего определяется доступом к сокету. */
 export type BotServiceRequest =
+  | OwnerCommand
   | { readonly operation: 'status' }
   | { readonly operation: 'restart'; readonly instance: string }
   | { readonly operation: 'force_restart'; readonly instance: string }
@@ -48,6 +50,8 @@ export function parseServiceRequest(value: unknown): BotServiceRequest | undefin
   const only = (...keys: string[]) =>
     Object.keys(value).every((key) => key === 'operation' || keys.includes(key));
   switch (value.operation) {
+    default:
+      return parseOwnerCommand(value);
     case 'restart':
     case 'force_restart':
       if (

@@ -1,3 +1,4 @@
+import { registerOwnerCommands } from './owner-command-store';
 import { isVkGroupChatId } from '../channels/vk/normalize';
 import { vkMessageLength } from '../channels/vk/outbound-text';
 import { legacyQuestionnaire } from '../core/questionnaires/legacy-template';
@@ -102,6 +103,7 @@ export async function openStorage(
     };
     const privacy = createPersonalDataStore(connection, backend);
     registerPersonalData(storage, privacy);
+    registerOwnerCommands(storage, connection);
     registerProfileInference(storage, profileFacts);
     registerProfileUpdates(storage, createProfileUpdateStore(connection, backend));
     registerProfileCommands(storage, profileCommands);

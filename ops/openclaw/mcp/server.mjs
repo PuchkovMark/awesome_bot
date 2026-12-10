@@ -106,6 +106,8 @@ function validInput(schema, args) {
   return Object.entries(args).every(([key, value]) => {
     if (!Object.hasOwn(schema.properties, key)) return false;
     const def = schema.properties[key];
+    if (def.type === 'boolean') return typeof value === 'boolean';
+    if (def.enum) return def.enum.includes(value);
     if (def.type === 'integer')
       return Number.isSafeInteger(value) && value >= def.minimum && value <= def.maximum;
     return (
