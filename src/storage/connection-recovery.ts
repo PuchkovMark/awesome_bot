@@ -10,6 +10,9 @@ import { StorageError } from './errors';
 /** Записываем границу до первого принятого сообщения после пропуска. */
 export function restrictPreviousSources(db: Database, scope: RecoveryVersion) {
   const chat = scope.chatId;
+  db.prepare(
+    "UPDATE disclosure_publications SET notice_created_at=NULL WHERE chat_id=? AND generation=? AND kind='owner'",
+  ).run(chat, scope.generation);
   db.prepare("DELETE FROM recap_recovery_sources WHERE chat_id=? AND outcome<>'deleted'").run(chat);
   db.prepare(
     'UPDATE recap_recovery_days SET pass=pass+1,cursor=0,done=0,retry_at=0 WHERE chat_id=?',

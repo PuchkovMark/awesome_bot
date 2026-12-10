@@ -305,6 +305,7 @@ const others = [
   'autonomous_quota_expiry',
   'admin_recovery_scope',
   'disclosure_publications_scope',
+  'owner_service_notices_page',
   'queue_trace_reference',
   'response_traces_expiry',
   'response_traces_latest',

@@ -974,7 +974,14 @@ export async function runApplication(
         authorization,
         isGroupChat: group,
       });
-      serviceReads = createServiceReads({ storage, authorization, budget, ownerId, group });
+      serviceReads = createServiceReads({
+        storage,
+        authorization,
+        budget,
+        ownerId,
+        group,
+        retentionDays: config.tracing.messageRetentionDays,
+      });
       const usage = createUsageCommand({
         channel,
         ownerId,

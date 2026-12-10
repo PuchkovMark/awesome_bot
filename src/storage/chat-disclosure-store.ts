@@ -1,3 +1,4 @@
+import { ownerServiceNotices } from './owner-service-notices';
 import { randomInt } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope } from '../contracts/index';
@@ -294,15 +295,18 @@ export function createDisclosureStore(connection: Connection, lifecycle: Lifecyc
             .all(scope.chatId, scope.generation) as DisclosurePublication[],
       );
     },
+    ownerNotices(now: number, retentionDays: number, cursor: string | undefined, limit: number) {
+      return connection.run((db) => ownerServiceNotices(db, now, retentionDays, cursor, limit));
+    },
     ensure(scope: ConnectionScope, kind: DisclosureKind, id: number) {
       return lifecycle.transaction(scope, (db) => {
         const selected = version(db, id);
         requireInput(selected);
         const slot = kind === 'update' ? selected.requiredVersion : 0;
         db.prepare(
-          `INSERT INTO disclosure_publications(chat_id,generation,version,kind,slot,state)
-          VALUES (?,?,?,?,?,'pending') ON CONFLICT(generation,kind,slot) DO NOTHING`,
-        ).run(scope.chatId, scope.generation, id, kind, slot);
+          `INSERT INTO disclosure_publications(chat_id,generation,version,kind,slot,state,notice_created_at)
+          VALUES (?,?,?,?,?,'pending',?) ON CONFLICT(generation,kind,slot) DO NOTHING`,
+        ).run(scope.chatId, scope.generation, id, kind, slot, kind === 'owner' ? Date.now() : null);
         if (kind === 'introduction')
           db.prepare(
             `UPDATE disclosure_publications SET version=?

@@ -232,10 +232,15 @@ export async function createAuthorizationService(options: AuthorizationOptions) 
     /** Доверенная граница личных команд удостоверяет отправителя установки. */
     checkInstallationOwner(
       userId: UserId,
-      action: 'usage.read' | 'service.chats.read',
+      action: 'usage.read' | 'service.chats.read' | 'service.notices.read',
     ): AuthorizationDecision {
       if (disposed) return deny('invalid_context');
-      if (action !== 'usage.read' && action !== 'service.chats.read') return deny('unknown_action');
+      if (
+        action !== 'usage.read' &&
+        action !== 'service.chats.read' &&
+        action !== 'service.notices.read'
+      )
+        return deny('unknown_action');
       return isInstallationOwner(userId, config.ownerId) ? { allowed: true } : deny('forbidden');
     },
     async check(

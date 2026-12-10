@@ -3,6 +3,7 @@ import type { ChatId } from './identifiers';
 /** Закрытый интерфейс установки. Личность вызывающего определяется доступом к сокету. */
 export type BotServiceRequest =
   | { readonly operation: 'status' }
+  | { readonly operation: 'owner_notices'; readonly cursor?: string; readonly limit?: number }
   | { readonly operation: 'list_chats'; readonly after?: ChatId; readonly limit?: number }
   | { readonly operation: 'chat_usage'; readonly chatId: ChatId; readonly generation: number };
 export type VkServiceState = 'starting' | 'connected' | 'disconnected';
@@ -54,6 +55,23 @@ export function parseServiceRequest(value: unknown): BotServiceRequest | undefin
         return {
           operation: 'list_chats',
           ...(after !== undefined && { after }),
+          ...(limit !== undefined && { limit }),
+        };
+      break;
+    }
+    case 'owner_notices': {
+      const { cursor, limit } = value;
+      if (
+        only('cursor', 'limit') &&
+        (cursor === undefined ||
+          (typeof cursor === 'string' &&
+            /^[0-9]{1,16}[/][1-9][0-9]{0,15}$/u.test(cursor) &&
+            cursor.split('/').every((part) => Number.isSafeInteger(Number(part))))) &&
+        (limit === undefined || (integer(limit) && limit <= 50))
+      )
+        return {
+          operation: 'owner_notices',
+          ...(cursor !== undefined && { cursor }),
           ...(limit !== undefined && { limit }),
         };
       break;
