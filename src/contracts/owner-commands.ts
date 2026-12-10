@@ -3,7 +3,16 @@ import type { ChatId } from './identifiers';
 const target = { chatId: 'chat', generation: 'positive' } as const;
 const change = { ...target, requestId: 'key' } as const;
 const selected = { ...change, revision: 'revision' } as const;
+const subject = { ...change, userId: 'chat' } as const;
 const schemas = {
+  grant_admin: subject,
+  remove_admin: subject,
+  restore_admin_rights: subject,
+  prepare_admin_revoke: subject,
+  admin_audit: subject,
+  missing_admins: {},
+  recover_admin: subject,
+  retry_recovery: { requestId: 'key', operationId: 'positive' },
   continue_chat: selected,
   prepare_chat_reset: selected,
   owner_request_status: { key: 'key' },

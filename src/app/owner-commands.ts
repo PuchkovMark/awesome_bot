@@ -1,3 +1,4 @@
+import { isAdminCommand, handleOwnerAdmin, type OwnerAdminCommand } from './owner-admin';
 import type { ChatId, ConnectionScope, UserId } from '../contracts/index';
 import type { OwnerCommand } from '../contracts/owner-commands';
 import type { ServiceReply } from '../contracts/bot-service';
@@ -13,6 +14,8 @@ import {
 } from '../storage/owner-command-store';
 
 export interface OwnerOptions {
+  admin: ReturnType<typeof import('./bot-admin-commands').createBotAdminCommands>;
+  recovery: ReturnType<typeof import('../core/admin-recovery/service').createAdminRecoveryService>;
   storage: Storage;
   ownerId: UserId;
   group: (id: ChatId) => boolean;
@@ -30,7 +33,8 @@ const stale = { ok: false, error: 'stale_request' } as const;
 function control(
   request: Exclude<
     OwnerCommand,
-    { operation: 'continue_chat' | 'prepare_chat_reset' | 'owner_request_status' }
+    | OwnerAdminCommand
+    | { operation: 'continue_chat' | 'prepare_chat_reset' | 'owner_request_status' }
   >,
 ): ChatControlCommand {
   switch (request.operation) {
@@ -78,6 +82,7 @@ export function createOwnerCommands(options: OwnerOptions) {
   const store = ownerCommandsStore(storage);
   const running = new Map<number, Promise<ServiceReply>>();
   async function execute(request: OwnerCommand, row?: OwnerRequestRow): Promise<ServiceReply> {
+    if (isAdminCommand(request)) return handleOwnerAdmin(options, request, row);
     if (request.operation === 'owner_request_status') {
       store.expire(ownerId);
       const found = store.get(ownerId, request.key);

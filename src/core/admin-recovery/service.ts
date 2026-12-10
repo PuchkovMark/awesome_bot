@@ -26,6 +26,7 @@ export function createAdminRecoveryService(options: {
   readonly group: (chatId: ChatId) => boolean;
   readonly signal: AbortSignal;
   readonly delivery: OwnerDelivery;
+  readonly terminalReceipt?: (row: RecoveryOperation) => void;
   readonly hasMember: (
     scope: ConnectionScope,
     userId: UserId,
@@ -40,9 +41,14 @@ export function createAdminRecoveryService(options: {
     row: RecoveryOperation,
     guard: OperationGuard,
     retryCommandId?: number,
+    source: 'vk' | 'tui' = 'vk',
   ) {
     if (!guard.isCurrent()) return;
-    const claim = store.claim(scope, ownerId, row.id, Date.now(), retryCommandId);
+    if (store.source(ownerId, row.id) === 'tui') {
+      if (row.state !== 'delivered') options.terminalReceipt?.(row);
+      return;
+    }
+    const claim = store.claim(scope, ownerId, row.id, Date.now(), retryCommandId, source);
     if (!claim) return;
     const verb =
       claim.result === 'granted' ? 'назначен администратором бота' : 'уже имел явное назначение';
@@ -92,11 +98,13 @@ export function createAdminRecoveryService(options: {
       command: AdminRecoveryCommand,
       commandId: number,
       current: () => boolean,
+      source: 'vk' | 'tui' = 'vk',
+      reply: OwnerDelivery['reply'] = delivery.reply,
     ) {
       const guard = { signal, isCurrent: () => !signal.aborted && current() };
       if (sender !== ownerId || !guard.isCurrent()) return;
       if (command.kind === 'invalid') {
-        await delivery.reply('Проверь формат служебной команды.', guard);
+        await reply('Проверь формат служебной команды.', guard);
         return;
       }
       if (command.kind === 'list') {
@@ -114,18 +122,18 @@ export function createAdminRecoveryService(options: {
         ];
         if (unknown.length)
           lines.push(['Присутствие администраторов не подтверждено', ...unknown].join('\n'));
-        await delivery.reply(lines.join('\n\n'), guard);
+        await reply(lines.join('\n\n'), guard);
         return;
       }
       if (command.kind === 'retry') {
         const row = store.operation(ownerId, command.id);
         const scope = row && groupScope(row.chatId, row.generation, false);
         if (!scope || !row) {
-          await delivery.reply('Действующая операция с таким номером не найдена.', guard);
+          await reply('Действующая операция с таким номером не найдена.', guard);
           return;
         }
         if (row.state === 'delivered') {
-          await delivery.reply(`Доставка по операции ${row.id} уже подтверждена.`, guard);
+          await reply(`Доставка по операции ${row.id} уже подтверждена.`, guard);
           return;
         }
         await deliver(
@@ -133,25 +141,30 @@ export function createAdminRecoveryService(options: {
           row,
           { signal, isCurrent: () => guard.isCurrent() && lifecycle.isAdmissionCurrent(scope) },
           commandId,
+          source,
         );
         return;
       }
       const observed = groupScope(command.chatId, command.generation, true);
       const scope = groupScope(command.chatId, command.generation, false);
       if (!observed || !scope) {
-        await delivery.reply(
+        await reply(
           'Беседа или поколение недоступны. Проверь список и состояние подключения.',
           guard,
         );
         return;
       }
-      if (store.command(ownerId, commandId)) return;
+      const previous = store.command(ownerId, commandId, source);
+      if (previous) {
+        if (source === 'tui' && previous.state !== 'delivered') options.terminalReceipt?.(previous);
+        return;
+      }
       const checking = {
         signal,
         isCurrent: () => guard.isCurrent() && lifecycle.isAdmissionCurrent(observed),
       };
       if (!(await options.hasMember(observed, command.userId, checking)) || !checking.isCurrent()) {
-        await delivery.reply('Не удалось подтвердить участие человека в указанной беседе.', guard);
+        await reply('Не удалось подтвердить участие человека в указанной беседе.', guard);
         return;
       }
       const membership = await authorization.confirmMembership(observed, command.userId);
@@ -162,9 +175,10 @@ export function createAdminRecoveryService(options: {
         commandId,
         membership,
         checking.isCurrent,
+        source,
       );
       if (!result.allowed) {
-        await delivery.reply(
+        await reply(
           result.code === 'revoked'
             ? 'Для участника действует отзыв владельца.'
             : 'Назначение отклонено. Проверь состояние подключения и повтори команду.',

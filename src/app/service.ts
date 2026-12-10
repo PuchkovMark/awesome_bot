@@ -1,3 +1,4 @@
+import { ownerCommandsStore } from '../storage/owner-command-store';
 import { createOwnerOperator } from './owner-operator';
 import { isOperatorRequest } from '../contracts/owner-operator';
 import { createOwnerCommands } from './owner-commands';
@@ -970,6 +971,7 @@ export async function runApplication(
         platform: channel.platform,
         signal,
         delivery: channel.administrationDelivery!,
+        terminalReceipt: ownerCommandsStore(storage).recoveryReceipt,
         hasMember: channel.administrationEvidence.hasMember,
       });
       const chatControl = createChatControlHandlers({
@@ -1077,6 +1079,8 @@ export async function runApplication(
         track: trackPublication,
       });
       const ownerOptions = {
+        admin: botAdministrators,
+        recovery: administration,
         storage,
         ownerId,
         group,

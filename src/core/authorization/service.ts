@@ -479,6 +479,7 @@ export async function createAuthorizationService(options: AuthorizationOptions) 
       command: AdminCommand,
       event: ControlMessageEvent,
       isCurrent: () => boolean,
+      committed?: (value: AdminCommandResult) => void,
     ): Promise<AuthorizationResult<AdminCommandResult>> {
       if (command.kind === 'revoke') {
         const decision = await maintainAudit(context, 'admin.revoke', command.userId);
@@ -499,7 +500,9 @@ export async function createAuthorizationService(options: AuthorizationOptions) 
           if (!tx.claimControlMessage(context.userId, event))
             return { allowed: true, value: { status: 'duplicate', revision: tx.revision() } };
           change.value.write?.();
-          return { allowed: true, value: { status: change.value.status, revision: tx.revision() } };
+          const value = { status: change.value.status, revision: tx.revision() };
+          committed?.(value);
+          return { allowed: true, value };
         },
       );
       if (result.allowed && result.value.status === 'revoked') maintenance.notify(at);
@@ -511,6 +514,7 @@ export async function createAuthorizationService(options: AuthorizationOptions) 
       commandId: number,
       membership: unknown,
       isCurrent: () => boolean,
+      source: 'vk' | 'tui' = 'vk',
     ): Promise<
       AuthorizationResult<{ readonly operation: RecoveryOperation; readonly created: boolean }>
     > {
@@ -520,7 +524,7 @@ export async function createAuthorizationService(options: AuthorizationOptions) 
         userId,
         (tx) => {
           if (!isCurrent()) return deny('conflict');
-          const previous = tx.recoveryCommand(context.userId, commandId);
+          const previous = tx.recoveryCommand(context.userId, commandId, source);
           if (previous) {
             return previous.chatId === context.chatId &&
               previous.generation === context.scope.generation &&
@@ -538,7 +542,7 @@ export async function createAuthorizationService(options: AuthorizationOptions) 
             allowed: true,
             value: {
               operation: tx.recordRecovery(
-                { ownerId: context.userId, commandId, userId },
+                { ownerId: context.userId, commandId, userId, source },
                 result,
                 at,
               ),

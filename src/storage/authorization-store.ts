@@ -234,9 +234,9 @@ export function createAuthorizationStore(connection: Connection): SyncAuthorizat
                 check();
                 return !!db.prepare('SELECT 1 FROM bot_admin_controls WHERE chat_id=?').get(chatId);
               },
-              recoveryCommand(ownerId: UserId, commandId: number) {
+              recoveryCommand(ownerId: UserId, commandId: number, source?: 'vk' | 'tui') {
                 check();
-                return findRecoveryCommand(db, ownerId, commandId);
+                return findRecoveryCommand(db, ownerId, commandId, source);
               },
               recordRecovery(
                 input: RecoveryCommand,

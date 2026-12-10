@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Connection } from './connection';
 import type { Storage } from './types';
-import type { UserId } from '../contracts/index';
+import type { ChatId, UserId } from '../contracts/index';
 import type { ServiceReply } from '../contracts/bot-service';
 import type { OwnerMutation } from '../contracts/owner-commands';
 import { StorageError } from './errors';
@@ -12,7 +12,7 @@ export interface OwnerRequestRow {
   request_key: string;
   operation: string;
   fingerprint: string;
-  chat_id: string | null;
+  chat_id: ChatId | null;
   generation: number | null;
   state: 'working' | 'pending' | 'shown' | 'done' | 'cancelled' | 'expired' | 'stale';
   ticket: string | null;
@@ -80,6 +80,33 @@ function createStore(connection: Connection) {
         if (!changed.changes) throw new StorageError('stale_scope');
         return ownerOutcome(get(row.owner_id, row.request_key)!);
       });
+    },
+    recoveryReceipt(op: import('./admin-recovery-store').RecoveryOperation) {
+      const key = 'receipt.' + op.id;
+      const text = `Операция ${op.id}. Участник ${op.userId} ${op.result === 'granted' ? 'назначен администратором бота' : 'уже имел явное назначение'} в беседе ${op.chatId}@${op.generation}.`;
+      connection.run((db) =>
+        db
+          .prepare(
+            `INSERT INTO owner_command_requests(owner_id,request_key,operation,chat_id,generation,fingerprint,state,card,ticket,reference,created_at)
+        VALUES(?,?,'recovery_receipt',?,?,'','pending',?,?,?,?)
+        ON CONFLICT(owner_id,request_key) DO UPDATE SET state='pending',card=excluded.card,ticket=excluded.ticket,reference=excluded.reference,expires_at=NULL,result=NULL WHERE owner_command_requests.state='expired'`,
+          )
+          .run(
+            op.ownerId,
+            key,
+            op.chatId,
+            op.generation,
+            JSON.stringify({
+              kind: 'receipt',
+              title: 'Результат восстановления администратора',
+              target: op.chatId + '@' + op.generation,
+              consequences: text,
+            }),
+            randomBytes(16).toString('hex'),
+            String(op.id),
+            Date.now(),
+          ),
+      );
     },
     expire(owner: UserId) {
       connection.run((db) =>

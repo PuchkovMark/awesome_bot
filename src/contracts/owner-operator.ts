@@ -1,6 +1,6 @@
 export type OperatorRequest =
   | { operation: 'operator_next' }
-  | { operation: 'operator_shown'; requestId: string; ticket: string }
+  | { operation: 'operator_shown' | 'operator_ack'; requestId: string; ticket: string }
   | {
       operation: 'operator_decide';
       requestId: string;
@@ -19,13 +19,13 @@ export function parseOperatorRequest(value: unknown): OperatorRequest | undefine
   if (v.operation === 'operator_next' && keys.length === 1) return { operation: v.operation };
   if (
     typeof v.requestId !== 'string' ||
-    !/^[A-Za-z0-9_-]{1,64}$/u.test(v.requestId) ||
+    !/^(?:[A-Za-z0-9_-]{1,64}|receipt\.[1-9]\d*)$/u.test(v.requestId) ||
     typeof v.ticket !== 'string' ||
     !/^[a-f0-9]{32}$/u.test(v.ticket)
   )
     return;
   const fields = { requestId: v.requestId, ticket: v.ticket };
-  if (v.operation === 'operator_shown' && keys.length === 3)
+  if ((v.operation === 'operator_shown' || v.operation === 'operator_ack') && keys.length === 3)
     return { operation: v.operation, ...fields };
   if (
     v.operation === 'operator_decide' &&

@@ -46,7 +46,11 @@ export interface AuthorizationTransaction {
   restore(userId: UserId): void;
   audit(userId: UserId): RevocationAudit | null;
   recoveryBlocked(): boolean;
-  recoveryCommand(ownerId: UserId, commandId: number): RecoveryOperation | undefined;
+  recoveryCommand(
+    ownerId: UserId,
+    commandId: number,
+    source?: 'vk' | 'tui',
+  ): RecoveryOperation | undefined;
   recordRecovery(
     input: RecoveryCommand,
     result: RecoveryOperation['result'],

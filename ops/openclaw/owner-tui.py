@@ -72,9 +72,11 @@ def run_terminal(command, operator_socket):
     reason_bytes = bytearray()
     editing = False
     next_poll = 0
+    displaying = False
     def dismiss():
-        nonlocal active, editing
+        nonlocal active, editing, displaying
         active = None
+        displaying = False
         editing = False
         reason_bytes.clear()
         os.write(sys.stdout.fileno(), b"\033[2J\033[H")
@@ -83,7 +85,7 @@ def run_terminal(command, operator_socket):
         resize()
         tty.setraw(stdin)
         while True:
-            if time.monotonic() >= next_poll:
+            if not displaying and time.monotonic() >= next_poll:
                 next_poll = time.monotonic() + 1
                 try:
                     card = call(operator_socket, "operator_next").get("card")
@@ -91,9 +93,18 @@ def run_terminal(command, operator_socket):
                         dismiss()
                     if card and not active:
                         termios.tcflush(stdin, termios.TCIFLUSH)
-                        card_screen(card)
-                        call(operator_socket, "operator_shown", requestId=card["requestId"], ticket=card["ticket"])
+                        fields = dict(requestId=card["requestId"], ticket=card["ticket"])
                         active = card
+                        if card.get("kind") in ("receipt", "audit"):
+                            result = call(operator_socket, "operator_shown", **fields)
+                            content = result.get("text", card["consequences"])
+                            screen(safe(card["title"]) + "\r\n" + safe(card["target"]) + "\r\n\r\n" +
+                                   safe(content) + "\r\n\r\n[Enter  Вернуться в диалог]")
+                            call(operator_socket, "operator_ack", **fields)
+                            displaying = True
+                        else:
+                            card_screen(card)
+                            call(operator_socket, "operator_shown", **fields)
                         editing = bool(card.get("needsReason"))
                 except (OSError, ValueError, http.client.HTTPException):
                     if active:
@@ -117,6 +128,10 @@ def run_terminal(command, operator_socket):
                 break
             if not active:
                 os.write(master, data)
+                continue
+            if displaying:
+                if data in (b"\r", b"\n", b"\x1b"):
+                    dismiss()
                 continue
             if editing and data != b"\x1b":
                 if data in (b"\r", b"\n"):

@@ -119,7 +119,7 @@ function targetText(scope: ConnectionScope, userId: UserId, text: string) {
   return `${scope.chatId}@${scope.generation} · ${userId}\n${text}`;
 }
 
-function auditText(audit: RevocationAudit | null) {
+export function auditText(audit: RevocationAudit | null) {
   if (!audit) return 'Аудита отзыва для этого человека в беседе нет.';
   const bases = {
     creator: 'создатель беседы',
@@ -170,6 +170,7 @@ export function createBotAdminCommands(options: {
     request: Request,
     event: ControlMessageEvent,
     current: () => boolean,
+    committed?: (value: AdminCommandResult) => void,
   ): Promise<AuthorizationResult<AdminCommandResult> | undefined> {
     if (!current()) return;
     let command: AdminCommand;
@@ -191,7 +192,7 @@ export function createBotAdminCommands(options: {
     const scope = activeScope(observed.chatId, false);
     if (!scope || scope.generation !== observed.generation) return;
     const context = authorization.context({ scope, kind: actor.kind, userId: actor.userId });
-    return authorization.executeAdminCommand(context, command, event, current);
+    return authorization.executeAdminCommand(context, command, event, current, committed);
   }
 
   async function scopeAfterChange(scope: ConnectionScope, revision: number) {
@@ -206,6 +207,30 @@ export function createBotAdminCommands(options: {
   }
 
   return {
+    async ownerChange(
+      observed: ConnectionScope,
+      request: Request,
+      event: ControlMessageEvent,
+      current: () => boolean,
+      committed: (text: string) => void,
+    ) {
+      const result = await change(
+        observed,
+        { userId: options.ownerId, kind: 'owner' },
+        request,
+        event,
+        current,
+        (value) =>
+          committed(
+            targetText(observed, request.userId, resultText(request, { allowed: true, value })),
+          ),
+      );
+      if (!result) return undefined;
+      return {
+        allowed: result.allowed,
+        text: targetText(observed, request.userId, resultText(request, result)),
+      };
+    },
     recognizeGroup(message: IncomingMessage): ServiceCommand | null {
       if (!message.isGroupChat) return null;
       const request = parseName(message.text);

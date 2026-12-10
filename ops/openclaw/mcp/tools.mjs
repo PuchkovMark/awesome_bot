@@ -137,4 +137,39 @@ export const tools = [
   tool('owner_request_status', 'Узнать исход ранее запрошенного действия по его ключу.', { key }, [
     'key',
   ]),
+  ownerTool('grant_admin', 'Назначить обычного администратора после проверки участия.', {
+    ...change,
+    userId: group,
+  }),
+  ownerTool('remove_admin', 'Снять обычное назначение администратора группы.', {
+    ...change,
+    userId: group,
+  }),
+  ownerTool('restore_admin_rights', 'Отменить действующий отзыв прав.', {
+    ...change,
+    userId: group,
+  }),
+  ownerTool(
+    'prepare_admin_revoke',
+    'Запросить карточку отзыва защищённых прав. Владелец вводит причину в карточке.',
+    { ...change, userId: group },
+  ),
+  ownerTool('admin_audit', 'Передать закрытый аудит отзыва в терминал владельца.', {
+    ...change,
+    userId: group,
+  }),
+  ownerTool(
+    'missing_admins',
+    'Беседы без доступных администраторов и беседы с неизвестным присутствием.',
+    {},
+  ),
+  ownerTool(
+    'recover_admin',
+    'Восстановить администратора, когда подтверждено отсутствие администраторов.',
+    { ...change, userId: group },
+  ),
+  ownerTool('retry_recovery', 'Повторить доставку результата прежней операции восстановления.', {
+    requestId: key,
+    operationId: integer,
+  }),
 ];

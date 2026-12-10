@@ -23,7 +23,9 @@ export interface RecoveryOperation {
   readonly receipt: string | null;
 }
 
+export type RecoverySource = 'vk' | 'tui';
 export interface RecoveryCommand {
+  readonly source?: RecoverySource;
   readonly ownerId: UserId;
   readonly commandId: number;
   readonly userId: UserId;
@@ -42,12 +44,15 @@ export function findRecoveryCommand(
   db: Database,
   ownerId: UserId,
   commandId: number,
+  source: RecoverySource = 'vk',
 ): RecoveryOperation | undefined {
   compositeId(ownerId);
   requireInput(Number.isSafeInteger(commandId) && commandId > 0);
   return db
-    .prepare(`SELECT ${columns} FROM admin_recovery_operations WHERE owner_id=? AND command_id=?`)
-    .get(ownerId, commandId) as RecoveryOperation | undefined;
+    .prepare(
+      `SELECT ${columns} FROM admin_recovery_operations WHERE owner_id=? AND command_id=? AND source=?`,
+    )
+    .get(ownerId, commandId, source) as RecoveryOperation | undefined;
 }
 
 export function setAdminPresence(
@@ -87,8 +92,8 @@ export function recordRecoveryCommand(
     sendId = randomInt(1, 0x80000000);
   } while (db.prepare('SELECT 1 FROM admin_recovery_operations WHERE send_id=?').get(sendId));
   db.prepare(
-    `INSERT INTO admin_recovery_operations (chat_id,generation,user_id,owner_id,command_id,result,created_at,send_id)
-    VALUES (?,?,?,?,?,?,?,?)`,
+    `INSERT INTO admin_recovery_operations (chat_id,generation,user_id,owner_id,command_id,result,created_at,send_id,source)
+    VALUES (?,?,?,?,?,?,?,?,?)`,
   ).run(
     chatId,
     scope.generation,
@@ -98,9 +103,10 @@ export function recordRecoveryCommand(
     result,
     now,
     sendId,
+    input.source ?? 'vk',
   );
   setAdminPresence(db, scope, input.userId, true);
-  return findRecoveryCommand(db, input.ownerId, input.commandId)!;
+  return findRecoveryCommand(db, input.ownerId, input.commandId, input.source)!;
 }
 
 export function createAdminRecoveryStore(connection: Connection, lifecycle: LifecycleBackend) {
@@ -116,8 +122,17 @@ export function createAdminRecoveryStore(connection: Connection, lifecycle: Life
     operation(ownerId: UserId, id: number) {
       return connection.run((db) => operation(db, ownerId, id));
     },
-    command(ownerId: UserId, commandId: number) {
-      return connection.run((db) => findRecoveryCommand(db, ownerId, commandId));
+    source(ownerId: UserId, id: number) {
+      return connection.run(
+        (db) =>
+          db
+            .prepare('SELECT source FROM admin_recovery_operations WHERE id=? AND owner_id=?')
+            .pluck()
+            .get(id, ownerId) as RecoverySource | undefined,
+      );
+    },
+    command(ownerId: UserId, commandId: number, source: RecoverySource = 'vk') {
+      return connection.run((db) => findRecoveryCommand(db, ownerId, commandId, source));
     },
     list(platform: string, group: (chatId: ChatId) => boolean): readonly AdministrationStatus[] {
       requireInput(/^[a-z][a-z0-9_-]*$/u.test(platform));
@@ -181,6 +196,7 @@ export function createAdminRecoveryStore(connection: Connection, lifecycle: Life
       id: number,
       now: number,
       retryCommandId?: number,
+      source: RecoverySource = 'vk',
     ) {
       timestamp(now);
       requireInput(
@@ -196,11 +212,12 @@ export function createAdminRecoveryStore(connection: Connection, lifecycle: Life
         )
           return undefined;
         const retry = retryCommandId ?? null;
+        const column = source === 'vk' ? 'last_retry_command_id' : 'last_tui_retry_id';
         const wrote = db
           .prepare(
             `UPDATE admin_recovery_operations SET state='sending', attempt=attempt+1,
-          attempted_at=coalesce(attempted_at,?),last_retry_command_id=coalesce(?,last_retry_command_id)
-          WHERE id=? AND (? IS NULL OR last_retry_command_id<?)`,
+          attempted_at=coalesce(attempted_at,?),${column}=coalesce(?,${column})
+          WHERE id=? AND (? IS NULL OR ${column}<?)`,
           )
           .run(now, retry, id, retry, retry);
         return wrote.changes === 1 ? operation(db, ownerId, id) : undefined;
