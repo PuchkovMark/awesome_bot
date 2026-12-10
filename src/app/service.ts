@@ -480,10 +480,13 @@ export async function runApplication(
       if (searchService) onboarding.configureWebSearch();
       const searchDisclosed = (work: { scope: ConnectionScope; disclosureVersion?: number }) =>
         onboarding.webSearchDisclosed(work.scope, work.disclosureVersion);
-      const converter = config.documents && createDocumentConverter(config.databasePath);
+      const converter =
+        config.documents &&
+        createDocumentConverter(config.databasePath, config.documentWorkerSocket);
       const documents = converter
         ? {
-            reader: readDocument,
+            reader: (file: Parameters<typeof readDocument>[0], signal: AbortSignal) =>
+              readDocument(file, signal, config.documentWorkerSocket),
             create: converter.create,
             converter: dependencies.documentConverter ?? converter,
             disclosed: (work: { scope: ConnectionScope; disclosureVersion?: number }) =>

@@ -1,4 +1,4 @@
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { contextConfig } from '../core/context/config';
 import { responseRateConfig } from '../core/chat-limits/response-rate-config';
 import { traceConfig } from '../core/response-tracing/config';
@@ -99,6 +99,9 @@ export function loadApplicationConfig(options?: ConfigOptions) {
   const documents = values.VK_DOCUMENTS_ENABLED;
   if (documents !== undefined && documents !== '' && documents !== '0' && documents !== '1')
     throw new ConfigError('invalid', ['VK_DOCUMENTS_ENABLED']);
+  const socket = values.DOCUMENT_WORKER_SOCKET;
+  if (socket && (!isAbsolute(socket) || socket.includes('\0')))
+    throw new ConfigError('invalid', ['DOCUMENT_WORKER_SOCKET']);
   const speechApiKey = values.OPENAI_API_KEY?.trim()
     ? requiredParameter(values, 'OPENAI_API_KEY')
     : undefined;
@@ -170,7 +173,10 @@ export function loadApplicationConfig(options?: ConfigOptions) {
         historyModelPath: resolve(cwd, values.HISTORY_MODEL_PATH.trim()),
       }),
       sessionSecret,
-      ...(documents === '1' && { documents: true as const }),
+      ...(documents === '1' && {
+        documents: true as const,
+        ...(socket && { documentWorkerSocket: socket }),
+      }),
       ...(imageApiKey && { images: Object.freeze({ apiKey: imageApiKey }) }),
       ...(webSearch && { webSearch }),
       ...(speechApiKey && { speech: Object.freeze({ apiKey: speechApiKey }) }),

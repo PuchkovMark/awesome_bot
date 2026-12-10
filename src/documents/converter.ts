@@ -7,11 +7,16 @@ import {
   type DocumentOutput,
 } from '../contracts/message-document';
 
-export const conversionImage = 'awesome-bot-document-converter:127';
-export const conversionTimeoutMs = 60_000;
-const inputHeaderLimit = 8 * 1024 * 1024;
-const internalFileLimit = 64 * 1024 * 1024;
-const outputLimit = 96 * 1024 * 1024;
+import {
+  conversionTimeoutMs,
+  inputHeaderLimit,
+  internalFileLimit,
+  workerArgs,
+  workerLimits,
+} from './worker-policy';
+import { requestWorker } from './worker-socket';
+export { conversionImage, conversionTimeoutMs } from './worker-policy';
+const outputLimit = workerLimits.convert.output;
 const execute = promisify(execFile);
 
 export type ExchangeFormat = 'docx' | 'pdf';
@@ -249,7 +254,7 @@ export type OfficeCreator = (
   controls: Parameters<DocumentConverter>[2],
 ) => Promise<ConversionResult>;
 
-export function createDocumentConverter(installation: string = randomUUID()) {
+export function createDocumentConverter(installation: string = randomUUID(), socketPath?: string) {
   const container =
     'awesome-bot-convert-' + createHash('sha256').update(installation).digest('hex').slice(0, 24);
   let tail = Promise.resolve();
@@ -266,39 +271,25 @@ export function createDocumentConverter(installation: string = randomUUID()) {
       if (!(await waitForTurn(previous, controls.signal))) return { kind: 'cancelled' };
       const timeMs = Math.min(conversionTimeoutMs, Math.floor(controls.timeMs));
       if (timeMs < 1) return { kind: 'timeout' };
+      if (socketPath) {
+        const result = await requestWorker(socketPath, 'convert', header, bytes, {
+          ...controls,
+          timeMs,
+        });
+        if (result.status === 'cancelled' || result.status === 'quota_exhausted')
+          return { kind: result.status };
+        const reason =
+          result.status === 'ok'
+            ? undefined
+            : result.status === 'limit'
+              ? 'package_limit'
+              : result.status;
+        return unpackConversion(result.output, reason);
+      }
       const timeout = AbortSignal.timeout(timeMs);
-      const { stdout } = await execute(
-        'docker',
-        [
-          'create',
-          '--rm',
-          '--pull=never',
-          '-i',
-          '--name',
-          container,
-          '--network',
-          'none',
-          '--read-only',
-          '--cap-drop',
-          'ALL',
-          '--security-opt',
-          'no-new-privileges',
-          '--user',
-          '65534:65534',
-          '--memory',
-          '512m',
-          '--memory-swap',
-          '512m',
-          '--pids-limit',
-          '64',
-          '--cpus',
-          '1',
-          '--tmpfs',
-          '/tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777',
-          conversionImage,
-        ],
-        { timeout: timeMs },
-      );
+      const { stdout } = await execute('docker', ['create', ...workerArgs('convert', container)], {
+        timeout: timeMs,
+      });
       const id = stdout.trim();
       if (!/^[a-f0-9]{64}$/u.test(id)) return { kind: 'unavailable' };
       created = id;

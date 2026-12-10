@@ -2,6 +2,8 @@ import type { DocumentFile } from '../contracts/message-document';
 import { maxDocumentBytes } from '../contracts/message-document';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { workerArgs, workerLimits } from './worker-policy';
+import { requestWorker } from './worker-socket';
 
 export interface DocumentPart {
   readonly location: string;
@@ -79,8 +81,7 @@ export function textDocument(file: DocumentFile): DocumentRead {
 
 export type DocumentReader = (file: DocumentFile, signal: AbortSignal) => Promise<DocumentRead>;
 
-const outputLimit = 12 * 1024 * 1024;
-const imageName = 'awesome-bot-document-reader:112';
+const outputLimit = workerLimits.read.output;
 
 function decoded(bytes: Uint8Array): DocumentRead {
   const data = JSON.parse(Buffer.from(bytes).toString('utf8')) as DocumentRead;
@@ -114,36 +115,9 @@ async function officeDocument(file: DocumentFile, signal: AbortSignal): Promise<
   if (signal.aborted) return { kind: 'unavailable' };
   const name = 'awesome-doc-' + randomUUID();
   return new Promise((resolve) => {
-    const child = spawn(
-      'docker',
-      [
-        'run',
-        '--pull=never',
-        '--rm',
-        '-i',
-        '--name',
-        name,
-        '--network',
-        'none',
-        '--read-only',
-        '--cap-drop',
-        'ALL',
-        '--security-opt',
-        'no-new-privileges',
-        '--user',
-        '65534:65534',
-        '--memory',
-        '256m',
-        '--pids-limit',
-        '64',
-        '--cpus',
-        '1',
-        '--tmpfs',
-        '/tmp:rw,noexec,nosuid,size=32m,mode=1777',
-        imageName,
-      ],
-      { stdio: ['pipe', 'pipe', 'ignore'] },
-    );
+    const child = spawn('docker', ['run', ...workerArgs('read', name)], {
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
     let settled = false;
     let size = 0;
     const chunks: Buffer[] = [];
@@ -163,7 +137,7 @@ async function officeDocument(file: DocumentFile, signal: AbortSignal): Promise<
       done(result);
     }
     const abort = () => stop({ kind: 'unavailable' });
-    const timer = setTimeout(() => stop({ kind: 'limit' }), 16000);
+    const timer = setTimeout(() => stop({ kind: 'limit' }), workerLimits.read.timeMs);
     signal.addEventListener('abort', abort, { once: true });
     child.on('error', () => done({ kind: 'unavailable' }));
     child.stdin.on('error', () => {});
@@ -186,7 +160,11 @@ async function officeDocument(file: DocumentFile, signal: AbortSignal): Promise<
   });
 }
 
-export const readDocument: DocumentReader = async (file, signal) => {
+export async function readDocument(
+  file: DocumentFile,
+  signal: AbortSignal,
+  socketPath?: string,
+): Promise<DocumentRead> {
   if (file.bytes.byteLength > maxDocumentBytes) return { kind: 'limit' };
   if (signal.aborted) return { kind: 'unavailable' };
   const bytes = Buffer.from(file.bytes.buffer, file.bytes.byteOffset, file.bytes.byteLength);
@@ -194,6 +172,19 @@ export const readDocument: DocumentReader = async (file, signal) => {
     bytes.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])) ||
     bytes.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) ||
     bytes.subarray(0, 5).toString('ascii') === '%PDF-';
-  if (office) return officeDocument(file, signal);
-  return textDocument(file);
-};
+  if (!office) return textDocument(file);
+  if (!socketPath) return officeDocument(file, signal);
+  const result = await requestWorker(socketPath, 'read', '', bytes, {
+    signal,
+    timeMs: workerLimits.read.timeMs,
+  });
+  if (result.status !== 'ok')
+    return {
+      kind: result.status === 'limit' || result.status === 'timeout' ? 'limit' : 'unavailable',
+    };
+  try {
+    return decoded(result.output);
+  } catch {
+    return { kind: 'invalid' };
+  }
+}
