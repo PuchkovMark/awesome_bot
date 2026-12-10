@@ -7,9 +7,12 @@ test_root=$(mktemp -d)
 export HARNESS_DATA_DIR="$test_root/data"
 export HARNESS_PG_ADMIN_PASSWORD="test-admin-$project"
 export HARNESS_PG_RUNTIME_PASSWORD="test-runtime-$project"
+export HARNESS_GATEWAY_TOKEN="test-gateway-$project"
+export OPENCODE_API_KEY="test-model-$project"
+export LLM_MODEL=deepseek-v4.1-flash
 pg_image=postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
 compose=(docker compose --env-file /dev/null --project-name "$project" -f compose.yaml)
-mkdir -p "$HARNESS_DATA_DIR"
+mkdir -p "$HARNESS_DATA_DIR/workspace"
 cleanup() {
   "${compose[@]}" down --volumes --remove-orphans >/dev/null
   docker run --rm --network none -v "$test_root:/smoke" --entrypoint sh "$pg_image" -c 'rm -rf /smoke/data'
@@ -21,6 +24,43 @@ sql() {
     export PGPASSWORD="$(cat /run/secrets/pg_runtime_password)"
     exec psql -X -h 127.0.0.1 -U openclaw_runtime -d openclaw -Atq -v ON_ERROR_STOP=1 -c "$1"
   ' sh "$1"
+}
+test_gateway() {
+  "${compose[@]}" up -d --build --wait --wait-timeout 240
+  local gateway
+  gateway=$("${compose[@]}" ps -q openclaw)
+  docker exec "$gateway" sh -ec '
+    test "$(id -u)" -ne 0
+    test ! -e /var/run/docker.sock
+    test -z "${VK_TOKEN:-}"
+    for program in git python psql jq; do "$program" --version; done
+    openclaw --version | grep -F 2026.12.7
+    openclaw tui --help >/dev/null
+    jq -e '\''(.gateway.bind == "loopback") and (.gateway.controlUi.enabled == false)
+      and (.browser.enabled == false) and (.tools.elevated.enabled == false)
+      and (.plugins.allow == ["opencode-go"]) and (.skills.allowBundled == [])'\'' "$OPENCLAW_CONFIG_PATH"
+    openclaw health --json >/dev/null
+  '
+  test -z "$(docker port "$gateway")"
+  docker inspect "$gateway" | python3 -c '
+import json,sys
+c=json.load(sys.stdin)[0]
+allowed={"/home/node/.openclaw","/workspace","/run/secrets/model_key","/run/secrets/gateway_token","/run/secrets/pg_runtime_password"}
+assert all(m["Destination"] in allowed for m in c["Mounts"])
+assert not c["HostConfig"]["Privileged"]'
+  "${compose[@]}" stop openclaw postgres
+  if "${compose[@]}" run --rm -T --no-deps openclaw openclaw gateway >"$test_root/unavailable" 2>&1; then
+    echo 'Gateway запустился с отключённой БД' >&2; return 1
+  fi
+  grep -F 'База OpenClaw недоступна' "$test_root/unavailable" >/dev/null
+  "${compose[@]}" up -d --wait --wait-timeout 240
+  if rg --hidden -F -l "$OPENCODE_API_KEY" . --glob '!.git' --glob '!node_modules' --glob '!dist' >/dev/null ||
+      "${compose[@]}" logs --no-color | grep -F "$OPENCODE_API_KEY" >/dev/null; then
+    echo 'Тестовый ключ попал в репозиторий или журнал' >&2; return 1
+  fi
+  # Docker save отдаёт слои образа. Одновременно проверяем историю и конфигурацию образа.
+  docker image save awesome-personal-openclaw:2026.12.7 |
+    python3 "$(dirname "$0")/scan-layers.py"
 }
 test_postgres() {
   "${compose[@]}" config --quiet
@@ -40,5 +80,6 @@ test_postgres() {
 }
 case "$stage" in
   postgres) test_postgres ;;
+  gateway) test_gateway ;;
   *) echo "Неизвестная проверка: $stage" >&2; exit 2 ;;
 esac

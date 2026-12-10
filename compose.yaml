@@ -1,4 +1,39 @@
 services:
+  openclaw:
+    build: ./ops/openclaw
+    image: awesome-personal-openclaw:2026.12.7
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      TZ: UTC
+      LLM_MODEL: ${LLM_MODEL:?Set LLM_MODEL}
+      OPENCLAW_STATE_DIR: /home/node/.openclaw
+      OPENCLAW_CONFIG_PATH: /home/node/.openclaw/openclaw.json
+      OPENCLAW_DISABLE_BONJOUR: "1"
+      OPENCLAW_SKIP_CHANNELS: "1"
+    volumes:
+      - state:/home/node/.openclaw
+      - type: bind
+        source: ${HARNESS_DATA_DIR:?Set HARNESS_DATA_DIR}/workspace
+        target: /workspace
+        bind:
+          create_host_path: false
+    secrets:
+      - pg_runtime_password
+      - model_key
+      - gateway_token
+    networks: [database, model]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "node", "/app/dist/docker-healthcheck.js"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+
   postgres:
     image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
     restart: unless-stopped
@@ -21,10 +56,18 @@ services:
       retries: 12
 
 networks:
+  model: {}
   database:
     internal: true
 
+volumes:
+  state: {}
+
 secrets:
+  model_key:
+    environment: OPENCODE_API_KEY
+  gateway_token:
+    environment: HARNESS_GATEWAY_TOKEN
   pg_admin_password:
     environment: HARNESS_PG_ADMIN_PASSWORD
   pg_runtime_password:

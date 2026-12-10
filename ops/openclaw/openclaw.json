@@ -1,0 +1,34 @@
+{
+  "meta": { "migrations": { "skillWorkshopPlugin": true } },
+  "gateway": {
+    "mode": "local",
+    "bind": "loopback",
+    "resources": { "profile": "lean" },
+    "auth": { "mode": "token" },
+    "controlUi": { "enabled": false }
+  },
+  "database": {
+    "engine": "postgres",
+    "postgres": {
+      "connection": { "source": "env", "provider": "default", "id": "OPENCLAW_DATABASE_DSN" }
+    }
+  },
+  "memory": { "search": { "provider": "none" } },
+  "agents": {
+    "defaults": {
+      "workspace": "/workspace",
+      "model": { "primary": "opencode-go/${LLM_MODEL}" },
+      "heartbeat": { "every": "0m" }
+    }
+  },
+  "tools": {
+    "allow": ["read", "write", "edit", "exec", "process"],
+    "exec": { "host": "gateway", "mode": "full" },
+    "fs": { "workspaceOnly": true },
+    "elevated": { "enabled": false }
+  },
+  "browser": { "enabled": false },
+  "plugins": { "allow": ["opencode-go"] },
+  "skills": { "allowBundled": [] },
+  "cron": { "enabled": false }
+}
