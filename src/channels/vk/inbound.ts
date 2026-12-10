@@ -86,6 +86,7 @@ export interface VkInboundOptions {
   readonly onRecapChange?: (chat: ChatId, messageId: string, deleted: boolean) => void;
   readonly onReady?: () => void;
   readonly openCheckpoint?: () => PollCheckpoint;
+  readonly enterPage?: () => Promise<() => void>;
   readonly onPollProgress?: () => void;
   readonly onPendingMembership?: (event: MembershipEvent, identity?: string) => void;
   readonly ownerToggle?: (
@@ -700,6 +701,7 @@ export function createVkInbound(
                 },
               }
             : {}),
+          ...(options.enterPage && { enterPage: options.enterPage }),
           ...(options.onPollProgress ? { onProgress: options.onPollProgress } : {}),
           onReady() {
             historyReady = true;

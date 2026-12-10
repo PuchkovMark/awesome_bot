@@ -107,10 +107,12 @@ import { documentSources } from '../storage/document-sources';
 import { isSourceFollowup } from '../tools/web-search';
 import { createAttemptSummary } from '../core/agent-loop/summary';
 
+import { botRestartDrain } from './bot-restart';
 import { createServiceReads } from './bot-service';
 import type { ApplicationStatus, ServiceHandler, VkServiceState } from '../contracts/bot-service';
 
 interface ApplicationDependencies {
+  readonly restartPreparationMs?: number;
   readonly bindService?: (handle: ServiceHandler) => () => void;
   readonly toolMode?: 'code' | 'standard';
   readonly vk?: Parameters<typeof createVkChannel>[1];
@@ -172,7 +174,18 @@ export async function runApplication(
   let ready = false;
   let vkStatus: VkServiceState = 'starting';
   let serviceReads: ReturnType<typeof createServiceReads> | undefined;
+  const drain = botRestartDrain(
+    signal,
+    () => {
+      if (!ready || !queue?.isRunning() || publications.size) return false;
+      const stats = queue.stats();
+      return stats.depthQueued === 0 && stats.depthRunning === 0;
+    },
+    dependencies.restartPreparationMs ?? 32_000,
+  );
   const releaseService = dependencies.bindService?.((request) => {
+    if (request.operation === 'restart') return drain.prepare();
+    if (request.operation === 'force_restart') return { ok: false, error: 'invalid_request' };
     if (request.operation !== 'status')
       return !signal.aborted && serviceReads
         ? serviceReads(request)
@@ -343,6 +356,7 @@ export async function runApplication(
           },
           onRecapChange: (chat, id, deleted) => recapRecovery.change(chat, id, deleted),
           openCheckpoint: () => queue!.pollCheckpoint(String(config.vk.groupId)),
+          ...(dependencies.bindService && { enterPage: drain.enterPage }),
           onPollProgress: () => readyTimer?.refresh(),
           ownerToggle: (message) => chatControl.ownerToggle(message, config.vk.groupId),
           onPendingMembership(event, identity) {

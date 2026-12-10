@@ -50,6 +50,8 @@ export async function startBotSupervisor(options: {
   let child: ChildProcess | undefined;
   let instance: string | null = null;
   let stopping = false;
+  let restartMode: 'soft' | 'force' | undefined;
+  let changing: Promise<ServiceReply> | undefined;
 
   function rpc(request: BotServiceRequest): Promise<ServiceReply> {
     if (!child?.connected || stopping) return Promise.resolve(unavailable);
@@ -62,7 +64,10 @@ export async function startBotSupervisor(options: {
         clearTimeout(timer);
         resolve(result);
       }
-      const timer = setTimeout(() => finish(unavailable), timeoutMs);
+      const timer = setTimeout(
+        () => finish(unavailable),
+        request.operation === 'restart' ? 40_000 : timeoutMs,
+      );
       pending.set(id, finish);
       try {
         target.send({ id, request }, (error) => {
@@ -76,6 +81,32 @@ export async function startBotSupervisor(options: {
 
   async function call(request: BotServiceRequest): Promise<ServiceReply> {
     const target = instance;
+    if (request.operation === 'restart' || request.operation === 'force_restart') {
+      if (!target || !child || stopping) return unavailable;
+      if (request.instance !== target)
+        return { ok: true, value: { state: 'instance_changed', instance: target } };
+      if (changing) return changing;
+      const processToRestart = child;
+      const action = async (): Promise<ServiceReply> => {
+        if (request.operation === 'restart') {
+          const prepared = await rpc(request);
+          if (!prepared.ok) return prepared;
+          if (!serviceRecord(prepared.value) || prepared.value.prepared !== true)
+            return unavailable;
+        }
+        if (stopping || processToRestart !== child) return unavailable;
+        restartMode = request.operation === 'restart' ? 'soft' : 'force';
+        if (!processToRestart.kill(restartMode === 'force' ? 'SIGKILL' : 'SIGTERM')) {
+          restartMode = undefined;
+          return unavailable;
+        }
+        return { ok: true, value: { state: 'restarting', instance: target } };
+      };
+      changing = action().finally(() => {
+        if (!restartMode) changing = undefined;
+      });
+      return changing;
+    }
     const result = await rpc(request);
     if (request.operation === 'status') {
       const data =
@@ -162,7 +193,16 @@ export async function startBotSupervisor(options: {
     current.once('exit', (code) => {
       if (current !== child) return;
       child = undefined;
-      end(stopping ? 0 : code || 1);
+      for (const finish of pending.values()) finish(unavailable);
+      if (!stopping && restartMode === 'force') {
+        restartMode = undefined;
+        changing = undefined;
+        try {
+          spawn();
+        } catch {
+          end(1);
+        }
+      } else end(stopping || (restartMode === 'soft' && code === 0) ? 0 : code || 1);
     });
   }
   try {

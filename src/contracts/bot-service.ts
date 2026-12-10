@@ -3,6 +3,8 @@ import type { ChatId } from './identifiers';
 /** Закрытый интерфейс установки. Личность вызывающего определяется доступом к сокету. */
 export type BotServiceRequest =
   | { readonly operation: 'status' }
+  | { readonly operation: 'restart'; readonly instance: string }
+  | { readonly operation: 'force_restart'; readonly instance: string }
   | { readonly operation: 'owner_notices'; readonly cursor?: string; readonly limit?: number }
   | { readonly operation: 'list_chats'; readonly after?: ChatId; readonly limit?: number }
   | { readonly operation: 'chat_usage'; readonly chatId: ChatId; readonly generation: number };
@@ -42,6 +44,15 @@ export function parseServiceRequest(value: unknown): BotServiceRequest | undefin
   const only = (...keys: string[]) =>
     Object.keys(value).every((key) => key === 'operation' || keys.includes(key));
   switch (value.operation) {
+    case 'restart':
+    case 'force_restart':
+      if (
+        only('instance') &&
+        typeof value.instance === 'string' &&
+        /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(value.instance)
+      )
+        return { operation: value.operation, instance: value.instance };
+      break;
     case 'status':
       if (only()) return { operation: 'status' };
       break;

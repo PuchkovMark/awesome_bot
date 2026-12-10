@@ -13,6 +13,14 @@ process.on('message', (message) => {
     process.send({ fromSupervisor: message });
     return;
   }
+  if (message.request.operation === 'restart') {
+    process.send({
+      id: message.id,
+      reply:
+        mode === 'busy' ? { ok: false, error: 'busy' } : { ok: true, value: { prepared: true } },
+    });
+    return;
+  }
   if (message.request.operation === 'status') {
     process.send({
       id: message.id,
@@ -27,4 +35,5 @@ process.on('message', (message) => {
     });
   }
 });
+process.on('SIGTERM', () => process.exit(0));
 process.send({ booted: true });

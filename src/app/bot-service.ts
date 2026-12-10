@@ -7,7 +7,10 @@ import type { createAuthorizationService, createTokenBudgetAdministration } from
 import type { Storage } from '../storage/index';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 
-type ReadRequest = Exclude<BotServiceRequest, { operation: 'status' }>;
+type ReadRequest = Exclude<
+  BotServiceRequest,
+  { operation: 'status' | 'restart' | 'force_restart' }
+>;
 export function createServiceReads(options: {
   readonly storage: Storage;
   readonly retentionDays: number;

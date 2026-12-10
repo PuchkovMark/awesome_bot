@@ -15,6 +15,7 @@ interface VkPollListener {
   readonly openCheckpoint?: () => PollCheckpoint;
   readonly inspect?: (updates: readonly unknown[]) => Promise<boolean>;
   readonly beforeReplay?: () => Promise<boolean>;
+  readonly enterPage?: () => Promise<() => void>;
   readonly onProgress?: () => void;
   readonly onGap: (reason: VkPollGap) => Promise<void>;
   readonly onUpdates: (updates: readonly unknown[]) => void | Promise<boolean>;
@@ -164,94 +165,100 @@ export function createVkLongPoll(options: {
         }
         if (signal.aborted) return;
 
-        const next = vkCursor(page?.ts);
-        if (page?.failed === undefined && next !== undefined && Array.isArray(page?.updates)) {
-          listener.onProgress?.();
-          let replayFrom: string | undefined;
-          if (catchUp) {
-            if (!(await listener.inspect!(page.updates))) {
+        const leave = await listener.enterPage?.();
+        try {
+          if (signal.aborted) return;
+          const next = vkCursor(page?.ts);
+          if (page?.failed === undefined && next !== undefined && Array.isArray(page?.updates)) {
+            listener.onProgress?.();
+            let replayFrom: string | undefined;
+            if (catchUp) {
+              if (!(await listener.inspect!(page.updates))) {
+                if (signal.aborted) return;
+                await retry();
+                continue;
+              }
               if (signal.aborted) return;
-              await retry();
-              continue;
-            }
-            if (signal.aborted) return;
-            if (
-              page.updates.length &&
-              next !== catchUp.target &&
-              session.cursor !== catchUp.target
-            ) {
-              if (next === session.cursor) {
-                await gap('invalid_response');
+              if (
+                page.updates.length &&
+                next !== catchUp.target &&
+                session.cursor !== catchUp.target
+              ) {
+                if (next === session.cursor) {
+                  await gap('invalid_response');
+                  reconnect();
+                  await retry();
+                } else session.cursor = next;
+                continue;
+              }
+              if (listener.beforeReplay && !(await listener.beforeReplay())) {
+                if (signal.aborted) return;
+                await gap('transport_error');
                 reconnect();
                 await retry();
-              } else session.cursor = next;
+                continue;
+              }
+              if (signal.aborted) return;
+              // Несколько страниц сначала проверяем на отзывы. До повтора сохраняется прежняя позиция.
+              if (session.cursor !== catchUp.from) replayFrom = catchUp.from;
+              catchUp = undefined;
+            }
+            if (!ready) {
+              ready = true;
+              listener.onReady?.();
+            }
+            if (signal.aborted) return;
+            if (resume) listener.onResume?.(resume);
+            resume = undefined;
+            if (replayFrom !== undefined) {
+              session.cursor = replayFrom;
               continue;
             }
-            if (listener.beforeReplay && !(await listener.beforeReplay())) {
+            if ((await listener.onUpdates(page.updates)) === false) {
               if (signal.aborted) return;
               await gap('transport_error');
-              reconnect();
+              resume = 'previous_position';
+              if (checkpoint && listener.inspect) reconnect();
               await retry();
               continue;
             }
             if (signal.aborted) return;
-            // Несколько страниц сначала проверяем на отзывы. До повтора сохраняется прежняя позиция.
-            if (session.cursor !== catchUp.from) replayFrom = catchUp.from;
-            catchUp = undefined;
-          }
-          if (!ready) {
-            ready = true;
-            listener.onReady?.();
-          }
-          if (signal.aborted) return;
-          if (resume) listener.onResume?.(resume);
-          resume = undefined;
-          if (replayFrom !== undefined) {
-            session.cursor = replayFrom;
+            checkpoint?.acceptPage(next);
+            session.cursor = next;
+            consecutiveReadErrors = 0;
+            backoff = 250;
+            lastGap = undefined;
             continue;
           }
-          if ((await listener.onUpdates(page.updates)) === false) {
-            if (signal.aborted) return;
+          if (page?.failed === 1 && next !== undefined && next !== session.cursor) {
+            checkpoint?.recordGap(next);
+            await gap('lost_position');
+            resume = 'new_position';
+            session.cursor = next;
+            catchUp = checkpoint && listener.inspect ? { from: next, target: next } : undefined;
+            continue;
+          }
+          if (page?.failed === 2) {
             await gap('transport_error');
-            resume = 'previous_position';
-            if (checkpoint && listener.inspect) reconnect();
+            reconnect();
             await retry();
             continue;
           }
-          if (signal.aborted) return;
-          checkpoint?.acceptPage(next);
-          session.cursor = next;
-          consecutiveReadErrors = 0;
-          backoff = 250;
-          lastGap = undefined;
-          continue;
-        }
-        if (page?.failed === 1 && next !== undefined && next !== session.cursor) {
-          checkpoint?.recordGap(next);
-          await gap('lost_position');
-          resume = 'new_position';
-          session.cursor = next;
-          catchUp = checkpoint && listener.inspect ? { from: next, target: next } : undefined;
-          continue;
-        }
-        if (page?.failed === 2) {
-          await gap('transport_error');
-          reconnect();
+          const lost = page?.failed === 3 || page?.failed === 1;
+          if (lost) checkpoint?.recordGap();
+          await gap(lost ? 'renew_server' : 'invalid_response');
+          if (lost) {
+            resume = 'new_position';
+            retryCursor = undefined;
+            catchUp = undefined;
+          } else {
+            reconnect();
+          }
+          session = undefined;
           await retry();
-          continue;
+        } finally {
+          leave?.();
         }
-        const lost = page?.failed === 3 || page?.failed === 1;
-        if (lost) checkpoint?.recordGap();
-        await gap(lost ? 'renew_server' : 'invalid_response');
-        if (lost) {
-          resume = 'new_position';
-          retryCursor = undefined;
-          catchUp = undefined;
-        } else {
-          reconnect();
-        }
-        session = undefined;
-        await retry();
       }
     },
   });
