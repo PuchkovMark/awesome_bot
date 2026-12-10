@@ -16,6 +16,7 @@ if [ ! -e "$OPENCLAW_CONFIG_PATH" ]; then
 fi
 if [ "${1:-}" = gateway ]; then
   node /app/awesome-bot-mcp/configure.mjs
+  node /app/awesome-bot-mcp/configure-bridge.mjs
 fi
 OPENCODE_API_KEY=$(cat /run/secrets/model_key)
 OPENCLAW_GATEWAY_TOKEN=$(cat /run/secrets/gateway_token)

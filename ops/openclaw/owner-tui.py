@@ -259,7 +259,20 @@ def main():
                         str(Path.home() / ".local/share/awesome-bot/operator/operator.sock")))
     parser.add_argument("--env-file", default=str(Path.home() / ".config/awesome-personal/installation.env"))
     parser.add_argument("--session")
+    mode = parser.add_mutually_exclusive_group()
+    for flag in ("link", "unlink", "link-status"):
+        mode.add_argument("--" + flag, action="store_true")
     args = parser.parse_args()
+    if args.link or args.unlink or args.link_status:
+        operation = "operator_link" if args.link else "operator_unlink" if args.unlink else "operator_link_status"
+        result = call(args.socket, operation)
+        if args.link:
+            print("Отправьте в личку своего сообщества в течение 10 минут одно сообщение с кодом")
+            print(result["code"])
+        else:
+            print("Личка привязана." if result["linked"] else "Личка обслуживается обычным VK-ботом.")
+            print("Мост готов." if result["ready"] else "Мост отключён.")
+        return 0
     command = ["docker", "compose", "--env-file", args.env_file, "exec", "openclaw", "openclaw", "tui"]
     if args.session:
         command += ["--session", args.session]

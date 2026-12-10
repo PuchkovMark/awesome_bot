@@ -2,6 +2,9 @@ import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { migrate } from '../src/storage/migrate';
 const tables = [
+  'vk_private_links',
+  'vk_private_routes',
+  'vk_private_deliveries',
   'owner_command_requests',
   'reminder_list_disclosures',
   'group_reminders',
@@ -147,6 +150,7 @@ const tables = [
   'sqlite_sequence',
 ];
 const others = [
+  'vk_private_pending',
   'owner_cards',
   'invalidate_owner_requests',
   'group_reminders_author',

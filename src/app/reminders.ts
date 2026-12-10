@@ -216,6 +216,7 @@ export function createReminderHandlers(options: {
   readonly lifecycle: Lifecycle;
   readonly signal: AbortSignal;
   readonly track: TrackPublication;
+  readonly privateLinked?: (id: string) => boolean;
 }) {
   const { storage, channel, lifecycle, signal } = options;
   const store = reminderStore(storage);
@@ -612,7 +613,7 @@ export function createReminderHandlers(options: {
           store.settle(lease, part, part.state === 'ready' ? 'failed' : 'unknown', Date.now());
         return true;
       }
-      await deliver(lease, scope, () => true);
+      await deliver(lease, scope, () => !options.privateLinked?.(scope.chatId));
       return true;
     },
   });

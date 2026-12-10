@@ -25,7 +25,10 @@ export interface OperatorCard {
 }
 const stale = { ok: false, error: 'stale_request' } as const;
 const forbidden = { ok: false, error: 'forbidden' } as const;
-export function createOwnerOperator(options: OwnerOptions) {
+export function createOwnerOperator(
+  options: OwnerOptions,
+  bridge?: { issue(): unknown; detach(): void; status(): unknown },
+) {
   const { ownerId, storage, lifecycle, signal } = options;
   const store = ownerCommandsStore(storage);
   function live(row: OwnerRequestRow, card: OperatorCard) {
@@ -39,6 +42,12 @@ export function createOwnerOperator(options: OwnerOptions) {
   }
   return async (request: OperatorRequest): Promise<ServiceReply> => {
     if (signal.aborted) return { ok: false, error: 'unavailable' };
+    if (!('requestId' in request) && request.operation !== 'operator_next') {
+      if (!bridge) return { ok: false, error: 'unavailable' };
+      if (request.operation === 'operator_link') return { ok: true, value: bridge.issue() };
+      if (request.operation === 'operator_unlink') bridge.detach();
+      return { ok: true, value: bridge.status() };
+    }
     store.expire(ownerId);
     if (request.operation === 'operator_next') {
       const row = store.next(ownerId);

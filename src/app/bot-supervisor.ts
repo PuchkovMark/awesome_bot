@@ -1,3 +1,4 @@
+import { removeStaleSocket } from './unix-socket';
 import { dirname } from 'node:path';
 import {
   parseOperatorRequest,
@@ -6,9 +7,8 @@ import {
 } from '../contracts/owner-operator';
 import { fork, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmod, lstat, unlink } from 'node:fs/promises';
+import { chmod, lstat } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { connect } from 'node:net';
 import { once } from 'node:events';
 import {
   parseServiceRequest,
@@ -22,26 +22,6 @@ import {
 const unavailable = { ok: false, error: 'unavailable' } as const;
 const invalid = { ok: false, error: 'invalid_request' } as const;
 const maximumBody = 32 * 1024;
-
-async function removeStaleSocket(path: string) {
-  const existing = await lstat(path).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'ENOENT') throw error;
-  });
-  if (!existing) return;
-  if (!existing.isSocket()) throw new Error('service_path_occupied');
-  const probe = connect(path);
-  const [error] = await Promise.race([
-    once(probe, 'connect').then(() => [undefined]),
-    once(probe, 'error'),
-  ])
-    .catch((error: NodeJS.ErrnoException) => [error])
-    .finally(() => probe.destroy());
-  if (error?.code !== 'ECONNREFUSED') throw new Error('service_socket_in_use');
-  const current = await lstat(path);
-  if (current.ino !== existing.ino || current.dev !== existing.dev)
-    throw new Error('service_socket_changed');
-  await unlink(path);
-}
 
 export async function startBotSupervisor(options: {
   readonly socketPath: string;

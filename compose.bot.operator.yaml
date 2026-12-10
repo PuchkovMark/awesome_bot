@@ -1,6 +1,7 @@
 services:
   bot:
     environment:
+      BOT_PRIVATE_BRIDGE_SOCKET: /run/awesome-bot-service/bridge.sock
       BOT_OPERATOR_SOCKET: /run/awesome-bot-operator/operator.sock
     volumes:
       - type: bind
@@ -8,3 +9,7 @@ services:
         target: /run/awesome-bot-operator
         bind:
           create_host_path: false
+
+  openclaw:
+    environment:
+      AWESOME_VK_PRIVATE_BRIDGE: "1"

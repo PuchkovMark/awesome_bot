@@ -1,3 +1,4 @@
+import { vkPrivateBridge } from './087-vk-private-bridge';
 import { ownerCommandRequests } from './086-owner-command-requests';
 import { ownerServiceNotices } from './085-owner-service-notices';
 import { reminderListDisclosure } from './081-reminder-list-disclosure';
@@ -177,4 +178,5 @@ export const migrations: readonly Migration[] = [
   documentPrompts,
   ownerServiceNotices,
   ownerCommandRequests,
+  vkPrivateBridge,
 ];

@@ -78,6 +78,7 @@ export interface VkInboundOptions {
   readonly signal?: AbortSignal;
   readonly inputSignal?: AbortSignal;
   readonly capturePrivateDisclosure?: (scope: ConnectionScope) => RoutedAdmissionGuard | undefined;
+  readonly routePrivate?: (message: VkIncoming) => VkIncoming | undefined;
   readonly notifyPrivate?: (
     scope: ConnectionScope,
     current: () => boolean,
@@ -347,7 +348,21 @@ export function createVkInbound(
           options.onRecapChange?.(change.chat, change.platformId, change.deleted);
           continue;
         }
-        const parsed = parseVkIncoming(update, groupId);
+        let parsed = parseVkIncoming(update, groupId);
+        if (
+          parsed.kind === 'message' &&
+          options.routePrivate &&
+          parsed.message.peerId === parsed.message.authorId
+        ) {
+          try {
+            const message = options.routePrivate(parsed.message);
+            if (!message) continue;
+            parsed = { kind: 'message', message };
+          } catch {
+            failed();
+            continue;
+          }
+        }
         if (mode === 'inspect' && (parsed.kind !== 'membership' || !parsed.affectsConnection)) {
           if (parsed.kind === 'message') {
             const m = parsed.message;

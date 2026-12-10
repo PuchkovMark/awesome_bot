@@ -1,4 +1,5 @@
 import type { QuestionnaireInvitationPort } from '../../core/greetings/invitation';
+import { vkPrivateMessages } from './private-bridge';
 import type { VkIncoming } from './normalize';
 import type { PublishedPart } from '../../contracts/index';
 import { randomInt } from 'node:crypto';
@@ -35,6 +36,7 @@ import type { waitForVkRetry } from './rate-limit';
 export interface VkChannelOptions extends VkInboundOptions {
   readonly chats: Pick<Storage['chats'], 'get'>;
   readonly owner?: UserId;
+  readonly privateLinked?: (id: string) => boolean;
 }
 
 interface VkChannelDependencies {
@@ -301,6 +303,7 @@ export function createVkChannel(
 
   return Object.freeze({
     ...adapter,
+    privateMessages: (peer: number) => vkPrivateMessages(api, options.groupId, peer, dependencies),
     verifyRecapMessages: vkRecapVerifier(api, options.groupId, signal, verifyDelivery),
     administrationEvidence,
     retryGroups: inbound.retryGroups,
@@ -512,7 +515,13 @@ export function createVkChannel(
       return outbound.invitationReceipt(scope.chatId, receipt, guard);
     },
     introduction: options.owner
-      ? createVkIntroduction({ owner: options.owner, groupId: options.groupId, api, outbound })
+      ? createVkIntroduction({
+          ...(options.privateLinked && { privateLinked: options.privateLinked }),
+          owner: options.owner,
+          groupId: options.groupId,
+          api,
+          outbound,
+        })
       : undefined,
     startRouted: inbound.startRouted,
     historyReady: inbound.historyReady,

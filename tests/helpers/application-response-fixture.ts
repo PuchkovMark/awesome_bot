@@ -49,6 +49,7 @@ export function until(check: () => void | Promise<void>) {
 export async function fixture(
   options: {
     restartPreparationMs?: number;
+    privateBridgeSocket?: string;
     bindService?: (handle: import('../../src/contracts/bot-service').ServiceHandler) => () => void;
     startAt?: number;
     files?: ReturnType<typeof storageFixture>;
@@ -442,6 +443,7 @@ export async function fixture(
     runApplication(config, options.logger ?? logger, stop.signal, {
       ...(options.restartPreparationMs && { restartPreparationMs: options.restartPreparationMs }),
       ...(options.bindService && { bindService: options.bindService }),
+      ...(options.privateBridgeSocket && { privateBridgeSocket: options.privateBridgeSocket }),
       vk: {
         api: {
           ...api,

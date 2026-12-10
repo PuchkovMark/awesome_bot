@@ -1,4 +1,5 @@
 export type OperatorRequest =
+  | { operation: 'operator_link' | 'operator_unlink' | 'operator_link_status' }
   | { operation: 'operator_next' }
   | { operation: 'operator_shown' | 'operator_ack'; requestId: string; ticket: string }
   | { operation: 'operator_chunk'; requestId: string; ticket: string; hash: string; offset: number }
@@ -18,6 +19,13 @@ export function parseOperatorRequest(value: unknown): OperatorRequest | undefine
   if (!value || typeof value !== 'object' || Array.isArray(value)) return;
   const v = value as Record<string, unknown>;
   const keys = Object.keys(v);
+  if (
+    (v.operation === 'operator_link' ||
+      v.operation === 'operator_unlink' ||
+      v.operation === 'operator_link_status') &&
+    keys.length === 1
+  )
+    return { operation: v.operation };
   if (v.operation === 'operator_next' && keys.length === 1) return { operation: v.operation };
   if (
     typeof v.requestId !== 'string' ||

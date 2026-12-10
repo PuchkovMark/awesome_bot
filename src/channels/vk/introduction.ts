@@ -22,6 +22,7 @@ export function describeVkRights(administration: boolean): string {
 
 export function createVkIntroduction(options: {
   readonly owner: UserId;
+  readonly privateLinked?: (id: string) => boolean;
   readonly groupId: number;
   readonly api: Pick<VkApi, 'request'>;
   readonly outbound: ReturnType<typeof createVkOutbound>;
@@ -29,7 +30,8 @@ export function createVkIntroduction(options: {
   function address(scope: ConnectionScope, target: 'chat' | 'owner'): ChatId | undefined {
     const group = vkLocalId(scope.chatId);
     if (group === undefined || group <= 0) return undefined;
-    if (target === 'chat') return scope.chatId;
+    if (target === 'chat') return options.privateLinked?.(scope.chatId) ? undefined : scope.chatId;
+    if (options.privateLinked?.(options.owner)) return undefined;
     if (!isVkGroupChat(group)) return undefined;
     const owner = vkLocalId(options.owner);
     return owner !== undefined && owner > 0 && !isVkGroupChat(owner)
@@ -102,6 +104,7 @@ export function createVkIntroduction(options: {
       let receipt: string | undefined;
       const result = await options.outbound.send({
         ...guard,
+        isCurrent: () => guard.isCurrent() && !options.privateLinked?.(chatId),
         kind: 'service',
         chatId,
         text,

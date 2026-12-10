@@ -1,0 +1,198 @@
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import type { Connection } from './connection';
+import type { Storage } from './types';
+import { StorageError } from './errors';
+
+interface Link {
+  epoch: string | null;
+  boundary: number;
+  code_hash: string | null;
+  expires_at: number | null;
+}
+export interface BridgeRoute {
+  cmid: number;
+  epoch: string;
+  route: 'harness' | 'pair';
+  state: 'pending' | 'done' | 'cancelled' | 'unconfirmed';
+}
+export interface BridgePart {
+  send_id: number;
+  started_at: number;
+  received: number | null;
+}
+const connections = new WeakMap<Storage, Connection>();
+export function registerVkPrivateBridge(storage: Storage, connection: Connection) {
+  connections.set(storage, connection);
+}
+const codePattern = /^OC-[0-9a-f]{24}$/iu;
+const digest = (value: string) => createHash('sha256').update(value.toUpperCase()).digest('hex');
+export function privateBridgeStore(storage: Storage, community: number, peer: number) {
+  const connection = connections.get(storage);
+  if (!connection) throw new StorageError('unavailable');
+  const key = [community, peer];
+  function link() {
+    return connection!.run(
+      (db) =>
+        db.prepare('SELECT * FROM vk_private_links WHERE community=? AND peer=?').get(...key) as
+          Link | undefined,
+    );
+  }
+  function receipt(cmid: number) {
+    return connection!.run(
+      (db) =>
+        db
+          .prepare(
+            'SELECT cmid,epoch,route,state FROM vk_private_routes WHERE community=? AND peer=? AND cmid=?',
+          )
+          .get(...key, cmid) as BridgeRoute | { route: 'bot' } | undefined,
+    );
+  }
+  function next() {
+    return connection!.run(
+      (db) =>
+        db
+          .prepare(
+            `SELECT cmid,epoch,route,state FROM vk_private_routes
+      JOIN vk_private_links USING(community,peer,epoch) WHERE community=? AND peer=? AND state='pending' ORDER BY cmid LIMIT 1`,
+          )
+          .get(...key) as BridgeRoute | undefined,
+    );
+  }
+  return {
+    link,
+    receipt,
+    next,
+    issue() {
+      const code = 'OC-' + randomBytes(12).toString('hex');
+      const expiresAt = Date.now() + 600_000;
+      connection.run((db) =>
+        db
+          .prepare(
+            `INSERT INTO vk_private_links(community,peer,code_hash,expires_at) VALUES(?,?,?,?)
+        ON CONFLICT(community,peer) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at`,
+          )
+          .run(...key, digest(code), expiresAt),
+      );
+      return { code, expiresAt };
+    },
+    detach() {
+      connection.run((db) =>
+        db
+          .transaction(() => {
+            db.prepare(
+              "UPDATE vk_private_routes SET state='cancelled' WHERE community=? AND peer=? AND state='pending'",
+            ).run(...key);
+            db.prepare(
+              'UPDATE vk_private_links SET epoch=NULL,code_hash=NULL,expires_at=NULL WHERE community=? AND peer=?',
+            ).run(...key);
+          })
+          .immediate(),
+      );
+    },
+    decide(
+      message: { peerId: number; authorId: number; cmid: number; text: string; plain: boolean },
+      ready: boolean,
+    ): 'bot' | 'harness' {
+      if (message.peerId !== peer || message.authorId !== peer) return 'bot';
+      return connection.run((db) =>
+        db
+          .transaction((): 'bot' | 'harness' => {
+            const previous = receipt(message.cmid);
+            if (previous) return previous.route === 'bot' ? 'bot' : 'harness';
+            let state = link();
+            let route: 'pair' | 'bot' | 'harness' = 'bot';
+            if (message.plain && codePattern.test(message.text)) {
+              if (
+                !state?.code_hash ||
+                state.expires_at! <= Date.now() ||
+                !ready ||
+                digest(message.text) !== state.code_hash
+              )
+                return 'harness'; // Служебный формат не попадает в модель или журнал.
+              const epoch = state.epoch ?? randomUUID();
+              db.prepare(
+                'UPDATE vk_private_links SET epoch=?,boundary=?,code_hash=NULL,expires_at=NULL WHERE community=? AND peer=?',
+              ).run(epoch, state.epoch ? state.boundary : message.cmid, ...key);
+              state = link();
+              route = 'pair';
+            } else if (state?.epoch && message.cmid > state.boundary && ready) route = 'harness';
+            if (state)
+              db.prepare(
+                'INSERT INTO vk_private_routes(community,peer,cmid,epoch,route,state) VALUES(?,?,?,?,?,?)',
+              ).run(...key, message.cmid, state.epoch, route, route === 'bot' ? 'done' : 'pending');
+            return route === 'bot' ? 'bot' : 'harness';
+          })
+          .immediate(),
+      );
+    },
+    hidden(cmid: number) {
+      return connection.run(
+        (db) =>
+          !!db
+            .prepare(
+              `SELECT 1 FROM vk_private_routes WHERE community=? AND peer=? AND cmid=? AND route<>'bot'
+        UNION ALL SELECT 1 FROM vk_private_deliveries WHERE community=? AND peer=? AND received=? LIMIT 1`,
+            )
+            .get(...key, cmid, ...key, cmid),
+      );
+    },
+    part(cmid: number, part: number) {
+      return connection.run((db) =>
+        db
+          .transaction(() => {
+            const read = db.prepare(
+              'SELECT send_id,started_at,received FROM vk_private_deliveries WHERE community=? AND peer=? AND cmid=? AND part=?',
+            );
+            const args = [...key, cmid, part];
+            const existing = read.get(...args) as BridgePart | undefined;
+            if (existing) return existing;
+            const insert = db.prepare(
+              'INSERT OR IGNORE INTO vk_private_deliveries(community,peer,cmid,part,send_id,started_at) VALUES(?,?,?,?,?,?)',
+            );
+            while (!insert.run(...args, randomInt(1, 0x80000000), 0).changes) {
+              /* Другой части уже принадлежит этот random_id. */
+            }
+            return read.get(...args) as BridgePart;
+          })
+          .immediate(),
+      );
+    },
+    startPart(cmid: number, part: number) {
+      connection.run((db) =>
+        db
+          .prepare(
+            'UPDATE vk_private_deliveries SET started_at=? WHERE community=? AND peer=? AND cmid=? AND part=? AND started_at=0',
+          )
+          .run(Date.now(), ...key, cmid, part),
+      );
+    },
+    uncertain(cmid: number, epoch: string) {
+      connection.run((db) =>
+        db
+          .prepare(
+            "UPDATE vk_private_routes SET state='unconfirmed' WHERE community=? AND peer=? AND cmid=? AND epoch=? AND state='pending'",
+          )
+          .run(...key, cmid, epoch),
+      );
+    },
+    delivered(cmid: number, part: number, received: number) {
+      connection.run((db) =>
+        db
+          .prepare(
+            'UPDATE vk_private_deliveries SET received=? WHERE community=? AND peer=? AND cmid=? AND part=? AND received IS NULL',
+          )
+          .run(received, ...key, cmid, part),
+      );
+    },
+    finish(cmid: number, epoch: string) {
+      connection.run((db) =>
+        db
+          .prepare(
+            "UPDATE vk_private_routes SET state='done' WHERE community=? AND peer=? AND cmid=? AND epoch=? AND state='pending'",
+          )
+          .run(...key, cmid, epoch),
+      );
+    },
+  };
+}
+export type PrivateBridgeStore = ReturnType<typeof privateBridgeStore>;

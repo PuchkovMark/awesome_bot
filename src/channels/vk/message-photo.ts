@@ -173,7 +173,10 @@ export function matchingVkMessage(items: unknown[], peer: number, source: PhotoM
 export function vkMessagePhoto(
   api: Pick<VkApi, 'request'>,
   fetch: typeof globalThis.fetch = globalThis.fetch,
-): MessagePhotoPort {
+): (
+  scope: Pick<Parameters<MessagePhotoPort>[0], 'chatId'>,
+  ...args: Parameters<MessagePhotoPort> extends [unknown, ...infer A] ? A : never
+) => ReturnType<MessagePhotoPort> {
   return async (scope, question, source, expected, guard) => {
     const current = () => !guard.signal.aborted && guard.isCurrent();
     const peer = vkLocalId(scope.chatId);

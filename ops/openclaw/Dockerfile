@@ -7,6 +7,7 @@ RUN apt-get update \
  && rm /usr/local/bin/openclaw
 RUN install -d -m 755 /etc/awesome-personal
 COPY --chmod=444 openclaw.json /etc/awesome-personal/openclaw.json
+COPY private-bridge/ /opt/awesome-vk-private/
 COPY mcp/ /app/awesome-bot-mcp/
 COPY --chmod=755 start.sh /usr/local/bin/openclaw
 USER node

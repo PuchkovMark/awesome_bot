@@ -18,6 +18,7 @@ type ApiMethod =
   | 'docs.save'
   | 'messages.getConversationMembers'
   | 'messages.getByConversationMessageId'
+  | 'messages.getHistory'
   | 'messages.getConversationsById'
   | 'messages.send'
   | 'messages.setActivity'
@@ -389,6 +390,10 @@ export type VkApi = ReturnType<typeof createVkApi> & {
     photo: import('../../contracts/presentation-image').PresentationImage,
   ) => Promise<string>;
   uploadDocument?: (peer: number, file: DocumentOutput) => Promise<string>;
+  uploadBridgeDocument?: (
+    peer: number,
+    file: { name: string; bytes: Uint8Array; mediaType: string },
+  ) => Promise<string>;
   uploadPrivateDocument?: (peer: number, data: Buffer) => Promise<string>;
 };
 export type VkInboundApi = Pick<VkApi, 'getLongPollServer' | 'enrich'>;
@@ -401,6 +406,14 @@ export function createVkSdkApi(groupId: number, token: string, signal?: AbortSig
     signal,
   );
   const upload = new Upload({ api: sdk });
+  async function uploadFile(peer: number, name: string, bytes: Uint8Array, mediaType: string) {
+    const file = await upload.messageDocument({
+      peer_id: peer,
+      title: name,
+      source: { value: Buffer.from(bytes), filename: name, contentType: mediaType },
+    });
+    return file.toString();
+  }
   return {
     ...client,
     async uploadReplyPhoto(peer, photo) {
@@ -414,18 +427,9 @@ export function createVkSdkApi(groupId: number, token: string, signal?: AbortSig
       });
       return results.toString();
     },
-    async uploadDocument(peer, file) {
-      const doc = await upload.messageDocument({
-        peer_id: peer,
-        title: file.name,
-        source: {
-          value: Buffer.from(file.bytes),
-          filename: file.name,
-          contentType: documentMime(file.name),
-        },
-      });
-      return doc.toString();
-    },
+    uploadDocument: (peer, file) =>
+      uploadFile(peer, file.name, file.bytes, documentMime(file.name)),
+    uploadBridgeDocument: (peer, file) => uploadFile(peer, file.name, file.bytes, file.mediaType),
     async uploadPrivateDocument(peer, data) {
       const doc = await upload.messageDocument({
         peer_id: peer,

@@ -1,0 +1,7 @@
+{
+  "id": "awesome-vk-private",
+  "name": "Личка владельца VK",
+  "description": "Личный диалог через существующий VK-бот.",
+  "activation": { "onStartup": true },
+  "configSchema": { "type": "object", "additionalProperties": false, "properties": {} }
+}

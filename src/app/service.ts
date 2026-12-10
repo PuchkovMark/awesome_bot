@@ -1,3 +1,6 @@
+import { openPrivateBridge } from './private-bridge';
+import { routePrivateInput } from '../channels/vk/private-bridge';
+import { privateBridgeStore } from '../storage/vk-private-bridge';
 import { ownerCommandsStore } from '../storage/owner-command-store';
 import { createOwnerOperator } from './owner-operator';
 import { isOperatorRequest } from '../contracts/owner-operator';
@@ -118,6 +121,7 @@ import type { ApplicationStatus, ServiceHandler, VkServiceState } from '../contr
 
 interface ApplicationDependencies {
   readonly restartPreparationMs?: number;
+  readonly privateBridgeSocket?: string;
   readonly bindService?: (handle: ServiceHandler) => () => void;
   readonly toolMode?: 'code' | 'standard';
   readonly vk?: Parameters<typeof createVkChannel>[1];
@@ -269,9 +273,17 @@ export async function runApplication(
       const speech =
         dependencies.speech ??
         (config.speech ? createOpenAiSpeech(config.speech.apiKey) : undefined);
+      const bridgePeer = vkLocalId(config.authorization.ownerId)!;
+      const bridgeStore = privateBridgeStore(storage, config.vk.groupId, bridgePeer);
+      let bridge: Awaited<ReturnType<typeof openPrivateBridge>> | undefined;
+      const privateLinked = (id: string) =>
+        id === config.authorization.ownerId && !!bridgeStore.link()?.epoch;
       const channel: ReturnType<typeof createVkChannel> = createVkChannel(
         {
           ...config.vk,
+          privateLinked,
+          routePrivate: (message) =>
+            routePrivateInput(bridgeStore, bridgePeer, bridge?.ready() ?? false, message),
           lifecycle,
           chats: storage.chats,
           signal,
@@ -413,6 +425,7 @@ export async function runApplication(
       canWritePrivate = (chatId) =>
         channel.reminderDelivery(chatId).canWrite({ signal: input.signal });
       const reminders = createReminderHandlers({
+        privateLinked,
         storage,
         channel,
         lifecycle,
@@ -1091,7 +1104,23 @@ export async function runApplication(
         formatControl: chatControl.formatPrivate,
       };
       ownerCommands = createOwnerCommands(ownerOptions);
-      operator = createOwnerOperator(ownerOptions);
+      const bridgePath = dependencies.privateBridgeSocket ?? process.env.BOT_PRIVATE_BRIDGE_SOCKET;
+      if (bridgePath && dependencies.bindService) {
+        bridge = await openPrivateBridge(
+          bridgePath,
+          bridgeStore,
+          channel.privateMessages(bridgePeer),
+          signal,
+        );
+      }
+      operator = createOwnerOperator(ownerOptions, {
+        issue() {
+          if (!bridge?.ready()) throw Error('bridge_unavailable');
+          return bridgeStore.issue();
+        },
+        detach: bridgeStore.detach,
+        status: () => ({ linked: !!bridgeStore.link()?.epoch, ready: bridge?.ready() ?? false }),
+      });
       const pausedChats = createPausedChatCommands({ channel, lifecycle, ownerId, signal });
       function ownerServiceHelpOnly() {
         try {
