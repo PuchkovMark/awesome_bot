@@ -1,3 +1,4 @@
+import { parseOperatorRequest } from '../contracts/owner-operator';
 import { randomUUID } from 'node:crypto';
 import { createTraceDiagnostics } from '../core/response-tracing/diagnostics';
 import type { createLifecycleService } from '../core/lifecycle/service';
@@ -186,7 +187,10 @@ export function createServiceReads(options: {
 export function bindProcessService(handle: ServiceHandler) {
   async function receive(message: unknown) {
     if (!serviceRecord(message) || typeof message.id !== 'string' || message.id.length > 64) return;
-    const request = parseServiceRequest(message.request);
+    const request =
+      message.channel === 'operator'
+        ? parseOperatorRequest(message.request)
+        : parseServiceRequest(message.request);
     if (!request) return;
     const reply = await Promise.resolve()
       .then(() => handle(request))

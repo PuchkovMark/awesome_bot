@@ -788,6 +788,7 @@ export function createLifecycleBackend(connection: Connection) {
       decision: 'continue' | 'new',
       selected?: ConnectionVersion,
       reset?: { owner: UserId; code: string; event: number; now: number },
+      committed?: () => void,
     ): ConnectionScope {
       return connection.run((db) => {
         requireInput(!db.inTransaction);
@@ -872,6 +873,7 @@ export function createLifecycleBackend(connection: Connection) {
                 `UPDATE admin_observations SET invite_revision=NULL WHERE chat_id=? AND invite_selected=0`,
               ).run(chatId);
             }
+            committed?.();
             return issue(read(db, chatId)!);
           })
           .immediate();

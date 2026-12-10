@@ -1,3 +1,5 @@
+import { createOwnerOperator } from './owner-operator';
+import { isOperatorRequest } from '../contracts/owner-operator';
 import { createOwnerCommands } from './owner-commands';
 import { isOwnerCommand } from '../contracts/owner-commands';
 import type { QueueHandlerInput } from '../core/chat-queue/types';
@@ -175,6 +177,7 @@ export async function runApplication(
 
   let ready = false;
   let vkStatus: VkServiceState = 'starting';
+  let operator: ReturnType<typeof createOwnerOperator> | undefined;
   let ownerCommands: ReturnType<typeof createOwnerCommands> | undefined;
   let serviceReads: ReturnType<typeof createServiceReads> | undefined;
   const drain = botRestartDrain(
@@ -185,6 +188,8 @@ export async function runApplication(
     dependencies.restartPreparationMs ?? 32_000,
   );
   const releaseService = dependencies.bindService?.((request) => {
+    if (isOperatorRequest(request))
+      return operator && !signal.aborted ? operator(request) : { ok: false, error: 'unavailable' };
     if (request.operation === 'restart') return drain.prepare();
     if (request.operation === 'force_restart') return { ok: false, error: 'invalid_request' };
     if (isOwnerCommand(request))
@@ -1071,7 +1076,7 @@ export async function runApplication(
         signal,
         track: trackPublication,
       });
-      ownerCommands = createOwnerCommands({
+      const ownerOptions = {
         storage,
         ownerId,
         group,
@@ -1079,7 +1084,9 @@ export async function runApplication(
         lifecycle,
         authorization,
         formatControl: chatControl.formatPrivate,
-      });
+      };
+      ownerCommands = createOwnerCommands(ownerOptions);
+      operator = createOwnerOperator(ownerOptions);
       const pausedChats = createPausedChatCommands({ channel, lifecycle, ownerId, signal });
       function ownerServiceHelpOnly() {
         try {

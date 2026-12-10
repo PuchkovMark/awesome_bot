@@ -28,7 +28,10 @@ export interface OwnerOptions {
 const success = (value: unknown): ServiceReply => ({ ok: true, value });
 const stale = { ok: false, error: 'stale_request' } as const;
 function control(
-  request: Exclude<OwnerCommand, { operation: 'continue_chat' }>,
+  request: Exclude<
+    OwnerCommand,
+    { operation: 'continue_chat' | 'prepare_chat_reset' | 'owner_request_status' }
+  >,
 ): ChatControlCommand {
   switch (request.operation) {
     case 'chat_settings':
@@ -75,14 +78,35 @@ export function createOwnerCommands(options: OwnerOptions) {
   const store = ownerCommandsStore(storage);
   const running = new Map<number, Promise<ServiceReply>>();
   async function execute(request: OwnerCommand, row?: OwnerRequestRow): Promise<ServiceReply> {
-    if (request.operation === 'continue_chat' && row) {
+    if (request.operation === 'owner_request_status') {
+      store.expire(ownerId);
+      const found = store.get(ownerId, request.key);
+      return found ? ownerOutcome(found) : stale;
+    }
+    if (request.operation === 'prepare_chat_reset') {
+      if (!row) return stale;
       return store.atomic(() => {
-        lifecycle.decidePaused(request, ownerId, 'continue');
-        return store.finish(
+        const reset = lifecycle.requestPausedReset(request, ownerId, -row.id);
+        return store.prepare(
           row,
-          success({ text: `Беседа ${request.chatId} продолжена. История и настройки сохранены.` }),
+          {
+            title: 'Начать беседу заново',
+            target: (reset.title ?? '') + ' ' + request.chatId + '@' + request.generation,
+            consequences:
+              'Будут удалены история, профили и настройки прежнего подключения. При отмене беседа останется на паузе.',
+            revision: request.revision,
+          },
+          reset.code,
+          null,
         );
       });
+    }
+    if (request.operation === 'continue_chat' && row) {
+      const reply = success({
+        text: `Беседа ${request.chatId} продолжена. История и настройки сохранены.`,
+      });
+      lifecycle.decidePaused(request, ownerId, 'continue', () => store.finish(row, reply));
+      return reply;
     }
     if (request.operation === 'continue_chat') return stale;
     if (!options.group(request.chatId) && request.operation !== 'set_chat_enabled')
@@ -142,6 +166,7 @@ export function createOwnerCommands(options: OwnerOptions) {
   return async (request: OwnerCommand): Promise<ServiceReply> => {
     if (signal.aborted) return { ok: false, error: 'unavailable' };
     if (!('requestId' in request)) return checked(request);
+    store.expire(ownerId);
     const row = store.claim(ownerId, request);
     if (!row) return { ok: false, error: 'invalid_request' };
     if (row.state !== 'working') return ownerOutcome(row);

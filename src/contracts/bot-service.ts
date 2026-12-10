@@ -1,3 +1,4 @@
+import type { OperatorRequest } from './owner-operator';
 import { parseOwnerCommand, type OwnerCommand } from './owner-commands';
 import type { ChatId } from './identifiers';
 
@@ -30,7 +31,9 @@ export const serviceErrors = [
 export type ServiceReply =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly error: (typeof serviceErrors)[number] };
-export type ServiceHandler = (request: BotServiceRequest) => Promise<ServiceReply> | ServiceReply;
+export type ServiceHandler = (
+  request: BotServiceRequest | OperatorRequest,
+) => Promise<ServiceReply> | ServiceReply;
 export const serviceSocket = '/run/awesome-bot-service/service.sock';
 export function serviceRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -73,7 +76,7 @@ export function parseServiceRequest(value: unknown): BotServiceRequest | undefin
         (limit === undefined || (integer(limit) && limit <= 50))
       )
         return {
-          operation: 'list_chats',
+          operation: value.operation,
           ...(after !== undefined && { after }),
           ...(limit !== undefined && { limit }),
         };
@@ -114,7 +117,7 @@ export function parseServiceRequest(value: unknown): BotServiceRequest | undefin
     case 'explain_reply':
     case 'chat_usage':
       if (only('chatId', 'generation') && chatId(value.chatId) && integer(value.generation))
-        return { operation: 'chat_usage', chatId: value.chatId, generation: value.generation };
+        return { operation: value.operation, chatId: value.chatId, generation: value.generation };
       break;
   }
 }

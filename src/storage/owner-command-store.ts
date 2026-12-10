@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { Connection } from './connection';
 import type { Storage } from './types';
 import type { UserId } from '../contracts/index';
@@ -15,6 +15,7 @@ export interface OwnerRequestRow {
   chat_id: string | null;
   generation: number | null;
   state: 'working' | 'pending' | 'shown' | 'done' | 'cancelled' | 'expired' | 'stale';
+  ticket: string | null;
   card: string | null;
   reference: string | null;
   expires_at: number | null;
@@ -68,13 +69,53 @@ function createStore(connection: Connection) {
     atomic<T>(work: () => T): T {
       return connection.run((db) => db.transaction(work).immediate());
     },
-    finish(row: OwnerRequestRow, reply: ServiceReply) {
+    prepare(row: OwnerRequestRow, card: object, reference: string | null, expires: number | null) {
+      const ticket = randomBytes(16).toString('hex');
+      return connection.run((db) => {
+        const changed = db
+          .prepare(
+            "UPDATE owner_command_requests SET state='pending',card=?,reference=?,ticket=?,expires_at=? WHERE id=? AND state='working'",
+          )
+          .run(JSON.stringify(card), reference, ticket, expires, row.id);
+        if (!changed.changes) throw new StorageError('stale_scope');
+        return ownerOutcome(get(row.owner_id, row.request_key)!);
+      });
+    },
+    expire(owner: UserId) {
+      connection.run((db) =>
+        db
+          .prepare(
+            "UPDATE owner_command_requests SET state='expired',card=NULL,reference=NULL WHERE owner_id=? AND state IN ('pending','shown') AND expires_at<=?",
+          )
+          .run(owner, Date.now()),
+      );
+    },
+    next(owner: UserId) {
+      return connection.run(
+        (db) =>
+          db
+            .prepare(
+              "SELECT * FROM owner_command_requests WHERE owner_id=? AND state IN ('pending','shown') ORDER BY id LIMIT 1",
+            )
+            .get(owner) as OwnerRequestRow | undefined,
+      );
+    },
+    shown(row: OwnerRequestRow) {
+      connection.run((db) =>
+        db
+          .prepare(
+            "UPDATE owner_command_requests SET state='shown',expires_at=coalesce(expires_at,?) WHERE id=? AND state='pending'",
+          )
+          .run(Date.now() + 900000, row.id),
+      );
+    },
+    finish(row: OwnerRequestRow, reply: ServiceReply, state: 'done' | 'cancelled' = 'done') {
       return connection.run((db) => {
         const result = db
           .prepare(
-            "UPDATE owner_command_requests SET state='done',result=?,card=NULL,reference=NULL WHERE id=? AND state=?",
+            'UPDATE owner_command_requests SET state=?,result=?,card=NULL,reference=NULL WHERE id=? AND state=?',
           )
-          .run(JSON.stringify(reply), row.id, row.state);
+          .run(state, JSON.stringify(reply), row.id, row.state);
         if (!result.changes) throw new StorageError('stale_scope');
         return reply;
       });

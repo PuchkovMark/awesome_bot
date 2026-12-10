@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Личный терминал OpenClaw с доверенными карточками VK-бота."""
+import argparse
+import errno
+import fcntl
+import http.client
+import json
+import os
+from pathlib import Path
+import pty
+import select
+import signal
+import socket
+import sys
+import termios
+import time
+import tty
+import unicodedata
+
+
+def call(path, operation, **fields):
+    connection = http.client.HTTPConnection("localhost", timeout=3)
+    try:
+        connection.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        connection.sock.settimeout(3)
+        connection.sock.connect(path)
+        connection.request("POST", "/v1/call", json.dumps(dict(operation=operation, **fields)),
+                           {"Content-Type": "application/json"})
+        result = json.load(connection.getresponse())
+        if not result.get("ok"):
+            raise ValueError(result.get("error", "unavailable"))
+        return result["value"]
+    finally:
+        connection.close()
+
+
+def safe(text):
+    return "".join(c if c == "\n" or not unicodedata.category(c).startswith("C") else " "
+                   for c in str(text)).replace("\n", "\r\n")
+
+
+def screen(text):
+    os.write(sys.stdout.fileno(), ("\033[2J\033[H" + text).encode())
+
+
+def card_screen(card, reason=None):
+    body = ["VK · решение владельца", card["title"], card["target"], card["consequences"]]
+    if card.get("needsReason"):
+        body.append("Причина: " + (reason or ""))
+        if reason is None:
+            body.append("Введите причину и нажмите Enter.")
+    if not card.get("needsReason") or reason:
+        body.append("[1  Подтвердить один раз]   [2  Отмена]")
+    else:
+        body.append("[Esc  Отмена]")
+    screen("\r\n\r\n".join(safe(line) for line in body))
+
+
+def run_terminal(command, operator_socket):
+    stdin = sys.stdin.fileno()
+    if not os.isatty(stdin) or not os.isatty(sys.stdout.fileno()):
+        raise ValueError("Нужен интерактивный SSH-терминал.")
+    original = termios.tcgetattr(stdin)
+    child, master = pty.fork()
+    if not child:
+        os.execvp(command[0], command)
+    def resize(*_):
+        size = fcntl.ioctl(stdin, termios.TIOCGWINSZ, bytes(8))
+        fcntl.ioctl(master, termios.TIOCSWINSZ, size)
+    previous = signal.signal(signal.SIGWINCH, resize)
+    active = None
+    reason_bytes = bytearray()
+    editing = False
+    next_poll = 0
+    def dismiss():
+        nonlocal active, editing
+        active = None
+        editing = False
+        reason_bytes.clear()
+        os.write(sys.stdout.fileno(), b"\033[2J\033[H")
+        os.kill(child, signal.SIGWINCH)
+    try:
+        resize()
+        tty.setraw(stdin)
+        while True:
+            if time.monotonic() >= next_poll:
+                next_poll = time.monotonic() + 1
+                try:
+                    card = call(operator_socket, "operator_next").get("card")
+                    if active and (not card or card["ticket"] != active["ticket"]):
+                        dismiss()
+                    if card and not active:
+                        termios.tcflush(stdin, termios.TCIFLUSH)
+                        card_screen(card)
+                        call(operator_socket, "operator_shown", requestId=card["requestId"], ticket=card["ticket"])
+                        active = card
+                        editing = bool(card.get("needsReason"))
+                except (OSError, ValueError, http.client.HTTPException):
+                    if active:
+                        dismiss()
+            readers, _, _ = select.select([stdin, master], [], [], 0.2)
+            if master in readers:
+                try:
+                    data = os.read(master, 32768)
+                except OSError as error:
+                    if error.errno != errno.EIO:
+                        raise
+                    break
+                if not data:
+                    break
+                if not active:
+                    os.write(sys.stdout.fileno(), data)
+            if stdin not in readers:
+                continue
+            data = os.read(stdin, 8192)
+            if not data:
+                break
+            if not active:
+                os.write(master, data)
+                continue
+            if editing and data != b"\x1b":
+                if data in (b"\r", b"\n"):
+                    if reason_bytes.decode("utf-8", "replace").strip():
+                        editing = False
+                elif data in (b"\x7f", b"\b"):
+                    reason_bytes[:] = reason_bytes.decode("utf-8", "ignore")[:-1].encode()
+                elif len(reason_bytes) + len(data) <= 4096:
+                    reason_bytes.extend(data)
+                card_screen(active, reason_bytes.decode("utf-8", "replace"))
+                continue
+            if data not in (b"1", b"2", b"\x1b"):
+                continue
+            try:
+                decision = "once" if data == b"1" else "cancel"
+                fields = dict(requestId=active["requestId"], ticket=active["ticket"], decision=decision)
+                if active.get("needsReason") and decision == "once":
+                    fields["reason"] = reason_bytes.decode("utf-8").strip()
+                call(operator_socket, "operator_decide", **fields)
+            except (OSError, ValueError, http.client.HTTPException):
+                pass  # Следующий опрос восстанавливает карточку по её сохранённому решению.
+            dismiss()
+            next_poll = 0
+    finally:
+        termios.tcsetattr(stdin, termios.TCSANOW, original)
+        signal.signal(signal.SIGWINCH, previous)
+        os.close(master)
+        _, status = os.waitpid(child, 0)
+    return os.waitstatus_to_exitcode(status)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--socket", default=os.environ.get("VK_BOT_OPERATOR_SOCKET",
+                        str(Path.home() / ".local/share/awesome-bot/operator/operator.sock")))
+    parser.add_argument("--env-file", default=str(Path.home() / ".config/awesome-personal/installation.env"))
+    parser.add_argument("--session")
+    args = parser.parse_args()
+    command = ["docker", "compose", "--env-file", args.env_file, "exec", "openclaw", "openclaw", "tui"]
+    if args.session:
+        command += ["--session", args.session]
+    return run_terminal(command, args.socket)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

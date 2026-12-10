@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { fixture, peer, chat, until } from './helpers/application-response-fixture';
 import { supervisorFixture } from './helpers/bot-service';
-import type { ServiceHandler } from '../src/contracts/bot-service';
+import { parseServiceRequest, type ServiceHandler } from '../src/contracts/bot-service';
 import { tokenBudgetStore, tokenBudgetWindowMs } from '../src/storage/token-budget-store';
 
 test('сокет возвращает текущие группы и тот же расход, что личная команда владельца', async () => {
@@ -151,4 +151,13 @@ test('сводка использует общий снимок, список п
   } finally {
     await app.close();
   }
+});
+
+test('парсер сокета сохраняет выбранную операцию чтения', () => {
+  for (const request of [
+    { operation: 'paused_chats' },
+    { operation: 'explain_reply', chatId: chat, generation: 1 },
+    { operation: 'usage_overview' },
+  ])
+    expect(parseServiceRequest(request)).toEqual(request);
 });

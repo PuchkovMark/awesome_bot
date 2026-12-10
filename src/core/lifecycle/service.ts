@@ -53,9 +53,10 @@ export function createLifecycleService(options: {
     proof: OwnerProof,
     decision: 'continue' | 'new',
     selected?: ConnectionVersion,
+    committed?: () => void,
   ) {
     consumeOwner(proof);
-    const scope = backend.ownerDecision(proof, decision, selected);
+    const scope = backend.ownerDecision(proof, decision, selected, undefined, committed);
     failedPauses.delete(scope.chatId);
     return scope;
   }
@@ -130,9 +131,16 @@ export function createLifecycleService(options: {
       requireOwner(user);
       return backend.resets.delivered(user, code, receipt, Date.now());
     },
-    answerPausedReset(user: UserId, code: string, event: number, confirm: boolean) {
+    answerPausedReset(
+      user: UserId,
+      code: string,
+      event: number,
+      confirm: boolean,
+      origin: 'vk' | 'tui' = 'vk',
+      committed?: () => void,
+    ) {
       requireOwner(user);
-      const row = backend.resets.lookup(user, code);
+      const row = backend.resets.lookup(user, code, origin);
       if (!row || failedPauses.has(row.chatId)) throw new StorageError('stale_scope');
       if (row.state === 'confirmed' || row.state === 'cancelled')
         return { chatId: row.chatId, state: row.state };
@@ -142,19 +150,30 @@ export function createLifecycleService(options: {
       }
       const proof = owner(row.chatId, user);
       consumeOwner(proof);
-      const scope = backend.ownerDecision(proof, 'new', row, {
-        owner: user,
-        code,
-        event,
-        now: Date.now(),
-      });
+      const scope = backend.ownerDecision(
+        proof,
+        'new',
+        row,
+        {
+          owner: user,
+          code,
+          event,
+          now: Date.now(),
+        },
+        committed,
+      );
       failedPauses.delete(scope.chatId);
       return { chatId: scope.chatId, state: 'confirmed' as const };
     },
-    decidePaused(selected: ConnectionVersion, userId: UserId, decision: 'continue' | 'new') {
+    decidePaused(
+      selected: ConnectionVersion,
+      userId: UserId,
+      decision: 'continue' | 'new',
+      committed?: () => void,
+    ) {
       const proof = owner(selected.chatId, userId);
       if (failedPauses.has(selected.chatId)) throw new StorageError('stale_scope');
-      return applyDecision(proof, decision, selected);
+      return applyDecision(proof, decision, selected, committed);
     },
     isAdmissionCurrent(scope: ConnectionScope) {
       try {

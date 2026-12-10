@@ -1,0 +1,10 @@
+services:
+  bot:
+    environment:
+      BOT_OPERATOR_SOCKET: /run/awesome-bot-operator/operator.sock
+    volumes:
+      - type: bind
+        source: ${BOT_OPERATOR_DIR:?Set BOT_OPERATOR_DIR to a private directory owned by BOT_UID}
+        target: /run/awesome-bot-operator
+        bind:
+          create_host_path: false

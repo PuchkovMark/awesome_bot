@@ -32,13 +32,15 @@ export function socketCall(path: string, body: unknown) {
   });
 }
 
-export async function supervisorFixture(timeoutMs = 400) {
+export async function supervisorFixture(timeoutMs = 400, operator = false) {
   const dir = await mkdtemp(join(tmpdir(), 'vk-service-'));
   const path = join(dir, 'service.sock');
+  const operatorPath = join(dir, 'operator.sock');
   const children: ReturnType<typeof fork>[] = [];
   const booted: Promise<unknown>[] = [];
   const supervisor = await startBotSupervisor({
     socketPath: path,
+    ...(operator && { operatorPath }),
     revision: 'test-117',
     timeoutMs,
     spawnBot: () => {
@@ -61,6 +63,7 @@ export async function supervisorFixture(timeoutMs = 400) {
   return {
     dir,
     path,
+    operatorPath,
     children,
     booted,
     mode,

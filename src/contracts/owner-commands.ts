@@ -5,6 +5,8 @@ const change = { ...target, requestId: 'key' } as const;
 const selected = { ...change, revision: 'revision' } as const;
 const schemas = {
   continue_chat: selected,
+  prepare_chat_reset: selected,
+  owner_request_status: { key: 'key' },
   chat_settings: target,
   chat_setting_help: { ...target, topic: 'topic' },
   set_chat_enabled: { ...change, enabled: 'boolean' },

@@ -82,11 +82,12 @@ export function pausedResetStore(connection: Connection) {
             .run(receipt, now + 900000, code, owner).changes === 1,
       );
     },
-    lookup(owner: UserId, code: string) {
+    lookup(owner: UserId, code: string, origin: 'vk' | 'tui' = 'vk') {
       return connection.run(
         (db) =>
-          db.prepare(columns + ' WHERE r.owner_id=? AND r.code=?').get(owner, code) as
-            ResetRequest | undefined,
+          db
+            .prepare(columns + ' WHERE r.owner_id=? AND r.code=? AND (r.event_id<0)=?')
+            .get(owner, code, Number(origin === 'tui')) as ResetRequest | undefined,
       );
     },
     cancel(owner: UserId, code: string, selected: ConnectionVersion, event: number, now: number) {

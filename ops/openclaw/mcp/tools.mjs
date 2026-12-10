@@ -129,4 +129,12 @@ export const tools = [
     minutes: integer,
   }),
   ownerTool('disable_initiative', 'Отключить самостоятельные реплики в выбранной группе.', change),
+  ownerTool(
+    'prepare_chat_reset',
+    'Подготовить сброс выбранной беседы. Дождись решения владельца в карточке терминала.',
+    selected,
+  ),
+  tool('owner_request_status', 'Узнать исход ранее запрошенного действия по его ключу.', { key }, [
+    'key',
+  ]),
 ];
