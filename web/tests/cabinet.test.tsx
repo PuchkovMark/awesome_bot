@@ -250,6 +250,34 @@ test('чужой аккаунт внутри VK видит отказ, посл�
   expect(fetcher.mock.calls[0]![1]).toMatchObject({ credentials: 'omit' });
 });
 
+test.each([
+  ['https://test-only.a.tuna.free', true],
+  ['https://cabinet.example', false],
+])('запросы Mini Apps к API через %s получают JSON без cookie', async (origin, onTuna) => {
+  const fetcher = vi.fn(async (path: RequestInfo | URL, options?: RequestInit) => {
+    const headers = new Headers(options?.headers);
+    expect(options?.credentials).toBe('omit');
+    expect(headers.has('tuna-skip-browser-warning')).toBe(onTuna);
+    expect(headers.get('accept')).toBe('application/json');
+    if (path === '/api/auth/mini') {
+      expect(headers.has('authorization')).toBe(false);
+      return Response.json({ token: 'test-session' });
+    }
+    expect(headers.get('authorization')).toBe('Bearer test-session');
+    if (path === '/api/owner') return Response.json({ role: 'owner' });
+    return Response.json({ chats: [], day: 0, through: 1, next: null });
+  });
+  const client = createCabinetClient(
+    new URL('/mini?sign=test', origin),
+    vi.fn(),
+    vi.fn(),
+    fetcher,
+    true,
+  );
+  expect(await client.load()).toBe('owner');
+  expect(await client.chats(null)).toMatchObject({ chats: [] });
+});
+
 test('при ошибке адреса внутри VK кабинет показывает только адрес своей страницы', async () => {
   const address = new URL('/?vk_app_id=42&sign=test-signature', window.location.origin);
   const client = createCabinetClient(

@@ -43,9 +43,16 @@ export function createCabinetClient(
   if (mini) replace('/mini');
   if (callback) replace('/');
 
-  function post(path: string, body?: object) {
-    const headers = new Headers();
+  function apiHeaders() {
+    const headers = new Headers({ Accept: 'application/json' });
+    // Mini Apps обращается к API без cookie первого посещения туннеля.
+    if (address.protocol === 'https:' && address.hostname.endsWith('.a.tuna.free'))
+      headers.set('tuna-skip-browser-warning', '1');
     if (mini && token) headers.set('Authorization', 'Bearer ' + token);
+    return headers;
+  }
+  function post(path: string, body?: object) {
+    const headers = apiHeaders();
     const options: RequestInit = {
       method: 'POST',
       cache: 'no-store',
@@ -76,7 +83,7 @@ export function createCabinetClient(
       await fetcher('/api/owner', {
         cache: 'no-store',
         credentials: mini ? 'omit' : 'same-origin',
-        headers: token ? { Authorization: 'Bearer ' + token } : {},
+        headers: apiHeaders(),
       }),
     );
   }
