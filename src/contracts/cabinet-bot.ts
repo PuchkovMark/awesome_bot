@@ -1,4 +1,10 @@
-import type { MemberChatList, MemberReport, MemberQuery } from './cabinet-participants';
+import {
+  memberSortFields,
+  type MemberSort,
+  type MemberChatList,
+  type MemberReport,
+  type MemberQuery,
+} from './cabinet-participants';
 import { cabinetPeriods, type CabinetPeriod, type CabinetReport } from './cabinet-reports';
 import type { ChatId, UserId } from './identifiers';
 import type { ConnectionPauseReason } from './lifecycle';
@@ -157,19 +163,47 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
   if (
     value.operation === 'members' &&
     (value.view === 'local' || value.view === 'owner') &&
-    cabinetPeriods.some((p) => p === value.period) &&
-    (value.after === undefined || vkId(value.after)) &&
-    Object.keys(value).every((key) =>
-      ['operation', 'chatId', 'generation', 'view', 'period', 'after'].includes(key),
-    )
-  )
-    return {
+    cabinetPeriods.some((p) => p === value.period)
+  ) {
+    const query = {
       ...target,
-      operation: 'members',
-      view: value.view,
+      operation: 'members' as const,
+      view: value.view as 'local' | 'owner',
       period: value.period as CabinetPeriod,
-      ...(value.after !== undefined && { after: value.after }),
     };
+    if (value.section === 'movements' && count === 6) return { ...query, section: 'movements' };
+    if (
+      value.section === 'activity' &&
+      memberSortFields.some((field) => field === value.sort) &&
+      (value.direction === 'asc' || value.direction === 'desc') &&
+      (value.limit === 10 || value.limit === 25 || value.limit === 50) &&
+      typeof value.offset === 'number' &&
+      Number.isSafeInteger(value.offset) &&
+      value.offset >= 0 &&
+      (value.asOf === undefined ||
+        (typeof value.asOf === 'number' && Number.isSafeInteger(value.asOf) && value.asOf >= 0)) &&
+      count === (value.asOf === undefined ? 10 : 11)
+    ) {
+      return {
+        ...query,
+        section: 'activity',
+        sort: value.sort as MemberSort,
+        direction: value.direction,
+        limit: value.limit,
+        offset: value.offset,
+        ...(typeof value.asOf === 'number' && { asOf: value.asOf }),
+      };
+    }
+    if (
+      value.section === undefined &&
+      (value.after === undefined || vkId(value.after)) &&
+      Object.keys(value).every((key) =>
+        ['operation', 'chatId', 'generation', 'view', 'period', 'after'].includes(key),
+      )
+    ) {
+      return { ...query, ...(value.after !== undefined && { after: value.after }) };
+    }
+  }
   if (
     (value.operation === 'diagnostics' ||
       value.operation === 'settings' ||

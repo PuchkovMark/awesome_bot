@@ -1,3 +1,8 @@
+import Button from '@mui/material/Button';
+import Paper from '@mui/material/Paper';
+import Tab from '@mui/material/Tab';
+import Tabs from '@mui/material/Tabs';
+import Typography from '@mui/material/Typography';
 import { ChatParticipants } from './ChatParticipants';
 import { ChatReports } from './ChatReports';
 import type { CabinetPeriod } from '../../src/contracts/cabinet-reports';
@@ -85,16 +90,24 @@ export function ChatDetails({
   }, [client, chat.chatId, chat.generation, reload]);
   return (
     <section className="chat-details">
-      <button className="subtle" onClick={back}>
+      <Button variant="text" onClick={back}>
         К списку диалогов
-      </button>
-      <h1 ref={title} id="chat-detail-title" tabIndex={-1}>
+      </Button>
+      <Typography component="h1" variant="h4" ref={title} id="chat-detail-title" tabIndex={-1}>
         {chat.title ?? chat.chatId}
-      </h1>
-      <p>
+      </Typography>
+      <Typography variant="body2" color="text.secondary">
         {chat.chatId} · Поколение {chat.generation}
-      </p>
-      <nav className="report-nav" aria-label="Раздел диалога">
+      </Typography>
+      <Tabs
+        className="report-nav"
+        aria-label="Раздел диалога"
+        value={tab}
+        variant="scrollable"
+        scrollButtons="auto"
+        allowScrollButtonsMobile
+        onChange={(_, next: typeof tab) => setTab(next)}
+      >
         {(
           [
             ['details', 'Беседа'],
@@ -103,45 +116,63 @@ export function ChatDetails({
             ...(chat.kind === 'group' ? [['members', 'Участники'] as const] : []),
           ] as const
         ).map(([id, name]) => (
-          <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>
-            {name}
-          </button>
+          <Tab
+            key={id}
+            value={id}
+            id={'chat-tab-' + id}
+            aria-controls="chat-tab-panel"
+            label={name}
+          />
         ))}
-      </nav>
-      {tab === 'members' ? (
-        <ChatParticipants
-          key={chat.chatId + '/' + chat.generation}
-          chat={chat}
-          client={client}
-          view="owner"
-        />
-      ) : tab !== 'details' ? (
-        <ChatReports chat={chat} client={client} kind={tab} period={period} setPeriod={setPeriod} />
-      ) : (
-        <>
-          {chat.state === 'uncertain' && (
-            <ChatReconnection chat={chat} client={client} refresh={refresh} />
-          )}
-          {chat.state === 'active' && <ResetReceipt client={client} chat={chat} />}
-          {chat.state === 'active' && (
-            <ChatSettings client={client} chat={chat} changed={refresh} reload={reload} />
-          )}
-          {chat.state === 'active' && <ChatBudget chat={chat} client={client} reload={reload} />}
-          <h3>Последний подтверждённый ответ</h3>
-          {typeof diagnostics === 'string' ? (
-            <p role="status">{diagnostics}</p>
-          ) : (
-            <>
-              <Trace media={false} trace={diagnostics.delivered} />
-              <h3>Последнее обращение</h3>
-              <Trace trace={diagnostics.latest} />
-            </>
-          )}
-          <button className="subtle" onClick={() => setReload((v) => v + 1)}>
-            Обновить карточку
-          </button>
-        </>
-      )}
+      </Tabs>
+      <div role="tabpanel" id="chat-tab-panel" aria-labelledby={'chat-tab-' + tab}>
+        {tab === 'members' ? (
+          <ChatParticipants
+            key={chat.chatId + '/' + chat.generation}
+            chat={chat}
+            client={client}
+            view="owner"
+          />
+        ) : tab !== 'details' ? (
+          <ChatReports
+            chat={chat}
+            client={client}
+            kind={tab}
+            period={period}
+            setPeriod={setPeriod}
+          />
+        ) : (
+          <>
+            {chat.state === 'uncertain' && (
+              <ChatReconnection chat={chat} client={client} refresh={refresh} />
+            )}
+            {chat.state === 'active' && <ResetReceipt client={client} chat={chat} />}
+            {chat.state === 'active' && (
+              <ChatSettings client={client} chat={chat} changed={refresh} reload={reload} />
+            )}
+            {chat.state === 'active' && <ChatBudget chat={chat} client={client} reload={reload} />}
+            <Paper component="section" variant="outlined" className="content-card">
+              <Typography component="h2" variant="h6">
+                Последний подтверждённый ответ
+              </Typography>
+              {typeof diagnostics === 'string' ? (
+                <p role="status">{diagnostics}</p>
+              ) : (
+                <>
+                  <Trace media={false} trace={diagnostics.delivered} />
+                  <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>
+                    Последнее обращение
+                  </Typography>
+                  <Trace trace={diagnostics.latest} />
+                </>
+              )}
+              <Button variant="text" onClick={() => setReload((v) => v + 1)}>
+                Обновить карточку
+              </Button>
+            </Paper>
+          </>
+        )}
+      </div>
     </section>
   );
 }

@@ -66,6 +66,7 @@ test('карточка сохраняет поля при обновлении �
     },
   );
   const element = document.createElement('div');
+  document.body.append(element);
   const root = createRoot(element);
   const changed = vi.fn();
   try {
@@ -97,28 +98,22 @@ test('карточка сохраняет поля при обновлении �
       nextRead.resolve();
     });
     expect(element.querySelector<HTMLInputElement>('input')?.value).toBe('4200');
-    const dialog = element.querySelector('dialog')!;
-    // jsdom не реализует нативные методы диалога.
-    dialog.showModal = () => {
-      dialog.open = true;
-    };
-    dialog.close = () => {
-      dialog.open = false;
-    };
     const toggle = element.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
-    const [cancel, confirm] = dialog.querySelectorAll('button');
-    await act(async () => toggle.click());
-    expect(dialog.open).toBe(true);
+    const open = async () => {
+      await act(async () => toggle.click());
+      return document.querySelector<HTMLElement>('[role="dialog"]')!;
+    };
+    const dialog = await open();
     expect(dialog.textContent).toContain(chat.title);
     expect(dialog.textContent).toContain('записывать новые сообщения в журнал');
     expect(changes).toHaveLength(0);
-    await act(async () => cancel!.click());
-    expect(dialog.open).toBe(false);
+    await act(async () => dialog.querySelector('button')!.click());
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
     expect(changes).toHaveLength(0);
-    await act(async () => toggle.click());
+    const confirm = (await open()).querySelectorAll('button')[1]!;
     await act(async () => {
-      confirm!.click();
-      confirm!.click();
+      confirm.click();
+      confirm.click();
     });
     expect(changes).toEqual([
       {
@@ -142,6 +137,7 @@ test('карточка сохраняет поля при обновлении �
     expect(changed).toHaveBeenCalledTimes(2);
   } finally {
     await act(async () => root.unmount());
+    element.remove();
   }
 });
 

@@ -1,7 +1,18 @@
+import Button from '@mui/material/Button';
+import ButtonBase from '@mui/material/ButtonBase';
+import Paper from '@mui/material/Paper';
+import Table from '@mui/material/Table';
+import TableBody from '@mui/material/TableBody';
+import TableCell from '@mui/material/TableCell';
+import TableContainer from '@mui/material/TableContainer';
+import TableHead from '@mui/material/TableHead';
+import TableRow from '@mui/material/TableRow';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
+import { PeriodButtons } from './ReportControls';
 import { useEffect, useState } from 'react';
 import type { CabinetChat } from '../../src/contracts/cabinet-bot';
 import {
-  cabinetPeriods,
   type CabinetPeriod,
   type CabinetReport,
   type TokenAmounts,
@@ -10,7 +21,6 @@ import {
 import type { CabinetClient } from './api';
 import { mediaLabels } from './media-labels';
 
-const periods = { today: 'Сегодня', week: 'Неделя', month: 'Месяц', year: 'Год' };
 const format = new Intl.NumberFormat('ru');
 const count = (value: string | number) =>
   format.format(typeof value === 'number' ? value : BigInt(value));
@@ -58,7 +68,7 @@ function HistoryChart({ data, measure }: { data: CabinetReport; measure: Measure
           : { month: 'short' },
     );
   return (
-    <figure className="usage-chart">
+    <Paper component="figure" variant="outlined" className="usage-chart">
       <figcaption>
         {active && (
           <>
@@ -72,7 +82,8 @@ function HistoryChart({ data, measure }: { data: CabinetReport; measure: Measure
         {rows.map((p, i) => {
           const value = p[measure];
           return (
-            <button
+            <ButtonBase
+              disableRipple
               key={p.at}
               className={value === null ? 'missing' : undefined}
               aria-label={label(p.at) + ' UTC, ' + (value === null ? 'нет данных' : count(value))}
@@ -86,7 +97,7 @@ function HistoryChart({ data, measure }: { data: CabinetReport; measure: Measure
                   height: value === null ? '0' : Math.max(2, (Number(value) / max) * 100) + '%',
                 }}
               />
-            </button>
+            </ButtonBase>
           );
         })}
       </div>
@@ -96,15 +107,15 @@ function HistoryChart({ data, measure }: { data: CabinetReport; measure: Measure
           <span>{label(rows[rows.length - 1]!.at)}</span>
         </div>
       )}
-    </figure>
+    </Paper>
   );
 }
 function TokenCells({ value }: { value: TokenAmounts }) {
   const cell = (n: string, missing: string) => (
-    <td>
+    <TableCell>
       {count(n)}
       {missing !== '0' && <small>Неполно · неизвестно {count(missing)}</small>}
-    </td>
+    </TableCell>
   );
   return (
     <>
@@ -117,61 +128,69 @@ function SplitTokens({ data }: { data: CabinetReport }) {
   const split = data.split;
   const cell = (t: SplitAmounts, key: 'input' | 'output') => {
     const missing = key === 'input' ? t.unknownInput : t.unknownOutput;
-    if (missing !== '0' && missing === t.attempts) return <td>Нет данных</td>;
+    if (missing !== '0' && missing === t.attempts) return <TableCell>Нет данных</TableCell>;
     return (
-      <td>
+      <TableCell>
         {count(t[key])}
         {missing !== '0' && <small>Неполно · неизвестно {count(missing)}</small>}
-      </td>
+      </TableCell>
     );
   };
   return (
     <>
-      <h3>Картинки и веб-поиск</h3>
+      <Typography component="h3" variant="h6">
+        Картинки и веб-поиск
+      </Typography>
       <p>{boundary(split.startedAt, data.from, data.through)}</p>
       {startCovered(split.startedAt, data.through) && (
         <>
-          <table className="report-table">
-            <thead>
-              <tr>
-                <th>Попытки модели</th>
-                <th>Вход</th>
-                <th>Выход</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(
-                [
-                  ['Только картинки', split.image],
-                  ['Только веб-поиск', split.web],
-                  ['Картинки и веб-поиск', split.both],
-                ] as const
-              ).map(([name, v]) => (
-                <tr key={name}>
-                  <th>{name}</th>
-                  {cell(v, 'input')}
-                  {cell(v, 'output')}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <h3>Внешний генератор изображений</h3>
-          <table className="report-table">
-            <thead>
-              <tr>
-                <th>Источник расхода</th>
-                <th>Вход</th>
-                <th>Выход</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th>Генератор · отдельно от модели</th>
-                {cell(split.generator, 'input')}
-                {cell(split.generator, 'output')}
-              </tr>
-            </tbody>
-          </table>
+          <TableContainer className="report-table-frame">
+            <Table size="small" className="report-table">
+              <TableHead>
+                <TableRow>
+                  <TableCell component="th">Попытки модели</TableCell>
+                  <TableCell component="th">Вход</TableCell>
+                  <TableCell component="th">Выход</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {(
+                  [
+                    ['Только картинки', split.image],
+                    ['Только веб-поиск', split.web],
+                    ['Картинки и веб-поиск', split.both],
+                  ] as const
+                ).map(([name, v]) => (
+                  <TableRow key={name}>
+                    <TableCell component="th">{name}</TableCell>
+                    {cell(v, 'input')}
+                    {cell(v, 'output')}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+          <Typography component="h3" variant="h6">
+            Внешний генератор изображений
+          </Typography>
+          <TableContainer className="report-table-frame">
+            <Table size="small" className="report-table">
+              <TableHead>
+                <TableRow>
+                  <TableCell component="th">Источник расхода</TableCell>
+                  <TableCell component="th">Вход</TableCell>
+                  <TableCell component="th">Выход</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                <TableRow>
+                  <TableCell component="th">Генератор · отдельно от модели</TableCell>
+                  {cell(split.generator, 'input')}
+                  {cell(split.generator, 'output')}
+                </TableRow>
+              </TableBody>
+            </Table>
+          </TableContainer>
         </>
       )}
     </>
@@ -181,32 +200,36 @@ function TokenTable({ data }: { data: CabinetReport }) {
   const t = data.total!;
   return (
     <>
-      <h3>Подтверждённый расход</h3>
-      <table className="report-table">
-        <thead>
-          <tr>
-            <th>Работа</th>
-            <th>Вход</th>
-            <th>Выход</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(
-            [
-              ['Все попытки', t.tokens],
-              ['Основная модель', t.main.tokens],
-              ['Субагенты', t.subagents.tokens],
-              ['Из них на фоновую работу', t.background],
-              ['Самостоятельные реплики', t.initiative],
-            ] as const
-          ).map(([name, v]) => (
-            <tr key={name}>
-              <th>{name}</th>
-              <TokenCells value={v} />
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <Typography component="h3" variant="h6">
+        Подтверждённый расход
+      </Typography>
+      <TableContainer className="report-table-frame">
+        <Table size="small" className="report-table">
+          <TableHead>
+            <TableRow>
+              <TableCell component="th">Работа</TableCell>
+              <TableCell component="th">Вход</TableCell>
+              <TableCell component="th">Выход</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {(
+              [
+                ['Все попытки', t.tokens],
+                ['Основная модель', t.main.tokens],
+                ['Субагенты', t.subagents.tokens],
+                ['Из них на фоновую работу', t.background],
+                ['Самостоятельные реплики', t.initiative],
+              ] as const
+            ).map(([name, v]) => (
+              <TableRow key={name}>
+                <TableCell component="th">{name}</TableCell>
+                <TokenCells value={v} />
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
       <p>Полностью доставленные самостоятельные реплики · {count(t.initiativeDelivered)}</p>
       <SplitTokens data={data} />
     </>
@@ -234,17 +257,19 @@ function ActivityTable({ data }: { data: CabinetReport }) {
             ['Отказ по квоте', count(t.quota)],
           ] as const
         ).map(([label, v]) => (
-          <div key={label}>
+          <Paper variant="outlined" key={label}>
             <span>{label}</span>
             <strong>{v}</strong>
-          </div>
+          </Paper>
         ))}
       </div>
       <p>
         {boundary(data.requestsStartedAt, data.from, data.through) &&
           'Картинки и веб-поиск · ' + boundary(data.requestsStartedAt, data.from, data.through)}
       </p>
-      <h3>Исходы обращений</h3>
+      <Typography component="h3" variant="h6">
+        Исходы обращений
+      </Typography>
       <dl className="report-list">
         {Object.entries({
           Доставлено: t.delivered,
@@ -262,37 +287,43 @@ function ActivityTable({ data }: { data: CabinetReport }) {
           </div>
         ))}
       </dl>
-      <h3>Работа модели</h3>
-      <div className="table-scroll">
-        <table className="report-table">
-          <thead>
-            <tr>
+      <Typography component="h3" variant="h6">
+        Работа модели
+      </Typography>
+      <TableContainer className="report-table-frame">
+        <Table size="small" className="report-table">
+          <TableHead>
+            <TableRow>
               {['Исполнитель', 'Шаги', 'Вызовы', 'Ошибки', 'Инструменты'].map((v) => (
-                <th key={v}>{v}</th>
+                <TableCell component="th" key={v}>
+                  {v}
+                </TableCell>
               ))}
-            </tr>
-          </thead>
-          <tbody>
+            </TableRow>
+          </TableHead>
+          <TableBody>
             {(
               [
                 ['Основная модель', t.main],
                 ['Субагенты', t.subagents],
               ] as const
             ).map(([name, m]) => (
-              <tr key={name}>
-                <th>{name}</th>
+              <TableRow key={name}>
+                <TableCell component="th">{name}</TableCell>
                 {[m.steps, m.attempts, m.errors, m.tools].map((v, i) => (
-                  <td key={i}>{count(v)}</td>
+                  <TableCell key={i}>{count(v)}</TableCell>
                 ))}
-              </tr>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </TableBody>
+        </Table>
+      </TableContainer>
       <p>
         Подзадачи · запущено {count(t.started)}, завершено {count(t.finished)}
       </p>
-      <h3>Картинки и веб-поиск</h3>
+      <Typography component="h3" variant="h6">
+        Картинки и веб-поиск
+      </Typography>
       <p>{boundary(data.operationsStartedAt, data.from, data.through)}</p>
       {media && (
         <>
@@ -325,29 +356,31 @@ function ActivityTable({ data }: { data: CabinetReport }) {
             ))}
           </dl>
           {data.operations.length > 0 && (
-            <table className="report-table">
-              <thead>
-                <tr>
-                  <th>Операция и источник</th>
-                  <th>Исход</th>
-                  <th>Число</th>
-                  <th>Среднее время</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.operations.map((r) => (
-                  <tr key={[r.operation, r.source, r.outcome].join('/')}>
-                    <th>
-                      {mediaLabels[r.operation]}
-                      {r.source && <small>{mediaLabels[r.source]}</small>}
-                    </th>
-                    <td>{mediaLabels[r.outcome]}</td>
-                    <td>{count(r.count)}</td>
-                    <td>{ms(r.meanMs)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <TableContainer className="report-table-frame">
+              <Table size="small" className="report-table">
+                <TableHead>
+                  <TableRow>
+                    <TableCell component="th">Операция и источник</TableCell>
+                    <TableCell component="th">Исход</TableCell>
+                    <TableCell component="th">Число</TableCell>
+                    <TableCell component="th">Среднее время</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {data.operations.map((r) => (
+                    <TableRow key={[r.operation, r.source, r.outcome].join('/')}>
+                      <TableCell component="th">
+                        {mediaLabels[r.operation]}
+                        {r.source && <small>{mediaLabels[r.source]}</small>}
+                      </TableCell>
+                      <TableCell>{mediaLabels[r.outcome]}</TableCell>
+                      <TableCell>{count(r.count)}</TableCell>
+                      <TableCell>{ms(r.meanMs)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
           )}
         </>
       )}
@@ -394,22 +427,16 @@ export function ChatReports({
     };
   }, [chat.chatId, chat.generation, client, period, retry]);
   return (
-    <section className="reports">
-      <h3>{kind === 'tokens' ? 'Расход токенов' : 'Активность беседы'}</h3>
-      <div className="periods" aria-label="Период UTC">
-        {cabinetPeriods.map((p) => (
-          <button key={p} aria-pressed={p === period} onClick={() => setPeriod(p)}>
-            {periods[p]}
-          </button>
-        ))}
-      </div>
+    <Paper component="section" variant="outlined" className="reports content-card">
+      <Typography component="h2" variant="h5">
+        {kind === 'tokens' ? 'Расход токенов' : 'Активность беседы'}
+      </Typography>
+      <PeriodButtons period={period} change={setPeriod} label="Период UTC" today="Сегодня" />
       {typeof state === 'string' ? (
         <p role="status">
           {state}{' '}
           {state !== 'Загружаем отчёт…' && (
-            <button className="subtle" onClick={() => setRetry((v) => v + 1)}>
-              Повторить
-            </button>
+            <Button onClick={() => setRetry((v) => v + 1)}>Повторить</Button>
           )}
         </p>
       ) : (
@@ -430,31 +457,33 @@ export function ChatReports({
           {state.total && (
             <>
               {kind === 'activity' && (
-                <label>
-                  Показатель{' '}
-                  <select
-                    value={metric}
-                    onChange={(e) => setMetric(e.target.value as typeof metric)}
-                  >
-                    {(
-                      [
-                        'requests',
-                        'images',
-                        'web',
-                        'waiting',
-                        'processing',
-                        'errors',
-                        'quota',
-                        'partial',
-                        'unknown',
-                      ] as const
-                    ).map((v) => (
-                      <option key={v} value={v}>
-                        {measures[v]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <TextField
+                  select
+                  size="small"
+                  label="Показатель"
+                  className="metric-picker"
+                  slotProps={{ select: { native: true } }}
+                  value={metric}
+                  onChange={(e) => setMetric(e.target.value as typeof metric)}
+                >
+                  {(
+                    [
+                      'requests',
+                      'images',
+                      'web',
+                      'waiting',
+                      'processing',
+                      'errors',
+                      'quota',
+                      'partial',
+                      'unknown',
+                    ] as const
+                  ).map((v) => (
+                    <option key={v} value={v}>
+                      {measures[v]}
+                    </option>
+                  ))}
+                </TextField>
               )}
               <HistoryChart
                 key={period + kind + metric}
@@ -466,6 +495,6 @@ export function ChatReports({
           )}
         </>
       )}
-    </section>
+    </Paper>
   );
 }

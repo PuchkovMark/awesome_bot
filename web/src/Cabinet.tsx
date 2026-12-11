@@ -1,7 +1,15 @@
 import { LocalChats } from './ChatParticipants';
 import { ChatList } from './ChatList';
 import { useEffect, useState } from 'react';
-import { Button } from '@vkontakte/vkui';
+import Alert from '@mui/material/Alert';
+import AppBar from '@mui/material/AppBar';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Container from '@mui/material/Container';
+import LinearProgress from '@mui/material/LinearProgress';
+import Paper from '@mui/material/Paper';
+import Toolbar from '@mui/material/Toolbar';
+import Typography from '@mui/material/Typography';
 import type { CabinetClient, Screen } from './api';
 
 const messages: Record<Screen, string> = {
@@ -64,49 +72,69 @@ export function Cabinet({ client }: { client: CabinetClient }) {
       ? `Адрес кабинета внутри VK — ${window.location.origin}. Сверьте его с полем «URL для разработки» в настройках мини-приложения и с WEB_ORIGIN на сервере.`
       : messages[screen];
   return (
-    <main className="cabinet">
-      <header className="brand">
-        <span className="tree-mark" aria-hidden="true" />
-        Пенёк
-      </header>
-      {signedIn && (
-        <div className="session-bar">
-          <span>{messages[screen]}</span>
-          {screen === 'owner' && (
-            <button className="subtle" onClick={() => setLocalView((v) => !v)}>
-              {localView ? 'Общий кабинет' : 'Мои локальные права'}
-            </button>
-          )}
-          <button className="subtle" disabled={busy} onClick={click}>
-            Выйти
-          </button>
-          {logoutError && <span role="alert">Не удалось завершить сессию. Повторите выход.</span>}
-        </div>
-      )}
-      {screen === 'local' || (screen === 'owner' && localView) ? (
-        <LocalChats client={client} />
-      ) : screen === 'owner' ? (
-        <ChatList client={client} access={setScreen} />
-      ) : (
-        <section className="panel" aria-labelledby="cabinet-title">
-          <h1 id="cabinet-title">Кабинет владельца</h1>
-          <p role="status">
-            {logoutError ? 'Не удалось завершить сессию. Повторите выход.' : message}
-          </p>
-          {screen !== 'loading' && !client.mini && (
-            <Button
-              className="action"
-              size="l"
-              mode="primary"
-              loading={busy}
-              disabled={busy}
-              onClick={click}
-            >
-              Войти через VK ID
-            </Button>
-          )}
-        </section>
-      )}
-    </main>
+    <Box className="cabinet">
+      <AppBar
+        component="header"
+        position="static"
+        color="transparent"
+        elevation={0}
+        className="app-header"
+      >
+        <Container maxWidth="lg">
+          <Toolbar disableGutters className="app-toolbar">
+            <Typography component="div" variant="h6" className="brand">
+              <span className="tree-mark" aria-hidden="true" /> Пенёк
+            </Typography>
+            {signedIn && (
+              <div className="session-bar">
+                {screen === 'owner' && !localView && (
+                  <Typography variant="caption" color="text.secondary" className="session-role">
+                    {messages.owner}
+                  </Typography>
+                )}
+                {screen === 'owner' && (
+                  <Button size="small" onClick={() => setLocalView((v) => !v)}>
+                    {localView ? 'Общий кабинет' : 'Мои локальные права'}
+                  </Button>
+                )}
+                <Button size="small" color="secondary" disabled={busy} onClick={click}>
+                  Выйти
+                </Button>
+              </div>
+            )}
+          </Toolbar>
+        </Container>
+      </AppBar>
+      <Container component="main" maxWidth="lg" className="cabinet-content">
+        {logoutError && (
+          <Alert severity="error">Не удалось завершить сессию. Повторите выход.</Alert>
+        )}
+        {screen === 'local' || (screen === 'owner' && localView) ? (
+          <LocalChats client={client} />
+        ) : screen === 'owner' ? (
+          <ChatList client={client} access={setScreen} />
+        ) : (
+          <Paper
+            component="section"
+            variant="outlined"
+            className="signin-panel"
+            aria-labelledby="cabinet-title"
+          >
+            <Typography component="h1" variant="h4" id="cabinet-title">
+              Кабинет бесед
+            </Typography>
+            <Typography role="status" color="text.secondary">
+              {message}
+            </Typography>
+            {screen === 'loading' && <LinearProgress aria-label="Проверка входа" />}
+            {screen !== 'loading' && !client.mini && (
+              <Button variant="contained" loading={busy} disabled={busy} onClick={click}>
+                Войти через VK ID
+              </Button>
+            )}
+          </Paper>
+        )}
+      </Container>
+    </Box>
   );
 }

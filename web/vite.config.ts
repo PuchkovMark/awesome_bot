@@ -30,7 +30,7 @@ export default defineConfig(({ mode, command }) => {
     build: {
       rolldownOptions: {
         onLog(level, log, forward) {
-          // VKUI помечает компоненты для React Server Components. Кабинет выполняется в браузере.
+          // MUI помечает компоненты для React Server Components. Кабинет выполняется в браузере.
           if (log.code === 'MODULE_LEVEL_DIRECTIVE' && log.message.includes('"use client"')) return;
           forward(level, log);
         },

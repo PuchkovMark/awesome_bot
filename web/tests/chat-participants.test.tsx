@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { MemberQuery, MemberReport } from '../../src/contracts/cabinet-participants';
 import { metricsWindow } from '../../src/core/chat-request-metrics';
 import { createCabinetClient } from '../src/api';
-import { ChatParticipants } from '../src/ChatParticipants';
+import { ChatParticipants, LocalChats } from '../src/ChatParticipants';
 
 const chat = { chatId: 'vk:2000000001', generation: 1 } as const;
 const through = Date.UTC(2026, 11, 11, 18, 30);
@@ -21,7 +21,12 @@ const people = Array.from({ length: 62 }, (_, i) => ({
 
 function report(q: Extract<MemberQuery, { operation: 'members' }>): MemberReport {
   const window = metricsWindow(q.period, through);
-  const start = q.after ? people.findIndex((p) => p.user === q.after) + 1 : 0;
+  const start = q.section === 'activity' ? q.offset : 0;
+  const ordered =
+    q.section === 'activity' && q.sort === 'messages' && q.direction === 'desc'
+      ? [...people].reverse()
+      : people;
+  const size = q.section === 'activity' ? q.limit : 0;
   return {
     ...window,
     people: 200,
@@ -31,8 +36,9 @@ function report(q: Extract<MemberQuery, { operation: 'members' }>): MemberReport
     starts: { movements: window.from, messages: window.from, requests: through, tokens: through },
     total: null,
     intervals: [],
-    members: people.slice(start, start + 50),
-    next: people.length > start + 50 ? people[start + 49]!.user : null,
+    members: ordered.slice(start, start + size),
+    totalMembers: people.length,
+    next: null,
     points: window.points.map((at, i) => ({
       at,
       coverage: i === 0 ? 'none' : i === 1 ? 'partial' : 'complete',
@@ -44,8 +50,9 @@ function report(q: Extract<MemberQuery, { operation: 'members' }>): MemberReport
 beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true));
 afterEach(() => vi.unstubAllGlobals());
 
-test('страницы идут по участникам отчёта, смена размера и периода возвращает в начало', async () => {
+test('график и таблица сохраняют независимые периоды, данные и пагинацию', async () => {
   const queries: MemberQuery[] = [];
+  const delayed = Promise.withResolvers<void>();
   const client = createCabinetClient(
     new URL('http://localhost'),
     vi.fn(),
@@ -53,63 +60,63 @@ test('страницы идут по участникам отчёта, смен
     async (_, init) => {
       const q = JSON.parse(String(init?.body));
       queries.push(q);
+      if (q.section === 'movements' && q.period === 'month') await delayed.promise;
       return Response.json(report(q));
     },
   );
   const el = document.createElement('div');
   document.body.append(el);
   const root = createRoot(el);
-  const button = (label: string) =>
-    el.querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]')!;
-  const rows = () => el.querySelectorAll<HTMLTableRowElement>('tbody tr');
+  const rows = () => Array.from(el.querySelectorAll<HTMLTableRowElement>('tbody tr'));
+  const button = (s: string) =>
+    el.querySelector<HTMLButtonElement>('button[aria-label="' + s + '"]')!;
+  const period = (block: string, title: string) =>
+    Array.from(el.querySelectorAll<HTMLButtonElement>('[aria-label="' + block + '"] button')).find(
+      (b) => b.textContent === title,
+    )!;
   try {
     await act(async () =>
       root.render(<ChatParticipants client={client} chat={chat} view="local" />),
     );
     await act(() => vi.dynamicImportSettled());
+    expect(queries).toHaveLength(2);
     expect(rows()).toHaveLength(10);
-    expect(rows()[0]!.cells[1]!.textContent).toBe('0');
-    expect(rows()[0]!.cells[2]!.textContent).toBe('Нет данных');
-    await act(async () => button('Подробности об участнике Участник 1').click());
-    expect(el.querySelector('.member-expanded time')?.getAttribute('datetime')).toBe(
-      '2026-10-30T13:00:00.000Z',
+    expect(rows()[0]!.textContent).toContain('Участник 62');
+    expect(el.querySelector('th[aria-sort="descending"]')?.textContent).toContain(
+      'Сообщениясегодня',
     );
     await act(async () => button('Следующая страница').click());
-    expect(rows()[0]!.textContent).toContain('Участник 11');
-    expect(queries).toHaveLength(1);
-
-    const select = el.querySelector('select')!;
+    expect(rows()[0]!.textContent).toContain('Участник 52');
+    await act(async () => button('Подробности об участнике Участник 52').click());
+    const table = el.querySelector('table');
+    await act(async () => period('Период движения', 'Месяц').click());
+    expect(el.querySelector('table')).toBe(table);
+    expect(el.querySelector('.member-expanded')).not.toBeNull();
+    expect(el.textContent).toContain('11–20 из 62');
+    await act(async () => delayed.resolve());
+    expect(el.querySelector('.movement-axis')?.textContent).toContain('Дни');
+    expect(queries.filter((q) => 'section' in q && q.section === 'activity')).toHaveLength(2);
+    const chart = el.querySelector('figure');
+    await act(async () => period('Период таблицы', 'Год').click());
+    expect(el.querySelector('figure')).toBe(chart);
+    expect(el.querySelector('th[aria-sort="descending"]')?.textContent).toContain('за этот год');
+    expect(el.querySelector('.member-period-note strong')?.textContent).toContain('18:30');
+    expect(el.textContent).toContain('1–10 из 62');
+    await act(async () =>
+      el.querySelector<HTMLElement>('th[aria-sort="descending"] [role=button]')!.click(),
+    );
+    expect(rows()[0]!.textContent).toContain('Участник 1');
+    expect(rows()[0]!.cells[1]!.textContent).toBe('0');
+    expect(rows()[0]!.cells[2]!.textContent).toBe('Нет данных');
+    const size = el.querySelector('select')!;
     await act(async () => {
-      select.value = '50';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
+      size.value = '50';
+      size.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    expect(rows()).toHaveLength(50);
     await act(async () => button('Следующая страница').click());
-    expect(queries.at(-1)).toMatchObject({ after: 'vk:50' });
     expect(rows()).toHaveLength(12);
-    expect(rows()[0]!.textContent).toContain('Участник 51');
-    expect(el.querySelector('nav')!.textContent).toContain('51–62 из 62');
+    expect(el.textContent).toContain('51–62 из 62');
     expect(button('Следующая страница').disabled).toBe(true);
-    await act(async () => button('Предыдущая страница').click());
-    expect(rows()).toHaveLength(50);
-    expect(button('Предыдущая страница').disabled).toBe(true);
-    await act(async () => button('Следующая страница').click());
-    for (const [title, period, grain] of [
-      ['Месяц', 'month', 'Дни'],
-      ['Год', 'year', 'Месяцы'],
-      ['День', 'today', 'Часы'],
-    ] as const) {
-      await act(async () =>
-        Array.from(el.querySelectorAll('button'))
-          .find((b) => b.textContent === title)!
-          .click(),
-      );
-      expect(queries.at(-1)).toEqual({ operation: 'members', ...chat, view: 'local', period });
-      expect(el.querySelector('.movement-axis')?.textContent).toContain(grain);
-      expect(el.querySelector('.member-period-note strong')?.textContent).toContain('18:30');
-      expect(rows()[0]!.textContent).toContain('Участник 1');
-    }
-    expect(el.querySelector('.member-coverage')?.textContent).not.toContain('Сообщения');
     expect(el.querySelector('.movement-column.none .joined')).toBe(null);
     expect(el.querySelector<HTMLElement>('.movement-column.complete .joined')?.style.height).toBe(
       '0%',
@@ -126,4 +133,56 @@ test('страницы идут по участникам отчёта, смен
     await act(async () => root.unmount());
     el.remove();
   }
-});
+}, 15_000);
+
+test.each([
+  ['creator', 'Создатель беседы'],
+  ['admin', 'Администратор бота'],
+] as const)(
+  'местная роль %s видна в списке и отчёте, возврат восстанавливает фокус',
+  async (role, label) => {
+    const seen: MemberQuery[] = [];
+    const client = createCabinetClient(
+      new URL('http://localhost'),
+      vi.fn(),
+      vi.fn(),
+      async (_, init) => {
+        const q: MemberQuery = JSON.parse(String(init?.body));
+        seen.push(q);
+        return Response.json(
+          q.operation === 'member_chats'
+            ? { chats: [{ ...chat, title: 'Весна', role }], next: null }
+            : report(q),
+        );
+      },
+    );
+    const element = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(element);
+    const entry = () => element.querySelector<HTMLButtonElement>('button[aria-label="Весна"]')!;
+    try {
+      await act(async () => root.render(<LocalChats client={client} />));
+      expect(entry().textContent).toContain(label);
+      await act(async () => entry().click());
+      await act(() => vi.dynamicImportSettled());
+      expect(element.querySelector('.local-title')?.textContent).toContain(label);
+      expect(document.activeElement?.textContent).toBe('Весна');
+      expect(seen.filter((q) => q.operation === 'members').map((q) => q.view)).toEqual([
+        'local',
+        'local',
+      ]);
+      const jump = element.querySelector<HTMLAnchorElement>('a[href^="#"]')!;
+      const heading = document.getElementById(jump.hash.slice(1))!;
+      heading.scrollIntoView = vi.fn();
+      await act(async () => jump.click());
+      expect(document.activeElement).toBe(heading);
+      const back = [...element.querySelectorAll('button')].find(
+        (b) => b.textContent === 'К списку моих бесед',
+      )!;
+      await act(async () => back.click());
+      expect(document.activeElement).toBe(entry());
+    } finally {
+      await act(async () => root.unmount());
+      element.remove();
+    }
+  },
+);

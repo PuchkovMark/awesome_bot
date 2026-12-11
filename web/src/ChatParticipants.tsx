@@ -1,13 +1,35 @@
-import { lazy, Suspense, useEffect, useId, useState } from 'react';
-import type { CabinetClient } from './api';
-import type { MemberChatList, MemberReport } from '../../src/contracts/cabinet-participants';
+import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
+import List from '@mui/material/List';
+import ListItemButton from '@mui/material/ListItemButton';
+import Paper from '@mui/material/Paper';
+import Typography from '@mui/material/Typography';
+import { PeriodButtons, RefreshReport, ReportDisclosure } from './ReportControls';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useMemo,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { CabinetError, type CabinetClient } from './api';
+import type {
+  MemberChatList,
+  MemberReport,
+  MemberQuery,
+  MemberPage,
+  MemberSort,
+} from '../../src/contracts/cabinet-participants';
 import type { CabinetTarget } from '../../src/contracts/cabinet-bot';
 import type { CabinetPeriod } from '../../src/contracts/cabinet-reports';
-import type { UserId } from '../../src/contracts/identifiers';
+import type { ChatId } from '../../src/contracts/identifiers';
 import { coverageLabels, MemberMovementChart } from './MemberMovementChart';
 
 const MemberActivityTable = lazy(() => import('./MemberActivityTable'));
-const periods = { today: 'День', week: 'Неделя', month: 'Месяц', year: 'Год' } as const;
 const categories = {
   movements: 'Движение состава',
   messages: 'Сообщения',
@@ -33,7 +55,7 @@ function Movements({ data }: { data: MemberReport }) {
           'Численность неизвестна'
         ) : (
           <>
-            Участников по последней сверке <strong>{data.people.toLocaleString('ru-RU')}</strong> ·{' '}
+            Участников <strong>{data.people.toLocaleString('ru-RU')}</strong> · сверка{' '}
             {fmt(data.snapshotAt)}
           </>
         )}
@@ -44,12 +66,12 @@ function Movements({ data }: { data: MemberReport }) {
           <div>
             <dt>Вступления</dt>
             <dd>{n.joined}</dd>
-            <dd>Разных людей {n.joinedPeople}</dd>
+            <dd>{n.joinedPeople} чел.</dd>
           </div>
           <div>
             <dt>Уходы</dt>
             <dd>{n.departed}</dd>
-            <dd>Разных людей {n.departedPeople}</dd>
+            <dd>{n.departedPeople} чел.</dd>
           </div>
           <div>
             <dt>Прирост</dt>
@@ -67,8 +89,7 @@ function Movements({ data }: { data: MemberReport }) {
         </p>
       )}
       {data.intervals.length > 0 && (
-        <details>
-          <summary>Изменения между полными сверками</summary>
+        <ReportDisclosure title="Изменения между полными сверками">
           <p>
             Точное время неизвестно. В итоги входят изменения, чей интервал целиком попал в
             выбранный период.
@@ -80,128 +101,195 @@ function Movements({ data }: { data: MemberReport }) {
               </li>
             ))}
           </ul>
-        </details>
+        </ReportDisclosure>
       )}
     </>
   );
 }
 
-export function ChatParticipants({
-  client,
-  chat,
-  view,
-}: {
-  client: CabinetClient;
-  chat: CabinetTarget;
-  view: 'local' | 'owner';
-}) {
-  const titleId = useId();
-  const [period, setPeriod] = useState<CabinetPeriod>('today');
-  const [size, setSize] = useState(10);
-  const [page, setPage] = useState(0);
-  const [cursors, setCursors] = useState<{ after: UserId; firstPage: number }[]>([]);
-  const [reload, setReload] = useState(0);
-  const scope = [chat.chatId, chat.generation, view, period, reload].join('/');
-  const cursor = cursors.at(-1);
-  const after = cursor?.after;
-  const firstPage = cursor?.firstPage ?? 0;
-  const key = scope + '/' + (after ?? '');
+type ReportProps = { client: CabinetClient; chat: CabinetTarget; view: 'local' | 'owner' };
+type SectionProps = ReportProps & { denied: (message: string) => void };
+type ReportQuery = Extract<MemberQuery, { operation: 'members' }>;
+const periodNames = {
+  today: 'сегодня',
+  week: 'за эту неделю',
+  month: 'за этот месяц',
+  year: 'за этот год',
+} as const;
+
+function useReport(client: CabinetClient, query: ReportQuery, denied: SectionProps['denied']) {
+  const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{
-    scope: string;
-    key: string;
+    query: ReportQuery;
+    revision: number;
     value: MemberReport | string;
   }>();
   useEffect(() => {
     let active = true;
-    const refresh = () => setReload((n) => n + 1);
+    const refresh = () => setRevision((v) => v + 1);
     window.addEventListener('focus', refresh);
     void client
-      .detail<MemberReport>({
-        operation: 'members',
-        chatId: chat.chatId,
-        generation: chat.generation,
-        view,
-        period,
-        ...(after && { after }),
-      })
+      .detail<MemberReport>(query)
       .then((value) => {
-        if (active) setResult({ scope, key, value });
+        if (active) setResult({ query, revision, value });
       })
       .catch((e: unknown) => {
-        if (active)
-          setResult({
-            scope,
-            key,
-            value: e instanceof Error ? e.message : 'Данные бота временно недоступны',
-          });
+        if (!active) return;
+        const message = e instanceof Error ? e.message : 'Данные бота временно недоступны';
+        if (
+          e instanceof CabinetError &&
+          ['forbidden', 'stale_request', 'unauthorized', 'signin_required'].includes(e.reason)
+        )
+          denied(message);
+        else setResult({ query, revision, value: message });
       });
     return () => {
       active = false;
       window.removeEventListener('focus', refresh);
     };
-  }, [key, scope, client, after, chat.chatId, chat.generation, view, period]);
-  const data = result?.scope === scope ? result.value : undefined;
-  const loadingPage = result?.key !== key;
-  function first() {
-    setPage(0);
-    setCursors([]);
-  }
-  function changePage(next: number) {
-    if (!data || typeof data === 'string' || loadingPage) return;
-    if (next < firstPage) setCursors((prev) => prev.slice(0, -1));
-    else if ((next - firstPage) * size >= data.members.length && data.next) {
-      setCursors([...cursors, { after: data.next, firstPage: next }]);
-    }
-    setPage(next);
-  }
+  }, [client, query, revision, denied]);
+  return {
+    data: result?.query === query && result.revision === revision ? result.value : undefined,
+    refresh: () => setRevision((v) => v + 1),
+  };
+}
+// Пока меняется период, соседний блок остаётся на прежнем месте страницы.
+function useReportHeight(loading: boolean) {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || loading || typeof ResizeObserver === 'undefined') return;
+    const measure = () =>
+      element.style.setProperty('--report-height', element.getBoundingClientRect().height + 'px');
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [loading]);
+  return ref;
+}
+function MovementSection({ client, chat, view, denied }: SectionProps) {
+  const [period, setPeriod] = useState<CabinetPeriod>('today');
+  const query = useMemo(
+    () =>
+      ({
+        operation: 'members',
+        section: 'movements',
+        chatId: chat.chatId,
+        generation: chat.generation,
+        view,
+        period,
+      }) as const,
+    [chat.chatId, chat.generation, view, period],
+  );
+  const { data, refresh } = useReport(client, query, denied);
+  const reportCard = useReportHeight(data === undefined);
   return (
-    <section className="participant-report">
-      <h3>Участники</h3>
+    <Paper
+      component="section"
+      variant="outlined"
+      className="member-report-block"
+      ref={reportCard}
+      aria-busy={data === undefined}
+      aria-label="Вступления и уходы"
+    >
+      <Typography component="h3" variant="h6">
+        Вступления и уходы
+      </Typography>
       <div className="member-toolbar">
-        <div className="periods member-periods" role="group" aria-label="Период отчёта">
-          {(Object.keys(periods) as CabinetPeriod[]).map((id) => (
-            <button
-              key={id}
-              aria-pressed={id === period}
-              onClick={() => {
-                if (id !== period) {
-                  first();
-                  setPeriod(id);
-                }
-              }}
-            >
-              {periods[id]}
-            </button>
-          ))}
-        </div>
-        <button className="subtle member-refresh" onClick={() => setReload((n) => n + 1)}>
-          Обновить отчёт
-        </button>
+        <PeriodButtons period={period} change={setPeriod} label="Период движения" />
+        <RefreshReport onClick={refresh} label="Обновить график" />
       </div>
       {!data || typeof data === 'string' ? (
-        <p role="status">{data ?? 'Загружаем участников…'}</p>
+        <p role="status">{data ?? 'Загружаем график…'}</p>
       ) : (
         <>
+          <p className="member-period-note">{dateTime.formatRange(data.from, data.through)} UTC</p>
           <Movements data={data} />
-          <details>
-            <summary>Полнота наблюдения</summary>
-            <dl className="report-list">
-              {(Object.keys(categories) as (keyof typeof categories)[]).map((key) => (
-                <div key={key}>
-                  <dt>{categories[key]}</dt>
-                  <dd>
-                    {coverageLabels[data.coverage[key]]}
-                    {data.starts[key] !== null && ' · с ' + fmt(data.starts[key])}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </details>
-          <h4 className="member-section-title" id={titleId}>
-            Активность участников
-          </h4>
+          <p className="member-note">
+            {coverageLabels[data.coverage.movements]}. Наблюдение за составом с{' '}
+            {fmt(data.starts.movements)}.
+          </p>
+          {data.earliestKnownMovement != null &&
+            data.earliestKnownMovement < data.starts.movements && (
+              <p className="member-note">
+                До начала наблюдения известны отдельные события VK. Самое раннее сохранённое событие
+                — {fmt(data.earliestKnownMovement)}.
+              </p>
+            )}
+        </>
+      )}
+    </Paper>
+  );
+}
+function ActivitySection({
+  client,
+  chat,
+  view,
+  denied,
+  titleId,
+}: SectionProps & { titleId: string }) {
+  const [period, setPeriod] = useState<CabinetPeriod>('today');
+  const [page, setPage] = useState<MemberPage>({
+    sort: 'messages',
+    direction: 'desc',
+    limit: 10,
+    offset: 0,
+  });
+  const query = useMemo(
+    () =>
+      ({
+        operation: 'members',
+        section: 'activity',
+        chatId: chat.chatId,
+        generation: chat.generation,
+        view,
+        period,
+        ...page,
+      }) as const,
+    [chat.chatId, chat.generation, view, period, page],
+  );
+  const { data, refresh } = useReport(client, query, denied);
+  const reportCard = useReportHeight(data === undefined);
+  function changePeriod(p: CabinetPeriod) {
+    if (period === p) return;
+    setPeriod(p);
+    setPage(({ sort, direction, limit }) => ({ sort, direction, limit, offset: 0 }));
+  }
+  function sortBy(sort: MemberSort) {
+    setPage((prev) => ({
+      ...prev,
+      sort,
+      direction: prev.sort === sort && prev.direction === 'desc' ? 'asc' : 'desc',
+      offset: 0,
+    }));
+  }
+  function refreshTable() {
+    setPage(({ sort, direction, limit }) => ({ sort, direction, limit, offset: 0 }));
+    refresh();
+  }
+  return (
+    <Paper
+      component="section"
+      variant="outlined"
+      className="member-report-block"
+      ref={reportCard}
+      aria-busy={data === undefined}
+      aria-labelledby={titleId}
+    >
+      <Typography component="h3" variant="h6" id={titleId} tabIndex={-1}>
+        Активность участников
+      </Typography>
+      <div className="member-toolbar">
+        <PeriodButtons period={period} change={changePeriod} label="Период таблицы" />
+        <RefreshReport onClick={refreshTable} label="Обновить таблицу" />
+      </div>
+      {!data || typeof data === 'string' ? (
+        <p role="status">{data ?? 'Загружаем таблицу…'}</p>
+      ) : (
+        <>
           <p className="member-period-note">
-            Сообщения, обращения и токены за период{' '}
+            Сообщения, обращения и токены {periodNames[period]}{' '}
             <strong>{dateTime.formatRange(data.from, data.through)} UTC</strong>
           </p>
           <p className="member-note">
@@ -224,37 +312,84 @@ export function ChatParticipants({
                 ))}
             </ul>
           )}
-          {loadingPage ? (
-            <p role="status">Загружаем страницу…</p>
-          ) : (
-            <Suspense fallback={<p role="status">Загружаем таблицу…</p>}>
-              <MemberActivityTable
-                titleId={titleId}
-                data={data}
-                firstPage={firstPage}
-                page={Math.min(
-                  page,
-                  firstPage + Math.max(0, Math.ceil(data.members.length / size) - 1),
-                )}
-                size={size}
-                onPage={changePage}
-                onSize={(n) => {
-                  first();
-                  setSize(n);
-                }}
-              />
-            </Suspense>
-          )}
+          <ReportDisclosure title="Начало сбора по показателям">
+            <dl className="report-list">
+              {(['messages', 'requests', 'tokens'] as const).map((k) => (
+                <div key={k}>
+                  <dt>{categories[k]}</dt>
+                  <dd>{data.starts[k] === null ? 'Нет данных' : fmt(data.starts[k])}</dd>
+                </div>
+              ))}
+            </dl>
+          </ReportDisclosure>
+          <Suspense fallback={<p role="status">Загружаем таблицу…</p>}>
+            <MemberActivityTable
+              data={data}
+              page={page}
+              titleId={titleId}
+              periodLabel={periodNames[period]}
+              onSort={sortBy}
+              onPage={(n) => setPage({ ...page, offset: n * page.limit, asOf: data.through })}
+              onSize={(limit) => setPage({ ...page, limit, offset: 0, asOf: data.through })}
+            />
+          </Suspense>
+        </>
+      )}
+    </Paper>
+  );
+}
+export function ChatParticipants(props: ReportProps) {
+  const [failure, deny] = useState('');
+  const activityTitle = useId();
+  return (
+    <section className="participant-report" aria-label="Участники">
+      {failure ? (
+        <Alert severity="error">{failure}</Alert>
+      ) : (
+        <>
+          <div className="report-heading">
+            <Typography component="h2" variant="h5">
+              Участники
+            </Typography>
+            <Button
+              size="small"
+              href={'#' + activityTitle}
+              onClick={(event) => {
+                event.preventDefault();
+                const heading = document.getElementById(activityTitle);
+                heading?.scrollIntoView({ block: 'start' });
+                heading?.focus({ preventScroll: true });
+              }}
+            >
+              К таблице участников ↓
+            </Button>
+          </div>
+          <MovementSection {...props} denied={deny} />
+          <ActivitySection {...props} denied={deny} titleId={activityTitle} />
         </>
       )}
     </section>
   );
 }
+const roleNames = { creator: 'Создатель беседы', admin: 'Администратор бота' };
 export function LocalChats({ client }: { client: CabinetClient }) {
   const [data, setData] = useState<MemberChatList | string>();
   const [selected, setSelected] = useState<MemberChatList['chats'][number]>();
-  const [cursors, setCursors] = useState<UserId[]>([]);
+  const [cursors, setCursors] = useState<ChatId[]>([]);
   const after = cursors.at(-1);
+  const title = useRef<HTMLHeadingElement>(null);
+  const openedId = useRef<ChatId | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    if (selected) title.current?.focus();
+    else if (openedId.current && data && typeof data !== 'string') {
+      const button = [...(list.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
+        (node) => node.value === openedId.current,
+      );
+      button?.focus();
+      if (button) openedId.current = null;
+    }
+  }, [selected, data]);
   const [reload, setReload] = useState(0);
   useEffect(() => {
     let active = true;
@@ -273,52 +408,101 @@ export function LocalChats({ client }: { client: CabinetClient }) {
   }, [client, after, reload]);
   if (selected)
     return (
-      <section className="panel local-participant-panel">
-        <button
-          className="subtle"
+      <section className="workspace local-participant-panel" aria-labelledby="local-chat-title">
+        <Button
+          size="small"
           onClick={() => {
+            setData(undefined);
             setSelected(undefined);
             setReload((n) => n + 1);
           }}
         >
           К списку моих бесед
-        </button>
-        <h2>{selected.title ?? selected.chatId}</h2>
-        <ChatParticipants client={client} chat={selected} view="local" />
+        </Button>
+        <div className="local-title">
+          <Typography component="h1" variant="h4" ref={title} tabIndex={-1} id="local-chat-title">
+            {selected.title ?? selected.chatId}
+          </Typography>
+          <Chip size="small" variant="outlined" color="primary" label={roleNames[selected.role]} />
+        </div>
+        <ChatParticipants
+          key={selected.chatId + '/' + selected.generation}
+          client={client}
+          chat={selected}
+          view="local"
+        />
       </section>
     );
   return (
-    <section className="panel">
-      <h1>Мои беседы</h1>
-      <button className="subtle" onClick={() => setReload((n) => n + 1)}>
-        Обновить
-      </button>
+    <section className="workspace local-list" aria-labelledby="local-list-title">
+      <div className="workspace-heading">
+        <Typography component="h1" variant="h4" id="local-list-title">
+          Мои беседы
+        </Typography>
+        <Button variant="outlined" onClick={() => setReload((n) => n + 1)}>
+          Обновить
+        </Button>
+      </div>
       {!data || typeof data === 'string' ? (
-        <p role="status">{data ?? 'Загружаем беседы…'}</p>
+        <Alert severity={typeof data === 'string' ? 'warning' : 'info'} role="status">
+          {data ?? 'Загружаем беседы…'}
+        </Alert>
       ) : (
         <>
           {data.chats.length ? (
-            <ul className="member-groups">
-              {data.chats.map((c) => (
-                <li key={c.chatId}>
-                  <button onClick={() => setSelected(c)}>{c.title ?? c.chatId}</button>
-                  <small>{c.role === 'creator' ? 'Создатель беседы' : 'Администратор бота'}</small>
-                </li>
-              ))}
-            </ul>
+            <Paper variant="outlined" className="local-list-surface">
+              <List ref={list} disablePadding aria-label="Доступные беседы">
+                {data.chats.map((c) => (
+                  <li key={c.chatId}>
+                    <ListItemButton
+                      component="button"
+                      value={c.chatId}
+                      className="local-group"
+                      aria-label={c.title ?? c.chatId}
+                      aria-describedby={'role-' + c.chatId}
+                      onClick={() => {
+                        openedId.current = c.chatId;
+                        setSelected(c);
+                      }}
+                    >
+                      <span className="chat-row-identity">
+                        <Typography variant="subtitle1" component="strong" sx={{ fontWeight: 600 }}>
+                          {c.title ?? c.chatId}
+                        </Typography>
+                        <Typography
+                          variant="body2"
+                          component="span"
+                          color="text.secondary"
+                          id={'role-' + c.chatId}
+                        >
+                          {roleNames[c.role]}
+                        </Typography>
+                      </span>
+                      <span className="open-arrow" aria-hidden="true">
+                        ›
+                      </span>
+                    </ListItemButton>
+                  </li>
+                ))}
+              </List>
+            </Paper>
           ) : (
-            <p>Нет бесед с действующими локальными правами.</p>
+            <Alert role="status" severity="info">
+              Нет бесед с действующими локальными правами.
+            </Alert>
           )}
-          {after && (
-            <button className="subtle" onClick={() => setCursors((c) => c.slice(0, -1))}>
-              Назад
-            </button>
-          )}
-          {data.next && (
-            <button className="subtle" onClick={() => setCursors((c) => [...c, data.next!])}>
-              Следующая страница
-            </button>
-          )}
+          <div className="local-pager">
+            {after && (
+              <Button variant="outlined" onClick={() => setCursors((c) => c.slice(0, -1))}>
+                Назад
+              </Button>
+            )}
+            {data.next && (
+              <Button variant="outlined" onClick={() => setCursors((c) => [...c, data.next!])}>
+                Следующая страница
+              </Button>
+            )}
+          </div>
         </>
       )}
     </section>

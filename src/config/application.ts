@@ -244,6 +244,15 @@ export function loadPromptConfig(options?: ConfigOptions) {
   };
 }
 
+export function loadMembershipHistoryConfig(options?: ConfigOptions) {
+  const { cwd, values } = readConfigParameters(options);
+  return {
+    databasePath: databasePath(cwd, values),
+    token: requiredParameter(values, 'VK_TOKEN'),
+    groupId: positiveParameter(values, 'VK_GROUP_ID'),
+  };
+}
+
 export function loadResolutionConfig(options?: ConfigOptions) {
   const { cwd, values } = readConfigParameters(options);
   return { databasePath: databasePath(cwd, values), ownerId: vkOwner(values) };

@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogContentText from '@mui/material/DialogContentText';
+import DialogTitle from '@mui/material/DialogTitle';
+import Paper from '@mui/material/Paper';
+import Typography from '@mui/material/Typography';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { CabinetChat, ResetCard, ResetQuery } from '../../src/contracts/cabinet-bot';
 import { pauseReasons } from '../../src/contracts/cabinet-bot';
 import { CabinetError, type CabinetClient } from './api';
@@ -19,6 +28,8 @@ export function ChatReconnection({
   const [card, setCard] = useState<ResetCard | null>(null);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const answering = useRef(false);
+  const titleId = useId();
   const [again, repeat] = useState(0);
   const command = useChatCommand(client, chat, refresh, 'continue');
   const problem = useCallback(
@@ -88,7 +99,8 @@ export function ChatReconnection({
     };
   }, [card, query, problem]);
   async function answer(confirm: boolean) {
-    if (!card || busy) return;
+    if (!card || card.state !== 'shown' || answering.current) return;
+    answering.current = true;
     setBusy(true);
     sessionStorage.setItem(
       'cabinet-reset-receipt/' + chat.chatId,
@@ -101,27 +113,30 @@ export function ChatReconnection({
     } catch (e) {
       problem(e);
     } finally {
+      answering.current = false;
       setBusy(false);
     }
   }
   const done = card?.state === 'confirmed' || card?.state === 'cancelled';
   return (
-    <section>
-      <h3>Подключение на паузе</h3>
+    <Paper component="section" variant="outlined" className="content-card">
+      <Typography component="h2" variant="h6">
+        Подключение на паузе
+      </Typography>
       {chat.reason && <p>{pauseReasons[chat.reason]}</p>}
       {!requestId ? (
         <div className="control-fields">
-          <button
-            className="subtle"
+          <Button
+            variant="outlined"
             disabled={command.busy}
             onClick={() =>
               void command.send({ operation: 'continue_chat', revision: target.revision })
             }
           >
             Продолжить
-          </button>
-          <button
-            className="subtle"
+          </Button>
+          <Button
+            variant="outlined"
             disabled={!!command.pending || command.busy}
             onClick={() => {
               const id = crypto.randomUUID();
@@ -130,47 +145,62 @@ export function ChatReconnection({
             }}
           >
             Начать заново
-          </button>
+          </Button>
         </div>
       ) : (
         <>
           {card && !done && (
-            <div role="group" aria-label="Подтверждение сброса">
-              <strong>
-                {chat.title ?? chat.chatId} · {chat.chatId} · поколение {chat.generation}
-              </strong>
-              <p>
-                Сброс удалит историю, профили, настройки и аналитику этого поколения, включая
-                картинки, веб-поиск и токены. Бот начнёт новое подключение.
-              </p>
-              <div className="control-fields">
-                <button
-                  className="subtle"
-                  disabled={busy || card.state !== 'shown'}
-                  onClick={() => void answer(true)}
-                >
-                  Подтвердить сброс
-                </button>
-                <button
-                  className="subtle"
+            <Dialog
+              open
+              maxWidth="xs"
+              fullWidth
+              aria-labelledby={titleId}
+              aria-describedby={titleId + '-description'}
+              onClose={() => void answer(false)}
+            >
+              <DialogTitle id={titleId}>Начать беседу заново?</DialogTitle>
+              <DialogContent>
+                <Typography sx={{ fontWeight: 600 }}>
+                  {chat.title ?? chat.chatId} · {chat.chatId} · поколение {chat.generation}
+                </Typography>
+                <DialogContentText id={titleId + '-description'}>
+                  Сброс удалит историю, профили, настройки и аналитику этого поколения, включая
+                  картинки, веб-поиск и токены. Бот начнёт новое подключение.
+                </DialogContentText>
+                {notice && <Alert severity="warning">{notice}</Alert>}
+                {card.state !== 'shown' && (
+                  <Button onClick={() => repeat((v) => v + 1)}>Проверить состояние</Button>
+                )}
+              </DialogContent>
+              <DialogActions>
+                <Button
+                  autoFocus
                   disabled={busy || card.state !== 'shown'}
                   onClick={() => void answer(false)}
                 >
                   Отмена
-                </button>
-              </div>
-            </div>
+                </Button>
+                <Button
+                  color="error"
+                  variant="contained"
+                  disabled={busy || card.state !== 'shown'}
+                  onClick={() => void answer(true)}
+                >
+                  Подтвердить сброс
+                </Button>
+              </DialogActions>
+            </Dialog>
           )}
           {done && (
-            <p role="status">
+            <Alert role="status" severity="info">
               {card.state === 'confirmed'
                 ? 'Создано новое подключение.'
                 : 'Сброс отменён. Беседа остаётся на паузе.'}
-            </p>
+            </Alert>
           )}
           {done ? (
-            <button
-              className="subtle"
+            <Button
+              variant="outlined"
               onClick={() => {
                 sessionStorage.removeItem(slot);
                 setId('');
@@ -179,16 +209,20 @@ export function ChatReconnection({
               }}
             >
               Обновить список
-            </button>
+            </Button>
           ) : (
-            <button className="subtle" onClick={() => repeat((v) => v + 1)}>
+            <Button variant="outlined" onClick={() => repeat((v) => v + 1)}>
               Проверить состояние
-            </button>
+            </Button>
           )}
         </>
       )}
-      {(notice || command.message) && <p role="status">{notice || command.message}</p>}
-    </section>
+      {(notice || command.message) && (
+        <Alert role="status" severity="info">
+          {notice || command.message}
+        </Alert>
+      )}
+    </Paper>
   );
 }
 
@@ -225,5 +259,9 @@ export function ResetReceipt({ client, chat }: { client: CabinetClient; chat: Ca
       clearInterval(timer);
     };
   }, [client, chat.chatId]);
-  return notice ? <p role="status">{notice}</p> : null;
+  return notice ? (
+    <Alert role="status" severity="info">
+      {notice}
+    </Alert>
+  ) : null;
 }

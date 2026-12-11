@@ -5,6 +5,7 @@ import {
   loadBackupConfig,
   loadPromptConfig,
   loadResolutionConfig,
+  loadMembershipHistoryConfig,
 } from '../config/application';
 import { ConfigError } from '../config/index';
 import type { ConfigOptions } from '../config/index';
@@ -13,6 +14,7 @@ import type { ApplicationFailure } from '../logger/types';
 import { bindProcessService } from './bot-service';
 import { runApplication } from './service';
 import { readRecapRecovery, startRecapRecovery } from './recap-recovery-cli';
+import { importVkHistory } from './import-member-history';
 import { runBackup } from './database-backup';
 import {
   applicationChatId,
@@ -42,6 +44,14 @@ export async function runCli(args: readonly string[], options: CliOptions = {}):
   }
 
   try {
+    if (args[0] === 'import-member-history') {
+      const chat = args[1] && applicationGroupId(args[1]);
+      if (args.length !== 2 || !chat) return fail('invalid_arguments', 2);
+      const config = loadMembershipHistoryConfig(options.config);
+      const result = await importVkHistory(config.databasePath, config, chat, options.signal);
+      destination.write(JSON.stringify(result) + '\n');
+      return 0;
+    }
     if (args[0] === 'recap-recovery') {
       const [, action, chat, version, first, last] = args;
       const target = chat && applicationGroupId(chat);

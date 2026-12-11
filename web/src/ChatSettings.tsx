@@ -1,3 +1,13 @@
+import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogContentText from '@mui/material/DialogContentText';
+import DialogTitle from '@mui/material/DialogTitle';
+import Paper from '@mui/material/Paper';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type {
   CabinetChat,
@@ -110,7 +120,12 @@ export function ChatSettings({
   const [data, setData] = useState<CabinetSettings | null>(null);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const confirming = useRef(false);
+  function closeConfirmation() {
+    confirming.current = false;
+    setConfirmOpen(false);
+  }
   const titleId = useId();
   const refresh = useCallback(() => {
     setVersion((v) => v + 1);
@@ -142,82 +157,95 @@ export function ChatSettings({
     };
   }, [client, chat.chatId, chat.generation, reload, version]);
   return (
-    <section>
-      <h3>Работа бота</h3>
+    <Paper component="section" variant="outlined" className="content-card">
+      <Typography component="h2" variant="h6">
+        Работа бота
+      </Typography>
       {data ? (
         <div className="control-fields">
           {data.mode !== null && (
-            <label>
-              Режим беседы{' '}
-              <select
-                value={data.mode}
-                disabled={!data.enabled || cmd.busy || !!cmd.pending}
-                onChange={(e) =>
-                  void cmd.send({
-                    operation: 'set_chat_mode',
-                    mode: e.target.value as NonNullable<CabinetChat['mode']>,
-                  })
-                }
-              >
-                <option value="silent">Молчаливый</option>
-                <option value="normal">Нормальный</option>
-                <option value="active">Активный</option>
-              </select>
-            </label>
+            <TextField
+              select
+              size="small"
+              label="Режим беседы"
+              slotProps={{ select: { native: true } }}
+              value={data.mode}
+              disabled={!data.enabled || cmd.busy || !!cmd.pending}
+              onChange={(e) =>
+                void cmd.send({
+                  operation: 'set_chat_mode',
+                  mode: e.target.value as NonNullable<CabinetChat['mode']>,
+                })
+              }
+            >
+              <option value="silent">Молчаливый</option>
+              <option value="normal">Нормальный</option>
+              <option value="active">Активный</option>
+            </TextField>
           )}
-          <button
+          <Button
             type="button"
-            className="subtle"
+            variant="outlined"
             aria-haspopup={data.enabled ? 'dialog' : undefined}
             disabled={cmd.busy || !!cmd.pending}
             onClick={() => {
-              if (data.enabled) dialog.current?.showModal();
-              else void cmd.send({ operation: 'set_chat_enabled', enabled: true });
+              if (data.enabled) {
+                confirming.current = true;
+                setConfirmOpen(true);
+              } else void cmd.send({ operation: 'set_chat_enabled', enabled: true });
             }}
           >
             {data.enabled ? 'Выключить бота' : 'Включить бота'}
-          </button>
+          </Button>
           {data.enabled && (
-            <dialog
-              ref={dialog}
-              className="disable-dialog"
+            <Dialog
+              open={confirmOpen}
+              onClose={closeConfirmation}
+              maxWidth="xs"
+              fullWidth
               aria-labelledby={titleId}
               aria-describedby={titleId + '-description'}
             >
-              <h2 id={titleId}>Выключить бота?</h2>
-              <p id={titleId + '-description'}>
-                В диалоге «{chat.title ?? chat.chatId}» бот перестанет отвечать и записывать новые
-                сообщения в журнал. Его можно включить снова.
-              </p>
-              <div className="dialog-actions">
-                <button type="button" className="subtle" onClick={() => dialog.current?.close()}>
+              <DialogTitle id={titleId}>Выключить бота?</DialogTitle>
+              <DialogContent>
+                <DialogContentText id={titleId + '-description'}>
+                  В диалоге «{chat.title ?? chat.chatId}» бот перестанет отвечать и записывать новые
+                  сообщения в журнал. Его можно включить снова.
+                </DialogContentText>
+              </DialogContent>
+              <DialogActions>
+                <Button autoFocus onClick={closeConfirmation}>
                   Отмена
-                </button>
-                <button
-                  type="button"
-                  className="subtle disable-action"
+                </Button>
+                <Button
+                  color="error"
+                  variant="contained"
                   disabled={cmd.busy || !!cmd.pending}
                   onClick={() => {
-                    if (!dialog.current?.open) return;
-                    dialog.current.close();
+                    if (!confirming.current) return;
+                    closeConfirmation();
                     void cmd.send({ operation: 'set_chat_enabled', enabled: false });
                   }}
                 >
                   Выключить
-                </button>
-              </div>
-            </dialog>
+                </Button>
+              </DialogActions>
+            </Dialog>
           )}
         </div>
       ) : (
         <p>{error || 'Загружаем настройки…'}</p>
       )}
-      {cmd.message && <p role="status">{cmd.message}</p>}
-      {cmd.pending && !cmd.busy && (
-        <button className="subtle" onClick={() => void cmd.send(cmd.pending!)}>
-          Повторить команду
-        </button>
+      {cmd.message && (
+        <Alert severity="info" role="status">
+          {cmd.message}
+        </Alert>
       )}
-    </section>
+      {cmd.pending && !cmd.busy && (
+        <Button variant="outlined" onClick={() => void cmd.send(cmd.pending!)}>
+          Повторить команду
+        </Button>
+      )}
+    </Paper>
   );
 }

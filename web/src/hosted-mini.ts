@@ -3,23 +3,8 @@ export function hostedMiniFetch(api: URL, launch: string): typeof fetch {
   let connection: Promise<MessagePort> | undefined;
   let seq = 0;
   const pending = new Map<number, (response: Response) => void>();
-  function connect(): Promise<MessagePort> {
-    const section = document.createElement('section');
-    section.className = 'mini-connection';
-    const title = document.createElement('h2');
-    title.textContent = 'Подключение к кабинету';
-    const text = document.createElement('p');
-    text.textContent =
-      'Если Tuna покажет кнопку «Посетить», нажмите её, чтобы продолжить внутри VK.';
-    const frame = document.createElement('iframe');
-    frame.title = 'Соединение с сервером кабинета';
-    frame.referrerPolicy = 'no-referrer';
-    const direct = document.createElement('button');
-    direct.type = 'button';
-    direct.textContent = 'Продолжить в этом окне VK';
-    const hint = document.createElement('p');
-    hint.textContent = 'Если кнопка «Посетить» появляется снова, продолжите в этом окне.';
-    section.append(title, text, frame, hint, direct);
+  async function connect(): Promise<MessagePort> {
+    const { openConnectionPanel } = await import('./ConnectionPanel');
     return new Promise((resolve, reject) => {
       let port: MessagePort | undefined;
       function stop() {
@@ -27,18 +12,18 @@ export function hostedMiniFetch(api: URL, launch: string): typeof fetch {
         window.clearTimeout(timer);
       }
       // Переход доступен только до передачи подписанного запуска через порт.
-      direct.onclick = () => {
+      const panel = openConnectionPanel(() => {
         stop();
         port?.close();
         const target = new URL('/mini', api);
         target.hash = new URLSearchParams({ vk_launch: launch }).toString();
         window.location.replace(target.href);
-      };
+      });
+      const { frame } = panel;
       const timer = window.setTimeout(() => {
         stop();
         port?.close();
-        section.remove();
-        connection = undefined;
+        panel.remove();
         reject(new Error('Сервер кабинета не подтвердил подключение.'));
       }, 120000);
       function ready(e: MessageEvent) {
@@ -54,7 +39,7 @@ export function hostedMiniFetch(api: URL, launch: string): typeof fetch {
         port.onmessage = ({ data }) => {
           if (data === 'cabinet-connected') {
             stop();
-            section.hidden = true;
+            panel.hide();
             resolve(channel.port1);
             return;
           }
@@ -78,13 +63,15 @@ export function hostedMiniFetch(api: URL, launch: string): typeof fetch {
       }
       window.addEventListener('message', ready);
       frame.src = new URL('/mini/transport', api).href;
-      document.body.append(section);
     });
   }
   return async (input, init = {}) => {
     const url = new URL(String(input), api);
     if (url.origin !== api.origin) throw new Error('Неверный адрес кабинета.');
-    const port = await (connection ??= connect());
+    const port = await (connection ??= connect().catch((error: unknown) => {
+      connection = undefined;
+      throw error;
+    }));
     const id = ++seq;
     return new Promise((resolve, reject) => {
       const timeout = window.setTimeout(() => {

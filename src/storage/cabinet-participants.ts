@@ -5,8 +5,8 @@ import type {
   MemberChat,
   MemberChatList,
   MemberMovement,
+  MemberSection,
   MemberReport,
-  MemberActivity,
 } from '../contracts/cabinet-participants';
 import type { SplitAmounts } from '../contracts/cabinet-reports';
 import type { ChatId, UserId } from '../contracts/identifiers';
@@ -134,6 +134,8 @@ export function memberReport(
   local: boolean,
   window: ReturnType<typeof metricsWindow>,
   after = '',
+  section?: MemberSection,
+  observedAt = window.through,
 ): MemberReport | null {
   return connections.get(storage)!.run((db) =>
     db.transaction(() => {
@@ -168,14 +170,14 @@ export function memberReport(
         | undefined;
       if (!meta) return null;
       const { from, through, period, granularity } = window;
-      const bounds = historyBounds(db, chatId, through);
+      const bounds = historyBounds(db, chatId, observedAt);
       const oldest = db
         .prepare(
           `SELECT min(timestamp) FROM personal_visible_messages WHERE chat_id=? AND role='user' AND sender_bot=0 AND purpose='conversation' AND id>? AND timestamp>?`,
         )
         .pluck()
         .get(chatId, bounds.clearedThrough, bounds.expiredThrough) as number | null;
-      const retention = metricsRetention(through).day;
+      const retention = metricsRetention(observedAt).day;
       const started = Math.max(meta.start, retention);
       const messageStart = Math.max(
         meta.clearedAt ?? (bounds.clearedThrough > 0 ? (oldest ?? meta.start) : 0),
@@ -204,11 +206,12 @@ export function memberReport(
         >;
         return { ...n, net: n.joined - n.departed };
       }
-      const total = movements(Math.max(from, retention), through, true);
+      const withMovement = section?.section !== 'activity';
+      const total = withMovement ? movements(Math.max(from, retention), through, true) : null;
       const observed = reportCoverage(started, true);
       const movementCoverage =
-        observed === 'none' && total.joined + total.departed > 0 ? 'partial' : observed;
-      const points = window.points.map((at, i) => {
+        observed === 'none' && total && total.joined + total.departed > 0 ? 'partial' : observed;
+      const points = (withMovement ? window.points : []).map((at, i) => {
         const end = (window.points[i + 1] ?? through + 1) - 1;
         const n = movements(Math.max(at, retention), end, false);
         let state = coverage(started, at, end, gaps);
@@ -220,29 +223,81 @@ export function memberReport(
           departed: state === 'none' ? null : n.departed,
         };
       });
-      const intervals = db
-        .prepare(
-          `SELECT earliest AS "from",latest AS through,count(*) FILTER(WHERE change='joined') AS joined,count(*) FILTER(WHERE change='absent') AS departed
+      const intervals = withMovement
+        ? (db
+            .prepare(
+              `SELECT earliest AS "from",latest AS through,count(*) FILTER(WHERE change='joined') AS joined,count(*) FILTER(WHERE change='absent') AS departed
    FROM participant_movements WHERE chat_id=? AND generation=? AND exact=0 AND latest>=? AND earliest<=? GROUP BY earliest,latest ORDER BY earliest,latest`,
-        )
-        .all(chatId, generation, Math.max(from, retention), through) as MemberReport['intervals'];
+            )
+            .all(
+              chatId,
+              generation,
+              Math.max(from, retention),
+              through,
+            ) as MemberReport['intervals'])
+        : [];
+      const earliestKnownMovement = withMovement
+        ? (db
+            .prepare(
+              'SELECT min(earliest) FROM participant_movements WHERE chat_id=? AND generation=? AND latest>=? AND latest<=?',
+            )
+            .pluck()
+            .get(chatId, generation, retention, through) as number | null)
+        : null;
+      const personalCoverage = reportCoverage(started, false);
+      const result: MemberReport = {
+        period,
+        from,
+        through,
+        granularity,
+        people: meta.snapshotAt == null ? null : meta.people,
+        snapshotAt: meta.snapshotAt,
+        rosterComplete: !!meta.complete,
+        coverage: {
+          movements: movementCoverage,
+          messages: messageCoverage,
+          requests: personalCoverage,
+          tokens: personalCoverage,
+        },
+        starts: { movements: started, messages: messageStart, requests: started, tokens: started },
+        total: movementCoverage === 'none' ? null : total,
+        points,
+        intervals,
+        earliestKnownMovement,
+        members: [],
+        next: null,
+      };
+      if (section?.section === 'movements') return result;
+      const page = section?.section === 'activity' ? section : undefined;
+      const roster = `SELECT p.user_id AS user FROM chat_participants p WHERE p.chat_id=@chatId AND p.status IN ('present','unknown') AND p.user_id>@after
+   AND NOT EXISTS(SELECT 1 FROM personal_deletions d WHERE d.chat_id=p.chat_id AND d.generation=@generation AND d.user_id=p.user_id AND d.confirmed_at IS NOT NULL)
+   AND NOT EXISTS(SELECT 1 FROM participant_departures d WHERE d.chat_id=p.chat_id AND d.generation=@generation AND d.user_id=p.user_id AND (d.returned_at IS NULL OR d.needs_verification=1))`;
+      let order = 'user ASC';
+      if (page) {
+        const column = { messages: 'messages', requests: 'requests', lastMessage: 'lastMessage' }[
+          page.sort
+        ];
+        order = column + (page.direction === 'asc' ? ' ASC' : ' DESC') + ' NULLS LAST, user ASC';
+        result.totalMembers = db
+          .prepare('SELECT count(*) FROM (' + roster + ')')
+          .pluck()
+          .get({ ...target, after }) as number;
+      }
       const named = db
         .prepare(
-          `WITH roster AS (
-   SELECT p.user_id AS user FROM chat_participants p WHERE p.chat_id=@chatId AND p.status IN ('present','unknown') AND p.user_id>@after
-   AND NOT EXISTS(SELECT 1 FROM personal_deletions d WHERE d.chat_id=p.chat_id AND d.generation=@generation AND d.user_id=p.user_id AND d.confirmed_at IS NOT NULL)
-   AND NOT EXISTS(SELECT 1 FROM participant_departures d WHERE d.chat_id=p.chat_id AND d.generation=@generation AND d.user_id=p.user_id AND (d.returned_at IS NULL OR d.needs_verification=1))
-   ORDER BY p.user_id LIMIT 51),
+          `WITH roster AS (${roster} ${page ? '' : 'ORDER BY user LIMIT 51'}),
    visible AS (SELECT m.user_id,m.author_name,m.id,m.timestamp FROM personal_visible_messages m JOIN roster p ON p.user=m.user_id
    WHERE m.chat_id=@chatId AND m.role='user' AND m.sender_bot=0 AND m.purpose='conversation' AND m.id>@cleared AND m.timestamp>@expired AND m.timestamp<=@through),
    activity AS (SELECT user_id,count(*) FILTER(WHERE timestamp>=@from) AS messages,max(timestamp) AS lastMessage FROM visible GROUP BY user_id)
    SELECT p.user,(SELECT v.author_name FROM visible v WHERE v.user_id=p.user ORDER BY timestamp DESC,id DESC LIMIT 1) AS name,
     coalesce(a.messages,0) AS messages,a.lastMessage,(SELECT count(*) FROM participant_requests r WHERE r.chat_id=@chatId AND r.generation=@generation AND r.user_id=p.user AND r.at BETWEEN @from AND @through) AS requests
-    FROM roster p LEFT JOIN activity a ON a.user_id=p.user ORDER BY p.user`,
+    FROM roster p LEFT JOIN activity a ON a.user_id=p.user ORDER BY ${order} LIMIT @limit OFFSET @offset`,
         )
         .all({
           ...target,
           after,
+          limit: page?.limit ?? 51,
+          offset: page?.offset ?? 0,
           from: Math.max(from, retention),
           through,
           cleared: bounds.clearedThrough,
@@ -262,35 +317,15 @@ export function memberReport(
         Math.max(from, started),
         through,
       );
-      const personalCoverage = reportCoverage(started, false);
-      const members: MemberActivity[] = rows.map((row) => ({
+      result.members = rows.map((row) => ({
         ...row,
         messages: row.messages || messageCoverage !== 'none' ? row.messages : null,
         requests: row.requests || personalCoverage !== 'none' ? row.requests : null,
         model: tokens(row.user, 'model', personalCoverage !== 'none'),
         generator: tokens(row.user, 'generator', personalCoverage !== 'none'),
       }));
-      return {
-        period,
-        from,
-        through,
-        granularity,
-        people: meta.snapshotAt == null ? null : meta.people,
-        snapshotAt: meta.snapshotAt,
-        rosterComplete: !!meta.complete,
-        coverage: {
-          movements: movementCoverage,
-          messages: messageCoverage,
-          requests: personalCoverage,
-          tokens: personalCoverage,
-        },
-        starts: { movements: started, messages: messageStart, requests: started, tokens: started },
-        total: movementCoverage === 'none' ? null : total,
-        points,
-        intervals,
-        members,
-        next: named.length > 50 ? rows[49]!.user : null,
-      };
+      if (!page && named.length > 50) result.next = rows[49]!.user;
+      return result;
     })(),
   );
 }

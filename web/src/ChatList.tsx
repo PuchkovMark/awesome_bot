@@ -1,3 +1,10 @@
+import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import CardActionArea from '@mui/material/CardActionArea';
+import Chip from '@mui/material/Chip';
+import List from '@mui/material/List';
+import Typography from '@mui/material/Typography';
 import { ChatDetails } from './ChatDetails';
 import { useEffect, useState, useCallback, useLayoutEffect, useRef } from 'react';
 import { pauseReasons, type CabinetChat, type CabinetChats } from '../../src/contracts/cabinet-bot';
@@ -75,25 +82,35 @@ export function ChatList({
     <section className="workspace" aria-labelledby={selected ? 'chat-detail-title' : 'chats-title'}>
       <div className="workspace-heading" hidden={!!selected}>
         <div>
-          <h1 id="chats-title">Диалоги</h1>
-          <p>Активность за сегодня · UTC</p>
+          <Typography component="h1" variant="h4" id="chats-title">
+            Диалоги
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            Активность за сегодня · UTC
+          </Typography>
         </div>
-        <button className="subtle" onClick={() => setReload((n) => n + 1)}>
+        <Button variant="outlined" onClick={() => setReload((n) => n + 1)}>
           Обновить
-        </button>
+        </Button>
       </div>
       {result === 'loading' ? (
-        <p role="status">Загружаем диалоги…</p>
+        <Alert severity="info" role="status">
+          Загружаем диалоги…
+        </Alert>
       ) : result === 'failed' ? (
-        <p role="status">Данные бота временно недоступны</p>
+        <Alert severity="info" role="status">
+          Данные бота временно недоступны
+        </Alert>
       ) : result.chats.length === 0 ? (
-        <p role="status">Подключённых диалогов пока нет.</p>
+        <Alert severity="info" role="status">
+          Подключённых диалогов пока нет.
+        </Alert>
       ) : (
         <div className="chat-layout">
-          <ul className="chat-list" hidden={!!selected}>
+          <List disablePadding className="chat-list" hidden={!!selected}>
             {result.chats.map((chat) => (
-              <li key={chat.chatId}>
-                <button
+              <Card component="li" variant="outlined" key={chat.chatId}>
+                <CardActionArea
                   className="chat-row"
                   aria-pressed={selected?.chatId === chat.chatId}
                   onClick={(event) => {
@@ -102,19 +119,37 @@ export function ChatList({
                     setSelected(chat.chatId);
                   }}
                 >
-                  <strong>{chat.title ?? chat.chatId}</strong>
-                  <span>
-                    VK · {chat.kind === 'group' ? 'Групповая беседа' : 'Личный диалог'} ·{' '}
-                    {chat.enabled ? 'Бот включён' : 'Бот выключен'}
-                    {chat.mode ? ' · ' + modes[chat.mode] : ''}
+                  <span className="chat-row-identity">
+                    <Typography component="strong" variant="subtitle1" sx={{ fontWeight: 600 }}>
+                      {chat.title ?? chat.chatId}
+                    </Typography>
+                    <Typography component="span" variant="body2" color="text.secondary">
+                      VK · {chat.kind === 'group' ? 'Групповая беседа' : 'Личный диалог'}
+                      {chat.mode ? ' · ' + modes[chat.mode] : ''}
+                    </Typography>
                   </span>
-                  {chat.state === 'uncertain' && (
-                    <span className="paused">
-                      На паузе · {chat.reason ? pauseReasons[chat.reason] : 'Причина не указана'}
-                    </span>
+                  <Chip
+                    component="span"
+                    size="small"
+                    variant="outlined"
+                    color={
+                      chat.state === 'uncertain' ? 'warning' : chat.enabled ? 'primary' : 'default'
+                    }
+                    label={
+                      chat.state === 'uncertain'
+                        ? 'На паузе'
+                        : chat.enabled
+                          ? 'Бот включён'
+                          : 'Бот выключен'
+                    }
+                  />
+                  {chat.state === 'uncertain' && chat.reason && (
+                    <Typography component="span" variant="caption" className="paused">
+                      {pauseReasons[chat.reason]}
+                    </Typography>
                   )}
-                </button>
-                <button
+                </CardActionArea>
+                <CardActionArea
                   className="counts-link"
                   aria-label={'Активность за сегодня · ' + (chat.title ?? chat.chatId)}
                   onClick={(event) => {
@@ -146,10 +181,10 @@ export function ChatList({
                     chat.startedAt <= result.through && (
                       <small>Данные с {utcTime(chat.startedAt)} UTC</small>
                     )}
-                </button>
-              </li>
+                </CardActionArea>
+              </Card>
             ))}
-          </ul>
+          </List>
           {selected && (
             <ChatDetails
               key={selected.chatId + '@' + selected.generation}

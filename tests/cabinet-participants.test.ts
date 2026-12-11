@@ -1,3 +1,5 @@
+import { importMemberHistory } from '../src/app/import-member-history';
+import { VkApiError } from '../src/channels/vk/api';
 import { deletionRequest, confirmDeletion } from '../src/storage/personal-deletion';
 import { expect, test, vi } from 'vitest';
 import type { UserId, MembershipEvent } from '../src/contracts/index';
@@ -360,6 +362,241 @@ test('пауза разрывает наблюдение, новое подкл�
         db.prepare('SELECT count(*) FROM participant_requests WHERE chat_id=?').pluck().get(chat),
       ).toBe(0);
       expect(db.pragma('foreign_key_check')).toEqual([]);
+    });
+  } finally {
+    await storage.close();
+  }
+});
+
+test('таблица сортирует всю беседу до пагинации, график обходится без списка людей', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(day);
+  const storage = await openStorage(':memory:');
+  try {
+    const scope = scopeFor(storage, chat);
+    await storage.chats.create(scope, { createdAt: day, enabled: true, responseMode: 'normal' });
+    const users = Array.from({ length: 65 }, (_, i) => `vk:${100 + i}` as const),
+      budget = tokenBudgetStore(storage);
+    budget.finishObservation(
+      scope,
+      budget.beginObservation(scope, day),
+      {
+        complete: true,
+        people: users.length,
+        members: users.map((userId) => ({ userId, role: 'member' })),
+      },
+      day,
+    );
+    for (let i = 1; i <= 3; i++) {
+      const userId = users[users.length - (i % 2) - 1]!;
+      const message = await storage.messages.append(scope, {
+        authorName: 'Участник',
+        chatId: chat,
+        messageId: String(i),
+        senderBot: false,
+        userId,
+        role: 'user',
+        text: 'Сообщение',
+        timestamp: day + i,
+      });
+      if (i === 1)
+        lifecycleBackend(storage).transaction(scope, (db) =>
+          recordParticipantRequest(db, scope, message.id, day + i),
+        );
+    }
+    const w = metricsWindow('today', day + 100);
+    const query = {
+      section: 'activity',
+      sort: 'messages',
+      direction: 'desc',
+      offset: 0,
+      limit: 10,
+    } as const;
+    const first = memberReport(storage, owner, scope, false, w, undefined, query)!;
+    expect(first.totalMembers).toBe(65);
+    expect(first.members).toHaveLength(10);
+    expect(first.members.slice(0, 2).map((m) => [m.user, m.messages])).toEqual([
+      [users[63], 2],
+      [users[64], 1],
+    ]);
+    const next = memberReport(storage, owner, scope, false, w, undefined, {
+      ...query,
+      offset: 10,
+    })!;
+    expect(first.members.some((m) => next.members.some((n) => m.user === n.user))).toBe(false);
+    expect(first.points).toEqual([]);
+    expect(
+      memberReport(storage, owner, scope, false, w, undefined, { ...query, direction: 'asc' })!
+        .members[0]!.messages,
+    ).toBe(0);
+    expect(
+      memberReport(storage, owner, scope, false, w, undefined, { ...query, sort: 'requests' })!
+        .members[0]!.requests,
+    ).toBe(1);
+    const chart = memberReport(storage, owner, scope, false, w, undefined, {
+      section: 'movements',
+    })!;
+    expect(chart.members).toEqual([]);
+    expect(chart.points).toHaveLength(1);
+  } finally {
+    await storage.close();
+    clock.mockRestore();
+  }
+});
+
+test('история VK дополняет только аналитику текущего подключения, повтор не удваивает события', async () => {
+  const storage = await openStorage(':memory:');
+  const now = Date.now(),
+    start = now - 86400000,
+    at = Math.floor((now - 3600000) / 1000);
+  try {
+    const scope = scopeFor(storage, chat);
+    await storage.chats.create(scope, { createdAt: start, enabled: true, responseMode: 'normal' });
+    const db = lifecycleBackend(storage).transaction(scope, (db) => db);
+    db.prepare('UPDATE chat_metrics_collection SET started_at=? WHERE chat_id=?').run(start, chat);
+    db.prepare('UPDATE participant_activity_collection SET started_at=? WHERE chat_id=?').run(
+      now,
+      chat,
+    );
+    for (const k of [3, 4, 5, 6])
+      db.prepare('INSERT INTO participant_events VALUES(?,?,?)').run(
+        chat,
+        scope.generation,
+        'message:' + k,
+      );
+    const peer = Number(chat.slice(3));
+    const records = [
+      {
+        peer_id: peer,
+        conversation_message_id: 3,
+        date: at,
+        from_id: 41,
+        action: { type: 'chat_invite_user_by_link', member_id: 41 },
+      },
+      {
+        peer_id: peer,
+        conversation_message_id: 4,
+        date: at + 1,
+        from_id: 41,
+        action: { type: 'chat_kick_user', member_id: 41 },
+      },
+      {
+        peer_id: peer,
+        conversation_message_id: 5,
+        date: at + 2,
+        from_id: 42,
+        action: { type: 'chat_invite_user', member_id: 47 },
+      },
+      {
+        peer_id: peer + 1,
+        conversation_message_id: 6,
+        date: at + 3,
+        from_id: 42,
+        action: { type: 'chat_kick_user', member_id: 48 },
+      },
+    ];
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'messages.getHistory') throw new VkApiError(15);
+        if (method === 'messages.getByConversationMessageId') return { items: records };
+        return {
+          count: 3,
+          items: [
+            { member_id: 41, join_date: at },
+            { member_id: 42, join_date: at + 5 },
+            { member_id: 43, join_date: Math.floor(start / 1000) - 1 },
+          ],
+        };
+      }),
+    };
+    expect(await importMemberHistory(db, api, chat, now)).toMatchObject({
+      historyAvailable: false,
+      added: { joined: 3, left: 1, removed: 0 },
+    });
+    expect((await importMemberHistory(db, api, chat, now)).added).toEqual({
+      joined: 0,
+      left: 0,
+      removed: 0,
+    });
+    expect(
+      db.prepare('SELECT count(*) FROM chat_participants WHERE chat_id=?').pluck().get(chat),
+    ).toBe(0);
+    expect(
+      memberReport(storage, owner, scope, false, metricsWindow('month', now))
+        ?.earliestKnownMovement,
+    ).toBe((Math.floor(start / 1000) - 1) * 1000);
+    const fullApi = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'messages.getHistory')
+          return {
+            items: [
+              ...records,
+              { ...records[0]!, conversation_message_id: 7 },
+              { ...records[1]!, conversation_message_id: 8 },
+              { ...records[1]!, conversation_message_id: 8 },
+            ],
+          };
+        return method === 'messages.getByConversationMessageId'
+          ? { items: records }
+          : { count: 1, items: [{ member_id: 41, join_date: at }] };
+      }),
+    };
+    expect(await importMemberHistory(db, fullApi, chat, now)).toMatchObject({
+      historyAvailable: true,
+      added: { joined: 1, left: 1, removed: 0 },
+    });
+    expect((await importMemberHistory(db, fullApi, chat, now)).added).toEqual({
+      joined: 0,
+      left: 0,
+      removed: 0,
+    });
+    const changed = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'messages.getHistory') {
+          db.prepare('UPDATE chats SET enabled=0 WHERE chat_id=?').run(chat);
+          return { items: [] };
+        }
+        return { count: 0, items: [] };
+      }),
+    };
+    await expect(importMemberHistory(db, changed, chat, now)).rejects.toThrow(
+      'Подключение изменилось',
+    );
+  } finally {
+    await storage.close();
+  }
+});
+
+test('загрузчик истории сохраняет границу нового поколения после удаления беседы', async () => {
+  const storage = await openStorage(':memory:');
+  const now = Date.now(),
+    start = now - 3_600_000;
+  try {
+    const earlier = scopeFor(storage, 'vk:2000000072');
+    const db = lifecycleBackend(storage).transaction(earlier, (connection) => connection);
+    db.prepare('DELETE FROM chat_connections WHERE chat_id=?').run(earlier.chatId);
+    const scope = scopeFor(storage, chat);
+    await storage.chats.create(scope, { createdAt: start, enabled: true, responseMode: 'normal' });
+    db.prepare('UPDATE chat_metrics_collection SET started_at=? WHERE chat_id=?').run(start, chat);
+    db.prepare('UPDATE participant_activity_collection SET started_at=? WHERE chat_id=?').run(
+      now,
+      chat,
+    );
+    const api = {
+      request: vi.fn(async (method: string) =>
+        method === 'messages.getHistory'
+          ? { items: [] }
+          : {
+              count: 2,
+              items: [
+                { member_id: 41, join_date: Math.floor(start / 1000) - 1 },
+                { member_id: 42, join_date: Math.floor(start / 1000) + 1 },
+              ],
+            },
+      ),
+    };
+    expect(await importMemberHistory(db, api, chat, now)).toMatchObject({
+      from: start,
+      added: { joined: 1, left: 0, removed: 0 },
     });
   } finally {
     await storage.close();

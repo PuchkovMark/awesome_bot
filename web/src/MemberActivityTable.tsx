@@ -1,3 +1,5 @@
+import Button from '@mui/material/Button';
+import Paper from '@mui/material/Paper';
 import { useId, useState } from 'react';
 import ButtonBase from '@mui/material/ButtonBase';
 import Table from '@mui/material/Table';
@@ -7,7 +9,13 @@ import TableContainer from '@mui/material/TableContainer';
 import TableHead from '@mui/material/TableHead';
 import TablePagination from '@mui/material/TablePagination';
 import TableRow from '@mui/material/TableRow';
-import type { MemberActivity, MemberReport } from '../../src/contracts/cabinet-participants';
+import TableSortLabel from '@mui/material/TableSortLabel';
+import type {
+  MemberActivity,
+  MemberReport,
+  MemberPage,
+  MemberSort,
+} from '../../src/contracts/cabinet-participants';
 import type { SplitAmounts } from '../../src/contracts/cabinet-reports';
 
 const day = new Intl.DateTimeFormat('ru-RU', {
@@ -120,47 +128,75 @@ const labels = {
 };
 export default function MemberActivityTable({
   data,
-  firstPage,
   page,
-  size,
   onPage,
   onSize,
+  onSort,
   titleId,
+  periodLabel,
 }: {
   data: MemberReport;
-  firstPage: number;
-  page: number;
-  size: number;
+  page: MemberPage;
   onPage: (page: number) => void;
-  onSize: (size: number) => void;
+  onSize: (size: MemberPage['limit']) => void;
+  onSort: (field: MemberSort) => void;
   titleId: string;
+  periodLabel: string;
 }) {
-  const start = (page - firstPage) * size;
-  const rows = data.members.slice(start, start + size);
-  const count = data.next === null ? firstPage * size + data.members.length : -1;
+  const rows = data.members,
+    count = data.totalMembers ?? rows.length;
+  const current = Math.floor(page.offset / page.limit);
+  function heading(field: MemberSort, title: string, wide = false) {
+    return (
+      <TableCell
+        className={wide ? 'member-wide' : undefined}
+        align={wide ? 'left' : 'right'}
+        sortDirection={page.sort === field ? page.direction : false}
+      >
+        <TableSortLabel
+          active={field === page.sort}
+          direction={field === page.sort ? page.direction : 'desc'}
+          aria-label={title + (field === 'lastMessage' ? '' : ' ' + periodLabel)}
+          onClick={() => onSort(field)}
+        >
+          <span>
+            {field === 'requests' ? (
+              <>
+                <span className="member-request-full">Обращения к боту</span>
+                <span className="member-request-short">К боту</span>
+              </>
+            ) : (
+              title
+            )}
+            {field !== 'lastMessage' && (
+              <small className="member-column-period">{periodLabel}</small>
+            )}
+          </span>
+        </TableSortLabel>
+      </TableCell>
+    );
+  }
   if (!rows.length)
     return (
       <>
         <p>Участников для показа пока нет.</p>
-        {page > 0 && (
-          <button className="subtle" onClick={() => onPage(page - 1)}>
-            Предыдущая страница
-          </button>
+        {current > 0 && (
+          <Button variant="outlined" onClick={() => onPage(0)}>
+            К первой странице
+          </Button>
         )}
       </>
     );
   return (
-    <div className="member-table-frame">
+    <Paper variant="outlined" className="member-table-frame">
       <TableContainer>
         <Table className="member-table" size="small" aria-labelledby={titleId}>
           <TableHead>
             <TableRow>
               <TableCell>Участник</TableCell>
-              <TableCell align="right">Сообщения</TableCell>
-              <TableCell align="right" aria-label="Обращения к боту">
-                К боту
-              </TableCell>
-              <TableCell className="member-wide">Последнее сообщение</TableCell>
+              {heading('messages', 'Сообщения')}
+              {heading('requests', 'Обращения к боту')}
+              {heading('lastMessage', 'Последнее сообщение', true)}
               <TableCell className="member-wide" align="right">
                 Токены модели
               </TableCell>
@@ -181,8 +217,8 @@ export default function MemberActivityTable({
         aria-label="Страницы участников"
         className="member-pagination"
         count={count}
-        page={page}
-        rowsPerPage={size}
+        page={current}
+        rowsPerPage={page.limit}
         rowsPerPageOptions={[10, 25, 50]}
         labelRowsPerPage={
           <>
@@ -193,8 +229,8 @@ export default function MemberActivityTable({
         getItemAriaLabel={(type) => labels[type]}
         slotProps={{ select: { native: true, inputProps: { 'aria-label': 'Строк на странице' } } }}
         onPageChange={(_, n) => onPage(n)}
-        onRowsPerPageChange={(e) => onSize(Number(e.target.value))}
+        onRowsPerPageChange={(e) => onSize(Number(e.target.value) as MemberPage['limit'])}
       />
-    </div>
+    </Paper>
   );
 }

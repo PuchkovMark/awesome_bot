@@ -1,3 +1,6 @@
+import Box from '@mui/material/Box';
+import Paper from '@mui/material/Paper';
+import Typography from '@mui/material/Typography';
 import { useId, useState } from 'react';
 import type { Coverage, MemberReport } from '../../src/contracts/cabinet-participants';
 
@@ -30,8 +33,10 @@ export function MemberMovementChart({ data }: { data: MemberReport }) {
   const selectedDate = detail.format(current.at);
   const counts = 'Вступили ' + (current.joined ?? '—') + ' · Ушли ' + (current.departed ?? '—');
   return (
-    <figure className="movement-chart" aria-labelledby={id}>
-      <figcaption id={id}>Движение участников</figcaption>
+    <Paper component="figure" variant="outlined" className="movement-chart" aria-labelledby={id}>
+      <Typography component="figcaption" variant="subtitle1" className="visually-hidden" id={id}>
+        Движение участников
+      </Typography>
       <div className="movement-legend">
         <span>
           <i className="joined" />
@@ -91,7 +96,8 @@ export function MemberMovementChart({ data }: { data: MemberReport }) {
             </span>
           )}
           {points.length > 1 && (
-            <input
+            <Box
+              component="input"
               type="range"
               className="movement-scrubber"
               aria-label="Интервал графика"
@@ -126,6 +132,6 @@ export function MemberMovementChart({ data }: { data: MemberReport }) {
         <span>{counts}</span>
         {current.coverage !== 'complete' && <small>{coverageLabels[current.coverage]}</small>}
       </div>
-    </figure>
+    </Paper>
   );
 }

@@ -11,16 +11,26 @@ export interface MemberChatList {
   chats: MemberChat[];
   next: ChatId | null;
 }
+export const memberSortFields = ['messages', 'requests', 'lastMessage'] as const;
+export type MemberSort = (typeof memberSortFields)[number];
+export interface MemberPage {
+  sort: MemberSort;
+  direction: 'asc' | 'desc';
+  offset: number;
+  limit: 10 | 25 | 50;
+  asOf?: number;
+}
+export type MemberSection = { section: 'movements' } | ({ section: 'activity' } & MemberPage);
+type MemberTarget = {
+  operation: 'members';
+  chatId: ChatId;
+  generation: number;
+  view: 'owner' | 'local';
+  period: CabinetPeriod;
+};
 export type MemberQuery =
   | { operation: 'member_chats'; after?: ChatId }
-  | {
-      operation: 'members';
-      chatId: ChatId;
-      generation: number;
-      view: 'owner' | 'local';
-      period: CabinetPeriod;
-      after?: UserId;
-    };
+  | (MemberTarget & ({ section?: undefined; after?: UserId } | MemberSection));
 export type Coverage = 'complete' | 'partial' | 'none';
 export interface MemberMovement {
   joined: number;
@@ -55,4 +65,6 @@ export interface MemberReport {
   intervals: { from: number; through: number; joined: number; departed: number }[];
   members: MemberActivity[];
   next: UserId | null;
+  totalMembers?: number;
+  earliestKnownMovement?: number | null;
 }

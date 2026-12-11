@@ -1,3 +1,8 @@
+import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
+import Paper from '@mui/material/Paper';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useState } from 'react';
 import type { CabinetChat, CabinetBudget, CabinetBalance } from '../../src/contracts/cabinet-bot';
 import type { CabinetClient } from './api';
@@ -52,46 +57,49 @@ export function ChatBudget({
           void cmd.send({ operation: 'set_budget', field, value: n });
       }}
     >
-      <h4>{title}</h4>
+      <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>
+        {title}
+      </Typography>
       <p>
         Расход {number(v.confirmed)} · Резерв {number(v.reserved)} · Остаток {number(v.remaining)}
       </p>
       {v.incompleteAttempts > 0 && <p>Попыток с неполными данными — {v.incompleteAttempts}</p>}
       <div className="control-fields">
-        <label>
-          Предел токенов{' '}
-          <input
-            type="number"
-            name="limit"
-            min="0"
-            max={Number.MAX_SAFE_INTEGER}
-            step="1"
-            required
-            defaultValue={String(v.limit)}
-          />
-        </label>
-        <button className="subtle" disabled={cmd.busy || !!cmd.pending}>
+        <TextField
+          label="Предел токенов"
+          name="limit"
+          type="number"
+          size="small"
+          required
+          defaultValue={String(v.limit)}
+          slotProps={{ htmlInput: { min: 0, max: Number.MAX_SAFE_INTEGER, step: 1 } }}
+        />
+        <Button variant="contained" type="submit" disabled={cmd.busy || !!cmd.pending}>
           Сохранить предел
-        </button>
-        <button
-          className="subtle"
+        </Button>
+        <Button
+          variant="outlined"
           disabled={cmd.busy || !!cmd.pending}
           type="button"
           onClick={() => void cmd.send({ operation: 'set_budget', field, value: null })}
         >
           Вернуть штатное значение
-        </button>
+        </Button>
       </div>
     </form>
   );
   return (
-    <section>
-      <h3>Бюджет за последние 24 часа</h3>
+    <Paper component="section" variant="outlined" className="content-card">
+      <Typography component="h2" variant="h6">
+        Бюджет за последние 24 часа
+      </Typography>
       {budget ? (
         <>
           {row(chat.kind === 'group' ? 'Общение' : 'Личный диалог', 'total', budget.total)}
           {budget.initiative && row('Самостоятельные реплики', 'initiative', budget.initiative)}
-          <h4>Новые рисунки</h4>
+          <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>
+            Новые рисунки
+          </Typography>
           <p>
             Свободно {budget.images.remaining} из {budget.images.limit} мест
             {chat.kind === 'group' ? ' · До ' + budget.images.authorLimit + ' на автора' : ''}
@@ -110,12 +118,16 @@ export function ChatBudget({
       ) : (
         <p>{error || 'Загружаем остатки…'}</p>
       )}
-      {cmd.message && <p role="status">{cmd.message}</p>}
-      {cmd.pending && !cmd.busy && (
-        <button className="subtle" onClick={() => void cmd.send(cmd.pending!)}>
-          Повторить изменение предела
-        </button>
+      {cmd.message && (
+        <Alert severity="info" role="status">
+          {cmd.message}
+        </Alert>
       )}
-    </section>
+      {cmd.pending && !cmd.busy && (
+        <Button variant="outlined" onClick={() => void cmd.send(cmd.pending!)}>
+          Повторить изменение предела
+        </Button>
+      )}
+    </Paper>
   );
 }

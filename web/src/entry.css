@@ -5,7 +5,7 @@ body {
 #root > p[role='status'] {
   margin: 1.25rem;
   font:
-    1rem/1.5 Roboto,
-    system-ui,
+    1rem/1.5 system-ui,
+    Roboto,
     sans-serif;
 }

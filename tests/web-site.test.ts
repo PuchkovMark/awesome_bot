@@ -14,7 +14,7 @@ test('один сервер отдаёт страницы входа, файлы
     expect(homepage.status).toBe(200);
     expect(homepage.headers.get('content-type')).toContain('text/html');
     const html = await homepage.text();
-    expect(html).toContain('Кабинет владельца');
+    expect(html).toContain('<title>Пенёк · Кабинет бесед</title>');
     for (const path of ['/auth/return?code=test', '/mini?vk_app_id=42']) {
       const page = await fetch(f.base + path);
       expect(page.headers.get('referrer-policy')).toBe('no-referrer');

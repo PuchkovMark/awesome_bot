@@ -54,9 +54,26 @@ export function cabinetOperations(options: {
             !options.authorization.checkInstallationOwner(actor, 'service.chats.read').allowed))
       )
         return { ok: false, error: 'forbidden' };
-      const window = metricsWindow(query.period, (options.clock ?? Date.now)());
+      const now = (options.clock ?? Date.now)();
+      const window = metricsWindow(
+        query.period,
+        query.section === 'activity' &&
+          query.asOf !== undefined &&
+          query.asOf >= now - (now % 86_400_000)
+          ? Math.min(now, query.asOf)
+          : now,
+      );
       const read = () =>
-        memberReport(options.storage, actor, query, query.view === 'local', window, query.after);
+        memberReport(
+          options.storage,
+          actor,
+          query,
+          query.view === 'local',
+          window,
+          query.section ? undefined : query.after,
+          query.section ? query : undefined,
+          now,
+        );
       let report = read();
       if (!report)
         return { ok: false, error: query.view === 'owner' ? 'stale_request' : 'forbidden' };
