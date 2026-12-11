@@ -19,6 +19,7 @@ export type Screen =
   | 'setup'
   | 'wrong_origin'
   | 'mini_setup'
+  | 'mini_clock'
   | 'reopen'
   | 'unverified';
 export function createCabinetClient(
@@ -68,8 +69,11 @@ export function createCabinetClient(
   async function access(response: Response): Promise<Screen> {
     if (response.status === 200)
       return (await response.json()).role === 'owner' ? 'owner' : 'error';
-    if (response.status === 401) return mini ? 'reopen' : 'signin';
     const result = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+      if (mini && result.detail === 'server_clock') return 'mini_clock';
+      return mini ? 'reopen' : 'signin';
+    }
     if (result.error === 'wrong_origin') return 'wrong_origin';
     if (response.status === 403) return 'denied';
     if (result.error === 'vk_id_not_configured') return 'setup';

@@ -250,6 +250,31 @@ test('чужой аккаунт внутри VK видит отказ, посл�
   expect(fetcher.mock.calls[0]![1]).toMatchObject({ credentials: 'omit' });
 });
 
+test('кабинет объясняет слишком большое отставание часов сервера при входе из VK', async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValue(
+      Response.json({ error: 'invalid_launch', detail: 'server_clock' }, { status: 401 }),
+    );
+  const client = createCabinetClient(
+    new URL('https://cabinet.example/mini?sign=test'),
+    vi.fn(),
+    vi.fn(),
+    fetcher,
+  );
+  const element = document.createElement('div');
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<Cabinet client={client} />));
+    expect(element.querySelector('[role="status"]')?.textContent).toContain(
+      'Часы сервера кабинета отстают',
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 test.each([
   ['https://test-only.a.tuna.free', true],
   ['https://cabinet.example', false],

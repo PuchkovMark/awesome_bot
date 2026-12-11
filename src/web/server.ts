@@ -34,7 +34,7 @@ type WebReply =
   | { role: 'owner' }
   | { token: string }
   | { url: string }
-  | { error: WebFailureReason };
+  | { error: WebFailureReason; detail?: 'server_clock' };
 
 export function createWebServer(
   config: WebConfig,
@@ -110,7 +110,8 @@ export function createWebServer(
       }
       if (operation === 'mini' && request.method === 'POST') {
         const body = await readBody(request);
-        return reply(200, { token: miniSession(config, store, body.launch, clock()) });
+        const token = await miniSession(config, store, body.launch, clock, request.signal);
+        return reply(200, { token });
       }
       const auth = credential(request);
       if (
@@ -164,8 +165,11 @@ export function createWebServer(
       }
       reply(404, { error: 'not_found' });
     } catch (error) {
-      if (error instanceof WebError)
-        return reply(error.status, { error: error.reason }, error.logReason);
+      if (error instanceof WebError) {
+        const body: WebReply = { error: error.reason };
+        if (error.logReason === 'mini_issued_in_future') body.detail = 'server_clock';
+        return reply(error.status, body, error.logReason);
+      }
       reply(503, { error: 'unavailable' });
     }
   });

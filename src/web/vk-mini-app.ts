@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { WebConfig } from '../config/application';
 import type { UserId } from '../contracts/identifiers';
 import { isInstallationOwner } from '../core/authorization/policy';
@@ -7,7 +8,15 @@ import type { WebFailureReason } from '../logger/types';
 import { WebError } from './http';
 import { digest, issueSession, loginLifetime } from './session';
 
-export function miniSession(config: WebConfig, store: WebAuthStore, raw: unknown, now: number) {
+const maxLaunchWaitMs = 10_000;
+
+export async function miniSession(
+  config: WebConfig,
+  store: WebAuthStore,
+  raw: unknown,
+  clock: () => number,
+  signal: AbortSignal,
+) {
   if (!config.miniAppId || !config.miniSecret) throw new WebError(503, 'mini_not_configured');
   const invalid = (reason?: WebFailureReason) => new WebError(401, 'invalid_launch', reason);
   if (typeof raw !== 'string') throw invalid();
@@ -44,12 +53,23 @@ export function miniSession(config: WebConfig, store: WebAuthStore, raw: unknown
   const issuedAt = Number(stamp) * 1000;
   const validUntil = issuedAt + loginLifetime;
   if (!Number.isSafeInteger(issuedAt)) throw invalid();
-  if (issuedAt > now) throw invalid('mini_issued_in_future');
-  if (validUntil <= now) throw invalid('mini_expired');
   const userId: UserId = `vk:${user}`;
+  let now = clock();
+  if (issuedAt > now) {
+    if (!isInstallationOwner(userId, config.ownerId)) throw invalid();
+    const waitMs = issuedAt - now;
+    if (waitMs <= maxLaunchWaitMs) {
+      // Выдача начнётся, только когда часы сервера достигнут подписанного времени VK.
+      await delay(waitMs + 1, undefined, { signal });
+      now = clock();
+    }
+    if (issuedAt > now) throw invalid('mini_issued_in_future');
+  }
+  if (validUntil <= now) throw invalid('mini_expired');
   if (!isInstallationOwner(userId, config.ownerId)) throw new WebError(403, 'forbidden');
+  signal.throwIfAborted();
   const session = issueSession(userId, 'mini', now);
   if (!store.finishMini(digest(expected), validUntil, session.record))
-    throw invalid('mini_already_used');
+    throw invalid(validUntil <= clock() ? 'mini_expired' : 'mini_already_used');
   return session.token;
 }

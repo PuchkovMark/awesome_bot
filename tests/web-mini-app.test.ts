@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import { createLogger } from '../src/logger/index';
 import { signedTestLaunch, webFixture } from './helpers/web-cabinet';
-import { issueSession, sessionCookie } from '../src/web/session';
+import { issueSession, loginLifetime, sessionCookie } from '../src/web/session';
+import { miniSession } from '../src/web/vk-mini-app';
 
 const now = 1_800_000_000_000;
 type Fixture = Awaited<ReturnType<typeof webFixture>>;
@@ -74,14 +75,73 @@ test('мини-приложение отклоняет неверные подп
       [signedTestLaunch(now, { vk_user_id: '0' }), 'invalid_launch'],
       [signedTestLaunch(now, { vk_user_id: '17\n' }), 'invalid_launch'],
       [signedTestLaunch(now - 300_000), 'mini_expired'],
-      [signedTestLaunch(now + 1_000), 'mini_issued_in_future'],
+      [signedTestLaunch(now + 1_000, { vk_user_id: '18' }), 'invalid_launch'],
+      [signedTestLaunch(now + 11_000), 'mini_issued_in_future'],
     ] as const;
     for (const [invalid, logReason] of cases) {
       const response = await exchange(f, invalid);
       expect(response.status).toBe(401);
-      expect(await response.json()).toEqual({ error: 'invalid_launch' });
+      expect(await response.json()).toEqual({
+        error: 'invalid_launch',
+        ...(logReason === 'mini_issued_in_future' && { detail: 'server_clock' }),
+      });
       expect(reasons.at(-1)).toBe(logReason);
     }
+  } finally {
+    await f.close();
+  }
+});
+
+test('подписанный запуск владельца выдаёт одну сессию после наступления его времени на сервере', async () => {
+  let serverNow = now - 25;
+  const clock = () => serverNow;
+  const f = await webFixture({ clock });
+  const launch = signedTestLaunch(now);
+  const redeem = (signal = new AbortController().signal) =>
+    miniSession(f.config, f.store, launch, clock, signal);
+  try {
+    // Часы могут остаться позади даже после срабатывания таймера.
+    await expect(redeem()).rejects.toMatchObject({
+      status: 401,
+      logReason: 'mini_issued_in_future',
+    });
+    const cancelled = new AbortController();
+    const closing = redeem(cancelled.signal);
+    cancelled.abort();
+    await expect(closing).rejects.toMatchObject({ name: 'AbortError' });
+    const expiring = redeem();
+    serverNow = now + loginLifetime;
+    await expect(expiring).rejects.toMatchObject({ status: 401, logReason: 'mini_expired' });
+    serverNow = now - 25;
+    const concurrent = [redeem(), redeem()];
+    serverNow = now;
+    const outcomes = await Promise.allSettled(concurrent);
+    expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1);
+    expect(outcomes).toContainEqual(
+      expect.objectContaining({
+        status: 'rejected',
+        reason: expect.objectContaining({ status: 401, logReason: 'mini_already_used' }),
+      }),
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test('вход при коротком расхождении часов завершается одним HTTP-обменом из Mini Apps', async () => {
+  let startedAt = performance.now();
+  const clock = () => now - 150 + Math.floor(performance.now() - startedAt);
+  const f = await webFixture({ clock });
+  try {
+    startedAt = performance.now();
+    const response = await exchange(f, signedTestLaunch(now));
+    expect(response.status).toBe(200);
+    expect(clock()).toBeGreaterThanOrEqual(now);
+    const { token } = (await response.json()) as { token: string };
+    const owner = await fetch(f.base + '/api/owner', {
+      headers: { authorization: 'Bearer ' + token },
+    });
+    expect(await owner.json()).toEqual({ role: 'owner' });
   } finally {
     await f.close();
   }
