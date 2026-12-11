@@ -60,6 +60,12 @@ test('сводка выбирает последний доставленный 
       );
     }
     const diagnostics = createTraceDiagnostics({ storage, authorization: auth });
+    const card = await diagnostics.card(owner);
+    expect(card).toMatchObject({
+      allowed: true,
+      value: { delivered: { delivery: 'delivered', cause: 'mention' }, latest: { media: [] } },
+    });
+    expect(JSON.stringify(card)).not.toMatch(/НЕ_ПОКАЗЫВАТЬ|ВНУТРЕННЕЕ_ИМЯ/u);
     const result = await diagnostics.explain(administrator);
     expect(result).toMatchObject({
       allowed: true,

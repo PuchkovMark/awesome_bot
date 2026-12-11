@@ -45,6 +45,7 @@ test('сайт и Mini Apps видят две паузы и одни счётч�
     const a = scopeFor(storage, 'vk:2000000001'),
       b = scopeFor(storage, 'vk:2000000002');
     scopeFor(storage, ownerId);
+    await storage.chats.create(a, { responseMode: 'normal', enabled: true, createdAt: 0 });
     const now = Date.now();
     expect(
       await (
