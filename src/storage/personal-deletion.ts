@@ -1,3 +1,4 @@
+import { eraseParticipantActivity } from './participant-activity-store';
 import { randomBytes } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope, UserId } from '../contracts/index';
@@ -83,6 +84,7 @@ export function confirmDeletion(
     )
     .run(now, chat, chat, scope.generation, user, code, Number(origin === 'tui'), now, now);
   if (!changed.changes) return false;
+  eraseParticipantActivity(db, scope, user);
   db.prepare(
     'DELETE FROM questionnaire_inputs WHERE chat_id=? AND generation=? AND message_id IN (SELECT id FROM messages WHERE chat_id=? AND user_id=?)',
   ).run(chat, scope.generation, chat, user);
@@ -276,6 +278,10 @@ export function confirmDeletion(
   const remaining = db
     .prepare(
       `SELECT 1 FROM chat_participants WHERE chat_id=@chat AND user_id=@user
+    UNION ALL SELECT 1 FROM participant_requests WHERE chat_id=@chat AND user_id=@user
+    UNION ALL SELECT 1 FROM participant_movements WHERE chat_id=@chat AND user_id=@user
+    UNION ALL SELECT 1 FROM chat_metrics_attempts WHERE chat_id=@chat AND participant_id=@user
+    UNION ALL SELECT 1 FROM chat_generator_tokens WHERE chat_id=@chat AND participant_id=@user
     UNION ALL SELECT 1 FROM address_preferences WHERE chat_id=@chat AND user_id=@user
     UNION ALL SELECT 1 FROM profile_command_lists WHERE user_id=@user AND (chat_id=@chat OR user_id=@chat)
     UNION ALL SELECT 1 FROM profile_command_events WHERE chat_id=@chat AND user_id=@user

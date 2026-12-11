@@ -251,6 +251,9 @@ export function createHistoryClearStore(connection: Connection, lifecycle: Lifec
           ) as { throughId: number; count: number } | undefined;
         if (!request) return null;
         db.prepare(
+          'UPDATE participant_activity_collection SET journal_cleared_at=? WHERE chat_id=? AND generation=?',
+        ).run(now, scope.chatId, scope.generation);
+        db.prepare(
           `INSERT INTO history_retention_boundaries(chat_id,generation,cleared_through) VALUES(?,?,?)
           ON CONFLICT(chat_id,generation) DO UPDATE SET cleared_through=max(cleared_through,excluded.cleared_through)`,
         ).run(scope.chatId, scope.generation, request.throughId);

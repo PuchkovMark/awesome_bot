@@ -13,6 +13,7 @@ export class CabinetError extends Error {
 export type Screen =
   | 'loading'
   | 'signin'
+  | 'local'
   | 'owner'
   | 'denied'
   | 'error'
@@ -28,10 +29,18 @@ export function createCabinetClient(
   navigate: (url: string) => void,
   fetcher = fetch,
   embedded = false,
+  hostedApi?: string,
 ) {
   let initial: Promise<Screen> | undefined;
-  const params = new URLSearchParams(address.search);
+  // При переходе с VK Hosting на сервер фрагмент остаётся в WebView и удаляется до обмена.
+  const forwarded =
+    !hostedApi && address.pathname === '/mini' && !address.search
+      ? new URLSearchParams(address.hash.slice(1)).get('vk_launch')
+      : null;
+  const launch = address.search || forwarded || '';
+  const params = new URLSearchParams(launch);
   const mini =
+    !!hostedApi ||
     embedded ||
     address.pathname === '/mini' ||
     params.has('sign') ||
@@ -41,13 +50,16 @@ export function createCabinetClient(
     (address.pathname === '/auth/return' ||
       (address.pathname === '/' && (params.has('code') || params.has('error'))));
   let token: string | undefined;
-  if (mini) replace('/mini');
+  const remote = mini && hostedApi ? new URL(hostedApi) : undefined;
+  const endpoint = (path: string) => (remote ? new URL(path, remote).href : path);
+  if (mini) replace(remote ? address.pathname : '/mini');
   if (callback) replace('/');
 
   function apiHeaders() {
     const headers = new Headers({ Accept: 'application/json' });
     // Mini Apps обращается к API без cookie первого посещения туннеля.
-    if (address.protocol === 'https:' && address.hostname.endsWith('.a.tuna.free'))
+    const apiAddress = remote ?? address;
+    if (apiAddress.protocol === 'https:' && apiAddress.hostname.endsWith('.a.tuna.free'))
       headers.set('tuna-skip-browser-warning', '1');
     if (mini && token) headers.set('Authorization', 'Bearer ' + token);
     return headers;
@@ -64,11 +76,13 @@ export function createCabinetClient(
       headers.set('Content-Type', 'application/json');
       options.body = JSON.stringify(body);
     }
-    return fetcher(path, options);
+    return fetcher(endpoint(path), options);
   }
   async function access(response: Response): Promise<Screen> {
-    if (response.status === 200)
-      return (await response.json()).role === 'owner' ? 'owner' : 'error';
+    if (response.status === 200) {
+      const { role } = await response.json();
+      return role === 'owner' || role === 'local' ? role : 'error';
+    }
     const result = await response.json().catch(() => ({}));
     if (response.status === 401) {
       if (mini && result.detail === 'server_clock') return 'mini_clock';
@@ -84,7 +98,7 @@ export function createCabinetClient(
   async function read(): Promise<Screen> {
     if (mini && !token) return 'reopen';
     return access(
-      await fetcher('/api/owner', {
+      await fetcher(endpoint('/api/access'), {
         cache: 'no-store',
         credentials: mini ? 'omit' : 'same-origin',
         headers: apiHeaders(),
@@ -94,7 +108,7 @@ export function createCabinetClient(
   async function initialize(): Promise<Screen> {
     if (mini) {
       if (!params.has('sign')) return 'reopen';
-      const result = await post('/api/auth/mini', { launch: address.search });
+      const result = await post('/api/auth/mini', { launch });
       if (!result.ok) return access(result);
       const session = await result.json();
       if (typeof session.token !== 'string' || !session.token) return 'error';

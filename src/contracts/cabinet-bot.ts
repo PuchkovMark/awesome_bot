@@ -1,3 +1,4 @@
+import type { MemberChatList, MemberReport, MemberQuery } from './cabinet-participants';
 import { cabinetPeriods, type CabinetPeriod, type CabinetReport } from './cabinet-reports';
 import type { ChatId, UserId } from './identifiers';
 import type { ConnectionPauseReason } from './lifecycle';
@@ -90,6 +91,8 @@ export interface ResetCard {
   expiresAt: number;
 }
 export type CabinetValue =
+  | MemberChatList
+  | MemberReport
   | CabinetReport
   | CabinetBudget
   | ResetCard
@@ -98,6 +101,7 @@ export type CabinetValue =
   | CabinetSettings
   | CommandProgress;
 export type CabinetQuery =
+  | MemberQuery
   | { operation: 'chats'; after?: ChatId }
   | ({ operation: 'diagnostics' } & CabinetTarget)
   | ({ operation: 'report'; period: CabinetPeriod } & CabinetTarget)
@@ -133,13 +137,13 @@ export function vkId(input: unknown): input is ChatId {
 }
 export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | undefined {
   if (
-    value.operation === 'chats' &&
+    (value.operation === 'chats' || value.operation === 'member_chats') &&
     Object.keys(value).every((k) => k === 'operation' || k === 'after') &&
     (value.after === undefined || vkId(value.after))
   ) {
     return value.after === undefined
-      ? { operation: 'chats' }
-      : { operation: 'chats', after: value.after };
+      ? { operation: value.operation }
+      : { operation: value.operation, after: value.after };
   }
   if (
     !vkId(value.chatId) ||
@@ -150,6 +154,22 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
     return;
   const target = { chatId: value.chatId, generation: value.generation };
   const count = Object.keys(value).length;
+  if (
+    value.operation === 'members' &&
+    (value.view === 'local' || value.view === 'owner') &&
+    cabinetPeriods.some((p) => p === value.period) &&
+    (value.after === undefined || vkId(value.after)) &&
+    Object.keys(value).every((key) =>
+      ['operation', 'chatId', 'generation', 'view', 'period', 'after'].includes(key),
+    )
+  )
+    return {
+      ...target,
+      operation: 'members',
+      view: value.view,
+      period: value.period as CabinetPeriod,
+      ...(value.after !== undefined && { after: value.after }),
+    };
   if (
     (value.operation === 'diagnostics' ||
       value.operation === 'settings' ||

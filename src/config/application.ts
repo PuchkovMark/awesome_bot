@@ -206,6 +206,12 @@ export function loadWebConfig(options?: ConfigOptions) {
   for (const key of ['VK_ID_CLIENT_ID', 'VK_MINI_APP_ID'] as const) {
     if (values[key] && !/^[1-9]\d*$/.test(values[key])) throw new ConfigError('invalid', [key]);
   }
+  const miniOrigin = values.WEB_MINI_ORIGIN || undefined;
+  if (miniOrigin) {
+    const u = URL.parse(miniOrigin);
+    if (!u || u.protocol !== 'https:' || u.origin !== miniOrigin || !values.VK_MINI_APP_ID)
+      throw new ConfigError('invalid', ['WEB_MINI_ORIGIN']);
+  }
   const authPath = resolve(cwd, values.WEB_AUTH_DATABASE_PATH || '.awesome-bot-web/auth.sqlite');
   if (
     authPath.startsWith(resolve(cwd, 'web') + '/') ||
@@ -218,6 +224,7 @@ export function loadWebConfig(options?: ConfigOptions) {
   }
   return {
     origin,
+    miniOrigin,
     vkRedirectUri: url.hostname === 'localhost' && !url.port ? origin : origin + '/auth/return',
     authPath,
     ownerId: vkOwner(values),

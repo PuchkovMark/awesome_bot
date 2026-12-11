@@ -175,7 +175,7 @@ test('кабинет показывает приглашение после от
   const client = createCabinetClient(new URL('http://localhost:5173'), vi.fn(), vi.fn());
   try {
     await act(async () => root.render(<Cabinet client={client} />));
-    expect(element.textContent).toContain('аккаунт владельца');
+    expect(element.textContent).toContain('аккаунтом VK');
   } finally {
     await act(async () => root.unmount());
   }
@@ -214,11 +214,14 @@ test('встроенный кабинет входит и выходит без 
     expect(await client.load()).toBe('owner');
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
       '/api/auth/mini',
-      '/api/owner',
+      '/api/access',
       '/api/cabinet',
     ]);
     expect(element.textContent).toContain('Подключённых диалогов пока нет.');
-    await act(async () => element.querySelector('button')!.click());
+    const logout = [...element.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Выйти',
+    )!;
+    await act(async () => logout.click());
     expect(element.textContent).toContain('снова откройте');
     expect(element.querySelector('button')).toBeNull();
     expect(await client.read()).toBe('reopen');
@@ -289,7 +292,7 @@ test.each([
       return Response.json({ token: 'test-session' });
     }
     expect(headers.get('authorization')).toBe('Bearer test-session');
-    if (path === '/api/owner') return Response.json({ role: 'owner' });
+    if (path === '/api/access') return Response.json({ role: 'owner' });
     return Response.json({ chats: [], day: 0, through: 1, next: null });
   });
   const client = createCabinetClient(
@@ -329,7 +332,7 @@ test('при ошибке адреса внутри VK кабинет показ
 test('список отличает недоступный источник, частичные сутки, нулевые и отсутствующие сведения', async () => {
   let available = false;
   const fetcher: typeof fetch = async (path) => {
-    if (path === '/api/owner') return Response.json({ role: 'owner' });
+    if (path === '/api/access') return Response.json({ role: 'owner' });
     if (!available) return Response.json({ error: 'unavailable' }, { status: 503 });
     const row = {
       platform: 'vk',
@@ -433,7 +436,7 @@ test('счётчик открывает активность за сегодня
   const periods: string[] = [];
   let outage = false;
   const fetcher: typeof fetch = async (path, init) => {
-    if (path === '/api/owner') return Response.json({ role: 'owner' });
+    if (path === '/api/access') return Response.json({ role: 'owner' });
     const q = JSON.parse(String(init?.body));
     if (q.operation === 'chats')
       return Response.json({ day: base, through: base + 60000, next: null, chats: [row] });
@@ -512,4 +515,24 @@ test('счётчик открывает активность за сегодня
   } finally {
     await act(async () => root.unmount());
   }
+});
+
+test('переход на сервер из VK Hosting использует фрагмент один раз и сразу очищает адрес', async () => {
+  const launch = '?vk_app_id=42&vk_ref=%D1%82+%2B&sign=test';
+  const url = new URL('https://cabinet.example/mini');
+  url.hash = new URLSearchParams({ vk_launch: launch }).toString();
+  const replace = vi.fn();
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ token: 'scoped' }))
+    .mockResolvedValueOnce(Response.json({ role: 'local' }));
+  const client = createCabinetClient(url, replace, vi.fn(), fetcher);
+  expect(replace).toHaveBeenCalledWith('/mini');
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(await client.load()).toBe('local');
+  expect(await client.load()).toBe('local');
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(fetcher.mock.calls[0]![0]).toBe('/api/auth/mini');
+  expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({ launch });
+  expect(fetcher.mock.calls[1]![1]?.credentials).toBe('omit');
 });

@@ -1,3 +1,4 @@
+import { observeRoster, recordRosterEvent, refineRosterEvent } from './participant-activity-store';
 import { historyBounds, historySourcesVisible } from './history-retention-store';
 import {
   confirmGreetingCandidates,
@@ -120,6 +121,7 @@ export function applyParticipantSnapshot(
   applyDepartureSnapshot(db, scope, visible, at);
   confirmGreetingCandidates(db, scope, visible, startedAt, at);
   const data = JSON.stringify(visible);
+  observeRoster(db, scope, data, at);
   db.prepare(
     `INSERT INTO chat_participants(chat_id,user_id,role,role_observed_at,status,status_observed_at)
     SELECT ?,json_extract(value,'$.userId'),json_extract(value,'$.role'),
@@ -193,6 +195,7 @@ export function createParticipantRegistry(connection: Connection, lifecycle: Lif
       invalidateSnapshot(db, scope);
       return true;
     }
+    const refined = refineRosterEvent(db, scope, user, status, at);
     if (meta.lastCompleteStartedAt !== null && at < meta.lastCompleteStartedAt) return false;
     if (prior?.at !== null && prior?.at !== undefined && prior.at >= at) {
       const overlapsSnapshot =
@@ -211,6 +214,7 @@ export function createParticipantRegistry(connection: Connection, lifecycle: Lif
     if (status === 'present')
       returnDepartedParticipant(db, scope, user, at, Math.max(at, Date.now()));
     else startParticipantDeparture(db, scope, user, at);
+    if (!refined) recordRosterEvent(db, scope, user, status, prior?.status, at);
     updateStatus(db, scope, user, status, at);
     if (status === 'present') {
       if (greeting && prior?.status !== 'present')

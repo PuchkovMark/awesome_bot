@@ -1,6 +1,7 @@
 import type { QuestionnaireInvitationPort } from '../../core/greetings/invitation';
 import { vkPrivateMessages } from './private-bridge';
 import { readVkChatTitles } from './chat-titles';
+import { waitForVkRead } from './rate-limit';
 import type { VkIncoming } from './normalize';
 import type { PublishedPart } from '../../contracts/index';
 import { randomInt } from 'node:crypto';
@@ -391,6 +392,24 @@ export function createVkChannel(
       );
     },
     chatTitles: (ids: readonly ChatId[]) => readVkChatTitles(api.request, ids, signal),
+    async memberNames(ids: readonly UserId[]) {
+      const names = new Map<UserId, string>();
+      const lookups = ids.map(async (user) => {
+        const name = await adapter.getUserName(user);
+        if (name)
+          names.set(
+            user,
+            Array.from(name.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim())
+              .slice(0, 256)
+              .join(''),
+          );
+      });
+      await waitForVkRead(
+        Promise.all(lookups),
+        AbortSignal.any([signal, AbortSignal.timeout(1500)]),
+      ).catch(() => undefined);
+      return new Map(names);
+    },
     async groupTitle(chatId: ChatId, guard: PublicationGuard): Promise<string | null> {
       const peer = vkLocalId(chatId);
       if (peer === undefined || !isVkGroupChat(peer) || !guard.isCurrent()) return null;

@@ -1,6 +1,7 @@
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope, UserId } from '../contracts/index';
 import { historyBounds } from './history-retention-store';
+import { metricsRetention } from './metrics-retention';
 import { departureGraceMs, readDeparture } from './participant-departures';
 import { questionnaireFieldPrefix } from './questionnaire-types';
 import { requireInput } from './validation';
@@ -35,6 +36,7 @@ export function readPersonalExport(
     !departure?.needsVerification &&
     !expired;
   const bounds = historyBounds(db, chat, now);
+  const activityArgs = [chat, generation, user, metricsRetention(now).day];
   const title = db.prepare('SELECT title FROM chats WHERE chat_id=?').get(chat) as
     { title: string | null } | undefined;
   return {
@@ -50,6 +52,28 @@ export function readPersonalExport(
           'SELECT status,role,joined_at,last_seen_at FROM chat_participants WHERE chat_id=? AND user_id=?',
         )
         .get(chat, user) ?? null,
+    activity: {
+      movements: db
+        .prepare(
+          'SELECT change,earliest,latest,exact FROM participant_movements WHERE chat_id=? AND generation=? AND user_id=? AND latest>=? ORDER BY latest',
+        )
+        .all(...activityArgs),
+      requests: db
+        .prepare(
+          'SELECT at FROM participant_requests WHERE chat_id=? AND generation=? AND user_id=? AND at>=? ORDER BY at',
+        )
+        .all(...activityArgs),
+      model: db
+        .prepare(
+          'SELECT admitted_at AS at,series,input_tokens,output_tokens FROM chat_metrics_attempts WHERE chat_id=? AND generation=? AND participant_id=? AND admitted_at>=? ORDER BY admitted_at',
+        )
+        .all(...activityArgs),
+      generator: db
+        .prepare(
+          'SELECT at,input_tokens,output_tokens FROM chat_generator_tokens WHERE chat_id=? AND generation=? AND participant_id=? AND at>=? ORDER BY at',
+        )
+        .all(...activityArgs),
+    },
     profile: visible
       ? (db
           .prepare(

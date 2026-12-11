@@ -1,3 +1,4 @@
+import { registerCabinetParticipants } from './cabinet-participants';
 import { registerCabinetResets } from './cabinet-resets';
 import { registerVkPrivateBridge } from './vk-private-bridge';
 import { registerOwnerCommands } from './owner-command-store';
@@ -107,6 +108,7 @@ export async function openStorage(
     registerPersonalData(storage, privacy);
     registerOwnerCommands(storage, connection);
     registerCabinetResets(storage, connection);
+    registerCabinetParticipants(storage, connection);
     registerVkPrivateBridge(storage, connection);
     registerProfileInference(storage, profileFacts);
     registerProfileUpdates(storage, createProfileUpdateStore(connection, backend));

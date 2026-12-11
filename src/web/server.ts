@@ -1,4 +1,5 @@
 import { cabinetQuery, type CabinetCall, type CabinetValue } from '../contracts/cabinet-bot';
+import type { UserId } from '../contracts/identifiers';
 import { createServer } from 'node:http';
 import type { WebConfig } from '../config/application';
 import { isInstallationOwner } from '../core/authorization/policy';
@@ -18,9 +19,11 @@ import { readBody, WebError } from './http';
 import { beginVkId, finishVkId } from './vk-id';
 import { miniSession } from './vk-mini-app';
 import type { CabinetSite } from './site';
+import { miniTransportPage } from './mini-transport';
 
 export type WebOperation = Extract<LogEvent, { event: 'web_request' }>['operation'];
 const routes = new Map<string, WebOperation>([
+  ['/api/access', 'access'],
   ['/api/owner', 'owner'],
   ['/api/cabinet', 'cabinet'],
   ['/api/logout', 'logout'],
@@ -31,7 +34,7 @@ const routes = new Map<string, WebOperation>([
 
 type WebReply =
   | CabinetValue
-  | { role: 'owner' }
+  | { role: 'owner' | 'local' }
   | { token: string }
   | { url: string }
   | { error: WebFailureReason; detail?: 'server_clock' };
@@ -48,11 +51,29 @@ export function createWebServer(
   } = {},
 ) {
   const clock = options.clock ?? Date.now;
+  async function allowLocal(user: UserId) {
+    if (!options.cabinet) return false;
+    const result = await options.cabinet(user, { operation: 'member_chats' });
+    if (!result.ok) {
+      if (result.error === 'forbidden') return false;
+      throw new WebError(503, 'unavailable');
+    }
+    return 'chats' in result.value && result.value.chats.length > 0;
+  }
   return createServer(async (request, response) => {
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     const path = request.url?.split('?', 1)[0];
+    if (path === '/mini/transport' && request.method === 'GET' && config.miniOrigin) {
+      response.setHeader('Content-Type', 'text/html; charset=utf-8');
+      response.setHeader(
+        'Content-Security-Policy',
+        "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'",
+      );
+      response.end(miniTransportPage(config.miniOrigin));
+      return;
+    }
     const file = options.site?.get(path ?? '');
     if (file && (request.method === 'GET' || request.method === 'HEAD')) {
       response.writeHead(200, {
@@ -82,7 +103,32 @@ export function createWebServer(
       ),
     );
     try {
-      if (request.method === 'POST' && request.headers.origin !== config.origin)
+      const origin = request.headers.origin;
+      const hosted = !!origin && origin !== config.origin && origin === config.miniOrigin;
+      if (origin && origin !== config.origin && !hosted)
+        return reply(403, { error: 'wrong_origin' });
+      if (hosted) {
+        if (
+          !['mini', 'access', 'owner', 'cabinet', 'logout'].includes(operation) ||
+          request.headers.cookie
+        )
+          return reply(403, { error: 'wrong_origin' });
+        response.setHeader('Vary', 'Origin');
+        response.setHeader('Access-Control-Allow-Origin', origin);
+        if (request.method === 'OPTIONS') {
+          response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+          response.setHeader(
+            'Access-Control-Allow-Headers',
+            'Authorization, Content-Type, tuna-skip-browser-warning',
+          );
+          response.writeHead(204);
+          response.end();
+          return;
+        }
+        if (operation !== 'mini' && !request.headers.authorization)
+          return reply(401, { error: 'sign_in_required' });
+      }
+      if (request.method === 'POST' && !hosted && origin !== config.origin)
         return reply(403, { error: 'wrong_origin' });
       if (operation === 'vk_start' && request.method === 'POST') {
         const started = beginVkId(config, store, clock());
@@ -94,36 +140,51 @@ export function createWebServer(
         return reply(200, { url: started.url });
       }
       if (operation === 'vk_return' && request.method === 'POST') {
-        const token = await finishVkId(
+        const { token, role } = await finishVkId(
           config,
           store,
           readCookie(request, flowCookie),
           await readBody(request),
           options.fetcher ?? fetch,
           clock,
+          allowLocal,
         );
         response.setHeader('Set-Cookie', [
           setCookie(sessionCookie, token, sessionLifetime / 1000),
           setCookie(flowCookie, '', 0),
         ]);
-        return reply(200, { role: 'owner' });
+        return reply(200, { role });
       }
       if (operation === 'mini' && request.method === 'POST') {
         const body = await readBody(request);
-        const token = await miniSession(config, store, body.launch, clock, request.signal);
+        const token = await miniSession(
+          config,
+          store,
+          body.launch,
+          clock,
+          request.signal,
+          allowLocal,
+        );
         return reply(200, { token });
       }
       const auth = credential(request);
       if (
-        (operation === 'owner' && request.method === 'GET') ||
+        ((operation === 'owner' || operation === 'access') && request.method === 'GET') ||
         (operation === 'cabinet' && request.method === 'POST')
       ) {
         const user = auth && store.owner(auth.hash, auth.kind);
         if (!user) return reply(401, { error: 'sign_in_required' });
-        if (!isInstallationOwner(user, config.ownerId)) return reply(403, { error: 'forbidden' });
+        const owner = isInstallationOwner(user, config.ownerId);
+        if (!owner && operation === 'owner') return reply(403, { error: 'forbidden' });
         if (operation === 'cabinet') {
           const query = cabinetQuery(await readBody(request));
           if (!query) return reply(400, { error: 'invalid_request' });
+          if (
+            !owner &&
+            query.operation !== 'member_chats' &&
+            !(query.operation === 'members' && query.view === 'local')
+          )
+            return reply(403, { error: 'forbidden' });
           if (!options.cabinet)
             return reply(503, {
               error:
@@ -151,7 +212,10 @@ export function createWebServer(
             );
           return reply(200, result.value);
         }
-        return reply(200, { role: 'owner' });
+        if (!owner && !(await allowLocal(user))) return reply(403, { error: 'forbidden' });
+        if (store.owner(auth.hash, auth.kind) !== user)
+          return reply(401, { error: 'sign_in_required' });
+        return reply(200, { role: owner ? 'owner' : 'local' });
       }
       if (operation === 'logout' && request.method === 'POST') {
         if (request.headers.authorization === undefined) {

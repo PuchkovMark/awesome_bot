@@ -1,3 +1,4 @@
+import { participantForJob } from './participant-activity-store';
 import { writeMediaBucket } from './media-activity-store';
 import type { Database } from 'better-sqlite3';
 import type { MetricsScope } from '../contracts/chat-metrics';
@@ -32,11 +33,20 @@ export function startGeneratorUsage(
 ) {
   const changed = db
     .prepare(
-      `INSERT INTO chat_generator_tokens(chat_id,generation,job,ordinal,at,source)
-    SELECT chat_id,generation,?,?,?,? FROM chat_token_collection WHERE chat_id=? AND generation=? AND started_at<=?
+      `INSERT INTO chat_generator_tokens(chat_id,generation,job,ordinal,at,source,participant_id)
+    SELECT chat_id,generation,?,?,?,?,? FROM chat_token_collection WHERE chat_id=? AND generation=? AND started_at<=?
     ON CONFLICT DO NOTHING`,
     )
-    .run(job, ordinal, at, source, scope.chatId, scope.generation, at).changes;
+    .run(
+      job,
+      ordinal,
+      at,
+      source,
+      participantForJob(db, scope, job),
+      scope.chatId,
+      scope.generation,
+      at,
+    ).changes;
   if (changed) {
     writeMediaBucket(db, scope, at, { operation: 'image_attempt', source, outcome: 'started' });
     writeMediaBucket(db, scope, at, { operation: 'image_result', source, outcome: 'unknown' });

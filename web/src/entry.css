@@ -1,0 +1,11 @@
+body {
+  margin: 0;
+}
+
+#root > p[role='status'] {
+  margin: 1.25rem;
+  font:
+    1rem/1.5 Roboto,
+    system-ui,
+    sans-serif;
+}

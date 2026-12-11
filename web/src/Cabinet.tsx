@@ -1,3 +1,4 @@
+import { LocalChats } from './ChatParticipants';
 import { ChatList } from './ChatList';
 import { useEffect, useState } from 'react';
 import { Button } from '@vkontakte/vkui';
@@ -5,9 +6,10 @@ import type { CabinetClient, Screen } from './api';
 
 const messages: Record<Screen, string> = {
   loading: 'Проверяем вход…',
-  signin: 'Для доступа нужен аккаунт владельца бота.',
+  signin: 'Войдите с аккаунтом VK, которому доступна аналитика бесед.',
+  local: 'Вы вошли с правами своей беседы.',
   owner: 'Вы вошли как владелец бота.',
-  denied: 'Доступ только владельцу.',
+  denied: 'Для этого аккаунта нет доступных бесед.',
   error: 'Не удалось соединиться с сервисом входа. Попробуйте ещё раз.',
   setup: 'Вход через VK ID пока не настроен.',
   wrong_origin:
@@ -21,6 +23,8 @@ const messages: Record<Screen, string> = {
 
 export function Cabinet({ client }: { client: CabinetClient }) {
   const [screen, setScreen] = useState<Screen>('loading');
+  const [localView, setLocalView] = useState(false);
+  const signedIn = screen === 'owner' || screen === 'local';
   const [busy, setBusy] = useState(false);
   const [logoutError, setLogoutError] = useState(false);
   useEffect(() => {
@@ -47,9 +51,9 @@ export function Cabinet({ client }: { client: CabinetClient }) {
     setBusy(true);
     setLogoutError(false);
     try {
-      setScreen(await (screen === 'owner' ? client.logout() : client.signIn()));
+      setScreen(await (signedIn ? client.logout() : client.signIn()));
     } catch {
-      if (screen === 'owner') setLogoutError(true);
+      if (signedIn) setLogoutError(true);
       else setScreen('error');
     } finally {
       setBusy(false);
@@ -65,16 +69,23 @@ export function Cabinet({ client }: { client: CabinetClient }) {
         <span className="tree-mark" aria-hidden="true" />
         Пенёк
       </header>
-      {screen === 'owner' && (
+      {signedIn && (
         <div className="session-bar">
-          <span>{messages.owner}</span>
+          <span>{messages[screen]}</span>
+          {screen === 'owner' && (
+            <button className="subtle" onClick={() => setLocalView((v) => !v)}>
+              {localView ? 'Общий кабинет' : 'Мои локальные права'}
+            </button>
+          )}
           <button className="subtle" disabled={busy} onClick={click}>
             Выйти
           </button>
           {logoutError && <span role="alert">Не удалось завершить сессию. Повторите выход.</span>}
         </div>
       )}
-      {screen === 'owner' ? (
+      {screen === 'local' || (screen === 'owner' && localView) ? (
+        <LocalChats client={client} />
+      ) : screen === 'owner' ? (
         <ChatList client={client} access={setScreen} />
       ) : (
         <section className="panel" aria-labelledby="cabinet-title">

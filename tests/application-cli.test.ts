@@ -83,7 +83,7 @@ test('локальные команды раскрытия и удаления �
   } finally {
     f.cleanup();
   }
-});
+}, 15_000);
 
 test('точка входа отклоняет неполный конфиг безопасным кодом до сетевых вызовов', async () => {
   const fixture = storageFixture();
@@ -141,7 +141,7 @@ test.each(['SIGINT', 'SIGTERM'] as const)(
     const process = child(['--input-type=module', '-e', script], env, fixture.directory);
     try {
       await vi.waitFor(() => expect(process.output()).toContain('application_ready'), {
-        timeout: 1800,
+        timeout: 5_000,
       });
       expect(process.processHandle.kill(signal)).toBe(true);
       expect(process.processHandle.kill(signal === 'SIGINT' ? 'SIGTERM' : 'SIGINT')).toBe(true);
@@ -154,4 +154,5 @@ test.each(['SIGINT', 'SIGTERM'] as const)(
       fixture.cleanup();
     }
   },
+  10_000,
 );

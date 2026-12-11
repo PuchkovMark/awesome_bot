@@ -1,0 +1,15 @@
+[Unit]
+Description=Публичный HTTPS для API кабинета VK
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/lib/awesome-cabinet-api/tailscaled --tun=userspace-networking --socket=%t/awesome-cabinet-api/tailscaled.sock --statedir=%h/.local/state/awesome-cabinet-api --state=%h/.local/state/awesome-cabinet-api/tailscaled.state --port=0 --no-logs-no-support
+RuntimeDirectory=awesome-cabinet-api
+RuntimeDirectoryMode=0700
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

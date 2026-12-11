@@ -1,3 +1,4 @@
+import { eraseParticipantActivity } from './participant-activity-store';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope, UserId } from '../contracts/index';
 import {
@@ -114,6 +115,7 @@ function reconcileSnapshot(staged: Database, newer: Database, now: number) {
       }
       for (const operation of admitted) {
         // Поздняя жалоба не меняет границу, с которой подтверждение удаления скрывало старые ответы.
+        eraseParticipantActivity(staged, operation, operation.userId);
         staged
           .prepare(
             `INSERT OR IGNORE INTO personal_hidden_messages(message_id,code,disputed)

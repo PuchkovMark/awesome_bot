@@ -1,3 +1,4 @@
+import { participantForJob } from './participant-activity-store';
 import { readMediaBuckets } from './media-activity-store';
 import { readMediaTokens } from './media-token-store';
 import { metricsRetention } from './metrics-retention';
@@ -158,10 +159,17 @@ export function recordSentModelAttempt(
     purpose === 'direct' ? executor : purpose === 'initiative' ? `initiative_${executor}` : purpose;
   const inserted = db
     .prepare(
-      `INSERT INTO chat_metrics_attempts(chat_id,generation,attempt_key,admitted_at,series)
-     VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING`,
+      `INSERT INTO chat_metrics_attempts(chat_id,generation,attempt_key,admitted_at,series,participant_id)
+     VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
     )
-    .run(scope.chatId, scope.generation, key, at, series).changes;
+    .run(
+      scope.chatId,
+      scope.generation,
+      key,
+      at,
+      series,
+      purpose === 'direct' && job ? participantForJob(db, scope, job.id) : null,
+    ).changes;
   if (!inserted) return;
   addChatMetrics(db, scope, at, series, { attempts: 1, unknown_input: 1, unknown_output: 1 }, now);
   if (job && step) {
@@ -298,6 +306,15 @@ export function recoverMeasuredPublications(db: Database, now: number) {
 export function pruneChatMetrics(db: Database, now: number): void {
   requireInput(db.inTransaction);
   const { hour, day } = metricsRetention(now);
+  db.prepare(
+    'DELETE FROM participant_requests WHERE rowid IN (SELECT rowid FROM participant_requests WHERE at<? LIMIT ?)',
+  ).run(day, batchSize);
+  db.prepare(
+    'DELETE FROM participant_movements WHERE rowid IN (SELECT rowid FROM participant_movements WHERE latest<? LIMIT ?)',
+  ).run(day, batchSize);
+  db.prepare(
+    'DELETE FROM participant_activity_gaps WHERE rowid IN (SELECT rowid FROM participant_activity_gaps WHERE ended_at<? LIMIT ?)',
+  ).run(day, batchSize);
   const bucket = db.prepare(
     `DELETE FROM chat_metrics_buckets WHERE rowid IN (
        SELECT rowid FROM chat_metrics_buckets WHERE grain=? AND bucket_at<?

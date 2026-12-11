@@ -1,3 +1,5 @@
+import { memberChats, memberReport } from '../storage/cabinet-participants';
+import { metricsWindow } from '../core/chat-request-metrics';
 import { cabinetReports } from './cabinet-reports';
 import { cabinetBudgets } from './cabinet-budget';
 import { cabinetResets } from '../storage/cabinet-resets';
@@ -22,6 +24,7 @@ export function cabinetOperations(options: {
   ownerId: UserId;
   group: (id: ChatId) => boolean;
   chatTitles?: (ids: readonly ChatId[]) => Promise<ReadonlyMap<ChatId, string>>;
+  memberNames?: (ids: readonly UserId[]) => Promise<ReadonlyMap<UserId, string>>;
   lifecycle?: ReturnType<typeof import('../core/lifecycle/service').createLifecycleService>;
   commands?: ReturnType<typeof import('./owner-commands').createOwnerCommands>;
   clock?: () => number;
@@ -30,6 +33,43 @@ export function cabinetOperations(options: {
   const reports = cabinetReports(options);
   const budgets = cabinetBudgets(options);
   return async (actor, query, binding) => {
+    if (query.operation === 'member_chats') {
+      const read = () => memberChats(options.storage, actor, options.group, query.after);
+      let page = read();
+      if (page.chats.length && options.chatTitles) {
+        const initial = new Map(page.chats.map((row) => [row.chatId, row.generation]));
+        const titles = await options.chatTitles([...initial.keys()]).catch(() => undefined);
+        page = read();
+        for (const row of page.chats)
+          if (initial.get(row.chatId) === row.generation)
+            row.title = titles?.get(row.chatId) ?? row.title;
+      }
+      return { ok: true, value: page };
+    }
+    if (query.operation === 'members') {
+      if (
+        !options.group(query.chatId) ||
+        (query.view === 'owner' &&
+          (actor !== options.ownerId ||
+            !options.authorization.checkInstallationOwner(actor, 'service.chats.read').allowed))
+      )
+        return { ok: false, error: 'forbidden' };
+      const window = metricsWindow(query.period, (options.clock ?? Date.now)());
+      const read = () =>
+        memberReport(options.storage, actor, query, query.view === 'local', window, query.after);
+      let report = read();
+      if (!report)
+        return { ok: false, error: query.view === 'owner' ? 'stale_request' : 'forbidden' };
+      const ids = report.members.filter((row) => !row.name).map((row) => row.user);
+      if (ids.length && options.memberNames) {
+        const names = await options.memberNames(ids).catch(() => undefined);
+        report = read();
+        if (!report)
+          return { ok: false, error: query.view === 'owner' ? 'stale_request' : 'forbidden' };
+        for (const row of report.members) row.name ??= names?.get(row.user) ?? null;
+      }
+      return { ok: true, value: report };
+    }
     if (
       actor !== options.ownerId ||
       !options.authorization.checkInstallationOwner(actor, 'service.chats.read').allowed

@@ -28,6 +28,7 @@ import {
 import type { JobMetricEvent, MetricsSeries, ModelStep } from '../contracts/chat-metrics';
 import type { LlmRecoverySettings } from '../core/llm-recovery';
 import { rememberProfileUpdate } from './profile-update-intake';
+import { recordParticipantRequest } from './participant-activity-store';
 import { noteParticipantMessage } from './participant-registry';
 import {
   acceptsHistoryInput,
@@ -406,8 +407,11 @@ export function createQueueBackend(
                   ? { route: null, reason: 'silent' }
                   : routed;
               const route = result.route;
-              if (route)
+              if (route) {
+                if (route.isGroupChat)
+                  recordParticipantRequest(db, scope, snapshot.message.id, snapshot.receivedAt);
                 addChatMetrics(db, scope, snapshot.receivedAt, 'requests', { requests: 1 });
+              }
               if (
                 routed.profileUpdate &&
                 !invitation &&
@@ -648,6 +652,12 @@ export function createQueueBackend(
             if (row.token !== null && row.expires > now) throw new StorageError('queue_owned');
             if (config) traces.configure(config);
             if (report) traces.observe(report);
+            db.prepare(
+              `INSERT INTO participant_activity_gaps(chat_id,generation,kind,started_at,ended_at)
+              SELECT c.chat_id,c.generation,'offline',max(c.started_at,o.last_tick),?
+              FROM participant_activity_collection c CROSS JOIN participant_observer_clock o
+              WHERE max(c.started_at,o.last_tick)<?`,
+            ).run(now, now);
             db.prepare(
               'UPDATE queue_lease SET token=?,expires_at=?,safety_ms=? WHERE singleton=1',
             ).run(token, now + leaseMs, safetyMs);
@@ -997,8 +1007,10 @@ export function createQueueBackend(
           `UPDATE group_reply_assessments SET state='queued',revision=?,resume_allowed=0
           WHERE message_id=? AND state='approved'`,
         ).run(current.revision, messageId);
-        if (!initiative)
+        if (!initiative) {
+          recordParticipantRequest(db, scope, messageId, row.receivedAt);
           addChatMetrics(db, scope, row.receivedAt, 'requests', { requests: 1 }, now);
+        }
         return 'queued';
       });
     },

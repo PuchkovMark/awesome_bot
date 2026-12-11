@@ -149,6 +149,15 @@ export interface ChatMetricsReport {
   readonly total: Values | null;
 }
 
+export function metricsWindow(period: ChatMetricsPeriod, through: number) {
+  if (!Number.isSafeInteger(through) || through < 0 || through > 8_640_000_000_000_000)
+    throw new RangeError('Некорректное время отчёта.');
+  const { from, granularity } = interval(period, through);
+  const points: number[] = [];
+  for (let at = from; at <= through; at = nextPoint(at, granularity)) points.push(at);
+  return { period, through, from, granularity, points };
+}
+
 export function calendarMetrics(
   period: ChatMetricsPeriod,
   through: number,
@@ -158,9 +167,7 @@ export function calendarMetrics(
     through: number,
   ) => ReturnType<ChatMetricsReader['read']>,
 ): ChatMetricsReport {
-  if (!Number.isSafeInteger(through) || through < 0 || through > 8_640_000_000_000_000)
-    throw new RangeError('Некорректное время отчёта.');
-  const { from, granularity } = interval(period, through);
+  const { from, granularity, points: ticks } = metricsWindow(period, through);
   const grain = granularity === 'hour' ? 'hour' : 'day';
   const { startedAt, buckets } = read(grain, Math.max(from, 0), through);
   const grouped = new Map<number, MetricsBucket[]>();
@@ -172,13 +179,12 @@ export function calendarMetrics(
   }
   const points: { at: number; values: Values | null }[] = [];
   const covered = startedAt !== null && startedAt <= through;
-  for (let at = from; at <= through;) {
+  for (const at of ticks) {
     const end = nextPoint(at, granularity);
     points.push({
       at,
       values: covered && startedAt < end ? values(grouped.get(at) ?? []) : null,
     });
-    at = end;
   }
   return {
     period,

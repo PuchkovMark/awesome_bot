@@ -416,6 +416,9 @@ export function createTokenBudgetStore(connection: Connection, lifecycle: Lifecy
           return false;
         if (!membership.complete || sync.revision !== observation.revision) {
           db.prepare(
+            "INSERT OR IGNORE INTO participant_activity_gaps(chat_id,generation,kind,started_at) VALUES(?,?,'roster',?)",
+          ).run(scope.chatId, scope.generation, observation.startedAt);
+          db.prepare(
             'UPDATE participant_sync SET last_attempt_complete=0,needs_sync=1 WHERE chat_id=? AND generation=?',
           ).run(scope.chatId, scope.generation);
           return false;

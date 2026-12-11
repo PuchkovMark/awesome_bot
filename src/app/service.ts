@@ -1114,6 +1114,7 @@ export async function runApplication(
           ownerId,
           group,
           chatTitles: channel.chatTitles,
+          memberNames: channel.memberNames,
           commands: ownerCommands,
           lifecycle,
         });

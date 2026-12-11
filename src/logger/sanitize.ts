@@ -37,6 +37,7 @@ export function safeEvent(input: unknown): LogEvent | undefined {
     const status = ownData(input, 'status');
     for (const allowed of [
       'owner',
+      'access',
       'cabinet',
       'logout',
       'vk_start',

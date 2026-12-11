@@ -1,3 +1,4 @@
+import { ChatParticipants } from './ChatParticipants';
 import { ChatReports } from './ChatReports';
 import type { CabinetPeriod } from '../../src/contracts/cabinet-reports';
 import { mediaLabels } from './media-labels';
@@ -52,8 +53,8 @@ export function ChatDetails({
   chat: CabinetChat;
   client: CabinetClient;
   back: () => void;
-  tab: 'details' | 'activity' | 'tokens';
-  setTab: (value: 'details' | 'activity' | 'tokens') => void;
+  tab: 'details' | 'activity' | 'tokens' | 'members';
+  setTab: (value: 'details' | 'activity' | 'tokens' | 'members') => void;
   refresh: () => void;
 }) {
   const [diagnostics, setDiagnostics] = useState<CabinetDiagnostics | string>(
@@ -93,6 +94,7 @@ export function ChatDetails({
             ['details', 'Беседа'],
             ['activity', 'Активность'],
             ['tokens', 'Токены'],
+            ...(chat.kind === 'group' ? [['members', 'Участники'] as const] : []),
           ] as const
         ).map(([id, name]) => (
           <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>
@@ -100,7 +102,14 @@ export function ChatDetails({
           </button>
         ))}
       </nav>
-      {tab !== 'details' ? (
+      {tab === 'members' ? (
+        <ChatParticipants
+          key={chat.chatId + '/' + chat.generation}
+          chat={chat}
+          client={client}
+          view="owner"
+        />
+      ) : tab !== 'details' ? (
         <ChatReports chat={chat} client={client} kind={tab} period={period} setPeriod={setPeriod} />
       ) : (
         <>

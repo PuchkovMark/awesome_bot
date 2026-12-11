@@ -22,7 +22,7 @@ export function ChatList({
   const [reload, setReload] = useState(0);
   const refresh = useCallback(() => setReload((n) => n + 1), []);
   const [result, setResult] = useState<CabinetChats | 'loading' | 'failed'>('loading');
-  const [tab, setTab] = useState<'details' | 'activity' | 'tokens'>('details');
+  const [tab, setTab] = useState<'details' | 'activity' | 'tokens' | 'members'>('details');
   const [selectedId, setSelected] = useState<CabinetChat['chatId'] | null>(null);
   const selected =
     typeof result === 'object' ? result.chats.find((row) => row.chatId === selectedId) : undefined;

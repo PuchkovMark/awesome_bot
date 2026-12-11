@@ -2,6 +2,11 @@ import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { migrate } from '../src/storage/migrate';
 const tables = [
+  'participant_activity_collection',
+  'participant_activity_gaps',
+  'participant_movements',
+  'participant_requests',
+  'participant_observer_clock',
   'vk_private_links',
   'vk_private_routes',
   'vk_private_deliveries',
@@ -159,6 +164,18 @@ const tables = [
   'sqlite_sequence',
 ];
 const others = [
+  'participant_activity_open_gap',
+  'participant_activity_gap_window',
+  'participant_movement_window',
+  'participant_movement_subject',
+  'participant_request_window',
+  'participant_model_tokens',
+  'participant_generator_tokens',
+  'participant_activity_start',
+  'participant_activity_connection',
+  'participant_activity_enabled',
+  'participant_activity_chat_created',
+  'participant_observer_tick',
   'vk_private_pending',
   'owner_cards',
   'invalidate_owner_requests',

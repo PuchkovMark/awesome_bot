@@ -16,6 +16,7 @@ export async function miniSession(
   raw: unknown,
   clock: () => number,
   signal: AbortSignal,
+  allowLocal?: (user: UserId) => Promise<boolean>,
 ) {
   if (!config.miniAppId || !config.miniSecret) throw new WebError(503, 'mini_not_configured');
   const invalid = (reason?: WebFailureReason) => new WebError(401, 'invalid_launch', reason);
@@ -55,8 +56,10 @@ export async function miniSession(
   if (!Number.isSafeInteger(issuedAt)) throw invalid();
   const userId: UserId = `vk:${user}`;
   let now = clock();
+  if (validUntil <= now) throw invalid('mini_expired');
+  const admitted = isInstallationOwner(userId, config.ownerId) || (await allowLocal?.(userId));
   if (issuedAt > now) {
-    if (!isInstallationOwner(userId, config.ownerId)) throw invalid();
+    if (!admitted) throw invalid();
     const waitMs = issuedAt - now;
     if (waitMs <= maxLaunchWaitMs) {
       // Выдача начнётся, только когда часы сервера достигнут подписанного времени VK.
@@ -66,7 +69,7 @@ export async function miniSession(
     if (issuedAt > now) throw invalid('mini_issued_in_future');
   }
   if (validUntil <= now) throw invalid('mini_expired');
-  if (!isInstallationOwner(userId, config.ownerId)) throw new WebError(403, 'forbidden');
+  if (!admitted) throw new WebError(403, 'forbidden');
   signal.throwIfAborted();
   const session = issueSession(userId, 'mini', now);
   if (!store.finishMini(digest(expected), validUntil, session.record))

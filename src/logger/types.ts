@@ -47,7 +47,8 @@ export type WebFailureReason = (typeof webFailureReasons)[number];
 export type LogEvent =
   | {
       event: 'web_request';
-      operation: 'owner' | 'cabinet' | 'logout' | 'vk_start' | 'vk_return' | 'mini' | 'unknown';
+      operation:
+        'owner' | 'access' | 'cabinet' | 'logout' | 'vk_start' | 'vk_return' | 'mini' | 'unknown';
       status: number;
       reason?: WebFailureReason;
     }

@@ -44,6 +44,7 @@ export async function finishVkId(
   body: Record<string, unknown>,
   fetcher: typeof fetch,
   clock: () => number,
+  allowLocal?: (user: UserId) => Promise<boolean>,
 ) {
   if (!config.vkClientId) throw new WebError(503, 'vk_id_not_configured');
   const { state, code, device_id: device } = body;
@@ -88,11 +89,11 @@ export async function finishVkId(
   )
     throw new WebError(503, 'profile_unverified');
   const userId: UserId = `vk:${profiles[0].id}`;
-  const session = isInstallationOwner(userId, config.ownerId)
-    ? issueSession(userId, 'browser', clock())
-    : undefined;
+  const owner = isInstallationOwner(userId, config.ownerId);
+  const session =
+    owner || (await allowLocal?.(userId)) ? issueSession(userId, 'browser', clock()) : undefined;
   if (!store.finishBrowser(stateHash, browserHash, session?.record))
     throw new WebError(401, 'invalid_login');
   if (!session) throw new WebError(403, 'forbidden');
-  return session.token;
+  return { token: session.token, role: owner ? ('owner' as const) : ('local' as const) };
 }

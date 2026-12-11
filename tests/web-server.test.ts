@@ -2,6 +2,10 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, test } from 'vitest';
 import { runBackup } from '../src/app/database-backup';
+import { cabinetOperations } from '../src/app/cabinet-bot';
+import { createAuthorizationService } from '../src/core/authorization/service';
+import { lifecycleBackend } from '../src/storage/lifecycle-store';
+import { scopeFor } from './helpers/connection-scope';
 import { createLogger } from '../src/logger/index';
 import { openStorage } from '../src/storage/index';
 import { signedTestLaunch, webFixture } from './helpers/web-cabinet';
@@ -140,6 +144,173 @@ test('собранный API отзывает оба входа после во�
     ]) {
       expect(logs.join('')).not.toContain(sensitive);
     }
+  } finally {
+    await f.close();
+  }
+});
+
+test('локальная роль в VK ID и Mini Apps выдаёт только свои беседы и заново проверяется после отзыва', async () => {
+  const now = Date.now();
+  const storage = await openStorage(':memory:');
+  const actor = 'vk:23';
+  const ownerId = 'vk:17';
+  const creatorChat = scopeFor(storage, 'vk:2000000008');
+  const adminChat = scopeFor(storage, 'vk:2000000009');
+  const otherChat = scopeFor(storage, 'vk:2000000010');
+  const life = lifecycleBackend(storage);
+  for (const scope of [creatorChat, adminChat, otherChat]) {
+    await storage.chats.create(scope, { enabled: true, responseMode: 'normal', createdAt: now });
+  }
+  for (const [scope, basis] of [
+    [creatorChat, 'creator'],
+    [adminChat, 'explicit'],
+  ] as const) {
+    life.transaction(scope, (db) =>
+      db
+        .prepare('INSERT INTO bot_admin_grants(chat_id,user_id,basis,granted_at) VALUES(?,?,?,?)')
+        .run(scope.chatId, actor, basis, now),
+    );
+  }
+  const revoke = (scope: typeof adminChat) =>
+    life.transaction(scope, (db) =>
+      db
+        .prepare('DELETE FROM bot_admin_grants WHERE chat_id=? AND user_id=?')
+        .run(scope.chatId, actor),
+    );
+  const authorization = await createAuthorizationService({
+    store: storage.authorization,
+    config: { ownerId, reasonMaxLength: 100, reasonRetentionDays: 5 },
+  });
+  const f = await webFixture({
+    clock: () => now,
+    fetcher: async (input, init) =>
+      String(input).endsWith('/oauth2/auth')
+        ? Response.json({
+            state: (init!.body as URLSearchParams).get('state'),
+            access_token: 'test',
+          })
+        : Response.json({ response: [{ id: 23 }] }),
+    cabinet: cabinetOperations({
+      storage,
+      ownerId,
+      authorization,
+      group: () => true,
+      clock: () => now,
+    }),
+  });
+  try {
+    const post = (path: string, body?: object, headers: Record<string, string> = {}) =>
+      fetch(f.base + path, {
+        method: 'POST',
+        headers: { origin: f.config.origin, 'content-type': 'application/json', ...headers },
+        ...(body && { body: JSON.stringify(body) }),
+      });
+    const start = await post('/api/auth/vk-id/start');
+    const binding = start.headers.get('set-cookie')!.split(';')[0]!;
+    const { url } = (await start.json()) as { url: string };
+    const state = new URL(url).searchParams.get('state');
+    const finish = await post(
+      '/api/auth/vk-id/finish',
+      { code: 'test', state, device_id: 'phone' },
+      { cookie: binding },
+    );
+    expect(await finish.json()).toMatchObject({ role: 'local' });
+    const cookie = finish.headers.get('set-cookie')!.split(';')[0]!;
+    const mini = await post('/api/auth/mini', {
+      launch: signedTestLaunch(now, { vk_user_id: '23' }),
+    });
+    expect(mini.status).toBe(200);
+    const { token: bearer } = (await mini.json()) as { token: string };
+    const sessions: Record<string, string>[] = [{ cookie }, { authorization: 'Bearer ' + bearer }];
+    const report = (scope: typeof adminChat, headers: Record<string, string>, view = 'local') =>
+      post(
+        '/api/cabinet',
+        {
+          operation: 'members',
+          chatId: scope.chatId,
+          generation: scope.generation,
+          period: 'today',
+          view,
+        },
+        headers,
+      );
+    for (const headers of sessions) {
+      expect(await (await fetch(f.base + '/api/access', { headers })).json()).toEqual({
+        role: 'local',
+      });
+      expect((await fetch(f.base + '/api/owner', { headers })).status).toBe(403);
+      expect((await post('/api/cabinet', { operation: 'chats' }, headers)).status).toBe(403);
+      expect((await report(adminChat, headers, 'owner')).status).toBe(403);
+      expect((await report(otherChat, headers)).status).toBe(403);
+      for (const scope of [creatorChat, adminChat]) {
+        expect(await (await report(scope, headers)).json()).toMatchObject({
+          period: 'today',
+          members: [],
+        });
+      }
+      expect(
+        await (await post('/api/cabinet', { operation: 'member_chats' }, headers)).json(),
+      ).toMatchObject({
+        chats: [
+          { chatId: creatorChat.chatId, role: 'creator' },
+          { chatId: adminChat.chatId, role: 'admin' },
+        ],
+      });
+    }
+    revoke(adminChat);
+    for (const headers of sessions) {
+      expect((await report(adminChat, headers)).status).toBe(403);
+      expect((await report(creatorChat, headers)).status).toBe(200);
+    }
+    revoke(creatorChat);
+    for (const headers of sessions) {
+      expect((await fetch(f.base + '/api/access', { headers })).status).toBe(403);
+      expect((await report(creatorChat, headers)).status).toBe(403);
+    }
+  } finally {
+    await f.close();
+    await storage.close();
+  }
+});
+
+test('тестовое размещение Mini Apps допускает только свой origin и токен встроенного входа', async () => {
+  const f = await webFixture();
+  try {
+    const origin = 'https://stage-app42-example.pages.vk-apps.ru';
+    f.config.miniOrigin = origin;
+    const transport = await fetch(f.base + '/mini/transport');
+    expect(transport.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(await transport.text()).toContain(JSON.stringify(origin));
+    const preflight = await fetch(f.base + '/api/auth/mini', {
+      method: 'OPTIONS',
+      headers: { origin },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe(origin);
+    const now = Date.now();
+    const exchange = (from: string, extra: Record<string, string> = {}) =>
+      fetch(f.base + '/api/auth/mini', {
+        method: 'POST',
+        headers: { origin: from, 'content-type': 'application/json', ...extra },
+        body: JSON.stringify({ launch: signedTestLaunch(now) }),
+      });
+    expect((await exchange('https://other.example')).status).toBe(403);
+    expect((await exchange(origin, { cookie: 'test=1' })).status).toBe(403);
+    expect(
+      (await fetch(f.base + '/api/auth/vk-id/start', { method: 'POST', headers: { origin } }))
+        .status,
+    ).toBe(403);
+    expect((await fetch(f.base + '/api/access', { headers: { origin } })).status).toBe(401);
+    const auth = await exchange(origin);
+    expect(auth.status).toBe(200);
+    const { token } = (await auth.json()) as { token: string };
+    const headers = { origin, authorization: 'Bearer ' + token };
+    const read = () => fetch(f.base + '/api/access', { headers });
+    expect(await (await read()).json()).toEqual({ role: 'owner' });
+    const logout = await fetch(f.base + '/api/logout', { method: 'POST', headers });
+    expect(logout.status).toBe(204);
+    expect(logout.headers.get('access-control-allow-origin')).toBe(origin);
+    expect((await read()).status).toBe(401);
   } finally {
     await f.close();
   }

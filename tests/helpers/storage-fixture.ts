@@ -13,6 +13,15 @@ export function storageFixture() {
 }
 
 export function removeSemanticHistorySchema(db: Database.Database) {
+  db.exec(`DROP TRIGGER participant_activity_start;
+    DROP TRIGGER participant_activity_connection; DROP TRIGGER participant_activity_enabled;
+    DROP TRIGGER participant_activity_chat_created; DROP TRIGGER participant_observer_tick;
+    DROP TABLE participant_activity_gaps; DROP TABLE participant_requests; DROP TABLE participant_movements;
+    DROP TABLE participant_activity_collection; DROP TABLE participant_observer_clock;
+    DROP INDEX participant_model_tokens; DROP INDEX participant_generator_tokens;
+    ALTER TABLE chat_metrics_attempts DROP COLUMN participant_id;
+    ALTER TABLE chat_generator_tokens DROP COLUMN participant_id;
+    DELETE FROM schema_migrations WHERE version=93;`);
   db.exec(
     'DROP TRIGGER chat_token_collection_start; DROP INDEX chat_metrics_media_tokens; ALTER TABLE chat_metrics_attempts DROP COLUMN media_mask; DROP TABLE chat_generator_tokens; DROP TABLE chat_token_collection; DELETE FROM schema_migrations WHERE version=92',
   );
