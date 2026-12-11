@@ -3,6 +3,7 @@ import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import { useId, useState } from 'react';
 import type { Coverage, MemberReport } from '../../src/contracts/cabinet-participants';
+import { LiveValue } from './LiveValue';
 
 export const coverageLabels: Record<Coverage, string> = {
   none: 'Нет данных',
@@ -129,7 +130,10 @@ export function MemberMovementChart({ data }: { data: MemberReport }) {
       <div className="movement-axis">{grain.axis}, UTC</div>
       <div className="movement-reading">
         <strong>{selectedDate} UTC</strong>
-        <span>{counts}</span>
+        <span key={current.at}>
+          Вступили <LiveValue>{current.joined ?? '—'}</LiveValue> · Ушли{' '}
+          <LiveValue>{current.departed ?? '—'}</LiveValue>
+        </span>
         {current.coverage !== 'complete' && <small>{coverageLabels[current.coverage]}</small>}
       </div>
     </Paper>

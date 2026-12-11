@@ -21,10 +21,12 @@ import {
 } from '../../src/contracts/cabinet-reports';
 import type { CabinetClient } from './api';
 import { mediaLabels } from './media-labels';
+import { LiveValue } from './LiveValue';
 
 const format = new Intl.NumberFormat('ru');
 const count = (value: string | number) =>
   format.format(typeof value === 'number' ? value : BigInt(value));
+const liveCount = (value: string | number) => <LiveValue>{count(value)}</LiveValue>;
 const utc = (at: number, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat('ru', { ...options, timeZone: 'UTC' }).format(at);
 const boundary = (start: number | null, from: number, through: number) =>
@@ -74,7 +76,11 @@ function HistoryChart({ data, measure }: { data: CabinetReport; measure: Measure
         {active && (
           <>
             <span>{label(active.at)} UTC</span>{' '}
-            <strong>{active[measure] === null ? 'Нет данных' : count(active[measure]!)}</strong>
+            <strong key={active.at}>
+              <LiveValue>
+                {active[measure] === null ? 'Нет данных' : count(active[measure]!)}
+              </LiveValue>
+            </strong>
             {measure === 'tokens' && active.incomplete && ' · неполные данные'}
           </>
         )}
@@ -114,8 +120,8 @@ function HistoryChart({ data, measure }: { data: CabinetReport; measure: Measure
 function TokenCells({ value }: { value: TokenAmounts }) {
   const cell = (n: string, missing: string) => (
     <TableCell>
-      {count(n)}
-      {missing !== '0' && <small>Неполно · неизвестно {count(missing)}</small>}
+      {liveCount(n)}
+      {missing !== '0' && <small>Неполно · неизвестно {liveCount(missing)}</small>}
     </TableCell>
   );
   return (
@@ -132,8 +138,8 @@ function SplitTokens({ data }: { data: CabinetReport }) {
     if (missing !== '0' && missing === t.attempts) return <TableCell>Нет данных</TableCell>;
     return (
       <TableCell>
-        {count(t[key])}
-        {missing !== '0' && <small>Неполно · неизвестно {count(missing)}</small>}
+        {liveCount(t[key])}
+        {missing !== '0' && <small>Неполно · неизвестно {liveCount(missing)}</small>}
       </TableCell>
     );
   };
@@ -231,7 +237,7 @@ function TokenTable({ data }: { data: CabinetReport }) {
           </TableBody>
         </Table>
       </TableContainer>
-      <p>Полностью доставленные самостоятельные реплики · {count(t.initiativeDelivered)}</p>
+      <p>Полностью доставленные самостоятельные реплики · {liveCount(t.initiativeDelivered)}</p>
       <SplitTokens data={data} />
     </>
   );
@@ -260,7 +266,9 @@ function ActivityTable({ data }: { data: CabinetReport }) {
         ).map(([label, v]) => (
           <Paper variant="outlined" key={label}>
             <span>{label}</span>
-            <strong>{v}</strong>
+            <strong>
+              <LiveValue>{v}</LiveValue>
+            </strong>
           </Paper>
         ))}
       </div>
@@ -284,7 +292,7 @@ function ActivityTable({ data }: { data: CabinetReport }) {
         }).map(([k, v]) => (
           <div key={k}>
             <dt>{k}</dt>
-            <dd>{count(v)}</dd>
+            <dd>{liveCount(v)}</dd>
           </div>
         ))}
       </dl>
@@ -312,7 +320,7 @@ function ActivityTable({ data }: { data: CabinetReport }) {
               <TableRow key={name}>
                 <TableCell component="th">{name}</TableCell>
                 {[m.steps, m.attempts, m.errors, m.tools].map((v, i) => (
-                  <TableCell key={i}>{count(v)}</TableCell>
+                  <TableCell key={i}>{liveCount(v)}</TableCell>
                 ))}
               </TableRow>
             ))}
@@ -320,7 +328,7 @@ function ActivityTable({ data }: { data: CabinetReport }) {
         </Table>
       </TableContainer>
       <p>
-        Подзадачи · запущено {count(t.started)}, завершено {count(t.finished)}
+        Подзадачи · запущено {liveCount(t.started)}, завершено {liveCount(t.finished)}
       </p>
       <Typography component="h3" variant="h6">
         Картинки и веб-поиск
@@ -347,7 +355,7 @@ function ActivityTable({ data }: { data: CabinetReport }) {
               <div key={k}>
                 <dt>{mediaLabels[k]}</dt>
                 <dd>
-                  {count(
+                  {liveCount(
                     data.operations
                       .filter((v) => v.operation === k)
                       .reduce((n, v) => n + v.count, 0),
@@ -375,8 +383,10 @@ function ActivityTable({ data }: { data: CabinetReport }) {
                         {r.source && <small>{mediaLabels[r.source]}</small>}
                       </TableCell>
                       <TableCell>{mediaLabels[r.outcome]}</TableCell>
-                      <TableCell>{count(r.count)}</TableCell>
-                      <TableCell>{ms(r.meanMs)}</TableCell>
+                      <TableCell>{liveCount(r.count)}</TableCell>
+                      <TableCell>
+                        <LiveValue>{ms(r.meanMs)}</LiveValue>
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

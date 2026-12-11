@@ -6,6 +6,7 @@ import type { MemberQuery, MemberReport } from '../../src/contracts/cabinet-part
 import { metricsWindow } from '../../src/core/chat-request-metrics';
 import { createCabinetClient } from '../src/api';
 import { ChatParticipants, LocalChats } from '../src/ChatParticipants';
+import MessageHistoryChart from '../src/MessageHistoryChart';
 
 const chat = { chatId: 'vk:2000000001', generation: 1 } as const;
 const through = Date.UTC(2026, 11, 11, 18, 30);
@@ -60,6 +61,52 @@ function report(q: Extract<MemberQuery, { operation: 'members' }>): MemberReport
 }
 beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true));
 afterEach(() => vi.unstubAllGlobals());
+
+test('смена разреза снимает выбор последней даты, живое обновление сохраняет разрез', async () => {
+  const data = report({
+    ...chat,
+    operation: 'members',
+    section: 'messages',
+    view: 'local',
+    period: 'year',
+  });
+  const timeline = data.messageTimeline!;
+  const el = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(el);
+  const chart = () => el.querySelector<HTMLElement>('[aria-label="Число сообщений в беседе"]')!;
+  const weekdays = () => [...el.querySelectorAll('dl dt')].map((n) => n.textContent);
+  try {
+    await act(async () => root.render(<MessageHistoryChart data={data} timeline={timeline} />));
+    const calendar = chart();
+    await act(async () => {
+      calendar.querySelector<HTMLElement>('[tabindex="0"]')!.focus();
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'End', bubbles: true }),
+      );
+    });
+    const toggle = [...el.querySelectorAll('button')].find(
+      (n) => n.textContent === 'По дням недели',
+    )!;
+    await act(async () => toggle.click());
+    expect(weekdays()).toEqual(['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']);
+    expect(calendar.isConnected).toBe(false);
+    const week = chart();
+    await act(async () =>
+      root.render(
+        <MessageHistoryChart
+          data={data}
+          timeline={{ ...timeline, total: { ...timeline.total, count: 5 } }}
+        />,
+      ),
+    );
+    expect(chart()).toBe(week);
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(el.querySelector('.message-history-summary p')?.textContent).toBe('5');
+  } finally {
+    await act(async () => root.unmount());
+    el.remove();
+  }
+});
 
 test('график и таблица сохраняют независимые периоды, данные и пагинацию', async () => {
   const queries: MemberQuery[] = [];

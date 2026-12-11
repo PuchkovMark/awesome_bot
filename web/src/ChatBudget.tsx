@@ -8,7 +8,8 @@ import { useCallback, useState } from 'react';
 import type { CabinetChat, CabinetBudget, CabinetBalance } from '../../src/contracts/cabinet-bot';
 import type { CabinetClient } from './api';
 import { useChatCommand } from './ChatSettings';
-const number = (n: string | number) => BigInt(n).toLocaleString('ru');
+import { LiveValue } from './LiveValue';
+const liveCount = (n: string | number) => <LiveValue>{BigInt(n).toLocaleString('ru')}</LiveValue>;
 export function ChatBudget({
   client,
   chat,
@@ -48,9 +49,14 @@ export function ChatBudget({
         {title}
       </Typography>
       <p>
-        Расход {number(v.confirmed)} · Резерв {number(v.reserved)} · Остаток {number(v.remaining)}
+        Расход {liveCount(v.confirmed)} · Резерв {liveCount(v.reserved)} · Остаток{' '}
+        {liveCount(v.remaining)}
       </p>
-      {v.incompleteAttempts > 0 && <p>Попыток с неполными данными — {v.incompleteAttempts}</p>}
+      {v.incompleteAttempts > 0 && (
+        <p>
+          Попыток с неполными данными — <LiveValue>{v.incompleteAttempts}</LiveValue>
+        </p>
+      )}
       <div className="control-fields">
         <TextField
           label="Предел токенов"
@@ -88,7 +94,8 @@ export function ChatBudget({
             Новые рисунки
           </Typography>
           <p>
-            Свободно {budget.images.remaining} из {budget.images.limit} мест
+            Свободно <LiveValue>{budget.images.remaining}</LiveValue> из{' '}
+            <LiveValue>{budget.images.limit}</LiveValue> мест
             {chat.kind === 'group' ? ' · До ' + budget.images.authorLimit + ' на автора' : ''}
           </p>
           {budget.images.decline && (

@@ -8,6 +8,7 @@ import Typography from '@mui/material/Typography';
 import { LiveChanges, LiveStatus, useCabinetWatch, useLiveRead } from './cabinet-live';
 import { CabinetError } from './api';
 import { ChatDetails } from './ChatDetails';
+import { LiveValue } from './LiveValue';
 import { useEffect, useState, useCallback, useLayoutEffect, useRef } from 'react';
 import { pauseReasons, type CabinetChat, type CabinetChats } from '../../src/contracts/cabinet-bot';
 import type { CabinetClient, Screen } from './api';
@@ -171,23 +172,30 @@ export function ChatList({
                     <span className="chat-counts">
                       {chat.todayMessages !== undefined && (
                         <span>
-                          Сообщений в журнале <b>{chat.todayMessages.toLocaleString('ru-RU')}</b>
+                          Сообщений в журнале{' '}
+                          <b>
+                            <LiveValue>{chat.todayMessages.toLocaleString('ru-RU')}</LiveValue>
+                          </b>
                         </span>
                       )}
                       <span>
                         С картинками{' '}
                         <b>
-                          {chat.startedAt === null || chat.startedAt > result.through
-                            ? 'Нет данных'
-                            : chat.images}
+                          <LiveValue>
+                            {chat.startedAt === null || chat.startedAt > result.through
+                              ? 'Нет данных'
+                              : chat.images}
+                          </LiveValue>
                         </b>
                       </span>
                       <span>
                         С веб-поиском{' '}
                         <b>
-                          {chat.startedAt === null || chat.startedAt > result.through
-                            ? 'Нет данных'
-                            : chat.web}
+                          <LiveValue>
+                            {chat.startedAt === null || chat.startedAt > result.through
+                              ? 'Нет данных'
+                              : chat.web}
+                          </LiveValue>
                         </b>
                       </span>
                     </span>

@@ -7,6 +7,7 @@
   --cabinet-text: #e6efe8;
   --cabinet-muted: #adc0b3;
   --cabinet-accent: #9ad8b0;
+  --cabinet-value-highlight: #386047;
   --cabinet-border: #3b4c40;
   --cabinet-axis: #80988a;
   --cabinet-join: #8bceaa;
@@ -30,6 +31,7 @@
   --cabinet-text: #1d3026;
   --cabinet-muted: #516458;
   --cabinet-accent: #285f48;
+  --cabinet-value-highlight: #c2e6ce;
   --cabinet-border: #dbe3dc;
   --cabinet-axis: #81968a;
   --cabinet-join: #317357;

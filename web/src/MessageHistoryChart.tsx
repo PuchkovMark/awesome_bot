@@ -11,10 +11,12 @@ import type {
 } from '../../src/contracts/cabinet-participants';
 import { ReportDisclosure } from './ReportControls';
 import { coverageLabels } from './MemberMovementChart';
+import { LiveValue } from './LiveValue';
 
 const number = new Intl.NumberFormat('ru-RU');
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-function describe(point: MessageCount) {
+function describe(point: MessageCount | undefined) {
+  if (!point) return null;
   if (point.count === null) return 'Нет данных';
   return number.format(point.count) + (point.coverage === 'partial' ? ' · неполные данные' : '');
 }
@@ -60,7 +62,7 @@ export default function MessageHistoryChart({
         <div>
           <Typography variant="overline">Учтено сообщений</Typography>
           <Typography component="p" variant="h4">
-            {known === null ? '—' : number.format(known)}
+            <LiveValue>{known === null ? '—' : number.format(known)}</LiveValue>
           </Typography>
         </div>
         {(data.period === 'month' || data.period === 'year') && (
@@ -84,6 +86,7 @@ export default function MessageHistoryChart({
       ) : (
         <>
           <LineChart
+            key={data.from + (byWeekday ? '/weekdays' : '/calendar')}
             height={225}
             title="Число сообщений в беседе"
             hideLegend
@@ -94,8 +97,10 @@ export default function MessageHistoryChart({
               {
                 scaleType: 'point',
                 data: rows.map((_, i) => i),
-                valueFormatter: (i: number, ctx) =>
-                  ctx.location === 'tooltip' ? rows[i]!.detail : rows[i]!.label,
+                valueFormatter: (i: number | null, ctx) => {
+                  const row = i == null ? undefined : rows[i];
+                  return (ctx.location === 'tooltip' ? row?.detail : row?.label) ?? '';
+                },
                 tickLabelInterval: 'auto',
                 height: 32,
               },
@@ -110,7 +115,7 @@ export default function MessageHistoryChart({
                 curve: 'linear',
                 connectNulls: false,
                 showMark: true,
-                valueFormatter: (_, ctx) => describe(rows[ctx.dataIndex]!),
+                valueFormatter: (_, ctx) => describe(rows[ctx.dataIndex]),
               },
             ]}
           />
@@ -121,11 +126,13 @@ export default function MessageHistoryChart({
           </Typography>
           <ReportDisclosure title="Значения графика">
             <dl className="report-list">
-              {rows.map((p, i) => (
-                <div key={i}>
+              {rows.map((p) => (
+                <div key={p.detail}>
                   <dt>{p.detail}</dt>
                   <dd>
-                    {p.count === null ? '—' : number.format(p.count)} · {coverageLabels[p.coverage]}
+                    <LiveValue>{p.count === null ? '—' : number.format(p.count)}</LiveValue>
+                    {' · '}
+                    {coverageLabels[p.coverage]}
                   </dd>
                 </div>
               ))}

@@ -35,6 +35,7 @@ import type { CabinetTarget } from '../../src/contracts/cabinet-bot';
 import type { CabinetPeriod } from '../../src/contracts/cabinet-reports';
 import type { ChatId } from '../../src/contracts/identifiers';
 import { coverageLabels, MemberMovementChart } from './MemberMovementChart';
+import { LiveValue } from './LiveValue';
 
 const MemberActivityTable = lazy(() => import('./MemberActivityTable'));
 const MessageHistoryChart = lazy(() => import('./MessageHistoryChart'));
@@ -63,8 +64,11 @@ function Movements({ data }: { data: MemberReport }) {
           'Численность неизвестна'
         ) : (
           <>
-            Участников <strong>{data.people.toLocaleString('ru-RU')}</strong> · сверка{' '}
-            {fmt(data.snapshotAt)}
+            Участников{' '}
+            <strong>
+              <LiveValue>{data.people.toLocaleString('ru-RU')}</LiveValue>
+            </strong>{' '}
+            · сверка {fmt(data.snapshotAt)}
           </>
         )}
         {data.snapshotAt !== null && !data.rosterComplete && ' · требуется новая сверка'}
@@ -73,19 +77,26 @@ function Movements({ data }: { data: MemberReport }) {
         <dl className="movement-totals">
           <div>
             <dt>Вступления</dt>
-            <dd>{n.joined}</dd>
-            <dd>{n.joinedPeople} чел.</dd>
+            <dd>
+              <LiveValue>{n.joined}</LiveValue>
+            </dd>
+            <dd>
+              <LiveValue>{n.joinedPeople}</LiveValue> чел.
+            </dd>
           </div>
           <div>
             <dt>Уходы</dt>
-            <dd>{n.departed}</dd>
-            <dd>{n.departedPeople} чел.</dd>
+            <dd>
+              <LiveValue>{n.departed}</LiveValue>
+            </dd>
+            <dd>
+              <LiveValue>{n.departedPeople}</LiveValue> чел.
+            </dd>
           </div>
           <div>
             <dt>Прирост</dt>
             <dd>
-              {n.net > 0 ? '+' : ''}
-              {n.net}
+              <LiveValue>{n.net > 0 ? '+' + n.net : n.net}</LiveValue>
             </dd>
           </div>
         </dl>
@@ -93,7 +104,8 @@ function Movements({ data }: { data: MemberReport }) {
       <MemberMovementChart key={data.period + '/' + data.from} data={data} />
       {n && (
         <p className="member-note">
-          Добровольных выходов {n.voluntary} · Исключений {n.removed}
+          Добровольных выходов <LiveValue>{n.voluntary}</LiveValue> · Исключений{' '}
+          <LiveValue>{n.removed}</LiveValue>
         </p>
       )}
       {data.intervals.length > 0 && (
@@ -105,7 +117,8 @@ function Movements({ data }: { data: MemberReport }) {
           <ul>
             {data.intervals.map((i) => (
               <li key={i.from + '/' + i.through}>
-                {fmt(i.from)} — {fmt(i.through)} · вступили {i.joined}, ушли {i.departed}
+                {fmt(i.from)} — {fmt(i.through)} · вступили <LiveValue>{i.joined}</LiveValue>, ушли{' '}
+                <LiveValue>{i.departed}</LiveValue>
               </li>
             ))}
           </ul>
@@ -532,7 +545,9 @@ export function LocalChats({
                             <>
                               {' '}
                               · Сообщений в журнале сегодня (UTC){' '}
-                              <b>{c.todayMessages.toLocaleString('ru-RU')}</b>
+                              <b>
+                                <LiveValue>{c.todayMessages.toLocaleString('ru-RU')}</LiveValue>
+                              </b>
                             </>
                           )}
                         </Typography>

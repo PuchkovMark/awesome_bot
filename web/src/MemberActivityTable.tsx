@@ -17,6 +17,7 @@ import type {
   MemberSort,
 } from '../../src/contracts/cabinet-participants';
 import type { SplitAmounts } from '../../src/contracts/cabinet-reports';
+import { LiveValue } from './LiveValue';
 
 const day = new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'UTC',
@@ -36,14 +37,15 @@ function Tokens({ amount }: { amount: SplitAmounts | null }) {
   return (
     <div className="member-tokens">
       <span>
-        <small>Вход</small> {number.format(BigInt(amount.input))}
+        <small>Вход</small> <LiveValue>{number.format(BigInt(amount.input))}</LiveValue>
       </span>
       <span>
-        <small>Выход</small> {number.format(BigInt(amount.output))}
+        <small>Выход</small> <LiveValue>{number.format(BigInt(amount.output))}</LiveValue>
       </span>
       {(amount.unknownInput !== '0' || amount.unknownOutput !== '0') && (
         <small>
-          Без замера входа {amount.unknownInput}, выхода {amount.unknownOutput}
+          Без замера входа <LiveValue>{amount.unknownInput}</LiveValue>, выхода{' '}
+          <LiveValue>{amount.unknownOutput}</LiveValue>
         </small>
       )}
     </div>
@@ -54,7 +56,10 @@ function LastMessage({ at }: { at: number | null }) {
     <span className="member-muted">Нет данных</span>
   ) : (
     <time className="member-last" dateTime={new Date(at).toISOString()}>
-      {day.format(at)} <small>{time.format(at)} UTC</small>
+      <LiveValue>{day.format(at)}</LiveValue>{' '}
+      <small>
+        <LiveValue>{time.format(at)}</LiveValue> UTC
+      </small>
     </time>
   );
 }
@@ -83,10 +88,14 @@ function MemberRow({ person }: { person: MemberActivity }) {
           </ButtonBase>
         </TableCell>
         <TableCell align="right">
-          {person.messages === null ? 'Нет данных' : number.format(person.messages)}
+          <LiveValue>
+            {person.messages === null ? 'Нет данных' : number.format(person.messages)}
+          </LiveValue>
         </TableCell>
         <TableCell align="right">
-          {person.requests === null ? 'Нет данных' : number.format(person.requests)}
+          <LiveValue>
+            {person.requests === null ? 'Нет данных' : number.format(person.requests)}
+          </LiveValue>
         </TableCell>
         <TableCell className="member-wide">{last}</TableCell>
         <TableCell className="member-wide" align="right">
