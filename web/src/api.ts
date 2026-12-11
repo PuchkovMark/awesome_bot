@@ -3,6 +3,13 @@ import type {
   CabinetQuery,
   CabinetDiagnostics,
 } from '../../src/contracts/cabinet-bot';
+export class CabinetError extends Error {
+  readonly reason: string;
+  constructor(reason: string, message: string) {
+    super(message);
+    this.reason = reason;
+  }
+}
 export type Screen =
   | 'loading'
   | 'signin'
@@ -98,14 +105,20 @@ export function createCabinetClient(
       query: Exclude<CabinetQuery, { operation: 'chats' }>,
     ): Promise<T> {
       const response = await post('/api/cabinet', query);
-      if (!response.ok)
-        throw new Error(
+      if (!response.ok) {
+        const reason = (await response.json().catch(() => ({}))).error ?? 'unavailable';
+        const message =
           response.status === 409
             ? 'Подключение изменилось. Обновите список.'
             : response.status === 401 || response.status === 403
               ? 'Доступ к этим данным закрыт.'
-              : 'Данные бота временно недоступны',
-        );
+              : reason === 'not_sent'
+                ? 'Команда не отправлена.'
+                : reason === 'invalid_request'
+                  ? 'Действие недоступно.'
+                  : 'Данные бота временно недоступны';
+        throw new CabinetError(reason, message);
+      }
       return (await response.json()) as T;
     },
     async chats(

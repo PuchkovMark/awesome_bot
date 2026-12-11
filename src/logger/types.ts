@@ -24,6 +24,8 @@ export const webFailureReasons = [
   'invalid_content_type',
   'invalid_request',
   'stale_request',
+  'not_sent',
+  'outcome_unknown',
   'request_too_large',
   'sign_in_required',
   'forbidden',

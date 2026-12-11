@@ -38,12 +38,36 @@ export interface CabinetDiagnostics {
   delivered: CabinetTrace | null;
   latest: CabinetTrace | null;
 }
-export type CabinetValue = CabinetChats | CabinetDiagnostics;
+export interface CabinetSettings {
+  enabled: boolean;
+  mode: CabinetChat['mode'];
+}
+export interface CommandProgress {
+  state: 'absent' | 'working' | 'done';
+}
+export type CabinetChange = CabinetTarget & { requestId: string } & (
+    | { operation: 'set_chat_enabled'; enabled: boolean }
+    | { operation: 'set_chat_mode'; mode: NonNullable<CabinetChat['mode']> }
+  );
+export type CabinetValue = CabinetChats | CabinetDiagnostics | CabinetSettings | CommandProgress;
 export type CabinetQuery =
-  { operation: 'chats'; after?: ChatId } | ({ operation: 'diagnostics' } & CabinetTarget);
+  | { operation: 'chats'; after?: ChatId }
+  | ({ operation: 'diagnostics' } & CabinetTarget)
+  | ({ operation: 'settings' } & CabinetTarget)
+  | CabinetChange
+  | ({ operation: 'command_status'; requestId: string } & CabinetTarget);
 export type CabinetResult =
   | { ok: true; value: CabinetValue }
-  | { ok: false; error: 'invalid_request' | 'forbidden' | 'unavailable' | 'stale_request' };
+  | {
+      ok: false;
+      error:
+        | 'invalid_request'
+        | 'forbidden'
+        | 'unavailable'
+        | 'stale_request'
+        | 'not_sent'
+        | 'outcome_unknown';
+    };
 export type CabinetCall = (actor: UserId, query: CabinetQuery) => Promise<CabinetResult>;
 
 export function vkId(input: unknown): input is ChatId {
@@ -64,14 +88,29 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
       : { operation: 'chats', after: value.after };
   }
   if (
-    value.operation === 'diagnostics' &&
-    Object.keys(value).length === 3 &&
-    vkId(value.chatId) &&
-    typeof value.generation === 'number' &&
-    Number.isSafeInteger(value.generation) &&
-    value.generation > 0
+    !vkId(value.chatId) ||
+    typeof value.generation !== 'number' ||
+    !Number.isSafeInteger(value.generation) ||
+    value.generation < 1
   )
-    return { operation: 'diagnostics', chatId: value.chatId, generation: value.generation };
+    return;
+  const target = { chatId: value.chatId, generation: value.generation };
+  const count = Object.keys(value).length;
+  if ((value.operation === 'diagnostics' || value.operation === 'settings') && count === 3)
+    return { ...target, operation: value.operation };
+  if (typeof value.requestId !== 'string' || !/^[A-Za-z0-9_-]{1,48}$/u.test(value.requestId))
+    return;
+  const command = { ...target, requestId: value.requestId };
+  if (value.operation === 'command_status' && count === 4)
+    return { ...command, operation: value.operation };
+  if (value.operation === 'set_chat_enabled' && count === 5 && typeof value.enabled === 'boolean')
+    return { ...command, operation: value.operation, enabled: value.enabled };
+  if (
+    value.operation === 'set_chat_mode' &&
+    count === 5 &&
+    (value.mode === 'normal' || value.mode === 'active' || value.mode === 'silent')
+  )
+    return { ...command, operation: value.operation, mode: value.mode };
   return undefined;
 }
 

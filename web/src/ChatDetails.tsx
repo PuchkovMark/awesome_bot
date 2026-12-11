@@ -1,3 +1,4 @@
+import { ChatSettings } from './ChatSettings';
 import { useEffect, useState } from 'react';
 import type {
   CabinetChat,
@@ -117,6 +118,7 @@ export function ChatDetails({
       <p>
         {chat.chatId} · Поколение {chat.generation}
       </p>
+      {chat.state === 'active' && <ChatSettings key={reload} client={client} chat={chat} />}
       <h3>Последний подтверждённый ответ</h3>
       {typeof diagnostics === 'string' ? (
         <p role="status">{diagnostics}</p>

@@ -4,7 +4,13 @@ import type { CabinetCall, CabinetResult } from '../contracts/cabinet-bot';
 export function cabinetBotClient(socketPath: string): CabinetCall {
   return (actor, query) =>
     new Promise((resolve) => {
-      const unavailable = () => resolve({ ok: false, error: 'unavailable' });
+      let connected = false;
+      const changing = 'requestId' in query && query.operation !== 'command_status';
+      const unavailable = () =>
+        resolve({
+          ok: false,
+          error: changing ? (connected ? 'outcome_unknown' : 'not_sent') : 'unavailable',
+        });
       const req = request(
         {
           socketPath,
@@ -40,6 +46,11 @@ export function cabinetBotClient(socketPath: string): CabinetCall {
         req.destroy();
         unavailable();
       }, 4000);
+      req.once('socket', (socket) =>
+        socket.once('connect', () => {
+          connected = true;
+        }),
+      );
       req.on('close', () => clearTimeout(timeout));
       req.on('error', unavailable);
       req.end(JSON.stringify({ actor, ...query }));

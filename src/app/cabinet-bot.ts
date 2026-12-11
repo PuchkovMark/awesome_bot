@@ -1,3 +1,4 @@
+import { cabinetSettings } from './cabinet-settings';
 import { createTraceDiagnostics } from '../core/response-tracing/diagnostics';
 import { StorageError } from '../storage/errors';
 import { once } from 'node:events';
@@ -17,6 +18,7 @@ export function cabinetOperations(options: {
   authorization: Awaited<ReturnType<typeof createAuthorizationService>>;
   ownerId: UserId;
   group: (id: ChatId) => boolean;
+  commands?: ReturnType<typeof import('./owner-commands').createOwnerCommands>;
   clock?: () => number;
 }): CabinetCall {
   const diagnostics = createTraceDiagnostics(options);
@@ -26,8 +28,16 @@ export function cabinetOperations(options: {
       !options.authorization.checkInstallationOwner(actor, 'service.chats.read').allowed
     )
       return { ok: false, error: 'forbidden' };
-    if (query.operation === 'diagnostics') {
+    if (query.operation !== 'chats') {
       try {
+        if (query.operation !== 'diagnostics')
+          return await cabinetSettings(
+            options.storage,
+            actor,
+            query,
+            options.group(query.chatId),
+            options.commands,
+          );
         const scope = lifecycleBackend(options.storage).current(query.chatId);
         if (scope.generation !== query.generation) return { ok: false, error: 'stale_request' };
         const context = options.authorization.context({ kind: 'owner', userId: actor, scope });

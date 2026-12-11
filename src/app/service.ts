@@ -1016,19 +1016,6 @@ export async function runApplication(
         authorization,
         isGroupChat: group,
       });
-      const cabinetPath = process.env.BOT_CABINET_SOCKET;
-      if (cabinetPath && !signal.aborted) {
-        const handle = cabinetOperations({ storage, authorization, ownerId, group });
-        try {
-          closeCabinet = await startCabinetSocket(cabinetPath, (actor, query) =>
-            signal.aborted
-              ? Promise.resolve({ ok: false, error: 'unavailable' })
-              : handle(actor, query),
-          );
-        } catch (error) {
-          logger.componentError(error);
-        }
-      }
       serviceReads = createServiceReads({
         lifecycle,
         storage,
@@ -1119,6 +1106,25 @@ export async function runApplication(
         formatControl: chatControl.formatPrivate,
       };
       ownerCommands = createOwnerCommands(ownerOptions);
+      const cabinetPath = process.env.BOT_CABINET_SOCKET;
+      if (cabinetPath && !signal.aborted) {
+        const handle = cabinetOperations({
+          storage,
+          authorization,
+          ownerId,
+          group,
+          commands: ownerCommands,
+        });
+        try {
+          closeCabinet = await startCabinetSocket(cabinetPath, (actor, query) =>
+            signal.aborted
+              ? Promise.resolve({ ok: false, error: 'unavailable' })
+              : handle(actor, query),
+          );
+        } catch (error) {
+          logger.componentError(error);
+        }
+      }
       const bridgePath = dependencies.privateBridgeSocket ?? process.env.BOT_PRIVATE_BRIDGE_SOCKET;
       if (bridgePath && dependencies.bindService) {
         bridge = await openPrivateBridge(

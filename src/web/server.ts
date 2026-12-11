@@ -123,7 +123,13 @@ export function createWebServer(
         if (operation === 'cabinet') {
           const query = cabinetQuery(await readBody(request));
           if (!query) return reply(400, { error: 'invalid_request' });
-          if (!options.cabinet) return reply(503, { error: 'unavailable' });
+          if (!options.cabinet)
+            return reply(503, {
+              error:
+                'requestId' in query && query.operation !== 'command_status'
+                  ? 'not_sent'
+                  : 'unavailable',
+            });
           const result = await options.cabinet(user, query);
           if (store.owner(auth.hash, auth.kind) !== user)
             return reply(401, { error: 'sign_in_required' });

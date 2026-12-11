@@ -178,3 +178,26 @@ body {
     display: none;
   }
 }
+
+.control-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  align-items: center;
+}
+.control-fields label {
+  display: grid;
+  gap: 0.25rem;
+}
+.control-fields select,
+.control-fields input {
+  font: inherit;
+  padding: 0.5rem;
+  color: inherit;
+  background: #fffefa;
+  border: 1px solid #aab9aa;
+  border-radius: 6px;
+}
+.chat-details h3 {
+  margin-top: 1.55rem;
+}
