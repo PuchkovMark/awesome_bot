@@ -44,11 +44,17 @@ export async function runCli(args: readonly string[], options: CliOptions = {}):
   }
 
   try {
-    if (args[0] === 'import-member-history') {
+    if (args[0] === 'import-member-history' || args[0] === 'import-participant-activity') {
       const chat = args[1] && applicationGroupId(args[1]);
       if (args.length !== 2 || !chat) return fail('invalid_arguments', 2);
       const config = loadMembershipHistoryConfig(options.config);
-      const result = await importVkHistory(config.databasePath, config, chat, options.signal);
+      const result = await importVkHistory(
+        config.databasePath,
+        config,
+        chat,
+        options.signal,
+        args[0] === 'import-participant-activity' ? 'activity' : 'movements',
+      );
       destination.write(JSON.stringify(result) + '\n');
       return 0;
     }

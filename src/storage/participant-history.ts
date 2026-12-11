@@ -1,0 +1,48 @@
+// Сверяем только исходные сообщения людей из действующего подключения.
+// Подтверждение для счётчика не возвращает переписку в контекст модели.
+export const historicalParticipants = `FROM recap_recovery_candidates m
+ JOIN chats s ON s.chat_id=m.chat_id
+ JOIN participant_activity_collection c ON c.chat_id=m.chat_id AND c.generation=m.generation
+ WHERE m.chat_id=@chatId AND m.generation=@generation AND m.role='user' AND m.sender_bot=0
+ AND m.id>@cleared AND m.timestamp>@expired AND m.timestamp>=s.created_at
+ AND (c.journal_cleared_at IS NULL OR m.timestamp>c.journal_cleared_at)
+ AND NOT EXISTS(SELECT 1 FROM recap_recovery_sources r WHERE r.message_id=m.id AND r.outcome IN ('deleted','mismatch'))
+ AND NOT EXISTS(SELECT 1 FROM recap_source_exclusions x WHERE x.message_id=m.id)
+ AND NOT EXISTS(SELECT 1 FROM personal_deletions d WHERE d.chat_id=m.chat_id AND d.generation=m.generation
+   AND d.user_id=m.user_id AND d.confirmed_at IS NOT NULL)
+ AND NOT EXISTS(SELECT 1 FROM participant_departures d WHERE d.chat_id=m.chat_id AND d.generation=m.generation
+   AND d.user_id=m.user_id AND d.purged_at>=m.timestamp)`;
+
+export const activityMessages = `activity_messages AS MATERIALIZED (
+ SELECT m.id,m.user_id,m.timestamp,m.author_name FROM personal_visible_messages m
+ WHERE m.chat_id=@chatId AND m.role='user' AND m.sender_bot=0 AND m.purpose='conversation'
+ AND m.id>@cleared AND m.timestamp>@expired AND m.timestamp<=@through
+ AND NOT EXISTS(SELECT 1 FROM participant_departures d WHERE d.chat_id=m.chat_id AND d.generation=@generation
+   AND d.user_id=m.user_id AND d.purged_at>=m.timestamp)
+ AND NOT EXISTS(SELECT 1 FROM personal_deletions d WHERE d.chat_id=m.chat_id AND d.generation=@generation
+   AND d.user_id=m.user_id AND d.confirmed_at>=m.timestamp)
+ UNION ALL SELECT m.id,m.user_id,m.timestamp,NULL ${historicalParticipants}
+ AND m.timestamp<=@through AND m.id IN (SELECT r.message_id FROM participant_history_receipts r
+ JOIN connection_source_boundaries b USING(chat_id,generation)
+ WHERE r.chat_id=@chatId AND r.generation=@generation AND r.boundary_revision=b.revision))`;
+
+// Старые задания сохраняют решение маршрутизатора. Сам текст или факт ответа такого доказательства не дают.
+export const priorJobs = `prior_jobs AS MATERIALIZED (
+ SELECT j.id AS job,j.message_id,m.user_id,j.received_at AS at FROM queue_jobs j
+ JOIN activity_messages m ON m.id=j.message_id JOIN participant_activity_collection c USING(chat_id,generation)
+ WHERE j.chat_id=@chatId AND j.generation=@generation AND j.received_at<c.started_at
+ AND j.route_group=1 AND j.route_kind IN ('mention','reply','name')
+ AND j.initiative_cause IS NULL AND j.group_reply_assessment IS NOT 'initiative')`;
+
+export const reportRequests = `report_requests AS (
+ SELECT message_id,user_id,at FROM participant_requests WHERE chat_id=@chatId AND generation=@generation
+ UNION ALL SELECT j.message_id,j.user_id,j.at FROM prior_jobs j WHERE NOT EXISTS(
+ SELECT 1 FROM participant_requests r WHERE r.chat_id=@chatId AND r.generation=@generation AND r.message_id=j.message_id))`;
+
+// Префикс ключа попытки выдаёт сама очередь. После номера задания обязательно идёт двоеточие.
+export const priorTokens = `prior_tokens AS (
+ SELECT j.user_id,a.admitted_at AS at,a.input_tokens,a.output_tokens,'model' AS source FROM chat_metrics_attempts a
+ JOIN prior_jobs j ON j.job=CAST(substr(a.attempt_key,5) AS INTEGER) AND instr(a.attempt_key,'job:'||j.job||':')=1
+ WHERE a.chat_id=@chatId AND a.generation=@generation AND a.participant_id IS NULL AND a.series IN ('main','subagent')
+ UNION ALL SELECT j.user_id,g.at,g.input_tokens,g.output_tokens,'generator' FROM chat_generator_tokens g
+ JOIN prior_jobs j ON j.job=g.job WHERE g.chat_id=@chatId AND g.generation=@generation AND g.participant_id IS NULL)`;

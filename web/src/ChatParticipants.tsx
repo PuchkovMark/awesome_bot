@@ -30,6 +30,7 @@ import type { ChatId } from '../../src/contracts/identifiers';
 import { coverageLabels, MemberMovementChart } from './MemberMovementChart';
 
 const MemberActivityTable = lazy(() => import('./MemberActivityTable'));
+const MessageHistoryChart = lazy(() => import('./MessageHistoryChart'));
 const categories = {
   movements: 'Движение состава',
   messages: 'Сообщения',
@@ -168,19 +169,26 @@ function useReportHeight(loading: boolean) {
   }, [loading]);
   return ref;
 }
-function MovementSection({ client, chat, view, denied }: SectionProps) {
-  const [period, setPeriod] = useState<CabinetPeriod>('today');
+function ChartSection({
+  client,
+  chat,
+  view,
+  denied,
+  section,
+}: SectionProps & { section: 'messages' | 'movements' }) {
+  const messages = section === 'messages';
+  const [period, setPeriod] = useState<CabinetPeriod>(messages ? 'week' : 'today');
   const query = useMemo(
     () =>
       ({
         operation: 'members',
-        section: 'movements',
+        section,
         chatId: chat.chatId,
         generation: chat.generation,
         view,
         period,
       }) as const,
-    [chat.chatId, chat.generation, view, period],
+    [chat.chatId, chat.generation, view, period, section],
   );
   const { data, refresh } = useReport(client, query, denied);
   const reportCard = useReportHeight(data === undefined);
@@ -191,17 +199,37 @@ function MovementSection({ client, chat, view, denied }: SectionProps) {
       className="member-report-block"
       ref={reportCard}
       aria-busy={data === undefined}
-      aria-label="Вступления и уходы"
+      aria-label={messages ? 'Сообщения беседы' : 'Вступления и уходы'}
     >
       <Typography component="h3" variant="h6">
-        Вступления и уходы
+        {messages ? 'Сообщения беседы' : 'Вступления и уходы'}
       </Typography>
       <div className="member-toolbar">
-        <PeriodButtons period={period} change={setPeriod} label="Период движения" />
-        <RefreshReport onClick={refresh} label="Обновить график" />
+        <PeriodButtons
+          period={period}
+          change={setPeriod}
+          label={messages ? 'Период сообщений' : 'Период движения'}
+        />
+        <RefreshReport
+          onClick={refresh}
+          label={messages ? 'Обновить график сообщений' : 'Обновить график'}
+        />
       </div>
       {!data || typeof data === 'string' ? (
         <p role="status">{data ?? 'Загружаем график…'}</p>
+      ) : messages ? (
+        <>
+          <Typography variant="body2" color="text.secondary">
+            Сообщения участников за {dateTime.formatRange(data.from, data.through)} UTC
+          </Typography>
+          {data.messageTimeline ? (
+            <Suspense fallback={<p role="status">Открываем график…</p>}>
+              <MessageHistoryChart key={period} data={data} timeline={data.messageTimeline} />
+            </Suspense>
+          ) : (
+            <p role="status">Данные графика пока недоступны.</p>
+          )}
+        </>
       ) : (
         <>
           <p className="member-period-note">{dateTime.formatRange(data.from, data.through)} UTC</p>
@@ -364,7 +392,8 @@ export function ChatParticipants(props: ReportProps) {
               К таблице участников ↓
             </Button>
           </div>
-          <MovementSection {...props} denied={deny} />
+          <ChartSection {...props} denied={deny} section="messages" />
+          <ChartSection {...props} denied={deny} section="movements" />
           <ActivitySection {...props} denied={deny} titleId={activityTitle} />
         </>
       )}

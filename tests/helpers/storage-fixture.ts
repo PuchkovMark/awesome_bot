@@ -13,6 +13,9 @@ export function storageFixture() {
 }
 
 export function removeSemanticHistorySchema(db: Database.Database) {
+  db.exec(
+    'DROP TRIGGER participant_history_identity; DROP TABLE participant_history_receipts; DELETE FROM schema_migrations WHERE version=94',
+  );
   db.exec(`DROP TRIGGER participant_activity_start;
     DROP TRIGGER participant_activity_connection; DROP TRIGGER participant_activity_enabled;
     DROP TRIGGER participant_activity_chat_created; DROP TRIGGER participant_observer_tick;

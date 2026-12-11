@@ -171,7 +171,8 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
       view: value.view as 'local' | 'owner',
       period: value.period as CabinetPeriod,
     };
-    if (value.section === 'movements' && count === 6) return { ...query, section: 'movements' };
+    if ((value.section === 'movements' || value.section === 'messages') && count === 6)
+      return { ...query, section: value.section };
     if (
       value.section === 'activity' &&
       memberSortFields.some((field) => field === value.sort) &&

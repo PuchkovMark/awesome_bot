@@ -39,6 +39,17 @@ function report(q: Extract<MemberQuery, { operation: 'members' }>): MemberReport
     members: ordered.slice(start, start + size),
     totalMembers: people.length,
     next: null,
+    ...(q.section === 'messages' && {
+      messageTimeline: {
+        total: { count: 4, coverage: 'partial' as const },
+        points: window.points.map((at, i) => ({
+          at,
+          count: i || null,
+          coverage: i ? ('partial' as const) : ('none' as const),
+        })),
+        weekdays: Array.from({ length: 7 }, () => ({ count: 2, coverage: 'partial' as const })),
+      },
+    }),
     points: window.points.map((at, i) => ({
       at,
       coverage: i === 0 ? 'none' : i === 1 ? 'partial' : 'complete',
@@ -79,7 +90,8 @@ test('график и таблица сохраняют независимые �
       root.render(<ChatParticipants client={client} chat={chat} view="local" />),
     );
     await act(() => vi.dynamicImportSettled());
-    expect(queries).toHaveLength(2);
+    expect(queries).toHaveLength(3);
+    expect(el.querySelector('.member-report-block h3')?.textContent).toBe('Сообщения беседы');
     expect(rows()).toHaveLength(10);
     expect(rows()[0]!.textContent).toContain('Участник 62');
     expect(el.querySelector('th[aria-sort="descending"]')?.textContent).toContain(
@@ -89,6 +101,11 @@ test('график и таблица сохраняют независимые �
     expect(rows()[0]!.textContent).toContain('Участник 52');
     await act(async () => button('Подробности об участнике Участник 52').click());
     const table = el.querySelector('table');
+    await act(async () => period('Период сообщений', 'Год').click());
+    await act(async () => period('Разрез сообщений', 'По дням недели').click());
+    expect(el.querySelector('table')).toBe(table);
+    expect(el.querySelector('.member-expanded')).not.toBeNull();
+    expect(queries.filter((q) => 'section' in q && q.section === 'movements')).toHaveLength(1);
     await act(async () => period('Период движения', 'Месяц').click());
     expect(el.querySelector('table')).toBe(table);
     expect(el.querySelector('.member-expanded')).not.toBeNull();
@@ -166,10 +183,13 @@ test.each([
       await act(() => vi.dynamicImportSettled());
       expect(element.querySelector('.local-title')?.textContent).toContain(label);
       expect(document.activeElement?.textContent).toBe('Весна');
-      expect(seen.filter((q) => q.operation === 'members').map((q) => q.view)).toEqual([
-        'local',
-        'local',
-      ]);
+      expect(seen.filter((q) => q.operation === 'members').map((q) => [q.section, q.view])).toEqual(
+        [
+          ['messages', 'local'],
+          ['movements', 'local'],
+          ['activity', 'local'],
+        ],
+      );
       const jump = element.querySelector<HTMLAnchorElement>('a[href^="#"]')!;
       const heading = document.getElementById(jump.hash.slice(1))!;
       heading.scrollIntoView = vi.fn();

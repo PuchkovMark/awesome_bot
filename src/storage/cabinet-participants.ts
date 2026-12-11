@@ -13,6 +13,8 @@ import type { ChatId, UserId } from '../contracts/identifiers';
 import type { metricsWindow } from '../core/chat-request-metrics';
 import { historyBounds } from './history-retention-store';
 import { metricsRetention } from './metrics-retention';
+import { activityMessages, priorJobs, priorTokens, reportRequests } from './participant-history';
+import { messageTimeline } from './participant-message-timeline';
 import type { Connection } from './connection';
 import type { Storage } from './types';
 
@@ -74,7 +76,7 @@ const movementFields = `count(*) FILTER(WHERE change='joined') AS joined,count(*
 
 function tokenCounts(
   db: Database,
-  scope: CabinetTarget,
+  scope: CabinetTarget & { cleared: number; expired: number },
   ids: string,
   from: number,
   through: number,
@@ -85,15 +87,17 @@ function tokenCounts(
   >();
   const rows = db
     .prepare(
-      `SELECT participant_id AS user,input_tokens AS input,output_tokens AS output,'model' AS source FROM chat_metrics_attempts
+      `WITH ${activityMessages},${priorJobs},${priorTokens}
+ SELECT participant_id AS user,input_tokens AS input,output_tokens AS output,'model' AS source FROM chat_metrics_attempts
  WHERE chat_id=@chatId AND generation=@generation AND participant_id IN (SELECT value FROM json_each(@ids)) AND admitted_at BETWEEN @from AND @through
  UNION ALL SELECT participant_id,input_tokens,output_tokens,'generator' FROM chat_generator_tokens
- WHERE chat_id=@chatId AND generation=@generation AND participant_id IN (SELECT value FROM json_each(@ids)) AND at BETWEEN @from AND @through`,
+ WHERE chat_id=@chatId AND generation=@generation AND participant_id IN (SELECT value FROM json_each(@ids)) AND at BETWEEN @from AND @through
+ UNION ALL SELECT user_id,input_tokens,output_tokens,source FROM prior_tokens
+ WHERE user_id IN (SELECT value FROM json_each(@ids)) AND at BETWEEN @from AND @through`,
     )
     .safeIntegers()
     .iterate({
-      chatId: scope.chatId,
-      generation: scope.generation,
+      ...scope,
       ids,
       from,
       through,
@@ -171,12 +175,32 @@ export function memberReport(
       if (!meta) return null;
       const { from, through, period, granularity } = window;
       const bounds = historyBounds(db, chatId, observedAt);
-      const oldest = db
-        .prepare(
-          `SELECT min(timestamp) FROM personal_visible_messages WHERE chat_id=? AND role='user' AND sender_bot=0 AND purpose='conversation' AND id>? AND timestamp>?`,
-        )
-        .pluck()
-        .get(chatId, bounds.clearedThrough, bounds.expiredThrough) as number | null;
+      const sources = { ...target, cleared: bounds.clearedThrough, expired: bounds.expiredThrough };
+      const historical =
+        section && section.section !== 'activity'
+          ? null
+          : (db
+              .prepare(
+                `WITH ${activityMessages},${priorJobs},${priorTokens}
+        SELECT (SELECT min(timestamp) FROM activity_messages) AS oldest,
+               (SELECT min(at) FROM prior_jobs) AS requests,(SELECT min(at) FROM prior_tokens) AS tokens,
+               EXISTS(SELECT 1 FROM prior_jobs WHERE at BETWEEN @from AND @through) AS hasRequests,
+               EXISTS(SELECT 1 FROM prior_tokens WHERE at BETWEEN @from AND @through) AS hasTokens`,
+              )
+              .get({ ...sources, from, through }) as {
+              oldest: number | null;
+              requests: number | null;
+              tokens: number | null;
+              hasRequests: number;
+              hasTokens: number;
+            } | null);
+      const oldest =
+        section?.section === 'messages'
+          ? (db
+              .prepare(`WITH ${activityMessages} SELECT min(timestamp) FROM activity_messages`)
+              .pluck()
+              .get({ ...sources, through }) as number | null)
+          : (historical?.oldest ?? null);
       const retention = metricsRetention(observedAt).day;
       const started = Math.max(meta.start, retention);
       const messageStart = Math.max(
@@ -206,7 +230,7 @@ export function memberReport(
         >;
         return { ...n, net: n.joined - n.departed };
       }
-      const withMovement = section?.section !== 'activity';
+      const withMovement = !section || section.section === 'movements';
       const total = withMovement ? movements(Math.max(from, retention), through, true) : null;
       const observed = reportCoverage(started, true);
       const movementCoverage =
@@ -245,6 +269,10 @@ export function memberReport(
             .get(chatId, generation, retention, through) as number | null)
         : null;
       const personalCoverage = reportCoverage(started, false);
+      const historicCoverage = (present?: number) =>
+        personalCoverage === 'none' && present ? 'partial' : personalCoverage;
+      const requestCoverage = historicCoverage(historical?.hasRequests);
+      const tokenCoverage = historicCoverage(historical?.hasTokens);
       const result: MemberReport = {
         period,
         from,
@@ -256,10 +284,15 @@ export function memberReport(
         coverage: {
           movements: movementCoverage,
           messages: messageCoverage,
-          requests: personalCoverage,
-          tokens: personalCoverage,
+          requests: requestCoverage,
+          tokens: tokenCoverage,
         },
-        starts: { movements: started, messages: messageStart, requests: started, tokens: started },
+        starts: {
+          movements: started,
+          messages: messageStart,
+          requests: Math.max(retention, Math.min(started, historical?.requests ?? started)),
+          tokens: Math.max(retention, Math.min(started, historical?.tokens ?? started)),
+        },
         total: movementCoverage === 'none' ? null : total,
         points,
         intervals,
@@ -268,6 +301,18 @@ export function memberReport(
         next: null,
       };
       if (section?.section === 'movements') return result;
+      if (section?.section === 'messages') {
+        result.messageTimeline = messageTimeline(db, sources, window, (at, end) =>
+          coverage(
+            Math.max(started, bounds.expiredThrough + 1, meta.clearedAt ?? 0),
+            at,
+            end,
+            journalGaps,
+          ),
+        );
+        result.coverage.messages = result.messageTimeline.total.coverage;
+        return result;
+      }
       const page = section?.section === 'activity' ? section : undefined;
       const roster = `SELECT p.user_id AS user FROM chat_participants p WHERE p.chat_id=@chatId AND p.status IN ('present','unknown') AND p.user_id>@after
    AND NOT EXISTS(SELECT 1 FROM personal_deletions d WHERE d.chat_id=p.chat_id AND d.generation=@generation AND d.user_id=p.user_id AND d.confirmed_at IS NOT NULL)
@@ -285,23 +330,24 @@ export function memberReport(
       }
       const named = db
         .prepare(
-          `WITH roster AS (${roster} ${page ? '' : 'ORDER BY user LIMIT 51'}),
-   visible AS (SELECT m.user_id,m.author_name,m.id,m.timestamp FROM personal_visible_messages m JOIN roster p ON p.user=m.user_id
-   WHERE m.chat_id=@chatId AND m.role='user' AND m.sender_bot=0 AND m.purpose='conversation' AND m.id>@cleared AND m.timestamp>@expired AND m.timestamp<=@through),
-   activity AS (SELECT user_id,count(*) FILTER(WHERE timestamp>=@from) AS messages,max(timestamp) AS lastMessage FROM visible GROUP BY user_id)
-   SELECT p.user,(SELECT v.author_name FROM visible v WHERE v.user_id=p.user ORDER BY timestamp DESC,id DESC LIMIT 1) AS name,
-    coalesce(a.messages,0) AS messages,a.lastMessage,(SELECT count(*) FROM participant_requests r WHERE r.chat_id=@chatId AND r.generation=@generation AND r.user_id=p.user AND r.at BETWEEN @from AND @through) AS requests
-    FROM roster p LEFT JOIN activity a ON a.user_id=p.user ORDER BY ${order} LIMIT @limit OFFSET @offset`,
+          `WITH roster AS (${roster} ${page ? '' : 'ORDER BY user LIMIT 51'}),${activityMessages},${priorJobs},${reportRequests},
+   visible AS MATERIALIZED (SELECT m.* FROM activity_messages m JOIN roster p ON p.user=m.user_id),
+   activity AS (SELECT user_id,count(*) FILTER(WHERE timestamp>=@from) AS messages,max(timestamp) AS lastMessage FROM visible GROUP BY user_id),
+   names AS (SELECT user_id,author_name,row_number() OVER(PARTITION BY user_id ORDER BY timestamp DESC,id DESC) AS rank FROM visible WHERE author_name IS NOT NULL),
+   requests AS (SELECT user_id,count(*) AS n FROM report_requests WHERE at BETWEEN @from AND @through GROUP BY user_id)
+   SELECT p.user,n.author_name AS name,
+    coalesce(a.messages,0) AS messages,a.lastMessage,coalesce(r.n,0) AS requests
+    FROM roster p LEFT JOIN activity a ON a.user_id=p.user LEFT JOIN requests r ON r.user_id=p.user
+    LEFT JOIN names n ON n.user_id=p.user AND n.rank=1
+    ORDER BY ${order} LIMIT @limit OFFSET @offset`,
         )
         .all({
-          ...target,
+          ...sources,
           after,
           limit: page?.limit ?? 51,
           offset: page?.offset ?? 0,
           from: Math.max(from, retention),
           through,
-          cleared: bounds.clearedThrough,
-          expired: bounds.expiredThrough,
         }) as {
         user: UserId;
         name: string | null;
@@ -312,17 +358,17 @@ export function memberReport(
       const rows = named.slice(0, 50);
       const tokens = tokenCounts(
         db,
-        target,
+        sources,
         JSON.stringify(rows.map((r) => r.user)),
-        Math.max(from, started),
+        Math.max(from, retention),
         through,
       );
       result.members = rows.map((row) => ({
         ...row,
         messages: row.messages || messageCoverage !== 'none' ? row.messages : null,
-        requests: row.requests || personalCoverage !== 'none' ? row.requests : null,
-        model: tokens(row.user, 'model', personalCoverage !== 'none'),
-        generator: tokens(row.user, 'generator', personalCoverage !== 'none'),
+        requests: row.requests || requestCoverage !== 'none' ? row.requests : null,
+        model: tokens(row.user, 'model', tokenCoverage !== 'none'),
+        generator: tokens(row.user, 'generator', tokenCoverage !== 'none'),
       }));
       if (!page && named.length > 50) result.next = rows[49]!.user;
       return result;

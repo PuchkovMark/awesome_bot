@@ -15,6 +15,44 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+test('переключение темы сохраняет экран, выбор и доступно при закрытом хранилище', async () => {
+  const fetcher = vi.fn(async () => Response.json({ state: 'signin' }));
+  const client = createCabinetClient(new URL('http://localhost'), vi.fn(), vi.fn(), fetcher);
+  const host = document.createElement('div'),
+    root = createRoot(host);
+  delete document.documentElement.dataset.theme;
+  localStorage.removeItem('cabinet-theme');
+  try {
+    await act(async () => root.render(<Cabinet client={client} />));
+    const toggle = (label: string) =>
+      host.querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]')!;
+    const calls = fetcher.mock.calls.length;
+    await act(async () => toggle('Включить светлую тему').click());
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(localStorage.getItem('cabinet-theme')).toBe('light');
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    try {
+      await act(async () => toggle('Включить тёмную тему').click());
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      await act(async () =>
+        window.dispatchEvent(
+          new StorageEvent('storage', { key: 'cabinet-theme', newValue: 'light' }),
+        ),
+      );
+      expect(toggle('Включить тёмную тему')).toBeTruthy();
+    } finally {
+      blocked.mockRestore();
+    }
+    expect(fetcher.mock.calls.length).toBe(calls);
+  } finally {
+    await act(async () => root.unmount());
+    delete document.documentElement.dataset.theme;
+    localStorage.removeItem('cabinet-theme');
+  }
+});
+
 test('карточка сохраняет поля при обновлении и спрашивает подтверждение перед выключением', async () => {
   const chat: CabinetChat = {
     chatId: 'vk:2000000003',
@@ -219,7 +257,9 @@ test('встроенный кабинет входит и выходит без 
     )!;
     await act(async () => logout.click());
     expect(element.textContent).toContain('снова откройте');
-    expect(element.querySelector('button')).toBeNull();
+    expect(
+      [...element.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Включить светлую тему']);
     expect(await client.read()).toBe('reopen');
     expect(fetcher).toHaveBeenCalledTimes(4);
   } finally {

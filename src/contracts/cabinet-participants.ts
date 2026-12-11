@@ -20,7 +20,8 @@ export interface MemberPage {
   limit: 10 | 25 | 50;
   asOf?: number;
 }
-export type MemberSection = { section: 'movements' } | ({ section: 'activity' } & MemberPage);
+export type MemberSection =
+  { section: 'movements' | 'messages' } | ({ section: 'activity' } & MemberPage);
 type MemberTarget = {
   operation: 'members';
   chatId: ChatId;
@@ -32,6 +33,15 @@ export type MemberQuery =
   | { operation: 'member_chats'; after?: ChatId }
   | (MemberTarget & ({ section?: undefined; after?: UserId } | MemberSection));
 export type Coverage = 'complete' | 'partial' | 'none';
+export interface MessageCount {
+  count: number | null;
+  coverage: Coverage;
+}
+export interface MessageTimeline {
+  total: MessageCount;
+  points: (MessageCount & { at: number })[];
+  weekdays: MessageCount[]; // С понедельника по воскресенье.
+}
 export interface MemberMovement {
   joined: number;
   departed: number;
@@ -67,4 +77,5 @@ export interface MemberReport {
   next: UserId | null;
   totalMembers?: number;
   earliestKnownMovement?: number | null;
+  messageTimeline?: MessageTimeline;
 }

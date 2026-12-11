@@ -1,11 +1,19 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
     <link rel="stylesheet" href="/src/entry.css" />
-    <meta name="theme-color" content="#f5f7f4" />
+    <meta name="theme-color" content="#121815" />
+    <script>
+      try {
+        if (localStorage.getItem('cabinet-theme') === 'light') {
+          document.documentElement.dataset.theme = 'light';
+          document.querySelector('meta[name="theme-color"]').content = '#f5f7f4';
+        }
+      } catch {}
+    </script>
     <title>Пенёк · Кабинет бесед</title>
   </head>
   <body>

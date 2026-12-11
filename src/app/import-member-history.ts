@@ -6,6 +6,7 @@ import {
 import { createVkSdkApi, type VkApi } from '../channels/vk/api';
 import { metricsRetention } from '../storage/metrics-retention';
 import type { ChatId } from '../contracts/identifiers';
+import { importParticipantActivity } from './import-participant-activity';
 
 // Поколения выдаются по порядку. Если один из меньших номеров выбыл, старое подключение этой
 // беседы исключить нельзя, поэтому в таком случае границей служит начало текущего подключения.
@@ -105,12 +106,14 @@ export async function importVkHistory(
   vk: { token: string; groupId: number },
   chat: ChatId,
   signal?: AbortSignal,
+  operation: 'movements' | 'activity' = 'movements',
 ) {
   const { default: Driver } = await import('better-sqlite3');
   const db = new Driver(path, { fileMustExist: true });
   try {
     db.pragma('foreign_keys=ON');
-    return await importMemberHistory(db, createVkSdkApi(vk.groupId, vk.token, signal), chat);
+    const read = operation === 'activity' ? importParticipantActivity : importMemberHistory;
+    return await read(db, createVkSdkApi(vk.groupId, vk.token, signal), chat);
   } finally {
     db.close();
   }

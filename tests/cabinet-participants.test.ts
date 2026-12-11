@@ -1,4 +1,5 @@
 import { importMemberHistory } from '../src/app/import-member-history';
+import { importParticipantActivity } from '../src/app/import-participant-activity';
 import { VkApiError } from '../src/channels/vk/api';
 import { deletionRequest, confirmDeletion } from '../src/storage/personal-deletion';
 import { expect, test, vi } from 'vitest';
@@ -21,6 +22,184 @@ const day = Date.UTC(2026, 11, 10),
   owner = 'vk:17',
   anna = 'vk:41',
   boris = 'vk:42';
+
+test('общая линия сообщений считает всех авторов, сохраняет UTC, нули и неизвестные интервалы', async () => {
+  const first = Date.UTC(2026, 11, 1);
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(first);
+  const storage = await openStorage(':memory:');
+  try {
+    const scope = scopeFor(storage, chat);
+    await storage.chats.create(scope, { createdAt: first, enabled: true, responseMode: 'normal' });
+    const db = lifecycleBackend(storage).transaction(scope, (db) => db);
+    db.prepare('UPDATE participant_activity_collection SET started_at=? WHERE chat_id=?').run(
+      first,
+      chat,
+    );
+    for (const [i, at, user] of [
+      [1, first, anna],
+      [2, first + 7 * 86400000, boris],
+      [3, first + 7 * 86400000 + 3600000, anna],
+    ] as const)
+      await storage.messages.append(scope, {
+        chatId: chat,
+        messageId: String(i),
+        userId: user,
+        authorName: 'Участник',
+        role: 'user',
+        text: 'Пример',
+        timestamp: at,
+        senderBot: false,
+      });
+    const now = first + 8 * 86400000 - 1;
+    const report = (p: 'today' | 'week' | 'month' | 'year') =>
+      memberReport(storage, owner, scope, false, metricsWindow(p, now), '', {
+        section: 'messages',
+      })!;
+    expect(report('week').members).toEqual([]);
+    expect(
+      report('today')
+        .messageTimeline?.points.map((p) => p.count)
+        .slice(0, 3),
+    ).toEqual([1, 1, 0]);
+    expect(report('week').messageTimeline?.points.map((p) => p.count)).toEqual([0, 2]);
+    const month = report('month').messageTimeline!;
+    expect(month.total).toEqual({ count: 3, coverage: 'complete' });
+    expect(month.weekdays[1]).toEqual({ count: 3, coverage: 'complete' });
+    const year = report('year').messageTimeline!;
+    expect(year.points[0]).toMatchObject({ count: null, coverage: 'none' });
+    expect(year.points[11]).toMatchObject({ count: 3, coverage: 'complete' });
+    expect(year.total).toEqual({ count: 3, coverage: 'partial' });
+  } finally {
+    await storage.close();
+    clock.mockRestore();
+  }
+});
+
+test('сверка истории восстанавливает только свои подтверждённые сообщения, решения очереди и их расход', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(day);
+  const storage = await openStorage(':memory:');
+  try {
+    const scope = scopeFor(storage, chat);
+    await storage.chats.create(scope, { createdAt: day, enabled: true, responseMode: 'normal' });
+    const budget = tokenBudgetStore(storage);
+    budget.finishObservation(
+      scope,
+      budget.beginObservation(scope, day),
+      { complete: true, people: 1, members: [{ userId: anna, role: 'member' }] },
+      day,
+    );
+    const db = lifecycleBackend(storage).transaction(scope, (db) => db);
+    const generation = scope.generation;
+    const at = day + 1000;
+    const ids: number[] = [];
+    for (let cmid = 1; cmid <= 3; cmid++) {
+      ids.push(
+        (
+          await storage.messages.append(scope, {
+            chatId: chat,
+            messageId: String(cmid),
+            userId: anna,
+            authorName: 'Анна',
+            role: 'user',
+            text: 'Сообщение',
+            timestamp: at,
+            senderBot: false,
+          })
+        ).id,
+      );
+    }
+    db.prepare('UPDATE participant_activity_collection SET started_at=? WHERE chat_id=?').run(
+      day + 86400000,
+      chat,
+    );
+    db.prepare('INSERT INTO connection_source_boundaries VALUES(?,?,1,?,0,0,0)').run(
+      chat,
+      generation,
+      ids[1],
+    );
+    const job = Number(
+      db
+        .prepare(
+          "INSERT INTO queue_jobs(chat_id,generation,message_id,received_at,expires_at,state,route_group,route_kind,group_reply_assessment) VALUES(?,?,?,?,?,'queued',1,'name','name')",
+        )
+        .run(chat, generation, ids[0], at, at + 5000).lastInsertRowid,
+    );
+    const fact = db.prepare(
+      'INSERT INTO chat_metrics_attempts(chat_id,generation,attempt_key,admitted_at,series,input_tokens,output_tokens) VALUES(?,?,?,?,?,?,?)',
+    );
+    for (const [key, series] of [
+      ['job:' + job + ':1', 'main'],
+      ['job:' + job + '0:1', 'main'],
+      ['summary:' + job + ':1', 'main'],
+      ['job:' + job + ':2', 'gate_name'],
+    ])
+      fact.run(chat, generation, key, at, series, 6241, 613);
+    db.prepare(
+      "INSERT INTO chat_generator_tokens(chat_id,generation,job,ordinal,at,source,outcome,input_tokens,output_tokens) VALUES(?,?,?,0,?,'answer','ready',2,NULL)",
+    ).run(chat, generation, job, at);
+    const items = [1, 2].map((id) => ({
+      peer_id: Number(chat.slice(3)),
+      conversation_message_id: id,
+      from_id: id === 1 ? 41 : 99,
+      date: at / 1000,
+    }));
+    const request = vi.fn(async () => ({ count: items.length, items }));
+    const report = () =>
+      memberReport(storage, owner, scope, false, metricsWindow('today', at + 1))!;
+    expect(report().members[0]?.messages).toBe(1);
+    expect(await importParticipantActivity(db, { request }, chat, at)).toMatchObject({
+      checked: 2,
+      verified: 1,
+      added: 1,
+    });
+    expect(request).toHaveBeenCalledWith(
+      'messages.getByConversationMessageId',
+      { peer_id: Number(chat.slice(3)), conversation_message_ids: '1,2' },
+      {},
+    );
+    expect(await importParticipantActivity(db, { request }, chat, at)).toMatchObject({
+      added: 0,
+      removed: 0,
+    });
+    expect(report().members[0]).toMatchObject({
+      messages: 2,
+      requests: 1,
+      model: { input: '6241', output: '613', attempts: '1' },
+      generator: { input: '2', unknownOutput: '1' },
+    });
+    expect(report().coverage).toMatchObject({ requests: 'partial', tokens: 'partial' });
+    expect(report().starts).toMatchObject({ requests: at, tokens: at });
+    expect(
+      db
+        .prepare('SELECT count(*) FROM personal_visible_messages WHERE chat_id=?')
+        .pluck()
+        .get(chat),
+    ).toBe(1);
+    await expect(
+      importParticipantActivity(db, { request: async () => ({ count: 2, items: [] }) }, chat, at),
+    ).rejects.toThrow();
+    expect(report().members[0]?.requests).toBe(1);
+    db.prepare('UPDATE connection_source_boundaries SET revision=2 WHERE chat_id=?').run(chat);
+    expect(report().members[0]).toMatchObject({ messages: 1, requests: null, model: null });
+    await importParticipantActivity(db, { request }, chat, at);
+    const { code } = deletionRequest(db, scope, anna, 'erase-history', at + 2);
+    db.prepare(
+      'INSERT OR IGNORE INTO personal_hidden_messages(message_id,code,disputed) VALUES(?,?,0)',
+    ).run(ids[0], code);
+    expect(report().members[0]?.messages).toBe(1);
+    expect(
+      await importParticipantActivity(
+        db,
+        { request: async () => ({ count: 0, items: [] }) },
+        chat,
+        at,
+      ),
+    ).toMatchObject({ added: 0, removed: 1 });
+  } finally {
+    await storage.close();
+    clock.mockRestore();
+  }
+});
 test('два вступления, выход, исключение, сверки и уточнение после перезапуска', async () => {
   const files = storageFixture(),
     clock = vi.spyOn(Date, 'now').mockReturnValue(day);

@@ -11,6 +11,7 @@ import Paper from '@mui/material/Paper';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import type { CabinetClient, Screen } from './api';
+import { ThemeToggle } from './ThemeToggle';
 
 const messages: Record<Screen, string> = {
   loading: 'Проверяем вход…',
@@ -85,23 +86,26 @@ export function Cabinet({ client }: { client: CabinetClient }) {
             <Typography component="div" variant="h6" className="brand">
               <span className="tree-mark" aria-hidden="true" /> Пенёк
             </Typography>
-            {signedIn && (
-              <div className="session-bar">
-                {screen === 'owner' && !localView && (
-                  <Typography variant="caption" color="text.secondary" className="session-role">
-                    {messages.owner}
-                  </Typography>
-                )}
-                {screen === 'owner' && (
-                  <Button size="small" onClick={() => setLocalView((v) => !v)}>
-                    {localView ? 'Общий кабинет' : 'Мои локальные права'}
+            <div className="session-bar">
+              <ThemeToggle />
+              {signedIn && (
+                <>
+                  {screen === 'owner' && !localView && (
+                    <Typography variant="caption" color="text.secondary" className="session-role">
+                      {messages.owner}
+                    </Typography>
+                  )}
+                  {screen === 'owner' && (
+                    <Button size="small" onClick={() => setLocalView((v) => !v)}>
+                      {localView ? 'Общий кабинет' : 'Мои локальные права'}
+                    </Button>
+                  )}
+                  <Button size="small" color="secondary" disabled={busy} onClick={click}>
+                    Выйти
                   </Button>
-                )}
-                <Button size="small" color="secondary" disabled={busy} onClick={click}>
-                  Выйти
-                </Button>
-              </div>
-            )}
+                </>
+              )}
+            </div>
           </Toolbar>
         </Container>
       </AppBar>

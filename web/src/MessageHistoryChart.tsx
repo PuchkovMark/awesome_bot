@@ -1,0 +1,138 @@
+import { useState } from 'react';
+import { useTheme } from '@mui/material/styles';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
+import Typography from '@mui/material/Typography';
+import { LineChart } from '@mui/x-charts/LineChart';
+import type {
+  MemberReport,
+  MessageCount,
+  MessageTimeline,
+} from '../../src/contracts/cabinet-participants';
+import { ReportDisclosure } from './ReportControls';
+import { coverageLabels } from './MemberMovementChart';
+
+const number = new Intl.NumberFormat('ru-RU');
+const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+function describe(point: MessageCount) {
+  if (point.count === null) return 'Нет данных';
+  return number.format(point.count) + (point.coverage === 'partial' ? ' · неполные данные' : '');
+}
+
+export default function MessageHistoryChart({
+  data,
+  timeline,
+}: {
+  data: MemberReport;
+  timeline: MessageTimeline;
+}) {
+  const [byWeekday, setByWeekday] = useState(false);
+  const theme = useTheme();
+  const format = new Intl.DateTimeFormat('ru-RU', {
+    timeZone: 'UTC',
+    ...(data.granularity === 'hour'
+      ? { hour: '2-digit', minute: '2-digit' }
+      : data.granularity === 'month'
+        ? { month: 'short' }
+        : data.period === 'week'
+          ? { weekday: 'short' }
+          : { day: 'numeric', month: 'short' }),
+  });
+  const details = new Intl.DateTimeFormat('ru-RU', {
+    timeZone: 'UTC',
+    ...(data.granularity === 'hour'
+      ? { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }
+      : data.granularity === 'month'
+        ? { month: 'long', year: 'numeric' }
+        : { day: 'numeric', month: 'long', weekday: 'short' }),
+  });
+  const rows = byWeekday
+    ? timeline.weekdays.map((p, i) => ({ ...p, label: weekdays[i]!, detail: weekdays[i]! }))
+    : timeline.points.map((p) => ({
+        ...p,
+        label: format.format(p.at),
+        detail: details.format(p.at),
+      }));
+  const known = timeline.total.count;
+  return (
+    <div className="message-history">
+      <div className="message-history-summary">
+        <div>
+          <Typography variant="overline">Учтено сообщений</Typography>
+          <Typography component="p" variant="h4">
+            {known === null ? '—' : number.format(known)}
+          </Typography>
+        </div>
+        {(data.period === 'month' || data.period === 'year') && (
+          <ToggleButtonGroup
+            size="small"
+            exclusive
+            color="primary"
+            value={byWeekday ? 'weekday' : 'calendar'}
+            aria-label="Разрез сообщений"
+            onChange={(_, v: 'calendar' | 'weekday' | null) => {
+              if (v) setByWeekday(v === 'weekday');
+            }}
+          >
+            <ToggleButton value="calendar">По датам</ToggleButton>
+            <ToggleButton value="weekday">По дням недели</ToggleButton>
+          </ToggleButtonGroup>
+        )}
+      </div>
+      {known === null ? (
+        <Typography color="text.secondary">За этот период нет подтверждённых данных.</Typography>
+      ) : (
+        <>
+          <LineChart
+            height={225}
+            title="Число сообщений в беседе"
+            hideLegend
+            skipAnimation
+            grid={{ horizontal: true }}
+            margin={{ left: 4, right: 16, top: 10, bottom: 4 }}
+            xAxis={[
+              {
+                scaleType: 'point',
+                data: rows.map((_, i) => i),
+                valueFormatter: (i: number, ctx) =>
+                  ctx.location === 'tooltip' ? rows[i]!.detail : rows[i]!.label,
+                tickLabelInterval: 'auto',
+                height: 32,
+              },
+            ]}
+            yAxis={[{ min: 0, tickMinStep: 1, width: 'auto' }]}
+            series={[
+              {
+                id: 'messages',
+                label: 'Сообщения',
+                data: rows.map((p) => p.count),
+                color: theme.palette.primary.main,
+                curve: 'linear',
+                connectNulls: false,
+                showMark: true,
+                valueFormatter: (_, ctx) => describe(rows[ctx.dataIndex]!),
+              },
+            ]}
+          />
+          <Typography variant="caption" color="text.secondary">
+            {byWeekday ? 'Сумма по каждому дню недели за выбранный период. ' : 'Время UTC. '}
+            {timeline.total.coverage === 'partial' &&
+              'Показаны подтверждённые сообщения. Пробелы означают отсутствие наблюдений.'}
+          </Typography>
+          <ReportDisclosure title="Значения графика">
+            <dl className="report-list">
+              {rows.map((p, i) => (
+                <div key={i}>
+                  <dt>{p.detail}</dt>
+                  <dd>
+                    {p.count === null ? '—' : number.format(p.count)} · {coverageLabels[p.coverage]}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </ReportDisclosure>
+        </>
+      )}
+    </div>
+  );
+}

@@ -19,16 +19,15 @@
 }
 
 :root {
-  color-scheme: light;
   font-family: system-ui, Roboto, 'Helvetica Neue', Arial, sans-serif;
-  background: #f5f7f4;
+  background: var(--cabinet-canvas);
 }
 .cabinet {
   min-height: 100svh;
 }
 .cabinet .app-header {
-  background: #fff;
-  border-bottom: 1px solid #dbe3dc;
+  background: var(--cabinet-surface);
+  border-bottom: 1px solid var(--cabinet-border);
   padding-top: env(safe-area-inset-top);
 }
 .app-toolbar {
@@ -56,11 +55,15 @@
   width: 24px;
   height: 24px;
   border-radius: 45% 55% 46% 50%;
-  border: 3px solid #276849;
+  border: 3px solid var(--cabinet-accent);
   box-shadow:
-    inset 0 0 0 3px #fff,
-    inset 0 0 0 5px #276849;
+    inset 0 0 0 3px var(--cabinet-surface),
+    inset 0 0 0 5px var(--cabinet-accent);
   transform: rotate(-15deg);
+}
+.session-bar > .MuiIconButton-root {
+  width: 44px;
+  height: 44px;
 }
 .session-bar {
   margin-inline-start: auto;
@@ -122,24 +125,24 @@
   gap: 0.1rem;
 }
 .chat-row .paused {
-  color: #7c4d17;
+  color: var(--cabinet-warning);
   grid-column: 1 / -1;
 }
 .chat-list .counts-link {
   display: block;
   text-align: start;
   padding: 0.65rem 1.1rem;
-  border-top: 1px solid #e4ebe5;
+  border-top: 1px solid var(--cabinet-border);
 }
 .chat-counts {
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem 1.25rem;
   font-size: 0.83rem;
-  color: #516458;
+  color: var(--cabinet-muted);
 }
 .chat-counts b {
-  color: #1d3026;
+  color: var(--cabinet-text);
   font-variant-numeric: tabular-nums;
 }
 .chat-details,
@@ -159,7 +162,7 @@
   margin-inline-start: -0.5rem;
 }
 .report-nav {
-  border-bottom: 1px solid #dbe3dc;
+  border-bottom: 1px solid var(--cabinet-border);
   margin: 0.85rem 0 1.25rem;
 }
 .report-nav .MuiTab-root {
@@ -221,7 +224,7 @@
   overflow: hidden;
 }
 .local-list-surface li + li {
-  border-top: 1px solid #dbe3dc;
+  border-top: 1px solid var(--cabinet-border);
 }
 .local-group.MuiListItemButton-root {
   width: 100%;
@@ -230,7 +233,7 @@
   text-align: start;
 }
 .open-arrow {
-  color: #526b5b;
+  color: var(--cabinet-muted);
   font-size: 1.5rem;
 }
 .local-pager {
@@ -292,9 +295,9 @@
 .usage-chart {
   margin: 1rem 0 1.4rem;
   padding: 1rem;
-  background: #eef5f2;
+  background: var(--cabinet-tint);
   border-radius: 0.6rem;
-  color: #183e34;
+  color: var(--cabinet-text);
 }
 .usage-chart figcaption,
 .chart-axis {
@@ -311,7 +314,7 @@
   align-items: end;
   gap: 2px;
   height: 7rem;
-  border-bottom: 1px solid #849e94;
+  border-bottom: 1px solid var(--cabinet-axis);
   margin-top: 0.8rem;
 }
 .chart-bars button {
@@ -328,15 +331,15 @@
 }
 .chart-bars button i {
   display: block;
-  background: #598b79;
+  background: var(--cabinet-join);
   width: 100%;
   max-width: 2rem;
 }
 .chart-bars button[aria-pressed='true'] i {
-  background: #164d3e;
+  background: var(--cabinet-accent);
 }
 .chart-bars button.missing {
-  border-bottom: 2px dotted #91a39a;
+  border-bottom: 2px dotted var(--cabinet-axis);
 }
 .summary-grid {
   display: grid;
@@ -345,7 +348,7 @@
 }
 .summary-grid div {
   padding: 0.7rem;
-  border: 1px solid #d7dfdc;
+  border: 1px solid var(--cabinet-border);
   border-radius: 0.4rem;
 }
 .summary-grid span,
@@ -364,7 +367,7 @@
   display: flex;
   justify-content: space-between;
   padding: 0.35rem 0;
-  border-bottom: 1px solid #e4e8e6;
+  border-bottom: 1px solid var(--cabinet-border);
 }
 .report-list dd {
   margin: 0;
@@ -372,7 +375,7 @@
 }
 .report-table-frame {
   margin-block: 0.8rem 1.2rem;
-  border: 1px solid #dbe3dc;
+  border: 1px solid var(--cabinet-border);
   border-radius: 0.65rem;
 }
 .report-table .MuiTableCell-root {
@@ -387,15 +390,15 @@
 }
 .report-table small {
   font-weight: 400;
-  color: #52635d;
+  color: var(--cabinet-muted);
 }
 .participant-report {
   container: participants / inline-size;
   min-width: 0;
-  --member-line: #dbe3da;
-  --member-muted: #4e6457;
-  --member-join: #317357;
-  --member-leave: #a95630;
+  --member-line: var(--cabinet-border);
+  --member-muted: var(--cabinet-muted);
+  --member-join: var(--cabinet-join);
+  --member-leave: var(--cabinet-leave);
   font-variant-numeric: tabular-nums;
 }
 .participant-report .report-list div {
@@ -417,7 +420,7 @@
   border: 1px solid var(--member-line);
   border-radius: 0.7rem;
   padding: 0.8rem 0;
-  background: #f8faf6;
+  background: var(--cabinet-subtle);
 }
 .movement-totals > div {
   min-width: 0;
@@ -445,7 +448,7 @@
   margin: 0.9rem 0 0;
   border: 1px solid var(--member-line);
   border-radius: 0.8rem;
-  background: #fff;
+  background: var(--cabinet-surface);
 }
 .movement-chart.MuiPaper-root {
   border: 0;
@@ -494,11 +497,15 @@
 }
 .movement-chart .unobserved,
 .movement-column.none {
-  background: repeating-linear-gradient(-45deg, #e2e6e0 0 1px, #f6f7f4 1px 5px);
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--cabinet-hatch) 0 1px,
+    var(--cabinet-hatch-bg) 1px 5px
+  );
 }
 .movement-legend .incomplete,
 .movement-column.partial {
-  border-bottom: 2px dotted #816735;
+  border-bottom: 2px dotted var(--cabinet-warning);
   box-sizing: border-box;
 }
 .movement-plane {
@@ -526,10 +533,10 @@
 .movement-plot {
   height: clamp(6.5rem, 25cqi, 10rem);
   position: relative;
-  border-bottom: 1px solid #9bab9c;
+  border-bottom: 1px solid var(--cabinet-axis);
 }
 .movement-plot:focus-within {
-  outline: 2px solid #38674e;
+  outline: 2px solid var(--cabinet-accent);
   outline-offset: 2px;
 }
 .movement-gridlines,
@@ -539,7 +546,7 @@
   inset: 0;
 }
 .movement-gridlines i {
-  border-top: 1px solid #e3eae1;
+  border-top: 1px solid var(--cabinet-border);
 }
 .movement-columns {
   display: flex;
@@ -553,8 +560,8 @@
   gap: 1px;
 }
 .movement-column.selected {
-  box-shadow: inset 0 0 0 1px #739680;
-  background-color: #e9f0e9;
+  box-shadow: inset 0 0 0 1px var(--cabinet-axis);
+  background-color: var(--cabinet-tint);
 }
 .movement-column i {
   width: 34%;
@@ -610,7 +617,7 @@
   padding: 0.3rem 0.5rem;
   border-radius: 0.35rem;
   color: var(--member-muted);
-  background: #fffffff0;
+  background: var(--cabinet-overlay);
   font-size: 0.8rem;
 }
 .movement-axis {
@@ -646,7 +653,7 @@
 }
 .member-period-note strong {
   display: block;
-  color: #234b37;
+  color: var(--cabinet-accent);
 }
 .member-coverage {
   display: flex;
@@ -654,10 +661,10 @@
   gap: 0.25rem 0.85rem;
   padding: 0.45rem 0.7rem;
   list-style: none;
-  border-left: 2px solid #b3955c;
+  border-left: 2px solid var(--cabinet-warning-border);
   margin: 0.65rem 0;
-  color: #68552f;
-  background: #faf6eb;
+  color: var(--cabinet-warning);
+  background: var(--cabinet-warning-bg);
   font-size: 0.8rem;
   line-height: 1.4;
 }
@@ -670,13 +677,13 @@
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
   border-color: var(--member-line);
-  color: #253b2e;
+  color: var(--cabinet-text);
   padding: 0.7rem 0.65rem;
   overflow-wrap: anywhere;
 }
 .member-table .MuiTableCell-head {
-  background: #eaf1e8;
-  color: #435b48;
+  background: var(--cabinet-tint);
+  color: var(--cabinet-muted);
   font-weight: 600;
   font-size: 0.78rem;
 }
@@ -684,10 +691,10 @@
   font-weight: 600;
 }
 .member-table tbody tr:nth-child(even) {
-  background: #f8faf7;
+  background: var(--cabinet-subtle);
 }
 .member-table tbody tr:hover {
-  background: #f0f5ee;
+  background: var(--cabinet-subtle);
 }
 .member-table .member-toggle,
 .member-table .member-expanded {
@@ -724,7 +731,7 @@
 .member-pagination .MuiTablePagination-input,
 .member-pagination .MuiTablePagination-actions {
   margin: 0;
-  color: #244f37;
+  color: var(--cabinet-accent);
 }
 .member-pagination .MuiTablePagination-displayedRows {
   margin-inline: auto 0.3rem;
@@ -732,6 +739,22 @@
 .member-pagination .MuiIconButton-root {
   width: 2.75rem;
   height: 2.75rem;
+}
+.message-history {
+  min-width: 0;
+  margin-top: 0.65rem;
+}
+.message-history-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+.message-history-summary .MuiTypography-overline {
+  color: var(--cabinet-muted);
+  text-transform: none;
+  letter-spacing: normal;
 }
 .member-pagination .MuiInputBase-root {
   font-family: inherit;
@@ -761,7 +784,7 @@
     gap: 0.55rem;
     font: inherit;
     text-align: left;
-    color: #275b40;
+    color: var(--cabinet-accent);
     width: 100%;
     overflow-wrap: anywhere;
   }
@@ -790,7 +813,7 @@
     display: grid;
     gap: 0.4rem;
     margin: 0.25rem 0.15rem;
-    color: #344b3a;
+    color: var(--cabinet-muted);
   }
   .member-expanded dl > div {
     display: grid;
@@ -838,15 +861,15 @@
   padding: 1.25rem;
   width: min(100%, 46rem);
   box-sizing: border-box;
-  background: #fff;
+  background: var(--cabinet-surface);
   overflow: auto;
 }
 .mini-connection iframe {
   width: 100%;
   height: 65vh;
-  border: 1px solid #d8dfdc;
+  border: 1px solid var(--cabinet-border);
   border-radius: 0.5rem;
-  background: #fff;
+  background: var(--cabinet-surface);
 }
 .member-column-period {
   display: block;
