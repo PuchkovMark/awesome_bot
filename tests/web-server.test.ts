@@ -122,7 +122,7 @@ test('собранный API отзывает оба входа после во�
     for (const event of events) {
       const keys = ['event', 'level', 'operation', 'status', 'time'];
       if (event.status >= 400) {
-        expect(['sign_in_required', 'invalid_launch', 'invalid_login']).toContain(event.reason);
+        expect(['sign_in_required', 'mini_already_used', 'invalid_login']).toContain(event.reason);
         keys.push('reason');
       }
       expect(Object.keys(event).sort()).toEqual(keys.sort());

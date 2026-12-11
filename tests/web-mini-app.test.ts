@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { createLogger } from '../src/logger/index';
 import { signedTestLaunch, webFixture } from './helpers/web-cabinet';
 import { issueSession, sessionCookie } from '../src/web/session';
 
@@ -55,26 +56,31 @@ test('мини-приложение проверяет подписанный з
 });
 
 test('мини-приложение отклоняет неверные подписи, двусмысленные параметры, чужое приложение и несвежий запуск', async () => {
-  const f = await webFixture({ clock: () => now }, () => now);
+  const reasons: string[] = [];
+  const logger = createLogger({
+    destination: { write: (line: string) => reasons.push(JSON.parse(line).reason) },
+  });
+  const f = await webFixture({ clock: () => now, logger });
   try {
     const valid = signedTestLaunch(now);
     const sign = new URLSearchParams(valid).get('sign')!;
     const cases = [
-      valid.replace('vk_user_id=17', 'vk_user_id=18'),
-      valid.replace(sign, sign + '%0A'),
-      valid + '&sign=' + sign,
-      valid + '&vk_user_id=17',
-      valid.replace('sign=', 'unsigned='),
-      signedTestLaunch(now, { vk_app_id: '43' }),
-      signedTestLaunch(now, { vk_user_id: '0' }),
-      signedTestLaunch(now, { vk_user_id: '17\n' }),
-      signedTestLaunch(now - 300_000),
-      signedTestLaunch(now + 1_000),
-    ];
-    for (const invalid of cases) {
+      [valid.replace('vk_user_id=17', 'vk_user_id=18'), 'mini_signature_mismatch'],
+      [valid.replace(sign, sign + '%0A'), 'invalid_launch'],
+      [valid + '&sign=' + sign, 'invalid_launch'],
+      [valid + '&vk_user_id=17', 'invalid_launch'],
+      [valid.replace('sign=', 'unsigned='), 'invalid_launch'],
+      [signedTestLaunch(now, { vk_app_id: '43' }), 'mini_app_mismatch'],
+      [signedTestLaunch(now, { vk_user_id: '0' }), 'invalid_launch'],
+      [signedTestLaunch(now, { vk_user_id: '17\n' }), 'invalid_launch'],
+      [signedTestLaunch(now - 300_000), 'mini_expired'],
+      [signedTestLaunch(now + 1_000), 'mini_issued_in_future'],
+    ] as const;
+    for (const [invalid, logReason] of cases) {
       const response = await exchange(f, invalid);
       expect(response.status).toBe(401);
       expect(await response.json()).toEqual({ error: 'invalid_launch' });
+      expect(reasons.at(-1)).toBe(logReason);
     }
   } finally {
     await f.close();

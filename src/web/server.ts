@@ -64,8 +64,8 @@ export function createWebServer(
     }
     const operation = routes.get(path ?? '') ?? 'unknown';
     let reason: WebFailureReason | undefined;
-    function reply(status: number, body?: WebReply) {
-      if (body && 'error' in body) reason = body.error;
+    function reply(status: number, body?: WebReply, logReason?: WebFailureReason) {
+      if (body && 'error' in body) reason = logReason ?? body.error;
       response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
       response.end(body && JSON.stringify(body));
     }
@@ -164,7 +164,8 @@ export function createWebServer(
       }
       reply(404, { error: 'not_found' });
     } catch (error) {
-      if (error instanceof WebError) return reply(error.status, { error: error.reason });
+      if (error instanceof WebError)
+        return reply(error.status, { error: error.reason }, error.logReason);
       reply(503, { error: 'unavailable' });
     }
   });

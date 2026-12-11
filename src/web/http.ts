@@ -4,10 +4,12 @@ import type { WebFailureReason } from '../logger/types';
 export class WebError extends Error {
   readonly status: number;
   readonly reason: WebFailureReason;
-  constructor(status: number, reason: WebFailureReason) {
+  readonly logReason: WebFailureReason;
+  constructor(status: number, reason: WebFailureReason, logReason: WebFailureReason = reason) {
     super(reason);
     this.status = status;
     this.reason = reason;
+    this.logReason = logReason;
   }
 }
 
