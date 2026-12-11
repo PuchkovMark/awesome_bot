@@ -213,9 +213,10 @@ export function vkPrivateMessages(
             let ref: string | undefined | null;
             if ((f.type === 'image/jpeg' || f.type === 'image/png') && api.uploadReplyPhoto)
               ref = await api.uploadReplyPhoto(peer, { mediaType: f.type, base64: f.data });
-            else if (f.type === 'audio/wav')
-              ref = await voice.upload(chatId, Buffer.from(f.data, 'base64'), guard);
-            else if (api.uploadBridgeDocument)
+            else if (f.type === 'audio/wav') {
+              const audio = await voice.upload(chatId, Buffer.from(f.data, 'base64'), guard);
+              if (audio) ref = 'audio_message' + audio.replace(':', '_');
+            } else if (api.uploadBridgeDocument)
               ref = await api.uploadBridgeDocument(peer, {
                 name: f.name,
                 bytes: Buffer.from(f.data, 'base64'),
