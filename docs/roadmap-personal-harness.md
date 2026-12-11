@@ -31,7 +31,7 @@
 
 Задача 118 выполнена. Владелец управляет VK-ботом через 38 инструментов существующего `vkbot`. Разовые подтверждения, закрытый аудит и личный файл доступны в SSH-терминале. [Задача 118](tasks/completed/118-owner-commands-in-harness.md) · [План фичи](plans/completed/118-owner-commands-in-harness.md) · [План реализации и приёмка](impl-plans/completed/118-owner-commands-in-harness.md#результаты-приёмки)
 
-Задача 119 реализована и развёрнута. На одном Gateway проверены диалог с файлами и возврат к обычному VK-боту при потере связи. Для приёмки в настоящей личке и в Test Bot требуется доступ к вкладке VK владельца. [Задача](tasks/119-vk-private-harness-bridge.md) · [План фичи](plans/119-vk-private-harness-bridge.md) · [План реализации](impl-plans/119-vk-private-harness-bridge.md)
+Задача 119 выполнена. Через личку RaspberrypiBot проверены привязка к OpenClaw, передача файлов в обе стороны и автоматический возврат к обычному боту при остановке Gateway. Беседа Test Bot получила ответ во время личного запроса. [Задача](tasks/completed/119-vk-private-harness-bridge.md) · [План фичи](plans/completed/119-vk-private-harness-bridge.md) · [План реализации](impl-plans/completed/119-vk-private-harness-bridge.md)
 
 Задача 120 выполнена. Из OpenClaw доступны рабочая база и каталог проверенных MCP. Решение о записи и новом подключении принимается через SSH. Обе базы восстановлены из общей копии. [Задача](tasks/completed/120-harness-mcp-owner-database.md) · [План фичи](plans/completed/120-harness-mcp-owner-database.md) · [План реализации](impl-plans/completed/120-harness-mcp-owner-database.md)
 
