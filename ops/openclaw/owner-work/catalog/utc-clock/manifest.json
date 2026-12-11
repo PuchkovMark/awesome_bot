@@ -1,0 +1,11 @@
+{
+  "source": "awesome_bot/ops/openclaw/owner-work/catalog/utc-clock/server.mjs",
+  "version": "1.0.0",
+  "sha256": "a76db5ae95ac6c69fcff38909b57efe3d9582842bfb7566f5a65e039af10c325",
+  "tools": [
+    {
+      "name": "utc_now",
+      "right": "Читать системное время UTC"
+    }
+  ]
+}

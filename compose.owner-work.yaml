@@ -1,0 +1,99 @@
+x-owner-image: &owner-image
+  image: awesome-personal-openclaw:2026.12.7
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  openclaw:
+    depends_on:
+      owner-config:
+        condition: service_completed_successfully
+      owner-work:
+        condition: service_started
+    environment:
+      OPENCLAW_CONFIG_PATH: /run/awesome-owner-config/openclaw.json
+      AWESOME_OWNER_WORK: "1"
+    volumes:
+      - owner-config:/run/awesome-owner-config:ro
+    networks: [database, model, owner-tools]
+
+  owner-config:
+    <<: *owner-image
+    entrypoint: [node, /app/awesome-owner-work/freeze.mjs]
+    command: []
+    restart: "no"
+    network_mode: none
+    read_only: true
+    environment:
+      VK_SERVICE_DIR: ${BOT_SERVICE_DIR:-}
+      VK_OPERATOR_DIR: ${BOT_OPERATOR_DIR:-}
+    volumes:
+      - state:/home/node/.openclaw
+      - owner-config:/run/awesome-owner-config
+
+  owner-db-init:
+    image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    entrypoint: [sh, /opt/owner-init.sh]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./ops/openclaw/owner-work/init.sh:/opt/owner-init.sh:ro
+    secrets: [pg_admin_password, owner_db_password]
+    networks: [database]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+
+  owner-work:
+    <<: *owner-image
+    entrypoint: [node, /app/awesome-owner-work/server.mjs]
+    command: []
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "--input-type=module", "-e", "import {rpc} from '/app/awesome-owner-work/http.mjs'; await rpc({hostname:'127.0.0.1',port:8110},'/v1/call',{operation:'work_tables'})"]
+      interval: 20s
+      timeout: 7s
+      start_period: 15s
+    user: "${OWNER_OPERATOR_UID:-1000}:${OWNER_OPERATOR_GID:-1000}"
+    group_add: ["1000"]
+    depends_on:
+      owner-db-init:
+        condition: service_completed_successfully
+      owner-runner:
+        condition: service_started
+    secrets: [owner_db_password]
+    networks: [database, owner-tools]
+    volumes:
+      - owner-runner:/run/awesome-owner-runner:ro
+      - type: bind
+        source: ${HARNESS_DATA_DIR:?Set HARNESS_DATA_DIR}/owner-operator
+        target: /run/awesome-owner-operator
+        bind:
+          create_host_path: false
+
+  owner-runner:
+    <<: *owner-image
+    entrypoint: [node, /app/awesome-owner-work/runner.mjs]
+    command: []
+    restart: unless-stopped
+    read_only: true
+    network_mode: none
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('node:net').connect('/run/awesome-owner-runner/runner.sock').on('connect',function(){this.end()}).on('error',()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      start_period: 10s
+    volumes:
+      - owner-runner:/run/awesome-owner-runner
+
+volumes:
+  owner-config: {}
+  owner-runner: {}
+networks:
+  owner-tools:
+    internal: true
+secrets:
+  owner_db_password:
+    environment: HARNESS_OWNER_DB_PASSWORD

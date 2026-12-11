@@ -6,3 +6,13 @@
 !mcp/server.mjs
 !mcp/configure.mjs
 !mcp/tools.mjs
+!mcp/configure-bridge.mjs
+!private-bridge/
+!private-bridge/*.mjs
+!private-bridge/*.json
+!owner-work/
+!owner-work/*.mjs
+!owner-work/catalog/
+!owner-work/catalog/*/
+!owner-work/catalog/*/*.json
+!owner-work/catalog/*/*.mjs

@@ -127,7 +127,8 @@ def receive_export(operator_socket, fields, manifest, directory):
         os.close(directory_fd)
 
 
-def run_terminal(command, operator_socket, export_directory=None):
+def run_terminal(command, operator_socket, export_directory=None, work_socket=None):
+    primary_socket = operator_socket
     if export_directory is None:
         export_directory = Path.home() / ".local/share/awesome-bot/exports"
     stdin = sys.stdin.fileno()
@@ -164,7 +165,18 @@ def run_terminal(command, operator_socket, export_directory=None):
             if not displaying and time.monotonic() >= next_poll:
                 next_poll = time.monotonic() + 1
                 try:
-                    card = call(operator_socket, "operator_next").get("card")
+                    card = None
+                    candidates = [operator_socket] if active else [primary_socket, work_socket]
+                    for candidate in candidates:
+                        if not candidate:
+                            continue
+                        try:
+                            card = call(candidate, "operator_next").get("card")
+                        except (OSError, ValueError, http.client.HTTPException):
+                            continue
+                        if card:
+                            operator_socket = candidate
+                            break
                     if active and (not card or card["ticket"] != active["ticket"]):
                         dismiss()
                     if card and not active:
@@ -258,6 +270,7 @@ def main():
     parser.add_argument("--socket", default=os.environ.get("VK_BOT_OPERATOR_SOCKET",
                         str(Path.home() / ".local/share/awesome-bot/operator/operator.sock")))
     parser.add_argument("--env-file", default=str(Path.home() / ".config/awesome-personal/installation.env"))
+    parser.add_argument("--work-socket", default=os.environ.get("OWNER_WORK_OPERATOR_SOCKET"))
     parser.add_argument("--session")
     mode = parser.add_mutually_exclusive_group()
     for flag in ("link", "unlink", "link-status"):
@@ -276,7 +289,15 @@ def main():
     command = ["docker", "compose", "--env-file", args.env_file, "exec", "openclaw", "openclaw", "tui"]
     if args.session:
         command += ["--session", args.session]
-    return run_terminal(command, args.socket)
+    work_socket = args.work_socket
+    if not work_socket and Path(args.env_file).is_file():
+        for line in Path(args.env_file).read_text().splitlines():
+            if line.startswith("HARNESS_DATA_DIR="):
+                root = Path(line.partition("=")[2].strip().strip(chr(39) + chr(34))).expanduser()
+                if root.is_absolute():
+                    work_socket = str(root / "owner-operator/owner.sock")
+                break
+    return run_terminal(command, args.socket, work_socket=work_socket)
 
 
 if __name__ == "__main__":

@@ -1,94 +1,77 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-if [[ $# != 3 || ( $2 != create && $2 != restore ) ]]; then
-  echo "Использование: $0 ФАЙЛ_ОКРУЖЕНИЯ create КАТАЛОГ | ФАЙЛ_ОКРУЖЕНИЯ restore АРХИВ" >&2
-  exit 2
-fi
+cd "$(dirname "$0")/../.."
+[[ $# == 3 ]] || { echo 'Использование: backup.sh ФАЙЛ_ОКРУЖЕНИЯ create КАТАЛОГ | restore АРХИВ' >&2; exit 2; }
 env_file=$(realpath -e "$1")
 action=$2
-destination=$(realpath -m "$3")
-cd "$(dirname "$0")/../.."
-compose=(docker compose --env-file "$env_file")
-config_path() {
-  "${compose[@]}" config --format json | python3 -c '
-import json, sys
-mounts = json.load(sys.stdin)["services"][sys.argv[1]]["volumes"]
-print(next(m["source"] for m in mounts if m["target"] == sys.argv[2]))
-' "$@"
-}
-workspace=$(realpath -e "$(config_path openclaw /workspace)")
-exec 9< "$workspace"
-flock -n 9 || { echo 'Для этой установки уже выполняется операция с копией.' >&2; exit 1; }
-run=("${compose[@]}" run --rm --no-deps -T openclaw)
-if [[ $action == create ]]; then
-  pgdata=$(realpath -m "$(config_path postgres /var/lib/postgresql/data)")
-  for root in "$workspace" "$pgdata"; do
-    if [[ $destination == "$root" || $destination == "$root/"* ]]; then
-      echo 'Выберите каталог резервных копий вне рабочей папки и PGDATA.' >&2; exit 1
-    fi
-  done
-  mkdir -p "$destination"
-  partial=$(mktemp "$destination/.openclaw-backup.XXXXXXXX")
-  running=$("${compose[@]}" ps --status running --services)
-  resume=0
-  stop_pg=0
-  finish() {
-    local status=$?
-    trap - EXIT
-    rm -f -- "$partial"
-    if (( resume )); then "${compose[@]}" up -d --no-recreate --no-deps --wait openclaw >&2 || status=1; fi
-    if (( stop_pg )); then "${compose[@]}" stop postgres >&2 || status=1; fi
-    exit "$status"
-  }
-  trap finish EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-  if grep -qx openclaw <<<"$running"; then resume=1; "${compose[@]}" stop openclaw >&2; fi
-  if ! grep -qx postgres <<<"$running"; then stop_pg=1; fi
-  "${compose[@]}" up -d --no-recreate --wait postgres >&2
-  "${run[@]}" sh -ec '
-    test -s "$OPENCLAW_CONFIG_PATH" || { echo "В установке ещё нет состояния" >&2; exit 1; }
-    umask 077
-    openclaw backup create --verify --output /tmp/installation.tar.gz >&2
-    cat /tmp/installation.tar.gz
-  ' > "$partial"
-  gzip -t -- "$partial"
-  archive="$destination/openclaw-$(date -u +%Y%m%dT%H%M%SZ)-${partial##*.}.tar.gz"
-  ln -- "$partial" "$archive"
-  echo "$archive"
-else
-  test -s "$destination" || { echo 'Архив пуст или отсутствует.' >&2; exit 1; }
-  running=$("${compose[@]}" ps --status running --services)
-  if grep -qx openclaw <<<"$running" || [[ -n $(find "$workspace" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
-    echo 'Восстановление требует остановленного Gateway и пустой рабочей папки новой установки.' >&2; exit 1
+dest=$(realpath -m "$3")
+core=ops/openclaw/backup-core.sh
+bundle=ops/openclaw/owner-work/bundle.py
+if ! grep -Eq '^HARNESS_OWNER_DB_PASSWORD=.+' "$env_file"; then
+  if [[ $action == restore && $(python3 "$bundle" detect "$dest" .) == owner ]]; then
+    echo 'Для этого архива сначала подготовьте рабочую БД через enable-owner-work.py.' >&2; exit 1
   fi
-  "${compose[@]}" up -d --wait postgres
-  namespaces=$("${compose[@]}" exec -T postgres psql -X -U postgres -d openclaw -Atqc \
-    "SELECT (SELECT count(*) FROM pg_namespace WHERE nspname NOT IN ('public','information_schema') AND nspname NOT LIKE 'pg\\_%')
-          + (SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p','v','m','S','f'))")
-  [[ $namespaces == 0 ]] || { echo 'В целевой БД уже есть пользовательские схемы или данные.' >&2; exit 1; }
-  "${run[@]}" sh -ec '
-    umask 077
-    state=$OPENCLAW_STATE_DIR
-    # Официальный образ заполняет даже новый том пустой директорией workspace.
-    test -z "$(find "$state" -mindepth 1 ! \( -path "$state/workspace" -type d \) \
-      ! \( -path "$state/.restore-in-progress" -type f \) -print -quit)" || {
-      echo "Для восстановления нужен пустой том состояния." >&2; exit 1
-    }
-    touch "$state/.restore-in-progress"
-    scratch=$(mktemp -d)
-    export OPENCLAW_STATE_DIR="$scratch/cli" OPENCLAW_CONFIG_PATH="$scratch/cli/openclaw.json"
-    mkdir "$OPENCLAW_STATE_DIR"
-    cat > "$scratch/archive.tar.gz"
-    openclaw backup restore "$scratch/archive.tar.gz" --target "$scratch/import" --postgres-connection-env OPENCLAW_DATABASE_DSN
-    set -- "$scratch"/import/*/payload/posix
-    test "$#" = 1 && test -f "$1/home/node/.openclaw/openclaw.json" && test -d "$1/workspace" || {
-      echo "В архиве нет состояния и рабочей папки этой сборки." >&2; exit 1
-    }
-    cp -a "$1/workspace/." /workspace/
-    cp -a "$1/home/node/.openclaw/." "$state/"
-    rm "$state/.restore-in-progress"
-  ' < "$destination"
-  "${compose[@]}" up -d --wait openclaw
+  exec "$core" "$env_file" "$action" "$dest"
+fi
+compose=(docker compose --env-file "$env_file" -f compose.yaml -f compose.owner-work.yaml)
+c(){ "${compose[@]}" "$@"; }
+temp=$(mktemp -d)
+partial=
+resume_gateway=0
+resume_owner=0
+stop_pg=0
+finish(){
+  local status=$?
+  trap - EXIT
+  if ((resume_owner)); then c up -d --no-deps --no-recreate owner-work >&2 || status=1; fi
+  if ((resume_gateway)); then c up -d --no-deps --no-recreate --wait openclaw >&2 || status=1; fi
+  if ((stop_pg)); then c stop postgres >&2 || status=1; fi
+  [[ -z $partial ]] || rm -f -- "$partial"
+  rm -rf -- "$temp"
+  exit "$status"
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+exec 8< "$env_file"
+flock -n 8 || { echo 'Рабочая копия уже занята.' >&2; exit 1; }
+running=$(c ps --services --status running)
+if [[ $action == create ]]; then
+  data_dir=$(c config --format json | python3 -c 'import sys,json;from pathlib import Path; print(next(Path(v["source"]).parent for v in json.load(sys.stdin)["services"]["postgres"]["volumes"] if v["target"]=="/var/lib/postgresql/data"))')
+  for d in "$data_dir/workspace" "$data_dir/postgres" "$data_dir/owner-operator"; do
+    [[ $dest != "$d" && $dest != "$d/"* ]] || { echo 'Архив должен находиться вне рабочих каталогов.' >&2; exit 1; }
+  done
+  if grep -qx openclaw <<<"$running"; then resume_gateway=1; c stop openclaw >&2; fi
+  if grep -qx owner-work <<<"$running"; then resume_owner=1; c stop owner-work >&2; fi
+  if ! grep -qx postgres <<<"$running"; then stop_pg=1; c up -d --wait postgres >&2; fi
+  gateway=$("$core" "$env_file" create "$temp")
+  mv -- "$gateway" "$temp/gateway.tar.gz"
+  c exec -T postgres pg_dump -U postgres -d owner_work -Fc --no-owner --no-acl --schema=work --schema=control > "$temp/owner.dump"
+  c exec -T postgres pg_restore -l < "$temp/owner.dump" >/dev/null
+  c run --rm -T --no-deps --entrypoint cat owner-config /run/awesome-owner-config/openclaw.json > "$temp/openclaw.json"
+  mkdir -p -- "$dest"
+  partial=$(mktemp "$dest/.awesome-installation.XXXXXXXX")
+  python3 "$bundle" create "$partial" "$temp"
+  mkdir "$temp/verify"; python3 "$bundle" extract "$partial" "$temp/verify"
+  archive="$dest/openclaw-$(date -u +%Y%m%dT%H%M%SZ)-${partial##*.}.tar.gz"
+  ln "$partial" "$archive"
+  echo "$archive"
+elif [[ $action == restore ]]; then
+  kind=$(python3 "$bundle" detect "$dest" "$temp")
+  source_archive=$dest
+  if [[ $kind == owner ]]; then python3 "$bundle" extract "$dest" "$temp";source_archive="$temp/gateway.tar.gz";fi
+  if grep -Eq '^(openclaw|owner-work)$' <<<"$running"; then echo 'Восстановление требует остановленной пустой установки.' >&2;exit 1;fi
+  c up -d --wait postgres >&2
+  c run --rm --no-deps -T owner-db-init >&2
+  populated=$(c exec -T postgres psql -X -Atq -U postgres -d owner_work -c "SELECT (SELECT count(*) FROM pg_class WHERE relnamespace='work'::regnamespace) + (SELECT count(*) FROM control.servers) + (SELECT count(*) FROM control.requests)")
+  [[ $populated == 0 ]] || { echo 'В рабочей БД уже есть данные.' >&2;exit 1; }
+  AWESOME_BACKUP_DEFER_START=1 "$core" "$env_file" restore "$source_archive"
+  if [[ $kind == owner ]]; then
+    c exec -T postgres pg_restore -U postgres --role=owner_work -d owner_work --exit-on-error --single-transaction --no-acl --no-owner --clean --if-exists < "$temp/owner.dump"
+    c run --rm --no-deps -T --entrypoint sh owner-config -ec 'umask 077; cat > /run/awesome-owner-config/restore.new && mv /run/awesome-owner-config/restore.new /run/awesome-owner-config/openclaw.json' < "$temp/openclaw.json"
+  fi
+  c up -d --wait openclaw
+else
+  echo 'Доступны create и restore.' >&2;exit 2
 fi

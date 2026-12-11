@@ -14,7 +14,7 @@ if [ ! -e "$OPENCLAW_CONFIG_PATH" ]; then
   rm -f "$initial"
   trap - EXIT
 fi
-if [ "${1:-}" = gateway ]; then
+if [ "${1:-}" = gateway ] && [ "${AWESOME_OWNER_WORK:-}" != 1 ]; then
   node /app/awesome-bot-mcp/configure.mjs
   node /app/awesome-bot-mcp/configure-bridge.mjs
 fi

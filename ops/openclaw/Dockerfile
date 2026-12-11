@@ -5,8 +5,10 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && install -d -m 700 -o node -g node /home/node/.openclaw \
  && rm /usr/local/bin/openclaw
-RUN install -d -m 755 /etc/awesome-personal
+RUN install -d -m 755 /etc/awesome-personal \
+ && install -d -m 750 -o node -g node /run/awesome-owner-config /run/awesome-owner-runner
 COPY --chmod=444 openclaw.json /etc/awesome-personal/openclaw.json
+COPY owner-work/ /app/awesome-owner-work/
 COPY private-bridge/ /opt/awesome-vk-private/
 COPY mcp/ /app/awesome-bot-mcp/
 COPY --chmod=755 start.sh /usr/local/bin/openclaw
