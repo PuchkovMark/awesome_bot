@@ -253,6 +253,8 @@ const others = [
   'recap_source_departed',
   'close_questionnaire_proposal',
   'close_paused_resets',
+  'chat_media_collection_start',
+  'chat_media_request_expiry',
   'chat_metrics_bucket_expiry',
   'chat_metrics_attempt_expiry',
   'chat_metrics_publication_scope',
