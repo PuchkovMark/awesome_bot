@@ -326,6 +326,19 @@ cabinet_compose ps cabinet
 
 Для обновления сохраните предыдущий тег образа, задайте в `cabinet.env` новый тег и повторите `build cabinet` и `up` из примера. Для возврата укажите предыдущий тег и выполните только `cabinet_compose up -d --no-deps --no-build --wait cabinet`. Для остановки одного кабинета используйте `cabinet_compose stop cabinet`. При смене версии сохраняйте тот же каталог базы и внешний адрес.
 
+### Постоянный HTTPS через Tuna
+
+Поместите официальный клиент Tuna в `~/.local/lib/awesome-cabinet/tuna` и выполните `~/.local/lib/awesome-cabinet/tuna login` от имени пользователя службы. В разделе «Домены» аккаунта скопируйте полное имя с меткой «Бесплатный». В файле `~/.config/awesome-personal/cabinet-tunnel.env` укажите это имя после `CABINET_TUNNEL_DOMAIN=`. Если кабинет слушает другой порт хоста, укажите в том же файле `CABINET_PORT`. [Установка клиента](https://tuna.am/docs/guides/install/) · [Постоянный поддомен и первый вход из браузера](https://tuna.am/docs/tunnels/http/)
+
+```sh
+install -Dm644 ops/systemd/awesome-cabinet-https.service ~/.config/systemd/user/awesome-cabinet-https.service
+systemctl --user daemon-reload
+systemctl --user enable awesome-cabinet-https.service
+systemctl --user restart awesome-cabinet-https.service
+```
+
+Служба передаёт запросы на локальный порт кабинета с выключенным инспектором. Откройте публичный сайт и проверьте загрузку интерфейса. При первом посещении на бесплатном тарифе Tuna показывает свою страницу перехода. Укажите HTTPS-адрес в `WEB_ORIGIN` и пересоздайте только `cabinet`. В настройках разработки VK Mini Apps для каждой платформы укажите этот адрес с путём `/mini`. В настройках VK ID добавьте выданное имя как базовый домен и HTTPS-адрес с путём `/auth/return` как доверенный адрес возврата. [Настройки входа](#локальный-кабинет-владельца)
+
 ### Диалоги VK в кабинете
 
 Для списка бесед добавьте к файлам Compose работающего бота `-f compose.cabinet.yaml -f compose.cabinet.bot.yaml`. Передайте тем же вызовом файлы настроек бота и кабинета. В `cabinet.env` задайте `CABINET_BOT_DIR` для отдельного каталога сокета и `CABINET_BOT_GID` для группы обоих контейнеров. Владелец каталога — UID процесса бота, группа — указанный GID, права — `2710`. Например, для значений UID и GID 1000 подготовка выглядит так.

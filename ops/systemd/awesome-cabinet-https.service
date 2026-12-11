@@ -1,0 +1,17 @@
+[Unit]
+Description=Public HTTPS for the VK owner cabinet via Tuna
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Environment=CABINET_PORT=5173
+EnvironmentFile=%h/.config/awesome-personal/cabinet-tunnel.env
+ExecStartPre=/usr/bin/test -n "${CABINET_TUNNEL_DOMAIN}"
+ExecStart=%h/.local/lib/awesome-cabinet/tuna http 127.0.0.1:${CABINET_PORT} --domain=${CABINET_TUNNEL_DOMAIN} --inspect=false --https-redirect --no-colors --log-level=warn
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
