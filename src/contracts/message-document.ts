@@ -27,8 +27,8 @@ export type MessageDocument =
         'not_document' | 'document_unavailable' | 'question_unavailable' | 'file_limit';
     };
 
-export type MessageDocumentPort = (
-  scope: ConnectionScope,
+export type MessageDocumentPort<Scope extends Pick<ConnectionScope, 'chatId'> = ConnectionScope> = (
+  scope: Scope,
   question: PhotoMessage,
   source: PhotoMessage,
   reference: string | undefined,

@@ -33,8 +33,8 @@ export type MessagePhoto =
       readonly kind: 'not_photo' | 'multiple_photos' | 'photo_unavailable' | 'question_unavailable';
     };
 
-export type MessagePhotoPort = (
-  scope: ConnectionScope,
+export type MessagePhotoPort<Scope extends Pick<ConnectionScope, 'chatId'> = ConnectionScope> = (
+  scope: Scope,
   question: PhotoMessage,
   source: PhotoMessage,
   reference: string | undefined,

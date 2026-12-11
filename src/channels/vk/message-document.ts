@@ -72,10 +72,7 @@ function documentName(doc: Record<string, unknown> | undefined) {
 export function vkMessageDocument(
   api: Pick<VkApi, 'request'>,
   fetch: typeof globalThis.fetch = globalThis.fetch,
-): (
-  scope: Pick<Parameters<MessageDocumentPort>[0], 'chatId'>,
-  ...args: Parameters<MessageDocumentPort> extends [unknown, ...infer A] ? A : never
-) => ReturnType<MessageDocumentPort> {
+): MessageDocumentPort<{ chatId: import('../../contracts/index').ChatId }> {
   return async (scope, question, source, expected, guard) => {
     const current = () => !guard.signal.aborted && guard.isCurrent();
     const peer = vkLocalId(scope.chatId);

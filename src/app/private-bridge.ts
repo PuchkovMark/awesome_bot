@@ -59,8 +59,12 @@ export async function openPrivateBridge(
         send(200, { item: null });
         return;
       }
+      const watcher = presence;
       const isCurrent = () =>
-        ready() && store.link()?.epoch === row.epoch && store.next()?.cmid === row.cmid;
+        presence === watcher &&
+        ready() &&
+        store.link()?.epoch === row.epoch &&
+        store.next()?.cmid === row.cmid;
       const guard = { signal, isCurrent };
       if (req.method === 'GET' && req.url === '/next') {
         const item = await messages.input(row, store, guard);
