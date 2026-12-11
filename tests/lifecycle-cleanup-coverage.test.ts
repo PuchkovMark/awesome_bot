@@ -4,6 +4,7 @@ import { migrate } from '../src/storage/migrate';
 const tables = [
   'participant_activity_collection',
   'participant_activity_gaps',
+  'participant_history_receipts',
   'participant_movements',
   'participant_requests',
   'participant_observer_clock',

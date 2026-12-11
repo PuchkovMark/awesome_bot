@@ -195,6 +195,17 @@ test('сверка истории восстанавливает только с
         at,
       ),
     ).toMatchObject({ added: 0, removed: 1 });
+    const current = scopeFor(storage, chat);
+    expect(
+      lifecycleBackend(storage).transaction(current, (connection) =>
+        confirmDeletion(connection, current, anna, code, at + 3),
+      ),
+    ).toBe(true);
+    expect(
+      memberReport(storage, owner, scope, false, metricsWindow('today', at + 4), '', {
+        section: 'messages',
+      })?.messageTimeline?.total.count,
+    ).toBeNull();
   } finally {
     await storage.close();
     clock.mockRestore();
