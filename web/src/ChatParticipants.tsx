@@ -8,7 +8,9 @@ import Typography from '@mui/material/Typography';
 import { PeriodButtons, RefreshReport, ReportDisclosure } from './ReportControls';
 import {
   lazy,
+  memo,
   Suspense,
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -34,13 +36,13 @@ import type {
 import type { CabinetTarget } from '../../src/contracts/cabinet-bot';
 import type { CabinetPeriod } from '../../src/contracts/cabinet-reports';
 import type { ChatId } from '../../src/contracts/identifiers';
-import { coverageLabels, MemberMovementChart } from './MemberMovementChart';
+import { MemberMovementChart } from './MemberMovementChart';
 import { LiveValue } from './LiveValue';
+import { CoverageNotice, missingTokenMeasurement, type CoverageSource } from './CoverageNotice';
 
 const MemberActivityTable = lazy(() => import('./MemberActivityTable'));
 const MessageHistoryChart = lazy(() => import('./MessageHistoryChart'));
 const categories = {
-  movements: 'Движение состава',
   messages: 'Сообщения',
   requests: 'Обращения к боту',
   tokens: 'Токены',
@@ -167,7 +169,8 @@ function useReport(client: CabinetClient, query: ReportQuery, denied: SectionPro
     )
       denied(error.message);
   }, [error, denied]);
-  return { data: read?.data ?? error?.message, refresh: () => setRevision((v) => v + 1) };
+  const refresh = useCallback(() => setRevision((v) => v + 1), []);
+  return { data: read?.data ?? error?.message, refresh };
 }
 // Пока меняется период, соседний блок остаётся на прежнем месте страницы.
 function useReportHeight(loading: boolean) {
@@ -184,15 +187,11 @@ function useReportHeight(loading: boolean) {
   }, [loading]);
   return ref;
 }
-function ChartSection({
-  client,
-  chat,
-  view,
-  denied,
-  section,
-}: SectionProps & { section: 'messages' | 'movements' }) {
-  const messages = section === 'messages';
-  const [period, setPeriod] = useState<CabinetPeriod>(messages ? 'week' : 'today');
+function useChartReport(
+  { client, chat, view, denied }: SectionProps,
+  section: 'messages' | 'movements',
+) {
+  const [period, setPeriod] = useState<CabinetPeriod>(section === 'messages' ? 'week' : 'today');
   const query = useMemo(
     () =>
       ({
@@ -205,7 +204,16 @@ function ChartSection({
       }) as const,
     [chat.chatId, chat.generation, view, period, section],
   );
-  const { data, refresh } = useReport(client, query, denied);
+  return { ...useReport(client, query, denied), period, setPeriod, section };
+}
+const ChartSection = memo(function ChartSection({
+  data,
+  refresh,
+  period,
+  setPeriod,
+  section,
+}: ReturnType<typeof useChartReport>) {
+  const messages = section === 'messages';
   const reportCard = useReportHeight(data === undefined);
   return (
     <Paper
@@ -249,10 +257,7 @@ function ChartSection({
         <>
           <p className="member-period-note">{dateTime.formatRange(data.from, data.through)} UTC</p>
           <Movements data={data} />
-          <p className="member-note">
-            {coverageLabels[data.coverage.movements]}. Наблюдение за составом с{' '}
-            {fmt(data.starts.movements)}.
-          </p>
+          <p className="member-note">Наблюдение за составом с {fmt(data.starts.movements)}.</p>
           {data.earliestKnownMovement != null &&
             data.earliestKnownMovement < data.starts.movements && (
               <p className="member-note">
@@ -264,14 +269,8 @@ function ChartSection({
       )}
     </Paper>
   );
-}
-function ActivitySection({
-  client,
-  chat,
-  view,
-  denied,
-  titleId,
-}: SectionProps & { titleId: string }) {
+});
+function useActivityReport({ client, chat, view, denied }: SectionProps) {
   const [period, setPeriod] = useState<CabinetPeriod>('today');
   const [page, setPage] = useState<MemberPage>({
     sort: 'messages',
@@ -292,7 +291,17 @@ function ActivitySection({
       }) as const,
     [chat.chatId, chat.generation, view, period, page],
   );
-  const { data, refresh } = useReport(client, query, denied);
+  return { ...useReport(client, query, denied), period, setPeriod, page, setPage };
+}
+const ActivitySection = memo(function ActivitySection({
+  data,
+  refresh,
+  period,
+  setPeriod,
+  page,
+  setPage,
+  titleId,
+}: ReturnType<typeof useActivityReport> & { titleId: string }) {
   const reportCard = useReportHeight(data === undefined);
   function changePeriod(p: CabinetPeriod) {
     if (period === p) return;
@@ -338,23 +347,6 @@ function ActivitySection({
           <p className="member-note">
             Последнее сообщение указано за всю доступную историю беседы.
           </p>
-          {(['messages', 'requests', 'tokens'] as const).some(
-            (k) => data.coverage[k] !== 'complete',
-          ) && (
-            <ul className="member-coverage">
-              {(['messages', 'requests', 'tokens'] as const)
-                .filter((k) => data.coverage[k] !== 'complete')
-                .map((k) => (
-                  <li key={k}>
-                    {categories[k]} · {coverageLabels[data.coverage[k]].toLowerCase()}
-                    {data.coverage[k] === 'partial' &&
-                      data.starts[k] !== null &&
-                      data.starts[k] > data.from &&
-                      ' с ' + fmt(data.starts[k])}
-                  </li>
-                ))}
-            </ul>
-          )}
           <ReportDisclosure title="Начало сбора по показателям">
             <dl className="report-list">
               {(['messages', 'requests', 'tokens'] as const).map((k) => (
@@ -380,37 +372,83 @@ function ActivitySection({
       )}
     </Paper>
   );
+});
+
+const sourceNames = {
+  messages: 'сообщений',
+  requests: 'обращений к боту',
+  tokens: 'расхода токенов',
+  movements: 'изменений состава',
+} as const;
+function memberSources(
+  report: MemberReport | string | undefined,
+  keys: (keyof typeof sourceNames)[],
+): CoverageSource[] {
+  if (!report || typeof report === 'string') return [];
+  return keys.map((key) => ({
+    name: sourceNames[key],
+    from: report.from,
+    through: report.through,
+    coverage:
+      key === 'messages'
+        ? (report.messageTimeline?.total.coverage ?? report.coverage.messages)
+        : report.coverage[key],
+    // Отдельные восстановленные записи могут предшествовать непрерывному учёту.
+    start:
+      report.starts[key] === null ? null : Math.max(report.starts.movements, report.starts[key]),
+  }));
+}
+function ParticipantReports(props: SectionProps) {
+  const activityTitle = useId();
+  const messages = useChartReport(props, 'messages');
+  const movements = useChartReport(props, 'movements');
+  const activity = useActivityReport(props);
+  const missingTokens =
+    typeof activity.data === 'object' &&
+    activity.data.members.some(
+      (row) => missingTokenMeasurement(row.model) || missingTokenMeasurement(row.generator),
+    );
+  return (
+    <>
+      <div className="report-heading">
+        <Typography component="h2" variant="h5">
+          Участники
+        </Typography>
+        <Button
+          size="small"
+          href={'#' + activityTitle}
+          onClick={(event) => {
+            event.preventDefault();
+            const heading = document.getElementById(activityTitle);
+            heading?.scrollIntoView({ block: 'start' });
+            heading?.focus({ preventScroll: true });
+          }}
+        >
+          К таблице участников ↓
+        </Button>
+      </div>
+      <CoverageNotice
+        sources={[
+          ...memberSources(messages.data, ['messages']),
+          ...memberSources(activity.data, ['messages', 'requests', 'tokens']),
+          ...memberSources(movements.data, ['movements']),
+        ]}
+        missingTokens={missingTokens}
+      />
+      <ChartSection {...messages} />
+      <ChartSection {...movements} />
+      <ActivitySection {...activity} titleId={activityTitle} />
+    </>
+  );
 }
 export function ChatParticipants(props: ReportProps) {
   const [failure, deny] = useState('');
-  const activityTitle = useId();
   return (
     <section className="participant-report" aria-label="Участники">
       {failure ? (
         <Alert severity="error">{failure}</Alert>
       ) : (
-        <>
-          <div className="report-heading">
-            <Typography component="h2" variant="h5">
-              Участники
-            </Typography>
-            <Button
-              size="small"
-              href={'#' + activityTitle}
-              onClick={(event) => {
-                event.preventDefault();
-                const heading = document.getElementById(activityTitle);
-                heading?.scrollIntoView({ block: 'start' });
-                heading?.focus({ preventScroll: true });
-              }}
-            >
-              К таблице участников ↓
-            </Button>
-          </div>
-          <ChartSection {...props} denied={deny} section="messages" />
-          <ChartSection {...props} denied={deny} section="movements" />
-          <ActivitySection {...props} denied={deny} titleId={activityTitle} />
-        </>
+        <ParticipantReports {...props} denied={deny} />
       )}
     </section>
   );
@@ -518,7 +556,7 @@ export function LocalChats({
             <Paper variant="outlined" className="local-list-surface">
               <List ref={list} disablePadding aria-label="Доступные беседы">
                 {data.chats.map((c) => (
-                  <li key={c.chatId}>
+                  <li key={c.chatId + '/' + c.generation}>
                     <ListItemButton
                       component="button"
                       value={c.chatId}

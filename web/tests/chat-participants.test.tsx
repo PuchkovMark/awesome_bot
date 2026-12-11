@@ -62,6 +62,92 @@ function report(q: Extract<MemberQuery, { operation: 'members' }>): MemberReport
 beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true));
 afterEach(() => vi.unstubAllGlobals());
 
+test('одна подсказка объясняет ограничения выбранных отчётов и исчезает при полном учёте', async () => {
+  const { LiveChanges } = await import('../src/cabinet-live');
+  let phase: 'late' | 'gap' | 'complete' = 'late';
+  const client = createCabinetClient(
+    new URL('http://localhost'),
+    vi.fn(),
+    vi.fn(),
+    async (_, init) => {
+      const q = JSON.parse(String(init?.body));
+      const data: MemberReport = report(q);
+      data.coverage = {
+        movements: 'complete',
+        messages: 'complete',
+        requests: 'complete',
+        tokens: 'complete',
+      };
+      data.starts = {
+        movements: data.from,
+        messages: data.from,
+        requests: data.from,
+        tokens: data.from,
+      };
+      if (phase === 'late') {
+        for (const k of ['messages', 'requests', 'tokens'] as const) {
+          data.coverage[k] = 'partial';
+          data.starts[k] = data.from + 60_000;
+        }
+      } else if (phase === 'gap') {
+        data.coverage.messages = 'partial';
+        data.coverage.requests = 'none';
+        if (q.section === 'activity') {
+          data.members[0] = {
+            ...data.members[0]!,
+            model: {
+              input: '0',
+              output: '0',
+              unknownInput: '1',
+              unknownOutput: '0',
+              attempts: '1',
+            },
+          };
+        }
+      }
+      if (data.messageTimeline) data.messageTimeline.total.coverage = data.coverage.messages;
+      return Response.json(data);
+    },
+  );
+  const el = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(el);
+  const notices = () => el.querySelectorAll('[aria-label="Ограничения статистики"]');
+  const render = () =>
+    act(async () =>
+      root.render(
+        <LiveChanges.Provider value={{ messages: phase, movements: phase, participants: phase }}>
+          <ChatParticipants client={client} chat={chat} view="local" />
+        </LiveChanges.Provider>,
+      ),
+    );
+  try {
+    await render();
+    await act(() => vi.dynamicImportSettled());
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]?.textContent).toContain(
+      'За начало периода нет непрерывной истории сообщений, обращений к боту и расхода токенов.',
+    );
+    expect(el.textContent).not.toMatch(/неполные данные/i);
+    const table = el.querySelector('table');
+    phase = 'gap';
+    await render();
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]?.textContent).toContain(
+      'В истории сообщений есть интервалы без наблюдений.',
+    );
+    expect(notices()[0]?.textContent).toContain('нет записей для подсчёта обращений к боту');
+    expect(notices()[0]?.textContent).toContain('не записан расход');
+    expect(el.querySelector('.member-tokens')?.textContent).toContain('Вход Нет данныхВыход 0');
+    phase = 'complete';
+    await render();
+    expect(notices()).toHaveLength(0);
+    expect(el.querySelector('table')).toBe(table);
+  } finally {
+    await act(async () => root.unmount());
+    el.remove();
+  }
+});
+
 test('смена разреза снимает выбор последней даты, живое обновление сохраняет разрез', async () => {
   const data = report({
     ...chat,
@@ -191,7 +277,7 @@ test('график и таблица сохраняют независимые �
       slider.dispatchEvent(new Event('input', { bubbles: true }));
     });
     expect(slider.getAttribute('aria-valuetext')).toContain(
-      'Вступили 0 · Ушли 2 · Неполные данные',
+      'Вступили 0 · Ушли 2 · Учтена часть интервала',
     );
   } finally {
     await act(async () => root.unmount());

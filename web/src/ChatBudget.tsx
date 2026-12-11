@@ -9,6 +9,7 @@ import type { CabinetChat, CabinetBudget, CabinetBalance } from '../../src/contr
 import type { CabinetClient } from './api';
 import { useChatCommand } from './ChatSettings';
 import { LiveValue } from './LiveValue';
+import { CoverageNotice } from './CoverageNotice';
 const liveCount = (n: string | number) => <LiveValue>{BigInt(n).toLocaleString('ru')}</LiveValue>;
 export function ChatBudget({
   client,
@@ -54,7 +55,7 @@ export function ChatBudget({
       </p>
       {v.incompleteAttempts > 0 && (
         <p>
-          Попыток с неполными данными — <LiveValue>{v.incompleteAttempts}</LiveValue>
+          Попыток без замера токенов · <LiveValue>{v.incompleteAttempts}</LiveValue>
         </p>
       )}
       <div className="control-fields">
@@ -88,6 +89,12 @@ export function ChatBudget({
       </Typography>
       {budget ? (
         <>
+          <CoverageNotice
+            missingTokens={
+              budget.total.incompleteAttempts > 0 ||
+              (budget.initiative?.incompleteAttempts ?? 0) > 0
+            }
+          />
           {row(chat.kind === 'group' ? 'Общение' : 'Личный диалог', 'total', budget.total)}
           {budget.initiative && row('Самостоятельные реплики', 'initiative', budget.initiative)}
           <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>

@@ -10,7 +10,6 @@ import type {
   MessageTimeline,
 } from '../../src/contracts/cabinet-participants';
 import { ReportDisclosure } from './ReportControls';
-import { coverageLabels } from './MemberMovementChart';
 import { LiveValue } from './LiveValue';
 
 const number = new Intl.NumberFormat('ru-RU');
@@ -18,7 +17,7 @@ const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 function describe(point: MessageCount | undefined) {
   if (!point) return null;
   if (point.count === null) return 'Нет данных';
-  return number.format(point.count) + (point.coverage === 'partial' ? ' · неполные данные' : '');
+  return number.format(point.count);
 }
 
 export default function MessageHistoryChart({
@@ -120,9 +119,8 @@ export default function MessageHistoryChart({
             ]}
           />
           <Typography variant="caption" color="text.secondary">
-            {byWeekday ? 'Сумма по каждому дню недели за выбранный период. ' : 'Время UTC. '}
-            {timeline.total.coverage === 'partial' &&
-              'Показаны подтверждённые сообщения. Пробелы означают отсутствие наблюдений.'}
+            {byWeekday ? 'Сумма по каждому дню недели за выбранный период.' : 'Время UTC.'}
+            {rows.some((p) => p.count === null) && ' Разрыв линии означает отсутствие наблюдений.'}
           </Typography>
           <ReportDisclosure title="Значения графика">
             <dl className="report-list">
@@ -130,9 +128,9 @@ export default function MessageHistoryChart({
                 <div key={p.detail}>
                   <dt>{p.detail}</dt>
                   <dd>
-                    <LiveValue>{p.count === null ? '—' : number.format(p.count)}</LiveValue>
-                    {' · '}
-                    {coverageLabels[p.coverage]}
+                    <LiveValue>
+                      {p.count === null ? 'Нет данных' : number.format(p.count)}
+                    </LiveValue>
                   </dd>
                 </div>
               ))}

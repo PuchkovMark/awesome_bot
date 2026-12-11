@@ -9,6 +9,7 @@ import { LiveChanges, LiveStatus, useCabinetWatch, useLiveRead } from './cabinet
 import { CabinetError } from './api';
 import { ChatDetails } from './ChatDetails';
 import { LiveValue } from './LiveValue';
+import { CoverageNotice } from './CoverageNotice';
 import { useEffect, useState, useCallback, useLayoutEffect, useRef } from 'react';
 import { pauseReasons, type CabinetChat, type CabinetChats } from '../../src/contracts/cabinet-bot';
 import type { CabinetClient, Screen } from './api';
@@ -114,9 +115,19 @@ export function ChatList({
           </Alert>
         ) : (
           <div className="chat-layout">
+            {!selected && (
+              <CoverageNotice
+                sources={result.chats.map((row) => ({
+                  name: 'обращений с картинками и веб-поиском',
+                  start: row.startedAt,
+                  from: result.day,
+                  through: result.through,
+                }))}
+              />
+            )}
             <List disablePadding className="chat-list" hidden={!!selected}>
               {result.chats.map((chat) => (
-                <Card component="li" variant="outlined" key={chat.chatId}>
+                <Card component="li" variant="outlined" key={chat.chatId + '/' + chat.generation}>
                   <CardActionArea
                     className="chat-row"
                     aria-pressed={selected?.chatId === chat.chatId}

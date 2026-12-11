@@ -1,25 +1,55 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+
+function motionAllowed() {
+  return !document.hidden && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
 
 export function LiveValue({ children }: { children: string | number }) {
   const element = useRef<HTMLSpanElement>(null);
-  const previous = useRef(children);
-  useEffect(() => {
-    if (previous.current === children) return;
-    previous.current = children;
-    if (document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    const animation = element.current?.animate?.(
+  const latest = useRef(children);
+  const timer = useRef<number>(undefined);
+  const highlight = useRef<Animation>(undefined);
+  const [display, setDisplay] = useState({ value: children, animate: false });
+  useLayoutEffect(() => {
+    if (latest.current === children) return;
+    latest.current = children;
+    highlight.current?.cancel();
+    const node = element.current;
+    if (!node?.animate || !motionAllowed()) {
+      window.clearTimeout(timer.current);
+      timer.current = undefined;
+      highlight.current = undefined;
+      setDisplay({ value: children, animate: false });
+      return;
+    }
+    highlight.current = node.animate(
       [
         { backgroundColor: 'var(--cabinet-value-highlight)', offset: 0 },
-        { backgroundColor: 'var(--cabinet-value-highlight)', offset: 0.2 },
+        { backgroundColor: 'var(--cabinet-value-highlight)', offset: 0.6, easing: 'ease-out' },
         { backgroundColor: 'transparent' },
       ],
-      { duration: 900, easing: 'ease-out' },
+      { duration: 2500 },
     );
-    return () => animation?.cancel();
+    if (timer.current !== undefined) return;
+    timer.current = window.setTimeout(() => {
+      timer.current = undefined;
+      const value = latest.current;
+      const animate = motionAllowed();
+      setDisplay((shown) => (shown.value === value ? shown : { value, animate }));
+    }, 200);
   }, [children]);
+  useLayoutEffect(
+    () => () => {
+      window.clearTimeout(timer.current);
+      highlight.current?.cancel();
+    },
+    [],
+  );
   return (
     <span ref={element} className="live-value">
-      {children}
+      <span key={display.value} className={display.animate ? 'live-value-enter' : undefined}>
+        {display.value}
+      </span>
     </span>
   );
 }

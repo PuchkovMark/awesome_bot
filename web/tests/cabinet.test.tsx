@@ -542,9 +542,13 @@ test('счётчик открывает активность за сегодня
     await act(async () => root.render(<Cabinet client={client} />));
     await click('Активность за сегодня · Кабинет');
     expect(element.textContent).toContain('Среднее ожидание');
+    expect(element.querySelector('[aria-label="Ограничения статистики"]')).toBeNull();
     await click('Неделя');
     expect(periods.at(-1)).toBe('week');
     await click('Токены');
+    const warnings = element.querySelectorAll('[aria-label="Ограничения статистики"]');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.textContent).toContain('не записан расход входных или выходных токенов');
     expect(element.querySelector('button[aria-pressed=true]')?.textContent).toBeTruthy();
     const generator = Array.from(element.querySelectorAll('tr')).find((tr) =>
       tr.textContent?.includes('Генератор · отдельно'),

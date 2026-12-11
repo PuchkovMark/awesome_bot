@@ -34,13 +34,15 @@ const number = new Intl.NumberFormat('ru-RU');
 
 function Tokens({ amount }: { amount: SplitAmounts | null }) {
   if (!amount) return <span className="member-muted">Нет данных</span>;
+  const measured = (count: string, missing: string) =>
+    missing !== '0' && missing === amount.attempts ? 'Нет данных' : number.format(BigInt(count));
   return (
     <div className="member-tokens">
       <span>
-        <small>Вход</small> <LiveValue>{number.format(BigInt(amount.input))}</LiveValue>
+        <small>Вход</small> <LiveValue>{measured(amount.input, amount.unknownInput)}</LiveValue>
       </span>
       <span>
-        <small>Выход</small> <LiveValue>{number.format(BigInt(amount.output))}</LiveValue>
+        <small>Выход</small> <LiveValue>{measured(amount.output, amount.unknownOutput)}</LiveValue>
       </span>
       {(amount.unknownInput !== '0' || amount.unknownOutput !== '0') && (
         <small>

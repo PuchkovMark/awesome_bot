@@ -5,10 +5,10 @@ import { useId, useState } from 'react';
 import type { Coverage, MemberReport } from '../../src/contracts/cabinet-participants';
 import { LiveValue } from './LiveValue';
 
-export const coverageLabels: Record<Coverage, string> = {
-  none: 'Нет данных',
-  partial: 'Неполные данные',
-  complete: 'Полные данные',
+const intervalLabels: Record<Coverage, string> = {
+  none: 'Нет наблюдений',
+  partial: 'Учтена часть интервала',
+  complete: 'Интервал учтён целиком',
 };
 
 const granularities = {
@@ -56,7 +56,7 @@ export function MemberMovementChart({ data }: { data: MemberReport }) {
         {points.some((p) => p.coverage === 'partial') && (
           <span>
             <i className="incomplete" />
-            Неполные данные
+            Часть интервала
           </span>
         )}
       </div>
@@ -103,7 +103,7 @@ export function MemberMovementChart({ data }: { data: MemberReport }) {
               className="movement-scrubber"
               aria-label="Интервал графика"
               aria-valuetext={
-                selectedDate + ' UTC · ' + counts + ' · ' + coverageLabels[current.coverage]
+                selectedDate + ' UTC · ' + counts + ' · ' + intervalLabels[current.coverage]
               }
               min={0}
               max={points.length - 1}
@@ -134,7 +134,7 @@ export function MemberMovementChart({ data }: { data: MemberReport }) {
           Вступили <LiveValue>{current.joined ?? '—'}</LiveValue> · Ушли{' '}
           <LiveValue>{current.departed ?? '—'}</LiveValue>
         </span>
-        {current.coverage !== 'complete' && <small>{coverageLabels[current.coverage]}</small>}
+        {current.coverage === 'none' && <small>Нет наблюдений</small>}
       </div>
     </Paper>
   );

@@ -22,6 +22,7 @@ import {
 import type { CabinetClient } from './api';
 import { mediaLabels } from './media-labels';
 import { LiveValue } from './LiveValue';
+import { CoverageNotice, missingTokenMeasurement } from './CoverageNotice';
 
 const format = new Intl.NumberFormat('ru');
 const count = (value: string | number) =>
@@ -81,7 +82,6 @@ function HistoryChart({ data, measure }: { data: CabinetReport; measure: Measure
                 {active[measure] === null ? 'Нет данных' : count(active[measure]!)}
               </LiveValue>
             </strong>
-            {measure === 'tokens' && active.incomplete && ' · неполные данные'}
           </>
         )}
       </figcaption>
@@ -121,7 +121,7 @@ function TokenCells({ value }: { value: TokenAmounts }) {
   const cell = (n: string, missing: string) => (
     <TableCell>
       {liveCount(n)}
-      {missing !== '0' && <small>Неполно · неизвестно {liveCount(missing)}</small>}
+      {missing !== '0' && <small>Без замера · {liveCount(missing)}</small>}
     </TableCell>
   );
   return (
@@ -139,7 +139,7 @@ function SplitTokens({ data }: { data: CabinetReport }) {
     return (
       <TableCell>
         {liveCount(t[key])}
-        {missing !== '0' && <small>Неполно · неизвестно {liveCount(missing)}</small>}
+        {missing !== '0' && <small>Без замера · {liveCount(missing)}</small>}
       </TableCell>
     );
   };
@@ -401,6 +401,43 @@ function ActivityTable({ data }: { data: CabinetReport }) {
 function startCovered(at: number | null, through: number) {
   return at !== null && at <= through;
 }
+
+function ReportCoverage({ data, kind }: { data: CabinetReport; kind: 'activity' | 'tokens' }) {
+  const source = (name: string, start: number | null) => ({
+    name,
+    start,
+    from: data.from,
+    through: data.through,
+  });
+  const sources = [
+    source(kind === 'tokens' ? 'расхода токенов' : 'активности беседы', data.startedAt),
+  ];
+  let missingTokens = false;
+  if (data.total && kind === 'tokens') {
+    sources.push(source('расхода на картинки и веб-поиск', data.split.startedAt));
+    const { tokens, main, subagents, background, initiative } = data.total;
+    const { image, web, both, generator } = data.split;
+    missingTokens =
+      data.points.some((p) => p.incomplete) ||
+      [
+        tokens,
+        main.tokens,
+        subagents.tokens,
+        background,
+        initiative,
+        image,
+        web,
+        both,
+        generator,
+      ].some(missingTokenMeasurement);
+  } else if (data.total) {
+    sources.push(
+      source('обращений с картинками и веб-поиском', data.requestsStartedAt),
+      source('операций с картинками и веб-поиском', data.operationsStartedAt),
+    );
+  }
+  return <CoverageNotice sources={sources} missingTokens={missingTokens} />;
+}
 export function ChatReports({
   chat,
   client,
@@ -442,6 +479,7 @@ export function ChatReports({
         </p>
       ) : (
         <>
+          <ReportCoverage data={state} kind={kind} />
           <p>
             {utc(state.from, { day: 'numeric', month: 'long', year: 'numeric' })} —{' '}
             {utc(state.through, {
