@@ -5,6 +5,8 @@ umask 077
 env_file=$(realpath -e "$1")
 action=$2
 dest=$(realpath -m "$3")
+bot_env=${AWESOME_BACKUP_BOT_ENV:-}
+if [[ -n $bot_env ]]; then bot_env=$(realpath -e "$bot_env"); fi
 cd "$(dirname "$0")/../.."
 core=ops/openclaw/backup-core.sh
 bundle=ops/openclaw/owner-work/bundle.py
@@ -14,7 +16,13 @@ if ! grep -Eq '^HARNESS_OWNER_DB_PASSWORD=.+' "$env_file"; then
   fi
   exec "$core" "$env_file" "$action" "$dest"
 fi
-compose=(docker compose --env-file "$env_file" -f compose.yaml -f compose.owner-work.yaml)
+compose=(docker compose --env-file "$env_file")
+if [[ -n $bot_env ]]; then compose+=(--env-file "$bot_env"); fi
+compose+=(-f compose.yaml)
+if [[ -n $bot_env ]]; then
+  compose+=(-f compose.bot.yaml -f compose.bot.service.yaml -f compose.bot.operator.yaml)
+fi
+compose+=(-f compose.owner-work.yaml)
 c(){ "${compose[@]}" "$@"; }
 temp=$(mktemp -d)
 partial=

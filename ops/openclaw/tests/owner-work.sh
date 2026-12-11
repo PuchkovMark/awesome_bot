@@ -45,4 +45,7 @@ run(){ c run --rm --no-deps -T -e OWNER_DB_NAME="$1" --entrypoint node owner-wor
 run "$first" --new
 c exec -T postgres pg_dump -U postgres -d "$first" -n work -n control -Fc --no-owner --no-acl > "$temp/data"
 c exec -T postgres pg_restore -U postgres -d "$second" --role=owner_work --no-owner --no-acl --single-transaction --exit-on-error < "$temp/data"
+if [[ ${OWNER_WORK_TEST_RECREATE_RUNNER:-0} == 1 ]]; then
+  c up -d --no-deps --no-build --force-recreate --wait owner-runner
+fi
 run "$second" --restored
