@@ -1,11 +1,13 @@
 import { Buffer } from 'node:buffer';
-import { mkdir, open, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { constants } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 const uncertain =
   'OpenClaw был прерван во время этого обращения. Его результат не подтверждён. Повторное выполнение не запускалось.';
+const mediaDirective = /^\s*MEDIA:\s*(.+?)\s*$/u;
+const turnTimeoutMs = 600_000;
 const types = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -29,7 +31,7 @@ async function replyFiles(text, directory) {
   let total = 0;
   const lines = [];
   for (const line of text.split('\n')) {
-    const match = /^\s*MEDIA:\s*(.+?)\s*$/u.exec(line);
+    const match = mediaDirective.exec(line);
     if (!match) {
       lines.push(line);
       continue;
@@ -78,6 +80,15 @@ function content(message) {
         .map((p) => p.text)
         .join('\n')
     : '';
+}
+function includeRecordedFiles(visible, recorded) {
+  const paths = new Set();
+  for (const line of recorded.split('\n')) {
+    const match = mediaDirective.exec(line);
+    if (match) paths.add(match[1]);
+  }
+  for (const line of visible.split('\n')) paths.delete(mediaDirective.exec(line)?.[1]);
+  return [visible, ...Array.from(paths, (path) => 'MEDIA: ' + path)].join('\n');
 }
 export function turnProcessor(stateDir, workspace, runtime) {
   const db = new DatabaseSync(join(stateDir, 'vk-private-delivery.sqlite'));
@@ -154,13 +165,21 @@ export function turnProcessor(stateDir, workspace, runtime) {
     if (!text && row?.run) {
       const result = await runtime.waitForRun({ runId: row.run, timeoutMs: 15000 });
       signal.throwIfAborted();
-      if (result.terminalReply?.disposition === 'visible') text = result.terminalReply.text;
+      const canWait = Date.now() - row.created < turnTimeoutMs;
+      if (result.terminalReply?.disposition === 'visible') {
+        text = result.terminalReply.text;
+        if (text && (await readdir(directory)).length) {
+          // Квитанция Gateway содержит видимый текст. Указания об отправке файлов остаются в истории.
+          const recorded = await historical(sessionKey, marker).catch(() => '');
+          signal.throwIfAborted();
+          if (!recorded && canWait) throw Error('still_running');
+          text = recorded
+            ? includeRecordedFiles(text, recorded)
+            : text + '\nOpenClaw не смог проверить вложения этого ответа.';
+        }
+      }
       if (!text) text = await historical(sessionKey, marker);
-      if (
-        !text &&
-        (result.status === 'pending' || result.status === 'timeout') &&
-        Date.now() - row.created < 600000
-      )
+      if (!text && (result.status === 'pending' || result.status === 'timeout') && canWait)
         throw Error('still_running');
       if (!text)
         text =
