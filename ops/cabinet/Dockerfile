@@ -35,6 +35,7 @@ ENV NODE_ENV=production TZ=UTC
 COPY --from=runtime-dependencies /opt/awesome-bot-app/package.json ./
 COPY --from=build /opt/awesome-bot-app/cabinet-api ./cabinet-api
 COPY --from=build /opt/awesome-bot-app/web/dist ./web/dist
+COPY --from=build /opt/awesome-bot-app/web/src/fonts/OFL.txt ./licenses/Roboto-OFL.txt
 COPY --from=runtime-dependencies /opt/awesome-bot-app/node_modules ./node_modules
 USER node
 EXPOSE 5174

@@ -1,5 +1,6 @@
 import type { QuestionnaireInvitationPort } from '../../core/greetings/invitation';
 import { vkPrivateMessages } from './private-bridge';
+import { readVkChatTitles } from './chat-titles';
 import type { VkIncoming } from './normalize';
 import type { PublishedPart } from '../../contracts/index';
 import { randomInt } from 'node:crypto';
@@ -389,6 +390,7 @@ export function createVkChannel(
         guard,
       );
     },
+    chatTitles: (ids: readonly ChatId[]) => readVkChatTitles(api.request, ids, signal),
     async groupTitle(chatId: ChatId, guard: PublicationGuard): Promise<string | null> {
       const peer = vkLocalId(chatId);
       if (peer === undefined || !isVkGroupChat(peer) || !guard.isCurrent()) return null;

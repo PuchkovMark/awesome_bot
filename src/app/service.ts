@@ -1113,6 +1113,7 @@ export async function runApplication(
           authorization,
           ownerId,
           group,
+          chatTitles: channel.chatTitles,
           commands: ownerCommands,
           lifecycle,
         });

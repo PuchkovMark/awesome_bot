@@ -21,6 +21,7 @@ export function cabinetOperations(options: {
   authorization: Awaited<ReturnType<typeof createAuthorizationService>>;
   ownerId: UserId;
   group: (id: ChatId) => boolean;
+  chatTitles?: (ids: readonly ChatId[]) => Promise<ReadonlyMap<ChatId, string>>;
   lifecycle?: ReturnType<typeof import('../core/lifecycle/service').createLifecycleService>;
   commands?: ReturnType<typeof import('./owner-commands').createOwnerCommands>;
   clock?: () => number;
@@ -79,11 +80,23 @@ export function cabinetOperations(options: {
     }
     const now = (options.clock ?? Date.now)();
     const day = now - (now % 86_400_000);
-    const rows = lifecycleBackend(options.storage).cabinetChats(query.after ?? '', day, 51);
+    const readPage = () =>
+      lifecycleBackend(options.storage).cabinetChats(query.after ?? '', day, 51);
+    let rows = readPage();
+    const generations = new Map(rows.slice(0, 50).map((row) => [row.chatId, row.generation]));
+    let titles: ReadonlyMap<ChatId, string> | undefined;
+    if (options.chatTitles && generations.size) {
+      titles = await options.chatTitles([...generations.keys()]).catch(() => undefined);
+      // Во время запроса к VK владелец мог сбросить подключение или изменить его режим.
+      rows = readPage();
+    }
     const chats = rows.slice(0, 50).map((row) => {
       const group = options.group(row.chatId);
       return {
         ...row,
+        title:
+          (generations.get(row.chatId) === row.generation ? titles?.get(row.chatId) : null) ??
+          row.title,
         platform: 'vk' as const,
         kind: group ? ('group' as const) : ('private' as const),
         mode: group ? row.mode : null,
