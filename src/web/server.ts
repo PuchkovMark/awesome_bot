@@ -16,6 +16,7 @@ import {
 import { readBody, WebError } from './http';
 import { beginVkId, finishVkId } from './vk-id';
 import { miniSession } from './vk-mini-app';
+import type { CabinetSite } from './site';
 
 export type WebOperation = Extract<LogEvent, { event: 'web_request' }>['operation'];
 const routes = new Map<string, WebOperation>([
@@ -32,7 +33,12 @@ type WebReply =
 export function createWebServer(
   config: WebConfig,
   store: WebAuthStore,
-  options: { logger?: SafeLogger; fetcher?: typeof fetch; clock?: () => number } = {},
+  options: {
+    logger?: SafeLogger;
+    fetcher?: typeof fetch;
+    clock?: () => number;
+    site?: CabinetSite;
+  } = {},
 ) {
   const clock = options.clock ?? Date.now;
   return createServer(async (request, response) => {
@@ -40,6 +46,15 @@ export function createWebServer(
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     const path = request.url?.split('?', 1)[0];
+    const file = options.site?.get(path ?? '');
+    if (file && (request.method === 'GET' || request.method === 'HEAD')) {
+      response.writeHead(200, {
+        'Content-Type': file.contentType,
+        'Content-Length': file.body.length,
+      });
+      response.end(request.method === 'HEAD' ? undefined : file.body);
+      return;
+    }
     const operation = routes.get(path ?? '') ?? 'unknown';
     let reason: WebFailureReason | undefined;
     function reply(status: number, body?: WebReply) {

@@ -1,0 +1,40 @@
+services:
+  cabinet:
+    image: ${CABINET_IMAGE:-awesome-cabinet:local}
+    build:
+      context: .
+      dockerfile: ops/cabinet/Dockerfile
+    pull_policy: never
+    restart: unless-stopped
+    user: "${CABINET_UID:-1000}:${CABINET_GID:-1000}"
+    ports:
+      - "127.0.0.1:${CABINET_PORT:-5173}:5174"
+    environment:
+      TZ: UTC
+      BOT_OWNER_ID: ${BOT_OWNER_ID:?Set BOT_OWNER_ID}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:${CABINET_PORT:-5173}}
+      CABINET_DATA_DIR: ${CABINET_DATA_DIR:?Set CABINET_DATA_DIR}
+      WEB_AUTH_DATABASE_PATH: ${WEB_AUTH_DATABASE_PATH:-${CABINET_DATA_DIR:?Set CABINET_DATA_DIR}/auth.sqlite}
+      VK_ID_CLIENT_ID: ${VK_ID_CLIENT_ID:-}
+      VK_MINI_APP_ID: ${VK_MINI_APP_ID:-}
+      VK_MINI_APP_SECRET: ${VK_MINI_APP_SECRET:-}
+    volumes:
+      - type: bind
+        source: ${CABINET_DATA_DIR:?Set CABINET_DATA_DIR}
+        target: ${CABINET_DATA_DIR:?Set CABINET_DATA_DIR}
+        bind:
+          create_host_path: false
+    networks: [cabinet]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5174/', {method: 'HEAD'}).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+
+networks:
+  cabinet: {}
