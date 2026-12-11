@@ -1,3 +1,4 @@
+import { cabinetPeriods, type CabinetPeriod, type CabinetReport } from './cabinet-reports';
 import type { ChatId, UserId } from './identifiers';
 import type { ConnectionPauseReason } from './lifecycle';
 
@@ -89,10 +90,17 @@ export interface ResetCard {
   expiresAt: number;
 }
 export type CabinetValue =
-  CabinetBudget | ResetCard | CabinetChats | CabinetDiagnostics | CabinetSettings | CommandProgress;
+  | CabinetReport
+  | CabinetBudget
+  | ResetCard
+  | CabinetChats
+  | CabinetDiagnostics
+  | CabinetSettings
+  | CommandProgress;
 export type CabinetQuery =
   | { operation: 'chats'; after?: ChatId }
   | ({ operation: 'diagnostics' } & CabinetTarget)
+  | ({ operation: 'report'; period: CabinetPeriod } & CabinetTarget)
   | ({ operation: 'settings' } & CabinetTarget)
   | ({ operation: 'budget' } & CabinetTarget)
   | CabinetChange
@@ -149,6 +157,8 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
     count === 3
   )
     return { ...target, operation: value.operation };
+  if (value.operation === 'report' && count === 4 && cabinetPeriods.some((p) => p === value.period))
+    return { ...target, operation: 'report', period: value.period as CabinetPeriod };
   if (typeof value.requestId !== 'string' || !/^[A-Za-z0-9_-]{1,48}$/u.test(value.requestId))
     return;
   const command = { ...target, requestId: value.requestId };

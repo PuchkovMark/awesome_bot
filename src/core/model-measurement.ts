@@ -20,6 +20,7 @@ export async function measureModelCall(
     meter?.failed?.();
     throw error;
   }
+  if (result?.kind === 'tool_calls') meter?.offeredCalls?.(result.calls);
   if (result?.kind === 'error' && result.code !== 'cancelled') meter?.failed?.();
   return result;
 }

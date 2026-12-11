@@ -97,6 +97,19 @@ test.each([
         (direct ? 'Пришли фото по ссылке ' + media : 'Найди картинку Венеры в интернете');
       const id = app.submit(question, 41, undefined, destination);
       const trace = await app.trace(id, 8000, destination);
+      expect(trace.payload.media).toContainEqual({
+        operation: 'delivered_photo',
+        outcome: 'ok',
+        source: 'internet',
+      });
+      expect(
+        app.db
+          .prepare(
+            "SELECT sum(count) FROM chat_operation_buckets WHERE grain='day' AND chat_id=? AND operation='delivered_photo' AND source='internet'",
+          )
+          .pluck()
+          .get('vk:' + destination),
+      ).toBe(1);
       expect(upload, trace.payload.resultKind ?? undefined).toHaveBeenCalledOnce();
       expect(upload.mock.calls[0]?.[1].base64).toBe(expected.toString('base64'));
       expect(app.sends.at(-1)).toMatchObject({

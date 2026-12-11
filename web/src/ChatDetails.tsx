@@ -1,3 +1,6 @@
+import { ChatReports } from './ChatReports';
+import type { CabinetPeriod } from '../../src/contracts/cabinet-reports';
+import { mediaLabels } from './media-labels';
 import { ChatBudget } from './ChatBudget';
 import { ChatReconnection, ResetReceipt } from './ChatReconnection';
 import { ChatSettings } from './ChatSettings';
@@ -9,51 +12,8 @@ import type {
 } from '../../src/contracts/cabinet-bot';
 import type { CabinetClient } from './api';
 
-const labels: Record<string, string> = {
-  allowed: 'Ожидает подтверждения',
-  pending_checks: 'Идёт проверка',
-  delivered: 'Доставлено',
-  unknown: 'Не подтверждено',
-  failed: 'Ошибка',
-  suppressed: 'Отправка пропущена',
-  complete: 'Ответ подготовлен',
-  partial_delivery: 'Доставлено частично',
-  quota_exhausted: 'Исчерпана квота обращений',
-  token_budget_exhausted: 'Исчерпан бюджет токенов',
-  unsuccessful: 'Ошибка модели или поставщика',
-  mention: 'Упоминание бота',
-  reply: 'Ответ на сообщение',
-  name: 'Обращение по имени',
-  direct_message: 'Личное обращение',
-  photo_model: 'Фото передано модели',
-  message: 'В обращении',
-  image_order: 'Заказ рисунка',
-  image_attempt: 'Вызов генератора',
-  image_result: 'Результат генерации',
-  image_used: 'Изображение использовано',
-  search: 'Поиск',
-  serper: 'Serper',
-  tavily: 'Tavily',
-  page: 'Открытие страницы',
-  ready: 'Получено',
-  started: 'Начато',
-  ok: 'Успешно',
-  empty: 'Пустая выдача',
-  quota: 'Отказ по квоте',
-  answer: 'Для ответа',
-  slide: 'Для слайда',
-  generated: 'Создано генератором',
-  attachment: 'Готовое вложение',
-  internet: 'Из интернета',
-  image: 'Изображения',
-  facts: 'Сведения',
-  video: 'Видео',
-  audio: 'Аудио',
-  pdf: 'PDF',
-  product: 'Товары',
-};
-const label = (code: string) => labels[code] ?? code;
-function Trace({ trace }: { trace: CabinetTrace | null }) {
+const label = (code: string) => mediaLabels[code] ?? code;
+function Trace({ trace, media = true }: { trace: CabinetTrace | null; media?: boolean }) {
   if (!trace) return <p>Нет доступной диагностики за срок хранения.</p>;
   return (
     <>
@@ -66,7 +26,7 @@ function Trace({ trace }: { trace: CabinetTrace | null }) {
           .map(label)
           .join(' · ')}
       </p>
-      {trace.media.length > 0 && (
+      {media && trace.media.length > 0 && (
         <ul>
           {trace.media.map((e, i) => (
             <li key={i}>
@@ -85,16 +45,21 @@ export function ChatDetails({
   chat,
   client,
   back,
+  tab,
+  setTab,
   refresh,
 }: {
   chat: CabinetChat;
   client: CabinetClient;
   back: () => void;
+  tab: 'details' | 'activity' | 'tokens';
+  setTab: (value: 'details' | 'activity' | 'tokens') => void;
   refresh: () => void;
 }) {
   const [diagnostics, setDiagnostics] = useState<CabinetDiagnostics | string>(
     'Загружаем диагностику…',
   );
+  const [period, setPeriod] = useState<CabinetPeriod>('today');
   const [reload, setReload] = useState(0);
   useEffect(() => {
     let current = true;
@@ -122,27 +87,46 @@ export function ChatDetails({
       <p>
         {chat.chatId} · Поколение {chat.generation}
       </p>
-      {chat.state === 'uncertain' && (
-        <ChatReconnection chat={chat} client={client} refresh={refresh} />
-      )}
-      {chat.state === 'active' && <ResetReceipt client={client} chat={chat} />}
-      {chat.state === 'active' && <ChatSettings key={reload} client={client} chat={chat} />}
-      {chat.state === 'active' && (
-        <ChatBudget key={'budget' + reload} chat={chat} client={client} />
-      )}
-      <h3>Последний подтверждённый ответ</h3>
-      {typeof diagnostics === 'string' ? (
-        <p role="status">{diagnostics}</p>
+      <nav className="report-nav" aria-label="Раздел диалога">
+        {(
+          [
+            ['details', 'Беседа'],
+            ['activity', 'Активность'],
+            ['tokens', 'Токены'],
+          ] as const
+        ).map(([id, name]) => (
+          <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>
+            {name}
+          </button>
+        ))}
+      </nav>
+      {tab !== 'details' ? (
+        <ChatReports chat={chat} client={client} kind={tab} period={period} setPeriod={setPeriod} />
       ) : (
         <>
-          <Trace trace={diagnostics.delivered} />
-          <h3>Последнее обращение</h3>
-          <Trace trace={diagnostics.latest} />
+          {chat.state === 'uncertain' && (
+            <ChatReconnection chat={chat} client={client} refresh={refresh} />
+          )}
+          {chat.state === 'active' && <ResetReceipt client={client} chat={chat} />}
+          {chat.state === 'active' && <ChatSettings key={reload} client={client} chat={chat} />}
+          {chat.state === 'active' && (
+            <ChatBudget key={'budget' + reload} chat={chat} client={client} />
+          )}
+          <h3>Последний подтверждённый ответ</h3>
+          {typeof diagnostics === 'string' ? (
+            <p role="status">{diagnostics}</p>
+          ) : (
+            <>
+              <Trace media={false} trace={diagnostics.delivered} />
+              <h3>Последнее обращение</h3>
+              <Trace trace={diagnostics.latest} />
+            </>
+          )}
+          <button className="subtle" onClick={() => setReload((v) => v + 1)}>
+            Обновить карточку
+          </button>
         </>
       )}
-      <button className="subtle" onClick={() => setReload((v) => v + 1)}>
-        Обновить карточку
-      </button>
     </section>
   );
 }

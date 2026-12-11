@@ -62,6 +62,24 @@ test('поиск выбирается в обычной беседе и выда
     expect(app.sends.at(-1)?.text).toBe('Музей откроется в 11:00.');
     expect(search).toHaveBeenCalledTimes(1);
     expect(backup).not.toHaveBeenCalled();
+    expect(
+      app.db
+        .prepare(
+          'SELECT media_mask AS tag FROM chat_metrics_attempts WHERE chat_id=? AND series=? ORDER BY admitted_at,attempt_key',
+        )
+        .pluck()
+        .all(app.scope.chatId, 'main'),
+    ).toEqual([0, 2, 2]);
+    expect(
+      app.db
+        .prepare(
+          "SELECT operation,count FROM chat_operation_buckets WHERE grain='day' AND chat_id=? ORDER BY operation",
+        )
+        .all(app.scope.chatId),
+    ).toEqual([
+      { operation: 'search', count: 1 },
+      { operation: 'serper', count: 1 },
+    ]);
     expect(app.db.prepare('SELECT url FROM web_answer_sources').pluck().all()).toEqual([url]);
     await app.restart(true);
     app.submit(mention + ' Дай источник');

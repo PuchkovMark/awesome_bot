@@ -1,3 +1,4 @@
+import { markRequestTopic } from '../core/chat-queue/attempt-topics';
 import { assessDocumentRequest } from './media-decision';
 import { describeImageLimit, type ImageGeneration } from './image-generation';
 import { imageTimeoutMs } from '../images/openai';
@@ -474,6 +475,10 @@ export function documentAnswers(options: {
             'Не удалось уместить материал в запрошенное число слайдов. Уточни тему или число слайдов.',
           );
         }
+        if (plan.slides.some((slide) => slide.illustration))
+          markRequestTopic(work, lastModelRequest, 'image');
+        if (plan.slides.some((slide) => slide.illustration?.kind === 'search'))
+          markRequestTopic(work, lastModelRequest, 'web');
         const requestedDrawings = material.mayDraw
           ? plan.slides.flatMap((slide, index) =>
               slide.illustration?.kind === 'generate' ? [index + 1] : [],
@@ -635,16 +640,19 @@ export function documentAnswers(options: {
             );
           }
           work.recordMedia?.('image');
-          work.observeMedia?.({
-            operation: 'image_used',
-            outcome: 'ready',
-            source:
-              picture.kind === 'generate'
-                ? 'generated'
-                : picture.kind === 'search'
-                  ? 'internet'
-                  : 'attachment',
-          });
+          work.observeMedia?.(
+            {
+              operation: 'image_used',
+              outcome: 'ready',
+              source:
+                picture.kind === 'generate'
+                  ? 'generated'
+                  : picture.kind === 'search'
+                    ? 'internet'
+                    : 'attachment',
+            },
+            'slide:' + index,
+          );
           pictures.set(index + 1, image);
           if (
             picture.kind === 'search' &&

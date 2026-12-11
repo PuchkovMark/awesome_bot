@@ -13,9 +13,14 @@ export function storageFixture() {
 }
 
 export function removeSemanticHistorySchema(db: Database.Database) {
+  db.exec(
+    'DROP TRIGGER chat_token_collection_start; DROP INDEX chat_metrics_media_tokens; ALTER TABLE chat_metrics_attempts DROP COLUMN media_mask; DROP TABLE chat_generator_tokens; DROP TABLE chat_token_collection; DELETE FROM schema_migrations WHERE version=92',
+  );
+  db.exec(
+    'DROP TRIGGER chat_operation_start; DROP TABLE chat_media_assets; DROP TABLE chat_operation_buckets; DROP TABLE chat_operation_collection; DELETE FROM schema_migrations WHERE version=91',
+  );
   db.exec('DROP TABLE chat_image_limit_notices; DELETE FROM schema_migrations WHERE version=90');
   db.exec('DROP TABLE cabinet_resets; DELETE FROM schema_migrations WHERE version=89');
-  db.exec(`DROP TABLE vk_private_deliveries;
   db.exec(`DROP TRIGGER chat_media_collection_start;
     DROP TABLE chat_media_requests;
     DROP TABLE chat_media_collection;

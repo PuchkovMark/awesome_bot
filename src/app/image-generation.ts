@@ -1,3 +1,4 @@
+import { markToolTopic } from '../core/chat-queue/attempt-topics';
 import type { GeneratedImageSize, GenerateImage } from '../contracts/image-generation';
 import type { Storage } from '../storage/types';
 import type { QueueHandlerInput } from '../core/chat-queue/types';
@@ -49,18 +50,22 @@ export function imageGeneration(
       reserve(ordinals: readonly number[]): ImageReserve {
         if (!current()) return { kind: 'unavailable' };
         work.recordMedia?.('image');
+        markToolTopic(work, 'image');
         const result = progress.reserve(ordinals, material, standalone);
         for (const ordinal of ordinals)
-          work.observeMedia?.({
-            operation: 'image_order',
-            source: standalone ? 'answer' : 'slide',
-            outcome:
-              result.kind === 'limit' || result.kind === 'too_many'
-                ? 'quota'
-                : result.kind === 'ready'
-                  ? 'ok'
-                  : 'failed',
-          }, 'order:' + ordinal);
+          work.observeMedia?.(
+            {
+              operation: 'image_order',
+              source: standalone ? 'answer' : 'slide',
+              outcome:
+                result.kind === 'limit' || result.kind === 'too_many'
+                  ? 'quota'
+                  : result.kind === 'ready'
+                    ? 'ok'
+                    : 'failed',
+            },
+            'order:' + ordinal,
+          );
         return result;
       },
       async generate(ordinal: number, description: string, size: GeneratedImageSize) {
@@ -76,6 +81,8 @@ export function imageGeneration(
         const result = await generate(description, size, work.signal).catch(() => ({
           kind: 'unknown' as const,
         }));
+        // Числовой итог относится к исходной попытке даже при отзыве рабочего материала.
+        progress.observeResult(ordinal, result);
         // При возможной обработке запись о расходе уже сохранена.
         if (!current()) return { kind: 'unavailable' } as const;
         work.observeMedia?.({

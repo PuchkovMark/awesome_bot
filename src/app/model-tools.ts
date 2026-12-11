@@ -1,3 +1,5 @@
+import { duringTool, markToolTopic } from '../core/chat-queue/attempt-topics';
+import { requestMedia } from '../contracts/media-activity';
 import { fileCreationSession } from './document-creation';
 import type { ChannelAdapter, UserId, ToolContext } from '../contracts/index';
 import type { LlmClient, LlmRequest, LlmToolDescription } from '../llm/types';
@@ -205,7 +207,10 @@ export function applicationTools(
       webAllowed() &&
       (modeForRequest === 'read' || modeForRequest === 'web' || modeForRequest === 'document')
         ? webTools({
-            recordMedia: work.recordMedia,
+            recordMedia: (kind) => {
+              work.recordMedia?.(kind);
+              markToolTopic(work, kind);
+            },
             session: web.create(
               work.signal,
               () => webAllowed() && loopCurrent(),
@@ -604,6 +609,7 @@ export function applicationTools(
             (webResults.length ? webForRequest!.answerInstruction() : '');
           const compact = () => ({
             ...request,
+            ...(webResults.length && { [requestMedia]: ['web'] as const }),
             system,
             messages: [
               {
@@ -728,9 +734,11 @@ export function applicationTools(
         codeRegistry && (call.name === 'run_code' || call.name === 'find_tools')
           ? codeRegistry
           : registry;
-      const reply = await executor.execute(call, issued, readOnly, fits, () => {
-        work.recordMetric?.(readOnly ? 'subagent_tool' : 'main_tool', ++toolOrdinal);
-      });
+      const reply = await duringTool(work, call, () =>
+        executor.execute(call, issued, readOnly, fits, () => {
+          work.recordMetric?.(readOnly ? 'subagent_tool' : 'main_tool', ++toolOrdinal);
+        }),
+      );
       const result = fitsToolEnvelope(call.id, reply.text)
         ? reply
         : {

@@ -5,7 +5,10 @@ export function cabinetBotClient(socketPath: string): CabinetCall {
   return (actor, query, binding) =>
     new Promise((resolve) => {
       let connected = false;
-      const changing = 'requestId' in query && query.operation !== 'command_status';
+      const changing =
+        'requestId' in query &&
+        query.operation !== 'command_status' &&
+        query.operation !== 'reset_status';
       const unavailable = () =>
         resolve({
           ok: false,

@@ -1,3 +1,4 @@
+import { duringTool } from '../core/chat-queue/attempt-topics';
 import type { ChannelAdapter } from '../contracts/index';
 import type { AuthorizationContext } from '../contracts/authorization';
 import type { GeneratedPhotoPublication } from '../contracts/image-generation';
@@ -131,8 +132,10 @@ export function imageAnswers(
     );
     if (decision.kind === 'cancelled') return { outcome: 'interrupted' };
     if (decision.kind !== 'action') return finish(decision);
-    const outcome = await registry.execute(decision.call, tools, false, undefined, () =>
-      work.recordMetric?.('main_tool', 1),
+    const outcome = await duringTool(work, decision.call, () =>
+      registry.execute(decision.call, tools, false, undefined, () =>
+        work.recordMetric?.('main_tool', 1),
+      ),
     );
     work.recordTrace({
       tools: [

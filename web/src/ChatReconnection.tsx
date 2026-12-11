@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { CabinetChat, ResetCard, ResetQuery } from '../../src/contracts/cabinet-bot';
 import { pauseReasons } from '../../src/contracts/cabinet-bot';
-import { type CabinetClient } from './api';
+import { CabinetError, type CabinetClient } from './api';
 import { useChatCommand } from './ChatSettings';
 
 export function ChatReconnection({
@@ -21,6 +21,18 @@ export function ChatReconnection({
   const [busy, setBusy] = useState(false);
   const [again, repeat] = useState(0);
   const command = useChatCommand(client, chat, refresh, 'continue');
+  const problem = useCallback(
+    (error: unknown) => {
+      if (error instanceof CabinetError && error.reason === 'stale_request') {
+        sessionStorage.removeItem(slot);
+        sessionStorage.removeItem('cabinet-reset-receipt/' + chat.chatId);
+        setId('');
+        setCard(null);
+      }
+      setNotice(error instanceof Error ? error.message : 'Результат требует проверки.');
+    },
+    [slot, chat.chatId],
+  );
   useEffect(() => {
     if (!requestId) return;
     let current = true;
@@ -39,12 +51,12 @@ export function ChatReconnection({
         }
       })
       .catch((e: Error) => {
-        if (current) setNotice(e.message);
+        if (current) problem(e);
       });
     return () => {
       current = false;
     };
-  }, [client, chat.chatId, chat.generation, chat.revision, requestId, again]);
+  }, [client, chat.chatId, chat.generation, chat.revision, requestId, again, problem]);
   const query = useCallback(
     async (
       operation: 'show_reset' | 'confirm_reset' | 'cancel_reset' | 'reset_status',
@@ -69,12 +81,12 @@ export function ChatReconnection({
         if (current) setCard(value);
       })
       .catch((e: Error) => {
-        if (current) setNotice(e.message);
+        if (current) problem(e);
       });
     return () => {
       current = false;
     };
-  }, [card, query]);
+  }, [card, query, problem]);
   async function answer(confirm: boolean) {
     if (!card || busy) return;
     setBusy(true);
@@ -87,7 +99,7 @@ export function ChatReconnection({
       setCard(next);
       setNotice('');
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : 'Результат требует проверки.');
+      problem(e);
     } finally {
       setBusy(false);
     }

@@ -307,8 +307,19 @@ export function pruneChatMetrics(db: Database, now: number): void {
        SELECT rowid FROM chat_metrics_buckets WHERE grain=? AND bucket_at<?
        ORDER BY bucket_at LIMIT ?)`,
   );
+  db.prepare(
+    'DELETE FROM chat_generator_tokens WHERE rowid IN (SELECT rowid FROM chat_generator_tokens WHERE at<? ORDER BY at LIMIT ?)',
+  ).run(day, batchSize);
   bucket.run('hour', hour, batchSize);
   bucket.run('day', day, batchSize);
+  const media = db.prepare(
+    'DELETE FROM chat_operation_buckets WHERE rowid IN (SELECT rowid FROM chat_operation_buckets WHERE grain=? AND at<? ORDER BY at LIMIT ?)',
+  );
+  media.run('hour', hour, batchSize);
+  media.run('day', day, batchSize);
+  db.prepare(
+    'DELETE FROM chat_media_assets WHERE rowid IN (SELECT rowid FROM chat_media_assets WHERE at<? ORDER BY at LIMIT ?)',
+  ).run(day, batchSize);
   db.prepare(
     `DELETE FROM chat_media_requests WHERE (chat_id,generation,message_id,kind) IN (
     SELECT chat_id,generation,message_id,kind FROM chat_media_requests WHERE received_at<? ORDER BY received_at LIMIT ?)`,

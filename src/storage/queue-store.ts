@@ -1,3 +1,6 @@
+import { tagModelAttempt } from './media-token-store';
+import { writeMediaBucket, rememberMediaAsset } from './media-activity-store';
+import type { MediaActivity } from '../contracts/media-activity';
 import { imageBudgetWindowMs } from '../contracts/image-generation';
 import { linkTopicReply } from './conversation-topics';
 import { claimRecapInput } from './recap-clarifications';
@@ -1239,6 +1242,37 @@ export function createQueueBackend(
     },
     releaseDocumentQuota(token: string, work: QueueWork) {
       transaction(token, (db) => releaseDocumentQuota(db, work));
+    },
+    tagAttempt(token: string, work: QueueWork, key: string, kind: 'image' | 'web') {
+      transaction(token, (db) => {
+        if (running(db, token, work)) tagModelAttempt(db, work.scope, key, kind);
+      });
+    },
+    recordMediaActivity(token: string, work: QueueWork, event: MediaActivity, stableKey?: string) {
+      return transaction(token, (db) => {
+        if (!running(db, token, work)) return false;
+        if (
+          stableKey &&
+          !db
+            .prepare(
+              'INSERT INTO chat_metrics_job_events(job_id,event_key) VALUES(?,?) ON CONFLICT DO NOTHING',
+            )
+            .run(work.id, 'media:' + event.operation + ':' + stableKey).changes
+        )
+          return false;
+        const now = Date.now();
+        if (event.operation !== 'image_result' && event.operation !== 'image_attempt')
+          writeMediaBucket(db, work.scope, now, event);
+        if (
+          event.operation === 'image_used' &&
+          stableKey?.startsWith('slide:') &&
+          (event.source === 'generated' ||
+            event.source === 'attachment' ||
+            event.source === 'internet')
+        )
+          rememberMediaAsset(db, work.scope, work.id, stableKey, event.source, 1, now);
+        return true;
+      });
     },
     recordMedia(token: string, work: QueueWork, kind: 'image' | 'web') {
       transaction(token, (db) => {

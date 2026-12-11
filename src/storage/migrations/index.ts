@@ -1,3 +1,5 @@
+import { mediaTokenMetrics } from './092-media-token-metrics';
+import { cabinetOperationMetrics } from './091-cabinet-operation-metrics';
 import { cabinetImageLimit } from './090-cabinet-image-limit';
 import { cabinetResets } from './089-cabinet-resets';
 import { cabinetRequestMetrics } from './088-cabinet-request-metrics';
@@ -185,4 +187,6 @@ export const migrations: readonly Migration[] = [
   cabinetRequestMetrics,
   cabinetResets,
   cabinetImageLimit,
+  cabinetOperationMetrics,
+  mediaTokenMetrics,
 ];

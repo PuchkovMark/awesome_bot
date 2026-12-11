@@ -146,7 +146,13 @@ export function createTraceBackend(connection: Connection, lifecycle: LifecycleB
         };
       });
     },
-    publication(scope: ConnectionScope, id: number, pub: TracePublication, minimal = false) {
+    publication(
+      scope: ConnectionScope,
+      id: number,
+      pub: TracePublication,
+      minimal = false,
+      deliveryMedia: readonly import('../contracts/media-activity').MediaActivity[] = [],
+    ) {
       return lifecycle.transaction(scope, (db) => {
         const row = db
           .prepare(
@@ -156,7 +162,14 @@ export function createTraceBackend(connection: Connection, lifecycle: LifecycleB
         if (!row) return false;
         const p = JSON.parse(row.payload) as TracePayload;
         const json = encodeTrace(
-          { ...(minimal ? minimalTrace(p, 'write_failed') : p), publication: pub },
+          {
+            ...(minimal ? minimalTrace(p, 'write_failed') : p),
+            publication: pub,
+            ...(!minimal &&
+              deliveryMedia.length && {
+                media: [...(p.media ?? []).slice(0, 96 - deliveryMedia.length), ...deliveryMedia],
+              }),
+          },
           config.maxRecordBytes,
         );
         return (

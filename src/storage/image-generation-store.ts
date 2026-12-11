@@ -1,3 +1,4 @@
+import { startGeneratorUsage, finishGeneratorUsage } from './media-token-store';
 import { randomInt } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope } from '../contracts/index';
@@ -185,20 +186,57 @@ export function imageGenerationStore(storage: object, scope: ConnectionScope, jo
       });
     },
     attempt(ordinal: number) {
-      return (
-        mutate(
-          `UPDATE image_generation_attempts SET attempted_at=?,state='attempted'
-        WHERE ordinal=? AND state='reserved' AND job_id=?`,
-          Date.now(),
+      return tx((db) => {
+        const now = Date.now();
+        const request = read(db, now);
+        if (
+          !request ||
+          !db
+            .prepare(
+              "UPDATE image_generation_attempts SET attempted_at=?,state='attempted' WHERE ordinal=? AND state='reserved' AND job_id=?",
+            )
+            .run(now, ordinal, jobId).changes
+        )
+          return false;
+        startGeneratorUsage(
+          db,
+          scope,
+          jobId,
           ordinal,
-        ) === 1
-      );
+          now,
+          request.standalone ? 'answer' : 'slide',
+        );
+        return true;
+      });
     },
     rejected(ordinal: number) {
-      mutate(
-        `UPDATE image_generation_attempts SET state='rejected',attempted_at=NULL
-        WHERE ordinal=? AND state='attempted' AND job_id=?`,
-        ordinal,
+      tx((db) => {
+        if (!read(db)) return;
+        if (
+          db
+            .prepare(
+              "UPDATE image_generation_attempts SET state='rejected',attempted_at=NULL WHERE ordinal=? AND state='attempted' AND job_id=?",
+            )
+            .run(ordinal, jobId).changes
+        )
+          finishGeneratorUsage(db, scope, jobId, ordinal, undefined, undefined, 'failed');
+      });
+    },
+    observeResult(
+      ordinal: number,
+      result: Awaited<ReturnType<import('../contracts/image-generation').GenerateImage>>,
+    ) {
+      if (result.kind === 'unknown') return;
+      tx((db) =>
+        finishGeneratorUsage(
+          db,
+          scope,
+          jobId,
+          ordinal,
+          result.kind === 'ready' ? result.inputTokens : undefined,
+          result.kind === 'ready' ? result.outputTokens : undefined,
+          result.kind === 'ready' ? 'ready' : 'failed',
+        ),
       );
     },
     remember(
@@ -207,14 +245,18 @@ export function imageGenerationStore(storage: object, scope: ConnectionScope, jo
       inputTokens?: number,
       outputTokens?: number,
     ) {
-      mutate(
-        `UPDATE image_generation_attempts SET state='ready',photo=?,input_tokens=?,output_tokens=?
-        WHERE ordinal=? AND state='attempted' AND job_id=?`,
-        JSON.stringify(photo),
-        inputTokens ?? null,
-        outputTokens ?? null,
-        ordinal,
-      );
+      tx((db) => {
+        if (!read(db)) return;
+        if (
+          db
+            .prepare(
+              "UPDATE image_generation_attempts SET state='ready',photo=?,input_tokens=?,output_tokens=? WHERE ordinal=? AND state='attempted' AND job_id=?",
+            )
+            .run(JSON.stringify(photo), inputTokens ?? null, outputTokens ?? null, ordinal, jobId)
+            .changes
+        )
+          finishGeneratorUsage(db, scope, jobId, ordinal, inputTokens, outputTokens);
+      });
     },
     publication(photo: PresentationImage): GeneratedPhotoPublication {
       mutate('UPDATE image_generation_requests SET publishing=1 WHERE standalone=1 AND job_id=?');

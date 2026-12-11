@@ -103,6 +103,8 @@ function values(buckets: readonly MetricsBucket[]) {
   const initiative = sum(buckets, 'initiative_main', 'initiative_subagent');
   return {
     requests: requests.requests,
+    imageRequests: requests.image_requests,
+    webRequests: requests.web_requests,
     quotaDenied: requests.quota_denied,
     queueFull: requests.queue_full,
     floodDenied: requests.flood_denied,

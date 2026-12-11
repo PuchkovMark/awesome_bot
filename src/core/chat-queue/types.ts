@@ -61,6 +61,7 @@ export interface QueueHandlerInput {
     start(): boolean | 'quota_exhausted';
     release(): void;
   };
+  readonly tagAttempt?: (key: string, kind: 'image' | 'web') => void;
   readonly observeMedia?: import('../../contracts/media-activity').ObserveMedia;
   readonly recordMedia?: (kind: 'image' | 'web') => void;
   readonly recordMetric?: (event: JobMetricEvent, ordinal: number) => void;

@@ -1,3 +1,4 @@
+import { sentAttempt, offeredCalls } from './attempt-topics';
 import { randomUUID } from 'node:crypto';
 import type { LlmClient, LlmRequest, LlmUsage } from '../../llm/types';
 import {
@@ -81,23 +82,27 @@ export function createJobModelAttempts(
       !allow()
     )
       return false;
+    const key = attemptPrefix + ':' + ++ordinal;
     const admitted = work.admitModelAttempt(
       allow,
       photoSourceId === undefined ? ids : ids.filter((id) => id !== photoSourceId),
       {
-        key: attemptPrefix + ':' + ++ordinal,
+        key,
         purpose: work.route.kind === 'initiative' ? 'initiative' : 'direct',
         input: estimateRequestInput(request),
         output: request.maxOutputTokens,
       },
       final,
     );
-    if (typeof admitted !== 'object' || !request.messages.some((m) => m.role === 'user' && m.image))
-      return admitted;
+    if (typeof admitted !== 'object') return admitted;
     return {
       ...admitted,
+      offeredCalls: (calls: readonly import('../../llm/types').LlmToolCall[]) =>
+        offeredCalls(work, key, request, calls),
       sent(step?: ModelStep) {
         admitted.sent?.(step);
+        sentAttempt(work, key, request);
+        if (!request.messages.some((m) => m.role === 'user' && m.image)) return;
         work.recordMedia?.('image');
         if (
           photoSourceId !== undefined &&

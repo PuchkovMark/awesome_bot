@@ -1,9 +1,13 @@
+export type MediaTopic = 'image' | 'web';
+export const requestMedia = Symbol('media supplied to this model attempt');
 export const mediaOperations = [
   'photo_model',
   'image_order',
   'image_attempt',
   'image_result',
   'image_used',
+  'delivered_photo',
+  'delivered_slide',
   'search',
   'serper',
   'tavily',
@@ -14,6 +18,7 @@ export const mediaOutcomes = [
   'ready',
   'ok',
   'empty',
+  'unusable',
   'quota',
   'failed',
   'unknown',

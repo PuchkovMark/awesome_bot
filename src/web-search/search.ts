@@ -141,10 +141,11 @@ export function webSearch(options: {
       } catch {
         result = 'unavailable';
       }
+      const providerMs = Math.max(0, Math.floor(performance.now() - started));
       options.observe?.(
         provider,
         typeof result === 'string' ? result : result.length ? 'ok' : 'empty',
-        Math.floor(performance.now() - started),
+        providerMs,
       );
       const found: VerifiedCandidate[] = [];
       let exhausted = false;
@@ -209,9 +210,11 @@ export function webSearch(options: {
             : outcome === 'quota'
               ? 'quota'
               : outcome === 'empty'
-                ? 'empty'
+                ? typeof result !== 'string' && result.length
+                  ? 'unusable'
+                  : 'empty'
                 : 'failed',
-        durationMs: Math.max(0, Math.floor(performance.now() - started)),
+        durationMs: providerMs,
       });
       round.attempts[provider] = outcome;
       if (outcome === 'ok') round.found.push(...found);

@@ -22,6 +22,7 @@ export function ChatList({
   const [reload, setReload] = useState(0);
   const refresh = useCallback(() => setReload((n) => n + 1), []);
   const [result, setResult] = useState<CabinetChats | 'loading' | 'failed'>('loading');
+  const [tab, setTab] = useState<'details' | 'activity' | 'tokens'>('details');
   const [selected, setSelected] = useState<CabinetChat | null>(null);
   useEffect(() => {
     let active = true;
@@ -87,7 +88,10 @@ export function ChatList({
                 <button
                   className="chat-row"
                   aria-pressed={selected?.chatId === chat.chatId}
-                  onClick={() => setSelected(chat)}
+                  onClick={() => {
+                    setTab('details');
+                    setSelected(chat);
+                  }}
                 >
                   <strong>{chat.title ?? chat.chatId}</strong>
                   <span>
@@ -100,6 +104,15 @@ export function ChatList({
                       На паузе · {chat.reason ? pauseReasons[chat.reason] : 'Причина не указана'}
                     </span>
                   )}
+                </button>
+                <button
+                  className="counts-link"
+                  aria-label={'Активность за сегодня · ' + (chat.title ?? chat.chatId)}
+                  onClick={() => {
+                    setTab('activity');
+                    setSelected(chat);
+                  }}
+                >
                   <span className="chat-counts">
                     <span>
                       С картинками{' '}
@@ -131,6 +144,8 @@ export function ChatList({
             <ChatDetails
               key={selected.chatId + '@' + selected.generation}
               chat={selected}
+              tab={tab}
+              setTab={setTab}
               client={client}
               refresh={refresh}
               back={() => setSelected(null)}

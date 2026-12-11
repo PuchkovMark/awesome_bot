@@ -1,3 +1,4 @@
+import { requestMedia, type MediaTopic } from '../contracts/media-activity';
 import type { ObjectParameterSchema } from '../contracts/json';
 import type { MessageImage } from '../contracts/message-image';
 
@@ -22,6 +23,7 @@ export type LlmMessage =
     }
   | { readonly role: 'tool'; readonly callId: string; readonly text: string };
 export interface LlmRequest {
+  readonly [requestMedia]?: readonly MediaTopic[];
   readonly system: string;
   readonly messages: readonly LlmMessage[];
   readonly tools?: readonly LlmToolDescription[];

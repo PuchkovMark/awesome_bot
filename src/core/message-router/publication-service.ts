@@ -1,3 +1,4 @@
+import { confirmMediaAssets } from '../../storage/media-activity-store';
 import type { AddressPreferenceReference } from '../../contracts/index';
 import { participantRegistryStore } from '../../storage/participant-registry';
 import { personalDataStore } from '../../storage/personal-data-store';
@@ -210,6 +211,32 @@ export function createPublicationService(options: {
       if (addressing) pub = { ...pub, addressing };
       if (withoutJob) return true;
       if (jobId === undefined) return false;
+      const deliveryMedia: import('../../contracts/media-activity').MediaActivity[] = [];
+      if (
+        addressing !== 'clarification' &&
+        (pub.status === 'delivered' || pub.status === 'failed' || pub.status === 'unknown')
+      ) {
+        const result = pub.status === 'delivered' ? 'ok' : pub.status;
+        if (details.generatedPhoto)
+          deliveryMedia.push({
+            operation: 'delivered_photo',
+            source: 'generated',
+            outcome: result,
+          });
+        if (details.foundPhotos?.length || details.document?.replyPhoto)
+          deliveryMedia.push({ operation: 'delivered_photo', source: 'internet', outcome: result });
+        if (details.document?.files.some((item) => item.file.name === 'presentation.pptx')) {
+          const origins = new Set(
+            traces
+              .get(scope, jobId)
+              ?.payload.media?.filter((m) => m.operation === 'image_used')
+              .map((m) => m.source),
+          );
+          for (const source of origins)
+            if (source)
+              deliveryMedia.push({ operation: 'delivered_slide', source, outcome: result });
+        }
+      }
       // Ревизия запрещает отправку. Итог допуска относится к тому же поколению.
       let traceScope: ConnectionScope;
       try {
@@ -219,7 +246,7 @@ export function createPublicationService(options: {
         return false;
       }
       try {
-        if (traces.publication(traceScope, jobId, pub)) return true;
+        if (traces.publication(traceScope, jobId, pub, false, deliveryMedia)) return true;
       } catch {
         /* Попытка минимальной формы ниже. */
       }
@@ -633,6 +660,20 @@ export function createPublicationService(options: {
               )
                 recordWebSources(db, scope, messageId, work.messageId, details.webSources);
               voice?.confirm(messageId);
+              if (
+                jobId !== undefined &&
+                decision.kind === 'answer' &&
+                last &&
+                addressing !== 'clarification' &&
+                !samePart &&
+                (generatedPhoto || foundPhotos || document)
+              )
+                confirmMediaAssets(db, scope, jobId, Date.now(), {
+                  generated: !!generatedPhoto,
+                  found: foundPhotos?.photos.length ?? 0,
+                  slides: !!document,
+                  replyPhoto: !!document?.replyPhoto,
+                });
               if (part.documents) recordDocumentOutput(db, scope, messageId, part.documents);
               if (details.documentPrompt && last && part.text === text)
                 recordDocumentPrompt(db, scope, messageId, details.documentPrompt);

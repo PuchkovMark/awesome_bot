@@ -20,6 +20,7 @@ export type ModelStep =
 export type JobMetricEvent = 'main_tool' | 'subagent_tool' | 'branch_started' | 'branch_finished';
 
 export interface ModelAttemptMeter {
+  readonly offeredCalls?: (calls: readonly import('../llm/types').LlmToolCall[]) => void;
   readonly cancelBeforeSend: () => void;
   readonly sent?: (step?: ModelStep) => void;
   readonly failed?: () => void;

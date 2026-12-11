@@ -399,8 +399,14 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           Object.freeze({
             jobId: work.id,
             deadline: task.deadline,
-            observeMedia: (event: import('../../contracts/media-activity').MediaActivity) => {
-              if (task.done || !backend.valid(token, work)) return;
+            tagAttempt: (key: string, kind: 'image' | 'web') => {
+              if (!task.done) backend.tagAttempt(token, work, key, kind);
+            },
+            observeMedia: (
+              event: import('../../contracts/media-activity').MediaActivity,
+              stableKey?: string,
+            ) => {
+              if (task.done || !backend.recordMediaActivity(token, work, event, stableKey)) return;
               const media = task.trace.media ?? [];
               if (media.length >= 96) return;
               const next = { ...task.trace, media: [...media, event] };

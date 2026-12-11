@@ -191,7 +191,7 @@ test('список отличает недоступный источник, ч�
         .find((b) => b.textContent === 'Обновить')!
         .click(),
     );
-    const rows = element.querySelectorAll('.chat-row');
+    const rows = element.querySelectorAll('.chat-list > li');
     expect(rows[0]!.textContent).toMatch(/С картинками 0.*С веб-поиском 0/);
     expect(rows[1]!.textContent).toContain('Данные с 00:10:00 UTC');
     expect(rows[1]!.textContent).toContain('Подключение обнаружено впервые.');

@@ -1,3 +1,4 @@
+import { cabinetReports } from './cabinet-reports';
 import { cabinetBudgets } from './cabinet-budget';
 import { cabinetResets } from '../storage/cabinet-resets';
 import { cabinetSettings } from './cabinet-settings';
@@ -25,6 +26,7 @@ export function cabinetOperations(options: {
   clock?: () => number;
 }): CabinetCall {
   const diagnostics = createTraceDiagnostics(options);
+  const reports = cabinetReports(options);
   const budgets = cabinetBudgets(options);
   return async (actor, query, binding) => {
     if (
@@ -34,6 +36,7 @@ export function cabinetOperations(options: {
       return { ok: false, error: 'forbidden' };
     if (query.operation !== 'chats') {
       try {
+        if (query.operation === 'report') return await reports(actor, query, query.period);
         if (query.operation === 'budget' || query.operation === 'set_budget')
           return await budgets(actor, query);
         if ('revision' in query && query.operation !== 'continue_chat') {
