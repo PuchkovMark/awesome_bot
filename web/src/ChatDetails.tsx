@@ -1,3 +1,4 @@
+import { ChatBudget } from './ChatBudget';
 import { ChatReconnection, ResetReceipt } from './ChatReconnection';
 import { ChatSettings } from './ChatSettings';
 import { useEffect, useState } from 'react';
@@ -126,6 +127,9 @@ export function ChatDetails({
       )}
       {chat.state === 'active' && <ResetReceipt client={client} chat={chat} />}
       {chat.state === 'active' && <ChatSettings key={reload} client={client} chat={chat} />}
+      {chat.state === 'active' && (
+        <ChatBudget key={'budget' + reload} chat={chat} client={client} />
+      )}
       <h3>Последний подтверждённый ответ</h3>
       {typeof diagnostics === 'string' ? (
         <p role="status">{diagnostics}</p>

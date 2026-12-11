@@ -1,3 +1,4 @@
+import { cabinetImageLimit } from './090-cabinet-image-limit';
 import { cabinetResets } from './089-cabinet-resets';
 import { cabinetRequestMetrics } from './088-cabinet-request-metrics';
 import { vkPrivateBridge } from './087-vk-private-bridge';
@@ -183,4 +184,5 @@ export const migrations: readonly Migration[] = [
   vkPrivateBridge,
   cabinetRequestMetrics,
   cabinetResets,
+  cabinetImageLimit,
 ];

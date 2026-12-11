@@ -39,4 +39,4 @@ export interface MediaActivity {
   source?: (typeof mediaSources)[number];
   durationMs?: number;
 }
-export type ObserveMedia = (event: MediaActivity) => void;
+export type ObserveMedia = (event: MediaActivity, stableKey?: string) => void;

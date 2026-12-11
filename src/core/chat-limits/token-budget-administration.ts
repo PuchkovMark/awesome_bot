@@ -21,14 +21,25 @@ export function createTokenBudgetAdministration(options: {
         value: store.read(context.scope, options.isGroupChat(context.chatId), time()),
       } as const;
     },
-    async update(context: AuthorizationContext, patch: TokenBudgetPatch, isCurrent: () => boolean) {
+    async update(
+      context: AuthorizationContext,
+      patch: TokenBudgetPatch,
+      isCurrent: () => boolean,
+      committed?: () => void,
+    ) {
       const snapshot = { ...patch };
       const decision = await options.authorization.check(context, 'usage.configure');
       if (!decision.allowed) return decision;
       if (!isCurrent()) return deny('conflict');
       return {
         allowed: true,
-        value: store.update(context.scope, options.isGroupChat(context.chatId), snapshot, time()),
+        value: store.update(
+          context.scope,
+          options.isGroupChat(context.chatId),
+          snapshot,
+          time(),
+          committed,
+        ),
       } as const;
     },
     /** Вход только из доверенного пути личных команд владельца. */

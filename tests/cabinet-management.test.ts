@@ -36,6 +36,30 @@ test('настройки из кабинета и бота совпадают, �
     expect(
       await call('vk:73', { ...change, generation: target.generation + 100, requestId: 'stale' }),
     ).toMatchObject({ ok: false, error: 'stale_request' });
+    const set = {
+      operation: 'set_budget',
+      ...target,
+      field: 'total',
+      value: 0,
+      requestId: 'budget-zero',
+    } as const;
+    expect(await call('vk:73', set)).toMatchObject({ ok: true, value: { state: 'done' } });
+    expect(await call('vk:73', { operation: 'budget', ...target })).toMatchObject({
+      ok: true,
+      value: { total: { limit: '0', remaining: '0' }, images: { limit: 30, remaining: 30 } },
+    });
+    expect(await call('vk:73', { ...set, value: null, requestId: 'budget-default' })).toMatchObject(
+      { ok: true },
+    );
+    const restored = await call('vk:73', { operation: 'budget', ...target });
+    expect(restored).toMatchObject({ ok: true });
+    if (!restored.ok || !('total' in restored.value)) throw Error('Нет бюджета');
+    expect(Number(restored.value.total.limit)).toBeGreaterThan(0);
+    await call('vk:73', set);
+    expect(await call('vk:73', { operation: 'budget', ...target })).toMatchObject({
+      ok: true,
+      value: { total: restored.value.total },
+    });
     for (const enabled of [false, true]) {
       expect(
         await call('vk:73', {

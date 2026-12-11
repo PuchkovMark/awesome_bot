@@ -39,7 +39,7 @@ function createStore(connection: Connection) {
   }
   return {
     get,
-    claim(owner: UserId, request: OwnerMutation) {
+    claim(owner: UserId, request: OwnerMutation | import('../contracts/cabinet-bot').BudgetChange) {
       const fingerprint = createHash('sha256')
         .update(
           JSON.stringify(Object.entries(request).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),

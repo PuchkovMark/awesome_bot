@@ -13,6 +13,7 @@ export function storageFixture() {
 }
 
 export function removeSemanticHistorySchema(db: Database.Database) {
+  db.exec('DROP TABLE chat_image_limit_notices; DELETE FROM schema_migrations WHERE version=90');
   db.exec('DROP TABLE cabinet_resets; DELETE FROM schema_migrations WHERE version=89');
   db.exec(`DROP TABLE vk_private_deliveries;
     DROP TABLE vk_private_routes;

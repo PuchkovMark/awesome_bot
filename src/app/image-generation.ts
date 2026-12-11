@@ -50,7 +50,7 @@ export function imageGeneration(
         if (!current()) return { kind: 'unavailable' };
         work.recordMedia?.('image');
         const result = progress.reserve(ordinals, material, standalone);
-        for (const _ordinal of ordinals)
+        for (const ordinal of ordinals)
           work.observeMedia?.({
             operation: 'image_order',
             source: standalone ? 'answer' : 'slide',
@@ -60,7 +60,7 @@ export function imageGeneration(
                 : result.kind === 'ready'
                   ? 'ok'
                   : 'failed',
-          });
+          }, 'order:' + ordinal);
         return result;
       },
       async generate(ordinal: number, description: string, size: GeneratedImageSize) {

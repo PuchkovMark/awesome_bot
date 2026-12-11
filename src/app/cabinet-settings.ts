@@ -26,7 +26,7 @@ export async function cabinetSettings(
     if (
       row.chat_id !== query.chatId ||
       row.generation !== query.generation ||
-      !['set_chat_enabled', 'set_chat_mode', 'continue_chat'].includes(row.operation)
+      !['set_chat_enabled', 'set_chat_mode', 'continue_chat', 'set_budget'].includes(row.operation)
     )
       return { ok: false, error: 'invalid_request' };
     const result = ownerOutcome(row);

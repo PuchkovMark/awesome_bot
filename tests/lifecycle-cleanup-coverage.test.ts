@@ -5,6 +5,7 @@ const tables = [
   'vk_private_links',
   'vk_private_routes',
   'vk_private_deliveries',
+  'chat_image_limit_notices',
   'cabinet_resets',
   'owner_command_requests',
   'reminder_list_disclosures',

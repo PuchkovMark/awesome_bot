@@ -3,7 +3,7 @@ import Database from 'better-sqlite3';
 import type { ConnectionScope, UserId } from '../src/contracts/index';
 import { queueConfig } from '../src/core/chat-queue/validation';
 import { openStorage } from '../src/storage/index';
-import { imageGenerationStore } from '../src/storage/image-generation-store';
+import { imageGenerationStore, imageQuotaOverview } from '../src/storage/image-generation-store';
 import { queueBackend } from '../src/storage/queue-registry';
 import { queueMessage } from './helpers/chat-queue';
 import { scopeFor } from './helpers/connection-scope';
@@ -72,9 +72,17 @@ test('личный и общий пределы атомарны, окно ск�
       available: 0,
       retryAt: start + 86_400_000,
     });
+    expect(imageQuotaOverview(storage, first, true, start)).toMatchObject({
+      limit: 30,
+      remaining: 20,
+      authorLimit: 10,
+      decline: { reason: 'author', at: start },
+    });
+    expect(imageQuotaOverview(storage, other, true, start).decline).toBeNull();
     expect(consume(first, 'vk:b', 10)).toEqual({ kind: 'ready' });
     expect(consume(first, 'vk:c', 10)).toEqual({ kind: 'ready' });
     expect(consume(first, 'vk:d', 1)).toMatchObject({ kind: 'limit', available: 0 });
+    expect(imageQuotaOverview(storage, first, true, start).decline?.reason).toBe('chat');
     expect(consume(other, 'vk:a', 1)).toEqual({ kind: 'ready' });
     expect(consume(privateChat, 'vk:a', 10)).toEqual({ kind: 'ready' });
     expect(consume(privateChat, 'vk:a', 1)).toMatchObject({ kind: 'limit', available: 0 });

@@ -321,7 +321,13 @@ export function createTokenBudgetStore(connection: Connection, lifecycle: Lifecy
     read(scope: ConnectionScope, group: boolean, now: number) {
       return lifecycle.transaction(scope, (db) => readBudget(db, scope, group, now));
     },
-    update(scope: ConnectionScope, group: boolean, patch: TokenBudgetPatch, now: number) {
+    update(
+      scope: ConnectionScope,
+      group: boolean,
+      patch: TokenBudgetPatch,
+      now: number,
+      committed?: () => void,
+    ) {
       object(patch, ['total', 'initiative']);
       requireInput(group || !Object.hasOwn(patch, 'initiative'));
       for (const name of ['total', 'initiative'] as const) {
@@ -338,6 +344,7 @@ export function createTokenBudgetStore(connection: Connection, lifecycle: Lifecy
           patch.total === undefined ? previous.total : patch.total,
           patch.initiative === undefined ? previous.initiative : patch.initiative,
         );
+        committed?.();
         return readBudget(db, scope, group, now);
       });
     },

@@ -30,6 +30,40 @@ interface Usage {
   readonly user_id: string;
   readonly ends_at: number;
 }
+function imageUsage(db: Database, scope: ConnectionScope, now: number) {
+  return db
+    .prepare(
+      `SELECT a.user_id,
+          CASE WHEN attempted_at IS NOT NULL THEN attempted_at+@day ELSE r.expires_at END AS ends_at
+          FROM image_generation_attempts a LEFT JOIN image_generation_requests r ON r.job_id=a.job_id
+          WHERE a.chat_id=@chat AND a.generation=@generation AND coalesce(attempted_at,held_at)>@now-@day
+          AND (attempted_at>@now-@day OR (a.state='reserved' AND r.expires_at>@now))
+          ORDER BY ends_at`,
+    )
+    .all({ day, now, chat: scope.chatId, generation: scope.generation }) as Usage[];
+}
+export function imageQuotaOverview(
+  storage: object,
+  scope: ConnectionScope,
+  group: boolean,
+  now: number,
+) {
+  return lifecycleBackend(storage).transaction(scope, (db) => {
+    const limit = group ? chatLimit : authorLimit;
+    const latest = db
+      .prepare(
+        'SELECT reason,at FROM chat_image_limit_notices WHERE chat_id=? AND generation=? AND at>? AND at<=?',
+      )
+      .get(scope.chatId, scope.generation, now - day, now) as
+      { reason: 'author' | 'chat' | 'both'; at: number } | undefined;
+    return {
+      limit,
+      authorLimit,
+      remaining: Math.max(0, limit - imageUsage(db, scope, now).length),
+      decline: latest ?? null,
+    };
+  });
+}
 export type ImageReserve =
   | { readonly kind: 'ready' | 'unavailable' | 'too_many' }
   | { readonly kind: 'limit'; readonly available: number; readonly retryAt: number };
@@ -95,16 +129,7 @@ export function imageGenerationStore(storage: object, scope: ConnectionScope, jo
                 ? 'ready'
                 : 'unavailable',
           };
-        const usage = db
-          .prepare(
-            `SELECT a.user_id,
-          CASE WHEN attempted_at IS NOT NULL THEN attempted_at+@day ELSE r.expires_at END AS ends_at
-          FROM image_generation_attempts a LEFT JOIN image_generation_requests r ON r.job_id=a.job_id
-          WHERE a.chat_id=@chat AND a.generation=@generation AND coalesce(attempted_at,held_at)>@now-@day
-          AND (attempted_at>@now-@day OR (a.state='reserved' AND r.expires_at>@now))
-          ORDER BY ends_at`,
-          )
-          .all({ day, now, chat: scope.chatId, generation: scope.generation }) as Usage[];
+        const usage = imageUsage(db, scope, now);
         const author = usage.filter(({ user_id }) => user_id === original.author);
         const available = Math.max(
           0,
@@ -116,6 +141,13 @@ export function imageGenerationStore(storage: object, scope: ConnectionScope, jo
         if (available < ordinals.length) {
           const ends = (rows: Usage[], limit: number) =>
             rows[rows.length + ordinals.length - limit - 1]?.ends_at ?? now;
+          const byAuthor = ordinals.length > authorLimit - author.length;
+          const byChat = original.room && ordinals.length > chatLimit - usage.length;
+          const reason = byAuthor && byChat ? 'both' : byChat ? 'chat' : 'author';
+          db.prepare(
+            `INSERT INTO chat_image_limit_notices VALUES (?,?,?,?) ON CONFLICT(chat_id,generation)
+            DO UPDATE SET at=excluded.at,reason=excluded.reason`,
+          ).run(scope.chatId, scope.generation, now, reason);
           return {
             kind: 'limit',
             available,

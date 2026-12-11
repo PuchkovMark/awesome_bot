@@ -1,3 +1,4 @@
+import { cabinetBudgets } from './cabinet-budget';
 import { cabinetResets } from '../storage/cabinet-resets';
 import { cabinetSettings } from './cabinet-settings';
 import { createTraceDiagnostics } from '../core/response-tracing/diagnostics';
@@ -24,6 +25,7 @@ export function cabinetOperations(options: {
   clock?: () => number;
 }): CabinetCall {
   const diagnostics = createTraceDiagnostics(options);
+  const budgets = cabinetBudgets(options);
   return async (actor, query, binding) => {
     if (
       actor !== options.ownerId ||
@@ -32,6 +34,8 @@ export function cabinetOperations(options: {
       return { ok: false, error: 'forbidden' };
     if (query.operation !== 'chats') {
       try {
+        if (query.operation === 'budget' || query.operation === 'set_budget')
+          return await budgets(actor, query);
         if ('revision' in query && query.operation !== 'continue_chat') {
           const life = options.lifecycle;
           if (

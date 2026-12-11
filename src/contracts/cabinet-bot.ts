@@ -45,11 +45,37 @@ export interface CabinetSettings {
 export interface CommandProgress {
   state: 'absent' | 'working' | 'done';
 }
-export type CabinetChange = CabinetTarget & { requestId: string } & (
-    | { operation: 'continue_chat'; revision: number }
-    | { operation: 'set_chat_enabled'; enabled: boolean }
-    | { operation: 'set_chat_mode'; mode: NonNullable<CabinetChat['mode']> }
-  );
+export interface CabinetBalance {
+  limit: string | number;
+  confirmed: string | number;
+  reserved: string | number;
+  remaining: string | number;
+  incompleteAttempts: number;
+}
+export interface CabinetBudget {
+  total: CabinetBalance;
+  initiative: CabinetBalance | null;
+  period: { from: number; through: number };
+  images: {
+    limit: number;
+    authorLimit: number;
+    remaining: number;
+    decline: { reason: 'author' | 'chat' | 'both'; at: number } | null;
+  };
+}
+export type BudgetChange = CabinetTarget & {
+  operation: 'set_budget';
+  requestId: string;
+  field: 'total' | 'initiative';
+  value: number | null;
+};
+export type CabinetChange =
+  | BudgetChange
+  | (CabinetTarget & { requestId: string } & (
+        | { operation: 'continue_chat'; revision: number }
+        | { operation: 'set_chat_enabled'; enabled: boolean }
+        | { operation: 'set_chat_mode'; mode: NonNullable<CabinetChat['mode']> }
+      ));
 export type ResetQuery = CabinetTarget & { revision: number; requestId: string } & (
     | { operation: 'prepare_reset' }
     | {
@@ -63,11 +89,12 @@ export interface ResetCard {
   expiresAt: number;
 }
 export type CabinetValue =
-  ResetCard | CabinetChats | CabinetDiagnostics | CabinetSettings | CommandProgress;
+  CabinetBudget | ResetCard | CabinetChats | CabinetDiagnostics | CabinetSettings | CommandProgress;
 export type CabinetQuery =
   | { operation: 'chats'; after?: ChatId }
   | ({ operation: 'diagnostics' } & CabinetTarget)
   | ({ operation: 'settings' } & CabinetTarget)
+  | ({ operation: 'budget' } & CabinetTarget)
   | CabinetChange
   | ResetQuery
   | ({ operation: 'command_status'; requestId: string } & CabinetTarget);
@@ -115,7 +142,12 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
     return;
   const target = { chatId: value.chatId, generation: value.generation };
   const count = Object.keys(value).length;
-  if ((value.operation === 'diagnostics' || value.operation === 'settings') && count === 3)
+  if (
+    (value.operation === 'diagnostics' ||
+      value.operation === 'settings' ||
+      value.operation === 'budget') &&
+    count === 3
+  )
     return { ...target, operation: value.operation };
   if (typeof value.requestId !== 'string' || !/^[A-Za-z0-9_-]{1,48}$/u.test(value.requestId))
     return;
@@ -139,6 +171,14 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
     )
       return { ...selected, operation: value.operation, ticket: value.ticket };
   }
+  if (
+    value.operation === 'set_budget' &&
+    count === 6 &&
+    (value.field === 'total' || value.field === 'initiative') &&
+    (value.value === null ||
+      (typeof value.value === 'number' && Number.isSafeInteger(value.value) && value.value >= 0))
+  )
+    return { ...command, operation: value.operation, field: value.field, value: value.value };
   if (value.operation === 'command_status' && count === 4)
     return { ...command, operation: value.operation };
   if (value.operation === 'set_chat_enabled' && count === 5 && typeof value.enabled === 'boolean')
