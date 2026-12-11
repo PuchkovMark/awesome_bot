@@ -1,4 +1,8 @@
-import type { CabinetChats } from '../../src/contracts/cabinet-bot';
+import type {
+  CabinetChats,
+  CabinetQuery,
+  CabinetDiagnostics,
+} from '../../src/contracts/cabinet-bot';
 export type Screen =
   | 'loading'
   | 'signin'
@@ -90,6 +94,20 @@ export function createCabinetClient(
   }
   return {
     mini,
+    async detail<T = CabinetDiagnostics>(
+      query: Exclude<CabinetQuery, { operation: 'chats' }>,
+    ): Promise<T> {
+      const response = await post('/api/cabinet', query);
+      if (!response.ok)
+        throw new Error(
+          response.status === 409
+            ? 'Подключение изменилось. Обновите список.'
+            : response.status === 401 || response.status === 403
+              ? 'Доступ к этим данным закрыт.'
+              : 'Данные бота временно недоступны',
+        );
+      return (await response.json()) as T;
+    },
     async chats(
       after: CabinetChats['next'],
     ): Promise<CabinetChats | 'error' | 'denied' | 'signin' | 'reopen'> {

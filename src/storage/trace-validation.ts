@@ -1,3 +1,4 @@
+import { mediaOperations, mediaSources, mediaOutcomes } from '../contracts/media-activity';
 import { passportSections } from '../contracts/chat-passport';
 import { requireInput } from './validation';
 import { StorageError } from './errors';
@@ -86,8 +87,16 @@ export function validateTrace(value: unknown): asserts value is TracePayload {
       'degradation',
       'tools',
     ],
-    ['disclosure', 'contextRecovery'],
+    ['disclosure', 'contextRecovery', 'media'],
   );
+  if (p.media !== undefined)
+    list(p.media, 96, (value) => {
+      const event = plain(value, ['operation', 'outcome'], ['source', 'durationMs']);
+      one(event.operation, mediaOperations);
+      one(event.outcome, mediaOutcomes);
+      if (event.source !== undefined) one(event.source, mediaSources);
+      if (event.durationMs !== undefined) num(event.durationMs);
+    });
   if (Object.hasOwn(p, 'contextRecovery')) requireInput(p.contextRecovery === true);
   if (Object.hasOwn(p, 'disclosure')) {
     const disclosure = plain(p.disclosure, ['version', 'allowed']);

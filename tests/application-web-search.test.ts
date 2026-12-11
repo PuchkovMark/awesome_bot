@@ -142,6 +142,10 @@ test.each([
           )
           .get(app.scope.chatId),
       ).toEqual({ images: 1, web: 1 });
+      const diagnostic = JSON.stringify((await app.trace(id)).payload.media);
+      expect(diagnostic).toContain('"operation":"serper"');
+      expect(diagnostic).toContain('"operation":"tavily"');
+      expect(diagnostic).not.toContain(url);
       const input = {
         kind: 'product',
         marketplace,

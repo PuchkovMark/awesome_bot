@@ -299,6 +299,10 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           allowed,
           options.llmAdmission,
           photo?.sourceId,
+          false,
+          prepared.input.messages.flatMap((m) =>
+            m.role === 'user' && m.image ? [m.image] : [],
+          )[0],
         );
         const session: LoopTools | undefined = await options.tools?.({
           work,

@@ -23,6 +23,7 @@ export const webFailureReasons = [
   'wrong_origin',
   'invalid_content_type',
   'invalid_request',
+  'stale_request',
   'request_too_large',
   'sign_in_required',
   'forbidden',

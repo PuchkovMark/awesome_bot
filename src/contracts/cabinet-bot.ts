@@ -23,10 +23,27 @@ export interface CabinetChats {
   day: number;
   through: number;
 }
-export type CabinetQuery = { operation: 'chats'; after?: ChatId };
+export interface CabinetTarget {
+  chatId: ChatId;
+  generation: number;
+}
+export interface CabinetTrace {
+  at: number;
+  delivery: string;
+  reason: string;
+  cause: string | null;
+  media: readonly import('./media-activity').MediaActivity[];
+}
+export interface CabinetDiagnostics {
+  delivered: CabinetTrace | null;
+  latest: CabinetTrace | null;
+}
+export type CabinetValue = CabinetChats | CabinetDiagnostics;
+export type CabinetQuery =
+  { operation: 'chats'; after?: ChatId } | ({ operation: 'diagnostics' } & CabinetTarget);
 export type CabinetResult =
-  | { ok: true; value: CabinetChats }
-  | { ok: false; error: 'invalid_request' | 'forbidden' | 'unavailable' };
+  | { ok: true; value: CabinetValue }
+  | { ok: false; error: 'invalid_request' | 'forbidden' | 'unavailable' | 'stale_request' };
 export type CabinetCall = (actor: UserId, query: CabinetQuery) => Promise<CabinetResult>;
 
 export function vkId(input: unknown): input is ChatId {
@@ -46,6 +63,15 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
       ? { operation: 'chats' }
       : { operation: 'chats', after: value.after };
   }
+  if (
+    value.operation === 'diagnostics' &&
+    Object.keys(value).length === 3 &&
+    vkId(value.chatId) &&
+    typeof value.generation === 'number' &&
+    Number.isSafeInteger(value.generation) &&
+    value.generation > 0
+  )
+    return { operation: 'diagnostics', chatId: value.chatId, generation: value.generation };
   return undefined;
 }
 

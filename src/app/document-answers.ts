@@ -516,6 +516,7 @@ export function documentAnswers(options: {
                     return result;
                   },
                 ),
+                work.observeMedia,
               )
             : undefined;
         const links = new Map<number, string>();
@@ -634,6 +635,16 @@ export function documentAnswers(options: {
             );
           }
           work.recordMedia?.('image');
+          work.observeMedia?.({
+            operation: 'image_used',
+            outcome: 'ready',
+            source:
+              picture.kind === 'generate'
+                ? 'generated'
+                : picture.kind === 'search'
+                  ? 'internet'
+                  : 'attachment',
+          });
           pictures.set(index + 1, image);
           if (
             picture.kind === 'search' &&

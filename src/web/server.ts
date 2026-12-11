@@ -1,4 +1,4 @@
-import { cabinetQuery, type CabinetCall, type CabinetChats } from '../contracts/cabinet-bot';
+import { cabinetQuery, type CabinetCall, type CabinetValue } from '../contracts/cabinet-bot';
 import { createServer } from 'node:http';
 import type { WebConfig } from '../config/application';
 import { isInstallationOwner } from '../core/authorization/policy';
@@ -30,7 +30,7 @@ const routes = new Map<string, WebOperation>([
 ]);
 
 type WebReply =
-  | CabinetChats
+  | CabinetValue
   | { role: 'owner' }
   | { token: string }
   | { url: string }
@@ -129,7 +129,13 @@ export function createWebServer(
             return reply(401, { error: 'sign_in_required' });
           if (!result.ok)
             return reply(
-              result.error === 'forbidden' ? 403 : result.error === 'invalid_request' ? 400 : 503,
+              result.error === 'forbidden'
+                ? 403
+                : result.error === 'invalid_request'
+                  ? 400
+                  : result.error === 'stale_request'
+                    ? 409
+                    : 503,
               { error: result.error },
             );
           return reply(200, result.value);

@@ -20,6 +20,26 @@ export function createTraceDiagnostics(options: {
     last(context: AuthorizationContext) {
       return options.authorization.readDiagnostics(context, () => backend.get(context.scope));
     },
+    card(context: AuthorizationContext) {
+      const summarize = (trace: import('../../storage/trace-types').TraceRecord | null) => {
+        if (!trace) return null;
+        const p = trace.payload;
+        return {
+          at: trace.finishedAt ?? trace.startedAt,
+          delivery: p.publication.status,
+          reason:
+            p.publication.reason !== 'none'
+              ? p.publication.reason
+              : (p.preparationFailure ?? p.publication.rowId),
+          cause: p.route?.kind ?? null,
+          media: p.media ?? [],
+        };
+      };
+      return options.authorization.readDiagnostics(context, () => ({
+        delivered: summarize(backend.deliveredAnswer(context.scope)),
+        latest: summarize(backend.get(context.scope)),
+      }));
+    },
     explain(context: AuthorizationContext, id?: number) {
       return options.authorization.readDiagnostics(context, () => {
         const trace = backend.deliveredAnswer(context.scope, id);

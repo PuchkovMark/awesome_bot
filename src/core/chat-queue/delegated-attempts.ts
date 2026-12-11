@@ -59,6 +59,7 @@ export function createJobModelAttempts(
   admission?: LlmAdmission,
   photoSourceId?: number,
   continued = false,
+  inputPhoto?: import('../../contracts/message-image').MessageImage,
 ) {
   // Возобновлённый голосовой запрос сохраняет расход прежней попытки.
   const attemptPrefix =
@@ -98,6 +99,16 @@ export function createJobModelAttempts(
       sent(step?: ModelStep) {
         admitted.sent?.(step);
         work.recordMedia?.('image');
+        if (
+          photoSourceId !== undefined &&
+          inputPhoto &&
+          request.messages.some((m) => m.role === 'user' && m.image?.base64 === inputPhoto.base64)
+        )
+          work.observeMedia?.({
+            operation: 'photo_model',
+            outcome: 'started',
+            source: photoSourceId === work.messageId ? 'message' : 'reply',
+          });
       },
     };
   }

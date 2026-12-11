@@ -46,6 +46,21 @@ test('сайт и Mini Apps видят две паузы и одни счётч�
       b = scopeFor(storage, 'vk:2000000002');
     scopeFor(storage, ownerId);
     const now = Date.now();
+    expect(
+      await (
+        await read(mini, { operation: 'diagnostics', chatId: a.chatId, generation: a.generation })
+      ).json(),
+    ).toEqual({ delivered: null, latest: null });
+    expect(
+      (
+        await read(mini, {
+          operation: 'diagnostics',
+          chatId: a.chatId,
+          generation: a.generation + 100,
+        })
+      ).status,
+    ).toBe(409);
+
     const route = { kind: 'mention', mode: 'normal', isGroupChat: true } as const;
     const mark = (scope: typeof a, id: number, kind: 'image' | 'web') =>
       life.transaction(scope, (db) =>

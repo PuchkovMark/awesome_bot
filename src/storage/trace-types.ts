@@ -26,6 +26,7 @@ export interface TracePublication {
     | import('./queue-types').InitiativeDenial;
 }
 export interface TracePayload {
+  readonly media?: readonly import('../contracts/media-activity').MediaActivity[];
   readonly contextRecovery?: true;
   readonly disclosure?: { readonly version: number | null; readonly allowed: boolean };
   readonly model: { readonly name: string | null; readonly invoked: 'no' | 'possible' | 'yes' };

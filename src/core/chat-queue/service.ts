@@ -399,6 +399,13 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           Object.freeze({
             jobId: work.id,
             deadline: task.deadline,
+            observeMedia: (event: import('../../contracts/media-activity').MediaActivity) => {
+              if (task.done || !backend.valid(token, work)) return;
+              const media = task.trace.media ?? [];
+              if (media.length >= 96) return;
+              const next = { ...task.trace, media: [...media, event] };
+              if (backend.progress(token, work, next)) task.trace = next;
+            },
             recordTrace: (update: Partial<TracePayload>) => {
               if (task.done || !backend.valid(token, work)) return;
               const next = { ...task.trace, ...update };

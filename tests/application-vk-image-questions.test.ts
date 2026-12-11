@@ -100,6 +100,15 @@ test('передаёт выбранное фото при обращении п�
         .pluck()
         .get(app.scope.chatId),
     ).toBe(5);
+    for (const [id, source] of [
+      [byMention, 'reply'],
+      [ownMention, 'message'],
+    ] as const)
+      expect((await app.trace(id)).payload.media).toContainEqual({
+        operation: 'photo_model',
+        outcome: 'started',
+        source,
+      });
     expect(fetch).toHaveBeenCalledTimes(5);
     expect(assess).toHaveBeenCalledTimes(2);
     for (const [request] of assess.mock.calls) {

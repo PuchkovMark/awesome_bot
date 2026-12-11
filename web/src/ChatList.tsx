@@ -1,3 +1,4 @@
+import { ChatDetails } from './ChatDetails';
 import { useEffect, useState } from 'react';
 import { pauseReasons, type CabinetChat, type CabinetChats } from '../../src/contracts/cabinet-bot';
 import type { CabinetClient, Screen } from './api';
@@ -126,15 +127,12 @@ export function ChatList({
             ))}
           </ul>
           {selected && (
-            <section className="chat-details">
-              <button className="subtle" onClick={() => setSelected(null)}>
-                К списку диалогов
-              </button>
-              <h2>{selected.title ?? selected.chatId}</h2>
-              <p>
-                {selected.chatId} · Поколение {selected.generation}
-              </p>
-            </section>
+            <ChatDetails
+              key={selected.chatId + '@' + selected.generation}
+              chat={selected}
+              client={client}
+              back={() => setSelected(null)}
+            />
           )}
         </div>
       )}

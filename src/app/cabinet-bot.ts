@@ -1,3 +1,5 @@
+import { createTraceDiagnostics } from '../core/response-tracing/diagnostics';
+import { StorageError } from '../storage/errors';
 import { once } from 'node:events';
 import { chmod } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -17,12 +19,31 @@ export function cabinetOperations(options: {
   group: (id: ChatId) => boolean;
   clock?: () => number;
 }): CabinetCall {
+  const diagnostics = createTraceDiagnostics(options);
   return async (actor, query) => {
     if (
       actor !== options.ownerId ||
       !options.authorization.checkInstallationOwner(actor, 'service.chats.read').allowed
     )
       return { ok: false, error: 'forbidden' };
+    if (query.operation === 'diagnostics') {
+      try {
+        const scope = lifecycleBackend(options.storage).current(query.chatId);
+        if (scope.generation !== query.generation) return { ok: false, error: 'stale_request' };
+        const context = options.authorization.context({ kind: 'owner', userId: actor, scope });
+        const result = await diagnostics.card(context);
+        return result.allowed
+          ? { ok: true, value: result.value }
+          : { ok: false, error: 'forbidden' };
+      } catch (error) {
+        if (
+          error instanceof StorageError &&
+          (error.code === 'stale_scope' || error.code === 'uncertain_connection')
+        )
+          return { ok: false, error: 'stale_request' };
+        throw error;
+      }
+    }
     const now = (options.clock ?? Date.now)();
     const day = now - (now % 86_400_000);
     const rows = lifecycleBackend(options.storage).cabinetChats(query.after ?? '', day, 51);

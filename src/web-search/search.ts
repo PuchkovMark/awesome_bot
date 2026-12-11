@@ -66,7 +66,12 @@ export function webSearch(options: {
   ) => void;
 }) {
   const read = options.read ?? publicResources();
-  return (signal: AbortSignal, current: () => boolean, choose?: ImageChoice) => {
+  return (
+    signal: AbortSignal,
+    current: () => boolean,
+    choose?: ImageChoice,
+    observe?: import('../contracts/media-activity').ObserveMedia,
+  ) => {
     let budget: AbortSignal | undefined;
     const sessionSignal = () => (budget ??= AbortSignal.any([signal, AbortSignal.timeout(28_000)]));
     let searches = 0;
@@ -85,6 +90,7 @@ export function webSearch(options: {
         : Promise.resolve({ kind: 'limit' });
     const open = async (url: string, query = '') => {
       const page = await openPublicPage(limitedRead, url, sessionSignal());
+      observe?.({ operation: 'page', outcome: page.kind === 'ok' ? 'ok' : 'failed' });
       return page.kind === 'ok'
         ? {
             kind: 'ok' as const,
@@ -194,6 +200,19 @@ export function webSearch(options: {
               : typeof result === 'string'
                 ? result
                 : 'empty'));
+      observe?.({
+        operation: provider,
+        source: query.kind,
+        outcome:
+          outcome === 'ok'
+            ? 'ok'
+            : outcome === 'quota'
+              ? 'quota'
+              : outcome === 'empty'
+                ? 'empty'
+                : 'failed',
+        durationMs: Math.max(0, Math.floor(performance.now() - started)),
+      });
       round.attempts[provider] = outcome;
       if (outcome === 'ok') round.found.push(...found);
       return outcome === 'ok' ? found : [];
@@ -229,6 +248,7 @@ export function webSearch(options: {
             status: blocked ?? (input ? ('limit' as const) : ('denied' as const)),
           };
         searches += 1;
+        observe?.({ operation: 'search', source: input.kind, outcome: 'started' });
         const round: SearchRound = { query: input, reserveUsed: false, attempts: {}, found: [] };
         const pending = (async () => {
           const initial = await attempt('serper', round);
@@ -248,6 +268,11 @@ export function webSearch(options: {
           { url, title: '', excerpt: '' },
           sessionSignal(),
         );
+        observe?.({
+          operation: 'page',
+          source: 'image',
+          outcome: active() && image ? 'ok' : 'failed',
+        });
         return active() ? image : undefined;
       },
     };

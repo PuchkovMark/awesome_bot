@@ -49,18 +49,41 @@ export function imageGeneration(
       reserve(ordinals: readonly number[]): ImageReserve {
         if (!current()) return { kind: 'unavailable' };
         work.recordMedia?.('image');
-        return progress.reserve(ordinals, material, standalone);
+        const result = progress.reserve(ordinals, material, standalone);
+        for (const _ordinal of ordinals)
+          work.observeMedia?.({
+            operation: 'image_order',
+            source: standalone ? 'answer' : 'slide',
+            outcome:
+              result.kind === 'limit' || result.kind === 'too_many'
+                ? 'quota'
+                : result.kind === 'ready'
+                  ? 'ok'
+                  : 'failed',
+          });
+        return result;
       },
       async generate(ordinal: number, description: string, size: GeneratedImageSize) {
         if (!current()) return { kind: 'unavailable' } as const;
         const saved = progress.slot(ordinal);
         if (saved.kind !== 'reserved') return saved;
         if (!progress.attempt(ordinal)) return { kind: 'unavailable' } as const;
+        work.observeMedia?.({
+          operation: 'image_attempt',
+          source: standalone ? 'answer' : 'slide',
+          outcome: 'started',
+        });
         const result = await generate(description, size, work.signal).catch(() => ({
           kind: 'unknown' as const,
         }));
         // При возможной обработке запись о расходе уже сохранена.
         if (!current()) return { kind: 'unavailable' } as const;
+        work.observeMedia?.({
+          operation: 'image_result',
+          source: standalone ? 'answer' : 'slide',
+          outcome:
+            result.kind === 'ready' ? 'ready' : result.kind === 'rejected' ? 'failed' : 'unknown',
+        });
         if (result.kind === 'rejected') progress.rejected(ordinal);
         if (result.kind === 'ready')
           progress.remember(ordinal, result.photo, result.inputTokens, result.outputTokens);

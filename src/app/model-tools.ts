@@ -229,6 +229,7 @@ export function applicationTools(
                   );
                 },
               ),
+              work.observeMedia,
             ),
             text: current.text,
             current: () => webAllowed() && loopCurrent(),
