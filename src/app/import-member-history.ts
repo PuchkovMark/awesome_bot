@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3';
+import type { Database } from 'better-sqlite3';
 import {
   readVkMembershipHistory,
   type HistoricalMovement,
@@ -28,7 +28,7 @@ interface HistoryScope {
 }
 
 export async function importMemberHistory(
-  db: Database.Database,
+  db: Database,
   api: Pick<VkApi, 'request'>,
   chatId: ChatId,
   now = Date.now(),
@@ -106,7 +106,8 @@ export async function importVkHistory(
   chat: ChatId,
   signal?: AbortSignal,
 ) {
-  const db = new Database(path, { fileMustExist: true });
+  const { default: Driver } = await import('better-sqlite3');
+  const db = new Driver(path, { fileMustExist: true });
   try {
     db.pragma('foreign_keys=ON');
     return await importMemberHistory(db, createVkSdkApi(vk.groupId, vk.token, signal), chat);
