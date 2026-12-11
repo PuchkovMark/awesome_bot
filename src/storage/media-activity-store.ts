@@ -1,7 +1,7 @@
 import type { Database } from 'better-sqlite3';
 import type { MediaActivity } from '../contracts/media-activity';
 import type { MetricsScope, MetricsGrain } from '../contracts/chat-metrics';
-import { metricsRetention } from './chat-request-metrics-store';
+import { metricsRetention } from './metrics-retention';
 
 type AssetSource = 'generated' | 'internet' | 'attachment';
 export interface ActivityRow extends MediaActivity {

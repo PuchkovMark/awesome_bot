@@ -1,3 +1,7 @@
+import { readMediaBuckets } from './media-activity-store';
+import { readMediaTokens } from './media-token-store';
+import { metricsRetention } from './metrics-retention';
+import { StorageError } from './errors';
 import type { Database } from 'better-sqlite3';
 import { metricCounters } from '../contracts/chat-metrics';
 import type {
@@ -20,14 +24,6 @@ const batchSize = 200;
 
 function floor(at: number, interval: number) {
   return at - (at % interval);
-}
-
-export function metricsRetention(now: number) {
-  const month = new Date(now);
-  month.setUTCDate(1);
-  month.setUTCHours(0, 0, 0, 0);
-  month.setUTCMonth(month.getUTCMonth() - 11);
-  return { day: Math.max(0, month.getTime()), hour: floor(now, dayMs) };
 }
 
 function collection(db: Database, { chatId, generation }: MetricsScope) {
@@ -334,11 +330,61 @@ export function pruneChatMetrics(db: Database, now: number): void {
   ).run(day, batchSize);
 }
 
+function readBuckets(
+  db: Database,
+  scope: MetricsScope,
+  grain: MetricsGrain,
+  from: number,
+  through: number,
+) {
+  const startedAt = collection(db, scope) ?? null;
+  const bounds = metricsRetention(through);
+  const rows = db
+    .prepare(
+      `SELECT bucket_at AS at,series,${metricCounters.join(',')}
+             FROM chat_metrics_buckets WHERE chat_id=? AND generation=? AND grain=?
+             AND bucket_at>=? AND bucket_at<=? ORDER BY bucket_at,series`,
+    )
+    .safeIntegers()
+    .all(
+      scope.chatId,
+      scope.generation,
+      grain,
+      Math.max(from, bounds[grain]),
+      through,
+    ) as (MetricTotals & { at: bigint; series: MetricsSeries })[];
+  const buckets: readonly MetricsBucket[] = rows.map(({ at, series, ...totals }) => ({
+    at: Number(at),
+    series,
+    totals,
+  }));
+  return { startedAt, buckets };
+}
+
 export function createChatRequestMetricsStore(
   transaction: <T>(scope: ConnectionScope, operation: (db: Database) => T) => T,
   connection: Pick<Connection, 'run'>,
 ) {
   return Object.freeze({
+    cabinetSnapshot(scope: MetricsScope, grain: MetricsGrain, from: number, through: number) {
+      return connection.run((db) =>
+        db
+          .transaction(() => {
+            if (
+              !db
+                .prepare('SELECT 1 FROM chat_connections WHERE chat_id=? AND generation=?')
+                .get(scope.chatId, scope.generation)
+            )
+              throw new StorageError('stale_scope');
+            return {
+              base: readBuckets(db, scope, grain, from, through),
+              media: readMediaBuckets(db, scope, grain, from, through),
+              split: readMediaTokens(db, scope, from, through),
+            };
+          })
+          .deferred(),
+      );
+    },
     finishPublication(scope: MetricsScope, jobId: number, outcome: DeliveryOutcome) {
       return connection.run((db) =>
         db.transaction(() => finishMeasuredPublication(db, scope, jobId, outcome)).immediate(),
@@ -349,28 +395,7 @@ export function createChatRequestMetricsStore(
       timestamp(through);
       requireInput(grain === 'hour' || grain === 'day');
       return transaction(scope, (db) => {
-        const startedAt = collection(db, scope) ?? null;
-        const bounds = metricsRetention(through);
-        const rows = db
-          .prepare(
-            `SELECT bucket_at AS at,series,${metricCounters.join(',')}
-             FROM chat_metrics_buckets WHERE chat_id=? AND generation=? AND grain=?
-             AND bucket_at>=? AND bucket_at<=? ORDER BY bucket_at,series`,
-          )
-          .safeIntegers()
-          .all(
-            scope.chatId,
-            scope.generation,
-            grain,
-            Math.max(from, bounds[grain]),
-            through,
-          ) as (MetricTotals & { at: bigint; series: MetricsSeries })[];
-        const buckets: readonly MetricsBucket[] = rows.map(({ at, series, ...totals }) => ({
-          at: Number(at),
-          series,
-          totals,
-        }));
-        return { startedAt, buckets };
+        return readBuckets(db, scope, grain, from, through);
       });
     },
   });

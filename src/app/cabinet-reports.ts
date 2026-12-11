@@ -1,13 +1,12 @@
-import { readMediaTokens } from '../storage/media-token-store';
+import type { readMediaTokens } from '../storage/media-token-store';
 import type { CabinetReport, CabinetPeriod } from '../contracts/cabinet-reports';
 import type { MediaActivity } from '../contracts/media-activity';
 import type { UserId, ConnectionScope } from '../contracts/index';
 import type { CabinetResult } from '../contracts/cabinet-bot';
 import type { createAuthorizationService } from '../core/authorization/service';
-import { createChatRequestMetrics, type ChatMetricsReport } from '../core/chat-request-metrics';
+import { calendarMetrics, type ChatMetricsReport } from '../core/chat-request-metrics';
 import { chatRequestMetricsStore } from '../storage/chat-request-metrics-store';
-import { lifecycleBackend } from '../storage/lifecycle-store';
-import { readMediaBuckets } from '../storage/media-activity-store';
+import type { readMediaBuckets } from '../storage/media-activity-store';
 import type { Storage } from '../storage/types';
 
 type Total = NonNullable<ChatMetricsReport['total']>;
@@ -65,34 +64,21 @@ export function cabinetReports(options: {
   clock?: () => number;
 }) {
   const metrics = chatRequestMetricsStore(options.storage);
-  const life = lifecycleBackend(options.storage);
   return async (
     actor: UserId,
     target: Pick<ConnectionScope, 'chatId' | 'generation'>,
     period: CabinetPeriod,
   ): Promise<CabinetResult> => {
-    const scope = life.current(target.chatId);
-    if (scope.generation !== target.generation) return { ok: false, error: 'stale_request' };
-    const context = options.authorization.context({ kind: 'owner', userId: actor, scope });
+    if (!options.authorization.checkInstallationOwner(actor, 'usage.read').allowed)
+      return { ok: false, error: 'forbidden' };
     let media: ReturnType<typeof readMediaBuckets> | undefined;
     let split: ReturnType<typeof readMediaTokens> | undefined;
-    const base = createChatRequestMetrics({
-      authorization: options.authorization,
-      ...(options.clock && { now: options.clock }),
-      reader: {
-        read(selected, grain, from, through) {
-          return life.transaction(selected, (db) => {
-            media = readMediaBuckets(db, selected, grain, from, through);
-            split = readMediaTokens(db, selected, from, through);
-            return metrics.read(selected, grain, from, through);
-          });
-        },
-      },
+    const r = calendarMetrics(period, (options.clock ?? Date.now)(), (grain, from, through) => {
+      const snapshot = metrics.cabinetSnapshot(target, grain, from, through);
+      media = snapshot.media;
+      split = snapshot.split;
+      return snapshot.base;
     });
-    const result = await base.read(context, period);
-    if (!result.allowed)
-      return { ok: false, error: result.code === 'conflict' ? 'stale_request' : 'forbidden' };
-    const r = result.value;
     if (!media || !split) return { ok: false, error: 'unavailable' };
     const grouped = new Map<
       string,

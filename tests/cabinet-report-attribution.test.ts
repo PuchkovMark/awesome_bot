@@ -143,6 +143,14 @@ test('три попытки F4.6, поздняя сверка, расход ге
       unknownOutput: '0',
       attempts: '1',
     });
+    life.apply(
+      life.begin(scope.chatId),
+      { confidence: 'uncertain', bot: 'unknown' },
+      'observation_lost',
+    );
+    const paused = await report('week');
+    expect(paused.split.both).toEqual(result.split.both);
+    expect(paused.total?.requests).toBe('1');
     expect(
       await call('vk:19', {
         operation: 'report',

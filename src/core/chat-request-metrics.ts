@@ -149,6 +149,48 @@ export interface ChatMetricsReport {
   readonly total: Values | null;
 }
 
+export function calendarMetrics(
+  period: ChatMetricsPeriod,
+  through: number,
+  read: (
+    grain: MetricsGrain,
+    from: number,
+    through: number,
+  ) => ReturnType<ChatMetricsReader['read']>,
+): ChatMetricsReport {
+  if (!Number.isSafeInteger(through) || through < 0 || through > 8_640_000_000_000_000)
+    throw new RangeError('Некорректное время отчёта.');
+  const { from, granularity } = interval(period, through);
+  const grain = granularity === 'hour' ? 'hour' : 'day';
+  const { startedAt, buckets } = read(grain, Math.max(from, 0), through);
+  const grouped = new Map<number, MetricsBucket[]>();
+  for (const bucket of buckets) {
+    const key = granularity === 'month' ? firstOfMonth(bucket.at) : bucket.at;
+    const group = grouped.get(key);
+    if (group) group.push(bucket);
+    else grouped.set(key, [bucket]);
+  }
+  const points: { at: number; values: Values | null }[] = [];
+  const covered = startedAt !== null && startedAt <= through;
+  for (let at = from; at <= through;) {
+    const end = nextPoint(at, granularity);
+    points.push({
+      at,
+      values: covered && startedAt < end ? values(grouped.get(at) ?? []) : null,
+    });
+    at = end;
+  }
+  return {
+    period,
+    granularity,
+    from,
+    through,
+    startedAt,
+    points,
+    total: covered ? values(buckets) : null,
+  };
+}
+
 export function createChatRequestMetrics(options: {
   readonly authorization: {
     check(context: AuthorizationContext, action: 'usage.read'): Promise<AuthorizationDecision>;
@@ -168,44 +210,11 @@ export function createChatRequestMetrics(options: {
         const authorization = await options.authorization.check(context, 'usage.read');
         if (!authorization.allowed) return authorization;
         const through = (options.now ?? Date.now)();
-        if (!Number.isSafeInteger(through) || through < 0 || through > 8_640_000_000_000_000)
-          throw new RangeError('Некорректное время отчёта.');
-        const { from, granularity } = interval(period, through);
-        const grain = granularity === 'hour' ? 'hour' : 'day';
-        const { startedAt, buckets } = options.reader.read(
-          context.scope,
-          grain,
-          Math.max(from, 0),
-          through,
-        );
-        const grouped = new Map<number, MetricsBucket[]>();
-        for (const bucket of buckets) {
-          const key = granularity === 'month' ? firstOfMonth(bucket.at) : bucket.at;
-          const group = grouped.get(key);
-          if (group) group.push(bucket);
-          else grouped.set(key, [bucket]);
-        }
-        const points: { at: number; values: Values | null }[] = [];
-        const covered = startedAt !== null && startedAt <= through;
-        for (let at = from; at <= through;) {
-          const end = nextPoint(at, granularity);
-          points.push({
-            at,
-            values: covered && startedAt < end ? values(grouped.get(at) ?? []) : null,
-          });
-          at = end;
-        }
         return {
           allowed: true,
-          value: {
-            period,
-            granularity,
-            from,
-            through,
-            startedAt,
-            points,
-            total: covered ? values(buckets) : null,
-          },
+          value: calendarMetrics(period, through, (grain, from, until) =>
+            options.reader.read(context.scope, grain, from, until),
+          ),
         };
       } catch (error) {
         if (
