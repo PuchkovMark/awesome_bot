@@ -51,11 +51,15 @@ export function rememberMediaAsset(
   quantity: number,
   at: number,
 ) {
-  db.prepare(
-    `INSERT INTO chat_media_assets (chat_id,generation,job_id,asset,source,quantity,at)
+  return (
+    db
+      .prepare(
+        `INSERT INTO chat_media_assets (chat_id,generation,job_id,asset,source,quantity,at)
     SELECT chat_id,generation,?,?,?,?,? FROM chat_operation_collection WHERE chat_id=? AND generation=? AND started_at<=?
     ON CONFLICT DO NOTHING`,
-  ).run(job, asset, source, quantity, at, scope.chatId, scope.generation, at);
+      )
+      .run(job, asset, source, quantity, at, scope.chatId, scope.generation, at).changes === 1
+  );
 }
 // Квитанция фиксируется вместе с журналом сообщения. Повтор после восстановления не меняет итог.
 export function confirmMediaAssets(

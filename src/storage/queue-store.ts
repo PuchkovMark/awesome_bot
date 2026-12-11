@@ -1251,26 +1251,17 @@ export function createQueueBackend(
     recordMediaActivity(token: string, work: QueueWork, event: MediaActivity, stableKey?: string) {
       return transaction(token, (db) => {
         if (!running(db, token, work)) return false;
-        if (
-          stableKey &&
-          !db
-            .prepare(
-              'INSERT INTO chat_metrics_job_events(job_id,event_key) VALUES(?,?) ON CONFLICT DO NOTHING',
-            )
-            .run(work.id, 'media:' + event.operation + ':' + stableKey).changes
-        )
-          return false;
         const now = Date.now();
+        // Заказ и место слайда переживают возобновление задания после очистки его временных событий.
+        if (stableKey) {
+          const source =
+            event.source === 'attachment' || event.source === 'internet'
+              ? event.source
+              : 'generated';
+          if (!rememberMediaAsset(db, work.scope, work.id, stableKey, source, 1, now)) return false;
+        }
         if (event.operation !== 'image_result' && event.operation !== 'image_attempt')
           writeMediaBucket(db, work.scope, now, event);
-        if (
-          event.operation === 'image_used' &&
-          stableKey?.startsWith('slide:') &&
-          (event.source === 'generated' ||
-            event.source === 'attachment' ||
-            event.source === 'internet')
-        )
-          rememberMediaAsset(db, work.scope, work.id, stableKey, event.source, 1, now);
         return true;
       });
     },

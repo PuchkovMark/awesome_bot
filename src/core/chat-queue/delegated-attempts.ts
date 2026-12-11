@@ -101,7 +101,7 @@ export function createJobModelAttempts(
         offeredCalls(work, key, request, calls),
       sent(step?: ModelStep) {
         admitted.sent?.(step);
-        sentAttempt(work, key, request);
+        sentAttempt(work, key, request, step);
         if (!request.messages.some((m) => m.role === 'user' && m.image)) return;
         work.recordMedia?.('image');
         if (

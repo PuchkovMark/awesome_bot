@@ -71,7 +71,8 @@ test('три попытки F4.6, поздняя сверка, расход ге
         durationMs: 50,
       });
       writeMediaBucket(db, scope, first, { operation: 'page', outcome: 'ok' });
-      rememberMediaAsset(db, scope, 2, 'slide:0', 'generated', 1, first);
+      expect(rememberMediaAsset(db, scope, 2, 'slide:0', 'generated', 1, first)).toBe(true);
+      expect(rememberMediaAsset(db, scope, 2, 'slide:0', 'generated', 1, first + 1)).toBe(false);
       for (let i = 0; i < 2; i++)
         confirmMediaAssets(db, scope, 1, first, {
           generated: false,
