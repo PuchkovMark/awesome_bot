@@ -65,12 +65,20 @@ elif [[ $action == restore ]]; then
   c up -d --wait postgres >&2
   c run --rm --no-deps -T owner-db-init >&2
   populated=$(c exec -T postgres psql -X -Atq -U postgres -d owner_work -c "SELECT (SELECT count(*) FROM pg_class WHERE relnamespace='work'::regnamespace) + (SELECT count(*) FROM control.servers) + (SELECT count(*) FROM control.requests)")
-  [[ $populated == 0 ]] || { echo 'В рабочей БД уже есть данные.' >&2;exit 1; }
-  AWESOME_BACKUP_DEFER_START=1 "$core" "$env_file" restore "$source_archive"
+  bundle_id=$(sha256sum -- "$dest" | cut -d " " -f 1)
+  pending=$(c run --rm --no-deps -T --entrypoint sh owner-config -ec 'p=/home/node/.openclaw; if test -f "$p/.restore-in-progress" && test -f "$p/.owner-restore-pending"; then cat "$p/.owner-restore-pending"; fi')
+  [[ -z $pending || $pending == "$bundle_id" ]] || { echo 'Начат импорт другого архива.' >&2;exit 1; }
+  [[ $populated == 0 || $pending == "$bundle_id" ]] || { echo 'В рабочей БД уже есть данные.' >&2;exit 1; }
+  if [[ -z $pending ]]; then
+    AWESOME_BACKUP_DEFER_START=1 AWESOME_RESTORE_BUNDLE_ID="$bundle_id" "$core" "$env_file" restore "$source_archive"
+  fi
+  c run --rm --no-deps -T --entrypoint sh owner-work -ec 'touch /run/awesome-owner-operator/.restore-in-progress' 
   if [[ $kind == owner ]]; then
     c exec -T postgres pg_restore -U postgres --role=owner_work -d owner_work --exit-on-error --single-transaction --no-acl --no-owner --clean --if-exists < "$temp/owner.dump"
     c run --rm --no-deps -T --entrypoint sh owner-config -ec 'umask 077; cat > /run/awesome-owner-config/restore.new && mv /run/awesome-owner-config/restore.new /run/awesome-owner-config/openclaw.json' < "$temp/openclaw.json"
   fi
+  c run --rm --no-deps -T --entrypoint sh owner-config -ec 'p=/home/node/.openclaw; rm -f "$p/.restore-in-progress" "$p/.owner-restore-pending"'
+  c run --rm --no-deps -T --entrypoint sh owner-work -ec 'rm -f /run/awesome-owner-operator/.restore-in-progress'
   c up -d --wait openclaw
 else
   echo 'Доступны create и restore.' >&2;exit 2

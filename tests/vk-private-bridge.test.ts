@@ -283,3 +283,108 @@ test('реальный вход приложения направляет лич
     files.cleanup();
   }
 });
+
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+
+test('корректная остановка, авария процесса и потеря heartbeat переадресуют новые вопросы и команды до следующего подключения', async () => {
+  const files = storageFixture(),
+    socketPath = join(files.directory, 'bridge.sock'),
+    feed = vkPollPages();
+  let rpc: ServiceHandler = () => ({ ok: false, error: 'unavailable' });
+  const app = await fixture({
+    files,
+    privateBridgeSocket: socketPath,
+    transport: feed.transport,
+    bindService(fn) {
+      rpc = fn;
+      return () => {};
+    },
+  });
+  const children: ChildProcess[] = [];
+  async function connectWorker() {
+    const child = spawn(
+      process.execPath,
+      [
+        '-e',
+        `
+      const http=require('node:http');
+      const req=http.get({socketPath:process.argv[1],path:'/watch'},res=>{
+        res.once('data',b=>{process.send('ready');});
+        res.on('error',()=>{});
+      });
+      req.on('error',()=>process.exit(1));
+      process.on('message',m=>{if(m==='stop'){req.destroy();process.exit(0);}});
+    `,
+        socketPath,
+      ],
+      { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] },
+    );
+    children.push(child);
+    await once(child, 'message');
+    return child;
+  }
+  const status = async (ready: boolean) =>
+    until(async () =>
+      expect(await rpc({ operation: 'operator_link_status' })).toMatchObject({ value: { ready } }),
+    );
+  try {
+    let child = await connectWorker();
+    const code = await rpc({ operation: 'operator_link' });
+    if (!code.ok) throw Error('pair');
+    feed.add(pollMessage(73, 901, (code.value as { code: string }).code, 73));
+    await until(async () =>
+      expect(await rpc({ operation: 'operator_link_status' })).toMatchObject({
+        value: { linked: true },
+      }),
+    );
+    for (const [i, loss] of ['stop', 'crash', 'heartbeat'].entries()) {
+      const n = 1000 + i * 100;
+      feed.add(pollMessage(73, n, 'С вопросом к харнесу', 73));
+      await until(() =>
+        expect(
+          app.db.prepare('SELECT route FROM vk_private_routes WHERE cmid=?').pluck().get(n),
+        ).toBe('harness'),
+      );
+      if (loss === 'heartbeat') app.at(5500);
+      else {
+        const exited = once(child, 'exit');
+        if (loss === 'crash') child.kill('SIGKILL');
+        else child.send('stop');
+        await exited;
+      }
+      await status(false);
+      const start = app.sends.length;
+      feed.add(pollMessage(73, n + 1, 'Вопрос при сбое ' + i, 73));
+      feed.add(pollMessage(73, n + 2, 'Показать расход', 73));
+      feed.add(pollMessage(peer, n + 3, mention, 73));
+      await until(() => {
+        const replies = app.sends.slice(start);
+        expect(
+          replies.filter((m) => m.peer_id === 73 && m.text === 'Синтетический ответ'),
+        ).toHaveLength(1);
+        expect(
+          replies.filter((m) => m.peer_id === 73 && /расход|токен/u.test(m.text.toLowerCase())),
+        ).toHaveLength(1);
+        expect(
+          replies.filter((m) => m.peer_id === peer && m.text === 'Синтетический ответ'),
+        ).toHaveLength(1);
+      });
+      child = await connectWorker();
+      await status(true);
+      feed.add(pollMessage(73, n + 4, 'Харнес снова готов', 73));
+      await until(() =>
+        expect(
+          app.db
+            .prepare('SELECT route FROM vk_private_routes WHERE cmid=?')
+            .pluck()
+            .get(n + 4),
+        ).toBe('harness'),
+      );
+    }
+  } finally {
+    for (const p of children) if (p.exitCode === null && p.signalCode === null) p.kill();
+    await app.close();
+    files.cleanup();
+  }
+}, 30000);

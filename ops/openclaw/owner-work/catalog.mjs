@@ -26,7 +26,8 @@ export function reviewedCatalog(root = catalogRoot) {
     if (
       typeof source !== 'string' ||
       !source.trim() ||
-      !/^[\w.-]{1,70}$/u.test(version) ||
+      typeof version !== 'string' ||
+      !/^(?:v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.+-]+)?|[a-f0-9]{7,64})$/u.test(version) ||
       ['main', 'latest', 'master'].includes(version) ||
       !Array.isArray(tools) ||
       !tools.length ||

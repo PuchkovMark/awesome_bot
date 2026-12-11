@@ -7,7 +7,9 @@ const path = '/run/awesome-owner-config/openclaw.json';
 const legacy = join(state, 'openclaw.json');
 const initial = '/etc/awesome-personal/openclaw.json';
 const write = (file, value) => {
-  writeFileSync(file + '.new', JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
+  const contents = JSON.stringify(value, null, 2) + '\n';
+  if (existsSync(file) && readFileSync(file, 'utf8') === contents) return;
+  writeFileSync(file + '.new', contents, { mode: 0o600 });
   renameSync(file + '.new', file);
 };
 if (!existsSync(path)) {

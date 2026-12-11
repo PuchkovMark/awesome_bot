@@ -244,7 +244,18 @@ export function ownerDatabase(pool, catalog, runner) {
   }
   const catalogView = async (c) =>
     Promise.all(
-      [...catalog.values()].map(async (d) => ({ ...d, connected: await enabled(c, d.id) })),
+      [...catalog.values()].map(async (d) => {
+        const approved = await enabled(c, d.id);
+        let connected = false;
+        if (approved)
+          try {
+            await runner('mcp_tools', d, { server: d.id });
+            connected = true;
+          } catch {
+            /* Следующее чтение повторит подключение. */
+          }
+        return { ...d, approved, connected };
+      }),
     );
   return {
     async call(op, a) {

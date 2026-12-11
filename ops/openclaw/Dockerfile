@@ -6,7 +6,7 @@ RUN apt-get update \
  && install -d -m 700 -o node -g node /home/node/.openclaw \
  && rm /usr/local/bin/openclaw
 RUN install -d -m 755 /etc/awesome-personal \
- && install -d -m 750 -o node -g node /run/awesome-owner-config /run/awesome-owner-runner
+ && install -d -m 750 -o node -g node /run/awesome-owner-config /run/awesome-owner-live /run/awesome-owner-runner
 COPY --chmod=444 openclaw.json /etc/awesome-personal/openclaw.json
 COPY owner-work/ /app/awesome-owner-work/
 COPY private-bridge/ /opt/awesome-vk-private/

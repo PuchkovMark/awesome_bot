@@ -20,7 +20,9 @@ print(next(m["source"] for m in mounts if m["target"] == sys.argv[2]))
 workspace=$(realpath -e "$(config_path openclaw /workspace)")
 exec 9< "$workspace"
 flock -n 9 || { echo 'Для этой установки уже выполняется операция с копией.' >&2; exit 1; }
-run=("${compose[@]}" run --rm --no-deps -T openclaw)
+run=("${compose[@]}" run --rm --no-deps -T)
+if [[ ${AWESOME_RESTORE_BUNDLE_ID:-} =~ ^[0-9a-f]{64}$ ]]; then run+=(-e "AWESOME_RESTORE_BUNDLE_ID=$AWESOME_RESTORE_BUNDLE_ID"); fi
+run+=(openclaw)
 if [[ $action == create ]]; then
   pgdata=$(realpath -m "$(config_path postgres /var/lib/postgresql/data)")
   for root in "$workspace" "$pgdata"; do
@@ -88,7 +90,11 @@ else
     }
     cp -a "$1/workspace/." /workspace/
     cp -a "$1/home/node/.openclaw/." "$state/"
-    rm "$state/.restore-in-progress"
+    if [ -n "${AWESOME_RESTORE_BUNDLE_ID:-}" ]; then
+      printf "%s\n" "$AWESOME_RESTORE_BUNDLE_ID" > "$state/.owner-restore-pending"
+    else
+      rm "$state/.restore-in-progress"
+    fi
   ' < "$destination"
   if [[ ${AWESOME_BACKUP_DEFER_START:-0} != 1 ]]; then "${compose[@]}" up -d --wait openclaw; fi
 fi

@@ -11,10 +11,15 @@ services:
       owner-work:
         condition: service_started
     environment:
-      OPENCLAW_CONFIG_PATH: /run/awesome-owner-config/openclaw.json
+      OPENCLAW_CONFIG_PATH: /run/awesome-owner-live/openclaw.json
       AWESOME_OWNER_WORK: "1"
     volumes:
-      - owner-config:/run/awesome-owner-config:ro
+      - type: volume
+        source: owner-config
+        target: /run/awesome-owner-live/openclaw.json
+        read_only: true
+        volume:
+          subpath: openclaw.json
     networks: [database, model, owner-tools]
 
   owner-config:
