@@ -1,4 +1,5 @@
 import { participantActivity } from './093-participant-activity';
+import { cabinetLive } from './095-cabinet-live';
 import { participantHistory } from './094-participant-history';
 import { mediaTokenMetrics } from './092-media-token-metrics';
 import { cabinetOperationMetrics } from './091-cabinet-operation-metrics';
@@ -193,4 +194,5 @@ export const migrations: readonly Migration[] = [
   mediaTokenMetrics,
   participantActivity,
   participantHistory,
+  cabinetLive,
 ];

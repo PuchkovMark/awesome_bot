@@ -1,9 +1,10 @@
+import { useLiveRead, useLiveStamp } from './cabinet-live';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { CabinetChat, CabinetBudget, CabinetBalance } from '../../src/contracts/cabinet-bot';
 import type { CabinetClient } from './api';
 import { useChatCommand } from './ChatSettings';
@@ -18,34 +19,20 @@ export function ChatBudget({
   reload: number;
 }) {
   const [version, setVersion] = useState(0);
-  const [budget, setBudget] = useState<CabinetBudget | null>(null);
-  const [error, setError] = useState('');
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
   const cmd = useChatCommand(client, chat, refresh, 'budget');
-  useEffect(() => {
-    let active = true;
-    void client
-      .detail<CabinetBudget>({
-        operation: 'budget',
-        chatId: chat.chatId,
-        generation: chat.generation,
-      })
-      .then((data) => {
-        if (active) {
-          setBudget(data);
-          setError('');
-        }
-      })
-      .catch((e: Error) => {
-        if (active) {
-          setBudget(null);
-          setError(e.message);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [client, chat.chatId, chat.generation, reload, version]);
+  const stamp = useLiveStamp('budget');
+  const read = useLiveRead(
+    'budget/' + chat.chatId + '/' + chat.generation,
+    stamp === undefined ? undefined : stamp + '/' + reload + '/' + version,
+    (_, signal) =>
+      client.detail<CabinetBudget>(
+        { operation: 'budget', chatId: chat.chatId, generation: chat.generation },
+        signal,
+      ),
+  );
+  const budget = read?.data,
+    error = read?.error?.message;
   const row = (title: string, field: 'total' | 'initiative', v: CabinetBalance) => (
     <form
       key={field + v.limit}

@@ -57,3 +57,28 @@ export async function readVkChatTitles(
   }
   return titles;
 }
+
+/** На открытом списке смена счётчика не должна создавать запрос к VK на каждое сообщение. */
+export function cachedVkChatTitles(request: VkApiCall, signal: AbortSignal) {
+  const recent = new Map<ChatId, { until: number; title: string | undefined }>();
+  return async (ids: readonly ChatId[]) => {
+    const now = Date.now();
+    const missing = ids.filter((id) => (recent.get(id)?.until ?? 0) <= now);
+    const result = new Map<ChatId, string>();
+    for (const id of ids) {
+      const cached = recent.get(id);
+      if (cached?.title && cached.until > now) result.set(id, cached.title);
+    }
+    if (missing.length) {
+      const titles = await readVkChatTitles(request, missing, signal);
+      for (const id of missing) {
+        const title = titles.get(id);
+        recent.delete(id);
+        recent.set(id, { until: now + 60_000, title });
+        if (title) result.set(id, title);
+      }
+      while (recent.size > 2048) recent.delete(recent.keys().next().value!);
+    }
+    return result;
+  };
+}

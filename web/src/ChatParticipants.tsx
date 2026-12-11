@@ -16,7 +16,14 @@ import {
   useRef,
   useState,
 } from 'react';
-import { CabinetError, type CabinetClient } from './api';
+import {
+  LiveChanges,
+  LiveStatus,
+  useCabinetWatch,
+  useLiveRead,
+  useLiveStamp,
+} from './cabinet-live';
+import { CabinetError, type CabinetClient, type Screen } from './api';
 import type {
   MemberChatList,
   MemberReport,
@@ -120,39 +127,34 @@ const periodNames = {
 
 function useReport(client: CabinetClient, query: ReportQuery, denied: SectionProps['denied']) {
   const [revision, setRevision] = useState(0);
-  const [result, setResult] = useState<{
-    query: ReportQuery;
-    revision: number;
-    value: MemberReport | string;
-  }>();
+  const stamp = useLiveStamp(
+    query.section === 'messages'
+      ? 'messages'
+      : query.section === 'movements'
+        ? 'movements'
+        : 'participants',
+  );
+  const read = useLiveRead(
+    JSON.stringify(query),
+    stamp === undefined ? undefined : stamp + '/' + revision,
+    (background, signal) => {
+      if (background && query.section === 'activity' && query.asOf !== undefined) {
+        const latest = { ...query };
+        delete latest.asOf;
+        return client.detail<MemberReport>(latest, signal);
+      }
+      return client.detail<MemberReport>(query, signal);
+    },
+  );
+  const error = read?.error;
   useEffect(() => {
-    let active = true;
-    const refresh = () => setRevision((v) => v + 1);
-    window.addEventListener('focus', refresh);
-    void client
-      .detail<MemberReport>(query)
-      .then((value) => {
-        if (active) setResult({ query, revision, value });
-      })
-      .catch((e: unknown) => {
-        if (!active) return;
-        const message = e instanceof Error ? e.message : 'Данные бота временно недоступны';
-        if (
-          e instanceof CabinetError &&
-          ['forbidden', 'stale_request', 'unauthorized', 'signin_required'].includes(e.reason)
-        )
-          denied(message);
-        else setResult({ query, revision, value: message });
-      });
-    return () => {
-      active = false;
-      window.removeEventListener('focus', refresh);
-    };
-  }, [client, query, revision, denied]);
-  return {
-    data: result?.query === query && result.revision === revision ? result.value : undefined,
-    refresh: () => setRevision((v) => v + 1),
-  };
+    if (
+      error instanceof CabinetError &&
+      ['forbidden', 'stale_request', 'unauthorized', 'sign_in_required'].includes(error.reason)
+    )
+      denied(error.message);
+  }, [error, denied]);
+  return { data: read?.data ?? error?.message, refresh: () => setRevision((v) => v + 1) };
 }
 // Пока меняется период, соседний блок остаётся на прежнем месте страницы.
 function useReportHeight(loading: boolean) {
@@ -401,17 +403,46 @@ export function ChatParticipants(props: ReportProps) {
   );
 }
 const roleNames = { creator: 'Создатель беседы', admin: 'Администратор бота' };
-export function LocalChats({ client }: { client: CabinetClient }) {
-  const [data, setData] = useState<MemberChatList | string>();
+export function LocalChats({
+  client,
+  access,
+}: {
+  client: CabinetClient;
+  access?: (screen: Screen) => void;
+}) {
   const [selected, setSelected] = useState<MemberChatList['chats'][number]>();
   const [cursors, setCursors] = useState<ChatId[]>([]);
   const after = cursors.at(-1);
+  const [reload, setReload] = useState(0);
+  const [rightsRevision, resetRights] = useState(0);
+  const watch = useCabinetWatch(client, 'local', selected, (e) => {
+    if (e.reason === 'sign_in_required') access?.(client.mini ? 'reopen' : 'signin');
+    else {
+      setSelected(undefined);
+      resetRights((n) => n + 1);
+    }
+  });
+  const listStamp =
+    watch.changes === null
+      ? undefined
+      : ((selected ? watch.changes.settings : watch.changes.list) ?? '') + '/' + reload;
+  const read = useLiveRead(
+    'local-chats/' + rightsRevision + '/' + (after ?? ''),
+    listStamp,
+    (_, signal) =>
+      client.detail<MemberChatList>({ operation: 'member_chats', ...(after && { after }) }, signal),
+  );
+  const data = read?.data ?? read?.error?.message;
+  const current =
+    read?.data?.chats.find(
+      (row) => row.chatId === selected?.chatId && row.generation === selected?.generation,
+    ) ?? selected;
   const title = useRef<HTMLHeadingElement>(null);
   const openedId = useRef<ChatId | null>(null);
   const list = useRef<HTMLUListElement>(null);
   useLayoutEffect(() => {
-    if (selected) title.current?.focus();
-    else if (openedId.current && data && typeof data !== 'string') {
+    if (selected) return;
+    if (openedId.current && data && typeof data !== 'string') {
       const button = [...(list.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
         (node) => node.value === openedId.current,
       );
@@ -419,55 +450,47 @@ export function LocalChats({ client }: { client: CabinetClient }) {
       if (button) openedId.current = null;
     }
   }, [selected, data]);
-  const [reload, setReload] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setData(undefined);
-    void client
-      .detail<MemberChatList>({ operation: 'member_chats', ...(after && { after }) })
-      .then((page) => {
-        if (active) setData(page);
-      })
-      .catch((e: unknown) => {
-        if (active) setData(e instanceof Error ? e.message : 'Данные бота временно недоступны');
-      });
-    return () => {
-      active = false;
-    };
-  }, [client, after, reload]);
-  if (selected)
+  useLayoutEffect(() => {
+    if (selected) title.current?.focus();
+  }, [selected]);
+  if (selected && current)
     return (
-      <section className="workspace local-participant-panel" aria-labelledby="local-chat-title">
-        <Button
-          size="small"
-          onClick={() => {
-            setData(undefined);
-            setSelected(undefined);
-            setReload((n) => n + 1);
-          }}
-        >
-          К списку моих бесед
-        </Button>
-        <div className="local-title">
-          <Typography component="h1" variant="h4" ref={title} tabIndex={-1} id="local-chat-title">
-            {selected.title ?? selected.chatId}
-          </Typography>
-          <Chip size="small" variant="outlined" color="primary" label={roleNames[selected.role]} />
-        </div>
-        <ChatParticipants
-          key={selected.chatId + '/' + selected.generation}
-          client={client}
-          chat={selected}
-          view="local"
-        />
-      </section>
+      <LiveChanges.Provider value={watch.changes}>
+        <section className="workspace local-participant-panel" aria-labelledby="local-chat-title">
+          <Button
+            size="small"
+            onClick={() => {
+              setSelected(undefined);
+              setReload((n) => n + 1);
+            }}
+          >
+            К списку моих бесед
+          </Button>
+          <div className="local-title">
+            <Typography component="h1" variant="h4" ref={title} tabIndex={-1} id="local-chat-title">
+              {current.title ?? current.chatId}
+            </Typography>
+            <Chip size="small" variant="outlined" color="primary" label={roleNames[current.role]} />
+          </div>
+          <LiveStatus status={watch.status} />
+          <ChatParticipants
+            key={selected.chatId + '/' + selected.generation}
+            client={client}
+            chat={selected}
+            view="local"
+          />
+        </section>
+      </LiveChanges.Provider>
     );
   return (
     <section className="workspace local-list" aria-labelledby="local-list-title">
       <div className="workspace-heading">
-        <Typography component="h1" variant="h4" id="local-list-title">
-          Мои беседы
-        </Typography>
+        <div>
+          <Typography component="h1" variant="h4" id="local-list-title">
+            Мои беседы
+          </Typography>
+          <LiveStatus status={watch.status} />
+        </div>
         <Button variant="outlined" onClick={() => setReload((n) => n + 1)}>
           Обновить
         </Button>
@@ -505,6 +528,13 @@ export function LocalChats({ client }: { client: CabinetClient }) {
                           id={'role-' + c.chatId}
                         >
                           {roleNames[c.role]}
+                          {c.todayMessages !== undefined && (
+                            <>
+                              {' '}
+                              · Сообщений в журнале сегодня (UTC){' '}
+                              <b>{c.todayMessages.toLocaleString('ru-RU')}</b>
+                            </>
+                          )}
                         </Typography>
                       </span>
                       <span className="open-arrow" aria-hidden="true">

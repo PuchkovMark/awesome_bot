@@ -1,3 +1,4 @@
+import { useLiveRead, useLiveStamp } from './cabinet-live';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -117,8 +118,6 @@ export function ChatSettings({
   changed: () => void;
   reload: number;
 }) {
-  const [data, setData] = useState<CabinetSettings | null>(null);
-  const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const confirming = useRef(false);
@@ -132,30 +131,18 @@ export function ChatSettings({
     changed();
   }, [changed]);
   const cmd = useChatCommand(client, chat, refresh, 'mode');
-  useEffect(() => {
-    let current = true;
-    void client
-      .detail<CabinetSettings>({
-        operation: 'settings',
-        chatId: chat.chatId,
-        generation: chat.generation,
-      })
-      .then((value) => {
-        if (current) {
-          setData(value);
-          setError('');
-        }
-      })
-      .catch((err: Error) => {
-        if (current) {
-          setData(null);
-          setError(err.message);
-        }
-      });
-    return () => {
-      current = false;
-    };
-  }, [client, chat.chatId, chat.generation, reload, version]);
+  const stamp = useLiveStamp('settings');
+  const read = useLiveRead(
+    'settings/' + chat.chatId + '/' + chat.generation,
+    stamp === undefined ? undefined : stamp + '/' + reload + '/' + version,
+    (_, signal) =>
+      client.detail<CabinetSettings>(
+        { operation: 'settings', chatId: chat.chatId, generation: chat.generation },
+        signal,
+      ),
+  );
+  const data = read?.data,
+    error = read?.error?.message;
   return (
     <Paper component="section" variant="outlined" className="content-card">
       <Typography component="h2" variant="h6">

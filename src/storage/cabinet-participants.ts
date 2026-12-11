@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import type { CabinetWatch, CabinetLiveSnapshot } from '../contracts/cabinet-live';
 import type { Database } from 'better-sqlite3';
 import type { CabinetTarget } from '../contracts/cabinet-bot';
 import type {
@@ -51,6 +53,104 @@ export function memberChats(
     return page;
   });
   return { chats: rows.slice(0, 50), next: rows.length > 50 ? rows[49]!.chatId : null };
+}
+
+/** Только число уже видимых сообщений, включая подтверждённую историю и границы удаления. */
+export function messagesToday(storage: Storage, target: CabinetTarget, now: number): number {
+  return connections.get(storage)!.run((db) => {
+    const { clearedThrough, expiredThrough } = historyBounds(db, target.chatId, now);
+    return db
+      .prepare(`WITH ${activityMessages} SELECT count(*) FROM activity_messages`)
+      .pluck()
+      .get({
+        chatId: target.chatId,
+        generation: target.generation,
+        cleared: clearedThrough,
+        expired: Math.max(expiredThrough, now - (now % 86_400_000) - 1),
+        through: now,
+      }) as number;
+  });
+}
+
+const fingerprint = (value: unknown) =>
+  createHash('sha256').update(JSON.stringify(value)).digest('base64url');
+
+export function cabinetSnapshot(
+  storage: Storage,
+  actor: UserId,
+  query: CabinetWatch,
+  group: (id: ChatId) => boolean,
+  now: number,
+): CabinetLiveSnapshot | null {
+  return connections.get(storage)!.run((db) => {
+    const target = query.chatId !== undefined;
+    const local = query.view === 'local';
+    const restriction = target ? ' AND c.chat_id=@chatId AND c.generation=@generation' : '';
+    const scope = local
+      ? `SELECT c.chat_id,c.generation,CASE WHEN max(g.basis='creator') THEN 'creator' ELSE 'admin' END role
+         ${localGroups} ${restriction} GROUP BY c.chat_id`
+      : `SELECT c.chat_id,c.generation,NULL AS role FROM chat_connections c WHERE c.chat_id GLOB 'vk:[0-9]*' ${restriction}`;
+    const rows = db
+      .prepare(
+        `WITH visible AS (${scope})
+      SELECT v.chat_id AS chatId,x.generation,x.role,c.revision,c.state,c.pause_reason,s.title,s.enabled,s.response_mode,
+        v.journal,v.roster,v.usage,v.media,v.reports,v.diagnostics,v.budget FROM visible x
+      JOIN cabinet_live_versions v USING(chat_id) JOIN chat_connections c USING(chat_id,generation) LEFT JOIN chats s USING(chat_id)
+      ORDER BY v.chat_id`,
+      )
+      .all({ actor, chatId: query.chatId ?? '', generation: query.generation ?? 0 }) as {
+      chatId: ChatId;
+      generation: number;
+      role: string | null;
+      revision: number;
+      state: string;
+      pause_reason: string | null;
+      title: string | null;
+      enabled: number | null;
+      response_mode: string | null;
+      journal: number;
+      roster: number;
+      usage: number;
+      media: number;
+      reports: number;
+      diagnostics: number;
+      budget: number;
+    }[];
+    const visible = local ? rows.filter((row) => group(row.chatId)) : rows;
+    const changes: CabinetLiveSnapshot['changes'] = {};
+    const hour = Math.floor(now / 3_600_000),
+      day = Math.floor(hour / 24);
+    const settings = (r: (typeof rows)[number]) => [
+      r.chatId,
+      r.generation,
+      r.role,
+      r.revision,
+      r.state,
+      r.pause_reason,
+      r.title,
+      r.enabled,
+      r.response_mode,
+    ];
+    if (!target) {
+      changes.list = fingerprint([
+        day,
+        visible.map((r) => [settings(r), group(r.chatId) ? r.journal : 0, local ? 0 : r.media]),
+      ]);
+    } else {
+      const r = visible[0];
+      if (!r) return null;
+      changes.settings = fingerprint(settings(r));
+      changes.messages = fingerprint([hour, r.journal]);
+      changes.movements = fingerprint([hour, r.roster]);
+      changes.participants = fingerprint([day, r.journal, r.roster, r.usage]);
+      if (!local) {
+        changes.reports = fingerprint([hour, r.reports, r.media]);
+        changes.diagnostics = fingerprint([hour, r.diagnostics]);
+        changes.budget = fingerprint([day, r.budget]);
+      }
+    }
+    return { changes, cursor: fingerprint([query.view, query.chatId, query.generation, changes]) };
+  });
 }
 
 interface Gap {
@@ -194,13 +294,7 @@ export function memberReport(
               hasRequests: number;
               hasTokens: number;
             } | null);
-      const oldest =
-        section?.section === 'messages'
-          ? (db
-              .prepare(`WITH ${activityMessages} SELECT min(timestamp) FROM activity_messages`)
-              .pluck()
-              .get({ ...sources, through }) as number | null)
-          : (historical?.oldest ?? null);
+      const oldest = historical?.oldest ?? null;
       const retention = metricsRetention(observedAt).day;
       const started = Math.max(meta.start, retention);
       const messageStart = Math.max(

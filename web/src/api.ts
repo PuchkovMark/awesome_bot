@@ -64,10 +64,11 @@ export function createCabinetClient(
     if (mini && token) headers.set('Authorization', 'Bearer ' + token);
     return headers;
   }
-  function post(path: string, body?: object) {
+  function post(path: string, body?: object, signal?: AbortSignal) {
     const headers = apiHeaders();
     const options: RequestInit = {
       method: 'POST',
+      ...(signal && { signal }),
       cache: 'no-store',
       credentials: mini ? 'omit' : 'same-origin',
       headers,
@@ -128,8 +129,9 @@ export function createCabinetClient(
     mini,
     async detail<T = CabinetDiagnostics>(
       query: Exclude<CabinetQuery, { operation: 'chats' }>,
+      signal?: AbortSignal,
     ): Promise<T> {
-      const response = await post('/api/cabinet', query);
+      const response = await post('/api/cabinet', query, signal);
       if (!response.ok) {
         const reason = (await response.json().catch(() => ({}))).error ?? 'unavailable';
         const message =
@@ -148,10 +150,12 @@ export function createCabinetClient(
     },
     async chats(
       after: CabinetChats['next'],
+      signal?: AbortSignal,
     ): Promise<CabinetChats | 'error' | 'denied' | 'signin' | 'reopen'> {
       const response = await post(
         '/api/cabinet',
         after ? { operation: 'chats', after } : { operation: 'chats' },
+        signal,
       );
       if (response.status === 401) return mini ? 'reopen' : 'signin';
       if (response.status === 403) return 'denied';

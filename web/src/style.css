@@ -904,3 +904,18 @@
     display: inline;
   }
 }
+
+.live-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.live-status > span {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+.live-status > [data-live='true'] {
+  background: var(--mui-palette-success-main, #528e68);
+}

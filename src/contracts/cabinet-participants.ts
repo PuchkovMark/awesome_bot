@@ -6,6 +6,7 @@ export interface MemberChat {
   generation: number;
   title: string | null;
   role: 'creator' | 'admin';
+  todayMessages?: number;
 }
 export interface MemberChatList {
   chats: MemberChat[];

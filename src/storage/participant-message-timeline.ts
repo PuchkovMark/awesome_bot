@@ -25,7 +25,10 @@ export function messageTimeline(
       `WITH ${activityMessages} SELECT timestamp-timestamp%@step AS at,count(*) AS count
     FROM activity_messages WHERE timestamp BETWEEN @from AND @through GROUP BY at`,
     )
-    .all({ ...source, from, through, step }) as { at: number; count: number }[];
+    .all({ ...source, expired: Math.max(source.expired, from - 1), from, through, step }) as {
+    at: number;
+    count: number;
+  }[];
   const counts = new Map(rows.map((entry) => [entry.at, entry.count]));
   const weekdayParts = Array.from({ length: 7 }, () => [] as MessageCount[]);
   const points = window.points.map((start, i) => {

@@ -1,4 +1,10 @@
-import { memberChats, memberReport } from '../storage/cabinet-participants';
+import { setTimeout as delay } from 'node:timers/promises';
+import {
+  cabinetSnapshot,
+  memberChats,
+  memberReport,
+  messagesToday,
+} from '../storage/cabinet-participants';
 import { metricsWindow } from '../core/chat-request-metrics';
 import { cabinetReports } from './cabinet-reports';
 import { cabinetBudgets } from './cabinet-budget';
@@ -32,7 +38,32 @@ export function cabinetOperations(options: {
   const diagnostics = createTraceDiagnostics(options);
   const reports = cabinetReports(options);
   const budgets = cabinetBudgets(options);
-  return async (actor, query, binding) => {
+  return async (actor, query, binding, signal) => {
+    if (query.operation === 'watch') {
+      const deadline = performance.now() + 15_000;
+      do {
+        if (signal?.aborted) break;
+        if (
+          query.view === 'owner' &&
+          (actor !== options.ownerId ||
+            !options.authorization.checkInstallationOwner(actor, 'service.chats.read').allowed)
+        )
+          return { ok: false, error: 'forbidden' };
+        const snapshot = cabinetSnapshot(
+          options.storage,
+          actor,
+          query,
+          options.group,
+          (options.clock ?? Date.now)(),
+        );
+        if (!snapshot)
+          return { ok: false, error: query.view === 'local' ? 'forbidden' : 'stale_request' };
+        if (snapshot.cursor !== query.cursor || performance.now() >= deadline)
+          return { ok: true, value: snapshot };
+        await delay(600, undefined, { signal }).catch(() => undefined);
+      } while (!signal?.aborted);
+      return { ok: false, error: 'unavailable' };
+    }
     if (query.operation === 'member_chats') {
       const read = () => memberChats(options.storage, actor, options.group, query.after);
       let page = read();
@@ -44,6 +75,8 @@ export function cabinetOperations(options: {
           if (initial.get(row.chatId) === row.generation)
             row.title = titles?.get(row.chatId) ?? row.title;
       }
+      const now = (options.clock ?? Date.now)();
+      for (const row of page.chats) row.todayMessages = messagesToday(options.storage, row, now);
       return { ok: true, value: page };
     }
     if (query.operation === 'members') {
@@ -154,6 +187,7 @@ export function cabinetOperations(options: {
         title:
           (generations.get(row.chatId) === row.generation ? titles?.get(row.chatId) : null) ??
           row.title,
+        ...(group && { todayMessages: messagesToday(options.storage, row, now) }),
         platform: 'vk' as const,
         kind: group ? ('group' as const) : ('private' as const),
         mode: group ? row.mode : null,
@@ -174,12 +208,22 @@ export async function startCabinetSocket(path: string, call: CabinetCall) {
       if (req.method === 'POST' && req.url === '/v1/cabinet') {
         const { actor, binding, ...body } = await readBody(req);
         const query = cabinetQuery(body);
-        if (query && vkId(actor))
-          result = await call(actor, query, typeof binding === 'string' ? binding : undefined);
+        if (query && vkId(actor)) {
+          const disconnect = new AbortController();
+          res.once('close', () => disconnect.abort());
+          if (res.destroyed) disconnect.abort();
+          result = await call(
+            actor,
+            query,
+            typeof binding === 'string' ? binding : undefined,
+            disconnect.signal,
+          );
+        }
       }
     } catch {
       result = { ok: false, error: 'unavailable' };
     }
+    if (res.destroyed) return;
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(result));
   });

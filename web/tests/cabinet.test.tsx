@@ -225,7 +225,11 @@ test('встроенный кабинет входит и выходит без 
       return Response.json({ token: 'ephemeral' });
     }
     expect(authorization).toBe('Bearer ephemeral');
-    if (url === '/api/cabinet') return Response.json({ chats: [], next: null, day: 0, through: 1 });
+    if (url === '/api/cabinet') {
+      if (JSON.parse(String(options?.body)).operation === 'watch')
+        return Response.json({ cursor: 'first', changes: { list: 'one' } });
+      return Response.json({ chats: [], next: null, day: 0, through: 1 });
+    }
     return url === '/api/logout'
       ? new Response(null, { status: 204 })
       : Response.json({ role: 'owner' });
@@ -250,7 +254,13 @@ test('встроенный кабинет входит и выходит без 
       '/api/auth/mini',
       '/api/access',
       '/api/cabinet',
+      '/api/cabinet',
     ]);
+    expect(
+      fetcher.mock.calls
+        .filter(([url]) => url === '/api/cabinet')
+        .map(([, opt]) => JSON.parse(String(opt?.body)).operation),
+    ).toEqual(['watch', 'chats']);
     expect(element.textContent).toContain('Подключённых диалогов пока нет.');
     const logout = [...element.querySelectorAll('button')].find(
       (button) => button.textContent === 'Выйти',
@@ -261,7 +271,7 @@ test('встроенный кабинет входит и выходит без 
       [...element.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')),
     ).toEqual(['Включить светлую тему']);
     expect(await client.read()).toBe('reopen');
-    expect(fetcher).toHaveBeenCalledTimes(4);
+    expect(fetcher).toHaveBeenCalledTimes(5);
   } finally {
     await act(async () => root.unmount());
   }

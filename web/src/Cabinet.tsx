@@ -114,7 +114,7 @@ export function Cabinet({ client }: { client: CabinetClient }) {
           <Alert severity="error">Не удалось завершить сессию. Повторите выход.</Alert>
         )}
         {screen === 'local' || (screen === 'owner' && localView) ? (
-          <LocalChats client={client} />
+          <LocalChats client={client} access={setScreen} />
         ) : screen === 'owner' ? (
           <ChatList client={client} access={setScreen} />
         ) : (

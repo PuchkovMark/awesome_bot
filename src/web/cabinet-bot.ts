@@ -2,7 +2,7 @@ import { request } from 'node:http';
 import type { CabinetCall, CabinetResult } from '../contracts/cabinet-bot';
 
 export function cabinetBotClient(socketPath: string): CabinetCall {
-  return (actor, query, binding) =>
+  return (actor, query, binding, signal) =>
     new Promise((resolve) => {
       let connected = false;
       const changing =
@@ -17,6 +17,7 @@ export function cabinetBotClient(socketPath: string): CabinetCall {
       const req = request(
         {
           socketPath,
+          ...(query.operation === 'watch' && { signal }),
           path: '/v1/cabinet',
           method: 'POST',
           agent: false,
@@ -45,10 +46,13 @@ export function cabinetBotClient(socketPath: string): CabinetCall {
           });
         },
       );
-      const timeout = setTimeout(() => {
-        req.destroy();
-        unavailable();
-      }, 4000);
+      const timeout = setTimeout(
+        () => {
+          req.destroy();
+          unavailable();
+        },
+        query.operation === 'watch' ? 20_000 : 4000,
+      );
       req.once('socket', (socket) =>
         socket.once('connect', () => {
           connected = true;

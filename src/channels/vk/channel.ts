@@ -1,6 +1,6 @@
 import type { QuestionnaireInvitationPort } from '../../core/greetings/invitation';
 import { vkPrivateMessages } from './private-bridge';
-import { readVkChatTitles } from './chat-titles';
+import { cachedVkChatTitles } from './chat-titles';
 import { waitForVkRead } from './rate-limit';
 import type { VkIncoming } from './normalize';
 import type { PublishedPart } from '../../contracts/index';
@@ -391,7 +391,7 @@ export function createVkChannel(
         guard,
       );
     },
-    chatTitles: (ids: readonly ChatId[]) => readVkChatTitles(api.request, ids, signal),
+    chatTitles: cachedVkChatTitles(api.request, signal),
     async memberNames(ids: readonly UserId[]) {
       const names = new Map<UserId, string>();
       const lookups = ids.map(async (user) => {

@@ -10,7 +10,8 @@ import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { PeriodButtons } from './ReportControls';
-import { useEffect, useState } from 'react';
+import { useLiveRead, useLiveStamp } from './cabinet-live';
+import { useState } from 'react';
 import type { CabinetChat } from '../../src/contracts/cabinet-bot';
 import {
   type CabinetPeriod,
@@ -403,29 +404,19 @@ export function ChatReports({
   period: CabinetPeriod;
   setPeriod: (p: CabinetPeriod) => void;
 }) {
-  const [state, setState] = useState<CabinetReport | string>('Загружаем отчёт…');
   const [retry, setRetry] = useState(0),
     [metric, setMetric] = useState<Exclude<Measure, 'tokens'>>('requests');
-  useEffect(() => {
-    let active = true;
-    setState('Загружаем отчёт…');
-    void client
-      .detail<CabinetReport>({
-        operation: 'report',
-        chatId: chat.chatId,
-        generation: chat.generation,
-        period,
-      })
-      .then((v) => {
-        if (active) setState(v);
-      })
-      .catch((e: Error) => {
-        if (active) setState(e.message);
-      });
-    return () => {
-      active = false;
-    };
-  }, [chat.chatId, chat.generation, client, period, retry]);
+  const stamp = useLiveStamp('reports');
+  const read = useLiveRead(
+    'report/' + chat.chatId + '/' + chat.generation + '/' + period,
+    stamp === undefined ? undefined : stamp + '/' + retry,
+    (_, signal) =>
+      client.detail<CabinetReport>(
+        { operation: 'report', chatId: chat.chatId, generation: chat.generation, period },
+        signal,
+      ),
+  );
+  const state = read?.data ?? read?.error?.message ?? 'Загружаем отчёт…';
   return (
     <Paper component="section" variant="outlined" className="reports content-card">
       <Typography component="h2" variant="h5">

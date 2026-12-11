@@ -10,6 +10,7 @@ import { mediaLabels } from './media-labels';
 import { ChatBudget } from './ChatBudget';
 import { ChatReconnection, ResetReceipt } from './ChatReconnection';
 import { ChatSettings } from './ChatSettings';
+import { LiveStatus, useLiveRead, useLiveStamp } from './cabinet-live';
 import { useEffect, useRef, useState } from 'react';
 import type {
   CabinetChat,
@@ -54,6 +55,7 @@ export function ChatDetails({
   tab,
   setTab,
   refresh,
+  liveStatus,
 }: {
   chat: CabinetChat;
   client: CabinetClient;
@@ -61,33 +63,25 @@ export function ChatDetails({
   tab: 'details' | 'activity' | 'tokens' | 'members';
   setTab: (value: 'details' | 'activity' | 'tokens' | 'members') => void;
   refresh: () => void;
+  liveStatus?: Parameters<typeof LiveStatus>[0]['status'];
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     title.current?.focus();
   }, [chat.chatId]);
-  const [diagnostics, setDiagnostics] = useState<CabinetDiagnostics | string>(
-    'Загружаем диагностику…',
-  );
   const [period, setPeriod] = useState<CabinetPeriod>('today');
   const [reload, setReload] = useState(0);
-  useEffect(() => {
-    let current = true;
-    void client
-      .detail({ operation: 'diagnostics', chatId: chat.chatId, generation: chat.generation })
-      .then((data) => {
-        if (current) setDiagnostics(data);
-      })
-      .catch((error: unknown) => {
-        if (current)
-          setDiagnostics(
-            error instanceof Error ? error.message : 'Данные бота временно недоступны',
-          );
-      });
-    return () => {
-      current = false;
-    };
-  }, [client, chat.chatId, chat.generation, reload]);
+  const stamp = useLiveStamp('diagnostics');
+  const diagnostic = useLiveRead(
+    'diagnostics/' + chat.chatId + '/' + chat.generation,
+    tab === 'details' && stamp !== undefined ? stamp + '/' + reload : undefined,
+    (_, signal) =>
+      client.detail<CabinetDiagnostics>(
+        { operation: 'diagnostics', chatId: chat.chatId, generation: chat.generation },
+        signal,
+      ),
+  );
+  const diagnostics = diagnostic?.data ?? diagnostic?.error?.message ?? 'Загружаем диагностику…';
   return (
     <section className="chat-details">
       <Button variant="text" onClick={back}>
@@ -99,6 +93,7 @@ export function ChatDetails({
       <Typography variant="body2" color="text.secondary">
         {chat.chatId} · Поколение {chat.generation}
       </Typography>
+      {liveStatus && <LiveStatus status={liveStatus} />}
       <Tabs
         className="report-nav"
         aria-label="Раздел диалога"

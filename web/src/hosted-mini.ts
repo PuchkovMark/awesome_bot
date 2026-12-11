@@ -72,17 +72,30 @@ export function hostedMiniFetch(api: URL, launch: string): typeof fetch {
       connection = undefined;
       throw error;
     }));
+    const signal = init.signal;
+    signal?.throwIfAborted();
     const id = ++seq;
     return new Promise((resolve, reject) => {
-      const timeout = window.setTimeout(() => {
+      const finish = () => {
         pending.delete(id);
+        window.clearTimeout(timeout);
+        signal?.removeEventListener('abort', abort);
+      };
+      const abort = () => {
+        finish();
+        port.postMessage({ id, cancel: true });
+        reject(new DOMException('Запрос отменён', 'AbortError'));
+      };
+      const timeout = window.setTimeout(() => {
+        finish();
+        port.postMessage({ id, cancel: true });
         reject(new Error('Нет ответа от кабинета.'));
       }, 20000);
       pending.set(id, (r) => {
-        pending.delete(id);
-        window.clearTimeout(timeout);
+        finish();
         resolve(r);
       });
+      signal?.addEventListener('abort', abort, { once: true });
       port.postMessage({
         id,
         path: url.pathname,

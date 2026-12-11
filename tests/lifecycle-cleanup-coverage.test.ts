@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { migrate } from '../src/storage/migrate';
 const tables = [
+  'cabinet_live_versions',
   'participant_activity_collection',
   'participant_activity_gaps',
   'participant_history_receipts',
@@ -165,6 +166,14 @@ const tables = [
   'sqlite_sequence',
 ];
 const others = [
+  'participant_history_chat',
+  'participant_history_identity',
+  'cabinet_live_connection',
+  ...'messages participant_history_receipts recap_recovery_sources recap_source_exclusions connection_source_boundaries history_retention_boundaries personal_hidden_messages personal_deletions participant_departures participant_activity_collection participant_activity_gaps participant_movements participant_sync chat_participants participant_requests chat_metrics_attempts chat_generator_tokens chat_metrics_buckets chat_operation_buckets chat_media_requests chat_media_assets response_traces chat_token_budgets token_budget_attempts image_generation_attempts chat_image_limit_notices'
+    .split(' ')
+    .flatMap((table) =>
+      ['insert', 'update', 'delete'].map((action) => 'cabinet_live_' + table + '_' + action),
+    ),
   'participant_activity_open_gap',
   'participant_activity_gap_window',
   'participant_movement_window',

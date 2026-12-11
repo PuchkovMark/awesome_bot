@@ -1,3 +1,4 @@
+import type { CabinetWatch, CabinetLiveSnapshot } from './cabinet-live';
 import {
   memberSortFields,
   type MemberSort,
@@ -24,6 +25,7 @@ export interface CabinetChat {
   startedAt: number | null;
   images: number;
   web: number;
+  todayMessages?: number;
 }
 export interface CabinetChats {
   chats: CabinetChat[];
@@ -97,6 +99,7 @@ export interface ResetCard {
   expiresAt: number;
 }
 export type CabinetValue =
+  | CabinetLiveSnapshot
   | MemberChatList
   | MemberReport
   | CabinetReport
@@ -107,6 +110,7 @@ export type CabinetValue =
   | CabinetSettings
   | CommandProgress;
 export type CabinetQuery =
+  | CabinetWatch
   | MemberQuery
   | { operation: 'chats'; after?: ChatId }
   | ({ operation: 'diagnostics' } & CabinetTarget)
@@ -132,6 +136,7 @@ export type CabinetCall = (
   actor: UserId,
   query: CabinetQuery,
   binding?: string,
+  signal?: AbortSignal,
 ) => Promise<CabinetResult>;
 
 export function vkId(input: unknown): input is ChatId {
@@ -142,6 +147,31 @@ export function vkId(input: unknown): input is ChatId {
   );
 }
 export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | undefined {
+  if (value.operation === 'watch') {
+    if (
+      (value.view !== 'owner' && value.view !== 'local') ||
+      !Object.keys(value).every((key) =>
+        ['operation', 'view', 'chatId', 'generation', 'cursor'].includes(key),
+      ) ||
+      (value.cursor !== undefined &&
+        (typeof value.cursor !== 'string' || !/^[A-Za-z0-9_-]{43}$/u.test(value.cursor)))
+    )
+      return;
+    const base = {
+      operation: 'watch' as const,
+      view: value.view,
+      ...(typeof value.cursor === 'string' && { cursor: value.cursor }),
+    } satisfies CabinetWatch;
+    if (value.chatId === undefined && value.generation === undefined) return base;
+    if (
+      vkId(value.chatId) &&
+      typeof value.generation === 'number' &&
+      Number.isSafeInteger(value.generation) &&
+      value.generation > 0
+    )
+      return { ...base, chatId: value.chatId, generation: value.generation };
+    return;
+  }
   if (
     (value.operation === 'chats' || value.operation === 'member_chats') &&
     Object.keys(value).every((k) => k === 'operation' || k === 'after') &&

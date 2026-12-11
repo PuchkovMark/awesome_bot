@@ -164,7 +164,22 @@ test.each([
       vi.fn(),
       vi.fn(),
       async (_, init) => {
-        const q: MemberQuery = JSON.parse(String(init?.body));
+        const q: import('../../src/contracts/cabinet-bot').CabinetQuery = JSON.parse(
+          String(init?.body),
+        );
+        if (q.operation === 'watch')
+          return Response.json({
+            cursor: 'first',
+            changes: {
+              list: 'list',
+              settings: 'set',
+              messages: 'm',
+              movements: 'r',
+              participants: 'p',
+            },
+          });
+        if (q.operation !== 'member_chats' && q.operation !== 'members')
+          throw new Error('Лишняя операция');
         seen.push(q);
         return Response.json(
           q.operation === 'member_chats'
@@ -206,3 +221,67 @@ test.each([
     }
   },
 );
+
+test('новое сообщение обновляет видимые числа и сохраняет страницу, раскрытие и график состава', async () => {
+  const { LiveChanges } = await import('../src/cabinet-live');
+  const log: Extract<MemberQuery, { operation: 'members' }>[] = [];
+  let count = 0;
+  const waiting = Promise.withResolvers<void>();
+  const client = createCabinetClient(
+    new URL('http://localhost'),
+    vi.fn(),
+    vi.fn(),
+    async (_, init) => {
+      const q = JSON.parse(String(init?.body)) as Extract<MemberQuery, { operation: 'members' }>;
+      log.push(q);
+      if (count && q.section === 'activity') await waiting.promise;
+      const data = report(q);
+      if (data.messageTimeline) data.messageTimeline.total.count = 4 + count;
+      data.members = data.members.map((row) => ({ ...row, requests: count }));
+      return Response.json(data);
+    },
+  );
+  const el = document.createElement('div');
+  document.body.append(el);
+  const root = createRoot(el);
+  const render = (n: string) =>
+    root.render(
+      <LiveChanges.Provider value={{ messages: n, participants: n, movements: 'r' }}>
+        <ChatParticipants client={client} chat={chat} view="local" />
+      </LiveChanges.Provider>,
+    );
+  try {
+    await act(async () => render('a'));
+    await act(() => vi.dynamicImportSettled());
+    await act(async () =>
+      el.querySelector<HTMLButtonElement>('[aria-label="Следующая страница"]')!.click(),
+    );
+    await act(async () =>
+      el
+        .querySelector<HTMLButtonElement>('[aria-label="Подробности об участнике Участник 52"]')!
+        .click(),
+    );
+    const table = el.querySelector('table'),
+      graph = el.querySelector('[aria-label="Вступления и уходы"] figure');
+    count = 1;
+    await act(async () => render('b'));
+    expect(el.querySelector('table')).toBe(table);
+    expect(el.textContent).toContain('11–20 из 62');
+    expect(log.at(-1)).toMatchObject({ section: 'activity', period: 'today', offset: 10 });
+    expect(log.at(-1)).not.toHaveProperty('asOf');
+    count = 2;
+    await act(async () => render('c'));
+    await act(async () => render('d'));
+    expect(log.filter((q) => q.section === 'activity')).toHaveLength(3);
+    await act(async () => waiting.resolve());
+    expect(log.filter((q) => q.section === 'activity')).toHaveLength(4);
+    expect(log.filter((q) => q.section === 'movements')).toHaveLength(1);
+    expect(el.querySelector('table')).toBe(table);
+    expect(el.querySelector('.member-expanded')).not.toBeNull();
+    expect(el.querySelector('[aria-label="Вступления и уходы"] figure')).toBe(graph);
+    expect(el.querySelector('tbody tr')?.children[2]?.textContent).toBe('2');
+  } finally {
+    await act(async () => root.unmount());
+    el.remove();
+  }
+});

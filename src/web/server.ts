@@ -182,7 +182,10 @@ export function createWebServer(
           if (
             !owner &&
             query.operation !== 'member_chats' &&
-            !(query.operation === 'members' && query.view === 'local')
+            !(
+              (query.operation === 'members' || query.operation === 'watch') &&
+              query.view === 'local'
+            )
           )
             return reply(403, { error: 'forbidden' });
           if (!options.cabinet)
@@ -196,7 +199,16 @@ export function createWebServer(
             });
           if (store.owner(auth.hash, auth.kind) !== user)
             return reply(401, { error: 'sign_in_required' });
-          const result = await options.cabinet(user, query, digest('cabinet-session:' + auth.hash));
+          const disconnect = new AbortController();
+          const abort = () => disconnect.abort();
+          if (query.operation === 'watch') {
+            response.once('close', abort);
+            if (response.destroyed) abort();
+          }
+          const result = await options
+            .cabinet(user, query, digest('cabinet-session:' + auth.hash), disconnect.signal)
+            .finally(() => response.off('close', abort));
+          if (response.destroyed) return;
           if (store.owner(auth.hash, auth.kind) !== user)
             return reply(401, { error: 'sign_in_required' });
           if (!result.ok)

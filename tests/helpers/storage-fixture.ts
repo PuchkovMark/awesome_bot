@@ -13,6 +13,12 @@ export function storageFixture() {
 }
 
 export function removeSemanticHistorySchema(db: Database.Database) {
+  for (const name of db
+    .prepare("SELECT name FROM sqlite_schema WHERE type='trigger' AND name GLOB 'cabinet_live_*'")
+    .pluck()
+    .all() as string[])
+    db.exec('DROP TRIGGER ' + name);
+  db.exec('DROP TABLE cabinet_live_versions; DELETE FROM schema_migrations WHERE version=95');
   db.exec(
     'DROP TRIGGER participant_history_identity; DROP TABLE participant_history_receipts; DELETE FROM schema_migrations WHERE version=94',
   );
