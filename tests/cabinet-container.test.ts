@@ -7,7 +7,12 @@ import { fixture, mention } from './helpers/application-response-fixture';
 import { issueSession, sessionCookie } from '../src/web/session';
 import { openWebAuthStore } from '../src/storage/web-auth-store';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
-import type { CabinetQuery } from '../src/contracts/cabinet-bot';
+import type {
+  CabinetQuery,
+  CabinetChats,
+  CabinetDiagnostics,
+  ResetCard,
+} from '../src/contracts/cabinet-bot';
 import type { CabinetReport } from '../src/contracts/cabinet-reports';
 
 const image = process.env.CABINET_ACCEPTANCE_IMAGE;
@@ -81,9 +86,11 @@ test.skipIf(!image)(
       const id = app.submit(mention + ' скажи одно слово');
       await app.trace(id);
       for (const auth of [cookie, bearer]) {
-        const list = await (await call(auth, { operation: 'chats' })).json();
+        const list = (await (await call(auth, { operation: 'chats' })).json()) as CabinetChats;
         expect(list.chats).toContainEqual(expect.objectContaining(target));
-        const card = await (await call(auth, { operation: 'diagnostics', ...target })).json();
+        const card = (await (
+          await call(auth, { operation: 'diagnostics', ...target })
+        ).json()) as CabinetDiagnostics;
         expect(card.delivered).toMatchObject({ delivery: 'delivered' });
         expect(card.delivered).not.toHaveProperty('text');
         for (const period of ['today', 'week', 'month', 'year'] as const) {
@@ -144,7 +151,9 @@ test.skipIf(!image)(
       ).toBe(true);
       row = pending();
       const card = { ...target, revision: row.revision, requestId: 'reset' };
-      const prepared = await (await call(bearer, { operation: 'prepare_reset', ...card })).json();
+      const prepared = (await (
+        await call(bearer, { operation: 'prepare_reset', ...card })
+      ).json()) as ResetCard;
       const ticket = prepared.ticket;
       expect((await call(cookie, { operation: 'confirm_reset', ...card, ticket })).status).toBe(
         409,
