@@ -1,6 +1,7 @@
 import type { ConnectionScope } from '../../contracts/index';
 
 export interface IntroductionGuard {
+  readonly replyToInput?: boolean;
   readonly signal: AbortSignal;
   readonly isCurrent: () => boolean;
   readonly allow?: () => boolean | Promise<boolean>;

@@ -34,14 +34,14 @@ test('привязка, выходы из строя, повтор страни�
     expect(route(1, first.code, true)).toBeUndefined();
     expect(s.link()?.epoch).toBeNull();
     const other = { ...message(2, code, 51), authorId: 51 };
-    expect(routePrivateInput(s, 73, true, other)).toBe(other);
+    expect(routePrivateInput(s, 73, true, other)).toBeUndefined();
     expect(route(3, code, true)).toBeUndefined();
     const link = s.link()!.epoch;
     expect(link).toBeTruthy();
     expect(s.next()?.route).toBe('pair');
     s.finish(3, link!);
     expect(route(4, code, true)).toBeUndefined();
-    expect(s.receipt(4)).toBeUndefined();
+    expect(s.receipt(4)).toMatchObject({ state: 'cancelled' });
     for (let i = 0; i < 3; i++) {
       const n = 10 + i * 10;
       expect(route(n, 'личный секрет 119', true)).toBeUndefined();

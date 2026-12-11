@@ -275,6 +275,7 @@ export function createChatOnboarding(options: {
       )
         return;
       const guard = {
+        replyToInput: true,
         signal: options.signal,
         isCurrent: () =>
           current() &&

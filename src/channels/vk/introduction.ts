@@ -30,7 +30,7 @@ export function createVkIntroduction(options: {
   function address(scope: ConnectionScope, target: 'chat' | 'owner'): ChatId | undefined {
     const group = vkLocalId(scope.chatId);
     if (group === undefined || group <= 0) return undefined;
-    if (target === 'chat') return options.privateLinked?.(scope.chatId) ? undefined : scope.chatId;
+    if (target === 'chat') return scope.chatId;
     if (options.privateLinked?.(options.owner)) return undefined;
     if (!isVkGroupChat(group)) return undefined;
     const owner = vkLocalId(options.owner);
@@ -104,7 +104,8 @@ export function createVkIntroduction(options: {
       let receipt: string | undefined;
       const result = await options.outbound.send({
         ...guard,
-        isCurrent: () => guard.isCurrent() && !options.privateLinked?.(chatId),
+        isCurrent: () =>
+          guard.isCurrent() && (guard.replyToInput === true || !options.privateLinked?.(chatId)),
         kind: 'service',
         chatId,
         text,

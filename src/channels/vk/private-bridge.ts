@@ -5,7 +5,11 @@ import { parseVkIncoming, vkChatId, vkCmid, vkRecord, type VkIncoming } from './
 import { vkMessagePhoto } from './message-photo';
 import { vkMessageDocument } from './message-document';
 import { vkVoiceMessage } from './voice-message';
-import type { BridgeRoute, PrivateBridgeStore } from '../../storage/vk-private-bridge';
+import {
+  bridgeCodePattern,
+  type BridgeRoute,
+  type PrivateBridgeStore,
+} from '../../storage/vk-private-bridge';
 
 export interface BridgeFile {
   name: string;
@@ -250,7 +254,17 @@ export function routePrivateInput(
   ready: boolean,
   m: VkIncoming,
 ): VkIncoming | undefined {
-  if (m.peerId !== peer || m.authorId !== peer) return m;
+  if (m.peerId !== peer || m.authorId !== peer) {
+    if (
+      m.authorId === m.peerId &&
+      !m.hasForwarded &&
+      !m.hasReply &&
+      !m.attachments.length &&
+      bridgeCodePattern.test((m.literalText ?? m.text).trim())
+    )
+      return;
+    return m;
+  }
   const decision = store.decide(
     {
       ...m,

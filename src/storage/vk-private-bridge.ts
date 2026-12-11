@@ -24,7 +24,7 @@ const connections = new WeakMap<Storage, Connection>();
 export function registerVkPrivateBridge(storage: Storage, connection: Connection) {
   connections.set(storage, connection);
 }
-const codePattern = /^OC-[0-9a-f]{24}$/iu;
+export const bridgeCodePattern = /^OC-[0-9a-f]{24}$/iu;
 const digest = (value: string) => createHash('sha256').update(value.toUpperCase()).digest('hex');
 export function privateBridgeStore(storage: Storage, community: number, peer: number) {
   const connection = connections.get(storage);
@@ -101,14 +101,19 @@ export function privateBridgeStore(storage: Storage, community: number, peer: nu
             if (previous) return previous.route === 'bot' ? 'bot' : 'harness';
             let state = link();
             let route: 'pair' | 'bot' | 'harness' = 'bot';
-            if (message.plain && codePattern.test(message.text)) {
+            if (message.plain && bridgeCodePattern.test(message.text)) {
               if (
                 !state?.code_hash ||
                 state.expires_at! <= Date.now() ||
                 !ready ||
                 digest(message.text) !== state.code_hash
-              )
-                return 'harness'; // Служебный формат не попадает в модель или журнал.
+              ) {
+                if (state)
+                  db.prepare(
+                    "INSERT INTO vk_private_routes(community,peer,cmid,epoch,route,state) VALUES(?,?,?,?,'pair','cancelled')",
+                  ).run(...key, message.cmid, state.epoch);
+                return 'harness';
+              }
               const epoch = state.epoch ?? randomUUID();
               db.prepare(
                 'UPDATE vk_private_links SET epoch=?,boundary=?,code_hash=NULL,expires_at=NULL WHERE community=? AND peer=?',
