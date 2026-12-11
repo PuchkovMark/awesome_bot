@@ -18,6 +18,22 @@ cleanup(){
 trap cleanup EXIT
 roles=$(c exec -T postgres psql -X -At -U postgres -d postgres -c "SELECT has_database_privilege('openclaw_runtime','owner_work','connect'), has_database_privilege('owner_work','openclaw','connect')")
 [[ $roles == 'f|f' ]]
+check_denied(){
+  c exec -T -w /app/awesome-owner-work "$1" node --input-type=module - "$2" "$3" "$4" <<'JS'
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import pg from 'pg';
+const [user, secret, database] = process.argv.slice(2);
+const client = new pg.Client({host:'postgres', database, user, password:readFileSync('/run/secrets/'+secret,'utf8').trim()});
+try {
+  await assert.rejects(client.connect(), {code:'42501'});
+} finally {
+  await client.end();
+}
+JS
+}
+check_denied openclaw openclaw_runtime pg_runtime_password owner_work
+check_denied owner-work owner_work owner_db_password openclaw
 for db in "$first" "$second";do
   c exec -T postgres createdb -U postgres -O owner_work "$db";created+=("$db");
 done

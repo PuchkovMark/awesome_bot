@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-cd "$(dirname "$0")/../../.."
 [[ $# == 2 && -f "$1" && -s "$2" ]]
-compose=(docker compose --env-file "$1" -f compose.yaml -f compose.owner-work.yaml)
+env_file=$(realpath -e "$1")
+archive=$(realpath -e "$2")
+cd "$(dirname "$0")/../../.."
+compose=(docker compose --env-file "$env_file" -f compose.yaml -f compose.owner-work.yaml)
 c(){ "${compose[@]}" "$@"; }
 temp=$(mktemp -d)
 suffix=$(openssl rand -hex 7)
@@ -19,7 +21,7 @@ cleanup(){
   rm -rf -- "$temp"
 }
 trap cleanup EXIT
-python3 ops/openclaw/owner-work/bundle.py extract "$2" "$temp"
+python3 ops/openclaw/owner-work/bundle.py extract "$archive" "$temp"
 c exec -T -e CHECK_PASSWORD postgres psql -Xq -U postgres -v ON_ERROR_STOP=1 -v role="$role" <<'SQL'
 \getenv pass CHECK_PASSWORD
 CREATE ROLE :"role" LOGIN PASSWORD :'pass';

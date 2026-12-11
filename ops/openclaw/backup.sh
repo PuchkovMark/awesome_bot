@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-cd "$(dirname "$0")/../.."
 [[ $# == 3 ]] || { echo 'Использование: backup.sh ФАЙЛ_ОКРУЖЕНИЯ create КАТАЛОГ | restore АРХИВ' >&2; exit 2; }
 env_file=$(realpath -e "$1")
 action=$2
 dest=$(realpath -m "$3")
+cd "$(dirname "$0")/../.."
 core=ops/openclaw/backup-core.sh
 bundle=ops/openclaw/owner-work/bundle.py
 if ! grep -Eq '^HARNESS_OWNER_DB_PASSWORD=.+' "$env_file"; then

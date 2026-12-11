@@ -21,7 +21,7 @@ class Server(socketserver.UnixStreamServer):
     pass
 
 
-def run(key, decision, reason=None):
+def run(key, decision, reason=None, work=False):
     with tempfile.TemporaryDirectory() as folder:
         path = str(Path(folder) / "test.sock")
         response = []
@@ -50,8 +50,10 @@ def run(key, decision, reason=None):
         master, slave = pty.openpty()
         file = str(Path(__file__).resolve().parents[1] / "owner-tui.py")
         child = "import os,tty;tty.setraw(0);x=os.read(0,1);os._exit(0 if x==b'q' else 3)"
-        script = "import runpy,sys;sys.exit(runpy.run_path(sys.argv[1])['run_terminal']([sys.executable,'-c',sys.argv[2]],sys.argv[3]))"
-        proc = subprocess.Popen([sys.executable,"-c",script,file,child,path], stdin=slave, stdout=slave, stderr=slave)
+        script = ("import runpy,sys; run=runpy.run_path(sys.argv[1])['run_terminal']; "
+                  "sys.exit(run([sys.executable,'-c',sys.argv[2]],sys.argv[3],work_socket=sys.argv[4] or None))")
+        sockets = [str(Path(folder) / "missing.sock"), path] if work else [path, ""]
+        proc = subprocess.Popen([sys.executable,"-c",script,file,child,*sockets], stdin=slave, stdout=slave, stderr=slave)
         try:
             assert shown.wait(8), "карточка не показана"
             ready,_,_ = select.select([master], [], [], 3)
@@ -132,6 +134,7 @@ def verify_file():
 if __name__ == "__main__":
     run(b"1","once")
     run(b"2","cancel")
+    run(b"2","cancel",work=True)
     run(b"1","once","Закрытая причина")
     verify_file()
     print("PTY подтвердил обе кнопки. Выгрузка получена с правами 0600, частичный файл удалён.")
