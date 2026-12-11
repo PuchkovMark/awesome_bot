@@ -108,7 +108,9 @@ export function ChatDetails({
             <ChatReconnection chat={chat} client={client} refresh={refresh} />
           )}
           {chat.state === 'active' && <ResetReceipt client={client} chat={chat} />}
-          {chat.state === 'active' && <ChatSettings key={reload} client={client} chat={chat} />}
+          {chat.state === 'active' && (
+            <ChatSettings key={reload} client={client} chat={chat} changed={refresh} />
+          )}
           {chat.state === 'active' && (
             <ChatBudget key={'budget' + reload} chat={chat} client={client} />
           )}

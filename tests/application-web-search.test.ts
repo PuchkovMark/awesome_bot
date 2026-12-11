@@ -160,6 +160,19 @@ test.each([
           )
           .get(app.scope.chatId),
       ).toEqual({ images: 1, web: 1 });
+      const tags = app.complete.mock.calls.map(
+        ([request], index) =>
+          (request.messages.some((m) => m.role === 'user' && m.image) ? 1 : 0) |
+          (index > 0 ? 2 : 0),
+      );
+      expect(
+        app.db
+          .prepare(
+            "SELECT media_mask FROM chat_metrics_attempts WHERE chat_id=? AND series='main' ORDER BY admitted_at,attempt_key",
+          )
+          .pluck()
+          .all(app.scope.chatId),
+      ).toEqual(tags);
       const diagnostic = JSON.stringify((await app.trace(id)).payload.media);
       expect(diagnostic).toContain('"operation":"serper"');
       expect(diagnostic).toContain('"operation":"tavily"');

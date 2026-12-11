@@ -200,3 +200,131 @@ test('список отличает недоступный источник, ч�
     await act(async () => root.unmount());
   }
 });
+
+test('счётчик открывает активность за сегодня, токены сохраняют период, отдельный расход и неизвестный выход', async () => {
+  const base = Date.UTC(2026, 11, 11);
+  const row = {
+    chatId: 'vk:2000000001',
+    generation: 1,
+    revision: 0,
+    kind: 'group',
+    state: 'active',
+    mode: 'normal',
+    enabled: true,
+    platform: 'vk',
+    title: 'Кабинет',
+    reason: null,
+    startedAt: base,
+    images: 1,
+    web: 1,
+  };
+  const split = { input: '0', output: '0', unknownInput: '0', unknownOutput: '0', attempts: '0' };
+  const tokens = { ...split, input: '90', output: '20' };
+  const model = { steps: '3', attempts: '3', errors: '0', tools: '2', tokens };
+  const total = {
+    requests: '1',
+    images: '1',
+    web: '1',
+    quota: '0',
+    queueFull: '0',
+    flood: '0',
+    expired: '0',
+    interrupted: '0',
+    waitingMs: 10,
+    processingMs: 100,
+    delivered: '1',
+    partial: '0',
+    unknown: '0',
+    failed: '0',
+    main: model,
+    subagents: model,
+    started: '0',
+    finished: '0',
+    tokens,
+    background: split,
+    initiative: split,
+    initiativeDelivered: '0',
+  };
+  const periods: string[] = [];
+  let outage = false;
+  const fetcher: typeof fetch = async (path, init) => {
+    if (path === '/api/owner') return Response.json({ role: 'owner' });
+    const q = JSON.parse(String(init?.body));
+    if (q.operation === 'chats')
+      return Response.json({ day: base, through: base + 60000, next: null, chats: [row] });
+    if (q.operation === 'diagnostics') return Response.json({ delivered: null, latest: null });
+    if (q.operation === 'report') {
+      periods.push(q.period);
+      if (outage) return Response.json({ error: 'unavailable' }, { status: 503 });
+      return Response.json({
+        period: q.period,
+        granularity: 'hour',
+        from: base,
+        through: base + 60000,
+        startedAt: base,
+        requestsStartedAt: base,
+        operationsStartedAt: base,
+        total,
+        points: [
+          {
+            at: base,
+            requests: '1',
+            images: '1',
+            web: '1',
+            waiting: '10',
+            processing: '100',
+            errors: '0',
+            quota: '0',
+            unknown: '0',
+            partial: '0',
+            tokens: '110',
+            incomplete: false,
+          },
+        ],
+        operations: [],
+        split: {
+          startedAt: base,
+          image: split,
+          web: split,
+          both: tokens,
+          generator: { ...split, input: '8', unknownOutput: '1', attempts: '1' },
+        },
+      });
+    }
+    return Response.json({ error: 'invalid_request' }, { status: 400 });
+  };
+  const client = createCabinetClient(new URL('http://localhost'), vi.fn(), vi.fn(), fetcher);
+  const element = document.createElement('div'),
+    root = createRoot(element);
+  const click = async (name: string) =>
+    act(async () => {
+      const button = Array.from(element.querySelectorAll('button')).find(
+        (b) => b.textContent === name || b.getAttribute('aria-label') === name,
+      );
+      expect(button).toBeDefined();
+      button!.click();
+    });
+  try {
+    await act(async () => root.render(<Cabinet client={client} />));
+    await click('Активность за сегодня · Кабинет');
+    expect(element.textContent).toContain('Среднее ожидание');
+    await click('Неделя');
+    expect(periods.at(-1)).toBe('week');
+    await click('Токены');
+    expect(element.querySelector('button[aria-pressed=true]')?.textContent).toBeTruthy();
+    const generator = Array.from(element.querySelectorAll('tr')).find((tr) =>
+      tr.textContent?.includes('Генератор · отдельно'),
+    );
+    expect(generator?.textContent).toMatch(/8Нет данных/);
+    expect(element.textContent).toContain('110');
+    outage = true;
+    await click('Год');
+    expect(element.textContent).toContain('временно недоступны');
+    outage = false;
+    await click('Повторить');
+    expect(element.textContent).toContain('Внешний генератор');
+    expect(periods.at(-1)).toBe('year');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

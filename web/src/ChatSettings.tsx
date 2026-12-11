@@ -96,11 +96,22 @@ export function useChatCommand(
   }
   return { send, pending, busy, message };
 }
-export function ChatSettings({ client, chat }: { client: CabinetClient; chat: CabinetChat }) {
+export function ChatSettings({
+  client,
+  chat,
+  changed,
+}: {
+  client: CabinetClient;
+  chat: CabinetChat;
+  changed: () => void;
+}) {
   const [data, setData] = useState<CabinetSettings | null>(null);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
-  const refresh = useCallback(() => setVersion((v) => v + 1), []);
+  const refresh = useCallback(() => {
+    setVersion((v) => v + 1);
+    changed();
+  }, [changed]);
   const cmd = useChatCommand(client, chat, refresh, 'mode');
   useEffect(() => {
     let current = true;

@@ -126,7 +126,9 @@ export function createWebServer(
           if (!options.cabinet)
             return reply(503, {
               error:
-                'requestId' in query && query.operation !== 'command_status'
+                'requestId' in query &&
+                query.operation !== 'command_status' &&
+                query.operation !== 'reset_status'
                   ? 'not_sent'
                   : 'unavailable',
             });

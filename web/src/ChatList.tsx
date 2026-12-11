@@ -23,11 +23,12 @@ export function ChatList({
   const refresh = useCallback(() => setReload((n) => n + 1), []);
   const [result, setResult] = useState<CabinetChats | 'loading' | 'failed'>('loading');
   const [tab, setTab] = useState<'details' | 'activity' | 'tokens'>('details');
-  const [selected, setSelected] = useState<CabinetChat | null>(null);
+  const [selectedId, setSelected] = useState<CabinetChat['chatId'] | null>(null);
+  const selected =
+    typeof result === 'object' ? result.chats.find((row) => row.chatId === selectedId) : undefined;
   useEffect(() => {
     let active = true;
-    setResult('loading');
-    setSelected(null);
+
     async function load() {
       let list: CabinetChat[] = [];
       let cursor: CabinetChats['next'] = null;
@@ -90,7 +91,7 @@ export function ChatList({
                   aria-pressed={selected?.chatId === chat.chatId}
                   onClick={() => {
                     setTab('details');
-                    setSelected(chat);
+                    setSelected(chat.chatId);
                   }}
                 >
                   <strong>{chat.title ?? chat.chatId}</strong>
@@ -110,7 +111,7 @@ export function ChatList({
                   aria-label={'Активность за сегодня · ' + (chat.title ?? chat.chatId)}
                   onClick={() => {
                     setTab('activity');
-                    setSelected(chat);
+                    setSelected(chat.chatId);
                   }}
                 >
                   <span className="chat-counts">
