@@ -59,6 +59,7 @@ test('встроенный кабинет входит и выходит без 
       return Response.json({ token: 'ephemeral' });
     }
     expect(authorization).toBe('Bearer ephemeral');
+    if (url === '/api/cabinet') return Response.json({ chats: [], next: null, day: 0, through: 1 });
     return url === '/api/logout'
       ? new Response(null, { status: 204 })
       : Response.json({ role: 'owner' });
@@ -79,12 +80,17 @@ test('встроенный кабинет входит и выходит без 
     expect(replace).toHaveBeenCalledWith('/mini');
     expect(element.textContent).toContain('Вы вошли как владелец');
     expect(await client.load()).toBe('owner');
-    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['/api/auth/mini', '/api/owner']);
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+      '/api/auth/mini',
+      '/api/owner',
+      '/api/cabinet',
+    ]);
+    expect(element.textContent).toContain('Подключённых диалогов пока нет.');
     await act(async () => element.querySelector('button')!.click());
     expect(element.textContent).toContain('снова откройте');
     expect(element.querySelector('button')).toBeNull();
     expect(await client.read()).toBe('reopen');
-    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(fetcher).toHaveBeenCalledTimes(4);
   } finally {
     await act(async () => root.unmount());
   }
@@ -130,6 +136,66 @@ test('при ошибке адреса внутри VK кабинет показ
     expect(status).toContain('URL для разработки');
     expect(status).not.toContain('test-signature');
     expect(status).not.toContain('VK ID');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test('список отличает недоступный источник, частичные сутки, нулевые и отсутствующие сведения', async () => {
+  let available = false;
+  const fetcher: typeof fetch = async (path) => {
+    if (path === '/api/owner') return Response.json({ role: 'owner' });
+    if (!available) return Response.json({ error: 'unavailable' }, { status: 503 });
+    const row = {
+      platform: 'vk',
+      generation: 1,
+      revision: 0,
+      state: 'active',
+      kind: 'group',
+      mode: 'normal',
+      enabled: true,
+      reason: null,
+      startedAt: 0,
+      images: 0,
+      web: 0,
+    };
+    return Response.json({
+      day: 0,
+      through: 3_600_000,
+      next: null,
+      chats: [
+        { ...row, chatId: 'vk:2000000001', title: 'Нули' },
+        {
+          ...row,
+          chatId: 'vk:2000000002',
+          title: 'Пауза',
+          state: 'uncertain',
+          reason: 'first_seen',
+          startedAt: 600_000,
+          images: 2,
+          web: 1,
+        },
+        { ...row, chatId: 'vk:17', title: null, kind: 'private', mode: null, startedAt: null },
+      ],
+    });
+  };
+  const client = createCabinetClient(new URL('http://localhost'), vi.fn(), vi.fn(), fetcher);
+  const element = document.createElement('div');
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<Cabinet client={client} />));
+    expect(element.textContent).toContain('Данные бота временно недоступны');
+    available = true;
+    await act(async () =>
+      Array.from(element.querySelectorAll('button'))
+        .find((b) => b.textContent === 'Обновить')!
+        .click(),
+    );
+    const rows = element.querySelectorAll('.chat-row');
+    expect(rows[0]!.textContent).toMatch(/С картинками 0.*С веб-поиском 0/);
+    expect(rows[1]!.textContent).toContain('Данные с 00:10:00 UTC');
+    expect(rows[1]!.textContent).toContain('Подключение обнаружено впервые.');
+    expect(rows[2]!.textContent).toMatch(/Личный диалог.*Нет данных/);
   } finally {
     await act(async () => root.unmount());
   }

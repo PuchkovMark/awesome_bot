@@ -135,6 +135,13 @@ test.each([
         [photoAttachment(5)],
       );
       await app.trace(id, 6500);
+      expect(
+        app.db
+          .prepare(
+            "SELECT sum(image_requests) AS images,sum(web_requests) AS web FROM chat_metrics_buckets WHERE grain='day' AND chat_id=?",
+          )
+          .get(app.scope.chatId),
+      ).toEqual({ images: 1, web: 1 });
       const input = {
         kind: 'product',
         marketplace,

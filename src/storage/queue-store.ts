@@ -15,6 +15,7 @@ import { createLlmRecoveryStore } from './llm-recovery-store';
 import {
   addChatMetrics,
   pruneChatMetrics,
+  markMediaRequest,
   recordChatMetric,
   recordFailedModelAttempt,
   recordSentModelAttempt,
@@ -1238,6 +1239,11 @@ export function createQueueBackend(
     },
     releaseDocumentQuota(token: string, work: QueueWork) {
       transaction(token, (db) => releaseDocumentQuota(db, work));
+    },
+    recordMedia(token: string, work: QueueWork, kind: 'image' | 'web') {
+      transaction(token, (db) => {
+        if (running(db, token, work)) markMediaRequest(db, work, kind);
+      });
     },
     recordMetric(token: string, work: QueueWork, event: JobMetricEvent, ordinal: number) {
       const events = {

@@ -1,3 +1,4 @@
+import { cabinetBotClient } from './cabinet-bot';
 import { resolve, sep } from 'node:path';
 import { loadWebConfig } from '../config/application';
 import { ConfigError } from '../config/errors';
@@ -22,6 +23,9 @@ if (import.meta.main) {
     const store = await openWebAuthStore(config.authPath);
     const server = createWebServer(config, store, {
       logger: createLogger(),
+      ...(process.env.BOT_CABINET_SOCKET && {
+        cabinet: cabinetBotClient(process.env.BOT_CABINET_SOCKET),
+      }),
       ...(site && { site }),
     });
     server.once('close', () => store.close());

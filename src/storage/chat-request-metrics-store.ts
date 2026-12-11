@@ -79,6 +79,37 @@ export function addChatMetrics(
   return true;
 }
 
+export function markMediaRequest(
+  db: Database,
+  work: import('./queue-types').QueueWork,
+  kind: 'web' | 'image',
+  now = Date.now(),
+) {
+  if (
+    !work.route ||
+    work.route.kind === 'initiative' ||
+    work.receivedAt < metricsRetention(now).day
+  )
+    return;
+  const { chatId, generation } = work.scope;
+  const added = db
+    .prepare(
+      `INSERT INTO chat_media_requests(chat_id,generation,message_id,kind,received_at)
+    SELECT chat_id,generation,?,?,? FROM chat_media_collection
+    WHERE chat_id=? AND generation=? AND started_at<=? ON CONFLICT DO NOTHING`,
+    )
+    .run(work.messageId, kind, work.receivedAt, chatId, generation, work.receivedAt).changes;
+  if (added)
+    addChatMetrics(
+      db,
+      work.scope,
+      work.receivedAt,
+      'requests',
+      kind === 'image' ? { image_requests: 1 } : { web_requests: 1 },
+      now,
+    );
+}
+
 export function recordChatMetric(
   db: Database,
   scope: MetricsScope,
@@ -278,6 +309,10 @@ export function pruneChatMetrics(db: Database, now: number): void {
   );
   bucket.run('hour', hour, batchSize);
   bucket.run('day', day, batchSize);
+  db.prepare(
+    `DELETE FROM chat_media_requests WHERE (chat_id,generation,message_id,kind) IN (
+    SELECT chat_id,generation,message_id,kind FROM chat_media_requests WHERE received_at<? ORDER BY received_at LIMIT ?)`,
+  ).run(day, batchSize);
   db.prepare(
     `DELETE FROM chat_metrics_attempts WHERE rowid IN (
        SELECT rowid FROM chat_metrics_attempts WHERE admitted_at<? ORDER BY admitted_at LIMIT ?)`,

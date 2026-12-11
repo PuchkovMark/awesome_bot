@@ -47,9 +47,9 @@ export function imageGeneration(
       visible,
       current,
       reserve(ordinals: readonly number[]): ImageReserve {
-        return current()
-          ? progress.reserve(ordinals, material, standalone)
-          : { kind: 'unavailable' };
+        if (!current()) return { kind: 'unavailable' };
+        work.recordMedia?.('image');
+        return progress.reserve(ordinals, material, standalone);
       },
       async generate(ordinal: number, description: string, size: GeneratedImageSize) {
         if (!current()) return { kind: 'unavailable' } as const;

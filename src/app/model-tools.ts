@@ -205,6 +205,7 @@ export function applicationTools(
       webAllowed() &&
       (modeForRequest === 'read' || modeForRequest === 'web' || modeForRequest === 'document')
         ? webTools({
+            recordMedia: work.recordMedia,
             session: web.create(
               work.signal,
               () => webAllowed() && loopCurrent(),

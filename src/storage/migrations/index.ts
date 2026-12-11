@@ -1,3 +1,4 @@
+import { cabinetRequestMetrics } from './088-cabinet-request-metrics';
 import { vkPrivateBridge } from './087-vk-private-bridge';
 import { ownerCommandRequests } from './086-owner-command-requests';
 import { ownerServiceNotices } from './085-owner-service-notices';
@@ -179,4 +180,5 @@ export const migrations: readonly Migration[] = [
   ownerServiceNotices,
   ownerCommandRequests,
   vkPrivateBridge,
+  cabinetRequestMetrics,
 ];

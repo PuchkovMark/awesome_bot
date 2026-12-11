@@ -1,3 +1,4 @@
+import { cabinetQuery, type CabinetCall, type CabinetChats } from '../contracts/cabinet-bot';
 import { createServer } from 'node:http';
 import type { WebConfig } from '../config/application';
 import { isInstallationOwner } from '../core/authorization/policy';
@@ -21,6 +22,7 @@ import type { CabinetSite } from './site';
 export type WebOperation = Extract<LogEvent, { event: 'web_request' }>['operation'];
 const routes = new Map<string, WebOperation>([
   ['/api/owner', 'owner'],
+  ['/api/cabinet', 'cabinet'],
   ['/api/logout', 'logout'],
   ['/api/auth/vk-id/start', 'vk_start'],
   ['/api/auth/vk-id/finish', 'vk_return'],
@@ -28,7 +30,11 @@ const routes = new Map<string, WebOperation>([
 ]);
 
 type WebReply =
-  { role: 'owner' } | { token: string } | { url: string } | { error: WebFailureReason };
+  | CabinetChats
+  | { role: 'owner' }
+  | { token: string }
+  | { url: string }
+  | { error: WebFailureReason };
 
 export function createWebServer(
   config: WebConfig,
@@ -38,6 +44,7 @@ export function createWebServer(
     fetcher?: typeof fetch;
     clock?: () => number;
     site?: CabinetSite;
+    cabinet?: CabinetCall;
   } = {},
 ) {
   const clock = options.clock ?? Date.now;
@@ -106,10 +113,27 @@ export function createWebServer(
         return reply(200, { token: miniSession(config, store, body.launch, clock()) });
       }
       const auth = credential(request);
-      if (operation === 'owner' && request.method === 'GET') {
+      if (
+        (operation === 'owner' && request.method === 'GET') ||
+        (operation === 'cabinet' && request.method === 'POST')
+      ) {
         const user = auth && store.owner(auth.hash, auth.kind);
         if (!user) return reply(401, { error: 'sign_in_required' });
         if (!isInstallationOwner(user, config.ownerId)) return reply(403, { error: 'forbidden' });
+        if (operation === 'cabinet') {
+          const query = cabinetQuery(await readBody(request));
+          if (!query) return reply(400, { error: 'invalid_request' });
+          if (!options.cabinet) return reply(503, { error: 'unavailable' });
+          const result = await options.cabinet(user, query);
+          if (store.owner(auth.hash, auth.kind) !== user)
+            return reply(401, { error: 'sign_in_required' });
+          if (!result.ok)
+            return reply(
+              result.error === 'forbidden' ? 403 : result.error === 'invalid_request' ? 400 : 503,
+              { error: result.error },
+            );
+          return reply(200, result.value);
+        }
         return reply(200, { role: 'owner' });
       }
       if (operation === 'logout' && request.method === 'POST') {

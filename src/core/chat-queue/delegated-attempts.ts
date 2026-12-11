@@ -80,7 +80,7 @@ export function createJobModelAttempts(
       !allow()
     )
       return false;
-    return work.admitModelAttempt(
+    const admitted = work.admitModelAttempt(
       allow,
       photoSourceId === undefined ? ids : ids.filter((id) => id !== photoSourceId),
       {
@@ -91,6 +91,15 @@ export function createJobModelAttempts(
       },
       final,
     );
+    if (typeof admitted !== 'object' || !request.messages.some((m) => m.role === 'user' && m.image))
+      return admitted;
+    return {
+      ...admitted,
+      sent(step?: ModelStep) {
+        admitted.sent?.(step);
+        work.recordMedia?.('image');
+      },
+    };
   }
   return {
     reserve,

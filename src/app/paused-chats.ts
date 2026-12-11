@@ -1,27 +1,16 @@
+import { pauseReasons as reasonText } from '../contracts/cabinet-bot';
 import { Keyboard } from 'vk-io';
 import type { createVkChannel } from '../channels/vk/channel';
 import { isVkGroupChat, vkChatId, vkRecord, type VkIncoming } from '../channels/vk/normalize';
 import { vkLocalId } from '../channels/vk/outbound';
 import { vkMessageLength } from '../channels/vk/outbound-text';
-import type {
-  ConnectionPauseReason,
-  ConnectionVersion,
-  PausedConnection,
-  UserId,
-} from '../contracts/index';
+import type { ConnectionVersion, PausedConnection, UserId } from '../contracts/index';
 import type { createLifecycleService, PublicationGuard } from '../core/index';
 import { StorageError } from '../storage/errors';
 
 const listCommand = 'приостановленные беседы';
 const overviewTitle = 'Приостановленные беседы VK';
 const buttonLabels = { continue: 'Продолжить', new: 'Начать заново' } as const;
-const reasonText: Record<ConnectionPauseReason, string> = {
-  startup: 'На паузе после запуска бота.',
-  observation_lost: 'Прервалось наблюдение за событиями VK. Непрерывность приёма не подтверждена.',
-  first_seen: 'Подключение обнаружено впервые.',
-  membership_signal: 'VK сообщил о возможной смене подключения сообщества.',
-  verification_uncertain: 'Сверка не подтвердила состояние подключения.',
-};
 
 type Command =
   | { readonly kind: 'list' }

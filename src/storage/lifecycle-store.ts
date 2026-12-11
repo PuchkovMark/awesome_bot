@@ -343,6 +343,37 @@ export function createLifecycleBackend(connection: Connection) {
         WHERE ${where}`,
       ).run(reason, prefix.length, prefix);
     },
+    cabinetChats(after: string, day: number, limit: number) {
+      type Row = Pick<
+        import('../contracts/cabinet-bot').CabinetChat,
+        | 'chatId'
+        | 'generation'
+        | 'revision'
+        | 'title'
+        | 'state'
+        | 'mode'
+        | 'reason'
+        | 'startedAt'
+        | 'images'
+        | 'web'
+      > & { enabled: number };
+      return connection.run(
+        (db) =>
+          db
+            .prepare(
+              `SELECT c.chat_id AS chatId, c.generation,c.revision,
+        substr(s.title,1,256) AS title, c.state,c.pause_reason AS reason,coalesce(s.enabled,1) AS enabled,
+        coalesce(s.response_mode,'normal') AS mode,m.started_at AS startedAt,
+        coalesce(b.image_requests,0) AS images,coalesce(b.web_requests,0) AS web
+        FROM chat_connections c LEFT JOIN chats s USING(chat_id)
+        LEFT JOIN chat_media_collection m USING(chat_id,generation)
+        LEFT JOIN chat_metrics_buckets b ON b.chat_id=c.chat_id AND b.generation=c.generation
+          AND b.grain='day' AND b.bucket_at=? AND b.series='requests'
+        WHERE c.chat_id GLOB 'vk:[0-9]*' AND c.chat_id>? ORDER BY c.chat_id LIMIT ?`,
+            )
+            .all(day, after, limit) as Row[],
+      );
+    },
     ownerConnections(
       platform: string,
       include: (chatId: ChatId) => boolean,

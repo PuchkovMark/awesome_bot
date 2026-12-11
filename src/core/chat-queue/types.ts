@@ -61,6 +61,7 @@ export interface QueueHandlerInput {
     start(): boolean | 'quota_exhausted';
     release(): void;
   };
+  readonly recordMedia?: (kind: 'image' | 'web') => void;
   readonly recordMetric?: (event: JobMetricEvent, ordinal: number) => void;
   readonly admitModelAttempt?: (
     allow: () => boolean,

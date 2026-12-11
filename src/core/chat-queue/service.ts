@@ -413,6 +413,9 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
               ? {}
               : { initiativeEvidenceId: work.initiativeEvidenceId }),
             isCurrent,
+            recordMedia: (kind: 'web' | 'image') => {
+              if (!task.done) backend.recordMedia(token, work, kind);
+            },
             recordMetric: (
               event: import('../../contracts/chat-metrics').JobMetricEvent,
               ordinal: number,

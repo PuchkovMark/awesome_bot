@@ -116,6 +116,7 @@ import { isSourceFollowup } from '../tools/web-search';
 import { createAttemptSummary } from '../core/agent-loop/summary';
 
 import { botRestartDrain, startServiceQueue } from './bot-restart';
+import { cabinetOperations, startCabinetSocket } from './cabinet-bot';
 import { createServiceReads } from './bot-service';
 import type { ApplicationStatus, ServiceHandler, VkServiceState } from '../contracts/bot-service';
 
@@ -184,6 +185,7 @@ export async function runApplication(
   let vkStatus: VkServiceState = 'starting';
   let operator: ReturnType<typeof createOwnerOperator> | undefined;
   let ownerCommands: ReturnType<typeof createOwnerCommands> | undefined;
+  let closeCabinet: (() => Promise<void>) | undefined;
   let serviceReads: ReturnType<typeof createServiceReads> | undefined;
   const drain = botRestartDrain(
     signal,
@@ -1014,6 +1016,19 @@ export async function runApplication(
         authorization,
         isGroupChat: group,
       });
+      const cabinetPath = process.env.BOT_CABINET_SOCKET;
+      if (cabinetPath && !signal.aborted) {
+        const handle = cabinetOperations({ storage, authorization, ownerId, group });
+        try {
+          closeCabinet = await startCabinetSocket(cabinetPath, (actor, query) =>
+            signal.aborted
+              ? Promise.resolve({ ok: false, error: 'unavailable' })
+              : handle(actor, query),
+          );
+        } catch (error) {
+          logger.componentError(error);
+        }
+      }
       serviceReads = createServiceReads({
         lifecycle,
         storage,
@@ -1409,6 +1424,7 @@ export async function runApplication(
     await stopping.promise;
     await startup;
     const results = await Promise.allSettled([
+      closeCabinet?.(),
       queueStop ?? queue?.stop(input.signal),
       poll,
       introductionWork,

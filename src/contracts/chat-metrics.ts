@@ -27,6 +27,8 @@ export interface ModelAttemptMeter {
 
 export const metricCounters = [
   'requests',
+  'image_requests',
+  'web_requests',
   'quota_denied',
   'queue_full',
   'flood_denied',

@@ -589,6 +589,8 @@ export function documentAnswers(options: {
                   ),
                 )
                 .digest('hex');
+              if (picture.kind === 'search') work.recordMedia?.('web');
+              work.recordMedia?.('image');
               const saved = progress.note(key);
               image = saved
                 ? JSON.parse(saved)
@@ -631,6 +633,7 @@ export function documentAnswers(options: {
                 ' недоступна. Пришли её готовым фото или уточни источник.',
             );
           }
+          work.recordMedia?.('image');
           pictures.set(index + 1, image);
           if (
             picture.kind === 'search' &&

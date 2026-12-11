@@ -1,0 +1,22 @@
+services:
+  bot:
+    environment:
+      BOT_CABINET_SOCKET: /run/awesome-cabinet-bot/cabinet.sock
+    group_add: ["${CABINET_BOT_GID:?Set CABINET_BOT_GID}"]
+    volumes:
+      - type: bind
+        source: ${CABINET_BOT_DIR:?Set CABINET_BOT_DIR}
+        target: /run/awesome-cabinet-bot
+        bind:
+          create_host_path: false
+  cabinet:
+    environment:
+      BOT_CABINET_SOCKET: /run/awesome-cabinet-bot/cabinet.sock
+    group_add: ["${CABINET_BOT_GID:?Set CABINET_BOT_GID}"]
+    volumes:
+      - type: bind
+        source: ${CABINET_BOT_DIR:?Set CABINET_BOT_DIR}
+        target: /run/awesome-cabinet-bot
+        read_only: true
+        bind:
+          create_host_path: false

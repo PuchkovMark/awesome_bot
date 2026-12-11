@@ -1,3 +1,4 @@
+import { ChatList } from './ChatList';
 import { useEffect, useState } from 'react';
 import { Button } from '@vkontakte/vkui';
 import type { CabinetClient, Screen } from './api';
@@ -62,24 +63,37 @@ export function Cabinet({ client }: { client: CabinetClient }) {
         <span className="tree-mark" aria-hidden="true" />
         Пенёк
       </header>
-      <section className="panel" aria-labelledby="cabinet-title">
-        <h1 id="cabinet-title">Кабинет владельца</h1>
-        <p role="status">
-          {logoutError ? 'Не удалось завершить сессию. Повторите выход.' : message}
-        </p>
-        {screen !== 'loading' && (!client.mini || screen === 'owner') && (
-          <Button
-            className="action"
-            size="l"
-            mode="primary"
-            loading={busy}
-            disabled={busy}
-            onClick={click}
-          >
-            {screen === 'owner' ? 'Выйти' : 'Войти через VK ID'}
-          </Button>
-        )}
-      </section>
+      {screen === 'owner' && (
+        <div className="session-bar">
+          <span>{messages.owner}</span>
+          <button className="subtle" disabled={busy} onClick={click}>
+            Выйти
+          </button>
+          {logoutError && <span role="alert">Не удалось завершить сессию. Повторите выход.</span>}
+        </div>
+      )}
+      {screen === 'owner' ? (
+        <ChatList client={client} access={setScreen} />
+      ) : (
+        <section className="panel" aria-labelledby="cabinet-title">
+          <h1 id="cabinet-title">Кабинет владельца</h1>
+          <p role="status">
+            {logoutError ? 'Не удалось завершить сессию. Повторите выход.' : message}
+          </p>
+          {screen !== 'loading' && !client.mini && (
+            <Button
+              className="action"
+              size="l"
+              mode="primary"
+              loading={busy}
+              disabled={busy}
+              onClick={click}
+            >
+              Войти через VK ID
+            </Button>
+          )}
+        </section>
+      )}
     </main>
   );
 }

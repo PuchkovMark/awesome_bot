@@ -43,6 +43,7 @@ interface SearchEvidence {
 
 export function webTools(options: {
   readonly session: SearchSession;
+  readonly recordMedia?: ((kind: 'image' | 'web') => void) | undefined;
   readonly text: string;
   readonly current: () => boolean;
 }) {
@@ -141,6 +142,8 @@ export function webTools(options: {
           return denied;
         const kind = args.kind as SearchQuery['kind'];
         if (args.marketplace && kind !== 'product') return denied;
+        options.recordMedia?.('web');
+        if (kind === 'image') options.recordMedia?.('image');
         const { found, round, status } = await options.session.search({
           query: args.query,
           kind,
@@ -173,6 +176,8 @@ export function webTools(options: {
         const candidate = references.resolve(args.target);
         const url = candidate?.url ?? (given && incoming.has(given) ? given : undefined);
         if (!url) return denied;
+        options.recordMedia?.('web');
+        if (args.kind === 'image') options.recordMedia?.('image');
         if (args.kind === 'image') {
           const image = candidate?.photo ? candidate : await options.session.openImage(url);
           if (!options.current()) return denied;

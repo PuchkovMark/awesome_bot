@@ -1,3 +1,4 @@
+import type { CabinetChats } from '../../src/contracts/cabinet-bot';
 export type Screen =
   | 'loading'
   | 'signin'
@@ -89,6 +90,19 @@ export function createCabinetClient(
   }
   return {
     mini,
+    async chats(
+      after: CabinetChats['next'],
+    ): Promise<CabinetChats | 'error' | 'denied' | 'signin' | 'reopen'> {
+      const response = await post(
+        '/api/cabinet',
+        after ? { operation: 'chats', after } : { operation: 'chats' },
+      );
+      if (response.status === 401) return mini ? 'reopen' : 'signin';
+      if (response.status === 403) return 'denied';
+      if (!response.ok) return 'error';
+      const page = await response.json();
+      return Array.isArray(page.chats) ? page : 'error';
+    },
     load() {
       return (initial ??= initialize().catch(() => 'error' as const));
     },

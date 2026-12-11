@@ -92,6 +92,14 @@ test('передаёт выбранное фото при обращении п�
     expect(app.complete.mock.calls.map(([request]) => imageOf(request)?.base64)).toEqual(
       [0, 1, 0, 1, 1].map((index) => testPhotoBytes[index]),
     );
+    expect(
+      app.db
+        .prepare(
+          "SELECT sum(image_requests) FROM chat_metrics_buckets WHERE grain='day' AND chat_id=?",
+        )
+        .pluck()
+        .get(app.scope.chatId),
+    ).toBe(5);
     expect(fetch).toHaveBeenCalledTimes(5);
     expect(assess).toHaveBeenCalledTimes(2);
     for (const [request] of assess.mock.calls) {

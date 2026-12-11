@@ -1,0 +1,75 @@
+import { once } from 'node:events';
+import { chmod } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { CabinetCall, CabinetResult } from '../contracts/cabinet-bot';
+import { cabinetQuery, vkId } from '../contracts/cabinet-bot';
+import type { UserId, ChatId } from '../contracts/identifiers';
+import type { createAuthorizationService } from '../core/authorization/service';
+import { lifecycleBackend } from '../storage/lifecycle-store';
+import type { Storage } from '../storage/types';
+import { readBody } from '../web/http';
+import { removeStaleSocket } from './unix-socket';
+
+export function cabinetOperations(options: {
+  storage: Storage;
+  authorization: Awaited<ReturnType<typeof createAuthorizationService>>;
+  ownerId: UserId;
+  group: (id: ChatId) => boolean;
+  clock?: () => number;
+}): CabinetCall {
+  return async (actor, query) => {
+    if (
+      actor !== options.ownerId ||
+      !options.authorization.checkInstallationOwner(actor, 'service.chats.read').allowed
+    )
+      return { ok: false, error: 'forbidden' };
+    const now = (options.clock ?? Date.now)();
+    const day = now - (now % 86_400_000);
+    const rows = lifecycleBackend(options.storage).cabinetChats(query.after ?? '', day, 51);
+    const chats = rows.slice(0, 50).map((row) => {
+      const group = options.group(row.chatId);
+      return {
+        ...row,
+        platform: 'vk' as const,
+        kind: group ? ('group' as const) : ('private' as const),
+        mode: group ? row.mode : null,
+        enabled: row.enabled === 1,
+      };
+    });
+    return {
+      ok: true,
+      value: { chats, day, through: now, next: rows.length > 50 ? chats[49]!.chatId : null },
+    };
+  };
+}
+
+export async function startCabinetSocket(path: string, call: CabinetCall) {
+  const server = createServer({ requestTimeout: 5000, headersTimeout: 5000 }, async (req, res) => {
+    let result: CabinetResult = { ok: false, error: 'invalid_request' };
+    try {
+      if (req.method === 'POST' && req.url === '/v1/cabinet') {
+        const { actor, ...body } = await readBody(req);
+        const query = cabinetQuery(body);
+        if (query && vkId(actor)) result = await call(actor, query);
+      }
+    } catch {
+      result = { ok: false, error: 'unavailable' };
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(result));
+  });
+  await removeStaleSocket(path);
+  server.listen(path);
+  await once(server, 'listening');
+  try {
+    await chmod(path, 0o660);
+  } catch (error) {
+    server.close();
+    throw error;
+  }
+  return () =>
+    new Promise<void>((done) => {
+      server.close(() => done());
+      server.closeAllConnections();
+    });
+}
