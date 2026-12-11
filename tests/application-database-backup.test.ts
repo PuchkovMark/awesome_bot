@@ -44,6 +44,45 @@ function cli(path: string, action: string) {
   });
 }
 
+test.each(['main', 'control'])('запуск после аварии во время записи в %s', async (target) => {
+  const { f, config } = await setup();
+  expect((await runBackup(config, 'create')).ok).toBe(true);
+  const path =
+    target === 'main' ? f.path : join(f.directory, '.awesome-bot-maintenance', 'state.sqlite');
+  const writer = spawnSync(process.execPath, [
+    '--input-type=commonjs',
+    '-e',
+    `const db = require('better-sqlite3')(process.argv[1]);
+     db.pragma('cache_size = 4');
+     db.exec('BEGIN IMMEDIATE; CREATE TABLE interrupted(value BLOB); INSERT INTO interrupted VALUES(zeroblob(1048576))');
+     process.kill(process.pid, 'SIGKILL');`,
+    path,
+  ]);
+  expect(writer.signal).toBe('SIGKILL');
+  const reader = openExisting(path);
+  try {
+    expect(() => reader.prepare('SELECT count(*) FROM sqlite_schema').get()).toThrow(
+      expect.objectContaining({ code: 'SQLITE_READONLY_ROLLBACK' }),
+    );
+  } finally {
+    reader.close();
+  }
+  const app = await openApplicationStorage(f.path);
+  try {
+    const recovered = openExisting(path);
+    try {
+      expect(
+        recovered.prepare("SELECT 1 FROM sqlite_schema WHERE name='interrupted'").get(),
+      ).toBeUndefined();
+      expect(recovered.pragma('integrity_check', { simple: true })).toBe('ok');
+    } finally {
+      recovered.close();
+    }
+  } finally {
+    await app.close();
+  }
+});
+
 test('два суточных снимка, повтор и пропущенные дни оставляют один свежий файл', async () => {
   const { f, config, latest } = await setup();
   let now = start;

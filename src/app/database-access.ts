@@ -23,7 +23,8 @@ function readBinding(p: BackupPaths) {
     if (fileIdentity(p.latest)) throw new BackupFailure('installation_unknown');
     return undefined;
   }
-  const db = openMaintenanceDatabase(p.control, { readonly: true, fileMustExist: true });
+  // SQLite может откатывать незавершённую транзакцию при первом чтении после сбоя.
+  const db = openMaintenanceDatabase(p.control, { fileMustExist: true });
   try {
     if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='backup_control'").get()) {
       if (fileIdentity(p.latest)) throw new BackupFailure('installation_unknown');
@@ -68,7 +69,7 @@ export async function openApplicationStorage(
     const actual = fileIdentity(p.database);
     if (binding?.live && binding.live !== actual) throw new BackupFailure('untrusted_source');
     if (actual && statSync(p.database).size > 0) {
-      const db = openExisting(p.database);
+      const db = openExisting(p.database, false);
       try {
         if (snapshotMetadata(db)) throw new BackupFailure('untrusted_source');
       } finally {
