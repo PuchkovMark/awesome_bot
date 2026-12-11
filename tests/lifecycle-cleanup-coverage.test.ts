@@ -30,6 +30,8 @@ const tables = [
   'topic_facts',
   'topic_fact_sources',
   'topic_inputs',
+  'chat_media_collection',
+  'chat_media_requests',
   'chat_metrics_collection',
   'chat_metrics_buckets',
   'chat_metrics_job_events',
