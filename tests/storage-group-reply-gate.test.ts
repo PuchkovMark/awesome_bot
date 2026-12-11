@@ -256,15 +256,25 @@ test('миграция 63 сохраняет учтённый расход и у
       'chat_metrics_attempts',
       'chat_metrics_buckets',
     ];
-    const rows = (table: string) =>
+    const columns = tables.map((table) =>
+      db.prepare('SELECT name FROM pragma_table_info(?)').pluck().all(table).join(','),
+    );
+    const rows = (table: string, index: number) =>
       db
         .prepare(
-          'SELECT * FROM ' + table + (table === 'schema_migrations' ? ' WHERE version<=62' : ''),
+          'SELECT ' +
+            columns[index] +
+            ' FROM ' +
+            table +
+            (table === 'schema_migrations' ? ' WHERE version<=62' : ''),
         )
         .all();
     const saved = tables.map(rows);
     migrate(db);
     expect(tables.map(rows)).toEqual(saved);
+    expect(
+      db.prepare('SELECT image_requests,web_requests FROM chat_metrics_buckets').get(),
+    ).toEqual({ image_requests: 0, web_requests: 0 });
     expect(db.prepare('SELECT * FROM autonomous_questions').all()).toEqual([]);
     expect(db.prepare('SELECT * FROM group_reply_assessments').all()).toEqual([]);
     expect(db.pragma('foreign_key_check')).toEqual([]);

@@ -16,6 +16,13 @@ export function removeSemanticHistorySchema(db: Database.Database) {
   db.exec('DROP TABLE chat_image_limit_notices; DELETE FROM schema_migrations WHERE version=90');
   db.exec('DROP TABLE cabinet_resets; DELETE FROM schema_migrations WHERE version=89');
   db.exec(`DROP TABLE vk_private_deliveries;
+  db.exec(`DROP TRIGGER chat_media_collection_start;
+    DROP TABLE chat_media_requests;
+    DROP TABLE chat_media_collection;
+    ALTER TABLE chat_metrics_buckets DROP COLUMN image_requests;
+    ALTER TABLE chat_metrics_buckets DROP COLUMN web_requests;
+    DELETE FROM schema_migrations WHERE version=88;
+    DROP TABLE vk_private_deliveries;
     DROP TABLE vk_private_routes;
     DROP TABLE vk_private_links;
     DELETE FROM schema_migrations WHERE version=87;
