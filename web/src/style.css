@@ -89,8 +89,7 @@ body {
   outline-offset: 3px;
 }
 .session-bar,
-.workspace-heading,
-.chat-counts {
+.workspace-heading {
   display: flex;
   align-items: center;
   gap: 1.2rem;
@@ -175,7 +174,11 @@ body {
   color: #834b0d;
 }
 .chat-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: 0.25rem 1rem;
   font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
   margin-top: 0.25rem;
 }
 .chat-counts b {
@@ -183,7 +186,9 @@ body {
 }
 .chat-details {
   align-self: start;
+  container-type: inline-size;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 720px) {
   .session-bar {
@@ -202,23 +207,78 @@ body {
 }
 
 .control-fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.8rem;
-  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: 0.55rem 0.8rem;
 }
 .control-fields label {
   display: grid;
+  min-width: 0;
   gap: 0.25rem;
+}
+.control-fields > button,
+.control-fields select,
+.control-fields input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
 }
 .control-fields select,
 .control-fields input {
   font: inherit;
+  font-variant-numeric: tabular-nums;
   padding: 0.5rem;
   color: inherit;
   background: #fffefa;
   border: 1px solid #aab9aa;
   border-radius: 6px;
+}
+@container (min-width: 25rem) {
+  .control-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .budget-row .control-fields > button:last-child {
+    grid-column: 2;
+  }
+}
+.disable-dialog {
+  box-sizing: border-box;
+  width: min(26rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 1.5rem;
+  border: 1px solid #dedfd5;
+  border-radius: 14px;
+  background: #fffefa;
+  color: #18362b;
+  font: inherit;
+}
+.disable-dialog::backdrop {
+  background: rgb(15 34 26 / 48%);
+}
+.disable-dialog h2 {
+  margin: 0 0 0.65rem;
+}
+.disable-dialog p {
+  margin: 0 0 1.25rem;
+  line-height: 1.5;
+}
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.65rem;
+}
+.dialog-actions button {
+  min-height: 2.75rem;
+}
+.dialog-actions .disable-action {
+  background: #873828;
+  border-color: #873828;
+  color: #fff;
 }
 .chat-details h3 {
   margin-top: 1.55rem;
@@ -226,6 +286,7 @@ body {
 .counts-link {
   display: block;
   width: 100%;
+  font: inherit;
   text-align: left;
   background: transparent;
   color: inherit;

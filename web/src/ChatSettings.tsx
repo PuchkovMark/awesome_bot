@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type {
   CabinetChat,
   CabinetChange,
@@ -100,14 +100,18 @@ export function ChatSettings({
   client,
   chat,
   changed,
+  reload,
 }: {
   client: CabinetClient;
   chat: CabinetChat;
   changed: () => void;
+  reload: number;
 }) {
   const [data, setData] = useState<CabinetSettings | null>(null);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   const refresh = useCallback(() => {
     setVersion((v) => v + 1);
     changed();
@@ -136,19 +140,12 @@ export function ChatSettings({
     return () => {
       current = false;
     };
-  }, [client, chat.chatId, chat.generation, version]);
+  }, [client, chat.chatId, chat.generation, reload, version]);
   return (
     <section>
       <h3>Работа бота</h3>
       {data ? (
         <div className="control-fields">
-          <button
-            className="subtle"
-            disabled={cmd.busy || !!cmd.pending}
-            onClick={() => void cmd.send({ operation: 'set_chat_enabled', enabled: !data.enabled })}
-          >
-            {data.enabled ? 'Выключить бота' : 'Включить бота'}
-          </button>
           {data.mode !== null && (
             <label>
               Режим беседы{' '}
@@ -167,6 +164,49 @@ export function ChatSettings({
                 <option value="active">Активный</option>
               </select>
             </label>
+          )}
+          <button
+            type="button"
+            className="subtle"
+            aria-haspopup={data.enabled ? 'dialog' : undefined}
+            disabled={cmd.busy || !!cmd.pending}
+            onClick={() => {
+              if (data.enabled) dialog.current?.showModal();
+              else void cmd.send({ operation: 'set_chat_enabled', enabled: true });
+            }}
+          >
+            {data.enabled ? 'Выключить бота' : 'Включить бота'}
+          </button>
+          {data.enabled && (
+            <dialog
+              ref={dialog}
+              className="disable-dialog"
+              aria-labelledby={titleId}
+              aria-describedby={titleId + '-description'}
+            >
+              <h2 id={titleId}>Выключить бота?</h2>
+              <p id={titleId + '-description'}>
+                В диалоге «{chat.title ?? chat.chatId}» бот перестанет отвечать и записывать новые
+                сообщения в журнал. Его можно включить снова.
+              </p>
+              <div className="dialog-actions">
+                <button type="button" className="subtle" onClick={() => dialog.current?.close()}>
+                  Отмена
+                </button>
+                <button
+                  type="button"
+                  className="subtle disable-action"
+                  disabled={cmd.busy || !!cmd.pending}
+                  onClick={() => {
+                    if (!dialog.current?.open) return;
+                    dialog.current.close();
+                    void cmd.send({ operation: 'set_chat_enabled', enabled: false });
+                  }}
+                >
+                  Выключить
+                </button>
+              </div>
+            </dialog>
           )}
         </div>
       ) : (

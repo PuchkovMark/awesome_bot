@@ -3,7 +3,15 @@ import type { CabinetChat, CabinetBudget, CabinetBalance } from '../../src/contr
 import type { CabinetClient } from './api';
 import { useChatCommand } from './ChatSettings';
 const number = (n: string | number) => BigInt(n).toLocaleString('ru');
-export function ChatBudget({ client, chat }: { client: CabinetClient; chat: CabinetChat }) {
+export function ChatBudget({
+  client,
+  chat,
+  reload,
+}: {
+  client: CabinetClient;
+  chat: CabinetChat;
+  reload: number;
+}) {
   const [version, setVersion] = useState(0);
   const [budget, setBudget] = useState<CabinetBudget | null>(null);
   const [error, setError] = useState('');
@@ -32,7 +40,7 @@ export function ChatBudget({ client, chat }: { client: CabinetClient; chat: Cabi
     return () => {
       active = false;
     };
-  }, [client, chat.chatId, chat.generation, version]);
+  }, [client, chat.chatId, chat.generation, reload, version]);
   const row = (title: string, field: 'total' | 'initiative', v: CabinetBalance) => (
     <form
       key={field + v.limit}

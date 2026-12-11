@@ -109,11 +109,9 @@ export function ChatDetails({
           )}
           {chat.state === 'active' && <ResetReceipt client={client} chat={chat} />}
           {chat.state === 'active' && (
-            <ChatSettings key={reload} client={client} chat={chat} changed={refresh} />
+            <ChatSettings client={client} chat={chat} changed={refresh} reload={reload} />
           )}
-          {chat.state === 'active' && (
-            <ChatBudget key={'budget' + reload} chat={chat} client={client} />
-          )}
+          {chat.state === 'active' && <ChatBudget chat={chat} client={client} reload={reload} />}
           <h3>Последний подтверждённый ответ</h3>
           {typeof diagnostics === 'string' ? (
             <p role="status">{diagnostics}</p>

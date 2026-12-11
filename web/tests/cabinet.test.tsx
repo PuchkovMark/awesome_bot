@@ -4,6 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Cabinet } from '../src/Cabinet';
 import { createCabinetClient } from '../src/api';
+import { ChatDetails } from '../src/ChatDetails';
+import type { CabinetChat, CabinetQuery } from '../../src/contracts/cabinet-bot';
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -12,6 +14,136 @@ beforeEach(() => {
   );
 });
 afterEach(() => vi.unstubAllGlobals());
+
+test('карточка сохраняет поля при обновлении и спрашивает подтверждение перед выключением', async () => {
+  const chat: CabinetChat = {
+    chatId: 'vk:2000000003',
+    generation: 7,
+    title: 'Беседа для проверки',
+    platform: 'vk',
+    kind: 'group',
+    state: 'active',
+    mode: 'normal',
+    enabled: true,
+    reason: null,
+    revision: 1,
+    startedAt: null,
+    images: 0,
+    web: 0,
+  };
+  let enabled = true;
+  let delayReads = false;
+  const nextRead = Promise.withResolvers<void>();
+  const changes: CabinetQuery[] = [];
+  const client = createCabinetClient(
+    new URL('http://localhost'),
+    vi.fn(),
+    vi.fn(),
+    async (_, init) => {
+      const query: CabinetQuery = JSON.parse(String(init?.body));
+      if (query.operation === 'diagnostics')
+        return Response.json({ delivered: null, latest: null });
+      if (delayReads) await nextRead.promise;
+      if (query.operation === 'budget') {
+        return Response.json({
+          total: {
+            limit: 10000,
+            confirmed: 0,
+            reserved: 0,
+            remaining: 10000,
+            incompleteAttempts: 0,
+          },
+          initiative: null,
+          period: { from: 0, through: 1 },
+          images: { remaining: 2, limit: 2, authorLimit: 1, decline: null },
+        });
+      }
+      if (query.operation === 'set_chat_enabled') {
+        changes.push(query);
+        enabled = query.enabled;
+      } else if (query.operation !== 'settings') throw Error('Неожиданная операция');
+      return Response.json({ enabled, mode: 'normal' });
+    },
+  );
+  const element = document.createElement('div');
+  const root = createRoot(element);
+  const changed = vi.fn();
+  try {
+    await act(async () =>
+      root.render(
+        <ChatDetails
+          chat={chat}
+          client={client}
+          back={vi.fn()}
+          tab="details"
+          setTab={vi.fn()}
+          refresh={changed}
+        />,
+      ),
+    );
+    const limit = element.querySelector<HTMLInputElement>('input[name="limit"]')!;
+    limit.value = '4200';
+    const mode = element.querySelector('select');
+    delayReads = true;
+    await act(async () =>
+      Array.from(element.querySelectorAll('button'))
+        .find((button) => button.textContent === 'Обновить карточку')!
+        .click(),
+    );
+    expect(element.querySelector('select')).toBe(mode);
+    expect(element.querySelector('input')).toBe(limit);
+    await act(async () => {
+      delayReads = false;
+      nextRead.resolve();
+    });
+    expect(element.querySelector<HTMLInputElement>('input')?.value).toBe('4200');
+    const dialog = element.querySelector('dialog')!;
+    // jsdom не реализует нативные методы диалога.
+    dialog.showModal = () => {
+      dialog.open = true;
+    };
+    dialog.close = () => {
+      dialog.open = false;
+    };
+    const toggle = element.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+    const [cancel, confirm] = dialog.querySelectorAll('button');
+    await act(async () => toggle.click());
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain(chat.title);
+    expect(dialog.textContent).toContain('записывать новые сообщения в журнал');
+    expect(changes).toHaveLength(0);
+    await act(async () => cancel!.click());
+    expect(dialog.open).toBe(false);
+    expect(changes).toHaveLength(0);
+    await act(async () => toggle.click());
+    await act(async () => {
+      confirm!.click();
+      confirm!.click();
+    });
+    expect(changes).toEqual([
+      {
+        operation: 'set_chat_enabled',
+        enabled: false,
+        chatId: chat.chatId,
+        generation: 7,
+        requestId: expect.any(String),
+      },
+    ]);
+    expect(toggle.textContent).toBe('Включить бота');
+    await act(async () => toggle.click());
+    expect(changes).toHaveLength(2);
+    expect(changes[1]).toMatchObject({
+      operation: 'set_chat_enabled',
+      enabled: true,
+      chatId: chat.chatId,
+      generation: 7,
+    });
+    expect(toggle.textContent).toBe('Выключить бота');
+    expect(changed).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
 
 test.each(['http://localhost/', 'https://cabinet.example/auth/return'])(
   'возврат VK ID на %s очищает адрес и выдаёт один результат при повторном чтении',
