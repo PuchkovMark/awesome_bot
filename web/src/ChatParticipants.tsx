@@ -1,103 +1,55 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useState } from 'react';
 import type { CabinetClient } from './api';
-import type {
-  MemberChatList,
-  MemberReport,
-  Coverage,
-  MemberActivity,
-} from '../../src/contracts/cabinet-participants';
+import type { MemberChatList, MemberReport } from '../../src/contracts/cabinet-participants';
 import type { CabinetTarget } from '../../src/contracts/cabinet-bot';
-import type { CabinetPeriod, SplitAmounts } from '../../src/contracts/cabinet-reports';
+import type { CabinetPeriod } from '../../src/contracts/cabinet-reports';
 import type { UserId } from '../../src/contracts/identifiers';
+import { coverageLabels, MemberMovementChart } from './MemberMovementChart';
 
-const periods = { today: 'Сегодня', week: 'Неделя', month: 'Месяц', year: 'Год' } as const;
-const states: Record<Coverage, string> = {
-  none: 'Нет данных',
-  partial: 'Неполные данные',
-  complete: 'Полные данные',
-};
-const fmt = (at: number | null) =>
-  at === null
-    ? 'Нет данных'
-    : new Date(at).toLocaleString('ru-RU', {
-        timeZone: 'UTC',
-        dateStyle: 'short',
-        timeStyle: 'short',
-      }) + ' UTC';
+const MemberActivityTable = lazy(() => import('./MemberActivityTable'));
+const periods = { today: 'День', week: 'Неделя', month: 'Месяц', year: 'Год' } as const;
+const categories = {
+  movements: 'Движение состава',
+  messages: 'Сообщения',
+  requests: 'Обращения к боту',
+  tokens: 'Токены',
+} as const;
+const dateTime = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'UTC',
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+const fmt = (at: number) => dateTime.format(at) + ' UTC';
 
-function Tokens({ amount }: { amount: SplitAmounts | null }) {
-  if (!amount) return <>Нет данных</>;
-  return (
-    <>
-      {BigInt(amount.input).toLocaleString('ru')} / {BigInt(amount.output).toLocaleString('ru')}
-      {(amount.unknownInput !== '0' || amount.unknownOutput !== '0') && (
-        <small>
-          Частично · без замера входа {amount.unknownInput}, выхода {amount.unknownOutput}
-        </small>
-      )}
-    </>
-  );
-}
-function Person({ person }: { person: MemberActivity }) {
-  return (
-    <tr>
-      <th scope="row">{person.name ?? person.user}</th>
-      <td data-label="Сообщения">{person.messages ?? 'Нет данных'}</td>
-      <td data-label="Последнее сообщение">{fmt(person.lastMessage)}</td>
-      <td data-label="Обращения">{person.requests ?? 'Нет данных'}</td>
-      <td data-label="Модель · вход / выход">
-        <Tokens amount={person.model} />
-      </td>
-      <td data-label="Генератор · вход / выход">
-        <Tokens amount={person.generator} />
-      </td>
-    </tr>
-  );
-}
 function Movements({ data }: { data: MemberReport }) {
   const n = data.total;
-  const scale = Math.max(1, ...data.points.map((p) => Math.max(p.joined ?? 0, p.departed ?? 0)));
-  const label = (at: number) =>
-    new Date(at).toLocaleString('ru-RU', {
-      timeZone: 'UTC',
-      ...(data.granularity === 'hour'
-        ? { hour: '2-digit' as const }
-        : data.granularity === 'day'
-          ? { day: 'numeric' as const, month: 'short' as const }
-          : { month: 'short' as const }),
-    });
   return (
     <>
-      <p>
-        {data.people === null ? (
+      <p className="member-snapshot">
+        {data.people === null || data.snapshotAt === null ? (
           'Численность неизвестна'
         ) : (
           <>
-            <strong>{data.people.toLocaleString('ru')}</strong> участников по полной сверке ·{' '}
+            Участников по последней сверке <strong>{data.people.toLocaleString('ru-RU')}</strong> ·{' '}
             {fmt(data.snapshotAt)}
           </>
         )}
         {data.snapshotAt !== null && !data.rosterComplete && ' · требуется новая сверка'}
       </p>
       {n && (
-        <dl className="report-list">
+        <dl className="movement-totals">
           <div>
             <dt>Вступления</dt>
-            <dd>
-              {n.joined} · разных людей {n.joinedPeople}
-            </dd>
+            <dd>{n.joined}</dd>
+            <dd>Разных людей {n.joinedPeople}</dd>
           </div>
           <div>
             <dt>Уходы</dt>
-            <dd>
-              {n.departed} · разных людей {n.departedPeople}
-            </dd>
-          </div>
-          <div>
-            <dt>Добровольные выходы / исключения</dt>
-            <dd>
-              {n.voluntary} / {n.removed}
-            </dd>
+            <dd>{n.departed}</dd>
+            <dd>Разных людей {n.departedPeople}</dd>
           </div>
           <div>
             <dt>Прирост</dt>
@@ -108,45 +60,12 @@ function Movements({ data }: { data: MemberReport }) {
           </div>
         </dl>
       )}
-      <details open>
-        <summary>
-          Движение по{' '}
-          {data.granularity === 'hour' ? 'часам' : data.granularity === 'day' ? 'дням' : 'месяцам'}{' '}
-          UTC
-        </summary>
-        <table className="report-table movement-table">
-          <thead>
-            <tr>
-              <th>Период</th>
-              <th>Вступили</th>
-              <th>Ушли</th>
-              <th>Наблюдение</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.points.map((p) => (
-              <tr key={p.at}>
-                <th scope="row">{label(p.at)}</th>
-                <td>
-                  <span
-                    className="movement-bar"
-                    style={{ width: ((p.joined ?? 0) / scale) * 42 + '%' }}
-                  />
-                  {p.joined ?? '—'}
-                </td>
-                <td>
-                  <span
-                    className="movement-bar departure"
-                    style={{ width: ((p.departed ?? 0) / scale) * 42 + '%' }}
-                  />
-                  {p.departed ?? '—'}
-                </td>
-                <td>{states[p.coverage]}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </details>
+      <MemberMovementChart key={data.period + '/' + data.from} data={data} />
+      {n && (
+        <p className="member-note">
+          Добровольных выходов {n.voluntary} · Исключений {n.removed}
+        </p>
+      )}
       {data.intervals.length > 0 && (
         <details>
           <summary>Изменения между полными сверками</summary>
@@ -166,6 +85,7 @@ function Movements({ data }: { data: MemberReport }) {
     </>
   );
 }
+
 export function ChatParticipants({
   client,
   chat,
@@ -175,12 +95,22 @@ export function ChatParticipants({
   chat: CabinetTarget;
   view: 'local' | 'owner';
 }) {
+  const titleId = useId();
   const [period, setPeriod] = useState<CabinetPeriod>('today');
-  const [cursors, setCursors] = useState<UserId[]>([]);
+  const [size, setSize] = useState(10);
+  const [page, setPage] = useState(0);
+  const [cursors, setCursors] = useState<{ after: UserId; firstPage: number }[]>([]);
   const [reload, setReload] = useState(0);
-  const [result, setResult] = useState<{ key: string; value: MemberReport | string }>();
-  const after = cursors.at(-1);
-  const key = [chat.chatId, chat.generation, view, period, after, reload].join('/');
+  const scope = [chat.chatId, chat.generation, view, period, reload].join('/');
+  const cursor = cursors.at(-1);
+  const after = cursor?.after;
+  const firstPage = cursor?.firstPage ?? 0;
+  const key = scope + '/' + (after ?? '');
+  const [result, setResult] = useState<{
+    scope: string;
+    key: string;
+    value: MemberReport | string;
+  }>();
   useEffect(() => {
     let active = true;
     const refresh = () => setReload((n) => n + 1);
@@ -195,11 +125,12 @@ export function ChatParticipants({
         ...(after && { after }),
       })
       .then((value) => {
-        if (active) setResult({ key, value });
+        if (active) setResult({ scope, key, value });
       })
       .catch((e: unknown) => {
         if (active)
           setResult({
+            scope,
             key,
             value: e instanceof Error ? e.message : 'Данные бота временно недоступны',
           });
@@ -208,30 +139,45 @@ export function ChatParticipants({
       active = false;
       window.removeEventListener('focus', refresh);
     };
-  }, [key, client, after, chat.chatId, chat.generation, view, period]);
-  const data = result?.key === key ? result.value : undefined;
+  }, [key, scope, client, after, chat.chatId, chat.generation, view, period]);
+  const data = result?.scope === scope ? result.value : undefined;
+  const loadingPage = result?.key !== key;
+  function first() {
+    setPage(0);
+    setCursors([]);
+  }
+  function changePage(next: number) {
+    if (!data || typeof data === 'string' || loadingPage) return;
+    if (next < firstPage) setCursors((prev) => prev.slice(0, -1));
+    else if ((next - firstPage) * size >= data.members.length && data.next) {
+      setCursors([...cursors, { after: data.next, firstPage: next }]);
+    }
+    setPage(next);
+  }
   return (
     <section className="participant-report">
       <h3>Участники</h3>
-      <label>
-        Период UTC{' '}
-        <select
-          value={period}
-          onChange={(e) => {
-            setCursors([]);
-            setPeriod(e.target.value as CabinetPeriod);
-          }}
-        >
-          {Object.entries(periods).map(([id, title]) => (
-            <option value={id} key={id}>
-              {title}
-            </option>
+      <div className="member-toolbar">
+        <div className="periods member-periods" role="group" aria-label="Период отчёта">
+          {(Object.keys(periods) as CabinetPeriod[]).map((id) => (
+            <button
+              key={id}
+              aria-pressed={id === period}
+              onClick={() => {
+                if (id !== period) {
+                  first();
+                  setPeriod(id);
+                }
+              }}
+            >
+              {periods[id]}
+            </button>
           ))}
-        </select>
-      </label>
-      <button className="subtle" onClick={() => setReload((v) => v + 1)}>
-        Обновить отчёт
-      </button>
+        </div>
+        <button className="subtle member-refresh" onClick={() => setReload((n) => n + 1)}>
+          Обновить отчёт
+        </button>
+      </div>
       {!data || typeof data === 'string' ? (
         <p role="status">{data ?? 'Загружаем участников…'}</p>
       ) : (
@@ -240,67 +186,64 @@ export function ChatParticipants({
           <details>
             <summary>Полнота наблюдения</summary>
             <dl className="report-list">
-              {(
-                [
-                  ['movements', 'Движение состава'],
-                  ['messages', 'Сообщения'],
-                  ['requests', 'Обращения'],
-                  ['tokens', 'Токены'],
-                ] as const
-              ).map(([key, label]) => (
+              {(Object.keys(categories) as (keyof typeof categories)[]).map((key) => (
                 <div key={key}>
-                  <dt>{label}</dt>
+                  <dt>{categories[key]}</dt>
                   <dd>
-                    {states[data.coverage[key]]} · с {fmt(data.starts[key])}
+                    {coverageLabels[data.coverage[key]]}
+                    {data.starts[key] !== null && ' · с ' + fmt(data.starts[key])}
                   </dd>
                 </div>
               ))}
             </dl>
           </details>
-          <h4>Активность участников</h4>
-          {Object.values(data.coverage).some((s) => s !== 'complete') && (
-            <p>Данные за период неполны. Счётчики показывают наблюдавшуюся часть.</p>
-          )}
-          {data.members.length ? (
-            <table className="report-table participant-table">
-              <thead>
-                <tr>
-                  {[
-                    'Имя',
-                    'Сообщения',
-                    'Последнее сообщение',
-                    'Обращения',
-                    'Модель · вход / выход',
-                    'Генератор · вход / выход',
-                  ].map((l) => (
-                    <th scope="col" key={l}>
-                      {l}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {data.members.map((p) => (
-                  <Person key={p.user} person={p} />
+          <h4 className="member-section-title" id={titleId}>
+            Активность участников
+          </h4>
+          <p className="member-period-note">
+            Сообщения, обращения и токены за период{' '}
+            <strong>{dateTime.formatRange(data.from, data.through)} UTC</strong>
+          </p>
+          <p className="member-note">
+            Последнее сообщение указано за всю доступную историю беседы.
+          </p>
+          {(['messages', 'requests', 'tokens'] as const).some(
+            (k) => data.coverage[k] !== 'complete',
+          ) && (
+            <ul className="member-coverage">
+              {(['messages', 'requests', 'tokens'] as const)
+                .filter((k) => data.coverage[k] !== 'complete')
+                .map((k) => (
+                  <li key={k}>
+                    {categories[k]} · {coverageLabels[data.coverage[k]].toLowerCase()}
+                    {data.coverage[k] === 'partial' &&
+                      data.starts[k] !== null &&
+                      data.starts[k] > data.from &&
+                      ' с ' + fmt(data.starts[k])}
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          ) : (
-            <p>Участников для показа пока нет.</p>
+            </ul>
           )}
-          {(after || data.next) && (
-            <nav aria-label="Страницы участников">
-              {after && (
-                <button className="subtle" onClick={() => setCursors((c) => c.slice(0, -1))}>
-                  Назад
-                </button>
-              )}
-              {data.next && (
-                <button className="subtle" onClick={() => setCursors((c) => [...c, data.next!])}>
-                  Следующая страница
-                </button>
-              )}
-            </nav>
+          {loadingPage ? (
+            <p role="status">Загружаем страницу…</p>
+          ) : (
+            <Suspense fallback={<p role="status">Загружаем таблицу…</p>}>
+              <MemberActivityTable
+                titleId={titleId}
+                data={data}
+                firstPage={firstPage}
+                page={Math.min(
+                  page,
+                  firstPage + Math.max(0, Math.ceil(data.members.length / size) - 1),
+                )}
+                size={size}
+                onPage={changePage}
+                onSize={(n) => {
+                  first();
+                  setSize(n);
+                }}
+              />
+            </Suspense>
           )}
         </>
       )}
@@ -330,7 +273,7 @@ export function LocalChats({ client }: { client: CabinetClient }) {
   }, [client, after, reload]);
   if (selected)
     return (
-      <section className="panel">
+      <section className="panel local-participant-panel">
         <button
           className="subtle"
           onClick={() => {

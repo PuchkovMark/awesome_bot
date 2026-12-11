@@ -5,7 +5,7 @@ import { mediaLabels } from './media-labels';
 import { ChatBudget } from './ChatBudget';
 import { ChatReconnection, ResetReceipt } from './ChatReconnection';
 import { ChatSettings } from './ChatSettings';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   CabinetChat,
   CabinetDiagnostics,
@@ -57,6 +57,10 @@ export function ChatDetails({
   setTab: (value: 'details' | 'activity' | 'tokens' | 'members') => void;
   refresh: () => void;
 }) {
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    title.current?.focus();
+  }, [chat.chatId]);
   const [diagnostics, setDiagnostics] = useState<CabinetDiagnostics | string>(
     'Загружаем диагностику…',
   );
@@ -84,7 +88,9 @@ export function ChatDetails({
       <button className="subtle" onClick={back}>
         К списку диалогов
       </button>
-      <h2>{chat.title ?? chat.chatId}</h2>
+      <h1 ref={title} id="chat-detail-title" tabIndex={-1}>
+        {chat.title ?? chat.chatId}
+      </h1>
       <p>
         {chat.chatId} · Поколение {chat.generation}
       </p>

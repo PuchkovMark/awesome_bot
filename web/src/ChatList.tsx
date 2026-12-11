@@ -1,5 +1,5 @@
 import { ChatDetails } from './ChatDetails';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useLayoutEffect, useRef } from 'react';
 import { pauseReasons, type CabinetChat, type CabinetChats } from '../../src/contracts/cabinet-bot';
 import type { CabinetClient, Screen } from './api';
 
@@ -26,6 +26,13 @@ export function ChatList({
   const [selectedId, setSelected] = useState<CabinetChat['chatId'] | null>(null);
   const selected =
     typeof result === 'object' ? result.chats.find((row) => row.chatId === selectedId) : undefined;
+  const openedFrom = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!selectedId && openedFrom.current) {
+      openedFrom.current.focus();
+      openedFrom.current = null;
+    }
+  }, [selectedId]);
   useEffect(() => {
     let active = true;
 
@@ -65,8 +72,8 @@ export function ChatList({
     };
   }, [client, reload, access]);
   return (
-    <section className="workspace" aria-labelledby="chats-title">
-      <div className="workspace-heading">
+    <section className="workspace" aria-labelledby={selected ? 'chat-detail-title' : 'chats-title'}>
+      <div className="workspace-heading" hidden={!!selected}>
         <div>
           <h1 id="chats-title">Диалоги</h1>
           <p>Активность за сегодня · UTC</p>
@@ -82,14 +89,15 @@ export function ChatList({
       ) : result.chats.length === 0 ? (
         <p role="status">Подключённых диалогов пока нет.</p>
       ) : (
-        <div className={'chat-layout' + (selected ? ' has-selection' : '')}>
-          <ul className="chat-list">
+        <div className="chat-layout">
+          <ul className="chat-list" hidden={!!selected}>
             {result.chats.map((chat) => (
               <li key={chat.chatId}>
                 <button
                   className="chat-row"
                   aria-pressed={selected?.chatId === chat.chatId}
-                  onClick={() => {
+                  onClick={(event) => {
+                    openedFrom.current = event.currentTarget;
                     setTab('details');
                     setSelected(chat.chatId);
                   }}
@@ -109,7 +117,8 @@ export function ChatList({
                 <button
                   className="counts-link"
                   aria-label={'Активность за сегодня · ' + (chat.title ?? chat.chatId)}
-                  onClick={() => {
+                  onClick={(event) => {
+                    openedFrom.current = event.currentTarget;
                     setTab('activity');
                     setSelected(chat.chatId);
                   }}
