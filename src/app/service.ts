@@ -1114,12 +1114,13 @@ export async function runApplication(
           ownerId,
           group,
           commands: ownerCommands,
+          lifecycle,
         });
         try {
-          closeCabinet = await startCabinetSocket(cabinetPath, (actor, query) =>
+          closeCabinet = await startCabinetSocket(cabinetPath, (actor, query, binding) =>
             signal.aborted
               ? Promise.resolve({ ok: false, error: 'unavailable' })
-              : handle(actor, query),
+              : handle(actor, query, binding),
           );
         } catch (error) {
           logger.componentError(error);

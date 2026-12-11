@@ -46,15 +46,30 @@ export interface CommandProgress {
   state: 'absent' | 'working' | 'done';
 }
 export type CabinetChange = CabinetTarget & { requestId: string } & (
+    | { operation: 'continue_chat'; revision: number }
     | { operation: 'set_chat_enabled'; enabled: boolean }
     | { operation: 'set_chat_mode'; mode: NonNullable<CabinetChat['mode']> }
   );
-export type CabinetValue = CabinetChats | CabinetDiagnostics | CabinetSettings | CommandProgress;
+export type ResetQuery = CabinetTarget & { revision: number; requestId: string } & (
+    | { operation: 'prepare_reset' }
+    | {
+        operation: 'show_reset' | 'confirm_reset' | 'cancel_reset' | 'reset_status';
+        ticket: string;
+      }
+  );
+export interface ResetCard {
+  ticket: string;
+  state: 'prepared' | 'shown' | 'confirmed' | 'cancelled';
+  expiresAt: number;
+}
+export type CabinetValue =
+  ResetCard | CabinetChats | CabinetDiagnostics | CabinetSettings | CommandProgress;
 export type CabinetQuery =
   | { operation: 'chats'; after?: ChatId }
   | ({ operation: 'diagnostics' } & CabinetTarget)
   | ({ operation: 'settings' } & CabinetTarget)
   | CabinetChange
+  | ResetQuery
   | ({ operation: 'command_status'; requestId: string } & CabinetTarget);
 export type CabinetResult =
   | { ok: true; value: CabinetValue }
@@ -68,7 +83,11 @@ export type CabinetResult =
         | 'not_sent'
         | 'outcome_unknown';
     };
-export type CabinetCall = (actor: UserId, query: CabinetQuery) => Promise<CabinetResult>;
+export type CabinetCall = (
+  actor: UserId,
+  query: CabinetQuery,
+  binding?: string,
+) => Promise<CabinetResult>;
 
 export function vkId(input: unknown): input is ChatId {
   return (
@@ -101,6 +120,25 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
   if (typeof value.requestId !== 'string' || !/^[A-Za-z0-9_-]{1,48}$/u.test(value.requestId))
     return;
   const command = { ...target, requestId: value.requestId };
+  if (
+    typeof value.revision === 'number' &&
+    Number.isSafeInteger(value.revision) &&
+    value.revision >= 0
+  ) {
+    const selected = { ...command, revision: value.revision };
+    if (count === 5 && (value.operation === 'prepare_reset' || value.operation === 'continue_chat'))
+      return { ...selected, operation: value.operation };
+    if (
+      count === 6 &&
+      (value.operation === 'show_reset' ||
+        value.operation === 'confirm_reset' ||
+        value.operation === 'cancel_reset' ||
+        value.operation === 'reset_status') &&
+      typeof value.ticket === 'string' &&
+      /^[0-9a-f-]{36}$/u.test(value.ticket)
+    )
+      return { ...selected, operation: value.operation, ticket: value.ticket };
+  }
   if (value.operation === 'command_status' && count === 4)
     return { ...command, operation: value.operation };
   if (value.operation === 'set_chat_enabled' && count === 5 && typeof value.enabled === 'boolean')

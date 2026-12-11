@@ -1,3 +1,4 @@
+import { ChatReconnection, ResetReceipt } from './ChatReconnection';
 import { ChatSettings } from './ChatSettings';
 import { useEffect, useState } from 'react';
 import type {
@@ -83,10 +84,12 @@ export function ChatDetails({
   chat,
   client,
   back,
+  refresh,
 }: {
   chat: CabinetChat;
   client: CabinetClient;
   back: () => void;
+  refresh: () => void;
 }) {
   const [diagnostics, setDiagnostics] = useState<CabinetDiagnostics | string>(
     'Загружаем диагностику…',
@@ -118,6 +121,10 @@ export function ChatDetails({
       <p>
         {chat.chatId} · Поколение {chat.generation}
       </p>
+      {chat.state === 'uncertain' && (
+        <ChatReconnection chat={chat} client={client} refresh={refresh} />
+      )}
+      {chat.state === 'active' && <ResetReceipt client={client} chat={chat} />}
       {chat.state === 'active' && <ChatSettings key={reload} client={client} chat={chat} />}
       <h3>Последний подтверждённый ответ</h3>
       {typeof diagnostics === 'string' ? (

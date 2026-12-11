@@ -1,3 +1,4 @@
+import { registerCabinetResets } from './cabinet-resets';
 import { registerVkPrivateBridge } from './vk-private-bridge';
 import { registerOwnerCommands } from './owner-command-store';
 import { isVkGroupChatId } from '../channels/vk/normalize';
@@ -105,6 +106,7 @@ export async function openStorage(
     const privacy = createPersonalDataStore(connection, backend);
     registerPersonalData(storage, privacy);
     registerOwnerCommands(storage, connection);
+    registerCabinetResets(storage, connection);
     registerVkPrivateBridge(storage, connection);
     registerProfileInference(storage, profileFacts);
     registerProfileUpdates(storage, createProfileUpdateStore(connection, backend));

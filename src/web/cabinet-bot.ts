@@ -2,7 +2,7 @@ import { request } from 'node:http';
 import type { CabinetCall, CabinetResult } from '../contracts/cabinet-bot';
 
 export function cabinetBotClient(socketPath: string): CabinetCall {
-  return (actor, query) =>
+  return (actor, query, binding) =>
     new Promise((resolve) => {
       let connected = false;
       const changing = 'requestId' in query && query.operation !== 'command_status';
@@ -53,6 +53,6 @@ export function cabinetBotClient(socketPath: string): CabinetCall {
       );
       req.on('close', () => clearTimeout(timeout));
       req.on('error', unavailable);
-      req.end(JSON.stringify({ actor, ...query }));
+      req.end(JSON.stringify({ actor, ...query, binding }));
     });
 }

@@ -130,7 +130,9 @@ export function createWebServer(
                   ? 'not_sent'
                   : 'unavailable',
             });
-          const result = await options.cabinet(user, query);
+          if (store.owner(auth.hash, auth.kind) !== user)
+            return reply(401, { error: 'sign_in_required' });
+          const result = await options.cabinet(user, query, digest('cabinet-session:' + auth.hash));
           if (store.owner(auth.hash, auth.kind) !== user)
             return reply(401, { error: 'sign_in_required' });
           if (!result.ok)

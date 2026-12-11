@@ -1,5 +1,5 @@
 import { ChatDetails } from './ChatDetails';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { pauseReasons, type CabinetChat, type CabinetChats } from '../../src/contracts/cabinet-bot';
 import type { CabinetClient, Screen } from './api';
 
@@ -20,6 +20,7 @@ export function ChatList({
   access: (s: Screen) => void;
 }) {
   const [reload, setReload] = useState(0);
+  const refresh = useCallback(() => setReload((n) => n + 1), []);
   const [result, setResult] = useState<CabinetChats | 'loading' | 'failed'>('loading');
   const [selected, setSelected] = useState<CabinetChat | null>(null);
   useEffect(() => {
@@ -131,6 +132,7 @@ export function ChatList({
               key={selected.chatId + '@' + selected.generation}
               chat={selected}
               client={client}
+              refresh={refresh}
               back={() => setSelected(null)}
             />
           )}

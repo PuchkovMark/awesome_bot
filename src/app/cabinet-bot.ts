@@ -1,3 +1,4 @@
+import { cabinetResets } from '../storage/cabinet-resets';
 import { cabinetSettings } from './cabinet-settings';
 import { createTraceDiagnostics } from '../core/response-tracing/diagnostics';
 import { StorageError } from '../storage/errors';
@@ -18,11 +19,12 @@ export function cabinetOperations(options: {
   authorization: Awaited<ReturnType<typeof createAuthorizationService>>;
   ownerId: UserId;
   group: (id: ChatId) => boolean;
+  lifecycle?: ReturnType<typeof import('../core/lifecycle/service').createLifecycleService>;
   commands?: ReturnType<typeof import('./owner-commands').createOwnerCommands>;
   clock?: () => number;
 }): CabinetCall {
   const diagnostics = createTraceDiagnostics(options);
-  return async (actor, query) => {
+  return async (actor, query, binding) => {
     if (
       actor !== options.ownerId ||
       !options.authorization.checkInstallationOwner(actor, 'service.chats.read').allowed
@@ -30,6 +32,20 @@ export function cabinetOperations(options: {
       return { ok: false, error: 'forbidden' };
     if (query.operation !== 'chats') {
       try {
+        if ('revision' in query && query.operation !== 'continue_chat') {
+          const life = options.lifecycle;
+          if (
+            !binding ||
+            !/^[A-Za-z0-9_-]{43}$/u.test(binding) ||
+            !life ||
+            !options.group(query.chatId)
+          )
+            return { ok: false, error: 'forbidden' };
+          const value = cabinetResets(options.storage, actor, binding, query, (commit) =>
+            life.decidePaused(query, actor, 'new', commit),
+          );
+          return { ok: true, value };
+        }
         if (query.operation !== 'diagnostics')
           return await cabinetSettings(
             options.storage,
@@ -79,9 +95,10 @@ export async function startCabinetSocket(path: string, call: CabinetCall) {
     let result: CabinetResult = { ok: false, error: 'invalid_request' };
     try {
       if (req.method === 'POST' && req.url === '/v1/cabinet') {
-        const { actor, ...body } = await readBody(req);
+        const { actor, binding, ...body } = await readBody(req);
         const query = cabinetQuery(body);
-        if (query && vkId(actor)) result = await call(actor, query);
+        if (query && vkId(actor))
+          result = await call(actor, query, typeof binding === 'string' ? binding : undefined);
       }
     } catch {
       result = { ok: false, error: 'unavailable' };

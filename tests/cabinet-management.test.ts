@@ -62,3 +62,53 @@ test('настройки из кабинета и бота совпадают, �
     }),
   ).toEqual({ ok: false, error: 'not_sent' });
 });
+
+test('сброс из кабинета связан с сессией, ревизией и одним подтверждением', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'web-pause-'));
+  const path = join(dir, 'cabinet.sock');
+  vi.stubEnv('BOT_CABINET_SOCKET', path);
+  const app = await fixture();
+  const call = cabinetBotClient(path);
+  const { lifecycleBackend } = await import('../src/storage/lifecycle-store');
+  const life = lifecycleBackend(app.storage);
+  const binding = 'a'.repeat(43);
+  try {
+    life.apply(
+      life.begin(app.scope.chatId),
+      { confidence: 'uncertain', bot: 'unknown' },
+      'first_seen',
+    );
+    const { chatId, generation, revision } = life
+      .pausedConnections('vk')
+      .find((r) => r.chatId === app.scope.chatId)!;
+    const request = { chatId, generation, revision, requestId: 'reset-1' };
+    const prepared = await call('vk:73', { ...request, operation: 'prepare_reset' }, binding);
+    expect(prepared).toMatchObject({ ok: true, value: { state: 'prepared' } });
+    if (!prepared.ok || !('ticket' in prepared.value)) throw Error('Нет карточки');
+    const selected = { ...request, ticket: prepared.value.ticket };
+    expect(await call('vk:73', { ...selected, operation: 'confirm_reset' }, binding)).toMatchObject(
+      { ok: false },
+    );
+    expect(
+      await call('vk:73', { ...selected, operation: 'show_reset' }, 'b'.repeat(43)),
+    ).toMatchObject({ ok: false });
+    await call('vk:73', { ...selected, operation: 'show_reset' }, binding);
+    expect(await call('vk:73', { ...selected, operation: 'confirm_reset' }, binding)).toMatchObject(
+      { ok: true, value: { state: 'confirmed' } },
+    );
+    const next = life.current(chatId).generation;
+    expect(next).toBeGreaterThan(generation);
+    expect(await call('vk:73', { ...selected, operation: 'confirm_reset' }, binding)).toMatchObject(
+      { ok: true, value: { state: 'confirmed' } },
+    );
+    expect(await call('vk:73', { ...selected, operation: 'reset_status' }, binding)).toMatchObject({
+      ok: true,
+      value: { state: 'confirmed' },
+    });
+    expect(life.current(chatId).generation).toBe(next);
+  } finally {
+    await app.close();
+    vi.unstubAllEnvs();
+    await rm(dir, { force: true, recursive: true });
+  }
+});

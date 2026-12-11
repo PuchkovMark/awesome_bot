@@ -11,7 +11,10 @@ export async function cabinetSettings(
   owner: UserId,
   query: Extract<
     CabinetQuery,
-    { operation: 'settings' | 'set_chat_enabled' | 'set_chat_mode' | 'command_status' }
+    {
+      operation:
+        'settings' | 'set_chat_enabled' | 'set_chat_mode' | 'continue_chat' | 'command_status';
+    }
   >,
   group: boolean,
   commands?: ReturnType<typeof createOwnerCommands>,
@@ -23,7 +26,7 @@ export async function cabinetSettings(
     if (
       row.chat_id !== query.chatId ||
       row.generation !== query.generation ||
-      !['set_chat_enabled', 'set_chat_mode'].includes(row.operation)
+      !['set_chat_enabled', 'set_chat_mode', 'continue_chat'].includes(row.operation)
     )
       return { ok: false, error: 'invalid_request' };
     const result = ownerOutcome(row);
