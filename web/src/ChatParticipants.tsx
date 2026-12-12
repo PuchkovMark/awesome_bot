@@ -140,7 +140,12 @@ const periodNames = {
   year: 'за этот год',
 } as const;
 
-function useReport(client: CabinetClient, query: ReportQuery, denied: SectionProps['denied']) {
+function useReport(
+  client: CabinetClient,
+  query: ReportQuery,
+  denied: SectionProps['denied'],
+  scope?: string,
+) {
   const [revision, setRevision] = useState(0);
   const stamp = useLiveStamp(
     query.section === 'messages'
@@ -150,7 +155,7 @@ function useReport(client: CabinetClient, query: ReportQuery, denied: SectionPro
         : 'participants',
   );
   const read = useLiveRead(
-    JSON.stringify(query),
+    query,
     stamp === undefined ? undefined : stamp + '/' + revision,
     (background, signal) => {
       if (background && query.section === 'activity' && query.asOf !== undefined) {
@@ -160,6 +165,7 @@ function useReport(client: CabinetClient, query: ReportQuery, denied: SectionPro
       }
       return client.detail<MemberReport>(query, signal);
     },
+    scope,
   );
   const error = read?.error;
   useEffect(() => {
@@ -170,7 +176,7 @@ function useReport(client: CabinetClient, query: ReportQuery, denied: SectionPro
       denied(error.message);
   }, [error, denied]);
   const refresh = useCallback(() => setRevision((v) => v + 1), []);
-  return { data: read?.data ?? error?.message, refresh };
+  return { data: read?.data ?? error?.message, previous: read?.previous, refresh };
 }
 // Пока меняется период, соседний блок остаётся на прежнем месте страницы.
 function useReportHeight(loading: boolean) {
@@ -291,10 +297,23 @@ function useActivityReport({ client, chat, view, denied }: SectionProps) {
       }) as const,
     [chat.chatId, chat.generation, view, period, page],
   );
-  return { ...useReport(client, query, denied), period, setPeriod, page, setPage };
+  const scope = JSON.stringify([view, chat.chatId, chat.generation, period]);
+  const { data, previous, refresh } = useReport(client, query, denied, scope);
+  return {
+    report: typeof data === 'object' ? data : previous,
+    loading: data === undefined,
+    error: typeof data === 'string' ? data : undefined,
+    refresh,
+    period,
+    setPeriod,
+    page,
+    setPage,
+  };
 }
 const ActivitySection = memo(function ActivitySection({
-  data,
+  report,
+  loading,
+  error,
   refresh,
   period,
   setPeriod,
@@ -302,7 +321,7 @@ const ActivitySection = memo(function ActivitySection({
   setPage,
   titleId,
 }: ReturnType<typeof useActivityReport> & { titleId: string }) {
-  const reportCard = useReportHeight(data === undefined);
+  const snapshot = report ? { asOf: report.through } : {};
   function changePeriod(p: CabinetPeriod) {
     if (period === p) return;
     setPeriod(p);
@@ -314,6 +333,7 @@ const ActivitySection = memo(function ActivitySection({
       sort,
       direction: prev.sort === sort && prev.direction === 'desc' ? 'asc' : 'desc',
       offset: 0,
+      ...snapshot,
     }));
   }
   function refreshTable() {
@@ -325,8 +345,6 @@ const ActivitySection = memo(function ActivitySection({
       component="section"
       variant="outlined"
       className="member-report-block"
-      ref={reportCard}
-      aria-busy={data === undefined}
       aria-labelledby={titleId}
     >
       <Typography component="h3" variant="h6" id={titleId} tabIndex={-1}>
@@ -336,13 +354,11 @@ const ActivitySection = memo(function ActivitySection({
         <PeriodButtons period={period} change={changePeriod} label="Период таблицы" />
         <RefreshReport onClick={refreshTable} label="Обновить таблицу" />
       </div>
-      {!data || typeof data === 'string' ? (
-        <p role="status">{data ?? 'Загружаем таблицу…'}</p>
-      ) : (
+      {report && (
         <>
           <p className="member-period-note">
             Сообщения, обращения и токены {periodNames[period]}{' '}
-            <strong>{dateTime.formatRange(data.from, data.through)} UTC</strong>
+            <strong>{dateTime.formatRange(report.from, report.through)} UTC</strong>
           </p>
           <p className="member-note">
             Последнее сообщение указано за всю доступную историю беседы.
@@ -352,24 +368,26 @@ const ActivitySection = memo(function ActivitySection({
               {(['messages', 'requests', 'tokens'] as const).map((k) => (
                 <div key={k}>
                   <dt>{categories[k]}</dt>
-                  <dd>{data.starts[k] === null ? 'Нет данных' : fmt(data.starts[k])}</dd>
+                  <dd>{report.starts[k] === null ? 'Нет данных' : fmt(report.starts[k])}</dd>
                 </div>
               ))}
             </dl>
           </ReportDisclosure>
-          <Suspense fallback={<p role="status">Загружаем таблицу…</p>}>
-            <MemberActivityTable
-              data={data}
-              page={page}
-              titleId={titleId}
-              periodLabel={periodNames[period]}
-              onSort={sortBy}
-              onPage={(n) => setPage({ ...page, offset: n * page.limit, asOf: data.through })}
-              onSize={(limit) => setPage({ ...page, limit, offset: 0, asOf: data.through })}
-            />
-          </Suspense>
         </>
       )}
+      <Suspense fallback={<p role="status">Загружаем таблицу…</p>}>
+        <MemberActivityTable
+          data={report}
+          loading={loading}
+          error={error}
+          page={page}
+          titleId={titleId}
+          periodLabel={periodNames[period]}
+          onSort={sortBy}
+          onPage={(n) => setPage((prev) => ({ ...prev, offset: n * prev.limit, ...snapshot }))}
+          onSize={(limit) => setPage((prev) => ({ ...prev, limit, offset: 0, ...snapshot }))}
+        />
+      </Suspense>
     </Paper>
   );
 });
@@ -404,10 +422,9 @@ function ParticipantReports(props: SectionProps) {
   const movements = useChartReport(props, 'movements');
   const activity = useActivityReport(props);
   const missingTokens =
-    typeof activity.data === 'object' &&
-    activity.data.members.some(
+    activity.report?.members.some(
       (row) => missingTokenMeasurement(row.model) || missingTokenMeasurement(row.generator),
-    );
+    ) ?? false;
   return (
     <>
       <div className="report-heading">
@@ -430,7 +447,7 @@ function ParticipantReports(props: SectionProps) {
       <CoverageNotice
         sources={[
           ...memberSources(messages.data, ['messages']),
-          ...memberSources(activity.data, ['messages', 'requests', 'tokens']),
+          ...memberSources(activity.report, ['messages', 'requests', 'tokens']),
           ...memberSources(movements.data, ['movements']),
         ]}
         missingTokens={missingTokens}

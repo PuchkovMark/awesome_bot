@@ -285,6 +285,131 @@ test('график и таблица сохраняют независимые �
   }
 }, 15_000);
 
+test('быстрая смена сортировки оставляет заголовки на месте и показывает последний выбранный порядок', async () => {
+  const waits: {
+    field: string;
+    direction: string;
+    asOf: number | undefined;
+    signal: AbortSignal | null | undefined;
+    done: (status: number) => void;
+  }[] = [];
+  const sections: string[] = [];
+  const members = [
+    { ...people[0]!, messages: 9, requests: 1 },
+    { ...people[1]!, messages: 2, requests: 8 },
+    { ...people[2]!, messages: 5, requests: 4 },
+  ];
+  let delay = false;
+  const client = createCabinetClient(
+    new URL('http://localhost'),
+    vi.fn(),
+    vi.fn(),
+    async (_, init) => {
+      const q = JSON.parse(String(init?.body)) as Extract<MemberQuery, { operation: 'members' }>;
+      const data = report(q);
+      sections.push(q.section!);
+      if (q.section === 'activity') {
+        if (delay) {
+          const wait = Promise.withResolvers<number>();
+          waits.push({
+            field: q.sort,
+            direction: q.direction,
+            asOf: q.asOf,
+            signal: init?.signal,
+            done: wait.resolve,
+          });
+          const status = await wait.promise;
+          if (status === 403) return Response.json({ error: 'forbidden' }, { status });
+          if (status !== 200) return Response.json({ error: 'unavailable' }, { status });
+        }
+        const field = q.sort === 'requests' ? 'requests' : 'messages';
+        data.members = [...members].sort(
+          (a, b) => (a[field] - b[field]) * (q.direction === 'asc' ? 1 : -1),
+        );
+        data.totalMembers = members.length;
+      }
+      return Response.json(data);
+    },
+  );
+  const el = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(el);
+  try {
+    await act(async () =>
+      root.render(<ChatParticipants client={client} chat={chat} view="local" />),
+    );
+    await act(() => vi.dynamicImportSettled());
+    const table = el.querySelector('table')!;
+    const header = table.tHead!;
+    const rows = table.tBodies[0]!;
+    const section = table.closest('section')!;
+    const notes = section.querySelector('.member-period-note');
+    const pager = section.querySelector('nav');
+    const warning = el.querySelector('.coverage-notice');
+    const disclosure = section.querySelector<HTMLButtonElement>('.MuiAccordionSummary-root')!;
+    await act(async () => disclosure.click());
+    const messages = header.querySelector<HTMLElement>('[aria-label="Сообщения сегодня"]')!;
+    const requests = header.querySelector<HTMLElement>('[aria-label="Обращения к боту сегодня"]')!;
+    expect(rows.rows[0]!.textContent).toContain('Участник 1');
+    delay = true;
+    for (const control of [messages, requests, requests, messages, requests]) {
+      control.focus();
+      await act(async () => control.click());
+      expect(el.querySelector('thead')).toBe(header);
+      expect(document.activeElement).toBe(control);
+      expect(rows.getAttribute('aria-busy')).toBe('true');
+      expect(rows.querySelectorAll('.MuiSkeleton-root').length).toBeGreaterThan(0);
+      expect(rows.textContent).not.toContain('Участник');
+      expect(section.getAttribute('aria-busy')).not.toBe('true');
+      expect(section.querySelector('.member-period-note')).toBe(notes);
+      expect(section.querySelector('nav')).toBe(pager);
+      expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+      expect(el.querySelector('.coverage-notice')).toBe(warning);
+    }
+    expect(waits.map(({ field, direction }) => [field, direction])).toEqual([
+      ['messages', 'asc'],
+      ['requests', 'desc'],
+      ['requests', 'asc'],
+      ['messages', 'desc'],
+      ['requests', 'desc'],
+    ]);
+    expect(waits.slice(0, -1).every((w) => w.signal?.aborted)).toBe(true);
+    expect(waits.every((w) => w.asOf === through)).toBe(true);
+    await act(async () => waits.at(-1)!.done(200));
+    await act(async () =>
+      waits
+        .slice(0, -1)
+        .reverse()
+        .forEach((w) => w.done(200)),
+    );
+    expect(rows.querySelector('.MuiSkeleton-root')).toBeNull();
+    expect(header.querySelector('[aria-sort="descending"]')).toBe(requests.closest('th'));
+    expect([...rows.rows].map((row) => row.cells[2]!.textContent)).toEqual(['8', '4', '1']);
+    await act(async () => requests.click());
+    await act(async () => waits.at(-1)!.done(503));
+    expect(rows.textContent).toContain('временно недоступны');
+    expect(el.querySelector('thead')).toBe(header);
+    await act(async () => messages.click());
+    await act(async () => waits.at(-1)!.done(200));
+    expect([...rows.rows].map((row) => row.cells[1]!.textContent)).toEqual(['9', '5', '2']);
+    expect(sections.filter((s) => s === 'messages')).toHaveLength(1);
+    expect(sections.filter((s) => s === 'movements')).toHaveLength(1);
+    const year = [
+      ...section.querySelectorAll<HTMLButtonElement>('[aria-label="Период таблицы"] button'),
+    ].find((button) => button.textContent === 'Год')!;
+    await act(async () => year.click());
+    expect(waits.at(-1)!.asOf).toBeUndefined();
+    expect(section.querySelector('.member-period-note')).toBeNull();
+    await act(async () => waits.at(-1)!.done(200));
+    await act(async () => requests.click());
+    await act(async () => waits.at(-1)!.done(403));
+    expect(el.textContent).toContain('Доступ к этим данным закрыт.');
+    expect(el.querySelector('table')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    el.remove();
+  }
+}, 15_000);
+
 test.each([
   ['creator', 'Создатель беседы'],
   ['admin', 'Администратор бота'],

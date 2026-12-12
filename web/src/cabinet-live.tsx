@@ -132,15 +132,25 @@ export function useCabinetWatch(
   return result?.scope === scope ? result : { changes: null, status: 'connecting' as const };
 }
 
+interface LiveReadResult<T> {
+  data?: T;
+  error?: Error;
+  // Пока загружаются строки, таблица использует сведения о периоде и общем числе участников.
+  previous?: T | undefined;
+}
+
 // Один выполняющийся запрос на блок. Пока он идёт, любое число изменений запланирует одно повторное чтение.
 export function useLiveRead<T>(
-  identity: string,
+  identity: string | object,
   stamp: string | undefined,
   read: (background: boolean, signal: AbortSignal) => Promise<T>,
-) {
+  scope: string | object = identity,
+): LiveReadResult<T> | undefined {
   const load = useEffectEvent(read);
   const refresh = useRef<() => void>(undefined);
-  const [result, set] = useState<{ identity: string; data?: T; error?: Error }>();
+  const [result, set] = useState<
+    LiveReadResult<T> & { identity: typeof identity; scope: typeof scope }
+  >();
   useEffect(() => {
     let active = true,
       running = false,
@@ -166,7 +176,7 @@ export function useLiveRead<T>(
             loaded = true;
             failed = false;
             backoff = 1000;
-            set({ identity, data });
+            set({ identity, scope, data });
           }
         } catch (reason) {
           if (active) {
@@ -177,14 +187,17 @@ export function useLiveRead<T>(
               [
                 'forbidden',
                 'stale_request',
+                'unauthorized',
                 'sign_in_required',
                 'denied',
                 'signin',
                 'reopen',
               ].includes(error.reason);
-            set((previous) =>
-              loaded && !denied ? { ...previous, identity, error } : { identity, error },
-            );
+            set((previous) => {
+              if (denied || previous?.scope !== scope) return { identity, scope, error };
+              if (loaded) return { ...previous, identity, error };
+              return { identity, scope, error, previous: previous.data ?? previous.previous };
+            });
             failed = !denied;
             if (failed && !pending) {
               retry = setTimeout(resume, backoff);
@@ -206,9 +219,11 @@ export function useLiveRead<T>(
       refresh.current = undefined;
       controller.abort();
     };
-  }, [identity]);
+  }, [identity, scope]);
   useEffect(() => {
     if (stamp !== undefined) refresh.current?.();
-  }, [identity, stamp]);
-  return result?.identity === identity ? result : undefined;
+  }, [identity, scope, stamp]);
+  if (result?.scope !== scope) return;
+  if (result.identity === identity) return result;
+  return { previous: result.data ?? result.previous };
 }

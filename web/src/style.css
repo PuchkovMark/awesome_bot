@@ -667,6 +667,23 @@
 .member-table-frame {
   overflow: hidden;
 }
+.member-table {
+  table-layout: fixed;
+}
+.member-table thead th:first-child {
+  width: 22%;
+}
+.member-table .member-skeleton-row {
+  height: var(--member-row-height, 3.5rem);
+}
+.member-skeleton-row .MuiTableCell-alignRight .MuiSkeleton-root {
+  margin-inline-start: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .member-skeleton-row .MuiSkeleton-root {
+    animation: none;
+  }
+}
 .member-table .MuiTableCell-root {
   font: inherit;
   font-size: 0.86rem;
@@ -779,6 +796,12 @@
   box-sizing: border-box;
 }
 @container participants (max-width: 43rem) {
+  .member-table thead th:first-child {
+    width: 41%;
+  }
+  .member-table .member-skeleton-row {
+    height: var(--member-row-height, 2.85rem);
+  }
   .member-table .MuiTableCell-head {
     overflow-wrap: normal;
   }
@@ -899,6 +922,10 @@
   text-align: inherit;
 }
 @container participants (max-width: 24rem) {
+  .member-table thead th:first-child,
+  .member-table thead th:nth-child(2) {
+    width: 38%;
+  }
   .member-table .MuiTableSortLabel-icon {
     width: 0.85rem;
     margin-inline: 0.1rem;

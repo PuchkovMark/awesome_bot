@@ -1,6 +1,7 @@
 import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
-import { useId, useState } from 'react';
+import Skeleton from '@mui/material/Skeleton';
+import { useId, useRef, useState } from 'react';
 import ButtonBase from '@mui/material/ButtonBase';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
@@ -137,8 +138,34 @@ const labels = {
   next: 'Следующая страница',
   last: 'Последняя страница',
 };
+function LoadingRows({ count }: { count: number }) {
+  return Array.from({ length: count }, (_, index) => (
+    <TableRow key={index} aria-hidden="true" className="member-skeleton-row">
+      <TableCell>
+        <Skeleton width="72%" />
+      </TableCell>
+      <TableCell align="right">
+        <Skeleton width="36%" />
+      </TableCell>
+      <TableCell align="right">
+        <Skeleton width="36%" />
+      </TableCell>
+      <TableCell className="member-wide">
+        <Skeleton width="70%" />
+      </TableCell>
+      <TableCell className="member-wide" align="right">
+        <Skeleton width="55%" />
+      </TableCell>
+      <TableCell className="member-wide" align="right">
+        <Skeleton width="55%" />
+      </TableCell>
+    </TableRow>
+  ));
+}
 export default function MemberActivityTable({
   data,
+  loading,
+  error,
   page,
   onPage,
   onSize,
@@ -146,7 +173,9 @@ export default function MemberActivityTable({
   titleId,
   periodLabel,
 }: {
-  data: MemberReport;
+  data: MemberReport | undefined;
+  loading: boolean;
+  error: string | undefined;
   page: MemberPage;
   onPage: (page: number) => void;
   onSize: (size: MemberPage['limit']) => void;
@@ -154,9 +183,19 @@ export default function MemberActivityTable({
   titleId: string;
   periodLabel: string;
 }) {
-  const rows = data.members,
-    count = data.totalMembers ?? rows.length;
+  const body = useRef<HTMLTableSectionElement>(null);
+  const rows = data?.members ?? [];
+  const count = data?.totalMembers ?? rows.length;
   const current = Math.floor(page.offset / page.limit);
+  const loadingCount = data ? Math.max(1, Math.min(page.limit, count - page.offset)) : page.limit;
+  function sort(field: MemberSort) {
+    const node = body.current;
+    if (node && rows.length && !loading && !error) {
+      const height = node.getBoundingClientRect().height / rows.length;
+      if (height > 0) node.style.setProperty('--member-row-height', height + 'px');
+    }
+    onSort(field);
+  }
   function heading(field: MemberSort, title: string, wide = false) {
     return (
       <TableCell
@@ -168,7 +207,7 @@ export default function MemberActivityTable({
           active={field === page.sort}
           direction={field === page.sort ? page.direction : 'desc'}
           aria-label={title + (field === 'lastMessage' ? '' : ' ' + periodLabel)}
-          onClick={() => onSort(field)}
+          onClick={() => sort(field)}
         >
           <span>
             {field === 'requests' ? (
@@ -187,19 +226,13 @@ export default function MemberActivityTable({
       </TableCell>
     );
   }
-  if (!rows.length)
-    return (
-      <>
-        <p>Участников для показа пока нет.</p>
-        {current > 0 && (
-          <Button variant="outlined" onClick={() => onPage(0)}>
-            К первой странице
-          </Button>
-        )}
-      </>
-    );
   return (
     <Paper variant="outlined" className="member-table-frame">
+      {loading && (
+        <span className="visually-hidden" role="status">
+          Загружаем строки таблицы…
+        </span>
+      )}
       <TableContainer>
         <Table className="member-table" size="small" aria-labelledby={titleId}>
           <TableHead>
@@ -216,32 +249,47 @@ export default function MemberActivityTable({
               </TableCell>
             </TableRow>
           </TableHead>
-          <TableBody>
-            {rows.map((person) => (
-              <MemberRow key={person.user} person={person} />
-            ))}
+          <TableBody ref={body} aria-busy={loading}>
+            {loading ? (
+              <LoadingRows count={loadingCount} />
+            ) : error || !rows.length ? (
+              <TableRow>
+                <TableCell colSpan={6}>
+                  <span role="status">{error ?? 'Участников для показа пока нет.'}</span>
+                  {!error && current > 0 && (
+                    <Button onClick={() => onPage(0)}>К первой странице</Button>
+                  )}
+                </TableCell>
+              </TableRow>
+            ) : (
+              rows.map((person) => <MemberRow key={person.user} person={person} />)
+            )}
           </TableBody>
         </Table>
       </TableContainer>
-      <TablePagination
-        component="nav"
-        aria-label="Страницы участников"
-        className="member-pagination"
-        count={count}
-        page={current}
-        rowsPerPage={page.limit}
-        rowsPerPageOptions={[10, 25, 50]}
-        labelRowsPerPage={
-          <>
-            Строк<span className="member-pager-long"> на странице</span>
-          </>
-        }
-        labelDisplayedRows={({ from, to }) => from + '–' + to + (count < 0 ? '' : ' из ' + count)}
-        getItemAriaLabel={(type) => labels[type]}
-        slotProps={{ select: { native: true, inputProps: { 'aria-label': 'Строк на странице' } } }}
-        onPageChange={(_, n) => onPage(n)}
-        onRowsPerPageChange={(e) => onSize(Number(e.target.value) as MemberPage['limit'])}
-      />
+      {page.offset < count && (
+        <TablePagination
+          component="nav"
+          aria-label="Страницы участников"
+          className="member-pagination"
+          count={count}
+          page={current}
+          rowsPerPage={page.limit}
+          rowsPerPageOptions={[10, 25, 50]}
+          labelRowsPerPage={
+            <>
+              Строк<span className="member-pager-long"> на странице</span>
+            </>
+          }
+          labelDisplayedRows={({ from, to }) => from + '–' + to + (count < 0 ? '' : ' из ' + count)}
+          getItemAriaLabel={(type) => labels[type]}
+          slotProps={{
+            select: { native: true, inputProps: { 'aria-label': 'Строк на странице' } },
+          }}
+          onPageChange={(_, n) => onPage(n)}
+          onRowsPerPageChange={(e) => onSize(Number(e.target.value) as MemberPage['limit'])}
+        />
+      )}
     </Paper>
   );
 }
