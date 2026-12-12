@@ -192,11 +192,15 @@ export function codeModeTools(port: {
       async execute(args, _ctx, _call, fits) {
         const query = String(args.query);
         const available = await port.schemas();
-        const named = available.filter((tool) => query.includes(tool.name));
+        const named = available.filter(
+          (tool) => webReads.includes(tool.name) && query.includes(tool.name),
+        );
         const matches = [
           ...named,
           ...available.filter(
-            (tool) => !named.includes(tool) && operationTerms[tool.name]?.test(query),
+            (tool) =>
+              !named.includes(tool) &&
+              (query.includes(tool.name) || operationTerms[tool.name]?.test(query)),
           ),
         ];
         const found: LlmToolDescription[] = [];
