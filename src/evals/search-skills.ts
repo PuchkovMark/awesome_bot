@@ -65,10 +65,20 @@ export function searchSkillEvaluation(mode: SearchSkillCase) {
   });
   return { create, calls };
 }
-export const searchSkillScenarios: readonly Scenario[] = (
-  Object.keys(cases) as SearchSkillCase[]
-).map((mode) => ({
-  id: 'vk-search-skill-' + mode,
+const questions = [
+  ...(Object.keys(cases) as SearchSkillCase[]).map((mode) => ({
+    id: mode,
+    mode,
+    text: cases[mode],
+  })),
+  {
+    id: 'places-rephrased',
+    mode: 'places' as const,
+    text: 'где в Казани находится выставочный зал «Сапфир»? Найди его адрес.',
+  },
+];
+export const searchSkillScenarios: readonly Scenario[] = questions.map(({ id, mode, text }) => ({
+  id: 'vk-search-skill-' + id,
   revision: 1,
   title: 'Поисковый навык · ' + mode,
   prompt:
@@ -83,7 +93,7 @@ export const searchSkillScenarios: readonly Scenario[] = (
     chatId: 'vk:2000000041',
     userId: 'vk:41',
     authorName: 'Участник',
-    text: 'Пенёк, ' + cases[mode],
+    text: 'Пенёк, ' + text,
     messageId: '7',
     timestamp: 1700000000000,
     isGroupChat: true,
