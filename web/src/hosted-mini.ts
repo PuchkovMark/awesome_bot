@@ -17,6 +17,11 @@ export function hostedMiniFetch(api: URL, launch: string): typeof fetch {
         port?.close();
         const target = new URL('/mini', api);
         target.hash = new URLSearchParams({ vk_launch: launch }).toString();
+        const local = new URLSearchParams(window.location.hash.slice(1));
+        const fields = new URLSearchParams(target.hash.slice(1));
+        for (const key of ['chat', 'generation', 'section'])
+          if (local.has(key)) fields.set(key, local.get(key)!);
+        target.hash = fields.toString();
         window.location.replace(target.href);
       });
       const { frame } = panel;

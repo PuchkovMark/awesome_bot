@@ -1,6 +1,10 @@
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
+import Tabs from '@mui/material/Tabs';
+import Tab from '@mui/material/Tab';
+import { ChatReports } from './ChatReports';
+import type { LocalRoute } from './local-route';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
 import Paper from '@mui/material/Paper';
@@ -474,22 +478,34 @@ const roleNames = { creator: 'Создатель беседы', admin: 'Адми
 export function LocalChats({
   client,
   access,
+  route,
+  navigate,
 }: {
   client: CabinetClient;
   access?: (screen: Screen) => void;
+  route?: LocalRoute | undefined;
+  navigate?: (next?: LocalRoute, replace?: boolean) => void;
 }) {
-  const [selected, setSelected] = useState<MemberChatList['chats'][number]>();
+  const [picked, setSelected] = useState<MemberChatList['chats'][number]>();
+  const [tab, setTab] = useState<LocalRoute['section']>('members');
+  const [period, setPeriod] = useState<CabinetPeriod>('today');
+  const selected = navigate ? route : picked;
+  const section = route?.section ?? tab;
+  const [notice, setNotice] = useState('');
   const [cursors, setCursors] = useState<ChatId[]>([]);
   const after = cursors.at(-1);
   const [reload, setReload] = useState(0);
   const [rightsRevision, resetRights] = useState(0);
-  const watch = useCabinetWatch(client, 'local', selected, (e) => {
+  function denied(e: CabinetError) {
     if (e.reason === 'sign_in_required') access?.(client.mini ? 'reopen' : 'signin');
     else {
       setSelected(undefined);
+      navigate?.(undefined, true);
+      setNotice('Доступ к этой беседе закрыт.');
       resetRights((n) => n + 1);
     }
-  });
+  }
+  const watch = useCabinetWatch(client, 'local', selected, denied);
   const listStamp =
     watch.changes === null
       ? undefined
@@ -501,10 +517,38 @@ export function LocalChats({
       client.detail<MemberChatList>({ operation: 'member_chats', ...(after && { after }) }, signal),
   );
   const data = read?.data ?? read?.error?.message;
-  const current =
+  const known =
     read?.data?.chats.find(
       (row) => row.chatId === selected?.chatId && row.generation === selected?.generation,
-    ) ?? selected;
+    ) ??
+    (picked?.chatId === selected?.chatId && picked?.generation === selected?.generation
+      ? picked
+      : undefined);
+  const targetKey = selected ? selected.chatId + '/' + selected.generation : '';
+  const address = useLiveRead(
+    'local-card/' + targetKey + '/' + Boolean(known),
+    watch.changes?.settings,
+    async (_, signal) =>
+      selected && !known
+        ? (
+            await client.detail<{ chat: MemberChatList['chats'][number] }>(
+              {
+                operation: 'local_chat',
+                chatId: selected.chatId,
+                generation: selected.generation,
+              },
+              signal,
+            )
+          ).chat
+        : undefined,
+  );
+  const current = known ?? address?.data;
+  function back() {
+    setSelected(undefined);
+    navigate?.(undefined, true);
+    setNotice('');
+    setReload((n) => n + 1);
+  }
   const title = useRef<HTMLHeadingElement>(null);
   const openedId = useRef<ChatId | null>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -519,19 +563,22 @@ export function LocalChats({
     }
   }, [selected, data]);
   useLayoutEffect(() => {
-    if (selected) title.current?.focus();
-  }, [selected]);
+    if (current) title.current?.focus();
+  }, [targetKey, current?.chatId]);
+  if (selected && !current)
+    return (
+      <Paper component="section" className="content-card">
+        <Button onClick={back}>К списку моих бесед</Button>
+        <Alert severity={address?.error ? 'warning' : 'info'}>
+          {address?.error?.message ?? 'Открываем беседу…'}
+        </Alert>
+      </Paper>
+    );
   if (selected && current)
     return (
       <LiveChanges.Provider value={watch.changes}>
         <section className="workspace local-participant-panel" aria-labelledby="local-chat-title">
-          <Button
-            size="small"
-            onClick={() => {
-              setSelected(undefined);
-              setReload((n) => n + 1);
-            }}
-          >
+          <Button size="small" onClick={back}>
             К списку моих бесед
           </Button>
           <div className="local-title">
@@ -541,17 +588,57 @@ export function LocalChats({
             <Chip size="small" variant="outlined" color="primary" label={roleNames[current.role]} />
           </div>
           <LiveStatus status={watch.status} />
-          <ChatParticipants
-            key={selected.chatId + '/' + selected.generation}
-            client={client}
-            chat={selected}
-            view="local"
-          />
+          <Tabs
+            aria-label="Раздел беседы"
+            value={section}
+            variant="scrollable"
+            scrollButtons="auto"
+            allowScrollButtonsMobile
+            onChange={(_, value: LocalRoute['section']) => {
+              setTab(value);
+              navigate?.(
+                { chatId: selected.chatId, generation: selected.generation, section: value },
+                true,
+              );
+            }}
+          >
+            {(
+              [
+                ['members', 'Участники'],
+                ['activity', 'Активность'],
+                ['tokens', 'Расход токенов'],
+              ] as const
+            ).map(([id, label]) => (
+              <Tab
+                key={id}
+                id={'local-tab-' + id}
+                aria-controls="local-tab-panel"
+                value={id}
+                label={label}
+              />
+            ))}
+          </Tabs>
+          <div role="tabpanel" id="local-tab-panel" aria-labelledby={'local-tab-' + section}>
+            {section === 'members' ? (
+              <ChatParticipants key={targetKey} client={client} chat={selected} view="local" />
+            ) : (
+              <ChatReports
+                view="local"
+                onDenied={denied}
+                chat={selected}
+                client={client}
+                kind={section}
+                period={period}
+                setPeriod={setPeriod}
+              />
+            )}
+          </div>
         </section>
       </LiveChanges.Provider>
     );
   return (
     <section className="workspace local-list" aria-labelledby="local-list-title">
+      {notice && <Alert severity="warning">{notice}</Alert>}
       <div className="workspace-heading">
         <div>
           <Typography component="h1" variant="h4" id="local-list-title">
@@ -582,7 +669,15 @@ export function LocalChats({
                       aria-describedby={'role-' + c.chatId}
                       onClick={() => {
                         openedId.current = c.chatId;
+                        setNotice('');
+                        setTab('members');
+                        setPeriod('today');
                         setSelected(c);
+                        navigate?.({
+                          chatId: c.chatId,
+                          generation: c.generation,
+                          section: 'members',
+                        });
                       }}
                     >
                       <span className="chat-row-identity">

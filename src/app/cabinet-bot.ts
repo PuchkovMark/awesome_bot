@@ -1,12 +1,14 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   cabinetSnapshot,
+  localChat,
   memberChats,
   memberReport,
   messagesToday,
 } from '../storage/cabinet-participants';
 import { metricsWindow } from '../core/chat-request-metrics';
 import { cabinetReports } from './cabinet-reports';
+import { cabinetReportSection } from '../contracts/cabinet-report-section';
 import { cabinetBudgets } from './cabinet-budget';
 import { cabinetResets } from '../storage/cabinet-resets';
 import { cabinetSettings } from './cabinet-settings';
@@ -79,6 +81,26 @@ export function cabinetOperations(options: {
       for (const row of page.chats) row.todayMessages = messagesToday(options.storage, row, now);
       return { ok: true, value: page };
     }
+    if (query.operation === 'local_chat' || query.operation === 'local_report') {
+      if (!options.group(query.chatId)) return { ok: false, error: 'forbidden' };
+      const allowed = () => localChat(options.storage, actor, query);
+      let chat = allowed();
+      if (!chat) return { ok: false, error: 'forbidden' };
+      if (query.operation === 'local_chat') {
+        if (!chat.title && options.chatTitles) {
+          const titles = await options.chatTitles([chat.chatId]).catch(() => undefined);
+          chat = allowed();
+          if (!chat) return { ok: false, error: 'forbidden' };
+          chat.title ??= titles?.get(chat.chatId) ?? null;
+        }
+        return { ok: true, value: { chat } };
+      }
+      const report = reports(query, query.period);
+      if (!allowed()) return { ok: false, error: 'forbidden' };
+      return report
+        ? { ok: true, value: cabinetReportSection(report, query.section) }
+        : { ok: false, error: 'unavailable' };
+    }
     if (query.operation === 'members') {
       if (
         !options.group(query.chatId) ||
@@ -127,7 +149,12 @@ export function cabinetOperations(options: {
       return { ok: false, error: 'forbidden' };
     if (query.operation !== 'chats') {
       try {
-        if (query.operation === 'report') return await reports(actor, query, query.period);
+        if (query.operation === 'report') {
+          if (!options.authorization.checkInstallationOwner(actor, 'usage.read').allowed)
+            return { ok: false, error: 'forbidden' };
+          const value = reports(query, query.period);
+          return value ? { ok: true, value } : { ok: false, error: 'unavailable' };
+        }
         if (query.operation === 'budget' || query.operation === 'set_budget')
           return await budgets(actor, query);
         if ('revision' in query && query.operation !== 'continue_chat') {

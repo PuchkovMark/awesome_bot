@@ -6,10 +6,61 @@ import type { MemberQuery, MemberReport } from '../../src/contracts/cabinet-part
 import { metricsWindow } from '../../src/core/chat-request-metrics';
 import { createCabinetClient } from '../src/api';
 import { ChatParticipants, LocalChats } from '../src/ChatParticipants';
+import { Cabinet } from '../src/Cabinet';
+import type { CabinetQuery } from '../../src/contracts/cabinet-bot';
 import MessageHistoryChart from '../src/MessageHistoryChart';
 
 const chat = { chatId: 'vk:2000000001', generation: 1 } as const;
 const through = Date.UTC(2026, 11, 11, 18, 30);
+
+test('закладка расхода за пределами страницы списка сохраняет локальные права и период между двумя сводками', async () => {
+  const seen: CabinetQuery[] = [];
+  const client = createCabinetClient(
+    new URL('http://localhost/#chat=vk%3A2000000001&generation=1&section=tokens'),
+    vi.fn(),
+    vi.fn(),
+    async (path, init) => {
+      if (String(path).endsWith('/api/access')) return Response.json({ role: 'owner' });
+      const q = JSON.parse(String(init?.body)) as CabinetQuery;
+      seen.push(q);
+      if (q.operation === 'member_chats') return Response.json({ chats: [], next: null });
+      if (q.operation === 'local_chat')
+        return Response.json({ chat: { ...chat, role: 'creator', title: 'Дальняя группа' } });
+      if (q.operation === 'watch')
+        return Response.json({ cursor: 'first', changes: { reports: 'r', settings: 's' } });
+      if (q.operation === 'local_report')
+        return Response.json({
+          section: q.section,
+          report: { ...metricsWindow(q.period, through), startedAt: null, points: [], total: null },
+        });
+      throw Error('Неожиданная операция ' + q.operation);
+    },
+  );
+  const element = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(element);
+  const button = (label: string) =>
+    [...element.querySelectorAll('button')].find((b) => b.textContent === label)!;
+  try {
+    await act(async () => root.render(<Cabinet client={client} />));
+    expect(element.querySelector('h1')?.textContent).toBe('Дальняя группа');
+    expect(element.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe(
+      'Расход токенов',
+    );
+    await act(async () => button('Месяц').click());
+    await act(async () => button('Активность').click());
+    expect(seen).toContainEqual({
+      operation: 'local_report',
+      ...chat,
+      section: 'activity',
+      period: 'month',
+    });
+    expect(seen.some((q) => q.operation === 'report' || q.operation === 'budget')).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+    window.history.replaceState(null, '', '/');
+  }
+});
 const people = Array.from({ length: 62 }, (_, i) => ({
   user: `vk:${i + 1}` as const,
   name: 'Участник ' + (i + 1),

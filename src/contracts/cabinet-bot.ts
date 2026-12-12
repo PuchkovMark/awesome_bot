@@ -7,6 +7,8 @@ import {
   type MemberQuery,
 } from './cabinet-participants';
 import { cabinetPeriods, type CabinetPeriod, type CabinetReport } from './cabinet-reports';
+import type { CabinetSectionResult, ReportSection } from './cabinet-report-section';
+import type { MemberChat } from './cabinet-participants';
 import type { ChatId, UserId } from './identifiers';
 import type { ConnectionPauseReason } from './lifecycle';
 
@@ -99,6 +101,8 @@ export interface ResetCard {
   expiresAt: number;
 }
 export type CabinetValue =
+  | CabinetSectionResult
+  | { chat: MemberChat }
   | CabinetLiveSnapshot
   | MemberChatList
   | MemberReport
@@ -110,6 +114,8 @@ export type CabinetValue =
   | CabinetSettings
   | CommandProgress;
 export type CabinetQuery =
+  | ({ operation: 'local_chat' } & CabinetTarget)
+  | ({ operation: 'local_report'; section: ReportSection; period: CabinetPeriod } & CabinetTarget)
   | CabinetWatch
   | MemberQuery
   | { operation: 'chats'; after?: ChatId }
@@ -190,6 +196,21 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
     return;
   const target = { chatId: value.chatId, generation: value.generation };
   const count = Object.keys(value).length;
+  if (value.operation === 'local_chat' && count === 3)
+    return { ...target, operation: 'local_chat' };
+  if (
+    value.operation === 'local_report' &&
+    count === 5 &&
+    (value.section === 'activity' || value.section === 'tokens') &&
+    cabinetPeriods.some((period) => period === value.period)
+  ) {
+    return {
+      ...target,
+      operation: 'local_report',
+      section: value.section,
+      period: value.period as CabinetPeriod,
+    };
+  }
   if (
     value.operation === 'members' &&
     (value.view === 'local' || value.view === 'owner') &&

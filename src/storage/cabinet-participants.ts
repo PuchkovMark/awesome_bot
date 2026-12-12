@@ -55,6 +55,24 @@ export function memberChats(
   return { chats: rows.slice(0, 50), next: rows.length > 50 ? rows[49]!.chatId : null };
 }
 
+export function localChat(
+  storage: Storage,
+  actor: UserId,
+  target: CabinetTarget,
+): MemberChat | undefined {
+  return connections.get(storage)!.run(
+    (db) =>
+      db
+        .prepare(
+          `SELECT c.chat_id AS chatId,c.generation,s.title,
+      CASE WHEN max(g.basis='creator') THEN 'creator' ELSE 'admin' END AS role ${localGroups}
+      AND c.chat_id=@chatId AND c.generation=@generation GROUP BY c.chat_id`,
+        )
+        .get({ actor, chatId: target.chatId, generation: target.generation }) as
+        MemberChat | undefined,
+  );
+}
+
 /** Только число уже видимых сообщений, включая подтверждённую историю и границы удаления. */
 export function messagesToday(storage: Storage, target: CabinetTarget, now: number): number {
   return connections.get(storage)!.run((db) => {
@@ -143,8 +161,8 @@ export function cabinetSnapshot(
       changes.messages = fingerprint([hour, r.journal]);
       changes.movements = fingerprint([hour, r.roster]);
       changes.participants = fingerprint([day, r.journal, r.roster, r.usage]);
+      changes.reports = fingerprint([hour, r.reports, r.media]);
       if (!local) {
-        changes.reports = fingerprint([hour, r.reports, r.media]);
         changes.diagnostics = fingerprint([hour, r.diagnostics]);
         changes.budget = fingerprint([day, r.budget]);
       }

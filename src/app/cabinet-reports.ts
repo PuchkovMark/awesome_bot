@@ -1,9 +1,7 @@
 import type { readMediaTokens } from '../storage/media-token-store';
 import type { CabinetReport, CabinetPeriod } from '../contracts/cabinet-reports';
 import type { MediaActivity } from '../contracts/media-activity';
-import type { UserId, ConnectionScope } from '../contracts/index';
-import type { CabinetResult } from '../contracts/cabinet-bot';
-import type { createAuthorizationService } from '../core/authorization/service';
+import type { ConnectionScope } from '../contracts/index';
 import { calendarMetrics, type ChatMetricsReport } from '../core/chat-request-metrics';
 import { chatRequestMetricsStore } from '../storage/chat-request-metrics-store';
 import type { readMediaBuckets } from '../storage/media-activity-store';
@@ -58,19 +56,12 @@ function totals(t: Total): NonNullable<CabinetReport['total']> {
     initiativeDelivered: String(t.initiative.delivered),
   };
 }
-export function cabinetReports(options: {
-  storage: Storage;
-  authorization: Awaited<ReturnType<typeof createAuthorizationService>>;
-  clock?: () => number;
-}) {
+export function cabinetReports(options: { storage: Storage; clock?: () => number }) {
   const metrics = chatRequestMetricsStore(options.storage);
-  return async (
-    actor: UserId,
+  return (
     target: Pick<ConnectionScope, 'chatId' | 'generation'>,
     period: CabinetPeriod,
-  ): Promise<CabinetResult> => {
-    if (!options.authorization.checkInstallationOwner(actor, 'usage.read').allowed)
-      return { ok: false, error: 'forbidden' };
+  ): CabinetReport | undefined => {
     let media: ReturnType<typeof readMediaBuckets> | undefined;
     let split: ReturnType<typeof readMediaTokens> | undefined;
     const r = calendarMetrics(period, (options.clock ?? Date.now)(), (grain, from, through) => {
@@ -79,7 +70,7 @@ export function cabinetReports(options: {
       split = snapshot.split;
       return snapshot.base;
     });
-    if (!media || !split) return { ok: false, error: 'unavailable' };
+    if (!media || !split) return;
     const grouped = new Map<
       string,
       { event: MediaActivity; count: number; duration: number; measured: number }
@@ -140,6 +131,6 @@ export function cabinetReports(options: {
         meanMs: v.measured ? v.duration / v.measured : null,
       })),
     };
-    return { ok: true, value };
+    return value;
   };
 }

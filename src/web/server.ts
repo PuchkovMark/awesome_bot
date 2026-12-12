@@ -182,6 +182,8 @@ export function createWebServer(
           if (
             !owner &&
             query.operation !== 'member_chats' &&
+            query.operation !== 'local_chat' &&
+            query.operation !== 'local_report' &&
             !(
               (query.operation === 'members' || query.operation === 'watch') &&
               query.view === 'local'

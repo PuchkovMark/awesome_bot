@@ -242,6 +242,43 @@ test('локальная роль в VK ID и Mini Apps выдаёт тольк�
       expect((await post('/api/cabinet', { operation: 'chats' }, headers)).status).toBe(403);
       expect((await report(adminChat, headers, 'owner')).status).toBe(403);
       expect((await report(otherChat, headers)).status).toBe(403);
+      for (const section of ['activity', 'tokens']) {
+        const local = {
+          operation: 'local_report',
+          section,
+          period: 'today',
+          chatId: adminChat.chatId,
+          generation: adminChat.generation,
+        };
+        for (const scope of [adminChat, creatorChat]) {
+          const response = await post(
+            '/api/cabinet',
+            { ...local, chatId: scope.chatId, generation: scope.generation },
+            headers,
+          );
+          expect(response.status).toBe(200);
+          const result = await response.json();
+          expect(result).toMatchObject({ section, report: { period: 'today' } });
+          expect(result).not.toHaveProperty(
+            section === 'activity' ? 'report.split' : 'report.operations',
+          );
+        }
+        expect(
+          (await post('/api/cabinet', { ...local, chatId: otherChat.chatId }, headers)).status,
+        ).toBe(403);
+        expect((await post('/api/cabinet', { ...local, generation: 999 }, headers)).status).toBe(
+          403,
+        );
+        expect(
+          (
+            await post(
+              '/api/cabinet',
+              { operation: 'budget', chatId: adminChat.chatId, generation: adminChat.generation },
+              headers,
+            )
+          ).status,
+        ).toBe(403);
+      }
       for (const scope of [creatorChat, adminChat]) {
         expect(await (await report(scope, headers)).json()).toMatchObject({
           period: 'today',

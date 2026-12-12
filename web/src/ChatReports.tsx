@@ -11,15 +11,20 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { PeriodButtons } from './ReportControls';
 import { useLiveRead, useLiveStamp } from './cabinet-live';
-import { useState } from 'react';
-import type { CabinetChat } from '../../src/contracts/cabinet-bot';
+import { useEffect, useEffectEvent, useState } from 'react';
+import type { CabinetTarget } from '../../src/contracts/cabinet-bot';
+import {
+  cabinetReportSection,
+  type CabinetSectionData,
+  type CabinetSectionResult,
+} from '../../src/contracts/cabinet-report-section';
 import {
   type CabinetPeriod,
   type CabinetReport,
   type TokenAmounts,
   type SplitAmounts,
 } from '../../src/contracts/cabinet-reports';
-import type { CabinetClient } from './api';
+import { CabinetError, type CabinetClient } from './api';
 import { mediaLabels } from './media-labels';
 import { LiveValue } from './LiveValue';
 import { CoverageNotice, missingTokenMeasurement } from './CoverageNotice';
@@ -57,7 +62,15 @@ const measures = {
   tokens: 'Токены',
 };
 type Measure = keyof typeof measures;
-function HistoryChart({ data, measure }: { data: CabinetReport; measure: Measure }) {
+function HistoryChart({
+  data,
+  measure,
+}: {
+  data: Pick<CabinetReport, 'granularity'> & {
+    points: (Partial<CabinetReport['points'][number]> & { at: number })[];
+  };
+  measure: Measure;
+}) {
   const rows = data.points;
   const max = Math.max(1, ...rows.map((p) => Number(p[measure] ?? 0)));
   const [index, setIndex] = useState<number | null>(null);
@@ -79,7 +92,7 @@ function HistoryChart({ data, measure }: { data: CabinetReport; measure: Measure
             <span>{label(active.at)} UTC</span>{' '}
             <strong key={active.at}>
               <LiveValue>
-                {active[measure] === null ? 'Нет данных' : count(active[measure]!)}
+                {active[measure] == null ? 'Нет данных' : count(active[measure]!)}
               </LiveValue>
             </strong>
           </>
@@ -87,7 +100,7 @@ function HistoryChart({ data, measure }: { data: CabinetReport; measure: Measure
       </figcaption>
       <div className="chart-bars" role="group" aria-label={measures[measure]}>
         {rows.map((p, i) => {
-          const value = p[measure];
+          const value = p[measure] ?? null;
           return (
             <ButtonBase
               disableRipple
@@ -131,7 +144,7 @@ function TokenCells({ value }: { value: TokenAmounts }) {
     </>
   );
 }
-function SplitTokens({ data }: { data: CabinetReport }) {
+function SplitTokens({ data }: { data: CabinetSectionData<'tokens'> }) {
   const split = data.split;
   const cell = (t: SplitAmounts, key: 'input' | 'output') => {
     const missing = key === 'input' ? t.unknownInput : t.unknownOutput;
@@ -203,7 +216,7 @@ function SplitTokens({ data }: { data: CabinetReport }) {
     </>
   );
 }
-function TokenTable({ data }: { data: CabinetReport }) {
+function TokenTable({ data }: { data: CabinetSectionData<'tokens'> }) {
   const t = data.total!;
   return (
     <>
@@ -242,7 +255,7 @@ function TokenTable({ data }: { data: CabinetReport }) {
     </>
   );
 }
-function ActivityTable({ data }: { data: CabinetReport }) {
+function ActivityTable({ data }: { data: CabinetSectionData<'activity'> }) {
   const t = data.total!;
   const media = startCovered(data.operationsStartedAt, data.through);
   return (
@@ -402,7 +415,8 @@ function startCovered(at: number | null, through: number) {
   return at !== null && at <= through;
 }
 
-function ReportCoverage({ data, kind }: { data: CabinetReport; kind: 'activity' | 'tokens' }) {
+function ReportCoverage({ result }: { result: CabinetSectionResult }) {
+  const { report: data, section: kind } = result;
   const source = (name: string, start: number | null) => ({
     name,
     start,
@@ -413,7 +427,7 @@ function ReportCoverage({ data, kind }: { data: CabinetReport; kind: 'activity' 
     source(kind === 'tokens' ? 'расхода токенов' : 'активности беседы', data.startedAt),
   ];
   let missingTokens = false;
-  if (data.total && kind === 'tokens') {
+  if (kind === 'tokens' && data.total) {
     sources.push(source('расхода на картинки и веб-поиск', data.split.startedAt));
     const { tokens, main, subagents, background, initiative } = data.total;
     const { image, web, both, generator } = data.split;
@@ -430,7 +444,7 @@ function ReportCoverage({ data, kind }: { data: CabinetReport; kind: 'activity' 
         both,
         generator,
       ].some(missingTokenMeasurement);
-  } else if (data.total) {
+  } else if (kind === 'activity' && data.total) {
     sources.push(
       source('обращений с картинками и веб-поиском', data.requestsStartedAt),
       source('операций с картинками и веб-поиском', data.operationsStartedAt),
@@ -444,8 +458,12 @@ export function ChatReports({
   kind,
   period,
   setPeriod,
+  view = 'owner',
+  onDenied,
 }: {
-  chat: CabinetChat;
+  chat: CabinetTarget;
+  view?: 'owner' | 'local';
+  onDenied?: (error: CabinetError) => void;
   client: CabinetClient;
   kind: 'activity' | 'tokens';
   period: CabinetPeriod;
@@ -455,15 +473,30 @@ export function ChatReports({
     [metric, setMetric] = useState<Exclude<Measure, 'tokens'>>('requests');
   const stamp = useLiveStamp('reports');
   const read = useLiveRead(
-    'report/' + chat.chatId + '/' + chat.generation + '/' + period,
+    ['report', view, chat.chatId, chat.generation, kind, period].join('/'),
     stamp === undefined ? undefined : stamp + '/' + retry,
-    (_, signal) =>
-      client.detail<CabinetReport>(
-        { operation: 'report', chatId: chat.chatId, generation: chat.generation, period },
-        signal,
-      ),
+    async (_, signal) => {
+      const target = { chatId: chat.chatId, generation: chat.generation, period };
+      if (view === 'local')
+        return client.detail<CabinetSectionResult>(
+          { operation: 'local_report', ...target, section: kind },
+          signal,
+        );
+      return cabinetReportSection(
+        await client.detail<CabinetReport>({ operation: 'report', ...target }, signal),
+        kind,
+      );
+    },
   );
   const state = read?.data ?? read?.error?.message ?? 'Загружаем отчёт…';
+  const revoked = useEffectEvent((error: CabinetError) => onDenied?.(error));
+  useEffect(() => {
+    if (
+      read?.error instanceof CabinetError &&
+      ['forbidden', 'stale_request', 'sign_in_required'].includes(read.error.reason)
+    )
+      revoked(read.error);
+  }, [read?.error]);
   return (
     <Paper component="section" variant="outlined" className="reports content-card">
       <Typography component="h2" variant="h5">
@@ -479,10 +512,10 @@ export function ChatReports({
         </p>
       ) : (
         <>
-          <ReportCoverage data={state} kind={kind} />
+          <ReportCoverage result={state} />
           <p>
-            {utc(state.from, { day: 'numeric', month: 'long', year: 'numeric' })} —{' '}
-            {utc(state.through, {
+            {utc(state.report.from, { day: 'numeric', month: 'long', year: 'numeric' })} —{' '}
+            {utc(state.report.through, {
               day: 'numeric',
               month: 'long',
               hour: '2-digit',
@@ -490,10 +523,10 @@ export function ChatReports({
             })}{' '}
             UTC
           </p>
-          {boundary(state.startedAt, state.from, state.through) && (
-            <p>{boundary(state.startedAt, state.from, state.through)}</p>
+          {boundary(state.report.startedAt, state.report.from, state.report.through) && (
+            <p>{boundary(state.report.startedAt, state.report.from, state.report.through)}</p>
           )}
-          {state.total && (
+          {state.report.total && (
             <>
               {kind === 'activity' && (
                 <TextField
@@ -526,10 +559,14 @@ export function ChatReports({
               )}
               <HistoryChart
                 key={period + kind + metric}
-                data={state}
+                data={state.report}
                 measure={kind === 'tokens' ? 'tokens' : metric}
               />
-              {kind === 'activity' ? <ActivityTable data={state} /> : <TokenTable data={state} />}
+              {state.section === 'activity' ? (
+                <ActivityTable data={state.report} />
+              ) : (
+                <TokenTable data={state.report} />
+              )}
             </>
           )}
         </>

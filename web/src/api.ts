@@ -1,3 +1,4 @@
+import { localRoute, localHash } from './local-route';
 import type {
   CabinetChats,
   CabinetQuery,
@@ -52,8 +53,17 @@ export function createCabinetClient(
   let token: string | undefined;
   const remote = mini && hostedApi ? new URL(hostedApi) : undefined;
   const endpoint = (path: string) => (remote ? new URL(path, remote).href : path);
-  if (mini) replace(remote ? address.pathname : '/mini');
-  if (callback) replace('/');
+  let route = localRoute(address.hash);
+  if (callback) {
+    try {
+      route ??= localRoute(sessionStorage.getItem('cabinet-return-route') ?? '');
+      sessionStorage.removeItem('cabinet-return-route');
+    } catch {
+      /* Хранилище WebView может быть выключено. */
+    }
+    replace('/' + localHash(route));
+  }
+  if (mini) replace((remote ? address.pathname : '/mini') + localHash(route));
 
   function apiHeaders() {
     const headers = new Headers({ Accept: 'application/json' });
@@ -163,6 +173,7 @@ export function createCabinetClient(
       const page = await response.json();
       return Array.isArray(page.chats) ? page : 'error';
     },
+    initialRoute: route,
     load() {
       return (initial ??= initialize().catch(() => 'error' as const));
     },
@@ -174,6 +185,13 @@ export function createCabinetClient(
       const result = await response.json();
       if (typeof result.url !== 'string' || new URL(result.url).origin !== 'https://id.vk.ru')
         return 'error';
+      try {
+        const hash = localHash(localRoute(window.location.hash) ?? route);
+        if (hash) sessionStorage.setItem('cabinet-return-route', hash);
+        else sessionStorage.removeItem('cabinet-return-route');
+      } catch {
+        /* Вход работает и без сохранения закладки. */
+      }
       navigate(result.url);
       return 'loading';
     },

@@ -15,6 +15,35 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+test('вход восстанавливает только внутренний маршрут, подписанные параметры Mini Apps не сохраняются в адресе', async () => {
+  const hash = '#chat=vk%3A2000000008&generation=3&section=tokens';
+  const navigate = vi.fn();
+  const fetcher = vi.fn(async () => Response.json({ url: 'https://id.vk.ru/authorize' }));
+  const site = createCabinetClient(new URL('http://localhost/' + hash), vi.fn(), navigate, fetcher);
+  await site.signIn();
+  const replace = vi.fn();
+  const returned = createCabinetClient(
+    new URL('http://localhost/auth/return?code=synthetic'),
+    replace,
+    vi.fn(),
+  );
+  expect(returned.initialRoute).toEqual({
+    chatId: 'vk:2000000008',
+    generation: 3,
+    section: 'tokens',
+  });
+  expect(replace).toHaveBeenCalledWith('/' + hash);
+  expect(sessionStorage.getItem('cabinet-return-route')).toBeNull();
+  const miniReplace = vi.fn();
+  const mini = createCabinetClient(
+    new URL('https://app.example/mini?vk_app_id=1&sign=synthetic' + hash),
+    miniReplace,
+    vi.fn(),
+  );
+  expect(mini.initialRoute).toEqual(returned.initialRoute);
+  expect(miniReplace).toHaveBeenCalledWith('/mini' + hash);
+});
+
 test('переключение темы сохраняет экран, выбор и доступно при закрытом хранилище', async () => {
   const fetcher = vi.fn(async () => Response.json({ state: 'signin' }));
   const client = createCabinetClient(new URL('http://localhost'), vi.fn(), vi.fn(), fetcher);

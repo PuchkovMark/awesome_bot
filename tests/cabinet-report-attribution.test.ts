@@ -33,7 +33,14 @@ test('три попытки F4.6, поздняя сверка, расход ге
     await storage.chats.create(scope, { responseMode: 'normal', enabled: true, createdAt: first });
     const life = lifecycleBackend(storage);
     const budget = tokenBudgetStore(storage);
-    const call = cabinetOperations({ storage, ownerId, authorization, group: () => true });
+    const chatTitles = vi.fn(async () => new Map([[scope.chatId, 'Музей']]));
+    const call = cabinetOperations({
+      storage,
+      ownerId,
+      authorization,
+      group: () => true,
+      chatTitles,
+    });
     const report = async (period: 'today' | 'week' | 'month' | 'year') => {
       const result = await call(ownerId, {
         operation: 'report',
@@ -143,12 +150,72 @@ test('три попытки F4.6, поздняя сверка, расход ге
       unknownOutput: '0',
       attempts: '1',
     });
+    life.transaction(scope, (db) => {
+      for (const [actor, basis] of [
+        ['vk:27', 'creator'],
+        ['vk:28', 'explicit'],
+      ])
+        db.prepare(
+          'INSERT INTO bot_admin_grants(chat_id,user_id,basis,granted_at) VALUES(?,?,?,?)',
+        ).run(scope.chatId, actor, basis, first);
+    });
+    for (const period of ['today', 'week', 'month', 'year'] as const) {
+      const global = await report(period);
+      for (const actor of ['vk:27', 'vk:28'] as const) {
+        const local = await call(actor, {
+          operation: 'local_report',
+          chatId: scope.chatId,
+          generation: scope.generation,
+          period,
+          section: 'tokens',
+        });
+        expect(local).toMatchObject({
+          ok: true,
+          value: {
+            section: 'tokens',
+            report: {
+              split: global.split,
+              from: global.from,
+              through: global.through,
+              total: { tokens: global.total!.tokens, background: global.total!.background },
+            },
+          },
+        });
+      }
+    }
+    const address = {
+      operation: 'local_chat',
+      chatId: scope.chatId,
+      generation: scope.generation,
+    } as const;
+    expect(await call('vk:27', address)).toMatchObject({
+      ok: true,
+      value: { chat: { title: 'Музей' } },
+    });
+    chatTitles.mockImplementationOnce(async () => {
+      life.transaction(scope, (db) =>
+        db
+          .prepare('DELETE FROM bot_admin_grants WHERE chat_id=? AND user_id=?')
+          .run(scope.chatId, 'vk:27'),
+      );
+      return new Map([[scope.chatId, 'Музей']]);
+    });
+    expect(await call('vk:27', address)).toEqual({ ok: false, error: 'forbidden' });
     life.apply(
       life.begin(scope.chatId),
       { confidence: 'uncertain', bot: 'unknown' },
       'observation_lost',
     );
     const paused = await report('week');
+    expect(
+      await call('vk:28', {
+        operation: 'local_report',
+        chatId: scope.chatId,
+        generation: scope.generation,
+        period: 'week',
+        section: 'tokens',
+      }),
+    ).toEqual({ ok: false, error: 'forbidden' });
     expect(paused.split.both).toEqual(result.split.both);
     expect(paused.total?.requests).toBe('1');
     expect(

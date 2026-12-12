@@ -1,5 +1,6 @@
 import { LocalChats } from './ChatParticipants';
 import { ChatList } from './ChatList';
+import { localRoute, localHash, type LocalRoute } from './local-route';
 import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import AppBar from '@mui/material/AppBar';
@@ -33,6 +34,29 @@ const messages: Record<Screen, string> = {
 export function Cabinet({ client }: { client: CabinetClient }) {
   const [screen, setScreen] = useState<Screen>('loading');
   const [localView, setLocalView] = useState(false);
+  const [route, setRoute] = useState(client.initialRoute);
+  function goLocal(next?: LocalRoute, replace = false) {
+    const path = window.location.pathname + localHash(next);
+    if (window.location.hash !== localHash(next)) {
+      if (replace) window.history.replaceState(null, '', path);
+      else window.history.pushState(null, '', path);
+    }
+    setRoute(next);
+    setLocalView(true);
+  }
+  useEffect(() => {
+    const restore = () => {
+      const next = localRoute(window.location.hash);
+      setRoute(next);
+      if (next) setLocalView(true);
+    };
+    window.addEventListener('hashchange', restore);
+    window.addEventListener('popstate', restore);
+    return () => {
+      window.removeEventListener('hashchange', restore);
+      window.removeEventListener('popstate', restore);
+    };
+  }, []);
   const signedIn = screen === 'owner' || screen === 'local';
   const [busy, setBusy] = useState(false);
   const [logoutError, setLogoutError] = useState(false);
@@ -61,6 +85,10 @@ export function Cabinet({ client }: { client: CabinetClient }) {
     setLogoutError(false);
     try {
       setScreen(await (signedIn ? client.logout() : client.signIn()));
+      if (signedIn) {
+        goLocal(undefined, true);
+        setLocalView(false);
+      }
     } catch {
       if (signedIn) setLogoutError(true);
       else setScreen('error');
@@ -90,14 +118,21 @@ export function Cabinet({ client }: { client: CabinetClient }) {
               <ThemeToggle />
               {signedIn && (
                 <>
-                  {screen === 'owner' && !localView && (
+                  {screen === 'owner' && !localView && !route && (
                     <Typography variant="caption" color="text.secondary" className="session-role">
                       {messages.owner}
                     </Typography>
                   )}
                   {screen === 'owner' && (
-                    <Button size="small" onClick={() => setLocalView((v) => !v)}>
-                      {localView ? 'Общий кабинет' : 'Мои локальные права'}
+                    <Button
+                      size="small"
+                      onClick={() => {
+                        const next = !localView && !route;
+                        goLocal(undefined, true);
+                        setLocalView(next);
+                      }}
+                    >
+                      {localView || route ? 'Общий кабинет' : 'Мои локальные права'}
                     </Button>
                   )}
                   <Button size="small" color="secondary" disabled={busy} onClick={click}>
@@ -113,8 +148,8 @@ export function Cabinet({ client }: { client: CabinetClient }) {
         {logoutError && (
           <Alert severity="error">Не удалось завершить сессию. Повторите выход.</Alert>
         )}
-        {screen === 'local' || (screen === 'owner' && localView) ? (
-          <LocalChats client={client} access={setScreen} />
+        {screen === 'local' || (screen === 'owner' && (localView || route)) ? (
+          <LocalChats client={client} access={setScreen} route={route} navigate={goLocal} />
         ) : screen === 'owner' ? (
           <ChatList client={client} access={setScreen} />
         ) : (
