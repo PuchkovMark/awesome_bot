@@ -64,7 +64,7 @@ export function webTools(options: {
       options.text,
     );
   const multipleQueries =
-    /несколько|подборк|по\s+очереди|и\s+(?:найди|поищи|покажи)|и\s+(?:фото|картинк|видео|адрес)/iu.test(
+    /несколько|подборк|по\s+очереди|(?:^|[^\p{L}\p{N}_])и\s+(?:найди|поищи|покажи|фото|картинк|видео|адрес)/iu.test(
       options.text,
     );
   const lookups = new Map<string, ReturnType<SearchSession['search']>>();

@@ -24,6 +24,8 @@ function results(request: LlmRequest) {
 
 test.each([
   ['Когда открывается музей?', true, 0],
+  ['Найди адрес городского музея.', true, 0],
+  ['Найди расписание музея и найди адрес второго зала.', true, 1],
   ['Сравни источники про время открытия музея.', true, 1],
   ['Сравни расписание музея по источникам. Дай ссылки.', false, 1],
 ] as const)(
@@ -56,7 +58,12 @@ test.each([
           call('run_code', 'search', {
             finish: true,
             code: [
-              'await callTool("serper_search", {kind:"facts",query:"расписание музея"});',
+              'await callTool("serper_search", ' +
+                JSON.stringify({
+                  kind: question.includes('адрес') ? 'places' : 'facts',
+                  query: 'городской музей',
+                }) +
+                ');',
               'return await callTool("tavily_search", {kind:"facts",query:"время открытия музея"});',
             ].join('\n'),
           }),
