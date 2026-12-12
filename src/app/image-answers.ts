@@ -14,11 +14,26 @@ import { createToolRegistry } from '../tools/registry';
 import { imageGenerationTool } from '../tools/image-generation';
 import { describeImageLimit, type ImageGeneration } from './image-generation';
 
-const request =
-  /^(?:(?:пен[её]к|пн[её]к)[,!: .-]+)?(?:пожалуйста[, ]+)?(?:нарисуй|(?:сгенерируй|сделай|создай)\s+(?:фото|иллюстрацию|рисунок|изображение|картинку))\s+/iu;
+const requestOpening =
+  /^(?:(?:пенек|пнек|а|ну|ты|вы|мне|нам|теперь|тогда|сейчас|пожалуйста)[\s,!:—.-]+)+/u;
+const politeOpening = /^(?:с?можешь|с?можете|(?:не\s+)?мог(?:ла|ли)?\s+бы)(?:\s+ли)?[\s,]+/u;
+const imperative = /^(?:нарисуй(?:те)?|сгенерируй(?:те)?|сделай(?:те)?|создай(?:те)?)\s+/u;
+const infinitive = /^(?:нарисовать|сгенерировать|сделать|создать)\s+/u;
+const imageNoun = /^(?:(?:мне|нам)\s+)?(?:фото|иллюстрацию|рисунок|изображение|картинку)\s+/u;
 const unavailable = 'Не получилось создать рисунок. Попробуй повторить просьбу.';
 const uncertain =
   'Не удалось подтвердить результат генерации. Этот запрос учитывается в лимите рисунков.';
+
+function requestsImage(text: string): boolean {
+  const beginning = (unquotedParts(text)[0] ?? '').trim().replace(requestOpening, '');
+  const polite = politeOpening.exec(beginning);
+  const request = polite
+    ? beginning.slice(polite[0].length).replace(requestOpening, '')
+    : beginning;
+  const action = (polite ? infinitive : imperative).exec(request);
+  if (!action) return false;
+  return action[0].startsWith('нарис') || imageNoun.test(request.slice(action[0].length));
+}
 
 export function imageAnswers(
   options: MediaModel & {
@@ -37,8 +52,7 @@ export function imageAnswers(
   return async (work: QueueHandlerInput): Promise<QueueCompletion | null> => {
     if (!work.route || work.route.kind === 'initiative') return null;
     const message = await options.storage.contextMessages.get(work.scope, work.messageId);
-    if (message?.role !== 'user' || !request.test(unquotedParts(message.text)[0]?.trim() ?? ''))
-      return null;
+    if (message?.role !== 'user' || !requestsImage(message.text)) return null;
     const start = Date.now();
     const usage = createAttemptSummary();
     const progress = options.generation(work, work.messageId, true);

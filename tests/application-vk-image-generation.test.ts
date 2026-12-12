@@ -1,23 +1,21 @@
 import { expect, test, vi } from 'vitest';
 import type { GenerateImage } from '../src/contracts/image-generation';
 import type { LlmResult } from '../src/llm/types';
-import { fixture, group, peer, until } from './helpers/application-response-fixture';
+import { answer, fixture, group, peer, until } from './helpers/application-response-fixture';
+import { photoResponse } from './helpers/vk-photos';
 
 const image =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNcQAAAAASUVORK5CYII=';
 const ready = { kind: 'ready', photo: { mediaType: 'image/png', base64: image } } as const;
-const call: LlmResult = {
-  kind: 'tool_calls',
-  calls: [
-    {
-      id: 'paint',
-      name: 'generate_image',
-      arguments: JSON.stringify({ description: 'Красная лодка ночью' }),
-    },
-  ],
-  text: null,
-  usage: { input: 10, output: 7 },
-};
+function draw(description: string): LlmResult {
+  return {
+    kind: 'tool_calls',
+    calls: [{ id: 'paint', name: 'generate_image', arguments: JSON.stringify({ description }) }],
+    text: null,
+    usage: { input: 10, output: 7 },
+  };
+}
+const call = draw('Красная лодка ночью');
 const photo = [{ type: 'photo', photo: { owner_id: -group, id: 45 } }];
 
 test('в группе вызывается только выданная операция, потеря квитанции и повтор не создают дубль', async () => {
@@ -59,6 +57,49 @@ test('в группе вызывается только выданная опе�
     await app.close();
   }
 }, 14_000);
+
+test.each([
+  'а можешь теперь нарисовать скульптуру венеры',
+  'Пенёк, не мог бы ты, пожалуйста, создать изображение скульптуры Венеры?',
+])(
+  'участник отвечает на фото просьбой «%s»',
+  async (requestText) => {
+    const generateImage = vi.fn<GenerateImage>().mockResolvedValue(ready);
+    const app = await fixture({
+      toolMode: 'code',
+      generateImage,
+      uploadReplyPhoto: async () => 'photo-' + group + '_45',
+      photoFetch: async () => photoResponse(),
+    });
+    try {
+      app.complete.mockResolvedValueOnce(draw('Планета Венера'));
+      const first = app.submit('[club314|Пенёк] Нарисуй планету Венеру');
+      await app.trace(first);
+      const parent = app.sends.at(-1)!;
+      expect(parent.attachments).toEqual(photo);
+      generateImage.mockClear();
+      app.complete.mockImplementation(async (request) =>
+        request.tools?.some(({ name }) => name === 'generate_image')
+          ? draw('Скульптура Венеры')
+          : answer,
+      );
+      const id = app.submit(requestText, 41, parent);
+      const trace = await app.trace(id, 8000);
+      expect(trace.payload.route?.kind).toBe('reply');
+      expect(generateImage).toHaveBeenCalledExactlyOnceWith(
+        'Скульптура Венеры',
+        '1024x1024',
+        expect.any(AbortSignal),
+      );
+      expect(app.sends.filter((row) => row.reply_message?.conversation_message_id === id)).toEqual([
+        expect.objectContaining({ attachments: photo }),
+      ]);
+    } finally {
+      await app.close();
+    }
+  },
+  15_000,
+);
 
 test('личка доставляет рисунок после уведомления, а отклонённая генерация освобождает место', async () => {
   const generateImage = vi
@@ -115,7 +156,7 @@ test('отказ VK при загрузке рисунка до отправки
 }, 12_000);
 
 test.runIf(process.env.RUN_IMAGE_ROUTE_MODEL === '1')(
-  'DeepSeek выбирает генератор для явной просьбы и отправляет сохранённый JPEG через подмену VK',
+  'DeepSeek вызывает генератор для прямого заказа и для вежливого продолжения в VK',
   async () => {
     const { createLlmClient } = await import('../src/llm/index');
     const { readFile } = await import('node:fs/promises');
@@ -134,8 +175,10 @@ test.runIf(process.env.RUN_IMAGE_ROUTE_MODEL === '1')(
       .mockResolvedValue({ kind: 'ready', photo: { mediaType: 'image/jpeg', base64: payload } });
     const app = await fixture({
       model,
+      toolMode: 'code',
       modelClients: { client },
       generateImage,
+      photoFetch: async () => photoResponse(),
       uploadReplyPhoto: async () => 'photo-' + group + '_45',
     });
     try {
@@ -144,23 +187,46 @@ test.runIf(process.env.RUN_IMAGE_ROUTE_MODEL === '1')(
       expect(app.sends.at(-1)?.attachments).toEqual(photo);
       expect(generateImage).toHaveBeenCalledOnce();
       const [description] = generateImage.mock.calls[0]!;
-      expect(description.toLowerCase()).toMatch(/красн.{0,30}лодк/u);
-      expect(description.toLowerCase()).toMatch(/озер|озёр/u);
+      expect(description).toMatch(/лодк|лодоч|boat/iu);
+      expect(description).toMatch(/красн|red/iu);
+      expect(description).toMatch(/оз[её]р|lake/iu);
+
+      const followup = app.submit(
+        'а можешь теперь нарисовать скульптуру венеры',
+        41,
+        app.sends.at(-1)!,
+      );
+      expect((await app.trace(followup, 36_000)).payload.publication.status).toBe('delivered');
+      const sent = app.sends.filter(
+        (row) => row.reply_message?.conversation_message_id === followup,
+      );
+      expect(sent).toEqual([expect.objectContaining({ attachments: photo })]);
+      expect(generateImage).toHaveBeenCalledTimes(2);
+      const [sculpture] = generateImage.mock.calls[1]!;
+      expect(sculpture).toMatch(/скульптур|стату|изваян|sculpture|statue/iu);
+      expect(sculpture).toMatch(/венер|venus/iu);
     } finally {
       await app.close();
     }
   },
-  48_000,
+  85_000,
 );
 
-test('просьба сгенерировать текст не открывает платную генерацию изображений', async () => {
+test.each([
+  'Сгенерируй текст приглашения',
+  'А можешь теперь создать текст приглашения?',
+  'Ты вообще умеешь рисовать?',
+  'А можешь подсказать, как нарисовать скульптуру Венеры?',
+  'А можешь не рисовать скульптуру Венеры?',
+  'Помнишь, я спрашивал «а можешь теперь нарисовать скульптуру венеры»?',
+])('обращение «%s» не открывает платную генерацию изображений', async (text) => {
   const generateImage = vi.fn<GenerateImage>();
   const app = await fixture({
     generateImage,
     uploadReplyPhoto: async () => 'photo-' + group + '_45',
   });
   try {
-    const id = app.submit('[club314|Пенёк] Сгенерируй текст приглашения');
+    const id = app.submit('[club314|Пенёк] ' + text);
     expect((await app.trace(id, 6500)).payload.publication.status).toBe('delivered');
     expect(generateImage).not.toHaveBeenCalled();
     expect(
