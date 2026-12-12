@@ -87,6 +87,8 @@ export type LogEvent =
   | {
       event: 'web_search';
       provider: 'serper' | 'tavily';
+      mode?: import('../web-search/types').SearchKind;
+      depth?: 'basic' | 'advanced';
       outcome: 'ok' | 'empty' | 'quota' | 'unavailable';
       durationMs: number;
     }

@@ -115,10 +115,16 @@ export function loadApplicationConfig(options?: ConfigOptions) {
   const webSearch =
     search === '1'
       ? Object.freeze({
-          serper: requiredParameter(values, 'SERPER_API_KEY'),
-          tavily: requiredParameter(values, 'TAVILY_API_KEY'),
+          serper: values.SERPER_API_KEY?.trim()
+            ? requiredParameter(values, 'SERPER_API_KEY')
+            : undefined,
+          tavily: values.TAVILY_API_KEY?.trim()
+            ? requiredParameter(values, 'TAVILY_API_KEY')
+            : undefined,
         })
       : undefined;
+  if (webSearch && !webSearch.serper && !webSearch.tavily)
+    throw new ConfigError('missing', ['SERPER_API_KEY', 'TAVILY_API_KEY']);
   const sessionSecret = requiredParameter(values, 'LLM_SESSION_SECRET');
   if (
     [base.vk.token, base.llm.apiKey, speechApiKey, webSearch?.serper, webSearch?.tavily].includes(

@@ -32,6 +32,8 @@ export const mediaSources = [
   'generated',
   'internet',
   'facts',
+  'news',
+  'places',
   'image',
   'video',
   'audio',

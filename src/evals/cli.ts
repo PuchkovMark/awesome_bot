@@ -1,5 +1,6 @@
 import { topicScenarios } from './conversation-topics';
 import { webImageScenarios } from './web-search';
+import { searchSkillScenarios } from './search-skills';
 import { assessQuestionnaire, questionnaireCases } from './questionnaire';
 import { lstat, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -112,7 +113,7 @@ async function main(args: readonly string[]): Promise<number> {
         if (!Number.isSafeInteger(window) || window < 4096) throw Error('model_eval_window');
         const settings = { modelName: model, timeoutMs: 60_000, modelContextTokens: window };
         const webImageClient = createLlmClient({ provider: 'opencode', apiKey, model });
-        for (const scenario of webImageScenarios)
+        for (const scenario of [...searchSkillScenarios, ...webImageScenarios])
           results.push(
             await runScenario(scenario, client, {
               ...settings,
@@ -174,7 +175,7 @@ async function main(args: readonly string[]): Promise<number> {
     }
   } else {
     for (const scenario of scenarios) results.push(await runScenario(scenario));
-    for (const scenario of webImageScenarios)
+    for (const scenario of [...searchSkillScenarios, ...webImageScenarios])
       results.push(
         await runScenario(scenario, undefined, { timeoutMs: 8000, modelContextTokens: 32768 }),
       );

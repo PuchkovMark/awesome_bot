@@ -536,10 +536,20 @@ export async function runApplication(
         dependencies.webSearch ??
         (config.webSearch &&
           webSearch({
-            serper: serper(config.webSearch.serper),
-            tavily: tavily(config.webSearch.tavily),
-            observe: (provider, outcome, durationMs) =>
-              logger.event({ event: 'web_search', provider, outcome, durationMs }, 'info'),
+            ...(config.webSearch.serper && { serper: serper(config.webSearch.serper) }),
+            ...(config.webSearch.tavily && { tavily: tavily(config.webSearch.tavily) }),
+            observe: (provider, outcome, durationMs, mode, depth) =>
+              logger.event(
+                {
+                  event: 'web_search',
+                  provider,
+                  outcome,
+                  durationMs,
+                  mode,
+                  ...(depth && { depth }),
+                },
+                'info',
+              ),
           }));
       if (searchService) onboarding.configureWebSearch();
       const searchDisclosed = (work: { scope: ConnectionScope; disclosureVersion?: number }) =>

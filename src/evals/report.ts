@@ -84,6 +84,7 @@ export async function writeLocalReport(
       reminder,
       document,
       webImage,
+      searchSkill,
       media,
     }) => {
       const key = `${scenarioId}:${scenarioRevision}`;
@@ -122,6 +123,9 @@ export async function writeLocalReport(
             }
           : {}),
         ...(groupReply ? { groupReply: groupReplyRun(groupReply) } : {}),
+        ...(searchSkill && {
+          searchSkill: searchSkill.map(({ provider, kind }) => ({ provider, kind })),
+        }),
         ...(reminder && {
           reminder: {
             records: reminder.records,

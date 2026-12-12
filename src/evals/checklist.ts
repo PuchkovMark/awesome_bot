@@ -1,6 +1,7 @@
 import { vkImageGenerationScenarios } from './image-generation';
 import { vkDocumentScenarios } from './documents';
 import { vkWebSearchScenarios } from './web-search';
+import { searchSkillScenarios } from './search-skills';
 import type { Scenario } from './types';
 import { vkPhotoScenarios, vkVoiceScenarios } from './scenarios';
 
@@ -94,5 +95,13 @@ export function formatVkChecklist(scenarios: readonly Scenario[]): string {
       '',
     );
   }
+  lines.push(
+    '## Выбор поисковика в беседе VK — задача 138',
+    '',
+    'Сценарии воспроизводятся в режиме --code-mode-model с синтетическими публикациями. Сверьте вызванного поставщика, вид поиска, число попыток и доставленный ответ.',
+    '',
+  );
+  for (const scenario of searchSkillScenarios)
+    lines.push(`- ${scenario.id} · «${scenario.input.text}»`);
   return lines.join('\n');
 }

@@ -8,6 +8,7 @@ import type { MediaOutcome, MediaSample } from './file-requests';
 import type { CreatedFormat } from '../contracts/message-document';
 import type { DocumentEdit } from '../documents/converter';
 import type { ImageScenario, WebImageSample } from './web-search';
+import type { SearchSkillCase, SearchSkillCall } from './search-skills';
 
 export interface DocumentObservation {
   readonly source: string | null;
@@ -42,6 +43,7 @@ export interface ReminderSample {
   readonly privateText: boolean;
 }
 export interface Observation {
+  readonly searchSkill?: readonly SearchSkillCall[];
   readonly webImage?: WebImageSample;
   readonly mediaReplyMatches?: boolean;
   readonly reminder?: ReminderSample;
@@ -72,6 +74,7 @@ interface Criterion {
 }
 
 export interface Scenario {
+  readonly searchSkill?: SearchSkillCase;
   readonly webImage?: ImageScenario;
   readonly media?: MediaOutcome;
   readonly reminder?: 'personal' | 'group' | 'read' | 'denied' | 'none' | 'draft';
@@ -164,6 +167,7 @@ interface ModelSample {
 }
 
 export interface EvaluationResult {
+  readonly searchSkill?: readonly SearchSkillCall[];
   readonly webImage?: WebImageSample;
   readonly reminder?: ReminderSample;
   readonly document?: DocumentObservation;

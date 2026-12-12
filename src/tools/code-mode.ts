@@ -10,6 +10,8 @@ const operationTerms: Record<string, RegExp> = {
   create_reminder: /напом|назнач|remind|schedul/iu,
   create_group_reminder: /напом|всем|remind|schedul/iu,
   web_search: /веб|интернет|сеть|актуальн|картинк|фото|товар|ozon|wildberries|web|online/iu,
+  serper_search: /serper|места|место|адрес|новост|картинк|фото/iu,
+  tavily_search: /tavily|выдержк|сравни|публикаци|новост|углубл/iu,
   open_web_page: /страниц|ссылк|сайт|page|url|link/iu,
   read_document: /документ|файл|вложени|pdf|office|attachment|document|file/iu,
   participant_search: /участник|люд|человек|автор|имен|имя|person|participant|author|name/iu,
@@ -34,6 +36,7 @@ const contracts: Record<string, string> = {
     'Прочитать реплику по ref из истории и до replies ответов ветки. Результат messages[].text.',
   command_help: 'Справка по теме для автора. Результат entries содержит syntax и usage.',
 };
+const webReads = ['web_search', 'serper_search', 'tavily_search', 'open_web_page'];
 
 function describe(tool: LlmToolDescription) {
   const fields = (tool.parameters.properties ?? {}) as Record<
@@ -189,9 +192,13 @@ export function codeModeTools(port: {
       async execute(args, _ctx, _call, fits) {
         const query = String(args.query);
         const available = await port.schemas();
-        const matches = available.filter(
-          (tool) => query.includes(tool.name) || operationTerms[tool.name]?.test(query),
-        );
+        const named = available.filter((tool) => query.includes(tool.name));
+        const matches = [
+          ...named,
+          ...available.filter(
+            (tool) => !named.includes(tool) && operationTerms[tool.name]?.test(query),
+          ),
+        ];
         const found: LlmToolDescription[] = [];
         const serialize = () =>
           JSON.stringify({
@@ -245,18 +252,12 @@ export function codeModeTools(port: {
             if (result.budgetExhausted) overflow = true;
             if (
               result.outcome === 'success' &&
-              ((port.document && name === 'read_document') ||
-                name === 'web_search' ||
-                name === 'open_web_page')
+              ((port.document && name === 'read_document') || webReads.includes(name))
             )
               finishedReads.push(json(result.text));
             return result.text;
           },
-          issued.has('web_search') || issued.has('open_web_page')
-            ? 30_000
-            : port.document
-              ? 28_000
-              : undefined,
+          webReads.some((name) => issued.has(name)) ? 30_000 : port.document ? 28_000 : undefined,
         );
         if (!port.current()) return { text: '{"error":"tool_denied"}', outcome: 'denied' };
         const reading =

@@ -8,6 +8,71 @@ const candidate = { url: 'https://museum.example/schedule', title: 'Музей',
 const query = { kind: 'facts', query: 'расписание музея' } as const;
 const signal = new AbortController().signal;
 
+test('именованный поставщик может быть первым, параллельный повтор и сравнение используют одну попытку на поставщика', async () => {
+  const { api, serper, tavily } = session([candidate]);
+  const [a, b] = await Promise.all([api.search(query, 'tavily'), api.search(query, 'tavily')]);
+  expect(a.round).toBe(b.round);
+  expect(a.status).toBe('ok');
+  expect(tavily).toHaveBeenCalledTimes(1);
+  expect(serper).not.toHaveBeenCalled();
+  await api.search(query, 'serper');
+  await api.reserve(a.round!);
+  expect(serper).toHaveBeenCalledTimes(1);
+  expect(tavily).toHaveBeenCalledTimes(1);
+});
+
+test('новости, места и углублённый Tavily используют параметры и возвращают подтверждаемые сведения', async () => {
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        places: [{ title: 'Музей', address: 'Казань, Кремль', placeId: 'synthetic' }],
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ news: [{ title: 'Открытие', link: candidate.url, date: '12 декабря' }] }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        answer: 'Сверьте расписание',
+        results: [
+          {
+            url: candidate.url,
+            title: 'Музей',
+            content: 'Большая выдержка',
+            published_date: '2026-12-12',
+          },
+        ],
+      }),
+    );
+  expect(await serper('test', request)({ ...query, kind: 'places' }, signal)).toMatchObject([
+    { address: 'Казань, Кремль', url: expect.stringContaining('query_place_id=synthetic') },
+  ]);
+  expect(
+    await serper('test', request)(
+      { ...query, kind: 'news', country: 'fr', language: 'fr' },
+      signal,
+    ),
+  ).toMatchObject([{ published: '12 декабря' }]);
+  expect(
+    await tavily('test', request)(
+      { ...query, kind: 'news', depth: 'advanced', includeAnswer: true },
+      signal,
+    ),
+  ).toMatchObject([{ providerAnswer: 'Сверьте расписание', published: '2026-12-12' }]);
+  expect(request.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+    '/places',
+    '/news',
+    '/search',
+  ]);
+  expect(JSON.parse(String(request.mock.calls[1]![1]!.body))).toMatchObject({ gl: 'fr', hl: 'fr' });
+  expect(JSON.parse(String(request.mock.calls[2]![1]!.body))).toMatchObject({
+    topic: 'news',
+    search_depth: 'advanced',
+    include_answer: true,
+  });
+});
+
 function session(primary: ProviderResult) {
   const serper = vi.fn(async () => primary);
   const tavily = vi.fn(async () => [candidate]);

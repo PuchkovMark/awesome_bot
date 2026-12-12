@@ -1,4 +1,15 @@
-export const searchKinds = ['facts', 'image', 'video', 'audio', 'pdf', 'product'] as const;
+export const searchKinds = [
+  'facts',
+  'image',
+  'video',
+  'audio',
+  'pdf',
+  'product',
+  'news',
+  'places',
+] as const;
+export const searchProviders = ['serper', 'tavily'] as const;
+export type SearchProviderName = (typeof searchProviders)[number];
 export type SearchKind = (typeof searchKinds)[number];
 export type Marketplace = 'ozon' | 'wildberries';
 
@@ -6,6 +17,10 @@ export interface SearchQuery {
   readonly query: string;
   readonly kind: SearchKind;
   readonly marketplace?: Marketplace;
+  readonly depth?: 'basic' | 'advanced';
+  readonly includeAnswer?: boolean;
+  readonly country?: string;
+  readonly language?: string;
 }
 
 export interface SearchCandidate {
@@ -14,6 +29,9 @@ export interface SearchCandidate {
   readonly title: string;
   readonly excerpt: string;
   readonly imageUrl?: string;
+  readonly published?: string;
+  readonly address?: string;
+  readonly providerAnswer?: string;
 }
 
 export type ProviderResult = readonly SearchCandidate[] | 'unavailable' | 'quota';

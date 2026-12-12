@@ -39,6 +39,8 @@ export const mediaLabels: Record<string, string> = {
   internet: 'Из интернета',
   image: 'Изображения',
   facts: 'Сведения',
+  news: 'Новости',
+  places: 'Места',
   video: 'Видео',
   audio: 'Аудио',
   pdf: 'PDF',

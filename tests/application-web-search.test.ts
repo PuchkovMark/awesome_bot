@@ -22,6 +22,60 @@ function results(request: LlmRequest) {
   );
 }
 
+test.each([
+  ['Когда открывается музей?', true, 0],
+  ['Сравни источники про время открытия музея.', true, 1],
+  ['Сравни расписание музея по источникам. Дай ссылки.', false, 1],
+] as const)(
+  'две формулировки поиска в одном обращении «%s»',
+  async (question, available, additional) => {
+    const item = { url: 'https://museum.example/hours', title: 'Музей', excerpt: 'В 11:00' };
+    const primary = vi.fn(async () => (available ? [item] : []));
+    const second = vi.fn(async () => [
+      item,
+      { ...item, title: 'Афиша', url: 'https://agenda.example/museum' },
+    ]);
+    const app = await fixture({
+      webSearch: webSearch({
+        serper: primary,
+        tavily: second,
+        read: async (url) => ({
+          kind: 'ok',
+          url,
+          type: 'text/html',
+          body: Buffer.from('<p>Музей открывается в 11:00.</p>'),
+        }),
+      }),
+    });
+    try {
+      app.complete
+        .mockResolvedValueOnce(
+          call('find_tools', 'catalog', { query: 'serper_search tavily_search' }),
+        )
+        .mockResolvedValueOnce(
+          call('run_code', 'search', {
+            finish: true,
+            code: [
+              'await callTool("serper_search", {kind:"facts",query:"расписание музея"});',
+              'return await callTool("tavily_search", {kind:"facts",query:"время открытия музея"});',
+            ].join('\n'),
+          }),
+        )
+        .mockResolvedValueOnce({ ...answer, text: 'Открывается в 11:00.' });
+      const trace = await app.trace(app.submit(mention + ' ' + question), 6500);
+      expect(app.sends.at(-1)?.text).toContain('11:00');
+      if (question.includes('Дай ссылки')) {
+        expect(app.sends.at(-1)?.text).toContain(item.url);
+        expect(app.sends.at(-1)?.text).toContain('https://agenda.example/museum');
+      }
+      expect(primary).toHaveBeenCalledTimes(1);
+      expect(second, JSON.stringify(trace.payload.tools)).toHaveBeenCalledTimes(additional);
+    } finally {
+      await app.close();
+    }
+  },
+);
+
 test('поиск выбирается в обычной беседе и выдаёт источник после перезапуска', async () => {
   const url = 'https://museum.example/hours';
   const search = vi.fn(async () => [{ url, title: 'Музей', excerpt: '' }]);
@@ -89,6 +143,43 @@ test('поиск выбирается в обычной беседе и выда
       .prepare('DELETE FROM messages WHERE id IN (SELECT question_id FROM web_answer_sources)')
       .run();
     expect(app.db.prepare('SELECT url FROM web_answer_sources').pluck().all()).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+test('вопрос по переписке читает беседу, а молчаливый режим сохраняет запрос без внешнего поиска', async () => {
+  const search = vi.fn(async () => []);
+  const app = await fixture({ webSearch: webSearch({ serper: search, tavily: search }) });
+  try {
+    await app.storage.messages.append(app.scope, {
+      chatId: app.scope.chatId,
+      userId: 'vk:73',
+      authorName: 'Артём',
+      role: 'user',
+      isGroupChat: true,
+      messageId: '112',
+      timestamp: app.start - 1000,
+      text: 'Встречаемся у маяка.',
+    });
+    app.complete
+      .mockResolvedValueOnce(
+        call('run_code', 'history', {
+          finish: true,
+          code: 'return (await callTool("history_search",{query:"маяка"})).messages[0].text;',
+        }),
+      )
+      .mockResolvedValueOnce({ ...answer, text: 'У маяка.' });
+    const trace = await app.trace(app.submit(mention + ' Что здесь писали про встречу?'), 6500);
+    expect(trace.payload.tools).toContainEqual(
+      expect.objectContaining({ name: 'history_search', outcome: 'success' }),
+    );
+    expect(app.sends.at(-1)?.text).toBe('У маяка.');
+    const calls = app.complete.mock.calls.length;
+    await app.storage.chats.update(app.scope, { responseMode: 'silent' });
+    await app.journaled(app.submit(mention + ' Найди новости про маяк.'));
+    expect(app.complete).toHaveBeenCalledTimes(calls);
+    expect(search).not.toHaveBeenCalled();
   } finally {
     await app.close();
   }

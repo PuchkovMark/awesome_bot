@@ -1,4 +1,5 @@
 import { ConfigError, configErrorCodes } from '../config/errors';
+import { searchKinds } from '../web-search/types';
 import { configParameters } from '../config/types';
 import { applicationFailures, webFailureReasons } from './types';
 import type { ErrorCategory, LogEvent } from './types';
@@ -19,6 +20,8 @@ export function safeEvent(input: unknown): LogEvent | undefined {
     const provider = ownData(input, 'provider');
     const outcome = ownData(input, 'outcome');
     const durationMs = ownData(input, 'durationMs');
+    const mode = searchKinds.find((kind) => kind === ownData(input, 'mode'));
+    const depth = ownData(input, 'depth');
     if (
       (provider === 'serper' || provider === 'tavily') &&
       (outcome === 'ok' ||
@@ -29,7 +32,14 @@ export function safeEvent(input: unknown): LogEvent | undefined {
       Number.isSafeInteger(durationMs) &&
       durationMs >= 0
     )
-      return { event, provider, outcome, durationMs };
+      return {
+        event,
+        provider,
+        outcome,
+        durationMs,
+        ...(mode && { mode }),
+        ...(provider === 'tavily' && (depth === 'basic' || depth === 'advanced') && { depth }),
+      };
     return undefined;
   }
   if (event === 'web_request') {

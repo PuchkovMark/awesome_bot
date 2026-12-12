@@ -7,14 +7,14 @@ import {
   type VerifiedCandidate,
   type WebSearch,
 } from '../web-search/search';
-import { searchKinds, type SearchQuery } from '../web-search/types';
+import { searchKinds, type SearchProviderName, type SearchQuery } from '../web-search/types';
 import { readingReferences } from './reading-references';
 import type { RuntimeTool, ToolReply } from './registry';
 
 const denied = { text: '{"status":"denied"}', outcome: 'denied' } as const;
 const webMarker = /\[\[(material|photo|source):(ref_[a-f0-9]{18})\]\]/gu;
 export const asksForSource =
-  /(?:источник|ссылк\p{L}*\s+на\s+(?:оригинал|источник)|откуда\s+(?:это|этот|эта|эти|данн)|где\s+(?:прочитал|наш[её]л|взял))/iu;
+  /(?:источник|(?:дай|добавь|пришли|приведи|покажи|укажи)\s+ссылк|ссылк\p{L}*\s+на\s+(?:оригинал|источник)|откуда\s+(?:это|этот|эта|эти|данн)|где\s+(?:прочитал|наш[её]л|взял))/iu;
 export function isSourceFollowup(text: string) {
   const question = text
     .replace(/^\s*\[club\d+\|[^\]]+\]/iu, '')
@@ -43,6 +43,7 @@ interface SearchEvidence {
 
 export function webTools(options: {
   readonly session: SearchSession;
+  readonly providerTools?: boolean;
   readonly recordMedia?: ((kind: 'image' | 'web') => void) | undefined;
   readonly text: string;
   readonly current: () => boolean;
@@ -51,8 +52,22 @@ export function webTools(options: {
   const issued = new WeakMap<VerifiedCandidate, string>();
   const photoRefs = new Map<string, string>();
   const summaries = new Map<string, SearchEvidence>();
+  const citations = new Map<
+    string,
+    { ref: string; title: string; excerpt: string; published?: string }
+  >();
   const rounds =
     readingReferences<NonNullable<Awaited<ReturnType<SearchSession['search']>>['round']>>();
+  const roundRefs = new WeakMap<NonNullable<ReturnType<typeof rounds.resolve>>, string>();
+  const compareSources =
+    /сравн|сопостав|разных\s+источник|по\s+источникам|compare|multiple\s+sources/iu.test(
+      options.text,
+    );
+  const multipleQueries =
+    /несколько|подборк|по\s+очереди|и\s+(?:найди|поищи|покажи)|и\s+(?:фото|картинк|видео|адрес)/iu.test(
+      options.text,
+    );
+  const lookups = new Map<string, ReturnType<SearchSession['search']>>();
   const incoming = new Set(
     (options.text.match(/https?:\/\/[^\s<>"\u00ab\u00bb]+/giu) ?? [])
       .map((raw) => publicUrl(raw.replace(/[.,!?;)\]]+$/u, ''))?.href)
@@ -67,13 +82,15 @@ export function webTools(options: {
     fits?: (text: string) => boolean,
     providers?: Readonly<Record<string, string>>,
   ): ToolReply {
-    const output: (Material & { title: string; excerpt: string })[] = [];
+    const output: (Material & { title: string; excerpt: string; published?: string })[] = [];
+    let providerAnswer = found.find((item) => item.providerAnswer)?.providerAnswer;
     const materials: Material[] = [];
     const serialize = () =>
       JSON.stringify({
         status,
         round,
         providers,
+        ...(providerAnswer && { providerAnswer }),
         results: output,
       });
     for (const item of found) {
@@ -89,8 +106,20 @@ export function webTools(options: {
         ...material,
         title: cleanText(item.title, 120),
         excerpt: item.excerpt,
+        ...(item.published && { published: item.published }),
       });
-      if (fits && !fits(serialize())) output.pop();
+      if (fits && !fits(serialize())) {
+        providerAnswer = undefined;
+        if (!fits(serialize())) output.pop();
+      }
+      if (!item.photo && output.at(-1)?.ref === ref) {
+        citations.set(ref, {
+          ref,
+          title: cleanText(item.title, 100),
+          excerpt: cleanText(item.excerpt, 350),
+          ...(item.published && { published: item.published }),
+        });
+      }
     }
     summaries.set(round ?? 'open:' + (materials[0]?.ref ?? kind), {
       status,
@@ -102,11 +131,18 @@ export function webTools(options: {
       : { text: serialize() };
   }
 
-  const tools: readonly RuntimeTool[] = [
-    {
-      name: 'web_search',
-      description:
-        'Веб-поиск актуальных сведений, картинок, видео, аудио, PDF и товаров. Для поиска нужны query и kind. marketplace ограничивает карточки. reserve принимает round из выдачи для однократного перехода на резерв, когда первый поиск не дал нужного факта.',
+  function searchTool(provider?: SearchProviderName): RuntimeTool {
+    const descriptions = {
+      serper:
+        'Serper: быстрый веб-поиск, новости (news), изображения (image), места и адреса в указанном городе (places). query и kind обязательны. country и language — двухбуквенные коды региона и языка, если их попросили.',
+      tavily:
+        'Tavily: поиск по источникам с выдержками. Для новостей kind=news, для подробного сравнения depth=advanced (2 кредита), для готовой справки includeAnswer=true. Проверь справку по источникам. Обычно достаточно basic.',
+    };
+    return {
+      name: provider ? provider + '_search' : 'web_search',
+      description: provider
+        ? descriptions[provider]
+        : 'Веб-поиск актуальных сведений, картинок, видео, аудио, PDF и товаров. Для поиска нужны query и kind. marketplace ограничивает карточки. reserve принимает round из выдачи для однократного перехода на резерв, когда первый поиск не дал нужного факта.',
       access: 'read',
       parameters: {
         type: 'object',
@@ -115,12 +151,21 @@ export function webTools(options: {
           query: { type: 'string', minLength: 1, maxLength: 260 },
           kind: { type: 'string', enum: searchKinds },
           marketplace: { type: 'string', enum: ['ozon', 'wildberries'] },
-          reserve: { type: 'string', maxLength: 32 },
+          ...(!provider && { reserve: { type: 'string', maxLength: 32 } }),
+          ...(provider === 'serper' && {
+            country: { type: 'string', minLength: 2, maxLength: 2 },
+            language: { type: 'string', minLength: 2, maxLength: 2 },
+          }),
+          ...(provider === 'tavily' && {
+            depth: { type: 'string', enum: ['basic', 'advanced'] },
+            includeAnswer: { type: 'boolean' },
+          }),
         },
+        ...(provider && { required: ['query', 'kind'] }),
       },
       async execute(args, _context, _call, fits) {
         if (!options.current()) return denied;
-        if (typeof args.reserve === 'string') {
+        if (!provider && typeof args.reserve === 'string') {
           const round = rounds.resolve(args.reserve);
           if (!round || args.query || args.kind || args.marketplace) return denied;
           await options.session.reserve(round);
@@ -141,20 +186,54 @@ export function webTools(options: {
         )
           return denied;
         const kind = args.kind as SearchQuery['kind'];
+        const query = args.query;
         if (args.marketplace && kind !== 'product') return denied;
         options.recordMedia?.('web');
-        if (kind === 'image') options.recordMedia?.('image');
-        const { found, round, status } = await options.session.search({
-          query: args.query,
-          kind,
-          ...(args.marketplace === 'ozon' || args.marketplace === 'wildberries'
-            ? { marketplace: args.marketplace }
-            : {}),
-        });
+        const search = () =>
+          options.session.search(
+            {
+              query,
+              kind,
+              ...(args.marketplace === 'ozon' || args.marketplace === 'wildberries'
+                ? { marketplace: args.marketplace }
+                : {}),
+              ...(provider === 'serper' &&
+                typeof args.country === 'string' && { country: args.country.toLowerCase() }),
+              ...(provider === 'serper' &&
+                typeof args.language === 'string' && { language: args.language.toLowerCase() }),
+              ...(provider === 'tavily' && args.depth === 'advanced' && { depth: 'advanced' }),
+              ...(provider === 'tavily' && args.includeAnswer === true && { includeAnswer: true }),
+            },
+            provider,
+          );
+        // Простая просьба оплачивает один поиск материала. При сравнении каждый поставщик
+        // может внести свою выдачу, даже если модель переформулировала тот же вопрос.
+        const reuse = options.providerTools && (compareSources || !multipleQueries);
+        const material = kind === 'news' || kind === 'places' ? 'facts' : kind;
+        const lookupKey = compareSources
+          ? (provider ?? options.session.providers[0]) + '/' + material
+          : material;
+        const pending = (reuse && lookups.get(lookupKey)) || search();
+        if (reuse) lookups.set(lookupKey, pending);
+        const { found, round, status } = await pending;
+        if (reuse && !round && lookups.get(lookupKey) === pending) lookups.delete(lookupKey);
+        if (reuse && compareSources && round)
+          for (const name of Object.keys(round.attempts)) {
+            const key = name + '/' + material;
+            if (!lookups.has(key)) lookups.set(key, pending);
+          }
+        const resultKind = round?.query.kind ?? kind;
+        if (resultKind === 'image') options.recordMedia?.('image');
         if (!options.current()) return denied;
-        return results(found, kind, round && rounds.issue(round), status, fits, round?.attempts);
+        const roundRef = round && (roundRefs.get(round) ?? rounds.issue(round));
+        if (round && roundRef) roundRefs.set(round, roundRef);
+        return results(found, resultKind, roundRef, status, fits, round?.attempts);
       },
-    },
+    };
+  }
+  const tools: readonly RuntimeTool[] = [
+    ...(options.providerTools ? options.session.providers.map(searchTool) : []),
+    searchTool(),
     {
       name: 'open_web_page',
       description:
@@ -228,7 +307,11 @@ export function webTools(options: {
 
   function answerInstruction() {
     const image = [...summaries.values()].findLast((entry) => entry.kind === 'image');
-    if (!image) return webAnswerInstruction;
+    if (!image)
+      return compareSources
+        ? webAnswerInstruction +
+            '\nСопоставь факты из найденных публикаций. После факта каждой публикации поставь её собственную метку [[source:ref_...]].'
+        : webAnswerInstruction;
     const photos = image.results.filter((item) => item.kind === 'photo');
     const guidance = {
       ok:
@@ -252,8 +335,28 @@ export function webTools(options: {
   }
   return {
     tools,
+    citations: () => Array.from(citations.values()),
     summaries: () => [...summaries.values()],
-    instruction: () => (summaries.size ? answerInstruction() : webSearchInstruction),
+    instruction: () => {
+      if (summaries.size) return answerInstruction();
+      if (!options.providerTools) return webSearchInstruction;
+      const hints = options.session.providers.map((provider) =>
+        provider === 'serper'
+          ? 'serper_search — новости, быстрые факты, места в указанном городе, поиск фото'
+          : 'tavily_search — подробные выдержки, сравнение источников и новости, depth=advanced только для углублённого поиска',
+      );
+      const comparison =
+        compareSources && options.session.providers.includes('tavily')
+          ? ' Для этой просьбы о сравнении начни с tavily_search и получи выдержки для обеих публикаций. Если их достаточно, переходи к ответу.'
+          : '';
+      return (
+        '\nНавык веб-поиска. Выбери подходящий доступный инструмент и найди его через find_tools: ' +
+        hints.join('; ') +
+        '.' +
+        comparison +
+        ' Вызывай выбранный инструмент по имени через run_code, верни его выдачу и укажи finish=true. Для фото kind=image, для фото по присланной ссылке open_web_page. Резерв при неудаче выполняется автоматически. Для сравнения источников можешь использовать оба поставщика. Учитывай даты и сверяй ответ с публикациями. Обычная беседа и вопросы по переписке обходятся без внешнего поиска. Передавай короткие поисковые слова без личных данных и частных ссылок.'
+      );
+    },
     answerInstruction,
     finish(text: string): WebAnswer {
       const sources = new Set<string>();
@@ -282,17 +385,36 @@ export function webTools(options: {
           }
           return '';
         })
+        .replace(/^[ \t]*(?:ссылк[аи]|источники?):[ \t]*$\n?/gimu, (line) =>
+          urls.size ? '' : line,
+        )
         .trim();
       const credits = [
         ...new Set([...photos.values()].flatMap((photo) => (photo.credit ? [photo.credit] : []))),
       ];
+      const bibliography: string[] = [];
+      if (
+        compareSources &&
+        asksForSource.test(options.text) &&
+        /ссылки|источники|ссылок/iu.test(options.text)
+      ) {
+        for (const { ref, title } of citations.values()) {
+          if (urls.size >= 2) break;
+          const item = references.resolve(ref);
+          if (!item || urls.has(item.url)) continue;
+          sources.add(item.url);
+          urls.add(item.url);
+          bibliography.push(title ? title + ' — ' + item.url : item.url);
+        }
+      }
       return {
         text:
           (formatted ||
             (photos.size
               ? 'Вот найденные фото.'
               : 'Не удалось подтвердить подходящий результат.')) +
-          (credits.length ? '\nФото: ' + credits.join(', ') : ''),
+          (credits.length ? '\nФото: ' + credits.join(', ') : '') +
+          (bibliography.length ? '\n\n' + bibliography.join('\n') : ''),
         sources: [...sources].slice(0, 6),
         photos: [...photos.values()],
       };

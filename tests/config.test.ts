@@ -16,6 +16,29 @@ const absent = () => {
   throw Object.assign(new Error('private path'), { code: 'ENOENT' });
 };
 
+test('включённому поиску достаточно одного настроенного поставщика', () => {
+  const load = (extra: Record<string, string>) =>
+    loadApplicationConfig({
+      env: {
+        ...valid,
+        BOT_OWNER_ID: 'vk:73',
+        DATABASE_PATH: 'bot.sqlite',
+        VK_GROUP_ID: '314',
+        MESSAGE_RETENTION_DAYS: '30',
+        MODEL_CONTEXT_TOKENS: '16000',
+        LLM_SESSION_SECRET: 'distinct-secret',
+        WEB_SEARCH_ENABLED: '1',
+        ...extra,
+      },
+      readFile: absent,
+    }).config.webSearch;
+  expect(load({ SERPER_API_KEY: 'a' })).toEqual({ serper: 'a', tavily: undefined });
+  expect(load({ TAVILY_API_KEY: 'b' })).toEqual({ serper: undefined, tavily: 'b' });
+  expect(load({ SERPER_API_KEY: 'a', TAVILY_API_KEY: 'b' })).toEqual({ serper: 'a', tavily: 'b' });
+  expect(load({ WEB_SEARCH_ENABLED: '0' })).toBeUndefined();
+  expect(() => load({})).toThrow(ConfigError);
+});
+
 test('кабинет загружается отдельно, защищает происхождение запросов и изолирует файл сессий', () => {
   const load = (extra: Record<string, string> = {}) =>
     loadWebConfig({ cwd: '/project', env: { BOT_OWNER_ID: 'vk:17', ...extra }, readFile: absent });

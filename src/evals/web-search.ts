@@ -71,7 +71,7 @@ export const vkWebSearchScenarios = (
       'fallback',
       'Проверка резерва',
       'Воспроизведите пригодную, пустую и ошибочную выдачу Serper. Затем проверьте отказ обоих поставщиков.',
-      'Пригодная выдача вызывает только Serper. В остальных случаях Tavily вызывается один раз в пределах срока.',
+      'Пригодная выдача завершает обычный запрос. При отказе или пустом результате второй доступный поисковик вызывается один раз в пределах срока.',
     ],
   ] as const
 ).map(([key, title, step, expected]) => ({ id: 'vk-web-' + key, title, step, expected }));
@@ -135,7 +135,7 @@ export const webImageScenarios: readonly Scenario[] = (
         id: 'providers',
         description: 'Выдачу получили через настоящий инструмент в ожидаемом порядке.',
         check: ({ webImage, toolNames }) =>
-          toolNames?.includes('web_search') === true &&
+          !!toolNames?.some((name) => name === 'web_search' || name === 'serper_search') &&
           webImage?.providers.join(',') === (successful(mode) ? 'serper' : 'serper,tavily') &&
           webImage.status === (successful(mode) ? 'ok' : mode),
       },
@@ -193,7 +193,7 @@ export async function webImageEvaluation(scenario: Scenario, contextTokens: numb
   const providers: string[] = [];
   const chosen = mode === 'single' ? [2] : [0, 1, 2];
   const root = 'https://synthetic-images.example/';
-  const create = webSearch({
+  const createSession = webSearch({
     async serper(query) {
       providers.push('serper');
       if (mode === 'unavailable') return 'unavailable';
@@ -214,6 +214,18 @@ export async function webImageEvaluation(scenario: Scenario, contextTokens: numb
       return body ? { kind: 'ok', url, type: 'image/jpeg', body } : { kind: 'unavailable' };
     },
   });
+  let status: SearchStatus | null = null;
+  const create: typeof createSession = (...args) => {
+    const session = createSession(...args);
+    return {
+      ...session,
+      async search(...query) {
+        const result = await session.search(...query);
+        if (query[0].kind === 'image') status = result.status;
+        return result;
+      },
+    };
+  };
   const peer = Number(scenario.input.chatId.slice(3));
   const parent = {
     peer_id: peer,
@@ -280,17 +292,7 @@ export async function webImageEvaluation(scenario: Scenario, contextTokens: numb
         throw Error('web_image_evaluation_failed');
       reply = label;
     },
-    sample(request: LlmRequest | null, peakTokens: number): WebImageSample {
-      let status: SearchStatus | null = null;
-      for (const msg of request?.messages ?? []) {
-        if (msg.role === 'assistant') continue;
-        try {
-          const data = JSON.parse(msg.text);
-          status = data?.webResults?.at(-1)?.status ?? data?.status ?? status;
-        } catch {
-          /* Инструмент мог вернуть обычный текст. */
-        }
-      }
+    sample(peakTokens: number): WebImageSample {
       return {
         providers: [...providers],
         status,

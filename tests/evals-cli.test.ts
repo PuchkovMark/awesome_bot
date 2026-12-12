@@ -12,6 +12,7 @@ import {
 } from '../src/evals/scenarios';
 import { codeModeHelpScenarios, groupReadScenarios } from '../src/evals/code-mode';
 import { webImageEvaluation, webImageScenarios } from '../src/evals/web-search';
+import { searchSkillScenarios } from '../src/evals/search-skills';
 
 test('оценка смысла веб-ответа получает только отправленный текст', async () => {
   const scenario = webImageScenarios.find((item) => item.webImage === 'partial')!;
@@ -27,7 +28,7 @@ test('оценка смысла веб-ответа получает тольк�
     },
     new AbortController().signal,
   );
-  expect(web.sample(null, 12)).toMatchObject({
+  expect(web.sample(12)).toMatchObject({
     reply: 'other',
     contextTokens: 32768,
     peakTokens: 12,
@@ -66,6 +67,7 @@ test('собранная команда запускает набор, а чек
       reminderScenarios.length +
       questionnaireCases.length +
       profileUpdateCases.length +
+      searchSkillScenarios.length +
       webImageScenarios.length +
       groupReadScenarios.length +
       codeModeHelpScenarios.length +
@@ -78,6 +80,7 @@ test('собранная команда запускает набор, а чек
       groupReadScenarios.length +
         codeModeHelpScenarios.length +
         reminderScenarios.length +
+        searchSkillScenarios.length +
         webImageScenarios.length +
         1,
     );
@@ -94,6 +97,7 @@ test('собранная команда запускает набор, а чек
     );
     expect(checklist.status, checklist.stderr).toBe(0);
     expect(checklist.stdout).toContain('тестовом сообществе VK');
+    for (const scenario of searchSkillScenarios) expect(checklist.stdout).toContain(scenario.id);
     for (const [index, scenario] of scenarios.entries()) {
       expect(report.runs[index]).toMatchObject({
         scenarioId: scenario.id,

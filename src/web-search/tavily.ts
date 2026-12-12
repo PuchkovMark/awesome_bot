@@ -10,7 +10,7 @@ function images(value: unknown) {
 }
 
 export function tavily(key: string, request = fetch): SearchProvider {
-  return async ({ query, kind, marketplace }, signal) => {
+  return async ({ query, kind, marketplace, depth, includeAnswer }, signal) => {
     const suffix =
       kind === 'video'
         ? 'видео'
@@ -26,6 +26,9 @@ export function tavily(key: string, request = fetch): SearchProvider {
       {
         query: suffix ? query + ' ' + suffix : query,
         max_results: 8,
+        search_depth: depth ?? 'basic',
+        ...(kind === 'news' && { topic: 'news' }),
+        ...(includeAnswer && { include_answer: true }),
         include_images: kind === 'image',
         ...(kind === 'image' && { include_image_descriptions: true }),
         ...(marketplace && { include_domains: [marketplaceDomains[marketplace]] }),
@@ -38,6 +41,9 @@ export function tavily(key: string, request = fetch): SearchProvider {
         url: string(row.url),
         title: string(row.title),
         excerpt: string(row.content),
+        ...(kind === 'news' &&
+          string(row.published_date) && { published: string(row.published_date) }),
+        ...(includeAnswer && string(result.answer) && { providerAnswer: string(result.answer) }),
       };
       if (kind !== 'image') return [candidate];
       const pictures = images(row.images);

@@ -207,6 +207,7 @@ export function applicationTools(
       webAllowed() &&
       (modeForRequest === 'read' || modeForRequest === 'web' || modeForRequest === 'document')
         ? webTools({
+            providerTools: group && modeForRequest !== 'document',
             recordMedia: (kind) => {
               work.recordMedia?.(kind);
               markToolTopic(work, kind);
@@ -634,6 +635,12 @@ export function applicationTools(
           for (const text of compactEvidence) {
             evidence.push(JSON.parse(text));
             if (estimateRequestInput(compact()) > (modelInputLimit ?? Infinity)) evidence.pop();
+          }
+          if (group) {
+            for (const citation of webForRequest?.citations() ?? []) {
+              evidence.push(citation);
+              if (estimateRequestInput(compact()) > (modelInputLimit ?? Infinity)) evidence.pop();
+            }
           }
           if (!evidence.length && !webResults.length) return 'context_limit';
           if (recovery) work.recordTrace({ contextRecovery: true });

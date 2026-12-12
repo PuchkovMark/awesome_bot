@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { webImageEvaluation, webImageMock } from './web-search';
+import { searchSkillEvaluation, searchSkillMock } from './search-skills';
 import { mediaMock, checkFileContent, assessMediaReply } from './file-requests';
 import { mediaCapabilities } from '../app/media-capabilities';
 import { evaluationImages } from './image-generation';
@@ -122,6 +123,7 @@ function classify(
     ...(observation.document ? { document: observation.document } : {}),
     ...(observation.media && { media: observation.media }),
     ...(observation.webImage && { webImage: observation.webImage }),
+    ...(observation.searchSkill && { searchSkill: observation.searchSkill }),
     ...(scenario.codeMode && {
       codeMode: {
         arm: scenario.codeMode,
@@ -248,6 +250,7 @@ export async function runScenario(
     peak = 0;
   let firstRequest: LlmRequest | undefined;
   let web: Awaited<ReturnType<typeof webImageEvaluation>> | undefined;
+  const searchSkill = scenario.searchSkill && searchSkillEvaluation(scenario.searchSkill);
   let request: LlmRequest | null = null;
   let answer: PublicationRequest | null = null;
   let documentSource: string | null = null;
@@ -279,7 +282,8 @@ export async function runScenario(
       toolNames: trace?.payload.tools.map((t) => t.name) ?? [],
       ...(topic && { topic }),
       ...(firstRequest ? { firstRequest } : {}),
-      ...(web && { webImage: web.sample(request, peak) }),
+      ...(web && { webImage: web.sample(peak) }),
+      ...(searchSkill && { searchSkill: searchSkill.calls }),
       request,
       answer: trace?.payload.publication.status === 'delivered' ? answer : null,
       ...(mediaReplyMatches === undefined ? {} : { mediaReplyMatches }),
@@ -359,7 +363,8 @@ export async function runScenario(
         scenario.topic ||
         scenario.reminder ||
         scenario.documents ||
-        scenario.webImage
+        scenario.webImage ||
+        scenario.searchSkill
           ? { ...scenario.input, timestamp: syntheticAt }
           : scenario.input;
       const startChat = async (chatId: Scenario['input']['chatId']) => {
@@ -527,7 +532,7 @@ export async function runScenario(
 
       const imagesEnabled = scenario.media !== 'disabled';
       const adapter: ChannelAdapter =
-        scenario.media || web
+        scenario.media || web || searchSkill
           ? {
               ...historyEvaluationAdapter,
               platform: 'vk',
@@ -600,11 +605,21 @@ export async function runScenario(
           return {
             kind: 'delivered',
             receipt: {
-              messageId: message.kind === 'answer' ? 'published' : 'summary-notice',
-              userId: scenario.media ? 'vk:-314' : 'synthetic:bot',
+              messageId: searchSkill
+                ? message.kind === 'answer'
+                  ? '9'
+                  : '8'
+                : message.kind === 'answer'
+                  ? 'published'
+                  : 'summary-notice',
+              userId: scenario.media || searchSkill ? 'vk:-314' : 'synthetic:bot',
               authorName: 'Бот',
               timestamp:
-                gateSettings || scenario.topic || scenario.reminder || scenario.documents
+                gateSettings ||
+                scenario.topic ||
+                scenario.reminder ||
+                scenario.documents ||
+                searchSkill
                   ? Date.now()
                   : scenario.recap
                     ? stimulus.timestamp + 1
@@ -791,9 +806,9 @@ export async function runScenario(
                 scenario.media
                   ? { reader: readDocument, create, disclosed: () => true }
                   : undefined,
-                web
+                web || searchSkill
                   ? {
-                      create: web.create,
+                      create: (web ?? searchSkill)!.create,
                       disclosed: () => true,
                       client: settings.webImageClient ?? client,
                     }
@@ -954,6 +969,7 @@ export async function runScenario(
 }
 
 function defaultClient(scenario: Scenario): LlmClient {
+  if (scenario.searchSkill) return searchSkillMock(scenario.searchSkill);
   if (scenario.webImage) return webImageMock(scenario.webImage);
   if (scenario.media)
     return {
