@@ -238,13 +238,11 @@ export function codeModeTools(port: {
     },
     {
       name: 'run_code',
-      description:
-        'Выполни чтения в одной async-функции через await callTool(name,args). Верни нужные выдержки через return. finish=true завершает чтение.' +
-        (initialHelp.length
-          ? ' Для приветствия, видимой ветки или достаточной цитаты ответь сразу. При неясном имени уточни, кто нужен. Доступны сразу: ' +
-            initialHelp.join('; ') +
-            '. Для просьбы найти человека вызови participant_search даже при reply. В history_search передай participants[0].ref как author. Без точных слов ищи только по author. Две запрошенные фразы проверь отдельно. Для недостающих ответов вызови history_read({ref:messages[0].ref,replies:3}). Используй только ref из поиска. Поле line для чтения не подходит. Верни ref и выдержки. finish=true, когда данных достаточно.'
-          : ' Сначала вызови find_tools.'),
+      description: initialHelp.length
+        ? 'Для приветствия, видимой ветки или достаточной цитаты ответь сразу. При неясном имени уточни. В async-функции используй return await callTool(name,args). ' +
+          initialHelp.join('; ') +
+          '. Человека ищи через participant_search даже при reply. Передай participants[0].ref в author. Без точных слов ищи по author. Фразы ищи отдельно. history_read принимает только ref из поиска. Поле line для чтения не подходит. Верни ref и выдержки. finish=true для ответа.'
+        : 'Выполни чтения в одной async-функции через await callTool(name,args). Верни нужные выдержки через return. finish=true завершает чтение. Сначала вызови find_tools.',
       access: 'read',
       parameters: {
         type: 'object',
