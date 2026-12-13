@@ -4,8 +4,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { constants } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
-const uncertain =
-  'OpenClaw был прерван во время этого обращения. Его результат не подтверждён. Повторное выполнение не запускалось.';
+const uncertain = 'Не удалось подтвердить результат. Повторно команду не запускал.';
 const mediaDirective = /^\s*MEDIA:\s*(.+?)\s*$/u;
 const turnTimeoutMs = 600_000;
 const types = {
@@ -90,6 +89,41 @@ function includeRecordedFiles(visible, recorded) {
   for (const line of visible.split('\n')) paths.delete(mediaDirective.exec(line)?.[1]);
   return [visible, ...Array.from(paths, (path) => 'MEDIA: ' + path)].join('\n');
 }
+const unavailable = 'Не удалось начать выполнение запроса в OpenClaw.';
+const expired = Symbol('deadline');
+
+function deadline(remaining, signal) {
+  const until = globalThis.performance.now() + remaining;
+  const stop = new globalThis.AbortController();
+  const current = globalThis.AbortSignal.any([signal, stop.signal]);
+  const timer = setTimeout(() => stop.abort(expired), Math.max(0, remaining));
+  const timeLeft = () => Math.ceil(until - globalThis.performance.now());
+  function check() {
+    current.throwIfAborted();
+    if (timeLeft() <= 0) throw expired;
+  }
+  return {
+    check,
+    timeLeft,
+    async wait(work) {
+      check();
+      const abort = Promise.withResolvers();
+      const cancel = () => abort.reject(current.reason);
+      current.addEventListener('abort', cancel, { once: true });
+      try {
+        const result = await Promise.race([work(), abort.promise]);
+        check();
+        return result;
+      } finally {
+        current.removeEventListener('abort', cancel);
+      }
+    },
+    close() {
+      clearTimeout(timer);
+      stop.abort(expired);
+    },
+  };
+}
 export function turnProcessor(stateDir, workspace, runtime) {
   const db = new DatabaseSync(join(stateDir, 'vk-private-delivery.sqlite'));
   db.exec(
@@ -109,6 +143,8 @@ export function turnProcessor(stateDir, workspace, runtime) {
     );
     return content(m);
   }
+  const active = new Map();
+  const ends = new Map();
   async function process(item, signal) {
     if (
       !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(item.epoch) ||
@@ -117,13 +153,51 @@ export function turnProcessor(stateDir, workspace, runtime) {
     )
       throw Error('invalid_event');
     const id = item.epoch + '/' + item.cmid;
+    if (active.has(id)) return active.get(id);
+    const task = execute(item, signal, id).finally(() => active.delete(id));
+    active.set(id, task);
+    return task;
+  }
+  async function execute(item, signal, id) {
+    signal.throwIfAborted();
+    const row = db.prepare('SELECT * FROM turns WHERE id=?').get(id);
+    if (row?.reply) return JSON.parse(row.reply);
+    const created = Math.min(row?.created ?? Date.now(), item.acceptedAt ?? Date.now());
+    const now = globalThis.performance.now();
+    const end =
+      ends.get(id) ??
+      now +
+        Math.min(
+          item.remainingMs ?? turnTimeoutMs,
+          turnTimeoutMs,
+          created + turnTimeoutMs - Date.now(),
+        );
+    ends.set(id, end);
+    const limit = deadline(end - now, signal);
+    let reply;
+    try {
+      reply = await limit.wait(() => perform(item, id, row, created, limit));
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error !== expired && limit.timeLeft() > 0) throw error;
+      const started = db.prepare('SELECT 1 FROM turns WHERE id=?').get(id);
+      reply = { text: started ? uncertain : unavailable, files: [] };
+    } finally {
+      limit.close();
+    }
+    signal.throwIfAborted();
+    db.prepare(
+      'INSERT INTO turns(id,created,reply) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET reply=excluded.reply WHERE turns.reply IS NULL',
+    ).run(id, created, JSON.stringify(reply));
+    ends.delete(id);
+    return JSON.parse(db.prepare('SELECT reply FROM turns WHERE id=?').get(id).reply);
+  }
+  async function perform(item, id, row, created, limit) {
     const marker = '[VK ' + id + ']';
     const sessionKey = 'agent:main:vk-owner-' + item.epoch;
     const directory = join(workspace, '.vk-private', item.epoch, String(item.cmid));
     await mkdir(directory, { recursive: true, mode: 0o700 });
     if ((await realpath(directory)) !== directory) throw Error('invalid_directory');
-    let row = db.prepare('SELECT * FROM turns WHERE id=?').get(id);
-    if (row?.reply) return JSON.parse(row.reply);
     let text;
     if (item.kind === 'pair') text = 'Личка подключена к OpenClaw.';
     else if (item.kind === 'missing')
@@ -138,7 +212,7 @@ export function turnProcessor(stateDir, workspace, runtime) {
         });
         paths.push(path);
       }
-      signal.throwIfAborted();
+      limit.check();
       const message = [
         marker,
         item.text,
@@ -147,51 +221,51 @@ export function turnProcessor(stateDir, workspace, runtime) {
       ]
         .filter(Boolean)
         .join('\n');
-      db.prepare('INSERT INTO turns(id,created) VALUES(?,?)').run(id, Date.now());
+      db.prepare('INSERT INTO turns(id,created) VALUES(?,?)').run(id, created);
       const run = await runtime.run({
         sessionKey,
         idempotencyKey: 'vk-' + item.epoch + '-' + item.cmid,
         message,
         deliver: false,
-        assertCurrent: () => signal.throwIfAborted(),
+        assertCurrent: limit.check,
         extraSystemPrompt:
           'Ты отвечаешь владельцу в его личке VK. Для отправки файла создай его в ' +
           directory +
           ' и выведи отдельную строку MEDIA: с полным путём. У прикреплённых файлов есть локальные пути. Служебную метку VK не нужно повторять.',
       });
+      limit.check();
       db.prepare('UPDATE turns SET run=? WHERE id=?').run(run.runId, id);
       row = db.prepare('SELECT * FROM turns WHERE id=?').get(id);
     }
     if (!text && row?.run) {
-      const result = await runtime.waitForRun({ runId: row.run, timeoutMs: 15000 });
-      signal.throwIfAborted();
-      const canWait = Date.now() - row.created < turnTimeoutMs;
+      const result = await runtime.waitForRun({
+        runId: row.run,
+        timeoutMs: Math.min(15000, limit.timeLeft()),
+      });
+      limit.check();
       if (result.terminalReply?.disposition === 'visible') {
         text = result.terminalReply.text;
         if (text && (await readdir(directory)).length) {
           // Квитанция Gateway содержит видимый текст. Указания об отправке файлов остаются в истории.
+          limit.check();
           const recorded = await historical(sessionKey, marker).catch(() => '');
-          signal.throwIfAborted();
-          if (!recorded && canWait) throw Error('still_running');
-          text = recorded
-            ? includeRecordedFiles(text, recorded)
-            : text + '\nOpenClaw не смог проверить вложения этого ответа.';
+          limit.check();
+          if (!recorded) throw Error('still_running');
+          text = includeRecordedFiles(text, recorded);
         }
       }
       if (!text) text = await historical(sessionKey, marker);
-      if (!text && (result.status === 'pending' || result.status === 'timeout') && canWait)
+      if (!text && (result.status === 'pending' || result.status === 'timeout'))
         throw Error('still_running');
       if (!text)
         text =
           result.status === 'ok' ? 'OpenClaw завершил обращение без текстового ответа.' : uncertain;
     }
     if (!text) text = (await historical(sessionKey, marker)) || uncertain;
+    limit.check();
     const reply = await replyFiles(text, directory);
     if (!reply.text && !reply.files.length)
       reply.text = 'OpenClaw завершил обращение без текстового ответа.';
-    db.prepare(
-      'INSERT INTO turns(id,created,reply) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET reply=excluded.reply',
-    ).run(id, Date.now(), JSON.stringify(reply));
     return reply;
   }
   return { process, close: () => db.close() };
