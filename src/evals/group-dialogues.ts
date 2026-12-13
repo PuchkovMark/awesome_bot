@@ -255,10 +255,17 @@ export const groupDialogues: readonly DialogueScene[] = [
   scene('project-visible', projectHistory(true, 'none'), projectQuestion, projectFacts(true)),
   scene('project-cafe', projectHistory(true, 'long'), projectQuestion, projectFacts(true)),
   scene('project-pause', projectHistory(false, 'long'), projectQuestion, projectFacts(false)),
-  scene('project-none', archive, projectQuestion, projectFacts(true)),
-  scene('project-current', archive, projectQuestion, projectFacts(true), { topic: 's5' }),
-  scene('project-stale', archive, projectQuestion, projectFacts(true), { topic: 's4' }),
+  scene('project-none', archive, projectQuestion, projectFacts(true), { historyLimit: 8 }),
+  scene('project-current', archive, projectQuestion, projectFacts(true), {
+    historyLimit: 8,
+    topic: 's5',
+  }),
+  scene('project-stale', archive, projectQuestion, projectFacts(true), {
+    historyLimit: 8,
+    topic: 's4',
+  }),
   scene('project-revoked', archive, projectQuestion, projectFacts(false), {
+    historyLimit: 8,
     topic: 's5',
     revoked: 's5',
   }),

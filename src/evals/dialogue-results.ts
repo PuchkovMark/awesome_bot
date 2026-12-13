@@ -1,0 +1,126 @@
+import { createHash } from 'node:crypto';
+import { estimateRequestInput } from '../core/context/budget';
+import type { LlmClient, LlmRequest, LlmResult } from '../llm/types';
+import { dialogueFacts } from './group-dialogues';
+import type { DialogueCall, DialogueSample, DialogueScene, EvaluationResult } from './types';
+
+export function fingerprint(value: unknown) {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+export function requestFacts(request: LlmRequest | null) {
+  // Время сообщения, индекс и текст вызова не доказывают время встречи.
+  const texts: string[] = [];
+  for (const message of request?.messages ?? []) {
+    if (!message.text || (message.role === 'assistant' && message.toolCalls)) continue;
+    try {
+      JSON.parse(message.text, (key, value: unknown) => {
+        if (typeof value === 'string' && ['text', 'value', 'content', 'status'].includes(key))
+          texts.push(value);
+        return value;
+      });
+    } catch {
+      if (message.role === 'tool') texts.push(message.text);
+    }
+  }
+  return dialogueFacts(texts.join('\n'));
+}
+
+export function observeCalls(client: LlmClient, budget?: { remaining: number }, maxCalls = 3) {
+  const calls: DialogueCall[] = [];
+  let blocked: DialogueSample['blocked'] = null;
+  return {
+    calls,
+    get blocked() {
+      return blocked;
+    },
+    async complete(request: LlmRequest): Promise<LlmResult> {
+      const reservation = estimateRequestInput(request) + request.maxOutputTokens;
+      if (calls.length >= maxCalls) blocked = 'calls';
+      else if (budget && budget.remaining < reservation) blocked = 'budget';
+      if (blocked)
+        return { kind: 'error', code: 'invalid_request', message: 'Лимит оценки исчерпан.' };
+      if (budget) budget.remaining -= reservation;
+      const started = performance.now();
+      const call: DialogueCall = {
+        outcome: 'error',
+        error: 'network',
+        input: null,
+        output: null,
+        latencyMs: 0,
+        reservation,
+      };
+      const index = calls.push(call) - 1;
+      let result: LlmResult;
+      try {
+        result = await client.complete(request);
+      } catch {
+        result = { kind: 'error', code: 'network', message: 'Сбой клиента оценки.' };
+      }
+      calls[index] = {
+        outcome: result.kind,
+        error: result.kind === 'error' ? result.code : null,
+        input: result.kind === 'error' ? null : result.usage.input,
+        output: result.kind === 'error' ? null : result.usage.output,
+        latencyMs: Math.round(performance.now() - started),
+        reservation,
+      };
+      return result;
+    },
+  };
+}
+
+type Target = Pick<DialogueScene, 'required' | 'forbidden' | 'expected' | 'recipient'>;
+
+export function answerSample(scene: Target, text: string) {
+  const facts = dialogueFacts(text);
+  return {
+    facts,
+    answer: !!text.trim(),
+    clarification: /\?|уточни|напомни(?:те)?[, ]|спроси(?:те)? у/iu.test(text),
+    merged: scene.forbidden.some(
+      (f) => ['pine', 'station', 'cafe'].includes(f) && facts.includes(f),
+    ),
+  };
+}
+
+export function gradeDialogue(
+  row: EvaluationResult,
+  scene: Target,
+  dialogue: DialogueSample,
+): EvaluationResult {
+  const expected = scene.expected;
+  const checks: Record<string, boolean> = {};
+  if (dialogue.admission !== null) {
+    checks.opening = dialogue.openingRecorded === true;
+    checks.route = dialogue.admission === (expected === 'silence' ? 'not_needed' : 'queued');
+    checks.receipt =
+      expected === 'silence'
+        ? dialogue.publication === 'none' && !dialogue.recorded
+        : dialogue.recorded === true && dialogue.publication === 'delivered';
+    checks.recipient = dialogue.recipient === (scene.recipient === null ? 'none' : 'current');
+  }
+  checks.answer = expected === 'silence' ? !dialogue.answer && !dialogue.notice : dialogue.answer;
+  if (expected !== 'silence') {
+    checks.clarification = dialogue.clarification === (expected === 'clarify');
+    for (const fact of scene.required) checks[fact] = dialogue.facts.includes(fact);
+    for (const fact of scene.forbidden) checks['exclude-' + fact] = !dialogue.facts.includes(fact);
+  }
+  const criteria = Object.entries(checks).map(([id, ok]) =>
+    row.reason
+      ? ({ id, outcome: 'not_checked', reason: 'technical_error' } as const)
+      : ok
+        ? ({ id, outcome: 'passed', reason: 'matched' } as const)
+        : ({ id, outcome: 'failed', reason: 'mismatch' } as const),
+  );
+  return {
+    ...row,
+    dialogue,
+    criteria,
+    outcome: row.reason
+      ? 'technical_error'
+      : Object.values(checks).every(Boolean)
+        ? 'passed'
+        : 'failed',
+  };
+}

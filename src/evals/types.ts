@@ -167,6 +167,7 @@ interface ModelSample {
 }
 
 export interface EvaluationResult {
+  readonly dialogue?: DialogueSample;
   readonly searchSkill?: readonly SearchSkillCall[];
   readonly webImage?: WebImageSample;
   readonly reminder?: ReminderSample;
@@ -240,4 +241,37 @@ export interface DialogueScene {
   readonly required: readonly DialogueFact[];
   readonly forbidden: readonly DialogueFact[];
   readonly reference: string;
+}
+
+export interface DialogueCall {
+  readonly outcome: import('../llm/types').LlmResult['kind'];
+  readonly error: import('../llm/types').LlmErrorCode | null;
+  readonly input: number | null;
+  readonly output: number | null;
+  readonly latencyMs: number;
+  readonly reservation: number;
+}
+
+export interface DialogueSample {
+  readonly run: DialogueRun;
+  readonly group: boolean;
+  readonly expected: DialogueScene['expected'];
+  readonly admission: 'queued' | 'not_needed' | 'unavailable' | null;
+  readonly openingRecorded: boolean | null;
+  readonly first: readonly DialogueFact[];
+  readonly last: readonly DialogueFact[];
+  readonly firstDigest: string | null;
+  readonly tools: readonly string[];
+  readonly publication: import('../storage/trace-types').TracePublication['status'] | 'none' | null;
+  readonly recorded: boolean | null;
+  readonly recipient: 'current' | 'other' | 'none' | null;
+  readonly deliveryMs: number | null;
+  readonly answer: boolean;
+  readonly notice: boolean;
+  readonly facts: readonly DialogueFact[];
+  readonly clarification: boolean;
+  readonly merged: boolean;
+  readonly calls: readonly DialogueCall[];
+  readonly blocked: 'budget' | 'calls' | null;
+  readonly cost: null;
 }

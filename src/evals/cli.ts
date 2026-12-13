@@ -10,11 +10,12 @@ import { groupReplyScenarios } from './group-reply-gate';
 import { runProfileUpdateMocks, runProfileUpdateModel } from './profile-updates';
 import { formatVkChecklist } from './checklist';
 import { writeLocalReport } from './report';
-import { runLocalChatSummary, runScenario } from './runner';
+import { runLocalChatSummary, runScenario, runDialogue } from './runner';
 import { resolve } from 'node:path';
 import { localHistoryEncoder } from '../embeddings/e5';
 import { reminderMock } from './reminders';
 import {
+  groupDialogues,
   reminderScenarios,
   semanticScenarios,
   historySearchScenarios,
@@ -175,6 +176,7 @@ async function main(args: readonly string[]): Promise<number> {
     }
   } else {
     for (const scenario of scenarios) results.push(await runScenario(scenario));
+    for (const scene of groupDialogues) results.push(await runDialogue(scene));
     for (const scenario of [...searchSkillScenarios, ...webImageScenarios])
       results.push(
         await runScenario(scenario, undefined, { timeoutMs: 8000, modelContextTokens: 32768 }),

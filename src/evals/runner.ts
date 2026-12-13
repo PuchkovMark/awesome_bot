@@ -1,3 +1,6 @@
+import { dialoguePlayback, dialogueScenario, type DialogueOptions } from './dialogue-playback';
+import { opening } from './group-dialogues';
+import type { DialogueScene } from './types';
 import { readFile } from 'node:fs/promises';
 import { webImageEvaluation, webImageMock } from './web-search';
 import { searchSkillEvaluation, searchSkillMock } from './search-skills';
@@ -226,10 +229,21 @@ function sampleModel(model: string) {
   };
 }
 
+export function runDialogue(scene: DialogueScene, options: DialogueOptions = {}) {
+  const playback = dialoguePlayback(scene, options);
+  return runScenario(dialogueScenario(scene), playback.client, {
+    playback,
+    modelContextTokens: 20480,
+    timeoutMs: options.model ? 90000 : 6000,
+    ...(options.model && { modelName: options.model }),
+  });
+}
+
 export async function runScenario(
   scenario: Scenario,
   client: LlmClient = defaultClient(scenario),
   settings: {
+    readonly playback?: ReturnType<typeof dialoguePlayback>;
     readonly historyEncoder?: HistoryEncoder;
     readonly modelName?: string;
     readonly timeoutMs?: number;
@@ -241,6 +255,7 @@ export async function runScenario(
     readonly webImageClient?: LlmClient;
   } = {},
 ): Promise<EvaluationResult> {
+  const { playback } = settings;
   const timeoutMs = settings.timeoutMs ?? loopTimeoutMs;
   const modelContextTokens = settings.modelContextTokens ?? 16000;
   let topic: import('./types').TopicSample | undefined;
@@ -275,7 +290,7 @@ export async function runScenario(
   let stage: EvaluationResult['reason'] = 'setup_failed';
   const evaluate = (reason: EvaluationResult['reason']) => {
     const personaVersion = trace?.payload.context?.persona?.version;
-    return classify(scenario, trace, reason, {
+    const result = classify(scenario, trace, reason, {
       ...(reminder && { reminder: reminder.observe() }),
       schemaBytes,
       elapsedMs: admittedAt ? Math.round(performance.now() - admittedAt) : 0,
@@ -330,6 +345,7 @@ export async function runScenario(
       ...(personaVersion ? { personaVersion } : {}),
       ...(trace?.payload.summary ? { modelAttempts: trace.payload.summary.attempts } : {}),
     });
+    return playback?.finish(result, trace, firstRequest, request, answer) ?? result;
   };
 
   try {
@@ -357,8 +373,9 @@ export async function runScenario(
           },
         },
       });
-      const syntheticAt = Date.now();
+      const syntheticAt = playback ? Math.floor(Date.now() / 3600000) * 3600000 : Date.now();
       const stimulus =
+        playback ||
         gateSettings ||
         scenario.topic ||
         scenario.reminder ||
@@ -372,7 +389,7 @@ export async function runScenario(
         if (!scope) throw Error('Отсутствует область синтетической беседы.');
         await storage.chats.create(scope, {
           enabled: true,
-          responseMode: gateSettings?.mode ?? 'normal',
+          responseMode: playback?.scene.mode ?? gateSettings?.mode ?? 'normal',
           timezone: scenario.historyTimezone ?? 'UTC',
           createdAt: 0,
         });
@@ -407,7 +424,7 @@ export async function runScenario(
       }
       if (gateSettings && !enableSyntheticProfiles(storage, scope, true))
         return evaluate('setup_failed');
-      for (const message of scenario.history) {
+      for (const message of playback ? [] : scenario.history) {
         const target = message.chatId === scope.chatId ? scope : await startChat(message.chatId);
         await storage.messages.append(
           target,
@@ -573,7 +590,11 @@ export async function runScenario(
         }),
         capabilities: (scope) => adapter.capabilities({ chatId: scope.chatId }),
         now: () =>
-          scenario.topic ? syntheticAt : scenario.historyTimezone ? scenario.input.timestamp : 0,
+          playback || scenario.topic
+            ? syntheticAt
+            : scenario.historyTimezone
+              ? scenario.input.timestamp
+              : 0,
         sessionId: () => 'synthetic-eval-session',
       });
       const port: PublicationPort = {
@@ -586,6 +607,21 @@ export async function runScenario(
             return web.send(message);
           }
           if (message.beforeSend && !message.beforeSend()) return { kind: 'failed' };
+          if (playback?.state.opening)
+            return {
+              kind: 'delivered',
+              receipt: {
+                messageId: 'opened',
+                userId: 'synthetic:bot',
+                authorName: 'Пенёк',
+                timestamp: stimulus.timestamp - 499000,
+              },
+            };
+          if (playback) {
+            playback.state.notice = message.kind === 'notice';
+            playback.state.deliveryMs = Math.round(performance.now() - admittedAt);
+            if (playback.unknownReceipt) return { kind: 'unknown' };
+          }
           if (message.kind === 'answer') {
             answer = message;
             if (scenario.documents) {
@@ -613,13 +649,14 @@ export async function runScenario(
                   ? 'published'
                   : 'summary-notice',
               userId: scenario.media || searchSkill ? 'vk:-314' : 'synthetic:bot',
-              authorName: 'Бот',
-              timestamp:
-                gateSettings ||
-                scenario.topic ||
-                scenario.reminder ||
-                scenario.documents ||
-                searchSkill
+              authorName: playback ? 'Пенёк' : 'Бот',
+              timestamp: playback
+                ? stimulus.timestamp + 1
+                : gateSettings ||
+                    scenario.topic ||
+                    scenario.reminder ||
+                    scenario.documents ||
+                    searchSkill
                   ? Date.now()
                   : scenario.recap
                     ? stimulus.timestamp + 1
@@ -634,7 +671,7 @@ export async function runScenario(
         ...(gateSettings ? { responseBudget: () => queue.responseBudget } : {}),
         port,
       });
-      const settlement = Promise.withResolvers<QueueCompletion>();
+      let settlement = Promise.withResolvers<QueueCompletion>();
       const admission = createLlmAdmission();
       const files = scenario.documents;
       const convert = settings.documentConverter ?? mockDocumentConverter;
@@ -829,6 +866,8 @@ export async function runScenario(
           : {}),
         client: {
           async complete(input) {
+            if (playback?.state.opening)
+              return { kind: 'complete', text: opening.answer, usage: { input: 0, output: 0 } };
             attempts++;
             if (input.tools) schemaBytes += Buffer.byteLength(JSON.stringify(input.tools));
             peak = Math.max(peak, estimateRequestInput(input) + input.maxOutputTokens);
@@ -889,6 +928,16 @@ export async function runScenario(
           queue,
           ...(gate ? { groupReplyGate: gate.allowInitiative } : {}),
         });
+        if (playback) {
+          const initial = await router.receive(scope, playback.start(stimulus));
+          if (
+            initial.admission?.status !== 'queued' ||
+            !(await waitForSettlement(settlement.promise, timeoutMs))
+          )
+            return evaluate('setup_failed');
+          await playback.seed(storage, scope, stimulus.timestamp);
+          settlement = Promise.withResolvers<QueueCompletion>();
+        }
         admittedAt = performance.now();
         const routed = await router.receive(
           scope,
@@ -897,6 +946,13 @@ export async function runScenario(
           undefined,
           gate ? () => ({ ...disclosureStore(storage).gate(scope), respond: true }) : undefined,
         );
+        if (playback) {
+          if (routed.admission?.status === 'not_needed') {
+            playback.state.admission = 'not_needed';
+            return evaluate(null);
+          }
+          if (routed.admission?.status === 'queued') playback.state.admission = 'queued';
+        }
         if (routed.admission?.status === 'not_needed' && gate) {
           if (routed.decision?.kind !== 'assessment') return evaluate(null);
           for (const message of gateSettings?.after ?? [])
@@ -923,6 +979,7 @@ export async function runScenario(
         if (jobId === undefined) return evaluate('trace_missing');
         trace = await storage.traces.get(scope, jobId);
         if (!trace) return evaluate('trace_missing');
+        if (playback) await playback.verify(storage, scope, answer);
         if (beforeGrant) {
           const after = await storage.authorization.transaction(scope, (tx) =>
             tx.bases(stimulus.userId),

@@ -7,6 +7,7 @@ import { expect, test } from 'vitest';
 import {
   historySearchScenarios,
   profileUpdateCases,
+  groupDialogues,
   reminderScenarios,
   scenarios,
 } from '../src/evals/scenarios';
@@ -64,6 +65,7 @@ test('собранная команда запускает набор, а чек
     expect(out.status, out.stderr).toBe(0);
     const total =
       scenarios.length +
+      groupDialogues.length +
       reminderScenarios.length +
       questionnaireCases.length +
       profileUpdateCases.length +
@@ -76,6 +78,15 @@ test('собранная команда запускает набор, а чек
     const report = JSON.parse(readFileSync(join(directory, 'results.json'), 'utf8'));
     expect(report).toMatchObject({ kind: 'local', schemaVersion: 1 });
     expect(report.runs).toHaveLength(total);
+    expect(report.dialogues).toMatchObject([
+      {
+        run: 'application-mock',
+        group: true,
+        examples: groupDialogues.length - 1,
+        expectedSilences: 1,
+      },
+      { run: 'application-mock', group: false, examples: 1 },
+    ]);
     expect(report.runs.filter(({ codeMode }: { codeMode?: unknown }) => codeMode)).toHaveLength(
       groupReadScenarios.length +
         codeModeHelpScenarios.length +

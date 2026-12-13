@@ -2,9 +2,9 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { writeLocalReport } from '../src/evals/report';
-import { runScenario } from '../src/evals/runner';
-import { scenarios } from '../src/evals/scenarios';
+import { writeLocalReport, dialogueSummary } from '../src/evals/report';
+import { runScenario, runDialogue } from '../src/evals/runner';
+import { scenarios, groupDialogues } from '../src/evals/scenarios';
 
 test('отчёт сохраняет метаданные и каждый повтор, исходный файл защищён от перезаписи', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'awesome-eval-report-'));
@@ -43,11 +43,37 @@ test('отчёт сохраняет метаданные и каждый пов�
       kind: 'local',
       runs: [record, { ...record, attempt: 2 }],
     });
+    expect(dialogueSummary(JSON.parse(contents).runs)).toEqual([]);
     expect(result.reason).toBe('network');
     expect(contents).not.toMatch(/PRIVATE_/);
     await expect(writeLocalReport(output, [])).rejects.toMatchObject({ code: 'EEXIST' });
     expect(await readFile(output, 'utf8')).toBe(contents);
     expect(await readdir(directory)).toEqual(['report.json']);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('сводка не смешивает модель и подмену, служебные поля ответа и запроса остаются за пределами JSON', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dialogue-report-'));
+  try {
+    const output = join(directory, 'results.json');
+    const row = await runDialogue(groupDialogues[0]!);
+    const sample = {
+      ...row.dialogue!,
+      raw: 'PRIVATE_CONTEXT',
+      calls: row.dialogue!.calls.map((call) => ({ ...call, details: 'PRIVATE_USAGE' })),
+    };
+    await writeLocalReport(output, [
+      { ...row, dialogue: sample },
+      { ...row, dialogue: { ...sample, run: 'application-model' } },
+    ]);
+    const report = await readFile(output, 'utf8');
+    expect(report).not.toMatch(/PRIVATE_|ворот|Пенёк|Максим/);
+    expect(JSON.parse(report).dialogues).toMatchObject([
+      { run: 'application-mock', examples: 1, calls: 1, cost: null },
+      { run: 'application-model', examples: 1, calls: 1, cost: null },
+    ]);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

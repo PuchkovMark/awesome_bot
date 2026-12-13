@@ -1,6 +1,85 @@
 import { link, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import type { EvaluationResult, GroupReplyObservation } from './types';
+import type { DialogueSample, EvaluationResult, GroupReplyObservation } from './types';
+
+function dialogueRun(row: DialogueSample) {
+  return {
+    run: row.run,
+    group: row.group,
+    expected: row.expected,
+    admission: row.admission,
+    openingRecorded: row.openingRecorded,
+    first: row.first,
+    last: row.last,
+    firstDigest: row.firstDigest,
+    tools: row.tools,
+    publication: row.publication,
+    recorded: row.recorded,
+    recipient: row.recipient,
+    deliveryMs: row.deliveryMs,
+    answer: row.answer,
+    notice: row.notice,
+    facts: row.facts,
+    clarification: row.clarification,
+    merged: row.merged,
+    blocked: row.blocked,
+    cost: row.cost,
+    calls: row.calls.map(({ outcome, error, input, output, latencyMs, reservation }) => ({
+      outcome,
+      error,
+      input,
+      output,
+      latencyMs,
+      reservation,
+    })),
+  };
+}
+
+export function dialogueSummary(results: readonly EvaluationResult[]) {
+  const rows = results.flatMap(({ dialogue, outcome }) =>
+    dialogue ? [{ ...dialogue, outcome }] : [],
+  );
+  const groups = Map.groupBy(rows, (row) => row.run + (row.group ? '-group' : '-private'));
+  return Array.from(groups.values(), (samples) => {
+    const wanted = samples.filter((row) => row.expected !== 'silence');
+    const silence = samples.filter((row) => row.expected === 'silence');
+    const calls = samples.flatMap((row) => row.calls);
+    const first = samples[0]!;
+    const correct = (row: typeof first) => row.outcome === 'passed';
+    return {
+      run: first.run,
+      group: first.group,
+      examples: samples.length,
+      correct: samples.filter(correct).length,
+      expectedAnswers: wanted.length,
+      correctAnswers: wanted.filter(correct).length,
+      missedAnswers: wanted.filter((row) => !row.answer).length,
+      expectedSilences: silence.length,
+      correctSilences: silence.filter(correct).length,
+      unwantedReplies: silence.filter((row) => row.answer || row.notice).length,
+      technicalErrors: samples.filter((row) => row.outcome === 'technical_error').length,
+      refusals: samples.filter((row) => row.calls.some((call) => call.outcome === 'refused'))
+        .length,
+      blocked: samples.filter((row) => row.blocked).length,
+      merged: wanted.filter((row) => row.merged).length,
+      wrongRecipients:
+        first.recipient === null ? null : wanted.filter((row) => row.recipient === 'other').length,
+      expectedClarifications: wanted.filter((row) => row.expected === 'clarify').length,
+      unnecessaryClarifications: wanted.filter(
+        (row) => row.expected !== 'clarify' && row.clarification,
+      ).length,
+      deliveryMs: samples.flatMap((row) => (row.deliveryMs === null ? [] : [row.deliveryMs])),
+      calls: calls.length,
+      inputTokens: calls.reduce((sum, row) => sum + (row.input ?? 0), 0),
+      outputTokens: calls.reduce((sum, row) => sum + (row.output ?? 0), 0),
+      unknownInput: calls.filter((row) => row.input === null).length,
+      unknownOutput: calls.filter((row) => row.output === null).length,
+      reservedTokens: calls.reduce((sum, row) => sum + row.reservation, 0),
+      modelMs: calls.reduce((sum, row) => sum + row.latencyMs, 0),
+      cost: null,
+    };
+  });
+}
 
 function modelSample({
   model,
@@ -68,6 +147,7 @@ export async function writeLocalReport(
   const attempts = new Map<string, number>();
   const runs = results.map(
     ({
+      dialogue,
       scenarioId,
       scenarioRevision,
       model,
@@ -122,6 +202,7 @@ export async function writeLocalReport(
               },
             }
           : {}),
+        ...(dialogue && { dialogue: dialogueRun(dialogue) }),
         ...(groupReply ? { groupReply: groupReplyRun(groupReply) } : {}),
         ...(searchSkill && {
           searchSkill: searchSkill.map(({ provider, kind }) => ({ provider, kind })),
@@ -206,11 +287,13 @@ export async function writeLocalReport(
     },
   );
   const summary = groupReplySummary(results);
+  const dialogues = dialogueSummary(results);
   const report = {
     schemaVersion: 1,
     generatedAt: now.toISOString(),
     kind,
     runs,
+    ...(dialogues.length && { dialogues }),
     ...(summary ? { groupReply: summary } : {}),
   };
   const target = resolve(path);
