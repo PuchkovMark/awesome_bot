@@ -365,7 +365,11 @@ test.each(['finish', 'recovery'])(
       const job = app.submit(mention + ' Что писал Саша?');
       const trace = await app.trace(job, 6500);
       expect(trace.payload.publication.status).toBe('delivered');
-      const first = JSON.parse(app.complete.mock.calls[0]![0].messages[0]!.text!);
+      const request = app.complete.mock.calls[0]![0];
+      const help = request.tools?.find((tool) => tool.name === 'run_code')?.description;
+      expect(help).toContain('видимой ветки');
+      expect(help).toContain('только ref из поиска');
+      const first = JSON.parse(request.messages[0]!.text!);
       const latest = app.complete.mock.lastCall![0];
       const final = JSON.parse(latest.messages[0]!.text!);
       const labels = (rows: { text: string; authorLabel?: string }[]) =>

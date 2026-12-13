@@ -320,3 +320,12 @@ test('уточнение после смешения двух Саш не исп
   ])
     expect(answerSample(names, text)).toMatchObject({ clarification: true, merged: false });
 });
+
+test('вопрос в процитированной реплике не является уточнением Пенька', () => {
+  const list = 'Под именем «Саша» тут писали двое разных участников.\n- «Кто кормит кота завтра?»';
+  expect(answerSample(get('names'), list)).toMatchObject({
+    facts: ['two-sashas'],
+    clarification: false,
+  });
+  expect(answerSample(get('names'), list + '\nПро кого рассказать?').clarification).toBe(true);
+});

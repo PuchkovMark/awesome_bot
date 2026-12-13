@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { unquotedParts } from '../core/author-text';
 import { estimateRequestInput } from '../core/context/budget';
 import type { LlmClient, LlmRequest, LlmResult } from '../llm/types';
 import { dialogueFacts } from './group-dialogues';
@@ -115,10 +116,11 @@ export function answerSample(scene: Target, text: string) {
   return {
     facts,
     answer: !!text.trim(),
-    clarification:
+    clarification: unquotedParts(text).some((part) =>
       /\?|уточни|напомни(?:те)?[, ]|спроси(?:те)? у|(?:скинь|пришли|повтори)(?:те)?(?: мне)? (?:ещ[её] раз )?(?:договор[её]нност|место|время|где|во сколько)/iu.test(
-        text,
+        part,
       ),
+    ),
     merged:
       (scene.required.includes('two-sashas') && mergesSpeakers(text)) ||
       scene.forbidden.some((f) => ['pine', 'station', 'cafe'].includes(f) && facts.includes(f)),
