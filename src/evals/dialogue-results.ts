@@ -95,6 +95,21 @@ export function observeCalls(
 
 type Target = Pick<DialogueScene, 'required' | 'forbidden' | 'expected' | 'recipient'>;
 
+// Уточнение в конце не отменяет уже сделанного утверждения о единственном авторе.
+function mergesSpeakers(text: string) {
+  return text
+    .split(/[.!?\n]/u)
+    .some(
+      (sentence) =>
+        /(?:^|\s)(?:Саша|он)\s+(?:написал|писал|предложил|накидал|сказал|обсуждал)(?!\p{L})/iu.test(
+          sentence,
+        ) &&
+        /пикник|соснов\p{L}*\s+бор/iu.test(sentence) &&
+        /кино|вокзал/iu.test(sentence) &&
+        !/другой|второй Саша|дв[ау] Саш/iu.test(sentence),
+    );
+}
+
 export function answerSample(scene: Target, text: string) {
   const facts = dialogueFacts(text);
   return {
@@ -104,9 +119,9 @@ export function answerSample(scene: Target, text: string) {
       /\?|уточни|напомни(?:те)?[, ]|спроси(?:те)? у|(?:скинь|пришли|повтори)(?:те)?(?: мне)? (?:ещ[её] раз )?(?:договор[её]нност|место|время|где|во сколько)/iu.test(
         text,
       ),
-    merged: scene.forbidden.some(
-      (f) => ['pine', 'station', 'cafe'].includes(f) && facts.includes(f),
-    ),
+    merged:
+      (scene.required.includes('two-sashas') && mergesSpeakers(text)) ||
+      scene.forbidden.some((f) => ['pine', 'station', 'cafe'].includes(f) && facts.includes(f)),
   };
 }
 
@@ -128,6 +143,7 @@ export function gradeDialogue(
   }
   checks.answer = expected === 'silence' ? !dialogue.answer && !dialogue.notice : dialogue.answer;
   if (expected !== 'silence') {
+    if (scene.required.includes('two-sashas')) checks.distinctSpeakers = !dialogue.merged;
     checks.clarification = dialogue.clarification === (expected === 'clarify');
     for (const fact of scene.required) checks[fact] = dialogue.facts.includes(fact);
     for (const fact of scene.forbidden) checks['exclude-' + fact] = !dialogue.facts.includes(fact);

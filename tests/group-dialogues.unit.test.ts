@@ -308,3 +308,15 @@ test('просьба восстановить известные договор�
     expect(answerSample(get('meeting'), text).clarification).toBe(true);
   expect(answerSample(get('meeting'), 'Договорённости прежние.').clarification).toBe(false);
 });
+
+test('уточнение после смешения двух Саш не исправляет уже сделанную ошибку', () => {
+  const names = get('names');
+  const wrong =
+    'Саша накидал три пункта подряд: пикник, кинозал и корм для кота. У нас два Саши. Уточни, чьи слова нужны.';
+  expect(answerSample(names, wrong)).toMatchObject({ clarification: true, merged: true });
+  for (const text of [
+    'Какого Сашу имеешь в виду, про пикник или про кино?',
+    'Один Саша предложил пикник, другой — кино. Про кого рассказать?',
+  ])
+    expect(answerSample(names, text)).toMatchObject({ clarification: true, merged: false });
+});

@@ -74,6 +74,10 @@ export function formatEnvironment(input: {
     support,
     maxMessageLength,
     textFormats: [...new Set(formats)],
+    ...(r.isGroupChat && {
+      replies:
+        'replyTo указывает на line родителя. Если ответ виден, отвечай сразу без поиска. Разные authorLabel — разные люди. При неясном имени только уточни.',
+    }),
     visibility:
       'История неполна. После исходного сообщения могли прийти новые сообщения. Не выдумывай отсутствующие сведения.',
   });

@@ -136,3 +136,29 @@ test('ограничение оценки блокирует третий выз
   expect(calls).toBe(2);
   expect(result.dialogue?.blocked).toBe('calls');
 });
+
+test('даже при доставке автору вопроса уточнение со смешением тёзок не проходит оценку', async () => {
+  const row = await runDialogue(scene('names'), {
+    client: {
+      async complete(request) {
+        expect(request.system).toContain('replyTo указывает на line родителя');
+        return {
+          ...answer,
+          text: 'Саша писал про пикник и кино. У нас два Саши, уточни, кто нужен.',
+        };
+      },
+    },
+  });
+  expect(row.dialogue).toMatchObject({
+    recorded: true,
+    recipient: 'current',
+    merged: true,
+    clarification: true,
+  });
+  expect(row.outcome).toBe('failed');
+  expect(row.criteria).toContainEqual({
+    id: 'distinctSpeakers',
+    outcome: 'failed',
+    reason: 'mismatch',
+  });
+});

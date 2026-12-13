@@ -264,6 +264,9 @@ test.each([true, false])('точный снимок с приоритетом в
       '"support":{"send":"supported","typing":"unknown","reply":"supported","getUserName":"unknown",' +
       '"adminInfo":"unknown","membershipEvents":"unknown","directMessage":"unknown"},' +
       '"maxMessageLength":"unknown","textFormats":["plain"],' +
+      (isGroupChat
+        ? '"replies":"replyTo указывает на line родителя. Если ответ виден, отвечай сразу без поиска. Разные authorLabel — разные люди. При неясном имени только уточни.",'
+        : '') +
       '"visibility":"История неполна. После исходного сообщения могли прийти новые сообщения. Не выдумывай отсутствующие сведения."}';
     expect(result.input).toEqual({
       system: expectedSystem,
@@ -277,7 +280,7 @@ test.each([true, false])('точный снимок с приоритетом в
       cutoffId: trigger.id,
       scanned: 2,
       historyTruncated: true,
-      estimatedTokens: isGroupChat ? 1170 : 1231,
+      estimatedTokens: isGroupChat ? 1428 : 1231,
     });
   } finally {
     await fixture.storage.close();

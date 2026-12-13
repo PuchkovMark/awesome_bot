@@ -17,7 +17,7 @@ export const dialoguePrompt =
 export function dialogueScenario(scene: DialogueScene): Scenario {
   return {
     id: scene.id,
-    revision: 2,
+    revision: 3,
     title: scene.input.text,
     prompt: dialoguePrompt,
     promptKey: 'eval-dialogue',
