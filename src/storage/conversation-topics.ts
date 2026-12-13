@@ -364,3 +364,40 @@ export function confirmTopicDelivery(
     t.id,
   );
 }
+
+// Порядок задаёт журнал. Старая метка времени поздно полученной реплики
+// не переносит её за границу исходного вопроса.
+export function topicEvidence(db: Database, scope: ConnectionScope, topic: number, cutoff: number) {
+  const selected = topicAt(db, scope, topic, cutoff);
+  if (!selected) return;
+  const b = bounds(db, scope, cutoff);
+  const rows = db
+    .prepare(
+      `
+    WITH linked(id) AS (
+      SELECT message_id FROM topic_messages WHERE topic_id=? AND (pending=1 OR contribution=1)
+      UNION
+      SELECT s.message_id FROM topic_facts f JOIN topic_fact_sources s ON s.fact_id=f.id
+        WHERE f.topic_id=? AND ${visibleFact}
+    )
+    SELECT m.id,m.role,substr(m.author_name,1,60) AS author,substr(m.text,1,240) AS text,
+      length(m.text)>240 AS truncated,a.author_number AS number
+    FROM linked l JOIN personal_visible_messages m ON m.id=l.id
+    LEFT JOIN chat_author_labels a ON a.chat_id=m.chat_id AND a.generation=? AND a.user_id=m.user_id AND m.role='user'
+    WHERE m.chat_id=? AND m.id>? AND m.timestamp>? AND m.id<? AND m.purpose='conversation'
+    ORDER BY m.id DESC LIMIT 9`,
+    )
+    .all(topic, topic, ...b, scope.generation, ...b) as {
+    id: number;
+    role: string;
+    author: string;
+    text: string;
+    truncated: number;
+    number: number | null;
+  }[];
+  return {
+    revision: selected.revision,
+    incomplete: rows.length > 8 || rows.some((row) => row.truncated),
+    rows: rows.slice(0, 8).reverse(),
+  };
+}

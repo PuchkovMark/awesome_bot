@@ -11,6 +11,7 @@ import {
   linkTopicReply,
   topicChoices,
   topicDetails,
+  topicEvidence,
 } from '../src/storage/conversation-topics';
 import { pruneHistoryMessages } from '../src/storage/history-retention-store';
 import { storageFixture } from './helpers/storage-fixture';
@@ -346,3 +347,36 @@ test('скрытый заголовок нельзя выбрать по пре�
   expect(applyTopicEdit(db, scope, 6, valid)).toBe('forgotten');
   expect(topicChoices(db, scope, 6)).toMatchObject([{ id: next.topic, title: 'Тема 1' }]);
 });
+
+test.each([true, false])(
+  'решения в порядке журнала после перезапуска, последней была пауза %s',
+  (pause) => {
+    const path = files.path + '.order' + Number(pause);
+    let db = open(path);
+    const outcomes = ['На паузе', 'Утвердили опытный модуль'];
+    if (pause) outcomes.reverse();
+    message(db, 1, 'test:u', 'user', outcomes[0]);
+    const r = applyTopicEdit(db, scope, 1, create) as TopicReceipt;
+    for (const [id, text] of [
+      'А если там?',
+      outcomes[1]!,
+      'Что решили?',
+      'После вопроса',
+    ].entries()) {
+      message(db, id + 2, 'test:v', 'user', text);
+      linkTopicReply(db, scope, id + 2, '1');
+    }
+    db.prepare('UPDATE messages SET timestamp=? WHERE id=5').run(now - 20000);
+    linkTopicReply(db, scope, 5, '1');
+    db.close();
+    db = new Database(path);
+    opened.push(db);
+    const before = db.prepare('SELECT total_changes()').pluck().get();
+    const view = topicEvidence(db, scope, r.topic, 4)!;
+    expect(view.rows.map((x) => x.text)).toEqual([outcomes[0], 'А если там?', outcomes[1]]);
+    expect(view.incomplete).toBe(false);
+    expect(topicEvidence(db, { ...scope, chatId: 'test:b' }, r.topic, 4)).toBeUndefined();
+    expect(topicEvidence(db, { ...scope, generation: 2 }, r.topic, 4)).toBeUndefined();
+    expect(db.prepare('SELECT total_changes()').pluck().get()).toBe(before);
+  },
+);
