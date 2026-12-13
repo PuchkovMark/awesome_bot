@@ -1,3 +1,5 @@
+import { semanticHistoryStore } from '../../src/storage/semantic-history-store';
+import { chatSummaryStore } from '../../src/storage/chat-summary-store';
 import { cpus, totalmem } from 'node:os';
 import { embeddingVersion } from '../../src/embeddings/e5';
 import { hybridHistory } from '../../src/storage/hybrid-history';
@@ -73,9 +75,13 @@ function seed(f: App, destination: number, size: number) {
 interface Scene {
   size: number;
   scope: ConnectionScope;
-  query: () => void;
+  query: (fixed?: boolean) => void;
+  index: () => number;
+  summary: () => number;
 }
+const controls = ['regular', 'fixed', 'index', 'summary', 'slow'] as const;
 interface Trial {
+  factor?: (typeof controls)[number];
   rooms: Scene[];
   distribution: 'total' | 'each';
   iteration: number;
@@ -84,6 +90,8 @@ interface Trial {
 async function series(f: App, rows: Observation[], profile: Profile, trial?: Trial) {
   rows.length = 0;
   const count = trial?.rooms.length ?? 1;
+  const background: number[] = [];
+  const factor = trial?.factor ?? 'regular';
   const checked = new Set<number>();
   const assessments = f.assess.mock.calls.length;
   const initial = f.sends.length;
@@ -118,10 +126,11 @@ async function series(f: App, rows: Observation[], profile: Profile, trial?: Tri
     if (row && trial && !checked.has(row.chat)) {
       checked.add(row.chat);
       const begin = now();
-      trial.rooms[row.chat - peer]!.query();
+      const room = trial.rooms[row.chat - peer]!;
+      room.query(factor === 'fixed');
       row.search = now() - begin;
     }
-    await delay(350);
+    await delay(factor === 'slow' ? 1050 : 350);
     if (row) row.finished = now();
     return { ...answer, text: 'Готово ' + current };
   });
@@ -154,6 +163,10 @@ async function series(f: App, rows: Observation[], profile: Profile, trial?: Tri
             false,
             id,
           );
+      }
+      if (trial && index === 1 && (factor === 'index' || factor === 'summary')) {
+        for (const scene of trial.rooms)
+          background.push(factor === 'index' ? scene.index() : scene.summary());
       }
       if (event.kind === 'question') {
         if (!index || profile === 'rare')
@@ -192,6 +205,8 @@ async function series(f: App, rows: Observation[], profile: Profile, trial?: Tri
       elapsed: end - base,
       memory: process.memoryUsage().rss,
       diagnostics,
+      factor,
+      background,
       profile,
       loop: distribution(ticks),
       maxLag: Math.max(...ticks),
@@ -243,13 +258,18 @@ function indexRoom(f: App, scope: ConnectionScope, size: number): Scene {
     )
     .get(scope.generation, key);
   expect(coverage).toEqual({ visible: size, indexed: size, authors: 120 });
-  function query() {
-    const result = hybridHistory(
-      f.storage,
-      scope,
-      { kind: 'search', query: 'пикник', limit: 5, cutoffId },
-      vector,
-    );
+  let reference: ReturnType<typeof hybridHistory> | undefined;
+  function query(fixed = false) {
+    const result =
+      fixed && reference
+        ? reference
+        : hybridHistory(
+            f.storage,
+            scope,
+            { kind: 'search', query: 'пикник', limit: 5, cutoffId },
+            vector,
+          );
+    reference ??= result;
     if (
       result.coverage !== 'complete' ||
       !result.hits.length ||
@@ -257,7 +277,28 @@ function indexRoom(f: App, scope: ConnectionScope, size: number): Scene {
     )
       throw Error('Нарушено покрытие или смешаны беседы');
   }
-  return { scope, size, query };
+  const semantic = semanticHistoryStore(f.storage);
+  function index() {
+    const batch = semantic.take(scope, true, new Date().getTime() + 120000);
+    if (!batch?.rows.length) throw Error('Нет новых строк индекса');
+    semantic.finish(
+      scope,
+      batch,
+      batch.rows.map(() => other),
+    );
+    return batch.rows.length;
+  }
+  const summaries = chatSummaryStore(f.storage);
+  const ids = f.db
+    .prepare("SELECT id FROM messages WHERE chat_id=? AND role='user' ORDER BY id LIMIT 250")
+    .pluck()
+    .all(key) as number[];
+  function summary() {
+    const rows = summaries.messages(scope, ids);
+    if (rows.length !== 250) throw Error('Не удалось подготовить сводку');
+    return Buffer.byteLength(JSON.stringify(rows));
+  }
+  return { scope, size, query, index, summary };
 }
 const heavy = process.env.RUN_BUSY_CHAT_CAPACITY === '1';
 const sizes = process.env.BUSY_SIZE ? [Number(process.env.BUSY_SIZE)] : [10000, 300000];
@@ -301,6 +342,23 @@ test.skipIf(!heavy).each(sizes.flatMap((size) => counts.map((count) => ({ size, 
         warm: now() - warm,
       });
       let serial = 0;
+      const mode = process.env.BUSY_CONTROL ?? 'all';
+      if (mode !== 'base')
+        for (let iteration = 1; iteration <= 3; iteration++) {
+          // Меняем порядок, чтобы холодный кэш не закрепился за одним из вариантов.
+          const order = [...controls.slice(iteration - 1), ...controls.slice(0, iteration - 1)];
+          for (const factor of order) {
+            f.at(++serial * 360000);
+            await series(f, rows, 'burst', {
+              rooms,
+              iteration,
+              distribution: 'each',
+              serial,
+              factor,
+            });
+          }
+        }
+      if (mode === 'controls') return;
       for (let iteration = 1; iteration <= 3; iteration++) {
         for (const distribution of count === 1
           ? (['each'] as const)
