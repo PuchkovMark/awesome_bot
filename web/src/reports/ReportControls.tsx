@@ -6,7 +6,7 @@ import SvgIcon from '@mui/material/SvgIcon';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { useId, type ReactNode } from 'react';
-import { cabinetPeriods, type CabinetPeriod } from '../../src/contracts/cabinet-reports';
+import { cabinetPeriods, type CabinetPeriod } from '../../../src/contracts/cabinet-reports';
 
 const periods = { today: 'День', week: 'Неделя', month: 'Месяц', year: 'Год' };
 

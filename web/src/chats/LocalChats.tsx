@@ -3,7 +3,7 @@ import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import Tabs from '@mui/material/Tabs';
 import Tab from '@mui/material/Tab';
-import { ChatReports } from '../ChatReports';
+import { ChatReports } from '../reports/ChatReports';
 import type { LocalRoute } from '../shared/local-route';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
@@ -24,7 +24,7 @@ import type { ChatId } from '../../../src/contracts/identifiers';
 
 import { LiveValue } from '../shared/ui/LiveValue';
 
-import { ChatParticipants } from '../ChatParticipants';
+import { ChatParticipants } from '../reports/participants/ChatParticipants';
 
 const roleNames = { creator: 'Создатель беседы', admin: 'Администратор бота' };
 export function LocalChats({

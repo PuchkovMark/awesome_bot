@@ -3,39 +3,27 @@ import Button from '@mui/material/Button';
 
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
-import { PeriodButtons, RefreshReport, ReportDisclosure } from './ReportControls';
-import {
-  lazy,
-  memo,
-  Suspense,
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { PeriodButtons, RefreshReport, ReportDisclosure } from '../ReportControls';
+import { lazy, memo, Suspense, useId, useMemo, useLayoutEffect, useRef, useState } from 'react';
 
-import { useLiveRead } from './shared/live/useLiveRead';
-import { useLiveStamp } from './shared/live/LiveChanges';
-import { CabinetError, type CabinetClient } from './shared/api';
+import { type CabinetClient } from '../../shared/api';
 import type {
   MemberReport,
-  MemberQuery,
   MemberPage,
   MemberSort,
-} from '../../src/contracts/cabinet-participants';
-import type { CabinetTarget } from '../../src/contracts/cabinet-bot';
-import type { CabinetPeriod } from '../../src/contracts/cabinet-reports';
+} from '../../../../src/contracts/cabinet-participants';
+import type { CabinetTarget } from '../../../../src/contracts/cabinet-bot';
+import type { CabinetPeriod } from '../../../../src/contracts/cabinet-reports';
 
 import { MemberMovementChart } from './MemberMovementChart';
-import { LiveValue } from './shared/ui/LiveValue';
+import { LiveValue } from '../../shared/ui/LiveValue';
 import {
   CoverageNotice,
   missingTokenMeasurement,
   type CoverageSource,
-} from './shared/ui/CoverageNotice';
+} from '../../shared/ui/CoverageNotice';
+
+import { useReport } from './useReport';
 
 const MemberActivityTable = lazy(() => import('./MemberActivityTable'));
 const MessageHistoryChart = lazy(() => import('./MessageHistoryChart'));
@@ -129,7 +117,6 @@ function Movements({ data }: { data: MemberReport }) {
 
 type ReportProps = { client: CabinetClient; chat: CabinetTarget; view: 'local' | 'owner' };
 type SectionProps = ReportProps & { denied: (message: string) => void };
-type ReportQuery = Extract<MemberQuery, { operation: 'members' }>;
 const periodNames = {
   today: 'сегодня',
   week: 'за эту неделю',
@@ -137,44 +124,6 @@ const periodNames = {
   year: 'за этот год',
 } as const;
 
-function useReport(
-  client: CabinetClient,
-  query: ReportQuery,
-  denied: SectionProps['denied'],
-  scope?: string,
-) {
-  const [revision, setRevision] = useState(0);
-  const stamp = useLiveStamp(
-    query.section === 'messages'
-      ? 'messages'
-      : query.section === 'movements'
-        ? 'movements'
-        : 'participants',
-  );
-  const read = useLiveRead(
-    query,
-    stamp === undefined ? undefined : stamp + '/' + revision,
-    (background, signal) => {
-      if (background && query.section === 'activity' && query.asOf !== undefined) {
-        const latest = { ...query };
-        delete latest.asOf;
-        return client.detail<MemberReport>(latest, signal);
-      }
-      return client.detail<MemberReport>(query, signal);
-    },
-    scope,
-  );
-  const error = read?.error;
-  useEffect(() => {
-    if (
-      error instanceof CabinetError &&
-      ['forbidden', 'stale_request', 'unauthorized', 'sign_in_required'].includes(error.reason)
-    )
-      denied(error.message);
-  }, [error, denied]);
-  const refresh = useCallback(() => setRevision((v) => v + 1), []);
-  return { data: read?.data ?? error?.message, previous: read?.previous, refresh };
-}
 // Пока меняется период, соседний блок остаётся на прежнем месте страницы.
 function useReportHeight(loading: boolean) {
   const ref = useRef<HTMLElement>(null);

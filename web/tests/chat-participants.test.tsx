@@ -5,11 +5,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { MemberQuery, MemberReport } from '../../src/contracts/cabinet-participants';
 import { metricsWindow } from '../../src/core/chat-request-metrics';
 import { createCabinetClient } from '../src/shared/api';
-import { ChatParticipants } from '../src/ChatParticipants';
+import { ChatParticipants } from '../src/reports/participants/ChatParticipants';
 import { LocalChats } from '../src/chats/LocalChats';
 import { Cabinet } from '../src/app/Cabinet';
 import type { CabinetQuery } from '../../src/contracts/cabinet-bot';
-import MessageHistoryChart from '../src/MessageHistoryChart';
+import MessageHistoryChart from '../src/reports/participants/MessageHistoryChart';
 
 const chat = { chatId: 'vk:2000000001', generation: 1 } as const;
 const through = Date.UTC(2026, 11, 11, 18, 30);
