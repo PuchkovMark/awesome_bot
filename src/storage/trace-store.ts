@@ -143,9 +143,11 @@ export function createTraceBackend(connection: Connection, lifecycle: LifecycleB
       timestamp(now);
       requireInput(Number.isSafeInteger(limit) && limit > 0 && limit <= 1000);
       return lifecycle.transaction(scope, (db) => {
-        db.prepare(
-          'DELETE FROM routing_diagnostics WHERE message_id IN (SELECT message_id FROM routing_diagnostics WHERE chat_id=? AND generation=? AND expires_at<=? LIMIT ?)',
-        ).run(scope.chatId, scope.generation, now, limit);
+        const routingDeleted = db
+          .prepare(
+            'DELETE FROM routing_diagnostics WHERE message_id IN (SELECT message_id FROM routing_diagnostics WHERE chat_id=? AND generation=? AND expires_at<=? LIMIT ?)',
+          )
+          .run(scope.chatId, scope.generation, now, limit).changes;
         const deleted = db
           .prepare(
             'DELETE FROM response_traces WHERE job_id IN (SELECT job_id FROM response_traces WHERE chat_id=? AND generation=? AND expires_at<=? LIMIT ?)',
@@ -153,11 +155,13 @@ export function createTraceBackend(connection: Connection, lifecycle: LifecycleB
           .run(scope.chatId, scope.generation, now, limit).changes;
         return {
           deleted,
-          more: !!db
-            .prepare(
-              'SELECT 1 FROM response_traces WHERE chat_id=? AND generation=? AND expires_at<=? LIMIT 1',
-            )
-            .get(scope.chatId, scope.generation, now),
+          more:
+            routingDeleted === limit ||
+            !!db
+              .prepare(
+                'SELECT 1 FROM response_traces WHERE chat_id=? AND generation=? AND expires_at<=? LIMIT 1',
+              )
+              .get(scope.chatId, scope.generation, now),
         };
       });
     },

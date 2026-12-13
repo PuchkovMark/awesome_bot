@@ -12,6 +12,7 @@ CREATE TABLE routing_diagnostics(
  FOREIGN KEY(chat_id,generation) REFERENCES chat_connections(chat_id,generation) ON DELETE CASCADE
 ) STRICT;
 CREATE INDEX routing_expiry ON routing_diagnostics(chat_id,generation,expires_at);
+CREATE INDEX routing_expiry_global ON routing_diagnostics(expires_at);
 CREATE TRIGGER routing_hidden AFTER INSERT ON personal_hidden_messages BEGIN
  DELETE FROM routing_diagnostics WHERE message_id=NEW.message_id;
 END;

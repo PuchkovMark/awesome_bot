@@ -1,4 +1,4 @@
-import { recordRouting } from './routing-diagnostics';
+import { pruneRouting, recordRouting } from './routing-diagnostics';
 import { openChoice } from './group-choices';
 import { groupChoiceDisclosed } from './chat-disclosure-store';
 import { tagModelAttempt } from './media-token-store';
@@ -844,6 +844,7 @@ export function createQueueBackend(
                 row.job_id,
               );
             }
+            if (retentionMs === undefined) pruneRouting(db, now);
             if (retentionMs === undefined)
               db.prepare(
                 'DELETE FROM response_traces WHERE job_id IN (SELECT job_id FROM response_traces WHERE expires_at<=? AND finished_at IS NOT NULL LIMIT 100)',
@@ -865,6 +866,7 @@ export function createQueueBackend(
     pruneHistory(token: string) {
       if (retentionMs === undefined) return false;
       const now = Date.now();
+      const reasonsDeleted = transaction(token, (db) => pruneRouting(db, now));
       const tracesDeleted = transaction(
         token,
         (db) =>
@@ -877,6 +879,7 @@ export function createQueueBackend(
       );
       return (
         transaction(token, (db) => pruneHistoryMessages(db, retentionMs, now)) ||
+        reasonsDeleted === 100 ||
         tracesDeleted === 100
       );
     },

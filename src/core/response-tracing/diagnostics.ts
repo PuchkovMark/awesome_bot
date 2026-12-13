@@ -11,14 +11,24 @@ export function createTraceDiagnostics(options: {
   >;
 }) {
   const backend = traceBackend(options.storage);
+  function visible(context: AuthorizationContext, id?: number) {
+    const row = backend.get(context.scope, id);
+    if (!row?.payload.diagnostics || context.kind === 'owner') return row;
+    const payload = { ...row.payload };
+    delete payload.diagnostics;
+    return Object.freeze({ ...row, payload: Object.freeze(payload) });
+  }
   return Object.freeze({
-    get(context: AuthorizationContext, jobId: number) {
+    routing(context: AuthorizationContext, messageId: number) {
       return options.authorization.readDiagnostics(context, () =>
-        backend.get(context.scope, jobId),
+        context.kind === 'owner' ? backend.routing(context.scope, messageId) : null,
       );
     },
+    get(context: AuthorizationContext, jobId: number) {
+      return options.authorization.readDiagnostics(context, () => visible(context, jobId));
+    },
     last(context: AuthorizationContext) {
-      return options.authorization.readDiagnostics(context, () => backend.get(context.scope));
+      return options.authorization.readDiagnostics(context, () => visible(context));
     },
     card(context: AuthorizationContext) {
       const summarize = (trace: import('../../storage/trace-types').TraceRecord | null) => {

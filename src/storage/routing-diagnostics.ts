@@ -66,3 +66,16 @@ export function readRouting(db: Database, scope: ConnectionScope, id: number, no
     | { messageId: number; receivedAt: number; reason: string; assessmentMs: number | null }
     | undefined;
 }
+
+export function pruneRouting(db: Database, now: number) {
+  try {
+    return db
+      .prepare(
+        'DELETE FROM routing_diagnostics WHERE message_id IN (SELECT message_id FROM routing_diagnostics WHERE expires_at<=? LIMIT 100)',
+      )
+      .run(now).changes;
+  } catch {
+    // Устаревшие причины в любом случае закрыты при чтении.
+    return 0;
+  }
+}

@@ -1,3 +1,4 @@
+import { knownOperation } from '../contracts/reply-diagnostics';
 import { duringTool, markToolTopic } from '../core/chat-queue/attempt-topics';
 import { requestMedia } from '../contracts/media-activity';
 import { fileCreationSession } from './document-creation';
@@ -709,7 +710,7 @@ export function applicationTools(
               for (const label of result.authorLabels ?? []) knownLabels.add(label);
               if (traces.length < 96)
                 traces.push({
-                  name: /^\w[\w.-]{0,63}$/.test(name) ? name : 'unknown',
+                  name: knownOperation(name),
                   outcome: result.outcome,
                   bytes: Buffer.byteLength(result.text),
                   durationMs: Math.floor(performance.now() - started),
@@ -1079,7 +1080,7 @@ export function applicationTools(
       for (const label of result.authorLabels ?? []) knownLabels.add(label);
       remember(result);
       traces.push({
-        name: /^\w[\w.-]{0,63}$/.test(call.name) ? call.name : 'unknown',
+        name: knownOperation(call.name),
         outcome: result.outcome,
         bytes: Buffer.byteLength(result.text),
         durationMs: Math.floor(performance.now() - started),

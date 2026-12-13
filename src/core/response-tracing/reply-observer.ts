@@ -85,7 +85,10 @@ export function replyObserver(waitMs: number, assessmentMs: number | null) {
 
   function call(name: string, result: Result, index: number, outer: number | null) {
     const key = knownOperation(name);
-    const page = key === 'history_search' || key === 'history_read' ? readPage(result) : undefined;
+    const page =
+      key === 'history_search' || key === 'history_read' || key === 'history_period'
+        ? readPage(result)
+        : undefined;
     const repeat = repeated.get(key) ?? 0;
     repeated.set(key, repeat + 1);
     if (page) {
