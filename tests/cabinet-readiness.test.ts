@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test, expect, vi } from 'vitest';
 import { cabinetBotClient } from '../src/web/cabinet-bot';
-import { startCabinetSocket } from '../src/app/cabinet-bot';
+import { startCabinetSocket, maintainCabinetSocket } from '../src/app/cabinet-bot';
 import { webFixture } from './helpers/web-cabinet';
 import { storageFixture } from './helpers/storage-fixture';
 test('HTTP отвечает без бота, готовность не читает список и не выдаёт роль', async () => {
@@ -81,7 +81,6 @@ test('старый бот подтверждается чтением, отка�
 });
 
 import { mkdir, unlink, writeFile, readFile } from 'node:fs/promises';
-import { maintainCabinetSocket } from '../src/app/cabinet-bot';
 import { fixture, peer, mention } from './helpers/application-response-fixture';
 test('возврат каталога и потеря сокета не останавливают приём VK', async () => {
   const files = storageFixture();
