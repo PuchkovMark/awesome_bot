@@ -144,8 +144,8 @@ test.skipIf(!socket || !delays).each(['run', 'waitForRun', 'getSessionMessages']
       await wait(async () =>
         expect(await status()).toMatchObject({ value: { ready: true, linked: true } }),
       );
-      feed.add(pollMessage(73, 915, 'контроль восстановления', 73));
-      await wait(() => expect(route(915)?.state).toBe('done'));
+      feed.add(pollMessage(73, 950, 'контроль восстановления', 73));
+      await wait(() => expect(route(950)?.state).toBe('done'));
       const personal = app.sends.filter((s) => s.peer_id === 73).map((s) => s.text);
       expect(personal).toEqual([
         'Личка подключена к OpenClaw.',
@@ -156,7 +156,7 @@ test.skipIf(!socket || !delays).each(['run', 'waitForRun', 'getSessionMessages']
       expect(
         app.db
           .prepare(
-            "SELECT count(*) FROM messages WHERE chat_id='vk:73' AND platform_message_id IN ('901','910','911','915')",
+            "SELECT count(*) FROM messages WHERE chat_id='vk:73' AND platform_message_id IN ('901','910','911','950')",
           )
           .pluck()
           .get(),
