@@ -1465,3 +1465,37 @@ test('цитата вопроса с неподтверждённой доста
     await f.close();
   }
 });
+
+test('предмет принимает только актуальный вопрос либо явный номер при двух черновиках', async () => {
+  const f = await remindersFixture();
+  try {
+    f.send('Напомни мне об этом завтра в 18:00 по Москве');
+    await until(() => expect(f.sends.at(-1)?.text).toContain('о чём напомнить'));
+    const first = f.sends.at(-1)!;
+    f.send('Напомни мне про это завтра в 19:00 по Москве');
+    await until(() => expect(f.sends.at(-1)?.text).toContain('Для напоминания #2'));
+    const second = f.sends.at(-1)!;
+    f.send('Соседняя фраза');
+    f.send('Уточни напоминание взять чужой билет');
+    f.send('Об этом!', 41, 41, f.origin, first);
+    await until(() =>
+      expect(f.sends.filter((s) => s.text.includes('о чём напомнить'))).toHaveLength(3),
+    );
+    const actual = f.sends.findLast((s) => s.text.includes('о чём напомнить'))!;
+    f.send('Старый ответ', 41, 41, f.origin, first);
+    f.send('Чужой текст', 71, 71, f.origin, second);
+    f.send('Уточни напоминание #2 проверить билеты');
+    await until(() => expect(f.pending()[1]?.state).toBe('pending'));
+    expect(f.pending()[0]).toMatchObject({ state: 'draft', text: '' });
+    const answer = f.send('взять документы', 41, 41, f.origin, actual);
+    f.repeat(answer);
+    await until(() =>
+      expect(f.pending().map((x) => x.text)).toEqual(['взять документы', 'проверить билеты']),
+    );
+    await until(() =>
+      expect(f.sends.filter((s) => s.text.includes('Напомню вам'))).toHaveLength(2),
+    );
+  } finally {
+    await f.close();
+  }
+});

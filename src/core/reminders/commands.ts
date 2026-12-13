@@ -87,7 +87,9 @@ export function incomingReminderCommand(message: IncomingMessage) {
 }
 
 export interface ReminderReply {
-  readonly value: NonNullable<ReturnType<typeof reminderReplyValue>>;
+  readonly value:
+    | NonNullable<ReturnType<typeof reminderReplyValue>>
+    | { readonly field: 'text'; readonly input: string };
   readonly expected: { readonly id: number; readonly revision: number } | null;
   readonly replyTo?: string;
 }
@@ -112,5 +114,7 @@ export function privateReminderReply(message: IncomingMessage) {
     !(message.replyAddress === 'bot' && message.isReplyToBot && message.replyToMessageId)
   )
     return;
-  return reminderReplyValue(message.text);
+  const value = reminderReplyValue(message.text);
+  if (value) return value;
+  if (quoted && message.text.trim()) return { field: 'text', input: message.text.trim() } as const;
 }

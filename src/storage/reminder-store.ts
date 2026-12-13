@@ -161,10 +161,11 @@ function advancePrompt(db: Database, id: number) {
 function replyCandidates(
   db: Database,
   scope: ConnectionScope,
-  field: 'time' | 'zone',
+  field: ReminderReply['value']['field'],
   replyTo: string | undefined,
   now: number,
 ) {
+  if (field === 'text' && !replyTo) return [];
   // Считаем все действующие черновики до фильтра по ожидаемому параметру.
   return db
     .prepare(
@@ -393,7 +394,7 @@ export function createReminderStore(connection: Connection, lifecycle: Lifecycle
     matchReply(
       recipient: Recipient,
       source: Source,
-      field: 'time' | 'zone',
+      field: ReminderReply['value']['field'],
       replyTo: string | undefined,
       now: number,
     ): ReminderReply['expected'] | undefined {

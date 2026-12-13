@@ -142,7 +142,10 @@ export function reminderPrompt(
         `укажите другое время. Этот местный час пропущен при переводе часов. Например, ${command} 03:30».`
       );
     case 'text':
-      return lead + `укажите, о чём напомнить. Например, ${command} взять документы».`;
+      return (
+        lead +
+        `укажите, о чём напомнить. Ответьте на это сообщение текстом поручения или укажите номер. Например, ${command} взять документы».`
+      );
     case 'time':
       if (item.draft.timeExample)
         return (
@@ -540,6 +543,17 @@ export function createReminderHandlers(options: {
             reply(`Напоминание #${selected.id} не ждёт уточнения.`);
             return;
           }
+          if (
+            selected.draft?.needs === 'text' &&
+            (command.id === undefined || event.hasForwarded || event.attachments.length)
+          ) {
+            reply(
+              'Укажите номер черновика и текст поручения отдельным сообщением. Например, «Уточни напоминание #' +
+                selected.id +
+                ' взять документы».',
+            );
+            return;
+          }
           item = command.input
             ? store.revise(
                 target,
@@ -557,6 +571,7 @@ export function createReminderHandlers(options: {
           if (
             item.draft?.needs === 'time' ||
             item.draft?.needs === 'zone' ||
+            item.draft?.needs === 'text' ||
             item.draft?.needs === 'skipped'
           ) {
             const id = item.id;
