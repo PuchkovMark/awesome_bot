@@ -1170,6 +1170,17 @@ export function applicationTools(
         estimateRequestInput({ ...request, tools: offered }) + 2048 > modelInputLimit
       )
         offered = offered.filter((t) => !topics.tools.some((x) => x.name === t.name));
+      // Два прямых поиска делят оставшееся место. Схема делегирования не должна
+      // превращать успешные чтения в страницы с нулём показанных сообщений.
+      if (
+        group &&
+        modelInputLimit &&
+        !topics.hasTopics &&
+        !topics.focused() &&
+        offered.some((t) => t.name === 'history_search') &&
+        estimateRequestInput({ ...request, tools: offered }) + 1536 > modelInputLimit
+      )
+        offered = offered.filter((t) => t.name !== 'delegate');
       if (
         modelInputLimit &&
         estimateRequestInput({ ...request, tools: offered }) > modelInputLimit
