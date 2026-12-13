@@ -13,6 +13,17 @@ export default tseslint.config(
   {
     files: ['**/*.{ts,tsx,mts,cts}'],
     extends: tseslint.configs.recommended,
+    rules: {
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        {
+          args: 'all',
+          argsIgnorePattern: '^_',
+          caughtErrors: 'all',
+          reportUsedIgnorePattern: true,
+        },
+      ],
+    },
   },
   {
     files: [

@@ -5,8 +5,6 @@ import { completion, fakeClient, llmConfig, llmRequest } from './helpers/llm-htt
 
 test('точный Go endpoint, модель, авторизация и буквальные сообщения', async () => {
   const fetch = vi.fn(async (_url: string, _init: RequestInit) => {
-    void _url;
-    void _init;
     return Response.json(completion());
   });
   const client = createLlmClient(llmConfig, { fetch });
@@ -166,7 +164,6 @@ test('служебные поля запроса считываются один
     },
   });
   const fetch = vi.fn(async (_url: string, init: RequestInit) => {
-    void _url;
     expect(init.headers).toMatchObject({ 'x-opencode-session': 'opaque' });
     return Response.json(completion());
   });

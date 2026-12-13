@@ -14,7 +14,6 @@ test('обратный порядок ответов не смешивает п�
   const a = deferred<Response>(),
     b = deferred<Response>();
   const fetch = vi.fn((_url: string, init: RequestInit) => {
-    void _url;
     return (init.headers as Record<string, string>)['x-opencode-session'] === 'a'
       ? a.promise
       : b.promise;
@@ -38,8 +37,6 @@ test('снимок конфигурации, вложенных схем, соо
   const config = { ...llmConfig } as { provider: 'opencode'; apiKey: string; model: string };
   const pending = deferred<Response>();
   const fetch = vi.fn((_url: string, _init: RequestInit) => {
-    void _url;
-    void _init;
     return pending.promise;
   });
   const client = createLlmClient(config, { fetch });
@@ -100,7 +97,6 @@ test('отмена одной сессии не отменяет другую и
   const pending = deferred<Response>();
   const controller = new AbortController();
   const fetch = vi.fn((_url: string, init: RequestInit) => {
-    void _url;
     return (init.headers as Record<string, string>)['x-opencode-session'] === 'a'
       ? new Promise<Response>(() => {})
       : pending.promise;

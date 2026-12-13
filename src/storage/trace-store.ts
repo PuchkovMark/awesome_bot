@@ -4,7 +4,6 @@ import { historyBounds } from './history-retention-store';
 import type { TraceEvent } from '../core/response-tracing/metrics';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope } from '../contracts/index';
-import type { Connection } from './connection';
 import type { LifecycleBackend } from './lifecycle-store';
 import type { TraceConfig } from '../core/response-tracing/config';
 import type { TracePayload, TraceRecord, TracePublication } from './trace-types';
@@ -109,7 +108,7 @@ export function startTrace(
     encodeTrace(initialTrace(w.route), c.maxRecordBytes),
   );
 }
-export function createTraceBackend(connection: Connection, lifecycle: LifecycleBackend) {
+export function createTraceBackend(lifecycle: LifecycleBackend) {
   let config: Pick<TraceConfig, 'maxRecordBytes' | 'retentionDays'> = {
     maxRecordBytes: 65536,
     retentionDays: 7,

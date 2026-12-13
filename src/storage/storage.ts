@@ -67,7 +67,7 @@ export async function openStorage(
   try {
     const backend = createLifecycleBackend(connection);
     const versions = createVersionBackend(connection, backend, limits);
-    const traces = createTraceBackend(connection, backend);
+    const traces = createTraceBackend(backend);
     const queue = createQueueBackend(connection, backend, traces, options.messageRetentionDays);
     const profileFacts = createProfileFactStore(backend);
     const profileCommands = createProfileCommandStore(
@@ -123,7 +123,7 @@ export async function openStorage(
     registerAdminRecovery(storage, createAdminRecoveryStore(connection, backend));
     registerGreetings(storage, createGreetingStore(connection, backend, versions));
     registerGroupReplyGate(storage, createGroupReplyGateStore(connection, backend));
-    registerChatControl(storage, createChatControlStore(connection, backend));
+    registerChatControl(storage, createChatControlStore(backend));
     registerTraces(storage, traces);
     registerTokenBudgets(storage, createTokenBudgetStore(connection, backend));
     registerChatRequestMetrics(

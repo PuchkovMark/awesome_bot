@@ -1,6 +1,5 @@
 import type { Database } from 'better-sqlite3';
 import type { ChatId, ConnectionScope, Timestamp, UserId } from '../contracts/index';
-import type { Connection } from './connection';
 import type { LifecycleBackend } from './lifecycle-store';
 import type { ResponseMode, Storage } from './types';
 import { compositeId, requireInput, timestamp } from './validation';
@@ -231,7 +230,7 @@ export function allowsAutonomousReply(state: ChatControlState, now: number): boo
   );
 }
 
-export function createChatControlStore(connection: Connection, lifecycle: LifecycleBackend) {
+export function createChatControlStore(lifecycle: LifecycleBackend) {
   const read = (scope: ConnectionScope) =>
     lifecycle.transaction(scope, (db) => readChatControl(db, scope.chatId));
   return {

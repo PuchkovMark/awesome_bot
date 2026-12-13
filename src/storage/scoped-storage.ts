@@ -48,7 +48,7 @@ export function createScopedStorage(
     chats = createChatStore(connection),
     authorization = createAuthorizationStore(connection);
   return {
-    contextState: createContextStateReader(connection, backend, versions),
+    contextState: createContextStateReader(backend, versions),
     contextMessages: createContextReader(connection, backend),
     profileFacts: createProfileFactReader(backend),
     queue: {

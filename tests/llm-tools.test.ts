@@ -5,8 +5,6 @@ import { completion, fakeClient, llmConfig, llmRequest, toolCall } from './helpe
 test('описания, вызов assistant и результат tool передаются без полномочий и исполнения', async () => {
   const execute = vi.fn();
   const fetch = vi.fn(async (_url: string, _init: RequestInit) => {
-    void _url;
-    void _init;
     return Response.json(completion());
   });
   const client = createLlmClient(llmConfig, { fetch });

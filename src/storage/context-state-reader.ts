@@ -1,9 +1,7 @@
-import type { Connection } from './connection';
 import type { LifecycleBackend } from './lifecycle-store';
 import type { VersionBackend } from './version-store';
 import type { ContextStateReader } from './context-types';
 export function createContextStateReader(
-  connection: Connection,
   lifecycle: LifecycleBackend,
   versions: VersionBackend,
 ): ContextStateReader {

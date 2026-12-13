@@ -42,7 +42,6 @@ test.each(['timeout', 'cancelled'])(
     const { controller, add, remove } = trackedSignal();
     const pending = deferred<Response>();
     const fetch = vi.fn((_url: string, init: RequestInit) => {
-      void _url;
       expect(init.signal).toBeInstanceOf(AbortSignal);
       return pending.promise;
     });

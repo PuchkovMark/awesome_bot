@@ -156,7 +156,7 @@ test('каждый повтор запрашивает допуск перед �
     message: 'Сбой',
   }));
   const admission = vi
-    .fn<(_request: Readonly<LlmRequest>, _ordinal: number) => AttemptAdmission>()
+    .fn<(request: Readonly<LlmRequest>, ordinal: number) => AttemptAdmission>()
     .mockReturnValueOnce(true)
     .mockReturnValueOnce('token_budget_exhausted');
   const loop = createAgentLoop({ complete }, { retryDelayMs: 5 }, undefined, admission);
