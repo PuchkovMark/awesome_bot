@@ -1,3 +1,5 @@
+import type { UserId } from './identifiers';
+
 export const topicLifetime = 30 * 86400_000;
 export interface TopicChange {
   key: string;
@@ -10,6 +12,8 @@ export interface TopicEdit {
   topic: number;
   revision: number;
   title?: string;
+  /** Исходная реплика и автор из контекста харнеса, вне параметров модели. */
+  forgetRequest?: { userId: UserId; text: string };
   summary?: string;
   incoming: TopicChange[];
   outgoing: TopicChange[];

@@ -1,7 +1,7 @@
 import { topicLifetime } from '../src/contracts/conversation-topic';
 import Database from 'better-sqlite3';
 import { afterAll, afterEach, expect, test, vi } from 'vitest';
-import type { ConnectionScope } from '../src/contracts/index';
+import type { ConnectionScope, UserId } from '../src/contracts/index';
 import type { TopicEdit, TopicReceipt } from '../src/contracts/conversation-topic';
 import { migrate } from '../src/storage/migrate';
 import { migrations } from '../src/storage/migrations/index';
@@ -34,10 +34,16 @@ function open(path = ':memory:') {
   ).run(scope.chatId);
   return db;
 }
-function message(db: Database.Database, n: number, user = 'test:m', role = 'user') {
+function message(
+  db: Database.Database,
+  n: number,
+  user = 'test:m',
+  role = 'user',
+  text = 'Реплика ' + n,
+) {
   db.prepare(
     'INSERT INTO messages(id,chat_id,platform_message_id,user_id,author_name,role,text,timestamp) VALUES(?,?,?,?,?,?,?,?)',
-  ).run(n, scope.chatId, String(n), user, 'Участник', role, 'Реплика ' + n, now);
+  ).run(n, scope.chatId, String(n), user, 'Участник', role, text, now);
 }
 const create: TopicEdit = {
   action: 'create',
@@ -58,6 +64,18 @@ const edit = (r: TopicReceipt, patch: Partial<TopicEdit>): TopicEdit =>
     outgoing: [],
     ...patch,
   }) as TopicEdit;
+function requestForget(
+  db: Database.Database,
+  n: number,
+  topic: TopicReceipt,
+  userId: UserId = 'test:m',
+  text = 'Забудь тему «Партия».',
+  evidence: number[] = [],
+) {
+  message(db, n, userId, 'user', text);
+  return edit(topic, { action: 'forget', forgetRequest: { userId, text }, evidence });
+}
+
 test('миграция с 68, повторное открытие, конкурирующая версия и однократное подтверждение собственного хода', () => {
   let db = open(files.path);
   message(db, 1);
@@ -89,14 +107,26 @@ test.each([false, true])(
     const r = applyTopicEdit(db, scope, 1, create) as TopicReceipt;
     message(db, 2, 'test:later');
     const next = applyTopicEdit(db, scope, 2, edit(r, {})) as TopicReceipt;
-    message(db, 3, 'test:other');
+    const denied = requestForget(db, 3, next, 'test:other');
     linkTopicReply(db, scope, 3, '1');
-    const forget = edit(next, { action: 'forget' });
-    expect(applyTopicEdit(db, scope, 3, forget)).toBe('denied');
-    message(db, 4, admin ? 'test:admin' : 'test:later');
+    expect(applyTopicEdit(db, scope, 3, denied)).toBe('denied');
+    const forget = requestForget(db, 4, next, admin ? 'test:admin' : 'test:later');
     expect(applyTopicEdit(db, scope, 4, forget, admin)).toBe('forgotten');
     expect(topicChoices(db, scope, 4)).toEqual([]);
     expect(applyTopicEdit(db, scope, 1, create)).toBe('conflict');
+    message(db, 5);
+    const replacement = applyTopicEdit(db, scope, 5, create) as TopicReceipt;
+    expect(
+      applyTopicEdit(
+        db,
+        scope,
+        4,
+        { ...forget, topic: replacement.topic, revision: replacement.revision },
+        true,
+      ),
+    ).toBe('conflict');
+    expect(topicChoices(db, scope, 5)).toMatchObject([{ id: replacement.topic, title: 'Партия' }]);
+    expect(db.prepare('SELECT count(*) FROM messages').pluck().get()).toBe(5);
   },
 );
 test('закрытый итог теряет отозванный источник; точная граница доступности до очистки', () => {
@@ -154,15 +184,13 @@ test('для удаления подходит собственный прежн
   const r = applyTopicEdit(db, scope, 1, create) as TopicReceipt;
   message(db, 2, 'test:later');
   linkTopicReply(db, scope, 2, '1');
-  message(db, 3, 'test:other');
+  const first = requestForget(db, 3, r, 'test:other', undefined, [2]);
   linkTopicReply(db, scope, 3, '1');
-  expect(applyTopicEdit(db, scope, 3, edit(r, { action: 'forget', evidence: [2] }))).toBe('denied');
-  message(db, 4, 'test:other');
-  expect(applyTopicEdit(db, scope, 4, edit(r, { action: 'forget', evidence: [3] }))).toBe('denied');
-  message(db, 5, 'test:later');
-  expect(applyTopicEdit(db, scope, 5, edit(r, { action: 'forget', evidence: [2] }))).toBe(
-    'forgotten',
-  );
+  expect(applyTopicEdit(db, scope, 3, first)).toBe('denied');
+  const second = requestForget(db, 4, r, 'test:other', undefined, [3]);
+  expect(applyTopicEdit(db, scope, 4, second)).toBe('denied');
+  const contributor = requestForget(db, 5, r, 'test:later', undefined, [2]);
+  expect(applyTopicEdit(db, scope, 5, contributor)).toBe('forgotten');
 });
 
 test('у одного участника могут быть партия, покупка и новая партия с другим положением', () => {
@@ -212,4 +240,105 @@ test('отзыв заголовка скрывает его текст и сох
   ).run(scope.chatId);
   expect(topicChoices(db, scope, 3).map((r) => r.title)).toEqual(['Тема 1']);
   expect(topicDetails(db, scope, game.topic, 3)?.changes.map((r) => r.key)).toEqual(['валет']);
+});
+
+test('удаление сверяет основание, исходный текст, автора, область, версию и выбранную тему', () => {
+  const db = open();
+  message(db, 1);
+  const game = applyTopicEdit(db, scope, 1, create) as TopicReceipt;
+  message(db, 2);
+  const other = applyTopicEdit(db, scope, 2, {
+    ...create,
+    title: 'Партия в шахматы',
+  }) as TopicReceipt;
+  message(db, 3);
+  const current = applyTopicEdit(db, scope, 3, edit(game, {})) as TopicReceipt;
+  const denied = requestForget(
+    db,
+    4,
+    current,
+    'test:m',
+    'Не удаляй тему «Партия». Где остановились?',
+  );
+  const request = requestForget(db, 5, current);
+  const state = () => ({
+    topics: db.prepare('SELECT * FROM conversation_topics ORDER BY id').all(),
+    facts: db.prepare('SELECT * FROM topic_facts ORDER BY id').all(),
+    sources: db.prepare('SELECT * FROM topic_fact_sources ORDER BY fact_id, message_id').all(),
+  });
+  const before = state();
+  expect(applyTopicEdit(db, scope, 4, denied, true)).toBe('clarify');
+  expect(applyTopicEdit(db, scope, 4, request, true)).toBe('conflict');
+  expect(applyTopicEdit(db, scope, 5, edit(current, { action: 'forget' }), true)).toBe('conflict');
+  expect(
+    applyTopicEdit(
+      db,
+      scope,
+      5,
+      { ...request, forgetRequest: { ...request.forgetRequest!, userId: 'test:admin' } },
+      true,
+    ),
+  ).toBe('conflict');
+  expect(applyTopicEdit(db, scope, 5, { ...request, revision: game.revision })).toBe('conflict');
+  expect(applyTopicEdit(db, { ...scope, generation: 2 }, 5, request, true)).toBe('conflict');
+  expect(applyTopicEdit(db, { ...scope, chatId: 'test:b' }, 5, request, true)).toBe('conflict');
+  expect(
+    applyTopicEdit(db, scope, 5, { ...request, topic: other.topic, revision: other.revision }),
+  ).toBe('clarify');
+  expect(state()).toEqual(before);
+  expect(applyTopicEdit(db, scope, 5, request)).toBe('forgotten');
+  expect(topicChoices(db, scope, 5)).toMatchObject([{ id: other.topic }]);
+});
+
+test.each([false, true])(
+  'одноимённая тема вне первой страницы или в архиве (%s) требует уточнения',
+  (archived) => {
+    const db = open();
+    message(db, 1);
+    const game = applyTopicEdit(db, scope, 1, create) as TopicReceipt;
+    message(db, 2);
+    if (archived) applyTopicEdit(db, scope, 2, edit(game, { action: 'close', summary: 'Итог' }));
+    for (let id = 3; id <= 10; id++) {
+      message(db, id);
+      applyTopicEdit(db, scope, id, { ...create, title: 'Другая ' + id });
+    }
+    message(db, 11);
+    const latest = applyTopicEdit(db, scope, 11, { ...create, title: '  ПАРТИЯ ' }) as TopicReceipt;
+    const request = requestForget(db, 12, latest);
+    const page = topicChoices(db, scope, 12);
+    expect(page).toHaveLength(8);
+    expect(page.map((t) => t.id)).not.toContain(game.topic);
+    expect(topicChoices(db, scope, 12, archived, archived ? 0 : 8).map((t) => t.id)).toContain(
+      game.topic,
+    );
+    expect(applyTopicEdit(db, scope, 12, request, true)).toBe('clarify');
+    expect(topicChoices(db, scope, 12)).toEqual(page);
+    expect(topicDetails(db, scope, game.topic, 12)?.closed).toBe(archived);
+  },
+);
+
+test('скрытый заголовок нельзя выбрать по прежнему имени или служебной подписи', () => {
+  const db = open();
+  message(db, 1);
+  const game = applyTopicEdit(db, scope, 1, create) as TopicReceipt;
+  message(db, 2);
+  const next = applyTopicEdit(
+    db,
+    scope,
+    2,
+    edit(game, { incoming: [{ key: 'новость', before: null, value: 'перерыв', sources: [] }] }),
+  ) as TopicReceipt;
+  db.prepare(
+    "INSERT INTO recap_recovery_sources(message_id,chat_id,generation,outcome) VALUES(1,?,1,'deleted')",
+  ).run(scope.chatId);
+  expect(topicChoices(db, scope, 2)).toMatchObject([{ title: 'Тема 1' }]);
+  const request = requestForget(db, 3, next);
+  expect(applyTopicEdit(db, scope, 3, request, true)).toBe('clarify');
+  const label = requestForget(db, 4, next, 'test:m', 'Забудь тему «Тема 1»');
+  expect(applyTopicEdit(db, scope, 4, label, true)).toBe('clarify');
+  message(db, 5);
+  const visible = applyTopicEdit(db, scope, 5, create) as TopicReceipt;
+  const valid = requestForget(db, 6, visible);
+  expect(applyTopicEdit(db, scope, 6, valid)).toBe('forgotten');
+  expect(topicChoices(db, scope, 6)).toMatchObject([{ id: next.topic, title: 'Тема 1' }]);
 });

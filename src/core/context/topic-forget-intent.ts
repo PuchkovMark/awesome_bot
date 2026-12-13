@@ -14,17 +14,20 @@ const command =
 
 export function topicForgetIntent(text: string): TopicForgetIntent {
   if (!/(?:^|[^\p{L}])(?:забуд|забы|удал|сотри|стереть)/iu.test(text)) return { kind: 'none' };
+  const mentionsTopic = /(?:^|[^\p{L}])тем(?:у|а|ы|е|ой)(?!\p{L})/iu.test(text);
   const unclear = { kind: 'unclear' } as const;
-  if (text.length > 512 || /[\r\n\u2028\u2029]/u.test(text)) return unclear;
+  if (text.length > 512 || /[\r\n\u2028\u2029]/u.test(text))
+    return mentionsTopic ? unclear : { kind: 'none' };
   const phrase = topicTitleKey(text)
     .replace(/[.!]$/u, '')
     .replace(/,? пожалуйста$/u, '');
   const target = command.exec(phrase)?.[1];
-  if (!target) return unclear;
+  if (!target) return mentionsTopic ? unclear : { kind: 'none' };
 
   const named = target.startsWith('тему ');
   const value = named ? target.slice('тему '.length) : target;
   const quoted = quotedTitle.exec(value)?.slice(1).find(Boolean);
+  if (!named && !quoted && !mentionsTopic && !/^забудь /u.test(phrase)) return { kind: 'none' };
   if (
     !quoted &&
     (!named ||

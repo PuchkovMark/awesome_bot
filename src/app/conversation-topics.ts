@@ -250,6 +250,9 @@ export function conversationTopicSession(
       }
       const edit: TopicEdit = {
         action: (closingMove ? 'update' : action) as TopicEdit['action'],
+        ...(action === 'forget' && {
+          forgetRequest: { userId: principal.userId, text: inputText },
+        }),
         topic: Number(a.topic ?? (action === 'create' ? 0 : (!ambiguous && related) || 0)),
         revision: Number(
           a.revision ?? (action === 'create' ? 0 : seen.get(Number(a.topic ?? related))) ?? 0,
@@ -307,7 +310,8 @@ export function conversationTopicSession(
         if (elevated.allowed) result = elevated.value;
       }
       let reply = answer;
-      if (result === 'denied')
+      if (result === 'clarify') reply = clarifyForget;
+      else if (result === 'denied')
         reply = 'Удалить эту тему может участник её обсуждения или администратор бота.';
       else if (result === 'conflict')
         reply = 'Состояние темы изменилось. Уточни, пожалуйста, с какого момента продолжить.';

@@ -195,3 +195,67 @@ test('после отзыва источника во время ожидани�
     await f.close();
   }
 });
+
+test('ошибочный выбор соседней темы и два одинаковых названия требуют уточнения', async () => {
+  const f = await fixture({ threshold: 20, limit: 20, modelContextTokens: 32000 });
+  try {
+    const open = async (title: string) => {
+      f.complete.mockResolvedValueOnce(
+        turn(title === 'Карты' ? start : { ...start, action: 'create', title }),
+      );
+      await f.trace(f.submit(address + 'Начнём обсуждать ' + title));
+      expect(f.sends.at(-1)?.text).toBe(start.answer);
+    };
+    await open('Карты');
+    await open('Сюрприз');
+    for (const topic of [2, 1]) {
+      if (topic === 1) await open('карты');
+      const quote = 'Забудь тему «Карты»';
+      f.complete.mockResolvedValueOnce(
+        turn({ action: 'forget', topic, revision: 2, quote, answer: 'Забыл эту тему.' }),
+      );
+      const id = f.submit(address + quote);
+      expect((await f.trace(id)).payload.publication.status).toBe('delivered');
+      expect(f.sends.at(-1)?.text).toContain('точное название');
+      expect(f.sends.at(-1)?.text).not.toContain('Сюрприз');
+      expect(
+        f.db.prepare('SELECT revision FROM conversation_topics ORDER BY id').pluck().all(),
+      ).toEqual(topic === 2 ? [2, 2] : [2, 2, 2]);
+    }
+  } finally {
+    await f.close();
+  }
+}, 12_000);
+
+test('роль администратора проверяется заново после ответа модели', async () => {
+  const f = await fixture({ modelContextTokens: 32000 });
+  try {
+    f.complete.mockResolvedValueOnce(turn(start));
+    await f.trace(f.submit(address + 'Играем.'));
+    await f.storage.authorization.transaction(f.scope, (tx) =>
+      tx.grant({ userId: 'vk:89', basis: 'explicit', grantedAt: f.start, grantedBy: 'vk:73' }),
+    );
+    const quote = 'Забудь тему «Карты»';
+    f.complete.mockImplementationOnce(async () => {
+      await f.storage.authorization.transaction(f.scope, (tx) => tx.remove('vk:89', false));
+      return turn({ action: 'forget', topic: 1, revision: 2, quote, answer: 'Забыл эту тему.' });
+    });
+    const id = f.submit(address + quote, 89);
+    // Отзыв прав меняет ревизию подключения и делает исходный ответ неактуальным.
+    expect((await f.trace(id)).payload.publication.status).not.toBe('delivered');
+    expect(await f.storage.authorization.transaction(f.scope, (tx) => tx.bases('vk:89'))).toEqual(
+      [],
+    );
+    f.complete.mockResolvedValueOnce(
+      turn({ action: 'forget', topic: 1, revision: 2, quote, answer: 'Забыл эту тему.' }),
+    );
+    expect((await f.trace(f.submit(address + quote, 89))).payload.publication.status).toBe(
+      'delivered',
+    );
+    expect(f.sends.at(-1)?.text).toContain('участник');
+    expect(f.db.prepare('SELECT revision FROM conversation_topics').pluck().get()).toBe(2);
+    expect(f.sends.map((m) => m.text)).not.toContain('Забыл эту тему.');
+  } finally {
+    await f.close();
+  }
+}, 12_000);

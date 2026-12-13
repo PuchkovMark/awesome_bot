@@ -38,5 +38,7 @@ test.each([
 test('согласие без нового распоряжения и обычный вопрос ничего не удаляют', () => {
   expect(topicForgetIntent('Да')).toEqual({ kind: 'none' });
   expect(topicForgetIntent('Чей ход?')).toEqual({ kind: 'none' });
+  expect(topicForgetIntent('Не забудь принести карты.')).toEqual({ kind: 'none' });
+  expect(topicForgetIntent('Завтра работаем удалённо.')).toEqual({ kind: 'none' });
   expect(topicTitleKey(' Все ')).not.toBe(topicTitleKey('Всё'));
 });

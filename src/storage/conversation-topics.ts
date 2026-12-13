@@ -1,4 +1,5 @@
 import { topicLifetime } from '../contracts/conversation-topic';
+import { topicForgetIntent, topicTitleKey } from '../core/context/topic-forget-intent';
 import type { TopicEdit, TopicReceipt } from '../contracts/conversation-topic';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope } from '../contracts/index';
@@ -165,17 +166,20 @@ export function topicMessageChunk(
 export function linkTopicReply(db: Database, scope: ConnectionScope, input: number, reply: string) {
   const row = db
     .prepare(
-      `SELECT t.id,m.id AS parent FROM personal_visible_messages m JOIN topic_messages l ON l.message_id=m.id
+      `SELECT t.id,m.id AS parent,request.text FROM personal_visible_messages m JOIN topic_messages l ON l.message_id=m.id
+    JOIN personal_visible_messages request ON request.id=? AND request.chat_id=m.chat_id
     JOIN conversation_topics t ON t.id=l.topic_id WHERE m.chat_id=? AND m.platform_message_id=? AND t.chat_id=? AND t.generation=?`,
     )
-    .get(scope.chatId, reply, scope.chatId, scope.generation) as
-    { id: number; parent: number } | undefined;
+    .get(input, scope.chatId, reply, scope.chatId, scope.generation) as
+    { id: number; parent: number; text: string } | undefined;
   if (!row || !historySourcesVisible(db, scope.chatId, [input, row.parent])) return;
   const t = topicAt(db, scope, row.id, input);
   if (!t) return;
-  db.prepare('INSERT OR IGNORE INTO topic_messages(message_id,topic_id,pending) VALUES(?,?,1)').run(
+  // Связь для чтения сохраняется, но даже отклонённая просьба не становится вкладом.
+  db.prepare('INSERT OR IGNORE INTO topic_messages(message_id,topic_id,pending) VALUES(?,?,?)').run(
     input,
     t.id,
+    Number(topicForgetIntent(row.text).kind === 'none'),
   );
   // Поступление прямого ответа сохраняет цепочку, в том числе когда бот промолчал.
   db.prepare(
@@ -190,18 +194,43 @@ function put(db: Database, topic: number, key: string, value: string, sources: n
   const record = db.prepare('INSERT INTO topic_fact_sources VALUES(?,?)');
   for (const source of new Set(sources)) record.run(id, source);
 }
+// Проверяем все доступные заголовки, в том числе в архиве и за пределами страницы модели.
+// Нейтральная подпись после отзыва источника не заменяет заголовок.
+function uniqueNamedTopic(db: Database, scope: ConnectionScope, input: number, title: string) {
+  const rows = db
+    .prepare(
+      `SELECT t.id, f.value FROM conversation_topics t JOIN topic_facts f ON f.topic_id=t.id
+     WHERE t.chat_id=? AND t.generation=? AND t.last_at>? AND t.last_input<=?
+     AND f.key='@title' AND ${visibleFact}`,
+    )
+    .iterate(
+      scope.chatId,
+      scope.generation,
+      Date.now() - topicLifetime,
+      input,
+      ...bounds(db, scope, input),
+    ) as Iterable<{ id: number; value: string }>;
+  let match: number | undefined;
+  for (const row of rows) {
+    if (topicTitleKey(row.value) !== title) continue;
+    if (match !== undefined) return;
+    match = row.id;
+  }
+  return match;
+}
+
 export function applyTopicEdit(
   db: Database,
   scope: ConnectionScope,
   input: number,
   edit: TopicEdit,
   admin = false,
-): TopicReceipt | 'forgotten' | 'denied' | 'conflict' {
+): TopicReceipt | 'forgotten' | 'denied' | 'conflict' | 'clarify' {
   const m = db
     .prepare(
-      "SELECT timestamp,user_id FROM personal_visible_messages WHERE id=? AND chat_id=? AND role='user' AND purpose='conversation'",
+      "SELECT timestamp,user_id,text FROM personal_visible_messages WHERE id=? AND chat_id=? AND role='user' AND purpose='conversation'",
     )
-    .get(input, scope.chatId) as { timestamp: number; user_id: string } | undefined;
+    .get(input, scope.chatId) as { timestamp: number; user_id: string; text: string } | undefined;
   const sources = [
     ...new Set([
       input,
@@ -226,6 +255,11 @@ export function applyTopicEdit(
   )
     return 'conflict';
   if (edit.action === 'forget' && t) {
+    const request = edit.forgetRequest;
+    if (!request || request.userId !== m.user_id || request.text !== m.text) return 'conflict';
+    const intent = topicForgetIntent(m.text);
+    if (intent.kind !== 'request' || uniqueNamedTopic(db, scope, input, intent.title) !== t.id)
+      return 'clarify';
     const b = bounds(db, scope, input);
     const contributor = db
       .prepare(
@@ -233,13 +267,7 @@ export function applyTopicEdit(
       WHERE l.topic_id=? AND (l.contribution=1 OR (l.pending=1 AND m.id IN (SELECT value FROM json_each(?)))) AND m.user_id=? AND m.chat_id=? AND m.id>? AND m.timestamp>? AND m.id<? LIMIT 1`,
       )
       .get(t.id, JSON.stringify(edit.evidence), m.user_id, ...b);
-    if (!contributor && !admin) {
-      db.prepare('UPDATE topic_messages SET pending=0 WHERE topic_id=? AND message_id=?').run(
-        t.id,
-        input,
-      );
-      return 'denied';
-    }
+    if (!contributor && !admin) return 'denied';
     db.prepare('DELETE FROM conversation_topics WHERE id=?').run(t.id);
     db.prepare('INSERT INTO topic_inputs VALUES(?)').run(input);
     return 'forgotten';
