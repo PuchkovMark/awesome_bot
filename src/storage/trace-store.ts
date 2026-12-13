@@ -1,3 +1,4 @@
+import { readRouting } from './routing-diagnostics';
 import { briefDiagnostics } from '../contracts/reply-diagnostics';
 import { historyBounds } from './history-retention-store';
 import type { TraceEvent } from '../core/response-tracing/metrics';
@@ -127,6 +128,9 @@ export function createTraceBackend(connection: Connection, lifecycle: LifecycleB
     config() {
       return config;
     },
+    routing(scope: ConnectionScope, messageId: number, now = Date.now()) {
+      return lifecycle.transaction(scope, (db) => readRouting(db, scope, messageId, now) ?? null);
+    },
     get(scope: ConnectionScope, id?: number) {
       if (id !== undefined) requireInput(Number.isSafeInteger(id) && id > 0);
       return lifecycle.transaction(scope, (db) => traceRecord(db, scope, id));
@@ -139,6 +143,9 @@ export function createTraceBackend(connection: Connection, lifecycle: LifecycleB
       timestamp(now);
       requireInput(Number.isSafeInteger(limit) && limit > 0 && limit <= 1000);
       return lifecycle.transaction(scope, (db) => {
+        db.prepare(
+          'DELETE FROM routing_diagnostics WHERE message_id IN (SELECT message_id FROM routing_diagnostics WHERE chat_id=? AND generation=? AND expires_at<=? LIMIT ?)',
+        ).run(scope.chatId, scope.generation, now, limit);
         const deleted = db
           .prepare(
             'DELETE FROM response_traces WHERE job_id IN (SELECT job_id FROM response_traces WHERE chat_id=? AND generation=? AND expires_at<=? LIMIT ?)',

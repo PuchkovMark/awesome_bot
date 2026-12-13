@@ -1,3 +1,4 @@
+import { routingDiagnostics } from './099-routing-diagnostics';
 import { replyReviews } from './098-reply-reviews';
 import { groupChoices } from './097-group-choices';
 import { pendingWebPhotos } from './096-pending-web-photos';
@@ -201,4 +202,5 @@ export const migrations: readonly Migration[] = [
   pendingWebPhotos,
   groupChoices,
   replyReviews,
+  routingDiagnostics,
 ];

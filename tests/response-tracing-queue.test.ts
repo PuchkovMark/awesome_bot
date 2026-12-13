@@ -164,3 +164,50 @@ test('превышение размера сохраняет отдельную 
     await s.close();
   }
 });
+
+test('пропуск до задания переживает перезапуск до истечения суток, сбой вторичной записи безопасен', async () => {
+  const { traceBackend } = await import('../src/storage/trace-store');
+  const f = storageFixture(),
+    s = await openStorage(f.path),
+    db = new Database(f.path);
+  try {
+    const scope = scopeFor(s, 'vk:a');
+    const q = queueBackend(s);
+    await s.chats.create(scope, { enabled: true, responseMode: 'normal', createdAt: 0 });
+    q.acquire('routing', 30000, 5000);
+    const admit = (id: string) =>
+      q.admitRouted(
+        'routing',
+        scope,
+        {
+          ...queueMessage(scope.chatId, id),
+          isGroupChat: true,
+          senderBot: false,
+          timestamp: Date.now(),
+        },
+        () => ({ route: null, reason: 'not_addressed' }),
+        config,
+      );
+    const input = admit('first').admission;
+    if (input.status !== 'not_needed') throw Error();
+    const traces = traceBackend(s);
+    const item = traces.routing(scope, input.messageId)!;
+    expect(item.reason).toBe('not_addressed');
+    expect(traces.get(scope)).toBeNull();
+    expect(traces.routing(scope, input.messageId, item.receivedAt + 86400000)).toBeNull();
+    db.exec(
+      "CREATE TRIGGER break_route BEFORE INSERT ON routing_diagnostics BEGIN SELECT raise(ABORT,'SECRET'); END;",
+    );
+    expect(admit('second').admission.status).toBe('not_needed');
+    expect(await s.messages.list(scope, { limit: 5 })).toHaveLength(2);
+    db.prepare(
+      "INSERT INTO recap_recovery_sources(message_id,chat_id,generation,outcome) VALUES(?,?,?,'deleted')",
+    ).run(input.messageId, scope.chatId, scope.generation);
+    expect(traces.routing(scope, input.messageId)).toBeNull();
+    q.release('routing');
+  } finally {
+    db.close();
+    await s.close();
+    f.cleanup();
+  }
+});

@@ -1,3 +1,4 @@
+import { recordRouting } from './routing-diagnostics';
 import { openChoice } from './group-choices';
 import { groupChoiceDisclosed } from './chat-disclosure-store';
 import { tagModelAttempt } from './media-token-store';
@@ -299,7 +300,8 @@ export function createQueueBackend(
       autonomous = false,
       serviceInput?: true,
     ): RoutedAdmission {
-      return transaction(token, () =>
+      const observedAt = Date.now();
+      const result: RoutedAdmission = transaction(token, () =>
         lifecycle.transaction(scope, (db) => {
           const gate = guard?.();
           if (gate && !gate.journal) return { admission: { status: 'paused' }, decision: null };
@@ -612,6 +614,9 @@ export function createQueueBackend(
           });
         }),
       );
+      if (message.isGroupChat && message.senderBot === false && !serviceInput)
+        recordRouting(lifecycle, scope, result, traces.config().retentionDays, observedAt);
+      return result;
     },
     admit(
       token: string,
