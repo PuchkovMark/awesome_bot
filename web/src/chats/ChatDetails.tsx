@@ -3,23 +3,23 @@ import Paper from '@mui/material/Paper';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
-import { ChatParticipants } from './ChatParticipants';
-import { ChatReports } from './ChatReports';
-import type { CabinetPeriod } from '../../src/contracts/cabinet-reports';
-import { mediaLabels } from './shared/media-labels';
-import { ChatBudget } from './ChatBudget';
-import { ChatReconnection, ResetReceipt } from './ChatReconnection';
-import { ChatSettings } from './ChatSettings';
-import { LiveStatus } from './shared/live/LiveStatus';
-import { useLiveRead } from './shared/live/useLiveRead';
-import { useLiveStamp } from './shared/live/LiveChanges';
+import { ChatParticipants } from '../ChatParticipants';
+import { ChatReports } from '../ChatReports';
+import type { CabinetPeriod } from '../../../src/contracts/cabinet-reports';
+import { mediaLabels } from '../shared/media-labels';
+import { ChatBudget } from './settings/ChatBudget';
+import { ChatReconnection, ResetReceipt } from './settings/ChatReconnection';
+import { ChatSettings } from './settings/ChatSettings';
+import { LiveStatus } from '../shared/live/LiveStatus';
+import { useLiveRead } from '../shared/live/useLiveRead';
+import { useLiveStamp } from '../shared/live/LiveChanges';
 import { useEffect, useRef, useState } from 'react';
 import type {
   CabinetChat,
   CabinetDiagnostics,
   CabinetTrace,
-} from '../../src/contracts/cabinet-bot';
-import type { CabinetClient } from './shared/api';
+} from '../../../src/contracts/cabinet-bot';
+import type { CabinetClient } from '../shared/api';
 
 const label = (code: string) => mediaLabels[code] ?? code;
 function Trace({ trace, media = true }: { trace: CabinetTrace | null; media?: boolean }) {

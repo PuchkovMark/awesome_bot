@@ -8,10 +8,10 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { CabinetChat, ResetCard, ResetQuery } from '../../src/contracts/cabinet-bot';
-import { pauseReasons } from '../../src/contracts/cabinet-bot';
-import { CabinetError, type CabinetClient } from './shared/api';
-import { useChatCommand } from './ChatSettings';
+import type { CabinetChat, ResetCard, ResetQuery } from '../../../../src/contracts/cabinet-bot';
+import { pauseReasons } from '../../../../src/contracts/cabinet-bot';
+import { CabinetError, type CabinetClient } from '../../shared/api';
+import { useChatCommand } from './useChatCommand';
 
 export function ChatReconnection({
   chat,

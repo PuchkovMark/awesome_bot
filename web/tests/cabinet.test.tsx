@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Cabinet } from '../src/app/Cabinet';
 import { createCabinetClient } from '../src/shared/api';
-import { ChatDetails } from '../src/ChatDetails';
+import { ChatDetails } from '../src/chats/ChatDetails';
 import type { CabinetChat, CabinetQuery } from '../../src/contracts/cabinet-bot';
 
 beforeEach(() => {

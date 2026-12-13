@@ -1,16 +1,20 @@
-import { useLiveRead } from './shared/live/useLiveRead';
-import { useLiveStamp } from './shared/live/LiveChanges';
+import { useLiveRead } from '../../shared/live/useLiveRead';
+import { useLiveStamp } from '../../shared/live/LiveChanges';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useCallback, useState } from 'react';
-import type { CabinetChat, CabinetBudget, CabinetBalance } from '../../src/contracts/cabinet-bot';
-import type { CabinetClient } from './shared/api';
-import { useChatCommand } from './ChatSettings';
-import { LiveValue } from './shared/ui/LiveValue';
-import { CoverageNotice } from './shared/ui/CoverageNotice';
+import type {
+  CabinetChat,
+  CabinetBudget,
+  CabinetBalance,
+} from '../../../../src/contracts/cabinet-bot';
+import type { CabinetClient } from '../../shared/api';
+import { useChatCommand } from './useChatCommand';
+import { LiveValue } from '../../shared/ui/LiveValue';
+import { CoverageNotice } from '../../shared/ui/CoverageNotice';
 const liveCount = (n: string | number) => <LiveValue>{BigInt(n).toLocaleString('ru')}</LiveValue>;
 export function ChatBudget({
   client,

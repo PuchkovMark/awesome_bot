@@ -5,17 +5,21 @@ import CardActionArea from '@mui/material/CardActionArea';
 import Chip from '@mui/material/Chip';
 import List from '@mui/material/List';
 import Typography from '@mui/material/Typography';
-import { LiveChanges } from './shared/live/LiveChanges';
-import { LiveStatus } from './shared/live/LiveStatus';
-import { useCabinetWatch } from './shared/live/useCabinetWatch';
-import { useLiveRead } from './shared/live/useLiveRead';
-import { CabinetError } from './shared/api';
+import { LiveChanges } from '../shared/live/LiveChanges';
+import { LiveStatus } from '../shared/live/LiveStatus';
+import { useCabinetWatch } from '../shared/live/useCabinetWatch';
+import { useLiveRead } from '../shared/live/useLiveRead';
+import { CabinetError } from '../shared/api';
 import { ChatDetails } from './ChatDetails';
-import { LiveValue } from './shared/ui/LiveValue';
-import { CoverageNotice } from './shared/ui/CoverageNotice';
+import { LiveValue } from '../shared/ui/LiveValue';
+import { CoverageNotice } from '../shared/ui/CoverageNotice';
 import { useEffect, useState, useCallback, useLayoutEffect, useRef } from 'react';
-import { pauseReasons, type CabinetChat, type CabinetChats } from '../../src/contracts/cabinet-bot';
-import type { CabinetClient, Screen } from './shared/api';
+import {
+  pauseReasons,
+  type CabinetChat,
+  type CabinetChats,
+} from '../../../src/contracts/cabinet-bot';
+import type { CabinetClient, Screen } from '../shared/api';
 
 const modes = { silent: 'Молчаливый', normal: 'Нормальный', active: 'Активный' };
 const utcTime = (at: number) =>

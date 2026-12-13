@@ -1,5 +1,5 @@
-import { LocalChats } from '../ChatParticipants';
-import { ChatList } from '../ChatList';
+import { LocalChats } from '../chats/LocalChats';
+import { ChatList } from '../chats/ChatList';
 import { localRoute, localHash, invalidLocalRoute, type LocalRoute } from '../shared/local-route';
 import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
