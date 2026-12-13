@@ -1,3 +1,4 @@
+import { compatibleReply } from './cabinet-response';
 import { request } from 'node:http';
 import { lstat } from 'node:fs/promises';
 import {
@@ -5,7 +6,6 @@ import {
   cabinetReadinessPath,
   type CabinetReadiness,
   type CabinetCall,
-  type CabinetResult,
 } from '../contracts/cabinet-bot';
 
 async function identity(path: string) {
@@ -115,9 +115,8 @@ export function cabinetBotClient(socketPath: string) {
           res.on('error', unavailable);
           res.on('end', () => {
             try {
-              const result = JSON.parse(Buffer.concat(chunks).toString()) as CabinetResult;
-              if (res.statusCode === 200 && (result?.ok === true || result?.ok === false))
-                resolve(result);
+              const result = JSON.parse(Buffer.concat(chunks).toString()) as unknown;
+              if (res.statusCode === 200 && compatibleReply(query, result)) resolve(result);
               else unavailable();
             } catch {
               unavailable();
@@ -143,6 +142,14 @@ export function cabinetBotClient(socketPath: string) {
     });
 
   const call: CabinetCall = async (actor, query, binding, signal) => {
+    if (
+      'requestId' in query &&
+      query.operation !== 'command_status' &&
+      query.operation !== 'reset_status'
+    ) {
+      const state = await readiness();
+      if (state !== 'ready' && state !== 'compatible') return { ok: false, error: 'not_sent' };
+    }
     const list = query.operation === 'chats' || query.operation === 'member_chats';
     const before = list ? await identity(socketPath) : undefined;
     const result = await send(actor, query, binding, signal);

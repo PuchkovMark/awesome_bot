@@ -1188,7 +1188,7 @@ export async function runApplication(
           commands: ownerCommands,
           lifecycle,
         });
-        closeCabinet = maintainCabinetSocket(
+        closeCabinet = await maintainCabinetSocket(
           cabinetPath,
           (actor, query, binding, disconnect) =>
             signal.aborted

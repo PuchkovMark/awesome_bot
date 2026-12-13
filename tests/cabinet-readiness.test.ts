@@ -120,7 +120,7 @@ test('не захватывает занятый путь, при останов
   const stop = new AbortController();
   const client = cabinetBotClient(path);
   await writeFile(path, 'keep');
-  const close = maintainCabinetSocket(
+  const close = await maintainCabinetSocket(
     path,
     async () => ({ ok: false, error: 'forbidden' }),
     { event: log, componentError: log, debugError: log, debugText: log },

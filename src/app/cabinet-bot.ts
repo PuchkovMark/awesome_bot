@@ -326,7 +326,7 @@ function listenerFailure(error: unknown): ListenerState {
     return 'occupied';
   return 'unavailable';
 }
-export function maintainCabinetSocket(
+export async function maintainCabinetSocket(
   path: string,
   call: CabinetCall,
   logger: SafeLogger,
@@ -340,6 +340,7 @@ export function maintainCabinetSocket(
     state = next;
     logger.event({ event: 'cabinet_listener', state }, state === 'ready' ? 'info' : 'warn');
   }
+  const initial = Promise.withResolvers<void>();
   const running = (async () => {
     let handle: Awaited<ReturnType<typeof startCabinetSocket>> | undefined;
     try {
@@ -356,12 +357,15 @@ export function maintainCabinetSocket(
         } catch (error) {
           report(listenerFailure(error));
         }
+        initial.resolve();
         await delay(1000, undefined, { signal: lifetime }).catch(() => {});
       }
     } finally {
+      initial.resolve();
       await handle?.();
     }
   })().catch((error) => report(listenerFailure(error)));
+  await initial.promise;
   return async () => {
     stop.abort();
     await running;
