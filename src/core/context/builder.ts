@@ -20,7 +20,12 @@ import {
 } from './budget';
 import { validateContextStartup } from './startup';
 import { formatEnvironment, type ContextRoute } from './environment';
-import { createContextMessageFormatter, personaPrompt, serializePersonaField } from './format';
+import {
+  createContextMessageFormatter,
+  groupTonePrompt,
+  personaPrompt,
+  serializePersonaField,
+} from './format';
 import type { AgentLoopMessage } from '../agent-loop/types';
 import type { ContextMetadata, PreparationResult } from './types';
 import type { PhotoPreparation } from './message-photo';
@@ -78,11 +83,16 @@ export function createContextBuilder(options: ContextBuilderOptions) {
   const config = contextConfig(options.config);
   const metrics = createContextMetrics();
 
-  function effectivePrompt(version: Parameters<typeof validateContextStartup>[0], persona = false) {
+  function effectivePrompt(
+    version: Parameters<typeof validateContextStartup>[0],
+    persona = false,
+    group = false,
+  ) {
     if (!version) return version;
     const text = [version.text];
     if (options.addressForm) text.push(addressPrompt);
     if (persona) text.push(personaPrompt);
+    if (group && !version.text.includes(groupTonePrompt)) text.push(groupTonePrompt);
     return { ...version, text: text.join('\n\n') };
   }
 
@@ -118,7 +128,11 @@ export function createContextBuilder(options: ContextBuilderOptions) {
     if (!isWorkCurrent()) return { kind: 'cancelled' };
     const personaField = persona ? serializePersonaField(persona) : '';
     const personaBytes = Buffer.byteLength(personaField, 'utf8');
-    const systemPrompt = effectivePrompt(await options.state.systemPrompt(scope), persona !== null);
+    const systemPrompt = effectivePrompt(
+      await options.state.systemPrompt(scope),
+      persona !== null,
+      isGroupChat,
+    );
     if (!isWorkCurrent()) return { kind: 'cancelled' };
     const startupFailure = validateContextStartup(systemPrompt, config);
     if (startupFailure) return { kind: 'failed', reason: startupFailure };
