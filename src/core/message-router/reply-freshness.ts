@@ -36,7 +36,11 @@ export function classifyChange(question: Question, row: Later): Change {
   const direct = row.parent === question.platformId;
   const same = question.author === row.author;
   const sibling = !!question.parent && question.parent === row.parent;
-  if (change.test(row.text) && (direct || sibling || (!row.parent && same))) return 'correction';
+  if (
+    change.test(row.text) &&
+    (direct || sibling || (!row.parent && same && schedule.test(question.text)))
+  )
+    return 'correction';
   if (direct || sibling) return 'reply';
   if (!same && !row.parent && newInvitation(question.text, row.text)) return 'independent';
   return 'unclear';

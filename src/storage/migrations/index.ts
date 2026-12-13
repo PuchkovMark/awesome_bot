@@ -1,3 +1,4 @@
+import { replyReviews } from './098-reply-reviews';
 import { groupChoices } from './097-group-choices';
 import { pendingWebPhotos } from './096-pending-web-photos';
 import { participantActivity } from './093-participant-activity';
@@ -199,4 +200,5 @@ export const migrations: readonly Migration[] = [
   cabinetLive,
   pendingWebPhotos,
   groupChoices,
+  replyReviews,
 ];

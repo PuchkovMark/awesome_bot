@@ -1,3 +1,5 @@
+import { correctionAnswer } from './reply-freshness';
+import { reviewReply, reviewCurrent } from '../../storage/reply-freshness';
 import { confirmMediaAssets } from '../../storage/media-activity-store';
 import type { AddressPreferenceReference } from '../../contracts/index';
 import { participantRegistryStore } from '../../storage/participant-registry';
@@ -499,9 +501,16 @@ export function createPublicationService(options: {
           ...(flood ? { flood } : {}),
         };
       }
+      let review: ReturnType<typeof reviewReply> = null;
       let targetCurrent = () => true;
       let recipientLost = false;
       const beforeSend = () => {
+        if (
+          !started &&
+          review &&
+          !lifecycle.transaction(scope, (db) => reviewCurrent(db, scope, work.messageId, review!))
+        )
+          return false;
         if (!targetCurrent()) {
           recipientLost = true;
           return false;
@@ -607,6 +616,44 @@ export function createPublicationService(options: {
         return readyToSend() && targetCurrent();
       };
       if (!(await selectTarget(false))) return suppressed('no_reply');
+      if (
+        decision.kind === 'answer' &&
+        route.isGroupChat &&
+        route.kind !== 'initiative' &&
+        jobId !== undefined &&
+        !details.durableRecap &&
+        !details.document &&
+        !details.generatedPhoto &&
+        !details.foundPhotos &&
+        !voice &&
+        !photoAccess &&
+        !details.topicReceipt &&
+        !details.recapReply &&
+        !details.documentPrompt &&
+        !details.withoutJob
+      ) {
+        const trace = traces.get(scope, jobId)?.payload;
+        // Уведомления о совершённых действиях принадлежат самой операции.
+        if (
+          trace &&
+          !trace.degraded &&
+          !trace.tools.some(
+            (t) =>
+              t.outcome === 'success' &&
+              /^(?:create_|cancel_|update_|delete_|set_|forget_)/u.test(t.name),
+          )
+        ) {
+          review = lifecycle.transaction(scope, (db) =>
+            reviewReply(db, scope, jobId, work.messageId, Date.now()),
+          );
+          if (!review) return suppressed('guard');
+          if (review.row) {
+            if (replyToMessageId !== source.messageId || mention || addressing === 'clarification')
+              return suppressed('guard');
+            text = correctionAnswer(review.row.text);
+          }
+        }
+      }
       const replyFields = () => (replyToMessageId === undefined ? {} : { replyToMessageId });
       const progress =
         decision.kind === 'answer' && details.durableRecap && jobId !== undefined
@@ -744,6 +791,7 @@ export function createPublicationService(options: {
                 [
                   ...new Set([
                     work.messageId,
+                    ...(review?.row ? [review.row.id] : []),
                     ...(target?.kind === 'message' && replyAuthor ? [target.id] : []),
                     ...ids,
                     ...(decision.kind === 'answer' ? (details.toolSourceIds ?? []) : []),

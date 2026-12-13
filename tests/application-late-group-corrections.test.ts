@@ -1,0 +1,113 @@
+import { expect, test } from 'vitest';
+import { answer, fixture, mention, until } from './helpers/application-response-fixture';
+import type { LlmResult } from '../src/llm/types';
+const update = 'Уже перенесли на восемь, вопрос закрыт.';
+const invitation = 'Кто завтра идёт на каток?';
+const result = { ...answer, text: 'В семь.' };
+
+test.each([
+  [false, false],
+  [false, true],
+  [true, false],
+  [true, true],
+] as const)(
+  'инициатива %s, поправка %s, вход модели остаётся прежним',
+  async (active, changed) => {
+    const f = await fixture({ active, threshold: 12, limit: 12 });
+    const waiting = Promise.withResolvers<LlmResult>();
+    try {
+      await f.journaled(f.submit('Встречаемся в семь.', 43));
+      if (active) await until(() => expect(f.assess).toHaveBeenCalledOnce());
+      f.assess.mockResolvedValueOnce({ ...answer, text: 'ответить' });
+      f.complete.mockImplementationOnce(() => waiting.promise);
+      const id = f.submit((active ? '' : mention + ' ') + 'Во сколько встречаемся?');
+      await until(() => expect(f.complete).toHaveBeenCalledOnce());
+      f.replay(id);
+      const late = f.submit(changed ? update : invitation, 42, changed ? f.message(id) : undefined);
+      await f.journaled(late);
+      const first = JSON.stringify(f.complete.mock.calls[0]![0].messages);
+      expect(first).toContain('Встречаемся в семь.');
+      expect(first).not.toContain(changed ? update : invitation);
+      waiting.resolve(result);
+      const trace = await f.trace(id, 7000);
+      const sent = f.sends.filter((s) => s.reply_message?.conversation_message_id === id);
+      expect(f.complete).toHaveBeenCalledOnce();
+      expect(trace.payload.tools).toHaveLength(0);
+      if (active && changed) {
+        expect(sent).toHaveLength(0);
+        expect(trace.payload.publication.status).not.toBe('delivered');
+      } else {
+        expect(sent.map((s) => s.text)).toEqual([changed ? 'Понял, теперь в восемь.' : 'В семь.']);
+        expect(trace.payload.publication.status).toBe('delivered');
+      }
+      const evidence = f.db
+        .prepare(
+          'SELECT correction_source AS source,correction_frontier AS edge FROM queue_jobs WHERE id=?',
+        )
+        .get(trace.jobId) as { source: number | null; edge: number | null };
+      expect(evidence.source !== null).toBe(!active && changed);
+      if (evidence.source) expect(evidence.edge).toBeGreaterThanOrEqual(evidence.source);
+    } finally {
+      waiting.resolve(result);
+      await f.close();
+    }
+  },
+  15000,
+);
+test.each(['отзыв', 'ещё одна поправка'])(
+  'изменение до первой отправки — %s',
+  async (kind) => {
+    const f = await fixture({ hold: true });
+    const waiting = Promise.withResolvers<LlmResult>();
+    try {
+      f.complete.mockImplementationOnce(() => waiting.promise);
+      const id = f.submit(mention + ' Когда встреча?');
+      await until(() => expect(f.complete).toHaveBeenCalledOnce());
+      await f.journaled(f.submit(update, 42, f.message(id)));
+      waiting.resolve(result);
+      await until(() => expect(f.holds).toHaveLength(1));
+      if (kind === 'отзыв')
+        f.db
+          .prepare(
+            "INSERT INTO recap_recovery_sources(message_id,chat_id,generation,outcome) SELECT correction_source,chat_id,generation,'deleted' FROM queue_jobs WHERE correction_source IS NOT NULL",
+          )
+          .run();
+      else await f.journaled(f.submit('Теперь в девять.', 42, f.message(id)));
+      f.holds[0]!.release();
+      const trace = await f.trace(id, 7000);
+      expect(trace.payload.publication.status).not.toBe('delivered');
+      expect(f.sends).toHaveLength(0);
+      expect(f.complete).toHaveBeenCalledOnce();
+    } finally {
+      waiting.resolve(result);
+      await f.close();
+    }
+  },
+  15000,
+);
+test('после неопределённой отправки пересмотр и доставка не повторяются', async () => {
+  const f = await fixture();
+  const waiting = Promise.withResolvers<LlmResult>();
+  try {
+    f.failSend(() => 'unknownAfterDelivery');
+    f.complete.mockImplementationOnce(() => waiting.promise);
+    const id = f.submit(mention + ' Когда встреча?');
+    await until(() => expect(f.complete).toHaveBeenCalledOnce());
+    await f.journaled(f.submit(update, 42, f.message(id)));
+    waiting.resolve(result);
+    const trace = await f.trace(id, 7000);
+    expect(trace.payload.publication.status).not.toBe('delivered');
+    const count = f.sends.filter((s) => s.text === 'Понял, теперь в восемь.').length;
+    expect(count).toBe(1);
+    await f.restart(true);
+    f.replay(id);
+    await f.journaled(f.submit('Спасибо'));
+    expect(f.complete).toHaveBeenCalledOnce();
+    expect(f.sends.filter((s) => s.text === 'Понял, теперь в восемь.').length).toBeLessThanOrEqual(
+      count,
+    );
+  } finally {
+    waiting.resolve(result);
+    await f.close();
+  }
+}, 15000);

@@ -29,7 +29,7 @@ export function laterReplies(
     expired: bounds.expiredThrough,
   };
   const visible =
-    "chat_id=@chatId AND timestamp>@expired AND purpose='conversation' AND role='user' AND sender_bot=0";
+    "chat_id=@chatId AND timestamp>@expired AND purpose='conversation' AND role='user'";
   const question = db
     .prepare(
       `SELECT ${fields} FROM personal_visible_messages WHERE ${visible} AND id=@id AND id>@cleared
@@ -40,10 +40,54 @@ export function laterReplies(
   if (!question) return null;
   const rows = db
     .prepare(
-      `SELECT ${fields} FROM personal_visible_messages WHERE ${visible} AND id>@id
+      `SELECT ${fields} FROM personal_visible_messages WHERE ${visible} AND sender_bot=0 AND id>@id
     AND (id>@frontier OR reply_to_message_id=@platformId) ORDER BY id LIMIT 33`,
     )
     .all({ ...params, platformId: question.platformId }) as Row[];
   if (rows.length > 32) return null;
   return rows.map((row) => ({ id: row.id, text: row.text, kind: classifyChange(question, row) }));
+}
+
+export function reviewReply(
+  db: Database,
+  scope: ConnectionScope,
+  jobId: number,
+  id: number,
+  now: number,
+) {
+  const rows = laterReplies(db, scope, id, id, now);
+  if (!rows) return null;
+  const changed = rows.filter((r) => r.kind === 'correction');
+  if (changed.length > 1) return null;
+  const row = changed[0];
+  const frontier = rows.at(-1)?.id ?? id;
+  if (row) {
+    if (
+      db
+        .prepare(
+          `UPDATE queue_jobs SET correction_source=@source,correction_frontier=@frontier
+     WHERE id=@jobId AND message_id=@id AND chat_id=@chatId AND generation=@generation
+       AND state='terminal' AND correction_source IS NULL`,
+        )
+        .run({ ...scope, id, jobId, source: row.id, frontier }).changes !== 1
+    )
+      return null;
+  }
+  return { row, frontier };
+}
+
+export function reviewCurrent(
+  db: Database,
+  scope: ConnectionScope,
+  id: number,
+  review: NonNullable<ReturnType<typeof reviewReply>>,
+) {
+  const rows = laterReplies(db, scope, id, id, Date.now());
+  if (!rows) return false;
+  const changes = rows.filter((r) => r.kind === 'correction');
+  return review.row
+    ? changes.length === 1 &&
+        changes[0]?.id === review.row.id &&
+        changes[0].text === review.row.text
+    : changes.length === 0;
 }
