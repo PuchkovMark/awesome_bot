@@ -355,7 +355,7 @@ export function createVkOutbound(options: {
           );
         if (found.length !== 1) return;
         const cmid = vkCmid(found[0]?.conversation_message_id);
-        if (cmid) return lookupConfirmed(peer, cmid, input);
+        if (cmid) return await lookupConfirmed(peer, cmid, input);
       } catch {
         return;
       }

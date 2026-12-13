@@ -188,9 +188,9 @@ async function fixture() {
         callbacks.onReady?.();
         ready.resolve();
         if (!signal.aborted)
-          await new Promise<void>((resolve) =>
-            signal.addEventListener('abort', () => resolve(), { once: true }),
-          );
+          await new Promise<void>((resolve) => {
+            signal.addEventListener('abort', () => resolve(), { once: true });
+          });
       },
     };
     run = runApplication(config, logger, stop.signal, {

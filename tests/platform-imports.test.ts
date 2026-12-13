@@ -24,7 +24,7 @@ const forbidden = [
 
 for (const layer of ['core', 'tools', 'contracts']) {
   test.each(forbidden)(`${layer}: отклоняется %s`, async (code) => {
-    const results = await eslint.lintText(code, { filePath: `src/${layer}/nested/example.ts` });
+    const results = await eslint.lintText(code, { filePath: `src/${layer}/index.ts` });
     const messages = results.flatMap((result) => result.messages);
     expect(messages.some((message) => message.fatal)).toBe(false);
     expect(messages.filter((message) => message.ruleId === ruleId)).toHaveLength(1);
@@ -37,7 +37,7 @@ for (const layer of ['core', 'tools', 'contracts']) {
     "void import('node:fs');",
     "require('node:fs');",
   ])(`${layer}: разрешается %s`, async (code) => {
-    const results = await eslint.lintText(code, { filePath: `src/${layer}/example.ts` });
+    const results = await eslint.lintText(code, { filePath: `src/${layer}/index.ts` });
     const messages = results.flatMap((result) => result.messages);
     expect(messages.some((message) => message.fatal)).toBe(false);
     expect(messages.filter((message) => message.ruleId === ruleId)).toEqual([]);
@@ -46,7 +46,7 @@ for (const layer of ['core', 'tools', 'contracts']) {
 
 test('адаптер может импортировать платформенную библиотеку', async () => {
   const results = await eslint.lintText("import 'vk-io';", {
-    filePath: 'src/channels/vk/example.ts',
+    filePath: 'src/channels/vk/channel.ts',
   });
   expect(results.flatMap((result) => result.messages)).toEqual([]);
 });
@@ -62,7 +62,7 @@ test('список расширяется без установки нового
     ],
   });
   const results = await extended.lintText("import 'example-platform-sdk/api';", {
-    filePath: 'src/core/example.ts',
+    filePath: 'src/core/index.ts',
   });
   expect(
     results.flatMap((result) => result.messages).filter((message) => message.ruleId === ruleId),

@@ -19,7 +19,9 @@ async function fixture(server: Server) {
     path,
     async close() {
       server.closeAllConnections();
-      await new Promise<void>((done) => server.close(() => done()));
+      await new Promise<void>((done) => {
+        server.close(() => done());
+      });
       await rm(directory, { recursive: true, force: true });
     },
   };

@@ -160,9 +160,9 @@ async function setupControlApplication(
       callbacks.onReady?.();
       ready.resolve();
       if (!signal.aborted)
-        await new Promise<void>((resolve) =>
-          signal.addEventListener('abort', () => resolve(), { once: true }),
-        );
+        await new Promise<void>((resolve) => {
+          signal.addEventListener('abort', () => resolve(), { once: true });
+        });
     },
   };
   function notify(message: Record<string, unknown>) {

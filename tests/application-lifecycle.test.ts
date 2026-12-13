@@ -601,9 +601,9 @@ test('закрывает частичный старт и ограничивае
         vk: {
           transport: {
             async run(_listener, signal) {
-              await new Promise<void>((resolve) =>
-                signal.addEventListener('abort', () => resolve(), { once: true }),
-              );
+              await new Promise<void>((resolve) => {
+                signal.addEventListener('abort', () => resolve(), { once: true });
+              });
             },
           },
         },
@@ -620,7 +620,9 @@ test('закрывает частичный старт и ограничивае
     expect(await run).toBe('stop_timeout');
   } finally {
     release.resolve();
-    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
     f.files.cleanup();
   }
 });

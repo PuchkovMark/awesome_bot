@@ -129,7 +129,7 @@ test('сверка VK пересекает порог 19 → 20 → 19 с сох
     });
     expect(reserve('fits', 290_001)).toBe(false);
     expect(reserve('fits', 290_000)).toBe(true);
-    await store.meter(scope, 'fits').cancelBeforeSend();
+    store.meter(scope, 'fits').cancelBeforeSend();
     api.mockResolvedValueOnce(page(twenty));
     expect(await observe()).toBe(true);
     expect(snapshot()).toEqual(raised);

@@ -43,7 +43,12 @@ test('независимые вызовы сохраняют свои резул
   for (const first of [0, 1]) {
     const resolvers: ((result: LlmResult) => void)[] = [];
     const f = fixture();
-    f.attempt.mockImplementation(() => new Promise((resolve) => resolvers.push(resolve)));
+    f.attempt.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
     const calls = [prompt('первый', ['a']), prompt('второй')];
     const promises = calls.map((c) => f.execute(c));
     const duplicate = f.execute(calls[0]!);

@@ -119,7 +119,9 @@ test.runIf(process.env.TEST_DOCUMENT_CONVERTER === '1')(
     } finally {
       shutdown.abort();
       server.closeAllConnections();
-      await new Promise<void>((done) => server.close(() => done()));
+      await new Promise<void>((done) => {
+        server.close(() => done());
+      });
       await rm(directory, { recursive: true, force: true });
     }
   },

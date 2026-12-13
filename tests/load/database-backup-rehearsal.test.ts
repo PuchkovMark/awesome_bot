@@ -40,9 +40,9 @@ async function startTestBot(config: ReturnType<typeof loadApplicationConfig>['co
             await listener.onGap('startup');
             listener.onReady?.();
             if (!signal.aborted)
-              await new Promise<void>((resolve) =>
-                signal.addEventListener('abort', () => resolve(), { once: true }),
-              );
+              await new Promise<void>((resolve) => {
+                signal.addEventListener('abort', () => resolve(), { once: true });
+              });
           },
         },
       },

@@ -16,7 +16,9 @@ test('uncertain отменяет текущий результат, queued пр�
     storage,
     handler: async (w) => {
       signals.push(w.signal);
-      await new Promise<void>((r) => release.push(r));
+      await new Promise<void>((r) => {
+        release.push(r);
+      });
       return 'completed';
     },
   });
@@ -56,7 +58,9 @@ test('удаление текущего поколения отменяет ло
     config: { maxConcurrentChats: 1 },
     handler: async (w) => {
       signals.push(w.signal);
-      await new Promise<void>((r) => release.push(r));
+      await new Promise<void>((r) => {
+        release.push(r);
+      });
       return 'completed';
     },
   });

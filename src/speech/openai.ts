@@ -123,7 +123,10 @@ export function createOpenAiSpeech(
           }
           const abort = () => finish(failed);
           lifetime.addEventListener('abort', abort, { once: true });
-          if (lifetime.aborted) return abort();
+          if (lifetime.aborted) {
+            abort();
+            return;
+          }
           socket.addEventListener('close', abort, { once: true });
           socket.addEventListener('error', abort, { once: true });
           socket.addEventListener(

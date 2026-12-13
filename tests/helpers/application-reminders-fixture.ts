@@ -135,7 +135,9 @@ export async function remindersFixture(origin = Date.UTC(2026, 10, 23, 20, 55)) 
         const addresses = String(args.conversation_message_ids)
           .split(',')
           .map((id) => address(Number(args.peer_id), Number(id)));
-        await Promise.all(addresses.map((key) => pausedReads.get(key)?.promise));
+        await Promise.all(
+          addresses.map((key) => pausedReads.get(key)?.promise).filter((p) => p !== undefined),
+        );
         return {
           response: {
             items: addresses
@@ -204,9 +206,9 @@ export async function remindersFixture(origin = Date.UTC(2026, 10, 23, 20, 55)) 
         callbacks.onReady?.();
         ready.resolve();
         if (!signal.aborted)
-          await new Promise<void>((resolve) =>
-            signal.addEventListener('abort', () => resolve(), { once: true }),
-          );
+          await new Promise<void>((resolve) => {
+            signal.addEventListener('abort', () => resolve(), { once: true });
+          });
       },
     };
     running = runApplication(config, logger, stop.signal, {

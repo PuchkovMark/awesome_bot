@@ -27,7 +27,9 @@ test('один чат FIFO, другие параллельны, ошибка н
     handler: async (work) => {
       const m = await storage.messages.get(work.scope, work.messageId);
       calls.push(m!.chatId + ':' + m!.text);
-      await new Promise<void>((resolve) => releases.push(resolve));
+      await new Promise<void>((resolve) => {
+        releases.push(resolve);
+      });
       if (m!.text === 'bad') throw Error('private');
       return 'completed';
     },

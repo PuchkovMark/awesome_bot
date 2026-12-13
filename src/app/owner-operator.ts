@@ -114,7 +114,7 @@ export function createOwnerOperator(
           return { ok: true, value: { state: 'shown' } } as const;
         });
         if (shown.ok && card.kind === 'audit' && card.userId)
-          return adminAudit(options, row, card.userId);
+          return await adminAudit(options, row, card.userId);
         return shown;
       }
       if (row.state !== 'shown' || row.expires_at === null || row.expires_at <= Date.now())

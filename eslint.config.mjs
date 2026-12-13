@@ -95,5 +95,22 @@ export default tseslint.config(
     plugins: { vitest },
     rules: { 'vitest/no-focused-tests': 'error' },
   },
+  {
+    files: ['{src,tests}/**/*.ts', '*.config.ts', 'web/**/*.{ts,tsx}'],
+    languageOptions: {
+      parserOptions: {
+        project: ['./tsconfig.json', './web/tsconfig.json'],
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      '@typescript-eslint/return-await': ['error', 'in-try-catch'],
+      '@typescript-eslint/await-thenable': 'error',
+    },
+  },
+  {
+    files: ['**/*.{js,mjs,cjs}', '{src,tests}/**/*.ts', '*.config.ts', 'web/**/*.{ts,tsx}'],
+    rules: { 'no-async-promise-executor': 'error', 'no-promise-executor-return': 'error' },
+  },
   prettier,
 );

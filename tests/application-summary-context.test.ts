@@ -36,7 +36,9 @@ test('дневной итог виден в пользовательском б�
     const msg = f.submit('[club314|Пенёк] Когда встреча?');
     await Promise.race([
       started.promise,
-      new Promise((_, reject) => setTimeout(() => reject(Error('Нет вызова')), 1500)),
+      new Promise((_, reject) => {
+        setTimeout(() => reject(Error('Нет вызова')), 1500);
+      }),
     ]);
     f.db.prepare('DELETE FROM messages WHERE id=?').run(id);
     done.resolve();

@@ -86,7 +86,9 @@ test('воркер приложения заполняет сводки в SQLit
     expect(count).toBe(1);
     expect(f.sends).toHaveLength(0);
     await f.restart(true);
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 120);
+    });
     expect(f.complete.mock.calls.length).toBe(count);
   } finally {
     await f.close();
@@ -145,7 +147,9 @@ test('после двух обрывов фон завершает следую�
         .get(),
     ).toBe(2);
     await f.restart();
-    await new Promise((resolve) => setTimeout(resolve, 130));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 130);
+    });
     expect(
       db.prepare('SELECT retry_after FROM chat_summaries WHERE retry_after>0').pluck().all(),
     ).toEqual([f.start + 3600000]);

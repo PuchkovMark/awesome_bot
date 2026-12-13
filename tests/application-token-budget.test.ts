@@ -173,9 +173,9 @@ test('прямой отказ делит период уведомлений, а
         callbacks.onReady?.();
         ready.resolve();
         if (!running.aborted)
-          await new Promise<void>((resolve) =>
-            running.addEventListener('abort', () => resolve(), { once: true }),
-          );
+          await new Promise<void>((resolve) => {
+            running.addEventListener('abort', () => resolve(), { once: true });
+          });
       },
     };
     const run = runApplication(config, logger, signal.signal, {

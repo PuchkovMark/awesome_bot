@@ -221,7 +221,9 @@ function personalProfiles(call: VkApiCall) {
     const existing = pending.get(id);
     if (existing) return existing;
     if (requested.size === 0) queueMicrotask(flush);
-    const result = new Promise<string | undefined>((resolve) => requested.set(id, resolve));
+    const result = new Promise<string | undefined>((resolve) => {
+      requested.set(id, resolve);
+    });
     pending.set(id, result);
     return result;
   };

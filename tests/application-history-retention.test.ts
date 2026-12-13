@@ -168,9 +168,9 @@ async function retentionApp(client: LlmClient, beforeSend?: (text: string) => vo
         callbacks.onReady?.();
         ready.resolve();
         if (!signal.aborted)
-          await new Promise<void>((resolve) =>
-            signal.addEventListener('abort', () => resolve(), { once: true }),
-          );
+          await new Promise<void>((resolve) => {
+            signal.addEventListener('abort', () => resolve(), { once: true });
+          });
       },
     };
     controller = new AbortController();

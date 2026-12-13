@@ -33,7 +33,9 @@ test('расчётная модель: 4 слота, 130 секунд, 8 ожи�
     storage,
     handler: async () => {
       calls++;
-      await new Promise((r) => setTimeout(r, 129000));
+      await new Promise((r) => {
+        setTimeout(r, 129000);
+      });
       completed++;
       return 'completed';
     },
@@ -73,7 +75,9 @@ test('реальная SQLite: всплеск, ограниченная вмес
     tracing: { messageRetentionDays: 30 },
     storage,
     handler: async () => {
-      await new Promise((r) => setTimeout(r, 1));
+      await new Promise((r) => {
+        setTimeout(r, 1);
+      });
       completed++;
       return 'completed';
     },
@@ -91,7 +95,9 @@ test('реальная SQLite: всплеск, ограниченная вмес
     const deadline = performance.now() + 10000;
     while (q.stats().depthRunning + q.stats().depthQueued) {
       if (performance.now() > deadline) throw Error('load_timeout');
-      await new Promise((r) => setTimeout(r, 10));
+      await new Promise((r) => {
+        setTimeout(r, 10);
+      });
     }
     const elapsedMs = performance.now() - started;
     expect(completed + rejected).toBe(500);

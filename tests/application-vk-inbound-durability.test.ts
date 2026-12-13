@@ -367,7 +367,9 @@ test.each(['stop_failed', 'stop_timeout'] as const)(
       observed = await stopped;
       expect(observed).toBe(expected);
       input.release();
-      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
       expect(journalCount(app, peer, id)).toBe(0);
       expect(app.complete).not.toHaveBeenCalled();
       expect(app.sends).toEqual([]);

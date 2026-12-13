@@ -68,7 +68,9 @@ test('300000 сообщений с FTS, профилями и заданиями
     child.stderr!.on('data', (chunk) => {
       errors += String(chunk);
     });
-    await new Promise<void>((resolve) => child!.stdout!.once('data', () => resolve()));
+    await new Promise<void>((resolve) => {
+      child!.stdout!.once('data', () => resolve());
+    });
     backend.renew('owner', 30000);
     const started = performance.now();
     const life = lifecycleBackend(storage);

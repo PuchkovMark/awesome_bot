@@ -20,6 +20,6 @@ test('Node.js и браузер имеют разные глобальные и�
   ]);
   expect(await errors('web/tests/cabinet.test.tsx', 'document.title = window.name')).toEqual([]);
   expect(
-    await errors('src/core/example.ts', `export type {VK} from 'vk-io'; void import('vk-io');`),
+    await errors('src/core/index.ts', `export type {VK} from 'vk-io'; void import('vk-io');`),
   ).toContain('boundaries/platform-imports');
 });

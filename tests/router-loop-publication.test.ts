@@ -249,7 +249,7 @@ test('queue_full и ошибка цикла делят период; дубль 
   const client = {
     async complete() {
       if (++calls === 1)
-        return await new Promise<import('../src/llm/types').LlmResult>((r) => {
+        return new Promise<import('../src/llm/types').LlmResult>((r) => {
           release = r;
         });
       return error;

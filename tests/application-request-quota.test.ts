@@ -74,9 +74,9 @@ test('активная беседа получает один reply при се�
       callbacks.onReady?.();
       ready.resolve();
       if (!signal.aborted)
-        await new Promise<void>((resolve) =>
-          signal.addEventListener('abort', () => resolve(), { once: true }),
-        );
+        await new Promise<void>((resolve) => {
+          signal.addEventListener('abort', () => resolve(), { once: true });
+        });
     },
   };
   let tick = 0;

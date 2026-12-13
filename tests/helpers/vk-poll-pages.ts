@@ -49,9 +49,9 @@ export function vkPollPages() {
               afterPage = undefined;
               notify();
               if (!signal.aborted)
-                await new Promise<void>((resolve) =>
-                  signal.addEventListener('abort', () => resolve(), { once: true }),
-                );
+                await new Promise<void>((resolve) => {
+                  signal.addEventListener('abort', () => resolve(), { once: true });
+                });
             }
             return accepted !== false;
           },

@@ -20,7 +20,7 @@ function fixture() {
       },
       async close() {
         for (const entry of held) entry.resolve(result);
-        await Promise.all(calls.map((call) => call.kind === 'ready' && call.value));
+        await Promise.all(calls.filter((call) => call.kind === 'ready').map((call) => call.value));
       },
     };
   }

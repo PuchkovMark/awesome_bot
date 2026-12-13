@@ -15,7 +15,9 @@ test('циклический выбор даёт тихому чату слот 
     config: { maxConcurrentChats: 1 },
     handler: async (w) => {
       calls.push(w.scope.chatId);
-      await new Promise<void>((r) => releases.push(r));
+      await new Promise<void>((r) => {
+        releases.push(r);
+      });
       return 'completed';
     },
   });
@@ -45,7 +47,9 @@ test('пятый чат ждёт освобождения одного из че
     tracing: { messageRetentionDays: 30 },
     storage,
     handler: async () => {
-      await new Promise<void>((r) => releases.push(r));
+      await new Promise<void>((r) => {
+        releases.push(r);
+      });
       return 'completed';
     },
   });
@@ -79,7 +83,9 @@ test('новый чат не обгоняет уже готовый чат, ко
     config: { maxConcurrentChats: 1 },
     handler: async (w) => {
       calls.push(w.scope.chatId);
-      await new Promise<void>((r) => release.push(r));
+      await new Promise<void>((r) => {
+        release.push(r);
+      });
       return 'completed';
     },
   });

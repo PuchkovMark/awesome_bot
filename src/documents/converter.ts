@@ -238,7 +238,10 @@ async function exchange(
 
 function waitForTurn(previous: Promise<void>, signal: AbortSignal) {
   return new Promise<boolean>((resolve) => {
-    if (signal.aborted) return resolve(false);
+    if (signal.aborted) {
+      resolve(false);
+      return;
+    }
     const cancel = () => resolve(false);
     signal.addEventListener('abort', cancel, { once: true });
     void previous.then(() => {

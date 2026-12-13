@@ -59,7 +59,9 @@ export async function webFixture(
       store,
       base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
       async stop() {
-        await new Promise<void>((done) => server.close(() => done()));
+        await new Promise<void>((done) => {
+          server.close(() => done());
+        });
         store.close();
       },
     };

@@ -94,7 +94,7 @@ test('после поиска четырём участникам хватает
       expect(store.reserve(group, true, probe, startAt)).toBe(override === null);
       if (override === null) {
         expect(budget().total).toMatchObject({ remaining: 2_430_683, reserved: 20_000n });
-        await store.meter(group, probe.key).cancelBeforeSend();
+        store.meter(group, probe.key).cancelBeforeSend();
         expect(budget().total).toMatchObject({ remaining: 2_450_683, reserved: 0n });
       }
 

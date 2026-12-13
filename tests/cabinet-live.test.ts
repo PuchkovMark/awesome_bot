@@ -125,12 +125,16 @@ test('изменение будит только разрешённую обла
     expect(request.changes.messages).toBe(after.changes.messages);
     expect(request.changes.participants).not.toBe(after.changes.participants);
     const roleWait = post({ ...scope, cursor: request.cursor });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 30);
+    });
     db.prepare('DELETE FROM bot_admin_grants WHERE chat_id=? AND user_id=?').run(a.chatId, admin);
     expect((await roleWait).status).toBe(403);
     const empty = await snapshot(list);
     const signout = post({ ...list, cursor: empty.cursor });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 30);
+    });
     app.store.revoke(token.record.hash, 'mini');
     db.prepare(
       "INSERT INTO bot_admin_grants(chat_id,user_id,basis,granted_at) VALUES(?,?,'explicit',?)",
