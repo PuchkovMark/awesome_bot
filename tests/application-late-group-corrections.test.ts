@@ -111,3 +111,24 @@ test('после неопределённой отправки пересмот�
     await f.close();
   }
 }, 15000);
+
+test('минимальная трасса не отменяет проверку поздней поправки', async () => {
+  const f = await fixture();
+  const waiting = Promise.withResolvers<LlmResult>();
+  try {
+    f.complete.mockImplementationOnce(() => waiting.promise);
+    const id = f.submit(mention + ' Когда встреча?');
+    await until(() => expect(f.complete).toHaveBeenCalledOnce());
+    await f.journaled(f.submit(update, 42, f.message(id)));
+    f.db.exec(
+      "CREATE TRIGGER refuse_details BEFORE UPDATE ON response_traces WHEN OLD.finished_at IS NULL AND NEW.finished_at IS NOT NULL AND json_extract(NEW.payload,'$.degraded')=0 BEGIN SELECT RAISE(ABORT,'no_details'); END;",
+    );
+    waiting.resolve(result);
+    const trace = await f.trace(id, 7000);
+    expect(trace.payload.degraded).toBe(true);
+    expect(f.sends.map((row) => row.text)).toEqual(['Понял, теперь в восемь.']);
+  } finally {
+    waiting.resolve(result);
+    await f.close();
+  }
+}, 15000);

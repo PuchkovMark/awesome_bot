@@ -192,6 +192,7 @@ export function applicationTools(
     const writes = reminder?.operations.filter((t) => t.access === 'write') ?? [];
     const discoveredWrites = new Set<string>();
     const completedWrites = new Set<string>();
+    let completedAction = false;
     const specializedMode = reminder
       ? 'reminder'
       : initiative
@@ -884,6 +885,14 @@ export function applicationTools(
           false,
           (text) => toolMessageInputCost(call.id, text) <= available,
         );
+        if (
+          result.outcome === 'success' &&
+          (writes.some((tool) => tool.name === call.name) ||
+            profileTool?.name === call.name ||
+            imageTool?.name === call.name ||
+            creation?.tool.name === call.name)
+        )
+          completedAction = true;
         if (callIndex !== undefined) work.observer?.end(callIndex, call.name, result);
         if (result.budgetExhausted) budgetExhausted = true;
         if (
@@ -982,6 +991,7 @@ export function applicationTools(
       subjectIds: () => [...subjects],
       sourceIds: () =>
         creation?.bound() ? fileSources() : [...new Set([...ids, ...topics.sourceIds()])],
+      completedAction: () => completedAction,
       trace: () => traces,
       labels: () => [...knownLabels, ...participants.labels(), ...(messageRefs?.issued() ?? [])],
     };

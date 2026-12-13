@@ -108,6 +108,7 @@ export interface LoopTools {
   generatedPhoto?():
     import('../../contracts/image-generation').GeneratedPhotoPublication | undefined;
   verifySources?(signal: AbortSignal): Promise<boolean>;
+  completedAction?(): boolean;
   topicReceipt?(): import('../../contracts/conversation-topic').TopicReceipt | undefined;
   topicResponse?(text: string): string;
   decorate?(

@@ -153,6 +153,7 @@ export function createPublicationService(options: {
     outcome: unknown,
     details: {
       readonly requireReply?: boolean;
+      readonly completedAction?: true;
       readonly recipient?: QueueCompletion['recipient'];
       readonly topicReceipt?: QueueCompletion['topicReceipt'];
       readonly durableRecap?: true;
@@ -642,28 +643,18 @@ export function createPublicationService(options: {
         !details.topicReceipt &&
         !details.recapReply &&
         !details.documentPrompt &&
-        !details.withoutJob
+        !details.withoutJob &&
+        !details.completedAction
       ) {
-        const trace = traces.get(scope, jobId)?.payload;
-        // Уведомления о совершённых действиях принадлежат самой операции.
-        if (
-          trace &&
-          !trace.degraded &&
-          !trace.tools.some(
-            (t) =>
-              t.outcome === 'success' &&
-              /^(?:create_|cancel_|update_|delete_|set_|forget_)/u.test(t.name),
-          )
-        ) {
-          review = lifecycle.transaction(scope, (db) =>
-            reviewReply(db, scope, jobId, work.messageId, Date.now()),
-          );
-          if (!review) return suppressed('guard');
-          if (review.row) {
-            if (replyToMessageId !== source.messageId || mention || addressing === 'clarification')
-              return suppressed('guard');
-            text = correctionAnswer(review.row.text);
-          }
+        // Подтверждённое действие сохраняет свой ответ даже при сокращении трассы.
+        review = lifecycle.transaction(scope, (db) =>
+          reviewReply(db, scope, jobId, work.messageId, Date.now()),
+        );
+        if (!review) return suppressed('guard');
+        if (review.row) {
+          if (replyToMessageId !== source.messageId || mention || addressing === 'clarification')
+            return suppressed('guard');
+          text = correctionAnswer(review.row.text);
         }
       }
       const replyFields = () => (replyToMessageId === undefined ? {} : { replyToMessageId });
@@ -1112,6 +1103,7 @@ export function createPublicationService(options: {
           : (completion.result ?? { kind: completion.outcome }),
         {
           ...(completion.recipient && { recipient: completion.recipient }),
+          ...(completion.completedAction && { completedAction: true }),
           ...(completion.topicReceipt && { topicReceipt: completion.topicReceipt }),
           ...(completion.durableRecap && { durableRecap: true }),
           ...(completion.durableDocument && { durableDocument: true }),
