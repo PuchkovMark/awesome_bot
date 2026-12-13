@@ -439,6 +439,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
             signal: controller.signal,
             route: work.route,
             ...disclosureVersion(work),
+            ...(work.followupQuestionId && { followupQuestionId: work.followupQuestionId }),
             ...(work.initiativeEvidenceId === undefined
               ? {}
               : { initiativeEvidenceId: work.initiativeEvidenceId }),

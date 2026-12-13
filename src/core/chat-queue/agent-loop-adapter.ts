@@ -396,15 +396,17 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             m.role === 'user' && m.image ? [m.image] : [],
           )[0],
         );
-        const session: LoopTools | undefined = await options.tools?.({
-          work,
-          prepared,
-          client,
-          ...(options.modelInputLimit ? { modelInputLimit: options.modelInputLimit } : {}),
-          attempts: jobAttempts,
-          settings,
-          ...(recap && { recapChoice: recap.choice }),
-        });
+        const session: LoopTools | undefined = work.followupQuestionId
+          ? undefined
+          : await options.tools?.({
+              work,
+              prepared,
+              client,
+              ...(options.modelInputLimit ? { modelInputLimit: options.modelInputLimit } : {}),
+              attempts: jobAttempts,
+              settings,
+              ...(recap && { recapChoice: recap.choice }),
+            });
         const guardedSession: LoopTools | undefined =
           session && (cards || passport || summaries)
             ? {

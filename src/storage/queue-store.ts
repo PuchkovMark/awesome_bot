@@ -1,3 +1,5 @@
+import { openChoice } from './group-choices';
+import { groupChoiceDisclosed } from './chat-disclosure-store';
 import { tagModelAttempt } from './media-token-store';
 import { writeMediaBucket, rememberMediaAsset } from './media-activity-store';
 import type { MediaActivity } from '../contracts/media-activity';
@@ -329,7 +331,29 @@ export function createQueueBackend(
                 throw new StorageError('invalid_input');
               }
               requireInput(value !== null && typeof value === 'object');
-              const routed = value as import('./queue-types').RoutedQueueDecision;
+              const initial = value as import('./queue-types').RoutedQueueDecision;
+              const choice =
+                initial.checkChoice &&
+                !initial.route &&
+                gate?.ordinary !== false &&
+                settings.responseMode !== 'silent' &&
+                openChoice(db, scope, snapshot.message.id, snapshot.receivedAt);
+              // Одна оценка за вход. Учитываем как адресованный разговор, без выдачи полномочий.
+              const routed: typeof initial = !choice
+                ? initial
+                : settings.responseMode !== 'silent' && groupChoiceDisclosed(db, scope)
+                  ? {
+                      route: null,
+                      reason: 'assessment',
+                      skipQuestionnaire: true,
+                      assessment: {
+                        kind: 'name',
+                        mode: settings.responseMode,
+                        otherAddress: false,
+                        forwarded: false,
+                      },
+                    }
+                  : { route: null, reason: 'not_addressed' };
               requireInput(
                 [
                   'direct_message',
@@ -471,6 +495,18 @@ export function createQueueBackend(
                   lifecycle.assertScope(db, scope).revision,
                   gate?.version ?? null,
                 );
+              if (saved && choice) {
+                requireInput(
+                  db
+                    .prepare(
+                      'UPDATE group_choices SET consumed=? WHERE question=? AND consumed IS NULL',
+                    )
+                    .run(snapshot.message.id, choice.question).changes === 1,
+                );
+                db.prepare(
+                  'UPDATE group_reply_assessments SET followup_question=? WHERE message_id=?',
+                ).run(choice.question, snapshot.message.id);
+              }
               chosen = Object.freeze({
                 reason: result.reason === 'assessment' && !saved ? 'not_addressed' : result.reason,
                 route: route === null ? null : Object.freeze({ ...route }),
@@ -1087,7 +1123,12 @@ export function createQueueBackend(
           .prepare('SELECT payload FROM response_traces WHERE job_id=?')
           .pluck()
           .get(row.id);
+        const followupQuestionId =
+          row.assessment === 'name'
+            ? readGroupReplyAssessment(db, scope, row.messageId)?.followupQuestionId
+            : null;
         const work = Object.freeze({
+          ...(followupQuestionId && { followupQuestionId }),
           ...(typeof existingTrace === 'string' && {
             previousTrace: JSON.parse(existingTrace) as TracePayload,
           }),

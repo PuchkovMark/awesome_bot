@@ -1,3 +1,4 @@
+import { choiceInput } from './followup';
 import { createRouterMetrics } from './metrics';
 import type { SafeLogger } from '../../logger/types';
 import type {
@@ -242,6 +243,13 @@ export function createMessageRouter(options: RouterOptions) {
           }
           return {
             reason: decision.reason,
+            ...(options.groupReplyGate &&
+              !service &&
+              choiceInput(message) &&
+              (decision.reason === 'not_addressed' ||
+                (decision.kind === 'assessment' &&
+                  decision.assessment.kind === 'initiative' &&
+                  !decision.assessment.matchedName)) && { checkChoice: true as const }),
             ...(ambiguousForgetSource(message) && { blockTopicEdit: true as const }),
             ...(decision.kind === 'assessment' &&
               snapshot.settings.responseMode !== 'silent' && {

@@ -75,6 +75,7 @@ export interface QueueWork {
   readonly route: RouteMetadata | null;
   readonly disclosureVersion?: number;
   readonly controlRevision?: number;
+  readonly followupQuestionId?: number;
   readonly initiativeEvidenceId?: number;
   readonly groupReplyAssessment?: 'name' | 'initiative';
   readonly expiresAt?: number;
@@ -97,6 +98,7 @@ export type RouteMetadata =
     };
 
 export interface RoutedQueueDecision {
+  readonly checkChoice?: true;
   readonly blockTopicEdit?: true;
   readonly assessment?: GroupReplyCandidate;
   readonly questionnaireInvitation?: {

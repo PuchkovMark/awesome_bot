@@ -7,7 +7,11 @@ import type { LlmUsage } from '../llm/types';
 import { initiativeDenial } from './autonomous-questions';
 import { autonomousQuotaState } from './autonomous-quota-store';
 import { readChatControl } from './chat-control-store';
-import { groupInitiativeDisclosed, readDisclosureGate } from './chat-disclosure-store';
+import {
+  groupChoiceDisclosed,
+  groupInitiativeDisclosed,
+  readDisclosureGate,
+} from './chat-disclosure-store';
 import { recordFailedModelAttempt, recordSentModelAttempt } from './chat-request-metrics-store';
 import type { Connection } from './connection';
 import { historyBounds, historySourcesVisible } from './history-retention-store';
@@ -30,7 +34,7 @@ const maxWaitingPerChat = 2;
 const maxWaiting = 32;
 const unfinished = "state IN ('waiting','reserved','sent','approved')";
 const key = 'message_id=@messageId AND (chat_id,generation)=(@chatId,@generation)';
-const columns = `message_id AS messageId,chat_id AS chatId,generation,kind,mode,
+const columns = `followup_question AS followupQuestionId,message_id AS messageId,chat_id AS chatId,generation,kind,mode,
   received_at AS receivedAt,expires_at AS expiresAt,revision,control_revision AS controlRevision,
   initiative_control_revision AS initiativeControlRevision,
   disclosure_version AS disclosureVersion,glossary_revision AS glossaryRevision,
@@ -72,6 +76,7 @@ export interface GroupReplyCandidate extends GroupReplyAssessment {
 }
 
 export interface StoredGroupReplyAssessment {
+  readonly followupQuestionId: number | null;
   readonly messageId: number;
   readonly chatId: ChatId;
   readonly generation: number;
@@ -208,6 +213,26 @@ export function groupReplyAssessmentCurrent(
       .get(scope.chatId, scope.generation, row.glossaryRevision)
   )
     return null;
+  if (row.followupQuestionId !== null) {
+    const choice = db
+      .prepare(
+        'SELECT original FROM group_choices WHERE chat_id=? AND generation=? AND question=? AND consumed=? AND revision=?',
+      )
+      .get(
+        scope.chatId,
+        scope.generation,
+        row.followupQuestionId,
+        row.messageId,
+        control.responseRevision,
+      ) as { original: number } | undefined;
+    if (
+      !choice ||
+      choice.original <= chat.floor ||
+      !groupChoiceDisclosed(db, scope) ||
+      !historySourcesVisible(db, scope.chatId, [choice.original, row.followupQuestionId], now)
+    )
+      return null;
+  }
   const sources =
     row.sourceIds === null ? [row.messageId] : (JSON.parse(row.sourceIds) as number[]);
   return sources.every((id) => id > chat.floor) &&
@@ -460,6 +485,29 @@ export function createGroupReplyGateStore(connection: Connection, lifecycle: Lif
           (GroupReplySource & { reply: string | null }) | undefined;
         if (!source || source.text === null) return null;
         const { reply, ...input } = source;
+        if (row.followupQuestionId !== null) {
+          const question = db
+            .prepare(
+              `SELECT ${fields} FROM personal_visible_messages WHERE ${visible}
+            AND id=? AND role='assistant'`,
+            )
+            .get(scope.chatId, floor, bounds.expiredThrough, row.followupQuestionId) as
+            GroupReplySource | undefined;
+          if (!question?.text) return null;
+          const nearby = db
+            .prepare(
+              `SELECT ${fields} FROM personal_visible_messages WHERE ${visible} AND id<? AND role='user'
+             AND coalesce(sender_bot,0)=0 ORDER BY id DESC LIMIT 4`,
+            )
+            .all(
+              scope.chatId,
+              row.followupQuestionId,
+              bounds.expiredThrough,
+              messageId,
+            ) as GroupReplySource[];
+          if (nearby.some((r) => r.text === null)) return null;
+          return { followup: true, current: input, quote: question, nearby };
+        }
         const photo =
           row.kind === 'name' ? readMessagePhotoMetadata(db, scope, messageId) : undefined;
         const quote =

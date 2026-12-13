@@ -54,6 +54,7 @@ export interface QueueHandlerInput {
   readonly route: import('../../storage/queue-types').RouteMetadata | null;
   readonly isCurrent: () => boolean;
   readonly disclosureVersion?: number;
+  readonly followupQuestionId?: number;
   readonly initiativeEvidenceId?: number;
   readonly checkRequestQuota?: () => boolean | 'quota_exhausted';
   readonly documentQuota?: {
