@@ -79,3 +79,76 @@ test('старый бот подтверждается чтением, отка�
     files.cleanup();
   }
 });
+
+import { mkdir, unlink, writeFile, readFile } from 'node:fs/promises';
+import { maintainCabinetSocket } from '../src/app/cabinet-bot';
+import { fixture, peer, mention } from './helpers/application-response-fixture';
+test('возврат каталога и потеря сокета не останавливают приём VK', async () => {
+  const files = storageFixture();
+  const folder = join(files.directory, 'ipc');
+  const path = join(folder, 'cabinet.sock');
+  const cabinet = cabinetBotClient(path);
+  vi.stubEnv('BOT_CABINET_SOCKET', path);
+  const f = await fixture();
+  try {
+    const wait = async () =>
+      vi.waitFor(async () => expect(await cabinet.readiness()).toBe('ready'), {
+        timeout: 6000,
+        interval: 50,
+      });
+    expect(await cabinet.readiness()).toBe('unavailable');
+    await f.trace(f.submit(mention), 8000);
+    await mkdir(folder);
+    await wait();
+    expect(await cabinet('vk:73', { operation: 'chats' })).toMatchObject({ ok: true });
+    await unlink(path);
+    await wait();
+    await f.trace(f.submit(mention, 42), 8000);
+    expect(
+      f.sends.filter((s) => s.peer_id === peer && s.text === 'Синтетический ответ'),
+    ).toHaveLength(2);
+  } finally {
+    vi.unstubAllEnvs();
+    await f.close();
+    files.cleanup();
+  }
+}, 30000);
+test('не захватывает занятый путь, при остановке не удаляет заменивший его слушатель', async () => {
+  const files = storageFixture();
+  const path = join(files.directory, 'ipc');
+  const log = vi.fn();
+  const stop = new AbortController();
+  const client = cabinetBotClient(path);
+  await writeFile(path, 'keep');
+  const close = maintainCabinetSocket(
+    path,
+    async () => ({ ok: false, error: 'forbidden' }),
+    { event: log, componentError: log, debugError: log, debugText: log },
+    stop.signal,
+  );
+  let other: (() => Promise<void>) | undefined;
+  try {
+    await vi.waitFor(() =>
+      expect(log).toHaveBeenCalledWith({ event: 'cabinet_listener', state: 'occupied' }, 'warn'),
+    );
+    expect(await readFile(path, 'utf8')).toBe('keep');
+    await unlink(path);
+    await vi.waitFor(async () => expect(await client.readiness()).toBe('ready'), { timeout: 6000 });
+    await unlink(path);
+    other = await startCabinetSocket(path, async () => ({ ok: false, error: 'stale_request' }));
+    await vi.waitFor(
+      () => expect(log.mock.calls.filter((c) => c[0].state === 'occupied')).toHaveLength(2),
+      { timeout: 6000 },
+    );
+    stop.abort();
+    await close();
+    expect(await client('vk:73', { operation: 'chats' })).toEqual({
+      ok: false,
+      error: 'stale_request',
+    });
+  } finally {
+    await close();
+    await other?.();
+    files.cleanup();
+  }
+}, 20000);

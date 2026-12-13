@@ -16,7 +16,10 @@ import { cabinetSettings } from './cabinet-settings';
 import { createTraceDiagnostics } from '../core/response-tracing/diagnostics';
 import { StorageError } from '../storage/errors';
 import { once } from 'node:events';
-import { chmod } from 'node:fs/promises';
+import { chmod, link, lstat, unlink } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { dirname, join } from 'node:path';
+import type { SafeLogger, LogEvent } from '../logger/types';
 import { createServer } from 'node:http';
 import type { CabinetCall, CabinetResult } from '../contracts/cabinet-bot';
 import {
@@ -269,17 +272,98 @@ export async function startCabinetSocket(path: string, call: CabinetCall) {
     }),
   );
   await removeStaleSocket(path);
-  server.listen(path);
+  // При close Node удаляет имя, переданное listen. Слушаем на своём
+  // временном имени, чтобы при подмене общего пути не удалить чужой сокет.
+  const own = join(dirname(path), '.cb-' + randomBytes(6).toString('hex'));
+  server.listen(own);
   await once(server, 'listening');
-  try {
-    await chmod(path, 0o660);
-  } catch (error) {
-    server.close();
-    throw error;
-  }
-  return () =>
+  const close = () =>
     new Promise<void>((done) => {
       server.close(() => done());
       server.closeAllConnections();
     });
+  try {
+    await chmod(own, 0o660);
+    const bound = await lstat(own);
+    await link(own, path);
+    await unlink(own);
+    const current = async () => {
+      const actual = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      return actual?.ino === bound.ino && actual.dev === bound.dev;
+    };
+    return Object.assign(
+      async () => {
+        try {
+          if (await current()) await unlink(path);
+        } finally {
+          await close();
+        }
+      },
+      { current },
+    );
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+type ListenerState = Extract<LogEvent, { event: 'cabinet_listener' }>['state'];
+function listenerFailure(error: unknown): ListenerState {
+  const code = (error as NodeJS.ErrnoException)?.code;
+  if (code === 'ENOENT') return 'directory_missing';
+  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return 'permission';
+  if (
+    code === 'EADDRINUSE' ||
+    code === 'EEXIST' ||
+    code === 'ENOTDIR' ||
+    (error instanceof Error &&
+      ['service_path_occupied', 'service_socket_in_use', 'service_socket_changed'].includes(
+        error.message,
+      ))
+  )
+    return 'occupied';
+  return 'unavailable';
+}
+export function maintainCabinetSocket(
+  path: string,
+  call: CabinetCall,
+  logger: SafeLogger,
+  signal: AbortSignal,
+) {
+  const stop = new AbortController();
+  const lifetime = AbortSignal.any([signal, stop.signal]);
+  let state: ListenerState | undefined;
+  function report(next: ListenerState) {
+    if (state === next) return;
+    state = next;
+    logger.event({ event: 'cabinet_listener', state }, state === 'ready' ? 'info' : 'warn');
+  }
+  const running = (async () => {
+    let handle: Awaited<ReturnType<typeof startCabinetSocket>> | undefined;
+    try {
+      while (!lifetime.aborted) {
+        try {
+          if (handle && !(await handle.current())) {
+            const old = handle;
+            handle = undefined;
+            await old();
+            report('unavailable');
+          }
+          if (!handle && !lifetime.aborted) handle = await startCabinetSocket(path, call);
+          if (handle) report('ready');
+        } catch (error) {
+          report(listenerFailure(error));
+        }
+        await delay(1000, undefined, { signal: lifetime }).catch(() => {});
+      }
+    } finally {
+      await handle?.();
+    }
+  })().catch((error) => report(listenerFailure(error)));
+  return async () => {
+    stop.abort();
+    await running;
+  };
 }

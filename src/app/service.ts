@@ -116,7 +116,7 @@ import { createAttemptSummary } from '../core/agent-loop/summary';
 
 import { botRestartDrain, startServiceQueue } from './bot-restart';
 import { localChat } from '../storage/cabinet-participants';
-import { cabinetOperations, startCabinetSocket } from './cabinet-bot';
+import { cabinetOperations, maintainCabinetSocket } from './cabinet-bot';
 import { createServiceReads } from './bot-service';
 import type { ApplicationStatus, ServiceHandler, VkServiceState } from '../contracts/bot-service';
 
@@ -1188,15 +1188,15 @@ export async function runApplication(
           commands: ownerCommands,
           lifecycle,
         });
-        try {
-          closeCabinet = await startCabinetSocket(cabinetPath, (actor, query, binding) =>
+        closeCabinet = maintainCabinetSocket(
+          cabinetPath,
+          (actor, query, binding, disconnect) =>
             signal.aborted
               ? Promise.resolve({ ok: false, error: 'unavailable' })
-              : handle(actor, query, binding),
-          );
-        } catch (error) {
-          logger.componentError(error);
-        }
+              : handle(actor, query, binding, disconnect),
+          logger,
+          signal,
+        );
       }
       const bridgePath = dependencies.privateBridgeSocket ?? process.env.BOT_PRIVATE_BRIDGE_SOCKET;
       if (bridgePath && dependencies.bindService) {

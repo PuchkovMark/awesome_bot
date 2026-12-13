@@ -9,6 +9,7 @@ export async function removeStaleSocket(path: string) {
   if (!existing) return;
   if (!existing.isSocket()) throw new Error('service_path_occupied');
   const probe = connect(path);
+  probe.setTimeout(1000, () => probe.destroy(Error('service_socket_in_use')));
   const [error] = await Promise.race([
     once(probe, 'connect').then(() => [undefined]),
     once(probe, 'error'),
