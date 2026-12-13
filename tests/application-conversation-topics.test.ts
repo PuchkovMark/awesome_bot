@@ -448,3 +448,39 @@ test('обычный заголовок «Забытый сад» сохраня
     await f.close();
   }
 }, 12_000);
+
+test.each([false, true])('Лавка и пруд, квитанция потеряна %s', async (lost) => {
+  const f = await fixture({ modelContextTokens: 32000 });
+  const text = 'Лавка и пруд';
+  let attempts = 0;
+  try {
+    f.failSend((body) => {
+      if (body === text) {
+        attempts++;
+        if (lost) return 'unknown';
+      }
+      return undefined;
+    });
+    f.complete.mockResolvedValueOnce(
+      turn({
+        title: 'Прогулка',
+        answer: text,
+        changes: [
+          { key: 'человек', before: '', value: 'лавка' },
+          { key: 'пенёк', before: '', value: 'пруд', speaker: 'bot' },
+        ],
+      }),
+    );
+    const trace = await f.trace(f.submit(mention + ' Играем в слова. Моё слово — лавка.'));
+    const state = () =>
+      f.db.prepare("SELECT key FROM topic_facts WHERE key!='@title' ORDER BY key").pluck().all();
+    expect(trace.payload.publication.status).toBe(lost ? 'unknown' : 'delivered');
+    expect(state()).toEqual(lost ? ['человек'] : ['пенёк', 'человек']);
+    const facts = state();
+    await f.restart();
+    expect(state()).toEqual(facts);
+    expect(attempts).toBe(1);
+  } finally {
+    await f.close();
+  }
+});

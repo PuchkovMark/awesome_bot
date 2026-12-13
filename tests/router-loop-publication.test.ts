@@ -302,3 +302,81 @@ test('queue_full и ошибка цикла делят период; дубль 
     await storage.close();
   }
 });
+
+test.each(['parts', 'wrong', 'duplicate', 'late-reply', 'lost', 'failed'] as const)(
+  'квитанции частей через очередь и журнал, %s',
+  async (mode) => {
+    const storage = await openStorage(':memory:'),
+      scope = scopeFor(storage, 'vk:a');
+    await storage.chats.create(scope, { responseMode: 'normal', enabled: true, createdAt: 0 });
+    const publication = createPublicationService({
+      storage,
+      port: {
+        canReply: async () => true,
+        async publish(input) {
+          const part = {
+            messageId: 'out1',
+            userId: 'vk:bot' as const,
+            authorName: '',
+            timestamp: 1,
+            text: 'Лавка ',
+            replyToMessageId: mode === 'wrong' ? 'other' : message.messageId,
+          };
+          if (mode === 'failed') return { kind: 'failed' };
+          if (mode === 'lost') return { kind: 'unknown' };
+          input.confirmPart(part);
+          if (mode === 'duplicate') input.confirmPart(part);
+          const end = {
+            messageId: 'out2',
+            userId: 'vk:bot' as const,
+            authorName: '',
+            timestamp: 2,
+            text: 'и пруд',
+            ...(mode === 'late-reply' && { replyToMessageId: message.messageId }),
+          };
+          input.confirmPart(end, true);
+          if (mode === 'duplicate') input.confirmPart(end, true);
+          return { kind: 'delivered', confirmedParts: 2 };
+        },
+      },
+    });
+    const queue = createAgentLoopQueue({
+      modelName: 'synthetic-model',
+      tracing: { messageRetentionDays: 30 },
+      storage,
+      prepare,
+      client: {
+        complete: async () => ({
+          kind: 'complete',
+          text: 'Лавка и пруд',
+          usage: { input: 1, output: 1 },
+        }),
+      },
+      onSettled: publication.onSettled,
+    });
+    try {
+      await queue.start();
+      await createMessageRouter({ storage, queue }).receive(scope, {
+        ...message,
+        isMentioned: true,
+      });
+      const failed = mode === 'wrong' || mode === 'late-reply';
+      const status =
+        mode === 'failed' ? 'failed' : failed || mode === 'lost' ? 'unknown' : 'delivered';
+      await vi.waitFor(async () => {
+        const trace = await storage.traces.get(scope, 1);
+        expect(trace?.payload.publication).toMatchObject({
+          status,
+          ...(failed && { reason: 'journal_failed' }),
+        });
+      });
+      const parts = (await storage.messages.list(scope, { limit: 5 })).filter(
+        (m) => m.role === 'assistant',
+      );
+      expect(parts).toHaveLength(status === 'delivered' ? 2 : mode === 'late-reply' ? 1 : 0);
+    } finally {
+      await queue.stop();
+      await storage.close();
+    }
+  },
+);
