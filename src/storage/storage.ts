@@ -23,12 +23,11 @@ import {
   registerChatRequestMetrics,
 } from './chat-request-metrics-store';
 import { createHistoryClearStore, registerHistoryClear } from './history-retention-store';
-import { requireInput } from './validation';
+import { requireInput, object } from './validation';
 import { createTraceBackend, registerTraces } from './trace-store';
 import { createNoticeBackend, registerNotices } from './notice-store';
 import { createQueueBackend } from './queue-store';
 import { registerQueue } from './queue-registry';
-import { object } from './validation';
 import { safeError } from './errors';
 import { createVersionBackend } from './version-store';
 import { registerVersions } from './version-registry';

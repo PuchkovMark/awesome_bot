@@ -3,10 +3,8 @@ import { vkPrivateMessages } from './private-bridge';
 import { cachedVkChatTitles } from './chat-titles';
 import { waitForVkRead } from './rate-limit';
 import type { VkIncoming } from './normalize';
-import type { PublishedPart } from '../../contracts/index';
-import { randomInt } from 'node:crypto';
-import { vkCommandSendId } from './command-delivery';
 import type {
+  PublishedPart,
   CapabilityState,
   ChannelAdapter,
   ChatId,
@@ -15,6 +13,8 @@ import type {
   SendResult,
   UserId,
 } from '../../contracts/index';
+import { randomInt } from 'node:crypto';
+import { vkCommandSendId } from './command-delivery';
 import type { PublicationGuard, PublicationPort } from '../../core/index';
 import type { Storage } from '../../storage/index';
 import { createVkSdkApi, readVkHumanMembership } from './api';

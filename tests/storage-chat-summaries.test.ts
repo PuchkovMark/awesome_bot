@@ -1,6 +1,5 @@
-import { vi } from 'vitest';
+import { vi, expect, test } from 'vitest';
 import { applyHistoryRetention } from '../src/storage/history-retention-store';
-import { expect, test } from 'vitest';
 import { openStorage } from '../src/storage/index';
 import { chatSummaryStore } from '../src/storage/chat-summary-store';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';

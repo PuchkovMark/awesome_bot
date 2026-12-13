@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync, cpSync, symlinkSync } from 'node:fs';
+import { mkdirSync, writeFileSync, cpSync, symlinkSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { expect, test } from 'vitest';
@@ -114,7 +114,6 @@ test('проверка графа останавливает команду сб
 function requirePackage() {
   return readFileSync('package.json', 'utf8');
 }
-import { readFileSync } from 'node:fs';
 
 test.each([
   "import {versionBackend as get} from './storage/version-registry';",

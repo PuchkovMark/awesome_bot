@@ -47,7 +47,7 @@ import { createGreetingService } from '../core/greetings/service';
 import type { QuestionnaireInvitationSource } from '../core/greetings/invitation';
 import { greetingStore } from '../storage/greeting-store';
 import { addressPreferenceStore } from '../storage/address-preference-store';
-import type { AddressPreferenceReference } from '../contracts/index';
+import type { AddressPreferenceReference, ChatId, ConnectionScope } from '../contracts/index';
 import { createAddressPreferenceHandlers } from './address-preferences';
 import { createPersonalCommands, groupPersonalCommand } from './personal-data';
 import { recapRecoveryWorker } from './recap-recovery';
@@ -78,7 +78,6 @@ import { canonicalTimezone, parseTimezoneCommand } from '../core/chat-onboarding
 import { vkLocalId } from '../channels/vk/outbound';
 import { describeVkRights, vkIntroductionReplayWindowMs } from '../channels/vk/introduction';
 import { isVkGroupChat, vkChatId } from '../channels/vk/normalize';
-import type { ChatId, ConnectionScope } from '../contracts/index';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createAdminRecoveryService } from '../core/admin-recovery/service';
 import { parseAdminRecoveryCommand } from '../core/admin-recovery/commands';

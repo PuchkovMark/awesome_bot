@@ -1,8 +1,7 @@
 import { installAuthorities } from './lifecycle-store';
-import type { SyncStore } from './legacy-types';
+import type { SyncStore, ChatInput, ChatPatch, ChatSettings, ChatStore } from './legacy-types';
 import type { ChatId } from '../contracts/index';
 import type { Connection } from './connection';
-import type { ChatInput, ChatPatch, ChatSettings, ChatStore } from './legacy-types';
 import {
   compositeId,
   mode,

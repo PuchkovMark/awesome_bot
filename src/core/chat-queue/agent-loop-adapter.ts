@@ -17,7 +17,12 @@ import { personaContext } from '../context/format';
 import type { AddressPreferenceReference, ConnectionScope, UserId } from '../../contracts/index';
 import { createJobModelAttempts } from './delegated-attempts';
 import type { LlmClient, LlmMessage } from '../../llm/types';
-import type { AgentLoopInput, AgentLoopOptions, LoopTools } from '../agent-loop/types';
+import type {
+  AgentLoopInput,
+  AgentLoopOptions,
+  LoopTools,
+  AgentLoopSummary,
+} from '../agent-loop/types';
 import { createAttemptSummary } from '../agent-loop/summary';
 import { createAgentLoop } from '../agent-loop/service';
 import { loopOptions } from '../agent-loop/validation';
@@ -29,7 +34,6 @@ import type { PreparationResult } from '../context/types';
 import type { LlmAdmission } from '../llm-admission';
 import type { RecapChoice, RecapAction } from '../chat-summaries/recap-period';
 import { recapChoiceInstruction } from '../chat-summaries/recap-intent';
-import type { AgentLoopSummary } from '../agent-loop/types';
 import type { PreparedPhotoAccess } from '../context/message-photo';
 
 export interface RecapFallback {

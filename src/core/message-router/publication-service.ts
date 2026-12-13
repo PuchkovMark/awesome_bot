@@ -1,11 +1,14 @@
 import { correctionAnswer } from './reply-freshness';
 import { reviewReply, reviewCurrent } from '../../storage/reply-freshness';
 import { confirmMediaAssets } from '../../storage/media-activity-store';
-import type { AddressPreferenceReference } from '../../contracts/index';
+import type {
+  AddressPreferenceReference,
+  ConnectionScope,
+  PublishedPart,
+} from '../../contracts/index';
 import { participantRegistryStore } from '../../storage/participant-registry';
 import { personalDataStore } from '../../storage/personal-data-store';
 import { isRateLimitedNotice } from '../../storage/notice-types';
-import type { ConnectionScope, PublishedPart } from '../../contracts/index';
 import type { Storage } from '../../storage/index';
 import type {
   FloodNotice,

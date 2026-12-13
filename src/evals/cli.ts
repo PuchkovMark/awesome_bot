@@ -3,7 +3,7 @@ import { webImageScenarios } from './web-search';
 import { searchSkillScenarios } from './search-skills';
 import { assessQuestionnaire, questionnaireCases } from './questionnaire';
 import { lstat, stat } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { createLlmClient } from '../llm/index';
 import { evaluateChoices } from './group-choices';
 import { groupReplyModel } from '../core/message-router/group-reply-gate';
@@ -13,7 +13,6 @@ import { formatVkChecklist } from './checklist';
 import { runDialoguePairs } from './dialogue-pairs';
 import { writeLocalReport, writeLocalJson } from './report';
 import { runLocalChatSummary, runScenario, runDialogue } from './runner';
-import { resolve } from 'node:path';
 import { localHistoryEncoder } from '../embeddings/e5';
 import { reminderMock } from './reminders';
 import {

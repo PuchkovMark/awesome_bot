@@ -64,7 +64,7 @@ test('список расширяется без установки нового
   const results = await extended.lintText("import 'example-platform-sdk/api';", {
     filePath: 'src/core/example.ts',
   });
-  expect(results.flatMap((result) => result.messages).map((message) => message.ruleId)).toEqual([
-    ruleId,
-  ]);
+  expect(
+    results.flatMap((result) => result.messages).filter((message) => message.ruleId === ruleId),
+  ).toHaveLength(1);
 });

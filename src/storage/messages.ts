@@ -2,9 +2,14 @@ import { historyAppended } from './history-wakeup';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope } from '../contracts/lifecycle';
 import { historyBounds } from './history-retention-store';
-import type { SyncStore } from './legacy-types';
+import type {
+  SyncStore,
+  AppendResult,
+  MessageInput,
+  MessageStore,
+  StoredMessage,
+} from './legacy-types';
 import type { Connection } from './connection';
-import type { AppendResult, MessageInput, MessageStore, StoredMessage } from './legacy-types';
 import { compositeId, object, requireInput, string, timestamp } from './validation';
 
 const fields = [

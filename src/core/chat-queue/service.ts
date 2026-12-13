@@ -9,8 +9,7 @@ import { StorageError } from '../../storage/errors';
 import { randomUUID } from 'node:crypto';
 import { queueBackend } from '../../storage/queue-registry';
 import { noticeBackend } from '../../storage/notice-store';
-import type { ResponsePublicationBudget } from '../../storage/queue-types';
-import type { QueueWork } from '../../storage/queue-types';
+import type { ResponsePublicationBudget, QueueWork } from '../../storage/queue-types';
 import { QueueError } from './errors';
 import { queueConfig } from './validation';
 import type {
@@ -19,12 +18,12 @@ import type {
   QueueOutcome,
   QueueStats,
   QueueCompletion,
+  ReceivedInput,
 } from './types';
 import { chatLimits } from '../chat-limits/config';
 import { responseRateConfig } from '../chat-limits/response-rate-config';
 import type { LlmRecovery } from '../llm-recovery';
 import type { ChatId, ConnectionScope } from '../../contracts/index';
-import type { ReceivedInput } from './types';
 const outcomes = new Set<unknown>([
   'completed',
   'failed',

@@ -1,6 +1,13 @@
 import { dialoguePlayback, dialogueScenario, type DialogueOptions } from './dialogue-playback';
 import { opening } from './group-dialogues';
-import type { DialogueScene } from './types';
+import type {
+  DialogueScene,
+  RecapObservation,
+  EvaluationResult,
+  GroupReplyObservation,
+  Observation,
+  Scenario,
+} from './types';
 import { readFile } from 'node:fs/promises';
 import { webImageEvaluation, webImageMock } from './web-search';
 import { searchSkillEvaluation, searchSkillMock } from './search-skills';
@@ -14,7 +21,7 @@ import {
   type CreatedFormat,
 } from '../contracts/message-document';
 import { readDocument } from '../documents/reader';
-import type { ChannelAdapter } from '../contracts/index';
+import type { ChannelAdapter, ConnectionScope } from '../contracts/index';
 import { topicMock, measureTopic, seedEvaluationTopic } from './conversation-topics';
 import { estimateRequestInput } from '../core/context/budget';
 import { evaluateChatSummary, summaryFactChecks } from './chat-summaries';
@@ -31,12 +38,10 @@ import { documentConversions } from '../app/document-conversions';
 import { mockDocumentConverter } from './documents';
 import type { DocumentConverter, DocumentEdit, OfficeCreator } from '../documents/converter';
 import type { PublicationPort } from '../core/message-router/publication-service';
-import type { RecapObservation } from './types';
 import { contextParticipantCards } from '../app/context-participant-cards';
 import { createContextAuthority } from '../core/authorization/context';
 import { createAuthorizationService } from '../core/authorization/service';
 import { participantRegistryStore } from '../storage/participant-registry';
-import type { ConnectionScope } from '../contracts/index';
 import type { HistoryEncoder } from '../embeddings/e5';
 import { applicationSemanticHistory } from '../app/semantic-history';
 import { semanticHistoryStore } from '../storage/semantic-history-store';
@@ -71,7 +76,6 @@ import { groupReplyGateStore } from '../storage/group-reply-gate-store';
 import { catalogAdministration, installStarterPersonas } from '../storage/catalog-admin';
 import { openStorage, type Storage } from '../storage/index';
 import type { TraceRecord } from '../storage/trace-types';
-import type { EvaluationResult, GroupReplyObservation, Observation, Scenario } from './types';
 
 const model = 'synthetic-local';
 const loopTimeoutMs = 1_000;

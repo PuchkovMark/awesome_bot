@@ -2,9 +2,13 @@
 import type { AuthorizationContext, ConnectionScope } from '../contracts/index';
 import { createHistoryFormatter } from '../core/context/format';
 import { toolMessageInputCost } from '../core/context/budget';
-import type { ContextSearch, HistorySelection, HistorySnapshot } from '../storage/context-reader';
+import type {
+  ContextSearch,
+  HistorySelection,
+  HistorySnapshot,
+  HybridSnapshot,
+} from '../storage/context-reader';
 import { formatHybrid } from './history-hybrid';
-import type { HybridSnapshot } from '../storage/context-reader';
 import { toolAuthorization } from './authorization';
 import type { RuntimeTool, ToolReply } from './registry';
 import type { readingReferences } from './reading-references';

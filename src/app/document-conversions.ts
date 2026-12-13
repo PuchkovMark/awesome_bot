@@ -1,7 +1,7 @@
 import { assessDocumentRequest } from './media-decision';
 import { createHash } from 'node:crypto';
 import type { ChannelAdapter } from '../contracts/index';
-import { maxDocumentBytes, type DocumentChoice } from '../contracts/message-document';
+import { maxDocumentBytes } from '../contracts/message-document';
 import { unquotedParts } from '../core/author-text';
 import { createAttemptSummary } from '../core/agent-loop/summary';
 import type { AgentLoopOutcome, AgentLoopSummary } from '../core/agent-loop/types';
@@ -33,7 +33,7 @@ import type { ContextMessage } from '../storage/context-types';
 import { documentRequestStore } from '../storage/document-request-store';
 import { documentSources } from '../storage/document-sources';
 import type { Storage } from '../storage/types';
-import type { DocumentFile } from '../contracts/message-document';
+import type { DocumentFile, DocumentChoice } from '../contracts/message-document';
 import { describeDocumentProblem, documentAccess } from './document-tools';
 
 const convert =

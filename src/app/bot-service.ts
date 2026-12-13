@@ -3,11 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { createTraceDiagnostics } from '../core/response-tracing/diagnostics';
 import type { createLifecycleService } from '../core/lifecycle/service';
 import { StorageError } from '../storage/errors';
-import { parseServiceRequest, serviceRecord, type ServiceHandler } from '../contracts/bot-service';
+import { parseServiceRequest, serviceRecord } from '../contracts/bot-service';
 
 import { disclosureStore } from '../storage/chat-disclosure-store';
 import type { ChatId, UserId } from '../contracts/index';
-import type { BotServiceRequest, ServiceReply } from '../contracts/bot-service';
+import type { BotServiceRequest, ServiceReply, ServiceHandler } from '../contracts/bot-service';
 import type { createAuthorizationService, createTokenBudgetAdministration } from '../core/index';
 import type { Storage } from '../storage/index';
 import { lifecycleBackend } from '../storage/lifecycle-store';

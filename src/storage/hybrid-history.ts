@@ -9,10 +9,8 @@ import {
   projection,
   visibleHistory,
   searchableHistoryText,
-  type HistorySelection,
-  type HistoryRow,
 } from './context-reader';
-import type { HybridHit, HybridSnapshot } from './context-reader';
+import type { HybridHit, HybridSnapshot, HistorySelection, HistoryRow } from './context-reader';
 import { requireInput } from './validation';
 
 const lexicalStop = new Set(

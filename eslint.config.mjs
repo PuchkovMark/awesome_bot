@@ -1,3 +1,6 @@
+import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
+import { importX, createNodeResolver } from 'eslint-plugin-import-x';
+import vitest from '@vitest/eslint-plugin';
 import eslint from '@eslint/js';
 import prettier from 'eslint-config-prettier/flat';
 import globals from 'globals';
@@ -47,6 +50,40 @@ export default tseslint.config(
     files: ['src/{core,tools,contracts}/**/*.{ts,mts,cts}'],
     plugins: { boundaries: { rules: { 'platform-imports': platformImports } } },
     rules: { 'boundaries/platform-imports': ['error', { packages: platformPackages }] },
+  },
+  {
+    plugins: { 'import-x': importX },
+    rules: { 'import-x/no-duplicates': 'error' },
+    settings: { 'import-x/resolver-next': [createNodeResolver()] },
+  },
+  {
+    // Четыре проверки образа копируются внутрь dist и исполняются только после упаковки.
+    ignores: ['ops/bot/tests/{documents,lifecycle,service-child,sqlite}.mjs'],
+    rules: { 'import-x/no-unresolved': ['error', { includeTypes: true }] },
+  },
+  {
+    // Зависимость pg и абсолютный путь существуют только в образе OpenClaw.
+    files: ['ops/openclaw/owner-work/database.mjs', 'ops/openclaw/tests/owner-work.mjs'],
+    rules: {
+      'import-x/no-unresolved': [
+        'error',
+        { ignore: ['^pg$', '^/app/awesome-owner-work/(database|catalog|http)\\.mjs$'] },
+      ],
+    },
+  },
+  ...['tsconfig.json', 'web/tsconfig.json'].map((project) => ({
+    files:
+      project === 'tsconfig.json'
+        ? ['{src,tests,docs}/**/*.ts', '*.config.ts']
+        : ['web/**/*.{ts,tsx}'],
+    settings: {
+      'import-x/resolver-next': [createTypeScriptImportResolver({ project }), createNodeResolver()],
+    },
+  })),
+  {
+    files: ['{tests,web/tests}/**/*.{ts,tsx}'],
+    plugins: { vitest },
+    rules: { 'vitest/no-focused-tests': 'error' },
   },
   prettier,
 );
