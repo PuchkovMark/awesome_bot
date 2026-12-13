@@ -1,3 +1,7 @@
+import { cpus, totalmem } from 'node:os';
+import { embeddingVersion } from '../../src/embeddings/e5';
+import { hybridHistory } from '../../src/storage/hybrid-history';
+import type { ConnectionScope } from '../../src/contracts/index';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test, expect, vi } from 'vitest';
 import {
@@ -13,7 +17,7 @@ import { fixture, peer, answer, mention } from '../helpers/application-response-
 import * as registry from '../../src/storage/queue-registry';
 import { recordQueueLoad } from '../helpers/queue-load-fixture';
 const now = () => Number(process.hrtime.bigint()) / 1e6;
-const wait = (check: () => void) => vi.waitFor(check, { interval: 12, timeout: 10000 });
+const wait = (check: () => void) => vi.waitFor(check, { interval: 12, timeout: 90000 });
 function observe(rows: Observation[]) {
   const original = registry.queueBackend;
   return vi.spyOn(registry, 'queueBackend').mockImplementation((storage) => {
@@ -66,8 +70,23 @@ function seed(f: App, destination: number, size: number) {
     }
   })();
 }
-async function series(f: App, rows: Observation[], profile: Profile) {
+interface Scene {
+  size: number;
+  scope: ConnectionScope;
+  query: () => void;
+}
+interface Trial {
+  rooms: Scene[];
+  distribution: 'total' | 'each';
+  iteration: number;
+  serial: number;
+}
+async function series(f: App, rows: Observation[], profile: Profile, trial?: Trial) {
   rows.length = 0;
+  const count = trial?.rooms.length ?? 1;
+  const checked = new Set<number>();
+  const assessments = f.assess.mock.calls.length;
+  const initial = f.sends.length;
   const positions = new Map<number, number>();
   const input: number[] = [];
   const base = now();
@@ -78,13 +97,15 @@ async function series(f: App, rows: Observation[], profile: Profile) {
     const at = now();
     ticks.push(Math.max(0, at - last - 5));
     last = at;
-    for (const msg of f.sends) {
+    for (const msg of f.sends.slice(initial)) {
       if (sent.has(msg.conversation_message_id)) continue;
       sent.add(msg.conversation_message_id);
       const row = rows.find((r) => r.id === msg.reply_message?.conversation_message_id);
       if (row) {
         row.sends.push({ at, answer: msg.text.startsWith('Готово') });
-        row.intervening = input.length - positions.get(row.id)!;
+        row.intervening = input
+          .slice(positions.get(row.id)!)
+          .filter((room) => room === row.chat).length;
       }
     }
   };
@@ -94,6 +115,12 @@ async function series(f: App, rows: Observation[], profile: Profile) {
       .text as string;
     const row = rows.find((r) => current.includes('задача ' + r.id + '?'));
     if (row) row.model = now();
+    if (row && trial && !checked.has(row.chat)) {
+      checked.add(row.chat);
+      const begin = now();
+      trial.rooms[row.chat - peer]!.query();
+      row.search = now() - begin;
+    }
     await delay(350);
     if (row) row.finished = now();
     return { ...answer, text: 'Готово ' + current };
@@ -101,28 +128,43 @@ async function series(f: App, rows: Observation[], profile: Profile) {
   try {
     const events = schedule(profile);
     for (const [index, event] of events.entries()) {
-      const id = 10000 + profile.length * 100 + profiles.indexOf(profile) * 1000 + index * 10;
-      input.push(id);
+      const ids =
+        trial?.distribution === 'total'
+          ? [event.index % count]
+          : Array.from({ length: count }, (_, i) => i);
+      const added: Observation[] = [];
+      for (const room of ids) {
+        const id = 10000 + (trial?.serial ?? 0) * 2000 + index * 50 + room * 10;
+        const chat = peer + room;
+        input.push(chat);
+        if (event.kind === 'question') {
+          const entry: Observation = { id, chat, at: now(), sends: [] };
+          added.push(entry);
+          rows.push(entry);
+          positions.set(id, input.length);
+          f.submit(mention + ' задача ' + id + '?', event.author, undefined, chat, false, id);
+        } else
+          f.submit(
+            event.kind === 'candidate'
+              ? 'Кто помнит, где собираемся?'
+              : 'Фоновый разговор ' + index,
+            event.author,
+            undefined,
+            chat,
+            false,
+            id,
+          );
+      }
       if (event.kind === 'question') {
-        const entry: Observation = { id, chat: peer, at: now(), sends: [] };
-        rows.push(entry);
-        positions.set(id, input.length);
-        f.submit(mention + ' задача ' + id + '?', event.author, undefined, peer, false, id);
-        if (!index || profile === 'rare') await wait(() => expect(entry.model).toBeDefined());
+        if (!index || profile === 'rare')
+          await wait(() => expect(added.every((r) => r.model !== undefined)).toBe(true));
       } else {
-        f.submit(
-          event.kind === 'candidate' ? 'Кто помнит, где собираемся?' : 'Фоновый разговор ' + index,
-          event.author,
-          undefined,
-          peer,
-          false,
-          id,
-        );
         await delay(32);
         if (profile === 'rare' && event.index % 3 === 2)
-          await wait(() => expect(rows.at(-1)?.sends.length).toBeGreaterThan(0));
+          await wait(() => expect(rows.every((r) => r.sends.length > 0)).toBe(true));
       }
     }
+    await wait(() => expect(rows.every((r) => r.admitted !== undefined)).toBe(true));
     await wait(() =>
       expect(
         f.db.prepare("SELECT count(*) FROM queue_jobs WHERE state!='terminal'").pluck().get(),
@@ -132,13 +174,24 @@ async function series(f: App, rows: Observation[], profile: Profile) {
     poll();
     const end = now();
     const results = rows.map((row) => outcome(row, end));
+    const trace = f.db.prepare(
+      "SELECT outcome,json_extract(payload,'$.publication.reason') AS reason,json_extract(payload,'$.publication.rowId') AS rule FROM response_traces WHERE message_id=?",
+    );
+    const diagnostics = results.map((r) => trace.get(r.row!));
     const stats = totals(results);
     expect(stats.duplicates).toBe(0);
     expect(results.every((r) => r.admitted)).toBe(true);
     expect(stats.answers + stats.notices + stats.silent).toBe(rows.length);
     await recordQueueLoad({
-      test: 'busy-chat',
-      size: 10000,
+      test: trial ? 'matrix' : 'busy-chat',
+      size: trial?.rooms[0]?.size ?? 10000,
+      count,
+      distribution: trial?.distribution ?? 'each',
+      iteration: trial?.iteration,
+      assessments: f.assess.mock.calls.length - assessments,
+      elapsed: end - base,
+      memory: process.memoryUsage().rss,
+      diagnostics,
       profile,
       loop: distribution(ticks),
       maxLag: Math.max(...ticks),
@@ -161,3 +214,107 @@ test.each(profiles)('10000 сообщений, серия %s', async (profile) =
     spy.mockRestore();
   }
 });
+
+function indexRoom(f: App, scope: ConnectionScope, size: number): Scene {
+  const key = scope.chatId;
+  const id = Number(key.split(':')[1]);
+  seed(f, id, size);
+  const cutoffId = Number(
+    f.db.prepare('SELECT max(id)+1 FROM messages WHERE chat_id=?').pluck().get(key),
+  );
+  const vector = new Float32Array(384);
+  vector[0] = 1;
+  const other = new Float32Array(384);
+  other[1] = 1;
+  f.db
+    .prepare(
+      'INSERT INTO semantic_history_state(chat_id,generation,version,ceiling,cursor) VALUES(?,?,?,?,?)',
+    )
+    .run(key, scope.generation, embeddingVersion, cutoffId - 1, cutoffId - 1);
+  f.db
+    .prepare(
+      `INSERT INTO semantic_history_items(chat_id,generation,message_id,fresh,queued_at,vector)
+ SELECT chat_id,?,id,0,?,CASE WHEN text LIKE '%пикник%' THEN ? ELSE ? END FROM messages WHERE chat_id=? AND role='user'`,
+    )
+    .run(scope.generation, f.start, Buffer.from(vector.buffer), Buffer.from(other.buffer), key);
+  const coverage = f.db
+    .prepare(
+      `SELECT count(*) AS visible,count(i.vector) AS indexed,count(distinct m.user_id) AS authors FROM personal_visible_messages m LEFT JOIN semantic_history_items i ON i.message_id=m.id AND i.generation=? WHERE m.chat_id=? AND m.role='user' AND m.purpose='conversation'`,
+    )
+    .get(scope.generation, key);
+  expect(coverage).toEqual({ visible: size, indexed: size, authors: 120 });
+  function query() {
+    const result = hybridHistory(
+      f.storage,
+      scope,
+      { kind: 'search', query: 'пикник', limit: 5, cutoffId },
+      vector,
+    );
+    if (
+      result.coverage !== 'complete' ||
+      !result.hits.length ||
+      result.hits.some((r) => !r.message.text.includes('Беседа ' + id + ' '))
+    )
+      throw Error('Нарушено покрытие или смешаны беседы');
+  }
+  return { scope, size, query };
+}
+const heavy = process.env.RUN_BUSY_CHAT_CAPACITY === '1';
+const sizes = process.env.BUSY_SIZE ? [Number(process.env.BUSY_SIZE)] : [10000, 300000];
+const counts = process.env.BUSY_CHATS ? [Number(process.env.BUSY_CHATS)] : [1, 4];
+test.skipIf(!heavy).each(sizes.flatMap((size) => counts.map((count) => ({ size, count }))))(
+  'матрица $size × $count',
+  async ({ size, count }) => {
+    if (![10000, 300000].includes(size) || ![1, 4].includes(count))
+      throw Error('Недопустимый размер');
+    const rows: Observation[] = [];
+    const spy = observe(rows);
+    const f = await fixture({
+      modelContextTokens: 32768,
+      active: true,
+      summaryIntervalMs: 3600000,
+    });
+    try {
+      const scopes = [f.scope];
+      for (let i = 1; i < count; i++) {
+        const scope = await f.connectGroup(peer + i);
+        await f.storage.chats.update(scope, { responseMode: 'active' });
+        scopes.push(scope);
+      }
+      const start = now();
+      const rooms = scopes.map((scope) => indexRoom(f, scope, size));
+      const warm = now();
+      for (const room of rooms) room.query();
+      await recordQueueLoad({
+        test: 'index',
+        size,
+        count,
+        cpu: cpus()[0]?.model,
+        ram: totalmem(),
+        node: process.version,
+        version: embeddingVersion,
+        authors: 120,
+        bytes:
+          Number(f.db.pragma('page_count', { simple: true })) *
+          Number(f.db.pragma('page_size', { simple: true })),
+        index: warm - start,
+        warm: now() - warm,
+      });
+      let serial = 0;
+      for (let iteration = 1; iteration <= 3; iteration++) {
+        for (const distribution of count === 1
+          ? (['each'] as const)
+          : (['each', 'total'] as const)) {
+          for (const profile of profiles) {
+            f.at(++serial * 360000);
+            await series(f, rows, profile, { rooms, iteration, distribution, serial });
+          }
+        }
+      }
+    } finally {
+      await f.close();
+      spy.mockRestore();
+    }
+  },
+  3600000,
+);
