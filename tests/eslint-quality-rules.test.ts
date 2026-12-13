@@ -1,0 +1,57 @@
+import { createRequire } from 'node:module';
+import { ESLint } from 'eslint';
+import sonarjs from 'eslint-plugin-sonarjs';
+import unicorn from 'eslint-plugin-unicorn';
+import { expect, test } from 'vitest';
+
+const promise: ESLint.Plugin = createRequire(import.meta.url)('eslint-plugin-promise');
+const probe = new ESLint({
+  overrideConfigFile: true,
+  overrideConfig: [
+    {
+      plugins: { sonarjs, unicorn, promise },
+      rules: {
+        'sonarjs/no-all-duplicated-branches': 'error',
+        'sonarjs/cognitive-complexity': ['error', 15],
+        'unicorn/no-array-callback-reference': 'error',
+        'unicorn/no-invalid-fetch-options': 'error',
+        'promise/no-multiple-resolved': 'error',
+      },
+    },
+  ],
+});
+async function issues(code: string, lint = probe) {
+  const [result] = await lint.lintText(code, { filePath: 'scripts/example.mjs' });
+  expect(result!.fatalErrorCount).toBe(0);
+  return result!.messages.map((m) => m.ruleId);
+}
+const cases = [
+  [
+    'sonarjs/no-all-duplicated-branches',
+    'function f(a){if(a){return 1}else{return 1}}',
+    'function f(a){if(a){return 1}else{return 2}}',
+  ],
+  [
+    'sonarjs/cognitive-complexity',
+    'function f(){if(a){if(b){if(c){if(d){if(e){if(f){g()}}}}}}}',
+    'function f(){if(a&&b)g()}',
+  ],
+  [
+    'unicorn/no-array-callback-reference',
+    '["1","2"].map(parseInt)',
+    '["1","2"].map(x=>parseInt(x,10))',
+  ],
+  [
+    'unicorn/no-invalid-fetch-options',
+    'fetch(url,{method:"GET",body:"x"})',
+    'fetch(url,{method:"POST",body:"x"})',
+  ],
+  [
+    'promise/no-multiple-resolved',
+    'new Promise((resolve,reject)=>{resolve(1);reject(2)})',
+    'new Promise((resolve,reject)=>{if(ok)resolve(1);else reject(2)})',
+  ],
+] as const;
+test.each(cases)('изолированная проба %s', async (rule, invalid) => {
+  expect(await issues(invalid)).toEqual([rule]);
+});
