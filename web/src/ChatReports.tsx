@@ -10,7 +10,8 @@ import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { PeriodButtons } from './ReportControls';
-import { useLiveRead, useLiveStamp } from './cabinet-live';
+import { useLiveRead } from './shared/live/useLiveRead';
+import { useLiveStamp } from './shared/live/LiveChanges';
 import { useEffect, useEffectEvent, useState } from 'react';
 import type { CabinetTarget } from '../../src/contracts/cabinet-bot';
 import {
@@ -24,10 +25,10 @@ import {
   type TokenAmounts,
   type SplitAmounts,
 } from '../../src/contracts/cabinet-reports';
-import { CabinetError, type CabinetClient } from './api';
-import { mediaLabels } from './media-labels';
-import { LiveValue } from './LiveValue';
-import { CoverageNotice, missingTokenMeasurement } from './CoverageNotice';
+import { CabinetError, type CabinetClient } from './shared/api';
+import { mediaLabels } from './shared/media-labels';
+import { LiveValue } from './shared/ui/LiveValue';
+import { CoverageNotice, missingTokenMeasurement } from './shared/ui/CoverageNotice';
 
 const format = new Intl.NumberFormat('ru');
 const count = (value: string | number) =>

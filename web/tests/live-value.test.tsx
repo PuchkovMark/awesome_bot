@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, test, vi } from 'vitest';
-import { LiveValue } from '../src/LiveValue';
+import { LiveValue } from '../src/shared/ui/LiveValue';
 
 test('подсветка отмечает только новое число и учитывает настройку уменьшения движения', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);

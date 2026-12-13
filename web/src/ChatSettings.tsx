@@ -1,4 +1,5 @@
-import { useLiveRead, useLiveStamp } from './cabinet-live';
+import { useLiveRead } from './shared/live/useLiveRead';
+import { useLiveStamp } from './shared/live/LiveChanges';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -16,7 +17,7 @@ import type {
   CabinetSettings,
   CommandProgress,
 } from '../../src/contracts/cabinet-bot';
-import { CabinetError, type CabinetClient } from './api';
+import { CabinetError, type CabinetClient } from './shared/api';
 type ChangeInput<T> = T extends CabinetChange
   ? Omit<T, 'requestId' | 'chatId' | 'generation'>
   : never;

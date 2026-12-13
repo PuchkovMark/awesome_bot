@@ -10,7 +10,7 @@ import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { CabinetChat, ResetCard, ResetQuery } from '../../src/contracts/cabinet-bot';
 import { pauseReasons } from '../../src/contracts/cabinet-bot';
-import { CabinetError, type CabinetClient } from './api';
+import { CabinetError, type CabinetClient } from './shared/api';
 import { useChatCommand } from './ChatSettings';
 
 export function ChatReconnection({

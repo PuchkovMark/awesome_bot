@@ -5,7 +5,7 @@ import { ThemeProvider } from '@mui/material/styles';
 import { createRef, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { useCabinetTheme } from './theme';
+import { useCabinetTheme } from '../shared/theme/theme';
 
 function ConnectionPanel({
   frame,

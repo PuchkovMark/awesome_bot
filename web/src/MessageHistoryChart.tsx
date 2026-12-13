@@ -10,7 +10,7 @@ import type {
   MessageTimeline,
 } from '../../src/contracts/cabinet-participants';
 import { ReportDisclosure } from './ReportControls';
-import { LiveValue } from './LiveValue';
+import { LiveValue } from './shared/ui/LiveValue';
 
 const number = new Intl.NumberFormat('ru-RU');
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];

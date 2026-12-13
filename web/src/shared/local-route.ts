@@ -1,5 +1,5 @@
-import { vkId, type CabinetTarget } from '../../src/contracts/cabinet-bot';
-import type { ReportSection } from '../../src/contracts/cabinet-report-section';
+import { vkId, type CabinetTarget } from '../../../src/contracts/cabinet-bot';
+import type { ReportSection } from '../../../src/contracts/cabinet-report-section';
 
 export type LocalRoute = CabinetTarget & { section: 'members' | ReportSection };
 export function localRoute(hash: string): LocalRoute | undefined {

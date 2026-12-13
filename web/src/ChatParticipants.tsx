@@ -4,7 +4,7 @@ import Chip from '@mui/material/Chip';
 import Tabs from '@mui/material/Tabs';
 import Tab from '@mui/material/Tab';
 import { ChatReports } from './ChatReports';
-import type { LocalRoute } from './local-route';
+import type { LocalRoute } from './shared/local-route';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
 import Paper from '@mui/material/Paper';
@@ -22,14 +22,12 @@ import {
   useRef,
   useState,
 } from 'react';
-import {
-  LiveChanges,
-  LiveStatus,
-  useCabinetWatch,
-  useLiveRead,
-  useLiveStamp,
-} from './cabinet-live';
-import { CabinetError, type CabinetClient, type Screen } from './api';
+import { LiveChanges } from './shared/live/LiveChanges';
+import { LiveStatus } from './shared/live/LiveStatus';
+import { useCabinetWatch } from './shared/live/useCabinetWatch';
+import { useLiveRead } from './shared/live/useLiveRead';
+import { useLiveStamp } from './shared/live/LiveChanges';
+import { CabinetError, type CabinetClient, type Screen } from './shared/api';
 import type {
   MemberChatList,
   MemberReport,
@@ -41,8 +39,12 @@ import type { CabinetTarget } from '../../src/contracts/cabinet-bot';
 import type { CabinetPeriod } from '../../src/contracts/cabinet-reports';
 import type { ChatId } from '../../src/contracts/identifiers';
 import { MemberMovementChart } from './MemberMovementChart';
-import { LiveValue } from './LiveValue';
-import { CoverageNotice, missingTokenMeasurement, type CoverageSource } from './CoverageNotice';
+import { LiveValue } from './shared/ui/LiveValue';
+import {
+  CoverageNotice,
+  missingTokenMeasurement,
+  type CoverageSource,
+} from './shared/ui/CoverageNotice';
 
 const MemberActivityTable = lazy(() => import('./MemberActivityTable'));
 const MessageHistoryChart = lazy(() => import('./MessageHistoryChart'));

@@ -1,6 +1,6 @@
 import bridge from '@vkontakte/vk-bridge';
-import { createCabinetClient } from './api';
-import { hostedMiniFetch } from './hosted-mini';
+import { createCabinetClient } from './shared/api';
+import { hostedMiniFetch } from './vk/hosted-mini';
 
 const address = new URL(location.href);
 const apiOrigin: string | undefined = import.meta.env.VITE_CABINET_API_ORIGIN;

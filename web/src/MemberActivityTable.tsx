@@ -18,7 +18,7 @@ import type {
   MemberSort,
 } from '../../src/contracts/cabinet-participants';
 import type { SplitAmounts } from '../../src/contracts/cabinet-reports';
-import { LiveValue } from './LiveValue';
+import { LiveValue } from './shared/ui/LiveValue';
 
 const day = new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'UTC',

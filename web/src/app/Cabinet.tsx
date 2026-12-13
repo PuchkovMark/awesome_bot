@@ -1,6 +1,6 @@
-import { LocalChats } from './ChatParticipants';
-import { ChatList } from './ChatList';
-import { localRoute, localHash, invalidLocalRoute, type LocalRoute } from './local-route';
+import { LocalChats } from '../ChatParticipants';
+import { ChatList } from '../ChatList';
+import { localRoute, localHash, invalidLocalRoute, type LocalRoute } from '../shared/local-route';
 import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import AppBar from '@mui/material/AppBar';
@@ -11,8 +11,8 @@ import LinearProgress from '@mui/material/LinearProgress';
 import Paper from '@mui/material/Paper';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
-import type { CabinetClient, Screen } from './api';
-import { ThemeToggle } from './ThemeToggle';
+import type { CabinetClient, Screen } from '../shared/api';
+import { ThemeToggle } from '../shared/theme/ThemeToggle';
 
 const messages: Record<Screen, string> = {
   loading: 'Проверяем вход…',

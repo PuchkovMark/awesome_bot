@@ -1,6 +1,6 @@
 import Alert from '@mui/material/Alert';
-import type { Coverage } from '../../src/contracts/cabinet-participants';
-import type { TokenAmounts } from '../../src/contracts/cabinet-reports';
+import type { Coverage } from '../../../../src/contracts/cabinet-participants';
+import type { TokenAmounts } from '../../../../src/contracts/cabinet-reports';
 
 export interface CoverageSource {
   name: string;

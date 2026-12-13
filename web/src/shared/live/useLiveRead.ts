@@ -1,0 +1,99 @@
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+
+import { CabinetError } from '../api';
+
+interface LiveReadResult<T> {
+  data?: T;
+  error?: Error;
+  // Пока загружаются строки, таблица использует сведения о периоде и общем числе участников.
+  previous?: T | undefined;
+}
+
+// Один выполняющийся запрос на блок. Пока он идёт, любое число изменений запланирует одно повторное чтение.
+export function useLiveRead<T>(
+  identity: string | object,
+  stamp: string | undefined,
+  read: (background: boolean, signal: AbortSignal) => Promise<T>,
+  scope: string | object = identity,
+): LiveReadResult<T> | undefined {
+  const load = useEffectEvent(read);
+  const refresh = useRef<() => void>(undefined);
+  const [result, set] = useState<
+    LiveReadResult<T> & { identity: typeof identity; scope: typeof scope }
+  >();
+  useEffect(() => {
+    let active = true,
+      running = false,
+      pending = false,
+      loaded = false;
+    const controller = new AbortController();
+    let retry: ReturnType<typeof setTimeout> | undefined,
+      failed = false,
+      backoff = 1000;
+    const resume = () => {
+      if (failed && !document.hidden && navigator.onLine) void drain();
+    };
+    async function drain() {
+      clearTimeout(retry);
+      pending = true;
+      if (running) return;
+      running = true;
+      while (active && pending) {
+        pending = false;
+        try {
+          const data = await load(loaded, controller.signal);
+          if (active) {
+            loaded = true;
+            failed = false;
+            backoff = 1000;
+            set({ identity, scope, data });
+          }
+        } catch (reason) {
+          if (active) {
+            const error =
+              reason instanceof Error ? reason : new Error('Данные бота временно недоступны');
+            const denied =
+              error instanceof CabinetError &&
+              [
+                'forbidden',
+                'stale_request',
+                'unauthorized',
+                'sign_in_required',
+                'denied',
+                'signin',
+                'reopen',
+              ].includes(error.reason);
+            set((previous) => {
+              if (denied || previous?.scope !== scope) return { identity, scope, error };
+              if (loaded) return { ...previous, identity, error };
+              return { identity, scope, error, previous: previous.data ?? previous.previous };
+            });
+            failed = !denied;
+            if (failed && !pending) {
+              retry = setTimeout(resume, backoff);
+              backoff = Math.min(backoff * 2, 10_000);
+            }
+          }
+        }
+      }
+      running = false;
+    }
+    refresh.current = () => void drain();
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
+    return () => {
+      active = false;
+      clearTimeout(retry);
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('online', resume);
+      refresh.current = undefined;
+      controller.abort();
+    };
+  }, [identity, scope]);
+  useEffect(() => {
+    if (stamp !== undefined) refresh.current?.();
+  }, [identity, scope, stamp]);
+  if (result?.scope !== scope) return;
+  if (result.identity === identity) return result;
+  return { previous: result.data ?? result.previous };
+}

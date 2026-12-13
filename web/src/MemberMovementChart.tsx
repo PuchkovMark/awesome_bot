@@ -3,7 +3,7 @@ import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import { useId, useState } from 'react';
 import type { Coverage, MemberReport } from '../../src/contracts/cabinet-participants';
-import { LiveValue } from './LiveValue';
+import { LiveValue } from './shared/ui/LiveValue';
 
 const intervalLabels: Record<Coverage, string> = {
   none: 'Нет наблюдений',

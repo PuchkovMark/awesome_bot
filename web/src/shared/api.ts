@@ -3,7 +3,7 @@ import type {
   CabinetChats,
   CabinetQuery,
   CabinetDiagnostics,
-} from '../../src/contracts/cabinet-bot';
+} from '../../../src/contracts/cabinet-bot';
 export class CabinetError extends Error {
   readonly reason: string;
   constructor(reason: string, message: string) {

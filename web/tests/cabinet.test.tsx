@@ -2,8 +2,8 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { Cabinet } from '../src/Cabinet';
-import { createCabinetClient } from '../src/api';
+import { Cabinet } from '../src/app/Cabinet';
+import { createCabinetClient } from '../src/shared/api';
 import { ChatDetails } from '../src/ChatDetails';
 import type { CabinetChat, CabinetQuery } from '../../src/contracts/cabinet-bot';
 

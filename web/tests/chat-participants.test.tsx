@@ -4,9 +4,9 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { MemberQuery, MemberReport } from '../../src/contracts/cabinet-participants';
 import { metricsWindow } from '../../src/core/chat-request-metrics';
-import { createCabinetClient } from '../src/api';
+import { createCabinetClient } from '../src/shared/api';
 import { ChatParticipants, LocalChats } from '../src/ChatParticipants';
-import { Cabinet } from '../src/Cabinet';
+import { Cabinet } from '../src/app/Cabinet';
 import type { CabinetQuery } from '../../src/contracts/cabinet-bot';
 import MessageHistoryChart from '../src/MessageHistoryChart';
 
@@ -114,7 +114,7 @@ beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true));
 afterEach(() => vi.unstubAllGlobals());
 
 test('одна подсказка объясняет ограничения выбранных отчётов и исчезает при полном учёте', async () => {
-  const { LiveChanges } = await import('../src/cabinet-live');
+  const { LiveChanges } = await import('../src/shared/live/LiveChanges');
   let phase: 'late' | 'gap' | 'complete' = 'late';
   const client = createCabinetClient(
     new URL('http://localhost'),
@@ -532,7 +532,7 @@ test.each([
 );
 
 test('новое сообщение обновляет видимые числа и сохраняет страницу, раскрытие и график состава', async () => {
-  const { LiveChanges } = await import('../src/cabinet-live');
+  const { LiveChanges } = await import('../src/shared/live/LiveChanges');
   const log: Extract<MemberQuery, { operation: 'members' }>[] = [];
   let count = 0;
   const waiting = Promise.withResolvers<void>();
