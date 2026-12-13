@@ -55,3 +55,20 @@ const cases = [
 test.each(cases)('изолированная проба %s', async (rule, invalid) => {
   expect(await issues(invalid)).toEqual([rule]);
 });
+
+test.each(cases)('безопасная пара %s', async (_rule, _invalid, valid) => {
+  expect(await issues(valid)).toEqual([]);
+});
+test('общий запрет ссылок отсекает и функцию с единственным параметром', async () => {
+  expect(await issues('const transform=x=>Number(x);["1"].map(transform)')).toEqual([
+    'unicorn/no-array-callback-reference',
+  ]);
+});
+test('одинаковые условия обнаруживает основной набор', async () => {
+  const lint = new ESLint({
+    overrideConfigFile: true,
+    overrideConfig: [{ rules: { 'no-dupe-else-if': 'error' } }],
+  });
+  expect(await issues('if(a)f(); else if(a)g()', lint)).toEqual(['no-dupe-else-if']);
+  expect(await issues('if(a)f(); else if(b)g()', lint)).toEqual([]);
+});
