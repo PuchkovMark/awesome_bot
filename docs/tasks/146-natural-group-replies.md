@@ -6,7 +6,7 @@
 - Дата: 2026-12-13
 - Утверждение: 2026-12-13 [владелец подтвердил задачи 140–157](../decisions.md#2026-12-13--утверждение-задач-140157) и поручил подготовить планы фич.
 - Дата завершения: —
-- Связанные документы: [План фичи](../plans/146-natural-group-replies.md) · [Дорожная карта](../roadmap.md#задачи-по-итогам-исследования-пенька) · [Исследование, раздел 1](../research/penek-audit-2026-12-13.md#время-старые-сводки-и-стиль) · [Персонажи](completed/061-starter-persona-library.md) · [Финальный запрос](128-web-image-search-and-final-context.md) · [Оценка диалогов](141-group-dialogue-evals.md) · [План реализации](../impl-plans/146-natural-group-replies.md)
+- Связанные документы: [План фичи](../plans/146-natural-group-replies.md) · [Дорожная карта](../roadmap.md#задачи-по-итогам-исследования-пенька) · [Исследование, раздел 1](../research/penek-audit-2026-12-13.md#время-старые-сводки-и-стиль) · [Персонажи](completed/061-starter-persona-library.md) · [Финальный запрос](128-web-image-search-and-final-context.md) · [Оценка диалогов](completed/141-group-dialogue-evals.md) · [План реализации](../impl-plans/146-natural-group-replies.md)
 
 ## Проблема или цель
 
