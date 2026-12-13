@@ -38,6 +38,11 @@ export function useCabinetWatch(
         publish('retry');
       }
     }, 1300);
+    function startWatch() {
+      watch().catch(() => {
+        if (!ended) publish('retry');
+      });
+    }
     async function watch() {
       if (ended || document.hidden || !navigator.onLine || controller) return;
       const flight = new AbortController();
@@ -81,8 +86,7 @@ export function useCabinetWatch(
         clearTimeout(deadline);
         if (controller === flight) {
           controller = undefined;
-          if (!ended && (!flight.signal.aborted || expired))
-            timer = setTimeout(() => void watch(), wait);
+          if (!ended && (!flight.signal.aborted || expired)) timer = setTimeout(startWatch, wait);
         }
       }
     }
@@ -90,7 +94,7 @@ export function useCabinetWatch(
       clearTimeout(timer);
       controller?.abort();
       controller = undefined;
-      if (!document.hidden && navigator.onLine) void watch();
+      if (!document.hidden && navigator.onLine) startWatch();
       else publish('retry');
     };
     document.addEventListener('visibilitychange', resume);
@@ -98,7 +102,7 @@ export function useCabinetWatch(
     window.addEventListener('offline', resume);
     window.addEventListener('focus', resume);
     window.addEventListener('pageshow', resume);
-    void watch();
+    startWatch();
     return () => {
       ended = true;
       clearTimeout(fallback);

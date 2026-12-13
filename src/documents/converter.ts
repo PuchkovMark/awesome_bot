@@ -244,10 +244,14 @@ function waitForTurn(previous: Promise<void>, signal: AbortSignal) {
     }
     const cancel = () => resolve(false);
     signal.addEventListener('abort', cancel, { once: true });
-    void previous.then(() => {
+    function finish(ok: boolean) {
       signal.removeEventListener('abort', cancel);
-      resolve(!signal.aborted);
-    });
+      resolve(ok && !signal.aborted);
+    }
+    previous.then(
+      () => finish(true),
+      () => finish(false),
+    );
   });
 }
 

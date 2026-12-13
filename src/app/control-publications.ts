@@ -59,7 +59,9 @@ export function pendingControlPrompts() {
         return await publish((id) => (prompt.receipt = id));
       } finally {
         done.resolve();
-        void retire(prompt);
+        retire(prompt).catch(() => {
+          sending.delete(prompt);
+        });
       }
     },
     has: (scope: ConnectionScope, message: IncomingMessage) => matches(scope, message).length > 0,

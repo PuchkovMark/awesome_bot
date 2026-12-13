@@ -43,3 +43,12 @@ test('асинхронные предикаты и обработчики с п�
     [],
   );
 });
+
+test('void не скрывает отказ и обработанная цепочка допустима', async () => {
+  for (const prefix of ['', 'void ']) {
+    expect(await issues(prefix + 'Promise.reject(1)')).toEqual([
+      '@typescript-eslint/no-floating-promises',
+    ]);
+    expect(await issues(prefix + 'Promise.resolve(1).then(n=>n+1).catch(()=>0)')).toEqual([]);
+  }
+});

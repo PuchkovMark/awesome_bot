@@ -1,3 +1,4 @@
+import { trackUpdate } from './helpers/track-update';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -177,7 +178,9 @@ test('активная беседа получает один reply при се�
       out: 0,
     };
     if (replyAvailable) messages.set(`${destination}:${id}`, message);
-    listener.onUpdates([{ type: 'message_new', group_id: group, object: { message } }]);
+    trackUpdate(
+      listener.onUpdates([{ type: 'message_new', group_id: group, object: { message } }]),
+    );
   }
   function settled(
     scope: ConnectionScope,

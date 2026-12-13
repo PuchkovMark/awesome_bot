@@ -66,17 +66,19 @@ export function Cabinet({ client }: { client: CabinetClient }) {
   const [logoutError, setLogoutError] = useState(false);
   useEffect(() => {
     let active = true;
-    void client.load().then((value) => {
-      if (active) setScreen(value);
-    });
+    function update(request: Promise<Screen>) {
+      request.then(
+        (value) => {
+          if (active) setScreen(value);
+        },
+        () => {
+          if (active) setScreen('error');
+        },
+      );
+    }
+    update(client.load());
     const restored = (event: PageTransitionEvent) => {
-      if (event.persisted)
-        void client
-          .read()
-          .catch(() => 'error' as const)
-          .then((value) => {
-            if (active) setScreen(value);
-          });
+      if (event.persisted) update(client.read());
     };
     window.addEventListener('pageshow', restored);
     return () => {

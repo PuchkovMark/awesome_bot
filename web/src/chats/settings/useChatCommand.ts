@@ -58,14 +58,25 @@ export function useChatCommand(
         } else setMessage('Результат требует проверки. Ждём связи с ботом.');
       }
     };
-    void check();
-    const timer = setInterval(() => void check(), 4500);
+    const poll = () => {
+      check().catch(() => {
+        if (active) setMessage('Результат требует проверки.');
+      });
+    };
+    poll();
+    const timer = setInterval(poll, 4500);
     return () => {
       active = false;
       clearInterval(timer);
     };
   }, [pending, busy, client, chat.chatId, chat.generation, forget, refresh]);
-  async function send(change: ChangeInput<CabinetChange>) {
+  function send(change: ChangeInput<CabinetChange>) {
+    submit(change).catch(() => {
+      setBusy(false);
+      setMessage('Не удалось сохранить состояние команды. Проверьте настройки браузера.');
+    });
+  }
+  async function submit(change: ChangeInput<CabinetChange>) {
     if (busy) return;
     const query = pending ?? {
       ...change,

@@ -1,3 +1,4 @@
+import { trackUpdate } from './track-update';
 import Database from 'better-sqlite3';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -574,7 +575,9 @@ export async function fixture(
           action: { type, ...(member === undefined ? {} : { member_id: member }) },
         };
         remember(row);
-        listener.onUpdates([{ type: 'message_new', group_id: group, object: { message: row } }]);
+        trackUpdate(
+          listener.onUpdates([{ type: 'message_new', group_id: group, object: { message: row } }]),
+        );
         return row.conversation_message_id;
       },
       stop() {
@@ -690,7 +693,9 @@ export async function fixture(
             ? [...messages.values()].find((row) => row.conversation_message_id === id)
             : messages.get(messageKey(destination, id));
         if (message)
-          listener.onUpdates([{ type: 'message_new', group_id: group, object: { message } }]);
+          trackUpdate(
+            listener.onUpdates([{ type: 'message_new', group_id: group, object: { message } }]),
+          );
       },
       submit(
         text: string,
@@ -719,7 +724,9 @@ export async function fixture(
               }),
         };
         remember(row);
-        listener.onUpdates([{ type: 'message_new', group_id: group, object: { message: row } }]);
+        trackUpdate(
+          listener.onUpdates([{ type: 'message_new', group_id: group, object: { message: row } }]),
+        );
         return row.conversation_message_id;
       },
       journaled(id: number) {

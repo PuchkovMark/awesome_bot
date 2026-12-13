@@ -1,3 +1,4 @@
+import { trackUpdate } from './helpers/track-update';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -195,7 +196,7 @@ async function fixture() {
     },
     record,
     update(...events: unknown[]) {
-      subscription.onUpdates(events);
+      trackUpdate(subscription.onUpdates(events));
     },
     gap() {
       return subscription.onGap('lost_position');

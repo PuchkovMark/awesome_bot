@@ -187,7 +187,7 @@ export function createLlmClient(config: LlmConfig, options: LlmClientOptions = {
                     ));
               // При позднем ответе или HTTP-отказе тело не накапливается.
               try {
-                void response.body?.cancel().catch(() => {});
+                if (response.body) response.body.cancel().catch(() => {});
               } catch {
                 /* Без raw-ошибки. */
               }
@@ -228,7 +228,7 @@ export function createLlmClient(config: LlmConfig, options: LlmClientOptions = {
         clearTimeout(timer);
         prepared.signal?.removeEventListener('abort', onAbort);
         try {
-          void reader?.cancel().catch(() => {});
+          if (reader) reader.cancel().catch(() => {});
         } catch {
           /* Отмена не задерживает завершение. */
         }

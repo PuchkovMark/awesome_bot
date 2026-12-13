@@ -98,7 +98,14 @@ export function ChatReconnection({
       current = false;
     };
   }, [card, query, problem]);
-  async function answer(confirm: boolean) {
+  function answer(confirm: boolean) {
+    submitAnswer(confirm).catch(() => {
+      answering.current = false;
+      setBusy(false);
+      setNotice('Не удалось сохранить состояние операции. Проверьте настройки браузера.');
+    });
+  }
+  async function submitAnswer(confirm: boolean) {
     if (!card || card.state !== 'shown' || answering.current) return;
     answering.current = true;
     setBusy(true);
@@ -129,9 +136,7 @@ export function ChatReconnection({
           <Button
             variant="outlined"
             disabled={command.busy}
-            onClick={() =>
-              void command.send({ operation: 'continue_chat', revision: target.revision })
-            }
+            onClick={() => command.send({ operation: 'continue_chat', revision: target.revision })}
           >
             Продолжить
           </Button>
@@ -156,7 +161,7 @@ export function ChatReconnection({
               fullWidth
               aria-labelledby={titleId}
               aria-describedby={titleId + '-description'}
-              onClose={() => void answer(false)}
+              onClose={() => answer(false)}
             >
               <DialogTitle id={titleId}>Начать беседу заново?</DialogTitle>
               <DialogContent>
@@ -176,7 +181,7 @@ export function ChatReconnection({
                 <Button
                   autoFocus
                   disabled={busy || card.state !== 'shown'}
-                  onClick={() => void answer(false)}
+                  onClick={() => answer(false)}
                 >
                   Отмена
                 </Button>
@@ -184,7 +189,7 @@ export function ChatReconnection({
                   color="error"
                   variant="contained"
                   disabled={busy || card.state !== 'shown'}
-                  onClick={() => void answer(true)}
+                  onClick={() => answer(true)}
                 >
                   Подтвердить сброс
                 </Button>
@@ -230,7 +235,14 @@ export function ResetReceipt({ client, chat }: { client: CabinetClient; chat: Ca
   const [notice, setNotice] = useState('');
   useEffect(() => {
     const slot = 'cabinet-reset-receipt/' + chat.chatId;
-    const saved = sessionStorage.getItem(slot);
+    const readSlot = () => {
+      try {
+        return sessionStorage.getItem(slot);
+      } catch {
+        return null;
+      }
+    };
+    const saved = readSlot();
     if (!saved) return;
     let active = true;
     const check = async () => {
@@ -250,10 +262,14 @@ export function ResetReceipt({ client, chat }: { client: CabinetClient; chat: Ca
         if (active) setNotice('Результат предыдущего сброса требует проверки.');
       }
     };
-    void check();
-    const timer = setInterval(() => {
-      if (sessionStorage.getItem(slot)) void check();
-    }, 5000);
+    const poll = () => {
+      if (readSlot())
+        check().catch(() => {
+          if (active) setNotice('Результат предыдущего сброса требует проверки.');
+        });
+    };
+    poll();
+    const timer = setInterval(poll, 5000);
     return () => {
       active = false;
       clearInterval(timer);

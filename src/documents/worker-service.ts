@@ -89,7 +89,10 @@ export function documentWorkerServer(shutdown: AbortSignal, handle = serve) {
     }
     // Один конвертер на установку, в том числе при смене процесса клиента.
     if (req.method === 'POST' && req.url === '/convert') conversions = conversions.then(run);
-    else void run();
+    else
+      run().catch(() => {
+        res.destroy();
+      });
   });
   server.headersTimeout = 10_000;
   return server;

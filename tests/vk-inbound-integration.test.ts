@@ -1,3 +1,4 @@
+import { trackUpdate } from './helpers/track-update';
 import { describe, expect, it, vi } from 'vitest';
 import { createVkInbound } from '../src/channels/index';
 import type { VkInboundApi } from '../src/channels/vk/api';
@@ -56,7 +57,7 @@ function transportFixture() {
     transport,
     ready: ready.promise,
     update(...updates: unknown[]) {
-      listener.onUpdates(updates);
+      trackUpdate(listener.onUpdates(updates));
     },
     gap() {
       return listener.onGap('lost_position');

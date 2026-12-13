@@ -31,7 +31,7 @@ export function useLiveRead<T>(
       failed = false,
       backoff = 1000;
     const resume = () => {
-      if (failed && !document.hidden && navigator.onLine) void drain();
+      if (failed && !document.hidden && navigator.onLine) startDrain();
     };
     async function drain() {
       clearTimeout(retry);
@@ -78,7 +78,14 @@ export function useLiveRead<T>(
       }
       running = false;
     }
-    refresh.current = () => void drain();
+    function startDrain() {
+      drain().catch(() => {
+        running = false;
+        failed = true;
+        if (active) set({ identity, scope, error: new Error('Данные бота временно недоступны') });
+      });
+    }
+    refresh.current = startDrain;
     document.addEventListener('visibilitychange', resume);
     window.addEventListener('online', resume);
     return () => {

@@ -234,7 +234,8 @@ export async function runApplication(
     if (failure) input.abort();
     controller.abort();
     queueStop = queue?.stop(input.signal);
-    void queueStop?.catch(() => {});
+    // До завершения запуска сохраняем исходный Promise. Его отказ учитывается при общей остановке.
+    if (queueStop) queueStop.catch(() => {});
     stopping.resolve();
   }
 

@@ -1,3 +1,4 @@
+import { trackUpdate } from './helpers/track-update';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
@@ -199,7 +200,9 @@ test('прямой отказ делит период уведомлений, а
       text,
     };
     records.set(`${author}:${id}`, message);
-    listener.onUpdates([{ type: 'message_new', group_id: group, object: { message } }]);
+    trackUpdate(
+      listener.onUpdates([{ type: 'message_new', group_id: group, object: { message } }]),
+    );
   }
   const reports = () => sends.filter(({ text }) => text.startsWith('Расход за 24 часа'));
 

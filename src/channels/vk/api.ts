@@ -209,7 +209,15 @@ function personalProfiles(call: VkApiCall) {
     const batch = [...requested];
     requested.clear();
     for (let offset = 0; offset < batch.length; offset += 100) {
-      void fetchNames(batch.slice(offset, offset + 100));
+      const part = batch.slice(offset, offset + 100);
+      fetchNames(part).catch(() => {
+        for (const [id, resolve] of part) {
+          if (pending.has(id)) {
+            pending.delete(id);
+            resolve(undefined);
+          }
+        }
+      });
     }
   }
 

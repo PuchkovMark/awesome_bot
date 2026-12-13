@@ -1,3 +1,4 @@
+import { trackUpdate } from './track-update';
 import Database from 'better-sqlite3';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -231,7 +232,9 @@ export async function remindersFixture(origin = Date.UTC(2026, 10, 23, 20, 55)) 
     return life.current(chatId);
   }
   function deliver(row: Message) {
-    listener.onUpdates([{ type: 'message_new', group_id: group, object: { message: row } }]);
+    trackUpdate(
+      listener.onUpdates([{ type: 'message_new', group_id: group, object: { message: row } }]),
+    );
   }
   try {
     await launch();

@@ -9,14 +9,14 @@ export const missingMode: ChatInput = { enabled: true, createdAt: 0 };
 export const badPatch: ChatPatch = { createdAt: 1 };
 // @ts-expect-error — роли журнала не включают system.
 export const badRole: MessageInput['role'] = 'system';
-export function calls(storage: Storage, scope: ConnectionScope): void {
-  void storage.chats.create(scope, initial);
+export async function calls(storage: Storage, scope: ConnectionScope): Promise<void> {
+  await storage.chats.create(scope, initial);
   // @ts-expect-error — старый API по одному chatId запрещён.
-  void storage.chats.get('vk:1');
+  await storage.chats.get('vk:1');
   // @ts-expect-error — контекст чата обязателен.
-  void storage.chats.get();
+  await storage.chats.get();
   // @ts-expect-error — неограниченное чтение не предусмотрено.
-  void storage.messages.list(scope, {});
+  await storage.messages.list(scope, {});
   // @ts-expect-error — составной id требует префикса.
-  void storage.chats.get('chat');
+  await storage.chats.get('chat');
 }

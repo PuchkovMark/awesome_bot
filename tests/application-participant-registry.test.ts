@@ -1,3 +1,4 @@
+import { trackUpdate } from './helpers/track-update';
 import Database from 'better-sqlite3';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -210,7 +211,9 @@ async function fixture() {
   }
   function submit(row: Row) {
     rows.set(row.conversation_message_id, row);
-    callback.onUpdates([{ type: 'message_new', group_id: group, object: { message: row } }]);
+    trackUpdate(
+      callback.onUpdates([{ type: 'message_new', group_id: group, object: { message: row } }]),
+    );
     return row;
   }
   try {

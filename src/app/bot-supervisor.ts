@@ -191,7 +191,10 @@ export async function startBotSupervisor(options: {
           server.closeIdleConnections();
         }),
     );
-    void Promise.all(closing).then(() => finished.resolve(code));
+    Promise.all(closing).then(
+      () => finished.resolve(code),
+      () => finished.resolve(1),
+    );
   }
   function spawn() {
     const current = options.spawnBot();
@@ -262,7 +265,9 @@ if (import.meta.main && process.argv[2] !== 'start') {
         }),
     });
     const stop = () => {
-      void supervisor.stop();
+      supervisor.stop().catch(() => {
+        process.exitCode = 1;
+      });
     };
     process.on('SIGTERM', stop);
     process.on('SIGINT', stop);

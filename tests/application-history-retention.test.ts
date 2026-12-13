@@ -1,3 +1,4 @@
+import { trackUpdate } from './helpers/track-update';
 import Database from 'better-sqlite3';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -210,7 +211,9 @@ async function retentionApp(client: LlmClient, beforeSend?: (text: string) => vo
   }
   function submit(message: VkRow) {
     messages.set(`${message.peer_id}:${message.conversation_message_id}`, message);
-    listener.onUpdates([{ type: 'message_new', group_id: group, object: { message } }]);
+    trackUpdate(
+      listener.onUpdates([{ type: 'message_new', group_id: group, object: { message } }]),
+    );
   }
   function event(
     id: number,

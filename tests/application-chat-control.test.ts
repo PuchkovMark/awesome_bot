@@ -1,3 +1,4 @@
+import { trackUpdate } from './helpers/track-update';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -216,7 +217,7 @@ async function setupControlApplication(
     replay(id: number, destination: number) {
       const message = messages.get(`${destination}:${id}`);
       if (!message) throw new Error('Нет исходного события VK');
-      notify(message);
+      trackUpdate(notify(message));
     },
     async close() {
       stop.abort();

@@ -67,7 +67,7 @@ export function ChatSettings({
               value={data.mode}
               disabled={!data.enabled || cmd.busy || !!cmd.pending}
               onChange={(e) =>
-                void cmd.send({
+                cmd.send({
                   operation: 'set_chat_mode',
                   mode: e.target.value as NonNullable<CabinetChat['mode']>,
                 })
@@ -87,7 +87,7 @@ export function ChatSettings({
               if (data.enabled) {
                 confirming.current = true;
                 setConfirmOpen(true);
-              } else void cmd.send({ operation: 'set_chat_enabled', enabled: true });
+              } else cmd.send({ operation: 'set_chat_enabled', enabled: true });
             }}
           >
             {data.enabled ? 'Выключить бота' : 'Включить бота'}
@@ -119,7 +119,7 @@ export function ChatSettings({
                   onClick={() => {
                     if (!confirming.current) return;
                     closeConfirmation();
-                    void cmd.send({ operation: 'set_chat_enabled', enabled: false });
+                    cmd.send({ operation: 'set_chat_enabled', enabled: false });
                   }}
                 >
                   Выключить
@@ -137,7 +137,7 @@ export function ChatSettings({
         </Alert>
       )}
       {cmd.pending && !cmd.busy && (
-        <Button variant="outlined" onClick={() => void cmd.send(cmd.pending!)}>
+        <Button variant="outlined" onClick={() => cmd.send(cmd.pending!)}>
           Повторить команду
         </Button>
       )}

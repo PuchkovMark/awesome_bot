@@ -1,3 +1,4 @@
+import { trackUpdate } from './helpers/track-update';
 import { describe, expect, it, vi } from 'vitest';
 import { createVkChannel } from '../src/channels/index';
 import { createVkApi, createVkApiCall } from '../src/channels/vk/api';
@@ -42,7 +43,7 @@ function transportFixture() {
     transport,
     ready: ready.promise,
     update(events: readonly unknown[]) {
-      listener.onUpdates(events);
+      trackUpdate(listener.onUpdates(events));
     },
   };
 }

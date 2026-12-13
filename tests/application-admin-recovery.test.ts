@@ -1,3 +1,4 @@
+import { trackUpdate } from './helpers/track-update';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -197,7 +198,9 @@ async function fixture() {
             ...(settings.reply_message ? { reply_message: settings.reply_message } : {}),
           };
           messages.set(`${message.peer_id}:${id}`, message);
-          listener.onUpdates([{ type: 'message_new', group_id: groupId, object: { message } }]);
+          trackUpdate(
+            listener.onUpdates([{ type: 'message_new', group_id: groupId, object: { message } }]),
+          );
         },
         async stop() {
           stop.abort();

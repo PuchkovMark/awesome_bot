@@ -48,7 +48,7 @@ export function ChatBudget({
         e.preventDefault();
         const n = Number(new FormData(e.currentTarget).get('limit'));
         if (Number.isSafeInteger(n) && n >= 0)
-          void cmd.send({ operation: 'set_budget', field, value: n });
+          cmd.send({ operation: 'set_budget', field, value: n });
       }}
     >
       <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>
@@ -80,7 +80,7 @@ export function ChatBudget({
           variant="outlined"
           disabled={cmd.busy || !!cmd.pending}
           type="button"
-          onClick={() => void cmd.send({ operation: 'set_budget', field, value: null })}
+          onClick={() => cmd.send({ operation: 'set_budget', field, value: null })}
         >
           Вернуть штатное значение
         </Button>
@@ -130,7 +130,7 @@ export function ChatBudget({
         </Alert>
       )}
       {cmd.pending && !cmd.busy && (
-        <Button variant="outlined" onClick={() => void cmd.send(cmd.pending!)}>
+        <Button variant="outlined" onClick={() => cmd.send(cmd.pending!)}>
           Повторить изменение предела
         </Button>
       )}

@@ -1,3 +1,4 @@
+import { trackUpdate } from './helpers/track-update';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -68,7 +69,7 @@ function transportFixture(hold?: Promise<void>) {
     transport,
     ready: ready.promise,
     update(...rows: unknown[]) {
-      listener.onUpdates(rows);
+      trackUpdate(listener.onUpdates(rows));
     },
   };
 }
