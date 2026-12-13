@@ -62,9 +62,12 @@ export async function miniSession(
     if (!admitted) throw invalid();
     const waitMs = issuedAt - now;
     if (waitMs <= maxLaunchWaitMs) {
-      // Выдача начнётся, только когда часы сервера достигнут подписанного времени VK.
-      await delay(waitMs + 1, undefined, { signal });
-      now = clock();
+      // Таймер может сработать чуть раньше. Перепроверяем часы до исходного срока ожидания.
+      const deadline = performance.now() + waitMs + 1;
+      do {
+        await delay(Math.max(1, Math.ceil(deadline - performance.now())), undefined, { signal });
+        now = clock();
+      } while (now < issuedAt && performance.now() < deadline);
     }
     if (issuedAt > now) throw invalid('mini_issued_in_future');
   }

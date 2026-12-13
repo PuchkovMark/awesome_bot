@@ -315,6 +315,8 @@ test('тестовое размещение Mini Apps допускает тол�
   try {
     const origin = 'https://stage-app42-example.pages.vk-apps.ru';
     f.config.miniOrigin = origin;
+    const dev = 'https://dev-hosted.example';
+    f.config.miniDevOrigin = dev;
     const transport = await fetch(f.base + '/mini/transport');
     expect(transport.headers.get('referrer-policy')).toBe('no-referrer');
     expect(await transport.text()).toContain(JSON.stringify(origin));
@@ -329,8 +331,14 @@ test('тестовое размещение Mini Apps допускает тол�
       fetch(f.base + '/api/auth/mini', {
         method: 'POST',
         headers: { origin: from, 'content-type': 'application/json', ...extra },
-        body: JSON.stringify({ launch: signedTestLaunch(now) }),
+        body: JSON.stringify({ launch: signedTestLaunch(from === dev ? now - 2000 : now) }),
       });
+    const devAuth = await exchange(dev);
+    expect(devAuth.status).toBe(200);
+    expect(devAuth.headers.get('access-control-allow-origin')).toBe(dev);
+    expect(await fetch(f.base + '/mini/transport').then((r) => r.text())).toContain(
+      JSON.stringify([origin, dev]),
+    );
     expect((await exchange('https://other.example')).status).toBe(403);
     expect((await exchange(origin, { cookie: 'test=1' })).status).toBe(403);
     expect(

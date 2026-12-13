@@ -1,14 +1,14 @@
 /** Эта страница работает на сервере API. Она принимает запросы только из
  * настроенного окна размещения и обращается только к маршрутам Mini Apps. */
-export function miniTransportPage(origin: string) {
+export function miniTransportPage(origins: readonly string[]) {
   return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="referrer" content="no-referrer">
 <title>Соединение с кабинетом</title><p>Соединяемся с кабинетом…</p><script>
 'use strict';
-const hosting = ${JSON.stringify(origin)};
+const hosting = ${JSON.stringify(origins)};
 const routes = new Map([['/api/auth/mini','POST'],['/api/access','GET'],['/api/cabinet','POST'],['/api/logout','POST']]);
 if (parent !== window) {
   window.addEventListener('message', function connect(event) {
-    if (event.origin !== hosting || event.source !== parent || event.data !== 'cabinet-connect' || event.ports.length !== 1) return;
+    if (!hosting.includes(event.origin) || event.source !== parent || event.data !== 'cabinet-connect' || event.ports.length !== 1) return;
     window.removeEventListener('message', connect);
     const port = event.ports[0];
     const requests = new Map();
@@ -29,7 +29,7 @@ if (parent !== window) {
     };
     port.postMessage('cabinet-connected');
   });
-  parent.postMessage('cabinet-ready',hosting);
+  for (const origin of hosting) parent.postMessage('cabinet-ready',origin);
 }
 </script></html>`;
 }

@@ -65,13 +65,16 @@ export function createWebServer(
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     const path = request.url?.split('?', 1)[0];
-    if (path === '/mini/transport' && request.method === 'GET' && config.miniOrigin) {
+    const hostingOrigins = [config.miniOrigin, config.miniDevOrigin].filter(
+      (origin): origin is string => !!origin,
+    );
+    if (path === '/mini/transport' && request.method === 'GET' && hostingOrigins.length) {
       response.setHeader('Content-Type', 'text/html; charset=utf-8');
       response.setHeader(
         'Content-Security-Policy',
         "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'",
       );
-      response.end(miniTransportPage(config.miniOrigin));
+      response.end(miniTransportPage(hostingOrigins));
       return;
     }
     const file = options.site?.get(path ?? '');
@@ -104,7 +107,7 @@ export function createWebServer(
     );
     try {
       const origin = request.headers.origin;
-      const hosted = !!origin && origin !== config.origin && origin === config.miniOrigin;
+      const hosted = !!origin && origin !== config.origin && hostingOrigins.includes(origin);
       if (origin && origin !== config.origin && !hosted)
         return reply(403, { error: 'wrong_origin' });
       if (hosted) {

@@ -213,12 +213,16 @@ export function loadWebConfig(options?: ConfigOptions) {
   for (const key of ['VK_ID_CLIENT_ID', 'VK_MINI_APP_ID'] as const) {
     if (values[key] && !/^[1-9]\d*$/.test(values[key])) throw new ConfigError('invalid', [key]);
   }
-  const miniOrigin = values.WEB_MINI_ORIGIN || undefined;
-  if (miniOrigin) {
-    const u = URL.parse(miniOrigin);
-    if (!u || u.protocol !== 'https:' || u.origin !== miniOrigin || !values.VK_MINI_APP_ID)
-      throw new ConfigError('invalid', ['WEB_MINI_ORIGIN']);
+  function miniHostingOrigin(key: 'WEB_MINI_ORIGIN' | 'WEB_MINI_DEV_ORIGIN') {
+    const origin = values[key];
+    if (!origin) return;
+    const url = URL.parse(origin);
+    if (!url || url.protocol !== 'https:' || url.origin !== origin || !values.VK_MINI_APP_ID)
+      throw new ConfigError('invalid', [key]);
+    return origin;
   }
+  const miniOrigin = miniHostingOrigin('WEB_MINI_ORIGIN');
+  const miniDevOrigin = miniHostingOrigin('WEB_MINI_DEV_ORIGIN');
   const authPath = resolve(cwd, values.WEB_AUTH_DATABASE_PATH || '.awesome-bot-web/auth.sqlite');
   if (
     authPath.startsWith(resolve(cwd, 'web') + '/') ||
@@ -232,6 +236,7 @@ export function loadWebConfig(options?: ConfigOptions) {
   return {
     origin,
     miniOrigin,
+    ...(miniDevOrigin && { miniDevOrigin }),
     vkRedirectUri: url.hostname === 'localhost' && !url.port ? origin : origin + '/auth/return',
     authPath,
     ownerId: vkOwner(values),

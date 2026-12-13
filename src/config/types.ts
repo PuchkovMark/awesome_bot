@@ -26,6 +26,7 @@ export const configParameters = [
   'BOT_OWNER_ID',
   'WEB_ORIGIN',
   'WEB_MINI_ORIGIN',
+  'WEB_MINI_DEV_ORIGIN',
   'WEB_AUTH_DATABASE_PATH',
   'VK_ID_CLIENT_ID',
   'VK_MINI_APP_ID',
