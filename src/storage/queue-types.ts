@@ -97,6 +97,7 @@ export type RouteMetadata =
     };
 
 export interface RoutedQueueDecision {
+  readonly blockTopicEdit?: true;
   readonly assessment?: GroupReplyCandidate;
   readonly questionnaireInvitation?: {
     readonly receipt: string;

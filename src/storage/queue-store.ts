@@ -378,6 +378,10 @@ export function createQueueBackend(
                       routed.assessment.mode === 'active'),
                 );
               const invitation = routed.questionnaireInvitation;
+              // Пересылка или неоднозначная адресация исчерпывает попытку изменения темы.
+              // При восстановлении задания в журнале останется только текст без этих признаков.
+              if (routed.blockTopicEdit)
+                db.prepare('INSERT INTO topic_inputs VALUES(?)').run(snapshot.message.id);
               if (
                 serviceInput ||
                 routed.privateCommand === true ||

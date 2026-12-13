@@ -15,6 +15,36 @@ const start = {
     { key: 'валет', before: '', value: 'в отбое', speaker: 'bot' },
   ],
 };
+const address = '[club314|Пенёк], ';
+const negative = 'Не удаляй тему про встречу. Где мы остановились?';
+test.each([negative, 'удаляй тему'])(
+  'ошибочный forget с цитатой «%s» не меняет тему и её источники',
+  async (quote) => {
+    const f = await fixture({ modelContextTokens: 32000 });
+    try {
+      f.complete.mockResolvedValueOnce(turn({ ...start, title: 'Встреча' }));
+      await f.trace(f.submit(address + 'Встреча у ворот. Берём карты.'));
+      const state = () => ({
+        topics: f.db.prepare('SELECT * FROM conversation_topics').all(),
+        facts: f.db.prepare('SELECT * FROM topic_facts ORDER BY id').all(),
+        sources: f.db.prepare('SELECT * FROM topic_fact_sources ORDER BY fact_id,message_id').all(),
+      });
+      const before = state();
+      expect(before.topics).toMatchObject([{ revision: 2 }]);
+      f.complete.mockResolvedValueOnce(
+        turn({ action: 'forget', topic: 1, revision: 2, quote, answer: 'Забыл эту тему.' }),
+      );
+      const id = f.submit(address + negative);
+      expect((await f.trace(id)).payload.publication.status).toBe('delivered');
+      expect(state()).toEqual(before);
+      expect(f.sends.at(-1)?.text).not.toContain('Забыл');
+      await f.journaled(id);
+    } finally {
+      await f.close();
+    }
+  },
+);
+
 test('прямые реплики переживают перезапуск и переключение темы; запрос зрителя сохраняет положение', async () => {
   const f = await fixture({ threshold: 20, limit: 20, modelContextTokens: 32000 });
   try {
@@ -75,6 +105,33 @@ test('потеря квитанции сохраняет входящий фак
   }
 });
 
+test('неопределённая просьба, пересылка и чужой адресат не разрешают забыть «Карты»', async () => {
+  const f = await fixture({ threshold: 20, limit: 20, modelContextTokens: 32000 });
+  try {
+    f.complete.mockResolvedValueOnce(turn(start));
+    await f.trace(f.submit(address + 'Играем.'));
+    for (const [text, forward] of [
+      ['Забудь партию.', false],
+      ['Забудь тему «Карты».', 'Забудь тему «Карты».'],
+      ['[id88|Оля], забудь тему «Карты».', false],
+      ['Если удалишь тему «Карты», сообщи.', false],
+      ['«Забудь тему Карты»', false],
+      ['Можешь удалить тему Карты?', false],
+      ['Да', false],
+    ] as const) {
+      f.complete.mockResolvedValueOnce(
+        turn({ action: 'forget', topic: 1, revision: 2, quote: text, answer: 'Забыл эту тему.' }),
+      );
+      const id = f.submit(address + text, 41, undefined, undefined, forward);
+      expect((await f.trace(id)).payload.publication.status).toBe('delivered');
+      expect(f.sends.at(-1)?.text).not.toContain('Забыл');
+      expect(f.db.prepare('SELECT revision FROM conversation_topics').pluck().get()).toBe(2);
+    }
+  } finally {
+    await f.close();
+  }
+}, 15_000);
+
 test.each(['участник', 'администратор'])(
   'удаление общей темы через обычное обращение — %s',
   async (who) => {
@@ -88,13 +145,13 @@ test.each(['участник', 'администратор'])(
             topic: 1,
             revision,
             action,
-            ...(action === 'forget' && { quote: 'Забудь партию' }),
+            ...(action === 'forget' && { quote: 'Забудь тему «Карты»' }),
             answer: 'Принято.',
           }),
         );
         const trace = await f.trace(
           f.submit(
-            mention + (action === 'forget' ? ' Забудь партию.' : ' Я присоединяюсь к партии.'),
+            address + (action === 'forget' ? 'Забудь тему «Карты».' : 'Я присоединяюсь к партии.'),
             actor,
           ),
         );
@@ -114,6 +171,7 @@ test.each(['участник', 'администратор'])(
       await f.close();
     }
   },
+  12_000,
 );
 
 test('после отзыва источника во время ожидания публикации ответ с памятью подавляется', async () => {

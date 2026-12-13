@@ -3,6 +3,7 @@ import type { TopicChange, TopicEdit, TopicReceipt } from '../contracts/conversa
 import type { AuthorizationContext, ConnectionScope } from '../contracts/index';
 import type { LlmRequest } from '../llm/types';
 import { contextSeparator, estimateRequestInput } from '../core/context/budget';
+import { topicForgetIntent } from '../core/context/topic-forget-intent';
 import { fitsToolEnvelope } from '../core/chat-queue/delegated-attempts';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import { historyBounds, historySourcesVisible } from '../storage/history-retention-store';
@@ -21,6 +22,8 @@ import type { Storage } from '../storage/types';
 
 const integer = { type: 'integer', minimum: 0 } as const;
 const string = (max: number) => ({ type: 'string', maxLength: max }) as const;
+const clarifyForget =
+  'Тему не удалял. Чтобы забыть одну тему, напиши отдельно «Забудь тему „точное название“».';
 const references = { type: 'array', maxItems: 24, items: string(32) } as const;
 const changes = {
   type: 'array',
@@ -218,8 +221,12 @@ export function conversationTopicSession(
         return { text: '{}', topicAnswer: { kind: 'topic_answer', text: answer } };
       handled = true;
       const quote = typeof a.quote === 'string' ? a.quote.trim() : '';
-      if (action === 'forget' && (!quote || !inputText.includes(quote)))
-        return { text: '{"error":"quote_current_request"}', outcome: 'denied' };
+      const intent = topicForgetIntent(inputText);
+      if (
+        action === 'forget' &&
+        (intent.kind !== 'request' || !quote || !inputText.includes(quote))
+      )
+        return { text: '{}', topicAnswer: { kind: 'topic_answer', text: clarifyForget } };
       const closingMove =
         action === 'close' &&
         quote &&

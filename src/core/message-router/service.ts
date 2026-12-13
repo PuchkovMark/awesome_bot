@@ -14,6 +14,7 @@ import { routeMessage } from './routing';
 import { addressesQuestionnaireByName, glossaryBotNames } from './name-address';
 import { chatPassportStore } from '../../storage/chat-passport-store';
 import { validIncoming } from './validation';
+import { ambiguousForgetSource } from '../context/topic-forget-intent';
 import { commandAccess, type RouterAuthorization } from './command-boundary';
 import type { InvitationReplyStatus } from '../../storage/questionnaire-invitation-input';
 import { isQuestionnaireInvitationWarning } from '../questionnaire/text';
@@ -241,6 +242,7 @@ export function createMessageRouter(options: RouterOptions) {
           }
           return {
             reason: decision.reason,
+            ...(ambiguousForgetSource(message) && { blockTopicEdit: true as const }),
             ...(decision.kind === 'assessment' &&
               snapshot.settings.responseMode !== 'silent' && {
                 assessment: {
