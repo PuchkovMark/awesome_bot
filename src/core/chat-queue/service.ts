@@ -1,3 +1,4 @@
+import { replyObserver, type ReplyObserver } from '../response-tracing/reply-observer';
 import type { TokenReservation } from '../../storage/token-budget-store';
 import { publicationRow } from '../message-router/publication';
 import { initialTrace } from '../../storage/trace-store';
@@ -35,6 +36,7 @@ const outcomes = new Set<unknown>([
 ]);
 const HISTORY_MAINTENANCE_INTERVAL = 60_000;
 interface Task {
+  observer?: ReplyObserver;
   trace: TracePayload;
   startedAt: number;
   deadline: number;
@@ -255,6 +257,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
         actual,
         {
           ...task.trace,
+          ...(task.observer && { diagnostics: task.observer.finish(!!completion?.topicReceipt) }),
           preparationFailure: completion?.preparationFailure ?? task.trace.preparationFailure,
           resultKind: completion?.result?.kind ?? task.trace.resultKind,
           summary: completion?.result?.summary ?? task.trace.summary,
@@ -357,6 +360,12 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
     const controller = new AbortController();
     const startedAt = performance.now();
     const task: Task = {
+      ...(work.route?.isGroupChat && {
+        observer: replyObserver(
+          Math.max(0, Date.now() - work.receivedAt - (work.assessmentMs ?? 0)),
+          work.assessmentMs ?? null,
+        ),
+      }),
       trace: work.previousTrace ?? initialTrace(work.route),
       startedAt,
       deadline: startedAt + config.handlerTimeoutMs,
@@ -415,6 +424,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
         const outcome: unknown = await handler(
           Object.freeze({
             jobId: work.id,
+            ...(task.observer && { observer: task.observer }),
             deadline: task.deadline,
             tagAttempt: (key: string, kind: 'image' | 'web') => {
               if (!task.done) backend.tagAttempt(token, work, key, kind);

@@ -27,6 +27,7 @@ export type {
   QueueStats,
 } from '../../storage/queue-types';
 export interface QueueHandlerInput {
+  readonly observer?: import('../response-tracing/reply-observer').ReplyObserver;
   readonly jobId: number;
   /** Монотонный срок задания, включая подготовку. */
   readonly deadline?: number;

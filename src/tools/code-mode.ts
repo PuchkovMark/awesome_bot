@@ -150,6 +150,7 @@ export function codeModeTools(port: {
   readonly topic?: string;
   readonly document?: true;
   readonly reminders?: boolean;
+  exposed?(tools: readonly LlmToolDescription[]): void;
   discovered?(tool: LlmToolDescription): boolean;
   schemas(): Promise<readonly LlmToolDescription[]>;
   current(): boolean;
@@ -161,6 +162,7 @@ export function codeModeTools(port: {
     current: () => boolean,
   ): Promise<ToolReply>;
 }): readonly RuntimeTool[] {
+  port.exposed?.(port.initial ?? []);
   const issued = new Map((port.initial ?? []).map((tool) => [tool.name, tool]));
   const initialHelp = (port.initial ?? []).map((tool) => {
     const { name, args, required } = describe(tool);
@@ -232,6 +234,7 @@ export function codeModeTools(port: {
           }
         }
         if (fits && (!fits(serialize()) || (!found.length && matches.length))) return noRoom;
+        port.exposed?.(found);
         for (const item of found) if (!port.discovered?.(item)) issued.set(item.name, item);
         return { text: serialize() };
       },

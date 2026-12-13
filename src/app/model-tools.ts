@@ -649,6 +649,7 @@ export function applicationTools(
         if (tool.name === 'save_participant_profile') return !!form?.read();
         return tool.name !== 'delegate' || nativeAlongside;
       });
+      work.observer?.catalog([...native, ...visibleReads]);
       return [...native, ...visibleReads];
     }
     const codeRegistry = readable
@@ -667,6 +668,7 @@ export function applicationTools(
             ...(helpTopic && { topic: helpTopic }),
             reminders: !!reminder,
             schemas: catalog,
+            exposed: (items) => work.observer?.open(items),
             groupCatalog,
             discovered(tool) {
               if (
@@ -701,6 +703,7 @@ export function applicationTools(
               );
               if (!loopCurrent() || !current())
                 return { text: '{"error":"tool_denied"}', outcome: 'denied' };
+              work.observer?.nested(name, result);
               remember(result);
               if (result.outcome === 'success') scriptEvidence.push(result.text);
               for (const label of result.authorLabels ?? []) knownLabels.add(label);
@@ -859,6 +862,7 @@ export function applicationTools(
             }
           }
           if (!group && !evidence.length && !webResults.length) return 'context_limit';
+          work.observer?.compact(recovery);
           if (recovery) work.recordTrace({ contextRecovery: true });
           const final = topics.decisionContext(compact(), 0, limit - (recovery ? 256 : 0));
           const finish = (base: LlmRequest) =>
@@ -893,6 +897,7 @@ export function applicationTools(
         frame = request;
         pending = remaining;
         loopCurrent = isLoopCurrent;
+        work.observer?.batch(steps);
         parentSteps = steps;
         if (codeRegistry && !nativeAlongside) return;
         helper ??= createJobDelegation({
@@ -929,6 +934,7 @@ export function applicationTools(
         });
       },
       async execute(call, issued) {
+        const callIndex = work.observer?.begin(call.name);
         scriptEvidence = [];
         const available =
           modelInputLimit === undefined
@@ -942,6 +948,7 @@ export function applicationTools(
           false,
           (text) => toolMessageInputCost(call.id, text) <= available,
         );
+        if (callIndex !== undefined) work.observer?.end(callIndex, call.name, result);
         if (result.budgetExhausted) budgetExhausted = true;
         if (
           groupCatalog &&
@@ -1139,6 +1146,7 @@ export function applicationTools(
       }
       // Дополнительные карточки вписываются после выбора схем для базового ввода.
       offered = await schemas();
+      work.observer?.catalog(offered);
       if (!recapChoice?.explicit && topics.focused())
         offered = offered.flatMap((t) => {
           if (topics.tools.some((x) => x.name === t.name) || recap.some((r) => r.name === t.name))

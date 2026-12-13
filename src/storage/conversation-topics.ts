@@ -363,6 +363,7 @@ export function confirmTopicDelivery(
     receipt.changes.length ? ids.at(-1)! : receipt.input,
     t.id,
   );
+  return true;
 }
 
 // Порядок задаёт журнал. Старая метка времени поздно полученной реплики

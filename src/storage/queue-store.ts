@@ -1128,12 +1128,13 @@ export function createQueueBackend(
           .prepare('SELECT payload FROM response_traces WHERE job_id=?')
           .pluck()
           .get(row.id);
-        const followupQuestionId =
-          row.assessment === 'name'
-            ? readGroupReplyAssessment(db, scope, row.messageId)?.followupQuestionId
-            : null;
+        const assessment = row.assessment
+          ? readGroupReplyAssessment(db, scope, row.messageId)
+          : undefined;
+        const followupQuestionId = assessment?.followupQuestionId;
         const work = Object.freeze({
           ...(followupQuestionId && { followupQuestionId }),
+          ...(assessment?.latencyMs != null && { assessmentMs: assessment.latencyMs }),
           ...(typeof existingTrace === 'string' && {
             previousTrace: JSON.parse(existingTrace) as TracePayload,
           }),

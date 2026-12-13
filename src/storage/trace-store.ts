@@ -1,5 +1,5 @@
 import { readRouting } from './routing-diagnostics';
-import { briefDiagnostics } from '../contracts/reply-diagnostics';
+import { briefDiagnostics, fitDiagnostics } from '../contracts/reply-diagnostics';
 import { historyBounds } from './history-retention-store';
 import type { TraceEvent } from '../core/response-tracing/metrics';
 import type { Database } from 'better-sqlite3';
@@ -167,6 +167,7 @@ export function createTraceBackend(connection: Connection, lifecycle: LifecycleB
       pub: TracePublication,
       minimal = false,
       deliveryMedia: readonly import('../contracts/media-activity').MediaActivity[] = [],
+      confirmation?: { parts: number; topicConfirmed: boolean },
     ) {
       return lifecycle.transaction(scope, (db) => {
         const row = db
@@ -179,6 +180,18 @@ export function createTraceBackend(connection: Connection, lifecycle: LifecycleB
         const json = encodeTrace(
           {
             ...(minimal ? minimalTrace(p, 'write_failed') : p),
+            ...(confirmation &&
+              p.diagnostics && {
+                diagnostics: fitDiagnostics({
+                  ...p.diagnostics,
+                  parts: confirmation.parts,
+                  topic: confirmation.topicConfirmed
+                    ? 'confirmed'
+                    : p.diagnostics.topic === 'pending' && pub.status !== 'allowed'
+                      ? 'unavailable'
+                      : p.diagnostics.topic,
+                }),
+              }),
             publication: pub,
             ...(!minimal &&
               deliveryMedia.length && {

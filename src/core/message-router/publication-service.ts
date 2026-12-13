@@ -215,6 +215,8 @@ export function createPublicationService(options: {
       {};
     const rowId = publicationRow(work.route, outcome);
     const fixedContextNotice = rowId === 'context_limit' && !photoAccess && !voiceAccess;
+    let confirmedParts = 0,
+      topicConfirmed = false;
     const save = (pub: TracePublication, mediaFailed = false): boolean => {
       if (addressing) pub = { ...pub, addressing };
       if (withoutJob) return true;
@@ -263,7 +265,13 @@ export function createPublicationService(options: {
         return false;
       }
       try {
-        if (traces.publication(traceScope, jobId, pub, false, deliveryMedia)) return true;
+        if (
+          traces.publication(traceScope, jobId, pub, false, deliveryMedia, {
+            parts: confirmedParts,
+            topicConfirmed,
+          })
+        )
+          return true;
       } catch {
         /* Попытка минимальной формы ниже. */
       }
@@ -813,7 +821,9 @@ export function createPublicationService(options: {
             if (details.topicReceipt && decision.kind === 'answer' && !samePart) {
               deliveredText += part.text;
               if (last && deliveredText === text && contextCurrent())
-                confirmTopicDelivery(db, scope, details.topicReceipt, [...parts, messageId]);
+                topicConfirmed =
+                  confirmTopicDelivery(db, scope, details.topicReceipt, [...parts, messageId]) ===
+                  true;
             }
             if (
               details.recapReply &&
@@ -833,7 +843,9 @@ export function createPublicationService(options: {
             }
           });
           parts.add(messageId);
+          confirmedParts = parts.size;
         } catch {
+          topicConfirmed = false;
           journalFailed = true;
           throw new Error('Publication: confirmation journal failed');
         }

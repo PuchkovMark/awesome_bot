@@ -433,7 +433,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
               }
             : session;
         const loop = createAgentLoop(
-          client,
+          work.observer?.client(client) ?? client,
           settings,
           (summary) =>
             work.recordTrace({ model: { name: modelName, invoked: 'possible' }, summary }),
