@@ -5,6 +5,7 @@ import { assessQuestionnaire, questionnaireCases } from './questionnaire';
 import { lstat, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { createLlmClient } from '../llm/index';
+import { evaluateChoices } from './group-choices';
 import { groupReplyModel } from '../core/message-router/group-reply-gate';
 import { groupReplyScenarios } from './group-reply-gate';
 import { runProfileUpdateMocks, runProfileUpdateModel } from './profile-updates';
@@ -96,6 +97,7 @@ async function main(args: readonly string[]): Promise<number> {
   const profileModel = args[0] === '--profile-model';
   const historyModel = args[0] === '--history-model';
   const groupReplyRun = args[0] === '--group-reply-gate-model';
+  const choices = groupReplyRun && args[1] === '--choices';
   const recapRun = args[0] === '--recap-model';
   const topicRun = args[0] === '--topic-model';
   const codeModeRun = args[0] === '--code-mode-model';
@@ -116,7 +118,7 @@ async function main(args: readonly string[]): Promise<number> {
   const [flag, output, ...extra] = pairs
     ? args.slice(1 + Number(mock) + Number(includeApplication))
     : modelRun
-      ? args.slice(single ? 3 : 1)
+      ? args.slice(single ? 3 : choices ? 2 : 1)
       : args;
   if (extra.length || flag !== '--out' || !output?.trim() || output.startsWith('--')) {
     process.stderr.write(
@@ -155,6 +157,18 @@ async function main(args: readonly string[]): Promise<number> {
     const { LLM_MODEL: model, OPENCODE_API_KEY: apiKey } = process.env;
     try {
       if (!model || !apiKey) throw Error('model_eval_config');
+      if (choices) {
+        const limit = Number(process.env.GROUP_CHOICE_TOKEN_LIMIT);
+        if (!Number.isSafeInteger(limit) || limit <= 0) throw Error('budget');
+        const report = await evaluateChoices(
+          createLlmClient({ provider: 'opencode', apiKey, model: groupReplyModel }),
+          limit,
+        );
+        await writeLocalJson(output, report);
+        return report.rows.some((row) => row.decision === 'failed' || row.decision === 'budget')
+          ? 1
+          : 0;
+      }
       const client = createLlmClient(
         { provider: 'opencode', apiKey, model },
         { mainConversation: !profileModel },

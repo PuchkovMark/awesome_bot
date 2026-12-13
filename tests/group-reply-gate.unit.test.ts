@@ -68,3 +68,23 @@ test('выбор Haiku не зависит от модели помощнико�
   expect(createGroupReplyClient(llm, 'claude-haiku-5-5', auxiliary, create)).toBe(auxiliary);
   expect(create).toHaveBeenCalledOnce();
 });
+
+test('оценка продолжений сравнивает три окна и сохраняет отказы без повторов', async () => {
+  const { evaluateChoices } = await import('../src/evals/group-choices');
+  const { rows } = await evaluateChoices(
+    {
+      async complete() {
+        throw Error('нет ответа');
+      },
+    },
+    400000,
+  );
+  expect(rows).toHaveLength(130);
+  expect(rows.filter((r) => r.expected && r.admitted[1])).toHaveLength(28);
+  expect(rows.filter((r) => r.decision === 'failed').every((r) => r.admitted[2])).toBe(true);
+  expect(
+    rows
+      .filter((r) => ['чужой reply', 'silent', 'выключен'].includes(r.kind))
+      .every((r) => r.decision === 'local'),
+  ).toBe(true);
+}, 15000);

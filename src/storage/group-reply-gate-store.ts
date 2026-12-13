@@ -51,6 +51,7 @@ export interface GroupReplySource {
 }
 
 export interface GroupReplyContext {
+  readonly followup?: true;
   readonly photoReply?: true;
   readonly current: GroupReplySource;
   readonly quote?: GroupReplySource;

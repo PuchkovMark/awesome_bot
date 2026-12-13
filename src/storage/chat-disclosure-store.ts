@@ -4,6 +4,7 @@ import type { Database } from 'better-sqlite3';
 import type { ConnectionScope } from '../contracts/index';
 import {
   activeGroupReplyDisclosure,
+  choiceDisclosure,
   messagePhotoDisclosure,
   includesSpeechDisclosure,
   speechDisclosure,
@@ -92,6 +93,12 @@ export function readDisclosureGate(db: Database, scope: ConnectionScope): Disclo
 }
 
 export function groupInitiativeDisclosed(db: Database, scope: ConnectionScope) {
+  return groupDisclosureDelivered(db, scope, activeGroupReplyDisclosure);
+}
+export function groupChoiceDisclosed(db: Database, scope: ConnectionScope) {
+  return groupDisclosureDelivered(db, scope, choiceDisclosure);
+}
+function groupDisclosureDelivered(db: Database, scope: ConnectionScope, notice: string) {
   const { version, journal } = readDisclosureGate(db, scope);
   return (
     journal &&
@@ -102,7 +109,7 @@ export function groupInitiativeDisclosed(db: Database, scope: ConnectionScope) {
     SELECT 1 FROM disclosure_publications WHERE chat_id=? AND generation=? AND version=?
       AND kind IN ('introduction','update') AND state='delivered' AND instr(text,?)>0`,
       )
-      .get(scope.chatId, scope.generation, version, activeGroupReplyDisclosure)
+      .get(scope.chatId, scope.generation, version, notice)
   );
 }
 

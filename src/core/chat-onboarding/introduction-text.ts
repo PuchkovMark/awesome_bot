@@ -1,6 +1,8 @@
 import type { DisclosureVersion } from '../../storage/chat-disclosure-store';
 import { timezoneCommand } from './timezone';
 
+export const choiceDisclosure =
+  'В обычном и активном режимах провайдер может получить короткий выбор без имени бота, мой вопрос и реплики между ними для проверки связи, даже если я промолчу.';
 export const activeGroupReplyDisclosure =
   'В активном режиме провайдер может получить обычную реплику без имени бота и последние сообщения беседы, даже если бот промолчит.';
 export const messagePhotoDisclosure =
@@ -34,6 +36,7 @@ export function introductionText(
     title,
     `Для ответа в ${version.provider} передаются обращение и последние сообщения этой беседы.`,
     activeGroupReplyDisclosure,
+    ...(version.detailsText.includes(choiceDisclosure) ? [choiceDisclosure] : []),
     ...(version.provider === 'OpenCode Go' ? [messagePhotoDisclosure] : []),
     ...(includesSpeechDisclosure(version) ? [speechDisclosure] : []),
     ...(version.detailsText.includes(messageDocumentDisclosure) ? [messageDocumentDisclosure] : []),

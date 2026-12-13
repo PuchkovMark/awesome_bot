@@ -37,7 +37,13 @@ interface Pair {
   original: number;
   confirmed: number;
 }
-export function openChoice(db: Database, scope: ConnectionScope, messageId: number, now: number) {
+export function openChoice(
+  db: Database,
+  scope: ConnectionScope,
+  messageId: number,
+  now: number,
+  window = choiceWindow,
+) {
   const control = readChatControl(db, scope.chatId);
   if (!control.enabled || control.mode === 'silent') return;
   const pairs = db
@@ -54,7 +60,7 @@ export function openChoice(db: Database, scope: ConnectionScope, messageId: numb
       ...scope,
       messageId,
       revision: control.responseRevision,
-      since: now - choiceWindow.seconds * 1000,
+      since: now - window.seconds * 1000,
     }) as Pair[];
   const pair = pairs[0];
   if (pairs.length !== 1 || !pair) return;
@@ -63,13 +69,13 @@ export function openChoice(db: Database, scope: ConnectionScope, messageId: numb
       `SELECT id FROM messages WHERE chat_id=? AND id>? AND id<? AND role='user'
    AND coalesce(sender_bot,0)=0 ORDER BY id LIMIT ?`,
     )
-    .all(scope.chatId, pair.question, messageId, choiceWindow.bystanders + 1) as { id: number }[];
+    .all(scope.chatId, pair.question, messageId, window.bystanders + 1) as { id: number }[];
   const input = db.prepare('SELECT text FROM messages WHERE id=?').get(messageId) as {
     text: string;
   };
   if (
     !ordinalChoice(input.text) ||
-    !withinChoiceWindow(now - pair.confirmed, between.length) ||
+    !withinChoiceWindow(now - pair.confirmed, between.length, window) ||
     !historySourcesVisible(
       db,
       scope.chatId,
