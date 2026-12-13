@@ -1,8 +1,7 @@
-import { URL } from 'node:url';
+import { URL, fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 export const catalogRoot = fileURLToPath(new URL('./catalog/', import.meta.url));
 export const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 export function reviewedCatalog(root = catalogRoot) {

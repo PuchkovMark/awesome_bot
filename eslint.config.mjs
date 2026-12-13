@@ -62,6 +62,16 @@ export default tseslint.config(
     rules: { 'import-x/no-unresolved': ['error', { includeTypes: true }] },
   },
   {
+    // Утилита резервной копии запускается после сборки сервера.
+    files: ['ops/bot/tests/backup.mjs'],
+    rules: {
+      'import-x/no-unresolved': [
+        'error',
+        { ignore: ['^\\.\\./\\.\\./\\.\\./dist/storage/(storage|lifecycle-store)\\.js$'] },
+      ],
+    },
+  },
+  {
     // Зависимость pg и абсолютный путь существуют только в образе OpenClaw.
     files: ['ops/openclaw/owner-work/database.mjs', 'ops/openclaw/tests/owner-work.mjs'],
     rules: {
