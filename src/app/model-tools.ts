@@ -860,7 +860,7 @@ export function applicationTools(
           }
           if (!group && !evidence.length && !webResults.length) return 'context_limit';
           if (recovery) work.recordTrace({ contextRecovery: true });
-          const final = compact();
+          const final = topics.decisionContext(compact(), 0, limit - (recovery ? 256 : 0));
           const finish = (base: LlmRequest) =>
             group
               ? withRecentHistory(base, data.history, data.reply, limit - (recovery ? 256 : 0))

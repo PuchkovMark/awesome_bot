@@ -40,6 +40,10 @@ export function visibleLabels(
       if (known.has(row.authorLabel)) shown.add(row.authorLabel);
       if (typeof row.line === 'string' && /^line[1-9]\d*$/.test(row.line)) shown.add(row.line);
     }
+    for (const row of data.topicEvidence?.statements ?? []) {
+      if (typeof row.authorLabel === 'string' && /^u[1-9]\d*$/.test(row.authorLabel))
+        shown.add(row.authorLabel);
+    }
     if (data.evidence) readResult(JSON.stringify(data.evidence));
   }
   // Прочие сборщики могут передать готовые метки без блока истории.

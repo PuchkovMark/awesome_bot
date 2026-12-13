@@ -2,7 +2,7 @@ import type { ConnectionScope, IncomingMessage } from '../contracts/index';
 import type { PublicationRequest } from '../core/index';
 import { defaultPersonaId } from '../core/personas/catalog';
 import type { LlmClient } from '../llm/types';
-import { applyTopicEdit } from '../storage/conversation-topics';
+import { applyTopicEdit, linkTopicReply } from '../storage/conversation-topics';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import type { Storage } from '../storage/types';
 import type { TraceRecord } from '../storage/trace-types';
@@ -17,7 +17,7 @@ export const dialoguePrompt =
 export function dialogueScenario(scene: DialogueScene): Scenario {
   return {
     id: scene.id,
-    revision: 3,
+    revision: 4,
     title: scene.input.text,
     prompt: dialoguePrompt,
     promptKey: 'eval-dialogue',
@@ -156,6 +156,10 @@ export function dialoguePlayback(scene: DialogueScene, options: DialogueOptions)
           isGroupChat: scene.input.isGroupChat,
           timestamp: now + (message.timestamp - scene.input.timestamp),
         });
+        if (message.replyToMessageId)
+          lifecycleBackend(storage).transaction(scope, (db) =>
+            linkTopicReply(db, scope, id, message.replyToMessageId!),
+          );
         if (message.messageId === scene.topic)
           lifecycleBackend(storage).transaction(scope, (db) => {
             const receipt = applyTopicEdit(db, scope, id, {

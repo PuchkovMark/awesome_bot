@@ -216,3 +216,48 @@ test('для архивного диалога видны выданные сх�
   expect(sample.toolOutcomes).toEqual(['denied']);
   expect(sample.last).not.toContain('venus');
 }, 20000);
+
+test.each(['project-none', 'project-stale', 'project-current', 'project-revoked'])(
+  'сверка итога в первом и сокращённом запросах — %s',
+  async (id) => {
+    const requests: import('../src/llm/types').LlmRequest[] = [];
+    const scene = get(id);
+    const row = await runDialogue(scene, {
+      client: {
+        async complete(request) {
+          requests.push(request);
+          return requests.length === 1
+            ? {
+                kind: 'tool_calls',
+                text: null,
+                usage: { input: 1, output: 1 },
+                calls: [
+                  {
+                    id: 't',
+                    name: 'run_code',
+                    arguments: JSON.stringify({
+                      code: 'return await callTool("history_search",{query:"Венере"});',
+                      finish: true,
+                    }),
+                  },
+                ],
+              }
+            : { kind: 'complete', text: scene.reference, usage: { input: 1, output: 1 } };
+        },
+      },
+    });
+    expect(row.dialogue?.recipient).toBe('current');
+    expect(requests).toHaveLength(2);
+    for (const req of requests) {
+      expect(req.system).toContain('Карточка может устареть');
+      const data = JSON.parse(req.messages[0]!.text!);
+      if (id === 'project-none' || id === 'project-revoked')
+        expect(data.topicEvidence).toBeUndefined();
+      else {
+        expect(data.topicEvidence.statements.at(-1).text).toContain('только опытный модуль');
+        expect(JSON.stringify(data.topicEvidence)).not.toContain('кафе');
+      }
+    }
+  },
+  20000,
+);
