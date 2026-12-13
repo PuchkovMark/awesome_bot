@@ -210,7 +210,7 @@ export function codeModeMock(scenario: Scenario): LlmClient {
   };
 }
 
-const maximHistory: Scenario['history'] = [
+export const maximHistory: Scenario['history'] = [
   {
     messageId: 'meeting',
     userId: 'synthetic:maxim',

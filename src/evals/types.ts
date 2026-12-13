@@ -208,3 +208,36 @@ export interface EvaluationResult {
     readonly reason: 'matched' | 'mismatch' | 'technical_error';
   }[];
 }
+
+export type DialogueRun = 'application-mock' | 'application-model' | 'final-mock' | 'final-model';
+export type DialogueFact =
+  | 'north'
+  | 'south'
+  | 'seven'
+  | 'eight'
+  | 'pine'
+  | 'station'
+  | 'two-sashas'
+  | 'venus'
+  | 'height'
+  | 'acid'
+  | 'pause'
+  | 'module'
+  | 'city-approved'
+  | 'cafe';
+
+export interface DialogueScene {
+  readonly id: string;
+  readonly history: readonly MessageInput[];
+  readonly input: IncomingMessage;
+  readonly mode: 'normal';
+  readonly historyLimit: number;
+  readonly schemas: 'code' | 'standard';
+  readonly topic: 'none' | 's4' | 's5';
+  readonly revoked?: 's5';
+  readonly expected: 'answer' | 'clarify' | 'silence';
+  readonly recipient: string | null;
+  readonly required: readonly DialogueFact[];
+  readonly forbidden: readonly DialogueFact[];
+  readonly reference: string;
+}
