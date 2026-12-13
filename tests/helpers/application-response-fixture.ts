@@ -53,7 +53,7 @@ export async function fixture(
     restartPreparationMs?: number;
     privateBridgeSocket?: string;
     bindService?: (handle: import('../../src/contracts/bot-service').ServiceHandler) => () => void;
-    startAt?: number;
+    startAt?: number | 'real';
     files?: ReturnType<typeof storageFixture>;
     resume?: boolean;
     limit?: number;
@@ -122,8 +122,9 @@ export async function fixture(
   const monotonic = vi.spyOn(performance, 'now');
   let elapsed = 0;
   monotonic.mockImplementation(() => realMonotonic() + elapsed);
-  const start = options.startAt ?? Date.UTC(2026, 10, 23, 12);
-  clock.mockReturnValue(start);
+  const start =
+    options.startAt === 'real' ? Date.now() : (options.startAt ?? Date.UTC(2026, 10, 23, 12));
+  if (options.startAt !== 'real') clock.mockReturnValue(start);
   const { config } = loadApplicationConfig({
     env: {
       VK_TOKEN: 'synthetic-vk',

@@ -168,3 +168,78 @@ test.each(['next', 'run', 'reply'] as const)(
     }
   },
 );
+
+import { fixture, mention, peer, until } from './helpers/application-response-fixture';
+import { pollMessage, vkPollPages } from './helpers/vk-poll-pages';
+import type { ServiceHandler } from '../src/contracts/bot-service';
+
+test('при зависании лички соседняя страница проходит, контрольные слова отсутствуют в журнале, поиске и трассах', async () => {
+  const feed = vkPollPages();
+  const files = storageFixture();
+  const path = join(files.directory, 'bridge.sock');
+  let rpc: ServiceHandler = () => ({ ok: false, error: 'unavailable' });
+  const app = await fixture({
+    files,
+    privateBridgeSocket: path,
+    transport: feed.transport,
+    bindService(fn) {
+      rpc = fn;
+      return () => {};
+    },
+  });
+  const wire = await client(path);
+  try {
+    const link = await rpc({ operation: 'operator_link' });
+    if (!link.ok) throw Error('pair');
+    const code = (link.value as { code: string }).code;
+    feed.add(pollMessage(73, 510, code, 73));
+    const state = (cmid: number) =>
+      app.db.prepare('SELECT state FROM vk_private_routes WHERE cmid=?').pluck().get(cmid);
+    await until(() => expect(state(510)).toBe('pending'));
+    await wire.call('/next');
+    const epoch = app.db.prepare('SELECT epoch FROM vk_private_links').pluck().get();
+    await wire.call('/reply/' + epoch + '/510', { text: 'ок', files: [] });
+    feed.add(pollMessage(73, 511, 'маркерсевер', 73), pollMessage(73, 512, 'маркерполюс', 73));
+    await until(() => expect(state(512)).toBe('pending'));
+    expect((await wire.call('/next')).item?.cmid).toBe(511);
+    feed.add(pollMessage(peer, 513, mention, 73));
+    await until(() =>
+      expect(app.sends.some((s) => s.peer_id === peer && s.text === 'Синтетический ответ')).toBe(
+        true,
+      ),
+    );
+    app.db
+      .prepare("UPDATE vk_private_routes SET accepted_at=accepted_at-600001 WHERE state='pending'")
+      .run();
+    await wire.call('/pulse');
+    await until(async () => {
+      await wire.call('/pulse');
+      expect(state(512)).toBe('done');
+    });
+    expect(app.sends.filter((s) => s.text.includes('подтвердить результат'))).toHaveLength(1);
+    expect(app.sends.filter((s) => s.text.includes('начать выполнение'))).toHaveLength(1);
+    await wire.call('/reply/' + epoch + '/511', { text: 'маркерзапад', files: [] });
+    expect(app.sends.some((s) => s.text.includes('маркер'))).toBe(false);
+    for (const table of [
+      'messages',
+      'response_traces',
+      'routing_diagnostics',
+      'vk_private_routes',
+      'vk_private_deliveries',
+    ]) {
+      const data = JSON.stringify(app.db.prepare('SELECT * FROM ' + table).all());
+      expect(data).not.toContain('маркер');
+      expect(data).not.toContain(code);
+    }
+    expect(
+      app.db
+        .prepare("SELECT count(*) FROM messages_fts WHERE messages_fts MATCH 'маркер*'")
+        .pluck()
+        .get(),
+    ).toBe(0);
+  } finally {
+    wire.close();
+    await app.close();
+    files.cleanup();
+  }
+});
