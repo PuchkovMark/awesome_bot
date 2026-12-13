@@ -449,38 +449,57 @@ test('обычный заголовок «Забытый сад» сохраня
   }
 }, 12_000);
 
-test.each([false, true])('Лавка и пруд, квитанция потеряна %s', async (lost) => {
-  const f = await fixture({ modelContextTokens: 32000 });
-  const text = 'Лавка и пруд';
-  let attempts = 0;
-  try {
-    f.failSend((body) => {
-      if (body === text) {
-        attempts++;
-        if (lost) return 'unknown';
-      }
-      return undefined;
-    });
-    f.complete.mockResolvedValueOnce(
-      turn({
-        title: 'Прогулка',
-        answer: text,
-        changes: [
-          { key: 'человек', before: '', value: 'лавка' },
-          { key: 'пенёк', before: '', value: 'пруд', speaker: 'bot' },
-        ],
-      }),
-    );
-    const trace = await f.trace(f.submit(mention + ' Играем в слова. Моё слово — лавка.'));
-    const state = () =>
-      f.db.prepare("SELECT key FROM topic_facts WHERE key!='@title' ORDER BY key").pluck().all();
-    expect(trace.payload.publication.status).toBe(lost ? 'unknown' : 'delivered');
-    expect(state()).toEqual(lost ? ['человек'] : ['пенёк', 'человек']);
-    const facts = state();
-    await f.restart();
-    expect(state()).toEqual(facts);
-    expect(attempts).toBe(1);
-  } finally {
-    await f.close();
-  }
-});
+test.each(['delivered', 'unknown', 'unknownAfterDelivery', 'rollback'] as const)(
+  'Лавка и пруд, исход %s',
+  async (mode) => {
+    const lost = mode !== 'delivered';
+    const f = await fixture({ modelContextTokens: 32000 });
+    const text = 'Лавка и пруд';
+    let attempts = 0;
+    try {
+      if (mode === 'rollback')
+        f.db.exec(
+          "CREATE TRIGGER fail_topic BEFORE INSERT ON topic_facts WHEN NEW.key='пенёк' BEGIN SELECT RAISE(ABORT,'PRIVATE'); END;",
+        );
+      f.failSend((body) => {
+        if (body === text) {
+          attempts++;
+          if (mode === 'unknown' || mode === 'unknownAfterDelivery') return mode;
+        }
+        return undefined;
+      });
+      f.complete.mockResolvedValueOnce(
+        turn({
+          title: 'Прогулка',
+          answer: text,
+          changes: [
+            { key: 'человек', before: '', value: 'лавка' },
+            { key: 'пенёк', before: '', value: 'пруд', speaker: 'bot' },
+          ],
+        }),
+      );
+      const id = f.submit(mention + ' Играем в слова. Моё слово — лавка.');
+      const trace = await f.trace(id);
+      if (mode === 'rollback') expect(trace.payload.publication.reason).toBe('journal_failed');
+      expect(f.sends.filter((s) => s.text === text)).toHaveLength(mode === 'unknown' ? 0 : 1);
+      expect(
+        f.db
+          .prepare("SELECT count(*) FROM messages WHERE role='assistant' AND text=?")
+          .pluck()
+          .get(text),
+      ).toBe(lost ? 0 : 1);
+      const state = () =>
+        f.db.prepare("SELECT key FROM topic_facts WHERE key!='@title' ORDER BY key").pluck().all();
+      expect(trace.payload.publication.status).toBe(lost ? 'unknown' : 'delivered');
+      expect(state()).toEqual(lost ? ['человек'] : ['пенёк', 'человек']);
+      const facts = state();
+      await f.restart(true);
+      f.replay(id);
+      await f.journaled(f.submit('Контрольное сообщение.', 73));
+      expect(state()).toEqual(facts);
+      expect(attempts).toBe(1);
+    } finally {
+      await f.close();
+    }
+  },
+);
