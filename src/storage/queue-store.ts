@@ -341,7 +341,7 @@ export function createQueueBackend(
               // Одна оценка за вход. Учитываем как адресованный разговор, без выдачи полномочий.
               const routed: typeof initial = !choice
                 ? initial
-                : settings.responseMode !== 'silent' && groupChoiceDisclosed(db, scope)
+                : groupChoiceDisclosed(db, scope)
                   ? {
                       route: null,
                       reason: 'assessment',
