@@ -630,3 +630,40 @@ test('переход на сервер из VK Hosting использует фр
   expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({ launch });
   expect(fetcher.mock.calls[1]![1]?.credentials).toBe('omit');
 });
+
+test.each([false, true])('отклонение запроса при смене сессии, выход %s', async (signedIn) => {
+  const session = vi.fn(async () => {
+    throw Error('SECRET');
+  });
+  const client = createCabinetClient(new URL('http://localhost/'), vi.fn(), vi.fn(), async () =>
+    Response.json({ chats: [], next: null }),
+  );
+  const host = document.createElement('div'),
+    root = createRoot(host);
+  try {
+    await act(async () => {
+      root.render(
+        <Cabinet
+          client={{
+            ...client,
+            load: async () => (signedIn ? 'local' : 'signin'),
+            signIn: session,
+            logout: session,
+          }}
+        />,
+      );
+    });
+    const button = [...host.querySelectorAll('button')].find(
+      (b) => b.textContent === (signedIn ? 'Выйти' : 'Войти через VK ID'),
+    )!;
+    await act(async () => button.click());
+    expect(session).toHaveBeenCalledOnce();
+    expect(host.textContent).toContain(
+      signedIn ? 'Не удалось завершить сессию' : 'Не удалось соединиться',
+    );
+    expect(host.textContent).not.toContain('SECRET');
+    expect(button.disabled).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

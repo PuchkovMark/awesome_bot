@@ -1,3 +1,4 @@
+import { requestListener } from '../http/request-listener';
 import { removeStaleSocket } from './unix-socket';
 import { dirname } from 'node:path';
 import {
@@ -120,7 +121,7 @@ export async function startBotSupervisor(options: {
         maxHeaderSize: 2048,
         connectionsCheckingInterval: 1000,
       },
-      async (req, res) => {
+      requestListener(async (req, res) => {
         res.setHeader('Content-Type', 'application/json');
         res.setHeader('Connection', 'close');
         const send = (reply: ServiceReply) => {
@@ -161,7 +162,7 @@ export async function startBotSupervisor(options: {
         } catch {
           send(invalid);
         }
-      },
+      }),
     );
   }
   const servers: ReturnType<typeof makeServer>[] = [];

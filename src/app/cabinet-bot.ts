@@ -1,3 +1,4 @@
+import { requestListener } from '../http/request-listener';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   cabinetSnapshot,
@@ -229,31 +230,34 @@ export function cabinetOperations(options: {
 }
 
 export async function startCabinetSocket(path: string, call: CabinetCall) {
-  const server = createServer({ requestTimeout: 5000, headersTimeout: 5000 }, async (req, res) => {
-    let result: CabinetResult = { ok: false, error: 'invalid_request' };
-    try {
-      if (req.method === 'POST' && req.url === '/v1/cabinet') {
-        const { actor, binding, ...body } = await readBody(req);
-        const query = cabinetQuery(body);
-        if (query && vkId(actor)) {
-          const disconnect = new AbortController();
-          res.once('close', () => disconnect.abort());
-          if (res.destroyed) disconnect.abort();
-          result = await call(
-            actor,
-            query,
-            typeof binding === 'string' ? binding : undefined,
-            disconnect.signal,
-          );
+  const server = createServer(
+    { requestTimeout: 5000, headersTimeout: 5000 },
+    requestListener(async (req, res) => {
+      let result: CabinetResult = { ok: false, error: 'invalid_request' };
+      try {
+        if (req.method === 'POST' && req.url === '/v1/cabinet') {
+          const { actor, binding, ...body } = await readBody(req);
+          const query = cabinetQuery(body);
+          if (query && vkId(actor)) {
+            const disconnect = new AbortController();
+            res.once('close', () => disconnect.abort());
+            if (res.destroyed) disconnect.abort();
+            result = await call(
+              actor,
+              query,
+              typeof binding === 'string' ? binding : undefined,
+              disconnect.signal,
+            );
+          }
         }
+      } catch {
+        result = { ok: false, error: 'unavailable' };
       }
-    } catch {
-      result = { ok: false, error: 'unavailable' };
-    }
-    if (res.destroyed) return;
-    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify(result));
-  });
+      if (res.destroyed) return;
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(result));
+    }),
+  );
   await removeStaleSocket(path);
   server.listen(path);
   await once(server, 'listening');

@@ -71,11 +71,18 @@ async function encode(kind: EmbeddingKind, texts: string[]) {
   return vectors;
 }
 process.once('disconnect', () => process.exit());
-process.on('message', async ({ kind, texts }: { kind: EmbeddingKind; texts: string[] }) => {
-  try {
-    process.send?.(await encode(kind, texts));
-  } catch {
-    loaded = undefined;
-    process.send?.(null);
-  }
+process.on('message', ({ kind, texts }: { kind: EmbeddingKind; texts: string[] }) => {
+  encode(kind, texts)
+    .then(
+      (result) => {
+        process.send?.(result);
+      },
+      () => {
+        loaded = undefined;
+        process.send?.(null);
+      },
+    )
+    .catch(() => {
+      if (process.connected) process.disconnect?.();
+    });
 });

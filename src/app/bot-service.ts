@@ -185,7 +185,13 @@ export function createServiceReads(options: {
 
 /** Только для приватного IPC, созданного родительским супервизором. */
 export function bindProcessService(handle: ServiceHandler) {
-  async function receive(message: unknown) {
+  function receive(message: unknown) {
+    respond(message).catch(() => {
+      // Сам запрос уже обработан. Повторная отправка по оборванному IPC не поможет.
+      process.emitWarning('bot_service_reply_unavailable');
+    });
+  }
+  async function respond(message: unknown) {
     if (!serviceRecord(message) || typeof message.id !== 'string' || message.id.length > 64) return;
     const request =
       message.channel === 'operator'

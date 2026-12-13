@@ -76,12 +76,19 @@ export async function supervisorFixture(
       await mode('proxy');
       children[0]!.on(
         'message',
-        async (message: { fromSupervisor?: { id: string; request: BotServiceRequest } }) => {
+        (message: { fromSupervisor?: { id: string; request: BotServiceRequest } }) => {
           const incoming = message.fromSupervisor;
           if (incoming)
-            children[0]!.send({
-              fromApplication: { id: incoming.id, reply: await handle(incoming.request) },
-            });
+            Promise.resolve()
+              .then(() => handle(incoming.request))
+              .then((reply) => {
+                children[0]!.send({ fromApplication: { id: incoming.id, reply } });
+              })
+              .catch(() => {
+                children[0]!.send({
+                  fromApplication: { id: incoming.id, reply: { ok: false, error: 'unavailable' } },
+                });
+              });
         },
       );
     },

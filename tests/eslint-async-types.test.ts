@@ -31,3 +31,15 @@ test('исполнитель Promise не асинхронный и не воз�
   ]);
   expect(await issues('export const p=new Promise(resolve=>{resolve(1)})')).toEqual([]);
 });
+
+test('асинхронные предикаты и обработчики с потерянным результатом', async () => {
+  expect(await issues('[1].filter(async n=>n>0)')).toEqual([
+    '@typescript-eslint/no-misused-promises',
+  ]);
+  expect(await issues('export const cb:()=>void=async()=>{await Promise.resolve()}')).toEqual([
+    '@typescript-eslint/no-misused-promises',
+  ]);
+  expect(await issues('export const cb:()=>void=()=>{Promise.reject(1).catch(()=>{})}')).toEqual(
+    [],
+  );
+});

@@ -360,3 +360,33 @@ test('тестовое размещение Mini Apps допускает тол�
     await f.close();
   }
 });
+
+test('отказ внешнего обработчика не раскрывает ошибку и не начинает второй ответ', async () => {
+  const { requestListener } = await import('../src/http/request-listener');
+  const { createServer } = await import('node:http');
+  const calls: string[] = [];
+  const server = createServer(
+    requestListener(async (req, res) => {
+      calls.push(req.url!);
+      if (req.url === '/sent') res.end('ok');
+      throw Error('SECRET');
+    }),
+  );
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error();
+    const url = 'http://127.0.0.1:' + address.port;
+    const failed = await fetch(url + '/failed');
+    expect(failed.status).toBe(500);
+    expect(await failed.text()).toBe('');
+    expect(await (await fetch(url + '/sent')).text()).toBe('ok');
+    expect(calls).toEqual(['/failed', '/sent']);
+  } finally {
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+    });
+  }
+});

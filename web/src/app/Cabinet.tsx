@@ -84,18 +84,21 @@ export function Cabinet({ client }: { client: CabinetClient }) {
       window.removeEventListener('pageshow', restored);
     };
   }, [client]);
-  async function click() {
+  function click() {
     setBusy(true);
     setLogoutError(false);
+    changeSession().catch(() => {
+      if (signedIn) setLogoutError(true);
+      else setScreen('error');
+    });
+  }
+  async function changeSession() {
     try {
       setScreen(await (signedIn ? client.logout() : client.signIn()));
       if (signedIn) {
         goLocal(undefined, true);
         setLocalView(false);
       }
-    } catch {
-      if (signedIn) setLogoutError(true);
-      else setScreen('error');
     } finally {
       setBusy(false);
     }

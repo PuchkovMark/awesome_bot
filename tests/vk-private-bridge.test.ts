@@ -198,14 +198,13 @@ test('реальный вход приложения направляет лич
       (resolve, reject) => {
         const req = request(
           { socketPath, path, method, agent: false, headers: { 'x-bridge': id } },
-          async (res) => {
-            try {
+          (res) => {
+            const read = async () => {
               const chunks = [];
               for await (const c of res) chunks.push(c);
-              resolve(JSON.parse(Buffer.concat(chunks).toString()));
-            } catch (e) {
-              reject(e);
-            }
+              return JSON.parse(Buffer.concat(chunks).toString());
+            };
+            read().then(resolve, reject);
           },
         );
         req.on('error', reject);
