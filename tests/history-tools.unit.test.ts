@@ -1,3 +1,4 @@
+import { readingReferences } from '../src/tools/reading-references';
 import { formatHybrid } from '../src/tools/history-hybrid';
 import { createHistoryFormatter } from '../src/core/context/format';
 import { expect, test, vi } from 'vitest';
@@ -14,7 +15,11 @@ const scope = { chatId: 'test-a:room', generation: 1 } as unknown as ConnectionS
 const callId = 'вызов';
 const cost = (text: string) =>
   messageInputCost(Buffer.byteLength(JSON.stringify({ role: 'tool', callId, text })));
-function fixture(texts: string[], found = texts.length) {
+function fixture(
+  texts: string[],
+  found = texts.length,
+  references?: ReturnType<typeof readingReferences<number>>,
+) {
   const userId = 'test-a:actor';
   const rows: ContextRecord[] = texts.map((text, i) => ({
     chatId: scope.chatId,
@@ -37,6 +42,7 @@ function fixture(texts: string[], found = texts.length) {
   const registry = createToolRegistry(
     historyTools({
       principal,
+      ...(references && { references }),
       group: true,
       timezone: 'UTC',
       cutoffId: 99,
@@ -54,6 +60,7 @@ function fixture(texts: string[], found = texts.length) {
     () => true,
   );
   return {
+    rows,
     read,
     async call(
       args: Record<string, unknown> = {},
@@ -171,4 +178,47 @@ test('короткий бюджет гибридной выдачи оставл
   );
   expect(cost(clipped.text)).toBeLessThanOrEqual(500);
   expect(JSON.parse(clipped.text).messages[0].truncated).toBe(true);
+});
+
+test('поиск и гибридная выдача сохраняют авторов вместе со ссылками и отсеивают скрытые цели', async () => {
+  const refs = readingReferences<number>();
+  const f = fixture(['Выбираю второй', 'Пикник', 'Запись без номера'], 3, refs);
+  const [reply, parent, legacy] = f.rows;
+  f.rows[0] = {
+    ...reply!,
+    authorNumber: 1,
+    authorName: 'Саша',
+    replyToMessageId: parent!.messageId,
+  };
+  f.rows[1] = { ...parent!, authorNumber: 2, authorName: 'Саша' };
+  const partial = await f.call({}, 'history_search', (text) => JSON.parse(text).shown < 2);
+  expect(JSON.parse(partial.text).messages[0]).not.toHaveProperty('replyTo');
+  expect(refs.resolve(refs.preview(parent!.id))).toBeUndefined();
+  expect(refs.issued()).toHaveLength(1);
+  const full = await f.call();
+  const { messages } = JSON.parse(full.text);
+  expect(messages[0]).toMatchObject({ authorLabel: 'u1', replyTo: messages[1].ref });
+  expect(messages[1]).toMatchObject({ authorLabel: 'u2' });
+  expect(messages[2]).not.toHaveProperty('authorLabel');
+  expect(refs.resolve(messages[1].ref)).toBe(parent!.id);
+  expect(full.sourceIds).toEqual([reply!.id, parent!.id, legacy!.id]);
+  const hybrid = formatHybrid(
+    {
+      found: 1,
+      coverage: 'complete',
+      current: () => true,
+      hits: [{ message: f.rows[1]!, replies: [f.rows[0]!], replyCount: 1 }],
+    },
+    createHistoryFormatter(true, 'UTC'),
+    2,
+    null,
+    null,
+    (text) => cost(text) <= 2048,
+    refs.issue,
+  );
+  expect(JSON.parse(hybrid.text).messages).toMatchObject([
+    { authorLabel: 'u2', ref: messages[1].ref },
+    { authorLabel: 'u1', replyTo: messages[1].ref },
+  ]);
+  expect(cost(hybrid.text)).toBeLessThanOrEqual(2048);
 });

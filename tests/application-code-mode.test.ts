@@ -330,3 +330,57 @@ test('первый скрипт не открывает невыданную о�
     await f.close();
   }
 });
+
+test.each(['finish', 'recovery'])(
+  'после %s тёзки различимы в истории и в выдаче чтения',
+  async (mode) => {
+    const app = await fixture({ modelContextTokens: 32768 });
+    try {
+      for (let i = 0; i < 6; i++) {
+        await app.storage.messages.append(app.scope, {
+          chatId: chat,
+          messageId: 'sasha' + i,
+          userId: i % 2 ? 'vk:73' : 'vk:74',
+          authorName: 'Саша',
+          role: 'user',
+          isGroupChat: true,
+          timestamp: app.start - 100 + i,
+          text: 'Пикник ' + i,
+          ...(i === 5 && { replyToMessageId: 'sasha4' }),
+        });
+      }
+      const search = calls(
+        call('run_code', 'read', {
+          code: 'return (await callTool("history_search",{query:"Пикник",limit:6})).messages;',
+          finish: mode === 'finish',
+        }),
+      );
+      app.complete.mockResolvedValueOnce(search);
+      if (mode === 'recovery')
+        app.complete.mockResolvedValueOnce({
+          kind: 'error',
+          code: 'context_length',
+          message: 'provider context',
+        });
+      const job = app.submit(mention + ' Что писал Саша?');
+      const trace = await app.trace(job, 6500);
+      expect(trace.payload.publication.status).toBe('delivered');
+      const first = JSON.parse(app.complete.mock.calls[0]![0].messages[0]!.text!);
+      const latest = app.complete.mock.lastCall![0];
+      const final = JSON.parse(latest.messages[0]!.text!);
+      const labels = (rows: { text: string; authorLabel?: string }[]) =>
+        rows.filter((r) => r.text.startsWith('Пикник')).map((r) => r.authorLabel);
+      const authors = labels(first.history);
+      expect(authors).toHaveLength(6);
+      expect(new Set(authors).size).toBe(2);
+      expect(authors.every(Boolean)).toBe(true);
+      expect(labels(final.history)).toEqual(authors);
+      expect(labels(final.evidence[0])).toEqual([...authors].reverse());
+      expect(final.evidence[0][0].replyTo).toBe(final.evidence[0][1].ref);
+      expect(final.history.at(-1).replyTo).toBe(final.history.at(-2).line);
+      expect(estimateRequestInput(latest) + latest.maxOutputTokens).toBeLessThanOrEqual(32768);
+    } finally {
+      await app.close();
+    }
+  },
+);

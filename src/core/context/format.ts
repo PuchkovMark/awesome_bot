@@ -88,7 +88,7 @@ export function createHistoryFormatter(group: boolean, timezone: string) {
       ...(truncated ? { truncated: true } : {}),
     };
   }
-  return { authorLabel, entry };
+  return { group, authorLabel, entry };
 }
 
 export function createContextMessageFormatter(

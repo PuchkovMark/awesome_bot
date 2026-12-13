@@ -43,12 +43,31 @@ function formatResult(
   ordered = false,
   addressReference?: (id: number) => string,
 ): ToolReply {
-  const shown: { entry: Entry; id: number; at: number }[] = [];
+  const shown: { entry: Entry; row: HistorySnapshot['rows'][number] }[] = [];
   function serialize() {
-    const messages = (search || ordered ? shown : [...shown].reverse()).map((row) => ({
-      ...row.entry,
-      ...(addressReference && { ref: addressReference(row.id) }),
-      ...(reference && { ref: reference(row.id), authorLabel: undefined }),
+    const visible = search || ordered ? shown : [...shown].reverse();
+    const refs = new Map(
+      visible.map(({ row }, index) => [
+        row.messageId,
+        { row, ref: (reference ?? addressReference)?.(row.id) ?? 'm' + (index + 1) },
+      ]),
+    );
+    const links = new Map<number, string>();
+    const parents = new Set<number>();
+    if (formatter.group) {
+      for (const { row } of visible) {
+        const parent = row.replyToMessageId && refs.get(row.replyToMessageId);
+        if (!parent || parent.row.chatId !== row.chatId || parent.row.id >= row.id) continue;
+        links.set(row.id, parent.ref);
+        parents.add(parent.row.id);
+      }
+    }
+    const messages = visible.map(({ row, entry }) => ({
+      ...entry,
+      ...((reference || addressReference || parents.has(row.id)) && {
+        ref: refs.get(row.messageId)!.ref,
+      }),
+      replyTo: links.get(row.id),
     }));
     return JSON.stringify({
       kind: 'untrusted_chat_data',
@@ -61,8 +80,8 @@ function formatResult(
       }),
       ...(shown.length
         ? {
-            first: new Date(Math.min(...shown.map((row) => row.at))).toISOString(),
-            last: new Date(Math.max(...shown.map((row) => row.at))).toISOString(),
+            first: new Date(Math.min(...shown.map(({ row }) => row.timestamp))).toISOString(),
+            last: new Date(Math.max(...shown.map(({ row }) => row.timestamp))).toISOString(),
           }
         : {}),
       ...(search
@@ -76,7 +95,7 @@ function formatResult(
   if (!withinBudget(serialize())) return exhausted;
   for (const row of snapshot.rows) {
     const entry = formatter.entry({ message: row, truncated: row.truncated });
-    const candidate = { entry, id: row.id, at: row.timestamp };
+    const candidate = { entry, row };
     shown.push(candidate);
     if (withinBudget(serialize())) continue;
     // Включаем наибольшую помещающуюся выдержку, не разрывая пару суррогатов.
@@ -105,7 +124,7 @@ function formatResult(
   return {
     text: serialize(),
     current: snapshot.countsCurrent,
-    sourceIds: shown.map((row) => row.id),
+    sourceIds: shown.map(({ row }) => row.id),
     authorLabels: shown.flatMap(({ entry }) => (entry.authorLabel ? [entry.authorLabel] : [])),
   };
 }
@@ -123,11 +142,16 @@ export function historyTools(options: {
   readonly author: (ref: string) => Filter | undefined;
   readonly hybrid?: HybridSearch;
   readonly read: (scope: ConnectionScope, query: HistorySelection) => HistorySnapshot;
-  readonly addressReferences?: (id: number) => string;
+  readonly addressReferences?: ReturnType<typeof readingReferences<number>>;
   readonly references?: ReturnType<typeof readingReferences<number>>;
   readonly thread?: ContextSearch['thread'];
 }): readonly RuntimeTool[] {
   const formatter = createHistoryFormatter(options.group, options.timezone);
+  function publish(result: ToolReply) {
+    const references = options.references ?? options.addressReferences;
+    for (const id of result.sourceIds ?? []) references?.issue(id);
+    return result;
+  }
   function definition(kind: HistorySelection['kind']): RuntimeTool {
     const search = kind === 'search';
     return {
@@ -190,27 +214,31 @@ export function historyTools(options: {
         if (search && args.mode === 'hybrid') {
           if (!selection.query || !options.hybrid) throw Error('invalid_query');
           const snapshot = await options.hybrid(auth.value.scope, selection);
-          return formatHybrid(
-            snapshot,
-            formatter,
-            selection.limit,
-            args.from,
-            args.to,
-            withinBudget,
-            options.references?.issue,
-            options.addressReferences,
+          return publish(
+            formatHybrid(
+              snapshot,
+              formatter,
+              selection.limit,
+              args.from,
+              args.to,
+              withinBudget,
+              options.references?.preview,
+              options.addressReferences?.preview,
+            ),
           );
         }
-        return formatResult(
-          options.read(auth.value.scope, selection),
-          formatter,
-          search,
-          args.from ?? null,
-          args.to ?? null,
-          withinBudget,
-          options.references?.issue,
-          false,
-          options.addressReferences,
+        return publish(
+          formatResult(
+            options.read(auth.value.scope, selection),
+            formatter,
+            search,
+            args.from ?? null,
+            args.to ?? null,
+            withinBudget,
+            options.references?.preview,
+            false,
+            options.addressReferences?.preview,
+          ),
         );
       },
     };
@@ -239,27 +267,29 @@ export function historyTools(options: {
         const replyLimit = Number(args.replies ?? 0);
         const rows = thread(auth.value.scope, id, options.cutoffId, replyLimit + 2);
         if (!rows.length) return { text: '{"error":"unknown_message"}', outcome: 'denied' };
-        return formatResult(
-          {
-            found: replyLimit ? rows.length : 1,
-            rows: rows.slice(0, replyLimit + 1),
-            countsCurrent: () => {
-              const latest = thread(auth.value.scope, id, options.cutoffId, replyLimit + 2);
-              return (
-                latest.length === rows.length &&
-                latest.every(
-                  (row, index) => row.id === rows[index]?.id && row.text === rows[index]?.text,
-                )
-              );
+        return publish(
+          formatResult(
+            {
+              found: replyLimit ? rows.length : 1,
+              rows: rows.slice(0, replyLimit + 1),
+              countsCurrent: () => {
+                const latest = thread(auth.value.scope, id, options.cutoffId, replyLimit + 2);
+                return (
+                  latest.length === rows.length &&
+                  latest.every(
+                    (row, index) => row.id === rows[index]?.id && row.text === rows[index]?.text,
+                  )
+                );
+              },
             },
-          },
-          formatter,
-          true,
-          null,
-          null,
-          (text) => toolMessageInputCost(call.id, text) <= maximumCost && (fits?.(text) ?? true),
-          references.issue,
-          true,
+            formatter,
+            true,
+            null,
+            null,
+            (text) => toolMessageInputCost(call.id, text) <= maximumCost && (fits?.(text) ?? true),
+            references.preview,
+            true,
+          ),
         );
       },
     });

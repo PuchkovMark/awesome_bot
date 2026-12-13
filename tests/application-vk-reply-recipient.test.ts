@@ -234,3 +234,49 @@ test('при тёзках поиск не разрешает упоминани�
     await f.close();
   }
 });
+
+test('связь реплик не становится целью respond_to ни по line, ни через отдельно возвращённый ответ', async () => {
+  const f = await fixture({ modelContextTokens: 32768 });
+  try {
+    for (const [id, text] of [
+      ['question', 'Встреча где?'],
+      ['response', 'Встреча в парке.'],
+    ] as const)
+      await f.storage.messages.append(f.scope, {
+        chatId: chat,
+        userId: 'vk:42',
+        authorName: 'Саша',
+        role: 'user',
+        isGroupChat: true,
+        messageId: id,
+        timestamp: f.start - 1,
+        text,
+        ...(id === 'response' && { replyToMessageId: 'question' }),
+      });
+    f.complete.mockImplementationOnce(async (req) => {
+      const { history } = JSON.parse(req.messages[0]!.text!);
+      const ref = history.at(-1).replyTo;
+      expect(ref).toMatch(/^line\d+$/);
+      return calls(call('respond_to', { kind: 'message', ref, text: 'Не отправлять' }));
+    });
+    const id = f.submit(mention + ' Ответь Саше на вопрос о встрече');
+    await f.published(id);
+    expect(f.sends.at(-1)?.reply_message?.conversation_message_id).toBe(id);
+    expect(f.sends.map((s) => s.text)).not.toContain('Не отправлять');
+    f.complete.mockResolvedValueOnce(
+      calls(
+        call('run_code', {
+          code: 'return (await callTool("history_search",{query:"Встреча"})).messages.find(r=>r.replyTo);',
+          finish: true,
+        }),
+      ),
+    );
+    const next = f.submit(mention + ' Что писал Саша?');
+    await f.published(next);
+    const evidence = JSON.parse(f.complete.mock.lastCall![0].messages[0]!.text!).evidence;
+    expect(evidence[0]).toMatchObject({ text: 'Встреча в парке.', ref: expect.any(String) });
+    expect(evidence[0]).not.toHaveProperty('replyTo');
+  } finally {
+    await f.close();
+  }
+});

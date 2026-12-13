@@ -40,7 +40,6 @@ export function formatHybrid(
       messages: entries.map(({ row, entry, ref, match, replyTo }) => ({
         ...(addressReference && { messageRef: addressReference(row.id) }),
         ...entry,
-        ...(reference && { authorLabel: undefined }),
         ref,
         match,
         replyTo,
