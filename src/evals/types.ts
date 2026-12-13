@@ -237,7 +237,7 @@ export interface DialogueScene {
   readonly historyLimit: number;
   readonly schemas: 'code' | 'standard';
   readonly topic: 'none' | 's4' | 's5';
-  readonly revoked?: 's5';
+  readonly revoked?: 's5' | 'A';
   readonly expected: 'answer' | 'clarify' | 'silence';
   readonly recipient: 'current' | null;
   readonly required: readonly DialogueFact[];

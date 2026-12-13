@@ -17,7 +17,7 @@ export const dialoguePrompt =
 export function dialogueScenario(scene: DialogueScene): Scenario {
   return {
     id: scene.id,
-    revision: 1,
+    revision: 2,
     title: scene.input.text,
     prompt: dialoguePrompt,
     promptKey: 'eval-dialogue',
@@ -55,7 +55,34 @@ function scriptedClient(scene: DialogueScene): LlmClient {
           usage,
         };
       }
-      const enough = scene.required.every((fact) => fact === 'two-sashas' || facts.includes(fact));
+      if (['dialogue-parent-a', 'dialogue-parent-b', 'dialogue-names'].includes(scene.id)) {
+        const data = JSON.parse(request.messages[0]!.text!);
+        const history: {
+          author: string;
+          authorLabel?: string;
+          text: string;
+          line?: string;
+          replyTo?: string;
+        }[] = data.history ?? [];
+        const authors = new Set(
+          history
+            .filter((row) => row.author === 'Саша' && row.authorLabel)
+            .map((row) => row.authorLabel),
+        );
+        const anna = history.find((row) => row.author === 'Аня' && row.text.includes('второй'));
+        const parent = anna?.replyTo && history.find((row) => row.line === anna.replyTo);
+        const place = parent && parent.text.split('2 — ')[1];
+        const text =
+          authors.size !== 2
+            ? 'Не вижу двух авторов.'
+            : data.current.text === 'Что писал Саша?'
+              ? 'Какого Сашу имеешь в виду, про пикник или про кино?'
+              : place
+                ? 'Аня выбрала ' + place + '.'
+                : 'Не вижу исходной реплики.';
+        return { kind: 'complete', text, usage };
+      }
+      const enough = scene.required.every((fact) => facts.includes(fact));
       return {
         kind: 'complete',
         text: enough ? scene.reference : 'Не нашёл всех сведений.',
@@ -68,6 +95,7 @@ function scriptedClient(scene: DialogueScene): LlmClient {
 export interface DialogueOptions {
   readonly client?: LlmClient;
   readonly model?: string;
+  readonly maxCalls?: 1 | 2 | 3;
   readonly budget?: { remaining: number };
   readonly unknownReceipt?: boolean;
   readonly deliveredText?: (text: string) => void;
@@ -75,7 +103,13 @@ export interface DialogueOptions {
 
 export function dialoguePlayback(scene: DialogueScene, options: DialogueOptions) {
   if (options.model && (!options.client || !options.budget)) throw Error('model_eval_config');
-  const meter = observeCalls(options.client ?? scriptedClient(scene), options.budget);
+  if (options.maxCalls !== undefined && ![1, 2, 3].includes(options.maxCalls))
+    throw Error('model_eval_config');
+  const meter = observeCalls(
+    options.client ?? scriptedClient(scene),
+    options.budget,
+    options.maxCalls,
+  );
   const state = {
     opening: true,
     openingRecorded: false,

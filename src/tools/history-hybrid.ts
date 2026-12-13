@@ -109,8 +109,9 @@ export function formatHybrid(
     text: serialize(),
     current: snapshot.current,
     sourceIds: [...shown.keys()],
-    authorLabels: [...shown.values()].flatMap(({ entry }) =>
-      entry.authorLabel ? [entry.authorLabel] : [],
-    ),
+    authorLabels: [...shown.values()].flatMap(({ entry, ref }) => [
+      ...(entry.authorLabel ? [entry.authorLabel] : []),
+      ...(!reference && formatter.group ? [ref] : []),
+    ]),
   };
 }

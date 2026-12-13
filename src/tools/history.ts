@@ -44,7 +44,9 @@ function formatResult(
   addressReference?: (id: number) => string,
 ): ToolReply {
   const shown: { entry: Entry; row: HistorySnapshot['rows'][number] }[] = [];
+  const localRefs = new Set<string>();
   function serialize() {
+    localRefs.clear();
     const visible = search || ordered ? shown : [...shown].reverse();
     const refs = new Map(
       visible.map(({ row }, index) => [
@@ -60,6 +62,7 @@ function formatResult(
         if (!parent || parent.row.chatId !== row.chatId || parent.row.id >= row.id) continue;
         links.set(row.id, parent.ref);
         parents.add(parent.row.id);
+        if (!reference && !addressReference) localRefs.add(parent.ref);
       }
     }
     const messages = visible.map(({ row, entry }) => ({
@@ -125,7 +128,10 @@ function formatResult(
     text: serialize(),
     current: snapshot.countsCurrent,
     sourceIds: shown.map(({ row }) => row.id),
-    authorLabels: shown.flatMap(({ entry }) => (entry.authorLabel ? [entry.authorLabel] : [])),
+    authorLabels: [
+      ...shown.flatMap(({ entry }) => (entry.authorLabel ? [entry.authorLabel] : [])),
+      ...localRefs,
+    ],
   };
 }
 

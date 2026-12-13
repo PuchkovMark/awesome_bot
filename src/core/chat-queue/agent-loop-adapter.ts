@@ -11,6 +11,7 @@ import {
   type UsedCard,
   type CardReference,
 } from '../context/participant-cards';
+import { visibleLabels } from '../context/visible-labels';
 import { estimateRequestInput } from '../context/budget';
 import { personaContext } from '../context/format';
 import type { AddressPreferenceReference, ConnectionScope, UserId } from '../../contracts/index';
@@ -330,6 +331,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           : undefined;
         const passport = prepared.passport;
         const summaries = prepared.summaries;
+        const shownLabels = new Set<string>();
         const usedSummaries = new Map<number, ContextSummary>();
         let candidateSummaries: readonly ContextSummary[] = [];
         const summaryCurrent = () =>
@@ -463,6 +465,15 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             if (admission === 'context_stale') staleContext = true;
             if (admission === true || (admission !== null && typeof admission === 'object')) {
               attempted = true;
+              // Учитываем все допущенные шаги, даже если к финалу часть истории уже выпала.
+              if (!restored) {
+                for (const label of visibleLabels(
+                  request,
+                  prepared.authorLabels ?? [],
+                  session?.labels() ?? [],
+                ))
+                  shownLabels.add(label);
+              }
               for (const s of candidateSummaries) usedSummaries.set(s.id, s);
               for (const card of candidateCards) {
                 cardSubjects.add(card.owner);
@@ -632,7 +643,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             ? { participantCards: { current: cardsCurrent, sourceIds: [...cardSources] } }
             : {}),
           subjectIds: [...new Set([...(session?.subjectIds?.() ?? []), ...cardSubjects])],
-          authorLabels: [...(prepared.authorLabels ?? []), ...(session?.labels() ?? [])],
+          authorLabels: [...shownLabels],
         };
         if (result.kind === 'recap_action') {
           if (!recap || !allowed() || !work.isCurrent()) return 'interrupted';
