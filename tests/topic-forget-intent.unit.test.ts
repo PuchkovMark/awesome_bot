@@ -14,6 +14,8 @@ test.each([
 
 test.each([
   'Не удаляй тему про встречу. Где мы остановились?',
+  'Не удаляй «Карты». Где мы остановились?',
+  'Если удалишь „Карты“, предупреди',
   'Пенёк, не забудь тему «Карты»',
   'Если удалишь тему «Карты», предупреди',
   'Можешь удалить тему «Карты»?',
@@ -40,5 +42,7 @@ test('согласие без нового распоряжения и обыч�
   expect(topicForgetIntent('Чей ход?')).toEqual({ kind: 'none' });
   expect(topicForgetIntent('Не забудь принести карты.')).toEqual({ kind: 'none' });
   expect(topicForgetIntent('Завтра работаем удалённо.')).toEqual({ kind: 'none' });
+  expect(topicForgetIntent('Обсудим тему удалённой работы.')).toEqual({ kind: 'none' });
+  expect(topicForgetIntent('Создай тему «Забытый сад».')).toEqual({ kind: 'none' });
   expect(topicTitleKey(' Все ')).not.toBe(topicTitleKey('Всё'));
 });

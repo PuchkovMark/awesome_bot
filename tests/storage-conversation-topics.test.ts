@@ -268,6 +268,10 @@ test('удаление сверяет основание, исходный те�
   });
   const before = state();
   expect(applyTopicEdit(db, scope, 4, denied, true)).toBe('clarify');
+  expect(applyTopicEdit(db, scope, 4, edit(current, { action: 'close', summary: 'Финал' }))).toBe(
+    'clarify',
+  );
+  expect(applyTopicEdit(db, scope, 5, edit(current, {}))).toBe('clarify');
   expect(applyTopicEdit(db, scope, 4, request, true)).toBe('conflict');
   expect(applyTopicEdit(db, scope, 5, edit(current, { action: 'forget' }), true)).toBe('conflict');
   expect(

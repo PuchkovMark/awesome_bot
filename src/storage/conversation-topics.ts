@@ -254,10 +254,11 @@ export function applyTopicEdit(
       : !t || t.revision !== edit.revision
   )
     return 'conflict';
+  const intent = topicForgetIntent(m.text);
+  if (edit.action !== 'forget' && (edit.forgetRequest || intent.kind !== 'none')) return 'clarify';
   if (edit.action === 'forget' && t) {
     const request = edit.forgetRequest;
     if (!request || request.userId !== m.user_id || request.text !== m.text) return 'conflict';
-    const intent = topicForgetIntent(m.text);
     if (intent.kind !== 'request' || uniqueNamedTopic(db, scope, input, intent.title) !== t.id)
       return 'clarify';
     const b = bounds(db, scope, input);

@@ -418,7 +418,7 @@ export function conversationTopicSession(
     topicResponse(text: string) {
       if (forgetReply) return forgetReply;
       if (intent.kind === 'request') return uncertainTitle;
-      if (/^(?:забыл|удалил|ст[её]р) (?:эту )?тему(?:$|[.!\s])/iu.test(text.trim()))
+      if (/^(?:забыл|удалил|ст[её]р) (?:эту )?тему(?:$|[.!])/iu.test(text.trim()))
         return clarifyForget;
       return text;
     },

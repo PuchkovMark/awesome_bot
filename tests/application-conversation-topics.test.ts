@@ -410,3 +410,41 @@ test('гонка во время выбора действия сохраняе�
     await f.close();
   }
 }, 12_000);
+
+test('обычный заголовок «Забытый сад» сохраняется, отрицание без слова «тема» не даёт закрыть обсуждение', async () => {
+  const f = await fixture({ modelContextTokens: 32000 });
+  try {
+    f.complete.mockResolvedValueOnce(turn(start));
+    await f.trace(f.submit(address + 'Играем.'));
+    f.complete.mockResolvedValueOnce(
+      turn({
+        action: 'close',
+        topic: 1,
+        revision: 2,
+        quote: 'удаляй',
+        summary: 'Конец игры',
+        answer: 'Обсуждение окончено.',
+      }),
+    );
+    await f.trace(f.submit(address + 'Не удаляй «Карты». Где мы остановились?'));
+    expect(f.db.prepare('SELECT closed,revision FROM conversation_topics').get()).toEqual({
+      closed: 0,
+      revision: 2,
+    });
+    f.complete.mockResolvedValueOnce(
+      turn({
+        action: 'create',
+        title: 'Забытый сад',
+        answer: 'Читаем.',
+        changes: [{ key: 'глава', value: 'первая' }],
+      }),
+    );
+    await f.trace(f.submit(address + 'Создай тему «Забытый сад». Читаем первую главу.'));
+    expect(f.sends.at(-1)?.text).toBe('Читаем.');
+    expect(
+      f.db.prepare("SELECT value FROM topic_facts WHERE key='@title' ORDER BY id").pluck().all(),
+    ).toEqual(['Карты', 'Забытый сад']);
+  } finally {
+    await f.close();
+  }
+}, 12_000);

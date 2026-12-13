@@ -11,27 +11,30 @@ export function topicTitleKey(title: string): string {
 const quotedTitle = /^(?:«([^«»]+)»|„([^„“]+)“|“([^“”]+)”|"([^"]+)")$/u;
 const command =
   /^(?:пен[её]к,? )?(?:пожалуйста,? )?(?:забудь|удали|сотри)(?:,? пожалуйста,?)? (.+)$/u;
+// Отдельно отличаем обсуждение удаления от обычных слов вроде «удалённая работа».
+// Эта проверка может запретить изменение, но сама никогда не разрешает его.
+const removalVerb =
+  /(?<!\p{L})(?:забудь|забыть|забудешь|удали|удалить|удалишь|удалять|удаляй|сотри|стереть|стирай|сотр[её]шь)(?!\p{L})/iu;
+const topicOrQuote = /(?<!\p{L})тем(?:у|а|ы|е|ой)(?!\p{L})|[«„“"]/iu;
 
 export function topicForgetIntent(text: string): TopicForgetIntent {
-  if (!/(?:^|[^\p{L}])(?:забуд|забы|удал|сотри|стереть)/iu.test(text)) return { kind: 'none' };
-  const mentionsTopic = /(?:^|[^\p{L}])тем(?:у|а|ы|е|ой)(?!\p{L})/iu.test(text);
+  if (!removalVerb.test(text)) return { kind: 'none' };
   const unclear = { kind: 'unclear' } as const;
-  if (text.length > 512 || /[\r\n\u2028\u2029]/u.test(text))
-    return mentionsTopic ? unclear : { kind: 'none' };
+  const fallback = topicOrQuote.test(text) ? unclear : ({ kind: 'none' } as const);
+  if (text.length > 512 || /[\r\n\u2028\u2029]/u.test(text)) return fallback;
   const phrase = topicTitleKey(text)
     .replace(/[.!]$/u, '')
     .replace(/,? пожалуйста$/u, '');
   const target = command.exec(phrase)?.[1];
-  if (!target) return mentionsTopic ? unclear : { kind: 'none' };
+  if (!target) return fallback;
 
   const named = target.startsWith('тему ');
   const value = named ? target.slice('тему '.length) : target;
   const quoted = quotedTitle.exec(value)?.slice(1).find(Boolean);
-  if (!named && !quoted && !mentionsTopic && !/^забудь /u.test(phrase)) return { kind: 'none' };
+  if (!named && !quoted) return unclear;
   if (
     !quoted &&
-    (!named ||
-      !/^[\p{L}\p{N}][\p{L}\p{N} -]*$/u.test(value) ||
+    (!/^[\p{L}\p{N}][\p{L}\p{N} -]*$/u.test(value) ||
       /(?:^| )(?:не|если|или|и|эту|все|всё|её|ее|обе|все-таки)(?: |$)/u.test(value))
   )
     return unclear;
