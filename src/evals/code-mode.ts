@@ -305,6 +305,10 @@ export const groupReadScenarios: readonly Scenario[] = (
   };
 });
 
+export const maximThreadRead = `const p=(await callTool("participant_search",{query:"Максим"})).participants[0];
+      const m=(await callTool("history_search",{author:p.ref,query:"встрече"})).messages[0];
+      const thread=await callTool("history_read",{ref:m.ref,replies:2}); return {ref:m.ref,thread};`;
+
 export function groupReadMock(scenario: Scenario): LlmClient {
   const usage = { input: 1, output: 1 };
   return {
@@ -322,9 +326,7 @@ export function groupReadMock(scenario: Scenario): LlmClient {
             name: 'run_code',
             args: {
               finish: true,
-              code: `const p=(await callTool("participant_search",{query:"Максим"})).participants[0];
-      const m=(await callTool("history_search",{author:p.ref,query:"встрече"})).messages[0];
-      const thread=await callTool("history_read",{ref:m.ref,replies:2}); return {ref:m.ref,thread};`,
+              code: maximThreadRead,
             },
           };
       return {

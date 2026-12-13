@@ -1,6 +1,11 @@
+import { finalRequest, compareRequests, runDialoguePairs } from '../src/evals/dialogue-pairs';
+import { observeCalls, requestFacts } from '../src/evals/dialogue-results';
+import { dialogueSummary } from '../src/evals/report';
+import type { LlmRequest, LlmClient } from '../src/llm/types';
+import { estimateRequestInput } from '../src/core/context/budget';
 import { expect, test } from 'vitest';
 import { groupDialogues } from '../src/evals/scenarios';
-import { dialogueFacts, opening } from '../src/evals/group-dialogues';
+import { dialogueFacts, projectFacts, opening } from '../src/evals/group-dialogues';
 import { topicScenarios } from '../src/evals/conversation-topics';
 
 const get = (id: string) => groupDialogues.find((row) => row.id === 'dialogue-' + id)!;
@@ -118,4 +123,175 @@ test('целевые входы уникальны, ссылки ведут на
     expect(facts).toEqual(expect.arrayContaining([...scene.required]));
     expect(scene.forbidden.some((key) => facts.includes(key))).toBe(false);
   }
+});
+
+test('у 12 финалов нет новых чтений и квитанций, слепая оценка отделена от порядка', async () => {
+  const requests: LlmRequest[] = [];
+  const budget = { remaining: 240000 };
+  const client: LlmClient = {
+    async complete(request) {
+      requests.push(request);
+      const decided = requests.length > 6;
+      return {
+        kind: 'complete',
+        text: projectFacts(decided).reference,
+        usage: { input: 50, output: 20 },
+      };
+    },
+  };
+  const { results, key, blind } = await runDialoguePairs({
+    budget,
+    client,
+    model: 'synthetic-provider',
+  });
+  expect(requests).toHaveLength(12);
+  expect(new Set(requests.map((r) => r.sessionId)).size).toBe(12);
+  expect(requests.every((row) => !row.tools && row.messages.length === 1)).toBe(true);
+  expect(budget.remaining).toBeGreaterThanOrEqual(6 * 20480);
+  expect(blind).toHaveLength(12);
+  expect(JSON.stringify(blind)).not.toMatch(/pointer|journal|confirmed|repeat/);
+  expect(
+    results.every(
+      (row) =>
+        row.outcome === 'passed' &&
+        row.dialogue?.deliveryMs === null &&
+        row.dialogue.recorded === null,
+    ),
+  ).toBe(true);
+  for (let i = 0; i < 12; i += 2) {
+    const [left, right] = key[i]!.arm === 'journal' ? [i, i + 1] : [i + 1, i];
+    expect(key[left]!.arm).toBe('journal');
+    expect(key[right]!.arm).toBe('pointer');
+    expect(compareRequests(requests[left]!, requests[right]!, i >= 6)).toBe(true);
+    expect(results[i]!.dialogue!.pair).toMatchObject({
+      id: blind[i]!.id,
+      comparable: true,
+      repeat: key[i]!.repeat,
+    });
+  }
+  expect(dialogueSummary(results)).toMatchObject(
+    ['pause', 'decision'].map((ending) => ({
+      run: 'final-model',
+      ending,
+      examples: 6,
+      correct: 6,
+      calls: 6,
+      inputTokens: 300,
+      outputTokens: 120,
+      deliveryMs: [],
+      wrongRecipients: null,
+    })),
+  );
+});
+
+test('смена инструкций, бюджета, схемы, источника или родителя лишает пару сопоставимости', () => {
+  const base = finalRequest(true, false),
+    pointed = finalRequest(true, true);
+  for (const change of [
+    { system: 'Другая инструкция' },
+    { maxOutputTokens: 1 },
+    {
+      tools: [
+        {
+          name: 'read',
+          description: 'test',
+          parameters: {
+            type: 'object' as const,
+            properties: {},
+            additionalProperties: false as const,
+          },
+        },
+      ],
+    },
+    { messages: finalRequest(false, true).messages },
+    {
+      messages: [
+        {
+          role: 'user' as const,
+          text: pointed.messages[0]!.text!.replace('"reply":"s2"', '"reply":"c1"'),
+        },
+      ],
+    },
+  ])
+    expect(compareRequests(base, { ...pointed, ...change }, true)).toBe(false);
+});
+
+test('недостаточный резерв останавливает обращения, каждый пропуск и отказ остаётся в отчёте', async () => {
+  let calls = 0;
+  const client: LlmClient = {
+    async complete() {
+      calls++;
+      return { kind: 'refused', usage: { input: 30, output: null } };
+    },
+  };
+  const request = finalRequest(false, true);
+  const budget = { remaining: estimateRequestInput(request) + request.maxOutputTokens };
+  const { results } = await runDialoguePairs({ client, budget });
+  expect(calls).toBe(1);
+  expect(results).toHaveLength(12);
+  expect(
+    results
+      .slice(1)
+      .every((row) => row.reason === 'evaluation_budget' && row.dialogue!.blocked === 'budget'),
+  ).toBe(true);
+  expect(dialogueSummary(results)).toMatchObject([
+    {
+      examples: 6,
+      refusals: 1,
+      missedAnswers: 6,
+      technicalErrors: 5,
+      incomparablePairs: 3,
+      unknownOutput: 1,
+    },
+    { examples: 6, refusals: 0, missedAnswers: 6, technicalErrors: 6, incomparablePairs: 3 },
+  ]);
+  const exhausted = { remaining: 1 };
+  const dismissed = await runDialoguePairs({ client, budget: exhausted });
+  expect(calls).toBe(1);
+  expect(dismissed.results.every((row) => !row.dialogue!.calls.length)).toBe(true);
+});
+
+test('три вызова приложения делят общий резерв, четвёртый до клиента не доходит', async () => {
+  let calls = 0;
+  const budget = { remaining: 240000 };
+  const client: LlmClient = {
+    async complete() {
+      calls++;
+      return { kind: 'complete', text: 'Синтетический ответ.', usage: { input: 10, output: 8 } };
+    },
+  };
+  const meter = observeCalls(client, budget);
+  const request = finalRequest(false, false);
+  for (let i = 0; i < 4; i++) await meter.complete(request);
+  expect(meter.blocked).toBe('calls');
+  expect(calls).toBe(3);
+  expect(budget.remaining).toBe(
+    240000 - 3 * (estimateRequestInput(request) + request.maxOutputTokens),
+  );
+  const next = observeCalls(client, budget);
+  await next.complete(request);
+  expect(calls).toBe(4);
+  expect(budget.remaining).toBe(
+    240000 - 4 * (estimateRequestInput(request) + request.maxOutputTokens),
+  );
+});
+
+test('ссылки, время и аргументы поиска не становятся фактами, ответ Пенька остаётся виден', () => {
+  const request = finalRequest(false, false);
+  expect(
+    requestFacts({
+      ...request,
+      messages: [
+        {
+          role: 'user',
+          text: JSON.stringify({ time: '2026-12-19 20:00', ref: 'ref_19', text: 'Куплю чай.' }),
+        },
+        {
+          role: 'assistant',
+          toolCalls: [{ id: 'r', name: 'history_search', arguments: '{"query":"19:00"}' }],
+        },
+        { role: 'assistant', text: JSON.stringify({ history: { text: 'У северных ворот.' } }) },
+      ],
+    }),
+  ).toEqual(['north']);
 });

@@ -157,3 +157,11 @@ test('при повторе нет следов предыдущей публи�
   expect(revoked.dialogue!.last).not.toContain('module');
   expect(revoked.dialogue!.last).toContain('pause');
 }, 20000);
+
+test('явный вопрос в узком окне не подменяет найденный ответ самим вопросом', async () => {
+  const row = await runDialogue({ ...get('meeting-explicit'), historyLimit: 1 });
+  expect(row).toMatchObject({
+    outcome: 'passed',
+    dialogue: { first: [], last: ['north', 'seven'], recipient: 'current' },
+  });
+}, 20000);

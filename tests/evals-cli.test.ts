@@ -60,7 +60,7 @@ test('собранная команда запускает набор, а чек
       directory,
       ['--out', 'results.json'],
       `globalThis.fetch=()=>{throw Error('NETWORK');};`,
-      120_000,
+      180_000,
     );
     expect(out.status, out.stderr).toBe(0);
     const total =
@@ -138,7 +138,7 @@ test('собранная команда запускает набор, а чек
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-}, 120_000);
+}, 180_000);
 
 test('отдельная оценка фиксирует качество модели и токены в пределах семи попыток', () => {
   const directory = mkdtempSync(join(tmpdir(), 'awesome-evals-profile-model-'));
@@ -259,3 +259,44 @@ test('оценка модели по истории делает два запр
     rmSync(directory, { recursive: true, force: true });
   }
 }, 20_000);
+
+test('парный режим требует лимита до обращения, сохраняет ключ отдельно и допускает запуск без ключей', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dialogue-cli-'));
+  try {
+    const args = ['--group-dialogue-pairs', '--out', 'pairs.json'];
+    const forbid = 'globalThis.fetch=()=>process.exit(77);';
+    const env = "process.env.LLM_MODEL='synthetic';process.env.OPENCODE_API_KEY='synthetic';";
+    expect(cli(directory, args, env + forbid).stderr).toContain('GROUP_DIALOGUE_TOKEN_LIMIT');
+    expect(readdirSync(directory)).toEqual([]);
+    const run = cli(
+      directory,
+      ['--group-dialogue-pairs', '--mock', '--with-application', '--out', 'pairs.json'],
+      forbid,
+      20000,
+    );
+    expect(run.status, run.stderr).toBe(0);
+    const output = join(directory, 'pairs.json');
+    const raw = readFileSync(output, 'utf8');
+    expect(raw).not.toMatch(/Венер|модуль|ворот|journal|pointer/);
+    const report = JSON.parse(raw);
+    expect(report.runs).toHaveLength(14);
+    expect(report.dialogues).toMatchObject([
+      { run: 'final-mock', ending: 'pause', calls: 6 },
+      { run: 'final-mock', ending: 'decision', calls: 6 },
+      { run: 'application-mock', examples: 2 },
+    ]);
+    const blind = readFileSync(output + '.blind.json', 'utf8');
+    expect(blind).not.toMatch(/journal|pointer|comparable/);
+    expect(JSON.parse(blind).blind).toHaveLength(12);
+    expect(JSON.parse(readFileSync(output + '.key.json', 'utf8'))).toHaveLength(12);
+    rmSync(output);
+    const limited = env + "process.env.GROUP_DIALOGUE_TOKEN_LIMIT='1';" + forbid;
+    expect(cli(directory, args, limited).status).toBe(1);
+    expect(readFileSync(output + '.blind.json', 'utf8')).toBe(blind);
+    const skipped = cli(directory, ['--group-dialogue-pairs', '--out', 'skip.json'], limited);
+    expect(skipped.status).toBe(1);
+    expect(JSON.parse(readFileSync(join(directory, 'skip.json'), 'utf8')).runs).toHaveLength(12);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 40000);

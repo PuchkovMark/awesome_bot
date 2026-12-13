@@ -130,6 +130,7 @@ type LoopResult = NonNullable<QueueCompletion['result']>;
 type TechnicalReason =
   | 'media_evaluation_failed'
   | 'web_image_evaluation_failed'
+  | 'evaluation_budget'
   | 'setup_failed'
   | 'not_queued'
   | 'settlement_timeout'
@@ -237,7 +238,7 @@ export interface DialogueScene {
   readonly topic: 'none' | 's4' | 's5';
   readonly revoked?: 's5';
   readonly expected: 'answer' | 'clarify' | 'silence';
-  readonly recipient: string | null;
+  readonly recipient: 'current' | null;
   readonly required: readonly DialogueFact[];
   readonly forbidden: readonly DialogueFact[];
   readonly reference: string;
@@ -253,6 +254,12 @@ export interface DialogueCall {
 }
 
 export interface DialogueSample {
+  readonly pair?: {
+    readonly id: string;
+    readonly ending: 'decision' | 'pause';
+    readonly repeat: number;
+    readonly comparable: boolean;
+  };
   readonly run: DialogueRun;
   readonly group: boolean;
   readonly expected: DialogueScene['expected'];

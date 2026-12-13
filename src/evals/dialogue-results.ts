@@ -15,7 +15,10 @@ export function requestFacts(request: LlmRequest | null) {
     if (!message.text || (message.role === 'assistant' && message.toolCalls)) continue;
     try {
       JSON.parse(message.text, (key, value: unknown) => {
-        if (typeof value === 'string' && ['text', 'value', 'content', 'status'].includes(key))
+        if (
+          typeof value === 'string' &&
+          ['text', 'value', 'content', 'status', 'result', 'evidence'].includes(key)
+        )
           texts.push(value);
         return value;
       });
@@ -26,7 +29,11 @@ export function requestFacts(request: LlmRequest | null) {
   return dialogueFacts(texts.join('\n'));
 }
 
-export function observeCalls(client: LlmClient, budget?: { remaining: number }, maxCalls = 3) {
+export function observeCalls(
+  client: LlmClient,
+  budget?: { remaining: number; exhausted?: boolean },
+  maxCalls = 3,
+) {
   const calls: DialogueCall[] = [];
   let blocked: DialogueSample['blocked'] = null;
   return {
@@ -37,7 +44,15 @@ export function observeCalls(client: LlmClient, budget?: { remaining: number }, 
     async complete(request: LlmRequest): Promise<LlmResult> {
       const reservation = estimateRequestInput(request) + request.maxOutputTokens;
       if (calls.length >= maxCalls) blocked = 'calls';
-      else if (budget && budget.remaining < reservation) blocked = 'budget';
+      else if (
+        budget &&
+        (budget.exhausted ||
+          !Number.isSafeInteger(budget.remaining) ||
+          budget.remaining < reservation)
+      ) {
+        budget.exhausted = true;
+        blocked = 'budget';
+      }
       if (blocked)
         return { kind: 'error', code: 'invalid_request', message: 'Лимит оценки исчерпан.' };
       if (budget) budget.remaining -= reservation;

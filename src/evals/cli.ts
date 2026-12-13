@@ -9,7 +9,8 @@ import { groupReplyModel } from '../core/message-router/group-reply-gate';
 import { groupReplyScenarios } from './group-reply-gate';
 import { runProfileUpdateMocks, runProfileUpdateModel } from './profile-updates';
 import { formatVkChecklist } from './checklist';
-import { writeLocalReport } from './report';
+import { runDialoguePairs } from './dialogue-pairs';
+import { writeLocalReport, writeLocalJson } from './report';
 import { runLocalChatSummary, runScenario, runDialogue } from './runner';
 import { resolve } from 'node:path';
 import { localHistoryEncoder } from '../embeddings/e5';
@@ -33,11 +34,65 @@ import {
   groupReadMock,
 } from './code-mode';
 
+async function groupExperiment(output: string, mock: boolean, includeApplication: boolean) {
+  const paths = [output + '.blind.json', output + '.key.json'];
+  for (const path of paths) {
+    try {
+      await lstat(path);
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') continue;
+      throw error;
+    }
+    throw Error('occupied_sidecar');
+  }
+  const limit = mock ? Number.MAX_SAFE_INTEGER : Number(process.env.GROUP_DIALOGUE_TOKEN_LIMIT);
+  const { LLM_MODEL: model, OPENCODE_API_KEY: apiKey } = process.env;
+  if (!Number.isSafeInteger(limit) || limit <= 0 || (!mock && (!model || !apiKey)))
+    throw Error('configuration');
+  const options = {
+    budget: { remaining: limit },
+    ...(!mock && {
+      model: model!,
+      client: createLlmClient(
+        { provider: 'opencode', apiKey: apiKey!, model: model! },
+        { mainConversation: true },
+      ),
+    }),
+  };
+  const { results, blind, key } = await runDialoguePairs(options);
+  const application: { id: string; text: string | null }[] = [];
+  if (includeApplication) {
+    const natural = groupDialogues.find((scene) => scene.id === 'dialogue-meeting-narrow')!;
+    const explicit = groupDialogues.find((scene) => scene.id === 'dialogue-meeting-explicit')!;
+    for (const scene of [
+      natural,
+      { ...explicit, id: explicit.id + '-narrow', historyLimit: natural.historyLimit },
+    ]) {
+      const record = { id: scene.id, text: null as string | null };
+      results.push(
+        await runDialogue(scene, {
+          ...options,
+          deliveredText(text) {
+            record.text = text;
+          },
+        }),
+      );
+      application.push(record);
+    }
+  }
+  await writeLocalJson(output + '.blind.json', { blind, application });
+  await writeLocalJson(output + '.key.json', key);
+  return results;
+}
+
 async function main(args: readonly string[]): Promise<number> {
   if (args.length === 1 && args[0] === '--checklist') {
     process.stdout.write(formatVkChecklist(scenarios));
     return 0;
   }
+  const pairs = args[0] === '--group-dialogue-pairs';
+  const mock = pairs && args[1] === '--mock';
+  const includeApplication = pairs && args[mock ? 2 : 1] === '--with-application';
   const profileModel = args[0] === '--profile-model';
   const historyModel = args[0] === '--history-model';
   const groupReplyRun = args[0] === '--group-reply-gate-model';
@@ -47,6 +102,7 @@ async function main(args: readonly string[]): Promise<number> {
   const documentRun = args[0] === '--document-model';
   const reminderRun = args[0] === '--reminder-model';
   const modelRun =
+    (pairs && !mock) ||
     reminderRun ||
     topicRun ||
     profileModel ||
@@ -57,10 +113,14 @@ async function main(args: readonly string[]): Promise<number> {
     documentRun;
   const single = profileModel && args[1] === '--case';
   const caseId = single ? args[2] : undefined;
-  const [flag, output, ...extra] = modelRun ? args.slice(single ? 3 : 1) : args;
+  const [flag, output, ...extra] = pairs
+    ? args.slice(1 + Number(mock) + Number(includeApplication))
+    : modelRun
+      ? args.slice(single ? 3 : 1)
+      : args;
   if (extra.length || flag !== '--out' || !output?.trim() || output.startsWith('--')) {
     process.stderr.write(
-      'Укажите --out <новый файл JSON>, --profile-model [--case <сценарий>] --out <новый файл JSON>, --history-model --out <новый файл JSON>, --recap-model --out <новый файл JSON>, --group-reply-gate-model --out <новый файл JSON>, --topic-model --out <новый файл JSON>, --code-mode-model --out <новый файл JSON>, --reminder-model --out <новый файл JSON>, --document-model --out <новый файл JSON> или --checklist.\n',
+      'Укажите --out <новый файл JSON>, --profile-model [--case <сценарий>] --out <новый файл JSON>, --history-model --out <новый файл JSON>, --recap-model --out <новый файл JSON>, --group-reply-gate-model --out <новый файл JSON>, --topic-model --out <новый файл JSON>, --code-mode-model --out <новый файл JSON>, --reminder-model --out <новый файл JSON>, --document-model --out <новый файл JSON> или --group-dialogue-pairs [--mock] [--with-application] --out <новый файл JSON> или --checklist.\n',
     );
     return 1;
   }
@@ -82,7 +142,16 @@ async function main(args: readonly string[]): Promise<number> {
   }
 
   let results: EvaluationResult[] = [];
-  if (modelRun) {
+  if (pairs) {
+    try {
+      results = await groupExperiment(output, mock, includeApplication);
+    } catch {
+      process.stderr.write(
+        'Не удалось выполнить сравнение. Проверьте новые пути .blind.json и .key.json, LLM_MODEL, OPENCODE_API_KEY и GROUP_DIALOGUE_TOKEN_LIMIT.\n',
+      );
+      return 1;
+    }
+  } else if (modelRun) {
     const { LLM_MODEL: model, OPENCODE_API_KEY: apiKey } = process.env;
     try {
       if (!model || !apiKey) throw Error('model_eval_config');

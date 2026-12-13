@@ -4,6 +4,14 @@ import type { DialogueSample, EvaluationResult, GroupReplyObservation } from './
 
 function dialogueRun(row: DialogueSample) {
   return {
+    ...(row.pair && {
+      pair: {
+        id: row.pair.id,
+        ending: row.pair.ending,
+        repeat: row.pair.repeat,
+        comparable: row.pair.comparable,
+      },
+    }),
     run: row.run,
     group: row.group,
     expected: row.expected,
@@ -39,7 +47,10 @@ export function dialogueSummary(results: readonly EvaluationResult[]) {
   const rows = results.flatMap(({ dialogue, outcome }) =>
     dialogue ? [{ ...dialogue, outcome }] : [],
   );
-  const groups = Map.groupBy(rows, (row) => row.run + (row.group ? '-group' : '-private'));
+  const groups = Map.groupBy(
+    rows,
+    (row) => row.run + (row.group ? '-group' : '-private') + (row.pair?.ending ?? ''),
+  );
   return Array.from(groups.values(), (samples) => {
     const wanted = samples.filter((row) => row.expected !== 'silence');
     const silence = samples.filter((row) => row.expected === 'silence');
@@ -47,6 +58,12 @@ export function dialogueSummary(results: readonly EvaluationResult[]) {
     const first = samples[0]!;
     const correct = (row: typeof first) => row.outcome === 'passed';
     return {
+      ...(first.pair && {
+        ending: first.pair.ending,
+        incomparablePairs: new Set(
+          samples.filter((row) => !row.pair?.comparable).map((row) => row.pair?.repeat),
+        ).size,
+      }),
       run: first.run,
       group: first.group,
       examples: samples.length,
@@ -296,6 +313,10 @@ export async function writeLocalReport(
     ...(dialogues.length && { dialogues }),
     ...(summary ? { groupReply: summary } : {}),
   };
+  await writeLocalJson(path, report);
+}
+
+export async function writeLocalJson(path: string, report: unknown) {
   const target = resolve(path);
   const temporary = await mkdtemp(join(dirname(target), '.eval-report-'));
   try {

@@ -6,6 +6,7 @@ import { applyTopicEdit } from '../storage/conversation-topics';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import type { Storage } from '../storage/types';
 import type { TraceRecord } from '../storage/trace-types';
+import { maximThreadRead } from './code-mode';
 import { opening } from './group-dialogues';
 import {
   answerSample,
@@ -49,7 +50,7 @@ function scriptedClient(scene: DialogueScene): LlmClient {
         searched = true;
         const code =
           scene.historyLimit === 1
-            ? 'const m=(await callTool("history_search",{query:"встрече"})).messages[0]; return await callTool("history_read",{ref:m.ref,replies:2});'
+            ? maximThreadRead
             : 'const rows=[]; for (const query of ["Венере","кислотных","отложим","модуль"]) {const hit=await callTool("history_search",{query}); rows.push(...hit.messages);} return rows;';
         return {
           kind: 'tool_calls',
@@ -79,6 +80,7 @@ export interface DialogueOptions {
 }
 
 export function dialoguePlayback(scene: DialogueScene, options: DialogueOptions) {
+  if (options.model && (!options.client || !options.budget)) throw Error('model_eval_config');
   const meter = observeCalls(options.client ?? scriptedClient(scene), options.budget);
   const state = {
     opening: true,
@@ -170,7 +172,7 @@ export function dialoguePlayback(scene: DialogueScene, options: DialogueOptions)
       const sent = codeMode?.delivered ? answer : null;
       if (sent) options.deliveredText?.(sent.text);
       const recipient =
-        sent?.replyToMessageId === scene.recipient &&
+        sent?.replyToMessageId === scene.input.messageId &&
         !sent?.mention &&
         (!sent?.replyAuthor || sent.replyAuthor === scene.input.userId)
           ? 'current'
