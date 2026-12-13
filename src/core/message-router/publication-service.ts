@@ -1,3 +1,4 @@
+import { receiptEffects, receiptMeasurement } from './publication-receipt';
 import { correctionAnswer } from './reply-freshness';
 import { reviewReply, reviewCurrent } from '../../storage/reply-freshness';
 import { confirmMediaAssets } from '../../storage/media-activity-store';
@@ -719,23 +720,26 @@ export function createPublicationService(options: {
         try {
           const { messageId, userId, authorName, timestamp } = part;
           const receipt = { messageId, userId, authorName, timestamp };
-          const samePart = parts.has(messageId);
           if (meter && !started) throw new Error('Publication: missing send admission');
-          if (
-            part.replyToMessageId !== undefined &&
-            (part.replyToMessageId !== replyToMessageId || (!samePart && parts.size > 0))
-          )
-            throw new Error('Publication: invalid reply');
+          const effects = receiptEffects({
+            part,
+            previous: parts,
+            last: last === true,
+            expectedReply: replyToMessageId,
+            text,
+            kind: decision.kind,
+            clarification: addressing === 'clarification',
+            group: route.isGroupChat,
+            media: !!(generatedPhoto || foundPhotos || document),
+            voice: !!voice,
+            topicText: details.topicReceipt ? deliveredText : undefined,
+          });
+          if (!effects.replyValid) throw new Error('Publication: invalid reply');
           lifecycle.transaction(scope, (db) => {
             const newlyConfirmed =
               ordinal === undefined || !progress || progress.confirm(ordinal, messageId);
             if (permit) {
-              if (
-                part.replyToMessageId !== replyToMessageId ||
-                replyToMessageId === undefined ||
-                (!samePart && parts.size > 0)
-              )
-                throw new Error('Publication: invalid notice');
+              if (!effects.noticeValid) throw new Error('Publication: invalid notice');
               notices.confirm(scope, permit, receipt, part.text, isCurrent);
             } else if (route.kind === 'initiative') {
               if (!meter || !budget?.confirmInitiative)
@@ -752,36 +756,11 @@ export function createPublicationService(options: {
                   ? document.files.length + Number(!!document.replyPhoto)
                   : (foundPhotos?.photos.length ?? (voice || generatedPhoto ? 1 : undefined)),
               );
-              if (
-                decision.kind === 'answer' &&
-                addressing !== 'clarification' &&
-                details.webSources?.length
-              )
+              if (effects.web && details.webSources?.length)
                 recordWebSources(db, scope, messageId, work.messageId, details.webSources);
-              if (
-                route.isGroupChat &&
-                decision.kind === 'answer' &&
-                last &&
-                !samePart &&
-                parts.size === 0 &&
-                addressing !== 'clarification' &&
-                part.replyToMessageId &&
-                part.text === text &&
-                !voice &&
-                !document &&
-                !generatedPhoto &&
-                !foundPhotos
-              )
-                confirmChoice(db, scope, work.messageId, messageId, Date.now());
+              if (effects.choice) confirmChoice(db, scope, work.messageId, messageId, Date.now());
               voice?.confirm(messageId);
-              if (
-                jobId !== undefined &&
-                decision.kind === 'answer' &&
-                last &&
-                addressing !== 'clarification' &&
-                !samePart &&
-                (generatedPhoto || foundPhotos || document)
-              )
+              if (jobId !== undefined && effects.assets)
                 confirmMediaAssets(db, scope, jobId, Date.now(), {
                   generated: !!generatedPhoto,
                   found: foundPhotos?.photos.length ?? 0,
@@ -789,7 +768,7 @@ export function createPublicationService(options: {
                   replyPhoto: !!document?.replyPhoto,
                 });
               if (part.documents) recordDocumentOutput(db, scope, messageId, part.documents);
-              if (details.documentPrompt && last && part.text === text)
+              if (details.documentPrompt && effects.documentPrompt)
                 recordDocumentPrompt(db, scope, messageId, details.documentPrompt);
             }
             if (!permit) {
@@ -821,30 +800,25 @@ export function createPublicationService(options: {
                   : undefined,
               );
             }
-            if (details.topicReceipt && decision.kind === 'answer' && !samePart) {
-              deliveredText += part.text;
-              if (last && deliveredText === text && contextCurrent())
-                topicConfirmed =
-                  confirmTopicDelivery(db, scope, details.topicReceipt, [...parts, messageId]) ===
-                  true;
-            }
+            if (details.topicReceipt && effects.completeTopic && contextCurrent())
+              topicConfirmed =
+                confirmTopicDelivery(db, scope, details.topicReceipt, [...parts, messageId]) ===
+                true;
             if (
               details.recapReply &&
-              decision.kind === 'answer' &&
-              last &&
-              !samePart &&
-              (!details.recapReply.known ||
-                (part.text === text && part.replyToMessageId === replyToMessageId))
+              (details.recapReply.known ? effects.knownRecap : effects.recap)
             )
               confirmRecapReply(db, scope, work.messageId, messageId, details.recapReply);
             if (last && progress) progress.clear();
             if (last && documentProgress) documentProgress.clear();
             if (last && imageProgress) imageProgress.clear();
-            if (newlyConfirmed && measuredJob !== undefined) {
+            const measured = receiptMeasurement(newlyConfirmed, effects.freshLast);
+            if (measured !== 'skip' && measuredJob !== undefined) {
               measureStart(db);
-              confirmMeasuredPart(db, scope, measuredJob, last === true && !samePart);
+              confirmMeasuredPart(db, scope, measuredJob, measured === 'complete');
             }
           });
+          deliveredText = effects.topicText ?? deliveredText;
           parts.add(messageId);
           confirmedParts = parts.size;
         } catch {
