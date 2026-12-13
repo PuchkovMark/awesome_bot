@@ -126,6 +126,14 @@ export function finishCompact(plan: Plan, request: LlmRequest) {
   return plan.group ? withRecentHistory(request, plan.history, plan.reply, plan.reserved) : request;
 }
 
+export function fitsSchemas(
+  request: LlmRequest,
+  tools: readonly LlmToolDescription[],
+  limit: number,
+) {
+  return estimateRequestInput({ ...request, tools }) <= limit;
+}
+
 export function continuationSchemas(
   request: LlmRequest,
   offered: readonly LlmToolDescription[],
@@ -133,8 +141,7 @@ export function continuationSchemas(
 ) {
   const tools: LlmToolDescription[] = [];
   for (const schema of offered) {
-    if (estimateRequestInput({ ...request, tools: [...tools, schema] }) <= limit)
-      tools.push(schema);
+    if (fitsSchemas(request, [...tools, schema], limit)) tools.push(schema);
   }
   return tools;
 }

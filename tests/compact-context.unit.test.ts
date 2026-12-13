@@ -89,3 +89,23 @@ test('при тесном окне сначала сокращаются стр�
   expect(photo).toEqual({ ...latest, text, image });
   expect(estimateRequestInput(plan.base)).toBeLessThanOrEqual(1500);
 });
+
+test('история после фото сохраняет персонажа, цитату и только связи с видимыми строками', () => {
+  const image = { mediaType: 'image/png', base64: 'YWJj' } as const;
+  const prepare = compactContext({
+    ...input,
+    latest: { ...latest, image },
+    compactEvidence: ['17'],
+    recovery: true,
+  });
+  if (prepare === 'context_limit') throw Error();
+  const final = finishCompact(prepare, prepare.base);
+  expect(final.messages[0]).toMatchObject({ image, role: 'user' });
+  expect(details(final)).toMatchObject({
+    persona: { name: 'Пенёк' },
+    reply: { line: 'L1' },
+    history: [{ replyTo: 'L1' }],
+    evidence: [17],
+  });
+  expect(estimateRequestInput(final)).toBeLessThanOrEqual(prepare.reserved);
+});

@@ -5,6 +5,7 @@ import {
   evidenceWindow,
   finishCompact,
   continuationSchemas,
+  fitsSchemas,
 } from './model-tools/compact-context';
 import { fileCreationSession } from './document-creation';
 import type { ChannelAdapter, UserId, ToolContext } from '../contracts/index';
@@ -733,19 +734,22 @@ export function applicationTools(
       ...(recap.length && { recapToolNames: recap.map((tool) => tool.name) }),
       ...(document && { verifySources: document.verify }),
       async schemas(request) {
+        const fits = (tools: readonly LlmToolDescription[], reserve: number) =>
+          fitsSchemas(
+            {
+              ...request,
+              system: request.system + skillPrompt + (webForRequest?.instruction() ?? ''),
+            },
+            tools,
+            (modelInputLimit ?? Infinity) - reserve,
+          );
         let base = await selectSchemas(request);
         if (
           creationSchema &&
           (!groupCatalog || wantsFile || discoveredWrites.has(creationSchema.name)) &&
           !base.some((tool) => tool.name === creationSchema.name) &&
           fileCurrent() &&
-          estimateRequestInput({
-            ...request,
-            system: request.system + skillPrompt + (webForRequest?.instruction() ?? ''),
-            tools: [...base, creationSchema],
-          }) +
-            (webForRequest ? 2304 : 0) <=
-            (modelInputLimit ?? Infinity)
+          fits([...base, creationSchema], webForRequest ? 2304 : 0)
         )
           base = offered = [...base, creationSchema];
         if (
@@ -758,16 +762,7 @@ export function applicationTools(
           return base;
         recipient.observe(request, false);
         const withRecipient = [...base, recipientSchema];
-        if (
-          estimateRequestInput({
-            ...request,
-            system: request.system + skillPrompt + (webForRequest?.instruction() ?? ''),
-            tools: withRecipient,
-          }) +
-            (webForRequest ? 2304 : useCodeMode ? 256 : 2048) >
-          (modelInputLimit ?? Infinity)
-        )
-          return base;
+        if (!fits(withRecipient, webForRequest ? 2304 : useCodeMode ? 256 : 2048)) return base;
         return (offered = withRecipient);
       },
       topicReceipt: topics.receipt,
@@ -825,7 +820,7 @@ export function applicationTools(
           }
           if (recipientSchema && recipient?.observe(final, true)) {
             const addressed = { ...final, tools: [recipientSchema] };
-            if (estimateRequestInput(addressed) <= plan.limit)
+            if (fitsSchemas(final, addressed.tools, plan.limit))
               return finishCompact(plan, addressed);
           }
           return finishCompact(plan, final);
