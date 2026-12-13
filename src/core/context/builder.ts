@@ -100,7 +100,14 @@ export function createContextBuilder(options: ContextBuilderOptions) {
       );
     else {
       if (persona) text.push(personaPrompt);
-      if (group && !version.text.includes(groupTonePrompt)) text.push(groupTonePrompt);
+      if (group && !version.text.includes(groupTonePrompt)) {
+        // В малом окне оставляем место для результатов двух поисков вместе со схемой делегирования.
+        text.push(
+          persona && config.modelContextTokens <= 16000
+            ? 'Беседа 146.1. Начни с подтверждённого итога по сути вопроса. Без повтора вопроса и отчёта о поиске. Уточни пробел.'
+            : groupTonePrompt,
+        );
+      }
     }
     return { ...version, text: text.join('\n\n') };
   }
