@@ -15,6 +15,21 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+test.each(['http://localhost/', 'http://localhost/mini?vk_app_id=42&sign=fixture'])(
+  'некорректная локальная ссылка открывает выбор группы, %s',
+  (address) => {
+    for (const hash of [
+      '#chat=vk:2000000008&generation=3&section=secret',
+      '#chat=vk:2000000008&generation=1e2&section=activity',
+      '#chat=vk:2000000008&generation=2&section=activity&section=tokens',
+    ]) {
+      const client = createCabinetClient(new URL(address + hash), vi.fn(), vi.fn(), vi.fn());
+      expect(client.initialRoute).toBeUndefined();
+      expect(client.invalidRoute).toBe(true);
+    }
+  },
+);
+
 test('вход восстанавливает только внутренний маршрут, подписанные параметры Mini Apps не сохраняются в адресе', async () => {
   const hash = '#chat=vk%3A2000000008&generation=3&section=tokens';
   const navigate = vi.fn();

@@ -163,6 +163,7 @@ export function loadApplicationConfig(options?: ConfigOptions) {
       ...base,
       authorization: Object.freeze({ ...base.authorization, ownerId }),
       vk: Object.freeze({ ...base.vk, groupId: positiveParameter(values, 'VK_GROUP_ID') }),
+      ...(values.VK_MINI_APP_ID && { miniAppId: positiveParameter(values, 'VK_MINI_APP_ID') }),
       databasePath: databasePath(cwd, values),
       context: modelContext(values),
       llmAdmission: llmAdmission(values),

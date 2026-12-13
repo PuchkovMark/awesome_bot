@@ -56,6 +56,7 @@ export async function fixture(
     resume?: boolean;
     limit?: number;
     profileNotice?: string;
+    miniAppId?: string;
     retentionDays?: number;
     summaryIntervalMs?: number;
     summaryFragmentSize?: number;
@@ -137,6 +138,7 @@ export async function fixture(
       CHAT_RESPONSES_PER_MINUTE: String(options.limit ?? 6),
       CHAT_MENTION_FLOOD_THRESHOLD: String(options.threshold ?? 5),
       CHAT_MENTION_FLOOD_WINDOW_MS: String(options.window ?? 10000),
+      ...(options.miniAppId && { VK_MINI_APP_ID: options.miniAppId }),
       ...(options.documentFetch && { VK_DOCUMENTS_ENABLED: '1' }),
       ...(options.documentWorkerSocket && { DOCUMENT_WORKER_SOCKET: options.documentWorkerSocket }),
       ...options.llmEnv,

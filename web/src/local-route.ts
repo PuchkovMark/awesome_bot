@@ -5,7 +5,10 @@ export type LocalRoute = CabinetTarget & { section: 'members' | ReportSection };
 export function localRoute(hash: string): LocalRoute | undefined {
   const fields = new URLSearchParams(hash.replace(/^#/, ''));
   const chatId = fields.get('chat');
-  const generation = Number(fields.get('generation'));
+  if (['chat', 'generation', 'section'].some((key) => fields.getAll(key).length !== 1)) return;
+  const rawGeneration = fields.get('generation')!;
+  if (!/^[1-9][0-9]*$/.test(rawGeneration)) return;
+  const generation = Number(rawGeneration);
   const section = fields.get('section');
   if (
     vkId(chatId) &&
@@ -24,4 +27,9 @@ export function localHash(route?: LocalRoute) {
           section: route.section,
         })
     : '';
+}
+
+export function invalidLocalRoute(hash: string) {
+  const fields = new URLSearchParams(hash.replace(/^#/, ''));
+  return ['chat', 'generation', 'section'].some((key) => fields.has(key)) && !localRoute(hash);
 }

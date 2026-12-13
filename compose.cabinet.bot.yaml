@@ -1,6 +1,7 @@
 services:
   bot:
     environment:
+      VK_MINI_APP_ID: ${VK_MINI_APP_ID:-}
       BOT_CABINET_SOCKET: /run/awesome-cabinet-bot/cabinet.sock
     group_add: ["${CABINET_BOT_GID:?Set CABINET_BOT_GID}"]
     volumes:

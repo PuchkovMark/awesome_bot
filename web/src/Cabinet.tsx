@@ -1,6 +1,6 @@
 import { LocalChats } from './ChatParticipants';
 import { ChatList } from './ChatList';
-import { localRoute, localHash, type LocalRoute } from './local-route';
+import { localRoute, localHash, invalidLocalRoute, type LocalRoute } from './local-route';
 import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import AppBar from '@mui/material/AppBar';
@@ -33,9 +33,11 @@ const messages: Record<Screen, string> = {
 
 export function Cabinet({ client }: { client: CabinetClient }) {
   const [screen, setScreen] = useState<Screen>('loading');
-  const [localView, setLocalView] = useState(false);
+  const [localView, setLocalView] = useState(client.invalidRoute);
+  const [badRoute, setBadRoute] = useState(client.invalidRoute);
   const [route, setRoute] = useState(client.initialRoute);
   function goLocal(next?: LocalRoute, replace = false) {
+    setBadRoute(false);
     const path = window.location.pathname + localHash(next);
     if (window.location.hash !== localHash(next)) {
       if (replace) window.history.replaceState(null, '', path);
@@ -48,7 +50,9 @@ export function Cabinet({ client }: { client: CabinetClient }) {
     const restore = () => {
       const next = localRoute(window.location.hash);
       setRoute(next);
-      if (next) setLocalView(true);
+      const invalid = invalidLocalRoute(window.location.hash);
+      setBadRoute(invalid);
+      if (next || invalid) setLocalView(true);
     };
     window.addEventListener('hashchange', restore);
     window.addEventListener('popstate', restore);
@@ -145,6 +149,11 @@ export function Cabinet({ client }: { client: CabinetClient }) {
         </Container>
       </AppBar>
       <Container component="main" maxWidth="lg" className="cabinet-content">
+        {signedIn && badRoute && (
+          <Alert severity="info">
+            Ссылка на раздел беседы неполная или устарела. Выберите беседу из списка.
+          </Alert>
+        )}
         {logoutError && (
           <Alert severity="error">Не удалось завершить сессию. Повторите выход.</Alert>
         )}

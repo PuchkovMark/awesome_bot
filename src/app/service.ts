@@ -116,6 +116,7 @@ import { isSourceFollowup } from '../tools/web-search';
 import { createAttemptSummary } from '../core/agent-loop/summary';
 
 import { botRestartDrain, startServiceQueue } from './bot-restart';
+import { localChat } from '../storage/cabinet-participants';
 import { cabinetOperations, startCabinetSocket } from './cabinet-bot';
 import { createServiceReads } from './bot-service';
 import type { ApplicationStatus, ServiceHandler, VkServiceState } from '../contracts/bot-service';
@@ -1319,6 +1320,22 @@ export async function runApplication(
               const latest = controls.read(context.scope);
               return latest.enabled === state.enabled && latest.mode === state.mode;
             };
+            const currentLocalRole = () =>
+              message.isGroupChat &&
+              state.enabled &&
+              !!storage &&
+              !!localChat(storage, message.userId, context.scope);
+            const cabinet =
+              config.miniAppId && isCommandHelp(message.text) && currentLocalRole()
+                ? 'https://vk.com/app' +
+                  config.miniAppId +
+                  '#' +
+                  new URLSearchParams({
+                    chat: context.scope.chatId,
+                    generation: String(context.scope.generation),
+                    section: 'members',
+                  })
+                : undefined;
             const guard = {
               signal,
               isCurrent: current,
@@ -1328,6 +1345,7 @@ export async function runApplication(
                 return (
                   fresh.allowed &&
                   fresh.value === role.value &&
+                  (!cabinet || currentLocalRole()) &&
                   (await commandAuthorization.check(context, 'commands.read')).allowed &&
                   current()
                 );
@@ -1343,6 +1361,8 @@ export async function runApplication(
                     state.mode,
                     message.userId,
                     input,
+                    false,
+                    cabinet,
                   )
                 : unknownHint(
                     input,

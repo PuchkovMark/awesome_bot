@@ -39,6 +39,7 @@ export function commandHelp(
   actor: string,
   request = '/помощь',
   forModel = false,
+  localCabinet?: string,
 ) {
   const group = groupScope !== undefined;
   const ordinary = enabled && mode !== 'silent';
@@ -46,6 +47,11 @@ export function commandHelp(
   const topic = helpRequest.exec(request.trim())?.[1]?.toLowerCase();
   const usage = !group && role === 'owner';
   const topics: string[] = [];
+  if (localCabinet) {
+    const line = 'Кабинет этой беседы — ' + localCabinet;
+    if (topic === 'кабинет' || topic === 'аналитика') return line;
+    topics.push(line);
+  }
   if (ordinary || manage) {
     const actions = [ordinary && 'заполнение и просмотр', manage && 'вопросы беседы'].filter(
       Boolean,

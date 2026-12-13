@@ -499,3 +499,34 @@ test('обращение по имени сохраняет команду и н
     await app.close();
   }
 });
+
+test('справка направляет в своё подключение Mini Apps и учитывает отзыв роли', async () => {
+  const app = await fixture({ miniAppId: '98765' });
+  try {
+    const request = async (text: string, user: number) => {
+      const before = app.sends.length;
+      app.submit(text, user);
+      await until(() => expect(app.sends.slice(before).some((s) => s.peer_id === peer)).toBe(true));
+      return app.sends.slice(before).find((s) => s.peer_id === peer)!.text;
+    };
+    expect(await request('/помощь', 41)).not.toContain('https://vk.com/app');
+    app.db
+      .prepare(
+        "INSERT INTO bot_admin_grants(chat_id,user_id,basis,granted_at) VALUES(?,?,'explicit',?)",
+      )
+      .run(app.scope.chatId, 'vk:41', app.start);
+    const url = new URL((await request('/помощь кабинет', 41)).split(' — ')[1]!);
+    expect(url.origin + url.pathname).toBe('https://vk.com/app98765');
+    expect(Object.fromEntries(new URLSearchParams(url.hash.slice(1)))).toEqual({
+      chat: app.scope.chatId,
+      generation: String(app.scope.generation),
+      section: 'members',
+    });
+    app.db
+      .prepare('DELETE FROM bot_admin_grants WHERE chat_id=? AND user_id=?')
+      .run(app.scope.chatId, 'vk:41');
+    expect(await request('/помощь кабинет', 41)).not.toContain(url.href);
+  } finally {
+    await app.close();
+  }
+});

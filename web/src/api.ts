@@ -1,4 +1,4 @@
-import { localRoute, localHash } from './local-route';
+import { localRoute, localHash, invalidLocalRoute } from './local-route';
 import type {
   CabinetChats,
   CabinetQuery,
@@ -174,6 +174,7 @@ export function createCabinetClient(
       return Array.isArray(page.chats) ? page : 'error';
     },
     initialRoute: route,
+    invalidRoute: invalidLocalRoute(address.hash),
     load() {
       return (initial ??= initialize().catch(() => 'error' as const));
     },
