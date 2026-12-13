@@ -16,6 +16,7 @@ import type { QueueCompletion, QueueSettlement } from '../chat-queue/types';
 import type { NoticeReceipt, NoticePermit } from '../../storage/notice-types';
 import type { TracePublication } from '../../storage/trace-types';
 import { traceBackend } from '../../storage/trace-store';
+import { confirmChoice } from '../../storage/group-choices';
 import { confirmTopicDelivery } from '../../storage/conversation-topics';
 import { imageGenerationStore } from '../../storage/image-generation-store';
 import { documentRequestStore } from '../../storage/document-request-store';
@@ -699,6 +700,21 @@ export function createPublicationService(options: {
                 details.webSources?.length
               )
                 recordWebSources(db, scope, messageId, work.messageId, details.webSources);
+              if (
+                route.isGroupChat &&
+                decision.kind === 'answer' &&
+                last &&
+                !samePart &&
+                parts.size === 0 &&
+                addressing !== 'clarification' &&
+                part.replyToMessageId &&
+                part.text === text &&
+                !voice &&
+                !document &&
+                !generatedPhoto &&
+                !foundPhotos
+              )
+                confirmChoice(db, scope, work.messageId, messageId, Date.now());
               voice?.confirm(messageId);
               if (
                 jobId !== undefined &&
