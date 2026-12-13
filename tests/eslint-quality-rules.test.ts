@@ -72,3 +72,26 @@ test('одинаковые условия обнаруживает основн�
   expect(await issues('if(a)f(); else if(a)g()', lint)).toEqual(['no-dupe-else-if']);
   expect(await issues('if(a)f(); else if(b)g()', lint)).toEqual([]);
 });
+
+test('штатный набор отделяет дефекты от сигналов для ручного разбора', async () => {
+  const lint = new ESLint();
+  for (const [rule, invalid, valid] of cases) {
+    const expected = rule.includes('complexity')
+      ? []
+      : [rule.includes('callback-reference') ? 'no-restricted-syntax' : rule];
+    const complete = (code: string) =>
+      'const a=1,b=1,c=1,d=1,e=1,g=()=>1,url="https://example.invalid",ok=true;void [a,b,c,d,e,g,url,ok]; ' +
+      code +
+      (code.startsWith('function') ? ';void f' : '');
+    expect(await issues(complete(invalid), lint)).toEqual(expected);
+    expect(await issues(complete(valid), lint)).toEqual([]);
+  }
+  expect(await issues('["1","2"].map(Number.parseInt)', lint)).toEqual(['no-restricted-syntax']);
+  expect(await issues('const transform=x=>Number(x);["1"].map(transform)', lint)).toEqual([]);
+  expect(await issues('const a=[1];const i=0;void a[i]', lint)).toEqual([]);
+  const [dictionary] = await lint.lintText(
+    'export function read(key:"a"|"b"){const d={a:1,b:2};return d[key]}',
+    { filePath: 'tests/eslint-quality-rules.test.ts' },
+  );
+  expect(dictionary!.messages).toEqual([]);
+}, 30000);

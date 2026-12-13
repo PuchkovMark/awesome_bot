@@ -1,3 +1,6 @@
+import { createRequire } from 'node:module';
+import sonarjs from 'eslint-plugin-sonarjs';
+import unicorn from 'eslint-plugin-unicorn';
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
 import { importX, createNodeResolver } from 'eslint-plugin-import-x';
 import vitest from '@vitest/eslint-plugin';
@@ -6,6 +9,10 @@ import prettier from 'eslint-config-prettier/flat';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 import platformImports from './scripts/eslint/platform-imports.mjs';
+
+// Пакет Promise поставляется в CommonJS без деклараций.
+/** @type {import('eslint').ESLint.Plugin} */
+const promise = createRequire(import.meta.url)('eslint-plugin-promise');
 
 // Дополнять при подключении новой платформенной библиотеки.
 const platformPackages = ['vk-io', '@vkontakte/vkui', '@vkontakte/vk-bridge'];
@@ -113,6 +120,24 @@ export default tseslint.config(
   {
     files: ['**/*.{js,mjs,cjs}', '{src,tests}/**/*.ts', '*.config.ts', 'web/**/*.{ts,tsx}'],
     rules: { 'no-async-promise-executor': 'error', 'no-promise-executor-return': 'error' },
+  },
+  {
+    files: ['{src,tests}/**/*.ts', '*.config.ts', 'web/**/*.{ts,tsx}', '**/*.{mjs,cjs,js}'],
+    plugins: { sonarjs, unicorn, promise },
+    rules: {
+      'sonarjs/no-all-duplicated-branches': 'error',
+      'unicorn/no-invalid-fetch-options': 'error',
+      'promise/no-multiple-resolved': 'error',
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "CallExpression[callee.type='MemberExpression'][callee.property.name='map']:matches([arguments.0.name='parseInt'],[arguments.0.object.name='Number'][arguments.0.property.name='parseInt'])",
+          message:
+            'map передаёт индекс как основание системы счисления. Укажите основание явно в функции преобразования.',
+        },
+      ],
+    },
   },
   prettier,
 );
