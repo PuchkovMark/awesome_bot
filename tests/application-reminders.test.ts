@@ -1499,3 +1499,67 @@ test('предмет принимает только актуальный воп
     await f.close();
   }
 });
+
+test.each([false, true])(
+  'поручение об этом при reply %s, только автор называет предмет в личке',
+  async (reply) => {
+    const f = await remindersFixture(Date.UTC(2026, 10, 23, 20, 56));
+    const text = 'Встреча у северных ворот в семь';
+    try {
+      f.send('/пояс-напоминаний Europe/Moscow');
+      await until(() => expect(f.sends.at(-1)?.text).toContain('Europe/Moscow'));
+      const context = f.send('Встреча у ворот в семь. Секрет чужой реплики.', 73, peer);
+      const request = f.send(
+        direct + 'напомни мне об этом завтра',
+        41,
+        peer,
+        f.origin,
+        reply ? context : undefined,
+      );
+      await until(() => expect(f.sends.at(-1)?.text).toContain('В 13:00'));
+      expect(f.pending()).toMatchObject([{ state: 'draft', text: '' }]);
+      f.repeat(request);
+      f.at(f.origin + 6 * minute);
+      const time = f.send('В шесть вечера');
+      await until(() => expect(f.sends.at(-1)?.text).toContain('о чём напомнить'));
+      const prompt = f.sends.at(-1)!;
+      expect(prompt.peer_id).toBe(41);
+      expect(f.pending()).toMatchObject([{ state: 'draft', text: '', dueAt: null }]);
+      await until(() =>
+        expect(f.db.prepare('SELECT message_id FROM personal_reminder_prompts').pluck().get()).toBe(
+          String(prompt.conversation_message_id),
+        ),
+      );
+      await f.halt();
+      await f.launch();
+      await f.resolve('vk:41');
+      expect(f.pending()).toMatchObject([{ state: 'draft', text: '', dueAt: null }]);
+      await f.resolve(`vk:${peer}`);
+      f.repeat(time);
+      const subject = f.send(text, 41, 41, f.origin + 6 * minute, prompt);
+      f.repeat(subject);
+      await until(() => expect(f.sends.at(-1)?.text).toContain('Напомню вам'));
+      const dueAt = Date.UTC(2026, 10, 24, 15);
+      expect(f.pending()).toMatchObject([
+        { text, dueAt, timezone: 'Europe/Moscow', state: 'pending' },
+      ]);
+      expect(f.sends.at(-1)?.text).toContain('18:00');
+      f.send('Мои напоминания');
+      await until(() => expect(f.sends.at(-1)?.text).toContain('Подтверждение доставлено'));
+      expect(f.sends.at(-1)?.text).toContain(text);
+      f.at(dueAt);
+      await until(() => expect(f.pending()[0]?.state).toBe('delivered'));
+      expect(
+        f.sends.filter((row) => row.text === 'Напоминание.\n' + text).map((r) => r.peer_id),
+      ).toEqual([41]);
+      expect(
+        f.sends.some(
+          (r) => r.text.includes('Секрет чужой') || (r.peer_id !== 41 && r.text.includes(text)),
+        ),
+      ).toBe(false);
+    } finally {
+      await f.close();
+    }
+  },
+  15000,
+);
