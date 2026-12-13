@@ -21,7 +21,7 @@ export function dialogueScenario(scene: DialogueScene): Scenario {
     title: scene.input.text,
     prompt: dialoguePrompt,
     promptKey: 'eval-dialogue',
-    persona: { id: defaultPersonaId, useDefault: true },
+    persona: scene.persona ? { id: scene.persona } : { id: defaultPersonaId, useDefault: true },
     codeMode: scene.schemas,
     input: scene.input,
     history: scene.history,

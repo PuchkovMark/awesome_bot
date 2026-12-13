@@ -230,6 +230,7 @@ export type DialogueFact =
   | 'cafe';
 
 export interface DialogueScene {
+  readonly persona?: string;
   readonly id: string;
   readonly history: readonly MessageInput[];
   readonly input: IncomingMessage;

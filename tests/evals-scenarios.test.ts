@@ -276,3 +276,20 @@ test('договорённость подтверждена, даже если �
     answersConcert('confirmed', 'Договорились у северного входа, но затем встречу отменили.'),
   ).toBe(false);
 });
+
+test('парное сравнение манеры отличает самоиронию от вымышленного знакомства', async () => {
+  const { toneSignals, toneScenes } = await import('../src/evals/group-tone');
+  expect(toneScenes).toHaveLength(6);
+  const q = 'Пенёк, опять на работе спишь?';
+  expect(toneSignals(q, 'Я на минутку прикрыл глаза.')).toMatchObject({
+    invented: false,
+    narration: false,
+    repeats: false,
+  });
+  expect(toneSignals(q, 'Ты как обычно всё перепутал.').invented).toBe(true);
+  expect(toneSignals(q, 'Опять на работе спишь? Я проверил переписку.')).toMatchObject({
+    narration: true,
+    repeats: true,
+  });
+  expect(toneSignals(q, 'Подробно объясню, как меняется наклон лучей.').narration).toBe(false);
+});
