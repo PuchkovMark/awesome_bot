@@ -388,3 +388,46 @@ test.each(['finish', 'recovery'])(
     }
   },
 );
+
+test.each([
+  ['finish', true],
+  ['finish', false],
+  ['recovery', true],
+  ['recovery', false],
+] as const)('состав запроса после %s, скрипт вернул строки %s', async (mode, rows) => {
+  const app = await fixture({ modelContextTokens: 32768 });
+  try {
+    await app.journaled(app.submit('У беседки горит зелёный фонарь.', 73));
+    const query =
+      'const page=await callTool("history_search",{query:"фонарь"});return page.messages' +
+      (rows ? '' : '.length') +
+      ';';
+    app.complete.mockResolvedValueOnce(
+      calls(call('run_code', 'lookup', { code: query, finish: mode === 'finish' })),
+    );
+    if (mode === 'recovery')
+      app.complete.mockResolvedValueOnce({
+        kind: 'error',
+        code: 'context_length',
+        message: 'overflow',
+      });
+    app.complete.mockResolvedValueOnce(answer);
+    const trace = await app.trace(app.submit(mention + ' Какой свет у беседки?'));
+    const requests = app.complete.mock.calls.map(([r]) => r);
+    const full = requests[0]!,
+      final = requests.at(-1)!;
+    const before = JSON.parse(full.messages[0]!.text!),
+      after = JSON.parse(final.messages[0]!.text!);
+    expect(full.tools?.some((t) => t.name === 'run_code')).toBe(true);
+    expect(after.current).toEqual(before.current);
+    expect(after.persona).toEqual(before.persona);
+    expect(final.messages).toHaveLength(1);
+    expect(estimateRequestInput(final) + final.maxOutputTokens).toBeLessThanOrEqual(32768);
+    expect(trace.payload.contextRecovery === true).toBe(mode === 'recovery');
+    if (rows) expect(after.evidence[0][0].text).toContain('зелёный');
+    else expect(after.evidence).toEqual([1]);
+    expect(trace.payload.publication.status).toBe('delivered');
+  } finally {
+    await app.close();
+  }
+});
