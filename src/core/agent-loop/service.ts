@@ -108,14 +108,23 @@ export function createAgentLoop(
         >();
         const safeCurrent = () => !tools || tools.current();
         let compact: LlmRequest | undefined;
+        let recoveryTried = false;
+        let compactContinues = false;
         let retryFileAlone = false;
         function prepareFinal(afterAttempt: boolean, recovery = true) {
-          if (compact || !safeCurrent() || parentStep + Number(afterAttempt) >= config.maxSteps)
+          if (
+            compact ||
+            (recovery && recoveryTried) ||
+            !safeCurrent() ||
+            parentStep + Number(afterAttempt) >= config.maxSteps
+          )
             return false;
           const final = tools?.compact?.(prepared, recovery);
           if (!final || final === 'context_limit') return final;
           compact = final;
-          contextRecovery = recovery;
+          compactContinues = recovery;
+          if (recovery) recoveryTried = true;
+          contextRecovery ||= recovery;
           if (afterAttempt) parentStep++;
           stepAttempts = 0;
           return true;
@@ -215,6 +224,7 @@ export function createAgentLoop(
                     tools &&
                     value?.kind === 'tool_calls' &&
                     (!compact ||
+                      (compactContinues && offered?.length) ||
                       (value.calls.length === 1 &&
                         value.calls[0]?.name === 'respond_to' &&
                         offered?.some((t) => t.name === 'respond_to')))
@@ -294,6 +304,10 @@ export function createAgentLoop(
           if (after) return finish(after);
           if (!restored) summary.recordUsage(result.usage);
           const outcome = result.outcome;
+          if (outcome.kind === 'error' && outcome.code === 'context_length') {
+            if (prepareFinal(true) === true) continue;
+            return finish({ kind: 'context_limit' });
+          }
           if (tools && !safeCurrent())
             return finish({ kind: contextRecovery ? 'context_limit' : 'cancelled' });
           if (tools && calls) {
@@ -337,6 +351,10 @@ export function createAgentLoop(
               return finish(agentError('invalid_response'));
             }
             if (lastStep && !terminalCall) return finish({ kind: 'step_limit' });
+            if (compact && compactContinues) {
+              transcript.splice(0, transcript.length, ...compact.messages);
+              compact = undefined;
+            }
             transcript.push({ role: 'assistant', toolCalls: calls });
             const pendingIds = calls.map((c) => c.id);
             const batchRequest = () => ({

@@ -1,3 +1,4 @@
+import { pendingWebPhotos } from './096-pending-web-photos';
 import { participantActivity } from './093-participant-activity';
 import { cabinetLive } from './095-cabinet-live';
 import { participantHistory } from './094-participant-history';
@@ -195,4 +196,5 @@ export const migrations: readonly Migration[] = [
   participantActivity,
   participantHistory,
   cabinetLive,
+  pendingWebPhotos,
 ];

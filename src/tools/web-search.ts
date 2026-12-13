@@ -1,3 +1,4 @@
+import { foundPhotoMaxSide, maxFoundPhotos, photoOrderProblem } from '../contracts/photo-order';
 import type { FoundPresentationImage, WebAnswer } from '../contracts/presentation-image';
 import { cleanText } from '../web-search/public-page';
 import { publicUrl } from '../web-search/public-resource';
@@ -26,7 +27,7 @@ export function isSourceFollowup(text: string) {
 }
 export const webAnswerInstruction =
   '\nОформляй результат выполненного веб-поиска по полю status. empty означает, что подходящего результата нет, partial — часть поиска недоступна, unavailable — поиск временно недоступен. limit — проверку прервал предел, selection_unavailable — не удалось сравнить изображения. ' +
-  'Отметь использованные источники как [[source:ref_...]], запрошенные ссылки на материалы как [[material:ref_...]], фото для отправки как [[photo:ref_...]]. Подставь выданный ref. Не пиши адреса самостоятельно.';
+  'Отметь использованные источники как [[source:ref_...]], запрошенные ссылки на материалы как [[material:ref_...]], фото для отправки как [[photo:ref_...]]. Подставь выданный ref. Адрес места назови по выдаче. Для ссылок используй только выданные метки.';
 export const webSearchInstruction =
   '\nДля актуальных фактов и материалов найди web_search или open_web_page через find_tools. ' +
   'Для одного фото вызови web_search с kind=image один раз через run_code с finish=true. Поиск сам проверяет резерв и выбирает снимок. Для фото по присланной ссылке используй open_web_page с kind=image. ' +
@@ -37,12 +38,14 @@ type Evidence = VerifiedCandidate & { readonly kind: SearchQuery['kind'] | 'page
 type Material = { ref: string; kind: Evidence['kind'] | 'photo' };
 interface SearchEvidence {
   readonly status: SearchStatus;
+  readonly providers?: Readonly<Record<string, string>>;
   readonly kind: Evidence['kind'];
   readonly results: readonly Material[];
 }
 
 export function webTools(options: {
   readonly session: SearchSession;
+  readonly group?: boolean;
   readonly providerTools?: boolean;
   readonly recordMedia?: ((kind: 'image' | 'web') => void) | undefined;
   readonly text: string;
@@ -125,6 +128,7 @@ export function webTools(options: {
       status,
       kind,
       results: materials,
+      ...(providers && { providers }),
     });
     return fits && (!fits(serialize()) || (!output.length && found.length))
       ? { text: '{}', outcome: 'failed', budgetExhausted: true }
@@ -165,6 +169,12 @@ export function webTools(options: {
       },
       async execute(args, _context, _call, fits) {
         if (!options.current()) return denied;
+        const limit = photoOrderProblem(options.text, maxFoundPhotos);
+        if (limit)
+          return {
+            text: JSON.stringify({ status: 'order_limit', reason: limit }),
+            outcome: 'denied',
+          };
         if (!provider && typeof args.reserve === 'string') {
           const round = rounds.resolve(args.reserve);
           if (!round || args.query || args.kind || args.marketplace) return denied;
@@ -250,6 +260,12 @@ export function webTools(options: {
         },
       },
       async execute(args, _context, _call, fits) {
+        const limit = photoOrderProblem(options.text, maxFoundPhotos);
+        if (limit)
+          return {
+            text: JSON.stringify({ status: 'order_limit', reason: limit }),
+            outcome: 'denied',
+          };
         if (!options.current() || typeof args.target !== 'string') return denied;
         const given = publicUrl(args.target)?.href;
         const candidate = references.resolve(args.target);
@@ -321,6 +337,8 @@ export function webTools(options: {
       partial:
         'Поиск выполнен частично. Один поисковик не дал подходящего снимка, другой сейчас недоступен.',
       unavailable: 'Поисковые сервисы временно недоступны. Скажи об этом участнику.',
+      timeout:
+        'Поисковые сервисы не ответили за отведённое время. Объясни это участнику в манере действующего персонажа.',
       limit: 'Проверку прервал лимит. Полнота поиска неизвестна.',
       selection_unavailable: 'Кандидаты получены, но сравнить изображения не удалось.',
       cancelled: 'Поиск прерван.',
@@ -339,6 +357,17 @@ export function webTools(options: {
     summaries: () => [...summaries.values()],
     instruction: () => {
       if (summaries.size) return answerInstruction();
+      const limit = photoOrderProblem(options.text, maxFoundPhotos);
+      if (limit)
+        return (
+          '\n' +
+          limit +
+          ' Доступно до ' +
+          maxFoundPhotos +
+          ' фото с длинной стороной до ' +
+          foundPhotoMaxSide +
+          ' пикселей. Дай отказ одним-двумя утвердительными предложениями в манере персонажа. Начни с причины. Не повторяй заказ вопросом, не используй вопросительные знаки, не предлагай альтернатив и не начинай внешних действий.'
+        );
       if (!options.providerTools) return webSearchInstruction;
       const hints = options.session.providers.map((provider) =>
         provider === 'serper'
@@ -369,7 +398,7 @@ export function webTools(options: {
         .replace(webMarker, (_full: string, marker: string, ref: string) => {
           const candidate = references.resolve(ref);
           if (!candidate) return '';
-          if (marker === 'photo' && candidate.photo && photos.size < 3) {
+          if (marker === 'photo' && candidate.photo && photos.size < maxFoundPhotos) {
             photos.set(ref, candidate.photo);
             sources.add(candidate.photo.source);
             return '';
@@ -386,7 +415,7 @@ export function webTools(options: {
           return '';
         })
         .replace(/^[ \t]*(?:ссылк[аи]|источники?):[ \t]*$\n?/gimu, (line) =>
-          urls.size ? '' : line,
+          sources.size || response.includes('[[') ? '' : line,
         )
         .trim();
       const credits = [
@@ -412,7 +441,9 @@ export function webTools(options: {
           (formatted ||
             (photos.size
               ? 'Вот найденные фото.'
-              : 'Не удалось подтвердить подходящий результат.')) +
+              : options.group
+                ? ''
+                : 'Не удалось подтвердить подходящий результат.')) +
           (credits.length ? '\nФото: ' + credits.join(', ') : '') +
           (bibliography.length ? '\n\n' + bibliography.join('\n') : ''),
         sources: [...sources].slice(0, 6),

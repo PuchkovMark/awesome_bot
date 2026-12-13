@@ -38,6 +38,7 @@ test.each([
       { url: page, title: 'Венера', excerpt: '', imageUrl: media },
     ]);
     const app = await fixture({
+      stopTimeoutMs: 100,
       modelContextTokens: 32768,
       uploadReplyPhoto: upload,
       webSearch: webSearch({
@@ -56,6 +57,10 @@ test.each([
                 },
       }),
     });
+    const receipt =
+      destination === peer && !direct
+        ? app.holdReceipt((text) => text === 'Вот Венера.')
+        : undefined;
     try {
       if (destination === 41) {
         app.submit('Привет', 41, undefined, 41);
@@ -89,13 +94,28 @@ test.each([
           });
           return {
             ...answer,
-            text: 'Вот Венера. ' + ('[[photo:' + ref + ']]').repeat(repeat ? 3 : 1),
+            text:
+              'Вот Венера. ' +
+              ('[[photo:' + ref + ']]').repeat(repeat ? 3 : 1) +
+              (destination === peer && !direct ? '\nИсточник: [[source:' + ref + ']]' : ''),
           };
         });
       const question =
         (destination === peer ? mention + ' ' : '') +
         (direct ? 'Пришли фото по ссылке ' + media : 'Найди картинку Венеры в интернете');
       const id = app.submit(question, 41, undefined, destination);
+      if (receipt) {
+        await receipt.entered;
+        expect(app.db.prepare('SELECT count(*) FROM pending_web_photos').pluck().get()).toBe(1);
+        expect(
+          app.db
+            .prepare('SELECT count(*) FROM web_photo_publications WHERE receipt IS NOT NULL')
+            .pluck()
+            .get(),
+        ).toBe(1);
+        await app.restart(true, [], { retainReceipt: true });
+        receipt.release();
+      }
       const trace = await app.trace(id, 8000, destination);
       expect(trace.payload.media).toContainEqual({
         operation: 'delivered_photo',
@@ -126,11 +146,36 @@ test.each([
         destination,
       );
       await until(() => expect(app.sends.at(-1)?.text).toBe(source));
+      if (receipt) {
+        app.complete
+          .mockImplementationOnce(async () =>
+            call('find_tools', 'lookup-status', { query: 'read_action_status' }),
+          )
+          .mockImplementationOnce(async () =>
+            call('run_code', 'receipt-state', {
+              code: 'return await callTool("read_action_status", {});',
+            }),
+          )
+          .mockImplementationOnce(async (req) => {
+            expect(req.messages.at(-1)?.text).toContain('delivered');
+            return { ...answer, text: 'Фото уже у тебя.' };
+          });
+        const progress = app.submit(
+          mention + ' что уже сделано и что осталось?',
+          41,
+          app.message(id),
+        );
+        expect((await app.trace(progress, 8000)).payload.publication.status).toBe('delivered');
+        expect(app.sends.at(-1)?.text).toBe('Фото уже у тебя.');
+        expect(search).toHaveBeenCalledOnce();
+        expect(upload).toHaveBeenCalledOnce();
+      }
     } finally {
+      receipt?.release();
       await app.close();
     }
   },
-  12000,
+  20000,
 );
 
 test.each([0, 2])(

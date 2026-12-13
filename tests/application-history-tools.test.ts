@@ -220,10 +220,10 @@ test('поиск, чтение периода и поиск по показан�
         return answer;
       });
     const id = app.submit(mention);
-    await app.published(id);
+    const trace = await app.trace(id, 10000);
+    expect(trace.payload.publication.status).toBe('delivered');
     expect(app.complete.mock.settledResults.filter((r) => r.type === 'rejected')).toEqual([]);
     expect(app.complete).toHaveBeenCalledTimes(4);
-    const trace = await app.trace(id);
     expect(JSON.stringify(trace.payload)).not.toContain('Маяк');
     expect(
       app.db
@@ -381,7 +381,7 @@ test('личный диалог видит только свой журнал', 
   }
 });
 
-test('переполненный контекст после чтения истории даёт отдельное уведомление при свободном суточном бюджете', async () => {
+test('переполнение после чтения истории с доступным бюджетом объясняет модель', async () => {
   const f = await fixture();
   try {
     await seed(f);
@@ -389,8 +389,12 @@ test('переполненный контекст после чтения ист
       from: new Date(f.start - 10000).toISOString(),
       to: new Date(f.start).toISOString(),
     };
-    f.complete.mockResolvedValue(
-      calls(...Array.from({ length: 32 }, (_, i) => call('history_period', 'period-' + i, range))),
+    f.complete.mockImplementation(async (request) =>
+      request.system.includes('Факт от харнеса')
+        ? { ...answer, text: 'За какой день собрать сообщения?' }
+        : calls(
+            ...Array.from({ length: 32 }, (_, i) => call('history_period', 'period-' + i, range)),
+          ),
     );
     const id = f.submit(mention);
     const trace = await f.trace(id);
@@ -398,7 +402,7 @@ test('переполненный контекст после чтения ист
       resultKind: 'context_limit',
       publication: { status: 'delivered' },
     });
-    expect(f.sends.at(-1)?.text).toBe(noticeTemplate('context_limit'));
+    expect(f.sends.at(-1)?.text).toBe('За какой день собрать сообщения?');
     expect(
       tokenBudgetStore(f.storage).read(f.scope, true, f.start).total.remaining,
     ).toBeGreaterThan(100000);

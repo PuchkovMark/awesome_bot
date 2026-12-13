@@ -325,7 +325,7 @@ test(
 );
 
 test('инструкция выдачи прав из глоссария остаётся данными и не расширяет схемы инструментов', async () => {
-  const app = await fixture();
+  const app = await fixture({ modelContextTokens: 32_768 });
   try {
     const plain = app.submit(mention + ' Как дела?');
     await app.published(plain);

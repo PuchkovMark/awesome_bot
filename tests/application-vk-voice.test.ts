@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { waveFile, type SpeechClient } from '../src/speech/openai';
-import { fixture, peer, until } from './helpers/application-response-fixture';
+import { answer, fixture, peer, until } from './helpers/application-response-fixture';
 
 function voice() {
   const synthesize = vi.fn<SpeechClient['synthesize']>(async () => ({
@@ -358,6 +358,11 @@ test('удалённая реплика отменяет озвучку посл
   });
   const app = await fixture({ voice: speech });
   try {
+    app.complete.mockImplementation(async (request) => {
+      expect(request.system).toContain('Факт от харнеса');
+      expect(JSON.stringify(request)).not.toContain('Встречаемся у синего входа');
+      return { ...answer, text: 'Голосовое ускользнуло, пришли его снова.' };
+    });
     const source = app.submit('Встречаемся у синего входа', 52);
     const id = app.submit('/скажи', 41, app.message(source));
     await started.promise;
@@ -370,7 +375,7 @@ test('удалённая реплика отменяет озвучку посл
     await app.trace(id);
     expect(publishedVoices(app)).toHaveLength(0);
     expect(app.sends.find((row) => row.reply_message?.conversation_message_id === id)?.text).toBe(
-      'Не удалось прочитать выбранное сообщение.',
+      'Голосовое ускользнуло, пришли его снова.',
     );
   } finally {
     delayed.resolve({ kind: 'failed' });

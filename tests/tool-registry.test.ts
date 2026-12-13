@@ -119,8 +119,22 @@ test.each(['test-a', 'test-b'] as const)(
       );
       const call = (name: string, parameters: string, offer = issued) =>
         r.execute({ id: 't', name, arguments: parameters }, offer);
-      for (const args of ['bad', '{"chatId":"foreign","query":"q"}', '{"query":2}'])
-        expect((await call('common', args)).outcome).toBe('denied');
+      const shape = {
+        error: 'invalid_arguments',
+        operation: 'common',
+        fields: ['query'],
+        allowed: ['query'],
+      };
+      for (const args of ['bad', '{"query":2}', '{}']) {
+        expect(await call('common', args)).toEqual({
+          outcome: 'denied',
+          text: JSON.stringify(shape),
+        });
+      }
+      expect(JSON.parse((await call('common', '{"chatId":"foreign"}')).text)).toEqual({
+        error: 'tool_denied',
+      });
+      expect(JSON.parse((await call('common', '{}', [])).text)).toEqual({ error: 'tool_denied' });
       expect((await call('common', '{"query":"q"}', [])).outcome).toBe('denied');
       expect((await call('write', '{"query":"q"}')).outcome).toBe('denied');
       const old = await adapter.capabilities({ chatId });

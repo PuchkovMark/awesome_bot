@@ -24,7 +24,7 @@ const unavailable = 'Не получилось создать рисунок. П
 const uncertain =
   'Не удалось подтвердить результат генерации. Этот запрос учитывается в лимите рисунков.';
 
-function requestsImage(text: string): boolean {
+export function requestsImage(text: string): boolean {
   const beginning = (unquotedParts(text)[0] ?? '').trim().replace(requestOpening, '');
   const polite = politeOpening.exec(beginning);
   const request = polite
@@ -49,13 +49,19 @@ export function imageAnswers(
     disclosed: (work: QueueHandlerInput) => boolean;
   },
 ) {
-  return async (work: QueueHandlerInput): Promise<QueueCompletion | null> => {
+  return async (work: QueueHandlerInput, resumeOnly = false): Promise<QueueCompletion | null> => {
     if (!work.route || work.route.kind === 'initiative') return null;
     const message = await options.storage.contextMessages.get(work.scope, work.messageId);
-    if (message?.role !== 'user' || !requestsImage(message.text)) return null;
+    if (message?.role !== 'user' || (!resumeOnly && !requestsImage(message.text))) return null;
     const start = Date.now();
     const usage = createAttemptSummary();
-    const progress = options.generation(work, work.messageId, true);
+    const initial = options.generation(work, work.messageId, true);
+    const existing = initial.progress.read();
+    if (resumeOnly && (!existing?.standalone || !existing.caption)) return null;
+    const progress =
+      existing && existing.material_id !== work.messageId
+        ? options.generation(work, existing.material_id, true)
+        : initial;
     function finish(
       result: AgentLoopOutcome,
       generatedPhoto?: GeneratedPhotoPublication,
@@ -86,7 +92,10 @@ export function imageAnswers(
     if (progress.progress.read()) {
       const stored = progress.progress.slot(0);
       if (stored.kind === 'ready')
-        return text('Готов рисунок.', progress.progress.publication(stored.photo));
+        return text(
+          existing?.caption ?? 'Готов рисунок.',
+          progress.progress.publication(stored.photo),
+        );
       if (stored.kind !== 'reserved') {
         progress.progress.clear();
         return text(stored.kind === 'unknown' ? uncertain : unavailable);

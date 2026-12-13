@@ -23,6 +23,7 @@ interface ImageRequest {
   readonly standalone: number;
   readonly send_id: number;
   readonly attachment: string | null;
+  readonly caption: string | null;
   readonly vk_attempted_at: number | null;
   readonly receipt: string | null;
   readonly expires_at: number;
@@ -258,6 +259,12 @@ export function imageGenerationStore(storage: object, scope: ConnectionScope, jo
           finishGeneratorUsage(db, scope, jobId, ordinal, inputTokens, outputTokens);
       });
     },
+    rememberCaption(text: string) {
+      mutate(
+        'UPDATE image_generation_requests SET caption=coalesce(caption,?) WHERE job_id=?',
+        text,
+      );
+    },
     publication(photo: PresentationImage): GeneratedPhotoPublication {
       mutate('UPDATE image_generation_requests SET publishing=1 WHERE standalone=1 AND job_id=?');
       const row = tx(read);
@@ -266,7 +273,7 @@ export function imageGenerationStore(storage: object, scope: ConnectionScope, jo
         photo,
         uploaded: () => tx(read)?.attachment ?? null,
         rememberUpload(attachment) {
-          requireInput(/^photo-?[1-9]\d*_[1-9]\d*(?:_[a-zA-Z0-9]+)?$/u.test(attachment));
+          requireInput(/^photo-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9_-]+)?$/u.test(attachment));
           mutate(
             'UPDATE image_generation_requests SET attachment=coalesce(attachment,?) WHERE job_id=?',
             attachment,

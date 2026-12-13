@@ -32,12 +32,13 @@ export function publicationDecision(
   if (kind === 'quota_exhausted') return { kind: 'notice', template: 'quota_exhausted' };
   if (kind === 'token_budget_exhausted')
     return { kind: 'notice', template: 'token_budget_exhausted' };
-  if (isPhotoNotice(kind)) return { kind: 'notice', template: kind };
+  if (isPhotoNotice(kind)) return route.isGroupChat ? silence : { kind: 'notice', template: kind };
   if (route.mode === 'active' || (route.isGroupChat && current.responseMode === 'active'))
     return silence;
-  if (kind === 'context_limit') return { kind: 'notice', template: 'context_limit' };
+  if (kind === 'context_limit')
+    return route.isGroupChat ? silence : { kind: 'notice', template: 'context_limit' };
   if (kind === 'current_message_too_large')
-    return { kind: 'notice', template: 'current_message_too_large' };
+    return route.isGroupChat ? silence : { kind: 'notice', template: 'current_message_too_large' };
   if (isLlmAvailabilityNotice(kind)) return { kind: 'notice', template: kind };
   return typeof kind === 'string' &&
     [

@@ -220,7 +220,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
       }
       const contextNotice = completion?.result?.kind === 'context_limit';
       const recovered = completion?.result?.contextRecovery === true;
-      const originalOnly = contextNotice || recovered;
+      const originalOnly = contextNotice || recovered || completion?.photoRevoked === true;
       const actual = backend.valid(token, task.work, originalOnly) ? outcome : 'interrupted';
       const relevant = completion?.outcome === actual ? completion : undefined;
       const initiativeDenial =
@@ -314,7 +314,24 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
                   messageId: task.work.messageId,
                   route: task.work.route,
                   signal: task.controller.signal,
+                  deadline: task.deadline,
                   isCurrent,
+                  ...(task.work.route?.isGroupChat &&
+                    task.work.route.kind !== 'initiative' && {
+                      admitFeedback: (allow, ids, reservation) =>
+                        backend.admitModelAttempt(
+                          token,
+                          task.work,
+                          limits,
+                          () => isCurrent() && allow(),
+                          Date.now,
+                          ids,
+                          responseRate,
+                          reservation,
+                          'consume',
+                          true,
+                        ),
+                    }),
                   ...disclosureVersion(task.work),
                 },
                 accepted,

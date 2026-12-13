@@ -8,6 +8,18 @@ export const photoQuestionInstruction =
 
 export type PhotoPreparationFailure =
   'photo_unavailable' | 'photo_multiple' | 'photo_not_disclosed';
+
+export function photoFailureInstruction(reason: PhotoPreparationFailure) {
+  const fact = {
+    photo_unavailable: 'Выбранное фото недоступно. Причина неизвестна.',
+    photo_multiple: 'В сообщении несколько фото, нужное не выбрано.',
+    photo_not_disclosed: 'Для этой беседы пока нет допуска к передаче выбранного фото модели.',
+  }[reason];
+  return (
+    fact +
+    ' Текст обращения и доступный текст сообщения, на которое ответили, можно использовать. Выполни просьбу по ним, если этого достаточно. Если нужен сам снимок, объясни это своими словами в манере действующего персонажа и попроси нужный материал. Не описывай невидимое.'
+  );
+}
 export type PhotoAccessState =
   'current' | 'question_unavailable' | 'photo_unavailable' | 'photo_not_disclosed';
 

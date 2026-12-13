@@ -35,6 +35,16 @@ export interface RuntimeTool extends Omit<
 }
 export type ToolExecution = ToolReply & { readonly outcome: 'success' | 'denied' | 'failed' };
 const denied: ToolExecution = { text: '{"error":"tool_denied"}', outcome: 'denied' };
+const reservedArguments = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  'chatId',
+  'userId',
+  'role',
+  'generation',
+  'platform',
+]);
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -70,16 +80,7 @@ function matches(schema: unknown, value: unknown): boolean {
         return false;
       return Object.keys(value).every(
         (k) =>
-          ![
-            '__proto__',
-            'constructor',
-            'prototype',
-            'chatId',
-            'userId',
-            'role',
-            'generation',
-            'platform',
-          ].includes(k) &&
+          !reservedArguments.has(k) &&
           Object.hasOwn(properties, k) &&
           matches(properties[k], value[k]),
       );
@@ -112,6 +113,20 @@ function matches(schema: unknown, value: unknown): boolean {
     default:
       return false;
   }
+}
+function invalidArguments(tool: RuntimeTool, args?: unknown): ToolExecution {
+  const { properties, required } = tool.parameters;
+  const parameters = object(properties) ? properties : {};
+  const allowed = Object.keys(parameters);
+  const fields = allowed.filter((name) =>
+    object(args) && Object.hasOwn(args, name)
+      ? !matches(parameters[name], args[name])
+      : Array.isArray(required) && required.includes(name),
+  );
+  return {
+    text: JSON.stringify({ error: 'invalid_arguments', operation: tool.name, fields, allowed }),
+    outcome: 'denied',
+  };
 }
 export function createToolRegistry(
   tools: readonly RuntimeTool[],
@@ -165,15 +180,17 @@ export function createToolRegistry(
         if (!issued.some((t) => t.name === call.name)) return denied;
         const def = definitions.get(call.name);
         if (!def || !(await available(readOnly)).includes(def)) return denied;
+        if (def.access === 'write' && !(await canWrite?.(def.name))) return denied;
+        if (!current() || !toolAuthorization(context).allowed) return denied;
         let args: unknown;
         try {
           args = JSON.parse(call.arguments) as JsonValue;
         } catch {
-          return denied;
+          return invalidArguments(def);
         }
-        if (!object(args) || !matches(def.parameters, args)) return denied;
-        if (def.access === 'write' && !(await canWrite?.(def.name))) return denied;
-        if (!current() || !toolAuthorization(context).allowed) return denied;
+        if (object(args) && Object.keys(args).some((name) => reservedArguments.has(name)))
+          return denied;
+        if (!object(args) || !matches(def.parameters, args)) return invalidArguments(def, args);
         onExecute?.();
         const reply = await def.execute(args, context, call, fits);
         if (!current() || (reply.current && !reply.current())) return denied;

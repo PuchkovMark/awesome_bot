@@ -35,7 +35,11 @@ import { noticeInterval } from './notice-config';
 import { publicationDecision, publicationRow, noticeTemplate } from './publication';
 import { voiceSourceUnavailable } from '../chat-queue/voice';
 import { disclosesAuthorLabel } from './author-label-disclosure';
-import { recordWebSources, webPhotoPublication } from '../../storage/web-answer-sources';
+import {
+  pendingPhotoAnswer,
+  recordWebSources,
+  webPhotoPublication,
+} from '../../storage/web-answer-sources';
 import type { FoundPhotoPublication } from '../../contracts/presentation-image';
 export interface PublicationGuard {
   readonly signal: AbortSignal;
@@ -141,6 +145,7 @@ export function createPublicationService(options: {
     work: QueueSettlement,
     outcome: unknown,
     details: {
+      readonly requireReply?: boolean;
       readonly recipient?: QueueCompletion['recipient'];
       readonly topicReceipt?: QueueCompletion['topicReceipt'];
       readonly durableRecap?: true;
@@ -207,16 +212,25 @@ export function createPublicationService(options: {
       {};
     const rowId = publicationRow(work.route, outcome);
     const fixedContextNotice = rowId === 'context_limit' && !photoAccess && !voiceAccess;
-    const save = (pub: TracePublication): boolean => {
+    const save = (pub: TracePublication, mediaFailed = false): boolean => {
       if (addressing) pub = { ...pub, addressing };
       if (withoutJob) return true;
       if (jobId === undefined) return false;
       const deliveryMedia: import('../../contracts/media-activity').MediaActivity[] = [];
       if (
         addressing !== 'clarification' &&
-        (pub.status === 'delivered' || pub.status === 'failed' || pub.status === 'unknown')
+        (mediaFailed ||
+          pub.status === 'delivered' ||
+          pub.status === 'failed' ||
+          pub.status === 'unknown')
       ) {
-        const result = pub.status === 'delivered' ? 'ok' : pub.status;
+        const result = mediaFailed
+          ? 'failed'
+          : pub.status === 'delivered'
+            ? 'ok'
+            : pub.status === 'unknown'
+              ? 'unknown'
+              : 'failed';
         if (details.generatedPhoto)
           deliveryMedia.push({
             operation: 'delivered_photo',
@@ -426,6 +440,7 @@ export function createPublicationService(options: {
         return 'silence';
       if (
         (decision.kind === 'notice' ||
+          details.requireReply ||
           details.durableRecap ||
           details.document ||
           details.generatedPhoto ||
@@ -601,10 +616,35 @@ export function createPublicationService(options: {
         decision.kind === 'answer' && details.foundPhotos?.length && jobId !== undefined
           ? webPhotoPublication(options.storage, scope, jobId, details.foundPhotos)
           : undefined;
+      if (
+        foundPhotos &&
+        jobId !== undefined &&
+        !details.recipient &&
+        !details.photoAccess &&
+        !details.document &&
+        !details.participantCards &&
+        !details.passportCurrent &&
+        !details.subjectIds?.length &&
+        !details.topicReceipt
+      ) {
+        const persona = await options.storage.contextState.persona(scope);
+        if (!readyToSend()) return suppressed(guardReason());
+        const ids = traces.get(scope, jobId)?.payload.context?.messageIds ?? [];
+        pendingPhotoAnswer(options.storage, scope, jobId).stage(
+          {
+            text,
+            photos: foundPhotos.photos,
+            urls: details.webSources ?? [],
+            persona: JSON.stringify(persona?.ref ?? null),
+          },
+          [work.messageId, ...ids, ...(details.toolSourceIds ?? [])],
+        );
+      }
       const imageProgress =
         generatedPhoto && jobId !== undefined
           ? imageGenerationStore(options.storage, scope, jobId)
           : undefined;
+      imageProgress?.rememberCaption(text);
       const document = decision.kind === 'answer' ? details.document : undefined;
       const documentProgress =
         decision.kind === 'answer' && details.durableDocument && jobId !== undefined
@@ -818,14 +858,18 @@ export function createPublicationService(options: {
         result?.kind === 'failed' &&
         parts.size === 0 &&
         readyToSend() &&
-        save({
-          rowId,
-          tableVersion: 1,
-          reaction: 'silence',
-          status: 'pending_checks',
-          reason: 'none',
-        })
+        save(
+          {
+            rowId,
+            tableVersion: 1,
+            reaction: 'silence',
+            status: 'pending_checks',
+            reason: 'none',
+          },
+          true,
+        )
       ) {
+        deliveryOutcome = 'failed';
         report('publication_failed');
         return foundPhotos
           ? 'found_photo_delivery_failed'
@@ -921,6 +965,93 @@ export function createPublicationService(options: {
       return Object.freeze({ ...counters });
     },
     async onSettled(work: QueueSettlement, completion: QueueCompletion) {
+      const explain = async (fact: string) => {
+        const source = await options.storage.contextMessages.get(work.scope, work.messageId);
+        const visible = async () =>
+          !!source &&
+          work.isCurrent() &&
+          !!options.port &&
+          (await bounded(
+            work.signal,
+            options.port.canReply(
+              work.scope,
+              work.signal,
+              source.messageId,
+              {
+                signal: work.signal,
+                isCurrent: work.isCurrent,
+                allow: async () => work.isCurrent(),
+              },
+              source.userId,
+            ),
+          )) === true;
+        const text = (await visible()) ? await work.explainFailure?.(fact) : undefined;
+        if (text && (await visible())) {
+          await publish(
+            work,
+            { kind: 'complete', text },
+            { authorLabels: completion.authorLabels ?? [], requireReply: true },
+          );
+        } else if (work.jobId !== undefined) {
+          const previous = traces.get(work.scope, work.jobId)?.payload.publication;
+          if (previous?.status === 'pending_checks')
+            traces.publication(
+              work.scope,
+              work.jobId,
+              { ...previous, reaction: 'silence', status: 'suppressed', reason: 'guard' },
+              false,
+            );
+        }
+      };
+      if (work.route?.isGroupChat && completion.photoRevoked)
+        return explain(
+          'Доступ к выбранному фото потерян до публикации. Старое описание использовать нельзя.',
+        );
+      if (
+        work.route?.isGroupChat &&
+        completion.result?.kind === 'complete' &&
+        !completion.result.text.trim() &&
+        !completion.document &&
+        !completion.generatedPhoto &&
+        !completion.foundPhotos?.length
+      )
+        return explain(
+          'В предыдущей реплике не осталось текста или вложения для отправки. Ответь на исходную просьбу по доступным фактам. Если материал не подтверждён, скажи об этом в манере персонажа.',
+        );
+      if (
+        work.route?.isGroupChat &&
+        (completion.result?.kind === 'context_limit' ||
+          completion.preparationFailure === 'current_message_too_large')
+      )
+        return explain(
+          'Работа по этой просьбе не завершена. По доступной части исходного сообщения задай один конкретный вопрос о недостающем материале. Не описывай внутреннее устройство.',
+        );
+      if (
+        work.route?.isGroupChat &&
+        work.jobId !== undefined &&
+        completion.result &&
+        [
+          'error',
+          'attempt_limit',
+          'step_limit',
+          'tools_not_supported',
+          'empty',
+          'incomplete',
+          'refused',
+          'llm_wait_timeout',
+          'llm_provider_paused',
+        ].includes(completion.result.kind)
+      ) {
+        const actions = traces.get(work.scope, work.jobId)?.payload.tools;
+        if (actions?.length) {
+          const observations = actions.slice(-8).map(({ name, outcome }) => ({ name, outcome }));
+          return explain(
+            'После работы с инструментами итоговый ответ не был получен. Результаты вызовов: ' +
+              JSON.stringify(observations) +
+              '. Объясни только подтверждённую часть. Успешный вызов сам по себе не подтверждает доставку. Не называй технические идентификаторы.',
+          );
+        }
+      }
       const result = await publish(
         work,
         completion.preparationFailure
@@ -955,10 +1086,25 @@ export function createPublicationService(options: {
           ...(completion.voiceAccess && { voiceAccess: completion.voiceAccess }),
         },
       );
-      if (result === 'voice_source_unavailable')
-        await publish(work, { kind: 'complete', text: voiceSourceUnavailable });
-      if (result === 'photo_unavailable' || result === 'photo_not_disclosed')
-        await publish(work, { kind: result });
+      if (
+        completion.foundPhotos &&
+        work.jobId !== undefined &&
+        work.isCurrent() &&
+        !work.signal.aborted
+      )
+        pendingPhotoAnswer(options.storage, work.scope, work.jobId).clear();
+      if (result === 'voice_source_unavailable') {
+        if (work.route?.isGroupChat)
+          await explain('Доступ к выбранному голосовому сообщению потерян.');
+        else await publish(work, { kind: 'complete', text: voiceSourceUnavailable });
+      }
+      if (result === 'photo_unavailable' || result === 'photo_not_disclosed') {
+        if (work.route?.isGroupChat)
+          await explain(
+            'Выбранное входящее фото стало недоступно перед отправкой, поэтому прежний ответ на его основе отменён.',
+          );
+        else await publish(work, { kind: result });
+      }
       if (result === 'document_source_unavailable' || result === 'document_upload_failed') {
         const text =
           result === 'document_source_unavailable'
@@ -969,16 +1115,31 @@ export function createPublicationService(options: {
           documentRequestStore(options.storage, work.scope, work.jobId).clear();
       }
       if (result === 'generated_photo_delivery_failed') {
-        await publish(work, { kind: 'complete', text: 'Не получилось отправить рисунок в VK.' });
+        if (work.route?.isGroupChat)
+          await explain('Рисунок готов. Отправка рисунка в эту беседу не удалась.');
+        else
+          await publish(work, { kind: 'complete', text: 'Не получилось отправить рисунок в VK.' });
         if (work.jobId !== undefined)
           imageGenerationStore(options.storage, work.scope, work.jobId).clear();
       }
-      if (result === 'found_photo_delivery_failed')
-        await publish(work, {
-          kind: 'complete',
-          text: 'Не получилось отправить найденные фото в VK.',
-        });
-      if (result === 'context_notice_required') await publish(work, { kind: 'context_limit' });
+      if (result === 'found_photo_delivery_failed') {
+        if (work.route?.isGroupChat)
+          await explain(
+            'Поиск нашёл фото. Приложить найденное фото к ответу в этой беседе не удалось.',
+          );
+        else
+          await publish(work, {
+            kind: 'complete',
+            text: 'Не получилось отправить найденные фото в VK.',
+          });
+      }
+      if (result === 'context_notice_required') {
+        if (work.route?.isGroupChat)
+          await explain(
+            'Источник для прежнего ответа теперь недоступен. При необходимости попроси указать нужное сообщение.',
+          );
+        else await publish(work, { kind: 'context_limit' });
+      }
     },
     async flood(
       scope: ConnectionScope,

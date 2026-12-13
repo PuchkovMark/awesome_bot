@@ -51,6 +51,46 @@ function retryAt(header: string | null, receivedAt: number): number | undefined 
     : undefined;
 }
 
+async function contextFailure(response: Response) {
+  if (
+    ![400, 413, 422].includes(response.status) ||
+    !response.headers.get('content-type')?.toLowerCase().includes('json') ||
+    !response.body
+  )
+    return false;
+  const reader = response.body.getReader();
+  const timeout = setTimeout(() => {
+    void reader.cancel().catch(() => {});
+  }, 350);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) break;
+      size += next.value.byteLength;
+      if (size > 4096) return false;
+      chunks.push(next.value);
+    }
+    const detail = JSON.parse(Buffer.concat(chunks).toString('utf8'))?.error;
+    return (
+      ['context_length_exceeded', 'context_window_exceeded', 'context_length_error'].includes(
+        detail?.code,
+      ) ||
+      (typeof detail?.message === 'string' &&
+        /(?:maximum context length|input exceeds (?:the )?context (?:window|length)|prompt is too long for (?:this|the) model)/iu.test(
+          detail.message,
+        ))
+    );
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 function httpFailure(status: number, retryHeader: string | null): LlmFailure {
   if (status === 401) return llmFailure('authentication');
   if (status === 403) return llmFailure('forbidden');
@@ -139,10 +179,12 @@ export function createLlmClient(config: LlmConfig, options: LlmClientOptions = {
             if (stopped || response.redirected || response.status !== 200) {
               const failure =
                 stopped ??
-                httpFailure(
-                  response.status,
-                  response.status === 429 ? response.headers.get('Retry-After') : null,
-                );
+                (!response.redirected && (await contextFailure(response))
+                  ? llmFailure('context_length')
+                  : httpFailure(
+                      response.status,
+                      response.status === 429 ? response.headers.get('Retry-After') : null,
+                    ));
               // При позднем ответе или HTTP-отказе тело не накапливается.
               try {
                 void response.body?.cancel().catch(() => {});

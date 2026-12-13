@@ -48,6 +48,7 @@ export type LlmResponse = (
     }
 ) & { readonly usage: LlmUsage };
 export type LlmErrorCode =
+  | 'context_length'
   | 'invalid_request'
   | 'authentication'
   | 'forbidden'

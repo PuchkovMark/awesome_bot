@@ -24,7 +24,7 @@ import { createContextMessageFormatter, personaPrompt, serializePersonaField } f
 import type { AgentLoopMessage } from '../agent-loop/types';
 import type { ContextMetadata, PreparationResult } from './types';
 import type { PhotoPreparation } from './message-photo';
-import { photoQuestionInstruction } from './message-photo';
+import { photoFailureInstruction, photoQuestionInstruction } from './message-photo';
 import { messageImageInputTokens } from '../../contracts/message-image';
 import { createContextMetrics } from './metrics';
 const unavailableReplyJson = JSON.stringify({ unavailable: true });
@@ -160,12 +160,14 @@ export function createContextBuilder(options: ContextBuilderOptions) {
       route.isGroupChat,
     );
     if (!isWorkCurrent()) return { kind: 'cancelled' };
-    const formatter = createContextMessageFormatter(
-      currentMessage,
-      route.isGroupChat,
-      settings.timezone,
-      options.addressForm ? (address?.text ?? currentMessage.authorName) : undefined,
-    );
+    const makeFormatter = (message: ContextMessage) =>
+      createContextMessageFormatter(
+        message,
+        route.isGroupChat,
+        settings.timezone,
+        options.addressForm ? (address?.text ?? currentMessage.authorName) : undefined,
+      );
+    let formatter = makeFormatter(currentMessage);
     const authorLabels = new Set<string>();
     let initiatingAuthor: CardCandidate | undefined;
     const candidates = new Map<UserId, CardCandidate>();
@@ -234,7 +236,7 @@ export function createContextBuilder(options: ContextBuilderOptions) {
         ? await options.preparePhoto(work, currentMessage, quotedMessage, signal)
         : undefined;
     if (!isWorkCurrent() || photo?.kind === 'cancelled') return { kind: 'cancelled' };
-    if (photo?.kind === 'failed') return photo;
+    if (photo?.kind === 'failed' && !isGroupChat) return photo;
     const system =
       photo?.kind === 'ready'
         ? baseSystem +
@@ -244,9 +246,11 @@ export function createContextBuilder(options: ContextBuilderOptions) {
             : 'сообщения, на которое ответил участник.') +
           ' ' +
           photoQuestionInstruction
-        : baseSystem;
+        : photo?.kind === 'failed'
+          ? baseSystem + '\n' + photoFailureInstruction(photo.reason)
+          : baseSystem;
     // Неиспользованный резерв окружения не увеличивает окно истории.
-    const fixedInputCost =
+    const fixedInputCost = () =>
       systemInputCost(system) +
       messageInputCost(formatter.fixedLatestTextBytes) +
       Buffer.byteLength(evidenceField) +
@@ -255,10 +259,21 @@ export function createContextBuilder(options: ContextBuilderOptions) {
       environmentBytes +
       (photo?.kind === 'ready' ? messageImageInputTokens : 0);
     const inputCostWithReply = (replyJson: string) =>
-      fixedInputCost + Buffer.byteLength(replyJson, 'utf8');
+      fixedInputCost() + Buffer.byteLength(replyJson, 'utf8');
 
     let replyState: ContextMetadata['reply'] = replyPlatformMessageId ? 'unavailable' : 'none';
     let replyJson = replyPlatformMessageId ? unavailableReplyJson : 'null';
+    if (isGroupChat && inputCostWithReply(replyJson) > config.inputBudgetTokens) {
+      const points = Array.from(currentMessage.text);
+      for (let keep = Math.floor(points.length / 2); keep >= 16; keep = Math.floor(keep / 2)) {
+        const half = Math.floor(keep / 2);
+        formatter = makeFormatter({
+          ...currentMessage,
+          text: points.slice(0, half).join('') + ' […] ' + points.slice(-half).join(''),
+        });
+        if (inputCostWithReply(replyJson) <= config.inputBudgetTokens) break;
+      }
+    }
     if (inputCostWithReply(replyJson) > config.inputBudgetTokens) {
       return { kind: 'failed', reason: 'current_message_too_large' };
     }
@@ -459,6 +474,7 @@ export function createContextBuilder(options: ContextBuilderOptions) {
       ...(passport ? { passport } : {}),
       ...(summaries ? { summaries } : {}),
       ...(photo?.kind === 'ready' ? { photoAccess: photo.access } : {}),
+      ...(photo?.kind === 'failed' ? { photoFailure: photo.reason } : {}),
       ...(address ? { addressPreference: address.reference } : {}),
       ...(authorLabels.size ? { authorLabels: Object.freeze([...authorLabels]) } : {}),
     };

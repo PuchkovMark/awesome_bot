@@ -22,6 +22,7 @@ import { inferenceAllowed, rememberInferenceRejection } from './profile-inferenc
 import { profileAdmitted } from './personal-data-store';
 import { compositeId, object, requireInput } from './validation';
 import type { Storage } from './types';
+import type { SubmittedField } from '../core/questionnaire/submitted-form';
 
 function validate(change: ProfileFactChange) {
   if (change?.kind === 'withdraw') {
@@ -395,6 +396,77 @@ export function createProfileFactStore(lifecycle: LifecycleBackend) {
     });
   }
   return { record, writePrivateFact };
+}
+
+export function submittedProfile(
+  life: LifecycleBackend,
+  scope: ConnectionScope,
+  requestId: number,
+  sourceId: number,
+) {
+  const records = createProfileFactStore(life);
+  function source(db: Database) {
+    const now = Date.now();
+    const request = origin(db, scope, requestId, true, now);
+    const form = origin(db, scope, sourceId, true, now);
+    if (
+      !request ||
+      !form ||
+      scope.chatId === request.userId ||
+      !profileAdmitted(db, scope, form.userId, form.at, 'write')
+    )
+      return;
+    if (
+      requestId !== sourceId &&
+      !db
+        .prepare(
+          'SELECT 1 FROM messages WHERE id=? AND chat_id=? AND reply_to_message_id=? AND id>?',
+        )
+        .get(requestId, scope.chatId, form.messageId, sourceId)
+    )
+      return;
+    if (!db.prepare('SELECT 1 FROM chats WHERE chat_id=? AND enabled=1').get(scope.chatId)) return;
+    return form;
+  }
+  return {
+    read: () => life.transaction(scope, source),
+    save(expected: Origin, fields: readonly SubmittedField[]) {
+      return life.transaction(scope, (db) => {
+        const form = source(db);
+        if (!form || form.userId !== expected.userId || form.text !== expected.text) return;
+        let recorded = 0;
+        let duplicate = 0;
+        for (const item of fields) {
+          const result = records.record(scope, form.userId, 'self', {
+            subjectId: form.userId,
+            messageId: sourceId,
+            change: {
+              kind: 'set',
+              fieldKey: item.field,
+              value: item.value,
+              reliability: 'unverified',
+            },
+          });
+          if (result === 'blocked') throw new Error('profile_source_unavailable');
+          if (item.private) {
+            records.record(scope, form.userId, 'self', {
+              subjectId: form.userId,
+              messageId: sourceId,
+              change: {
+                kind: 'visibility',
+                fieldKey: item.field,
+                visibility: 'bot',
+                ...(item.field === 'interest' && { interest: item.value }),
+              },
+            });
+          }
+          if (result === 'recorded') recorded++;
+          if (result === 'duplicate') duplicate++;
+        }
+        return { recorded, duplicate };
+      });
+    },
+  };
 }
 
 /** Вход извлечения F5.7 с повторной проверкой исходной реплики в SQLite. */

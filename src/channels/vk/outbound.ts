@@ -415,28 +415,33 @@ export function createVkOutbound(options: {
     uploaded: () => string | null,
     remember: (attachment: string) => void,
   ) {
-    const upload = options.api.uploadReplyPhoto;
-    if (
-      !upload ||
-      input.signal?.aborted ||
-      input.isCurrent?.() === false ||
-      (input.allow && !(await input.allow()))
-    )
-      return;
-    const existing = uploaded();
-    if (existing) return existing;
-    try {
-      const attachment = await waitForVkRead(upload(peer, photo), input.signal);
+    if (!options.api.uploadReplyPhoto) return;
+    for (let retry = 0; retry <= 2; retry++) {
       if (
         input.signal?.aborted ||
         input.isCurrent?.() === false ||
-        !/^photo-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(attachment)
+        (input.allow && !(await input.allow()))
       )
         return;
-      remember(attachment);
-      return attachment;
-    } catch {
-      return;
+      const existing = uploaded();
+      if (existing) return existing;
+      try {
+        const attachment = await waitForVkRead(
+          options.api.uploadReplyPhoto(peer, photo),
+          input.signal,
+        );
+        if (
+          input.signal?.aborted ||
+          input.isCurrent?.() === false ||
+          !/^photo-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9_-]+)?$/u.test(attachment)
+        )
+          return;
+        remember(attachment);
+        return attachment;
+      } catch (error) {
+        if (!vkReadRetryable(error) || retry === 2) return;
+        await wait(retry, input.signal).catch(() => {});
+      }
     }
   }
 

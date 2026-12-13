@@ -121,7 +121,12 @@ test('повтор после потери квитанции и перезап�
     app.replay(id);
     await app.journaled(app.submit('спасибо'));
     expect(upload).toHaveBeenCalledOnce();
-    expect(app.complete).toHaveBeenCalledOnce();
+    expect(app.complete).toHaveBeenCalledTimes(2);
+    expect(app.complete.mock.calls[1]![0].messages.at(-1)).toMatchObject({
+      role: 'tool',
+      callId: 'file',
+      text: expect.stringContaining('prepared'),
+    });
     expect(app.sends.filter((s) => s.attachments?.length)).toHaveLength(1);
     expect(app.db.prepare('SELECT count(*) FROM document_processing_quota').pluck().get()).toBe(1);
   } finally {
@@ -157,9 +162,18 @@ test('при исчерпании общей квоты файл не запис
     const used = app.db.prepare('INSERT INTO document_processing_quota VALUES (?,?,?,?,?,?)');
     for (let i = 0; i < 10; i++)
       used.run(-1 - i, app.scope.chatId, app.scope.generation, 'vk:41', app.start, app.start);
-    app.complete.mockResolvedValue(fileCall('json', shopping));
+    app.complete
+      .mockResolvedValueOnce(fileCall('json', shopping))
+      .mockImplementationOnce(async (request) => {
+        expect(request.messages.at(-1)).toMatchObject({
+          role: 'tool',
+          callId: 'file',
+          text: expect.stringContaining('Лимит обработки документов исчерпан'),
+        });
+        return { ...answer, text: 'Сегодня мой лимит на документы уже выбран.' };
+      });
     await app.trace(app.submit('[club314|Пенёк] Запиши список в JSON'), 6000);
-    expect(app.sends.at(-1)?.text).toMatch(/Лимит обработки документов исчерпан/u);
+    expect(app.sends.at(-1)?.text).toBe('Сегодня мой лимит на документы уже выбран.');
     expect(upload).not.toHaveBeenCalled();
     expect(app.db.prepare('SELECT count(*) FROM document_processing_quota').pluck().get()).toBe(10);
     expect(app.db.prepare('SELECT count(*) FROM document_request_files').pluck().get()).toBe(0);
@@ -334,11 +348,19 @@ test.runIf(process.env.TEST_DOCUMENT_CONVERTER === '1')(
     const upload = vi.fn(async () => 'doc-' + group + '_51');
     const app = await fixture({ documentFetch: vi.fn(), uploadDocument: upload });
     try {
-      app.complete.mockResolvedValue(
-        fileCall('docx', { blocks: [{ kind: 'paragraph', text: 'до\u0000после' }] }),
-      );
+      app.complete
+        .mockResolvedValueOnce(
+          fileCall('docx', { blocks: [{ kind: 'paragraph', text: 'до\u0000после' }] }),
+        )
+        .mockImplementationOnce(async (req) => {
+          expect(req.messages.at(-1)).toMatchObject({
+            role: 'tool',
+            text: expect.stringContaining('Не удалось подготовить файл DOCX'),
+          });
+          return { ...answer, text: 'С таким текстом собрать документ у меня не вышло.' };
+        });
       await app.trace(app.submit('[club314|Пенёк] Пришли памятку в Ворде'), 12000);
-      expect(app.sends.at(-1)?.text).toContain('Не удалось подготовить файл DOCX');
+      expect(app.sends.at(-1)?.text).toBe('С таким текстом собрать документ у меня не вышло.');
       expect(upload).not.toHaveBeenCalled();
     } finally {
       await app.close();
@@ -375,7 +397,11 @@ test('при одновременном выборе файла и подпис�
     await app.restart(true, [], { retainReceipt: true });
     receipt.release();
     expect((await app.trace(id, 8000)).payload.publication.status).toBe('delivered');
-    expect(app.complete).toHaveBeenCalledTimes(2);
+    expect(app.complete).toHaveBeenCalledTimes(3);
+    expect(app.complete.mock.calls[2]![0].messages.at(-1)).toMatchObject({
+      role: 'tool',
+      callId: 'file',
+    });
     expect(upload).toHaveBeenCalledOnce();
     expect(app.sends.filter((row) => row.attachments?.length)).toHaveLength(1);
     expect(app.db.prepare('SELECT count(*) FROM document_processing_quota').pluck().get()).toBe(1);

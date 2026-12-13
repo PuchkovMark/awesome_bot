@@ -1,4 +1,5 @@
 import { dirname, relative, sep } from 'node:path';
+import { cpSync } from 'node:fs';
 import ts from 'typescript';
 
 /** @param {readonly ts.Diagnostic[]} diagnostics */
@@ -97,4 +98,5 @@ if (!config || config.errors.length > 0) {
   });
   if (result.diagnostics.length > 0) printDiagnostics(result.diagnostics);
   if (result.emitSkipped || result.diagnostics.length > 0) process.exitCode = 1;
+  else cpSync('src/group-skills', 'dist/group-skills', { recursive: true });
 }

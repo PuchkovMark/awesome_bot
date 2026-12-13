@@ -1,3 +1,4 @@
+import { foundPhotoMaxSide } from '../contracts/photo-order';
 import type { FoundPresentationImage } from '../contracts/presentation-image';
 import { cleanText, openPublicPage } from './public-page';
 import { publicUrl, type publicResources } from './public-resource';
@@ -27,7 +28,12 @@ async function loadImage(read: Reader, url: URL, signal: AbortSignal) {
     return;
   const bytes = await input
     .rotate()
-    .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
+    .resize({
+      width: foundPhotoMaxSide,
+      height: foundPhotoMaxSide,
+      fit: 'inside',
+      withoutEnlargement: true,
+    })
     .jpeg({ quality: 88 })
     .toBuffer();
   if (signal.aborted || bytes.length > 2_000_000) return;

@@ -6,6 +6,12 @@ import type { RuntimeTool, ToolReply } from './registry';
 const maxSource = 8192;
 const maxReads = 8;
 const operationTerms: Record<string, RegExp> = {
+  generate_image:
+    /нарис|рисов|рисунок|созда.*(?:фото|изображ|картин)|сгенер|генерац|иллюстрац|draw|paint|generat/iu,
+  read_action_status:
+    /что.*(?:сделан|выполн|остал)|статус|квитанц|ход работ|подтвержден|progress|status/iu,
+  read_skill: /навык|инструкц|skill/iu,
+  save_participant_profile: /анкет|вбей|запи[сш]|сохран|добав.*профил|profile|questionnaire/iu,
   list_my_reminders: /напом|запланир|remind|schedul/iu,
   create_reminder: /напом|назнач|remind|schedul/iu,
   create_group_reminder: /напом|всем|remind|schedul/iu,
@@ -34,7 +40,8 @@ const contracts: Record<string, string> = {
     'Чтение между from и to с фильтром author. Результат messages[].text и messages[].ref.',
   history_read:
     'Прочитать реплику по ref из истории и до replies ответов ветки. Результат messages[].text.',
-  command_help: 'Справка по теме для автора. Результат entries содержит syntax и usage.',
+  command_help:
+    'Справка для автора. В ответе приведи точную команду из entries[].syntax и способ применения из usage.',
 };
 const webReads = ['web_search', 'serper_search', 'tavily_search', 'open_web_page'];
 
@@ -138,6 +145,7 @@ export async function runCode(
 
 export function codeModeTools(port: {
   readonly help: boolean;
+  readonly groupCatalog?: boolean;
   readonly initial?: readonly LlmToolDescription[];
   readonly topic?: string;
   readonly document?: true;
@@ -192,34 +200,38 @@ export function codeModeTools(port: {
       async execute(args, _ctx, _call, fits) {
         const query = String(args.query);
         const available = await port.schemas();
-        const named = available.filter(
-          (tool) => webReads.includes(tool.name) && query.includes(tool.name),
-        );
+        const exact = available.filter((tool) => query.trim().toLowerCase() === tool.name);
+        const named = exact.length ? exact : available.filter((tool) => query.includes(tool.name));
         const matches = [
           ...named,
-          ...available.filter(
-            (tool) =>
-              !named.includes(tool) &&
-              (query.includes(tool.name) || operationTerms[tool.name]?.test(query)),
-          ),
+          ...(exact.length
+            ? []
+            : available.filter(
+                (tool) =>
+                  !named.includes(tool) &&
+                  (query.includes(tool.name) || operationTerms[tool.name]?.test(query)),
+              )),
         ];
         const found: LlmToolDescription[] = [];
         const serialize = () =>
           JSON.stringify({
-            tools: found.map(describe),
+            tools: found.map((item) => ({
+              ...describe(item),
+              ...(port.groupCatalog && exact.includes(item) && { parameters: item.parameters }),
+            })),
             ...(port.topic && { topic: port.topic }),
             ...(found.some(({ name }) => name === 'participant_search') &&
               found.some(({ name }) => name === 'history_search') && {
                 hint: 'В одном run_code получи участника, передай participants[0].ref как author и прочитай каждую нужную фразу отдельно.',
               }),
           });
-        for (const item of matches.length ? matches : available) {
+        for (const item of matches.length || port.groupCatalog ? matches : available) {
           found.push(item);
           if (found.length > 5 || (fits && !fits(serialize()))) {
             found.pop();
           }
         }
-        if (fits && (!fits(serialize()) || (!found.length && available.length))) return noRoom;
+        if (fits && (!fits(serialize()) || (!found.length && matches.length))) return noRoom;
         for (const item of found) if (!port.discovered?.(item)) issued.set(item.name, item);
         return { text: serialize() };
       },
@@ -231,7 +243,7 @@ export function codeModeTools(port: {
         (initialHelp.length
           ? ' Для приветствия или достаточной цитаты ответь сразу. Доступны сразу: ' +
             initialHelp.join('; ') +
-            '. В одном скрипте найди участника и передай participants[0].ref как author в history_search. Для слов человека начни только с author, без query: поиск по query требует точных слов. Если просят искать две фразы отдельно, выполни два поиска в том же скрипте. Для ветки вызови history_read({ref:messages[0].ref,replies:3}). Верни ref и выдержки. finish=true только когда данных хватает для ответа или уточнения.'
+            '. Для просьбы найти человека вызови participant_search даже при reply. В history_search передай participants[0].ref как author. Без точных слов ищи только по author. Две запрошенные фразы проверь отдельно. Для ветки вызови history_read({ref:messages[0].ref,replies:3}). Верни ref и выдержки. finish=true, когда данных достаточно.'
           : ' Сначала вызови find_tools.'),
       access: 'read',
       parameters: {
@@ -246,6 +258,7 @@ export function codeModeTools(port: {
       async execute(args, _context, _call, fits) {
         if (!issued.size) return { text: '{"error":"discover_first"}', outcome: 'denied' };
         let overflow = false;
+        let readFailed = false;
         const finishedReads: JsonValue[] = [];
         const returned = await runCode(
           String(args.code),
@@ -254,6 +267,7 @@ export function codeModeTools(port: {
             if (!port.current()) return '{"error":"tool_denied"}';
             const result = await port.execute(name, parameters, [...issued.values()], current);
             if (result.budgetExhausted) overflow = true;
+            if (result.outcome === 'denied' || result.outcome === 'failed') readFailed = true;
             if (
               result.outcome === 'success' &&
               ((port.document && name === 'read_document') || webReads.includes(name))
@@ -270,7 +284,7 @@ export function codeModeTools(port: {
         if (overflow || (text !== undefined && fits && !fits(text))) return noRoom;
         return text === undefined
           ? { text: '{"error":"code_failed"}', outcome: 'failed' }
-          : { text, ...(args.finish === true && { readyForAnswer: true }) };
+          : { text, ...(args.finish === true && !readFailed && { readyForAnswer: true }) };
       },
     },
   ];

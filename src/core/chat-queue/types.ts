@@ -74,6 +74,7 @@ export interface QueueHandlerInput {
 }
 export type QueueHandler = (input: QueueHandlerInput) => Promise<QueueOutcome | QueueCompletion>;
 export interface QueueCompletion {
+  readonly photoRevoked?: true;
   readonly webSources?: readonly string[];
   readonly foundPhotos?: readonly import('../../contracts/presentation-image').PresentationImage[];
   readonly generatedPhoto?: import('../../contracts/image-generation').GeneratedPhotoPublication;
@@ -120,6 +121,8 @@ export interface QueueSettlement extends Omit<
   readonly jobId?: number;
   readonly route: import('../../storage/queue-types').RouteMetadata | null;
   readonly isCurrent: () => boolean;
+  readonly admitFeedback?: QueueHandlerInput['admitModelAttempt'];
+  readonly explainFailure?: (fact: string) => Promise<string | undefined>;
 }
 export interface ChatQueueOptions {
   readonly tracing: Pick<import('../response-tracing/config').TraceConfig, 'messageRetentionDays'> &

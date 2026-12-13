@@ -40,6 +40,7 @@ export type PreparationResult =
       readonly passport?: PreparedPassport;
       readonly summaries?: import('./summaries').PreparedSummaries;
       readonly photoAccess?: PreparedPhotoAccess;
+      readonly photoFailure?: PhotoPreparationFailure;
     }
   | { readonly kind: 'failed'; readonly reason: PreparationFailure }
   | { readonly kind: 'cancelled' | 'unavailable' | 'deadline_exceeded' };

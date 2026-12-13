@@ -22,6 +22,34 @@ function results(request: LlmRequest) {
   );
 }
 
+test('неподтверждённая метка без текста возвращает итоговый ответ персонажу', async () => {
+  const search = vi.fn(async () => []);
+  const app = await fixture({ webSearch: webSearch({ serper: search }) });
+  try {
+    await app.storage.versions.select(
+      app.scope,
+      'persona',
+      { area: 'global', kind: 'persona', key: 'chipsik', version: 1 },
+      null,
+    );
+    const explanation = 'Пригодного снимка у меня сейчас нет. Кинь фотографию сюда.';
+    app.complete
+      .mockResolvedValueOnce({ ...answer, text: 'Источник: [[source:ref_000000000000000000]]' })
+      .mockResolvedValueOnce({ ...answer, text: explanation });
+    const id = app.submit(mention + ' Найди фото Венеры.');
+    const trace = await app.trace(id, 6500);
+    expect(trace.payload.publication.status).toBe('delivered');
+    expect(app.complete).toHaveBeenCalledTimes(2);
+    const final = app.complete.mock.calls[1]![0];
+    expect(final.tools).toBeUndefined();
+    expect(JSON.stringify(final.messages)).toContain('Чипсик');
+    expect(app.sends.at(-1)?.text).toBe(explanation);
+    expect(search).not.toHaveBeenCalled();
+  } finally {
+    await app.close();
+  }
+});
+
 test.each([
   ['Когда открывается музей?', true, 0],
   ['Найди адрес городского музея.', true, 0],

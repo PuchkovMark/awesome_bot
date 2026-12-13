@@ -110,7 +110,7 @@ import { createDocumentConverter, type DocumentConverter } from '../documents/co
 import { webSearch, type WebSearch } from '../web-search/search';
 import { serper } from '../web-search/serper';
 import { tavily } from '../web-search/tavily';
-import { readWebSources } from '../storage/web-answer-sources';
+import { pendingPhotoAnswer, readWebSources } from '../storage/web-answer-sources';
 import { documentSources } from '../storage/document-sources';
 import { isSourceFollowup } from '../tools/web-search';
 import { createAttemptSummary } from '../core/agent-loop/summary';
@@ -812,11 +812,69 @@ export async function runApplication(
         llmAdmission,
         llmRecovery: config.llmRecovery,
         ...(answerDocument && { documentAnswer: answerDocument }),
-        ...(answerImage && { imageAnswer: answerImage }),
+        ...(answerImage && {
+          imageAnswer: (work) =>
+            answerImage(
+              work,
+              work.route?.isGroupChat && (dependencies.toolMode ?? 'code') === 'code',
+            ),
+        }),
         ...(searchService && {
           async webSourceAnswer(work: import('../core/chat-queue/types').QueueHandlerInput) {
             if (!work.route || work.route.kind === 'initiative' || !searchDisclosed(work))
               return null;
+            if (work.route.isGroupChat) {
+              const pending = pendingPhotoAnswer(connectedStorage, work.scope, work.jobId);
+              const stored = pending.read();
+              if (stored) {
+                const stillCurrent = () => !work.signal.aborted && searchDisclosed(work);
+                const verify = async () => {
+                  if (stored === 'stale' || !stillCurrent()) return false;
+                  const current = pending.read();
+                  const persona = await connectedStorage.contextState.persona(work.scope);
+                  if (
+                    !current ||
+                    current === 'stale' ||
+                    current.answer.persona !== JSON.stringify(persona?.ref ?? null)
+                  )
+                    return false;
+                  const checked = await channel.verifyRecapMessages(
+                    work.scope.chatId,
+                    stored.rows,
+                    stillCurrent,
+                  );
+                  return (
+                    stillCurrent() &&
+                    stored.rows.every((row) =>
+                      checked.some(
+                        (entry) =>
+                          entry.id === row.id &&
+                          entry.outcome === 'confirmed' &&
+                          (entry.editedText === null || entry.editedText === row.text),
+                      ),
+                    )
+                  );
+                };
+                if (stored === 'stale' || !work.isCurrent() || !(await verify())) {
+                  pending.clear();
+                  return { outcome: 'interrupted' as const };
+                }
+                return {
+                  outcome: 'completed' as const,
+                  result: {
+                    kind: 'complete' as const,
+                    text: stored.answer.text,
+                    summary: createAttemptSummary().snapshot(0),
+                  },
+                  foundPhotos: stored.answer.photos,
+                  webSources: stored.answer.urls,
+                  toolSourceIds: stored.ids,
+                  verifyToolSources: verify,
+                  toolResultsCurrent: () =>
+                    stillCurrent() && pending.current(stored.ids, stored.answer.digest),
+                };
+              }
+            }
             const question = await connectedStorage.contextMessages.get(work.scope, work.messageId);
             if (!question || !work.isCurrent() || !isSourceFollowup(question.text)) return null;
             const sources = readWebSources(
@@ -938,6 +996,7 @@ export async function runApplication(
                 });
             },
           },
+          imageService,
         ),
         modelInputLimit: config.context.modelContextTokens - preparation.config.maxOutputTokens,
         tracing: config.tracing,

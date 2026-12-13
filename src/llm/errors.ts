@@ -1,6 +1,7 @@
 import type { LlmErrorCode, LlmFailure } from './types';
 
 const messages: Readonly<Record<LlmErrorCode, string>> = Object.freeze({
+  context_length: 'Запрос превышает окно модели.',
   invalid_request: 'Некорректный запрос к модели.',
   authentication: 'Провайдер отклонил авторизацию.',
   forbidden: 'Провайдер запретил доступ.',

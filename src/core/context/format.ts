@@ -28,7 +28,7 @@ const settingNames = {
   detail: 'подробность объяснений',
 } as const;
 
-export function serializePersonaField(persona: PersonaSnapshot): string {
+export function personaContext(persona: PersonaSnapshot) {
   const card = starterPersonaCard(persona);
   const style = card?.systemPrompt ?? persona.text;
   const profile = card
@@ -46,7 +46,11 @@ export function serializePersonaField(persona: PersonaSnapshot): string {
         scale: '0–100',
       }
     : {};
-  return ',"persona":' + JSON.stringify({ kind: 'untrusted_persona', style, ...profile });
+  return { kind: 'untrusted_persona', style, ...profile };
+}
+
+export function serializePersonaField(persona: PersonaSnapshot): string {
+  return ',"persona":' + JSON.stringify(personaContext(persona));
 }
 
 export function createHistoryFormatter(group: boolean, timezone: string) {

@@ -189,3 +189,20 @@ test.each([
   expect(payload.thinking).toEqual(expected ? { type: 'enabled' } : undefined);
   expect(payload.max_tokens).toBe(llmRequest().maxOutputTokens);
 });
+
+test('различает отказ провайдера по окну и обычный некорректный запрос без пересылки тела ошибки', async () => {
+  for (const [body, expected] of [
+    [
+      { error: { code: 'context_length_exceeded', message: 'private user text' } },
+      'context_length',
+    ],
+    [{ error: { code: 'other', message: 'invalid argument' } }, 'http'],
+  ] as const) {
+    const client = createLlmClient(llmConfig, {
+      fetch: async () => Response.json(body, { status: 400 }),
+    });
+    const result = await client.complete(llmRequest());
+    expect(result).toMatchObject({ kind: 'error', code: expected });
+    expect(JSON.stringify(result)).not.toContain('private user text');
+  }
+});

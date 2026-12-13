@@ -13,6 +13,9 @@ export function storageFixture() {
 }
 
 export function removeSemanticHistorySchema(db: Database.Database) {
+  db.exec(
+    'DROP TRIGGER pending_web_photos_hide; DROP TRIGGER pending_web_photos_hidden; DROP TRIGGER pending_web_photos_delete; DROP TRIGGER pending_web_photos_source; DROP TRIGGER pending_web_photos_source_update; DROP TABLE pending_web_photos; ALTER TABLE image_generation_requests DROP COLUMN caption; DELETE FROM schema_migrations WHERE version=96',
+  );
   for (const name of db
     .prepare("SELECT name FROM sqlite_schema WHERE type='trigger' AND name GLOB 'cabinet_live_*'")
     .pluck()

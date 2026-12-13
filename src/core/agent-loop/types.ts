@@ -105,6 +105,8 @@ export interface LoopTools {
   privateReminderAnswer?(text: string, current: () => boolean): Promise<boolean>;
   readonly reminderToolNames?: readonly string[];
   webAnswer?(text: string): import('../../contracts/presentation-image').WebAnswer;
+  generatedPhoto?():
+    import('../../contracts/image-generation').GeneratedPhotoPublication | undefined;
   verifySources?(signal: AbortSignal): Promise<boolean>;
   topicReceipt?(): import('../../contracts/conversation-topic').TopicReceipt | undefined;
   decorate?(

@@ -23,6 +23,54 @@ const calls = (...tools: ReturnType<typeof call>[]) => ({
 const output = (request: LlmRequest, id: string) =>
   JSON.parse(request.messages.find((m) => m.role === 'tool' && m.callId === id)?.text ?? 'null');
 
+test('модель получает поле с ошибкой и повторяет разрешённый поиск по выданной схеме', async () => {
+  const app = await fixture({ modelContextTokens: 32768 });
+  try {
+    await app.journaled(app.submit('Синий фонарь на причале.', 73));
+    app.complete
+      .mockResolvedValueOnce(calls(call('find_tools', 'schema', { query: 'history_search' })))
+      .mockResolvedValueOnce(
+        calls(
+          call('run_code', 'invalid', {
+            code: 'await callTool("history_search", {query: "маяк"}); return await callTool("history_search", {query: 5});',
+            finish: true,
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        calls(
+          call('run_code', 'corrected', {
+            code: 'return await callTool("history_search", {query: "фонарь"});',
+            finish: true,
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(answer);
+    const job = app.submit(mention + ' Найди в истории фразу про фонарь.');
+    const trace = await app.trace(job);
+    expect(trace.payload.publication.status).toBe('delivered');
+    expect(app.complete).toHaveBeenCalledTimes(4);
+    const [, schema, retry, final] = app.complete.mock.calls.map(([request]) => request);
+    expect(output(schema!, 'schema').tools[0].parameters.properties.query.type).toBe('string');
+    expect(output(retry!, 'invalid')).toMatchObject({
+      error: 'invalid_arguments',
+      operation: 'history_search',
+      fields: ['query'],
+    });
+    expect(retry!.tools?.some((tool) => tool.name === 'run_code')).toBe(true);
+    expect(JSON.parse(final!.messages[0]!.text!).evidence).toContainEqual(
+      expect.objectContaining({
+        messages: expect.arrayContaining([
+          expect.objectContaining({ text: 'Синий фонарь на причале.' }),
+        ]),
+      }),
+    );
+    expect(app.sends.at(-1)?.text).toBe(answer.text);
+  } finally {
+    await app.close();
+  }
+});
+
 test.each(['Рассуди слова Артёма', 'Что писал Артём?'])(
   'поиск автора и ветки первым скриптом: %s',
   async (question) => {
@@ -185,11 +233,15 @@ test.each([false, true])(
             ),
           );
         })
-        .mockImplementationOnce(async (request) => {
-          expect(request.tools).toBeUndefined();
+        .mockImplementationOnce(async () => {
           app.db.prepare('DELETE FROM messages WHERE id=?').run(source.id);
           if (deleted) app.hideVkMessage(id);
           return { ...answer, text: 'У ворот маяк.' };
+        })
+        .mockImplementationOnce(async (request) => {
+          expect(request.tools).toBeUndefined();
+          expect(JSON.stringify(request)).not.toContain('У ворот маяк.');
+          return { ...answer, text: 'О какой записи речь?' };
         });
       id = app.submit(mention + ' Найди сообщение в истории.');
       const { payload } = await app.trace(id, 5500);
@@ -209,7 +261,10 @@ test.each([false, true])(
       expect(app.sends.filter((send) => send.text === 'У ворот маяк.')).toHaveLength(0);
       expect(
         app.sends.filter((send) => send.text === noticeTemplate('context_limit')),
-      ).toHaveLength(deleted ? 0 : 1);
+      ).toHaveLength(0);
+      expect(app.sends.filter((send) => send.text === 'О какой записи речь?')).toHaveLength(
+        deleted ? 0 : 1,
+      );
     } finally {
       await app.close();
     }

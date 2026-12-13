@@ -201,7 +201,7 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
         ...(replyPhoto && { replyPhoto }),
         uploadedPhoto: () => tx(select)?.photo_attachment ?? null,
         rememberPhoto(reference) {
-          requireInput(/^photo-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(reference));
+          requireInput(/^photo-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9_-]+)?$/u.test(reference));
           run(
             'UPDATE document_requests SET photo_attachment=coalesce(photo_attachment,?) WHERE job_id=?',
             reference,

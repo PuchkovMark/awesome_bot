@@ -1,6 +1,7 @@
 import type { AgentLoopErrorCode, AgentLoopOutcome } from './types';
 
 const messages: Readonly<Record<AgentLoopErrorCode, string>> = Object.freeze({
+  context_length: 'Провайдер отклонил размер контекста.',
   invalid_input: 'Некорректный ввод агентного цикла.',
   client_failure: 'Ошибка границы клиента модели.',
   invalid_request: 'Клиент отклонил запрос к модели.',

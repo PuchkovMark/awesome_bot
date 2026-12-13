@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import type { GenerateImage } from '../src/contracts/image-generation';
 import type { LlmResult } from '../src/llm/types';
-import { fixture, group, peer } from './helpers/application-response-fixture';
+import { answer, fixture, group, peer } from './helpers/application-response-fixture';
 
 const image =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNcQAAAAASUVORK5CYII=';
@@ -22,7 +22,16 @@ test('после перезапуска VK подтверждает сохран
   const app = await fixture({ generateImage, uploadReplyPhoto, stopTimeoutMs: 100 });
   const held = app.holdReceipt((text) => text === 'Готов рисунок.');
   try {
-    app.complete.mockResolvedValue(decision);
+    app.complete.mockImplementation(async (request) => {
+      const output = request.messages.find((m) => m.role === 'tool');
+      if (!output) return decision;
+      return {
+        ...answer,
+        text: output.text?.includes('unknown')
+          ? 'Не удалось подтвердить результат генерации.'
+          : 'Готов рисунок.',
+      };
+    });
     const id = app.submit('[club314|Пенёк] Нарисуй синюю лодку');
     await held.entered;
     expect(
@@ -34,7 +43,7 @@ test('после перезапуска VK подтверждает сохран
     await app.restart(true, [], { retainReceipt: true });
     held.release();
     expect((await app.trace(id, 6500)).payload.publication.status).toBe('delivered');
-    expect(app.complete).toHaveBeenCalledOnce();
+    expect(app.complete).toHaveBeenCalledTimes(2);
     expect(generateImage).toHaveBeenCalledOnce();
     expect(uploadReplyPhoto).toHaveBeenCalledOnce();
     expect(
@@ -54,7 +63,16 @@ test('неопределённый результат сохраняет рас�
   const uploadReplyPhoto = vi.fn(async () => 'photo-' + group + '_44');
   const app = await fixture({ generateImage, uploadReplyPhoto });
   try {
-    app.complete.mockResolvedValue(decision);
+    app.complete.mockImplementation(async (request) => {
+      const output = request.messages.find((m) => m.role === 'tool');
+      if (!output) return decision;
+      return {
+        ...answer,
+        text: output.text?.includes('unknown')
+          ? 'Не удалось подтвердить результат генерации.'
+          : 'Готов рисунок.',
+      };
+    });
     const id = app.submit('[club314|Пенёк] Нарисуй синюю лодку');
     expect((await app.trace(id, 6500)).payload.publication.status).toBe('delivered');
     expect(app.sends.at(-1)?.text).toContain('Не удалось подтвердить результат');

@@ -27,8 +27,17 @@ test('в группе вызывается только выданная опе�
     await app.journaled(other);
     expect(generateImage).not.toHaveBeenCalled();
     app.complete.mockImplementationOnce(async (request) => {
-      expect(request.tools?.map(({ name }) => name)).toEqual(['generate_image']);
+      expect(request.tools?.map(({ name }) => name)).toEqual(
+        expect.arrayContaining(['find_tools', 'generate_image']),
+      );
+      expect(request.tools?.map(({ name }) => name)).not.toContain('install_tool');
       return call;
+    });
+    app.complete.mockImplementationOnce(async (request) => {
+      expect(
+        request.messages.find((m) => m.role === 'tool' && m.callId === 'paint')?.text,
+      ).toContain('ready');
+      return { ...answer, text: 'Готов рисунок.' };
     });
     app.failSend((caption) => (caption === 'Готов рисунок.' ? 'unknownAfterDelivery' : undefined));
     const requested = app.submit('Пенёк, нарисуй красную лодку ночью');
@@ -141,12 +150,21 @@ test('отказ VK при загрузке рисунка до отправки
     },
   });
   try {
-    app.complete.mockResolvedValue(call);
+    app.complete.mockImplementation(async (request) => {
+      if (request.system.includes('Факт от харнеса')) {
+        expect(request.system).toMatch(/рисунок|рисования/iu);
+        expect(request.tools).toBeUndefined();
+        return { ...answer, text: 'Лодку нарисовал, а сюда рисунок прикрепить не вышло.' };
+      }
+      return request.messages.some((m) => m.role === 'tool' && m.callId === 'paint')
+        ? { ...answer, text: 'Вот лодка.' }
+        : call;
+    });
     const id = app.submit('[club314|Пенёк] Нарисуй красную лодку');
     expect((await app.trace(id, 7000)).payload.publication.status).toBe('delivered');
     expect(app.sends.at(-1)).toMatchObject({
       peer_id: peer,
-      text: 'Не получилось отправить рисунок в VK.',
+      text: 'Лодку нарисовал, а сюда рисунок прикрепить не вышло.',
     });
     expect(app.sends.at(-1)?.attachments).toBeUndefined();
     expect(generateImage).toHaveBeenCalledOnce();
@@ -175,6 +193,7 @@ test.runIf(process.env.RUN_IMAGE_ROUTE_MODEL === '1')(
       .mockResolvedValue({ kind: 'ready', photo: { mediaType: 'image/jpeg', base64: payload } });
     const app = await fixture({
       model,
+      modelContextTokens: 32768,
       toolMode: 'code',
       modelClients: { client },
       generateImage,
@@ -183,7 +202,16 @@ test.runIf(process.env.RUN_IMAGE_ROUTE_MODEL === '1')(
     });
     try {
       const id = app.submit('[club314|Пенёк] Нарисуй красную лодку на озере ночью');
-      expect((await app.trace(id, 36_000)).payload.publication.status).toBe('delivered');
+      const firstTrace = (await app.trace(id, 90_000)).payload;
+      expect(
+        firstTrace.publication.status,
+        JSON.stringify({
+          result: firstTrace.resultKind,
+          steps: firstTrace.summary,
+          tools: firstTrace.tools,
+          publication: firstTrace.publication,
+        }),
+      ).toBe('delivered');
       expect(app.sends.at(-1)?.attachments).toEqual(photo);
       expect(generateImage).toHaveBeenCalledOnce();
       const [description] = generateImage.mock.calls[0]!;
@@ -196,7 +224,15 @@ test.runIf(process.env.RUN_IMAGE_ROUTE_MODEL === '1')(
         41,
         app.sends.at(-1)!,
       );
-      expect((await app.trace(followup, 36_000)).payload.publication.status).toBe('delivered');
+      const followTrace = (await app.trace(followup, 90_000)).payload;
+      expect(
+        followTrace.publication.status,
+        JSON.stringify({
+          result: followTrace.resultKind,
+          steps: followTrace.summary,
+          tools: followTrace.tools,
+        }),
+      ).toBe('delivered');
       const sent = app.sends.filter(
         (row) => row.reply_message?.conversation_message_id === followup,
       );

@@ -18,7 +18,14 @@ export interface VerifiedCandidate extends SearchCandidate {
 }
 
 type AttemptOutcome =
-  'ok' | 'empty' | 'quota' | 'unavailable' | 'limit' | 'cancelled' | 'selection_unavailable';
+  | 'ok'
+  | 'empty'
+  | 'quota'
+  | 'timeout'
+  | 'unavailable'
+  | 'limit'
+  | 'cancelled'
+  | 'selection_unavailable';
 type SearchAttempt = { outcome: AttemptOutcome; found: VerifiedCandidate[] };
 export type SearchStatus = Exclude<AttemptOutcome, 'quota'> | 'partial' | 'denied';
 
@@ -37,6 +44,7 @@ export function roundStatus(round: SearchRound): SearchStatus {
   if (values.includes('ok')) return 'ok';
   if (values.includes('limit')) return 'limit';
   if (values.includes('selection_unavailable')) return 'selection_unavailable';
+  if (values.length && values.every((value) => value === 'timeout')) return 'timeout';
   if (values.every((value) => value === 'empty')) return 'empty';
   return values.includes('empty') ? 'partial' : 'unavailable';
 }
@@ -173,13 +181,23 @@ export function webSearch(options: {
         const search = options[provider];
         if (!search) return { outcome: 'unavailable', found: [] };
         result = await abortable(search(query, attemptSignal), attemptSignal);
-      } catch {
-        result = 'unavailable';
+      } catch (error) {
+        result =
+          attemptSignal.reason?.name === 'TimeoutError' ||
+          (error instanceof Error && error.name === 'TimeoutError')
+            ? 'timeout'
+            : 'unavailable';
       }
       const providerMs = Math.max(0, Math.floor(performance.now() - started));
       options.observe?.(
         provider,
-        typeof result === 'string' ? result : result.length ? 'ok' : 'empty',
+        result === 'timeout'
+          ? 'unavailable'
+          : typeof result === 'string'
+            ? result
+            : result.length
+              ? 'ok'
+              : 'empty',
         providerMs,
         query.kind,
         provider === 'tavily' ? (query.depth ?? 'basic') : undefined,

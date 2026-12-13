@@ -47,7 +47,13 @@ test('классификация переполнения, отсутствие 
   const f = await contextFixture();
   try {
     const a = await f.put('a', 'x'.repeat(15000));
-    expect(await f.builder.prepare(f.work(a.id))).toEqual({
+    const recovered = await f.builder.prepare(f.work(a.id));
+    expect(recovered.kind).toBe('ready');
+    if (recovered.kind !== 'ready') throw Error(recovered.kind);
+    expect(JSON.parse(recovered.input.messages.at(-1)!.text).current.text.length).toBeLessThan(
+      15000,
+    );
+    expect(await f.builder.prepare(f.work(a.id, false))).toEqual({
       kind: 'failed',
       reason: 'current_message_too_large',
     });
@@ -115,10 +121,14 @@ test.each([true, false])(
         current: { text },
       });
       expect(result.metadata.estimatedTokens).toBe(estimated);
-      expect(await prepareWithBudget(exact - 1)).toEqual({
-        kind: 'failed',
-        reason: 'current_message_too_large',
-      });
+      const smaller = await prepareWithBudget(exact - 1);
+      if (group) {
+        expect(smaller.kind).toBe('ready');
+        if (smaller.kind === 'ready')
+          expect(JSON.parse(smaller.input.messages.at(-1)!.text).current.text.length).toBeLessThan(
+            text.length,
+          );
+      } else expect(smaller).toEqual({ kind: 'failed', reason: 'current_message_too_large' });
     } finally {
       await f.storage.close();
     }

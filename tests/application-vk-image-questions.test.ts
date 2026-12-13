@@ -1,7 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { messagePhotoDisclosure } from '../src/core/chat-onboarding/introduction-text';
 import type { LlmRequest, LlmResult } from '../src/llm/types';
-import { noticeTemplate } from '../src/storage/notice-types';
 import { answer, fixture, group, peer, until } from './helpers/application-response-fixture';
 import { photoAttachment, photoResponse, testPhotoBytes } from './helpers/vk-photos';
 
@@ -27,6 +26,15 @@ function question(text: string) {
 function imageOf(request: LlmRequest) {
   for (const message of request.messages)
     if (message.role === 'user' && message.image) return message.image;
+}
+
+const missingPhotoReply = 'Снимок от меня ускользнул. Пришли его ещё разок?';
+function unavailablePhoto(app: App) {
+  app.complete.mockImplementation(async (request) => {
+    expect(imageOf(request)).toBeUndefined();
+    expect(JSON.stringify(request)).toMatch(/фото|снимок/iu);
+    return { ...answer, text: missingPhotoReply };
+  });
 }
 
 function replies(app: App, id: number, destination = peer) {
@@ -198,17 +206,18 @@ test('имя в цитате, обращение к автору, чужой т�
 test('старая версия уведомления не допускает передачу фото', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>(async () => photoResponse());
   const app = await fixture({ ...config, photoFetch: fetch });
+  unavailablePhoto(app);
   try {
     app.db.prepare("UPDATE disclosure_publications SET text='Предыдущее уведомление'").run();
     const id = submitPhoto(app, question('Что здесь?'), 5);
     const trace = await app.trace(id);
     expect(trace.payload).toMatchObject({
       preparationFailure: 'photo_not_disclosed',
-      model: { invoked: 'no' },
+      model: { invoked: 'yes' },
       publication: { status: 'delivered' },
     });
     expect(fetch).not.toHaveBeenCalled();
-    expect(app.complete).not.toHaveBeenCalled();
+    expect(app.complete).toHaveBeenCalledOnce();
   } finally {
     await app.close();
   }
@@ -239,6 +248,7 @@ test('восстанавливает тип старого одиночного 
 test('отозванное фото в момент публикации заменяет описание сообщением об ошибке', async () => {
   const app = await fixture({ ...config, photoFetch: async () => photoResponse() });
   const response = Promise.withResolvers<LlmResult>();
+  unavailablePhoto(app);
   try {
     const parent = submitPhoto(app, '', 5);
     await app.journaled(parent);
@@ -248,7 +258,7 @@ test('отозванное фото в момент публикации зам�
     app.hideVkMessage(parent);
     response.resolve(answer);
     await app.trace(id);
-    expect(replies(app, id).map(({ text }) => text)).toEqual([noticeTemplate('photo_unavailable')]);
+    expect(replies(app, id).map(({ text }) => text)).toEqual([missingPhotoReply]);
   } finally {
     response.resolve(answer);
     await app.close();
@@ -258,6 +268,7 @@ test('отозванное фото в момент публикации зам�
 test('при недоступном родителе на входе подтверждённая ссылка позволяет сообщить об ошибке', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>(async () => photoResponse());
   const app = await fixture({ ...config, photoFetch: fetch });
+  unavailablePhoto(app);
   try {
     const first = submitPhoto(app, '', 5);
     const available = submitPhoto(app, '', 6);
@@ -267,10 +278,10 @@ test('при недоступном родителе на входе подтв�
     const id = app.submit(question('Что было на картинке?'), 41, parent);
     expect((await app.trace(id)).payload).toMatchObject({
       preparationFailure: 'photo_unavailable',
-      model: { invoked: 'no' },
+      model: { invoked: 'yes' },
       publication: { status: 'delivered' },
     });
-    expect(replies(app, id).map(({ text }) => text)).toEqual([noticeTemplate('photo_unavailable')]);
+    expect(replies(app, id).map(({ text }) => text)).toEqual([missingPhotoReply]);
     expect(fetch).not.toHaveBeenCalled();
   } finally {
     await app.close();
@@ -343,6 +354,7 @@ test('принятый до перезапуска вопрос сохраняе
 
 test('смена доступности до повтора отменяет вторую отправку модели', async () => {
   const app = await fixture({ ...config, photoFetch: async () => photoResponse() });
+  unavailablePhoto(app);
   try {
     const parent = submitPhoto(app, '', 5);
     await app.journaled(parent);
@@ -355,8 +367,8 @@ test('смена доступности до повтора отменяет в�
       preparationFailure: 'photo_unavailable',
       summary: { attempts: 1 },
     });
-    expect(app.complete).toHaveBeenCalledOnce();
-    expect(replies(app, id).map(({ text }) => text)).toEqual([noticeTemplate('photo_unavailable')]);
+    expect(app.complete.mock.calls.filter(([request]) => imageOf(request))).toHaveLength(1);
+    expect(replies(app, id).map(({ text }) => text)).toEqual([missingPhotoReply]);
   } finally {
     await app.close();
   }
@@ -392,6 +404,7 @@ test('исчезновение источника во время загрузк
   const blob = Promise.withResolvers<Response>();
   const fetch = vi.fn<typeof globalThis.fetch>(() => blob.promise);
   const app = await fixture({ ...config, photoFetch: fetch });
+  unavailablePhoto(app);
   try {
     const parent = submitPhoto(app, '', 5);
     await app.journaled(parent);
@@ -400,8 +413,8 @@ test('исчезновение источника во время загрузк
     app.hideVkMessage(parent);
     blob.resolve(photoResponse());
     await app.trace(id);
-    expect(app.complete).not.toHaveBeenCalled();
-    expect(replies(app, id).map(({ text }) => text)).toEqual([noticeTemplate('photo_unavailable')]);
+    expect(app.complete).toHaveBeenCalledOnce();
+    expect(replies(app, id).map(({ text }) => text)).toEqual([missingPhotoReply]);
   } finally {
     blob.resolve(photoResponse());
     await app.close();
@@ -411,15 +424,16 @@ test('исчезновение источника во время загрузк
 test('несколько фото в выбранном сообщении приводят к просьбе прислать одно', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>();
   const app = await fixture({ ...config, photoFetch: fetch });
+  unavailablePhoto(app);
   try {
     const id = app.submit(question('Что здесь?'), 41, undefined, peer, false, undefined, [
       photoAttachment(5),
       photoAttachment(6),
     ]);
     await app.trace(id);
-    expect(app.complete).not.toHaveBeenCalled();
+    expect(app.complete).toHaveBeenCalledOnce();
     expect(fetch).not.toHaveBeenCalled();
-    expect(replies(app, id).map(({ text }) => text)).toEqual([noticeTemplate('photo_multiple')]);
+    expect(replies(app, id).map(({ text }) => text)).toEqual([missingPhotoReply]);
   } finally {
     await app.close();
   }

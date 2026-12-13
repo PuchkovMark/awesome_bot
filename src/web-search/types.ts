@@ -34,7 +34,7 @@ export interface SearchCandidate {
   readonly providerAnswer?: string;
 }
 
-export type ProviderResult = readonly SearchCandidate[] | 'unavailable' | 'quota';
+export type ProviderResult = readonly SearchCandidate[] | 'unavailable' | 'quota' | 'timeout';
 export type SearchProvider = (query: SearchQuery, signal: AbortSignal) => Promise<ProviderResult>;
 export const marketplaceDomains = { ozon: 'ozon.ru', wildberries: 'wildberries.ru' } as const;
 
@@ -44,7 +44,7 @@ export async function providerJson(
   headers: Record<string, string>,
   body: object,
   signal: AbortSignal,
-): Promise<Record<string, unknown> | 'unavailable' | 'quota'> {
+): Promise<Record<string, unknown> | 'unavailable' | 'quota' | 'timeout'> {
   try {
     const response = await request(endpoint, {
       method: 'POST',
@@ -68,8 +68,11 @@ export async function providerJson(
     return value && typeof value === 'object' && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : 'unavailable';
-  } catch {
-    return 'unavailable';
+  } catch (error) {
+    return signal.reason?.name === 'TimeoutError' ||
+      (error instanceof Error && error.name === 'TimeoutError')
+      ? 'timeout'
+      : 'unavailable';
   }
 }
 
