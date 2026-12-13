@@ -1,3 +1,4 @@
+import { privateTurnDeadline } from './100-private-turn-deadline';
 import { routingDiagnostics } from './099-routing-diagnostics';
 import { replyReviews } from './098-reply-reviews';
 import { groupChoices } from './097-group-choices';
@@ -203,4 +204,5 @@ export const migrations: readonly Migration[] = [
   groupChoices,
   replyReviews,
   routingDiagnostics,
+  privateTurnDeadline,
 ];

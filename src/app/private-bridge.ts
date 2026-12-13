@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { chmod } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
-import type { PrivateBridgeStore } from '../storage/vk-private-bridge';
+import { splitVkText } from '../channels/vk/outbound-text';
+import type { PendingTurn, PrivateBridgeStore } from '../storage/vk-private-bridge';
 import {
   bridgeByteLimit,
   parseBridgeReply,
@@ -11,19 +12,102 @@ import {
 } from '../channels/vk/private-bridge';
 import { removeStaleSocket } from './unix-socket';
 
+const turnMs = 600_000;
+const ioMs = 45_000;
+
+// Чужой Promise может игнорировать сигнал. По истечении срока отзываем и право записи.
+async function bounded<T>(
+  parent: AbortSignal,
+  ms: number,
+  work: (signal: AbortSignal) => Promise<T>,
+) {
+  parent.throwIfAborted();
+  const timer = new AbortController();
+  const current = AbortSignal.any([timer.signal, parent]);
+  const error = Promise.withResolvers<never>();
+  const cancel = () => error.reject(Error('bridge_timeout'));
+  current.addEventListener('abort', cancel, { once: true });
+  const handle = setTimeout(() => timer.abort(), Math.max(1, ms));
+  try {
+    return await Promise.race([work(current), error.promise]);
+  } finally {
+    clearTimeout(handle);
+    current.removeEventListener('abort', cancel);
+    timer.abort();
+  }
+}
+
 export async function openPrivateBridge(
   path: string,
   store: PrivateBridgeStore,
   messages: ReturnType<typeof vkPrivateMessages>,
   signal: AbortSignal,
+  clock = () => performance.now(),
 ) {
   let presence: { id: string; response: ServerResponse; pulse: number } | undefined;
-  let publishing = false;
-  const ready = () =>
+  const origin = Date.now() - clock();
+  const now = () => Math.trunc(origin + clock());
+  const remaining = (row: PendingTurn) => row.accepted_at + turnMs - now();
+  const connected = () =>
     !!presence &&
     !signal.aborted &&
     !presence.response.destroyed &&
-    Date.now() - presence.pulse < 4000;
+    clock() - presence.pulse < 4000;
+  const matches = (row: PendingTurn) => {
+    const current = store.next();
+    return (
+      current?.epoch === row.epoch &&
+      current.cmid === row.cmid &&
+      current.timed_out === row.timed_out
+    );
+  };
+  // Уведомление о результате не зависит от живости Gateway. После начала
+  // публикации допустима только сверка тех же частей.
+  let notifying = false;
+  async function settle(row: PendingTurn) {
+    const left = row.timed_out! + ioMs - now();
+    try {
+      if (
+        left > 0 &&
+        (await bounded(signal, left, async (active) => {
+          const guard = { signal: active, isCurrent: () => !active.aborted && matches(row) };
+          if (row.parts !== null) return messages.reconcile(row, row.parts, store, guard);
+          const text = row.issued
+            ? 'Не удалось подтвердить результат. Повторно команду не запускал.'
+            : 'Не удалось начать выполнение запроса в OpenClaw.';
+          return messages.publish(row, { text, files: [] }, store, guard);
+        }))
+      ) {
+        store.finish(row.cmid, row.epoch);
+        return;
+      }
+    } catch {
+      /* Неизвестный исход доставки не разрешает ещё одну отправку. */
+    }
+    if (!signal.aborted) store.uncertain(row.cmid, row.epoch);
+  }
+  function inspect() {
+    let row = store.next();
+    if (row && row.timed_out === null && remaining(row) <= 0) {
+      store.expire(row, now());
+      row = store.next();
+    }
+    if (row && row.timed_out !== null && !notifying) {
+      notifying = true;
+      settle(row)
+        .catch(() => {})
+        .finally(() => {
+          notifying = false;
+        });
+    }
+    return row;
+  }
+  const ready = () => {
+    if (!connected()) return false;
+    inspect();
+    return !store.link()?.stalled;
+  };
+  let publishing = false;
   const server = createServer(
     { maxHeaderSize: 2048, requestTimeout: 20_000 },
     requestListener(async (req, res) => {
@@ -34,12 +118,12 @@ export async function openPrivateBridge(
       }
       try {
         if (req.method === 'GET' && req.url === '/watch') {
-          if (ready()) {
+          if (connected()) {
             send(409, {});
             return;
           }
           presence?.response.destroy();
-          const live = { id: randomUUID(), response: res, pulse: Date.now() };
+          const live = { id: randomUUID(), response: res, pulse: clock() };
           presence = live;
           res.on('close', () => {
             if (presence === live) presence = undefined;
@@ -48,30 +132,49 @@ export async function openPrivateBridge(
           res.write(live.id + '\n');
           return;
         }
-        if (!ready() || req.headers['x-bridge'] !== presence?.id) {
+        if (!connected() || req.headers['x-bridge'] !== presence?.id) {
           send(403, {});
           return;
         }
+        const row = inspect();
         if (req.method === 'POST' && req.url === '/pulse') {
-          presence!.pulse = Date.now();
-          send(200, { pending: !!store.next() });
+          presence!.pulse = clock();
+          send(200, { pending: row?.timed_out === null, check: !!store.link()?.stalled });
           return;
         }
-        const row = store.next();
-        if (!row) {
+        if (req.method === 'POST' && req.url === '/ready') {
+          const epoch = store.link()?.epoch;
+          if (epoch && (!row || row.timed_out === null)) store.checked(epoch);
+          send(200, {});
+          return;
+        }
+        if (!row || row.timed_out !== null) {
           send(200, { item: null });
           return;
         }
         const watcher = presence;
         const isCurrent = () =>
-          presence === watcher &&
-          ready() &&
-          store.link()?.epoch === row.epoch &&
-          store.next()?.cmid === row.cmid;
-        const guard = { signal, isCurrent };
+          presence === watcher && connected() && remaining(row) > 0 && matches(row);
+        const guard = (active: AbortSignal) => ({
+          signal: active,
+          isCurrent: () => !active.aborted && isCurrent(),
+        });
         if (req.method === 'GET' && req.url === '/next') {
-          const item = await messages.input(row, store, guard);
-          send(200, { item: isCurrent() ? { epoch: row.epoch, cmid: row.cmid, ...item } : null });
+          const item = await bounded(signal, Math.min(ioMs, remaining(row)), async (active) =>
+            messages.input(row, store, guard(active)),
+          );
+          send(200, {
+            item:
+              isCurrent() && !res.destroyed && store.issued(row)
+                ? {
+                    epoch: row.epoch,
+                    cmid: row.cmid,
+                    acceptedAt: row.accepted_at,
+                    remainingMs: remaining(row),
+                    ...item,
+                  }
+                : null,
+          });
           return;
         }
         if (req.method !== 'POST' || req.url !== '/reply/' + row.epoch + '/' + row.cmid) {
@@ -84,27 +187,40 @@ export async function openPrivateBridge(
         }
         publishing = true;
         try {
-          const chunks: Buffer[] = [];
-          let size = 0;
-          for await (const part of req) {
-            size += part.length;
-            if (size > bridgeByteLimit * 1.4 + 100000) {
-              send(413, {});
-              return;
+          await bounded(signal, Math.min(ioMs, remaining(row)), async (active) => {
+            const cancel = () => req.destroy();
+            active.addEventListener('abort', cancel, { once: true });
+            try {
+              const chunks: Buffer[] = [];
+              let size = 0;
+              for await (const part of req) {
+                size += part.length;
+                if (size > bridgeByteLimit * 1.4 + 100000) {
+                  send(413, {});
+                  return;
+                }
+                chunks.push(part);
+              }
+              const reply = parseBridgeReply(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+              if (!reply) {
+                send(400, {});
+                return;
+              }
+              if (
+                !guard(active).isCurrent() ||
+                !store.publishing(row, Math.max(1, splitVkText(reply.text).length)) ||
+                !(await messages.publish(row, reply, store, guard(active))) ||
+                !guard(active).isCurrent()
+              ) {
+                send(409, {});
+                return;
+              }
+              store.finish(row.cmid, row.epoch);
+              send(200, { delivered: true });
+            } finally {
+              active.removeEventListener('abort', cancel);
             }
-            chunks.push(part);
-          }
-          const reply = parseBridgeReply(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-          if (!reply) {
-            send(400, {});
-            return;
-          }
-          if (!isCurrent() || !(await messages.publish(row, reply, store, guard))) {
-            send(409, {});
-            return;
-          }
-          store.finish(row.cmid, row.epoch);
-          send(200, { delivered: true });
+          });
         } finally {
           publishing = false;
         }
@@ -120,7 +236,16 @@ export async function openPrivateBridge(
   server.listen(path);
   await started;
   await chmod(path, 0o660);
+  const ticker = setInterval(() => {
+    try {
+      inspect();
+    } catch {
+      /* Хранилище может закрываться одновременно с сокетом. */
+    }
+  }, 500);
+  ticker.unref();
   function stop() {
+    clearInterval(ticker);
     presence?.response.destroy();
     presence = undefined;
     server.close();

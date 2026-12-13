@@ -15,6 +15,13 @@ function connect(signal) {
       res.once('error', () => {});
       res.once('data', (chunk) => resolve({ id: chunk.toString().trim(), stream: res }));
     });
+    const timeout = setTimeout(() => req.destroy(Error('watch_timeout')), 45000);
+    req.once('response', (res) => {
+      res.once('data', () => clearTimeout(timeout));
+      res.once('close', () => reject(Error('offline')));
+      res.once('error', reject);
+    });
+    req.once('close', () => clearTimeout(timeout));
     req.on('error', reject);
     req.end();
   });
@@ -77,14 +84,32 @@ export default {
               const online = globalThis.AbortSignal.any([signal, connection.signal]);
               try {
                 const health = await globalThis.fetch('http://127.0.0.1:18789/readyz', {
-                  signal: globalThis.AbortSignal.timeout(2500),
+                  signal: globalThis.AbortSignal.any([
+                    online,
+                    globalThis.AbortSignal.timeout(2500),
+                  ]),
                 });
                 if (!health.ok) throw Error('starting');
                 const watch = await connect(online);
                 stream = watch.stream;
                 stream.once('close', () => connection.abort());
                 while (!online.aborted) {
-                  const { pending } = await call(watch.id, '/pulse', 'POST', undefined, online);
+                  const { pending, check } = await call(
+                    watch.id,
+                    '/pulse',
+                    'POST',
+                    undefined,
+                    online,
+                  );
+                  if (check && !job) {
+                    const status = await globalThis.fetch('http://127.0.0.1:18789/readyz', {
+                      signal: globalThis.AbortSignal.any([
+                        online,
+                        globalThis.AbortSignal.timeout(2500),
+                      ]),
+                    });
+                    if (status.ok) await call(watch.id, '/ready', 'POST', undefined, online);
+                  }
                   if (pending && !job) {
                     job = (async () => {
                       const { item } = await call(watch.id, '/next', 'GET', undefined, online);

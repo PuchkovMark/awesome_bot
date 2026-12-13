@@ -1,0 +1,170 @@
+import { request, type IncomingMessage } from 'node:http';
+import { join } from 'node:path';
+import { expect, test, vi } from 'vitest';
+import { openPrivateBridge } from '../src/app/private-bridge';
+import { vkPrivateMessages } from '../src/channels/vk/private-bridge';
+import { createVkApi } from '../src/channels/vk/api';
+import { openStorage } from '../src/storage/index';
+import { privateBridgeStore } from '../src/storage/vk-private-bridge';
+import { storageFixture } from './helpers/storage-fixture';
+
+async function client(socketPath: string) {
+  let stream: IncomingMessage | undefined;
+  const id = await new Promise<string>((resolve, reject) => {
+    const req = request({ socketPath, path: '/watch', agent: false }, (res) => {
+      stream = res;
+      res.on('error', () => {});
+      res.once('data', (c) => resolve(c.toString().trim()));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+  return {
+    close: () => stream?.destroy(),
+    call(path: string, body?: unknown) {
+      return new Promise<{
+        status: number | undefined;
+        item?: { cmid: number; remainingMs: number } | null;
+        check?: boolean;
+      }>((resolve, reject) => {
+        const req = request(
+          {
+            socketPath,
+            path,
+            method: path === '/next' ? 'GET' : 'POST',
+            agent: false,
+            headers: { 'x-bridge': id },
+          },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (c) => {
+              chunks.push(c);
+            });
+            res.on('error', reject);
+            res.on('end', () => {
+              resolve({ status: res.statusCode, ...JSON.parse(Buffer.concat(chunks).toString()) });
+            });
+          },
+        );
+        req.on('error', reject);
+        req.end(body ? JSON.stringify(body) : undefined);
+      });
+    },
+  };
+}
+
+test.each(['next', 'run', 'reply'] as const)(
+  'при живом pulse остановилась фаза %s',
+  async (phase) => {
+    const files = storageFixture();
+    const path = join(files.directory, 'private.sock');
+    const storage = await openStorage(files.path);
+    const stop = new AbortController();
+    const store = privateBridgeStore(storage, 314, 73);
+    const entered = Promise.withResolvers<void>();
+    const pause = Promise.withResolvers<void>();
+    const sends: string[] = [];
+    let sendId = 0;
+    let t = 0;
+    const requestVk = vi.fn(async (method: string, params: Record<string, string | number>) => {
+      if (method === 'messages.getByConversationMessageId') {
+        if (phase === 'next' && params.conversation_message_ids === '2') {
+          entered.resolve();
+          await pause.promise;
+        }
+        return {
+          items: [
+            {
+              from_id: 73,
+              peer_id: 73,
+              conversation_message_id: Number(params.conversation_message_ids),
+              date: 1,
+              text: 'закрытая заявка',
+            },
+          ],
+        };
+      }
+      if (method === 'messages.getHistory')
+        return {
+          items: [
+            { peer_id: 73, from_id: -314, out: 1, random_id: sendId, conversation_message_id: 98 },
+          ],
+        };
+      if (method === 'messages.send') {
+        sends.push(String(params.message));
+        if (phase === 'reply' && params.message === 'готово') {
+          sendId = Number(params.random_id);
+          entered.resolve();
+          await pause.promise;
+        }
+        return [{ peer_id: 73, conversation_message_id: 98 }];
+      }
+      throw Error(method);
+    });
+    const bridge = await openPrivateBridge(
+      path,
+      store,
+      vkPrivateMessages(createVkApi(314, requestVk), 314, 73),
+      stop.signal,
+      () => t,
+    );
+    const wire = await client(path);
+    const start = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => start + t);
+    const route = (cmid: number, text = 'запрос') =>
+      store.decide({ cmid, authorId: 73, peerId: 73, plain: true, text }, bridge.ready());
+    try {
+      route(1, store.issue().code);
+      const epoch = store.link()!.epoch!;
+      store.finish(1, epoch);
+      expect(route(2)).toBe('harness');
+      const reply = '/reply/' + epoch + '/2';
+      const input = wire.call('/next');
+      if (phase !== 'next') expect((await input).item?.cmid).toBe(2);
+      const delivery =
+        phase === 'reply' ? wire.call(reply, { text: 'готово', files: [] }) : undefined;
+      if (phase !== 'run') await entered.promise;
+      for (t = 3000; t < 599000; t += 3000) {
+        expect((await wire.call('/pulse')).status).toBe(200);
+        if (t === 300000) expect(route(3)).toBe('harness');
+      }
+      t = 599000;
+      expect(bridge.ready()).toBe(true);
+      t = 600100;
+      expect((await wire.call('/pulse')).check).toBe(true);
+      expect(bridge.ready()).toBe(false);
+      expect(route(4)).toBe('bot');
+      expect(route(2)).toBe('harness');
+      await vi.waitFor(() => expect(store.receipt(2)).toMatchObject({ state: 'done' }));
+      expect(store.next()?.cmid).toBe(3);
+      expect((await wire.call(reply, { text: 'поздно', files: [] })).status).toBe(409);
+      pause.resolve();
+      await Promise.all([input, delivery]);
+      expect(sends).toEqual([
+        phase === 'reply'
+          ? 'готово'
+          : expect.stringContaining(phase === 'next' ? 'начать' : 'подтвердить'),
+      ]);
+      expect((await wire.call('/next')).item?.remainingMs).toBeGreaterThan(299000);
+      expect(bridge.ready()).toBe(false);
+      await wire.call('/ready');
+      expect(bridge.ready()).toBe(true);
+      expect(route(4)).toBe('bot');
+      expect(route(5)).toBe('harness');
+      store.detach();
+      route(6, store.issue().code);
+      expect(store.link()?.epoch).not.toBe(epoch);
+      expect((await wire.call('/reply/' + epoch + '/3', { text: 'чужой', files: [] })).status).toBe(
+        409,
+      );
+      expect(sends).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+      pause.resolve();
+      wire.close();
+      stop.abort();
+      await storage.close();
+      files.cleanup();
+    }
+  },
+);

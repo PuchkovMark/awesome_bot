@@ -92,7 +92,34 @@ export function vkPrivateMessages(
     );
     return parsed.kind === 'message' ? parsed.message : null;
   }
+  async function previous(sendId: number, guard: { signal: AbortSignal; isCurrent(): boolean }) {
+    const history = vkRecord(
+      await api.request('messages.getHistory', { peer_id: peer, count: 200 }, guard),
+    );
+    if (!Array.isArray(history?.items)) throw Error('delivery_unconfirmed');
+    const copy = history.items.find(
+      (m) => m?.peer_id === peer && m.from_id === -group && m.out === 1 && m.random_id === sendId,
+    );
+    return vkCmid(copy?.conversation_message_id);
+  }
   return {
+    async reconcile(
+      row: BridgeRoute,
+      count: number,
+      store: PrivateBridgeStore,
+      guard: { signal: AbortSignal; isCurrent(): boolean },
+    ) {
+      for (let i = 0; i < count; i++) {
+        if (!guard.isCurrent()) return false;
+        const part = store.part(row.cmid, i);
+        if (part.received) continue;
+        if (!part.started_at) return false;
+        const receipt = await previous(part.send_id, guard);
+        if (!receipt) return false;
+        store.delivered(row.cmid, i, receipt);
+      }
+      return guard.isCurrent();
+    },
     async input(
       row: BridgeRoute,
       store: PrivateBridgeStore,
@@ -188,19 +215,9 @@ export function vkPrivateMessages(
         const part = store.part(row.cmid, i);
         if (part.received) continue;
         if (part.started_at && Date.now() - part.started_at >= vkReplayWindowMs) {
-          const history = vkRecord(
-            await api.request('messages.getHistory', { peer_id: peer, count: 200 }, guard),
-          );
-          if (!Array.isArray(history?.items)) throw Error('delivery_unconfirmed');
-          const copy = history.items.find(
-            (m) =>
-              m?.peer_id === peer &&
-              m.from_id === -group &&
-              m.out === 1 &&
-              m.random_id === part.send_id,
-          );
-          if (vkCmid(copy?.conversation_message_id)) {
-            store.delivered(row.cmid, i, copy.conversation_message_id);
+          const receipt = await previous(part.send_id, guard);
+          if (receipt) {
+            store.delivered(row.cmid, i, receipt);
             continue;
           }
           store.uncertain(row.cmid, row.epoch);

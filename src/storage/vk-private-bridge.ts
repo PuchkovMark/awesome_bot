@@ -6,6 +6,7 @@ import { StorageError } from './errors';
 interface Link {
   epoch: string | null;
   boundary: number;
+  stalled: number;
   code_hash: string | null;
   expires_at: number | null;
 }
@@ -14,6 +15,12 @@ export interface BridgeRoute {
   epoch: string;
   route: 'harness' | 'pair';
   state: 'pending' | 'done' | 'cancelled' | 'unconfirmed';
+}
+export interface PendingTurn extends BridgeRoute {
+  accepted_at: number;
+  timed_out: number | null;
+  issued: number;
+  parts: number | null;
 }
 export interface BridgePart {
   send_id: number;
@@ -52,16 +59,60 @@ export function privateBridgeStore(storage: Storage, community: number, peer: nu
       (db) =>
         db
           .prepare(
-            `SELECT cmid,epoch,route,state FROM vk_private_routes
+            `SELECT cmid,epoch,route,state,accepted_at,timed_out,issued,parts FROM vk_private_routes
       JOIN vk_private_links USING(community,peer,epoch) WHERE community=? AND peer=? AND state='pending' ORDER BY cmid LIMIT 1`,
           )
-          .get(...key) as BridgeRoute | undefined,
+          .get(...key) as PendingTurn | undefined,
     );
   }
   return {
     link,
     receipt,
     next,
+    checked(epoch: string) {
+      connection.run((db) =>
+        db
+          .prepare('UPDATE vk_private_links SET stalled=0 WHERE community=? AND peer=? AND epoch=?')
+          .run(...key, epoch),
+      );
+    },
+    issued(row: PendingTurn) {
+      return connection.run(
+        (db) =>
+          db
+            .prepare(
+              "UPDATE vk_private_routes SET issued=1 WHERE community=? AND peer=? AND cmid=? AND epoch=? AND state='pending' AND timed_out IS NULL",
+            )
+            .run(...key, row.cmid, row.epoch).changes === 1,
+      );
+    },
+    publishing(row: PendingTurn, parts: number) {
+      return connection.run(
+        (db) =>
+          db
+            .prepare(
+              "UPDATE vk_private_routes SET parts=? WHERE community=? AND peer=? AND cmid=? AND epoch=? AND state='pending' AND timed_out IS NULL AND issued=1 AND (parts IS NULL OR parts=?)",
+            )
+            .run(parts, ...key, row.cmid, row.epoch, parts).changes === 1,
+      );
+    },
+    expire(row: PendingTurn, at: number) {
+      connection.run((db) =>
+        db
+          .transaction(() => {
+            const result = db
+              .prepare(
+                "UPDATE vk_private_routes SET timed_out=? WHERE community=? AND peer=? AND cmid=? AND epoch=? AND state='pending' AND timed_out IS NULL",
+              )
+              .run(at, ...key, row.cmid, row.epoch);
+            if (result.changes)
+              db.prepare(
+                'UPDATE vk_private_links SET stalled=1 WHERE community=? AND peer=? AND epoch=?',
+              ).run(...key, row.epoch);
+          })
+          .immediate(),
+      );
+    },
     issue() {
       const code = 'OC-' + randomBytes(12).toString('hex');
       const expiresAt = Date.now() + 600_000;
@@ -83,7 +134,7 @@ export function privateBridgeStore(storage: Storage, community: number, peer: nu
               "UPDATE vk_private_routes SET state='cancelled' WHERE community=? AND peer=? AND state='pending'",
             ).run(...key);
             db.prepare(
-              'UPDATE vk_private_links SET epoch=NULL,code_hash=NULL,expires_at=NULL WHERE community=? AND peer=?',
+              'UPDATE vk_private_links SET epoch=NULL,stalled=0,code_hash=NULL,expires_at=NULL WHERE community=? AND peer=?',
             ).run(...key);
           })
           .immediate(),
@@ -123,8 +174,15 @@ export function privateBridgeStore(storage: Storage, community: number, peer: nu
             } else if (state?.epoch && message.cmid > state.boundary && ready) route = 'harness';
             if (state)
               db.prepare(
-                'INSERT INTO vk_private_routes(community,peer,cmid,epoch,route,state) VALUES(?,?,?,?,?,?)',
-              ).run(...key, message.cmid, state.epoch, route, route === 'bot' ? 'done' : 'pending');
+                'INSERT INTO vk_private_routes(community,peer,cmid,epoch,route,state,accepted_at) VALUES(?,?,?,?,?,?,?)',
+              ).run(
+                ...key,
+                message.cmid,
+                state.epoch,
+                route,
+                route === 'bot' ? 'done' : 'pending',
+                route === 'bot' ? null : Date.now(),
+              );
             return route === 'bot' ? 'bot' : 'harness';
           })
           .immediate(),
