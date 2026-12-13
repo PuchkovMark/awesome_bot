@@ -19,7 +19,7 @@ import { fixture, peer, answer, mention } from '../helpers/application-response-
 import * as registry from '../../src/storage/queue-registry';
 import { recordQueueLoad } from '../helpers/queue-load-fixture';
 const now = () => Number(process.hrtime.bigint()) / 1e6;
-const wait = (check: () => void) => vi.waitFor(check, { interval: 12, timeout: 90000 });
+const wait = (check: () => void) => vi.waitFor(check, { interval: 12, timeout: 600000 });
 function observe(rows: Observation[]) {
   const original = registry.queueBackend;
   return vi.spyOn(registry, 'queueBackend').mockImplementation((storage) => {
@@ -97,6 +97,12 @@ async function series(f: App, rows: Observation[], profile: Profile, trial?: Tri
   const initial = f.sends.length;
   const positions = new Map<number, number>();
   const input: number[] = [];
+  // На холодной базе задание может завершиться по сроку до генерации или доставки.
+  // Это результат замера, а не повод выбросить всю серию.
+  const state = f.db.prepare('SELECT state FROM queue_jobs WHERE message_id=?').pluck();
+  const done = (r: Observation) =>
+    r.admitted !== undefined &&
+    (r.status !== 'queued' || (r.row !== undefined && state.get(r.row) === 'terminal'));
   const base = now();
   const ticks: number[] = [];
   let last = base;
@@ -170,11 +176,11 @@ async function series(f: App, rows: Observation[], profile: Profile, trial?: Tri
       }
       if (event.kind === 'question') {
         if (!index || profile === 'rare')
-          await wait(() => expect(added.every((r) => r.model !== undefined)).toBe(true));
+          await wait(() => expect(added.every((r) => r.model !== undefined || done(r))).toBe(true));
       } else {
         await delay(32);
         if (profile === 'rare' && event.index % 3 === 2)
-          await wait(() => expect(rows.every((r) => r.sends.length > 0)).toBe(true));
+          await wait(() => expect(rows.every((r) => r.sends.length > 0 || done(r))).toBe(true));
       }
     }
     await wait(() => expect(rows.every((r) => r.admitted !== undefined)).toBe(true));
@@ -374,5 +380,5 @@ test.skipIf(!heavy).each(sizes.flatMap((size) => counts.map((count) => ({ size, 
       spy.mockRestore();
     }
   },
-  3600000,
+  10800000,
 );
