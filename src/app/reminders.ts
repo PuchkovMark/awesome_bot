@@ -1,3 +1,4 @@
+import { reminderSubject } from '../core/reminders/fields';
 import type { ConnectionScope, IncomingMessage, UserId } from '../contracts/index';
 import type { createLifecycleService } from '../core/index';
 import type { createVkChannel } from '../channels/index';
@@ -61,6 +62,7 @@ export function reminderFields(
   timezone?: string,
   edited?: Pick<Reminder, 'draft' | 'text'>,
   taskText?: string,
+  audience: 'personal' | 'group' = 'personal',
 ) {
   const draft = edited?.draft;
   const forContent = draft?.needs === 'text';
@@ -83,8 +85,8 @@ export function reminderFields(
     chosenAt !== undefined && explicitTimezone
       ? { kind: 'scheduled' as const, dueAt: chosenAt, timezone: explicitTimezone }
       : resolveReminderTime({ originAt, schedule, explicitTimezone, timezone });
-  const text =
-    edited?.draft?.needs === 'text' ? input.trim() : (edited?.text ?? taskText ?? parsed.content);
+  const subject = forContent ? input.trim() : (edited?.text ?? taskText ?? parsed.content);
+  const text = audience === 'personal' ? reminderSubject(subject) : subject;
   function clarify(
     needs: ReminderDraft['needs'],
     overrides: Partial<ReminderDraft> = {},

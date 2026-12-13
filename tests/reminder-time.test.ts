@@ -237,3 +237,11 @@ test('короткий ответ задаёт только время или п
   ])
     expect(reminderReplyValue(reply)).toBeUndefined();
 });
+
+test('полный час словами с однозначной частью суток', () => {
+  expect(reminderReplyValue('В шесть вечера.')).toEqual({ field: 'time', input: 'в 18:00' });
+  expect(reminderReplyValue('в семь утра')).toEqual({ field: 'time', input: 'в 07:00' });
+  expect(reminderReplyValue('в двенадцать дня')).toEqual({ field: 'time', input: 'в 12:00' });
+  for (const line of ['в шесть', 'в двенадцать вечера', 'встреча в шесть вечера'])
+    expect(reminderReplyValue(line)).toBeUndefined();
+});

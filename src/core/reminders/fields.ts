@@ -19,3 +19,9 @@ export type ReminderFields =
       readonly confirmation: (id: number) => readonly string[];
       readonly scheduleKey?: string;
     };
+
+/** Срок уже выделен. Содержимое цитаты в личное поручение не переносим. */
+export function reminderSubject(value: string) {
+  const text = value.trim();
+  return /^(?:об\s+этом|про\s+это|это|об\s+этом\s+же)[.,!?…]*$/iu.test(text) ? '' : text;
+}

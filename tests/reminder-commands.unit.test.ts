@@ -60,3 +60,25 @@ test.each([
 ] as const)('личное напоминание в ответе участнику недоступно, когда %s', (_reason, extra) => {
   expect(incomingReminderCommand({ ...reply, ...extra })).toBeUndefined();
 });
+
+test('команда и дословное поле инструмента одинаково оставляют предмет незаполненным', async () => {
+  const { reminderFields } = await import('../src/app/reminders');
+  const start = Date.now();
+  for (const subject of ['об этом', 'про это', 'Об этом!', 'это']) {
+    expect(reminderFields(subject + ' завтра', start, 'Europe/Moscow')).toMatchObject({
+      draft: { date: 'завтра', needs: 'time' },
+      text: '',
+    });
+    expect(
+      reminderFields('завтра в 18:00', start, 'Europe/Moscow', undefined, subject),
+    ).toMatchObject({ draft: { needs: 'text' }, text: '' });
+  }
+  const actual = 'об этом отчёте для встречи';
+  expect(reminderFields(actual + ' завтра в 18:00', start, 'Europe/Moscow')).toMatchObject({
+    text: actual,
+    dueAt: expect.any(Number),
+  });
+  expect(
+    reminderFields('завтра в 18:00', start, 'Europe/Moscow', undefined, 'об этом', 'group'),
+  ).toMatchObject({ text: 'об этом', dueAt: expect.any(Number) });
+});

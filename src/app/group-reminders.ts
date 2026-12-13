@@ -87,6 +87,7 @@ export function createGroupReminderHandlers(options: {
         controls.read(scope).timezone,
         previous,
         clarify ? undefined : task,
+        'group',
       );
       try {
         const saved = store.save(

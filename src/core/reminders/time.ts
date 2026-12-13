@@ -98,6 +98,37 @@ export function reminderReplyValue(text: string) {
   if (/^москва$/iu.test(answer)) return { field: 'zone', input: 'Europe/Moscow' } as const;
   if (/^(?:по\s+москве|[a-z][a-z0-9_+:/.-]*)$/iu.test(answer) && explicitReminderTimezone(answer))
     return { field: 'zone', input: answer } as const;
+  const spoken = /^в\s+([а-яё]+)\s+(утра|дня|вечера)$/iu.exec(answer.toLowerCase());
+  if (spoken) {
+    const hour = [
+      '',
+      'час',
+      'два',
+      'три',
+      'четыре',
+      'пять',
+      'шесть',
+      'семь',
+      'восемь',
+      'девять',
+      'десять',
+      'одиннадцать',
+      'двенадцать',
+    ].indexOf(spoken[1]!);
+    const period = spoken[2];
+    if (
+      (period === 'утра' && hour >= 4 && hour < 12) ||
+      (period === 'дня' && (hour === 12 || (hour >= 1 && hour <= 5))) ||
+      (period === 'вечера' && hour >= 4 && hour < 12)
+    )
+      return {
+        field: 'time',
+        input:
+          'в ' +
+          String(hour + (period === 'утра' || hour === 12 ? 0 : 12)).padStart(2, '0') +
+          ':00',
+      } as const;
+  }
   if (!/\d/u.test(answer)) return;
   const input = /^\d{1,2}:\d{2}(?:\s|$)/u.test(answer) ? 'в ' + answer : answer;
   const parsed = extractReminderTime(input);
