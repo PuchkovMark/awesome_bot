@@ -1,5 +1,10 @@
 import { requestListener } from '../http/request-listener';
-import { cabinetQuery, type CabinetCall, type CabinetValue } from '../contracts/cabinet-bot';
+import {
+  cabinetQuery,
+  type CabinetReadiness,
+  type CabinetCall,
+  type CabinetValue,
+} from '../contracts/cabinet-bot';
 import type { UserId } from '../contracts/identifiers';
 import { createServer } from 'node:http';
 import type { WebConfig } from '../config/application';
@@ -48,9 +53,10 @@ export function createWebServer(
     fetcher?: typeof fetch;
     clock?: () => number;
     site?: CabinetSite;
-    cabinet?: CabinetCall;
+    cabinet?: CabinetCall & { readiness?: () => Promise<CabinetReadiness> };
   } = {},
 ) {
+  let last: CabinetReadiness | undefined;
   const clock = options.clock ?? Date.now;
   async function allowLocal(user: UserId) {
     if (!options.cabinet) return false;
@@ -67,6 +73,25 @@ export function createWebServer(
       response.setHeader('Referrer-Policy', 'no-referrer');
       response.setHeader('X-Content-Type-Options', 'nosniff');
       const path = request.url?.split('?', 1)[0];
+      if (
+        (path === '/healthz' || path === '/readyz') &&
+        (request.method === 'GET' || request.method === 'HEAD')
+      ) {
+        let ok = true;
+        if (path === '/readyz') {
+          const state =
+            (await options.cabinet?.readiness?.().catch(() => 'unavailable' as const)) ??
+            'unavailable';
+          ok = state === 'ready' || state === 'compatible';
+          if (last !== state) {
+            last = state;
+            options.logger?.event({ event: 'cabinet_readiness', state }, ok ? 'info' : 'warn');
+          }
+        }
+        response.writeHead(ok ? 200 : 503, { 'Content-Type': 'application/json' });
+        response.end(request.method === 'HEAD' ? undefined : JSON.stringify({ ok }));
+        return;
+      }
       const hostingOrigins = [config.miniOrigin, config.miniDevOrigin].filter(
         (origin): origin is string => !!origin,
       );

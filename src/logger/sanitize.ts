@@ -185,6 +185,28 @@ export function safeEvent(input: unknown): LogEvent | undefined {
     const reason = applicationFailures.find((candidate) => candidate === ownData(input, 'reason'));
     if (reason) return { event, reason };
   }
+  if (event === 'cabinet_readiness' || event === 'cabinet_listener') {
+    const state = ownData(input, 'state');
+    if (
+      event === 'cabinet_readiness' &&
+      (state === 'ready' ||
+        state === 'compatible' ||
+        state === 'unknown' ||
+        state === 'incompatible' ||
+        state === 'unavailable')
+    )
+      return { event, state };
+    if (
+      event === 'cabinet_listener' &&
+      (state === 'ready' ||
+        state === 'directory_missing' ||
+        state === 'occupied' ||
+        state === 'permission' ||
+        state === 'unavailable')
+    )
+      return { event, state };
+    return;
+  }
   if (event === 'component_error') {
     const category = ownData(input, 'category');
     if (

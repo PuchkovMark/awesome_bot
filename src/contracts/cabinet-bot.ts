@@ -12,6 +12,9 @@ import type {
 import type { ChatId, UserId } from './identifiers';
 import type { ConnectionPauseReason } from './lifecycle';
 
+export const cabinetProtocol = 1;
+export const cabinetReadinessPath = '/v1/ready';
+export type CabinetReadiness = 'ready' | 'compatible' | 'unknown' | 'incompatible' | 'unavailable';
 export const cabinetSocket = '/run/awesome-cabinet-bot/cabinet.sock';
 export interface CabinetChat {
   chatId: ChatId;

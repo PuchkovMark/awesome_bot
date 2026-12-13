@@ -106,6 +106,11 @@ export type LogEvent =
       outcome: 'processed' | 'discarded';
     }
   | ({ event: 'queue_stats'; window: 'run' } & import('../storage/queue-types').QueueStats)
+  | { event: 'cabinet_readiness'; state: import('../contracts/cabinet-bot').CabinetReadiness }
+  | {
+      event: 'cabinet_listener';
+      state: 'ready' | 'directory_missing' | 'occupied' | 'permission' | 'unavailable';
+    }
   | { event: 'config_loaded' }
   | { event: 'application_ready' | 'application_stopped' | 'prompt_initialized' | 'chat_resolved' }
   | { event: 'application_failed'; reason: ApplicationFailure }

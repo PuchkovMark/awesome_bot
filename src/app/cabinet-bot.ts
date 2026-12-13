@@ -19,7 +19,12 @@ import { once } from 'node:events';
 import { chmod } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { CabinetCall, CabinetResult } from '../contracts/cabinet-bot';
-import { cabinetQuery, vkId } from '../contracts/cabinet-bot';
+import {
+  cabinetProtocol,
+  cabinetReadinessPath,
+  cabinetQuery,
+  vkId,
+} from '../contracts/cabinet-bot';
 import type { UserId, ChatId } from '../contracts/identifiers';
 import type { createAuthorizationService } from '../core/authorization/service';
 import { lifecycleBackend } from '../storage/lifecycle-store';
@@ -233,6 +238,11 @@ export async function startCabinetSocket(path: string, call: CabinetCall) {
   const server = createServer(
     { requestTimeout: 5000, headersTimeout: 5000 },
     requestListener(async (req, res) => {
+      if (req.method === 'GET' && req.url === cabinetReadinessPath) {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ ready: true, protocol: cabinetProtocol }));
+        return;
+      }
       let result: CabinetResult = { ok: false, error: 'invalid_request' };
       try {
         if (req.method === 'POST' && req.url === '/v1/cabinet') {

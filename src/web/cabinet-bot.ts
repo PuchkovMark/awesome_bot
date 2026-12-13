@@ -1,8 +1,87 @@
 import { request } from 'node:http';
-import type { CabinetCall, CabinetResult } from '../contracts/cabinet-bot';
+import { lstat } from 'node:fs/promises';
+import {
+  cabinetProtocol,
+  cabinetReadinessPath,
+  type CabinetReadiness,
+  type CabinetCall,
+  type CabinetResult,
+} from '../contracts/cabinet-bot';
 
-export function cabinetBotClient(socketPath: string): CabinetCall {
-  return (actor, query, binding, signal) =>
+async function identity(path: string) {
+  try {
+    const s = await lstat(path, { bigint: true });
+    if (s.isSocket()) return [s.dev, s.ino, s.ctimeNs].join('/');
+  } catch {
+    /* Нет доступа к сокету. */
+  }
+}
+function probe(socketPath: string): Promise<CabinetReadiness> {
+  return new Promise((resolve) => {
+    const req = request(
+      { socketPath, agent: false, path: cabinetReadinessPath, method: 'GET' },
+      (res) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        res.on('data', (b: Buffer) => {
+          size += b.length;
+          if (size > 512) {
+            resolve('incompatible');
+            req.destroy();
+          } else chunks.push(b);
+        });
+        res.once('error', () => resolve('unavailable'));
+        res.once('end', () => {
+          try {
+            const value = JSON.parse(Buffer.concat(chunks).toString());
+            if (
+              res.statusCode === 200 &&
+              value?.protocol === cabinetProtocol &&
+              value.ready === true
+            )
+              return resolve('ready');
+            if (
+              res.statusCode === 200 &&
+              value?.ok === false &&
+              value.error === 'invalid_request' &&
+              !('protocol' in value)
+            )
+              return resolve('unknown');
+          } catch {
+            /* Отвечает другой обработчик. */
+          }
+          resolve('incompatible');
+        });
+      },
+    );
+    const timer = setTimeout(() => {
+      req.destroy();
+      resolve('unavailable');
+    }, 1000);
+    req.once('close', () => clearTimeout(timer));
+    req.once('error', () => resolve('unavailable'));
+    req.end();
+  });
+}
+export function cabinetBotClient(socketPath: string) {
+  let known: string | undefined;
+  let checking: Promise<CabinetReadiness> | undefined;
+  async function check(): Promise<CabinetReadiness> {
+    const key = await identity(socketPath);
+    if (!key) return 'unavailable';
+    const state = await probe(socketPath);
+    if (state === 'unknown' && key === known && key === (await identity(socketPath)))
+      return 'compatible';
+    if (state === 'incompatible' || state === 'unavailable') known = undefined;
+    return state;
+  }
+  function readiness() {
+    checking ??= check().finally(() => {
+      checking = undefined;
+    });
+    return checking;
+  }
+  const send: CabinetCall = (actor, query, binding, signal) =>
     new Promise((resolve) => {
       let connected = false;
       const changing =
@@ -62,4 +141,21 @@ export function cabinetBotClient(socketPath: string): CabinetCall {
       req.on('error', unavailable);
       req.end(JSON.stringify({ actor, ...query, binding }));
     });
+
+  const call: CabinetCall = async (actor, query, binding, signal) => {
+    const list = query.operation === 'chats' || query.operation === 'member_chats';
+    const before = list ? await identity(socketPath) : undefined;
+    const result = await send(actor, query, binding, signal);
+    if (
+      before &&
+      result.ok &&
+      'chats' in result.value &&
+      Array.isArray(result.value.chats) &&
+      'next' in result.value &&
+      before === (await identity(socketPath))
+    )
+      known = before;
+    return result;
+  };
+  return Object.assign(call, { readiness });
 }
