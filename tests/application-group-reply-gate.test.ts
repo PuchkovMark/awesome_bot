@@ -338,3 +338,28 @@ test.each(['ответ человека', 'пауза и её снятие', 'б
     }
   },
 );
+
+test.each([
+  ['Кто завтра идёт на каток?', true],
+  ['Кажется, уже решили.', false],
+] as const)(
+  'пока оценивали вопрос о времени, добавили %s',
+  async (text, expected) => {
+    const f = await fixture({ active: true });
+    const pending = Promise.withResolvers<LlmResult>();
+    f.assess.mockImplementationOnce(() => pending.promise);
+    try {
+      const id = f.submit('Во сколько встречаемся?');
+      await until(() => expect(f.assess).toHaveBeenCalledOnce());
+      await f.journaled(f.submit(text, 42));
+      pending.resolve(approve);
+      if (expected) await f.published(id);
+      else await until(() => expect(evaluation(f, id)).toMatchObject({ state: 'finished' }));
+      expect(f.complete.mock.calls.length).toBe(Number(expected));
+    } finally {
+      pending.resolve(approve);
+      await f.close();
+    }
+  },
+  10000,
+);

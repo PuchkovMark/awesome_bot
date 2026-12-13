@@ -1,3 +1,4 @@
+import { laterReplies } from './reply-freshness';
 import type { Database } from 'better-sqlite3';
 import type { ChatId, ConnectionScope, UserId } from '../contracts/index';
 import type { GroupReplyAssessment } from '../core/message-router/types';
@@ -260,26 +261,8 @@ export function groupInitiativeDenial(
   const denial = initiativeDenial(db, scope.chatId, id, undefined, false, now);
   if (denial) return denial;
   if (activeMentionFlood(db, scope, now) !== null) return 'initiative_flood';
-  const bounds = historyBounds(db, scope.chatId, now);
-  if (
-    db
-      .prepare(
-        `SELECT 1 FROM personal_visible_messages
-      WHERE chat_id=? AND id>? AND timestamp>? AND purpose='conversation'
-        AND role='user' AND sender_bot=0
-        AND (id>? OR reply_to_message_id=(SELECT platform_message_id FROM messages WHERE id=? AND chat_id=?))
-      LIMIT 1`,
-      )
-      .get(
-        scope.chatId,
-        Math.max(id, bounds.clearedThrough),
-        bounds.expiredThrough,
-        frontier ?? Number.MAX_SAFE_INTEGER,
-        id,
-        scope.chatId,
-      )
-  )
-    return 'initiative_answered';
+  const changes = laterReplies(db, scope, id, frontier, now);
+  if (!changes || changes.some((row) => row.kind !== 'independent')) return 'initiative_answered';
   return undefined;
 }
 
