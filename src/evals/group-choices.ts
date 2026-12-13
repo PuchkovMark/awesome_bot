@@ -206,7 +206,7 @@ export async function evaluateChoices(client: LlmClient, limit: number) {
       ? groupReplyRequests(
           { kind: 'name', otherAddress: 0, forwarded: 0 },
           context,
-          'synthetic:choices',
+          'synthetic-choices',
           AbortSignal.timeout(45000),
         )[0]
       : undefined;
