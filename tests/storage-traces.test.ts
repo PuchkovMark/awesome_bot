@@ -63,3 +63,64 @@ test('чтение scoped, заморожено и отфильтровано п
     f.cleanup();
   }
 });
+test('подробности ограничены справочником и 4 КиБ, прежняя запись остаётся читаемой', async () => {
+  const { fitDiagnostics, operations, operationList } =
+    await import('../src/contracts/reply-diagnostics');
+  const { minimalTrace } = await import('../src/storage/trace-store');
+  const { encodeTrace } = await import('../src/storage/trace-validation');
+  const legacy = initialTrace();
+  expect(JSON.parse(encodeTrace(legacy, 16384))).toEqual(legacy);
+  const call = {
+    attempt: 1,
+    ordinal: 2,
+    parent: 1,
+    name: 'history_search',
+    outcome: 'success',
+    found: 5,
+    shown: 2,
+    returned: 0,
+    repeat: 1,
+  } as const;
+  const diagnostics = fitDiagnostics({
+    version: 1,
+    waitMs: 21,
+    assessmentMs: null,
+    preparationMs: 3,
+    modelMs: 5,
+    dropped: 0,
+    parts: 1,
+    topic: 'none',
+    attempts: [],
+    calls: Array(90).fill(call),
+  });
+  const value = { ...legacy, diagnostics };
+  const length = Buffer.byteLength(JSON.stringify(value));
+  expect(encodeTrace(value, length)).not.toContain('SECRET');
+  expect(() => encodeTrace(value, length - 1)).toThrow();
+  expect(diagnostics.calls.length + diagnostics.dropped).toBe(90);
+  expect(diagnostics.dropped).toBeGreaterThan(0);
+  expect(operationList(operations(['SECRET', 'history_read']))).toEqual([
+    'history_read',
+    'unknown',
+  ]);
+  for (const invalid of [
+    { text: 'SECRET' },
+    { calls: [{ ...call, name: 'SECRET' }] },
+    { modelMs: NaN },
+    {
+      calls: Array(32).fill({
+        ...call,
+        found: Number.MAX_SAFE_INTEGER,
+        shown: Number.MAX_SAFE_INTEGER,
+      }),
+    },
+  ])
+    expect(() =>
+      encodeTrace({ ...legacy, diagnostics: { ...diagnostics, ...invalid } }, 65536),
+    ).toThrow();
+  expect(minimalTrace(value, 'size_exceeded').diagnostics).toMatchObject({
+    parts: 1,
+    dropped: 90,
+    calls: [],
+  });
+});

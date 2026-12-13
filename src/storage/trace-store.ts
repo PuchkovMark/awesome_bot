@@ -1,3 +1,4 @@
+import { briefDiagnostics } from '../contracts/reply-diagnostics';
 import { historyBounds } from './history-retention-store';
 import type { TraceEvent } from '../core/response-tracing/metrics';
 import type { Database } from 'better-sqlite3';
@@ -46,7 +47,14 @@ export function minimalTrace(
   p: TracePayload,
   reason: 'write_failed' | 'size_exceeded',
 ): TracePayload {
-  return { ...p, context: null, tools: [], degraded: true, degradation: reason };
+  return {
+    ...p,
+    ...(p.diagnostics && { diagnostics: briefDiagnostics(p.diagnostics) }),
+    context: null,
+    tools: [],
+    degraded: true,
+    degradation: reason,
+  };
 }
 function immutable<T>(value: T): T {
   if (value && typeof value === 'object') {

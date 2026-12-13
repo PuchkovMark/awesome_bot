@@ -1,3 +1,4 @@
+import { operationCatalog } from '../contracts/reply-diagnostics';
 import { mediaOperations, mediaSources, mediaOutcomes } from '../contracts/media-activity';
 import { passportSections } from '../contracts/chat-passport';
 import { requireInput } from './validation';
@@ -87,8 +88,9 @@ export function validateTrace(value: unknown): asserts value is TracePayload {
       'degradation',
       'tools',
     ],
-    ['disclosure', 'contextRecovery', 'media'],
+    ['disclosure', 'contextRecovery', 'media', 'diagnostics'],
   );
+  if (p.diagnostics !== undefined) validateDiagnostics(p.diagnostics);
   if (p.media !== undefined)
     list(p.media, 96, (value) => {
       const event = plain(value, ['operation', 'outcome'], ['source', 'durationMs']);
@@ -317,4 +319,72 @@ export function encodeTrace(value: unknown, max: number): string {
   const json = JSON.stringify(value);
   if (Buffer.byteLength(json, 'utf8') > max) throw new StorageError('limit_exceeded');
   return json;
+}
+
+function validateDiagnostics(value: unknown) {
+  const d = plain(value, [
+    'version',
+    'waitMs',
+    'assessmentMs',
+    'preparationMs',
+    'modelMs',
+    'dropped',
+    'parts',
+    'topic',
+    'attempts',
+    'calls',
+  ]);
+  const count = (x: unknown) =>
+    requireInput(typeof x === 'number' && Number.isSafeInteger(x) && x >= 0);
+  const optional = (x: unknown) => {
+    if (x !== null) count(x);
+  };
+  one(d.version, [1]);
+  for (const key of ['waitMs', 'modelMs', 'dropped', 'parts']) count(d[key]);
+  optional(d.assessmentMs);
+  optional(d.preparationMs);
+  one(d.topic, ['none', 'pending', 'confirmed', 'unavailable']);
+  list(d.attempts, 32, (item) => {
+    const r = plain(item, [
+      'attempt',
+      'step',
+      'available',
+      'issued',
+      'opened',
+      'phase',
+      'retained',
+    ]);
+    count(r.attempt);
+    count(r.step);
+    optional(r.retained);
+    for (const key of ['available', 'issued', 'opened']) {
+      const mask = r[key];
+      count(mask);
+      requireInput(Number(mask) < 2 ** operationCatalog.length);
+    }
+    one(r.phase, ['ordinary', 'finish', 'overflow']);
+  });
+  list(d.calls, 32, (item) => {
+    const r = plain(item, [
+      'attempt',
+      'ordinal',
+      'parent',
+      'name',
+      'outcome',
+      'found',
+      'shown',
+      'returned',
+      'repeat',
+    ]);
+    count(r.attempt);
+    count(r.ordinal);
+    count(r.repeat);
+    optional(r.parent);
+    optional(r.found);
+    optional(r.shown);
+    optional(r.returned);
+    one(r.outcome, ['success', 'denied', 'failed']);
+    one(r.name, operationCatalog);
+  });
+  requireInput(Buffer.byteLength(JSON.stringify(value)) <= 4096);
 }

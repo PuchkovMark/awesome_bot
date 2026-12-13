@@ -1,0 +1,98 @@
+// Стабильный порядок разрядов для версии 1. Имена из ответа провайдера не попадают в запись.
+export const operationCatalog = [
+  'find_tools',
+  'run_code',
+  'history_search',
+  'history_read',
+  'participant_search',
+  'participant_list',
+  'participant_read',
+  'read_topic',
+  'respond_topic',
+  'respond_to',
+  'command_help',
+  'read_skill',
+  'chat_recap',
+  'clarify_recap',
+  'delegate',
+  'create_file',
+  'read_document',
+  'save_participant_profile',
+  'generate_image',
+  'web_search',
+  'open_web_page',
+  'search_web',
+  'search_web_images',
+  'read_action_status',
+  'list_my_reminders',
+  'create_group_reminder',
+  'create_reminder',
+  'cancel_reminder',
+  'update_reminder',
+  'unknown',
+] as const;
+export type OperationName = (typeof operationCatalog)[number];
+export function knownOperation(name: string): OperationName {
+  return operationCatalog.find((key) => key === name) ?? 'unknown';
+}
+export function operations(names: readonly string[]) {
+  return names.reduce(
+    (bits, name) => bits | (1 << operationCatalog.indexOf(knownOperation(name))),
+    0,
+  );
+}
+export function operationList(mask: number) {
+  return operationCatalog.filter((_, index) => (mask & (1 << index)) !== 0);
+}
+export interface AttemptDetails {
+  readonly attempt: number;
+  readonly step: number;
+  readonly available: number;
+  readonly issued: number;
+  readonly opened: number;
+  readonly phase: 'ordinary' | 'finish' | 'overflow';
+  readonly retained: number | null;
+}
+export interface CallDetails {
+  readonly attempt: number;
+  readonly ordinal: number;
+  readonly parent: number | null;
+  readonly name: OperationName;
+  readonly outcome: 'success' | 'failed' | 'denied';
+  readonly found: number | null;
+  readonly shown: number | null;
+  readonly returned: number | null;
+  readonly repeat: number;
+}
+export interface ReplyDiagnostics {
+  readonly version: 1;
+  readonly waitMs: number;
+  readonly assessmentMs: number | null;
+  readonly preparationMs: number | null;
+  readonly modelMs: number;
+  readonly dropped: number;
+  readonly parts: number;
+  readonly topic: 'none' | 'pending' | 'confirmed' | 'unavailable';
+  readonly attempts: readonly AttemptDetails[];
+  readonly calls: readonly CallDetails[];
+}
+export function briefDiagnostics(d: ReplyDiagnostics): ReplyDiagnostics {
+  return { ...d, dropped: d.dropped + d.calls.length + d.attempts.length, attempts: [], calls: [] };
+}
+export function fitDiagnostics(d: ReplyDiagnostics): ReplyDiagnostics {
+  const calls = d.calls.slice(-32),
+    attempts = d.attempts.slice(-32);
+  const value = {
+    ...d,
+    calls,
+    attempts,
+    dropped: d.dropped + d.calls.length - calls.length + d.attempts.length - attempts.length,
+  };
+  while (Buffer.byteLength(JSON.stringify(value)) > 4096) {
+    if (!calls.length && !attempts.length) return briefDiagnostics(d);
+    if (calls.length >= attempts.length) calls.shift();
+    else attempts.shift();
+    value.dropped++;
+  }
+  return value;
+}
