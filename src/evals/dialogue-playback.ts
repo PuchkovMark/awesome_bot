@@ -1,20 +1,14 @@
 import type { ConnectionScope, IncomingMessage } from '../contracts/index';
 import type { PublicationRequest } from '../core/index';
 import { defaultPersonaId } from '../core/personas/catalog';
-import type { LlmClient, LlmRequest } from '../llm/types';
+import type { LlmClient } from '../llm/types';
 import { applyTopicEdit } from '../storage/conversation-topics';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import type { Storage } from '../storage/types';
 import type { TraceRecord } from '../storage/trace-types';
 import { maximThreadRead } from './code-mode';
 import { opening } from './group-dialogues';
-import {
-  answerSample,
-  fingerprint,
-  gradeDialogue,
-  observeCalls,
-  requestFacts,
-} from './dialogue-results';
+import { answerSample, gradeDialogue, observeCalls, requestFacts } from './dialogue-results';
 import type { DialogueSample, DialogueScene, EvaluationResult, Scenario } from './types';
 
 export const dialoguePrompt =
@@ -159,13 +153,7 @@ export function dialoguePlayback(scene: DialogueScene, options: DialogueOptions)
           row.replyToMessageId === answer.replyToMessageId,
       );
     },
-    finish(
-      base: EvaluationResult,
-      trace: TraceRecord | null,
-      first: LlmRequest | undefined,
-      last: LlmRequest | null,
-      answer: PublicationRequest | null,
-    ) {
+    finish(base: EvaluationResult, trace: TraceRecord | null, answer: PublicationRequest | null) {
       const publication = trace?.payload.publication;
       const { codeMode, ...row } = base;
       const delivered = publication?.status === 'delivered';
@@ -179,15 +167,22 @@ export function dialoguePlayback(scene: DialogueScene, options: DialogueOptions)
           : sent
             ? 'other'
             : 'none';
-      return gradeDialogue(row, scene, {
+      const reason =
+        meter.blocked === 'calls'
+          ? 'evaluation_calls'
+          : meter.blocked === 'budget'
+            ? 'evaluation_budget'
+            : row.reason;
+      return gradeDialogue({ ...row, reason }, scene, {
         run: options.model ? 'application-model' : 'application-mock',
         group: scene.input.isGroupChat,
         expected: scene.expected,
         admission: state.admission,
         openingRecorded: state.openingRecorded,
-        first: requestFacts(first ?? null),
-        last: requestFacts(last),
-        firstDigest: first ? fingerprint([first.system, first.messages, first.tools]) : null,
+        first: meter.calls[0]?.facts ?? [],
+        last: meter.calls.at(-1)?.facts ?? [],
+        firstDigest: meter.firstDigest,
+        toolOutcomes: trace?.payload.tools.map((t) => t.outcome) ?? [],
         tools: trace?.payload.tools.map((t) => t.name) ?? [],
         publication: publication?.status ?? 'none',
         recorded: state.recorded,

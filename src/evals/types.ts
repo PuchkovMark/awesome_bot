@@ -131,6 +131,7 @@ type TechnicalReason =
   | 'media_evaluation_failed'
   | 'web_image_evaluation_failed'
   | 'evaluation_budget'
+  | 'evaluation_calls'
   | 'setup_failed'
   | 'not_queued'
   | 'settlement_timeout'
@@ -245,6 +246,8 @@ export interface DialogueScene {
 }
 
 export interface DialogueCall {
+  readonly facts: readonly DialogueFact[];
+  readonly schemas: readonly string[];
   readonly outcome: import('../llm/types').LlmResult['kind'];
   readonly error: import('../llm/types').LlmErrorCode | null;
   readonly input: number | null;
@@ -268,6 +271,7 @@ export interface DialogueSample {
   readonly first: readonly DialogueFact[];
   readonly last: readonly DialogueFact[];
   readonly firstDigest: string | null;
+  readonly toolOutcomes: readonly ('success' | 'failed' | 'denied')[];
   readonly tools: readonly string[];
   readonly publication: import('../storage/trace-types').TracePublication['status'] | 'none' | null;
   readonly recorded: boolean | null;

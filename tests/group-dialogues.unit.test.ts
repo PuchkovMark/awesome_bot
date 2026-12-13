@@ -1,5 +1,5 @@
 import { finalRequest, compareRequests, runDialoguePairs } from '../src/evals/dialogue-pairs';
-import { observeCalls, requestFacts } from '../src/evals/dialogue-results';
+import { answerSample, observeCalls, requestFacts } from '../src/evals/dialogue-results';
 import { dialogueSummary } from '../src/evals/report';
 import type { LlmRequest, LlmClient } from '../src/llm/types';
 import { estimateRequestInput } from '../src/core/context/budget';
@@ -248,6 +248,7 @@ test('недостаточный резерв останавливает обр�
   const exhausted = { remaining: 1 };
   const dismissed = await runDialoguePairs({ client, budget: exhausted });
   expect(calls).toBe(1);
+  expect(dismissed.results[0]!.dialogue).toMatchObject({ first: [], last: [], firstDigest: null });
   expect(dismissed.results.every((row) => !row.dialogue!.calls.length)).toBe(true);
 });
 
@@ -262,7 +263,9 @@ test('три вызова приложения делят общий резер�
   };
   const meter = observeCalls(client, budget);
   const request = finalRequest(false, false);
-  for (let i = 0; i < 4; i++) await meter.complete(request);
+  for (let i = 0; i < 3; i++) await meter.complete(request);
+  await meter.complete(finalRequest(true, true));
+  expect(meter.calls.at(-1)!.facts).not.toContain('module');
   expect(meter.blocked).toBe('calls');
   expect(calls).toBe(3);
   expect(budget.remaining).toBe(
@@ -294,4 +297,14 @@ test('ссылки, время и аргументы поиска не стан�
       ],
     }),
   ).toEqual(['north']);
+});
+
+test('просьба восстановить известные договорённости учитывается и без вопросительного знака', () => {
+  for (const text of [
+    'Скинь договорённости заново.',
+    'Пришлите ещё раз место и время.',
+    'Повтори, где встречаемся?',
+  ])
+    expect(answerSample(get('meeting'), text).clarification).toBe(true);
+  expect(answerSample(get('meeting'), 'Договорённости прежние.').clarification).toBe(false);
 });

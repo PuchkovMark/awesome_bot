@@ -345,7 +345,7 @@ export async function runScenario(
       ...(personaVersion ? { personaVersion } : {}),
       ...(trace?.payload.summary ? { modelAttempts: trace.payload.summary.attempts } : {}),
     });
-    return playback?.finish(result, trace, firstRequest, request, answer) ?? result;
+    return playback?.finish(result, trace, answer) ?? result;
   };
 
   try {

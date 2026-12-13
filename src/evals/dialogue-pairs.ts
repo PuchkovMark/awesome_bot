@@ -1,13 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { defaultPersonaId, starterPersonas } from '../core/personas/catalog';
 import type { LlmClient, LlmRequest } from '../llm/types';
-import {
-  answerSample,
-  fingerprint,
-  gradeDialogue,
-  observeCalls,
-  requestFacts,
-} from './dialogue-results';
+import { answerSample, fingerprint, gradeDialogue, observeCalls } from './dialogue-results';
 import { projectFacts, projectHistory, projectQuestion } from './group-dialogues';
 import type { EvaluationResult, DialogueSample } from './types';
 
@@ -104,7 +98,7 @@ export async function runDialoguePairs(options: PairOptions) {
         const text = result.kind === 'complete' ? result.text : null;
         blind.push({ id, ending, text });
         key.push({ id, arm: request === journal ? 'journal' : 'pointer', repeat });
-        const visible = requestFacts(request);
+        const visible = meter.calls[0]?.facts ?? [];
         const sample: DialogueSample = {
           run: options.model ? 'final-model' : 'final-mock',
           group: true,
@@ -113,14 +107,17 @@ export async function runDialoguePairs(options: PairOptions) {
           openingRecorded: null,
           first: visible,
           last: visible,
-          firstDigest: fingerprint([
-            model,
-            request.system,
-            request.messages,
-            request.tools,
-            request.maxOutputTokens,
-          ]),
+          firstDigest: meter.calls.length
+            ? fingerprint([
+                model,
+                request.system,
+                request.messages,
+                request.tools,
+                request.maxOutputTokens,
+              ])
+            : null,
           tools: [],
+          toolOutcomes: [],
           publication: null,
           recorded: null,
           recipient: null,

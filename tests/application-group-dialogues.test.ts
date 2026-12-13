@@ -165,3 +165,54 @@ test('явный вопрос в узком окне не подменяет н�
     dialogue: { first: [], last: ['north', 'seven'], recipient: 'current' },
   });
 }, 20000);
+
+test('до клиента дошли только разрешённые лимитом запросы', async () => {
+  const skipped = await runDialogue(get('meeting'), { budget: { remaining: 1 } });
+  expect(skipped).toMatchObject({
+    outcome: 'technical_error',
+    reason: 'evaluation_budget',
+    dialogue: { calls: [], blocked: 'budget', first: [], last: [], firstDigest: null },
+  });
+  let calls = 0;
+  const stopped = await runDialogue(get('meeting-narrow'), {
+    client: {
+      async complete() {
+        calls++;
+        return {
+          kind: 'tool_calls',
+          text: null,
+          usage: { input: 1, output: 1 },
+          calls: [
+            {
+              id: 'search' + calls,
+              name: 'run_code',
+              arguments: JSON.stringify({
+                code:
+                  'return await callTool("history_search",{query:"' +
+                  (calls === 3 ? 'встрече' : 'маяк' + calls) +
+                  '"});',
+              }),
+            },
+          ],
+        };
+      },
+    },
+  });
+  expect(calls).toBe(3);
+  expect(stopped).toMatchObject({
+    outcome: 'technical_error',
+    reason: 'evaluation_calls',
+    dialogue: { blocked: 'calls', first: [], last: [], recorded: false },
+  });
+  expect(stopped.dialogue!.calls).toHaveLength(3);
+  expect(stopped.dialogue!.calls[0]!.schemas).toContain('run_code');
+}, 20000);
+
+test('для архивного диалога видны выданные схемы и отказ вызова вне списка', async () => {
+  const row = await runDialogue({ ...get('project-none'), schemas: 'standard' });
+  const sample = row.dialogue!;
+  expect(sample.calls[0]!.schemas).not.toContain('run_code');
+  expect(sample.tools).toEqual(['run_code']);
+  expect(sample.toolOutcomes).toEqual(['denied']);
+  expect(sample.last).not.toContain('venus');
+}, 20000);

@@ -35,9 +35,13 @@ export function observeCalls(
   maxCalls = 3,
 ) {
   const calls: DialogueCall[] = [];
+  let firstDigest: string | null = null;
   let blocked: DialogueSample['blocked'] = null;
   return {
     calls,
+    get firstDigest() {
+      return firstDigest;
+    },
     get blocked() {
       return blocked;
     },
@@ -56,8 +60,12 @@ export function observeCalls(
       if (blocked)
         return { kind: 'error', code: 'invalid_request', message: 'Лимит оценки исчерпан.' };
       if (budget) budget.remaining -= reservation;
+      // Не учитываем подготовленные запросы, которые не прошли ограничитель.
+      firstDigest ??= fingerprint([request.system, request.messages, request.tools]);
       const started = performance.now();
       const call: DialogueCall = {
+        facts: requestFacts(request),
+        schemas: request.tools?.map((tool) => tool.name) ?? [],
         outcome: 'error',
         error: 'network',
         input: null,
@@ -73,12 +81,12 @@ export function observeCalls(
         result = { kind: 'error', code: 'network', message: 'Сбой клиента оценки.' };
       }
       calls[index] = {
+        ...call,
         outcome: result.kind,
         error: result.kind === 'error' ? result.code : null,
         input: result.kind === 'error' ? null : result.usage.input,
         output: result.kind === 'error' ? null : result.usage.output,
         latencyMs: Math.round(performance.now() - started),
-        reservation,
       };
       return result;
     },
@@ -92,7 +100,10 @@ export function answerSample(scene: Target, text: string) {
   return {
     facts,
     answer: !!text.trim(),
-    clarification: /\?|уточни|напомни(?:те)?[, ]|спроси(?:те)? у/iu.test(text),
+    clarification:
+      /\?|уточни|напомни(?:те)?[, ]|спроси(?:те)? у|(?:скинь|пришли|повтори)(?:те)?(?: мне)? (?:ещ[её] раз )?(?:договор[её]нност|место|время|где|во сколько)/iu.test(
+        text,
+      ),
     merged: scene.forbidden.some(
       (f) => ['pine', 'station', 'cafe'].includes(f) && facts.includes(f),
     ),

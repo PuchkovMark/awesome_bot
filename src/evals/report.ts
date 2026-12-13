@@ -21,6 +21,7 @@ function dialogueRun(row: DialogueSample) {
     last: row.last,
     firstDigest: row.firstDigest,
     tools: row.tools,
+    toolOutcomes: row.toolOutcomes,
     publication: row.publication,
     recorded: row.recorded,
     recipient: row.recipient,
@@ -32,14 +33,18 @@ function dialogueRun(row: DialogueSample) {
     merged: row.merged,
     blocked: row.blocked,
     cost: row.cost,
-    calls: row.calls.map(({ outcome, error, input, output, latencyMs, reservation }) => ({
-      outcome,
-      error,
-      input,
-      output,
-      latencyMs,
-      reservation,
-    })),
+    calls: row.calls.map(
+      ({ facts, schemas, outcome, error, input, output, latencyMs, reservation }) => ({
+        facts,
+        schemas,
+        outcome,
+        error,
+        input,
+        output,
+        latencyMs,
+        reservation,
+      }),
+    ),
   };
 }
 
