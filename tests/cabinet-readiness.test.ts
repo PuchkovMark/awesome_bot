@@ -1,4 +1,5 @@
 import { once } from 'node:events';
+import { mkdir, unlink, writeFile, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test, expect, vi } from 'vitest';
@@ -6,6 +7,7 @@ import { cabinetBotClient } from '../src/web/cabinet-bot';
 import { startCabinetSocket, maintainCabinetSocket } from '../src/app/cabinet-bot';
 import { webFixture } from './helpers/web-cabinet';
 import { storageFixture } from './helpers/storage-fixture';
+import { fixture, peer, mention } from './helpers/application-response-fixture';
 test('HTTP отвечает без бота, готовность не читает список и не выдаёт роль', async () => {
   const files = storageFixture();
   const path = join(files.directory, 'bus');
@@ -80,8 +82,27 @@ test('старый бот подтверждается чтением, отка�
   }
 });
 
-import { mkdir, unlink, writeFile, readFile } from 'node:fs/promises';
-import { fixture, peer, mention } from './helpers/application-response-fixture';
+test('отличает отсутствующий каталог от отказа доступа и останавливает повтор', async () => {
+  const files = storageFixture();
+  const path = join(files.directory, 'absent', 'cabinet.sock');
+  const log = vi.fn();
+  const close = await maintainCabinetSocket(
+    path,
+    async () => ({ ok: false, error: 'forbidden' }),
+    { event: log, componentError: log, debugError: log, debugText: log },
+    new AbortController().signal,
+  );
+  try {
+    expect(log).toHaveBeenCalledWith(
+      { event: 'cabinet_listener', state: 'directory_missing' },
+      'warn',
+    );
+  } finally {
+    await close();
+    files.cleanup();
+  }
+});
+
 test('возврат каталога и потеря сокета не останавливают приём VK', async () => {
   const files = storageFixture();
   const folder = join(files.directory, 'ipc');

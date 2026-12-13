@@ -16,7 +16,7 @@ import { cabinetSettings } from './cabinet-settings';
 import { createTraceDiagnostics } from '../core/response-tracing/diagnostics';
 import { StorageError } from '../storage/errors';
 import { once } from 'node:events';
-import { chmod, link, lstat, unlink } from 'node:fs/promises';
+import { chmod, link, lstat, stat, unlink } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import type { SafeLogger, LogEvent } from '../logger/types';
@@ -271,10 +271,14 @@ export async function startCabinetSocket(path: string, call: CabinetCall) {
       res.end(JSON.stringify(result));
     }),
   );
+  // bind может вернуть EACCES и при отсутствии каталога. Для оператора
+  // различаем эти случаи до попытки занять путь.
+  const directory = dirname(path);
+  if (!(await stat(directory)).isDirectory()) throw new Error('service_path_occupied');
   await removeStaleSocket(path);
   // При close Node удаляет имя, переданное listen. Слушаем на своём
   // временном имени, чтобы при подмене общего пути не удалить чужой сокет.
-  const own = join(dirname(path), '.cb-' + randomBytes(6).toString('hex'));
+  const own = join(directory, '.cb-' + randomBytes(6).toString('hex'));
   server.listen(own);
   await once(server, 'listening');
   const close = () =>
