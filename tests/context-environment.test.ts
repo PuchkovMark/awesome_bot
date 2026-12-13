@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { contextFixture, contextCapabilities } from './helpers/context';
 import { formatEnvironment } from '../src/core/context/environment';
+import { contextConfig } from '../src/core/context/config';
 for (const platform of ['test-a', 'test-b'] as const)
   test(`реальный сборщик получает текущую платформу ${platform}, а unknown не становится правом`, async () => {
     const f = await contextFixture(`${platform}:ctx`);
@@ -30,4 +31,42 @@ test('UTC и таймзона чата различают дату, active в л
   expect(JSON.parse(formatEnvironment({ ...input, timezone: 'UTC' })).local).toContain(
     '21.11.2026',
   );
+});
+
+test('связи групповых реплик помещаются в резерв и не требуют немедленной инициативы', () => {
+  const platform = 'x'.repeat(32);
+  const input = {
+    now: Date.UTC(2026, 11, 14, 4),
+    timezone: 'America/North_Dakota/New_Salem',
+    platform,
+    capabilities: {
+      ...contextCapabilities(`${platform}:ctx`),
+      support: {
+        send: 'supported',
+        typing: 'unsupported',
+        reply: 'supported',
+        getUserName: 'unsupported',
+        adminInfo: 'unsupported',
+        membershipEvents: 'unsupported',
+        directMessage: 'unsupported',
+      },
+      textFormats: ['plain', 'markdown', 'html'],
+      maxMessageLength: { value: Number.MAX_SAFE_INTEGER, unit: 'unicodeCodePoints' },
+    },
+  } as const;
+  const reserve = contextConfig({ modelContextTokens: 16000 }).environmentReserveTokens;
+  for (const kind of ['mention', 'initiative'] as const) {
+    const env = formatEnvironment({
+      ...input,
+      route: {
+        kind,
+        mode: 'active',
+        isGroupChat: true,
+        ...(kind === 'initiative' && { cause: 'group_reply_gate' as const }),
+      },
+    });
+    expect(Buffer.byteLength(env)).toBeLessThanOrEqual(reserve);
+    expect(JSON.parse(env).replies).toContain('replyTo указывает на line родителя');
+    expect(env.includes('отвечай сразу')).toBe(kind === 'mention');
+  }
 });
