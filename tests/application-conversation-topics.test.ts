@@ -259,3 +259,154 @@ test('роль администратора проверяется заново 
     await f.close();
   }
 }, 12_000);
+
+test('отрицание не мешает ответить по делу и не позволяет заменить forget изменением фактов', async () => {
+  const f = await fixture({
+    threshold: 20,
+    limit: 20,
+    modelContextTokens: 32000,
+    toolMode: 'code',
+  });
+  try {
+    f.complete.mockResolvedValueOnce(turn(start));
+    await f.trace(f.submit(address + 'Играем.'));
+    const anchor = f.sends.at(-1);
+    const question = 'Не удаляй тему «Карты». Где мы остановились?';
+    const state = () => ({
+      topic: f.db.prepare('SELECT revision,closed,last_input FROM conversation_topics').get(),
+      facts: f.db.prepare('SELECT * FROM topic_facts ORDER BY id').all(),
+      sources: f.db.prepare('SELECT * FROM topic_fact_sources ORDER BY fact_id,message_id').all(),
+    });
+    const before = state();
+    const reply = 'Девятка на столе, валет в отбое.';
+    for (const action of ['answer', 'close', 'update', 'текст']) {
+      f.complete.mockResolvedValueOnce(
+        action === 'текст'
+          ? { ...answer, text: 'Забыл эту тему.' }
+          : turn({
+              action,
+              topic: 1,
+              revision: 2,
+              quote: 'удаляй тему',
+              answer: action === 'answer' ? reply : 'Забыл эту тему.',
+              summary: 'Игра окончена',
+              changes: [{ key: 'девятка', before: 'на столе', value: 'в отбое' }],
+            }),
+      );
+      const id = f.submit(address + question, 41, anchor);
+      expect((await f.trace(id)).payload.publication.status).toBe('delivered');
+      if (action === 'answer') expect(f.sends.at(-1)?.text).toBe(reply);
+      else expect(f.sends.at(-1)?.text).toContain('не удалял');
+      expect(state()).toEqual(before);
+    }
+  } finally {
+    await f.close();
+  }
+}, 15_000);
+
+test('без актуальной версии, цели или цитаты не публикуем успех модели', async () => {
+  const f = await fixture({ threshold: 20, limit: 20, modelContextTokens: 32000 });
+  try {
+    f.complete.mockResolvedValueOnce(turn(start));
+    await f.trace(f.submit(address + 'Играем.'));
+    const quote = 'Удали тему «Карты»';
+    for (const [patch, reason] of [
+      [{ revision: 1 }, 'изменилась'],
+      [{ revision: undefined }, 'точное название'],
+      [{ topic: 99 }, 'точное название'],
+      [{ quote: 'чужая просьба' }, 'не удалял'],
+      [{ action: 'answer' }, 'точное название'],
+    ] as const) {
+      f.complete.mockResolvedValueOnce(
+        turn({
+          action: 'forget',
+          topic: 1,
+          revision: 2,
+          quote,
+          answer: 'Забыл эту тему.',
+          ...patch,
+        }),
+      );
+      const id = f.submit(address + quote);
+      expect((await f.trace(id)).payload.publication.status).toBe('delivered');
+      expect(f.sends.at(-1)?.text).toContain(reason);
+      expect(f.db.prepare('SELECT revision FROM conversation_topics').pluck().get()).toBe(2);
+    }
+  } finally {
+    await f.close();
+  }
+}, 15_000);
+
+test.each(['standard', 'code'] as const)(
+  'после перезапуска одно удаление переживает повтор события и сбой отправки в режиме %s',
+  async (toolMode) => {
+    const f = await fixture({ threshold: 20, limit: 20, modelContextTokens: 32000, toolMode });
+    try {
+      f.complete.mockResolvedValueOnce(turn(start));
+      const first = f.submit(address + 'Играем.');
+      await f.trace(first);
+      await f.restart(true);
+      const quote = 'Пенёк, забудь тему „Карты“';
+      const failed = toolMode === 'code';
+      if (failed) f.failSend((text) => (text === 'Забыл эту тему.' ? 'unknown' : undefined));
+      f.complete.mockResolvedValueOnce(
+        turn({ action: 'forget', topic: 1, revision: 2, quote, answer: 'Принято.' }),
+      );
+      const id = f.submit(address + quote);
+      const trace = await f.trace(id);
+      expect(trace.payload.publication.status === 'delivered').toBe(!failed);
+      expect(f.db.prepare('SELECT count(*) FROM conversation_topics').pluck().get()).toBe(0);
+      expect(f.sends.filter((m) => m.text === 'Забыл эту тему.')).toHaveLength(failed ? 0 : 1);
+      f.failSend(undefined);
+      await f.restart(true);
+      f.complete.mockResolvedValueOnce(turn(start));
+      await f.trace(f.submit(address + 'Начинаем новую партию.'));
+      const calls = f.complete.mock.calls.length;
+      f.replay(id);
+      // Следующий настоящий запрос проходит через ту же очередь после дубликата.
+      f.complete.mockResolvedValueOnce({ ...answer, text: 'Девятка на столе.' });
+      await f.trace(f.submit(address + 'Где девятка?'));
+      expect(f.complete.mock.calls).toHaveLength(calls + 1);
+      expect(f.db.prepare('SELECT id,revision FROM conversation_topics').all()).toEqual([
+        { id: 2, revision: 2 },
+      ]);
+      expect(
+        f.db
+          .prepare(
+            'SELECT text FROM messages WHERE chat_id=? AND role=? AND platform_message_id IN (?,?) ORDER BY id',
+          )
+          .pluck()
+          .all(f.scope.chatId, 'user', String(first), String(id)),
+      ).toEqual(['Играем.', quote]);
+      expect(
+        f.db
+          .prepare('SELECT count(*) FROM messages WHERE chat_id=? AND role=? AND text=?')
+          .pluck()
+          .get(f.scope.chatId, 'assistant', 'Забыл эту тему.'),
+      ).toBe(failed ? 0 : 1);
+    } finally {
+      await f.close();
+    }
+  },
+  20_000,
+);
+
+test('гонка во время выбора действия сохраняет новую версию и не публикует старый ответ', async () => {
+  const f = await fixture({ modelContextTokens: 32000 });
+  try {
+    f.complete.mockResolvedValueOnce(turn(start));
+    await f.trace(f.submit(address + 'Играем.'));
+    const quote = 'Забудь тему «Карты»';
+    f.complete.mockImplementationOnce(async () => {
+      f.db.prepare('UPDATE conversation_topics SET revision=revision+1 WHERE id=1').run();
+      return turn({ action: 'forget', topic: 1, revision: 2, quote, answer: 'Забыл эту тему.' });
+    });
+    const id = f.submit(address + quote);
+    expect((await f.trace(id)).payload.publication.status).not.toBe('delivered');
+    expect(f.db.prepare('SELECT revision FROM conversation_topics').pluck().get()).toBe(3);
+    expect(f.db.prepare('SELECT count(*) FROM topic_facts').pluck().get()).toBe(3);
+    expect(f.sends.map((m) => m.text)).not.toContain('Забыл эту тему.');
+  } finally {
+    await f.close();
+  }
+}, 12_000);

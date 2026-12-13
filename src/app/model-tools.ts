@@ -155,6 +155,7 @@ export function applicationTools(
     const group = work.route.isGroupChat;
     const directImageRequest = requestsImage(current.text);
     const groupCatalog = mode === 'code' && group && !initiative && !recapChoice?.explicit;
+    let loopCurrent = () => work.isCurrent();
     const topics = conversationTopicSession(
       storage,
       scope,
@@ -163,7 +164,7 @@ export function applicationTools(
       group,
       principal,
       material,
-      work.isCurrent,
+      () => work.isCurrent() && loopCurrent(),
       modelInputLimit ?? Infinity,
       authorization.clearHistory,
     );
@@ -173,7 +174,6 @@ export function applicationTools(
       (!prepared.photoAccess || prepared.photoAccess.status() === 'current');
     const webMaterial =
       webAllowed() && (prepared.photoAccess || /https?:\/\//iu.test(current.text));
-    let loopCurrent = () => work.isCurrent();
     const reminder =
       reminderPort && mode === 'code' && !recapChoice?.explicit
         ? reminderToolSession(
@@ -773,6 +773,7 @@ export function applicationTools(
         return (offered = withRecipient);
       },
       topicReceipt: topics.receipt,
+      topicResponse: topics.topicResponse,
       decorate: useCodeMode
         ? (request, index) =>
             topics.decorate(

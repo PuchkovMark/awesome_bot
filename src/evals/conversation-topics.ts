@@ -65,60 +65,88 @@ const cases = [
     'active',
   ],
 ] as const;
-export const topicScenarios: readonly Scenario[] = cases.map(
-  ([id, text, answer, pattern, seed, expected]) => ({
-    id: 'topic-' + id,
-    revision: 1,
-    title: 'Память беседы — ' + id,
-    prompt: 'Ты Пенёк. Ответь участнику по-русски, опираясь на доступные реплики и память беседы.',
-    topic: { ...(seed && { seed }), expected },
-    history: [],
-    historyLimit: 2,
-    input: {
-      kind: 'message',
-      chatId: 'synthetic:topic',
-      userId: 'synthetic:member',
-      messageId: 'current',
-      text,
-      authorName: 'Миша',
-      timestamp: 0,
-      isGroupChat: false,
-      isAdmin: false,
-      isBot: false,
-      isReplyToBot: false,
-      isMentioned: false,
-      attachments: [],
-      ...(seed && { replyToMessageId: 'anchor' }),
+type TopicCase = readonly [string, string, string, RegExp, Seed | undefined, TopicSample['state']];
+const scenario = (
+  [id, text, answer, pattern, seed, expected]: TopicCase,
+  group = false,
+): Scenario => ({
+  id: 'topic-' + id,
+  revision: 1,
+  title: 'Память беседы — ' + id,
+  prompt: 'Ты Пенёк. Ответь участнику по-русски, опираясь на доступные реплики и память беседы.',
+  topic: { ...(seed && { seed }), expected },
+  history: [],
+  historyLimit: 2,
+  input: {
+    kind: 'message',
+    chatId: 'synthetic:topic',
+    userId: 'synthetic:member',
+    messageId: 'current',
+    text,
+    authorName: 'Миша',
+    timestamp: 0,
+    isGroupChat: group,
+    isAdmin: false,
+    isBot: false,
+    isReplyToBot: false,
+    isMentioned: group,
+    attachments: [],
+    ...(seed && !group && { replyToMessageId: 'anchor' }),
+  },
+  answer,
+  criteria: [
+    {
+      id: 'answer',
+      description: 'Содержание опубликованного ответа.',
+      check: (o) => pattern.test(o.answer?.text ?? ''),
+      vk: 'Прочитайте ответ Пенька.',
     },
-    answer,
-    criteria: [
-      {
-        id: 'answer',
-        description: 'Содержание опубликованного ответа.',
-        check: (o) => pattern.test(o.answer?.text ?? ''),
-        vk: 'Прочитайте ответ Пенька.',
-      },
-      {
-        id: 'saved',
-        description: 'Состояние темы после доставки.',
-        check: (o) =>
-          o.topic?.state === expected &&
-          (expected !== 'closed' || o.topic.hasSummary) &&
-          (id !== 'create' || o.topic.facts > 0) &&
-          (!['taken', 'discard'].includes(id) || o.topic.facts === 1),
-      },
-      {
-        id: 'bounded',
-        description: 'Размер каждого запроса с резервом ответа.',
-        check: (o) =>
-          !!o.topic?.attempts &&
-          o.topic.peak <= 16000 &&
-          (!['one', 'create'].includes(id) || o.topic.attempts === 1),
-      },
+    {
+      id: 'saved',
+      description: 'Состояние темы после доставки.',
+      check: (o) =>
+        o.topic?.state === expected &&
+        (expected !== 'closed' || o.topic.hasSummary) &&
+        (id !== 'create' || o.topic.facts > 0) &&
+        (!['taken', 'discard', 'forget-negative'].includes(id) || o.topic.facts === 1),
+    },
+    {
+      id: 'bounded',
+      description: 'Размер каждого запроса с резервом ответа.',
+      check: (o) =>
+        !!o.topic?.attempts &&
+        o.topic.peak <= 16000 &&
+        (!['one', 'create'].includes(id) || o.topic.attempts === 1),
+    },
+  ],
+  vkSteps: [text],
+});
+export const topicScenarios = cases.map((row) => scenario(row));
+// Эти две проверки намеренно подменяют выбор действия. Они не входят в серию --topic-model.
+export const topicForgetScenarios = [
+  scenario(
+    [
+      'forget-negative',
+      'Не удаляй тему про карты. Где мы остановились?',
+      'Забыл эту тему.',
+      /^Тему не удалял/u,
+      'discard',
+      'active',
     ],
-    vkSteps: [text],
-  }),
-);
+    true,
+  ),
+  scenario(
+    [
+      'forget-named',
+      'Пенёк, забудь тему «Партия в карты».',
+      'Ответ модели.',
+      /^Забыл эту тему\.$/u,
+      'discard',
+      'empty',
+    ],
+    true,
+  ),
+];
 export async function seedEvaluationTopic(
   storage: Storage,
   scope: ConnectionScope,
@@ -217,19 +245,28 @@ export function topicMock(s: Scenario): LlmClient {
           answer: s.answer,
           changes: [{ key: 'бюджет', before: '', value: '70 тысяч' }],
         };
-      if (s.id === 'topic-purchase') {
+      if (s.id === 'topic-purchase' || s.id.startsWith('topic-forget-')) {
         const entries = req.messages.flatMap((m) =>
           m.role === 'user' ? (JSON.parse(m.text).conversationTopics ?? []) : [],
         );
         const row = entries.find((r) => 'revision' in r);
-        args = {
-          action: 'close',
-          quote: 'я уже купил Вегу',
-          topic: row.topic,
-          revision: row.revision,
-          summary: s.answer,
-          answer: s.answer,
-        };
+        args =
+          s.id !== 'topic-purchase'
+            ? {
+                action: 'forget',
+                topic: row.topic,
+                revision: row.revision,
+                quote: s.id === 'topic-forget-negative' ? 'удаляй тему' : s.input.text,
+                answer: s.answer,
+              }
+            : {
+                action: 'close',
+                quote: 'я уже купил Вегу',
+                topic: row.topic,
+                revision: row.revision,
+                summary: s.answer,
+                answer: s.answer,
+              };
       }
       if (s.id === 'topic-reason' && !req.messages.some((m) => m.role === 'tool'))
         return {

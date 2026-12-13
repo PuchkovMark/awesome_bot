@@ -589,7 +589,11 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           if (!options.modelInputLimit || estimateRequestInput(guided) <= options.modelInputLimit)
             input.system = guided.system;
         }
-        const result = await loop.run(input);
+        const response = await loop.run(input);
+        const result =
+          response.kind === 'complete' && session?.topicResponse
+            ? { ...response, text: session.topicResponse(response.text) }
+            : response;
         const photoStatus = photo?.status();
         if (photoStatus === 'question_unavailable') return 'interrupted';
         if (photoStatus === 'photo_unavailable' || photoStatus === 'photo_not_disclosed') {

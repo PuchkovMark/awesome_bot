@@ -1,5 +1,5 @@
 import { answersConcert } from '../src/evals/history';
-import { topicScenarios } from '../src/evals/conversation-topics';
+import { topicForgetScenarios, topicScenarios } from '../src/evals/conversation-topics';
 import { summaryFactChecks } from '../src/evals/chat-summaries';
 import { expect, test } from 'vitest';
 import { runScenario } from '../src/evals/runner';
@@ -62,6 +62,8 @@ test('сценарии имеют уникальные ключи сравнен
     'recap-proposal',
     'recap-quote',
     ...topicScenarios.map((s) => s.id),
+    'topic-forget-negative',
+    'topic-forget-named',
     ...documentModelScenarios.map((s) => s.id),
     'persona-alex',
     'persona-max',
@@ -81,6 +83,13 @@ test('сценарии имеют уникальные ключи сравнен
     );
     expect(scenario.criteria.some((criterion) => criterion.vk)).toBe(true);
   }
+});
+
+test('проверки удаления в группе отделены от семи контрольных диалогов лички', () => {
+  expect(topicScenarios).toHaveLength(7);
+  expect(topicScenarios.every((s) => !s.input.isGroupChat)).toBe(true);
+  expect(topicForgetScenarios.map((s) => s.topic?.expected)).toEqual(['active', 'empty']);
+  expect(topicForgetScenarios.every((s) => s.input.isGroupChat && s.input.isMentioned)).toBe(true);
 });
 
 test('оценка ведёт все шесть карточек, обычного и серьёзного Макса и отдельные ограничения', () => {

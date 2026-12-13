@@ -15,15 +15,18 @@ import {
   topicDetails,
 } from '../storage/conversation-topics';
 import { toolAuthorization } from '../tools/authorization';
-import type { RuntimeTool } from '../tools/registry';
+import type { RuntimeTool, ToolReply } from '../tools/registry';
 import type { createAuthorizationService } from '../core/authorization/service';
 import type { Database } from 'better-sqlite3';
 import type { Storage } from '../storage/types';
 
 const integer = { type: 'integer', minimum: 0 } as const;
 const string = (max: number) => ({ type: 'string', maxLength: max }) as const;
-const clarifyForget =
-  'Тему не удалял. Чтобы забыть одну тему, напиши отдельно «Забудь тему „точное название“».';
+const uncertainTitle =
+  'Не могу однозначно выбрать тему. Уточни точное название. Пока ничего не удалял.';
+const changedTopic =
+  'Тема изменилась. Я её не удалял. Если просьба ещё в силе, повтори её с названием.';
+const forgottenTopic = 'Забыл эту тему.';
 const references = { type: 'array', maxItems: 24, items: string(32) } as const;
 const changes = {
   type: 'array',
@@ -70,6 +73,19 @@ export function conversationTopicSession(
   const sources = new Set<number>();
   let expanded = false;
   let receipt: TopicReceipt | undefined;
+  const intent = topicForgetIntent(inputText);
+  const clarifyForget = /(?:^|\s)не\s+(?:удал|забуд|стира)/iu.test(inputText)
+    ? 'Тему не удалял. Что из обсуждения напомнить?'
+    : 'Тему не удалял. Если хочешь её забыть, напиши отдельно «Забудь тему „точное название“».';
+  let forgetReply: string | undefined;
+  function finishForget(text: string, outcome: 'denied' | 'success' = 'denied'): ToolReply {
+    forgetReply = text;
+    return {
+      text: '{}',
+      outcome,
+      topicAnswer: { kind: 'topic_answer', text },
+    };
+  }
   let related: number | undefined;
   let ambiguous = false,
     handled = false;
@@ -191,7 +207,7 @@ export function conversationTopicSession(
     name: 'respond_topic',
     access: 'write',
     description:
-      'Ответь и сохрани тему за один вызов. Разовый вопрос — обычный текст. Начало партии или долгого выбора — create с title. Продолжение — update. Проверяй прежнее состояние (before, пустая строка для нового ключа). Пиши факты по отдельности, speaker=bot только для хода, который совершает сам ответ. Указывай refs исходных реплик (current, reply, history1 или mN). Пауза сохраняет тему. После окончания всей темы выбери close, передай summary и в quote дословное сообщение участника об окончании. Для ответа без хода и без изменения фактов используй answer. Для изменений при вопросе укажи в quote утверждение автора об изменении. По просьбе забыть тему выбери forget, в quote процитируй текущую просьбу; refs могут указать прежнюю реплику автора по теме. Для конца игры собственным ходом укажи speaker=bot и процитируй свой финальный ход. Для существующей темы возьми topic и revision из памяти. Отправь отдельно.',
+      'Ответь и сохрани тему за один вызов. Разовый вопрос — обычный текст. Начало партии или долгого выбора — create с title. Продолжение — update. Проверяй прежнее состояние (before, пустая строка для нового ключа). Пиши факты по отдельности, speaker=bot только для хода, который совершает сам ответ. Указывай refs исходных реплик (current, reply, history1 или mN). Пауза сохраняет тему. После окончания всей темы выбери close, передай summary и в quote дословное сообщение участника об окончании. Для ответа без хода и без изменения фактов используй answer. Для изменений при вопросе укажи в quote утверждение автора об изменении. Только по прямой просьбе забыть одну тему с точным названием выбери forget и процитируй просьбу в quote. При сомнении уточни название. Отрицание и цитата не дают разрешения. В refs можно указать прежнюю реплику автора по теме. Для конца игры собственным ходом укажи speaker=bot и процитируй свой финальный ход. Для существующей темы возьми topic и revision из памяти. Отправь отдельно.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -221,12 +237,16 @@ export function conversationTopicSession(
         return { text: '{}', topicAnswer: { kind: 'topic_answer', text: answer } };
       handled = true;
       const quote = typeof a.quote === 'string' ? a.quote.trim() : '';
-      const intent = topicForgetIntent(inputText);
-      if (
-        action === 'forget' &&
-        (intent.kind !== 'request' || !quote || !inputText.includes(quote))
-      )
-        return { text: '{}', topicAnswer: { kind: 'topic_answer', text: clarifyForget } };
+      if (action === 'forget') {
+        if (intent.kind !== 'request' || !quote || !inputText.includes(quote))
+          return finishForget(clarifyForget);
+        if (!seen.has(Number(a.topic)) || a.revision === undefined)
+          return finishForget(uncertainTitle);
+        if (seen.get(Number(a.topic)) !== a.revision) return finishForget(changedTopic);
+      } else if (intent.kind !== 'none') {
+        // Ошибочная смена действия на close или update не должна затронуть факты.
+        return finishForget(clarifyForget);
+      }
       const closingMove =
         action === 'close' &&
         quote &&
@@ -309,20 +329,28 @@ export function conversationTopicSession(
         const elevated = await admin(principal, current, () => apply(true));
         if (elevated.allowed) result = elevated.value;
       }
-      let reply = answer;
-      if (result === 'clarify') reply = clarifyForget;
-      else if (result === 'denied')
-        reply = 'Удалить эту тему может участник её обсуждения или администратор бота.';
-      else if (result === 'conflict')
-        reply = 'Состояние темы изменилось. Уточни, пожалуйста, с какого момента продолжить.';
-      else if (result === 'forgotten') {
+      if (result === 'clarify') return finishForget(uncertainTitle);
+      if (result === 'denied')
+        return finishForget(
+          'Удалить эту тему может участник её обсуждения или администратор бота.',
+        );
+      if (result === 'forgotten') {
         seen.delete(edit.topic);
-        reply = 'Забыл эту тему.';
-      } else {
-        receipt = closingMove && edit.summary ? { ...result, summary: edit.summary } : result;
-        seen.set(result.topic, result.revision);
+        return finishForget(forgottenTopic, 'success');
       }
-      return { text: '{}', topicAnswer: { kind: 'topic_answer', text: reply } };
+      if (result === 'conflict') {
+        if (edit.action === 'forget') return finishForget(clarifyForget);
+        return {
+          text: '{}',
+          topicAnswer: {
+            kind: 'topic_answer',
+            text: 'Состояние темы изменилось. Уточни, пожалуйста, с какого момента продолжить.',
+          },
+        };
+      }
+      receipt = closingMove && edit.summary ? { ...result, summary: edit.summary } : result;
+      seen.set(result.topic, result.revision);
+      return { text: '{}', topicAnswer: { kind: 'topic_answer', text: answer } };
     },
   };
   // В пустой беседе модели нужен только компактный контракт открытия темы.
@@ -387,8 +415,16 @@ export function conversationTopicSession(
     firstPrivate,
     focused: () => !expanded && (linked || firstPrivate),
     tools: hasTopics ? [write, read] : firstPrivate ? [open, catalog] : [open],
+    topicResponse(text: string) {
+      if (forgetReply) return forgetReply;
+      if (intent.kind === 'request') return uncertainTitle;
+      if (/^(?:забыл|удалил|ст[её]р) (?:эту )?тему(?:$|[.!\s])/iu.test(text.trim()))
+        return clarifyForget;
+      return text;
+    },
     receipt: (): TopicReceipt | undefined => {
-      if (receipt || handled || ambiguous || related === undefined) return receipt;
+      if (receipt || handled || ambiguous || related === undefined || intent.kind !== 'none')
+        return receipt;
       const revision = seen.get(related);
       return revision === undefined
         ? undefined
