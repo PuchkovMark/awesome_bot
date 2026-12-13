@@ -17,6 +17,7 @@ import type { LlmClient, LlmRequest, LlmResult } from '../../src/llm/types';
 import type { TraceRecord } from '../../src/storage/trace-types';
 import type { SafeLogger } from '../../src/logger/index';
 import {
+  choiceDisclosure,
   imageGenerationDisclosure,
   messageDocumentDisclosure,
   webSearchDisclosure,
@@ -55,6 +56,7 @@ export async function fixture(
     files?: ReturnType<typeof storageFixture>;
     resume?: boolean;
     limit?: number;
+    choices?: boolean;
     profileNotice?: string;
     miniAppId?: string;
     retentionDays?: number;
@@ -161,6 +163,7 @@ export async function fixture(
       storagePolicy: 'test',
       detailsText:
         'Тестовая формулировка' +
+        (options.choices ? '\n\n' + choiceDisclosure : '') +
         (options.documentFetch ? '\n\n' + messageDocumentDisclosure : '') +
         (options.generateImage ? '\n\n' + imageGenerationDisclosure : '') +
         (options.webSearch ? '\n\n' + webSearchDisclosure : ''),

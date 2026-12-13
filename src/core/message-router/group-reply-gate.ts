@@ -17,7 +17,7 @@ import { scheduleLlmCall, type LlmAdmission } from '../llm-admission';
 import { glossaryBotNames } from './name-address';
 
 export const groupReplyModel = 'claude-haiku-5-5';
-export const groupReplyInstructionVersion = '144.1';
+export const groupReplyInstructionVersion = '144.2';
 const maxInput = 4096;
 const maxOutput = 384;
 const attemptTimeoutMs = 45_000;
@@ -62,7 +62,7 @@ export function groupReplyRequests(
           instruction +
           '\n' +
           (context.followup ? choicePolicy : row.kind === 'name' ? namePolicy : initiativePolicy),
-        maxOutputTokens: maxOutput,
+        maxOutputTokens: context.followup ? 768 : maxOutput,
         sessionId,
         signal,
         messages: [
@@ -148,7 +148,7 @@ export function createGroupReplyGate(options: {
           const context = store.context(scope, row.messageId, at);
           if (!context) return;
           return groupReplyRequests(selected, context, options.sessionId(scope), callSignal).find(
-            ({ input, sources }) =>
+            ({ input, sources, request }) =>
               store.reserve(
                 scope,
                 row.messageId,
@@ -156,7 +156,7 @@ export function createGroupReplyGate(options: {
                 sources,
                 Math.max(row.messageId, ...sources),
                 at,
-                { input, output: maxOutput },
+                { input, output: request.maxOutputTokens },
                 options.policy,
               ),
           );

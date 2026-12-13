@@ -36,6 +36,7 @@ export interface ContextWork {
   readonly route: ContextRoute | null;
   readonly signal: AbortSignal;
   readonly isCurrent: () => boolean;
+  readonly followupQuestionId?: number;
   readonly initiativeEvidenceId?: number;
   readonly disclosureVersion?: number;
   readonly voiceTranscript?: string;
@@ -220,7 +221,18 @@ export function createContextBuilder(options: ContextBuilderOptions) {
       links?.prepare(evidence).include();
       evidenceField = ',"initiativeEvidence":' + formatter.serializeEntry({ message: evidence });
     }
-    const replyPlatformMessageId = currentMessage.replyToMessageId;
+    const choice = work.followupQuestionId
+      ? await options.messages.get(scope, work.followupQuestionId)
+      : null;
+    if (
+      work.followupQuestionId &&
+      (!choice ||
+        choice.role !== 'assistant' ||
+        choice.id >= currentJournalId ||
+        currentMessage.replyToMessageId)
+    )
+      return { kind: 'unavailable' };
+    const replyPlatformMessageId = choice?.messageId ?? currentMessage.replyToMessageId;
     const candidateReply = replyPlatformMessageId
       ? await options.messages.reply(
           scope,
@@ -232,6 +244,7 @@ export function createContextBuilder(options: ContextBuilderOptions) {
     if (!isWorkCurrent()) return { kind: 'cancelled' };
     const quotedMessage = candidateReply?.id !== currentJournalId ? candidateReply : null;
     const photo =
+      !choice &&
       options.preparePhoto &&
       route.kind !== 'initiative' &&
       currentMessage.text.trim() &&
@@ -240,8 +253,10 @@ export function createContextBuilder(options: ContextBuilderOptions) {
         : undefined;
     if (!isWorkCurrent() || photo?.kind === 'cancelled') return { kind: 'cancelled' };
     if (photo?.kind === 'failed' && !isGroupChat) return photo;
-    const system =
-      photo?.kind === 'ready'
+    const system = choice
+      ? baseSystem +
+        '\nУчастник выбрал вариант из твоего вопроса в reply. Продолжи разговор с учётом порядка вариантов. Никаких действий, заказов или обещаний их выполнить.'
+      : photo?.kind === 'ready'
         ? baseSystem +
           '\n\nК вопросу приложено изображение из ' +
           (photo.access.sourceId === currentJournalId
@@ -327,6 +342,8 @@ export function createContextBuilder(options: ContextBuilderOptions) {
       }
     }
 
+    if (choice && (replyState !== 'included' || replyJournalId !== choice.id))
+      return { kind: 'unavailable' };
     const includedReplyId =
       replyState === 'included' || replyState === 'truncated' ? replyJournalId : undefined;
     const replyCount = Number(includedReplyId !== undefined) + Number(evidenceField !== '');

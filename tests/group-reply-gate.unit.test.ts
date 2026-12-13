@@ -80,7 +80,7 @@ test('оценка продолжений сравнивает три окна �
     400000,
   );
   expect(rows).toHaveLength(130);
-  expect(rows.filter((r) => r.decision === 'failed')).toHaveLength(50);
+  expect(rows.filter((r) => r.decision === 'failed')).toHaveLength(40);
   expect(rows.filter((r) => r.expected && r.admitted[1])).toHaveLength(28);
   expect(rows.filter((r) => r.decision === 'failed').every((r) => r.admitted[2])).toBe(true);
   expect(

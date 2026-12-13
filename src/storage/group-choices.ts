@@ -66,14 +66,18 @@ export function openChoice(
   if (pairs.length !== 1 || !pair) return;
   const between = db
     .prepare(
-      `SELECT id FROM messages WHERE chat_id=? AND id>? AND id<? AND role='user'
+      `SELECT id,instr(text,'?') AS question FROM messages WHERE chat_id=? AND id>? AND id<? AND role='user'
    AND coalesce(sender_bot,0)=0 ORDER BY id LIMIT ?`,
     )
-    .all(scope.chatId, pair.question, messageId, window.bystanders + 1) as { id: number }[];
+    .all(scope.chatId, pair.question, messageId, window.bystanders + 1) as {
+    id: number;
+    question: number;
+  }[];
   const input = db.prepare('SELECT text FROM messages WHERE id=?').get(messageId) as {
     text: string;
   };
   if (
+    between.some((row) => row.question > 0) ||
     !ordinalChoice(input.text) ||
     !withinChoiceWindow(now - pair.confirmed, between.length, window) ||
     !historySourcesVisible(
