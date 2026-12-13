@@ -1,3 +1,4 @@
+import { scopeFor } from './helpers/connection-scope';
 import { expect, test } from 'vitest';
 import { contextFixture } from './helpers/context';
 import { createContextBuilder } from '../src/core/context/index';
@@ -246,6 +247,96 @@ test('справка о возможностях оплачивается из �
     expect(withHelp.metadata.estimatedTokens - plain.metadata.estimatedTokens).toBe(
       Buffer.byteLength('\n\n' + help),
     );
+  } finally {
+    await f.storage.close();
+  }
+});
+
+test.each(['пикник', 'кино'])(
+  'по первому запросу можно восстановить выбор Ани — %s',
+  async (topic) => {
+    const f = await contextFixture();
+    try {
+      const sasha = { authorName: 'Саша', isGroupChat: true };
+      await f.put('private-park', 'пикник — пруд или бор', { ...sasha, userId: 'vk:one' });
+      await f.put('private-cinema', 'кино — центр или вокзал', { ...sasha, userId: 'vk:two' });
+      await f.put('private-anna', 'Второй вариант.', {
+        isGroupChat: true,
+        authorName: 'Аня',
+        replyToMessageId: topic === 'пикник' ? 'private-park' : 'private-cinema',
+      });
+      const trigger = await f.put('private-trigger', 'Что выбрала Аня?');
+      const ready = await f.builder.prepare(f.work(trigger.id));
+      if (ready.kind !== 'ready') throw Error(ready.kind);
+      const raw = ready.input.messages[0]!.text;
+      expect(raw).not.toContain('private-');
+      const { history } = JSON.parse(raw);
+      expect(history[0].authorLabel).not.toEqual(history[1].authorLabel);
+      expect(history[2].replyTo).toMatch(/^line\d+$/);
+      expect(
+        history.filter((row: { line?: string }) => row.line === history[2].replyTo),
+      ).toMatchObject([{ text: expect.stringContaining(topic) }]);
+      const dm = await f.builder.prepare(f.work(trigger.id, false));
+      if (dm.kind !== 'ready') throw Error(dm.kind);
+      expect(dm.input.messages.map((m) => m.text).join('')).not.toMatch(
+        /"line"|"replyTo"|"authorLabel"/,
+      );
+    } finally {
+      await f.storage.close();
+    }
+  },
+);
+
+test('вопрос Пенька, ответ в цитате и обе реплики о нём остаются связаны', async () => {
+  const f = await contextFixture();
+  try {
+    await f.put('ask', 'Когда?', {
+      role: 'assistant',
+      userId: 'vk:bot',
+      authorName: 'Пенёк',
+      isGroupChat: true,
+    });
+    await f.put('quote', 'В восемь', { replyToMessageId: 'ask' });
+    await f.put('one', 'Буду', { replyToMessageId: 'quote' });
+    await f.put('two', 'Я тоже', { replyToMessageId: 'quote' });
+    const trigger = await f.put('now', 'Что за время?', { replyToMessageId: 'quote' });
+    const ready = await f.builder.prepare(f.work(trigger.id));
+    if (ready.kind !== 'ready') throw Error(ready.kind);
+    const { history, reply } = JSON.parse(ready.input.messages[0]!.text);
+    expect(history[0]).toMatchObject({ bot: true, line: expect.stringMatching(/^line\d+$/) });
+    expect(history[0]).not.toHaveProperty('authorLabel');
+    expect(reply.replyTo).toBe(history[0].line);
+    expect(reply.line).toBeDefined();
+    expect(reply.line).not.toBe(history[0].line);
+    expect(history.slice(1)).toMatchObject([{ replyTo: reply.line }, { replyTo: reply.line }]);
+    expect(reply).not.toHaveProperty('authorLabel');
+  } finally {
+    await f.storage.close();
+  }
+});
+
+test('отсутствующий родитель не подменяется чужим чатом, текстом или более поздней строкой', async () => {
+  const f = await contextFixture();
+  try {
+    const other = scopeFor(f.storage, 'vk:other');
+    await f.storage.messages.append(other, {
+      chatId: other.chatId,
+      messageId: 'absent',
+      text: 'Другой чат',
+      role: 'user',
+      userId: 'vk:user',
+      authorName: 'Саша',
+      timestamp: 1,
+    });
+    await f.put('one', 'line1', { replyToMessageId: 'absent' });
+    await f.put('two', 'Второй', { replyToMessageId: 'future' });
+    await f.put('future', 'Кино');
+    const trigger = await f.put('end', 'Что выбрали?', { replyToMessageId: 'absent' });
+    const ready = await f.builder.prepare(f.work(trigger.id));
+    if (ready.kind !== 'ready') throw Error(ready.kind);
+    const text = ready.input.messages[0]!.text;
+    expect(JSON.parse(text).reply).toEqual({ unavailable: true });
+    expect(text).not.toMatch(/"replyTo"|"line"|Другой чат|absent|future/);
   } finally {
     await f.storage.close();
   }

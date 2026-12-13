@@ -26,6 +26,7 @@ import type { ContextMetadata, PreparationResult } from './types';
 import type { PhotoPreparation } from './message-photo';
 import { photoFailureInstruction, photoQuestionInstruction } from './message-photo';
 import { messageImageInputTokens } from '../../contracts/message-image';
+import { createReplyWindow } from './reply-links';
 import { createContextMetrics } from './metrics';
 const unavailableReplyJson = JSON.stringify({ unavailable: true });
 
@@ -206,6 +207,7 @@ export function createContextBuilder(options: ContextBuilderOptions) {
       }
     }
     includeAuthor(currentMessage);
+    const links = isGroupChat ? createReplyWindow() : undefined;
     let evidenceField = '';
     const evidenceId = work.initiativeEvidenceId;
     if (route.kind === 'initiative' && route.cause === 'unanswered') {
@@ -215,6 +217,7 @@ export function createContextBuilder(options: ContextBuilderOptions) {
       if (!isWorkCurrent()) return { kind: 'cancelled' };
       if (!evidence) return { kind: 'unavailable' };
       includeAuthor(evidence, true);
+      links?.prepare(evidence).include();
       evidenceField = ',"initiativeEvidence":' + formatter.serializeEntry({ message: evidence });
     }
     const replyPlatformMessageId = currentMessage.replyToMessageId;
@@ -279,15 +282,18 @@ export function createContextBuilder(options: ContextBuilderOptions) {
     }
 
     let replyJournalId: number | undefined;
+    let fixedLinkBytes = 0;
     if (quotedMessage) {
       replyJournalId = quotedMessage.id;
+      const link = quotedMessage.id === evidenceId ? undefined : links?.prepare(quotedMessage);
+      const replyBudget = config.inputBudgetTokens - (link?.bytes ?? 0);
       replyJson = formatter.serializeEntry({
         message: quotedMessage,
         truncated: quotedMessage.truncated,
       });
       replyState = quotedMessage.truncated ? 'truncated' : 'included';
 
-      if (inputCostWithReply(replyJson) > config.inputBudgetTokens) {
+      if (inputCostWithReply(replyJson) > replyBudget) {
         // Каждый кандидат пересчитывает только стоимость выдержки.
         const codePoints = Array.from(quotedMessage.text);
         let minCodePoints = 0;
@@ -303,7 +309,7 @@ export function createContextBuilder(options: ContextBuilderOptions) {
             },
             truncated: true,
           });
-          if (inputCostWithReply(candidate) <= config.inputBudgetTokens) {
+          if (inputCostWithReply(candidate) <= replyBudget) {
             minCodePoints = candidateCodePoints;
             fittingReply = candidate;
           } else {
@@ -314,14 +320,18 @@ export function createContextBuilder(options: ContextBuilderOptions) {
         replyJson = fittingReply ?? unavailableReplyJson;
         replyState = fittingReply === undefined ? 'unavailable' : 'truncated';
       }
-      if (replyState !== 'unavailable') includeAuthor(quotedMessage);
+      if (replyState !== 'unavailable') {
+        includeAuthor(quotedMessage);
+        link?.include();
+        fixedLinkBytes = link?.bytes ?? 0;
+      }
     }
 
     const includedReplyId =
       replyState === 'included' || replyState === 'truncated' ? replyJournalId : undefined;
     const replyCount = Number(includedReplyId !== undefined) + Number(evidenceField !== '');
     const history: { readonly journalId: number; readonly serialized: AgentLoopMessage }[] = [];
-    let inputCost = inputCostWithReply(replyJson);
+    let inputCost = inputCostWithReply(replyJson) + fixedLinkBytes;
 
     let beforeJournalId = currentJournalId;
     let scannedMessages = 0;
@@ -354,8 +364,10 @@ export function createContextBuilder(options: ContextBuilderOptions) {
           message,
           truncated: message.truncated,
         });
+        const link = links?.prepare(message);
         const candidateCost =
           inputCost +
+          (link?.bytes ?? 0) +
           historyEntryInputCost(
             Buffer.byteLength(serialized.text, 'utf8'),
             route.isGroupChat,
@@ -366,6 +378,7 @@ export function createContextBuilder(options: ContextBuilderOptions) {
           stopReadingHistory = true;
           break;
         }
+        link?.include();
         history.push({ journalId: message.id, serialized });
         includeAuthor(message);
         inputCost = candidateCost;
@@ -393,9 +406,14 @@ export function createContextBuilder(options: ContextBuilderOptions) {
     const messages = Object.freeze(
       formatter
         .messages(
-          history.map((entry) => entry.serialized),
-          replyJson,
-          personaField + evidenceField,
+          history.map(({ journalId, serialized }) =>
+            links ? { ...serialized, text: links.apply(journalId, serialized.text) } : serialized,
+          ),
+          links && includedReplyId !== undefined && includedReplyId !== evidenceId
+            ? links.apply(includedReplyId, replyJson)
+            : replyJson,
+          personaField +
+            (links && evidenceField ? links.apply(evidenceId!, evidenceField) : evidenceField),
         )
         .map((message, index, all) =>
           Object.freeze(

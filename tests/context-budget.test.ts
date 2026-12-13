@@ -239,3 +239,39 @@ test('нейтральное обращение сохраняет запрос 
     await f.storage.close();
   }
 });
+
+test('при нехватке байта отбрасываются родитель и обе зависимые ссылки', async () => {
+  const f = await contextFixture();
+  try {
+    await f.put('source', 'Куда?', { isGroupChat: true, userId: 'vk:parent' });
+    const first = await f.put('first', 'В кино', { replyToMessageId: 'source' });
+    const second = await f.put('second', 'В парк', { replyToMessageId: 'source' });
+    const current = await f.put('current', 'А ты?');
+    const work = f.work(current.id);
+    const ready = await f.builder.prepare(work);
+    if (ready.kind !== 'ready') throw Error(ready.kind);
+    const { history } = JSON.parse(ready.input.messages[0]!.text);
+    expect(history[0].line).toBeDefined();
+    expect(history.slice(1)).toMatchObject([
+      { replyTo: history[0].line },
+      { replyTo: history[0].line },
+    ]);
+    const budget =
+      ready.metadata.estimatedTokens +
+      c.environmentReserveTokens -
+      ready.metadata.layerBytes.environment;
+    const prepare = (inputBudgetTokens: number) =>
+      createContextBuilder({
+        ...f.options,
+        config: { ...f.options.config, inputBudgetTokens },
+      }).prepare(work);
+    expect(await prepare(budget)).toEqual(ready);
+    const shorter = await prepare(budget - 1);
+    if (shorter.kind !== 'ready') throw Error(shorter.kind);
+    expect(shorter.metadata.messageIds).toEqual([first.id, second.id, current.id]);
+    expect(shorter.input.messages[0]!.text).not.toMatch(/"line"|"replyTo"|Куда/);
+    expect(shorter.authorLabels).toBeUndefined();
+  } finally {
+    await f.storage.close();
+  }
+});
