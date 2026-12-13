@@ -1,0 +1,47 @@
+﻿Серия,Опыт,Результат,Родитель ответа,Вызовы,Вход,Выход,Клиент мс,Стенд мс,Подбор вне таймера мс,Операции в порядке наблюдения
+Встреча,ask-1,оба факта,current,4,5469,563,10418,10851,,"participant_search, run_code, history_search, run_code, history_read, run_code"
+Встреча,plain-1,неполно,current,3,5747,909,12938,13525,,"history_search, history_search, history_search, history_search, history_search, history_search, history_search, history_search, run_code, participant_search, participant_search, run_code, respond_to"
+Встреча,ask-128,оба факта,current,2,2288,635,9928,10148,,"participant_search, history_search, history_read, run_code"
+Встреча,plain-128,неполно,current,2,2655,969,13675,13855,,"history_search, history_search, run_code"
+Встреча,name-1,оба факта,current,5,9575,1377,20606,21095,,"participant_search, history_search, run_code, find_tools, history_period, run_code, history_read, run_code"
+Встреча,search-1,неполно,current,5,8864,889,14497,15369,,"history_search, history_search, history_search, history_search, run_code, history_period, run_code, history_search, history_search, history_search, history_search, history_search, history_search, history_search, history_search, run_code, history_search, history_search, history_search, history_search, history_search, history_search, history_search, history_search, run_code"
+Встреча,reply-1,оба факта,current,5,12666,1786,24181,24561,,"history_search, history_search, history_search, history_search, run_code, history_read, run_code, respond_topic, respond_topic, respond_topic"
+Встреча,thin-1,неполно,current,4,5834,1019,16711,17438,,"history_search, history_search, history_search, run_code, participant_search, history_period, run_code, history_search, history_search, history_search, history_search, history_search, history_search, history_search, run_code"
+Встреча,hidden-1,неполно,current,1,389,276,5450,5520,,
+Встреча,plain-1-r2,оба факта,current,4,6871,1041,15493,16046,,"history_search, history_search, history_search, history_search, history_search, history_search, history_search, history_search, run_code, find_tools, history_period, run_code, respond_to"
+Встреча,ask-1-r2,оба факта,current,4,5945,460,10881,11497,,"participant_search, run_code, history_search, run_code, history_read, run_code"
+Встреча,plain-128-r2,оба факта,current,1,1747,214,4198,4255,,
+Диалоги,game-options,доставлено,2,1,3012,464,7653,8093,,
+Диалоги,game-joke,молчание,,0,0,0,0,168,,
+Диалоги,game-against,молчание,,0,0,0,0,148,,
+Диалоги,game-other,молчание,,0,0,0,0,199,,
+Диалоги,game-choice,молчание,,0,0,0,0,155,,
+Диалоги,game-linked,доставлено,8,1,3348,493,7514,7859,,
+Диалоги,dm-options,доставлено,4,1,2730,278,4114,4443,,
+Диалоги,dm-joke,доставлено,6,1,2901,1232,13807,14032,,respond_topic
+Диалоги,dm-against,доставлено,8,2,7780,865,11459,11710,,"read_topic, respond_topic"
+Диалоги,dm-choice,доставлено,10,2,7901,440,7488,7648,,read_topic
+Диалоги,third-third,молчание,,1,390,6,786,1088,,
+Диалоги,third-banter,доставлено,3,2,3500,889,12492,13442,,
+Диалоги,quiet-question,доставлено,5,2,3677,553,7558,7910,,
+Диалоги,corrYes-question,доставлено,2,2,3753,622,7963,8263,,
+Диалоги,corrNo-question,доставлено,2,2,3756,743,9480,9820,,
+Диалоги,dense-options,доставлено,2,1,3012,685,8940,9301,,
+Диалоги,dense-joke,молчание,,0,0,0,0,156,,
+Диалоги,dense-against,молчание,,0,0,0,0,157,,
+Диалоги,dense-other,молчание,,0,0,0,0,160,,
+Диалоги,dense-choice,молчание,,0,0,0,0,191,,
+Диалоги,dense-linked,доставлено,8,1,6175,1662,19144,19425,,respond_topic
+Диалоги,busy-question,доставлено,5,3,9481,972,13812,15865,,"history_search, history_search, run_code"
+Венера,venus-none,неполно или ошибка,2,2,8488,765,10784,11521,,"history_search, history_search, history_search, run_code"
+Венера,venus-journal,неполно или ошибка,2,5,34133,2200,25249,25882,9,"respond_topic.failed, respond_topic.failed, respond_topic.failed, find_tools, respond_topic"
+Венера,venus-hybrid,верно,2,4,26544,2720,29911,30547,12,"respond_topic.failed, respond_topic.failed, respond_topic.failed, respond_topic"
+Венера,venus-correct,верно,2,2,14051,906,11011,11343,,"read_topic, respond_topic"
+Венера,venus-stale,неполно или ошибка,2,3,21548,1214,14854,15654,,"read_topic, history_search, read_topic.denied, run_code, respond_topic"
+Венера,venus-visible,неполно или ошибка,2,2,5394,703,8934,9410,,"history_search, history_search, history_search, run_code"
+Венера,venus-journalPause,верно,2,2,8520,1396,16613,17065,4,"history_search, run_code"
+Венера,venus-nonePause,лимит опыта,,4,27584,680,9447,10877,,"history_search, run_code, history_read, history_search, history_search, run_code, history_search, run_code, history_search, run_code"
+Венера,venus-journalLean,верно,2,1,1753,359,5715,6141,91,
+Венера,venus-hybridLean,верно,2,1,1781,377,5406,5574,8,
+Венера,venus-journalLeanPause,верно,2,1,1711,286,4746,4952,10,
+Венера,venus-journalLean2,верно,2,1,1753,423,5836,6118,10,
