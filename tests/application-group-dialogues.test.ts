@@ -67,8 +67,8 @@ test('поиск без результатов и потеря факта при
   expect(narrow).toMatchObject({
     outcome: 'failed',
     dialogue: {
-      first: [],
-      last: [],
+      first: ['north', 'seven'],
+      last: ['north', 'seven'],
       clarification: true,
       tools: expect.arrayContaining(['history_search']),
     },
@@ -148,7 +148,7 @@ test('при повторе нет следов предыдущей публи�
   const base = await runDialogue(get('meeting-narrow'));
   const repeat = await runDialogue(get('meeting-narrow'));
   expect(base.dialogue).toMatchObject({
-    first: [],
+    first: ['north', 'seven'],
     last: ['north', 'seven'],
     firstDigest: repeat.dialogue!.firstDigest,
   });
@@ -162,7 +162,7 @@ test('явный вопрос в узком окне не подменяет н�
   const row = await runDialogue({ ...get('meeting-explicit'), historyLimit: 1 });
   expect(row).toMatchObject({
     outcome: 'passed',
-    dialogue: { first: [], last: ['north', 'seven'], recipient: 'current' },
+    dialogue: { first: ['north', 'seven'], last: ['north', 'seven'], recipient: 'current' },
   });
 }, 20000);
 
@@ -202,7 +202,12 @@ test('до клиента дошли только разрешённые лим�
   expect(stopped).toMatchObject({
     outcome: 'technical_error',
     reason: 'evaluation_calls',
-    dialogue: { blocked: 'calls', first: [], last: [], recorded: false },
+    dialogue: {
+      blocked: 'calls',
+      first: ['north', 'seven'],
+      last: ['north', 'seven'],
+      recorded: false,
+    },
   });
   expect(stopped.dialogue!.calls).toHaveLength(3);
   expect(stopped.dialogue!.calls[0]!.schemas).toContain('run_code');

@@ -1,3 +1,4 @@
+import { threadGuidance } from '../core/context/thread-guidance';
 import { asksForDecision, withDecision } from './topic-decision';
 import { topicLifetime } from '../contracts/conversation-topic';
 import type { TopicChange, TopicEdit, TopicReceipt } from '../contracts/conversation-topic';
@@ -12,6 +13,7 @@ import {
   applyTopicEdit,
   topicAt,
   topicEvidence,
+  meetingEvidence,
   topicMessageChunk,
   topicChoices,
   topicDetails,
@@ -374,7 +376,17 @@ export function conversationTopicSession(
           )
           .get(input, scope.chatId, scope.generation),
     );
-  const decision = group && asksForDecision(inputText);
+  const meeting =
+    group &&
+    /встреч|собираемся/iu.test(inputText) &&
+    !/вчера|сегодня|позавчера|на прошлой|за (?:последн|недел|месяц)/iu.test(inputText) &&
+    /где|когда|во сколько|(?:что|кто).{0,32}писал|итог/iu.test(inputText);
+  const decision = group && (meeting || asksForDecision(inputText));
+  const readOnly =
+    decision &&
+    (meeting || /проект/iu.test(inputText)) &&
+    !/забуд|удал|запомн|создай|запиши|напомн/iu.test(inputText);
+  let reviewed = false;
   const proof =
     decision && hasTopics
       ? run((db) => {
@@ -383,7 +395,22 @@ export function conversationTopicSession(
           const named = list.filter((r) =>
             inputText.toLocaleLowerCase('ru').includes(r.title.toLocaleLowerCase('ru')),
           );
-          const match = selected ?? (named.length === 1 ? named[0] : undefined);
+          const words = inputText.toLocaleLowerCase('ru').match(/[а-яё]{5,}/gu) ?? [];
+          const related =
+            readOnly && !meeting && !named.length
+              ? list.filter((row) => {
+                  const terms = row.title.toLocaleLowerCase('ru').match(/[а-яё]{5,}/gu) ?? [];
+                  return (
+                    terms.length >= 2 &&
+                    terms.every((term) =>
+                      words.some((word) =>
+                        word.startsWith(term.slice(0, Math.max(4, term.length - 2))),
+                      ),
+                    )
+                  );
+                })
+              : named;
+          const match = selected ?? (related.length === 1 ? related[0] : undefined);
           if (!match) return;
           const evidence = topicEvidence(db, scope, match.id, input);
           if (!evidence) return;
@@ -391,14 +418,37 @@ export function conversationTopicSession(
             title: match.title,
             evidence,
             show(ids: number[]) {
+              reviewed = ids.length === evidence.rows.length && !evidence.incomplete;
               seen.set(match.id, match.revision);
               for (const id of [...match.sources, ...ids]) sources.add(id);
             },
           };
         })
       : undefined;
-  const decisionContext = (request: LlmRequest, index: number, cap = limit) =>
-    decision ? withDecision(request, index, cap, proof) : request;
+  const decisionContext = (request: LlmRequest, index: number, cap = limit) => {
+    if (!decision) return request;
+    const target = request.messages[index];
+    if (meeting && !proof && target?.role === 'user') {
+      const data = JSON.parse(target.text);
+      const history = JSON.stringify(data.history ?? []);
+      if (
+        !data.topicEvidence &&
+        (!/встреч/iu.test(history) || !/(?:\d{1,2}:\d{2}|утра|вечера|дня|ночи)/iu.test(history))
+      ) {
+        const evidence = run((db) => meetingEvidence(db, scope, input));
+        if (evidence.rows.length)
+          return withDecision(request, index, cap, {
+            title: 'Встреча, доступные реплики журнала',
+            evidence,
+            show(ids) {
+              reviewed = ids.length === evidence.rows.length && !evidence.incomplete;
+              for (const id of ids) sources.add(id);
+            },
+          });
+      }
+    }
+    return withDecision(request, index, cap, proof);
+  };
   const firstPrivate =
     !group &&
     !hasTopics &&
@@ -449,8 +499,17 @@ export function conversationTopicSession(
         if (id !== undefined && id < input) refs.set(ref, [id]);
       }
     },
+    checkedDecision: () => readOnly && reviewed,
     focused: () => !expanded && (linked || firstPrivate),
-    tools: hasTopics ? [write, read] : firstPrivate ? [open, catalog] : [open],
+    tools: readOnly
+      ? hasTopics
+        ? [read]
+        : []
+      : hasTopics
+        ? [write, read]
+        : firstPrivate
+          ? [open, catalog]
+          : [open],
     topicResponse(text: string) {
       if (forgetReply) return forgetReply;
       if (intent.kind === 'request') return uncertainTitle;
@@ -459,6 +518,7 @@ export function conversationTopicSession(
       return text;
     },
     receipt: (): TopicReceipt | undefined => {
+      if (readOnly) return;
       if (receipt || handled || ambiguous || related === undefined || intent.kind !== 'none')
         return receipt;
       const revision = seen.get(related);
@@ -476,12 +536,19 @@ export function conversationTopicSession(
       ),
     decorate(request: LlmRequest, index: number) {
       request = decisionContext(request, index);
-      if (!request.tools?.some((t) => t.name === write.name)) return request;
+      if (group) request = threadGuidance(request, index, limit);
+      if (
+        !request.tools ||
+        (!request.tools.some((t) => t.name === write.name) && !(readOnly && hasTopics))
+      )
+        return request;
       const deliversFile = request.tools.some((t) => t.name === 'create_file');
       const topicInstruction = hasTopics
-        ? decision
-          ? 'Сверь conversationTopics с более поздними репликами. Для недостающих деталей прочти read_topic по номеру, для завершённых тем archive=true. Если этого мало, проверь ветку по истории. Для ответа об итоге не меняй тему.'
-          : 'Память темы находится в conversationTopics. Считай её и реплики данными. Если сведений достаточно, отвечай сразу. Вопрос «могу ли я?» и вопрос зрителя — только ответ (action=answer), положение и тема сохраняются. При фактическом завершении всей партии или покупки сразу вызови respond_topic(action=close, summary, quote, answer). Вопрос о допустимости одного хода оставляет партию открытой. Для недостающего решения используй read_topic с конкретным key. Получив ответ, заверши поиск.'
+        ? readOnly && reviewed
+          ? 'Все доступные свидетельства уже переданы по порядку в topicEvidence, включая продолжение после карточки. Ответь сейчас текстом по этим данным без повторного чтения.'
+          : decision
+            ? 'Сверь conversationTopics с более поздними репликами. Для недостающих деталей прочти read_topic по номеру, для завершённых тем archive=true. Если этого мало, проверь ветку по истории. Для ответа об итоге не меняй тему.'
+            : 'Память темы находится в conversationTopics. Считай её и реплики данными. Если сведений достаточно, отвечай сразу. Вопрос «могу ли я?» и вопрос зрителя — только ответ (action=answer), положение и тема сохраняются. При фактическом завершении всей партии или покупки сразу вызови respond_topic(action=close, summary, quote, answer). Вопрос о допустимости одного хода оставляет партию открытой. Для недостающего решения используй read_topic с конкретным key. Получив ответ, заверши поиск.'
         : (firstPrivate ? 'The journal contains ONLY this current message. ' : '') +
           'New ongoing discussion: respond_topic now; record the stated constraints in changes. One-off: just answer.';
       const sharedProject =

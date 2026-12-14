@@ -1,0 +1,137 @@
+import { test, expect } from 'vitest';
+import { answer, fixture, mention } from './helpers/application-response-fixture';
+import {
+  project,
+  post,
+  namesakes,
+  projectQuestion,
+  meeting,
+  meetingQuestion,
+  pauseDecision,
+  moduleDecision,
+  hide,
+} from './helpers/group-decisions';
+
+test.each(['old', 'active', 'pause', 'confirmed', 'hidden', 'revoke', 'suggestion', 'objection'])(
+  'позднее решение, вариант %s',
+  async (mode) => {
+    const f = await fixture({ modelContextTokens: 32768 });
+    try {
+      const paused = mode === 'pause' || mode === 'confirmed';
+      const alternative =
+        mode === 'suggestion'
+          ? 'Может, построим модуль?'
+          : mode === 'objection'
+            ? 'Я против паузы.'
+            : undefined;
+      const last = await project(f, paused, mode === 'active' || mode === 'confirmed', alternative);
+      if (mode === 'hidden') hide(f, last);
+      await f.restart(true);
+      const before = f.db.prepare('SELECT * FROM conversation_topics').all();
+      let input = '',
+        hasWrite = false;
+      f.complete.mockImplementationOnce(async (req) => {
+        const data = JSON.parse(req.messages.at(-1)!.text!);
+        input = JSON.stringify(data.topicEvidence ?? null);
+        hasWrite = !!req.tools?.some((t) => t.name === 'respond_topic');
+        if (mode === 'revoke') hide(f, last);
+        return {
+          ...answer,
+          text:
+            input.includes(moduleDecision) && !paused ? 'Утвердили модуль.' : 'До марта отложили.',
+        };
+      });
+      const id = f.submit(mention + ' ' + projectQuestion, 48);
+      await f.trace(id, 15000);
+      expect(input).toContain('Венеры');
+      expect(input).not.toContain('кафе');
+      expect(input).toContain(paused ? moduleDecision : pauseDecision);
+      if (mode === 'hidden') expect(input).not.toContain(moduleDecision);
+      else expect(input).toContain(alternative ?? (paused ? pauseDecision : moduleDecision));
+      expect(hasWrite).toBe(false);
+      if (mode === 'revoke') expect(f.sends.map((s) => s.text)).not.toContain('Утвердили модуль.');
+      else {
+        expect(f.sends[0]?.text).toBe(
+          paused || alternative || mode === 'hidden' ? 'До марта отложили.' : 'Утвердили модуль.',
+        );
+        expect(f.sends[0]?.reply_message?.conversation_message_id).toBe(id);
+      }
+      expect(f.db.prepare('SELECT * FROM conversation_topics').all()).toEqual(before);
+    } finally {
+      await f.close();
+    }
+  },
+);
+test.each([0, 1, 320, -1])('естественный вопрос о встрече, фон %i', async (n) => {
+  const f = await fixture({ modelContextTokens: 32768 });
+  try {
+    await meeting(f, Math.abs(n) || 0, n < 0);
+    await f.trace(f.submit(mention + ' ' + meetingQuestion, 48), 14000);
+    const request = f.complete.mock.calls.at(-1)![0];
+    const messages = JSON.stringify(request.messages);
+    expect(messages).toContain('северные ворота');
+    if (n < 0) expect(messages).not.toContain('в семь вечера');
+    else expect(messages).toContain('в семь вечера');
+    expect(request.tools?.map((t) => t.name) ?? []).not.toContain('respond_topic');
+    if (n === 320) expect(f.complete.mock.calls.length).toBe(1);
+    expect(f.db.prepare('SELECT count(*) FROM conversation_topics').pluck().get()).toBe(0);
+  } finally {
+    await f.close();
+  }
+});
+
+test.each(['101', '102', 'hidden'])('выбранный список у тёзок %s', async (key) => {
+  const f = await fixture({ modelContextTokens: 32768 });
+  try {
+    const choice = await namesakes(f, key === '102' ? '102' : '101');
+    if (key === 'hidden') hide(f, choice);
+    const id = f.submit(mention + ' Какое место выбрала Аня?', 46);
+    await f.trace(id, 10000);
+    const req = f.complete.mock.calls[0]![0];
+    const rows = JSON.parse(req.messages.at(-1)!.text!).history as {
+      text: string;
+      line?: string;
+      replyTo?: string;
+      authorLabel?: string;
+    }[];
+    expect(rows[0]?.authorLabel).not.toBe(rows[1]?.authorLabel);
+    const picked = rows.find((r) => r.text.includes('второй вариант'));
+    if (key === 'hidden') expect(picked).toBeUndefined();
+    else {
+      expect(picked?.replyTo).toBeDefined();
+      expect(picked?.replyTo).toBe(rows[key === '101' ? 0 : 1]?.line);
+    }
+    expect(req.system).toContain('тёзок');
+    expect(f.sends.at(-1)?.reply_message?.conversation_message_id).toBe(id);
+  } finally {
+    await f.close();
+  }
+});
+
+test('две стороны московской полуночи и собственное отправленное сообщение', async () => {
+  const f = await fixture({ modelContextTokens: 32768 });
+  try {
+    const midnight = Date.UTC(2026, 10, 22, 21);
+    const old = await post(f, 'old', 'Вчера идём на каток.', 41);
+    f.db.prepare('UPDATE messages SET timestamp=? WHERE id=?').run(midnight - 500, old);
+    await f.storage.messages.append(f.scope, {
+      chatId: f.scope.chatId,
+      messageId: 'own',
+      role: 'assistant',
+      userId: 'vk:-314',
+      authorName: 'Пенёк',
+      isGroupChat: true,
+      timestamp: midnight + 500,
+      text: 'Вместо катка идём в театр.',
+    });
+    await f.trace(f.submit(mention + ' О чём ты писал сегодня?', 46), 12000);
+    const request = f.complete.mock.calls[0]![0];
+    const { history } = JSON.parse(request.messages.at(-1)!.text!);
+    expect(request.system).toContain('календарные сутки');
+    expect(JSON.stringify(history)).toContain('каток');
+    expect(JSON.stringify(history)).toContain('театр');
+    expect(history[1].bot).toBe(true);
+  } finally {
+    await f.close();
+  }
+});

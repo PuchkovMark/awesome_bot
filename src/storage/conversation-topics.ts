@@ -372,23 +372,68 @@ export function topicEvidence(db: Database, scope: ConnectionScope, topic: numbe
   const selected = topicAt(db, scope, topic, cutoff);
   if (!selected) return;
   const b = bounds(db, scope, cutoff);
-  const rows = db
-    .prepare(
-      `
-    WITH linked(id) AS (
+  return decisionRows(
+    db,
+    scope,
+    cutoff,
+    selected.revision,
+    `
       SELECT message_id FROM topic_messages WHERE topic_id=? AND (pending=1 OR contribution=1)
       UNION
       SELECT s.message_id FROM topic_facts f JOIN topic_fact_sources s ON s.fact_id=f.id
-        WHERE f.topic_id=? AND ${visibleFact}
+        WHERE f.topic_id=? AND ${visibleFact}`,
+    [topic, topic, ...b],
+  );
+}
+
+/** Только адресный вопрос о встрече. Реплики с ответами отбираются до отсечки вопроса. */
+export function meetingEvidence(db: Database, scope: ConnectionScope, cutoff: number) {
+  const b = bounds(db, scope, cutoff);
+  return decisionRows(
+    db,
+    scope,
+    cutoff,
+    0,
+    `
+      SELECT m.id FROM messages_fts JOIN personal_visible_messages m ON m.id=messages_fts.rowid
+      WHERE messages_fts MATCH 'встреч* OR сбор OR собираемся' AND m.chat_id=? AND m.id>? AND m.timestamp>?
+       AND m.id<? AND m.purpose='conversation' AND m.role='user' ORDER BY m.id DESC LIMIT 4`,
+    b,
+  );
+}
+
+function decisionRows(
+  db: Database,
+  scope: ConnectionScope,
+  cutoff: number,
+  revision: number,
+  seed: string,
+  args: readonly (string | number)[],
+) {
+  const b = bounds(db, scope, cutoff);
+  const rows = db
+    .prepare(
+      `
+    WITH linked(id) AS (${seed}),
+    roots AS (
+      SELECT m.id,m.platform_message_id FROM linked l JOIN personal_visible_messages m ON m.id=l.id
+       WHERE m.chat_id=? AND m.id>? AND m.timestamp>? AND m.id<? AND m.purpose='conversation'
+    ), branch(id) AS (
+      SELECT id FROM roots
+      UNION
+      SELECT m.id FROM roots r JOIN personal_visible_messages m ON m.reply_to_message_id=r.platform_message_id
+       WHERE m.chat_id=? AND m.id>? AND m.timestamp>? AND m.id<? AND m.id>r.id AND m.purpose='conversation'
     )
-    SELECT m.id,m.role,substr(m.author_name,1,60) AS author,substr(m.text,1,240) AS text,
+    SELECT m.id,m.platform_message_id AS localRef,m.reply_to_message_id AS parentRef,m.role,substr(m.author_name,1,60) AS author,substr(m.text,1,240) AS text,
       length(m.text)>240 AS truncated,a.author_number AS number
-    FROM linked l JOIN personal_visible_messages m ON m.id=l.id
+    FROM branch l JOIN personal_visible_messages m ON m.id=l.id
     LEFT JOIN chat_author_labels a ON a.chat_id=m.chat_id AND a.generation=? AND a.user_id=m.user_id AND m.role='user'
     WHERE m.chat_id=? AND m.id>? AND m.timestamp>? AND m.id<? AND m.purpose='conversation'
     ORDER BY m.id DESC LIMIT 9`,
     )
-    .all(topic, topic, ...b, scope.generation, ...b) as {
+    .all(...args, ...b, ...b, scope.generation, ...b) as {
+    localRef: string;
+    parentRef: string | null;
     id: number;
     role: string;
     author: string;
@@ -397,7 +442,7 @@ export function topicEvidence(db: Database, scope: ConnectionScope, topic: numbe
     number: number | null;
   }[];
   return {
-    revision: selected.revision,
+    revision,
     incomplete: rows.length > 8 || rows.some((row) => row.truncated),
     rows: rows.slice(0, 8).reverse(),
   };
