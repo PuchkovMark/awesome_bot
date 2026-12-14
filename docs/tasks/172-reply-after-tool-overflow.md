@@ -2,10 +2,11 @@
 
 - Номер: 172
 - Название: Сохранение смысла ответа после переполнения выдачи инструментов
-- Статус: черновик
+- Статус: утверждено
+- Утверждение: 2026-12-14 владелец подтвердил задачу со всеми 14 критериями и заранее согласовал план фичи в этих границах. [Решение](../decisions.md#2026-12-14--утверждение-задачи-172-и-плана-фичи)
 - Дата: 2026-12-14
 - Дата завершения: —
-- Связанные документы: [Бэклог](../roadmap.md#бэклог) · [Разбор обращения](../audit/reports/penek-reply-recovery-2026-12-14.md) · [Архив воспроизведения](../audit/reports/penek-reply-recovery-2026-12-14.zip) · [Сравнение трёх окон](../audit/reports/penek-context-windows-2026-12-14.zip) · [Восстановление ответа, 131](completed/131-response-failure-recovery.md) · [Связи ответов, 142](completed/142-reply-context-and-speakers.md) · [Сокращение контекста, 152](completed/152-compact-context-boundary.md)
+- Связанные документы: [План фичи](../plans/172-reply-after-tool-overflow.md) · [План реализации](../impl-plans/172-reply-after-tool-overflow.md) · [Бэклог](../roadmap.md#бэклог) · [Разбор обращения](../audit/reports/penek-reply-recovery-2026-12-14.md) · [Архив воспроизведения](../audit/reports/penek-reply-recovery-2026-12-14.zip) · [Сравнение трёх окон](../audit/reports/penek-context-windows-2026-12-14.zip) · [Восстановление ответа, 131](completed/131-response-failure-recovery.md) · [Связи ответов, 142](completed/142-reply-context-and-speakers.md) · [Сокращение контекста, 152](completed/152-compact-context-boundary.md)
 
 ## Проблема или цель
 
