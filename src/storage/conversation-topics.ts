@@ -373,34 +373,35 @@ export function topicEvidence(db: Database, scope: ConnectionScope, topic: numbe
   const selected = topicAt(db, scope, topic, cutoff);
   if (!selected) return;
   const b = bounds(db, scope, cutoff);
-  return decisionRows(
-    db,
-    scope,
-    cutoff,
-    selected.revision,
-    `
+  const seeds = db
+    .prepare(
+      `WITH linked(id) AS (
       SELECT message_id FROM topic_messages WHERE topic_id=? AND (pending=1 OR contribution=1)
       UNION
       SELECT s.message_id FROM topic_facts f JOIN topic_fact_sources s ON s.fact_id=f.id
-        WHERE f.topic_id=? AND ${visibleFact}`,
-    [topic, topic, ...b],
-  );
+        WHERE f.topic_id=? AND ${visibleFact})
+    SELECT m.id FROM linked l JOIN personal_visible_messages m ON m.id=l.id
+    WHERE m.chat_id=? AND m.id>? AND m.timestamp>? AND m.id<? AND m.purpose='conversation'
+    ORDER BY m.id DESC LIMIT 5`,
+    )
+    .pluck()
+    .all(topic, topic, ...b, ...b) as number[];
+  return journalEvidence(db, scope, cutoff, seeds, selected.revision);
 }
 
 /** Только адресный вопрос о встрече. Реплики с ответами отбираются до отсечки вопроса. */
 export function meetingEvidence(db: Database, scope: ConnectionScope, cutoff: number) {
-  const b = bounds(db, scope, cutoff);
-  return decisionRows(
-    db,
-    scope,
-    cutoff,
-    0,
-    `
-      SELECT m.id FROM messages_fts JOIN personal_visible_messages m ON m.id=messages_fts.rowid
+  // Сначала берём совпадения FTS. Повторное соединение найденных строк
+  // с тем же представлением заставляло SQLite повторять поиск на каждой строке чата.
+  const seeds = db
+    .prepare(
+      `SELECT m.id FROM messages_fts CROSS JOIN personal_visible_messages m ON m.id=messages_fts.rowid
       WHERE messages_fts MATCH 'встреч* OR сбор OR собираемся' AND m.chat_id=? AND m.id>? AND m.timestamp>?
-       AND m.id<? AND m.purpose='conversation' ORDER BY m.id DESC LIMIT 5`,
-    b,
-  );
+       AND m.id<? AND m.purpose='conversation' ORDER BY messages_fts.rowid DESC LIMIT 5`,
+    )
+    .pluck()
+    .all(...bounds(db, scope, cutoff)) as number[];
+  return journalEvidence(db, scope, cutoff, seeds);
 }
 
 /** Объединяем опоры по журналу. У соседних списков нет общей нумерации. */
@@ -457,24 +458,4 @@ export function mergeBranches(
       ),
     rows,
   };
-}
-
-function decisionRows(
-  db: Database,
-  scope: ConnectionScope,
-  cutoff: number,
-  revision: number,
-  seed: string,
-  args: readonly (string | number)[],
-) {
-  const seeds = db
-    .prepare(
-      `WITH linked(id) AS (${seed})
-    SELECT DISTINCT m.id FROM linked l JOIN personal_visible_messages m ON m.id=l.id
-    WHERE m.chat_id=? AND m.id>? AND m.timestamp>? AND m.id<? AND m.purpose='conversation'
-    ORDER BY m.id DESC LIMIT 5`,
-    )
-    .pluck()
-    .all(...args, ...bounds(db, scope, cutoff)) as number[];
-  return journalEvidence(db, scope, cutoff, seeds, revision);
 }

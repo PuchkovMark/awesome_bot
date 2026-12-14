@@ -13,6 +13,7 @@ import {
   topicChoices,
   topicDetails,
   topicEvidence,
+  meetingEvidence,
 } from '../src/storage/conversation-topics';
 import { pruneHistoryMessages } from '../src/storage/history-retention-store';
 import { storageFixture } from './helpers/storage-fixture';
@@ -423,4 +424,27 @@ test('на четырнадцатой строке ветка неполна, н
   expect(wide.incomplete).toBe(true);
   expect(wide.rows).toHaveLength(13);
   expect(wide.rows.at(-1)?.id).toBe(23);
+});
+
+test('поиск встречи в большой беседе соблюдает границу до вопроса и видимость до ограничения числа опор', () => {
+  const db = open();
+  message(db, 1, 'test:bot', 'assistant', 'Для встречи предлагаю северные ворота.');
+  message(db, 2, 'test:a', 'user', 'Да, в семь.');
+  db.prepare("UPDATE messages SET reply_to_message_id='1' WHERE id=2").run();
+  db.prepare(
+    `WITH RECURSIVE n(i) AS (VALUES(3) UNION ALL SELECT i+1 FROM n WHERE i<10002)
+ INSERT INTO messages(id,chat_id,platform_message_id,user_id,author_name,role,text,timestamp)
+ SELECT i,?,CAST(i AS TEXT),'test:x','Фон','user','Погода',? FROM n`,
+  ).run(scope.chatId, now);
+  for (let id = 10003; id < 10010; id++) message(db, id, 'test:b', 'user', 'Встреча на катке');
+  db.prepare(
+    "INSERT INTO personal_deletions(code,chat_id,generation,user_id,request_event,requested_at,confirmed_at,cutoff_id) VALUES('t',?,1,'test:b','request',?,?,10008)",
+  ).run(scope.chatId, now, now);
+  db.prepare(
+    "INSERT INTO personal_hidden_messages SELECT id,'t',1 FROM messages WHERE id BETWEEN 10003 AND 10008",
+  ).run();
+  const rows = meetingEvidence(db, scope, 10009);
+  expect(rows.incomplete).toBe(false);
+  expect(rows.rows.map((r) => r.id)).toEqual([1, 2]);
+  expect(meetingEvidence(db, scope, 10010).rows.map((r) => r.id)).toEqual([1, 2, 10009]);
 });
