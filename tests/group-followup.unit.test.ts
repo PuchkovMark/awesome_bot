@@ -13,9 +13,25 @@ const choice = 'У пруда или в сосновом бору?';
 test('только выбор, без нового действия и второй темы', () => {
   expect(choiceQuestion(choice)).toBe(true);
   expect(choiceQuestion(choice + ' А потом?')).toBe(false);
-  for (const text of ['да', 'второй, купи', 'первый?', 'он сказал: тогда второй'])
+  for (const text of [
+    'ладно',
+    'ладно, тогда второй, купи',
+    'ладно, тогда второй?',
+    'ладно, а кто второй',
+    'да',
+    'второй, купи',
+    'первый?',
+    'он сказал: тогда второй',
+  ])
     expect(ordinalChoice(text)).toBe(false);
-  for (const text of ['тогда второй', 'давай первую', '2', 'Второй вариант!'])
+  for (const text of [
+    'ладно, тогда второй',
+    'Ладно, первую!',
+    'тогда второй',
+    'давай первую',
+    '2',
+    'Второй вариант!',
+  ])
     expect(ordinalChoice(text)).toBe(true);
   for (const sec of [89, 90, 91])
     for (const n of [3, 4]) expect(withinChoiceWindow(sec * 1000, n)).toBe(sec <= 90 && n === 3);

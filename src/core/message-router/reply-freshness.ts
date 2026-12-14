@@ -17,6 +17,14 @@ const change =
 const schedule =
   /(?:во сколько|когда|врем[яе]|встреч|сбор|начал|начина|приход|договор|расписан|перен[её]с|перенос)/iu;
 
+const confirmedTime =
+  /^(?:договорились(?: окончательно)? на |в (?=[^.!?]+[.!]\s*решили)|нет,?\s+в (?:[0-9:]+|[а-яё]+) не встречаемся[.!]\s*)((?:[01]?\d|2[0-3])(?::[0-5]\d)?|час|два|три|четыре|пять|шесть|семь|восемь|девять|десять|одиннадцать|двенадцать)(?:\s+(утра|вечера|дня))?(?:[.!]\s*(?:всем уже написал[аи]?|решили)|\s+утвердили)?[.!]?$/iu;
+function approved(text: string) {
+  const match = confirmedTime.exec(text.trim());
+  if (!match || (/^нет/iu.test(match[0]) && !/утвердили[.!]?$/iu.test(match[0]))) return;
+  return match;
+}
+
 function newInvitation(question: string, text: string) {
   // Узкий локальный признак другой ветки. Участник собирает компанию
   // для отдельного занятия, исходная просьба касается времени.
@@ -37,7 +45,10 @@ export function classifyChange(question: Question, row: Later): Change {
   const same = question.author === row.author;
   const sibling = !!question.parent && question.parent === row.parent;
   if (
-    change.test(row.text) &&
+    !/^(?:я\s+не в \p{L}+|(?:я\s+)?не в \p{L}+[,.!]?\s*(?:без меня|я не приду))[.!]?$/iu.test(
+      row.text.trim(),
+    ) &&
+    (change.test(row.text) || (schedule.test(question.text) && approved(row.text))) &&
     (direct || sibling || (!row.parent && same && schedule.test(question.text)))
   )
     return 'correction';
@@ -52,7 +63,14 @@ export function correctionAnswer(text: string) {
     /^(?:уже\s+)?(?:перенесли\s+на|теперь\s+в|перенос\s+на)\s+((?:[01]?\d|2[0-3])(?::[0-5]\d)?|час|два|три|четыре|пять|шесть|семь|восемь|девять|десять|одиннадцать|двенадцать)(?:\s+(утра|вечера|дня))?(?:[.,!]?\s*вопрос закрыт)?[.!]?$/iu.exec(
       text.trim(),
     );
-  if (time) return 'Понял, теперь в ' + time[1] + (time[2] ? ' ' + time[2] : '') + '.';
+  const finalTime = time ?? approved(text);
+  if (finalTime)
+    return (
+      'Понял, теперь в ' +
+      finalTime[1]!.toLowerCase() +
+      (finalTime[2] ? ' ' + finalTime[2] : '') +
+      '.'
+    );
   if (/^(?:уже )?(?:отбой|вопрос закрыт|встречу отменили)[.!]?$/iu.test(text.trim()))
     return 'Понял, вопрос закрыт.';
   return 'Уточни, пожалуйста, что в итоге решили?';
