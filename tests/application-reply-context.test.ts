@@ -1,3 +1,4 @@
+import { distract, hide } from './helpers/group-decisions';
 import { expect, test } from 'vitest';
 import { groupDialogues } from '../src/evals/group-dialogues';
 import { runDialogue } from '../src/evals/runner';
@@ -162,3 +163,63 @@ test('даже при доставке автору вопроса уточне�
     reason: 'mismatch',
   });
 });
+
+test.each(['парк', 'кино', 'отзыв', 'скрыт'])(
+  'цитата вне окна связывает выбор со списком — %s',
+  async (mode) => {
+    const f = await fixture({ modelContextTokens: 32768 });
+    try {
+      const lists = ['Пруд или сосновый бор?', 'Кино у театра или у вокзала?'];
+      const anchors: number[] = [];
+      for (const [i, text] of lists.entries()) {
+        const row = await f.storage.messages.append(f.scope, {
+          chatId: chat,
+          userId: 'vk:bot',
+          authorName: 'Пенёк',
+          role: 'assistant',
+          senderBot: true,
+          messageId: 'list-' + i,
+          isGroupChat: true,
+          timestamp: f.start - 2000,
+          text,
+        });
+        anchors.push(row.id);
+      }
+      const chosen = mode === 'кино' ? 1 : 0;
+      const choice = f.submit('Второй.', 43);
+      await f.journaled(choice);
+      f.db
+        .prepare(
+          'UPDATE messages SET reply_to_message_id=? WHERE chat_id=? AND platform_message_id=?',
+        )
+        .run('list-' + chosen, chat, String(choice));
+      distract(f, 230);
+      const revoke = () => hide(f, anchors[chosen]!);
+      if (mode === 'скрыт') revoke();
+      const reply = chosen ? 'К вокзалу.' : 'В сосновый бор.';
+      f.complete.mockImplementationOnce(async () => {
+        if (mode === 'отзыв') revoke();
+        return { ...answer, text: mode === 'скрыт' ? 'Напомни варианты?' : reply };
+      });
+      const id = f.submit(mention + ' Куда идём?', 48, f.message(choice));
+      await f.trace(id, 15000);
+      const data = JSON.parse(f.complete.mock.calls[0]![0].messages[0]!.text!);
+      expect(data.reply.text).toBe('Второй.');
+      const rows = data.topicEvidence?.statements;
+      expect(JSON.stringify(data)).not.toContain(lists[1 - chosen]);
+      if (mode === 'скрыт') {
+        expect(JSON.stringify(data)).not.toContain(lists[chosen]);
+        expect(data.topicEvidence?.incomplete).toBe(true);
+      } else {
+        expect(rows).toHaveLength(2);
+        expect(rows[0]).toMatchObject({ text: lists[chosen], bot: true });
+        expect(rows[1]).toMatchObject({ text: 'Второй.', bot: false, replyTo: rows[0].line });
+      }
+      if (mode === 'отзыв') expect(f.sends.map((s) => s.text)).not.toContain(reply);
+      else expect(f.sends[0]?.reply_message?.conversation_message_id).toBe(id);
+    } finally {
+      await f.close();
+    }
+  },
+  20000,
+);

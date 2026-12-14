@@ -1,3 +1,4 @@
+import { decisionReader } from './context-reader';
 import { topicLifetime } from '../contracts/conversation-topic';
 import { topicForgetIntent, topicTitleKey } from '../core/context/topic-forget-intent';
 import type { TopicEdit, TopicReceipt } from '../contracts/conversation-topic';
@@ -397,9 +398,55 @@ export function meetingEvidence(db: Database, scope: ConnectionScope, cutoff: nu
     `
       SELECT m.id FROM messages_fts JOIN personal_visible_messages m ON m.id=messages_fts.rowid
       WHERE messages_fts MATCH 'встреч* OR сбор OR собираемся' AND m.chat_id=? AND m.id>? AND m.timestamp>?
-       AND m.id<? AND m.purpose='conversation' AND m.role='user' ORDER BY m.id DESC LIMIT 4`,
+       AND m.id<? AND m.purpose='conversation' ORDER BY m.id DESC LIMIT 5`,
     b,
   );
+}
+
+/** Объединяем опоры по журналу. У соседних списков нет общей нумерации. */
+export function journalEvidence(
+  db: Database,
+  scope: ConnectionScope,
+  cutoff: number,
+  seeds: readonly number[],
+  revision = 0,
+) {
+  const reader = decisionReader(db, scope, cutoff);
+  type Row = NonNullable<ReturnType<typeof reader.get>>;
+  const pool = new Map<number, Row>();
+  const roots = new Set<number>();
+  const anchors = [...new Set(seeds)];
+  let incomplete = anchors.length > 4;
+  for (const id of anchors.slice(0, 4)) {
+    const branch = reader.branch(id);
+    if (!branch) {
+      incomplete = true;
+      continue;
+    }
+    incomplete ||= branch.incomplete;
+    roots.add(branch.root);
+    for (const row of branch.rows) pool.set(row.id, row);
+  }
+  const all = [...pool.values()].sort((a, b) => a.id - b.id);
+  // Начало и привязка выбора важнее середины длинной ветки.
+  const keep = new Set([...roots, ...anchors.filter((id) => pool.has(id)).slice(0, 4)]);
+  for (const row of [...all].reverse()) {
+    if (keep.size >= 8) break;
+    keep.add(row.id);
+  }
+  const rows = all.filter((r) => keep.has(r.id));
+  return {
+    revision,
+    incomplete:
+      incomplete ||
+      all.length > rows.length ||
+      rows.some(
+        (r) =>
+          r.truncated ||
+          (r.parentRef && !rows.some((p) => p.id < r.id && p.localRef === r.parentRef)),
+      ),
+    rows,
+  };
 }
 
 function decisionRows(
@@ -410,40 +457,14 @@ function decisionRows(
   seed: string,
   args: readonly (string | number)[],
 ) {
-  const b = bounds(db, scope, cutoff);
-  const rows = db
+  const seeds = db
     .prepare(
-      `
-    WITH linked(id) AS (${seed}),
-    roots AS (
-      SELECT m.id,m.platform_message_id FROM linked l JOIN personal_visible_messages m ON m.id=l.id
-       WHERE m.chat_id=? AND m.id>? AND m.timestamp>? AND m.id<? AND m.purpose='conversation'
-    ), branch(id) AS (
-      SELECT id FROM roots
-      UNION
-      SELECT m.id FROM roots r JOIN personal_visible_messages m ON m.reply_to_message_id=r.platform_message_id
-       WHERE m.chat_id=? AND m.id>? AND m.timestamp>? AND m.id<? AND m.id>r.id AND m.purpose='conversation'
-    )
-    SELECT m.id,m.platform_message_id AS localRef,m.reply_to_message_id AS parentRef,m.role,substr(m.author_name,1,60) AS author,substr(m.text,1,240) AS text,
-      length(m.text)>240 AS truncated,a.author_number AS number
-    FROM branch l JOIN personal_visible_messages m ON m.id=l.id
-    LEFT JOIN chat_author_labels a ON a.chat_id=m.chat_id AND a.generation=? AND a.user_id=m.user_id AND m.role='user'
+      `WITH linked(id) AS (${seed})
+    SELECT DISTINCT m.id FROM linked l JOIN personal_visible_messages m ON m.id=l.id
     WHERE m.chat_id=? AND m.id>? AND m.timestamp>? AND m.id<? AND m.purpose='conversation'
-    ORDER BY m.id DESC LIMIT 9`,
+    ORDER BY m.id DESC LIMIT 5`,
     )
-    .all(...args, ...b, ...b, scope.generation, ...b) as {
-    localRef: string;
-    parentRef: string | null;
-    id: number;
-    role: string;
-    author: string;
-    text: string;
-    truncated: number;
-    number: number | null;
-  }[];
-  return {
-    revision,
-    incomplete: rows.length > 8 || rows.some((row) => row.truncated),
-    rows: rows.slice(0, 8).reverse(),
-  };
+    .pluck()
+    .all(...args, ...bounds(db, scope, cutoff)) as number[];
+  return journalEvidence(db, scope, cutoff, seeds, revision);
 }

@@ -14,6 +14,7 @@ import {
   topicAt,
   topicEvidence,
   meetingEvidence,
+  journalEvidence,
   topicMessageChunk,
   topicChoices,
   topicDetails,
@@ -381,13 +382,24 @@ export function conversationTopicSession(
     /встреч|собираемся/iu.test(inputText) &&
     !/вчера|сегодня|позавчера|на прошлой|за (?:последн|недел|месяц)/iu.test(inputText) &&
     /где|когда|во сколько|(?:что|кто).{0,32}писал|итог/iu.test(inputText);
-  const decision = group && (meeting || asksForDecision(inputText));
+  const quote = group ? base.get('reply') : undefined;
+  const choiceId =
+    quote &&
+    /[?]|куда|как|что|котор|кто/iu.test(inputText) &&
+    /^(?:ладно[, ]*|тогда |давай |беру |выбираю )*(?:перв|втор|трет|четв[её]рт|[1-9](?:\b|$))/iu.test(
+      JSON.parse(quote.text).text?.trim() ?? '',
+    )
+      ? quote.messageIds[0]
+      : undefined;
+  const decision = group && (meeting || choiceId !== undefined || asksForDecision(inputText));
   const project = /проект/iu.test(inputText);
   const readOnly =
-    decision && (meeting || project) && !/забуд|удал|запомн|создай|запиши|напомн/iu.test(inputText);
+    decision &&
+    (meeting || project || choiceId !== undefined) &&
+    !/забуд|удал|запомн|создай|запиши|напомн/iu.test(inputText);
   let reviewed = false;
   const proof =
-    decision && hasTopics
+    decision && choiceId === undefined && hasTopics
       ? run((db) => {
           const list = topicChoices(db, scope, input);
           const selected = list.find((r) => r.linked);
@@ -425,21 +437,32 @@ export function conversationTopicSession(
         })
       : undefined;
   // Имя автора и часы в окне не подтверждают договорённость. Читаем один снимок на обращение.
-  const meetingRows =
-    meeting && !proof && readOnly ? run((db) => meetingEvidence(db, scope, input)) : undefined;
-  const meetingProof = meetingRows?.rows.length
+  const journal =
+    !proof && readOnly
+      ? run((db) =>
+          choiceId !== undefined
+            ? journalEvidence(db, scope, input, [choiceId])
+            : meeting
+              ? meetingEvidence(db, scope, input)
+              : undefined,
+        )
+      : undefined;
+  const journalProof = journal?.rows.length
     ? {
-        title: 'Встреча, доступные реплики журнала',
-        evidence: meetingRows,
+        title:
+          choiceId !== undefined
+            ? 'Цитируемый выбор и исходные варианты'
+            : 'Встреча, доступные реплики журнала',
+        evidence: journal,
         show(ids: number[]) {
-          reviewed = ids.length === meetingRows.rows.length && !meetingRows.incomplete;
+          reviewed = ids.length === journal.rows.length && !journal.incomplete;
           for (const id of ids) sources.add(id);
         },
       }
     : undefined;
   const decisionContext = (request: LlmRequest, index: number, cap = limit) =>
     decision
-      ? withDecision(request, index, cap, proof ?? meetingProof, proof ? undefined : base)
+      ? withDecision(request, index, cap, proof ?? journalProof, proof ? undefined : base)
       : request;
   const firstPrivate =
     !group &&

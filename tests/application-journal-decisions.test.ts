@@ -1,6 +1,7 @@
 import { test, expect } from 'vitest';
 import { answer, fixture, mention } from './helpers/application-response-fixture';
 import {
+  distract,
   project,
   post,
   namesakes,
@@ -189,6 +190,45 @@ test('две стороны московской полуночи и собст�
     expect(JSON.stringify(history)).toContain('каток');
     expect(JSON.stringify(history)).toContain('театр');
     expect(history[1].bot).toBe(true);
+  } finally {
+    await f.close();
+  }
+});
+
+test.each([
+  [
+    'Да, все согласны, окончательно в восемь вечера',
+    'Да, все согласны, окончательно в восемь вечера',
+  ],
+  ['Нет, оставляем семь вечера', 'Нет, оставляем семь вечера'],
+  ['', 'Может, вместо семи в восемь?'],
+  ['другая ветка', 'Может, вместо семи в восемь?'],
+])('развязка встречи за 320 строками — %s', async (outcome, expected) => {
+  const f = await fixture({ modelContextTokens: 32768 });
+  try {
+    await meeting(f, 0);
+    await post(f, '503', 'Может, вместо семи в восемь?', 41, '502', 'Аня');
+    await post(f, '504', 'А на каток во сколько?', 46);
+    if (outcome)
+      await post(
+        f,
+        '505',
+        outcome === 'другая ветка' ? 'Да, все согласны, окончательно в восемь вечера' : outcome,
+        42,
+        outcome === 'другая ветка' ? '504' : '503',
+      );
+    distract(f);
+    const id = f.submit(mention + ' ' + meetingQuestion, 48);
+    await f.trace(id, 15000);
+    const data = JSON.parse(f.complete.mock.calls[0]![0].messages[0]!.text!);
+    const rows = data.topicEvidence.statements;
+    expect(data.topicEvidence.incomplete).toBe(false);
+    expect(rows[0].text).toContain('северные ворота');
+    expect(rows[1].text).toContain('в семь вечера');
+    expect(rows.at(-1).text).toBe(expected);
+    expect(rows).toHaveLength(outcome && outcome !== 'другая ветка' ? 4 : 3);
+    for (let i = 1; i < rows.length; i++) expect(rows[i].replyTo).toBe(rows[i - 1].line);
+    expect(f.sends[0]?.reply_message?.conversation_message_id).toBe(id);
   } finally {
     await f.close();
   }
