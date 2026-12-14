@@ -1,4 +1,5 @@
-import { participantMovements, type MovementQuery } from './participant-movements';
+import type { MovementQuery } from '../contracts/participant-changes';
+import { participantMovements } from './participant-movements';
 import { observeRoster, recordRosterEvent, refineRosterEvent } from './participant-activity-store';
 import { historyBounds, historySourcesVisible } from './history-retention-store';
 import {

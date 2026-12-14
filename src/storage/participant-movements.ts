@@ -1,5 +1,6 @@
+import type { MovementQuery, MovementData } from '../contracts/participant-changes';
 import type { Database } from 'better-sqlite3';
-import type { ConnectionScope, UserId } from '../contracts/index';
+import type { ConnectionScope } from '../contracts/index';
 import type { Coverage, MemberMovement } from '../contracts/cabinet-participants';
 import { metricsRetention } from './metrics-retention';
 
@@ -85,12 +86,11 @@ export function movementWindow(
   }
   return { meta, gaps, started, retention, movements, totals };
 }
-export interface MovementQuery extends Window {
-  at: number;
-  names?: 'joined' | 'departed' | 'left' | 'removed';
-}
-type Person = { user: UserId; joined: number; voluntary: number; removed: number; unknown: number };
-export function participantMovements(db: Database, scope: ConnectionScope, query: MovementQuery) {
+export function participantMovements(
+  db: Database,
+  scope: ConnectionScope,
+  query: MovementQuery,
+): MovementData {
   const { chatId, generation } = scope;
   const { at, from, through, names } = query;
   if (
@@ -137,7 +137,7 @@ export function participantMovements(db: Database, scope: ConnectionScope, query
  WHERE d.chat_id=m.chat_id AND d.generation=m.generation AND d.user_id=m.user_id AND d.confirmed_at IS NOT NULL)
  GROUP BY user_id ORDER BY max(latest) DESC,user_id LIMIT 8`,
         )
-        .all({ ...params, names }) as Person[])
+        .all({ ...params, names }) as MovementData['people'])
     : [];
   const namedCount =
     names === 'left' || names === 'removed'
