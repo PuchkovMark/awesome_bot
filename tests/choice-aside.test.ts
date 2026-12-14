@@ -1,6 +1,9 @@
+import { answer } from './helpers/application-response-fixture';
 import { test, expect } from 'vitest';
 import {
   allowChoice,
+  asideRequest,
+  compareAsides,
   choiceComparisonCases,
   priorChoices,
   asideCases,
@@ -51,4 +54,42 @@ test('результат до оценщика совпадает с рабоч�
   const { control, cases } = await choiceComparisonCases();
   for (const { id, input } of cases)
     if (control.has(id)) expect(allowChoice('current', input), id).toBe(control.get(id));
+});
+
+test('порядок реплик и авторство сохранены без подсказок проверяющему', () => {
+  const full = asideCases()[15]!.input;
+  const candidate = asideRequest('addressed', full)!;
+  const msg = candidate.request.messages[0]!.text!;
+  const data = JSON.parse(msg);
+  expect(data.режим).toBe('выбор');
+  expect(data.исходная.текст).toBe(full.current.text);
+  expect(data.цитата.текст).toBe(full.quote.text);
+  expect(data.соседние.map((r: { текст: string }) => r.текст)).toEqual(
+    full.between.map((r) => r.text),
+  );
+  expect(data.соседние[0].автор).toBe(data.исходная.автор);
+  expect(data.соседние[1].автор).not.toBe(data.исходная.автор);
+  expect(msg).not.toMatch(/extra-|policy|group|expected|address|шутка|Борис|чужая ветка/iu);
+  expect(
+    asideRequest('addressed', {
+      ...full,
+      between: [{ ...full.between[1]!, text: 'огромный текст '.repeat(5000) }],
+    }),
+  ).toBeUndefined();
+});
+test('молчание, ошибка, бюджет и неполученный ответ остаются разными исходами', async () => {
+  const examples = [asideCases()[0]!];
+  const run = async (text: string, limit = 20000, send?: () => Promise<[]>) =>
+    (
+      await compareAsides(examples, {
+        limit,
+        assess: async () => ({ ...answer, text }),
+        ...(send && { send }),
+      })
+    ).find((r) => r.policy === 'aside')!;
+  expect((await run('промолчать')).stage).toBe('silence');
+  expect((await run('нет')).stage).toBe('failed');
+  expect((await run('ответить', 0)).stage).toBe('budget');
+  expect((await run('ответить')).stage).toBe('answer');
+  expect((await run('ответить', 20000, async () => [])).stage).toBe('stopped');
 });

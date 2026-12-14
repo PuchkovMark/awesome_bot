@@ -1,3 +1,5 @@
+import { groupReplyDecision, groupReplyRequests } from '../core/message-router/group-reply-gate';
+import type { LlmRequest, LlmResult } from '../llm/types';
 import { choiceQuestion, ordinalChoice, withinChoiceWindow } from '../core/message-router/followup';
 import { choiceInputs } from './group-choices';
 import type { GroupReplySource } from '../storage/group-reply-gate-store';
@@ -209,4 +211,93 @@ export function allowChoice(policy: Policy, input: ChoiceWindowFacts) {
     !ordinalChoice(text) &&
     !/[?]|^(?:выбра|бер[уё]|теперь про|давай про|купи|закажи|отправь|запиши|напомни)/iu.test(text)
   );
+}
+export function asideRequest(policy: Policy, input: ChoiceWindowFacts) {
+  if (!allowChoice(policy, input)) return;
+  const { quote, current, between } = input;
+  return groupReplyRequests(
+    { kind: 'name', forwarded: 0, otherAddress: 0 },
+    { quote, current, nearby: [...between].reverse(), followup: true },
+    'synthetic-choices',
+    AbortSignal.timeout(45000),
+  )[0];
+}
+
+type Answer = { text: string; recipient: 'current' | 'other'; confirmed: boolean };
+type Stage =
+  | 'local'
+  | 'incomplete'
+  | 'unmeasured'
+  | 'budget'
+  | 'failed'
+  | 'silence'
+  | 'answer'
+  | 'stopped'
+  | 'unconfirmed'
+  | 'delivered';
+export type Trial = {
+  id: string;
+  group: ChoiceCase['group'];
+  policy: Policy;
+  stage: Stage;
+  estimate: number;
+  elapsedMs: number;
+  usage: { input: number | null; output: number | null } | null;
+  deliveries: Answer[];
+  origin: 'local' | 'mock' | 'measured';
+};
+
+// Внешних клиентов у этого опыта нет. Возможен изолированный прогон с подменами.
+export async function compareAsides(
+  cases: ChoiceCase[],
+  mock?: {
+    assess: (request: LlmRequest) => Promise<LlmResult>;
+    limit: number;
+    send?: (request: LlmRequest) => Promise<Answer[]>;
+  },
+) {
+  const rows: Trial[] = [];
+  for (const policy of policies) {
+    let remaining = mock?.limit ?? 0;
+    for (const { id, group, input } of cases) {
+      const start = performance.now();
+      const candidate = asideRequest(policy, input);
+      const reserve = candidate ? candidate.input + candidate.request.maxOutputTokens : 0;
+      const row: Trial = {
+        id,
+        group,
+        policy,
+        stage: 'local',
+        origin: mock ? 'mock' : 'local',
+        estimate: candidate?.input ?? 0,
+        usage: null,
+        elapsedMs: 0,
+        deliveries: [],
+      };
+      if (!candidate && allowChoice(policy, input)) row.stage = 'incomplete';
+      if (candidate && !mock) row.stage = 'unmeasured';
+      if (candidate && mock) {
+        if (!Number.isSafeInteger(remaining) || reserve > remaining) row.stage = 'budget';
+        else {
+          remaining -= reserve;
+          const result = await mock.assess(candidate.request).catch(() => null);
+          const decision = groupReplyDecision(result);
+          row.usage = result && 'usage' in result ? (result.usage ?? null) : null;
+          row.stage =
+            decision === 'answer' ? 'answer' : decision === 'silence' ? 'silence' : 'failed';
+          if (row.stage === 'answer' && mock.send) {
+            row.deliveries = await mock.send(candidate.request).catch(() => []);
+            row.stage = row.deliveries.some((r) => r.confirmed)
+              ? 'delivered'
+              : row.deliveries.length
+                ? 'unconfirmed'
+                : 'stopped';
+          }
+        }
+      }
+      row.elapsedMs = performance.now() - start;
+      rows.push(row);
+    }
+  }
+  return rows;
 }
