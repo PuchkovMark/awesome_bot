@@ -132,3 +132,34 @@ test('минимальная трасса не отменяет проверку
     await f.close();
   }
 }, 15000);
+
+const lateScenes = [
+  ['Уже перенесли на восемь, вопрос закрыт.', 42, true, true],
+  ['Договорились окончательно на восемь. Всем уже написал.', 42, true, true],
+  ['В восемь. Решили.', 41, true, true],
+  ['Нет, в семь не встречаемся. Восемь утвердили.', 41, true, true],
+  ['Я не в городе, без меня.', 42, true, false],
+  ['Уже перенесли на восемь, вопрос закрыт.', 42, false, false],
+  ['Уже перенесли на восемь, вопрос закрыт.', 41, false, true],
+  ['Кто завтра идёт на каток?', 42, false, false],
+  ['Может, в восемь?', 42, true, false],
+] as const;
+test.each(lateScenes)('сообщение %s от %i, связь %s', async (text, author, linked, changed) => {
+  const f = await fixture();
+  const waiting = Promise.withResolvers<LlmResult>();
+  try {
+    await f.journaled(f.submit('Встречаемся в семь.', 43));
+    f.complete.mockImplementationOnce(() => waiting.promise);
+    const id = f.submit(mention + ' Во сколько встречаемся?', 41);
+    await until(() => expect(f.complete).toHaveBeenCalledOnce());
+    await f.journaled(f.submit(text, author, linked ? f.message(id) : undefined));
+    waiting.resolve(result);
+    const trace = await f.trace(id, 12000);
+    expect(trace.payload.diagnostics?.review).toBe(changed ? 'changed' : 'kept');
+    expect(f.sends.map((m) => m.text)).toEqual([changed ? 'Понял, теперь в восемь.' : 'В семь.']);
+    expect(f.sends[0]?.reply_message?.conversation_message_id).toBe(id);
+  } finally {
+    waiting.resolve(result);
+    await f.close();
+  }
+});

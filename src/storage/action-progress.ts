@@ -70,14 +70,15 @@ export function actionProgress(
       .pluck()
       .get(scope.chatId, scope.generation, message.platform_message_id, message.user_id);
     const privateState =
-      message.user_id === author &&
-      db
-        .prepare(
-          `SELECT r.state FROM personal_reminder_inputs i JOIN personal_reminders r ON r.id=i.reminder_id AND r.chat_id=i.target_chat_id AND r.generation=i.target_generation
+      message.user_id === author
+        ? (db
+            .prepare(
+              `SELECT r.state,r.confirmation FROM personal_reminder_inputs i JOIN personal_reminders r ON r.id=i.reminder_id AND r.chat_id=i.target_chat_id AND r.generation=i.target_generation
       WHERE i.source_chat_id=? AND i.source_generation=? AND i.event_id=? AND i.target_chat_id=?`,
-        )
-        .pluck()
-        .get(scope.chatId, scope.generation, message.platform_message_id, author);
+            )
+            .get(scope.chatId, scope.generation, message.platform_message_id, author) as
+            { state: string; confirmation: 'delivered' | 'pending' | 'unknown' } | undefined)
+        : undefined;
     const counts = job
       ? (db
           .prepare('SELECT attempted_at,receipt FROM web_photo_publications WHERE job_id=?')
@@ -107,7 +108,7 @@ export function actionProgress(
       : undefined;
     const status = {
       ...(groupState ? { groupReminder: String(groupState) } : {}),
-      ...(privateState ? { personalReminder: String(privateState), audience: 'personal' } : {}),
+      ...(privateState ? { personalReminder: privateState.state, audience: 'personal' } : {}),
       ...(counts && {
         foundPhoto: counts.receipt ? 'delivered' : counts.attempted_at ? 'unconfirmed' : 'prepared',
       }),
@@ -131,6 +132,10 @@ export function actionProgress(
       ...(media?.length && { media }),
       ...(trace && { reply: trace.publication.status }),
     };
-    return { sourceIds: visibleIds, status };
+    return {
+      sourceIds: visibleIds,
+      status,
+      ...(includeCurrent && privateState && { confirmation: privateState.confirmation }),
+    };
   });
 }

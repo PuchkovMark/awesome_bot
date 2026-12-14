@@ -45,6 +45,9 @@ export function operationList(mask: number) {
   return operationCatalog.filter((_, index) => (mask & (1 << index)) !== 0);
 }
 export interface AttemptDetails {
+  readonly memory?: 'card' | 'checked' | 'partial' | 'checked_card' | 'partial_card';
+  readonly restricted?: number;
+  readonly noRoom?: number;
   readonly attempt: number;
   readonly step: number;
   readonly available: number;
@@ -54,6 +57,12 @@ export interface AttemptDetails {
   readonly retained: number | null;
 }
 export interface CallDetails {
+  readonly sameInput?: boolean;
+  readonly newSources?: number;
+  readonly returnedAs?: 'number' | 'references' | 'empty' | 'untracked';
+  readonly committed?: true;
+  readonly repeatBlocked?: true;
+  readonly confirmation?: 'delivered' | 'pending' | 'unknown';
   readonly attempt: number;
   readonly ordinal: number;
   readonly parent: number | null;
@@ -65,6 +74,7 @@ export interface CallDetails {
   readonly repeat: number;
 }
 export interface ReplyDiagnostics {
+  readonly review?: 'kept' | 'changed' | 'clarified' | 'held';
   readonly version: 1;
   readonly waitMs: number;
   readonly assessmentMs: number | null;

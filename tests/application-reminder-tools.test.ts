@@ -195,3 +195,48 @@ test('первая попытка после срока уточняет вре�
     await f.close();
   }
 });
+
+test.each(['потеря', 'уточнение'])(
+  'диагностика назначения отдельно от квитанции, %s',
+  async (kind) => {
+    const f = await remindersFixture();
+    try {
+      if (kind === 'потеря') f.lost('Напомню вам');
+      else f.at(f.origin + 21 * 60000);
+      f.complete
+        .mockResolvedValueOnce(call('find_tools', { query: 'create_reminder' }))
+        .mockResolvedValueOnce(call('create_reminder', { text: 'проверить заявку' }));
+      f.send(
+        '[club314|Пенёк] Через 20 минут мне нужно проверить заявку. Поставь напоминание',
+        41,
+        peer,
+        f.origin,
+      );
+      await until(() => {
+        const record = f.db
+          .prepare(
+            'SELECT payload FROM response_traces WHERE finished_at IS NOT NULL ORDER BY job_id DESC LIMIT 1',
+          )
+          .pluck()
+          .get();
+        expect(record).toBeDefined();
+        const result = JSON.parse(String(record)).diagnostics.calls.find(
+          (t: { name: string }) => t.name === 'create_reminder',
+        );
+        expect(result?.repeatBlocked).toBe(true);
+        if (kind === 'потеря')
+          expect(result).toMatchObject({ committed: true, confirmation: 'unknown' });
+        else expect(result?.committed).toBeUndefined();
+      });
+      expect(f.pending()).toHaveLength(1);
+      expect(
+        f.attempt.mock.calls.filter(
+          ([method, args]) =>
+            method === 'messages.send' && String(args.message).startsWith('Напомню вам'),
+        ),
+      ).toHaveLength(kind === 'потеря' ? 1 : 0);
+    } finally {
+      await f.close();
+    }
+  },
+);

@@ -312,6 +312,7 @@ export function createQueueBackend(
       serviceInput?: true,
     ): RoutedAdmission {
       const observedAt = Date.now();
+      let choiceStage: import('./group-choices').ChoiceObservation | undefined;
       const result: RoutedAdmission = transaction(token, () =>
         lifecycle.transaction(scope, (db) => {
           const gate = guard?.();
@@ -350,7 +351,17 @@ export function createQueueBackend(
                 !initial.route &&
                 gate?.ordinary !== false &&
                 settings.responseMode !== 'silent' &&
-                openChoice(db, scope, snapshot.message.id, snapshot.receivedAt);
+                openChoice(
+                  db,
+                  scope,
+                  snapshot.message.id,
+                  snapshot.receivedAt,
+                  undefined,
+                  (stage) => {
+                    choiceStage = stage;
+                  },
+                );
+              if (!initial.checkChoice && initial.reason === 'not_addressed') choiceStage = 'form';
               // Одна оценка за вход. Учитываем как адресованный разговор, без выдачи полномочий.
               const routed: typeof initial = !choice
                 ? initial
@@ -367,6 +378,7 @@ export function createQueueBackend(
                       },
                     }
                   : { route: null, reason: 'not_addressed' };
+              if (choice) choiceStage = routed.assessment ? 'candidate' : 'undisclosed';
               requireInput(
                 [
                   'direct_message',
@@ -626,7 +638,14 @@ export function createQueueBackend(
         }),
       );
       if (message.isGroupChat && message.senderBot === false && !serviceInput)
-        recordRouting(lifecycle, scope, result, traces.config().retentionDays, observedAt);
+        recordRouting(
+          lifecycle,
+          scope,
+          result,
+          traces.config().retentionDays,
+          observedAt,
+          choiceStage,
+        );
       return result;
     },
     admit(

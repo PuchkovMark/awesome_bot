@@ -32,6 +32,8 @@ export function confirmChoice(
   ).run(question.id, original, scope.chatId, scope.generation, control.responseRevision, now);
 }
 
+export type ChoiceObservation =
+  'form' | 'expired' | 'competing' | 'undisclosed' | 'candidate' | 'unmatched' | 'restricted';
 interface Pair {
   question: number;
   original: number;
@@ -43,6 +45,7 @@ export function openChoice(
   messageId: number,
   now: number,
   window = choiceWindow,
+  observe?: (stage: ChoiceObservation) => void,
 ) {
   const control = readChatControl(db, scope.chatId);
   if (!control.enabled || control.mode === 'silent') return;
@@ -63,7 +66,31 @@ export function openChoice(
       since: now - window.seconds * 1000,
     }) as Pair[];
   const pair = pairs[0];
-  if (pairs.length !== 1 || !pair) return;
+  if (pairs.length !== 1 || !pair) {
+    if (observe) {
+      try {
+        const expired =
+          !pair &&
+          !!db
+            .prepare(
+              `SELECT 1 FROM group_choices p JOIN messages o ON p.original=o.id JOIN messages m ON m.id=?
+         WHERE p.chat_id=? AND p.generation=? AND p.revision=? AND o.user_id=m.user_id AND p.confirmed_at<?
+         AND p.consumed IS NULL AND p.question<m.id LIMIT 1`,
+            )
+            .get(
+              messageId,
+              scope.chatId,
+              scope.generation,
+              control.responseRevision,
+              now - window.seconds * 1000,
+            );
+        observe(pairs.length > 1 ? 'competing' : expired ? 'expired' : 'unmatched');
+      } catch {
+        /* Неизвестная причина не влияет на решение. */
+      }
+    }
+    return;
+  }
   const between = db
     .prepare(
       `SELECT id,instr(text,'?') AS question FROM messages WHERE chat_id=? AND id>? AND id<? AND role='user'
@@ -76,8 +103,11 @@ export function openChoice(
   const input = db.prepare('SELECT text FROM messages WHERE id=?').get(messageId) as {
     text: string;
   };
+  if (between.some((row) => row.question > 0)) {
+    observe?.('competing');
+    return;
+  }
   if (
-    between.some((row) => row.question > 0) ||
     !ordinalChoice(input.text) ||
     !withinChoiceWindow(now - pair.confirmed, between.length, window) ||
     !historySourcesVisible(

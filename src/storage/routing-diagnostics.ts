@@ -10,6 +10,7 @@ export function recordRouting(
   result: RoutedAdmission,
   days: number,
   now: number,
+  choice?: import('./group-choices').ChoiceObservation,
 ) {
   const { admission, decision } = result;
   if (admission.status !== 'not_needed' && admission.status !== 'queue_full') return;
@@ -25,13 +26,14 @@ export function recordRouting(
     lifecycle.transaction(scope, (db) => {
       db.prepare(
         `INSERT OR IGNORE INTO routing_diagnostics
-  SELECT id,chat_id,?,?,?,? FROM personal_visible_messages
+  SELECT id,chat_id,?,?,?,?,? FROM personal_visible_messages
   WHERE id=? AND chat_id=? AND purpose='conversation' AND role='user' AND sender_bot=0`,
       ).run(
         scope.generation,
         reason,
         now,
         now + Math.min(days, 1) * 86400000,
+        choice ?? null,
         admission.messageId,
         scope.chatId,
       );
@@ -48,7 +50,7 @@ export function readRouting(db: Database, scope: ConnectionScope, id: number, no
       `SELECT d.message_id AS messageId,d.received_at AS receivedAt,
  CASE WHEN a.state='finished' THEN coalesce(a.outcome,'unavailable')
       WHEN a.state='approved' THEN 'queue_full' ELSE d.reason END AS reason,
- a.latency_ms AS assessmentMs
+ d.choice,a.latency_ms AS assessmentMs
  FROM routing_diagnostics d JOIN personal_visible_messages m ON m.id=d.message_id AND m.chat_id=d.chat_id
  LEFT JOIN group_reply_assessments a ON a.message_id=d.message_id AND a.chat_id=d.chat_id AND a.generation=d.generation
  WHERE d.chat_id=@chatId AND d.generation=@generation AND d.message_id=@id AND d.expires_at>@now
@@ -63,7 +65,13 @@ export function readRouting(db: Database, scope: ConnectionScope, id: number, no
       clearedThrough: bounds.clearedThrough,
       expiredThrough: bounds.expiredThrough,
     }) as
-    | { messageId: number; receivedAt: number; reason: string; assessmentMs: number | null }
+    | {
+        messageId: number;
+        receivedAt: number;
+        reason: string;
+        choice: import('./group-choices').ChoiceObservation | null;
+        assessmentMs: number | null;
+      }
     | undefined;
 }
 

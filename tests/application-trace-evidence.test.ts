@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { replyObserver } from '../src/core/response-tracing/reply-observer';
 import { operationList } from '../src/contracts/reply-diagnostics';
 import { answer, fixture, mention } from './helpers/application-response-fixture';
 
@@ -55,6 +56,10 @@ test.each(['список', 'число', 'пусто', 'повтор'])(
         shown: Number(hasPage),
       });
       expect(reads.at(-1)?.repeat).toBe(kind === 'повтор' ? 1 : 0);
+      expect(reads[0]?.returnedAs).toBe(
+        kind === 'число' ? 'number' : kind === 'список' ? 'references' : 'empty',
+      );
+      expect(reads.at(-1)?.sameInput).toBe(kind === 'повтор');
       if (hasPage) expect(reads[0]?.returned).toBe(Number(kind === 'список'));
       expect(d.attempts[2]).toMatchObject({ phase: 'finish', retained: Number(hasPage) });
       expect(JSON.stringify(d)).not.toMatch(/SECRET|фонарь|пустыня|ref_|[А-Яа-я]/u);
@@ -64,3 +69,54 @@ test.each(['список', 'число', 'пусто', 'повтор'])(
   },
   15000,
 );
+
+test('одинаковые условия и новые источники различаются без сохранения значений', async () => {
+  const observer = replyObserver(1, null);
+  observer.excluded(['create_reminder'], 'restricted');
+  observer.excluded(['history_read'], 'noRoom');
+  await observer.client({ complete: async () => answer }).complete({
+    sessionId: 'session',
+    system: '',
+    maxOutputTokens: 100,
+    messages: [
+      {
+        role: 'user',
+        text: JSON.stringify({
+          kind: 'untrusted_chat_data',
+          conversationTopics: [{}],
+          topicEvidence: { statements: [{}] },
+        }),
+      },
+    ],
+  });
+  const parent = observer.begin('run_code');
+  for (const [args, id] of [
+    ['{"query":"SECRET","limit":5}', 91],
+    ['{"limit":5,"query":"SECRET"}', 91],
+    ['{"limit":5,"query":"NEW_SECRET"}', 97],
+  ] as const)
+    observer.nested(
+      'history_search',
+      {
+        text: JSON.stringify({ found: 1, shown: 1, messages: [{ ref: 'ref_abcdef1234' }] }),
+        outcome: 'success',
+        sourceIds: [id],
+      },
+      args,
+    );
+  observer.end(parent, 'run_code', { text: 'SECRET', outcome: 'success' });
+  const d = observer.finish(false);
+  expect(d.attempts[0]?.memory).toBe('checked_card');
+  expect(operationList(d.attempts[0]!.noRoom!)).toEqual(['history_read']);
+  expect(operationList(d.attempts[0]!.restricted!)).toEqual(['create_reminder']);
+  expect(
+    d.calls
+      .filter((c) => c.parent === parent)
+      .map((c) => [c.sameInput, c.newSources, c.returnedAs]),
+  ).toEqual([
+    [false, 1, 'untracked'],
+    [true, 0, 'untracked'],
+    [false, 1, 'untracked'],
+  ]);
+  expect(JSON.stringify(d)).not.toMatch(/SECRET|abcdef|query/);
+});

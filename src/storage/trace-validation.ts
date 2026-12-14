@@ -332,18 +332,23 @@ export function encodeTrace(value: unknown, max: number): string {
 }
 
 function validateDiagnostics(value: unknown) {
-  const d = plain(value, [
-    'version',
-    'waitMs',
-    'assessmentMs',
-    'preparationMs',
-    'modelMs',
-    'dropped',
-    'parts',
-    'topic',
-    'attempts',
-    'calls',
-  ]);
+  const d = plain(
+    value,
+    [
+      'version',
+      'waitMs',
+      'assessmentMs',
+      'preparationMs',
+      'modelMs',
+      'dropped',
+      'parts',
+      'topic',
+      'attempts',
+      'calls',
+    ],
+    ['review'],
+  );
+  if (d.review !== undefined) one(d.review, ['kept', 'changed', 'clarified', 'held']);
   const count = (x: unknown) =>
     requireInput(typeof x === 'number' && Number.isSafeInteger(x) && x >= 0);
   const optional = (x: unknown) => {
@@ -355,15 +360,18 @@ function validateDiagnostics(value: unknown) {
   optional(d.preparationMs);
   one(d.topic, ['none', 'pending', 'confirmed', 'unavailable']);
   list(d.attempts, 32, (item) => {
-    const r = plain(item, [
-      'attempt',
-      'step',
-      'available',
-      'issued',
-      'opened',
-      'phase',
-      'retained',
-    ]);
+    const r = plain(
+      item,
+      ['attempt', 'step', 'available', 'issued', 'opened', 'phase', 'retained'],
+      ['memory', 'restricted', 'noRoom'],
+    );
+    if (r.memory !== undefined)
+      one(r.memory, ['card', 'checked', 'partial', 'checked_card', 'partial_card']);
+    for (const key of ['restricted', 'noRoom'])
+      if (r[key] !== undefined) {
+        count(r[key]);
+        requireInput(Number(r[key]) < 2 ** operationCatalog.length);
+      }
     count(r.attempt);
     count(r.step);
     optional(r.retained);
@@ -375,17 +383,22 @@ function validateDiagnostics(value: unknown) {
     one(r.phase, ['ordinary', 'finish', 'overflow']);
   });
   list(d.calls, 32, (item) => {
-    const r = plain(item, [
-      'attempt',
-      'ordinal',
-      'parent',
-      'name',
-      'outcome',
-      'found',
-      'shown',
-      'returned',
-      'repeat',
-    ]);
+    const r = plain(
+      item,
+      ['attempt', 'ordinal', 'parent', 'name', 'outcome', 'found', 'shown', 'returned', 'repeat'],
+      ['sameInput', 'newSources', 'returnedAs', 'committed', 'repeatBlocked', 'confirmation'],
+    );
+    if (r.sameInput !== undefined) requireInput(typeof r.sameInput === 'boolean');
+    if (r.newSources !== undefined) count(r.newSources);
+    if (r.committed !== undefined) requireInput(r.committed === true && r.outcome === 'success');
+    if (r.repeatBlocked !== undefined)
+      requireInput(r.repeatBlocked === true && r.outcome === 'success');
+    if (r.confirmation !== undefined) {
+      requireInput(r.name === 'create_reminder' && r.committed === true);
+      one(r.confirmation, ['delivered', 'pending', 'unknown']);
+    }
+    if (r.returnedAs !== undefined)
+      one(r.returnedAs, ['number', 'references', 'empty', 'untracked']);
     count(r.attempt);
     count(r.ordinal);
     count(r.repeat);

@@ -9,9 +9,13 @@ async function ask(f: App) {
   await f.published(start);
   return start;
 }
-test.each([false, true])(
-  'выбор в беседе, активный режим %s',
-  async (active) => {
+test.each(
+  [false, true].flatMap((active) =>
+    ['тогда второй', 'ладно, тогда второй'].map((text) => ({ active, text })),
+  ),
+)(
+  'выбор в беседе, активный режим $active, $text',
+  async ({ active, text }) => {
     const f = await fixture({ choices: true, active, threshold: 12, limit: 12 });
     try {
       await ask(f);
@@ -20,10 +24,10 @@ test.each([false, true])(
       f.assess.mockResolvedValueOnce(approve);
       f.complete.mockImplementationOnce(async (r) => {
         const data = JSON.parse(r.messages[0]!.text!);
-        const match = data.reply?.text === question && data.current.text === 'тогда второй';
+        const match = data.reply?.text === question && data.current.text === text;
         return { ...answer, text: match ? 'Тогда идём в сосновый бор.' : 'Не вижу выбора.' };
       });
-      const id = f.submit('тогда второй');
+      const id = f.submit(text);
       f.replay(id);
       await f.published(id);
       const req = f.complete.mock.calls.at(-1)![0];

@@ -1,3 +1,4 @@
+import { choiceObservation } from './102-choice-observation';
 import { forwardedSources } from './101-forwarded-sources';
 import { privateTurnDeadline } from './100-private-turn-deadline';
 import { routingDiagnostics } from './099-routing-diagnostics';
@@ -207,4 +208,5 @@ export const migrations: readonly Migration[] = [
   routingDiagnostics,
   privateTurnDeadline,
   forwardedSources,
+  choiceObservation,
 ];

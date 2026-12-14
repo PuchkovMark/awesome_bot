@@ -170,7 +170,11 @@ export function createTraceBackend(lifecycle: LifecycleBackend) {
       pub: TracePublication,
       minimal = false,
       deliveryMedia: readonly import('../contracts/media-activity').MediaActivity[] = [],
-      confirmation?: { parts: number; topicConfirmed: boolean },
+      confirmation?: {
+        parts: number;
+        topicConfirmed: boolean;
+        review?: NonNullable<TracePayload['diagnostics']>['review'];
+      },
     ) {
       return lifecycle.transaction(scope, (db) => {
         const row = db
@@ -187,6 +191,7 @@ export function createTraceBackend(lifecycle: LifecycleBackend) {
               p.diagnostics && {
                 diagnostics: fitDiagnostics({
                   ...p.diagnostics,
+                  ...(confirmation.review && { review: confirmation.review }),
                   parts: confirmation.parts,
                   topic: confirmation.topicConfirmed
                     ? 'confirmed'

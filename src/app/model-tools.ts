@@ -642,6 +642,11 @@ export function applicationTools(
     async function catalog() {
       const reads = (await readable?.schemas(true)) ?? [];
       const reminderAllowed = reminder && (await reminder.allowed());
+      if (reminder && !reminderAllowed)
+        work.observer?.excluded(
+          writes.map((t) => t.name),
+          'restricted',
+        );
       const visibleReads = reads.filter(
         (tool) => tool.name !== 'list_my_reminders' || reminderAllowed,
       );
@@ -707,7 +712,7 @@ export function applicationTools(
               );
               if (!loopCurrent() || !current())
                 return { text: '{"error":"tool_denied"}', outcome: 'denied' };
-              work.observer?.nested(name, result);
+              work.observer?.nested(name, result, args);
               remember(result);
               historyReads.observe(name, result);
               if (result.outcome === 'success') scriptEvidence.push(result.text);
@@ -774,6 +779,8 @@ export function applicationTools(
           (await recovery.verify(signal)) && (!document || (await document.verify(signal))),
       }),
       async schemas(request) {
+        if (topics.checkedDecision() && request.messages.some((m) => m.role === 'tool'))
+          return (offered = []);
         const fits = (tools: readonly LlmToolDescription[], reserve: number) =>
           fitsSchemas(
             {
@@ -924,21 +931,43 @@ export function applicationTools(
           false,
           (text) => toolMessageInputCost(call.id, text) <= available,
         );
-        if (
+        const writeHandled =
           result.outcome === 'success' &&
           (writes.some((tool) => tool.name === call.name) ||
             profileTool?.name === call.name ||
             imageTool?.name === call.name ||
-            creation?.tool.name === call.name)
-        )
-          completedAction = true;
+            creation?.tool.name === call.name);
+        if (writeHandled) completedAction = true;
+        const reminderRecord =
+          result.reminderHandled && groupCatalog
+            ? actionProgress(storage, scope, work.messageId, current.userId, undefined, true)
+            : undefined;
         if (
           result.outcome === 'success' &&
           messageRefs &&
           (call.name === 'run_code' || histories.some((h) => h.name === call.name))
         )
           topics.exposeHistory(result.text, messageRefs.resolve);
-        if (callIndex !== undefined) work.observer?.end(callIndex, call.name, result);
+        if (callIndex !== undefined) {
+          // Обработанное поручение может закончиться уточнением или отказом по квоте.
+          const assigned =
+            (reminderRecord?.status.groupReminder ?? reminderRecord?.status.personalReminder) ===
+            'pending';
+          const committed =
+            assigned ||
+            (profileTool?.name === call.name && !!result.sourceIds?.length) ||
+            (imageTool?.name === call.name && !!image?.publication()) ||
+            (creation?.tool.name === call.name && creation.bound());
+          work.observer?.end(callIndex, call.name, result, call.arguments, {
+            ...(committed && { committed: true }),
+            ...(groupCatalog &&
+              (result.reminderHandled ||
+                call.name === 'generate_image' ||
+                call.name === 'save_participant_profile') && { repeatBlocked: true }),
+            ...(assigned &&
+              reminderRecord?.confirmation && { confirmation: reminderRecord.confirmation }),
+          });
+        }
         if (result.budgetExhausted) budgetExhausted = true;
         if (
           groupCatalog &&
@@ -1015,14 +1044,7 @@ export function applicationTools(
         if (result.reminderHandled) {
           if (!groupCatalog) return { kind: 'reminder_handled' };
           completedWrites.add(call.name);
-          const saved = actionProgress(
-            storage,
-            scope,
-            work.messageId,
-            current.userId,
-            undefined,
-            true,
-          )?.status;
+          const saved = reminderRecord?.status;
           const text = JSON.stringify({
             operation: call.name,
             status: saved?.groupReminder ?? saved?.personalReminder ?? 'unconfirmed',
@@ -1107,8 +1129,14 @@ export function applicationTools(
           }) +
             reserve <=
           (modelInputLimit ?? Infinity);
-        if (!fits(offered, 512)) offered = [];
-        for (const schema of available)
+        if (!fits(offered, 512)) {
+          work.observer?.excluded(
+            offered.map((t) => t.name),
+            'noRoom',
+          );
+          offered = [];
+        }
+        for (const schema of available) {
           if (
             (discoveredWrites.has(schema.name) ||
               (schema.name === 'read_skill' && !helpOnly && !reminder) ||
@@ -1116,6 +1144,9 @@ export function applicationTools(
             fits([...offered, schema])
           )
             offered = [...offered, schema];
+          else if (discoveredWrites.has(schema.name))
+            work.observer?.excluded([schema.name], 'noRoom');
+        }
         if (
           wantsFile &&
           creationSchema &&
@@ -1159,6 +1190,7 @@ export function applicationTools(
             ];
           return [];
         });
+      const priorToFit = offered;
       // Сохраняем место для результата уже доступных инструментов при почти полном окне.
       if (
         !topics.hasTopics &&
@@ -1207,6 +1239,10 @@ export function applicationTools(
           if (estimateRequestInput({ ...request, tools: offered }) > modelInputLimit) offered = [];
         }
       }
+      work.observer?.excluded(
+        priorToFit.filter((t) => !offered.includes(t)).map((t) => t.name),
+        'noRoom',
+      );
       return offered;
     }
     return session;

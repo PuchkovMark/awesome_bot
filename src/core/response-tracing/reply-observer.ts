@@ -11,7 +11,41 @@ import type { LlmClient, LlmRequest, LlmToolDescription } from '../../llm/types'
 const masks = (schemas: readonly LlmToolDescription[]) => operations(schemas.map((t) => t.name));
 const nonnegative = (n: unknown) =>
   typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null;
-type Result = { text: string; outcome: CallDetails['outcome'] };
+type Receipt = Pick<CallDetails, 'committed' | 'repeatBlocked' | 'confirmation'>;
+type Result = { text: string; outcome: CallDetails['outcome']; sourceIds?: readonly number[] };
+
+function memoryState(request: LlmRequest): AttemptDetails['memory'] {
+  for (const m of request.messages) {
+    if (m.role !== 'user') continue;
+    try {
+      const data = JSON.parse(m.text);
+      if (data?.kind !== 'untrusted_chat_data') continue;
+      const card = !!data.conversationTopics?.length;
+      if (data.topicEvidence?.statements?.length)
+        return data.topicEvidence.incomplete
+          ? card
+            ? 'partial_card'
+            : 'partial'
+          : card
+            ? 'checked_card'
+            : 'checked';
+      if (card) return 'card';
+    } catch {
+      /* Обычное текстовое сообщение. */
+    }
+  }
+  return;
+}
+function outputForm(text: string): NonNullable<CallDetails['returnedAs']> {
+  try {
+    const value = JSON.parse(text);
+    if (typeof value === 'number' || typeof value?.result === 'number') return 'number';
+    if (Array.isArray(value) && !value.length) return 'empty';
+  } catch {
+    /* Неизмеримый результат. */
+  }
+  return 'untracked';
+}
 function readPage(result: Result) {
   if (result.outcome !== 'success') return;
   try {
@@ -56,7 +90,12 @@ export function replyObserver(waitMs: number, assessmentMs: number | null) {
   const repeated = new Map<string, number>();
   const seen = new Set<string>();
   let recent: { index: number; refs: string[] }[] = [];
-  let dropped = 0;
+  let dropped = 0,
+    restricted = 0,
+    noRoom = 0;
+  // Живут только в пределах обращения. Снимок хранит равенство, без ключей поиска.
+  const queries = new Map<string, Set<string>>();
+  const observed = new Set<number>();
 
   function input(request: LlmRequest) {
     const retained = new Set<string>();
@@ -68,22 +107,35 @@ export function replyObserver(waitMs: number, assessmentMs: number | null) {
       else if (message.role === 'tool') measurable = false;
     }
     const issued = masks(request.tools ?? []);
+    const memory = memoryState(request);
     attempts.push({
       attempt: ++attempt,
       step,
       available: available | issued,
+      ...(memory && { memory }),
+      ...(restricted && { restricted }),
+      ...((noRoom & ~issued) !== 0 && { noRoom: noRoom & ~issued }),
       issued,
       opened,
       phase,
       retained: measurable ? retained.size : null,
     });
+    noRoom = 0;
+    restricted = 0;
     if (attempts.length > 32) {
       attempts.shift();
       dropped++;
     }
   }
 
-  function call(name: string, result: Result, index: number, outer: number | null) {
+  function call(
+    name: string,
+    result: Result,
+    index: number,
+    outer: number | null,
+    args?: string,
+    receipt?: Receipt,
+  ) {
     const key = knownOperation(name);
     const page =
       key === 'history_search' || key === 'history_read' || key === 'history_period'
@@ -95,7 +147,38 @@ export function replyObserver(waitMs: number, assessmentMs: number | null) {
       for (const ref of page.refs) if (seen.size < 512) seen.add(ref);
       if (outer !== null) recent.push({ index, refs: page.refs });
     }
+    let sameInput: boolean | undefined, newSources: number | undefined;
+    if (page) {
+      if (args !== undefined && args.length <= 4096) {
+        const values = queries.get(key) ?? new Set<string>();
+        try {
+          const obj = JSON.parse(args);
+          const query = JSON.stringify(obj, (_key, value: unknown) =>
+            value && typeof value === 'object' && !Array.isArray(value)
+              ? Object.fromEntries(
+                  Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+                )
+              : value,
+          );
+          sameInput = values.has(query);
+          if (values.size < 64) {
+            values.add(query);
+            queries.set(key, values);
+          } else if (!sameInput) sameInput = undefined;
+        } catch {
+          /* Не сохраняем некорректные условия. */
+        }
+      }
+      if (result.sourceIds && observed.size + result.sourceIds.length <= 4096) {
+        const count = observed.size;
+        for (const id of result.sourceIds) observed.add(id);
+        newSources = observed.size - count;
+      } else if (!page.shown && page.shown !== null) newSources = 0;
+    }
     calls.push({
+      ...(sameInput !== undefined && { sameInput }),
+      ...(newSources !== undefined && { newSources }),
+      ...(result.outcome === 'success' && receipt),
       attempt,
       ordinal: index,
       parent: outer,
@@ -130,6 +213,10 @@ export function replyObserver(waitMs: number, assessmentMs: number | null) {
         },
       };
     },
+    excluded(names: readonly string[], why: 'restricted' | 'noRoom') {
+      if (why === 'restricted') restricted |= operations(names);
+      else noRoom |= operations(names);
+    },
     catalog(schemas: readonly LlmToolDescription[]) {
       available = masks(schemas);
     },
@@ -150,20 +237,28 @@ export function replyObserver(waitMs: number, assessmentMs: number | null) {
       }
       return index;
     },
-    nested(name: string, result: Result) {
-      call(name, result, ++ordinal, parent);
+    nested(name: string, result: Result, args?: string) {
+      call(name, result, ++ordinal, parent, args);
     },
-    end(index: number, name: string, result: Result) {
+    end(index: number, name: string, result: Result, args?: string, receipt?: Receipt) {
       if (name === 'run_code' && result.outcome === 'success') {
         const returned = references(result.text, seen);
-        if (returned)
-          for (const { index, refs } of recent) {
-            const i = calls.findIndex((c) => c.ordinal === index);
-            if (i >= 0 && refs.length)
-              calls[i] = { ...calls[i]!, returned: refs.filter((ref) => returned.has(ref)).length };
-          }
+        for (const { index, refs } of recent) {
+          const i = calls.findIndex((c) => c.ordinal === index);
+          if (i < 0) continue;
+          const matched = refs.filter((ref) => returned?.has(ref)).length;
+          calls[i] = {
+            ...calls[i]!,
+            returned: returned && refs.length ? matched : null,
+            returnedAs: matched
+              ? 'references'
+              : calls[i]!.shown === 0
+                ? 'empty'
+                : outputForm(result.text),
+          };
+        }
       }
-      call(name, result, index, null);
+      call(name, result, index, null, args, receipt);
       if (name === 'run_code') parent = null;
     },
     finish(topic: boolean): ReplyDiagnostics {

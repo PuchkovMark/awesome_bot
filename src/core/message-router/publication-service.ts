@@ -220,6 +220,7 @@ export function createPublicationService(options: {
       {};
     const rowId = publicationRow(work.route, outcome);
     const fixedContextNotice = rowId === 'context_limit' && !photoAccess && !voiceAccess;
+    let reviewResult: import('../../contracts/reply-diagnostics').ReplyDiagnostics['review'];
     let confirmedParts = 0,
       topicConfirmed = false;
     const save = (pub: TracePublication, mediaFailed = false): boolean => {
@@ -274,6 +275,7 @@ export function createPublicationService(options: {
           traces.publication(traceScope, jobId, pub, false, deliveryMedia, {
             parts: confirmedParts,
             topicConfirmed,
+            ...(reviewResult && { review: reviewResult }),
           })
         )
           return true;
@@ -522,8 +524,10 @@ export function createPublicationService(options: {
           !started &&
           review &&
           !lifecycle.transaction(scope, (db) => reviewCurrent(db, scope, work.messageId, review!))
-        )
+        ) {
+          reviewResult = 'held';
           return false;
+        }
         if (!targetCurrent()) {
           recipientLost = true;
           return false;
@@ -650,11 +654,13 @@ export function createPublicationService(options: {
         review = lifecycle.transaction(scope, (db) =>
           reviewReply(db, scope, jobId, work.messageId, Date.now()),
         );
+        reviewResult = review ? 'kept' : 'held';
         if (!review) return suppressed('guard');
         if (review.row) {
           if (replyToMessageId !== source.messageId || mention || addressing === 'clarification')
             return suppressed('guard');
           text = correctionAnswer(review.row.text);
+          reviewResult = text.endsWith('?') ? 'clarified' : 'changed';
         }
       }
       const replyFields = () => (replyToMessageId === undefined ? {} : { replyToMessageId });
