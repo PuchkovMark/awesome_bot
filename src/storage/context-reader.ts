@@ -446,7 +446,7 @@ export function decisionReader(
     return db
       .prepare(
         `SELECT m.id FROM messages_fts JOIN personal_visible_messages m ON m.id=messages_fts.rowid
-      WHERE messages_fts MATCH ? AND ${visible} ORDER BY m.id DESC LIMIT 5`,
+      WHERE messages_fts MATCH ? AND ${visible} ORDER BY m.id DESC LIMIT 12`,
       )
       .pluck()
       .all(match, ...params) as number[];

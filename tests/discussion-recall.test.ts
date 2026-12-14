@@ -117,3 +117,33 @@ test('соседи своего чата, обрыв, два одноимённ�
     await f.close();
   }
 });
+
+test('повтор вопроса не заслоняет источник из смыслового поиска', async () => {
+  const f = await fixture();
+  try {
+    const fact = await post(f, 'archive', 'Идём на пикник в сосновый бор.');
+    const repeat = await post(f, 'repeat', 'Что решили про «отдых на поляне»?');
+    const input = await post(f, 'current', 'Что решили про «отдых на поляне»?');
+    const current = (await f.storage.contextMessages.get(f.scope, input))!;
+    const query = discussionQuery(current, 'UTC')!;
+    const hits = await Promise.all(
+      [repeat, fact].map(async (id) => ({
+        message: { ...(await f.storage.contextMessages.get(f.scope, id))!, truncated: false },
+        replies: [],
+        replyCount: 0,
+      })),
+    );
+    const result = await findDiscussion(
+      f.storage,
+      f.scope,
+      input,
+      query,
+      () => true,
+      async () => ({ hits, found: 2, coverage: 'partial', current: () => true }),
+    );
+    expect(result?.evidence.rows.map((row) => row.id)).toEqual([fact]);
+    expect(result?.evidence.incomplete).toBe(true);
+  } finally {
+    await f.close();
+  }
+});

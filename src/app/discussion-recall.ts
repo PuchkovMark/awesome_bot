@@ -104,10 +104,11 @@ export async function findDiscussion(
   const life = lifecycleBackend(storage);
   const read = <T>(fn: (reader: ReturnType<typeof decisionReader>) => T) =>
     life.transaction(scope, (db) => fn(decisionReader(db, scope, cutoff, query.period)));
+  const repeatedQuestion = (text: string) => request.test(text) && text.trimEnd().endsWith('?');
   const direct = read((reader) => {
     const substantive = (id: number) => {
       const row = reader.get(id);
-      return row && !(request.test(row.text) && row.text.trimEnd().endsWith('?'));
+      return row && !repeatedQuestion(row.text);
     };
     const exact = reader.search(query.subject).filter(substantive);
     const related =
@@ -127,7 +128,7 @@ export async function findDiscussion(
             kind: 'search',
             cutoffId: cutoff,
             query: query.subject,
-            limit: 5,
+            limit: 12,
             ...query.period,
           }),
           new Promise<undefined>((resolve) => {
@@ -141,7 +142,11 @@ export async function findDiscussion(
     }
   }
   if (!isCurrent()) return;
-  const seeds = direct.length ? direct : (semantic?.hits.map((hit) => hit.message.id) ?? []);
+  const seeds = direct.length
+    ? direct
+    : (semantic?.hits
+        .filter((hit) => !repeatedQuestion(hit.message.text))
+        .map((hit) => hit.message.id) ?? []);
   return read((reader) => {
     const branches = new Map<number, ReturnType<typeof reader.branch>>();
     function branch(id: number) {

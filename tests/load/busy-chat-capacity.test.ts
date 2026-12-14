@@ -87,12 +87,19 @@ interface Trial {
   iteration: number;
   serial: number;
 }
-async function series(f: App, rows: Observation[], profile: Profile, trial?: Trial) {
+async function series(
+  f: App,
+  rows: Observation[],
+  profile: Profile,
+  trial?: Trial,
+  recall?: 'title' | 'meaning',
+) {
   rows.length = 0;
   const count = trial?.rooms.length ?? 1;
   const background: number[] = [];
   const factor = trial?.factor ?? 'regular';
   const checked = new Set<number>();
+  let withEvidence = 0;
   const assessments = f.assess.mock.calls.length;
   const initial = f.sends.length;
   const positions = new Map<number, number>();
@@ -129,6 +136,11 @@ async function series(f: App, rows: Observation[], profile: Profile, trial?: Tri
       .text as string;
     const row = rows.find((r) => current.includes('задача ' + r.id + '?'));
     if (row) row.model = now();
+    if (recall) {
+      const data = JSON.parse(q.messages.findLast((m) => m.role === 'user')!.text!);
+      if (data.topicEvidence?.statements?.some((s: { text: string }) => s.text.includes('пикник')))
+        withEvidence++;
+    }
     if (row && trial && !checked.has(row.chat)) {
       checked.add(row.chat);
       const begin = now();
@@ -157,7 +169,17 @@ async function series(f: App, rows: Observation[], profile: Profile, trial?: Tri
           added.push(entry);
           rows.push(entry);
           positions.set(id, input.length);
-          f.submit(mention + ' задача ' + id + '?', event.author, undefined, chat, false, id);
+          const question = recall
+            ? ' Что решили про «' + (recall === 'title' ? 'пикник' : 'отдых на поляне') + '»?'
+            : '';
+          f.submit(
+            mention + question + ' задача ' + id + '?',
+            event.author,
+            undefined,
+            chat,
+            false,
+            id,
+          );
         } else
           f.submit(
             event.kind === 'candidate'
@@ -202,7 +224,8 @@ async function series(f: App, rows: Observation[], profile: Profile, trial?: Tri
     expect(results.every((r) => r.admitted)).toBe(true);
     expect(stats.answers + stats.notices + stats.silent).toBe(rows.length);
     await recordQueueLoad({
-      test: trial ? 'matrix' : 'busy-chat',
+      test: recall ? 'discussion-' + recall : trial ? 'matrix' : 'busy-chat',
+      ...(recall && { withEvidence }),
       size: trial?.rooms[0]?.size ?? 10000,
       count,
       distribution: trial?.distribution ?? 'each',
@@ -381,4 +404,31 @@ test.skipIf(!heavy).each(sizes.flatMap((size) => counts.map((count) => ({ size, 
     }
   },
   10800000,
+);
+
+test.each(['title', 'meaning'] as const)(
+  'обращение к прошлой беседе с индексом — %s',
+  async (mode) => {
+    const vector = new Float32Array(384);
+    vector[0] = 1;
+    for (const profile of ['rare', 'burst'] as const) {
+      const rows: Observation[] = [];
+      const spy = observe(rows);
+      const f = await fixture({
+        modelContextTokens: 32768,
+        historyEncoder: {
+          async encode(kind, values) {
+            return values.map(() => (kind === 'query' ? vector : new Float32Array(384)));
+          },
+        },
+      });
+      try {
+        indexRoom(f, f.scope, 10000);
+        await series(f, rows, profile, undefined, mode);
+      } finally {
+        await f.close();
+        spy.mockRestore();
+      }
+    }
+  },
 );
