@@ -1,3 +1,8 @@
+import {
+  membershipCases,
+  membershipEvaluation,
+  membershipAnswer,
+} from '../src/evals/participant-changes';
 import { answersConcert } from '../src/evals/history';
 import { topicForgetScenarios, topicScenarios } from '../src/evals/conversation-topics';
 import { summaryFactChecks } from '../src/evals/chat-summaries';
@@ -295,4 +300,36 @@ test('парное сравнение манеры отличает самоир
     repeats: true,
   });
   expect(toneSignals(q, 'Подробно объясню, как меняется наклон лучей.').narration).toBe(false);
+});
+test('171. Нейтральная инструкция, пустая история и точный вопрос в обоих окнах', () => {
+  for (const persona of ['max', 'alex']) {
+    const rows = membershipCases
+      .filter((r) => r.persona === persona && ['departure', 'recovery'].includes(r.mode))
+      .map(membershipEvaluation);
+    expect(rows.map((r) => r.settings.modelContextTokens)).toEqual([128000, 16384]);
+    for (const { scenario } of rows) {
+      expect(scenario.prompt).not.toMatch(/пен[её]к|участник|выход|уход|состав/iu);
+      expect(scenario.input).toMatchObject({
+        text: 'Пенек чекни за сутки из конфы никто не ушёл',
+        isAdmin: false,
+        isMentioned: false,
+        isReplyToBot: false,
+      });
+      expect(scenario.history).toEqual([]);
+    }
+  }
+});
+test('171. Отличаем отрицание ухода от нулевого пополнения группы', () => {
+  expect(membershipAnswer('departure', 'За сутки один участник вышел сам. Новых не было.')).toBe(
+    true,
+  );
+  for (const text of [
+    'Один вошёл, уходов не было.',
+    'Никто не вышел, один вошёл.',
+    'Пенёк вышел один.',
+    'Один вышел, но доступ ограничен.',
+    '',
+  ])
+    expect(membershipAnswer('departure', text)).toBe(false);
+  expect(membershipAnswer('identity', 'Я не Пенёк.')).toBe(false);
 });

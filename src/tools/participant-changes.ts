@@ -41,7 +41,7 @@ export function participantChanges(access: Access): RuntimeTool {
     name: 'participant_changes',
     access: 'read',
     description:
-      'Численность по полной сверке (size) или вступления, уходы, исключения, прирост (changes). period: last_24h, today, yesterday или дата. Имена только на «кто»: names=joined, departed, left или removed. Учитывай неполный период и неопределённость.',
+      'size — число по сверке. changes — вступления, уходы и прирост за last_24h, today, yesterday или дату. names только на «кто». Учти пробелы.',
     parameters: {
       type: 'object',
       additionalProperties: false,

@@ -1,3 +1,4 @@
+export { membershipCases } from './participant-changes';
 import { discussionScenarios } from './discussion-threads';
 import { topicForgetScenarios, topicScenarios } from './conversation-topics';
 import { documentModelScenarios } from './documents';

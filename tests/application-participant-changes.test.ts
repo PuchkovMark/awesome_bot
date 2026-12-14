@@ -116,9 +116,23 @@ test('схема из каталога, чтение при переполнен
     expect(app.db.prepare('SELECT user_id FROM tool_answer_subjects').pluck().all()).toContain(
       'vk:51',
     );
+    const stored = app.db
+      .prepare("SELECT id FROM messages WHERE chat_id=? AND role='assistant' AND text=?")
+      .pluck()
+      .get(chat, 'Аня вышла сама.');
+    expect(stored).toBeTypeOf('number');
+    expect(
+      app.db.prepare('SELECT id FROM personal_visible_messages WHERE id=?').get(stored),
+    ).toBeUndefined();
     const privacy = personalDataStore(app.storage);
     const r = privacy.requestDeletion(app.scope, 'vk:51', 'event', app.start + 1);
     expect(privacy.confirmDeletion(app.scope, 'vk:51', r.code, app.start + 2)).toBe(true);
+    expect(
+      app.db.prepare('SELECT 1 FROM personal_hidden_messages WHERE message_id=?').get(stored),
+    ).toBeDefined();
+    expect(
+      app.db.prepare("SELECT 1 FROM tool_answer_subjects WHERE user_id='vk:51'").get(),
+    ).toBeUndefined();
     privacy.cleanup(app.start + 2);
     expect(
       (await app.storage.messages.list(app.scope, { limit: 20 })).some((m) =>

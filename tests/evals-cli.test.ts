@@ -11,6 +11,7 @@ import {
   groupDialogues,
   reminderScenarios,
   scenarios,
+  membershipCases,
 } from '../src/evals/scenarios';
 import { codeModeHelpScenarios, groupReadScenarios } from '../src/evals/code-mode';
 import { webImageEvaluation, webImageScenarios } from '../src/evals/web-search';
@@ -66,6 +67,7 @@ test('собранная команда запускает набор, а чек
     expect(out.status, out.stderr).toBe(0);
     const total =
       scenarios.length +
+      membershipCases.length +
       replyCases.length +
       groupDialogues.length +
       reminderScenarios.length +
@@ -90,7 +92,8 @@ test('собранная команда запускает набор, а чек
       { run: 'application-mock', group: false, examples: 1 },
     ]);
     expect(report.runs.filter(({ codeMode }: { codeMode?: unknown }) => codeMode)).toHaveLength(
-      replyCases.length +
+      membershipCases.length +
+        replyCases.length +
         groupReadScenarios.length +
         codeModeHelpScenarios.length +
         reminderScenarios.length +

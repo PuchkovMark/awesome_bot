@@ -1,3 +1,4 @@
+import { membershipEvaluation } from './participant-changes';
 import { localReplyRecovery } from './reply-recovery';
 import { discussionScenarios } from './discussion-threads';
 import { topicScenarios } from './conversation-topics';
@@ -24,6 +25,7 @@ import {
   historySearchScenarios,
   recapScenarios,
   scenarios,
+  membershipCases,
 } from './scenarios';
 import type { EvaluationResult } from './types';
 import { documentModelScenarios } from './documents';
@@ -261,6 +263,10 @@ async function main(args: readonly string[]): Promise<number> {
   } else {
     for (const scenario of scenarios) results.push(await runScenario(scenario));
     results.push(...(await localReplyRecovery()));
+    for (const sample of membershipCases) {
+      const { scenario, client, settings } = membershipEvaluation(sample);
+      results.push(await runScenario(scenario, client, settings));
+    }
     for (const scene of groupDialogues) results.push(await runDialogue(scene));
     for (const scenario of [...searchSkillScenarios, ...webImageScenarios])
       results.push(

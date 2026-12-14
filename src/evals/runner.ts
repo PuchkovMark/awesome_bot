@@ -1,3 +1,4 @@
+import { lifecycleBackend } from '../storage/lifecycle-store';
 import { dialoguePlayback, dialogueScenario, type DialogueOptions } from './dialogue-playback';
 import { opening } from './group-dialogues';
 import type {
@@ -437,6 +438,35 @@ async function executeScenario(
         return scope;
       };
       const scope = await startChat(scenario.input.chatId);
+      if (scenario.membership === 'one' || scenario.membership === 'multiple') {
+        // Отсчёт суток начинается до единственной входящей реплики.
+        lifecycleBackend(storage).transaction(scope, (db) => {
+          db.prepare(
+            'UPDATE participant_activity_collection SET started_at=? WHERE chat_id=? AND generation=?',
+          ).run(stimulus.timestamp - 86400000, scope.chatId, scope.generation);
+        });
+        const events = [
+          ['vk:51', 'left'],
+          ['vk:51', 'joined'],
+          ['vk:52', 'removed'],
+          ['vk:53', 'joined'],
+        ] as const;
+        for (const [index, [subjectId, change]] of events.entries()) {
+          if (index && scenario.membership === 'one') break;
+          participantRegistryStore(storage).observe(
+            scope,
+            {
+              kind: 'membership',
+              chatId: scope.chatId,
+              subjectId,
+              change,
+              actorId: change === 'removed' ? 'vk:54' : subjectId,
+              timestamp: stimulus.timestamp - 3600000 + index,
+            },
+            'event-' + index,
+          );
+        }
+      }
       if (scenario.webImage) web = await webImageEvaluation(scenario, modelContextTokens);
       if (scenario.reminder)
         reminder = reminderEvaluation(storage, lifecycle, scope, stimulus, scenario.reminder);
@@ -518,6 +548,14 @@ async function executeScenario(
       if (persona) {
         installStarterPersonas(storage, 0);
         if (!persona.useDefault) {
+          if (scenario.membership === 'switch')
+            await storage.authorization.transaction(scope, (tx) =>
+              tx.selectStarterPersona(stimulus.userId, persona.id === 'max' ? 'alex' : 'max', {
+                sourceChatId: scope.chatId,
+                messageId: 89,
+                timestamp: stimulus.timestamp - 1,
+              }),
+            );
           const selected = await storage.authorization.transaction(scope, (tx) =>
             tx.selectStarterPersona(stimulus.userId, persona.id, {
               sourceChatId: scope.chatId,
@@ -595,12 +633,24 @@ async function executeScenario(
           ? {
               ...historyEvaluationAdapter,
               platform: 'vk',
+              ...(scenario.membership && {
+                async getUserName(id: string) {
+                  return (
+                    new Map([
+                      ['vk:51', 'Аня'],
+                      ['vk:52', 'Борис'],
+                      ['vk:53', 'Вера'],
+                    ]).get(id) ?? null
+                  );
+                },
+              }),
               async capabilities(context) {
                 const caps = await historyEvaluationAdapter.capabilities(context);
                 return {
                   ...caps,
                   support: {
                     ...caps.support,
+                    ...(scenario.membership && { getUserName: 'supported' as const }),
                     uploadPhoto: 'supported',
                     uploadDocument: 'supported',
                   },
@@ -633,7 +683,7 @@ async function executeScenario(
         }),
         capabilities: (scope) => adapter.capabilities({ chatId: scope.chatId }),
         now: () =>
-          playback || scenario.topic
+          playback || scenario.topic || scenario.membership
             ? syntheticAt
             : scenario.historyTimezone
               ? scenario.input.timestamp
@@ -945,7 +995,7 @@ async function executeScenario(
             admission,
             current: queue.isRunning,
             policy: { limits: chatLimits(), responseRate: rate },
-            platform: 'synthetic',
+            platform: adapter.platform,
             scope: lifecycle.admissionScope,
             sessionId: () => 'synthetic-group-reply',
             signal: gateStop.signal,
@@ -1027,13 +1077,29 @@ async function executeScenario(
         if (!trace) return evaluate('trace_missing');
         if (settings.observeDelivery) {
           const sent = answer as PublicationRequest | null;
-          const recorded = (await storage.messages.list(scope, { limit: 4 })).some(
-            (row) =>
-              row.role === 'assistant' &&
-              row.messageId === '9' &&
-              row.text === sent?.text &&
-              row.replyToMessageId === sent.replyToMessageId,
-          );
+          // Ответ о вышедшем может быть уже скрыт из контекста. Проверяем
+          // саму квитанцию в изолированной БД и отдельно запрет повторного чтения.
+          const recorded =
+            (scenario.membership === 'multiple' || scenario.membership === 'one') && sent
+              ? lifecycleBackend(storage).transaction(
+                  scope,
+                  (db) =>
+                    !!db
+                      .prepare(
+                        `SELECT 1 FROM messages m WHERE m.chat_id=? AND m.platform_message_id='9' AND m.role='assistant'
+              AND m.text=? AND m.reply_to_message_id=?
+              AND (NOT EXISTS(SELECT 1 FROM tool_answer_subjects t WHERE t.answer_id=m.id)
+                   OR NOT EXISTS(SELECT 1 FROM personal_visible_messages v WHERE v.id=m.id))`,
+                      )
+                      .get(scope.chatId, sent.text, sent.replyToMessageId ?? null),
+                )
+              : (await storage.messages.list(scope, { limit: 4 })).some(
+                  (row) =>
+                    row.role === 'assistant' &&
+                    row.messageId === '9' &&
+                    row.text === sent?.text &&
+                    row.replyToMessageId === sent.replyToMessageId,
+                );
           settings.observeDelivery(trace.payload, recorded, answerCount);
         }
         if (playback) await playback.verify(storage, scope, answer);

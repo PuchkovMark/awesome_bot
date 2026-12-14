@@ -74,6 +74,7 @@ interface Criterion {
 }
 
 export interface Scenario {
+  readonly membership?: 'one' | 'multiple' | 'switch' | 'empty';
   readonly discussion?: 'start' | 'memory' | 'journal';
   readonly searchSkill?: SearchSkillCase;
   readonly webImage?: ImageScenario;

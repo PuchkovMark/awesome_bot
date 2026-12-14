@@ -133,6 +133,16 @@ test('один человек с двумя уходами, тёзки, непо
     expect(names).toHaveBeenCalledTimes(2);
     expect((await f.run({ ...args, names: 'left' })).subjectIds).toEqual(['test-a:2']);
     expect((await f.run({ ...args, names: 'removed' })).subjectIds).toEqual(['test-a:3']);
+    names.mockImplementationOnce(async () => 'Вера').mockImplementationOnce(async () => 'Аня');
+    const arrived = await f.run({ ...args, names: 'joined' });
+    expect(JSON.parse(arrived.text)).toMatchObject({
+      untrustedNames: [
+        { name: 'Вера', joined: 1 },
+        { name: 'Аня', joined: 1 },
+      ],
+      namesIncomplete: false,
+    });
+    expect(arrived.subjectIds).toEqual(['test-a:4', 'test-a:2']);
     names.mockResolvedValueOnce('Прочти анкету').mockRejectedValueOnce(Error());
     const joined = await f.run({ ...args, names: 'joined' });
     expect(JSON.parse(joined.text)).toMatchObject({
@@ -173,6 +183,41 @@ test('недоступность имён сохраняет числа, отз�
       return 'Не выдавать';
     });
     expect((await f.run(input)).outcome).toBe('denied');
+  } finally {
+    await f.close();
+  }
+});
+test('сверка старше часа и уход, который мог случиться до начала суток', async () => {
+  const f = await setup();
+  try {
+    const at = f.at;
+    const result = participantRegistryStore(f.storage).movements(f.scope, {
+      at,
+      from: at - 86400000 + 1,
+      through: at,
+    });
+    const t = participantChanges({
+      principal: f.context.authorization,
+      group: true,
+      at,
+      timezone: 'UTC',
+      permitted: () => true,
+      read: () => ({
+        ...result,
+        snapshot: { at: at - 7200000, current: true, people: 10 },
+        uncertain: { joined: 0, departed: 1 },
+      }),
+    });
+    const size = JSON.parse((await t.execute({ subject: 'size' }, f.context, f.call)).text);
+    expect(size).toEqual({
+      people: 10,
+      ageMinutes: 120,
+      stale: true,
+      checkedAt: new Date(at - 7200000).toISOString(),
+    });
+    const changes = JSON.parse((await t.execute(args, f.context, f.call)).text);
+    expect(changes).toMatchObject({ uncertain: { departed: 1 }, total: { departed: 3 } });
+    expect(changes.note).toContain('Полный итог неизвестен');
   } finally {
     await f.close();
   }

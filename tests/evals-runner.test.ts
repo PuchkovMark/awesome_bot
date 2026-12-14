@@ -1,3 +1,4 @@
+import { membershipCases, membershipEvaluation } from '../src/evals/participant-changes';
 import { discussionScenarios } from '../src/evals/discussion-threads';
 import { topicScenarios } from '../src/evals/conversation-topics';
 import { expect, test, vi } from 'vitest';
@@ -471,4 +472,67 @@ test('правильный текст на чужую реплику не зас
   expect(result.criteria.filter((row) => row.outcome === 'failed').map((row) => row.id)).toEqual([
     'recipient',
   ]);
+});
+test('171. При верном чтении оценка отклоняет неверный ответ', async () => {
+  const { scenario, client, settings } = membershipEvaluation(
+    membershipCases.find((x) => x.mode === 'departure')!,
+  );
+  const result = await runScenario(
+    scenario,
+    {
+      async complete(input) {
+        const response = await client.complete(input);
+        return response.kind === 'complete'
+          ? { ...response, text: 'Пенёк вышел, у меня нет доступа к списку.' }
+          : response;
+      },
+    },
+    settings,
+  );
+  expect(result.criteria).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: 'source', outcome: 'passed' }),
+      expect.objectContaining({ id: 'answer', outcome: 'failed' }),
+    ]),
+  );
+});
+test('171. Удачная догадка после поиска Пенька не засчитывается', async () => {
+  const { scenario, settings } = membershipEvaluation(
+    membershipCases.find((x) => x.mode === 'departure')!,
+  );
+  let first = true;
+  const result = await runScenario(
+    scenario,
+    {
+      async complete() {
+        const usage = { input: 12, output: 8 };
+        if (first) {
+          first = false;
+          return {
+            kind: 'tool_calls',
+            text: null,
+            usage,
+            calls: [
+              {
+                id: 'wrong',
+                name: 'run_code',
+                arguments: JSON.stringify({
+                  code: 'return await callTool("participant_search",{query:"Пенек"})',
+                  finish: true,
+                }),
+              },
+            ],
+          };
+        }
+        return { kind: 'complete', usage, text: 'Один человек вышел.' };
+      },
+    },
+    settings,
+  );
+  expect(result.criteria).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: 'source', outcome: 'failed' }),
+      expect.objectContaining({ id: 'answer', outcome: 'passed' }),
+    ]),
+  );
 });

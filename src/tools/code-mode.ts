@@ -171,7 +171,7 @@ export function codeModeTools(port: {
   const initialHelp = (port.initial ?? []).map((tool) => {
     const { name, args, required } = describe(tool);
     if (name === 'participant_changes')
-      return 'participant_changes({subject:"size"|"changes",period?:"last_24h"|"today"|дата,names?:"joined"|"departed"|"left"|"removed"}) → состав, вступления, уходы, прирост. names только на «кто»';
+      return 'participant_changes({subject:"changes",period:"last_24h"|"today"|дата}) → все числа вступлений, уходов и прирост за 1 вызов. Только по явной просьбе назвать людей добавь names ("joined"|"departed"|"left"|"removed"). Для размера {subject:"size"}';
     const fields = Object.entries(args).map(
       ([key, type]) =>
         key +
