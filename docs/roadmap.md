@@ -403,6 +403,8 @@ F1.6b выполнена по утверждённым задаче и план�
 
 ## Бэклог
 
+[171 · Ответы Пенька об изменениях состава беседы](tasks/171-chat-membership-answers.md) — черновик. Любой участник может спросить о численности, вступлениях, уходах, исключениях и приросте. В ответе различаются ноль событий и пробелы наблюдения.
+
 Голосовые вопросы и команда `/скажи` реализованы, задача закрыта по локальной приёмке. [Задача 111](tasks/completed/111-vk-voice-messages.md) · [План фичи](plans/completed/111-vk-voice-messages.md) · [Результаты](impl-plans/completed/111-vk-voice-messages.md)
 
 Чтение документов, конспекты и редактируемые презентации в VK реализованы, задача закрыта по локальной приёмке. [Задача 112](tasks/completed/112-vk-documents-and-presentations.md) · [План фичи](plans/completed/112-vk-documents-and-presentations.md) · [Результаты](impl-plans/completed/112-vk-documents-and-presentations.md)
