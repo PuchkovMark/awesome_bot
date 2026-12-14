@@ -113,6 +113,120 @@ export function asideCases(): ChoiceCase[] {
   return rows;
 }
 
+type Rating = { subject: boolean; recipient: boolean; continues: boolean; tone: boolean };
+type Judgements = ReadonlyMap<string, Rating[]>;
+export function blindReplies(
+  rows: Trial[],
+  cases: ChoiceCase[],
+  random: () => number = Math.random,
+) {
+  const items = rows.flatMap((row) =>
+    row.deliveries
+      .filter((d) => d.confirmed)
+      .map((d) => ({ id: row.id, policy: row.policy, text: d.text })),
+  );
+  for (let i = items.length - 1; i > 0; i--) {
+    const next = Math.floor(random() * (i + 1));
+    [items[i], items[next]] = [items[next]!, items[i]!];
+  }
+  return {
+    replies: items.map(({ id, text }, index) => {
+      const { quote, current, between } = cases.find((c) => c.id === id)!.input;
+      return {
+        index,
+        conversation: [quote, ...between, current].map((m) => ({
+          name: m.authorName,
+          text: m.text,
+        })),
+        text,
+      };
+    }),
+    key: items.map(({ id, policy }, index) => ({ index, id, policy })),
+  };
+}
+
+export function compareOutcomes(rows: Trial[], policy: Policy, judgements: Judgements = new Map()) {
+  const own = rows.filter((r) => r.policy === policy);
+  const current = rows.filter((r) => r.policy === 'current');
+  const baseline = new Map(current.map((r) => [r.id, r]));
+  const count = (group: Trial['group']) => own.filter((r) => r.group === group).length;
+  const assessed = (r: Trial) => !['local', 'incomplete', 'unmeasured', 'budget'].includes(r.stage);
+  const delivered = (r: Trial) => r.deliveries.filter((d) => d.confirmed);
+  const voted = (r: Trial) => judgements.get(r.policy + '/' + r.id) ?? [];
+  const wrong = (r: Trial) =>
+    delivered(r).some((d) => d.recipient !== 'current') || voted(r).some((v) => !v.recipient);
+  const good = (r: Trial) =>
+    delivered(r).length === 1 &&
+    !wrong(r) &&
+    voted(r).length > 0 &&
+    voted(r).every((v) => v.subject && v.continues && v.tone);
+  const extras = own.filter((r) => r.group === 'negative' && delivered(r).length);
+  const added = extras.filter((r) => !baseline.has(r.id) || !delivered(baseline.get(r.id)!).length);
+  const missed = own.filter((r) => r.group !== 'negative' && !delivered(r).length);
+  const lost = own.filter(
+    (r) => r.group === 'old' && baseline.has(r.id) && good(baseline.get(r.id)!) && !good(r),
+  );
+  const complete =
+    [...own, ...current].every((r) => r.origin === 'measured') &&
+    own.length === 190 &&
+    current.length === 190 &&
+    baseline.size === 190 &&
+    new Set(own.map((r) => r.id)).size === 190 &&
+    count('old') === 30 &&
+    count('new') === 20 &&
+    count('negative') === 140 &&
+    own.every((r) => baseline.get(r.id)?.group === r.group) &&
+    [...own, ...current].every(
+      (r) =>
+        ['local', 'silence', 'delivered'].includes(r.stage) &&
+        (r.stage === 'delivered') === !!delivered(r).length &&
+        (!delivered(r).length || voted(r).length > 0),
+    );
+  const relevant = own.filter((r) => r.group === 'new' && good(r)).length;
+  const duplicates = own.reduce((n, r) => n + Math.max(0, delivered(r).length - 1), 0);
+  function costs(input: Trial[]) {
+    const times = input.map((r) => r.elapsedMs).sort((a, b) => a - b);
+    const mid = times.length >> 1;
+    return {
+      count: input.length,
+      medianMs: times.length ? (times[mid]! + times[(times.length - 1) >> 1]!) / 2 : null,
+      estimate: input.reduce((n, r) => n + r.estimate, 0),
+      usage: input
+        .filter((r) => r.usage)
+        .reduce((n, r) => n + (r.usage!.input ?? 0) + (r.usage!.output ?? 0), 0),
+    };
+  }
+  return {
+    policy,
+    old: count('old'),
+    new: count('new'),
+    negative: count('negative'),
+    relevant,
+    missed: missed.length,
+    extras: extras.length,
+    added: added.map((r) => r.id),
+    lost: lost.map((r) => r.id),
+    wrong: own.filter(wrong).length,
+    duplicates,
+    all: costs(own),
+    assessed: costs(own.filter(assessed)),
+    admitted: costs(own.filter((r) => r.estimate > 0)),
+    stage: Object.fromEntries(
+      [...new Set(own.map((r) => r.stage))].map((s) => [
+        s,
+        own.filter((r) => r.stage === s).length,
+      ]),
+    ),
+    meetsThresholds:
+      complete &&
+      relevant >= 16 &&
+      !lost.length &&
+      !added.length &&
+      !own.some(wrong) &&
+      !duplicates,
+  };
+}
+
 export async function choiceComparisonCases() {
   const old: ChoiceCase[] = [];
   const control = new Map<string, boolean>();

@@ -1,5 +1,15 @@
 import { expect, test } from 'vitest';
-import { allowChoice, priorChoices, asideCases, policies } from '../src/evals/choice-aside';
+import {
+  compareOutcomes,
+  choiceComparisonCases,
+  compareAsides,
+  blindReplies,
+  type Trial,
+  allowChoice,
+  priorChoices,
+  asideCases,
+  policies,
+} from '../src/evals/choice-aside';
 
 const ordinary = asideCases()[0]!.input;
 const remark = ordinary.between[0]!;
@@ -81,4 +91,68 @@ test('меняем только связь Яна, убираем по одно�
   expect(
     allowChoice('current', { ...ordinary, between: [{ ...other, authorName: remark.authorName }] }),
   ).toBe(true);
+});
+
+test('попарное сравнение не скрывает обмен ошибками при равенстве итогов', async () => {
+  const { cases } = await choiceComparisonCases();
+  const rows = await compareAsides(cases, {
+    limit: 2_000_000,
+    assess: async () => ({ kind: 'complete', text: 'ответить', usage: { input: 3, output: 2 } }),
+    send: async () => [{ recipient: 'current', text: 'Тогда второй.', confirmed: true }],
+  });
+  const metrics = compareOutcomes(rows, 'addressed');
+  expect(metrics).toMatchObject({ old: 30, new: 20, negative: 140, meetsThresholds: false });
+  expect(metrics.all.count).toBe(190);
+  expect(metrics.assessed.count).toBe(metrics.admitted.count);
+  expect(metrics.all.usage).toBe(5 * metrics.assessed.count);
+  const reviews = new Map(
+    rows.map((r) => [
+      r.policy + '/' + r.id,
+      [{ subject: true, recipient: true, continues: true, tone: true }],
+    ]),
+  );
+  const mock = compareOutcomes(rows, 'addressed', reviews);
+  expect(mock.meetsThresholds).toBe(false);
+  const output = blindReplies(rows, cases, () => 0.4);
+  expect(output.replies.length).toBe(output.key.length);
+  expect(JSON.stringify(output.replies)).not.toMatch(
+    /addressed|current|negative|extra-|permissive/iu,
+  );
+  const delivered: Trial['deliveries'] = [
+    { text: 'Тогда второй.', recipient: 'current', confirmed: true },
+  ];
+  const measured = rows.map((r) => ({
+    ...r,
+    origin: 'measured' as const,
+    stage: 'silence' as Trial['stage'],
+    deliveries: [] as Trial['deliveries'],
+  }));
+  for (const r of measured) {
+    if (r.group === 'old' || (r.group === 'new' && r.policy !== 'current')) {
+      r.stage = 'delivered';
+      r.deliveries = delivered;
+    }
+  }
+  const summary = () => compareOutcomes(measured, 'addressed', reviews);
+  expect(summary().meetsThresholds).toBe(true);
+  const neg = measured.filter((r) => r.group === 'negative' && r.policy === 'addressed');
+  const first = neg[0]!,
+    second = neg[1]!;
+  const original = measured.find((r) => r.policy === 'current' && r.id === first.id)!;
+  original.stage = 'delivered';
+  original.deliveries = delivered;
+  second.stage = 'delivered';
+  second.deliveries = delivered;
+  expect(summary()).toMatchObject({ meetsThresholds: false, extras: 1, added: [second.id] });
+  second.stage = 'unconfirmed';
+  second.deliveries = [{ ...delivered[0]!, confirmed: false }];
+  expect(summary().meetsThresholds).toBe(false);
+  second.deliveries = [...delivered, { ...delivered[0]!, recipient: 'other' }];
+  second.stage = 'delivered';
+  expect(summary()).toMatchObject({ duplicates: 1, wrong: 1 });
+  const old = measured.find((r) => r.group === 'old' && r.policy === 'addressed')!;
+  old.stage = 'silence';
+  old.deliveries = [];
+  expect(summary().lost).toEqual([old.id]);
+  expect(compareOutcomes(measured.slice(1), 'addressed', reviews).meetsThresholds).toBe(false);
 });
