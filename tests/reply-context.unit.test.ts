@@ -90,6 +90,7 @@ test('тесная сверка не выдаёт потерю звена за �
     id: i + 1,
     role: 'user',
     number: i + 1,
+    authorId: 'synthetic:' + i,
     author: 'Аня',
     truncated: 0,
     localRef: 'id-' + i,

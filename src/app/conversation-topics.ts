@@ -9,6 +9,7 @@ import type { LlmRequest } from '../llm/types';
 import { contextSeparator, estimateRequestInput } from '../core/context/budget';
 import { topicForgetIntent } from '../core/context/topic-forget-intent';
 import { fitsToolEnvelope } from '../core/chat-queue/delegated-attempts';
+import { authorJoin } from '../storage/context-reader';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import { historyBounds, historySourcesVisible } from '../storage/history-retention-store';
 import {
@@ -401,14 +402,22 @@ export function conversationTopicSession(
       (meeting || project || choiceId !== undefined) &&
       !/забуд|удал|запомн|создай|запиши|напомн/iu.test(inputText));
   let reviewed = false;
-  const observed = new Map<number, string>();
+  const observed = new Map<number, { content: string; number: number | null }>();
   function rememberStatements(evidence: ReturnType<typeof journalEvidence>, ids: number[]) {
     for (const row of evidence.rows)
       if (ids.includes(row.id))
-        observed.set(
-          row.id,
-          JSON.stringify([row.text, row.author, row.role, row.parentRef, row.truncated]),
-        );
+        observed.set(row.id, {
+          content: JSON.stringify([
+            row.text,
+            row.authorId,
+            row.author,
+            row.role,
+            row.localRef,
+            row.parentRef,
+            row.truncated,
+          ]),
+          number: row.number,
+        });
   }
   const proof =
     decision && !discussion?.period && choiceId === undefined && hasTopics
@@ -582,13 +591,20 @@ export function conversationTopicSession(
           (!observed.size ||
             db
               .prepare(
-                `SELECT id,json_array(substr(text,1,240),substr(author_name,1,60),role,reply_to_message_id,length(text)>240) AS content
-           FROM personal_visible_messages WHERE chat_id=? AND id IN (SELECT value FROM json_each(?)) AND purpose='conversation'`,
+                `SELECT m.id, a.author_number AS number, json_array(substr(m.text,1,240),m.user_id,substr(m.author_name,1,60),m.role,m.platform_message_id,m.reply_to_message_id,length(m.text)>240) AS content
+           FROM personal_visible_messages m ${authorJoin} WHERE m.chat_id=? AND m.id IN (SELECT value FROM json_each(?)) AND m.purpose='conversation'`,
               )
-              .all(scope.chatId, JSON.stringify([...observed.keys()]))
+              .all(scope.generation, scope.chatId, JSON.stringify([...observed.keys()]))
               .filter((row) => {
-                const { id, content } = row as { id: number; content: string };
-                return content === observed.get(id);
+                const { id, content, number } = row as {
+                  id: number;
+                  content: string;
+                  number: number | null;
+                };
+                const shown = observed.get(id);
+                return (
+                  shown?.content === content && (shown.number === null || shown.number === number)
+                );
               }).length === observed.size),
       ),
     decorate(request: LlmRequest, index: number) {

@@ -1,5 +1,5 @@
-import { fixture } from './helpers/application-response-fixture';
-import { post } from './helpers/group-decisions';
+import { fixture, mention, answer } from './helpers/application-response-fixture';
+import { post, distract, hide } from './helpers/group-decisions';
 import { decisionReader } from '../src/storage/context-reader';
 import { findDiscussion, discussionQuery } from '../src/app/discussion-recall';
 import { test, expect, vi } from 'vitest';
@@ -147,3 +147,77 @@ test('повтор вопроса не заслоняет источник из 
     await f.close();
   }
 });
+
+test.each([
+  'номер вне выдачи',
+  'показанный номер',
+  'отзыв',
+  'смена автора',
+  'изменение текста',
+] as const)(
+  'после поиска проверяем только показанные основания — %s',
+  async (change) => {
+    const f = await fixture({
+      modelContextTokens: 32768,
+      historyEncoder: {
+        async encode() {
+          throw Error('history_model_unavailable');
+        },
+      },
+    });
+    try {
+      for (let i = 0; i < 6; i++) await post(f, 'p' + i, 'Пикник у пруда ' + i, 50 + i);
+      distract(f);
+      f.complete.mockImplementationOnce(async () => {
+        if (change === 'номер вне выдачи' || change === 'показанный номер')
+          f.db
+            .prepare(
+              'UPDATE chat_author_labels SET author_number=900 WHERE chat_id=? AND user_id=?',
+            )
+            .run(f.scope.chatId, change === 'номер вне выдачи' ? 'vk:50' : 'vk:55');
+        if (change === 'смена автора')
+          f.db
+            .prepare(
+              "UPDATE messages SET user_id='vk:95' WHERE chat_id=? AND platform_message_id='p5'",
+            )
+            .run(f.scope.chatId);
+        if (change === 'изменение текста')
+          f.db
+            .prepare(
+              "UPDATE messages SET text='Теперь у реки' WHERE chat_id=? AND platform_message_id='p5'",
+            )
+            .run(f.scope.chatId);
+        if (change === 'отзыв')
+          hide(
+            f,
+            Number(
+              f.db
+                .prepare("SELECT id FROM messages WHERE chat_id=? AND platform_message_id='p5'")
+                .pluck()
+                .get(f.scope.chatId),
+            ),
+          );
+        return { ...answer, text: 'У пруда.' };
+      });
+      const id = f.submit(mention + ' Что решили про «пикник и джаз»?', 47);
+      const trace = await f.trace(id, 12000);
+      const input = JSON.parse(f.complete.mock.calls[0]![0].messages[0]!.text!);
+      const statements = JSON.stringify(input.topicEvidence);
+      if (change.includes('номер'))
+        expect(
+          f.db
+            .prepare('SELECT user_id FROM chat_author_labels WHERE chat_id=? AND author_number=900')
+            .pluck()
+            .get(f.scope.chatId),
+        ).toBe(change === 'номер вне выдачи' ? 'vk:50' : 'vk:55');
+      expect(statements).toContain('Пикник у пруда 5');
+      expect(statements).not.toContain('Пикник у пруда 0');
+      expect(statements).not.toContain('vk:');
+      expect(trace.payload.publication.status === 'delivered').toBe(change === 'номер вне выдачи');
+      expect(f.sends.map((s) => s.text)).toEqual(change === 'номер вне выдачи' ? ['У пруда.'] : []);
+    } finally {
+      await f.close();
+    }
+  },
+  20000,
+);

@@ -217,10 +217,7 @@ export function applicationTools(
         work.deadline ?? Infinity,
       );
       if (!work.isCurrent()) return;
-      if (selected) {
-        if (selected.current) guards.push(selected.current);
-        topics.includeDiscussion(selected);
-      }
+      if (selected) topics.includeDiscussion(selected);
     }
     const webAllowed = () =>
       work.isCurrent() &&

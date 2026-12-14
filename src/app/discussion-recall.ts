@@ -138,6 +138,8 @@ export async function findDiscussion(
       } finally {
         clearTimeout(timer);
       }
+      // Поиск даёт кандидатов. После проверки снимка зависимости ответа определяют
+      // заново прочитанные строки журнала, показанные модели (rememberStatements).
       if (!isCurrent() || (semantic && !semantic.current())) return;
     }
   }
@@ -188,7 +190,6 @@ export async function findDiscussion(
       title: query.subject,
       evidence,
       coverage: direct.length ? 'literal' : (semantic?.coverage ?? 'unavailable'),
-      current: semantic?.current,
     };
   });
 }

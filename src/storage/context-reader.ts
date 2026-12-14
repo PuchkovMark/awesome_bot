@@ -378,7 +378,7 @@ export function decisionReader(
   ] as const;
   const visible =
     `${visibleHistory} AND m.id<?` + (period ? ' AND m.timestamp>=? AND m.timestamp<?' : '');
-  const projection = `m.id, m.platform_message_id AS localRef, m.reply_to_message_id AS parentRef,
+  const projection = `m.id, m.user_id AS authorId, m.platform_message_id AS localRef, m.reply_to_message_id AS parentRef,
     m.role,substr(m.author_name,1,60) AS author, a.author_number AS number,
     substr(m.text,1,240) AS text, length(m.text)>240 AS truncated`;
   const select = `SELECT ${projection} FROM personal_visible_messages m ${authorJoin} WHERE ${visible}`;
@@ -397,6 +397,7 @@ export function decisionReader(
   );
   type Row = {
     id: number;
+    authorId: string;
     localRef: string;
     parentRef: string | null;
     role: string;
