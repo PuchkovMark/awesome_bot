@@ -1,4 +1,5 @@
 import { contextSeparator, estimateRequestInput } from '../core/context/budget';
+import { fitHistory } from '../core/context/history-window';
 import type { LlmRequest } from '../llm/types';
 import type { topicEvidence } from '../storage/conversation-topics';
 
@@ -13,11 +14,41 @@ export function asksForDecision(text: string) {
   );
 }
 
+type PreparedRows = ReadonlyMap<string, { messageIds: number[]; text: string }>;
+type VisibleRow = { line?: string; replyTo?: string; truncated?: boolean };
+
+// При пересборке позиции могли сдвинуться. Убираем дубликат только в проверенном окне.
+function alreadyVisible(
+  base: PreparedRows,
+  data: { history?: VisibleRow[]; reply?: VisibleRow },
+  evidence: Evidence,
+) {
+  if (evidence.incomplete || !Array.isArray(data.history)) return false;
+  const rows = new Map<number, VisibleRow>();
+  const remember = (key: string, row: VisibleRow) => {
+    const original = base.get(key);
+    const id = original?.messageIds[0];
+    if (id !== undefined && !row.truncated && original?.text === JSON.stringify(row))
+      rows.set(id, row);
+  };
+  if (base.has('history' + (data.history.length + 1))) return false;
+  data.history.forEach((row, i) => remember('history' + (i + 1), row));
+  if (data.reply) remember('reply', data.reply);
+  return evidence.rows.every((source) => {
+    const row = rows.get(source.id);
+    if (!row) return false;
+    if (!source.parentRef) return true;
+    const parent = evidence.rows.find((r) => r.localRef === source.parentRef);
+    return parent && row.replyTo && rows.get(parent.id)?.line === row.replyTo;
+  });
+}
+
 export function withDecision(
   request: LlmRequest,
   index: number,
   limit: number,
   proof: { title: string; evidence: Evidence; show: (ids: number[]) => void } | undefined,
+  base?: PreparedRows,
 ) {
   const target = request.messages[index];
   if (target?.role !== 'user' || !target.text) return request;
@@ -42,7 +73,10 @@ export function withDecision(
   if (estimateRequestInput(guided) > limit) return request;
   if (!proof) return guided;
   const { title, evidence } = proof;
-  const cap = Math.min(limit, estimateRequestInput(guided) + 2048);
+  if (base && alreadyVisible(base, data, evidence)) {
+    proof.show(evidence.rows.map((r) => r.id));
+    return guided;
+  }
   // Не отделяем позднюю поправку от конца страницы ради более старой карточки.
   for (let skip = 0; skip < evidence.rows.length; skip++) {
     const rows = evidence.rows.slice(skip);
@@ -63,14 +97,11 @@ export function withDecision(
       }),
     };
     const messages = guided.messages.slice();
-    // Вопрос о решении уже привязан к источникам. Убираем только дальний фон.
-    const context =
-      Array.isArray(data.history) && data.history.length > 8
-        ? { ...data, history: data.history.slice(-8) }
-        : data;
-    messages[index] = { ...target, text: JSON.stringify({ ...context, topicEvidence }) };
-    const candidate = { ...guided, messages };
-    if (estimateRequestInput(candidate) > cap) continue;
+    messages[index] = { ...target, text: JSON.stringify({ ...data, topicEvidence }) };
+    const full = { ...guided, messages };
+    if (estimateRequestInput(full) - estimateRequestInput(guided) > 2048) continue;
+    const candidate = index === 0 ? fitHistory(full, limit) : full;
+    if (estimateRequestInput(candidate) > limit) continue;
     proof.show(rows.map((r) => r.id));
     return candidate;
   }

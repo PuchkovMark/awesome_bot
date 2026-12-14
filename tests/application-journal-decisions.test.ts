@@ -73,7 +73,12 @@ test.each([0, 1, 320, -1])('естественный вопрос о встре�
     if (n < 0) expect(messages).not.toContain('в семь вечера');
     else expect(messages).toContain('в семь вечера');
     expect(request.tools?.map((t) => t.name) ?? []).not.toContain('respond_topic');
-    if (n === 320) expect(f.complete.mock.calls.length).toBe(1);
+    expect(f.complete.mock.calls).toHaveLength(1);
+    if (n === 0 || n === 1) {
+      expect(JSON.parse(request.messages.at(-1)!.text!).topicEvidence).toBeUndefined();
+      expect(messages.match(/северные ворота/gu)).toHaveLength(1);
+      expect(messages.match(/Да, в семь вечера/gu)).toHaveLength(1);
+    }
     expect(f.db.prepare('SELECT count(*) FROM conversation_topics').pluck().get()).toBe(0);
   } finally {
     await f.close();
@@ -103,6 +108,31 @@ test.each([
     expect(f.complete).toHaveBeenCalledTimes(1);
     expect(f.sends[0]?.reply_message?.conversation_message_id).toBe(id);
     expect(f.db.prepare('SELECT count(*) FROM conversation_topics').pluck().get()).toBe(0);
+  } finally {
+    await f.close();
+  }
+});
+
+test('часы катка не заполняют скрытое время, а одинаковые слова остаются у двух авторов', async () => {
+  const f = await fixture({ modelContextTokens: 32768 });
+  try {
+    await meeting(f, 0, true);
+    await post(f, '503', 'За встречу!', 41, '501', 'Аня');
+    await post(f, '504', 'За встречу!', 44, '501', 'Вера');
+    await post(f, '505', 'На каток еду в 20:00', 45);
+    const id = f.submit(mention + ' ' + meetingQuestion, 48);
+    await f.trace(id, 15000);
+    const data = JSON.parse(f.complete.mock.calls[0]![0].messages.at(-1)!.text!);
+    expect(JSON.stringify(data)).not.toContain('в семь вечера');
+    const rows = data.topicEvidence?.statements ?? data.history;
+    const offer = rows.find((r: { text: string }) => r.text.includes('северные ворота'));
+    expect(offer.line).toBeTruthy();
+    expect(
+      rows
+        .filter((r: { replyTo: string }) => r.replyTo === offer.line)
+        .map((r: { author: string }) => r.author),
+    ).toEqual(['Аня', 'Вера']);
+    expect(JSON.stringify(data.topicEvidence ?? null)).not.toContain('20:00');
   } finally {
     await f.close();
   }
