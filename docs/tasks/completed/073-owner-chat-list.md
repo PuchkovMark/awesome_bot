@@ -6,7 +6,7 @@
 - Дата: 2026-11-24
 - Дата завершения: 2026-12-11
 - Утверждение: 2026-12-11, владельцем для 073–079. [Запись решения](../../decisions.md#2026-12-11--утверждены-задачи-кабинета-073079)
-- Связанные документы: [F10.2 в дорожной карте](../../roadmap.md#веха-10-личный-кабинет) · [Вход владельца](../072-owner-web-sign-in.md) · [Кабинет в Docker](132-owner-cabinet-docker.md) · [План фичи](../../plans/completed/073-owner-chat-list.md) · [План реализации](../../impl-plans/completed/073-owner-chat-list.md)
+- Связанные документы: [F10.2 в дорожной карте](../../roadmap.md#веха-10-личный-кабинет) · [Вход владельца](072-owner-web-sign-in.md) · [Кабинет в Docker](132-owner-cabinet-docker.md) · [План фичи](../../plans/completed/073-owner-chat-list.md) · [План реализации](../../impl-plans/completed/073-owner-chat-list.md)
 
 ## Проблема или цель
 

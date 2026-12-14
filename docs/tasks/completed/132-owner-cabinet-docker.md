@@ -6,7 +6,7 @@
 - Дата: 2026-12-11
 - Дата завершения: 2026-12-11
 - Утверждение: 2026-12-11 владелец поручил перейти от задачи к плану фичи. [Запись решения](../../decisions.md#2026-12-11--переход-к-плану-фичи-132)
-- Связанные документы: [План фичи](../../plans/completed/132-owner-cabinet-docker.md) · [План реализации и результаты](../../impl-plans/completed/132-owner-cabinet-docker.md#результаты-приёмки) · [Веха кабинета](../../roadmap.md#веха-10-личный-кабинет) · [Установка OpenClaw](115-openclaw-postgres-docker.md) · [VK-бот в Docker](116-bot-docker.md) · [Вход в кабинет](../072-owner-web-sign-in.md)
+- Связанные документы: [План фичи](../../plans/completed/132-owner-cabinet-docker.md) · [План реализации и результаты](../../impl-plans/completed/132-owner-cabinet-docker.md#результаты-приёмки) · [Веха кабинета](../../roadmap.md#веха-10-личный-кабинет) · [Установка OpenClaw](115-openclaw-postgres-docker.md) · [VK-бот в Docker](116-bot-docker.md) · [Вход в кабинет](072-owner-web-sign-in.md)
 
 ## Проблема или цель
 

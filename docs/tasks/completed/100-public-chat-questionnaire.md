@@ -6,7 +6,7 @@
 - Дата: 2026-11-26
 - Дата завершения: 2026-11-26
 - Утверждение: 2026-11-26 владелец поручил составить план по представленным критериям публичной анкеты. [Запись решения](../../decisions.md#2026-11-26--утверждена-задача-100)
-- Связанные документы: [Утверждённый план фичи](../../plans/completed/100-public-chat-questionnaire.md) · [Утверждённый план реализации](../../impl-plans/completed/100-public-chat-questionnaire.md) · [Первый запуск 071](../071-first-live-vk-launch.md) · [Лист приёмки](../../../README.md#личная-проверка-в-vk) · [Находки в дорожной карте](../../roadmap.md#находки-сквозного-аудита-vk) · [Приглашения 050](050-new-member-questionnaire-invitations.md) · [Просмотр анкеты 067](067-questionnaire-profile-and-access.md) · [Правка списка в задаче 097](097-vk-reminders-recap-and-editors.md)
+- Связанные документы: [Утверждённый план фичи](../../plans/completed/100-public-chat-questionnaire.md) · [Утверждённый план реализации](../../impl-plans/completed/100-public-chat-questionnaire.md) · [Первый запуск 071](071-first-live-vk-launch.md) · [Лист приёмки](../../../README.md#личная-проверка-в-vk) · [Находки в дорожной карте](../../roadmap.md#находки-сквозного-аудита-vk) · [Приглашения 050](050-new-member-questionnaire-invitations.md) · [Просмотр анкеты 067](067-questionnaire-profile-and-access.md) · [Правка списка в задаче 097](097-vk-reminders-recap-and-editors.md)
 
 ## Проблема или цель
 

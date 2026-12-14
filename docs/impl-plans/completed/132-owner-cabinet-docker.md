@@ -6,7 +6,7 @@
 - Дата: 2026-12-11
 - Дата завершения: 2026-12-11
 - Утверждение: 2026-12-11 владелец заранее подтвердил план реализации и поручил его исполнить. [Запись решения](../../decisions.md#2026-12-11--утверждены-планы-132)
-- Связанные документы: [Задача 132](../../tasks/completed/132-owner-cabinet-docker.md) · [План фичи](../../plans/completed/132-owner-cabinet-docker.md) · [Вход владельца 072](../../tasks/072-owner-web-sign-in.md) · [Архитектура](../../specs/architecture.md)
+- Связанные документы: [Задача 132](../../tasks/completed/132-owner-cabinet-docker.md) · [План фичи](../../plans/completed/132-owner-cabinet-docker.md) · [Вход владельца 072](../../tasks/completed/072-owner-web-sign-in.md) · [Архитектура](../../specs/architecture.md)
 
 ## Упорядоченные шаги
 
