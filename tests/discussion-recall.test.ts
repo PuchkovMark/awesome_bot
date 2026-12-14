@@ -1,4 +1,8 @@
-import { test, expect } from 'vitest';
+import { fixture } from './helpers/application-response-fixture';
+import { post } from './helpers/group-decisions';
+import { decisionReader } from '../src/storage/context-reader';
+import { findDiscussion, discussionQuery } from '../src/app/discussion-recall';
+import { test, expect, vi } from 'vitest';
 import { recallCases, recallSummary, type RecallResult } from '../src/evals/discussion-recall';
 import { runDialogue } from '../src/evals/runner';
 
@@ -39,3 +43,66 @@ test('30 новых разговоров без карточки и цитаты
   expect(recallSummary([bad])).toMatchObject({ total: 30, wrongRecipient: 1, correct: 0 });
   expect(recallSummary([])).toMatchObject({ total: 30, correct: 0 });
 }, 180000);
+
+test('соседи своего чата, обрыв, два одноимённых дела и вчерашние сутки', async () => {
+  const f = await fixture({ modelContextTokens: 32768 });
+  try {
+    const first = await post(f, 'one', 'Обсуждаем «Барс»', 42, undefined, 'Саша');
+    const last = await post(f, 'reply', 'Окончательно: в понедельник.', 43, 'one', 'Саша');
+    const rival = await post(f, 'rival', 'Обсуждаем «Барс» на юге.', 45);
+    const other = await post(f, 'noise', 'Да, решили', 44);
+    const question = await post(f, 'current', 'Что решили про «Барс»?');
+    f.db
+      .prepare('UPDATE messages SET timestamp=timestamp-86400000 WHERE id IN (?,?)')
+      .run(first, last);
+    const current = (await f.storage.contextMessages.get(f.scope, question))!;
+    const query = discussionQuery(current, 'Europe/Moscow')!;
+    const hybrid = vi.fn(async () => {
+      throw Error('Не нужен при точном совпадении');
+    });
+    const result = await findDiscussion(f.storage, f.scope, question, query, () => true, hybrid);
+    expect(hybrid).not.toHaveBeenCalled();
+    expect(result?.evidence.rows.map((r) => r.id)).toEqual([first, last, rival]);
+    expect(result?.evidence.rows.at(0)?.branch).not.toBe(result?.evidence.rows.at(-1)?.branch);
+    const reader = decisionReader(f.db, f.scope, question);
+    expect(reader.neighbors(rival).map((r) => r.id)).toEqual([first, last, other]);
+    const next = { ...current, id: question + 1, text: 'Я про вчера' };
+    const yesterday = discussionQuery(next, 'Europe/Moscow', current)!;
+    const one = await findDiscussion(f.storage, f.scope, next.id, yesterday, () => true);
+    expect(one?.evidence.rows.map((r) => r.id)).toEqual([first, last]);
+    expect(discussionQuery(next, 'Europe/Moscow', { ...current, userId: 'vk:77' })).toBeUndefined();
+    const missing = await findDiscussion(
+      f.storage,
+      f.scope,
+      question,
+      { ...query, subject: 'Ничего' },
+      () => true,
+      async () => ({ coverage: 'partial', found: 0, hits: [], current: () => true }),
+    );
+    expect(missing?.evidence.incomplete).toBe(true);
+    expect(missing?.coverage).toBe('partial');
+    expect(
+      (
+        await findDiscussion(
+          f.storage,
+          f.scope,
+          question,
+          { ...query, subject: 'Ничего' },
+          () => true,
+          async () => ({ coverage: 'complete', found: 0, hits: [], current: () => true }),
+        )
+      )?.evidence.incomplete,
+    ).toBe(false);
+    const revoked = await findDiscussion(
+      f.storage,
+      f.scope,
+      question,
+      { ...query, subject: 'Ничего' },
+      () => true,
+      async () => ({ coverage: 'complete', found: 0, hits: [], current: () => false }),
+    );
+    expect(revoked).toBeUndefined();
+  } finally {
+    await f.close();
+  }
+});

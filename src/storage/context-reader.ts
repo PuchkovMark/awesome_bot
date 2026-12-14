@@ -359,13 +359,25 @@ export function createContextReader(
 }
 
 // Внутренняя сверка использует ту же видимость, что и history_read. Вопрос всегда за границей.
-export function decisionReader(db: Database, scope: ConnectionScope, cutoff: number) {
+export function decisionReader(
+  db: Database,
+  scope: ConnectionScope,
+  cutoff: number,
+  period?: { from: number; to: number },
+) {
   const current = db
     .prepare("SELECT 1 FROM chat_connections WHERE chat_id=? AND generation=? AND state='active'")
     .get(scope.chatId, scope.generation);
   const bounds = historyBounds(db, scope.chatId);
-  const params = [scope.chatId, bounds.clearedThrough, bounds.expiredThrough, cutoff] as const;
-  const visible = `${visibleHistory} AND m.id<?`;
+  const params = [
+    scope.chatId,
+    bounds.clearedThrough,
+    bounds.expiredThrough,
+    cutoff,
+    ...(period ? [period.from, period.to] : []),
+  ] as const;
+  const visible =
+    `${visibleHistory} AND m.id<?` + (period ? ' AND m.timestamp>=? AND m.timestamp<?' : '');
   const projection = `m.id, m.platform_message_id AS localRef, m.reply_to_message_id AS parentRef,
     m.role,substr(m.author_name,1,60) AS author, a.author_number AS number,
     substr(m.text,1,240) AS text, length(m.text)>240 AS truncated`;
@@ -424,5 +436,30 @@ export function decisionReader(db: Database, scope: ConnectionScope, cutoff: num
       incomplete: !!root.parentRef || all.length > 13,
     };
   }
-  return { get, branch };
+  function search(subject: string, prefixes = false) {
+    if (!current) return [];
+    const words = subject.match(/[\p{L}\p{N}]+/gu)?.slice(0, 8);
+    if (!words?.length) return [];
+    const match = prefixes
+      ? words.map((word) => '"' + (word.length > 5 ? word.slice(0, -2) : word) + '"*').join(' AND ')
+      : '"' + words.join(' ') + '"';
+    return db
+      .prepare(
+        `SELECT m.id FROM messages_fts JOIN personal_visible_messages m ON m.id=messages_fts.rowid
+      WHERE messages_fts MATCH ? AND ${visible} ORDER BY m.id DESC LIMIT 5`,
+      )
+      .pluck()
+      .all(match, ...params) as number[];
+  }
+  function neighbors(id: number) {
+    if (!current) return [];
+    const before = db
+      .prepare(`${select} AND m.id<? ORDER BY m.id DESC LIMIT 2`)
+      .all(scope.generation, ...params, id) as Row[];
+    const after = db
+      .prepare(`${select} AND m.id>? ORDER BY m.id LIMIT 2`)
+      .all(scope.generation, ...params, id) as Row[];
+    return [...before.reverse(), ...after];
+  }
+  return { get, branch, search, neighbors };
 }

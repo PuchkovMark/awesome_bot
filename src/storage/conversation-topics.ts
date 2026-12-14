@@ -411,8 +411,16 @@ export function journalEvidence(
   seeds: readonly number[],
   revision = 0,
 ) {
-  const reader = decisionReader(db, scope, cutoff);
-  type Row = NonNullable<ReturnType<typeof reader.get>>;
+  return mergeBranches(decisionReader(db, scope, cutoff), seeds, revision);
+}
+
+export function mergeBranches(
+  reader: ReturnType<typeof decisionReader>,
+  seeds: readonly number[],
+  revision = 0,
+) {
+  type Row = NonNullable<ReturnType<typeof reader.get>> & { branch?: number };
+  const groups = new Map<number, number>();
   const pool = new Map<number, Row>();
   const roots = new Set<number>();
   const anchors = [...new Set(seeds)];
@@ -425,7 +433,8 @@ export function journalEvidence(
     }
     incomplete ||= branch.incomplete;
     roots.add(branch.root);
-    for (const row of branch.rows) pool.set(row.id, row);
+    if (!groups.has(branch.root)) groups.set(branch.root, groups.size + 1);
+    for (const row of branch.rows) pool.set(row.id, { ...row, branch: groups.get(branch.root)! });
   }
   const all = [...pool.values()].sort((a, b) => a.id - b.id);
   // Начало и привязка выбора важнее середины длинной ветки.
@@ -435,6 +444,7 @@ export function journalEvidence(
     keep.add(row.id);
   }
   const rows = all.filter((r) => keep.has(r.id));
+  if (groups.size === 1) for (const row of rows) delete row.branch;
   return {
     revision,
     incomplete:
