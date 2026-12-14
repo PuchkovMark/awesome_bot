@@ -19,6 +19,7 @@
 
 | Задачи | Что проверяли | Материалы |
 | --- | --- | --- |
+| [172](../tasks/completed/172-reply-after-tool-overflow.md) | [Как Пенёк восстанавливает разговор об исполнителе](reports/penek-reply-recovery-172-2026-12-14.md) | [Проверки трёх окон и расход провайдера](reports/penek-reply-recovery-172-2026-12-14.zip) |
 | 128–134 | [Повторные проверки, включая поиск картинок и память обсуждений](reports/128-134-recheck-2026-12-14.md) | [Архив](reports/128-134-recheck-2026-12-14.zip) |
 | 140 | [Забывание темы по просьбе](../impl-plans/completed/140-explicit-topic-forgetting.md#результаты-проверки) | [Архив](reports/penek-140-2026-12-13.zip) |
 | 141 | [Групповые диалоги](reports/141-group-dialogues.md) | [Архив](reports/penek-141-2026-12-13.zip) |
