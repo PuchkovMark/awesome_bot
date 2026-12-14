@@ -133,7 +133,7 @@ test('минимальная трасса не отменяет проверку
   }
 }, 15000);
 
-const lateScenes = [
+const controls158 = [
   ['Уже перенесли на восемь, вопрос закрыт.', 42, true, true],
   ['Договорились окончательно на восемь. Всем уже написал.', 42, true, true],
   ['В восемь. Решили.', 41, true, true],
@@ -142,24 +142,72 @@ const lateScenes = [
   ['Уже перенесли на восемь, вопрос закрыт.', 42, false, false],
   ['Уже перенесли на восемь, вопрос закрыт.', 41, false, true],
   ['Кто завтра идёт на каток?', 42, false, false],
-  ['Может, в восемь?', 42, true, false],
 ] as const;
-test.each(lateScenes)('сообщение %s от %i, связь %s', async (text, author, linked, changed) => {
-  const f = await fixture();
-  const waiting = Promise.withResolvers<LlmResult>();
-  try {
-    await f.journaled(f.submit('Встречаемся в семь.', 43));
-    f.complete.mockImplementationOnce(() => waiting.promise);
-    const id = f.submit(mention + ' Во сколько встречаемся?', 41);
-    await until(() => expect(f.complete).toHaveBeenCalledOnce());
-    await f.journaled(f.submit(text, author, linked ? f.message(id) : undefined));
-    waiting.resolve(result);
-    const trace = await f.trace(id, 12000);
-    expect(trace.payload.diagnostics?.review).toBe(changed ? 'changed' : 'kept');
-    expect(f.sends.map((m) => m.text)).toEqual([changed ? 'Понял, теперь в восемь.' : 'В семь.']);
-    expect(f.sends[0]?.reply_message?.conversation_message_id).toBe(id);
-  } finally {
-    waiting.resolve(result);
-    await f.close();
-  }
-});
+const unchanged = [
+  ['Может, в восемь?', 42, true, false],
+  ['А если перенесём на восемь?', 42, true, false],
+  ['Нет, перенос отменяется. Оставляем семь', 42, true, false],
+  ['Ошибка в фамилии, со временем всё верно', 42, true, false],
+  ['Кино теперь в 20:00.', 41, true, false],
+] as const;
+const agreed = [
+  ['Всё, на 20:00, согласовано со всеми.', 42, true, '20:00'],
+  ['Окей, окончательно в 20:00, всех предупредили.', 41, true, '20:00'],
+] as const;
+test.each([...unchanged, ...Array.from({ length: 3 }, () => [...controls158, ...agreed]).flat()])(
+  'проверка %# — сообщение %s от %i, связь %s',
+  async (text, author, linked, changed) => {
+    const f = await fixture();
+    const waiting = Promise.withResolvers<LlmResult>();
+    try {
+      await f.journaled(f.submit('Встречаемся в семь.', 43));
+      f.complete.mockImplementationOnce(() => waiting.promise);
+      const id = f.submit(mention + ' Во сколько встречаемся?', 41);
+      await until(() => expect(f.complete).toHaveBeenCalledOnce());
+      await f.journaled(f.submit(text, author, linked ? f.message(id) : undefined));
+      waiting.resolve(result);
+      const trace = await f.trace(id, 12000);
+      expect(trace.payload.diagnostics?.review).toBe(changed ? 'changed' : 'kept');
+      expect(f.complete).toHaveBeenCalledOnce();
+      expect(trace.payload.publication.status).toBe('delivered');
+      expect(f.sends.map((m) => m.text)).toEqual([
+        changed === '20:00'
+          ? 'Понял, теперь в 20:00.'
+          : changed
+            ? 'Понял, теперь в восемь.'
+            : 'В семь.',
+      ]);
+      expect(f.sends[0]?.reply_message?.conversation_message_id).toBe(id);
+    } finally {
+      waiting.resolve(result);
+      await f.close();
+    }
+  },
+);
+
+test.each([
+  'Ошибка в фамилии, со временем всё верно',
+  'Окей, окончательно в 20:00, всех предупредили.',
+])(
+  'связанный ответ останавливает инициативу — %s',
+  async (text) => {
+    const f = await fixture({ active: true, threshold: 12, limit: 12 });
+    const waiting = Promise.withResolvers<LlmResult>();
+    try {
+      f.assess.mockResolvedValueOnce({ ...answer, text: 'ответить' });
+      f.complete.mockImplementationOnce(() => waiting.promise);
+      const id = f.submit('Во сколько встречаемся?', 41);
+      await until(() => expect(f.complete).toHaveBeenCalledOnce());
+      await f.journaled(f.submit(text, 42, f.message(id)));
+      waiting.resolve(result);
+      expect((await f.trace(id, 7000)).payload.publication.status).not.toBe('delivered');
+      expect(f.sends.filter((s) => s.reply_message?.conversation_message_id === id)).toHaveLength(
+        0,
+      );
+    } finally {
+      waiting.resolve(result);
+      await f.close();
+    }
+  },
+  15000,
+);
