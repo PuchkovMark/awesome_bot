@@ -1,3 +1,4 @@
+import { participantChanges } from '../tools/participant-changes';
 import { requestMeter } from '../contracts/request-meter';
 import { withoutHistory } from '../core/context/history-window';
 import { fitsPendingResult } from '../core/context/request-budget';
@@ -338,6 +339,26 @@ export function applicationTools(
         context.authorization.scope.generation === scope.generation,
       participantRefs?.issue,
     );
+    const canReadChanges = () =>
+      members.sourcesVisible(scope, [work.messageId]) &&
+      members.allowsMovements(scope, current.userId);
+    const changes =
+      group &&
+      !initiative &&
+      !recapChoice?.explicit &&
+      current.purpose === 'conversation' &&
+      current.senderBot === false &&
+      canReadChanges()
+        ? participantChanges({
+            principal,
+            group,
+            at: current.timestamp,
+            timezone: prepared.timezone ?? 'UTC',
+            permitted: canReadChanges,
+            read: (query) => members.movements(scope, query),
+          })
+        : undefined;
+    const participantReads = [...participants.definitions, ...(changes ? [changes] : [])];
     const recipient = addressable
       ? replyRecipient({
           mention: capabilities.support.mention === 'supported',
@@ -358,6 +379,9 @@ export function applicationTools(
     const { items: compactEvidence, save: saveEvidence } = evidenceWindow(modelInputLimit ?? 32768);
     const historyReads = historyEvidence((ref) => messageRefs?.resolve(ref));
     let scriptEvidence: string[] = [];
+    // Скрипт вправе вернуть только число. Сохраняем и основание, включая
+    // неполноту наблюдения, до последнего шага и при переполнении.
+    const movementEvidence = new Set<string>();
     const traces: ReturnType<LoopTools['trace']>[number][] = [];
     const remember = (result: ToolExecution) => {
       for (const user of result.subjectIds ?? []) subjects.add(user);
@@ -392,7 +416,7 @@ export function applicationTools(
         ? documentReaderTool(file, documents.reader, () => frame.signal ?? work.signal)
         : undefined;
     const used = [
-      ...(group ? participants.definitions : []),
+      ...(group ? participantReads : []),
       ...histories,
       ...(document ? [document.tool] : []),
     ];
@@ -606,6 +630,7 @@ export function applicationTools(
     // и при переполнении передаём выдержки без предыдущих скриптов.
     const finishReading = (lastStep: boolean) =>
       readyForAnswer ||
+      (lastStep && movementEvidence.size > 0) ||
       (lastStep &&
         groupCatalog &&
         topics.projectQuestion &&
@@ -617,7 +642,7 @@ export function applicationTools(
           [
             ...(reminder?.operations.filter((t) => t.access === 'read') ?? []),
             ...(groupCatalog || groupRead || modeForRequest === 'read'
-              ? [...participants.definitions, ...histories].filter(
+              ? [...participantReads, ...histories].filter(
                   (tool) => groupCatalog || tool.name !== 'participant_list',
                 )
               : []),
@@ -687,7 +712,12 @@ export function applicationTools(
           codeModeTools({
             initial: groupRead
               ? (await readable.schemas(true)).filter((tool) =>
-                  ['participant_search', 'history_search', 'history_read'].includes(tool.name),
+                  [
+                    'participant_changes',
+                    'participant_search',
+                    'history_search',
+                    'history_read',
+                  ].includes(tool.name),
                 )
               : [],
             help:
@@ -735,6 +765,9 @@ export function applicationTools(
                 return { text: '{"error":"tool_denied"}', outcome: 'denied' };
               work.observer?.nested(name, result, args);
               remember(result);
+              if (changes && name === changes.name && result.outcome === 'success') {
+                movementEvidence.add(result.text);
+              }
               historyReads.observe(name, result);
               if (result.outcome === 'success') scriptEvidence.push(result.text);
               for (const label of result.authorLabels ?? []) knownLabels.add(label);
@@ -908,6 +941,7 @@ export function applicationTools(
             recovery,
             limit: modelInputLimit ?? Infinity,
             compactEvidence: evidence,
+            requiredEvidence: movementEvidence,
             webResults,
             citations: group ? (webForRequest?.citations() ?? []) : [],
             webInstruction: webResults.length ? webForRequest!.answerInstruction() : '',
@@ -970,6 +1004,7 @@ export function applicationTools(
             recovery &&
             groupCatalog &&
             !helpOnly &&
+            !movementEvidence.size &&
             !finishReading(lastStep) &&
             !(canAddress && compactEvidence.length)
           ) {
@@ -1093,17 +1128,23 @@ export function applicationTools(
           );
           if (result.outcome === 'success') completedWrites.add(call.name);
         }
+        if (!useCodeMode && changes && call.name === changes.name && result.outcome === 'success')
+          movementEvidence.add(result.text);
         if (!useCodeMode && histories.some((h) => h.name === call.name))
           historyReads.observe(call.name, result);
         if (useCodeMode && call.name === 'run_code') {
-          if (result.outcome === 'success' && scriptEvidence.length) saveEvidence(result.text);
+          if (
+            result.outcome === 'success' &&
+            scriptEvidence.some((text) => !movementEvidence.has(text))
+          )
+            saveEvidence(result.text);
           else if (result.budgetExhausted) scriptEvidence.forEach(saveEvidence);
           if (result.readyForAnswer && scriptEvidence.length) readyForAnswer = true;
         }
         if (
           !useCodeMode &&
           result.outcome === 'success' &&
-          [...histories, ...participants.definitions].some((tool) => tool.name === call.name)
+          [...histories, ...participantReads].some((tool) => tool.name === call.name)
         )
           saveEvidence(result.text);
         // Возвращаем переполнение именно этого вызова после сохранения доступных выдержек.
@@ -1201,7 +1242,7 @@ export function applicationTools(
             outcome: 'failed' as const,
             budgetExhausted:
               call.name === 'run_code' ||
-              [...histories, ...participants.definitions].some((tool) => tool.name === call.name),
+              [...histories, ...participantReads].some((tool) => tool.name === call.name),
           };
       for (const label of result.authorLabels ?? []) knownLabels.add(label);
       remember(result);

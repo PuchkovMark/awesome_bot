@@ -30,6 +30,7 @@ export const operationCatalog = [
   'cancel_reminder',
   'history_period',
   'unknown',
+  'participant_changes',
 ] as const;
 export type OperationName = (typeof operationCatalog)[number];
 export function knownOperation(name: string): OperationName {

@@ -20,6 +20,8 @@ const operationTerms: Record<string, RegExp> = {
   tavily_search: /tavily|выдержк|сравни|публикаци|новост|углубл/iu,
   open_web_page: /страниц|ссылк|сайт|page|url|link/iu,
   read_document: /документ|файл|вложени|pdf|office|attachment|document|file/iu,
+  participant_changes:
+    /состав|числен|вош[её]|вступ|уш[её]|выход|покин|исключ|прирост|приш[её]|сколько (?:людей|человек)|membership|depart|leave|join/iu,
   participant_search: /участник|люд|человек|автор|имен|имя|person|participant|author|name/iu,
   participant_card: /карточк|профил|кто такой|public|card|profile/iu,
   history_search: /истори|сообщени|иск|поиск|писал|слов|фраз|history|search|message/iu,
@@ -30,6 +32,8 @@ const operationTerms: Record<string, RegExp> = {
 const contracts: Record<string, string> = {
   read_document:
     'Чтение выбранного файла. Начни с callTool("read_document", {}). query ищет одно слово или заголовок. start продолжает с позиции next. parts содержит места и выдержки.',
+  participant_changes:
+    'Состав и прирост беседы из наблюдений. size для числа участников. changes за period (last_24h, today, yesterday, дата). departed — все уходы, left — добровольные, removed — исключения. names только на «кто». При пробелах укажи подтверждённый минимум. Не делай вывод по переписке.',
   participant_search:
     'Поиск человека. При однозначном совпадении используй participants[0].ref в author. При clarify уточни человека.',
   participant_card:
@@ -166,6 +170,8 @@ export function codeModeTools(port: {
   const issued = new Map((port.initial ?? []).map((tool) => [tool.name, tool]));
   const initialHelp = (port.initial ?? []).map((tool) => {
     const { name, args, required } = describe(tool);
+    if (name === 'participant_changes')
+      return 'participant_changes({subject:"size"|"changes",period?:"last_24h"|"today"|дата,names?:"joined"|"departed"|"left"|"removed"}) → состав, вступления, уходы, прирост. names только на «кто»';
     const fields = Object.entries(args).map(
       ([key, type]) =>
         key +
@@ -242,9 +248,9 @@ export function codeModeTools(port: {
     {
       name: 'run_code',
       description: initialHelp.length
-        ? 'Для приветствия, видимой ветки или достаточной цитаты ответь сразу. При неясном имени уточни. В async-функции используй return await callTool(name,args). ' +
+        ? 'Для приветствия, видимой ветки или цитаты ответь сразу. При неясном имени уточни. Иначе return await callTool(name,args). ' +
           initialHelp.join('; ') +
-          '. Человека ищи через participant_search даже при reply. Передай participants[0].ref в author. Без точных слов ищи по author. Фразы ищи отдельно. history_read принимает только ref из поиска (не line). Для проекта ищи по предмету, проверь parents и replies. Верни ref и выдержки. finish=true для ответа.'
+          '. Человека даже при reply ищи через participant_search, ищи по author=participants[0].ref. Фразы ищи отдельно. history_read — только ref из поиска, не line. Для проекта проверь parents и replies. Верни ref и выдержки. finish=true для ответа.'
         : 'Выполни чтения в одной async-функции через await callTool(name,args). Верни нужные выдержки через return. finish=true завершает чтение. Сначала вызови find_tools.',
       access: 'read',
       parameters: {
@@ -261,12 +267,15 @@ export function codeModeTools(port: {
         let overflow = false;
         let readFailed = false;
         const finishedReads: JsonValue[] = [];
+        const movements: JsonValue[] = [];
         const returned = await runCode(
           String(args.code),
           port.signal(),
           async (name, parameters, current) => {
             if (!port.current()) return '{"error":"tool_denied"}';
             const result = await port.execute(name, parameters, [...issued.values()], current);
+            if (name === 'participant_changes' && result.outcome === 'success')
+              movements.push(json(result.text));
             if (result.budgetExhausted) overflow = true;
             if (result.outcome === 'denied' || result.outcome === 'failed') readFailed = true;
             if (
@@ -281,7 +290,15 @@ export function codeModeTools(port: {
         if (!port.current()) return { text: '{"error":"tool_denied"}', outcome: 'denied' };
         const reading =
           args.finish === true && finishedReads.length ? JSON.stringify(finishedReads) : undefined;
-        const text = returned ?? reading;
+        const value = returned ?? reading;
+        // Не даём результату вычисления скрыть, какую часть периода удалось проверить.
+        const text =
+          movements.length && !(movements.length === 1 && JSON.stringify(movements[0]) === value)
+            ? JSON.stringify({
+                participant_changes: movements,
+                ...(value !== undefined && { result: json(value) }),
+              })
+            : value;
         if (overflow || (text !== undefined && fits && !fits(text))) return noRoom;
         return text === undefined
           ? { text: '{"error":"code_failed"}', outcome: 'failed' }

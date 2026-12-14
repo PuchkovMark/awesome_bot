@@ -109,3 +109,13 @@ test('история после фото сохраняет персонажа, 
   });
   expect(estimateRequestInput(final)).toBeLessThanOrEqual(prepare.reserved);
 });
+test('не оставляет число без обязательных сведений о периоде и пробелах', () => {
+  const result = JSON.stringify({ coverage: 'partial', total: { departed: 0 } });
+  const params = { ...input, requiredEvidence: new Set([result]), compactEvidence: ['0', result] };
+  const plan = compactContext(params);
+  if (plan === 'context_limit') throw Error();
+  expect(details(plan.base).evidence).toEqual([JSON.parse(result), 0]);
+  expect(compactContext({ ...params, limit: estimateRequestInput(plan.base) - 10 })).toBe(
+    'context_limit',
+  );
+});

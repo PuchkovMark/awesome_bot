@@ -18,6 +18,7 @@ import type { Connection } from './connection';
 import { createChatStore } from './chats';
 import { compositeId, requireInput, timestamp } from './validation';
 import {
+  participantProfileAvailable,
   applyDepartureSnapshot,
   purgeDepartedProfiles,
   readDeparture,
@@ -299,6 +300,21 @@ export function createParticipantRegistry(connection: Connection, lifecycle: Lif
     purgeDeparted(now: number) {
       return connection.run((db) =>
         db.transaction(() => purgeDepartedProfiles(db, now)).immediate(),
+      );
+    },
+    allowsMovements(scope: ConnectionScope, actor: UserId) {
+      return lifecycle.transaction(
+        scope,
+        (db) =>
+          Boolean(
+            db
+              .prepare(
+                `SELECT 1 FROM chats WHERE chat_id=? AND enabled=1 AND response_mode<>'silent'`,
+              )
+              .get(scope.chatId),
+          ) &&
+          !participantErased(db, scope, actor) &&
+          participantProfileAvailable(readDeparture(db, scope, actor)),
       );
     },
     movements(scope: ConnectionScope, query: MovementQuery) {
