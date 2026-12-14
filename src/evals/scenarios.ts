@@ -1,3 +1,4 @@
+import { discussionScenarios } from './discussion-threads';
 import { topicForgetScenarios, topicScenarios } from './conversation-topics';
 import { documentModelScenarios } from './documents';
 import type { PassportSection } from '../contracts/chat-passport';
@@ -1269,6 +1270,7 @@ export const scenarios: readonly Scenario[] = [
   ...semanticScenarios,
   ...recapScenarios,
   ...topicScenarios,
+  ...discussionScenarios,
   ...topicForgetScenarios,
   ...documentModelScenarios,
   ...personaScenarios,

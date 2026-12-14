@@ -8,7 +8,10 @@ import type {
   Observation,
   Scenario,
 } from './types';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { startDiscussion, discussionMock } from './discussion-threads';
 import { webImageEvaluation, webImageMock } from './web-search';
 import { searchSkillEvaluation, searchSkillMock } from './search-skills';
 import { mediaMock, checkFileContent, assessMediaReply } from './file-requests';
@@ -243,25 +246,51 @@ export function runDialogue(scene: DialogueScene, options: DialogueOptions = {})
   });
 }
 
+type ScenarioSettings = {
+  readonly playback?: ReturnType<typeof dialoguePlayback>;
+  readonly historyEncoder?: HistoryEncoder;
+  readonly modelName?: string;
+  readonly timeoutMs?: number;
+  readonly groupReplyClient?: LlmClient;
+  readonly modelContextTokens?: number;
+  readonly documentConverter?: DocumentConverter;
+  readonly officeCreator?: OfficeCreator;
+  readonly mediaEvaluator?: LlmClient;
+  readonly webImageClient?: LlmClient;
+};
 export async function runScenario(
   scenario: Scenario,
-  client: LlmClient = defaultClient(scenario),
-  settings: {
-    readonly playback?: ReturnType<typeof dialoguePlayback>;
-    readonly historyEncoder?: HistoryEncoder;
-    readonly modelName?: string;
-    readonly timeoutMs?: number;
-    readonly groupReplyClient?: LlmClient;
-    readonly modelContextTokens?: number;
-    readonly documentConverter?: DocumentConverter;
-    readonly officeCreator?: OfficeCreator;
-    readonly mediaEvaluator?: LlmClient;
-    readonly webImageClient?: LlmClient;
-  } = {},
+  client?: LlmClient,
+  settings: ScenarioSettings = {},
+): Promise<EvaluationResult> {
+  if (!scenario.discussion)
+    return executeScenario(scenario, client ?? defaultClient(scenario), settings, ':memory:');
+  const dir = await mkdtemp(join(tmpdir(), 'station-'));
+  const path = join(dir, 'dialogue.sqlite');
+  try {
+    if (scenario.discussion === 'memory') {
+      const opening = await executeScenario(
+        startDiscussion,
+        client ?? discussionMock(startDiscussion),
+        settings,
+        path,
+      );
+      if (opening.outcome !== 'passed') return { ...opening, scenarioId: scenario.id };
+    }
+    return await executeScenario(scenario, client ?? discussionMock(scenario), settings, path);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+async function executeScenario(
+  scenario: Scenario,
+  client: LlmClient,
+  settings: ScenarioSettings,
+  path: string,
 ): Promise<EvaluationResult> {
   const { playback } = settings;
   const timeoutMs = settings.timeoutMs ?? loopTimeoutMs;
-  const modelContextTokens = settings.modelContextTokens ?? 16000;
+  const modelContextTokens = settings.modelContextTokens ?? (scenario.discussion ? 32768 : 16000);
   let topic: import('./types').TopicSample | undefined;
   let reminder: ReturnType<typeof reminderEvaluation> | undefined;
   let schemaBytes = 0;
@@ -353,7 +382,7 @@ export async function runScenario(
   };
 
   try {
-    const storage = await openStorage(':memory:');
+    const storage = await openStorage(path);
     let codeAuthorization: Awaited<ReturnType<typeof createAuthorizationService>> | undefined;
     try {
       if (scenario.historySearch === 'failed') {
@@ -391,12 +420,13 @@ export async function runScenario(
       const startChat = async (chatId: Scenario['input']['chatId']) => {
         const { scope } = await lifecycle.verify(chatId);
         if (!scope) throw Error('Отсутствует область синтетической беседы.');
-        await storage.chats.create(scope, {
-          enabled: true,
-          responseMode: playback?.scene.mode ?? gateSettings?.mode ?? 'normal',
-          timezone: scenario.historyTimezone ?? 'UTC',
-          createdAt: 0,
-        });
+        if (scenario.discussion !== 'memory')
+          await storage.chats.create(scope, {
+            enabled: true,
+            responseMode: playback?.scene.mode ?? gateSettings?.mode ?? 'normal',
+            timezone: scenario.historyTimezone ?? 'UTC',
+            createdAt: 0,
+          });
         return scope;
       };
       const scope = await startChat(scenario.input.chatId);
@@ -436,7 +466,7 @@ export async function runScenario(
             ? {
                 ...message,
                 isGroupChat: scenario.input.isGroupChat,
-                ...(gateSettings
+                ...(gateSettings || scenario.discussion
                   ? { timestamp: syntheticAt - 1000, senderBot: message.senderBot ?? false }
                   : {}),
               }
@@ -444,7 +474,7 @@ export async function runScenario(
         );
       }
       let semantic: ReturnType<typeof applicationSemanticHistory> | undefined;
-      if (scenario.semanticHistory) {
+      if (scenario.semanticHistory || (scenario.discussion && settings.historyEncoder)) {
         const encoder =
           settings.historyEncoder ??
           ({
@@ -538,19 +568,20 @@ export async function runScenario(
         if (preference.state === 'hidden' && !update(2, { kind: 'visibility', value: 'bot' }))
           return evaluate('setup_failed');
       }
-      const catalog = catalogAdministration(storage);
-      const created = await catalog.append({
-        key: scenario.promptKey ?? 'eval',
-        kind: 'system_prompt',
-        text: scenario.prompt,
-        createdAt: 0,
-        expectedHead: null,
-      });
-      if (created.status !== 'created' || created.value.ref.area !== 'global')
-        return evaluate('setup_failed');
-      if ((await catalog.selectSystemPrompt(created.value.ref, null)).status !== 'selected')
-        return evaluate('setup_failed');
-
+      if (scenario.discussion !== 'memory') {
+        const catalog = catalogAdministration(storage);
+        const created = await catalog.append({
+          key: scenario.promptKey ?? 'eval',
+          kind: 'system_prompt',
+          text: scenario.prompt,
+          createdAt: 0,
+          expectedHead: null,
+        });
+        if (created.status !== 'created' || created.value.ref.area !== 'global')
+          return evaluate('setup_failed');
+        if ((await catalog.selectSystemPrompt(created.value.ref, null)).status !== 'selected')
+          return evaluate('setup_failed');
+      }
       const imagesEnabled = scenario.media !== 'disabled';
       const adapter: ChannelAdapter =
         scenario.media || web || searchSkill
@@ -645,13 +676,15 @@ export async function runScenario(
           return {
             kind: 'delivered',
             receipt: {
-              messageId: searchSkill
-                ? message.kind === 'answer'
-                  ? '9'
-                  : '8'
-                : message.kind === 'answer'
-                  ? 'published'
-                  : 'summary-notice',
+              messageId: scenario.discussion
+                ? 'published-' + scenario.discussion
+                : searchSkill
+                  ? message.kind === 'answer'
+                    ? '9'
+                    : '8'
+                  : message.kind === 'answer'
+                    ? 'published'
+                    : 'summary-notice',
               userId: scenario.media || searchSkill ? 'vk:-314' : 'synthetic:bot',
               authorName: playback ? 'Пенёк' : 'Бот',
               timestamp: playback

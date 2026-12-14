@@ -1,3 +1,4 @@
+import { discussionScenarios } from './discussion-threads';
 import { topicScenarios } from './conversation-topics';
 import { webImageScenarios } from './web-search';
 import { searchSkillScenarios } from './search-skills';
@@ -230,12 +231,12 @@ async function main(args: readonly string[]): Promise<number> {
           );
       } else {
         const encoder =
-          historyModel && process.env.HISTORY_MODEL_PATH
+          (historyModel || topicRun) && process.env.HISTORY_MODEL_PATH
             ? localHistoryEncoder(resolve(process.env.HISTORY_MODEL_PATH))
             : undefined;
         try {
           for (const scenario of topicRun
-            ? topicScenarios
+            ? [...topicScenarios, ...discussionScenarios]
             : recapRun
               ? recapScenarios
               : [...historySearchScenarios, ...(encoder ? semanticScenarios : [])])

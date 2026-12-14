@@ -93,6 +93,7 @@ test('собранная команда запускает набор, а чек
         reminderScenarios.length +
         searchSkillScenarios.length +
         webImageScenarios.length +
+        scenarios.filter(s=>s.discussion).length +
         1,
     );
     const checklist = cli(

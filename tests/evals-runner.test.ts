@@ -1,3 +1,4 @@
+import { discussionScenarios } from '../src/evals/discussion-threads';
 import { topicScenarios } from '../src/evals/conversation-topics';
 import { expect, test, vi } from 'vitest';
 import { runScenario } from '../src/evals/runner';
@@ -443,3 +444,12 @@ test('оценка правки сравнивает полученную стр
   expect((await edit('18 марта.')).outcome).toBe('passed');
   expect((await edit('18 марта!')).outcome).toBe('failed');
 });
+
+test.each(discussionScenarios)(
+  'проект станции через групповой маршрут: $id',
+  async (s) => {
+    const result = await runScenario(s);
+    expect(result).toMatchObject({ outcome: 'passed', reason: null });
+  },
+  18000,
+);
