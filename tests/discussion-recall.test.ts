@@ -221,3 +221,72 @@ test.each([
   },
   20000,
 );
+
+test('ограничение ожидания поиска и отзыв при ожидании не оставляют выданной ветки', async () => {
+  const f = await fixture();
+  try {
+    const id = await post(f, 'source', 'Тезис из архива.');
+    const input = await post(f, 'question', 'Что решили про «выезд на природу»?');
+    const message = (await f.storage.contextMessages.get(f.scope, input))!;
+    const query = discussionQuery(message, 'UTC')!;
+    const pending = Promise.withResolvers<void>();
+    const candidate = vi.fn(async () => {
+      await pending.promise;
+      return { hits: [], found: 0, coverage: 'complete' as const, current: () => true };
+    });
+    const expired = await findDiscussion(
+      f.storage,
+      f.scope,
+      input,
+      query,
+      () => true,
+      candidate,
+      performance.now() - 1,
+    );
+    expect(candidate).not.toHaveBeenCalled();
+    expect(expired?.evidence.incomplete).toBe(true);
+    const timedOut = await findDiscussion(
+      f.storage,
+      f.scope,
+      input,
+      query,
+      () => true,
+      candidate,
+      performance.now() + 160,
+    );
+    expect(candidate).toHaveBeenCalledOnce();
+    expect(timedOut?.evidence.incomplete).toBe(true);
+    expect(timedOut?.evidence.rows).toEqual([]);
+    const check = vi.fn(() => true);
+    const cancelled = findDiscussion(f.storage, f.scope, input, query, check, candidate);
+    expect(candidate).toHaveBeenCalledTimes(2);
+    // Пока идёт поиск, журнал допускает отдельную запись и отзыв источника.
+    hide(f, id);
+    await post(f, 'after', 'Новая реплика, пришедшая после вопроса.');
+    check.mockReturnValue(false);
+    pending.resolve();
+    expect(await cancelled).toBeUndefined();
+  } finally {
+    await f.close();
+  }
+});
+test('уточнение периода через приложение сохраняет предмет предыдущего вопроса того же автора', async () => {
+  const f = await fixture({ modelContextTokens: 32768 });
+  try {
+    const yesterday = await post(f, 'y', 'Проект «Каменный мост» решили перенести на осень.', 42);
+    f.db.prepare('UPDATE messages SET timestamp=timestamp-86400000 WHERE id=?').run(yesterday);
+    await post(f, 't', 'Проект «Каменный мост» сегодня возобновили.', 43);
+    distract(f);
+    const first = f.submit(mention + ' Что решили про «Каменный мост»?', 47);
+    await f.trace(first, 10000);
+    const current = f.submit(mention + ' Я про вчера.', 47);
+    await f.trace(current, 10000);
+    const evidence = JSON.parse(f.complete.mock.calls.at(-1)![0].messages[0]!.text!).topicEvidence;
+    expect(evidence?.statements.map((s: { text: string }) => s.text)).toEqual([
+      'Проект «Каменный мост» решили перенести на осень.',
+    ]);
+    expect(f.sends.at(-1)?.reply_message?.conversation_message_id).toBe(current);
+  } finally {
+    await f.close();
+  }
+}, 25000);
