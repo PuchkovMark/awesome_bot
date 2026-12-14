@@ -402,6 +402,15 @@ export function conversationTopicSession(
       (meeting || project || choiceId !== undefined) &&
       !/забуд|удал|запомн|создай|запиши|напомн/iu.test(inputText));
   let reviewed = false;
+  const observed = new Map<number, string>();
+  function rememberStatements(evidence: ReturnType<typeof journalEvidence>, ids: number[]) {
+    for (const row of evidence.rows)
+      if (ids.includes(row.id))
+        observed.set(
+          row.id,
+          JSON.stringify([row.text, row.author, row.role, row.parentRef, row.truncated]),
+        );
+  }
   const proof =
     decision && !discussion?.period && choiceId === undefined && hasTopics
       ? run((db) => {
@@ -434,6 +443,7 @@ export function conversationTopicSession(
             evidence,
             show(ids: number[]) {
               reviewed = ids.length === evidence.rows.length && !evidence.incomplete;
+              rememberStatements(evidence, ids);
               seen.set(match.id, match.revision);
               for (const id of [...match.sources, ...ids]) sources.add(id);
             },
@@ -460,6 +470,7 @@ export function conversationTopicSession(
         evidence: journal,
         show(ids: number[]) {
           reviewed = ids.length === journal.rows.length && !journal.incomplete;
+          rememberStatements(journal, ids);
           for (const id of ids) sources.add(id);
         },
       }
@@ -518,6 +529,7 @@ export function conversationTopicSession(
         show(ids: number[]) {
           // Найденная тема могла упоминаться и другими словами. Не закрываем разрешённое чтение.
           reviewed = false;
+          rememberStatements(evidence, ids);
           if (discussion?.previous !== undefined) sources.add(discussion.previous);
           for (const id of ids) sources.add(id);
         },
@@ -567,7 +579,18 @@ export function conversationTopicSession(
       run(
         (db) =>
           [...seen].every(([id, version]) => topicAt(db, scope, id, input)?.revision === version) &&
-          (!sources.size || historySourcesVisible(db, scope.chatId, [...sources])),
+          (!sources.size || historySourcesVisible(db, scope.chatId, [...sources])) &&
+          (!observed.size ||
+            db
+              .prepare(
+                `SELECT id,json_array(substr(text,1,240),substr(author_name,1,60),role,reply_to_message_id,length(text)>240) AS content
+           FROM personal_visible_messages WHERE chat_id=? AND id IN (SELECT value FROM json_each(?)) AND purpose='conversation'`,
+              )
+              .all(scope.chatId, JSON.stringify([...observed.keys()]))
+              .filter((row) => {
+                const { id, content } = row as { id: number; content: string };
+                return content === observed.get(id);
+              }).length === observed.size),
       ),
     decorate(request: LlmRequest, index: number) {
       request = decisionContext(request, index);

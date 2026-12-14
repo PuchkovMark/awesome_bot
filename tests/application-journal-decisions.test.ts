@@ -86,6 +86,56 @@ test.each([0, 1, 320, -1])('естественный вопрос о встре�
   }
 });
 
+test.each(['пауза', 'приняли', 'удалена', 'отзыв', 'изменение'])(
+  'разговор без карточки — %s',
+  async (mode) => {
+    const f = await fixture({ modelContextTokens: 32768 });
+    try {
+      const last = await project(f, mode === 'пауза', false, undefined, false);
+      if (mode === 'удалена') hide(f, last);
+      await f.restart(true);
+      const before = f.db.prepare('SELECT count(*) FROM topic_messages').pluck().get();
+      const text =
+        mode === 'пауза' || mode === 'удалена'
+          ? 'До марта на паузе.'
+          : 'Утвердили только опытный модуль.';
+      f.complete.mockImplementationOnce(async () => {
+        if (mode === 'отзыв') hide(f, last);
+        if (mode === 'изменение')
+          f.db.prepare("UPDATE messages SET text='Отбой' WHERE id=?").run(last);
+        return { ...answer, text };
+      });
+      const id = f.submit(mention + ' ' + projectQuestion, 48);
+      const result = await f.trace(id, 15000);
+      const first = f.complete.mock.calls[0]![0];
+      const data = JSON.parse(first.messages[0]!.text!);
+      const statements = JSON.stringify(data.topicEvidence);
+      expect(statements).toContain('Венер');
+      expect(statements).toContain('55 км');
+      expect(statements).toContain('кислотных');
+      expect(statements).not.toContain('кафе');
+      if (mode === 'удалена') expect(statements).not.toContain(moduleDecision);
+      else
+        expect(data.topicEvidence.statements.at(-1).text).toBe(
+          mode === 'пауза' ? pauseDecision : moduleDecision,
+        );
+      expect(first.tools?.map((t) => t.name) ?? []).not.toContain('respond_topic');
+      expect(f.db.prepare('SELECT count(*) FROM conversation_topics').pluck().get()).toBe(0);
+      expect(f.db.prepare('SELECT count(*) FROM topic_messages').pluck().get()).toBe(before);
+      if (mode === 'отзыв' || mode === 'изменение') {
+        expect(result.payload.publication.status).not.toBe('delivered');
+        expect(f.sends.map((r) => r.text)).not.toContain(text);
+      } else {
+        expect(f.sends[0]?.reply_message?.conversation_message_id).toBe(id);
+        expect(f.sends[0]?.text).toBe(text);
+      }
+    } finally {
+      await f.close();
+    }
+  },
+  20000,
+);
+
 test.each(['видно', 'скрыто', 'отозвано', 'истекло'])(
   'поздний ответ и смена доступности — %s',
   async (mode) => {

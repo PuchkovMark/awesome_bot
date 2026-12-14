@@ -178,10 +178,29 @@ export function hybridHistory(
     });
     return { found: ranked.length, hits, coverage };
   }
-  const original = life.transaction(scope, snapshot);
+  // Повторные проверки одного входа не требуют пересчёта векторов без изменений БД
+  // или границ хранения. Учитываем записи и своего, и сторонних соединений.
+  const stamp = (db: Database) =>
+    JSON.stringify([
+      db.prepare('SELECT total_changes()').pluck().get(),
+      db.pragma('data_version', { simple: true }),
+      ...historyParameters(db, scope),
+    ]);
+  const { original, version } = life.transaction(scope, (db) => ({
+    original: snapshot(db),
+    version: stamp(db),
+  }));
+  let checked = version;
   const fingerprint = JSON.stringify(original);
   return {
     ...original,
-    current: () => life.transaction(scope, (db) => JSON.stringify(snapshot(db)) === fingerprint),
+    current: () =>
+      life.transaction(scope, (db) => {
+        const current = stamp(db);
+        if (current === checked) return true;
+        if (JSON.stringify(snapshot(db)) !== fingerprint) return false;
+        checked = current;
+        return true;
+      }),
   };
 }
