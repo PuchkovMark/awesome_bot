@@ -15,15 +15,15 @@ services:
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:${CABINET_PORT:-5173}}
       WEB_MINI_ORIGIN: ${WEB_MINI_ORIGIN:-}
       WEB_MINI_DEV_ORIGIN: ${WEB_MINI_DEV_ORIGIN:-}
-      CABINET_DATA_DIR: ${CABINET_DATA_DIR:?Set CABINET_DATA_DIR}
-      WEB_AUTH_DATABASE_PATH: ${WEB_AUTH_DATABASE_PATH:-${CABINET_DATA_DIR:?Set CABINET_DATA_DIR}/auth.sqlite}
+      CABINET_DATA_DIR: /var/lib/penek-cabinet
+      WEB_AUTH_DATABASE_PATH: /var/lib/penek-cabinet/${CABINET_DATABASE_NAME:-auth.sqlite}
       VK_ID_CLIENT_ID: ${VK_ID_CLIENT_ID:-}
       VK_MINI_APP_ID: ${VK_MINI_APP_ID:-}
       VK_MINI_APP_SECRET: ${VK_MINI_APP_SECRET:-}
     volumes:
       - type: bind
         source: ${CABINET_DATA_DIR:?Set CABINET_DATA_DIR}
-        target: ${CABINET_DATA_DIR:?Set CABINET_DATA_DIR}
+        target: /var/lib/penek-cabinet
         bind:
           create_host_path: false
     networks: [cabinet]

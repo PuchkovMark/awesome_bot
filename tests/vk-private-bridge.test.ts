@@ -2,13 +2,10 @@ import { expect, test, vi } from 'vitest';
 import Driver from 'better-sqlite3';
 import { openStorage } from '../src/storage/index';
 import { privateBridgeStore } from '../src/storage/vk-private-bridge';
-import {
-  routePrivateInput,
-  parseBridgeReply,
-  vkPrivateMessages,
-} from '../src/channels/vk/private-bridge';
+import { parseBridgeReply, vkPrivateMessages } from '../src/channels/vk/private-bridge';
 import { parseVkIncoming, type VkIncoming } from '../src/channels/vk/normalize';
 import { createVkApi } from '../src/channels/vk/api';
+import { directRoute } from './helpers/owner-vk-fixture';
 import { storageFixture } from './helpers/storage-fixture';
 function message(cmid: number, text: string, peer = 73): VkIncoming {
   return {
@@ -28,13 +25,13 @@ test('привязка, выходы из строя, повтор страни�
   try {
     let s = privateBridgeStore(storage, 314, 73);
     const route = (cmid: number, text: string, ready: boolean) =>
-      routePrivateInput(s, 73, ready, message(cmid, text));
+      directRoute(s, ready, message(cmid, text));
     const first = s.issue();
     const code = s.issue().code;
     expect(route(1, first.code, true)).toBeUndefined();
     expect(s.link()?.epoch).toBeNull();
     const other = { ...message(2, code, 51), authorId: 51 };
-    expect(routePrivateInput(s, 73, true, other)).toBeUndefined();
+    expect(directRoute(s, true, other)).toBeUndefined();
     expect(route(3, code, true)).toBeUndefined();
     const link = s.link()!.epoch;
     expect(link).toBeTruthy();
@@ -45,11 +42,12 @@ test('привязка, выходы из строя, повтор страни�
     for (let i = 0; i < 3; i++) {
       const n = 10 + i * 10;
       expect(route(n, 'личный секрет 119', true)).toBeUndefined();
-      expect(route(n + 1, 'вопрос при сбое', false)?.cmid).toBe(n + 1);
-      expect(route(n + 2, 'Показать расход', false)?.cmid).toBe(n + 2);
+      expect(route(n + 1, 'вопрос при сбое', false)).toBeUndefined();
+      expect(s.owner.get(n + 1)?.step).toBe('offer');
+      expect(route(n + 2, 'Пенёк, Показать расход', false)?.cmid).toBe(n + 2);
       expect(route(n, 'личный секрет 119', false)).toBeUndefined();
-      expect(route(n + 1, 'вопрос при сбое', true)?.cmid).toBe(n + 1);
-      expect(route(n + 2, 'Показать расход', true)?.cmid).toBe(n + 2);
+      expect(route(n + 1, 'вопрос при сбое', true)).toBeUndefined();
+      expect(route(n + 2, 'Пенёк, Показать расход', true)?.cmid).toBe(n + 2);
       expect(s.next()?.cmid).toBe(n);
       s.finish(n, link!);
     }
@@ -62,12 +60,12 @@ test('привязка, выходы из строя, повтор страни�
     expect(s.next()?.cmid).toBe(45);
     expect(s.part(45, 0).send_id).toBe(delivery.send_id);
     expect(
-      routePrivateInput(s, 73, false, {
+      directRoute(s, false, {
         ...message(47, 'вопрос'),
         reply: { cmid: 46, authorId: -314, date: 1000, text: 'личный секрет' },
       })?.reply,
     ).toBeUndefined();
-    expect(routePrivateInput(s, 73, true, message(3, 'Показать расход', 2_000_000_004))?.text).toBe(
+    expect(directRoute(s, true, message(3, 'Показать расход', 2_000_000_004))?.text).toBe(
       'Показать расход',
     );
     s.detach();
@@ -97,7 +95,7 @@ test('вложения, служебный код, ответ и проверк�
   const storage = await openStorage(':memory:');
   try {
     const store = privateBridgeStore(storage, 314, 73);
-    routePrivateInput(store, 73, true, message(1, store.issue().code));
+    directRoute(store, true, message(1, store.issue().code));
     const pair = store.next()!;
     const sent: Record<string, string | number>[] = [];
     const text = 'моё вложение';
@@ -125,7 +123,11 @@ test('вложения, служебный код, ответ и проверк�
     const guard = { signal: new AbortController().signal, isCurrent: () => true };
     expect(await messages.input(pair, store, guard)).toEqual({ kind: 'pair' });
     store.finish(1, pair.epoch);
-    routePrivateInput(store, 73, true, message(2, text));
+    directRoute(store, true, {
+      ...message(2, text),
+      timestamp: 42000,
+      attachments: [{ kind: 'sticker' }],
+    });
     const row = store.next()!;
     expect(await messages.input(row, store, guard)).toMatchObject({
       kind: 'message',
@@ -167,7 +169,7 @@ import { fixture, until, peer, mention } from './helpers/application-response-fi
 import { pollMessage, vkPollPages } from './helpers/vk-poll-pages';
 import type { ServiceHandler } from '../src/contracts/bot-service';
 
-test('реальный вход приложения направляет личку до журнала, не задерживает следующую страницу и возвращает обычные команды при обрыве', async () => {
+test('реальный вход приложения направляет личку до журнала, не задерживает следующую страницу и требует согласия при обрыве', async () => {
   const files = storageFixture(),
     socketPath = join(files.directory, 'bridge.sock'),
     feed = vkPollPages();
@@ -238,7 +240,7 @@ test('реальный вход приложения направляет лич
         value: { linked: true, ready: false },
       }),
     );
-    feed.add(pollMessage(73, 715, 'Показать расход', 73));
+    feed.add(pollMessage(73, 715, 'Пенёк, Показать расход', 73));
     await until(() =>
       expect(
         app.sends.some((m) => m.peer_id === 73 && /расход|токен/u.test(m.text.toLowerCase())),
@@ -246,16 +248,19 @@ test('реальный вход приложения направляет лич
     );
     feed.add(pollMessage(73, 716, 'Обычный вопрос при выключении', 73));
     await until(() =>
-      expect(
-        app.db
-          .prepare(
-            "SELECT COUNT(*) FROM messages WHERE chat_id='vk:73' AND platform_message_id='716'",
-          )
-          .pluck()
-          .get(),
-      ).toBe(1),
+      expect(app.sends.some((m) => m.peer_id === 73 && m.text.includes('Взять задачу?'))).toBe(
+        true,
+      ),
     );
-    await app.restart(true, [73]);
+    expect(
+      app.db
+        .prepare(
+          "SELECT COUNT(*) FROM messages WHERE chat_id='vk:73' AND platform_message_id='716'",
+        )
+        .pluck()
+        .get(),
+    ).toBe(0);
+    await app.restart(true);
     const again = await watch();
     expect((await call(again, '/next')).item.cmid).toBe(710);
     await call(again, '/reply/' + pair.epoch + '/710', 'POST', {
@@ -275,7 +280,7 @@ test('реальный вход приложения направляет лич
         .pluck()
         .get(),
     ).toBe(0);
-    expect(app.sends.filter((m) => m.text === 'Ответ OpenClaw')).toHaveLength(1);
+    expect(app.sends.filter((m) => m.text === '[OpenClaw] Ответ OpenClaw')).toHaveLength(1);
   } finally {
     stream?.destroy();
     await app.close();
@@ -286,7 +291,7 @@ test('реальный вход приложения направляет лич
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 
-test('корректная остановка, авария процесса и потеря heartbeat переадресуют новые вопросы и команды до следующего подключения', async () => {
+test('корректная остановка, авария процесса и потеря heartbeat запрашивают согласие для новых вопросов до следующего подключения', async () => {
   const files = storageFixture(),
     socketPath = join(files.directory, 'bridge.sock'),
     feed = vkPollPages();
@@ -355,12 +360,14 @@ test('корректная остановка, авария процесса и 
       await status(false);
       const start = app.sends.length;
       feed.add(pollMessage(73, n + 1, 'Вопрос при сбое ' + i, 73));
-      feed.add(pollMessage(73, n + 2, 'Показать расход', 73));
+      feed.add(pollMessage(73, n + 2, 'Пенёк, Показать расход', 73));
       feed.add(pollMessage(peer, n + 3, mention, 73));
       await until(() => {
         const replies = app.sends.slice(start);
         expect(
-          replies.filter((m) => m.peer_id === 73 && m.text === 'Синтетический ответ'),
+          replies.filter(
+            (m) => m.peer_id === 73 && m.text.startsWith('[Пенёк] OpenClaw сейчас недоступен'),
+          ),
         ).toHaveLength(1);
         expect(
           replies.filter((m) => m.peer_id === 73 && /расход|токен/u.test(m.text.toLowerCase())),

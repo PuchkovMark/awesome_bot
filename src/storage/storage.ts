@@ -1,3 +1,4 @@
+import { registerDocumentBackend } from './document-workspace';
 import { registerCabinetParticipants } from './cabinet-participants';
 import { registerCabinetResets } from './cabinet-resets';
 import { registerVkPrivateBridge } from './vk-private-bridge';
@@ -108,6 +109,7 @@ export async function openStorage(
     registerOwnerCommands(storage, connection);
     registerCabinetResets(storage, connection);
     registerCabinetParticipants(storage, connection);
+    registerDocumentBackend(storage, connection);
     registerVkPrivateBridge(storage, connection);
     registerProfileInference(storage, profileFacts);
     registerProfileUpdates(storage, createProfileUpdateStore(connection, backend));

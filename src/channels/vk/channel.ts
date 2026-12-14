@@ -1,5 +1,6 @@
+import type { PrivateBridgeStore } from '../../storage/vk-private-bridge';
 import type { QuestionnaireInvitationPort } from '../../core/greetings/invitation';
-import { vkPrivateMessages } from './private-bridge';
+import { penekVkApi, vkPrivateMessages } from './private-bridge';
 import { cachedVkChatTitles } from './chat-titles';
 import { waitForVkRead } from './rate-limit';
 import type { VkIncoming } from './normalize';
@@ -39,6 +40,7 @@ export interface VkChannelOptions extends VkInboundOptions {
   readonly chats: Pick<Storage['chats'], 'get'>;
   readonly owner?: UserId;
   readonly privateLinked?: (id: string) => boolean;
+  readonly privateStore?: PrivateBridgeStore;
 }
 
 interface VkChannelDependencies {
@@ -57,13 +59,15 @@ export function createVkChannel(
   dependencies: VkChannelDependencies = {},
 ) {
   const signal = options.signal ?? new AbortController().signal;
-  const api =
+  const transportApi =
     dependencies.api ??
     createVkSdkApi(options.groupId, options.token, options.inputSignal ?? signal);
+  const api = options.privateStore ? penekVkApi(transportApi, options.privateStore) : transportApi;
   const outbound = createVkOutbound({
     groupId: options.groupId,
     api,
     ...(dependencies.wait ? { wait: dependencies.wait } : {}),
+    ...(options.privateStore && { privateStore: options.privateStore }),
   });
   const administrationEvidence = createVkAdministrationEvidence(api, options.groupId);
   function verifyDelivery(chatId: ChatId, isCurrent: () => boolean) {
@@ -305,7 +309,8 @@ export function createVkChannel(
 
   return Object.freeze({
     ...adapter,
-    privateMessages: (peer: number) => vkPrivateMessages(api, options.groupId, peer, dependencies),
+    privateMessages: (peer: number) =>
+      vkPrivateMessages(transportApi, options.groupId, peer, dependencies),
     verifyRecapMessages: vkRecapVerifier(api, options.groupId, signal, verifyDelivery),
     administrationEvidence,
     retryGroups: inbound.retryGroups,
@@ -338,6 +343,19 @@ export function createVkChannel(
         !(await guard.allow?.())
       )
         return false;
+      if (options.privateStore?.peer === peer && options.privateStore.link()?.epoch)
+        return (
+          (
+            await outbound.send({
+              ...guard,
+              chatId: sender,
+              kind: 'answer',
+              text: 'Ваши данные.',
+              mediaReferences: attachment,
+              confirmPart() {},
+            })
+          ).kind === 'delivered'
+        );
       const result = await api.request(
         'messages.send',
         { peer_id: peer, attachment, random_id: vkCommandSendId(peer) ?? randomInt(1, 0x80000000) },

@@ -7,5 +7,16 @@
 !scripts/build-esm.mjs
 !src/
 !src/**
+!workers/
+!workers/document-reader/
+!workers/document-reader/pom.xml
+!workers/document-reader/src/
+!workers/document-reader/src/**
+!workers/document-converter/
+!workers/document-converter/converter.py
+!workers/document-sandbox/
+!workers/document-sandbox/launcher.c
+!workers/admin-sandbox/
+!workers/admin-sandbox/launcher.c
 **/.env*
 **/*.sqlite*

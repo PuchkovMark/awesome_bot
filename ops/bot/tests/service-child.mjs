@@ -1,6 +1,6 @@
 // Файл заменяет dist/app/cli.js только в изолированном контейнере проверки.
 import { once } from 'node:events';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile, appendFile } from 'node:fs/promises';
 import { loadApplicationConfig } from '../config/application.js';
 import { createVkApi } from '../channels/vk/api.js';
 import { createLogger } from '../logger/index.js';
@@ -18,6 +18,7 @@ const { config } = loadApplicationConfig({
   readFile: () => '',
   env: {
     DATABASE_PATH: database,
+    DOCUMENT_WORKSPACE_DIR: process.env.DOCUMENT_WORKSPACE_DIR,
     VK_TOKEN: 'synthetic',
     VK_GROUP_ID: '314',
     BOT_OWNER_ID: 'vk:73',
@@ -29,6 +30,7 @@ const { config } = loadApplicationConfig({
   },
 });
 const stop = new globalThis.AbortController();
+await writeFile('/tmp/isolated-receiver.pid', String(process.pid));
 process.once('SIGTERM', () => stop.abort());
 process.once('disconnect', () => stop.abort());
 await writeFile('/tmp/service-prompt', 'Тестовый собеседник.');
@@ -56,7 +58,15 @@ try {
 } finally {
   await storage.close();
 }
-let sent;
+const probe = process.env.ISOLATION_PROBE === '1';
+const records = new Map();
+const remember = (message) =>
+  records.set(message.peer_id + '/' + message.conversation_message_id, message);
+const activeChat = 2000000005;
+const privatePeer = 88;
+let serial = Math.floor(Date.now() / 1000);
+let probeId = 0;
+
 const api = createVkApi(314, async (method, args) => {
   if (method === 'messages.getConversationsById')
     return {
@@ -71,19 +81,34 @@ const api = createVkApi(314, async (method, args) => {
   if (method === 'messages.isMessagesFromGroupAllowed') return { is_allowed: 1 };
   if (method === 'messages.getConversationMembers')
     return { items: [{ member_id: -314, is_admin: true }] };
-  if (method === 'messages.send' && Number(args.peer_ids) === 73) {
-    sent = {
-      peer_id: 73,
+  if (method === 'messages.send') {
+    const destination = Number(args.peer_ids);
+    if (destination !== 73 && (!probe || ![privatePeer, activeChat].includes(destination)))
+      throw Error('non_fixture_destination');
+    const sent = {
+      peer_id: destination,
       from_id: -314,
-      conversation_message_id: 117,
-      text: args.message,
+      conversation_message_id: ++serial,
+      text: String(args.message),
       date: Math.floor(Date.now() / 1000),
     };
-    return [{ peer_id: 73, conversation_message_id: 117, message_id: 117 }];
+    remember(sent);
+    if (sent.text.includes('Ответ стенда'))
+      await appendFile('/tmp/isolated-delivery-' + probeId, destination + '\n');
+    return [{ ...sent, message_id: serial }];
   }
   if (method === 'messages.getByConversationMessageId')
-    return { items: sent && Number(args.peer_id) === 73 ? [sent] : [] };
-  if (method === 'users.get') return [{ id: 73, first_name: 'Тест' }];
+    return {
+      items: String(args.conversation_message_ids)
+        .split(',')
+        .map((id) => records.get(args.peer_id + '/' + id))
+        .filter(Boolean),
+    };
+  if (method === 'users.get')
+    return String(args.user_ids)
+      .split(',')
+      .map((id) => ({ id: Number(id), first_name: 'Тест' }));
+  if (method === 'messages.setActivity') return 1;
   throw Error('Метод синтетического VK недоступен');
 });
 const transport = {
@@ -95,15 +120,49 @@ const transport = {
       'vk:' + peer,
       known ? 'continue' : 'new',
     );
+    if (probe) {
+      for (const target of [activeChat, privatePeer])
+        await resolveApplicationChat(
+          { databasePath: database, ownerId: 'vk:73' },
+          'vk:' + target,
+          known ? 'continue' : 'new',
+        );
+    }
     listener.onReady();
     listener.onResume?.('previous_position');
+    while (probe && !signal.aborted) {
+      await once(process, 'SIGUSR2', { signal }).catch(() => {});
+      if (signal.aborted) break;
+      const id = Number(await readFile('/tmp/isolated-probe', 'utf8'));
+      if (![1781, 1782, 1783].includes(id)) throw Error('invalid_fixture');
+      probeId = id;
+      for (const target of [activeChat, privatePeer]) {
+        const message = {
+          peer_id: target,
+          from_id: target === privatePeer ? privatePeer : 41,
+          conversation_message_id: id,
+          text: '[club314|Пенёк] Вопрос ' + id,
+          date: Math.floor(Date.now() / 1000),
+          out: 0,
+        };
+        remember(message);
+        const events = [{ type: 'message_new', group_id: 314, object: { message } }];
+        await listener.onUpdates(events);
+        if (id === 1782) await listener.onUpdates(events);
+      }
+    }
     await stopped;
   },
 };
-const result = await runApplication(config, createLogger({ level: 'silent' }), stop.signal, {
+const result = await runApplication(config, createLogger({ level: 'info' }), stop.signal, {
   vk: { api, transport },
   client: {
-    async complete() {
+    async complete(request) {
+      if (probe) {
+        if (/openclaw-file-178|openclaw-private/u.test(JSON.stringify(request)))
+          throw Error('private_document_disclosed');
+        return { kind: 'complete', text: 'Ответ стенда', usage: { input: 1, output: 1 } };
+      }
       throw Error('Служебные чтения не вызывают модель беседы');
     },
   },

@@ -47,6 +47,9 @@ export interface VkIncoming {
   readonly authorId: number;
   readonly cmid: number;
   readonly timestamp: number;
+  readonly updatedAt?: number;
+  /** Только после решения маршрута привязанной лички. Из события VK не читается. */
+  readonly ownerRouted?: true;
   readonly text: string;
   readonly literalText?: string;
   readonly payload?: string;
@@ -296,7 +299,11 @@ export function parseVkIncoming(update: unknown, groupId: number): ParseResult {
     },
   );
   const isMentioned = recipients.has(-groupId);
-  const reply = parseReply(row.reply_message);
+  const quotedPeer = vkRecord(row.reply_message)?.peer_id;
+  const reply =
+    !isVkGroupChat(peerId) && quotedPeer != null && quotedPeer !== peerId
+      ? undefined
+      : parseReply(row.reply_message);
   const forwarded = row.fwd_messages;
   const hasForwarded = forwarded != null && (!Array.isArray(forwarded) || forwarded.length > 0);
   const forwardedSources =
@@ -329,6 +336,8 @@ export function parseVkIncoming(update: unknown, groupId: number): ParseResult {
       authorId,
       cmid,
       timestamp,
+      ...(typeof row.update_time === 'number' &&
+        row.update_time > 0 && { updatedAt: row.update_time }),
       ...(typeof row.payload === 'string' && row.payload.length <= 255
         ? { payload: row.payload }
         : {}),

@@ -83,3 +83,9 @@ export function groupReminderText(task: string) {
     task.replaceAll('@', '＠').replaceAll('*', '＊').replaceAll('[', '［').replaceAll(']', '］')
   );
 }
+
+export const penekPrefix = '[Пенёк] ';
+export function signedParts(text: string, prefix: string) {
+  const parts = splitVkText(text, vkMessageLength.value - Buffer.byteLength(prefix));
+  return parts.length ? parts.map((part) => prefix + part) : [prefix.trim()];
+}

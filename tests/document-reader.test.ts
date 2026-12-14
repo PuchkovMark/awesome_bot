@@ -1,18 +1,11 @@
-import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 import { readDocument, textDocument } from '../src/documents/reader';
 
-let worker = false;
-try {
-  execFileSync('docker', ['image', 'inspect', 'awesome-bot-document-reader:112'], {
-    stdio: 'ignore',
-  });
-  worker = true;
-} catch {
-  if (process.env.TEST_DOCUMENT_READER === '1')
-    throw new Error('Соберите обработчик документов по README.');
-}
+const worker = existsSync('/usr/local/bin/document-worker');
+if (!worker && process.env.TEST_DOCUMENT_READER === '1')
+  throw new Error('Запустите проверки в образе Пенька по README.');
 
 const live = test.skipIf(!worker);
 const open = async (name: string, signal = new AbortController().signal) =>
@@ -104,7 +97,7 @@ live(
   32_000,
 );
 
-test('слишком большой и отменённый документ обрабатываются без запуска контейнера', async () => {
+test('слишком большой и отменённый документ обрабатываются без запуска обработчика', async () => {
   const signal = new AbortController();
   expect(
     await readDocument(

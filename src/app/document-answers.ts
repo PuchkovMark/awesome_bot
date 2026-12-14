@@ -262,7 +262,7 @@ export function documentAnswers(options: {
     if (previous && previous.result_text !== null) return complete(previous.result_text, true);
 
     if (access) {
-      const result = await options.reader(access.file, work.signal);
+      const result = await options.reader(progress.source(access.file), work.signal);
       if (!current()) return { outcome: 'interrupted' };
       if (result.kind !== 'read') {
         progress.clear();

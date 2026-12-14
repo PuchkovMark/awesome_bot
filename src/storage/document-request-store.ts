@@ -1,13 +1,20 @@
 import { randomInt } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
-import type { DocumentOutput, DocumentPublication } from '../contracts/message-document';
+import type {
+  DocumentFile,
+  DocumentOutput,
+  DocumentPublication,
+} from '../contracts/message-document';
+import type { DocumentSlot } from '../documents/workspace';
 import type { ConnectionScope } from '../contracts/index';
 import type { AgentLoopSummary } from '../core/agent-loop/types';
+import { documentSourceVisible, workspaceFor } from './document-workspace';
 import { lifecycleBackend } from './lifecycle-store';
 import { requireInput } from './validation';
 
 interface DocumentRequestRow {
   source_id: number;
+  message_id: number;
   fingerprint: string;
   attempts_json: string | null;
   result_text: string | null;
@@ -34,13 +41,32 @@ const localClockKey = 'local-processing-clock';
 export function documentRequestStore(storage: object, scope: ConnectionScope, jobId: number) {
   const life = lifecycleBackend(storage);
   const tx = <T>(read: (db: Database) => T) => life.transaction(scope, read);
-  const select = (db: Database) =>
-    db
+  const select = (db: Database) => {
+    const row = db
       .prepare(
-        `SELECT r.* FROM document_requests r JOIN queue_jobs j ON j.id=r.job_id
+        `SELECT r.*,j.message_id FROM document_requests r JOIN queue_jobs j ON j.id=r.job_id
       WHERE j.chat_id=? AND j.generation=? AND j.id=? AND r.expires_at>?`,
       )
       .get(scope.chatId, scope.generation, jobId, Date.now()) as DocumentRequestRow | undefined;
+    return row && documentSourceVisible(db, scope.chatId, row.source_id, row.message_id)
+      ? row
+      : undefined;
+  };
+  function unchanged(previous: DocumentRequestRow) {
+    const row = tx(select);
+    requireInput(
+      row &&
+        row.source_id === previous.source_id &&
+        row.send_id === previous.send_id &&
+        row.fingerprint === previous.fingerprint,
+    );
+  }
+  function workingCopy(row: DocumentRequestRow, slot: DocumentSlot, bytes: Uint8Array) {
+    const workspace = workspaceFor(storage);
+    if (!workspace) return bytes;
+    const job = { ...scope, jobId, sourceId: row.source_id, fingerprint: row.fingerprint };
+    return workspace.copy(job, slot, bytes);
+  }
   const run = (sql: string, ...params: unknown[]) =>
     tx((db) => {
       requireInput(select(db));
@@ -64,6 +90,13 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
   }
   return {
     read: () => tx(select),
+    source(file: DocumentFile, slot: 'source' | 'intermediate' = 'source'): DocumentFile {
+      const row = tx(select);
+      requireInput(row && !row.receipt);
+      const bytes = workingCopy(row, slot, file.bytes);
+      unchanged(row);
+      return { name: file.name, bytes };
+    },
     begin(sourceId: number, fingerprint: string, note?: { key: string; value: string }) {
       return tx((db) => {
         const previous = select(db);
@@ -146,8 +179,9 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
     result(text: string, files: readonly DocumentOutput[]) {
       requireInput(files.length >= 1 && files.length <= 2);
       const photo = files.find((file) => file.replyPhoto)?.replyPhoto;
-      tx((db) => {
-        requireInput(select(db));
+      const recordedRow = tx((db) => {
+        const row = select(db);
+        requireInput(row);
         const recorded = db
           .prepare(
             'UPDATE document_requests SET result_text=?,result_photo=? WHERE result_text IS NULL AND job_id=?',
@@ -159,24 +193,42 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
         );
         for (const [ordinal, file] of files.entries())
           insert.run(jobId, ordinal, file.name, Buffer.from(file.bytes));
+        return row;
       });
+      // Готовность подтверждает только транзакция SQLite. Если процесс остановится
+      // между ней и записью копии, publication восстановит файл из тех же байтов.
+      if (recordedRow) {
+        unchanged(recordedRow);
+        for (const [ordinal, file] of files.entries())
+          workingCopy(recordedRow, ordinal ? 'result1' : 'result0', file.bytes);
+      }
     },
     publication(): DocumentPublication {
-      const { row, files } = tx((db) => ({
-        row: select(db),
-        files: db
+      const { row, files } = tx((db) => {
+        const row = select(db);
+        requireInput(row && row.result_text !== null);
+        const files = db
           .prepare(
             'SELECT ordinal,filename,bytes FROM document_request_files WHERE job_id=? ORDER BY ordinal',
           )
-          .all(jobId) as ResultFileRow[],
-      }));
-      requireInput(row && row.result_text !== null && files.length > 0);
+          .all(jobId) as ResultFileRow[];
+        return { row, files };
+      });
+      requireInput(files.length > 0 && files.every((file, index) => file.ordinal === index));
+      const copies = files.map(({ ordinal, bytes }) =>
+        row.receipt ? bytes : workingCopy(row, ordinal ? 'result1' : 'result0', bytes),
+      );
+      unchanged(row);
       const replyPhoto = row.result_photo
         ? (JSON.parse(row.result_photo) as NonNullable<DocumentPublication['replyPhoto']>)
         : undefined;
       return {
-        files: files.map(({ ordinal, filename, bytes }) => ({
-          file: { name: filename, bytes, ...(ordinal === 0 && replyPhoto && { replyPhoto }) },
+        files: files.map(({ ordinal, filename }) => ({
+          file: {
+            name: filename,
+            bytes: copies[ordinal]!,
+            ...(ordinal === 0 && replyPhoto && { replyPhoto }),
+          },
           uploaded: () =>
             tx((db) => {
               if (!select(db)) return null;

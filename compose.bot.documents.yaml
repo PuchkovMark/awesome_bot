@@ -1,11 +1,2 @@
-services:
-  bot:
-    environment:
-      DOCUMENT_WORKER_SOCKET: /run/awesome-bot-documents/worker.sock
-    volumes:
-      - type: bind
-        source: ${BOT_DOCUMENTS_DIR:-/run/awesome-bot-documents}
-        target: /run/awesome-bot-documents
-        read_only: true
-        bind:
-          create_host_path: false
+# Совместимость со старыми командами. Оба обработчика входят в образ Пенька.
+services: {}

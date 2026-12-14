@@ -1,3 +1,6 @@
+import { botAdminOptions, startAdminServer, type AdminOptions } from './bot-admin-session';
+import { waitForBotReady } from './bot-restart';
+import { botAdminGroup, type AdminControl } from '../contracts/bot-admin-session';
 import { requestListener } from '../http/request-listener';
 import { removeStaleSocket } from './unix-socket';
 import { dirname } from 'node:path';
@@ -27,6 +30,7 @@ const maximumBody = 32 * 1024;
 export async function startBotSupervisor(options: {
   readonly socketPath: string;
   readonly operatorPath?: string;
+  readonly admin?: AdminOptions;
   readonly spawnBot: () => ChildProcess;
   readonly revision?: string;
   readonly timeoutMs?: number;
@@ -38,8 +42,11 @@ export async function startBotSupervisor(options: {
   let child: ChildProcess | undefined;
   let instance: string | null = null;
   let stopping = false;
-  let restartMode: 'soft' | 'force' | undefined;
+  let restartMode: 'stop' | 'restart' | 'force_restart' | undefined;
   let changing: Promise<ServiceReply> | undefined;
+  let changingOperation: 'stop' | 'restart' | 'force_restart';
+  let admin: Awaited<ReturnType<typeof startAdminServer>> | undefined;
+  let exited = Promise.withResolvers<void>();
 
   function rpc(request: BotServiceRequest | OperatorRequest): Promise<ServiceReply> {
     if (!child?.connected || stopping) return Promise.resolve(unavailable);
@@ -70,41 +77,81 @@ export async function startBotSupervisor(options: {
     });
   }
 
+  function change(
+    operation: 'stop' | 'restart' | 'force_restart',
+    target: string,
+    signal?: AbortSignal,
+  ): Promise<ServiceReply> {
+    if (!instance || !child || stopping) return Promise.resolve(unavailable);
+    if (target !== instance)
+      return Promise.resolve({ ok: true, value: { state: 'instance_changed', instance } });
+    // После отправки SIGTERM зависший процесс всё ещё можно заменить явной
+    // командой force_restart. Пока подготовка не завершена, конфликт отклоняем.
+    const forceAfterStop =
+      operation === 'force_restart' && (restartMode === 'stop' || restartMode === 'restart');
+    if (changing && !forceAfterStop)
+      return operation === changingOperation && !signal
+        ? changing
+        : Promise.resolve({ ok: false, error: 'busy' });
+    const current = child;
+    async function prepare(): Promise<ServiceReply> {
+      if (operation !== 'force_restart') {
+        // Для остановки также дожидаемся сохранения страницы и завершения публикаций.
+        const prepared = await rpc({ operation: 'restart', instance: target });
+        if (!prepared.ok) return prepared;
+        if (!serviceRecord(prepared.value) || prepared.value.prepared !== true) return unavailable;
+      }
+      if (signal?.aborted || stopping || current !== child) return unavailable;
+      restartMode = operation;
+      if (!current.kill(operation === 'force_restart' ? 'SIGKILL' : 'SIGTERM')) {
+        restartMode = undefined;
+        return unavailable;
+      }
+      return {
+        ok: true,
+        value: { state: operation === 'stop' ? 'stopping' : 'restarting', instance: target },
+      };
+    }
+    changingOperation = operation;
+    changing = prepare().finally(() => {
+      if (!restartMode && current === child) changing = undefined;
+    });
+    return changing;
+  }
+
+  async function adminControl(request: AdminControl, signal: AbortSignal): Promise<ServiceReply> {
+    if (stopping || signal.aborted) return unavailable;
+    if (request.operation === 'status') return call(request);
+    const timeoutMs = options.admin?.readyTimeoutMs ?? 45_000;
+    if (request.operation === 'start') {
+      if (child || changing) return { ok: false, error: 'busy' };
+      spawn();
+    } else {
+      if (request.instance !== instance) return { ok: false, error: 'stale_request' };
+      const closed = exited.promise;
+      const reply = await change(request.operation, request.instance, signal);
+      if (!reply.ok) return reply;
+      if (signal.aborted) return unavailable;
+      const stop = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+      await Promise.race([closed, once(stop, 'abort')]);
+      if (stop.aborted || stopping) return unavailable;
+      if (request.operation === 'stop')
+        return !child ? { ok: true, value: { state: 'stopped', instance: null } } : unavailable;
+    }
+    return waitForBotReady(instance, () => call({ operation: 'status' }), signal, timeoutMs);
+  }
+
   async function call(request: BotServiceRequest): Promise<ServiceReply> {
     const target = instance;
-    if (request.operation === 'restart' || request.operation === 'force_restart') {
-      if (!target || !child || stopping) return unavailable;
-      if (request.instance !== target)
-        return { ok: true, value: { state: 'instance_changed', instance: target } };
-      if (changing) return changing;
-      const processToRestart = child;
-      const action = async (): Promise<ServiceReply> => {
-        if (request.operation === 'restart') {
-          const prepared = await rpc(request);
-          if (!prepared.ok) return prepared;
-          if (!serviceRecord(prepared.value) || prepared.value.prepared !== true)
-            return unavailable;
-        }
-        if (stopping || processToRestart !== child) return unavailable;
-        restartMode = request.operation === 'restart' ? 'soft' : 'force';
-        if (!processToRestart.kill(restartMode === 'force' ? 'SIGKILL' : 'SIGTERM')) {
-          restartMode = undefined;
-          return unavailable;
-        }
-        return { ok: true, value: { state: 'restarting', instance: target } };
-      };
-      changing = action().finally(() => {
-        if (!restartMode) changing = undefined;
-      });
-      return changing;
-    }
+    if (request.operation === 'restart' || request.operation === 'force_restart')
+      return change(request.operation, request.instance);
     const result = await rpc(request);
     if (request.operation === 'status') {
       const data =
         target === instance && result.ok && serviceRecord(result.value)
           ? result.value
           : {
-              state: stopping ? 'stopping' : child ? 'unresponsive' : 'unavailable',
+              state: stopping ? 'stopping' : child ? 'unresponsive' : 'stopped',
               vk: 'unknown',
               queue: null,
             };
@@ -181,8 +228,17 @@ export async function startBotSupervisor(options: {
     await listening;
     servers.push(server);
     await chmod(path, operator ? 0o600 : 0o660);
+    if (
+      !operator &&
+      options.admin?.group === botAdminGroup &&
+      (await lstat(path)).gid === botAdminGroup
+    )
+      throw Error('admin_group_shared');
   }
+  let closingAdmin: Promise<void> | undefined;
   function end(code: number) {
+    stopping = true;
+    closingAdmin ??= admin?.close();
     for (const finish of pending.values()) finish(unavailable);
     const closing = servers.map(
       (server) =>
@@ -191,7 +247,7 @@ export async function startBotSupervisor(options: {
           server.closeIdleConnections();
         }),
     );
-    Promise.all(closing).then(
+    Promise.all([...closing, closingAdmin]).then(
       () => finished.resolve(code),
       () => finished.resolve(1),
     );
@@ -199,7 +255,14 @@ export async function startBotSupervisor(options: {
   function spawn() {
     const current = options.spawnBot();
     child = current;
+    exited = Promise.withResolvers<void>();
     instance = randomUUID();
+    for (const stream of [current.stdout, current.stderr]) {
+      if (stream) {
+        admin?.observe(stream);
+        stream.pipe(stream === current.stdout ? process.stdout : process.stderr, { end: false });
+      }
+    }
     current.on('message', (message: unknown) => {
       if (
         current !== child ||
@@ -220,29 +283,37 @@ export async function startBotSupervisor(options: {
     });
     current.once('exit', (code) => {
       if (current !== child) return;
+      const mode = restartMode;
       child = undefined;
+      instance = null;
+      restartMode = undefined;
+      changing = undefined;
+      exited.resolve();
       for (const finish of pending.values()) finish(unavailable);
-      if (!stopping && restartMode === 'force') {
-        restartMode = undefined;
-        changing = undefined;
+      if (stopping) end(0);
+      else if (!mode || (mode !== 'force_restart' && code !== 0)) end(code || 1);
+      else if (mode !== 'stop') {
         try {
           spawn();
         } catch {
           end(1);
         }
-      } else end(stopping || (restartMode === 'soft' && code === 0) ? 0 : code || 1);
+      }
     });
   }
   try {
     await listen(options.socketPath, false);
     if (options.operatorPath) await listen(options.operatorPath, true);
+    if (options.admin) admin = await startAdminServer(options.admin, adminControl);
     spawn();
   } catch (error) {
     end(1);
     throw error;
   }
   function stop() {
+    if (stopping) return finished.promise;
     stopping = true;
+    closingAdmin = admin?.close();
     if (child) child.kill('SIGTERM');
     else end(0);
     return finished.promise;
@@ -257,11 +328,12 @@ if (import.meta.main && process.argv[2] !== 'start') {
   try {
     const supervisor = await startBotSupervisor({
       socketPath: serviceSocket,
+      ...(process.env.BOT_ADMIN_ENABLED === '1' && { admin: botAdminOptions() }),
       ...(process.env.BOT_OPERATOR_SOCKET && { operatorPath: process.env.BOT_OPERATOR_SOCKET }),
       revision: process.env.BOT_BUILD_REVISION ?? 'unknown',
       spawnBot: () =>
         fork(new URL('./cli.js', import.meta.url), ['start'], {
-          stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+          stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
         }),
     });
     const stop = () => {

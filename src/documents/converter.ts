@@ -1,23 +1,12 @@
-import { execFile, spawn } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
 import {
   maxDocumentBytes,
   type DocumentFile,
   type DocumentOutput,
 } from '../contracts/message-document';
 
-import {
-  conversionTimeoutMs,
-  inputHeaderLimit,
-  internalFileLimit,
-  workerArgs,
-  workerLimits,
-} from './worker-policy';
-import { requestWorker } from './worker-socket';
-export { conversionImage, conversionTimeoutMs } from './worker-policy';
-const outputLimit = workerLimits.convert.output;
-const execute = promisify(execFile);
+import { conversionTimeoutMs, inputHeaderLimit, internalFileLimit } from './worker-policy';
+import { requestWorker } from './local-worker';
+export { conversionTimeoutMs } from './worker-policy';
 
 export type ExchangeFormat = 'docx' | 'pdf';
 export type OfficeFormat = ExchangeFormat | 'xlsx';
@@ -172,70 +161,6 @@ function unpackConversion(result: Buffer, interruption?: ConversionProblem): Con
   return { kind: 'converted', files: [word], errors: { pdf: interruption ?? 'unavailable' } };
 }
 
-async function removeContainer(container: string) {
-  try {
-    await execute('docker', ['rm', '-f', container], { timeout: 5000 });
-  } catch {
-    // Контейнер также имеет собственный тайм-аут и фиксированное имя на установку.
-  }
-}
-
-async function exchange(
-  container: string,
-  header: string,
-  bytes: Uint8Array,
-  cancellation: AbortSignal,
-  timeout: AbortSignal,
-): Promise<ConversionResult> {
-  return new Promise((resolve) => {
-    const signal = AbortSignal.any([cancellation, timeout]);
-    const child = spawn('docker', ['start', '-ai', container], {
-      stdio: ['pipe', 'pipe', 'ignore'],
-    });
-    const chunks: Buffer[] = [];
-    let size = 0;
-    let limited = false;
-    const stop = () => child.kill('SIGKILL');
-    signal.addEventListener('abort', stop, { once: true });
-    child.stdin.on('error', () => {});
-    child.stdout.on('data', (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > outputLimit) {
-        limited = true;
-        stop();
-      } else {
-        chunks.push(chunk);
-      }
-    });
-    child.once('error', () => {
-      signal.removeEventListener('abort', stop);
-      resolve({ kind: 'unavailable' });
-    });
-    child.once('close', (code) => {
-      signal.removeEventListener('abort', stop);
-      if (cancellation.aborted) return resolve({ kind: 'cancelled' });
-      const interruption =
-        timeout.aborted || code === 124
-          ? 'timeout'
-          : limited || code === 137
-            ? 'package_limit'
-            : code !== 0
-              ? 'unavailable'
-              : undefined;
-      try {
-        resolve(unpackConversion(Buffer.concat(chunks), interruption));
-      } catch {
-        resolve({ kind: interruption ?? 'invalid' });
-      }
-    });
-    if (signal.aborted) stop();
-    else {
-      child.stdin.write(header);
-      child.stdin.end(bytes);
-    }
-  });
-}
-
 function waitForTurn(previous: Promise<void>, signal: AbortSignal) {
   return new Promise<boolean>((resolve) => {
     if (signal.aborted) {
@@ -261,9 +186,7 @@ export type OfficeCreator = (
   controls: Parameters<DocumentConverter>[2],
 ) => Promise<ConversionResult>;
 
-export function createDocumentConverter(installation: string = randomUUID(), socketPath?: string) {
-  const container =
-    'awesome-bot-convert-' + createHash('sha256').update(installation).digest('hex').slice(0, 24);
+export function createDocumentConverter() {
   let tail = Promise.resolve();
   async function run(
     header: string,
@@ -273,42 +196,26 @@ export function createDocumentConverter(installation: string = randomUUID(), soc
     const previous = tail;
     const turn = Promise.withResolvers<void>();
     tail = previous.then(() => turn.promise);
-    let created: string | undefined;
     try {
       if (!(await waitForTurn(previous, controls.signal))) return { kind: 'cancelled' };
       const timeMs = Math.min(conversionTimeoutMs, Math.floor(controls.timeMs));
       if (timeMs < 1) return { kind: 'timeout' };
-      if (socketPath) {
-        const result = await requestWorker(socketPath, 'convert', header, bytes, {
-          ...controls,
-          timeMs,
-        });
-        if (result.status === 'cancelled' || result.status === 'quota_exhausted')
-          return { kind: result.status };
-        const reason =
-          result.status === 'ok'
-            ? undefined
-            : result.status === 'limit'
-              ? 'package_limit'
-              : result.status;
-        return unpackConversion(result.output, reason);
-      }
-      const timeout = AbortSignal.timeout(timeMs);
-      const { stdout } = await execute('docker', ['create', ...workerArgs('convert', container)], {
-        timeout: timeMs,
+      const result = await requestWorker('convert', header, bytes, {
+        ...controls,
+        timeMs,
       });
-      const id = stdout.trim();
-      if (!/^[a-f0-9]{64}$/u.test(id)) return { kind: 'unavailable' };
-      created = id;
-      if (controls.signal.aborted) return { kind: 'cancelled' };
-      if (timeout.aborted) return { kind: 'timeout' };
-      const allowed = controls.start();
-      if (allowed !== true) return { kind: allowed === false ? 'cancelled' : allowed };
-      return await exchange(created, header, bytes, controls.signal, timeout);
+      if (result.status === 'cancelled' || result.status === 'quota_exhausted')
+        return { kind: result.status };
+      const reason =
+        result.status === 'ok'
+          ? undefined
+          : result.status === 'limit'
+            ? 'package_limit'
+            : result.status;
+      return unpackConversion(result.output, reason);
     } catch {
       return { kind: controls.signal.aborted ? 'cancelled' : 'unavailable' };
     } finally {
-      if (created) await removeContainer(created);
       turn.resolve();
     }
   }

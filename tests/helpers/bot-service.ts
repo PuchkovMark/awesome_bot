@@ -1,10 +1,11 @@
 import type { ServiceHandler, BotServiceRequest } from '../../src/contracts/bot-service';
 import { fork } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:http';
 import { once } from 'node:events';
+import type { AdminOptions } from '../../src/app/bot-admin-session';
 import { startBotSupervisor } from '../../src/app/bot-supervisor';
 
 export function socketCall(path: string, body: unknown) {
@@ -36,15 +37,31 @@ export async function supervisorFixture(
   timeoutMs = 400,
   operator = false,
   endpoints?: { public: string; private: string; revision: string },
+  admin?: Pick<AdminOptions, 'terminal' | 'readyTimeoutMs'>,
 ) {
   const dir = await mkdtemp(join(tmpdir(), 'vk-service-'));
   const path = endpoints?.public ?? join(dir, 'service.sock');
   const operatorPath = endpoints?.private ?? join(dir, 'operator.sock');
+  const adminDir = admin ? await mkdtemp(join(dir, 'admin-')) : '';
+  if (admin) await chmod(adminDir, 0o2770);
+  const adminPath = join(adminDir, 'control.sock');
   const children: ReturnType<typeof fork>[] = [];
   const booted: Promise<unknown>[] = [];
   const supervisor = await startBotSupervisor({
     socketPath: path,
     ...(operator && { operatorPath }),
+    ...(admin && {
+      admin: {
+        ...admin,
+        socketPath: adminPath,
+        group: process.getgid!(),
+        directoryUid: process.getuid!(),
+        checkPeer: (socket) => {
+          socket.pause();
+          return Promise.resolve(true);
+        },
+      },
+    }),
     revision: endpoints?.revision ?? 'test-117',
     timeoutMs,
     spawnBot: () => {
@@ -68,6 +85,7 @@ export async function supervisorFixture(
     dir,
     path,
     operatorPath,
+    adminPath,
     children,
     booted,
     mode,

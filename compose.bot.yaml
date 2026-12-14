@@ -12,16 +12,22 @@ services:
         format: raw
     environment:
       TZ: UTC
-      DATABASE_PATH: ${BOT_DATA_DIR:?Set BOT_DATA_DIR}/${BOT_DATABASE_NAME:?Set BOT_DATABASE_NAME}
+      DOCUMENT_WORKSPACE_DIR: /var/lib/penek/documents
+      DATABASE_PATH: /var/lib/penek/data/${BOT_DATABASE_NAME:?Set BOT_DATABASE_NAME}
     volumes:
       - type: bind
         source: ${BOT_DATA_DIR:?Set BOT_DATA_DIR}
-        target: ${BOT_DATA_DIR:?Set BOT_DATA_DIR}
+        target: /var/lib/penek/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${BOT_WORKSPACE_DIR:?Set BOT_WORKSPACE_DIR}
+        target: /var/lib/penek/documents
         bind:
           create_host_path: false
     networks: [vk]
     read_only: true
-    tmpfs: [/tmp]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777"]
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     stop_grace_period: 30s

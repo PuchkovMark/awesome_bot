@@ -1,3 +1,4 @@
+import { ownerVkRouting } from './103-owner-vk-routing';
 import { choiceObservation } from './102-choice-observation';
 import { forwardedSources } from './101-forwarded-sources';
 import { privateTurnDeadline } from './100-private-turn-deadline';
@@ -209,4 +210,5 @@ export const migrations: readonly Migration[] = [
   privateTurnDeadline,
   forwardedSources,
   choiceObservation,
+  ownerVkRouting,
 ];

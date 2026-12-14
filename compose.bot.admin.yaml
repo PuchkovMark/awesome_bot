@@ -1,0 +1,15 @@
+# Подключается вместе с compose.bot.service.yaml. В томе только сокет супервизора.
+services:
+  bot:
+    environment:
+      BOT_ADMIN_ENABLED: "1"
+    group_add: ["20178"]
+    volumes:
+      - bot-admin:/run/awesome-bot-admin
+  openclaw:
+    # У обычного пользователя нет группы 20178. Доступ только из отдельной консоли владельца.
+    volumes:
+      - bot-admin:/run/awesome-bot-admin:ro
+
+volumes:
+  bot-admin: {}

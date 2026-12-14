@@ -11,6 +11,6 @@ if [[ $data_dir = / || -L $database ]]; then echo 'Проверьте путь �
 csv_dir=${data_dir//\"/\"\"}
 exec docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev \
   --user "$(stat -c '%u:%g' -- "$database")" --cap-drop ALL --security-opt no-new-privileges \
-  --mount "type=bind,\"src=$csv_dir\",\"dst=$csv_dir\"" \
-  --env "DATABASE_PATH=$database" --env "MESSAGE_RETENTION_DAYS=$MESSAGE_RETENTION_DAYS" \
+  --mount "type=bind,\"src=$csv_dir\",\"dst=/var/lib/penek/data\"" \
+  --env "DATABASE_PATH=/var/lib/penek/data/$(basename -- "$database")" --env "MESSAGE_RETENTION_DAYS=$MESSAGE_RETENTION_DAYS" \
   "$BOT_IMAGE" backup "$action"

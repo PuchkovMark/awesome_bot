@@ -1,13 +1,13 @@
+import ctypes
 import io
 import itertools
 import math
+import os
 import json
 import pathlib
 import re
-import subprocess
 import sys
 import tempfile
-import time
 import zipfile
 from xml.sax.saxutils import escape
 
@@ -60,6 +60,10 @@ def validate_package(path):
                     count += len(data)
                     if count > MAX_PACKAGE:
                         raise Problem("package_limit")
+        # Не возвращаем DOCX со скрытым проектом VBA даже при смене расширения.
+        if (any(pathlib.PurePosixPath(name).name.lower() == "vbaproject.bin" for name in names)
+                or b"macroenabled" in archive.read("[Content_Types].xml").lower()):
+            raise Problem("unsupported")
         settings = "word/settings.xml"
         if settings in names:
             root = parse_xml(archive.read(settings))
@@ -156,86 +160,56 @@ def properties(**values):
     return tuple(result)
 
 
-def writer_convert(source, output, profile, pdf=False):
-    address = "pipe,name=awesome_bot_writer_" + profile.name + ";urp;StarOffice.ComponentContext"
-    process = subprocess.Popen(
-        [
-            "soffice", "-env:UserInstallation=" + profile.as_uri(),
-            "--headless", "--norestore", "--nodefault", "--nofirststartwizard",
-            "--accept=" + address,
-        ],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    try:
-        local = uno.getComponentContext()
-        resolver = local.ServiceManager.createInstanceWithContext(
-            "com.sun.star.bridge.UnoUrlResolver", local
-        )
-        context = None
-        for _ in range(200):
-            try:
-                context = resolver.resolve("uno:" + address)
-                break
-            except Exception:
-                if process.poll() is not None:
-                    break
-                time.sleep(0.05)
-        if context is None:
+_writer = None
+
+
+def writer(profile):
+    # UNO работает в этом же процессе. Профиль и экземпляр Writer живут одно
+    # задание, в том числе при последовательном импорте DOC и экспорте PDF.
+    global _writer
+    if _writer is None:
+        program = b"/usr/lib/libreoffice/program"
+        library = ctypes.CDLL(program + b"/libmergedlo.so", mode=ctypes.RTLD_GLOBAL)
+        initialize = library.libreofficekit_hook_2
+        initialize.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+        initialize.restype = ctypes.c_void_p
+        if not initialize(program, profile.as_uri().encode()):
             raise Problem("unavailable")
-        desktop = context.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", context)
-        handler = RejectInteractions()
-        try:
-            document = desktop.loadComponentFromURL(
-                source.as_uri(), "_blank", 0,
-                properties(
-                    Hidden=True, ReadOnly=True, Silent=True, InteractionHandler=handler,
-                    MacroExecutionMode=uno.getConstantByName("com.sun.star.document.MacroExecMode.NEVER_EXECUTE"),
-                    UpdateDocMode=uno.getConstantByName("com.sun.star.document.UpdateDocMode.NO_UPDATE"),
-                ),
-            )
-        except Exception:
-            if handler.locked:
-                raise Problem("protected")
-            raise
-        if document is None:
-            raise Problem("protected" if handler.locked else "invalid")
-        try:
-            document.storeToURL(
-                output.as_uri(),
-                properties(FilterName="writer_pdf_Export" if pdf else "Office Open XML Text"),
-            )
-        finally:
-            try:
-                document.close(True)
-            except Exception:
-                pass
-        try:
-            desktop.terminate()
-        except Exception:
-            # Мост UNO может закрыться прежде, чем Writer вернёт ответ о завершении.
-            pass
+        context = uno.getComponentContext()
+        _writer = context.ServiceManager.createInstanceWithContext(
+            "com.sun.star.frame.Desktop", context
+        )
+    return _writer
+
+
+def convert_with_writer(source, output, pdf=False):
+    desktop = writer(source.parent / "writer-profile")
+    handler = RejectInteractions()
+    try:
+        document = desktop.loadComponentFromURL(
+            source.as_uri(), "_blank", 0,
+            properties(
+                Hidden=True, ReadOnly=True, Silent=True, InteractionHandler=handler,
+                MacroExecutionMode=uno.getConstantByName("com.sun.star.document.MacroExecMode.NEVER_EXECUTE"),
+                UpdateDocMode=uno.getConstantByName("com.sun.star.document.UpdateDocMode.NO_UPDATE"),
+            ),
+        )
+    except Exception:
+        if handler.locked:
+            raise Problem("protected")
+        raise
+    if document is None:
+        raise Problem("protected" if handler.locked else "invalid")
+    try:
+        document.storeToURL(
+            output.as_uri(),
+            properties(FilterName="writer_pdf_Export" if pdf else "Office Open XML Text"),
+        )
     finally:
-        if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(2)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-
-
-def convert_with_writer(source, output, profile, pdf=False):
-    for isolated_profile in (profile, profile.with_name(profile.name + "-retry")):
         try:
-            writer_convert(source, output, isolated_profile, pdf)
-            return
-        except Problem as error:
-            if str(error) != "unavailable":
-                raise
+            document.close(True)
         except Exception:
             pass
-        output.unlink(missing_ok=True)
-    raise Problem("unavailable")
 
 
 def paragraph_nodes(paragraph, namespace):
@@ -433,7 +407,7 @@ def create_document(directory, fmt, data):
     validate_package(path)
     if fmt == "pdf":
         pdf = directory / "created.pdf"
-        convert_with_writer(path, pdf, directory / "export-profile", pdf=True)
+        convert_with_writer(path, pdf, pdf=True)
         path = pdf
     valid_file(path, fmt)
     send({"kind": "converted", "formats": [fmt], "errors": {}}, [path])
@@ -470,7 +444,7 @@ def run(directory):
         else:
             if not data.startswith(OLE):
                 raise Problem("invalid")
-            convert_with_writer(source, working, directory / "import-profile")
+            convert_with_writer(source, working)
         validate_package(working)
     if header.get("inspect"):
         if working.stat().st_size > MAX_PACKAGE:
@@ -494,7 +468,7 @@ def run(directory):
                 path = working
             elif fmt == "pdf":
                 path = directory / "result.pdf"
-                convert_with_writer(working, path, directory / "export-profile", pdf=True)
+                convert_with_writer(working, path, pdf=True)
             else:
                 raise Problem("unsupported")
             valid_file(path, fmt)
@@ -519,3 +493,8 @@ except (UnicodeError, ValueError, zipfile.BadZipFile, etree.XMLSyntaxError):
     send({"kind": "invalid"})
 except Exception:
     send({"kind": "unavailable"})
+
+# send() уже сбросил полный ответ. При выгрузке Python libmergedlo может
+# повторно освободить графические ресурсы, пока ещё работает поток Writer.
+# Процесс одноразовый, родитель убирает профиль только после его завершения.
+os._exit(0)

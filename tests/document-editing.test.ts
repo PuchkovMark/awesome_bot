@@ -1,8 +1,8 @@
+import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 import {
-  conversionImage,
   conversionTimeoutMs,
   createDocumentConverter,
   type DocumentBlock,
@@ -14,13 +14,9 @@ const admission = {
   signal: new AbortController().signal,
   start: () => true as const,
 };
-let installed = false;
-try {
-  execFileSync('docker', ['image', 'inspect', conversionImage], { stdio: 'ignore' });
-  installed = true;
-} catch {
-  if (process.env.TEST_DOCUMENT_CONVERTER === '1') throw new Error('Соберите образ конвертера.');
-}
+const installed = existsSync('/usr/local/bin/document-worker');
+if (!installed && process.env.TEST_DOCUMENT_CONVERTER === '1')
+  throw new Error('Запустите проверки в образе Пенька по README.');
 
 test('валидатор проверяет место, точное совпадение и область выданных фрагментов', () => {
   const first = { id: 1, location: 'Таблица. Срок сдачи', text: '12 марта' };

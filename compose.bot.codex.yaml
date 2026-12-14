@@ -1,0 +1,11 @@
+# Клиент Codex подключается сам. В каталог не кладут другие сокеты и файлы.
+services:
+  bot:
+    environment:
+      BOT_CODEX_SOCKET: /run/awesome-owner-codex/messages.sock
+    volumes:
+      - type: bind
+        source: ${BOT_CODEX_DIR:?Set BOT_CODEX_DIR}
+        target: /run/awesome-owner-codex
+        bind:
+          create_host_path: false

@@ -1,6 +1,8 @@
 import { mainInputMeter } from './main-input-meter';
 import { openPrivateBridge } from './private-bridge';
-import { routePrivateInput } from '../channels/vk/private-bridge';
+import { ownerVkConsent } from './owner-vk-consent';
+import { openCodexBridge } from './codex-bridge';
+import type { CodexBridge } from '../contracts/codex-bridge';
 import { privateBridgeStore } from '../storage/vk-private-bridge';
 import { ownerCommandsStore } from '../storage/owner-command-store';
 import { createOwnerOperator } from './owner-operator';
@@ -68,6 +70,7 @@ import type { LlmClient } from '../llm/index';
 import type { SafeLogger } from '../logger/index';
 import type { ApplicationFailure } from '../logger/types';
 import { catalogAdministration, installStarterPersonas } from '../storage/catalog-admin';
+import { attachDocumentWorkspace } from '../storage/document-workspace';
 import { openApplicationStorage } from './database-access';
 import { StorageError, type Storage } from '../storage/index';
 import { createChatOnboarding } from '../core/chat-onboarding/service';
@@ -116,6 +119,7 @@ import type { ApplicationStatus, ServiceHandler, VkServiceState } from '../contr
 interface ApplicationDependencies extends MediaDependencies {
   readonly restartPreparationMs?: number;
   readonly privateBridgeSocket?: string;
+  readonly codexSocket?: string;
   readonly bindService?: (handle: ServiceHandler) => () => void;
   readonly toolMode?: 'code' | 'standard';
   readonly vk?: Parameters<typeof createVkChannel>[1];
@@ -151,6 +155,7 @@ export async function runApplication(
   const deadline = Promise.withResolvers<'stop_timeout'>();
   let reason: ApplicationFailure | null = null;
   let storage: Storage | undefined;
+  let closeDocumentWorkspace: (() => void) | undefined;
   let authorization: Awaited<ReturnType<typeof createAuthorizationService>> | undefined;
   let queue: ChatQueue | undefined;
   let queueStop: Promise<void> | undefined;
@@ -175,6 +180,7 @@ export async function runApplication(
   let vkStatus: VkServiceState = 'starting';
   let operator: ReturnType<typeof createOwnerOperator> | undefined;
   let ownerCommands: ReturnType<typeof createOwnerCommands> | undefined;
+  let codex: CodexBridge | undefined;
   let closeCabinet: (() => Promise<void>) | undefined;
   let serviceReads: ReturnType<typeof createServiceReads> | undefined;
   const drain = botRestartDrain(
@@ -242,6 +248,8 @@ export async function runApplication(
         messageRetentionDays: config.tracing.messageRetentionDays,
       });
       if (signal.aborted) return;
+      if (config.documentWorkspaceDir)
+        closeDocumentWorkspace = attachDocumentWorkspace(storage, config.documentWorkspaceDir);
       installStarterPersonas(storage, Date.now());
       let canWritePrivate: (chatId: ChatId) => Promise<boolean> = async () => false;
       const lifecycle = createLifecycleService({
@@ -269,14 +277,16 @@ export async function runApplication(
       const bridgePeer = vkLocalId(config.authorization.ownerId)!;
       const bridgeStore = privateBridgeStore(storage, config.vk.groupId, bridgePeer);
       let bridge: Awaited<ReturnType<typeof openPrivateBridge>> | undefined;
-      const privateLinked = (id: string) =>
-        id === config.authorization.ownerId && !!bridgeStore.link()?.epoch;
       const channel: ReturnType<typeof createVkChannel> = createVkChannel(
         {
           ...config.vk,
-          privateLinked,
-          routePrivate: (message) =>
-            routePrivateInput(bridgeStore, bridgePeer, bridge?.ready() ?? false, message),
+          privateStore: bridgeStore,
+          routePrivate: (message) => personalRouting.route(message),
+          privateCurrent: (message) => {
+            if (message.peerId !== bridgePeer) return true;
+            const row = bridgeStore.owner.get(message.cmid);
+            return !row || (row.step === 'bot' && bridgeStore.owner.current(row.epoch));
+          },
           lifecycle,
           chats: storage.chats,
           signal,
@@ -367,7 +377,8 @@ export async function runApplication(
               onboarding.configuredForPrivate() ||
               message.attachments.some(({ voiceTranscript }) => voiceTranscript !== undefined) ||
               !!parseReminderCommand(message.text, false) ||
-              (!message.attachments.length && !!message.text.trim())
+              ((!message.attachments.length || message.ownerRouted === true) &&
+                !!message.text.trim())
             );
           },
           onRecapChange: (chat, id, deleted) => recapRecovery.change(chat, id, deleted),
@@ -418,7 +429,6 @@ export async function runApplication(
       canWritePrivate = (chatId) =>
         channel.reminderDelivery(chatId).canWrite({ signal: input.signal });
       const reminders = createReminderHandlers({
-        privateLinked,
         storage,
         channel,
         lifecycle,
@@ -1161,15 +1171,46 @@ export async function runApplication(
           signal,
         );
       }
+      const privateMessages = channel.privateMessages(bridgePeer);
+      const personalRouting = ownerVkConsent({
+        store: bridgeStore,
+        messages: privateMessages,
+        signal,
+        track: trackPublication,
+        openClawReady: () => bridge?.ready() ?? false,
+        botReady: () =>
+          !!queue?.isRunning() &&
+          (!queue.llmRecovery || queue.llmRecovery.availability() === 'available') &&
+          (!ownerServiceHelpOnly() || !!lifecycle.recoveryCandidate(ownerId)),
+        codex: () => codex,
+      });
+      const codexPath = dependencies.codexSocket ?? process.env.BOT_CODEX_SOCKET;
+      if (codexPath && dependencies.bindService) {
+        try {
+          codex = await openCodexBridge(codexPath, {
+            linkedEpoch: () => bridgeStore.link()?.epoch ?? null,
+            notify: personalRouting.notify,
+          });
+        } catch {
+          // Отсутствие отдельного клиента не останавливает приём VK.
+        }
+      }
       const bridgePath = dependencies.privateBridgeSocket ?? process.env.BOT_PRIVATE_BRIDGE_SOCKET;
       if (bridgePath && dependencies.bindService) {
-        bridge = await openPrivateBridge(
-          bridgePath,
-          bridgeStore,
-          channel.privateMessages(bridgePeer),
-          signal,
-        );
+        try {
+          bridge = await openPrivateBridge(
+            bridgePath,
+            bridgeStore,
+            privateMessages,
+            signal,
+            undefined,
+            personalRouting.openClawTimeout,
+          );
+        } catch {
+          // Нет точки подключения OpenClaw. Выбор другого помощника остаётся доступен.
+        }
       }
+      personalRouting.resume();
       operator = createOwnerOperator(ownerOptions, {
         issue() {
           if (!bridge?.ready()) throw Error('bridge_unavailable');
@@ -1486,6 +1527,7 @@ export async function runApplication(
     await startup;
     const results = await Promise.allSettled([
       closeCabinet?.(),
+      codex?.close(),
       queueStop ?? queue?.stop(input.signal),
       poll,
       introductionWork,
@@ -1505,6 +1547,7 @@ export async function runApplication(
     while (publications.size) await Promise.allSettled(publications);
     authorization?.dispose();
     try {
+      closeDocumentWorkspace?.();
       await storage?.close();
     } catch {
       return reason ?? 'stop_failed';

@@ -280,6 +280,8 @@ async function verifyReply(
     const authorId = vkId(selected?.from_id);
     if (
       authorId === undefined ||
+      selected?.deleted ||
+      selected?.is_deleted ||
       current?.from_id !== message.authorId ||
       current.date !== message.timestamp / 1000 ||
       embedded?.conversation_message_id !== reply.cmid ||

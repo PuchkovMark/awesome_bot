@@ -92,7 +92,11 @@ export function fileCreationSession(
       }
       try {
         if (!current()) return { text: 'Источник недоступен.', outcome: 'denied' };
-        const content = String(args.content);
+        const input = progress.source({
+          name: 'content.json',
+          bytes: Buffer.from(String(args.content)),
+        });
+        const content = Buffer.from(input.bytes).toString('utf8');
         let startedAt: number | undefined;
         const start = () => {
           if (!current() || !progress.remainingLocalTime(conversionTimeoutMs)) return false;

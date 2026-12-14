@@ -14,6 +14,8 @@ const tables = [
   'vk_private_links',
   'vk_private_routes',
   'vk_private_deliveries',
+  'vk_owner_routes',
+  'vk_owner_parts',
   'chat_generator_tokens',
   'chat_token_collection',
   'chat_operation_collection',

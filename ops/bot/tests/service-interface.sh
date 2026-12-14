@@ -16,11 +16,13 @@ if [[ ${1:-} == gateway ]]; then
 fi
 [[ ${1:-} == isolated ]] || { echo 'Usage: service-interface.sh isolated|gateway' >&2; exit 2; }
 work=$(mktemp -d)
+harness_env="$work/isolated.env"
+printf 'HARNESS_DATA_DIR=%s/unused\nLLM_MODEL=synthetic\n' "$work" > "$harness_env"
 project="vk117-${work##*.}"
 project=${project,,}
-export BOT_IMAGE=${BOT_IMAGE:-awesome-bot:117-local} BOT_DATA_DIR="$work/data" BOT_DATABASE_NAME=isolated.sqlite BOT_ENV_FILE="$work/test.env"
+export BOT_IMAGE=${BOT_IMAGE:-awesome-bot:117-local} BOT_DATA_DIR="$work/data" BOT_WORKSPACE_DIR="$work/documents" BOT_DATABASE_NAME=isolated.sqlite BOT_ENV_FILE="$work/test.env"
 export BOT_SERVICE_DIR="$work/socket" BOT_SERVICE_GID="$(id -g)" BOT_UID="$(id -u)" BOT_GID="$(id -g)"
-install -d -m 700 "$BOT_DATA_DIR"
+install -d -m 700 "$BOT_DATA_DIR" "$BOT_WORKSPACE_DIR"
 install -d -m 2750 "$BOT_SERVICE_DIR"
 touch "$BOT_ENV_FILE"
 root=$PWD
@@ -41,7 +43,7 @@ id=$("${compose[@]}" ps -q bot)
 wait_ready(){
   local end_at=$((SECONDS+50))
   while (( SECONDS < end_at )); do
-    if result=$(curl --noproxy '*' --max-time 2 -fsS --unix-socket "$BOT_SERVICE_DIR/service.sock" --json '{"operation":"status"}' http://localhost/v1/call 2>/dev/null) && jq -e '.value.vk=="connected"' <<<"$result" >/dev/null; then return; fi
+    if result=$(curl --noproxy '*' --max-time 2 -fsS --unix-socket "$BOT_SERVICE_DIR/service.sock" --json '{"operation":"status"}' http://localhost/v1/call 2>/dev/null) && jq -e --arg before "${1:-}" '.value.vk=="connected" and .value.instance != $before' <<<"$result" >/dev/null; then return; fi
     sleep 0.25
   done
   return 1
@@ -62,8 +64,8 @@ query=(--noproxy '*' --max-time 3 -fsS --unix-socket /run/awesome-bot-service/se
 "${client[@]}" --mount "type=bind,src=$BOT_SERVICE_DIR,dst=/run/awesome-bot-service,readonly" "$image" "${query[@]}" | jq -e '.value.vk=="connected"' >/dev/null
 if "${client[@]}" "$image" "${query[@]}" >/dev/null 2>&1; then exit 1; fi
 curl --noproxy '*' -fsS --unix-socket "$BOT_SERVICE_DIR/service.sock" --json "$(jq -nc --arg id "$first" '{operation:"restart",instance:$id}')" http://localhost/v1/call | jq -e '.value.state=="restarting"' >/dev/null
-for i in {1..100}; do [[ $(docker inspect -f '{{.RestartCount}}' "$id") -ge 1 ]] && break; sleep 0.25; done
-wait_ready
+wait_ready "$first"
+test "$(docker inspect -f '{{.RestartCount}}' "$id")" = 0
 test "$first" != "$(jq -r '.value.instance' <<<"$result")"
 "${compose[@]}" stop bot >/dev/null
 sleep 2

@@ -99,9 +99,9 @@ export function loadApplicationConfig(options?: ConfigOptions) {
   const documents = values.VK_DOCUMENTS_ENABLED;
   if (documents !== undefined && documents !== '' && documents !== '0' && documents !== '1')
     throw new ConfigError('invalid', ['VK_DOCUMENTS_ENABLED']);
-  const socket = values.DOCUMENT_WORKER_SOCKET;
-  if (socket && (!isAbsolute(socket) || socket.includes('\0')))
-    throw new ConfigError('invalid', ['DOCUMENT_WORKER_SOCKET']);
+  const workspace = values.DOCUMENT_WORKSPACE_DIR;
+  if (workspace && (!isAbsolute(workspace) || workspace.includes('\0')))
+    throw new ConfigError('invalid', ['DOCUMENT_WORKSPACE_DIR']);
   const speechApiKey = values.OPENAI_API_KEY?.trim()
     ? requiredParameter(values, 'OPENAI_API_KEY')
     : undefined;
@@ -180,9 +180,9 @@ export function loadApplicationConfig(options?: ConfigOptions) {
         historyModelPath: resolve(cwd, values.HISTORY_MODEL_PATH.trim()),
       }),
       sessionSecret,
+      ...(workspace && { documentWorkspaceDir: workspace }),
       ...(documents === '1' && {
         documents: true as const,
-        ...(socket && { documentWorkerSocket: socket }),
       }),
       ...(imageApiKey && { images: Object.freeze({ apiKey: imageApiKey }) }),
       ...(webSearch && { webSearch }),

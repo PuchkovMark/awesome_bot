@@ -1,9 +1,7 @@
 import { expect, test, vi } from 'vitest';
-import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { documentWorkerServer } from '../src/documents/worker-service';
 import type { LlmResult } from '../src/llm/types';
 import type { DocumentConverter } from '../src/documents/converter';
 import { maxDocumentBytes } from '../src/contracts/message-document';
@@ -72,14 +70,9 @@ test('явный экспорт проходит через локальный �
 }, 15_000);
 
 test.runIf(process.env.TEST_DOCUMENT_CONVERTER === '1')(
-  'ответ на исходный DOCX передаёт готовый PDF адаптеру через сокет',
+  'ответ на исходный DOCX передаёт готовый PDF адаптеру внутри Пенька',
   async () => {
     const directory = await mkdtemp(join(tmpdir(), 'awesome-doc-vk-'));
-    const socket = join(directory, 'worker.sock');
-    const shutdown = new AbortController();
-    const server = documentWorkerServer(shutdown.signal);
-    server.listen(socket);
-    await once(server, 'listening');
     try {
       const bytes = new Uint8Array(await readFile('tests/fixtures/documents/lecture.docx'));
       const upload = vi.fn<NonNullable<import('../src/channels/vk/api').VkApi['uploadDocument']>>(
@@ -96,7 +89,7 @@ test.runIf(process.env.TEST_DOCUMENT_CONVERTER === '1')(
           expect(String(input)).toBe('https://psv4.vkuserphoto.ru/lecture.docx');
           return new Response(bytes);
         },
-        documentWorkerSocket: socket,
+        documentWorkspaceDir: directory,
         uploadDocument: upload,
       });
       try {
@@ -117,11 +110,6 @@ test.runIf(process.env.TEST_DOCUMENT_CONVERTER === '1')(
         await app.close();
       }
     } finally {
-      shutdown.abort();
-      server.closeAllConnections();
-      await new Promise<void>((done) => {
-        server.close(() => done());
-      });
       await rm(directory, { recursive: true, force: true });
     }
   },

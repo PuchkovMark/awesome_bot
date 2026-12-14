@@ -1,3 +1,4 @@
+import type { PrivateBridgeStore } from '../../storage/vk-private-bridge';
 import { randomInt } from 'node:crypto';
 import type { QuestionnaireInvitationDispatch } from '../../core/greetings/invitation';
 import type { OutgoingMessage, PublishedPart } from '../../contracts/index';
@@ -8,7 +9,13 @@ import type { DocumentPublication } from '../../contracts/message-document';
 import type { VoicePublication } from '../../contracts/voice-message';
 import type { VkApi } from './api';
 import { attachmentReference, isVkGroupChat, vkCmid, vkId, vkRecord } from './normalize';
-import { splitVkText, vkMentionParts, groupReminderText } from './outbound-text';
+import {
+  splitVkText,
+  vkMentionParts,
+  groupReminderText,
+  penekPrefix,
+  vkMessageLength,
+} from './outbound-text';
 import { VkRequestCancelled, waitForVkRead, waitForVkRetry } from './rate-limit';
 import type { VkRequestGuard } from './rate-limit';
 import { formatQuestionnaireInvitation } from './questionnaire-invitation';
@@ -35,6 +42,7 @@ export const vkReplayWindowMs = 14_000;
 
 export interface VkSendRequest extends OutgoingMessage, VkRequestGuard {
   readonly kind: 'answer' | 'notice' | 'service';
+  readonly ownerEpoch?: string;
   readonly massReminder?: true;
   readonly mention?: import('../../contracts/adapter').ParticipantMention;
   readonly replyAuthor?: PublishedPart['userId'];
@@ -120,9 +128,16 @@ export function createVkOutbound(options: {
   readonly groupId: number;
   readonly api: Pick<VkApi, 'request' | 'uploadDocument' | 'uploadReplyPhoto'>;
   readonly wait?: typeof waitForVkRetry;
+  readonly privateStore?: PrivateBridgeStore;
 }) {
   const { groupId } = options;
   const request = options.api.request;
+  const privateStore = options.privateStore;
+  function linked(peer: number) {
+    return privateStore?.community === groupId && privateStore.peer === peer
+      ? privateStore.link()?.epoch
+      : undefined;
+  }
   const wait = options.wait ?? waitForVkRetry;
   const issuedIds = new Set<number>();
 
@@ -176,11 +191,18 @@ export function createVkOutbound(options: {
       return undefined;
     if ([row.is_deleted, row.deleted].some((flag) => flag != null && flag !== 0 && flag !== false))
       return;
+    const epoch = author === -groupId && linked(peer);
+    const signed = epoch && privateStore?.owner.author(epoch, cmid)?.role === 'bot';
     return {
       cmid,
       author,
       date: row.date,
-      text: row.text,
+      text:
+        signed && row.text.startsWith(penekPrefix)
+          ? row.text.slice(penekPrefix.length)
+          : signed && row.text === penekPrefix.trim()
+            ? ''
+            : row.text,
       reply: vkRecord(row.reply_message),
       voice: confirmedVoice(row),
       media: confirmedMedia(row),
@@ -214,6 +236,7 @@ export function createVkOutbound(options: {
     input: VkSendRequest,
     invitation?: VkInvitationRequest,
     notify = false,
+    index = 0,
   ) {
     const sendId = input.sendId;
     const replayUntil = input.replayUntil;
@@ -262,7 +285,35 @@ export function createVkOutbound(options: {
       try {
         if (guard.signal?.aborted || (guard.isCurrent && !guard.isCurrent()))
           throw new VkRequestCancelled();
-        const response = await request('messages.send', params, guard);
+        const epoch = input.ownerEpoch;
+        if ((linked(peer) ?? undefined) !== epoch) throw new VkRequestCancelled();
+        if (epoch) {
+          const source =
+            input.replyToMessageId && !input.sendId
+              ? 'bot:' + input.kind + ':' + input.replyToMessageId
+              : 'bot:' + params.random_id;
+          const part = privateStore!.owner.reserve(
+            epoch,
+            source,
+            index,
+            { role: 'bot' },
+            params.random_id,
+          );
+          if (!part) throw new VkRequestCancelled();
+          if (part.received) return { cmid: part.received, text: params.message };
+          params.random_id = part.send_id;
+          if (part.started_at && Date.now() - part.started_at >= vkReplayWindowMs)
+            throw new VkApiError(undefined);
+          if (!part.started_at && !privateStore!.owner.start(epoch, part.send_id))
+            throw new VkRequestCancelled();
+        }
+        const wire = epoch
+          ? {
+              ...params,
+              message: params.message ? penekPrefix + params.message : penekPrefix.trim(),
+            }
+          : params;
+        const response = await request('messages.send', wire, guard);
         const item =
           Array.isArray(response) && response.length === 1 ? vkRecord(response[0]) : undefined;
         if (item?.peer_id !== peer) throw new VkApiError(undefined);
@@ -273,7 +324,8 @@ export function createVkOutbound(options: {
             hasReceipt ? undefined : vkErrorCode(vkRecord(item.error)?.error_code),
           );
         }
-        if (!cmid) throw new VkApiError(undefined);
+        if (!cmid || (epoch && !privateStore!.owner.confirm(epoch, params.random_id, cmid)))
+          throw new VkApiError(undefined);
         return { cmid, text: params.message };
       } catch (error) {
         if (
@@ -317,7 +369,9 @@ export function createVkOutbound(options: {
     const matches = (observed: VkMessage | undefined) =>
       observed?.author === -groupId &&
       matchesAttachment(observed) &&
-      observed.text === caption &&
+      (observed.text === caption ||
+        (input.ownerEpoch !== undefined &&
+          observed.text === (caption ? penekPrefix + caption : penekPrefix.trim()))) &&
       observed.reply?.conversation_message_id === parent.cmid &&
       observed.reply.from_id === parent.author &&
       observed.reply.date === parent.date;
@@ -392,6 +446,11 @@ export function createVkOutbound(options: {
     if (!observed || !matches(observed) || input.signal?.aborted || input.isCurrent?.() === false)
       return unknown;
     if (input.beforeSend?.() === false) return unknown;
+    if (
+      input.ownerEpoch &&
+      !privateStore!.owner.confirm(input.ownerEpoch, part.sendId, observed.cmid)
+    )
+      return unknown;
     part.received(String(observed.cmid));
     await input.confirmPart(
       {
@@ -452,6 +511,16 @@ export function createVkOutbound(options: {
     const peer = vkLocalId(input.chatId);
     if (peer === undefined || (invitation && !isVkGroupChat(peer)))
       return { kind: 'failed', confirmedParts: 0 };
+    const epoch = linked(peer);
+    if (epoch) {
+      const prior = input;
+      input = {
+        ...input,
+        ownerEpoch: epoch,
+        isCurrent: () => privateStore!.owner.current(epoch) && prior.isCurrent?.() !== false,
+      };
+    }
+    const textLimit = vkMessageLength.value - (epoch ? Buffer.byteLength(penekPrefix) : 0);
     const account = input.mention && vkLocalId(input.mention.user);
     if (
       input.mention &&
@@ -480,12 +549,13 @@ export function createVkOutbound(options: {
         ? vkMentionParts(account, input.mention.name, input.text)
         : invitation || input.voice
           ? ['']
-          : splitVkText(input.text);
+          : splitVkText(input.text, textLimit);
     const replyId = localMessageId(input.replyToMessageId);
     if (
       chunks.length === 0 ||
       (input.inlineKeyboard &&
-        (chunks.length !== 1 || splitVkText(input.inlineKeyboard.fallbackText).length !== 1)) ||
+        (chunks.length !== 1 ||
+          splitVkText(input.inlineKeyboard.fallbackText, textLimit).length !== 1)) ||
       (input.replyToMessageId !== undefined && replyId === undefined) ||
       (input.kind === 'notice' && (chunks.length !== 1 || replyId === undefined)) ||
       (input.kind === 'service' &&
@@ -696,6 +766,7 @@ export function createVkOutbound(options: {
             input,
             invitation,
             (!!input.mention || !!input.massReminder) && index === 0,
+            index,
           );
       } catch (error) {
         const denied =

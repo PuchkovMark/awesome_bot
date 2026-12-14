@@ -155,7 +155,7 @@ test('явная команда заменяет только указанный
   }
 });
 
-test('супервизор завершает контейнер после мягкой остановки и сохраняет его при занятом боте', async () => {
+test('супервизор меняет только процесс после мягкой остановки и сохраняет его при занятости', async () => {
   const app = await supervisorFixture();
   try {
     const id = ((await app.call({ operation: 'status' })).value as { instance: string }).instance;
@@ -167,9 +167,34 @@ test('супервизор завершает контейнер после мя
       ok: true,
       value: { state: 'restarting', instance: id },
     });
-    expect(await app.supervisor.done).toBe(0);
-    expect(app.children).toHaveLength(1);
+    await until(() => expect(app.children).toHaveLength(2));
+    await app.booted[1];
+    expect(app.children[0]!.exitCode).toBe(0);
+    await app.mode('ready');
+    expect(await app.call({ operation: 'status' })).toMatchObject({
+      ok: true,
+      value: { state: 'running', vk: 'connected', instance: expect.not.stringMatching(id) },
+    });
   } finally {
+    await app.close();
+  }
+});
+
+test('принудительная команда доступна и при зависании после SIGTERM', async () => {
+  const app = await supervisorFixture();
+  try {
+    await app.mode('stuck_shutdown');
+    const { instance } = (await app.call({ operation: 'status' })).value as { instance: string };
+    expect(await app.call({ operation: 'restart', instance })).toMatchObject({
+      value: { state: 'restarting' },
+    });
+    expect(await app.call({ operation: 'force_restart', instance })).toMatchObject({
+      value: { state: 'restarting' },
+    });
+    await until(() => expect(app.children).toHaveLength(2));
+    expect(app.children[0]!.signalCode).toBe('SIGKILL');
+  } finally {
+    if (app.children.length === 1) app.children[0]!.kill('SIGKILL');
     await app.close();
   }
 });

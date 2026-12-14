@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { QueueError } from '../core/chat-queue/errors';
 import { queueConfig } from '../core/chat-queue/validation';
 import type { ChatQueue } from '../core/chat-queue/types';
-import type { ServiceReply } from '../contracts/bot-service';
+import { serviceRecord, type ServiceReply } from '../contracts/bot-service';
 
 /** После SIGKILL прежняя аренда живёт до срока, даже когда её держатель уже завершился. */
 export async function startServiceQueue(queue: Pick<ChatQueue, 'start'>, signal: AbortSignal) {
@@ -57,4 +57,28 @@ export function botRestartDrain(signal: AbortSignal, idle: () => boolean, timeou
     }
   }
   return { enterPage, prepare };
+}
+
+/** Не подтверждаем запуск, пока тот же экземпляр не восстановил приём VK. */
+export async function waitForBotReady(
+  instance: string | null,
+  status: () => Promise<ServiceReply>,
+  signal: AbortSignal,
+  timeoutMs: number,
+): Promise<ServiceReply> {
+  const stop = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+  while (instance && !stop.aborted) {
+    const reply = await status();
+    if (
+      !reply.ok ||
+      stop.aborted ||
+      !serviceRecord(reply.value) ||
+      reply.value.instance !== instance
+    )
+      break;
+    if (reply.value.state === 'running' && reply.value.vk === 'connected')
+      return { ok: true, value: { ...reply.value, state: 'ready' } };
+    await delay(150, undefined, { signal: stop }).catch(() => {});
+  }
+  return { ok: false, error: 'unavailable' };
 }

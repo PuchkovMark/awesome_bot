@@ -30,7 +30,9 @@ test.skipIf(!socket)(
       feed.add(pollMessage(73, 801, (code.value as { code: string }).code, 73));
       await wait(() =>
         expect(
-          app.sends.some((m) => m.peer_id === 73 && m.text === 'Личка подключена к OpenClaw.'),
+          app.sends.some(
+            (m) => m.peer_id === 73 && m.text === '[OpenClaw] Личка подключена к OpenClaw.',
+          ),
         ).toBe(true),
       );
       feed.add(
@@ -113,7 +115,9 @@ test.skipIf(!socket || !delays).each(['run', 'waitForRun', 'getSessionMessages']
       if (!code.ok) throw Error('pair');
       feed.add(pollMessage(73, 901, (code.value as { code: string }).code, 73));
       await wait(() =>
-        expect(app.sends.some((m) => m.text === 'Личка подключена к OpenClaw.')).toBe(true),
+        expect(app.sends.some((m) => m.text === '[OpenClaw] Личка подключена к OpenClaw.')).toBe(
+          true,
+        ),
       );
       feed.add(
         pollMessage(73, 910, 'delay_' + phase, 73),
@@ -148,10 +152,10 @@ test.skipIf(!socket || !delays).each(['run', 'waitForRun', 'getSessionMessages']
       await wait(() => expect(route(950)?.state).toBe('done'));
       const personal = app.sends.filter((s) => s.peer_id === 73).map((s) => s.text);
       expect(personal).toEqual([
-        'Личка подключена к OpenClaw.',
+        '[OpenClaw] Личка подключена к OpenClaw.',
         expect.stringContaining('подтвердить результат'),
-        expect.stringContaining('начать выполнение'),
-        'синтетический результат',
+        expect.stringContaining('Взять задачу?'),
+        '[OpenClaw] синтетический результат',
       ]);
       expect(
         app.db

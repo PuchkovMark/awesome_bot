@@ -72,7 +72,7 @@ export function formatVkChecklist(scenarios: readonly Scenario[]): string {
   lines.push(
     '## Документы, конспекты и презентации в VK — задача 112',
     '',
-    'Соберите обработчик из workers/document-reader и установите VK_DOCUMENTS_ENABLED=1 на тестовом стенде. Используйте синтетические файлы из tests/fixtures/documents.',
+    'Соберите образ Пенька из ops/bot/Dockerfile и установите VK_DOCUMENTS_ENABLED=1 на тестовом стенде. Используйте синтетические файлы из tests/fixtures/documents.',
     '',
   );
   for (const scenario of vkDocumentScenarios) {

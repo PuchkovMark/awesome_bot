@@ -5,9 +5,7 @@ root=$(cd "$(dirname "$0")/../../.." && pwd)
 cd "$root"
 bot_image=${BOT_IMAGE:-awesome-bot:116}
 work=$(mktemp -d)
-worker_pid=
 cleanup() {
-  if [[ -n "$worker_pid" ]]; then kill "$worker_pid" 2>/dev/null || true; wait "$worker_pid" 2>/dev/null || true; fi
   rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -50,11 +48,8 @@ case ${1:-} in
       --entrypoint node "$bot_image" check-sqlite.mjs verify /check
     ;;
   documents)
-    systemd-socket-activate --listen="$work/worker.sock" "$(command -v node)" "$root/dist/documents/worker-service.js" >"$work/worker.log" 2>&1 &
-    worker_pid=$!
-    for i in {1..50}; do [[ -S "$work/worker.sock" ]] && break; sleep 0.1; done
-    docker run "${isolated[@]}" --mount "type=bind,src=$work,dst=/worker,readonly" \
-      --mount "type=bind,src=$root/tests/fixtures/documents/lecture.docx,dst=/fixture.docx,readonly" \
+    docker run "${isolated[@]}" \
+      --mount "type=bind,src=$root/tests/fixtures/documents,dst=/fixtures,readonly" \
       --mount "type=bind,src=$root/ops/bot/tests/documents.mjs,dst=/opt/awesome-bot-app/check-documents.mjs,readonly" \
       --entrypoint node "$bot_image" check-documents.mjs
     ;;

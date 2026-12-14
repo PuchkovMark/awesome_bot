@@ -35,5 +35,7 @@ process.on('message', (message) => {
     });
   }
 });
-process.on('SIGTERM', () => process.exit(0));
+process.on('SIGTERM', () => {
+  if (mode !== 'stuck_shutdown') process.exit(0);
+});
 process.send({ booted: true });

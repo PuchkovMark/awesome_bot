@@ -1,22 +1,15 @@
+import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, vi } from 'vitest';
 import { maxDocumentBytes } from '../src/contracts/message-document';
-import {
-  conversionImage,
-  conversionTimeoutMs,
-  createDocumentConverter,
-} from '../src/documents/converter';
+import { conversionTimeoutMs, createDocumentConverter } from '../src/documents/converter';
 
-let installed = false;
-try {
-  execFileSync('docker', ['image', 'inspect', conversionImage], { stdio: 'ignore' });
-  installed = true;
-} catch {
-  if (process.env.TEST_DOCUMENT_CONVERTER === '1')
-    throw new Error('Соберите образ конвертера по README.');
-}
+const installed = existsSync('/usr/local/bin/document-worker');
+if (!installed && process.env.TEST_DOCUMENT_CONVERTER === '1')
+  throw new Error('Запустите проверки в образе Пенька по README.');
+
 const live = test.skipIf(!installed);
 const limits = (signal = new AbortController().signal) => ({
   signal,
@@ -45,7 +38,7 @@ test('предел исходника проверяется до допуска
 });
 
 live.each(['lecture.doc', 'lecture.docx'])(
-  'контейнер преобразует %s с таблицей',
+  'обработчик преобразует %s с таблицей',
   async (name) => {
     const input = await readFile(new URL('./fixtures/documents/' + name, import.meta.url));
     const convert = createDocumentConverter();
@@ -147,6 +140,34 @@ live(
     expect(
       await createDocumentConverter()({ name: 'locked.docx', bytes }, { inspect: true }, limits()),
     ).toEqual({ kind: 'protected' });
+  },
+  20_000,
+);
+
+live(
+  'проект VBA внутри DOCX отклоняется до выдачи Word или запуска Writer',
+  async () => {
+    const bytes = execFileSync(
+      'python3',
+      [
+        '-c',
+        [
+          'import io,sys,zipfile',
+          'out=io.BytesIO(sys.stdin.buffer.read())',
+          'with zipfile.ZipFile(out,"a") as archive:',
+          '    archive.writestr("word/vbaProject.bin", b"fixture")',
+          'sys.stdout.buffer.write(out.getvalue())',
+        ].join('\n'),
+      ],
+      { input: await readFile(new URL('./fixtures/documents/lecture.docx', import.meta.url)) },
+    );
+    expect(
+      await createDocumentConverter()(
+        { name: 'lecture.docx', bytes },
+        { formats: ['docx', 'pdf'] },
+        limits(),
+      ),
+    ).toEqual({ kind: 'unsupported' });
   },
   20_000,
 );

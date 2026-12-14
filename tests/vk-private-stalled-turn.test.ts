@@ -6,6 +6,7 @@ import { vkPrivateMessages } from '../src/channels/vk/private-bridge';
 import { createVkApi } from '../src/channels/vk/api';
 import { openStorage } from '../src/storage/index';
 import { privateBridgeStore } from '../src/storage/vk-private-bridge';
+import { directRoute } from './helpers/owner-vk-fixture';
 import { storageFixture } from './helpers/storage-fixture';
 
 async function client(socketPath: string) {
@@ -92,7 +93,7 @@ test.each(['next', 'run', 'reply'] as const)(
         };
       if (method === 'messages.send') {
         sends.push(String(params.message));
-        if (phase === 'reply' && params.message === 'готово') {
+        if (phase === 'reply' && params.message === '[OpenClaw] готово') {
           sendId = Number(params.random_id);
           entered.resolve();
           await pause.promise;
@@ -111,8 +112,19 @@ test.each(['next', 'run', 'reply'] as const)(
     const wire = await client(path);
     const start = Date.now();
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => start + t);
-    const route = (cmid: number, text = 'запрос') =>
-      store.decide({ cmid, authorId: 73, peerId: 73, plain: true, text }, bridge.ready());
+    const route = (cmid: number, text = 'закрытая заявка') => {
+      directRoute(store, bridge.ready(), {
+        cmid,
+        authorId: 73,
+        peerId: 73,
+        text,
+        timestamp: 1000,
+        reply: undefined,
+        attachments: [],
+        isMentioned: false,
+      });
+      return store.owner.get(cmid)?.step;
+    };
     try {
       route(1, store.issue().code);
       const epoch = store.link()!.epoch!;
@@ -133,7 +145,7 @@ test.each(['next', 'run', 'reply'] as const)(
       t = 600100;
       expect((await wire.call('/pulse')).check).toBe(true);
       expect(bridge.ready()).toBe(false);
-      expect(route(4)).toBe('bot');
+      expect(route(4)).toBe('offer');
       expect(route(2)).toBe('harness');
       await vi.waitFor(() => expect(store.receipt(2)).toMatchObject({ state: 'done' }));
       expect(store.next()?.cmid).toBe(3);
@@ -142,14 +154,14 @@ test.each(['next', 'run', 'reply'] as const)(
       await Promise.all([input, delivery]);
       expect(sends).toEqual([
         phase === 'reply'
-          ? 'готово'
+          ? '[OpenClaw] готово'
           : expect.stringContaining(phase === 'next' ? 'начать' : 'подтвердить'),
       ]);
       expect((await wire.call('/next')).item?.remainingMs).toBeGreaterThan(299000);
       expect(bridge.ready()).toBe(false);
       await wire.call('/ready');
       expect(bridge.ready()).toBe(true);
-      expect(route(4)).toBe('bot');
+      expect(route(4)).toBe('offer');
       expect(route(5)).toBe('harness');
       store.detach();
       route(6, store.issue().code);
@@ -217,7 +229,12 @@ test('при зависании лички соседняя страница п�
       expect(state(512)).toBe('done');
     });
     expect(app.sends.filter((s) => s.text.includes('подтвердить результат'))).toHaveLength(1);
-    expect(app.sends.filter((s) => s.text.includes('начать выполнение'))).toHaveLength(1);
+    await until(() =>
+      expect(app.sends.filter((s) => s.text.includes('Взять задачу?'))).toHaveLength(1),
+    );
+    expect(app.db.prepare('SELECT step FROM vk_owner_routes WHERE cmid=512').pluck().get()).toBe(
+      'offer',
+    );
     await wire.call('/reply/' + epoch + '/511', { text: 'маркерзапад', files: [] });
     expect(app.sends.some((s) => s.text.includes('маркер'))).toBe(false);
     for (const table of [

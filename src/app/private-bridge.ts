@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { chmod } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
-import { splitVkText } from '../channels/vk/outbound-text';
+import { signedParts } from '../channels/vk/outbound-text';
 import type { PendingTurn, PrivateBridgeStore } from '../storage/vk-private-bridge';
 import {
   bridgeByteLimit,
@@ -43,6 +43,7 @@ export async function openPrivateBridge(
   messages: ReturnType<typeof vkPrivateMessages>,
   signal: AbortSignal,
   clock = () => performance.now(),
+  onTimeout?: (row: PendingTurn) => boolean,
 ) {
   let presence: { id: string; response: ServerResponse; pulse: number } | undefined;
   const origin = Date.now() - clock();
@@ -67,6 +68,10 @@ export async function openPrivateBridge(
   async function settle(row: PendingTurn) {
     const left = row.timed_out! + ioMs - now();
     try {
+      if (row.parts === null && row.route === 'harness' && onTimeout?.(row)) {
+        store.finish(row.cmid, row.epoch);
+        return;
+      }
       if (
         left > 0 &&
         (await bounded(signal, left, async (active) => {
@@ -108,6 +113,7 @@ export async function openPrivateBridge(
     return !store.link()?.stalled;
   };
   let publishing = false;
+  let reading = false;
   const server = createServer(
     { maxHeaderSize: 2048, requestTimeout: 20_000 },
     requestListener(async (req, res) => {
@@ -160,22 +166,31 @@ export async function openPrivateBridge(
           isCurrent: () => !active.aborted && isCurrent(),
         });
         if (req.method === 'GET' && req.url === '/next') {
-          const item = await bounded(signal, Math.min(ioMs, remaining(row)), async (active) =>
-            messages.input(row, store, guard(active)),
-          );
-          send(200, {
-            item:
-              isCurrent() && !res.destroyed && store.issued(row)
-                ? {
-                    epoch: row.epoch,
-                    cmid: row.cmid,
-                    acceptedAt: row.accepted_at,
-                    remainingMs: remaining(row),
-                    ...item,
-                  }
-                : null,
-          });
-          return;
+          if (reading || publishing) {
+            send(200, { item: null });
+            return;
+          }
+          reading = true;
+          try {
+            const item = await bounded(signal, Math.min(ioMs, remaining(row)), async (active) =>
+              messages.input(row, store, guard(active)),
+            );
+            send(200, {
+              item:
+                isCurrent() && !res.destroyed && store.issued(row)
+                  ? {
+                      epoch: row.epoch,
+                      cmid: row.cmid,
+                      acceptedAt: row.accepted_at,
+                      remainingMs: remaining(row),
+                      ...item,
+                    }
+                  : null,
+            });
+            return;
+          } finally {
+            reading = false;
+          }
         }
         if (req.method !== 'POST' || req.url !== '/reply/' + row.epoch + '/' + row.cmid) {
           send(409, {});
@@ -208,7 +223,7 @@ export async function openPrivateBridge(
               }
               if (
                 !guard(active).isCurrent() ||
-                !store.publishing(row, Math.max(1, splitVkText(reply.text).length)) ||
+                !store.publishing(row, signedParts(reply.text, '[OpenClaw] ').length) ||
                 !(await messages.publish(row, reply, store, guard(active))) ||
                 !guard(active).isCurrent()
               ) {
@@ -235,7 +250,13 @@ export async function openPrivateBridge(
   const started = once(server, 'listening');
   server.listen(path);
   await started;
-  await chmod(path, 0o660);
+  try {
+    await chmod(path, 0o660);
+  } catch (error) {
+    server.close();
+    server.closeAllConnections();
+    throw error;
+  }
   const ticker = setInterval(() => {
     try {
       inspect();

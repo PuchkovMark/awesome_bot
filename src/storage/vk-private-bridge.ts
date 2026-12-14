@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { ownerVkStore } from './owner-vk-routing';
 import type { Connection } from './connection';
 import type { Storage } from './types';
 import { StorageError } from './errors';
@@ -37,11 +38,15 @@ export function privateBridgeStore(storage: Storage, community: number, peer: nu
   const connection = connections.get(storage);
   if (!connection) throw new StorageError('unavailable');
   const key = [community, peer];
+  const owner = ownerVkStore(connection, community, peer);
   function link() {
     return connection!.run(
       (db) =>
-        db.prepare('SELECT * FROM vk_private_links WHERE community=? AND peer=?').get(...key) as
-          Link | undefined,
+        db
+          .prepare(
+            'SELECT epoch,boundary,stalled,code_hash,expires_at FROM vk_private_links WHERE community=? AND peer=?',
+          )
+          .get(...key) as Link | undefined,
     );
   }
   function receipt(cmid: number) {
@@ -66,6 +71,9 @@ export function privateBridgeStore(storage: Storage, community: number, peer: nu
     );
   }
   return {
+    community,
+    peer,
+    owner,
     link,
     receipt,
     next,
@@ -134,7 +142,13 @@ export function privateBridgeStore(storage: Storage, community: number, peer: nu
               "UPDATE vk_private_routes SET state='cancelled' WHERE community=? AND peer=? AND state='pending'",
             ).run(...key);
             db.prepare(
-              'UPDATE vk_private_links SET epoch=NULL,stalled=0,code_hash=NULL,expires_at=NULL WHERE community=? AND peer=?',
+              `UPDATE vk_owner_routes SET step='cancelled',version='',thread=NULL,question=NULL,projects=NULL WHERE community=? AND peer=?`,
+            ).run(...key);
+            db.prepare(
+              'UPDATE vk_owner_parts SET thread=NULL,question=NULL,fingerprint=NULL WHERE community=? AND peer=?',
+            ).run(...key);
+            db.prepare(
+              'UPDATE vk_private_links SET epoch=NULL,route_key=NULL,stalled=0,code_hash=NULL,expires_at=NULL WHERE community=? AND peer=?',
             ).run(...key);
           })
           .immediate(),
@@ -143,15 +157,16 @@ export function privateBridgeStore(storage: Storage, community: number, peer: nu
     decide(
       message: { peerId: number; authorId: number; cmid: number; text: string; plain: boolean },
       ready: boolean,
-    ): 'bot' | 'harness' {
+    ): 'bot' | 'harness' | 'owner' {
       if (message.peerId !== peer || message.authorId !== peer) return 'bot';
       return connection.run((db) =>
         db
-          .transaction((): 'bot' | 'harness' => {
+          .transaction((): 'bot' | 'harness' | 'owner' => {
+            if (owner.get(message.cmid)) return 'owner';
             const previous = receipt(message.cmid);
             if (previous) return previous.route === 'bot' ? 'bot' : 'harness';
             let state = link();
-            let route: 'pair' | 'bot' | 'harness' = 'bot';
+            let route: 'pair' | 'bot' = 'bot';
             if (message.plain && bridgeCodePattern.test(message.text)) {
               if (
                 !state?.code_hash ||
@@ -167,11 +182,11 @@ export function privateBridgeStore(storage: Storage, community: number, peer: nu
               }
               const epoch = state.epoch ?? randomUUID();
               db.prepare(
-                'UPDATE vk_private_links SET epoch=?,boundary=?,code_hash=NULL,expires_at=NULL WHERE community=? AND peer=?',
+                'UPDATE vk_private_links SET epoch=?,route_key=coalesce(route_key,randomblob(32)),boundary=?,code_hash=NULL,expires_at=NULL WHERE community=? AND peer=?',
               ).run(epoch, state.epoch ? state.boundary : message.cmid, ...key);
               state = link();
               route = 'pair';
-            } else if (state?.epoch && message.cmid > state.boundary && ready) route = 'harness';
+            } else if (state?.epoch && message.cmid > state.boundary) return 'owner';
             if (state)
               db.prepare(
                 'INSERT INTO vk_private_routes(community,peer,cmid,epoch,route,state,accepted_at) VALUES(?,?,?,?,?,?,?)',
@@ -194,9 +209,11 @@ export function privateBridgeStore(storage: Storage, community: number, peer: nu
           !!db
             .prepare(
               `SELECT 1 FROM vk_private_routes WHERE community=? AND peer=? AND cmid=? AND route<>'bot'
-        UNION ALL SELECT 1 FROM vk_private_deliveries WHERE community=? AND peer=? AND received=? LIMIT 1`,
+        UNION ALL SELECT 1 FROM vk_private_deliveries WHERE community=? AND peer=? AND received=?
+        UNION ALL SELECT 1 FROM vk_owner_routes WHERE community=? AND peer=? AND cmid=? AND step<>'bot'
+        UNION ALL SELECT 1 FROM vk_owner_parts WHERE community=? AND peer=? AND received=? AND role<>'bot' LIMIT 1`,
             )
-            .get(...key, cmid, ...key, cmid),
+            .get(...key, cmid, ...key, cmid, ...key, cmid, ...key, cmid),
       );
     },
     part(cmid: number, part: number) {
@@ -212,9 +229,13 @@ export function privateBridgeStore(storage: Storage, community: number, peer: nu
             const insert = db.prepare(
               'INSERT OR IGNORE INTO vk_private_deliveries(community,peer,cmid,part,send_id,started_at) VALUES(?,?,?,?,?,?)',
             );
-            while (!insert.run(...args, randomInt(1, 0x80000000), 0).changes) {
-              /* Другой части уже принадлежит этот random_id. */
-            }
+            const occupied = db.prepare(
+              'SELECT 1 FROM vk_owner_parts WHERE community=? AND peer=? AND send_id=?',
+            );
+            let id: number;
+            do {
+              id = randomInt(1, 0x80000000);
+            } while (occupied.get(...key, id) || !insert.run(...args, id, 0).changes);
             return read.get(...args) as BridgePart;
           })
           .immediate(),

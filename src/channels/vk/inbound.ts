@@ -78,7 +78,10 @@ export interface VkInboundOptions {
   readonly signal?: AbortSignal;
   readonly inputSignal?: AbortSignal;
   readonly capturePrivateDisclosure?: (scope: ConnectionScope) => RoutedAdmissionGuard | undefined;
-  readonly routePrivate?: (message: VkIncoming) => VkIncoming | undefined;
+  readonly routePrivate?: (
+    message: VkIncoming,
+  ) => VkIncoming | undefined | Promise<VkIncoming | undefined>;
+  readonly privateCurrent?: (message: VkIncoming) => boolean;
   readonly notifyPrivate?: (
     scope: ConnectionScope,
     current: () => boolean,
@@ -211,7 +214,7 @@ export function createVkInbound(
   async function openPrivate(message: VkIncoming, chatId: ChatId, observingEvent: () => boolean) {
     const allowed =
       message.authorId === message.peerId &&
-      !message.hasReply &&
+      (!message.hasReply || message.ownerRouted === true) &&
       !message.hasForwarded &&
       options.verifyFirstPrivate?.(message);
     if (!allowed) {
@@ -320,9 +323,10 @@ export function createVkInbound(
     function onUpdates(
       updates: readonly unknown[],
       mode: 'inspect' | 'controls' | 'messages' = 'messages',
-    ) {
-      const firstPage = mode === 'messages' && !available;
-      if (mode === 'messages') {
+      routed?: VkIncoming,
+    ): Promise<boolean> {
+      const firstPage = !routed && mode === 'messages' && !available;
+      if (!routed && mode === 'messages') {
         historyReady = true;
         available = true;
         checkpoint?.commands?.beginPage();
@@ -348,15 +352,32 @@ export function createVkInbound(
           options.onRecapChange?.(change.chat, change.platformId, change.deleted);
           continue;
         }
-        let parsed = parseVkIncoming(update, groupId);
+        let parsed = routed
+          ? { kind: 'message' as const, message: routed }
+          : parseVkIncoming(update, groupId);
         if (
           parsed.kind === 'message' &&
+          !routed &&
           options.routePrivate &&
           parsed.message.peerId === parsed.message.authorId
         ) {
           try {
             const message = options.routePrivate(parsed.message);
             if (!message) continue;
+            if (message instanceof Promise) {
+              // При согласии перечитываем исходник. Остальные события страницы
+              // могут поступать в очередь, пока VK подтверждает его версию.
+              const receivedIn = subscription;
+              const task = message
+                .then(async (original) => {
+                  if (receivedIn !== subscription || signal.aborted) return failed();
+                  if (original && !(await onUpdates([update], mode, original))) failed();
+                })
+                .catch(failed)
+                .finally(() => pending.delete(task));
+              track(task);
+              continue;
+            }
             parsed = { kind: 'message', message };
           } catch {
             failed();
@@ -505,6 +526,9 @@ export function createVkInbound(
         const message = parsed.message;
         const chatId = vkChatId(message.peerId);
         const receivedIn = subscription;
+        const privateCurrent = () =>
+          message.peerId !== message.authorId || options.privateCurrent?.(message) !== false;
+        if (!privateCurrent()) continue;
         const receipts = message.peerId === message.authorId ? checkpoint?.commands : undefined;
         const commandId = String(message.cmid);
         const key = chatId + '/' + commandId;
@@ -522,7 +546,10 @@ export function createVkInbound(
         const pendingCommand = commands.get(key);
         if (pendingCommand || receipts?.handled(chatId, commandId)) continue;
         const invoke = () =>
-          administration?.command(message, () => !signal.aborted && receivedIn === subscription);
+          administration?.command(
+            message,
+            () => !signal.aborted && receivedIn === subscription && privateCurrent(),
+          );
         const command = receipts
           ? withVkCommandDelivery(groupId, message.authorId, message.cmid, invoke)
           : invoke();
@@ -578,7 +605,8 @@ export function createVkInbound(
           track(work);
           continue;
         }
-        const observingEvent = () => !inputSignal.aborted && receivedIn === subscription;
+        const observingEvent = () =>
+          !inputSignal.aborted && receivedIn === subscription && privateCurrent();
         const grouped = isVkGroupChat(message.peerId);
         if (receivedScope && options.enabled?.(receivedScope) === false) {
           counters.paused++;

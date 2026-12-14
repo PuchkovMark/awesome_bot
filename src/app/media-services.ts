@@ -34,10 +34,7 @@ interface MediaSetup {
   storage: Storage;
   channel: ChannelAdapter;
   onboarding: Disclosure;
-  config: Pick<
-    ApplicationConfig,
-    'images' | 'documents' | 'webSearch' | 'databasePath' | 'documentWorkerSocket'
-  >;
+  config: Pick<ApplicationConfig, 'images' | 'documents' | 'webSearch' | 'databasePath'>;
   dependencies: MediaDependencies;
   logger: Pick<SafeLogger, 'event'>;
   group: (chatId: ConnectionScope['chatId']) => boolean;
@@ -82,12 +79,10 @@ export function createMediaServices({
   if (searchService) onboarding.configureWebSearch();
   const searchDisclosed = (work: { scope: ConnectionScope; disclosureVersion?: number }) =>
     onboarding.webSearchDisclosed(work.scope, work.disclosureVersion);
-  const converter =
-    config.documents && createDocumentConverter(config.databasePath, config.documentWorkerSocket);
+  const converter = config.documents && createDocumentConverter();
   const documents = converter
     ? {
-        reader: (file: Parameters<typeof readDocument>[0], signal: AbortSignal) =>
-          readDocument(file, signal, config.documentWorkerSocket),
+        reader: readDocument,
         create: converter.create,
         converter: dependencies.documentConverter ?? converter,
         disclosed: (work: { scope: ConnectionScope; disclosureVersion?: number }) =>

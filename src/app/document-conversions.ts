@@ -434,12 +434,15 @@ export function documentConversions(options: {
         edits.push(...decision.edits);
       }
       if (!current()) return { kind: 'cancelled' };
-      return runWorker(snapshotFile.file, { formats, edits });
+      return runWorker(progress.source(snapshotFile.file, 'intermediate'), { formats, edits });
     }
 
     let result;
     try {
-      result = await runWorker(selected.file, intent.edit ? { inspect: true } : { formats });
+      result = await runWorker(
+        progress.source(selected.file),
+        intent.edit ? { inspect: true } : { formats },
+      );
       if (result.kind === 'inspected') result = await edit(result);
     } finally {
       try {

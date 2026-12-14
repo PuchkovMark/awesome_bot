@@ -52,6 +52,7 @@ export async function fixture(
   options: {
     restartPreparationMs?: number;
     privateBridgeSocket?: string;
+    codexSocket?: string;
     bindService?: (handle: import('../../src/contracts/bot-service').ServiceHandler) => () => void;
     startAt?: number | 'real';
     files?: ReturnType<typeof storageFixture>;
@@ -74,7 +75,7 @@ export async function fixture(
     groupReplyClient?: LlmClient;
     photoFetch?: typeof globalThis.fetch;
     documentFetch?: typeof globalThis.fetch;
-    documentWorkerSocket?: string;
+    documentWorkspaceDir?: string;
     documentConverter?: import('../../src/documents/converter').DocumentConverter;
     uploadReplyPhoto?: NonNullable<import('../../src/channels/vk/api').VkApi['uploadReplyPhoto']>;
     uploadDocument?: NonNullable<import('../../src/channels/vk/api').VkApi['uploadDocument']>;
@@ -144,7 +145,7 @@ export async function fixture(
       CHAT_MENTION_FLOOD_WINDOW_MS: String(options.window ?? 10000),
       ...(options.miniAppId && { VK_MINI_APP_ID: options.miniAppId }),
       ...(options.documentFetch && { VK_DOCUMENTS_ENABLED: '1' }),
-      ...(options.documentWorkerSocket && { DOCUMENT_WORKER_SOCKET: options.documentWorkerSocket }),
+      ...(options.documentWorkspaceDir && { DOCUMENT_WORKSPACE_DIR: options.documentWorkspaceDir }),
       ...options.llmEnv,
     },
     readFile: () => '',
@@ -451,6 +452,7 @@ export async function fixture(
       ...(options.restartPreparationMs && { restartPreparationMs: options.restartPreparationMs }),
       ...(options.bindService && { bindService: options.bindService }),
       ...(options.privateBridgeSocket && { privateBridgeSocket: options.privateBridgeSocket }),
+      ...(options.codexSocket && { codexSocket: options.codexSocket }),
       vk: {
         api: {
           ...api,
