@@ -6,6 +6,9 @@
 
 | Задача | Отчёт | Материалы |
 | --- | --- | --- |
+| [183](../tasks/completed/183-vk-gateway.md) | [Отдельный VK Gateway и личка](183-vk-gateway.md) | [Смешанная страница и потеря квитанции](../../tests/gateway-owner-acceptance.test.ts) |
+| [182](../tasks/completed/182-single-command-deployment.md) | [Единый запуск четырёх контейнеров](182-single-command-deployment.md) | [Сетевой стенд](materials/182-network/README.md) |
+| [181](../tasks/completed/181-bot-internal-backup.md) | [Копирование в контейнере Пенька](181-bot-internal-backup.md) | [Проверка во время приёма VK](../../ops/stack/tests/backup-live.sh) |
 | [180](../tasks/completed/180-openclaw-sqlite.md) | [Перенос личного OpenClaw на SQLite](180-openclaw-sqlite.md) | [Проверка восстановления](../../ops/openclaw/tests/sqlite-lab.sh) |
 | [179](../tasks/completed/179-owner-vk-assistants.md) | [Три помощника в личке владельца](179-owner-vk-assistants.md) | [Проверка Gateway](../../ops/openclaw/tests/vk-gateway.sh) · [Клиент Codex](../../ops/codex/README.md) |
 | [178](../tasks/completed/178-personal-harness-isolation.md) | [Независимость приложений и обработка документов](178-personal-harness-isolation.md) | [Проверка контейнеров](../../ops/bot/tests/isolation.sh) · [Аудит](../audit/prompts/container-isolation-audit-prompt.md) |

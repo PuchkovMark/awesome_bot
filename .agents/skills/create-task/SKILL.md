@@ -13,6 +13,7 @@ All paths are repository-root-relative. Read `AGENTS.md`, `docs/project.md`, `do
 
 1. Identify the input idea or roadmap item and its scope. Separate stated requirements from unanswered questions.
 2. Ask the user about unclear requirements rather than guessing. Record unresolved questions; do not claim readiness while blocking questions remain.
+   For work affecting services, storage, privileges, deployment, backups or VK, check the [agreed service boundaries](../../../docs/architecture.md) and applicable [owner DM rules](../../../docs/architecture.md#личка-владельца-в-vk). Distinguish the current release from approved changes in 181–183. Add observable criteria for affected permissions, denied access and independent operation during failure. Surface any requested departure as a decision for the owner.
 3. Allocate the next free number above the highest active or completed task or plan number, starting at 001. Never reuse completed numbers. Create the draft in the active directory using at least three digits: `docs/tasks/NNN-short-name.md`.
 4. Fill the Russian task template: problem or goal, expected behavior, verifiable acceptance criteria, explicit exclusions, affected specifications, open questions. Fill the common header: number, title, status `черновик`, date, related document links.
 5. Link only existing documents, verify links, and present the task for human review and approval. Related plans will reuse its number and slug.

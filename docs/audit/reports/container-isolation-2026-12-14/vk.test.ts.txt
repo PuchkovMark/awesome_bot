@@ -1,0 +1,340 @@
+import { test, expect } from 'vitest';
+import { ownerFixture } from './helpers/owner-vk-fixture';
+import { randomBytes } from 'node:crypto';
+
+test('получатель каждой из 24 комбинаций, вложения до решения и после ответа', async () => {
+  const f = await ownerFixture();
+  const names = { bot: 'Пенёк', codex: 'Кодекс', harness: 'OpenClaw' } as const;
+  const order = ['harness', 'bot', 'codex'] as const;
+  let direct = 0,
+    replaced = 0,
+    none = 0,
+    downloaded = 0,
+    offers = 0;
+  try {
+    for (let i = 0; i < 8; i++) {
+      f.ready.harness = !!(i & 1);
+      f.ready.bot = !!(i & 2);
+      f.ready.codex = !!(i & 4);
+      for (const name of order) {
+        const selected = f.ready[name] ? name : order.find((n) => f.ready[n]);
+        const n = f.sent.length,
+          b = f.download.mock.calls.length,
+          c = f.submit.mock.calls.length;
+        const mark = randomBytes(10).toString('hex');
+        const file = 1000 + i * 10 + order.indexOf(name);
+        const { m, result } = await f.send(names[name] + ', ' + mark, undefined, file);
+        let delivered = result;
+        if (!f.ready[name]) {
+          expect(f.store.next()).toBeUndefined();
+          expect(f.sent.length - n).toBe(1);
+          expect(f.sent.at(-1)!.text).not.toContain(mark);
+          expect(f.download.mock.calls.length - b).toBe(0);
+          expect(f.submit.mock.calls.length - c).toBe(0);
+          expect(result).toBeUndefined();
+          if (!selected) {
+            none++;
+            continue;
+          }
+          const offer = f.sent.at(-1)!;
+          offers++;
+          expect(f.store.owner.get(m.cmid)?.candidate).toBe(selected);
+          delivered = (await f.send('Да', offer)).result;
+          replaced++;
+          expect((await f.send('Да', offer)).result).toBeUndefined();
+        } else direct++;
+        if (selected === 'bot') {
+          expect(delivered?.text).toContain(mark);
+          expect(delivered?.attachments[0]?.reference).toBe('73:' + file);
+          expect(f.store.hidden(m.cmid)).toBe(false);
+        } else {
+          const record =
+            selected === 'harness'
+              ? await f.messages.input(f.store.next()!, f.store, f.guard)
+              : f.submit.mock.calls.at(-1)![0];
+          expect(record).toMatchObject({
+            text: m.text,
+            files: [{ data: Buffer.from('байты ' + file).toString('base64') }],
+          });
+          expect(f.store.hidden(m.cmid)).toBe(true);
+          downloaded++;
+          if (selected === 'harness') f.store.finish(m.cmid, f.epoch);
+        }
+        expect(f.submit.mock.calls.length - c).toBe(Number(selected === 'codex'));
+        expect(f.download.mock.calls.length - b).toBe(Number(selected !== 'bot'));
+      }
+    }
+    console.log({ direct, replaced, none, offers, downloaded });
+  } finally {
+    await f.close();
+  }
+});
+test('ошибка отправки ответа после выполнения задачи, следующее событие и восстановление', async () => {
+  const f = await ownerFixture();
+  try {
+    const ordinary = f.request.getMockImplementation()!;
+    let lost = false;
+    f.request.mockImplementation(async (method, args) => {
+      if (!lost && method === 'messages.send') {
+        lost = true;
+        throw Error('synthetic-loss');
+      }
+      return ordinary(method, args);
+    });
+    const { m } = await f.send('Кодекс, тест');
+    const step = f.store.owner.get(m.cmid)?.step;
+    await f.router.route(m);
+    await f.drain();
+    const before = f.sent.length;
+    await f.send('Пенёк, другое сообщение');
+    const later = f.sent.length;
+    f.router.resume();
+    await f.drain();
+    console.log({
+      step,
+      before,
+      later,
+      afterResume: f.sent.length,
+      issued: f.submit.mock.calls.length,
+      warning: f.sent.at(-1)?.text.includes('подтвердить'),
+    });
+    expect(f.submit.mock.calls.length).toBe(1);
+  } finally {
+    await f.close();
+  }
+});
+test('потеря первого предложения, повтор страницы и восстановление', async () => {
+  const f = await ownerFixture();
+  try {
+    f.ready.harness = false;
+    const ordinary = f.request.getMockImplementation()!;
+    let lost = false;
+    f.request.mockImplementation(async (method, args) => {
+      if (!lost && method === 'messages.send') {
+        lost = true;
+        throw Error('synthetic-loss');
+      }
+      return ordinary(method, args);
+    });
+    const { m } = await f.send('контроль недоступности', undefined, 273);
+    const step = f.store.owner.get(m.cmid)?.step;
+    const before = f.sent.length;
+    await f.router.route(m);
+    await f.drain();
+    f.router.resume();
+    await f.drain();
+    console.log({
+      step,
+      before,
+      afterResume: f.sent.length,
+      attempts: f.request.mock.calls.filter(([m]) => m === 'messages.send').length,
+      download: f.download.mock.calls.length,
+    });
+    expect(f.download.mock.calls.length).toBe(0);
+  } finally {
+    await f.close();
+  }
+});
+import http from 'node:http';
+import { vi } from 'vitest';
+import { createConnection } from 'node:net';
+import { createInterface } from 'node:readline';
+import { join } from 'node:path';
+import { privateBridgeStore } from '../src/storage/vk-private-bridge';
+import { fixture, mention, peer } from './helpers/application-response-fixture';
+import { storageFixture } from './helpers/storage-fixture';
+import { pollMessage, vkPollPages } from './helpers/vk-poll-pages';
+import { directRoute } from './helpers/owner-vk-fixture';
+test('одна страница для пяти адресатов, повтор при задержке Codex', async () => {
+  const files = storageFixture(),
+    feed = vkPollPages();
+  const path = join(files.directory, 'codex.sock'),
+    sock = join(files.directory, 'bridge.sock');
+  const app = await fixture({
+    files,
+    transport: feed.transport,
+    codexSocket: path,
+    privateBridgeSocket: sock,
+    bindService: () => () => {},
+    documentFetch: async () => new Response('Тест'),
+  });
+  const store = privateBridgeStore(app.storage, 314, 73);
+  directRoute(store, true, {
+    peerId: 73,
+    authorId: 73,
+    cmid: 1,
+    timestamp: 1000,
+    text: store.issue().code,
+    reply: undefined,
+    attachments: [],
+    isMentioned: false,
+  });
+  const epoch = store.link()!.epoch!;
+  store.finish(1, epoch);
+  const client = createConnection(path);
+  const inbound: any[] = [];
+  const reader = createInterface({ input: client });
+  reader.on('line', (l) => inbound.push(JSON.parse(l)));
+  const send = (m: any) => client.write(JSON.stringify({ epoch, ...m }) + '\n');
+  const wait = (f: () => void) => vi.waitFor(f, { interval: 25, timeout: 12000 });
+  const connected = Promise.withResolvers<string>();
+  const watch = http.get({ socketPath: sock, path: '/watch' }, (r) =>
+    r.once('data', (d) => connected.resolve(d.toString().trim())),
+  );
+  const identity = await connected.promise;
+  const call = (p: string, body?: unknown) =>
+    new Promise<any>((resolve, reject) => {
+      const r = http.request(
+        {
+          socketPath: sock,
+          path: p,
+          headers: { 'x-bridge': identity },
+          method: p === '/next' ? 'GET' : 'POST',
+        },
+        (res) => {
+          let raw = '';
+          res.on('data', (part) => (raw += part));
+          res.on('end', () => resolve(JSON.parse(raw)));
+        },
+      );
+      r.on('error', reject);
+      r.end(body ? JSON.stringify(body) : undefined);
+    });
+  const secrets = [randomBytes(15).toString('hex'), randomBytes(15).toString('hex')];
+  try {
+    await wait(() => expect(inbound[0]?.kind).toBe('link'));
+    send({ kind: 'ready', projects: ['Кабинет'] });
+    send({
+      kind: 'notification',
+      id: 'n1',
+      thread: 'AA',
+      question: 'Q1',
+      title: 'Кабинет',
+      text: 'вопрос',
+    });
+    await wait(() => expect(inbound.some((x) => x.kind === 'ack' && x.ok)).toBe(true));
+    const note = app.sends.find((x) => x.text.includes('вопрос'))!;
+    const reply = pollMessage(73, 702, secrets[1], 73);
+    Object.assign(reply.object.message, { reply_message: note });
+    const doc = pollMessage(73, 705, 'Пенёк, опиши документ', 73);
+    Object.assign(doc.object.message, {
+      attachments: [
+        {
+          type: 'doc',
+          doc: { owner_id: 73, id: 41, title: 'Отчёт.xlsx', url: 'https://vk.ru/41' },
+        },
+      ],
+    });
+    const page = [
+      pollMessage(peer, 701, mention, 73),
+      reply,
+      pollMessage(73, 703, secrets[0], 73),
+      pollMessage(87, 704, 'Кодекс, привет', 87),
+      doc,
+    ];
+    await call('/pulse');
+    const requests = () => inbound.filter((x) => x.kind === 'request');
+    feed.add(...page);
+    await wait(() => expect(feed.requests).toContain('1'));
+    await wait(() => expect(requests()).toHaveLength(1));
+    const { item } = await call('/next');
+    expect(item.text).toBe(secrets[0]);
+    expect(requests()[0].text).toBe(secrets[1]);
+    expect(requests()[0].thread).toBe('AA');
+    expect(await call('/reply/' + epoch + '/703', { text: 'готово', files: [] })).toMatchObject({
+      delivered: true,
+    });
+    await wait(() => expect(app.sends.some((m) => m.peer_id === peer)).toBe(true));
+    const counts = () =>
+      page.map((x) =>
+        app.db
+          .prepare('select count(*) from messages where chat_id=? and platform_message_id=?')
+          .pluck()
+          .get('vk:' + x.object.message.peer_id, String(x.object.message.conversation_message_id)),
+      );
+    await wait(() => expect(app.complete.mock.calls).toHaveLength(3));
+    expect(counts()).toEqual([1, 0, 0, 1, 1]);
+    console.log(
+      'Журнал по порядку страницы',
+      counts(),
+      'до ответа Codex',
+      app.sends.map((x) =>
+        x.peer_id === peer
+          ? 'группа'
+          : x.peer_id === 87
+            ? 'другая личка'
+            : x.text.split(']')[0].slice(0, 9),
+      ),
+    );
+    const clear = () =>
+      JSON.stringify([
+        app.complete.mock.calls,
+        app.db.prepare('select text from messages').all(),
+        app.sends,
+      ]);
+    for (const value of secrets) expect(clear().includes(value)).toBe(false);
+    send({
+      kind: 'reply',
+      id: requests()[0].id,
+      thread: 'AA',
+      title: 'Кабинет',
+      text: 'подтверждено',
+    });
+    await wait(() => expect(app.sends.some((m) => m.text.includes('подтверждено'))).toBe(true));
+    await wait(() =>
+      expect(app.sends.filter((x) => x.text.includes('Синтетический ответ'))).toHaveLength(3),
+    );
+    const firstDeliveries = app.sends.length;
+    feed.add(...page);
+    await wait(() => expect(feed.requests).toContain('2'));
+    await new Promise((r) => setTimeout(r, 500));
+    expect(requests().length).toBe(1);
+    expect(store.next()).toBeUndefined();
+    for (const value of secrets) expect(clear().includes(value)).toBe(false);
+    expect(app.sends.length).toBe(firstDeliveries);
+    expect(app.complete.mock.calls).toHaveLength(3);
+    expect(counts()).toEqual([1, 0, 0, 1, 1]);
+    console.log(
+      'Журнал после повтора',
+      counts(),
+      'ответы по адресатам',
+      app.sends.map((x) =>
+        x.peer_id === peer
+          ? 'группа'
+          : x.peer_id === 87
+            ? 'другая личка'
+            : x.text.split(']')[0].slice(0, 9),
+      ),
+      'запросы модели',
+      app.complete.mock.calls.length,
+    );
+    app.complete.mockResolvedValueOnce({
+      kind: 'error',
+      code: 'rate_limit',
+      message: 'Синтетический лимит',
+      retryAt: Date.now() + 120000,
+    });
+    await call('/pulse');
+    feed.add(pollMessage(peer, 711, mention + ' проверка ограничения', 73));
+    await wait(() => expect(app.complete.mock.calls.length).toBe(4));
+    await new Promise((r) => setTimeout(r, 150));
+    feed.add(pollMessage(73, 712, 'Пенёк, проверь данные', 73));
+    await wait(() => expect(store.owner.get(712)?.step).toBeDefined());
+    console.log(
+      'После 429',
+      store.owner.get(712)?.step,
+      store.owner.get(712)?.candidate,
+      'позиций',
+      feed.requests.at(-1),
+    );
+    expect(store.owner.get(712)?.step).toBe('offer');
+    expect(store.owner.get(712)?.candidate).toBe('harness');
+    expect(store.next()).toBeUndefined();
+  } finally {
+    watch.destroy();
+    reader.close();
+    client.destroy();
+    await app.close();
+    files.cleanup();
+  }
+}, 40000);
