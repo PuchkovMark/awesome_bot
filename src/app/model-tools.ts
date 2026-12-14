@@ -1,3 +1,4 @@
+import { readReplyBranch } from './model-tools/reply-recovery';
 import { codeSchemas, nativeSchemas } from './model-tools/catalog';
 import { recoveryReader } from './model-tools/recovery-reader';
 import { historyEvidence } from './model-tools/history-evidence';
@@ -846,18 +847,52 @@ export function applicationTools(
       current: () => valid() && topics.current() && (!creation?.bound() || fileVisible()),
       ...(useCodeMode && { readyForAnswer: finishReading }),
       ...((useCodeMode || (group && !recapChoice?.explicit)) && {
-        compact(request: LlmRequest, recovery: boolean, lastStep: boolean) {
+        async compact(
+          request: LlmRequest,
+          recovery: boolean,
+          lastStep: boolean,
+        ): Promise<LlmRequest | 'context_limit' | undefined> {
           const webResults = webForRequest?.summaries() ?? [];
           if (!valid() || (!group && !compactEvidence.length && !webResults.length)) return;
           const latest = prepared.input.messages.at(-1);
           if (!latest || latest.role !== 'user') return;
+          const current = () => !request.signal?.aborted && work.isCurrent() && valid();
+          const evidence = [...historyReads.complete(compactEvidence)];
+          if (group && !initiative && reply?.replyToMessageId && recovery) {
+            const data = JSON.parse(latest.text);
+            if (data.reply && !data.reply.replyTo) {
+              const branch = await readReplyBranch(
+                storage.contextMessages,
+                scope,
+                reply,
+                work.messageId,
+                prepared.timezone ?? 'UTC',
+                current,
+              );
+              if (!current()) return;
+              for (const id of branch.ids) ids.add(id);
+              for (const [index, parent] of branch.parents.entries()) {
+                if (parent.authorLabel) knownLabels.add(parent.authorLabel);
+                evidence.splice(
+                  index,
+                  0,
+                  JSON.stringify({
+                    kind: 'untrusted_chat_data',
+                    replyAncestor: index + 1,
+                    message: parent,
+                  }),
+                );
+              }
+              if (!current()) return;
+            }
+          }
           const plan = compactContext({
             latest,
             request,
             group,
             recovery,
             limit: modelInputLimit ?? Infinity,
-            compactEvidence: historyReads.complete(compactEvidence),
+            compactEvidence: evidence,
             webResults,
             citations: group ? (webForRequest?.citations() ?? []) : [],
             webInstruction: webResults.length ? webForRequest!.answerInstruction() : '',

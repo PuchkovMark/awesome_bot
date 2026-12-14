@@ -116,7 +116,7 @@ export function createAgentLoop(
         // До отправки провайдеру шаг ещё не потрачен, после попытки — потрачен.
         const lastRequest = (afterAttempt: boolean) =>
           parentStep + Number(afterAttempt) + (tools?.helperSteps() ?? 0) + 1 >= config.maxSteps;
-        function prepareFinal(afterAttempt: boolean, recovery = true) {
+        async function prepareFinal(afterAttempt: boolean, recovery = true) {
           if (
             compact ||
             (recovery && recoveryTried) ||
@@ -124,7 +124,15 @@ export function createAgentLoop(
             parentStep + Number(afterAttempt) >= config.maxSteps
           )
             return false;
-          const final = tools?.compact?.(prepared, recovery, lastRequest(afterAttempt));
+          const final = await Promise.race([
+            tools?.compact?.(
+              { ...prepared, signal: controller.signal },
+              recovery,
+              lastRequest(afterAttempt),
+            ),
+            halted.then(() => undefined),
+          ]);
+          if (checkStopped() || !safeCurrent()) return false;
           if (!final || final === 'context_limit') return final;
           compact = final;
           compactContinues = recovery;
@@ -299,7 +307,8 @@ export function createAgentLoop(
             );
           }
           if (scheduled.value.kind !== 'started') {
-            if (scheduled.value.kind === 'context_limit' && prepareFinal(false) === true) continue;
+            if (scheduled.value.kind === 'context_limit' && (await prepareFinal(false)) === true)
+              continue;
             if (contextRecovery && scheduled.value.kind === 'cancelled' && !checkStopped())
               return finish({ kind: 'context_limit' });
             return finish(scheduled.value);
@@ -331,7 +340,7 @@ export function createAgentLoop(
             }
           }
           if (outcome.kind === 'error' && outcome.code === 'context_length') {
-            if (prepareFinal(true) === true) continue;
+            if ((await prepareFinal(true)) === true) continue;
             return finish({ kind: 'context_limit' });
           }
           if (tools && !safeCurrent())
@@ -421,7 +430,7 @@ export function createAgentLoop(
                   (output) => typeof output !== 'string' && output.kind === 'tool_overflow',
                 )
               ) {
-                if (prepareFinal(true) === true) continue continuation;
+                if ((await prepareFinal(true)) === true) continue continuation;
                 return finish({ kind: 'context_limit' });
               }
               for (const [index, call] of batch.entries()) {
@@ -454,7 +463,7 @@ export function createAgentLoop(
               tools.beginBatch(batchRequest(), pendingIds.slice(i), parentStep + 1, isLoopCurrent);
             }
             if (tools.readyForAnswer?.(lastRequest(true))) {
-              const final = prepareFinal(true, false);
+              const final = await prepareFinal(true, false);
               if (final === true) continue;
               if (final === 'context_limit') return finish({ kind: 'context_limit' });
             }
