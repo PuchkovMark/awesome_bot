@@ -142,5 +142,5 @@ default_mode_request_user_input = true
     };
     return { ...c, log, wait };
   }
-  return { client, workspace, requests, dir };
+  return { client, workspace, requests, dir, socket };
 }

@@ -1,10 +1,14 @@
+import { once } from 'node:events';
+import { mkdirSync, chmodSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { createInterface } from 'node:readline';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fixture } from './fixture.mjs';
 import { registry } from '../subscriptions.mjs';
-import { assistant } from '../client.mjs';
+import { assistant, run } from '../client.mjs';
 
 async function setup(t) {
   const { client, workspace, requests, dir } = await fixture(t);
@@ -123,3 +127,68 @@ test('Один новый диалог с файлом в выбранном п�
   assert.equal(notes.length, 0);
   assert.equal(store.list('epoch').length, 1);
 });
+
+test(
+  'Клиент сам приходит за задачей. После обрыва не повторяет работу и отвергает чужие поручения',
+  { timeout: 25000 },
+  async (t) => {
+    const { dir, workspace, requests, socket: appPath } = await fixture(t);
+    const channel = join(dir, 'messages');
+    mkdirSync(channel, { mode: 0o700 });
+    const path = join(channel, 'owner.sock');
+    const server = createServer();
+    server.listen(path);
+    await once(server, 'listening');
+    chmodSync(path, 0o600);
+    let store = registry(dir);
+    store.addProject('Тест', workspace);
+    let connection;
+    let task;
+    t.after(async () => {
+      connection?.destroy();
+      server.close();
+      await task;
+      store.close();
+    });
+    const start = async () => {
+      const incoming = once(server, 'connection');
+      task = run({ store, dir, path, appPath, peer: 73, community: 314 });
+      [connection] = await incoming;
+      const lines = createInterface({ input: connection })[Symbol.asyncIterator]();
+      const receive = async () => JSON.parse((await lines.next()).value);
+      const send = (message) => connection.write(JSON.stringify(message) + '\n');
+      send({ kind: 'link', epoch: 'owner' });
+      assert.deepEqual((await receive()).projects, ['Тест']);
+      return { send, receive };
+    };
+    const req = {
+      kind: 'request',
+      id: 'vk:314:73:2',
+      epoch: 'owner',
+      community: 314,
+      peer: 73,
+      cmid: 2,
+      project: 'Тест',
+      text: 'Задача из VK',
+    };
+    const first = await start();
+    first.send({ ...req, kind: 'shell', text: 'недопустимая команда' });
+    first.send({ ...req, peer: 111 });
+    assert.equal((await first.receive()).kind, 'closed');
+    assert.equal(requests.length, 0);
+    first.send(req);
+    const reply = await first.receive();
+    assert.equal(reply.kind, 'reply');
+    connection.destroy();
+    await task;
+    store.close();
+    store = registry(dir);
+    const second = await start();
+    second.send(req);
+    assert.equal((await second.receive()).kind, 'unconfirmed');
+    assert.equal(requests.length, 1);
+    second.send({ ...req, cmid: 3, id: 'vk:314:73:3', thread: reply.thread, project: undefined });
+    assert.equal((await second.receive()).thread, reply.thread);
+    assert.equal(requests.length, 2);
+  },
+);
