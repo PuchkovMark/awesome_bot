@@ -26,7 +26,8 @@ test.each([false, true])('замер подготовки истории, бес
       const trigger = await fixture.put('trigger', 'Что было раньше?');
       const work = fixture.work(trigger.id, isGroupChat);
       for (const limited of [false, true]) {
-        const inputBudgetTokens = limited ? (isGroupChat ? 1788 : 1992) : 32000;
+        // Три строки истории при прежнем резерве и дополнительных 594 байтах инструкции 146.1.
+        const inputBudgetTokens = limited ? (isGroupChat ? 1788 + 594 : 1992) : 32000;
         const selectedHistory = limited ? 3 : historySize;
         const builder = createContextBuilder({
           ...fixture.options,
