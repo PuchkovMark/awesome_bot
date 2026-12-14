@@ -56,7 +56,7 @@ test.each(['список', 'число', 'пусто', 'повтор'])(
       });
       expect(reads.at(-1)?.repeat).toBe(kind === 'повтор' ? 1 : 0);
       if (hasPage) expect(reads[0]?.returned).toBe(Number(kind === 'список'));
-      expect(d.attempts[2]).toMatchObject({ phase: 'finish', retained: Number(kind === 'список') });
+      expect(d.attempts[2]).toMatchObject({ phase: 'finish', retained: Number(hasPage) });
       expect(JSON.stringify(d)).not.toMatch(/SECRET|фонарь|пустыня|ref_|[А-Яа-я]/u);
     } finally {
       await app.close();

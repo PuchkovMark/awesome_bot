@@ -1,3 +1,4 @@
+import { historyEvidence } from './model-tools/history-evidence';
 import { knownOperation } from '../contracts/reply-diagnostics';
 import { duringTool, markToolTopic } from '../core/chat-queue/attempt-topics';
 import {
@@ -343,6 +344,7 @@ export function applicationTools(
       parentSteps = 0;
     let helper: ReturnType<typeof createJobDelegation> | undefined;
     const { items: compactEvidence, save: saveEvidence } = evidenceWindow(modelInputLimit ?? 32768);
+    const historyReads = historyEvidence((ref) => messageRefs?.resolve(ref));
     let scriptEvidence: string[] = [];
     const traces: ReturnType<LoopTools['trace']>[number][] = [];
     const remember = (result: ToolExecution) => {
@@ -703,6 +705,7 @@ export function applicationTools(
                 return { text: '{"error":"tool_denied"}', outcome: 'denied' };
               work.observer?.nested(name, result);
               remember(result);
+              historyReads.observe(name, result);
               if (result.outcome === 'success') scriptEvidence.push(result.text);
               for (const label of result.authorLabels ?? []) knownLabels.add(label);
               if (traces.length < 96)
@@ -800,7 +803,7 @@ export function applicationTools(
             group,
             recovery,
             limit: modelInputLimit ?? Infinity,
-            compactEvidence,
+            compactEvidence: historyReads.complete(compactEvidence),
             webResults,
             citations: group ? (webForRequest?.citations() ?? []) : [],
             webInstruction: webResults.length ? webForRequest!.answerInstruction() : '',
@@ -915,6 +918,8 @@ export function applicationTools(
           );
           if (result.outcome === 'success') completedWrites.add(call.name);
         }
+        if (!useCodeMode && histories.some((h) => h.name === call.name))
+          historyReads.observe(call.name, result);
         if (useCodeMode && call.name === 'run_code') {
           if (result.outcome === 'success' && scriptEvidence.length) saveEvidence(result.text);
           else if (result.budgetExhausted) scriptEvidence.forEach(saveEvidence);

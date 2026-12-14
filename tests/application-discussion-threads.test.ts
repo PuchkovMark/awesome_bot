@@ -103,3 +103,46 @@ test('после перезапуска второй участник может
     await f.close();
   }
 });
+
+test.each(['finish', 'overflow', 'revoked'])(
+  'использованные строки при возврате только числа — %s',
+  async (mode) => {
+    const f = await fixture({ modelContextTokens: 32768 });
+    try {
+      const ids = await seed(f, false);
+      switchSubject(f);
+      f.complete.mockResolvedValueOnce(
+        useTool('run_code', {
+          code: code + 'return b.messages.length;',
+          finish: mode !== 'overflow',
+        }),
+      );
+      if (mode === 'overflow')
+        f.complete.mockResolvedValueOnce({ kind: 'error', code: 'context_length', message: '' });
+      f.complete.mockImplementationOnce(async () => {
+        if (mode === 'revoked') {
+          f.db
+            .prepare(
+              "INSERT INTO personal_deletions(code,chat_id,generation,user_id,request_event,requested_at) VALUES ('test',?,?,'vk:a','hide',0)",
+            )
+            .run(chat, f.scope.generation);
+          f.db.prepare("INSERT INTO personal_hidden_messages VALUES (?,'test',1)").run(ids.limit);
+        }
+        return { ...answer, text: 'Венера, 55 км, нужна защита от кислоты.' };
+      });
+      await f.trace(f.submit(mention + ' ' + station.later, 43), 15000);
+      const req = f.complete.mock.calls.at(-1)![0];
+      const data = JSON.parse(req.messages[0]!.text!);
+      expect(data.evidence[0].messages.map((m: { text: string }) => m.text)).toEqual([
+        station.idea,
+        station.place,
+        station.constraint,
+      ]);
+      expect(data.evidence).toContain(3);
+      expect(estimateRequestInput(req) + req.maxOutputTokens).toBeLessThanOrEqual(32768);
+      expect(f.sends.some((m) => m.text.includes('кислоты'))).toBe(mode !== 'revoked');
+    } finally {
+      await f.close();
+    }
+  },
+);

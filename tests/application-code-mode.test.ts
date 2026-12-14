@@ -425,7 +425,10 @@ test.each([
     expect(estimateRequestInput(final) + final.maxOutputTokens).toBeLessThanOrEqual(32768);
     expect(trace.payload.contextRecovery === true).toBe(mode === 'recovery');
     if (rows) expect(after.evidence[0][0].text).toContain('зелёный');
-    else expect(after.evidence).toEqual([1]);
+    else {
+      expect(after.evidence).toContain(1);
+      expect(after.evidence[0].messages[0].text).toContain('зелёный');
+    }
     expect(trace.payload.publication.status).toBe('delivered');
   } finally {
     await app.close();
