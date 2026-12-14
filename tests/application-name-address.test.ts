@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { answer, chat, fixture, group, peer } from './helpers/application-response-fixture';
+import { answer, chat, fixture, group, peer, until } from './helpers/application-response-fixture';
 
 test('вопросы по имени получают по одному reply после повтора каждого события VK', async () => {
   const app = await fixture();
@@ -61,6 +61,7 @@ test('в нормальной беседе обсуждение, цитата и
     await app.journaled(parentId);
     const question = 'Пенёк, где встречаемся завтра?';
     const ordinaryInputs = [
+      'В лесу у тропинки стоит пенёк',
       'Где Пенёк?',
       'Куда ушёл Пенёк?',
       'Почему Пенёк молчит?',
@@ -105,3 +106,52 @@ test('в нормальной беседе обсуждение, цитата и
     await app.close();
   }
 });
+
+test.each([16000, 128000])(
+  'в беседе своё имя сохраняется при смене персонажа, окно %i',
+  async (modelContextTokens) => {
+    const app = await fixture({
+      modelContextTokens,
+      systemPrompt: 'Отвечай кратко.',
+      groupReplyClient: {
+        async complete(request) {
+          return {
+            ...answer,
+            text: request.messages[0]!.text!.includes('Аня написала') ? 'промолчать' : 'ответить',
+          };
+        },
+      },
+    });
+    try {
+      await app.storage.authorization.transaction(app.scope, (tx) =>
+        tx.grant({ userId: 'vk:41', basis: 'explicit', grantedAt: app.start, grantedBy: 'vk:73' }),
+      );
+      for (const [text, name, reply] of [
+        ['пенек, ты тут?', 'Макс', 'Я тут.'],
+        ['Пенёк — это ты?', 'Алекс', 'Да, это я.'],
+        ['Сколько будет два плюс два, ПЕНЕК?', 'Макс', 'Четыре.'],
+        ['Пенёк, как убрать пенёк в саду?', 'Алекс', 'Обкопай пень и убери корни.'],
+      ] as const) {
+        if (app.sends.length) {
+          app.submit('/персонаж ' + name);
+          await until(() => expect(app.sends.at(-1)?.text).toContain('отвечает ' + name));
+        }
+        app.complete.mockResolvedValueOnce({ ...answer, text: reply });
+        const id = app.submit(text);
+        await app.published(id);
+        const req = app.complete.mock.calls.at(-1)![0];
+        expect(req.system.split('Ты — Пенёк')).toHaveLength(2);
+        expect(JSON.parse(req.messages[0]!.text!).persona.name).toBe(name);
+        expect(app.sends.at(-1)?.text).toBe(reply);
+      }
+      const count = app.sends.length;
+      app.submit('Аня написала „Пенек, ты тут?“');
+      await app.journaled(app.submit('Обсудим позже.'));
+      expect(app.sends).toHaveLength(count);
+      expect(app.complete).toHaveBeenCalledTimes(4);
+    } finally {
+      await app.close();
+    }
+  },
+  15000,
+);

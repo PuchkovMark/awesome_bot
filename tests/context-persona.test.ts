@@ -45,6 +45,9 @@ test('Макс применяется в старой беседе и в нов�
       expect(prepared.kind).toBe('ready');
       if (prepared.kind !== 'ready') throw Error();
       const block = persona(prepared.input);
+      expect(prepared.input.system.includes('Ты — Пенёк')).toBe(
+        work.scope.chatId === f.scope.chatId,
+      );
       expect(block).toMatchObject({
         kind: 'untrusted_persona',
         name: 'Макс',
@@ -200,5 +203,18 @@ test('отказ в допуске модели оставляет версию 
     expect(trace.payload.context?.absentLayers).toContain('persona');
   } finally {
     await f.close();
+  }
+});
+
+test('групповое имя задано один раз и без карточки', async () => {
+  const f = await contextFixture();
+  try {
+    const m = await f.put('named', 'пенек, ты тут?');
+    const r = await f.builder.prepare(f.work(m.id));
+    if (r.kind !== 'ready') throw Error(r.kind);
+    expect(r.input.system.split('Ты — Пенёк')).toHaveLength(2);
+    expect(estimateRequestInput(r.input)).toBe(r.metadata.estimatedTokens);
+  } finally {
+    await f.storage.close();
   }
 });

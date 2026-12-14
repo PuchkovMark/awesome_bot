@@ -1,3 +1,4 @@
+import { groupTonePrompt, groupNamePrompt } from '../src/core/context/format';
 import { expect, test, vi } from 'vitest';
 import { contextConfig } from '../src/core/context/config';
 import { estimateInput, estimateRequestInput } from '../src/core/context/budget';
@@ -19,8 +20,10 @@ test.each([true, false])(
       const complete = await fixture.builder.prepare(work);
       if (complete.kind !== 'ready') throw Error(complete.kind);
       expect(complete.metadata.messageIds).toEqual([older.id, latest.id, trigger.id]);
-      // В беседе без persona инструкция 146.1 с разделителем занимает 594 байта.
-      const exactBudget = isGroupChat ? 1624 + 594 : 1756;
+      // В беседе учитываем обе инструкции и разделители.
+      const exactBudget = isGroupChat
+        ? 1624 + Buffer.byteLength('\n\n' + groupTonePrompt + '\n\n' + groupNamePrompt)
+        : 1756;
       expect(
         complete.metadata.estimatedTokens +
           c.environmentReserveTokens -

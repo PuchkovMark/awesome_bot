@@ -1,3 +1,4 @@
+import { groupTonePrompt, groupNamePrompt } from '../../src/core/context/format';
 import { performance } from 'node:perf_hooks';
 import { expect, test } from 'vitest';
 import Database from 'better-sqlite3';
@@ -26,8 +27,12 @@ test.each([false, true])('замер подготовки истории, бес
       const trigger = await fixture.put('trigger', 'Что было раньше?');
       const work = fixture.work(trigger.id, isGroupChat);
       for (const limited of [false, true]) {
-        // Три строки истории при прежнем резерве и дополнительных 594 байтах инструкции 146.1.
-        const inputBudgetTokens = limited ? (isGroupChat ? 1788 + 594 : 1992) : 32000;
+        // Три строки истории с учётом групповых инструкций.
+        const inputBudgetTokens = limited
+          ? isGroupChat
+            ? 1788 + Buffer.byteLength('\n\n' + groupTonePrompt + '\n\n' + groupNamePrompt)
+            : 1992
+          : 32000;
         const selectedHistory = limited ? 3 : historySize;
         const builder = createContextBuilder({
           ...fixture.options,

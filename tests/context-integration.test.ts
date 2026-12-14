@@ -8,7 +8,7 @@ import type { LlmRequest, LlmResult } from '../src/llm/types';
 import { safeEvent } from '../src/logger/sanitize';
 import { createLogger } from '../src/logger/index';
 import { createAuthorizationService } from '../src/core/authorization/service';
-import { groupTonePrompt } from '../src/core/context/format';
+import { groupTonePrompt, groupNamePrompt } from '../src/core/context/format';
 import { contextSeparator } from '../src/core/context/budget';
 import { formatEnvironment } from '../src/core/context/environment';
 import { authConfig } from './helpers/authorization-fixture';
@@ -260,7 +260,7 @@ test.each([true, false])('точный снимок с приоритетом в
         ];
     const expectedSystem =
       'Общие правила.' +
-      (isGroupChat ? '\n\n' + groupTonePrompt : '') +
+      (isGroupChat ? '\n\n' + groupTonePrompt + '\n\n' + groupNamePrompt : '') +
       '\n\nОкружение харнеса:\n' +
       '{"utc":"1970-01-01T00:00:00.000Z","local":"01.01.1970, 00:00:00 UTC","timezone":"UTC","platform":"vk",' +
       `"chat":"${isGroupChat ? 'group' : 'direct'}","mode":"normal","reason":"mention",` +
@@ -283,7 +283,9 @@ test.each([true, false])('точный снимок с приоритетом в
       cutoffId: trigger.id,
       scanned: 2,
       historyTruncated: true,
-      estimatedTokens: isGroupChat ? 1428 + Buffer.byteLength('\n\n' + groupTonePrompt) : 1231,
+      estimatedTokens: isGroupChat
+        ? 1428 + Buffer.byteLength('\n\n' + groupTonePrompt + '\n\n' + groupNamePrompt)
+        : 1231,
     });
   } finally {
     await fixture.storage.close();
@@ -426,7 +428,10 @@ test.each([true, false])('размеченные данные в запросе,
       route: { kind: reason, mode: 'normal', isGroupChat },
     });
     expect(request.system).toBe(
-      f.version.text + (isGroupChat ? '\n\n' + groupTonePrompt : '') + contextSeparator + env,
+      f.version.text +
+        (isGroupChat ? '\n\n' + groupTonePrompt + '\n\n' + groupNamePrompt : '') +
+        contextSeparator +
+        env,
     );
     expect(request.tools).toBeUndefined();
     expect(request.sessionId).toBe('F27_SESSION');
@@ -473,7 +478,8 @@ test.each([true, false])('размеченные данные в запросе,
           reply: 'included',
           layerBytes: {
             system: Buffer.byteLength(
-              f.version.text + (isGroupChat ? '\n\n' + groupTonePrompt : ''),
+              f.version.text +
+                (isGroupChat ? '\n\n' + groupTonePrompt + '\n\n' + groupNamePrompt : ''),
             ),
             environment: Buffer.byteLength(env),
             messages: request.messages.reduce((n, m) => n + Buffer.byteLength(m.text!), 0),
