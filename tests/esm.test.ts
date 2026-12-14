@@ -18,6 +18,7 @@ test('Node.js загружает собранные ESM-модули без за
   ].map((layer) => pathToFileURL(resolve('dist', layer, 'index.js')).href);
   modules.push(pathToFileURL(resolve('dist/storage/catalog-admin.js')).href);
   modules.push(pathToFileURL(resolve('dist/speech/openai.js')).href);
+  modules.push(pathToFileURL(resolve('dist/http/request-listener.js')).href);
   modules.push(pathToFileURL(resolve('dist/images/openai.js')).href);
   modules.push(pathToFileURL(resolve('dist/evals/runner.js')).href);
   modules.push(pathToFileURL(resolve('dist/evals/cli.js')).href);
@@ -70,6 +71,7 @@ test('Node.js загружает собранные ESM-модули без за
     'embeddings',
     'evals',
     'group-skills',
+    'http',
     'images',
     'llm',
     'logger',

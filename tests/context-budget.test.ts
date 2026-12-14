@@ -19,7 +19,8 @@ test.each([true, false])(
       const complete = await fixture.builder.prepare(work);
       if (complete.kind !== 'ready') throw Error(complete.kind);
       expect(complete.metadata.messageIds).toEqual([older.id, latest.id, trigger.id]);
-      const exactBudget = isGroupChat ? 1624 : 1756;
+      // В беседе без persona инструкция 146.1 с разделителем занимает 594 байта.
+      const exactBudget = isGroupChat ? 1624 + 594 : 1756;
       expect(
         complete.metadata.estimatedTokens +
           c.environmentReserveTokens -
