@@ -9,7 +9,7 @@ env_file=$(realpath -e "$1")
 action=$2
 destination=$(realpath -m "$3")
 cd "$(dirname "$0")/../.."
-compose=(docker compose --env-file "$env_file")
+compose=(docker compose --env-file "$env_file" -f compose.openclaw-postgres.yaml)
 config_path() {
   "${compose[@]}" config --format json | python3 -c '
 import json, sys

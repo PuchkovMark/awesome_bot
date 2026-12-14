@@ -290,13 +290,6 @@ def main():
     if args.session:
         command += ["--session", args.session]
     work_socket = args.work_socket
-    if not work_socket and Path(args.env_file).is_file():
-        for line in Path(args.env_file).read_text().splitlines():
-            if line.startswith("HARNESS_DATA_DIR="):
-                root = Path(line.partition("=")[2].strip().strip(chr(39) + chr(34))).expanduser()
-                if root.is_absolute():
-                    work_socket = str(root / "owner-operator/owner.sock")
-                break
     return run_terminal(command, args.socket, work_socket=work_socket)
 
 

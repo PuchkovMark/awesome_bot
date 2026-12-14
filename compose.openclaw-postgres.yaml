@@ -1,0 +1,78 @@
+services:
+  openclaw:
+    build:
+      context: ./ops/openclaw
+      target: legacy
+    image: awesome-personal-openclaw:2026.12.7
+    restart: unless-stopped
+    stop_grace_period: 1m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      TZ: UTC
+      LLM_MODEL: ${LLM_MODEL:?Set LLM_MODEL}
+      OPENCLAW_STATE_DIR: /home/node/.openclaw
+      OPENCLAW_CONFIG_PATH: /home/node/.openclaw/openclaw.json
+      OPENCLAW_DISABLE_BONJOUR: "1"
+      OPENCLAW_SKIP_CHANNELS: "1"
+    volumes:
+      - state:/home/node/.openclaw
+      - type: bind
+        source: ${HARNESS_DATA_DIR:?Set HARNESS_DATA_DIR}/workspace
+        target: /workspace
+        bind:
+          create_host_path: false
+    secrets:
+      - pg_runtime_password
+      - model_key
+      - gateway_token
+    networks: [database, model]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "curl", "--noproxy", "*", "--fail", "--silent", "--max-time", "8", "--output", "/dev/null", "http://127.0.0.1:18789/readyz"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 5m
+
+  postgres:
+    image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      POSTGRES_DB: openclaw
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_admin_password
+      POSTGRES_INITDB_ARGS: --encoding=UTF8
+    volumes:
+      - ${HARNESS_DATA_DIR:?Set HARNESS_DATA_DIR}/postgres:/var/lib/postgresql/data
+      - ./ops/openclaw/postgres-init.sh:/docker-entrypoint-initdb.d/10-openclaw.sh:ro
+    secrets:
+      - pg_admin_password
+      - pg_runtime_password
+    networks: [database]
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$(cat /run/secrets/pg_runtime_password)\" psql -X -h 127.0.0.1 -U openclaw_runtime -d openclaw -Atqc \"select 'ready' where (select count(*) from pg_extension where extname in ('unaccent','pg_trgm')) = 2\" | grep -qx ready"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+      start_period: 2m
+
+networks:
+  model: {}
+  database:
+    internal: true
+
+volumes:
+  state: {}
+
+secrets:
+  model_key:
+    environment: OPENCODE_API_KEY
+  gateway_token:
+    environment: HARNESS_GATEWAY_TOKEN
+  pg_admin_password:
+    environment: HARNESS_PG_ADMIN_PASSWORD
+  pg_runtime_password:
+    environment: HARNESS_PG_RUNTIME_PASSWORD

@@ -1,5 +1,5 @@
 {
-  "meta": { "migrations": { "skillWorkshopPlugin": true } },
+  "meta": { "lastTouchedVersion": "2026.12.7", "migrations": { "skillWorkshopPlugin": true, "modelPolicyAllowlist": true, "skillLibraryToolSplit": true } },
   "gateway": {
     "mode": "local",
     "bind": "loopback",
@@ -7,18 +7,13 @@
     "auth": { "mode": "token" },
     "controlUi": { "enabled": false }
   },
-  "database": {
-    "engine": "postgres",
-    "postgres": {
-      "connection": { "source": "env", "provider": "default", "id": "OPENCLAW_DATABASE_DSN" }
-    }
-  },
+  "database": { "engine": "sqlite" },
   "memory": { "search": { "provider": "none" } },
   "agents": {
+    "entries": { "main": {} },
     "defaults": {
       "workspace": "/workspace",
-      "model": { "primary": "opencode-go/${LLM_MODEL}" },
-      "heartbeat": { "every": "0m" }
+      "model": { "primary": "opencode-go/${LLM_MODEL}" }
     }
   },
   "tools": {

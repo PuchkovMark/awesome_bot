@@ -2,6 +2,11 @@
 !Dockerfile
 !openclaw.json
 !start.sh
+!start-postgres.sh
+!openclaw-postgres.json
+!admin-session.mjs
+!verify-config.mjs
+!mcp/bot-admin.mjs
 !mcp/
 !mcp/server.mjs
 !mcp/configure.mjs
