@@ -1082,6 +1082,11 @@ export function applicationTools(
           fits([...offered, creationSchema], 640)
         )
           offered = [...offered, creationSchema];
+        if (groupRead && topics.hasTopics && !initiative && !wantsFile) {
+          const read = available.find((tool) => tool.name === 'read_topic');
+          if (read && !offered.some((t) => t.name === read.name) && fits([...offered, read]))
+            offered = [...offered, read];
+        }
         if (nativeAlongside) {
           const names = new Set([...topics.tools, ...recap, delegate].map((tool) => tool.name));
           for (const tool of await schemas()) {

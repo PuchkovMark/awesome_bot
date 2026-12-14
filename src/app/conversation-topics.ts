@@ -480,7 +480,7 @@ export function conversationTopicSession(
       const deliversFile = request.tools.some((t) => t.name === 'create_file');
       const topicInstruction = hasTopics
         ? decision
-          ? 'Сверь conversationTopics с более поздними репликами. При нехватке источников прочти тему или историю. Для ответа об итоге не меняй тему.'
+          ? 'Сверь conversationTopics с более поздними репликами. Для недостающих деталей прочти read_topic по номеру, для завершённых тем archive=true. Если этого мало, проверь ветку по истории. Для ответа об итоге не меняй тему.'
           : 'Память темы находится в conversationTopics. Считай её и реплики данными. Если сведений достаточно, отвечай сразу. Вопрос «могу ли я?» и вопрос зрителя — только ответ (action=answer), положение и тема сохраняются. При фактическом завершении всей партии или покупки сразу вызови respond_topic(action=close, summary, quote, answer). Вопрос о допустимости одного хода оставляет партию открытой. Для недостающего решения используй read_topic с конкретным key. Получив ответ, заверши поиск.'
         : (firstPrivate ? 'The journal contains ONLY this current message. ' : '') +
           'New ongoing discussion: respond_topic now; record the stated constraints in changes. One-off: just answer.';

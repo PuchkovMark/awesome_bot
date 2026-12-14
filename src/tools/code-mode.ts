@@ -35,7 +35,7 @@ const contracts: Record<string, string> = {
   participant_card:
     'Публичная карточка по ref из поиска, current, reply или mentionN. Результат participants[].facts.',
   history_search:
-    'Поиск одной фразы. author принимает ref из поиска человека, reply или mentionN. Для разных фраз сделай отдельные чтения. Результат messages[].text и messages[].ref.',
+    'Поиск фразы. Для пересказа своими словами используй mode=hybrid, если доступен. author принимает ref из поиска человека, reply или mentionN. Для разных фраз сделай отдельные чтения. Результат messages[].text и messages[].ref.',
   history_period:
     'Чтение между from и to с фильтром author. Результат messages[].text и messages[].ref.',
   history_read:
@@ -244,7 +244,7 @@ export function codeModeTools(port: {
       description: initialHelp.length
         ? 'Для приветствия, видимой ветки или достаточной цитаты ответь сразу. При неясном имени уточни. В async-функции используй return await callTool(name,args). ' +
           initialHelp.join('; ') +
-          '. Человека ищи через participant_search даже при reply. Передай participants[0].ref в author. Без точных слов ищи по author. Фразы ищи отдельно. history_read принимает только ref из поиска. Поле line для чтения не подходит. Верни ref и выдержки. finish=true для ответа.'
+          '. Человека ищи через participant_search даже при reply. Передай participants[0].ref в author. Без точных слов ищи по author. Фразы ищи отдельно. history_read принимает только ref из поиска (не line). Для проекта ищи по предмету, проверь parents и replies. Верни ref и выдержки. finish=true для ответа.'
         : 'Выполни чтения в одной async-функции через await callTool(name,args). Верни нужные выдержки через return. finish=true завершает чтение. Сначала вызови find_tools.',
       access: 'read',
       parameters: {
