@@ -98,5 +98,8 @@ if (!config || config.errors.length > 0) {
   });
   if (result.diagnostics.length > 0) printDiagnostics(result.diagnostics);
   if (result.emitSkipped || result.diagnostics.length > 0) process.exitCode = 1;
-  else cpSync('src/group-skills', 'dist/group-skills', { recursive: true });
+  else {
+    cpSync('src/group-skills', 'dist/group-skills', { recursive: true });
+    cpSync('src/llm/tokenizers', 'dist/llm/tokenizers', { recursive: true });
+  }
 }
