@@ -1,3 +1,4 @@
+import { participantMovements, type MovementQuery } from './participant-movements';
 import { observeRoster, recordRosterEvent, refineRosterEvent } from './participant-activity-store';
 import { historyBounds, historySourcesVisible } from './history-retention-store';
 import {
@@ -298,6 +299,9 @@ export function createParticipantRegistry(connection: Connection, lifecycle: Lif
       return connection.run((db) =>
         db.transaction(() => purgeDepartedProfiles(db, now)).immediate(),
       );
+    },
+    movements(scope: ConnectionScope, query: MovementQuery) {
+      return lifecycle.transaction(scope, (db) => participantMovements(db, scope, query));
     },
     read(scope: ConnectionScope) {
       return lifecycle.transaction(scope, (db) => {

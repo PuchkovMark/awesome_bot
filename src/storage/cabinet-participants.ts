@@ -1,12 +1,11 @@
+import { movementWindow, coverage } from './participant-movements';
 import { createHash } from 'node:crypto';
 import type { CabinetWatch, CabinetLiveSnapshot } from '../contracts/cabinet-live';
 import type { Database } from 'better-sqlite3';
 import type { CabinetTarget } from '../contracts/cabinet-bot';
 import type {
-  Coverage,
   MemberChat,
   MemberChatList,
-  MemberMovement,
   MemberSection,
   MemberReport,
 } from '../contracts/cabinet-participants';
@@ -14,7 +13,6 @@ import type { SplitAmounts } from '../contracts/cabinet-reports';
 import type { ChatId, UserId } from '../contracts/identifiers';
 import type { metricsWindow } from '../core/chat-request-metrics';
 import { historyBounds } from './history-retention-store';
-import { metricsRetention } from './metrics-retention';
 import { activityMessages, priorJobs, priorTokens, reportRequests } from './participant-history';
 import { messageTimeline } from './participant-message-timeline';
 import type { Connection } from './connection';
@@ -171,27 +169,6 @@ export function cabinetSnapshot(
   });
 }
 
-interface Gap {
-  kind: string;
-  start: number;
-  end: number;
-}
-function coverage(start: number | null, from: number, to: number, gaps: Gap[]): Coverage {
-  if (start === null || start > to) return 'none';
-  let cursor = Math.max(start, from),
-    observed = 0;
-  for (const gap of gaps) {
-    if (gap.end <= cursor || gap.start > to) continue;
-    observed += Math.max(0, gap.start - cursor);
-    cursor = Math.max(cursor, gap.end);
-  }
-  observed += Math.max(0, to + 1 - cursor);
-  return observed === 0 ? 'none' : observed === to + 1 - from ? 'complete' : 'partial';
-}
-const movementFields = `count(*) FILTER(WHERE change='joined') AS joined,count(*) FILTER(WHERE change<>'joined') AS departed,
- count(*) FILTER(WHERE change='left') AS voluntary,count(*) FILTER(WHERE change='removed') AS removed,
- count(DISTINCT user_id) FILTER(WHERE change='joined') AS joinedPeople,count(DISTINCT user_id) FILTER(WHERE change<>'joined') AS departedPeople`;
-
 function tokenCounts(
   db: Database,
   scope: CabinetTarget & { cleared: number; expired: number },
@@ -274,22 +251,12 @@ export function memberReport(
           .get({ ...target, actor })
       )
         return null;
-      const meta = db
-        .prepare(
-          `SELECT a.started_at AS start,a.journal_cleared_at AS clearedAt,s.last_complete_at AS snapshotAt,b.people,
-   coalesce(s.last_attempt_complete=1 AND s.needs_sync=0,0) AS complete FROM participant_activity_collection a
-   LEFT JOIN participant_sync s USING(chat_id,generation) LEFT JOIN chat_token_budgets b USING(chat_id,generation)
-   WHERE a.chat_id=? AND a.generation=?`,
-        )
-        .get(chatId, generation) as
-        | {
-            start: number;
-            clearedAt: number | null;
-            snapshotAt: number | null;
-            people: number | null;
-            complete: number;
-          }
-        | undefined;
+      const { meta, gaps, movements, started, retention, totals } = movementWindow(
+        db,
+        target,
+        window,
+        observedAt,
+      );
       if (!meta) return null;
       const { from, through, period, granularity } = window;
       const bounds = historyBounds(db, chatId, observedAt);
@@ -313,40 +280,18 @@ export function memberReport(
               hasTokens: number;
             } | null);
       const oldest = historical?.oldest ?? null;
-      const retention = metricsRetention(observedAt).day;
-      const started = Math.max(meta.start, retention);
       const messageStart = Math.max(
         meta.clearedAt ?? (bounds.clearedThrough > 0 ? (oldest ?? meta.start) : 0),
         bounds.expiredThrough + 1,
         Math.min(oldest ?? meta.start, meta.start),
         retention,
       );
-      const gaps = db
-        .prepare(
-          `SELECT kind,started_at AS start,coalesce(ended_at,?) AS end FROM participant_activity_gaps WHERE chat_id=? AND generation=?
-   AND started_at<=? AND (ended_at IS NULL OR ended_at>?) ORDER BY started_at`,
-        )
-        .all(through + 1, chatId, generation, through, from) as Gap[];
       const journalGaps = gaps.filter((g) => g.kind !== 'roster');
-      const reportCoverage = (start: number, roster: boolean) =>
-        coverage(start, from, through, roster ? gaps : journalGaps);
-      let messageCoverage = reportCoverage(messageStart, false);
+      const reportCoverage = (start: number) => coverage(start, from, through, journalGaps);
+      let messageCoverage = reportCoverage(messageStart);
       if (messageCoverage === 'complete' && from < meta.start) messageCoverage = 'partial';
-      const counts =
-        db.prepare(`SELECT ${movementFields} FROM participant_movements WHERE chat_id=@chatId AND generation=@generation
-    AND latest BETWEEN @from AND @to AND (exact=1 OR (@intervals=1 AND earliest>=@from))`);
-      function movements(from: number, to: number, intervals: boolean) {
-        const n = counts.get({ ...target, from, to, intervals: Number(intervals) }) as Omit<
-          MemberMovement,
-          'net'
-        >;
-        return { ...n, net: n.joined - n.departed };
-      }
       const withMovement = !section || section.section === 'movements';
-      const total = withMovement ? movements(Math.max(from, retention), through, true) : null;
-      const observed = reportCoverage(started, true);
-      const movementCoverage =
-        observed === 'none' && total && total.joined + total.departed > 0 ? 'partial' : observed;
+      const { total, coverage: movementCoverage } = totals(withMovement);
       const points = (withMovement ? window.points : []).map((at, i) => {
         const end = (window.points[i + 1] ?? through + 1) - 1;
         const n = movements(Math.max(at, retention), end, false);
@@ -380,7 +325,7 @@ export function memberReport(
             .pluck()
             .get(chatId, generation, retention, through) as number | null)
         : null;
-      const personalCoverage = reportCoverage(started, false);
+      const personalCoverage = reportCoverage(started);
       const historicCoverage = (present?: number) =>
         personalCoverage === 'none' && present ? 'partial' : personalCoverage;
       const requestCoverage = historicCoverage(historical?.hasRequests);
