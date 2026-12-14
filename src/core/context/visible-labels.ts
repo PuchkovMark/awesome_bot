@@ -41,6 +41,8 @@ export function visibleLabels(
       if (typeof row.line === 'string' && /^line[1-9]\d*$/.test(row.line)) shown.add(row.line);
     }
     for (const row of data.topicEvidence?.statements ?? []) {
+      if (typeof row.branch === 'string' && /^branch[1-9]\d*$/.test(row.branch))
+        shown.add(row.branch);
       if (typeof row.line === 'string' && /^s[1-9]\d*$/.test(row.line)) shown.add(row.line);
       if (typeof row.authorLabel === 'string' && /^u[1-9]\d*$/.test(row.authorLabel))
         shown.add(row.authorLabel);

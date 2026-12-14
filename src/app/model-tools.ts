@@ -1,3 +1,4 @@
+import { discussionQuery, findDiscussion } from './discussion-recall';
 import { participantChanges } from '../tools/participant-changes';
 import { requestMeter } from '../contracts/request-meter';
 import { withoutHistory } from '../core/context/history-window';
@@ -174,6 +175,24 @@ export function applicationTools(
     const directImageRequest = requestsImage(current.text);
     const groupCatalog = mode === 'code' && group && !initiative && !recapChoice?.explicit;
     let loopCurrent = () => work.isCurrent();
+    const canRecall =
+      group && !initiative && !recapChoice?.explicit && !file && !current.attachmentCount;
+    const prior =
+      canRecall && /я про вчера|я имел[аи]? в виду вчера/iu.test(current.text) && current.id > 1
+        ? storage.contextMessages.history(scope, {
+            kind: 'search',
+            cutoffId: current.id - 1,
+            limit: 1,
+            author: current.userId,
+          }).rows[0]
+        : undefined;
+    const discussion = canRecall
+      ? discussionQuery(
+          current,
+          prepared.timezone ?? 'UTC',
+          prior && prepared.metadata.messageIds.includes(prior.id) ? prior : undefined,
+        )
+      : undefined;
     const topics = conversationTopicSession(
       storage,
       scope,
@@ -185,7 +204,24 @@ export function applicationTools(
       () => work.isCurrent() && loopCurrent(),
       modelInputLimit ?? Infinity,
       authorization.clearHistory,
+      discussion,
     );
+    if (discussion && topics.needsDiscussion) {
+      const selected = await findDiscussion(
+        storage,
+        scope,
+        current.id,
+        discussion,
+        () => work.isCurrent(),
+        hybrid,
+        work.deadline ?? Infinity,
+      );
+      if (!work.isCurrent()) return;
+      if (selected) {
+        if (selected.current) guards.push(selected.current);
+        topics.includeDiscussion(selected);
+      }
+    }
     const webAllowed = () =>
       work.isCurrent() &&
       !!web?.disclosed(work) &&

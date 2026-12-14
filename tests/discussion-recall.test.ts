@@ -12,10 +12,12 @@ test('30 новых разговоров без карточки и цитаты
     expect(scene.topic).toBe('none');
     expect(scene.input.replyToMessageId).toBeUndefined();
     let first: string[] | undefined;
+    let selected: { text: string; branch?: string }[] | undefined;
     const result = await runDialogue(scene, {
       client: {
         async complete(request) {
           const data = JSON.parse(request.messages[0]!.text!);
+          selected ??= data.topicEvidence?.statements ?? [];
           first ??= [...(data.topicEvidence?.statements ?? []), ...(data.history ?? [])].map(
             (r) => r.text,
           );
@@ -23,10 +25,17 @@ test('30 новых разговоров без карточки и цитаты
         },
       },
     });
+    const cafe = selected?.find((r) => r.text.startsWith('Кафе «'));
+    if (cafe) expect(cafe.branch).toBeDefined();
     rows.push({
       id: scene.id,
       full: key.sources.every((s) => first?.includes(s)),
-      mixed: first?.some((t) => t.startsWith('Кафе «')) ?? false,
+      mixed:
+        selected?.some(
+          (other) =>
+            other.text.startsWith('Кафе «') &&
+            selected?.some((r) => r.branch === other.branch && key.sources.includes(r.text)),
+        ) ?? false,
       run: result.dialogue,
     });
   }
@@ -36,7 +45,9 @@ test('30 новых разговоров без карточки и цитаты
     delivered: 30,
     wrongRecipient: 0,
     correct: 0,
-    full: 0,
+    full: 30,
+    mixed: 0,
+    medianCalls: 1,
   });
   const one = rows[0]!;
   const bad = { ...one, correct: true, run: { ...one.run!, recipient: 'other' as const } };

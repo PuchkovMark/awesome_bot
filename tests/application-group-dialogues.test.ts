@@ -244,7 +244,8 @@ test('для архивного диалога видны выданные сх�
   expect(sample.calls[0]!.schemas).not.toContain('run_code');
   expect(sample.tools).toEqual(['run_code']);
   expect(sample.toolOutcomes).toEqual(['denied']);
-  expect(sample.last).not.toContain('venus');
+  expect(sample.first).toContain('venus');
+  expect(sample.last).toEqual(sample.first);
 }, 20000);
 
 test.each(['project-none', 'project-stale', 'project-current', 'project-revoked'])(
@@ -281,12 +282,14 @@ test.each(['project-none', 'project-stale', 'project-current', 'project-revoked'
     for (const req of requests) {
       expect(req.system).toContain('Карточка может устареть');
       const data = JSON.parse(req.messages[0]!.text!);
-      if (id === 'project-none' || id === 'project-revoked')
-        expect(data.topicEvidence).toBeUndefined();
-      else {
-        expect(data.topicEvidence.statements.at(-1).text).toContain('только опытный модуль');
-        expect(JSON.stringify(data.topicEvidence)).not.toContain('кафе');
-      }
+      const evidence = JSON.stringify(data.topicEvidence);
+      expect(evidence).toContain('Венер');
+      expect(evidence).toContain('кислот');
+      expect(evidence).not.toContain('кафе');
+      if (id === 'project-revoked') {
+        expect(evidence).not.toContain('только опытный модуль');
+        expect(data.topicEvidence.statements.at(-1).text).toContain('Пока отложим');
+      } else expect(data.topicEvidence.statements.at(-1).text).toContain('только опытный модуль');
     }
   },
   20000,

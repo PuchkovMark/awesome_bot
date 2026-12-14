@@ -68,7 +68,7 @@ test.each([true, false])(
       const q = f.submit(mention + ' ' + station.later, 43);
       await f.trace(q, 12000);
       const reqs = f.complete.mock.calls.map(([r]) => r);
-      expect(JSON.stringify(reqs[0]?.messages)).not.toContain(station.place);
+      expect(JSON.stringify(reqs[0]?.messages)).toContain(station.place);
       for (const req of reqs)
         expect(req.tools?.some((tool) => tool.name === 'respond_to')).not.toBe(true);
       expect(f.sends.at(-1)?.reply_message?.conversation_message_id).toBe(q);

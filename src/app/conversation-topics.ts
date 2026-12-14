@@ -1,3 +1,4 @@
+import type { discussionQuery, findDiscussion } from './discussion-recall';
 import { threadGuidance } from '../core/context/thread-guidance';
 import { asksForDecision, withDecision } from './topic-decision';
 import { topicLifetime } from '../contracts/conversation-topic';
@@ -70,6 +71,7 @@ export function conversationTopicSession(
   current: () => boolean,
   limit: number,
   admin?: AdminOperation,
+  discussion?: ReturnType<typeof discussionQuery>,
 ) {
   const life = lifecycleBackend(storage);
   const run = <T>(fn: (db: Database) => T) => life.transaction(scope, fn);
@@ -391,15 +393,17 @@ export function conversationTopicSession(
     )
       ? quote.messageIds[0]
       : undefined;
-  const decision = group && (meeting || choiceId !== undefined || asksForDecision(inputText));
+  const decision =
+    group && (meeting || choiceId !== undefined || !!discussion || asksForDecision(inputText));
   const project = /проект/iu.test(inputText);
   const readOnly =
-    decision &&
-    (meeting || project || choiceId !== undefined) &&
-    !/забуд|удал|запомн|создай|запиши|напомн/iu.test(inputText);
+    !!discussion ||
+    (decision &&
+      (meeting || project || choiceId !== undefined) &&
+      !/забуд|удал|запомн|создай|запиши|напомн/iu.test(inputText));
   let reviewed = false;
   const proof =
-    decision && choiceId === undefined && hasTopics
+    decision && !discussion?.period && choiceId === undefined && hasTopics
       ? run((db) => {
           const list = topicChoices(db, scope, input);
           const selected = list.find((r) => r.linked);
@@ -447,7 +451,7 @@ export function conversationTopicSession(
               : undefined,
         )
       : undefined;
-  const journalProof = journal?.rows.length
+  let journalProof = journal?.rows.length
     ? {
         title:
           choiceId !== undefined
@@ -505,6 +509,20 @@ export function conversationTopicSession(
   };
   return {
     hasTopics,
+    needsDiscussion: !proof && !journalProof,
+    includeDiscussion(match: NonNullable<Awaited<ReturnType<typeof findDiscussion>>>) {
+      const { title, evidence } = match;
+      journalProof = {
+        title,
+        evidence,
+        show(ids: number[]) {
+          // Найденная тема могла упоминаться и другими словами. Не закрываем разрешённое чтение.
+          reviewed = false;
+          if (discussion?.previous !== undefined) sources.add(discussion.previous);
+          for (const id of ids) sources.add(id);
+        },
+      };
+    },
     firstPrivate,
     decisionContext,
     exposeHistory(text: string, resolve: (ref: string) => number | undefined) {

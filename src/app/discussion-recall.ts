@@ -80,9 +80,15 @@ function stem(word: string) {
 // При совпадении названий сравниваем дополнительные детали, не длину переписки.
 function relevant(text: string, query: Query) {
   const terms = new Set((text.match(/[\p{L}\p{N}]{4,}/gu) ?? []).map(stem));
-  const extra = (query.text.replace(query.subject, '').match(/[\p{L}\p{N}]{4,}/gu) ?? []).map(stem);
+  const details = query.text
+    .replace(query.subject, '')
+    .replace(
+      /(?:закончи|решил|договорил|остановил|утверди|вспомни|напомни|итог|проект)\p{L}*/giu,
+      '',
+    );
+  const extra = (details.match(/[\p{L}\p{N}]{4,}/gu) ?? []).map(stem);
   if (/проект/iu.test(query.text) && /предлага|постро|разрабат|созда/iu.test(text)) return 2;
-  if (extra.some((term) => term !== 'проек' && terms.has(term))) return 2;
+  if (extra.some((term) => terms.has(term))) return 2;
   return /проект/iu.test(query.text) && /проект/iu.test(text) ? 1 : 0;
 }
 
@@ -99,10 +105,14 @@ export async function findDiscussion(
   const read = <T>(fn: (reader: ReturnType<typeof decisionReader>) => T) =>
     life.transaction(scope, (db) => fn(decisionReader(db, scope, cutoff, query.period)));
   const direct = read((reader) => {
-    const exact = reader.search(query.subject);
+    const substantive = (id: number) => {
+      const row = reader.get(id);
+      return row && !(request.test(row.text) && row.text.trimEnd().endsWith('?'));
+    };
+    const exact = reader.search(query.subject).filter(substantive);
     const related =
       !exact.length || (!/[«„“"]/u.test(query.text) && exact.length < 4)
-        ? reader.search(query.subject, true)
+        ? reader.search(query.subject, true).filter(substantive)
         : [];
     return [...new Set([...exact, ...related])];
   });
