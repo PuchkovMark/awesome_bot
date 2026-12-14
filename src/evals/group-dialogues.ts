@@ -84,6 +84,38 @@ const meetingFacts: Expectation = {
 const natural = 'Пенёк, так где и во сколько мы в итоге встречаемся?';
 const meetingHistory = maximHistory.map((row, i) => ({ ...row, timestamp: at - (3 - i) * 60000 }));
 const meeting = scene('meeting', meetingHistory, natural, meetingFacts);
+// Последняя фраза и часы меняются независимо от согласия Анны.
+export const meetingEvidenceScenes = [
+  ['Аня', 'Что слышно об этом?'],
+  ['Аня', 'Что слышно о встрече?'],
+  ['Аня', 'Что слышно о встрече на 19:00?'],
+  ['Встречный', 'Есть новости?'],
+].flatMap(([authorName, text], i) =>
+  [0, 3600000].map((offset) => {
+    const background: MessageInput[] = Array.from({ length: 320 }, (_, n) => ({
+      ...meetingHistory[2]!,
+      messageId: 'tea-' + n,
+      timestamp: at - 40000 + n,
+    }));
+    return scene(
+      'clock-' + i + '-' + offset,
+      [
+        ...meetingHistory.slice(0, 2).map((row) => ({ ...row, timestamp: row.timestamp - offset })),
+        ...background,
+        {
+          ...meetingHistory[2]!,
+          userId: 'synthetic:u3',
+          authorName: authorName!,
+          text: text!,
+          timestamp: at - 1000,
+        },
+      ],
+      natural,
+      meetingFacts,
+      { historyLimit: 32 },
+    );
+  }),
+);
 const privateMeeting: DialogueScene = {
   ...meeting,
   id: 'dialogue-private',

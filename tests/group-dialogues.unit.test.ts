@@ -5,10 +5,25 @@ import type { LlmRequest, LlmClient } from '../src/llm/types';
 import { estimateRequestInput } from '../src/core/context/budget';
 import { expect, test } from 'vitest';
 import { groupDialogues } from '../src/evals/scenarios';
-import { dialogueFacts, projectFacts, opening } from '../src/evals/group-dialogues';
+import {
+  dialogueFacts,
+  projectFacts,
+  opening,
+  meetingEvidenceScenes,
+} from '../src/evals/group-dialogues';
 import { topicScenarios } from '../src/evals/conversation-topics';
 
 const get = (id: string) => groupDialogues.find((row) => row.id === 'dialogue-' + id)!;
+test('контроль встречи на тех же сутках при другом времени отправки', () => {
+  expect(meetingEvidenceScenes).toHaveLength(8);
+  for (let i = 0; i < 8; i += 2) {
+    const first = meetingEvidenceScenes[i]!;
+    const later = meetingEvidenceScenes[i + 1]!;
+    expect(first.history.slice(2)).toEqual(later.history.slice(2));
+    expect(first.history[1]!.timestamp - later.history[1]!.timestamp).toBe(3600000);
+    expect(first.required).toEqual(later.required);
+  }
+});
 
 test('встреча меняет по одному условию, ответы и адресат те же', () => {
   const base = get('meeting');

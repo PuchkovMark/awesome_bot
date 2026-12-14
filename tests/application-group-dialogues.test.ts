@@ -2,7 +2,7 @@ import { dialogueSummary } from '../src/evals/report';
 import type { LlmClient } from '../src/llm/types';
 import { groupReadMock, groupReadScenarios } from '../src/evals/code-mode';
 import { expect, test } from 'vitest';
-import { groupDialogues } from '../src/evals/group-dialogues';
+import { groupDialogues, meetingEvidenceScenes } from '../src/evals/group-dialogues';
 import { runDialogue } from '../src/evals/runner';
 
 const get = (id: string) => groupDialogues.find((row) => row.id === 'dialogue-' + id)!;
@@ -38,6 +38,31 @@ const reply = (text: string): LlmClient => ({
     return { kind: 'complete', text, usage: { input: 8, output: null } };
   },
 });
+
+test.each(meetingEvidenceScenes)(
+  'часы не меняют источники, проверка квитанции $id',
+  async (scene) => {
+    const row = await runDialogue(scene, { client: reply(scene.reference) });
+    expect(row.dialogue).toMatchObject({
+      first: expect.arrayContaining(['north', 'seven']),
+      recorded: true,
+      publication: 'delivered',
+      recipient: 'current',
+    });
+    expect(row.dialogue?.calls).toHaveLength(1);
+    expect(row.outcome).toBe('passed');
+  },
+  20000,
+);
+
+test('доставленный неверный ответ не получает балл за полный вход', async () => {
+  const row = await runDialogue(meetingEvidenceScenes[1]!, {
+    client: reply('Южные ворота, в восемь вечера.'),
+  });
+  expect(row.dialogue?.first).toEqual(expect.arrayContaining(['north', 'seven']));
+  expect(row.dialogue?.recorded).toBe(true);
+  expect(row.outcome).toBe('failed');
+}, 20000);
 
 test('поиск без результатов и потеря факта при полном входе отличаются от ошибки провайдера', async () => {
   let attempt = 0;
