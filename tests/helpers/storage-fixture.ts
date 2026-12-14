@@ -14,6 +14,7 @@ export function storageFixture() {
 
 export function removeSemanticHistorySchema(db: Database.Database) {
   db.exec(`
+    ALTER TABLE messages DROP COLUMN forwarded_sources;
     ALTER TABLE vk_private_links DROP COLUMN stalled;
     ALTER TABLE vk_private_routes DROP COLUMN parts;
     ALTER TABLE vk_private_routes DROP COLUMN timed_out;
@@ -28,7 +29,7 @@ export function removeSemanticHistorySchema(db: Database.Database) {
     DROP INDEX group_reply_choice;
     ALTER TABLE group_reply_assessments DROP COLUMN followup_question;
     DROP TABLE group_choices;
-    DELETE FROM schema_migrations WHERE version BETWEEN 97 AND 100;`);
+    DELETE FROM schema_migrations WHERE version BETWEEN 97 AND 101;`);
   db.exec(
     'DROP TRIGGER pending_web_photos_hide; DROP TRIGGER pending_web_photos_hidden; DROP TRIGGER pending_web_photos_delete; DROP TRIGGER pending_web_photos_source; DROP TRIGGER pending_web_photos_source_update; DROP TABLE pending_web_photos; ALTER TABLE image_generation_requests DROP COLUMN caption; DELETE FROM schema_migrations WHERE version=96',
   );

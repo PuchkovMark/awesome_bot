@@ -85,6 +85,8 @@ function exposedMaterial(ready: Extract<QueuePreparation, { kind: 'ready' }>) {
     )
       add('reply', fields.reply);
     if (fields.initiativeEvidence) add('initiativeEvidence', fields.initiativeEvidence);
+    for (const [i, row] of (fields.forwarded?.messages ?? []).entries())
+      add('forwarded' + (i + 1), row);
     if (fields.current) add('current', fields.current);
   }
   return material;

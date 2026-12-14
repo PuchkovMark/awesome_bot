@@ -14,6 +14,7 @@ export interface ContextMessageReader {
   list(scope: ConnectionScope, query: HistoryQuery): Promise<readonly StoredMessage[]>;
 }
 export interface ContextMessage extends StoredMessage {
+  readonly forwardedIds?: readonly (number | null)[];
   readonly authorNumber?: number;
 }
 export interface ContextRecord extends ContextMessage {

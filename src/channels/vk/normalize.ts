@@ -56,6 +56,7 @@ export interface VkIncoming {
   readonly hasOtherAddress?: boolean;
   readonly hasReply?: boolean;
   readonly hasForwarded?: boolean;
+  readonly forwardedSources?: NonNullable<IncomingMessage['forwardedSources']>;
   readonly attachments: readonly Attachment[];
   readonly reply: VkReply | undefined;
 }
@@ -298,6 +299,27 @@ export function parseVkIncoming(update: unknown, groupId: number): ParseResult {
   const reply = parseReply(row.reply_message);
   const forwarded = row.fwd_messages;
   const hasForwarded = forwarded != null && (!Array.isArray(forwarded) || forwarded.length > 0);
+  const forwardedSources =
+    isVkGroupChat(peerId) && Array.isArray(forwarded) && forwarded.length
+      ? forwarded.slice(0, 100).map((value) => {
+          const source = vkRecord(value);
+          const original = vkCmid(source?.conversation_message_id),
+            author = vkId(source?.from_id),
+            at = toTimestamp(source?.date);
+          if (
+            source?.peer_id !== peerId ||
+            !original ||
+            original >= cmid ||
+            !author ||
+            at === undefined ||
+            at > timestamp
+          )
+            return null;
+          return { messageId: String(original), userId: vkChatId(author), timestamp: at };
+        })
+      : undefined;
+  if (forwardedSources && Array.isArray(forwarded) && forwarded.length > 100)
+    forwardedSources.push(null);
   const client = vkRecord(object?.client_info);
   const inlineKeyboard = client?.inline_keyboard ?? client?.keyboard;
   return {
@@ -316,6 +338,7 @@ export function parseVkIncoming(update: unknown, groupId: number): ParseResult {
       ...(recipients.size > Number(isMentioned) ? { hasOtherAddress: true } : {}),
       ...(row.reply_message !== undefined ? { hasReply: true } : {}),
       ...(hasForwarded ? { hasForwarded: true } : {}),
+      ...(forwardedSources && { forwardedSources }),
       text: isMentioned ? withoutMention.trim() : row.text,
       ...(isMentioned ? { literalText: row.text } : {}),
       attachments: parseVkAttachments(row.attachments),
@@ -371,6 +394,7 @@ export function normalizeVkIncoming(
     ...(message.soleBotMention === undefined ? {} : { soleBotMention: message.soleBotMention }),
     ...(message.hasOtherAddress ? { hasOtherAddress: true } : {}),
     ...(message.hasForwarded ? { hasForwarded: true } : {}),
+    ...(message.forwardedSources && { forwardedSources: message.forwardedSources }),
     timestamp: message.timestamp,
     attachments: message.attachments,
   };

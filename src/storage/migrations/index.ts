@@ -1,3 +1,4 @@
+import { forwardedSources } from './101-forwarded-sources';
 import { privateTurnDeadline } from './100-private-turn-deadline';
 import { routingDiagnostics } from './099-routing-diagnostics';
 import { replyReviews } from './098-reply-reviews';
@@ -205,4 +206,5 @@ export const migrations: readonly Migration[] = [
   replyReviews,
   routingDiagnostics,
   privateTurnDeadline,
+  forwardedSources,
 ];

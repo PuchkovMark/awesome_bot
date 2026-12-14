@@ -58,6 +58,7 @@ export type QueuePreparation =
       readonly participantCards?: PreparedCards;
       readonly passport?: PreparedPassport;
       readonly summaries?: PreparedSummaries;
+      readonly verifyForwarded?: (signal: AbortSignal) => Promise<boolean>;
       readonly photoAccess?: PreparedPhotoAccess;
       readonly photoFailure?: import('../context/message-photo').PhotoPreparationFailure;
     }
@@ -592,9 +593,10 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                 current: () => !lifetime.aborted && work.isCurrent(),
               }
             : undefined,
-          photo || session?.verifyReminderRead
+          photo || prepared.verifyForwarded || session?.verifyReminderRead
             ? async (signal) =>
                 (!photo || (await photo.verify(signal, work.isCurrent)) === 'current') &&
+                (!prepared.verifyForwarded || (await prepared.verifyForwarded(signal))) &&
                 (!session?.verifyReminderRead || (await session.verifyReminderRead(signal))) &&
                 work.isCurrent() &&
                 allowed()
@@ -630,7 +632,11 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
         }
         if (staleContext && result.summary.attempts === 0) continue;
         const guards = {
-          ...(session?.verifySources && { verifyToolSources: session.verifySources }),
+          ...((session?.verifySources || prepared.verifyForwarded) && {
+            verifyToolSources: async (signal: AbortSignal) =>
+              (!prepared.verifyForwarded || (await prepared.verifyForwarded(signal))) &&
+              (!session?.verifySources || (await session.verifySources(signal))),
+          }),
           ...(prepared.addressPreference ? { addressPreference: prepared.addressPreference } : {}),
           ...(session || usedSummaries.size || photo
             ? {

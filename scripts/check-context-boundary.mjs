@@ -122,6 +122,7 @@ export function checkContextBoundary(root = process.cwd()) {
                       'persona',
                       'truncated',
                       'authorNumber',
+                      'forwardedIds',
                       'cutoffId',
                       'beforeId',
                       'limit',

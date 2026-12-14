@@ -150,6 +150,9 @@ export function createMessageRouter(options: RouterOptions) {
         senderBot: message.isBot,
         role: 'user' as const,
         attachmentCount: message.attachments.length,
+        ...(message.isGroupChat &&
+          message.hasForwarded &&
+          message.forwardedSources && { forwardedSources: message.forwardedSources }),
         ...(message.attachments.length > 0 && {
           photoReferences: message.attachments
             .filter(({ kind }) => kind === 'photo')

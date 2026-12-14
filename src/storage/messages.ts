@@ -22,6 +22,7 @@ const fields = [
   'replyToMessageId',
   'timestamp',
   'attachmentCount',
+  'forwardedSources',
   'photoReferences',
   'voiceRecording',
   'replyHasPhoto',
@@ -48,6 +49,20 @@ export function validateMessage(message: MessageInput): void {
   timestamp(message.timestamp);
   if (message.attachmentCount !== undefined && message.attachmentCount !== null)
     requireInput(Number.isSafeInteger(message.attachmentCount) && message.attachmentCount >= 0);
+  if (message.forwardedSources) {
+    requireInput(
+      message.isGroupChat === true &&
+        Array.isArray(message.forwardedSources) &&
+        message.forwardedSources.length <= 101,
+    );
+    for (const r of message.forwardedSources)
+      if (r !== null) {
+        object(r, ['messageId', 'userId', 'timestamp']);
+        string(r.messageId, true);
+        compositeId(r.userId);
+        timestamp(r.timestamp);
+      }
+  }
   if ('replyToMessageId' in message) string(message.replyToMessageId, true);
   for (const refs of [message.photoReferences, message.documentReferences])
     if (refs !== undefined)
@@ -126,7 +141,8 @@ export function appendMessage(db: Database, message: MessageInput): AppendResult
   validateMessage(message);
   const hasPhotoMetadata = message.photoReferences !== undefined || message.replyHasPhoto;
   const hasDocuments = message.documentReferences !== undefined || message.replyHasDocument;
-  if (hasPhotoMetadata || hasDocuments || message.voiceRecording) requireInput(db.inTransaction);
+  if (hasPhotoMetadata || hasDocuments || message.voiceRecording || message.forwardedSources)
+    requireInput(db.inTransaction);
   const inserted = db
     .prepare(
       `INSERT INTO messages
@@ -147,6 +163,22 @@ export function appendMessage(db: Database, message: MessageInput): AppendResult
       typeof message.senderBot === 'boolean' ? Number(message.senderBot) : null,
     ) as { id: number } | undefined;
   if (inserted) {
+    if (message.forwardedSources?.length) {
+      const original = db
+        .prepare(
+          `SELECT id FROM personal_visible_messages WHERE chat_id=? AND platform_message_id=? AND user_id=? AND timestamp=? AND purpose='conversation' AND id<?`,
+        )
+        .pluck();
+      const sources = message.forwardedSources.map((r) =>
+        r
+          ? (original.get(message.chatId, r.messageId, r.userId, r.timestamp, inserted.id) ?? null)
+          : null,
+      );
+      db.prepare('UPDATE messages SET forwarded_sources=? WHERE id=?').run(
+        JSON.stringify([...new Set(sources)]),
+        inserted.id,
+      );
+    }
     if (hasPhotoMetadata) {
       const result = db
         .prepare(

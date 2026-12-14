@@ -103,7 +103,7 @@ import { createReminderHandlers } from './reminders';
 import { reminderDisclosure } from '../core/chat-onboarding/introduction-text';
 import { reminderIntent } from '../core/reminders/model-intent';
 import { parseReminderCommand } from '../core/reminders/commands';
-import { documentAccess } from './document-tools';
+import { documentAccess, forwardedMediaReader } from './document-tools';
 import { readDocument } from '../documents/reader';
 import { createDocumentConverter, type DocumentConverter } from '../documents/converter';
 import { webSearch, type WebSearch } from '../web-search/search';
@@ -706,6 +706,12 @@ export async function runApplication(
           queue.stats().depthRunning === 0,
       });
       const preparation = createContextPreparation({
+        forwardedMedia: forwardedMediaReader(
+          storage,
+          selectDocument,
+          documents,
+          onboarding.speechDisclosed,
+        ),
         mediaHelp: describeMedia,
         summaries: summaries.context,
         storage,

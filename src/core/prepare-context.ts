@@ -122,6 +122,7 @@ export function createContextPreparation(
     ...(options.mediaHelp && { mediaHelp: options.mediaHelp }),
     sessionId: options.sessionId,
     ...(preparePhoto ? { preparePhoto } : {}),
+    ...(options.forwardedMedia && { forwardedMedia: options.forwardedMedia }),
     onStats: (stats) => {
       options.logger?.event({ event: 'context_stats', window: 'run', ...stats }, 'info');
       options.onStats?.(stats);

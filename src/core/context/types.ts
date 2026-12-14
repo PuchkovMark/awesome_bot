@@ -39,6 +39,7 @@ export type PreparationResult =
       readonly participantCards?: PreparedCards;
       readonly passport?: PreparedPassport;
       readonly summaries?: import('./summaries').PreparedSummaries;
+      readonly verifyForwarded?: (signal: AbortSignal) => Promise<boolean>;
       readonly photoAccess?: PreparedPhotoAccess;
       readonly photoFailure?: PhotoPreparationFailure;
     }

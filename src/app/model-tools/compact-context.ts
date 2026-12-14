@@ -38,6 +38,7 @@ export function compactContext(input: CompactInput) {
     current: Row;
     reply: Row | null;
     history?: Row[];
+    forwarded?: unknown;
     persona?: unknown;
   };
   let compactPhoto = latest.image;
@@ -63,6 +64,7 @@ export function compactContext(input: CompactInput) {
             }),
           reply: group ? withoutLinks(data.reply) : data.reply,
           persona: data.persona,
+          forwarded: data.forwarded,
           ...(webResults.length && { webResults }),
           evidence,
         }),

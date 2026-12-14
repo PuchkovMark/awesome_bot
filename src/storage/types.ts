@@ -9,6 +9,9 @@ export interface MessageInput {
   readonly role: 'user' | 'assistant';
   readonly text: string;
   readonly attachmentCount?: number | null;
+  readonly forwardedSources?: NonNullable<
+    import('../contracts/events').IncomingMessage['forwardedSources']
+  >;
   readonly photoReferences?: readonly (string | null)[];
   readonly replyHasPhoto?: true;
   readonly documentReferences?: readonly (string | null)[];

@@ -38,6 +38,12 @@ export interface IncomingMessage {
   readonly soleBotMention?: boolean;
   readonly hasOtherAddress?: boolean;
   readonly hasForwarded?: boolean;
+  /** В порядке выбора. null означает, что элемент нельзя связать с этой беседой. */
+  readonly forwardedSources?: readonly ({
+    messageId: PlatformMessageId;
+    userId: UserId;
+    timestamp: Timestamp;
+  } | null)[];
   readonly isMentioned: boolean;
   readonly timestamp: Timestamp;
   readonly attachments: readonly Attachment[];

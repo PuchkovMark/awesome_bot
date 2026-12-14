@@ -27,6 +27,7 @@ type MessageRow = Omit<
   replyToMessageId: string | null;
   senderBot: number | null;
   authorNumber: number | null;
+  forwardedIdsJson?: string | null;
   replyHasPhoto?: number;
 };
 export type HistoryRow = MessageRow & {
@@ -34,10 +35,12 @@ export type HistoryRow = MessageRow & {
   nameBytes: number;
 };
 function contextMessage(row: MessageRow): ContextMessage {
-  const { replyToMessageId, authorNumber, senderBot, replyHasPhoto, ...message } = row;
+  const { replyToMessageId, authorNumber, senderBot, replyHasPhoto, forwardedIdsJson, ...message } =
+    row;
   return {
     ...message,
     ...(senderBot == null ? {} : { senderBot: senderBot !== 0 }),
+    ...(forwardedIdsJson && { forwardedIds: JSON.parse(forwardedIdsJson) }),
     ...(replyHasPhoto === 1 ? { replyHasPhoto: true } : {}),
     ...(replyToMessageId !== null ? { replyToMessageId } : {}),
     ...(authorNumber !== null ? { authorNumber } : {}),
@@ -249,6 +252,7 @@ export function createContextReader(
         const row = db
           .prepare(
             `SELECT ${columns},m.text,m.author_name AS authorName,a.author_number AS authorNumber,
+            m.forwarded_sources AS forwardedIdsJson,
             (SELECT p.reply_has_photo FROM message_photos p
             WHERE p.message_id=m.id AND p.chat_id=m.chat_id AND p.generation=?) AS replyHasPhoto
             FROM personal_visible_messages m ${authorJoin} WHERE ${visibleHistory} AND m.id=?`,

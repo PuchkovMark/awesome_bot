@@ -1,4 +1,6 @@
-import type { QueueHandlerInput } from '../core/chat-queue/types';
+import type { ContextWork } from '../core/context/builder';
+import type { ForwardedReader } from '../core/context/forwarded';
+import { speechStore } from '../storage/speech-store';
 import type { ChannelAdapter } from '../contracts/index';
 import type { DocumentChoice, DocumentFile } from '../contracts/message-document';
 import type { ContextMessage } from '../storage/context-types';
@@ -22,10 +24,22 @@ type FileAccess =
 
 export function documentAccess(storage: Storage, adapter: ChannelAdapter) {
   const sources = documentSources(storage);
-  return async (work: QueueHandlerInput, question: ContextMessage, disclosed: () => boolean) => {
+  return async (
+    work: Pick<ContextWork, 'scope' | 'route'>,
+    question: ContextMessage,
+    disclosed: () => boolean,
+    originalOnly = false,
+  ) => {
     const port = adapter.messageDocument;
-    if (!port || !work.route || work.route.kind === 'initiative' || !question.text.trim()) return;
+    if (
+      !port ||
+      !work.route ||
+      work.route.kind === 'initiative' ||
+      (!originalOnly && !question.text.trim())
+    )
+      return;
     const attached = sources.metadata(work.scope, question.id);
+    if (originalOnly && !attached?.refs.length) return;
     const quoted =
       question.replyToMessageId && !attached?.refs.length
         ? await storage.contextMessages.reply(
@@ -45,6 +59,7 @@ export function documentAccess(storage: Storage, adapter: ChannelAdapter) {
     const current = () => sources.visible(work.scope, ids) && disclosed();
     return {
       ids,
+      ...(originalOnly && refs && { references: refs }),
       current,
       sourceId: source?.id,
       async fetch(signal: AbortSignal, reference?: string): Promise<FileAccess> {
@@ -193,5 +208,60 @@ export function documentReaderTool(
         return { text, current: source.current, sourceIds: source.ids };
       },
     },
+  };
+}
+
+export function forwardedMediaReader(
+  storage: Storage,
+  select: ReturnType<typeof documentAccess> | undefined,
+  documents: { reader: DocumentReader; disclosed(work: ContextWork): boolean } | undefined,
+  speechAllowed: (scope: ContextWork['scope'], version: number | undefined) => boolean,
+): ForwardedReader {
+  const speech = speechStore(storage);
+  return async (work, source, signal) => {
+    const permitted = () => speechAllowed(work.scope, work.disclosureVersion);
+    const recording = permitted() ? speech.recording(work.scope, source.id) : undefined;
+    const transcript =
+      recording?.transcript.state === 'ready' ? recording.transcript.text : recording?.recognition;
+    const parts: string[] = [];
+    const checks: ((signal: AbortSignal) => Promise<boolean>)[] = [];
+    let incomplete = false;
+    if (select && documents && documents.disclosed(work)) {
+      const access = await select(work, source, () => documents.disclosed(work), true);
+      for (const reference of access?.references ?? []) {
+        if (!access || !reference || !work.isCurrent() || signal.aborted) {
+          incomplete = true;
+          continue;
+        }
+        try {
+          const selected = await access.fetch(signal, reference);
+          if (selected.kind !== 'found') {
+            incomplete = true;
+            continue;
+          }
+          const result = await documents.reader(selected.file, signal);
+          if (result.kind !== 'read') {
+            incomplete = true;
+            continue;
+          }
+          const text = result.parts.map((p) => p.text).join('\n');
+          if (text.length > 4096) incomplete = true;
+          parts.push(text.slice(0, 4096));
+          checks.push(selected.verify);
+        } catch {
+          incomplete = true;
+        }
+      }
+    }
+    return {
+      ...(transcript && { transcript }),
+      documents: parts,
+      incomplete,
+      async verify(signal) {
+        if (transcript && !permitted()) return false;
+        for (const verify of checks) if (signal.aborted || !(await verify(signal))) return false;
+        return true;
+      },
+    };
   };
 }

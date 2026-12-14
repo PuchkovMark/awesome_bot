@@ -703,7 +703,7 @@ export async function fixture(
         from = 41,
         parent?: Message,
         destination = peer,
-        forwarded: boolean | string = false,
+        forwarded: boolean | string | readonly unknown[] = false,
         cmid = serial + 1,
         attachments?: readonly unknown[],
       ) {
@@ -719,9 +719,9 @@ export async function fixture(
           ...(forwarded === false
             ? {}
             : {
-                fwd_messages: [
-                  typeof forwarded === 'string' ? { from_id: 88, text: forwarded } : {},
-                ],
+                fwd_messages: Array.isArray(forwarded)
+                  ? forwarded
+                  : [typeof forwarded === 'string' ? { from_id: 88, text: forwarded } : {}],
               }),
         };
         remember(row);
