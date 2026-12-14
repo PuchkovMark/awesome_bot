@@ -128,6 +128,7 @@ export interface LoopTools {
   current(): boolean;
   readyForAnswer?(lastStep: boolean): boolean;
   noteAttempted?(): boolean;
+  feedbackBranch?(): readonly { author?: string; text?: string; bot?: boolean }[];
   compact?(
     request: import('../../llm/types').LlmRequest,
     recovery: boolean,

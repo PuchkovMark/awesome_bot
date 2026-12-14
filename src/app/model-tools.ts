@@ -230,6 +230,7 @@ export function applicationTools(
         (specializedMode === 'web' && !webMaterial && !codeModeRoute(current.text, group)));
     let additionalModelSteps = 0;
     let noteAttempted = false;
+    let parents: Awaited<ReturnType<typeof readReplyBranch>>['parents'] = [];
     const webForRequest =
       !initiative &&
       web &&
@@ -848,6 +849,7 @@ export function applicationTools(
         : topics.decorate,
       current: () => valid() && topics.current() && (!creation?.bound() || fileVisible()),
       noteAttempted: () => noteAttempted,
+      feedbackBranch: () => parents,
       ...(useCodeMode && { readyForAnswer: finishReading }),
       ...((useCodeMode || (group && !recapChoice?.explicit)) && {
         async compact(
@@ -874,6 +876,7 @@ export function applicationTools(
                 current,
               );
               if (!current()) return;
+              parents = branch.parents;
               for (const id of branch.ids) ids.add(id);
               for (const [index, parent] of branch.parents.entries()) {
                 if (parent.authorLabel) knownLabels.add(parent.authorLabel);

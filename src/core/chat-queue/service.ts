@@ -298,7 +298,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
         const settled =
           completion && committed === completion.outcome ? completion : { outcome: committed };
         const accepted =
-          recovered && !contextNotice
+          recovered || contextNotice
             ? {
                 ...settled,
                 toolResultsCurrent: () =>

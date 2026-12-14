@@ -200,7 +200,9 @@ export function createTraceBackend(lifecycle: LifecycleBackend) {
                       : p.diagnostics.topic,
                 }),
               }),
-            publication: pub,
+            publication: p.publication.feedback
+              ? { feedback: p.publication.feedback, ...pub }
+              : pub,
             ...(!minimal &&
               deliveryMedia.length && {
                 media: [...(p.media ?? []).slice(0, 96 - deliveryMedia.length), ...deliveryMedia],

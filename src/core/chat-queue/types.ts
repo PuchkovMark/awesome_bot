@@ -78,6 +78,7 @@ export interface QueueHandlerInput {
 }
 export type QueueHandler = (input: QueueHandlerInput) => Promise<QueueOutcome | QueueCompletion>;
 export interface QueueCompletion {
+  readonly feedbackContext?: { readonly data: unknown; readonly ids: readonly number[] };
   readonly reviewableReply?: true;
   readonly photoRevoked?: true;
   readonly webSources?: readonly string[];
@@ -127,7 +128,12 @@ export interface QueueSettlement extends Omit<
   readonly route: import('../../storage/queue-types').RouteMetadata | null;
   readonly isCurrent: () => boolean;
   readonly admitFeedback?: QueueHandlerInput['admitModelAttempt'];
-  readonly explainFailure?: (fact: string) => Promise<string | undefined>;
+  readonly explainFailure?: (
+    fact: string,
+    observe?: (
+      outcome: NonNullable<import('../../storage/trace-types').TracePublication['feedback']>,
+    ) => void,
+  ) => Promise<string | undefined>;
 }
 export interface ChatQueueOptions {
   readonly tracing: Pick<import('../response-tracing/config').TraceConfig, 'messageRetentionDays'> &

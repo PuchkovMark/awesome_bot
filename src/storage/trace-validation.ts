@@ -150,8 +150,18 @@ export function validateTrace(value: unknown): asserts value is TracePayload {
   const pub = plain(
     p.publication,
     ['rowId', 'tableVersion', 'reaction', 'status', 'reason'],
-    ['addressing'],
+    ['addressing', 'feedback'],
   );
+  if (pub.feedback !== undefined)
+    one(pub.feedback, [
+      'complete',
+      'empty',
+      'incomplete',
+      'refused',
+      'error',
+      'guard',
+      'unavailable',
+    ]);
   if (pub.addressing !== undefined)
     one(pub.addressing, ['reply', 'mention', 'fallback_mention', 'clarification']);
   one(pub.rowId, traceRows);

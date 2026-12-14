@@ -1035,7 +1035,20 @@ export function createPublicationService(options: {
               source.userId,
             ),
           )) === true;
-        const text = (await visible()) ? await work.explainFailure?.(fact) : undefined;
+        let feedback: NonNullable<TracePublication['feedback']> = 'guard';
+        const text = (await visible())
+          ? await work.explainFailure?.(fact, (value) => {
+              feedback = value;
+            })
+          : undefined;
+        if (work.jobId !== undefined) {
+          const previous = traces.get(work.scope, work.jobId)?.payload.publication;
+          if (previous?.status === 'pending_checks')
+            traces.publication(work.scope, work.jobId, {
+              ...previous,
+              feedback: text ? 'complete' : feedback,
+            });
+        }
         if (text && (await visible())) {
           await publish(
             work,
@@ -1074,7 +1087,7 @@ export function createPublicationService(options: {
           completion.preparationFailure === 'current_message_too_large')
       )
         return explain(
-          'Работа по этой просьбе не завершена. По доступной части исходного сообщения задай один конкретный вопрос о недостающем материале. Не описывай внутреннее устройство.',
+          'Ответ прервался по технической причине. Коротко объясни это с учётом известного предмета просьбы. Не проси повторить доступные сведения или прислать фото. Уточни только при действительной неоднозначности. Не описывай внутреннее устройство.',
         );
       if (
         work.route?.isGroupChat &&

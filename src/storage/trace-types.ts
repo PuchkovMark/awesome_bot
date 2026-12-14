@@ -3,6 +3,8 @@ import type { ContextMetadata, PreparationFailure } from '../core/context/types'
 import type { AgentLoopSummary } from '../core/agent-loop/types';
 import type { RouteMetadata } from './queue-types';
 export interface TracePublication {
+  readonly feedback?:
+    'complete' | 'empty' | 'incomplete' | 'refused' | 'error' | 'guard' | 'unavailable';
   readonly addressing?: 'reply' | 'mention' | 'fallback_mention' | 'clarification';
   readonly rowId: string;
   readonly tableVersion: 1;
