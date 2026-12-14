@@ -113,6 +113,9 @@ export function createAgentLoop(
         let recoveryTried = false;
         let compactContinues = false;
         let retryFileAlone = false;
+        // До отправки провайдеру шаг ещё не потрачен, после попытки — потрачен.
+        const lastRequest = (afterAttempt: boolean) =>
+          parentStep + Number(afterAttempt) + (tools?.helperSteps() ?? 0) + 1 >= config.maxSteps;
         function prepareFinal(afterAttempt: boolean, recovery = true) {
           if (
             compact ||
@@ -121,7 +124,7 @@ export function createAgentLoop(
             parentStep + Number(afterAttempt) >= config.maxSteps
           )
             return false;
-          const final = tools?.compact?.(prepared, recovery);
+          const final = tools?.compact?.(prepared, recovery, lastRequest(afterAttempt));
           if (!final || final === 'context_limit') return final;
           compact = final;
           compactContinues = recovery;
@@ -445,7 +448,7 @@ export function createAgentLoop(
               }
               tools.beginBatch(batchRequest(), pendingIds.slice(i), parentStep + 1, isLoopCurrent);
             }
-            if (tools.readyForAnswer?.()) {
+            if (tools.readyForAnswer?.(lastRequest(true))) {
               const final = prepareFinal(true, false);
               if (final === true) continue;
               if (final === 'context_limit') return finish({ kind: 'context_limit' });

@@ -382,10 +382,9 @@ export function conversationTopicSession(
     !/вчера|сегодня|позавчера|на прошлой|за (?:последн|недел|месяц)/iu.test(inputText) &&
     /где|когда|во сколько|(?:что|кто).{0,32}писал|итог/iu.test(inputText);
   const decision = group && (meeting || asksForDecision(inputText));
+  const project = /проект/iu.test(inputText);
   const readOnly =
-    decision &&
-    (meeting || /проект/iu.test(inputText)) &&
-    !/забуд|удал|запомн|создай|запиши|напомн/iu.test(inputText);
+    decision && (meeting || project) && !/забуд|удал|запомн|создай|запиши|напомн/iu.test(inputText);
   let reviewed = false;
   const proof =
     decision && hasTopics
@@ -499,6 +498,7 @@ export function conversationTopicSession(
         if (id !== undefined && id < input) refs.set(ref, [id]);
       }
     },
+    projectQuestion: readOnly && project,
     checkedDecision: () => readOnly && reviewed,
     focused: () => !expanded && (linked || firstPrivate),
     tools: readOnly
@@ -568,7 +568,7 @@ export function conversationTopicSession(
       const split = request.system.indexOf(contextSeparator);
       const guidance =
         instruction +
-        (sharedProject || (decision && /проект/iu.test(inputText))
+        (sharedProject || (decision && project)
           ? ' Завершай одним ответом. Если меняешь тему, включи ответ в единственный вызов respond_topic без других вызовов в том же сообщении. Если спрашивают об итоге, просто ответь текстом.'
           : '');
       const guided = {

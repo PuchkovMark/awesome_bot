@@ -77,5 +77,5 @@ export function historyEvidence(resolve: (key: string) => number | undefined) {
     }
     return partial ? [...evidence, ...recovered] : [...recovered, ...evidence];
   }
-  return { observe, complete };
+  return { observe, complete, hasMessages: () => pages.length > 0 };
 }

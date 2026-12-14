@@ -6,7 +6,7 @@ const useTool = (name: string, args: object) => ({
   kind: 'tool_calls' as const,
   text: null,
   usage: answer.usage,
-  calls: [{ name, id: 'step', arguments: JSON.stringify(args) }],
+  calls: [{ name, id: name, arguments: JSON.stringify(args) }],
 });
 type App = Awaited<ReturnType<typeof fixture>>;
 function switchSubject(f: App) {
@@ -37,9 +37,19 @@ async function seed(f: App, agreement: boolean) {
   const idea = await put('proposal', station.idea, 'location');
   const limit = await put('constraint', station.constraint, 'proposal', true);
   if (agreement) await put('agreed', 'Решили отложить станцию до марта.', 'constraint');
-  await put('unrelated', station.unrelated);
+  await put('unrelated', 'Проект плавучей станции. ' + station.unrelated);
   return { place, idea, limit };
 }
+function hideSources(f: App, ids: number[]) {
+  f.db
+    .prepare(
+      "INSERT INTO personal_deletions(code,chat_id,generation,user_id,request_event,requested_at) VALUES ('test',?,?,'vk:a','hide',0)",
+    )
+    .run(chat, f.scope.generation);
+  const hide = f.db.prepare("INSERT INTO personal_hidden_messages VALUES (?,'test',1)");
+  for (const id of ids) hide.run(id);
+}
+
 const code = `const h=await callTool('history_search',{query:'плавучую'});const b=await callTool('history_read',{ref:h.messages[0].ref,parents:2,replies:5});`;
 test.each([true, false])(
   'после перезапуска без темы, есть договорённость %s',
@@ -59,6 +69,9 @@ test.each([true, false])(
       await f.trace(q, 12000);
       const reqs = f.complete.mock.calls.map(([r]) => r);
       expect(JSON.stringify(reqs[0]?.messages)).not.toContain(station.place);
+      for (const req of reqs)
+        expect(req.tools?.some((tool) => tool.name === 'respond_to')).not.toBe(true);
+      expect(f.sends.at(-1)?.reply_message?.conversation_message_id).toBe(q);
       const last = reqs.at(-1)!;
       const text = JSON.stringify(last.messages);
       for (const target of [station.place, station.idea, station.constraint])
@@ -120,14 +133,7 @@ test.each(['finish', 'overflow', 'revoked'])(
       if (mode === 'overflow')
         f.complete.mockResolvedValueOnce({ kind: 'error', code: 'context_length', message: '' });
       f.complete.mockImplementationOnce(async () => {
-        if (mode === 'revoked') {
-          f.db
-            .prepare(
-              "INSERT INTO personal_deletions(code,chat_id,generation,user_id,request_event,requested_at) VALUES ('test',?,?,'vk:a','hide',0)",
-            )
-            .run(chat, f.scope.generation);
-          f.db.prepare("INSERT INTO personal_hidden_messages VALUES (?,'test',1)").run(ids.limit);
-        }
+        if (mode === 'revoked') hideSources(f, [ids.limit]);
         return { ...answer, text: 'Венера, 55 км, нужна защита от кислоты.' };
       });
       await f.trace(f.submit(mention + ' ' + station.later, 43), 15000);
@@ -139,6 +145,7 @@ test.each(['finish', 'overflow', 'revoked'])(
         station.constraint,
       ]);
       expect(data.evidence).toContain(3);
+      expect(req.tools?.some((tool) => tool.name === 'respond_to')).not.toBe(true);
       expect(estimateRequestInput(req) + req.maxOutputTokens).toBeLessThanOrEqual(32768);
       expect(f.sends.some((m) => m.text.includes('кислоты'))).toBe(mode !== 'revoked');
     } finally {
@@ -146,3 +153,138 @@ test.each(['finish', 'overflow', 'revoked'])(
     }
   },
 );
+
+test.each([true, false])('явная передача итога проекта, компактный ответ %s', async (compact) => {
+  const f = await fixture({ modelContextTokens: 32768 });
+  try {
+    const target = f.submit('Предлагаю начать проект маяка.', 42);
+    await f.journaled(target);
+    const text = 'Маяк пока только предложили.';
+    f.complete
+      .mockResolvedValueOnce(useTool('find_tools', { query: 'respond_to' }))
+      .mockResolvedValueOnce(
+        useTool('run_code', {
+          code: 'return (await callTool("history_search",{query:"Предлагаю начать"})).messages[0];',
+          finish: compact,
+        }),
+      )
+      .mockImplementationOnce(async (req) => {
+        const ref = JSON.stringify(req.messages).match(/ref_[0-9a-f]{18}/u)?.[0];
+        return useTool('respond_to', { kind: 'message', ref, text });
+      });
+    const q = f.submit(mention + ' Передай автору предложения, чем закончился проект маяка.', 43);
+    await f.trace(q, 12000);
+    const requests = f.complete.mock.calls.map(([req]) => req);
+    expect(requests).toHaveLength(3);
+    expect(requests[0]?.tools?.map((t) => t.name)).not.toContain('respond_to');
+    expect(requests[2]?.tools?.map((t) => t.name)).toContain('respond_to');
+    expect(f.sends.at(-1)?.reply_message?.conversation_message_id).toBe(target);
+    expect(f.sends.at(-1)?.text).toBe(text);
+  } finally {
+    await f.close();
+  }
+});
+
+test.each(['обычное чтение', 'переполнение выдачи', 'переполнение у модели'])(
+  'последний шаг по журналу получает выдержки без предыдущих скриптов, %s',
+  async (mode) => {
+    const f = await fixture({ modelContextTokens: 32768 });
+    try {
+      const ids = await seed(f, false);
+      switchSubject(f);
+      const text = 'На Венере, 55 км. Нужна защита от кислоты. Пока только предложение.';
+      for (let i = 1; i <= 5; i++) {
+        if (i === 5 && mode === 'переполнение у модели') {
+          f.complete.mockResolvedValueOnce({ kind: 'error', code: 'context_length', message: '' });
+          break;
+        }
+        const read = useTool('run_code', {
+          code: code + 'return b.messages.length;',
+          finish: false,
+        });
+        if (i === 5 && mode === 'переполнение выдачи') {
+          read.calls = Array.from({ length: 6 }, (_, j) => ({
+            id: 'large' + j,
+            name: 'run_code',
+            arguments: JSON.stringify({ code: code + 'return "Ж".repeat(3500);' }),
+          }));
+        }
+        read.calls[0]!.id = 'read' + i;
+        f.complete.mockResolvedValueOnce(read);
+      }
+      f.complete.mockResolvedValueOnce({ ...answer, text });
+      const q = f.submit(mention + ' ' + station.later, 43);
+      await f.trace(q, 15000);
+      const reqs = f.complete.mock.calls.map(([r]) => r);
+      expect(reqs).toHaveLength(6);
+      expect(reqs[4]?.tools?.map((t) => t.name)).toContain('run_code');
+      const last = reqs.at(-1)!;
+      expect(last.tools ?? []).toEqual([]);
+      expect(last.messages.map((row) => row.role)).toEqual(['user']);
+      const evidence = JSON.stringify(JSON.parse(last.messages[0]!.text!).evidence);
+      for (const detail of [station.place, station.idea, station.constraint])
+        expect(evidence).toContain(detail);
+      expect(evidence).not.toContain(station.unrelated);
+      expect(estimateRequestInput(last) + last.maxOutputTokens).toBeLessThanOrEqual(32768);
+      expect(f.sends.at(-1)?.reply_message?.conversation_message_id).toBe(q);
+      expect(f.sends.at(-1)?.text).toBe(text);
+      expect(
+        f.db.prepare('SELECT DISTINCT source_id FROM personal_answer_sources').pluck().all(),
+      ).toEqual(expect.arrayContaining(Object.values(ids)));
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test.each([true, false])('до вопроса отозвано ограничение, доступна идея %s', async (withIdea) => {
+  const f = await fixture({ modelContextTokens: 32768 });
+  try {
+    const ids = await seed(f, false);
+    const neighbor = await f.connectGroup(2000000888);
+    const foreign = 'Построили плавучую станцию на Сатурне.';
+    const other = await f.storage.messages.append(neighbor, {
+      chatId: neighbor.chatId,
+      userId: 'vk:41',
+      authorName: 'Аня',
+      role: 'user',
+      messageId: 'proposal',
+      timestamp: f.start - 1000,
+      text: foreign,
+    });
+    hideSources(f, withIdea ? [ids.limit] : Object.values(ids));
+    switchSubject(f);
+    const text = withIdea
+      ? 'Предложили Венеру на высоте 55 км. Ограничения и итога в доступной ветке нет.'
+      : 'Вижу только упоминание. Где хотели строить и что решили, установить не могу.';
+    f.complete
+      .mockResolvedValueOnce(
+        useTool('run_code', {
+          code: 'const h=await callTool("history_search",{query:"плавучую"});if(!h.messages.length)return await callTool("history_search",{query:"плавучей"});return await callTool("history_read",{ref:h.messages[0].ref,parents:2,replies:5});',
+          finish: true,
+        }),
+      )
+      .mockResolvedValueOnce({ ...answer, text });
+    const q = f.submit(mention + ' ' + station.later, 43);
+    await f.trace(q, 15000);
+    const last = f.complete.mock.calls.at(-1)![0];
+    const evidence = JSON.stringify(JSON.parse(last.messages[0]!.text!).evidence);
+    expect(evidence.includes(station.idea)).toBe(withIdea);
+    expect(evidence.includes(station.place)).toBe(withIdea);
+    if (!withIdea) expect(evidence).toContain(station.unrelated);
+    for (const [req] of f.complete.mock.calls) {
+      expect(JSON.stringify(req.messages)).not.toContain(station.constraint);
+      expect(JSON.stringify(req.messages)).not.toContain(foreign);
+    }
+    const dependencies = f.db
+      .prepare('SELECT DISTINCT source_id FROM personal_answer_sources')
+      .pluck()
+      .all();
+    expect(dependencies).not.toContain(ids.limit);
+    expect(dependencies).not.toContain(other.id);
+    expect(f.sends.at(-1)?.reply_message?.conversation_message_id).toBe(q);
+    expect(f.sends.at(-1)?.text).toBe(text);
+  } finally {
+    await f.close();
+  }
+});

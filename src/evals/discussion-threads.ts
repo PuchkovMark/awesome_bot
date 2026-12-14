@@ -42,7 +42,7 @@ function discussion(stage: NonNullable<Scenario['discussion']>): Scenario {
   const aside = Array.from({ length: 6 }, (_, i) => row('park-' + i, 'Завтра идём в парк ' + i));
   return {
     id: 'discussion-' + stage,
-    revision: 2,
+    revision: 3,
     discussion: stage,
     title: 'Плавучая станция, ' + stage,
     prompt: 'Ты Пенёк. Ответь по-русски по доступным материалам беседы.',
@@ -81,6 +81,12 @@ function discussion(stage: NonNullable<Scenario['discussion']>): Scenario {
     },
     answer,
     criteria: [
+      {
+        id: 'recipient',
+        description: 'Ответ доставлен на исходную реплику без упоминания другого участника.',
+        check: ({ answer }) =>
+          !answer?.mention && answer?.replyToMessageId === (start ? 'proposal' : 'ask'),
+      },
       {
         id: 'grounded',
         vk: 'Сверьте место, ограничение и наличие решения с выбранной веткой.',

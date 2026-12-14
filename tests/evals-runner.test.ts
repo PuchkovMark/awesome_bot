@@ -453,3 +453,22 @@ test.each(discussionScenarios)(
   },
   18000,
 );
+
+test('правильный текст на чужую реплику не засчитывается как ответ о проекте', async () => {
+  const s = discussionScenarios.find((item) => item.discussion === 'journal')!;
+  const result = await runScenario({
+    ...s,
+    criteria: s.criteria.map((criterion) => ({
+      ...criterion,
+      check: (observation) =>
+        criterion.check({
+          ...observation,
+          answer: observation.answer && { ...observation.answer, replyToMessageId: 'proposal' },
+        }),
+    })),
+  });
+  expect(result.outcome).toBe('failed');
+  expect(result.criteria.filter((row) => row.outcome === 'failed').map((row) => row.id)).toEqual([
+    'recipient',
+  ]);
+});

@@ -592,6 +592,20 @@ export function applicationTools(
       creation && (await registry.schemas()).find((tool) => tool.name === creation.tool.name);
     const recipientSchema =
       recipient && (await registry.schemas()).find((tool) => tool.name === recipient.tool.name);
+    // При восстановлении проекта ссылки истории нужны для чтения. Смену адресата
+    // можно отдельно открыть через find_tools, в том числе перед коротким финалом.
+    const offerRecipient = () =>
+      !groupCatalog || !topics.projectQuestion || discoveredWrites.has('respond_to');
+    // На последнем шаге повторить чтение уже нельзя. При обычном завершении
+    // и при переполнении передаём выдержки без предыдущих скриптов.
+    const finishReading = (lastStep: boolean) =>
+      readyForAnswer ||
+      (lastStep &&
+        groupCatalog &&
+        topics.projectQuestion &&
+        !wantsFile &&
+        !discoveredWrites.size &&
+        historyReads.hasMessages());
     const readable = useCodeMode
       ? createToolRegistry(
           [
@@ -780,7 +794,9 @@ export function applicationTools(
           (await recovery.verify(signal)) && (!document || (await document.verify(signal))),
       }),
       async schemas(request) {
-        if (topics.checkedDecision() && request.messages.some((m) => m.role === 'tool'))
+        const decisionReady =
+          topics.checkedDecision() && request.messages.some((m) => m.role === 'tool');
+        if (decisionReady && !(topics.projectQuestion && discoveredWrites.has('respond_to')))
           return (offered = []);
         const fits = (tools: readonly LlmToolDescription[], reserve: number) =>
           fitsSchemas(
@@ -791,8 +807,9 @@ export function applicationTools(
             tools,
             (modelInputLimit ?? Infinity) - reserve,
           );
-        let base = await selectSchemas(request);
+        let base = decisionReady ? (offered = []) : await selectSchemas(request);
         if (
+          !decisionReady &&
           creationSchema &&
           (!groupCatalog || wantsFile || discoveredWrites.has(creationSchema.name)) &&
           !base.some((tool) => tool.name === creationSchema.name) &&
@@ -800,15 +817,10 @@ export function applicationTools(
           fits([...base, creationSchema], webForRequest ? 2304 : 0)
         )
           base = offered = [...base, creationSchema];
-        if (
-          !recipientSchema ||
-          !recipient ||
-          !work.isCurrent() ||
-          !valid() ||
-          base.some((tool) => tool.name === recipientSchema.name)
-        )
+        if (!recipientSchema || !recipient || !offerRecipient() || !work.isCurrent() || !valid())
           return base;
         recipient.observe(request, false);
+        if (base.some((tool) => tool.name === recipientSchema.name)) return base;
         const withRecipient = [...base, recipientSchema];
         if (!fits(withRecipient, webForRequest ? 2304 : useCodeMode ? 256 : 2048)) return base;
         return (offered = withRecipient);
@@ -834,9 +846,9 @@ export function applicationTools(
         : topics.decorate,
       current: () => valid() && topics.current() && (!creation?.bound() || fileVisible()),
       budgetExhausted: () => budgetExhausted,
-      ...(useCodeMode && { readyForAnswer: () => readyForAnswer }),
+      ...(useCodeMode && { readyForAnswer: finishReading }),
       ...((useCodeMode || (group && !recapChoice?.explicit)) && {
-        compact(request: LlmRequest, recovery: boolean) {
+        compact(request: LlmRequest, recovery: boolean, lastStep: boolean) {
           const webResults = webForRequest?.summaries() ?? [];
           if (!valid() || (!group && !compactEvidence.length && !webResults.length)) return;
           const latest = prepared.input.messages.at(-1);
@@ -856,17 +868,18 @@ export function applicationTools(
           work.observer?.compact(recovery);
           if (recovery) work.recordTrace({ contextRecovery: true });
           const final = topics.decisionContext(plan.base, 0, plan.reserved);
+          const canAddress = recipientSchema && offerRecipient() && recipient?.observe(final, true);
           if (
             recovery &&
             groupCatalog &&
             !helpOnly &&
-            !readyForAnswer &&
-            !(recipientSchema && recipient?.observe(final, true) && compactEvidence.length)
+            !finishReading(lastStep) &&
+            !(canAddress && compactEvidence.length)
           ) {
             const tools = continuationSchemas(final, offered, plan.reserved);
             return finishCompact(plan, { ...final, tools });
           }
-          if (recipientSchema && recipient?.observe(final, true)) {
+          if (canAddress && recipientSchema) {
             const addressed = { ...final, tools: [recipientSchema] };
             if (fitsSchemas(final, addressed.tools, plan.limit))
               return finishCompact(plan, addressed);
