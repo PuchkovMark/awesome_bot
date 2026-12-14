@@ -86,6 +86,79 @@ test.each([0, 1, 320, -1])('естественный вопрос о встре�
   }
 });
 
+test.each(['видно', 'скрыто', 'отозвано', 'истекло'])(
+  'поздний ответ и смена доступности — %s',
+  async (mode) => {
+    const f = await fixture({ modelContextTokens: 32768 });
+    try {
+      await meeting(f, 0);
+      const middle = await post(f, '503', 'Может, в восемь?', 41, '502', 'Аня');
+      await post(f, '504', 'Да, всем сказал, окончательно в восемь.', 42, '503');
+      distract(f);
+      if (mode === 'скрыто') hide(f, middle);
+      if (mode === 'истекло') {
+        f.db.prepare('UPDATE messages SET timestamp=1 WHERE id=?').run(middle);
+        f.db.prepare('INSERT OR REPLACE INTO history_retention_policy VALUES(1,?)').run(86400000);
+      }
+      f.complete.mockImplementationOnce(async () => {
+        if (mode === 'отозвано') hide(f, middle);
+        return {
+          ...answer,
+          text:
+            mode === 'истекло' || mode === 'скрыто'
+              ? 'У северных ворот, в семь.'
+              : 'У северных ворот, в восемь.',
+        };
+      });
+      const id = f.submit(mention + ' ' + meetingQuestion, 48);
+      const trace = await f.trace(id, 15000);
+      const data = JSON.parse(f.complete.mock.calls[0]![0].messages[0]!.text!);
+      const statements = JSON.stringify(data.topicEvidence);
+      if (mode === 'истекло' || mode === 'скрыто') expect(statements).not.toContain('всем сказал');
+      else expect(statements).toContain('всем сказал');
+      if (mode === 'отозвано') {
+        expect(trace.payload.publication.status).not.toBe('delivered');
+        expect(f.sends.map((r) => r.text)).not.toContain('У северных ворот, в восемь.');
+      } else expect(f.sends[0]?.reply_message?.conversation_message_id).toBe(id);
+      expect(f.db.prepare('SELECT count(*) FROM conversation_topics').pluck().get()).toBe(0);
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test('встречу предложил сам Пенёк, ответ на четвёртом переходе', async () => {
+  const f = await fixture({ modelContextTokens: 32768 });
+  try {
+    await f.storage.messages.append(f.scope, {
+      chatId: f.scope.chatId,
+      userId: 'vk:bot',
+      role: 'assistant',
+      senderBot: true,
+      authorName: 'Пенёк',
+      messageId: '701',
+      text: 'Встреча у фонтана?',
+      timestamp: f.start - 6000,
+      isGroupChat: true,
+    });
+    await post(f, '702', 'Да, в семь вечера.', 42, '701');
+    await post(f, '703', 'А если в восемь?', 45, '702', 'Аня');
+    await post(f, '704', 'Спросил остальных.', 42, '703');
+    await post(f, '705', 'Решили в восемь.', 42, '704');
+    distract(f);
+    const id = f.submit(mention + ' ' + meetingQuestion, 48);
+    await f.trace(id, 15000);
+    const data = JSON.parse(f.complete.mock.calls[0]![0].messages[0]!.text!);
+    const rows = data.topicEvidence.statements;
+    expect(rows).toHaveLength(5);
+    expect(rows[0]).toMatchObject({ bot: true, text: 'Встреча у фонтана?' });
+    expect(rows[4]).toMatchObject({ text: 'Решили в восемь.', replyTo: rows[3].line });
+    expect(f.sends[0]?.reply_message?.conversation_message_id).toBe(id);
+  } finally {
+    await f.close();
+  }
+});
+
 test.each([
   ['Аня', 'Что слышно об этом?'],
   ['Аня', 'Что слышно о встрече?'],
