@@ -2,10 +2,10 @@
 
 - Номер: 180
 - Название: Перевести личный OpenClaw на SQLite и отключить PostgreSQL
-- Статус: утверждено
+- Статус: выполнено
 - Дата: 2026-12-14
-- Дата завершения: —
-- Связанные документы: [Задача 180](../tasks/180-openclaw-sqlite.md) · [План фичи](../plans/180-openclaw-sqlite.md) · [Утверждение планов](../decisions.md#2026-12-14--утверждение-планов-фич-178180) · [Требования к хранилищу](../specs/storage.md#данные-личного-харнеса) · [Изоляция](../specs/security.md#изоляция-личного-харнеса) · [Перенос OpenClaw](https://docs.openclaw.ai/gateway/postgresql#roll-back-to-sqlite)
+- Дата завершения: 2026-12-14
+- Связанные документы: [Задача 180](../../tasks/completed/180-openclaw-sqlite.md) · [План фичи](../../plans/completed/180-openclaw-sqlite.md) · [Утверждение планов](../../decisions.md#2026-12-14--утверждение-планов-фич-178180) · [Требования к хранилищу](../../specs/storage.md#данные-личного-харнеса) · [Изоляция](../../specs/security.md#изоляция-личного-харнеса) · [Перенос OpenClaw](https://docs.openclaw.ai/gateway/postgresql#roll-back-to-sqlite)
 
 ## Упорядоченные шаги
 
@@ -57,5 +57,5 @@
 
 - Цель: Провести `review` по задаче и утверждённому плану, исправить найденное и повторить ревью. Только после успешной проверки выполнить `sync-specs`.
 - Модули и файлы: Затронутые модули и тесты, `docs/specs/architecture.md`, `docs/specs/storage.md`, `docs/specs/security.md`, `docs/specs/channels.md`, `docs/specs/privacy.md`, `docs/reviews/180-openclaw-sqlite.md`, `docs/reviews/README.md`, `README.md`, `docs/decisions.md`, `docs/roadmap.md`. Перенести три документа в `docs/tasks/completed/180-openclaw-sqlite.md`, `docs/plans/completed/180-openclaw-sqlite.md`, `docs/impl-plans/completed/180-openclaw-sqlite.md`.
-- Тесты: Запустить `npm run build`, `bash ops/openclaw/tests/sqlite-lab.sh all` и `npm test -- tests/bot-service-mcp.test.ts tests/owner-command-parity.test.ts tests/vk-private-bridge.test.ts tests/vk-private-turn.test.ts tests/owner-operator.test.ts`. Полный `npm test` нужен при затрагивании общей конфигурации или схемы бота. Нагрузку очереди сам перенос не меняет. Повторить затронутые сценарии [аудита изоляции](../audit/prompts/container-isolation-audit-prompt.md) и проверить `git diff --check`, внутренние и входящие ссылки, включая связанные задачи и промпт аудита.
-- Условие готовности: проект собирается, тесты проходят. По каждому из шести критериев есть проверяемый результат. Подтверждены перенос рабочей истории, повторный запуск и восстановление копии без PostgreSQL. Ревью завершено без открытых замечаний. Спецификации соответствуют утверждённым решениям, необъяснённые расхождения разрешены владельцем. Даты завершения и статусы обновлены, три документа перенесены в `completed/`, входящие и внутренние ссылки проверены по [правилам проекта](../project.md#хранение-активных-и-выполненных-задач).
+- Тесты: Запустить `npm run build`, `bash ops/openclaw/tests/sqlite-lab.sh all` и `npm test -- tests/bot-service-mcp.test.ts tests/owner-command-parity.test.ts tests/vk-private-bridge.test.ts tests/vk-private-turn.test.ts tests/owner-operator.test.ts`. Полный `npm test` нужен при затрагивании общей конфигурации или схемы бота. Нагрузку очереди сам перенос не меняет. Повторить затронутые сценарии [аудита изоляции](../../audit/prompts/container-isolation-audit-prompt.md) и проверить `git diff --check`, внутренние и входящие ссылки, включая связанные задачи и промпт аудита.
+- Условие готовности: проект собирается, тесты проходят. По каждому из шести критериев есть проверяемый результат. Подтверждены перенос рабочей истории, повторный запуск и восстановление копии без PostgreSQL. Ревью завершено без открытых замечаний. Спецификации соответствуют утверждённым решениям, необъяснённые расхождения разрешены владельцем. Даты завершения и статусы обновлены, три документа перенесены в `completed/`, входящие и внутренние ссылки проверены по [правилам проекта](../../project.md#хранение-активных-и-выполненных-задач).

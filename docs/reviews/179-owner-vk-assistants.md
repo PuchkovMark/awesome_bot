@@ -1,6 +1,6 @@
 # 179 — Личная переписка владельца с OpenClaw, Пеньком и Codex
 
-[Задача](../tasks/179-owner-vk-assistants.md) · [План фичи](../plans/179-owner-vk-assistants.md) · [Шаги](../impl-plans/179-owner-vk-assistants.md) · [Аудит](../audit/prompts/container-isolation-audit-prompt.md)
+[Задача](../tasks/completed/179-owner-vk-assistants.md) · [План фичи](../plans/completed/179-owner-vk-assistants.md) · [Шаги](../impl-plans/completed/179-owner-vk-assistants.md) · [Аудит](../audit/prompts/container-isolation-audit-prompt.md)
 
 ## Результат 14 декабря 2026 года
 

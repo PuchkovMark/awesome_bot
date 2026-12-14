@@ -2,10 +2,10 @@
 
 - Номер: 180
 - Название: Перевести личный OpenClaw на SQLite и отключить PostgreSQL
-- Статус: утверждено
+- Статус: выполнено
 - Дата: 2026-12-14
-- Дата завершения: —
-- Связанные документы: [План фичи](../plans/180-openclaw-sqlite.md) · [Дорожная карта](../roadmap.md#личный-openclaw-без-postgresql) · [Исходная установка](completed/115-openclaw-postgres-docker.md) · [Команды владельца](completed/118-owner-commands-in-harness.md) · [Личная переписка VK](completed/119-vk-private-harness-bridge.md) · [Рабочая база и каталог MCP](completed/120-harness-mcp-owner-database.md) · [Разделение приложений](178-personal-harness-isolation.md#три-независимых-приложения) · [План реализации](../impl-plans/180-openclaw-sqlite.md)
+- Дата завершения: 2026-12-14
+- Связанные документы: [План фичи](../../plans/completed/180-openclaw-sqlite.md) · [Дорожная карта](../../roadmap.md#личный-openclaw-без-postgresql) · [Исходная установка](115-openclaw-postgres-docker.md) · [Команды владельца](118-owner-commands-in-harness.md) · [Личная переписка VK](119-vk-private-harness-bridge.md) · [Рабочая база и каталог MCP](120-harness-mcp-owner-database.md) · [Разделение приложений](178-personal-harness-isolation.md#три-независимых-приложения) · [План реализации](../../impl-plans/completed/180-openclaw-sqlite.md)
 
 ## Проблема или цель
 
@@ -36,9 +36,9 @@
 
 ## Затрагиваемые спецификации
 
-- [Личный терминал](../specs/architecture.md#личный-терминал-openclaw), [данные харнеса](../specs/storage.md#данные-личного-харнеса) и [рабочая база](../specs/storage.md#рабочая-база-владельца).
-- [Изоляция личного харнеса](../specs/security.md#изоляция-личного-харнеса) и [каталог MCP](../specs/security.md#рабочая-база-и-каталог-mcp).
-- [Команды владельца](../specs/commands-and-limits.md#команды-владельца-в-openclaw), [привязанная личка](../specs/channels.md#привязанная-личка-владельца) и [защита переписки](../specs/privacy.md#переписка-владельца-с-openclaw).
+- [Личный терминал](../../specs/architecture.md#личный-терминал-openclaw), [данные харнеса](../../specs/storage.md#данные-личного-харнеса) и [рабочая база](../../specs/storage.md#рабочая-база-владельца).
+- [Изоляция личного харнеса](../../specs/security.md#изоляция-личного-харнеса) и [каталог MCP](../../specs/security.md#рабочая-база-и-каталог-mcp).
+- [Команды владельца](../../specs/commands-and-limits.md#команды-владельца-в-openclaw), [привязанная личка](../../specs/channels.md#привязанная-личка-владельца) и [защита переписки](../../specs/privacy.md#переписка-владельца-с-openclaw).
 
 ## Открытые вопросы
 

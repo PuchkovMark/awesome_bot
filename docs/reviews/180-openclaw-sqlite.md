@@ -1,6 +1,6 @@
 # 180 — Перенос личного OpenClaw на SQLite
 
-[Задача](../tasks/180-openclaw-sqlite.md) · [План фичи](../plans/180-openclaw-sqlite.md) · [Шаги](../impl-plans/180-openclaw-sqlite.md) · [Аудит](../audit/prompts/container-isolation-audit-prompt.md)
+[Задача](../tasks/completed/180-openclaw-sqlite.md) · [План фичи](../plans/completed/180-openclaw-sqlite.md) · [Шаги](../impl-plans/completed/180-openclaw-sqlite.md) · [Аудит](../audit/prompts/container-isolation-audit-prompt.md)
 
 ## Результат 14 декабря 2026 года
 

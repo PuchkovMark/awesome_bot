@@ -1,6 +1,6 @@
 # 178 — Независимость трёх приложений и обработка документов
 
-[Задача](../tasks/178-personal-harness-isolation.md) · [План фичи](../plans/178-personal-harness-isolation.md) · [Шаги](../impl-plans/178-personal-harness-isolation.md) · [Аудит](../audit/prompts/container-isolation-audit-prompt.md)
+[Задача](../tasks/completed/178-personal-harness-isolation.md) · [План фичи](../plans/completed/178-personal-harness-isolation.md) · [Шаги](../impl-plans/completed/178-personal-harness-isolation.md) · [Аудит](../audit/prompts/container-isolation-audit-prompt.md)
 
 ## Результат 14 декабря 2026 года
 

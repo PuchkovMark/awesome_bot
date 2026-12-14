@@ -6,9 +6,9 @@
 
 | Задача | Отчёт | Материалы |
 | --- | --- | --- |
-| [180](../tasks/180-openclaw-sqlite.md) | [Перенос личного OpenClaw на SQLite](180-openclaw-sqlite.md) | [Проверка восстановления](../../ops/openclaw/tests/sqlite-lab.sh) |
-| [179](../tasks/179-owner-vk-assistants.md) | [Три помощника в личке владельца](179-owner-vk-assistants.md) | [Проверка Gateway](../../ops/openclaw/tests/vk-gateway.sh) · [Клиент Codex](../../ops/codex/README.md) |
-| [178](../tasks/178-personal-harness-isolation.md) | [Независимость приложений и обработка документов](178-personal-harness-isolation.md) | [Проверка контейнеров](../../ops/bot/tests/isolation.sh) · [Аудит](../audit/prompts/container-isolation-audit-prompt.md) |
+| [180](../tasks/completed/180-openclaw-sqlite.md) | [Перенос личного OpenClaw на SQLite](180-openclaw-sqlite.md) | [Проверка восстановления](../../ops/openclaw/tests/sqlite-lab.sh) |
+| [179](../tasks/completed/179-owner-vk-assistants.md) | [Три помощника в личке владельца](179-owner-vk-assistants.md) | [Проверка Gateway](../../ops/openclaw/tests/vk-gateway.sh) · [Клиент Codex](../../ops/codex/README.md) |
+| [178](../tasks/completed/178-personal-harness-isolation.md) | [Независимость приложений и обработка документов](178-personal-harness-isolation.md) | [Проверка контейнеров](../../ops/bot/tests/isolation.sh) · [Аудит](../audit/prompts/container-isolation-audit-prompt.md) |
 | [177](../tasks/completed/177-choice-after-aside.md) | [Проверить продолжение выбора после шутки автора](177-choice-after-aside.md) | [Данные проверки](materials/177-choice.json) |
 | [176](../tasks/completed/176-late-meeting-confirmation.md) | [Учитывать окончательную поправку перед отправкой](176-late-meeting-confirmation.md) | [Данные проверки](materials/176-publication.json) |
 | [175](../tasks/completed/175-discussion-without-card.md) | [Возвращаться к разговору без карточки темы и цитаты](175-discussion-without-card.md) | [Данные проверки](materials/175-recall.json) |
