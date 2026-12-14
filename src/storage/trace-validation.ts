@@ -88,7 +88,7 @@ export function validateTrace(value: unknown): asserts value is TracePayload {
       'degradation',
       'tools',
     ],
-    ['disclosure', 'contextRecovery', 'media', 'diagnostics'],
+    ['disclosure', 'contextRecovery', 'contextRecoveryCause', 'media', 'diagnostics'],
   );
   if (p.diagnostics !== undefined) validateDiagnostics(p.diagnostics);
   if (p.media !== undefined)
@@ -99,6 +99,8 @@ export function validateTrace(value: unknown): asserts value is TracePayload {
       if (event.source !== undefined) one(event.source, mediaSources);
       if (event.durationMs !== undefined) num(event.durationMs);
     });
+  if (Object.hasOwn(p, 'contextRecoveryCause'))
+    one(p.contextRecoveryCause, ['provider', 'tool', 'admission']);
   if (Object.hasOwn(p, 'contextRecovery')) requireInput(p.contextRecovery === true);
   if (Object.hasOwn(p, 'disclosure')) {
     const disclosure = plain(p.disclosure, ['version', 'allowed']);

@@ -1,4 +1,4 @@
-import { requestMeter } from '../llm/types';
+import { requestMeter } from '../contracts/request-meter';
 import { withoutHistory } from '../core/context/history-window';
 import { fitsPendingResult } from '../core/context/request-budget';
 import { recoveryNote } from '../core/agent-loop/recovery-note';
@@ -860,7 +860,7 @@ export function applicationTools(
           request: LlmRequest,
           recovery: boolean,
           lastStep: boolean,
-          options: { step: number; deadline: number; providerRefused: boolean },
+          options: { step: number; deadline: number; cause: 'provider' | 'tool' | 'admission' },
         ): Promise<LlmRequest | 'context_limit' | undefined> {
           const webResults = webForRequest?.summaries() ?? [];
           if (!valid() || (!group && !compactEvidence.length && !webResults.length)) return;
@@ -868,17 +868,21 @@ export function applicationTools(
           if (!latest || latest.role !== 'user') return;
           const current = () => !request.signal?.aborted && work.isCurrent() && valid();
           const evidence = [...historyReads.complete(compactEvidence)];
-          if (group && !initiative && reply?.replyToMessageId && recovery) {
+          if (recovery)
+            work.recordTrace({ contextRecovery: true, contextRecoveryCause: options.cause });
+          if (group && !initiative && reply?.replyToMessageId) {
             const data = JSON.parse(latest.text);
             if (data.reply && !data.reply.replyTo) {
-              const branch = await readReplyBranch(
-                storage.contextMessages,
-                scope,
-                reply,
-                work.messageId,
-                prepared.timezone ?? 'UTC',
-                current,
-              );
+              const branch = parents.length
+                ? { ids: [], parents }
+                : await readReplyBranch(
+                    storage.contextMessages,
+                    scope,
+                    reply,
+                    work.messageId,
+                    prepared.timezone ?? 'UTC',
+                    current,
+                  );
               if (!current()) return;
               parents = branch.parents;
               for (const id of branch.ids) ids.add(id);
@@ -910,7 +914,6 @@ export function applicationTools(
           });
           if (plan === 'context_limit') return plan;
           work.observer?.compact(recovery);
-          if (recovery) work.recordTrace({ contextRecovery: true });
           let base = plan.base;
           const remaining =
             Math.min(options.deadline, work.deadline ?? Infinity) - performance.now();
@@ -928,7 +931,7 @@ export function applicationTools(
               plan.history,
               [...completedWrites],
               plan.reserved,
-              options.providerRefused,
+              options.cause === 'provider',
               plan.reply?.replyTo,
             );
             if (note && current()) {

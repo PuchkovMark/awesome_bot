@@ -1,3 +1,4 @@
+import { requestMeter } from '../contracts/request-meter';
 import { requestMedia, type MediaTopic } from '../contracts/media-activity';
 import type { ObjectParameterSchema } from '../contracts/json';
 import type { MessageImage } from '../contracts/message-image';
@@ -22,10 +23,10 @@ export type LlmMessage =
       readonly toolCalls?: readonly LlmToolCall[];
     }
   | { readonly role: 'tool'; readonly callId: string; readonly text: string };
-// Внутренняя оценка одного задания. В транспортный JSON попадают только
-// явно выбранные поля из prepareRequest.
-export const requestMeter = Symbol('requestMeter');
-export type RequestMeter = (request: LlmRequest) => number;
+export type RequestMeter = {
+  (request: LlmRequest): number;
+  available?(): boolean;
+};
 export interface LlmRequest {
   readonly [requestMeter]?: RequestMeter;
   readonly [requestMedia]?: readonly MediaTopic[];

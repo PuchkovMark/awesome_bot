@@ -1,4 +1,5 @@
-import { requestMeter, type LlmRequest } from '../../llm/types';
+import { requestMeter } from '../../contracts/request-meter';
+import type { LlmRequest } from '../../llm/types';
 import { messageImageInputTokens } from '../../contracts/message-image';
 import type { AgentLoopMessage } from '../agent-loop/types';
 import type { ContextConfig } from './config';

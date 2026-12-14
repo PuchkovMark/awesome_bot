@@ -44,6 +44,7 @@ export interface QueueHandlerInput {
         | 'prompt'
         | 'context'
         | 'contextRecovery'
+        | 'contextRecoveryCause'
         | 'summary'
         | 'preparationFailure'
         | 'resultKind'

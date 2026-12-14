@@ -1,4 +1,4 @@
-import { requestMeter } from '../../llm/types';
+import { requestMeter } from '../../contracts/request-meter';
 import type { LlmClient, LlmRequest, LlmMessage, LlmToolCall, RequestMeter } from '../../llm/types';
 import { responseRecovery } from './response-recovery';
 import { agentError } from './errors';
@@ -138,7 +138,7 @@ export function createAgentLoop(
               {
                 step: parentStep + Number(afterAttempt) + tools.helperSteps(),
                 deadline,
-                providerRefused,
+                cause: providerRefused ? 'provider' : afterAttempt ? 'tool' : 'admission',
               },
             ),
             halted.then(() => undefined),

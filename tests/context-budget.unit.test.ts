@@ -152,7 +152,8 @@ test('карточки расходуют остаток полного ввод
   expect(participantCards).toEqual([{ author: 'Саша', authorLabel: 'u1', facts: [first] }]);
 });
 
-import { requestMeter, type LlmRequest } from '../src/llm/types';
+import { requestMeter } from '../src/contracts/request-meter';
+import type { LlmRequest } from '../src/llm/types';
 import { fitsRequestWindow } from '../src/core/context/request-budget';
 import { fitHistory } from '../src/core/context/history-window';
 

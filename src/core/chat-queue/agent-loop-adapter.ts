@@ -220,6 +220,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                       : undefined;
                   quoted = !!context;
                   if (!current()) return;
+                  const question = Array.from(message.text);
                   const sessionId = 'vk-feedback-' + work.jobId;
                   const request = {
                     system:
@@ -233,7 +234,12 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                         text: JSON.stringify({
                           persona: persona && personaContext(persona),
                           ...(context && { context: context.data }),
-                          request: Array.from(message.text).slice(0, 500).join(''),
+                          request:
+                            question.length > 500
+                              ? question.slice(0, 249).join('') +
+                                '…' +
+                                question.slice(-250).join('')
+                              : message.text,
                         }),
                       },
                     ],

@@ -3,7 +3,7 @@ import { estimateRequestInput } from '../src/core/context/budget';
 import { visibleLabels } from '../src/core/context/visible-labels';
 import { withRecentHistory } from '../src/app/compact-history';
 
-test('сокращение обрывает связь в обе стороны и исключает невыданные обозначения', () => {
+test('сокращение сохраняет выбранную ветку и исключает невыданные обозначения', () => {
   const reply = { text: 'второй', replyTo: 'line4', authorLabel: 'u3' };
   const initial = {
     system: '',
@@ -29,7 +29,16 @@ test('сокращение обрывает связь в обе стороны 
   const labels = ['u1', 'u2', 'u3', 'u5'];
   const refs = ['u4', 'ref_012345678901234567'];
   expect([...visibleLabels(full, labels, refs)].sort()).toEqual(['line4', 'u1', 'u2', 'u3', 'u4']);
-  const shorter = withRecentHistory(initial, rows, reply, estimateRequestInput(full) - 1);
+  const limit = estimateRequestInput(full) - 1;
+  const pinned = withRecentHistory(initial, rows, reply, limit);
+  expect(estimateRequestInput(pinned)).toBeLessThanOrEqual(limit);
+  expect([...visibleLabels(pinned, labels, refs)].sort()).toEqual(['line4', 'u1', 'u3', 'u4']);
+  expect(JSON.parse(pinned.messages[0]!.text!)).toMatchObject({
+    history: [rows[0]],
+    reply: { replyTo: 'line4' },
+  });
+  // При отборе только по свежести оборванная связь исчезает с обеих сторон.
+  const shorter = withRecentHistory(initial, rows, reply, limit, false);
   expect(shorter.messages[0]!.text).not.toMatch(/"line"|"replyTo"/);
   expect([...visibleLabels(shorter, labels, refs)].sort()).toEqual(['u2', 'u3', 'u4']);
 });

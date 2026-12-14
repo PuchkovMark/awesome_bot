@@ -31,6 +31,7 @@ export interface TracePayload {
   readonly diagnostics?: import('../contracts/reply-diagnostics').ReplyDiagnostics;
   readonly media?: readonly import('../contracts/media-activity').MediaActivity[];
   readonly contextRecovery?: true;
+  readonly contextRecoveryCause?: 'provider' | 'tool' | 'admission';
   readonly disclosure?: { readonly version: number | null; readonly allowed: boolean };
   readonly model: { readonly name: string | null; readonly invoked: 'no' | 'possible' | 'yes' };
   readonly prompt: ContextMetadata['version'] | null;

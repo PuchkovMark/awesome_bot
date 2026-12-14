@@ -364,6 +364,16 @@ test('в трёх окнах история растёт по свободном
       sizes.push(r.metadata.messageIds.length);
     }
     expect(sizes[0]).toBeLessThan(sizes[2]!);
+    // Запрещённый маркер медиа переводит всё задание на прежний предел.
+    const unsupported = await f.put('marker', 'Что означает <｜deepseek_image｜>?');
+    const fallback = await createContextBuilder({
+      ...f.options,
+      meter,
+      config: { modelContextTokens: 128000 },
+    }).prepare(f.work(unsupported.id));
+    if (fallback.kind !== 'ready') throw Error(fallback.kind);
+    expect(fallback.meter).toBeUndefined();
+    expect(fallback.metadata.estimatedTokens).toBeLessThanOrEqual(16000);
     for (const explicit of [false, true]) {
       const builder = createContextBuilder({
         ...f.options,

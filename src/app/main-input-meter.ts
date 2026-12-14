@@ -1,5 +1,6 @@
 import { deepSeekFormat, loadDeepSeekCounter } from '../llm/deepseek-input';
 import type { RequestMeter } from '../llm/types';
+import { byteRequestInput } from '../core/context/budget';
 import { requestBudget } from '../core/context/request-budget';
 
 // Подбор и контроль по 18 парам запрос/usage в отчёте 172. При смене
@@ -12,6 +13,14 @@ export async function mainInputMeter(model: string, window: number) {
   if (!factory) return;
   return (): RequestMeter => {
     const budget = requestBudget(factory(), { plain: margin, schemas: margin, results: margin });
-    return (request) => budget(request).input;
+    let active = true;
+    const measure: RequestMeter = (request) => {
+      if (!active || !request.messages.length) return byteRequestInput(request);
+      const result = budget(request);
+      if (result.mode === 'bytes') active = false;
+      return result.input;
+    };
+    measure.available = () => active;
+    return measure;
   };
 }

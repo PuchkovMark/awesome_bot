@@ -133,7 +133,7 @@ export interface LoopTools {
     request: import('../../llm/types').LlmRequest,
     recovery: boolean,
     lastStep: boolean,
-    options: { step: number; deadline: number; providerRefused: boolean },
+    options: { step: number; deadline: number; cause: 'provider' | 'tool' | 'admission' },
   ): Promise<import('../../llm/types').LlmRequest | 'context_limit' | undefined>;
   modelFailure?(): 'rate_limit' | 'llm_wait_timeout' | 'llm_provider_paused' | undefined;
   helperSteps(): number;

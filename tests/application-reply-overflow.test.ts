@@ -58,6 +58,9 @@ test.each(['ordinary', 'overflow', 'provider', 'second', 'cached'] as const)(
       const id = app.submit('Расскажи про его творчество', 41, poster);
       const { payload } = await app.trace(id, 5000);
       expect(payload.contextRecovery === true).toBe(kind !== 'ordinary');
+      expect(payload.contextRecoveryCause).toBe(
+        kind === 'ordinary' ? undefined : kind === 'provider' ? 'provider' : 'tool',
+      );
       expect(payload.resultKind).toBe(repeated ? 'context_limit' : 'complete');
       if (kind !== 'provider')
         expect(payload.tools[0]?.outcome).toBe(kind === 'ordinary' ? 'success' : 'failed');
@@ -85,7 +88,7 @@ test.each(['ordinary', 'overflow', 'provider', 'second', 'cached'] as const)(
 );
 
 import { estimateRequestInput, byteRequestInput } from '../src/core/context/budget';
-import { requestMeter } from '../src/llm/types';
+import { requestMeter } from '../src/contracts/request-meter';
 test('на основной модели результат каталога проходит, даже когда побайтовый расчёт его отсекает', async () => {
   const app = await fixture({ modelContextTokens: 32768, model: 'deepseek-v4.1-flash' });
   try {

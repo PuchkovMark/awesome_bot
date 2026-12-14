@@ -136,3 +136,47 @@ test('проверка перед допуском, повтор после ок
     files.cleanup();
   }
 });
+
+test('отзыв цитаты после допуска объяснения до любых основных попыток отменяет публикацию', async () => {
+  const files = storageFixture();
+  const storage = await openStorage(files.path);
+  const db = new Database(files.path);
+  const backend = queueBackend(storage);
+  try {
+    backend.acquire(token, 30000, 1000);
+    const scope = scopeFor(storage, 'vk:quoted');
+    await storage.chats.create(scope, settings);
+    const source = await storage.messages.append(scope, queueMessage(scope.chatId, 'source'));
+    backend.admitRouted(
+      token,
+      scope,
+      { ...queueMessage(scope.chatId, 'request'), replyToMessageId: 'source' },
+      route,
+      config,
+    );
+    const work = backend.take(token)!;
+    backend.finish(token, work, 'failed');
+    expect(
+      backend.admitModelAttempt(
+        token,
+        work,
+        limits,
+        () => true,
+        Date.now,
+        [source.id],
+        undefined,
+        undefined,
+        undefined,
+        true,
+      ),
+    ).toBe(true);
+    expect(backend.publicationValid(token, work)).toBe(true);
+    db.prepare('DELETE FROM messages WHERE chat_id=? AND id=?').run(scope.chatId, source.id);
+    expect(backend.publicationValid(token, work, true)).toBe(true);
+    expect(backend.publicationValid(token, work)).toBe(false);
+  } finally {
+    db.close();
+    await storage.close();
+    files.cleanup();
+  }
+});

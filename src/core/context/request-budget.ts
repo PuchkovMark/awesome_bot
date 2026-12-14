@@ -1,4 +1,5 @@
-import { requestMeter, type LlmRequest } from '../../llm/types';
+import { requestMeter } from '../../contracts/request-meter';
+import type { LlmRequest } from '../../llm/types';
 import { byteRequestInput, estimateRequestInput } from './budget';
 
 export type InputClass = 'plain' | 'schemas' | 'results';

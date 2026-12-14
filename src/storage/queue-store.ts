@@ -1479,6 +1479,10 @@ export function createQueueBackend(
           insertTokenReservation(db, work.scope, reservation, at);
         }
         if (!publicationFeedback) sources.set(work, ids);
+        // Если запрос не прошёл даже первый допуск, источники цитаты
+        // впервые проверены здесь. Не теряем их до проверки публикации.
+        else if (ids.length > 1)
+          sources.set(work, [...new Set([...(sources.get(work) ?? []), ...ids])]);
 
         if (!reservation) return true;
         const { key } = reservation;

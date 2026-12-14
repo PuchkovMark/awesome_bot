@@ -1,4 +1,4 @@
-import { requestMeter } from '../../llm/types';
+import { requestMeter } from '../../contracts/request-meter';
 import type { LlmRequest } from '../../llm/types';
 import { estimateRequestInput } from '../context/budget';
 

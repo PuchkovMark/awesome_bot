@@ -659,6 +659,7 @@ export async function runApplication(
           queue.stats().depthRunning === 0,
       });
       const meter = await mainInputMeter(config.llm.model, config.context.modelContextTokens);
+      const { inputBudgetTokens, ...defaults } = config.context;
       const preparation = createContextPreparation({
         ...(meter && { meter }),
         forwardedMedia: forwardedMediaReader(
@@ -670,7 +671,7 @@ export async function runApplication(
         mediaHelp: describeMedia,
         summaries: summaries.context,
         storage,
-        config: meter ? { modelContextTokens: config.context.modelContextTokens } : config.context,
+        config: meter && inputBudgetTokens === 16000 ? defaults : config.context,
         logger,
         sessionId: createLlmSessionId(config.sessionSecret, historyRevision),
         capabilities: ({ chatId }) => channel.capabilities({ chatId }),

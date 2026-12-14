@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { answer, chat, fixture, mention } from './helpers/application-response-fixture';
 
-test.each(['visible', 'hidden', 'revoked'] as const)(
+test.each(['visible', 'hidden', 'revoked', 'finish'] as const)(
   'при сжатии прямая связь важнее новой темы — %s',
   async (state) => {
     const app = await fixture({ modelContextTokens: 32768 });
@@ -27,7 +27,25 @@ test.each(['visible', 'hidden', 'revoked'] as const)(
           .run(chat, String(origin));
       if (state === 'hidden') drop();
       app.complete
-        .mockResolvedValueOnce({ kind: 'error', code: 'context_length', message: 'synthetic' })
+        .mockResolvedValueOnce(
+          state === 'finish'
+            ? {
+                kind: 'tool_calls',
+                text: null,
+                usage: answer.usage,
+                calls: [
+                  {
+                    id: 'read',
+                    name: 'run_code',
+                    arguments: JSON.stringify({
+                      code: 'return await callTool("history_search",{query:"Янтарь"})',
+                      finish: true,
+                    }),
+                  },
+                ],
+              }
+            : { kind: 'error', code: 'context_length', message: 'synthetic' },
+        )
         .mockImplementationOnce(async (request) => {
           if (state === 'revoked') drop();
           return {
@@ -43,12 +61,16 @@ test.each(['visible', 'hidden', 'revoked'] as const)(
       expect(inputs[1]).not.toContain('Кварц');
       expect(inputs[1]).toContain('Янтарь');
       expect(inputs[2]?.includes('Кварц')).toBe(state !== 'hidden');
+      if (state === 'finish') {
+        expect(trace.payload.contextRecovery).toBeUndefined();
+        expect(app.complete.mock.calls[2]?.[0].messages[0]?.text).toContain('replyAncestor');
+      }
       if (state === 'revoked')
         expect(app.sends.map((s) => s.text)).not.toContain('Кварц играет электронику.');
       else {
         expect(trace.payload.publication.status).toBe('delivered');
         expect(app.sends[1]?.text).toBe(
-          state === 'visible' ? 'Кварц играет электронику.' : 'Об артисте с какой афиши?',
+          state !== 'hidden' ? 'Кварц играет электронику.' : 'Об артисте с какой афиши?',
         );
       }
     } finally {

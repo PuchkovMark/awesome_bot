@@ -1,4 +1,4 @@
-import { requestMeter } from '../../llm/types';
+import { requestMeter } from '../../contracts/request-meter';
 import { fitHistory } from './history-window';
 import { prepareForwards, type ForwardedReader } from './forwarded';
 import { preparePassport, type PassportContextReader } from './passport';
@@ -122,7 +122,11 @@ export function createContextBuilder(options: ContextBuilderOptions) {
     }
   };
 
-  async function build(work: ContextWork, signal: AbortSignal): Promise<PreparationResult> {
+  async function build(
+    work: ContextWork,
+    signal: AbortSignal,
+    allowMeter = true,
+  ): Promise<PreparationResult> {
     const isWorkCurrent = () => !signal.aborted && work.isCurrent();
     if (!isWorkCurrent()) return { kind: 'cancelled' };
 
@@ -309,6 +313,7 @@ export function createContextBuilder(options: ContextBuilderOptions) {
     // сохраняют прежний режим. Текстовые кандидаты измеряем в рамках задания.
     const meter =
       isGroupChat &&
+      allowMeter &&
       !selection &&
       !choice &&
       route.kind !== 'initiative' &&
@@ -338,7 +343,9 @@ export function createContextBuilder(options: ContextBuilderOptions) {
 
     let replyState: ContextMetadata['reply'] = replyPlatformMessageId ? 'unavailable' : 'none';
     let replyJson = replyPlatformMessageId ? unavailableReplyJson : 'null';
-    if (isGroupChat && inputCostWithReply(replyJson) > inputLimit) {
+    const initialCost = inputCostWithReply(replyJson);
+    if (meter?.available?.() === false) return build(work, signal, false);
+    if (isGroupChat && initialCost > inputLimit) {
       const points = Array.from(currentMessage.text);
       for (let keep = Math.floor(points.length / 2); keep >= 16; keep = Math.floor(keep / 2)) {
         const half = Math.floor(keep / 2);
@@ -534,6 +541,7 @@ export function createContextBuilder(options: ContextBuilderOptions) {
         ),
     );
     let estimatedTokens = meter ? measure(messages) : estimateInput(system, messages);
+    if (meter?.available?.() === false) return build(work, signal, false);
     if (meter && estimatedTokens > inputLimit) {
       const fitted = fitHistory(
         {
