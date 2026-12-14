@@ -1,3 +1,4 @@
+import { recoveryNote } from '../core/agent-loop/recovery-note';
 import { readReplyBranch } from './model-tools/reply-recovery';
 import { codeSchemas, nativeSchemas } from './model-tools/catalog';
 import { recoveryReader } from './model-tools/recovery-reader';
@@ -228,6 +229,7 @@ export function applicationTools(
       (!specializedMode ||
         (specializedMode === 'web' && !webMaterial && !codeModeRoute(current.text, group)));
     let additionalModelSteps = 0;
+    let noteAttempted = false;
     const webForRequest =
       !initiative &&
       web &&
@@ -845,12 +847,14 @@ export function applicationTools(
             )
         : topics.decorate,
       current: () => valid() && topics.current() && (!creation?.bound() || fileVisible()),
+      noteAttempted: () => noteAttempted,
       ...(useCodeMode && { readyForAnswer: finishReading }),
       ...((useCodeMode || (group && !recapChoice?.explicit)) && {
         async compact(
           request: LlmRequest,
           recovery: boolean,
           lastStep: boolean,
+          options: { step: number; deadline: number; providerRefused: boolean },
         ): Promise<LlmRequest | 'context_limit' | undefined> {
           const webResults = webForRequest?.summaries() ?? [];
           if (!valid() || (!group && !compactEvidence.length && !webResults.length)) return;
@@ -900,7 +904,57 @@ export function applicationTools(
           if (plan === 'context_limit') return plan;
           work.observer?.compact(recovery);
           if (recovery) work.recordTrace({ contextRecovery: true });
-          const final = topics.decisionContext(plan.base, 0, plan.reserved);
+          let base = plan.base;
+          const remaining =
+            Math.min(options.deadline, work.deadline ?? Infinity) - performance.now();
+          if (
+            recovery &&
+            group &&
+            !initiative &&
+            !lastStep &&
+            !noteAttempted &&
+            remaining > 1500 &&
+            plan.history?.length
+          ) {
+            const note = recoveryNote(
+              base,
+              plan.history,
+              [...completedWrites],
+              plan.reserved,
+              options.providerRefused,
+              plan.reply?.replyTo,
+            );
+            if (note && current()) {
+              noteAttempted = true;
+              for (const id of fileSources()) ids.add(id);
+              if (!current()) return;
+              const signal = AbortSignal.any([
+                request.signal ?? work.signal,
+                AbortSignal.timeout(Math.floor(remaining / 2)),
+              ]);
+              const result = await attempts.helper(
+                client,
+                { ...note.request, signal },
+                fileSources(),
+                plan.limit + base.maxOutputTokens,
+                () => current() && !signal.aborted,
+                { executor: 'main', step: options.step },
+              );
+              if (!current()) return;
+              if (result) {
+                additionalModelSteps++;
+                lastStep = options.step + 2 >= settings.maxSteps;
+              }
+              if (result?.kind === 'complete' && !signal.aborted) {
+                const withNote = note.apply(result.text);
+                if (withNote) {
+                  base = withNote;
+                  plan.history = undefined;
+                }
+              }
+            }
+          }
+          const final = topics.decisionContext(base, 0, plan.reserved);
           const canAddress = recipientSchema && offerRecipient() && recipient?.observe(final, true);
           if (
             recovery &&

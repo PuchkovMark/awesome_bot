@@ -127,10 +127,12 @@ export interface LoopTools {
   ): Promise<readonly import('../../llm/types').LlmToolDescription[]>;
   current(): boolean;
   readyForAnswer?(lastStep: boolean): boolean;
+  noteAttempted?(): boolean;
   compact?(
     request: import('../../llm/types').LlmRequest,
     recovery: boolean,
     lastStep: boolean,
+    options: { step: number; deadline: number; providerRefused: boolean },
   ): Promise<import('../../llm/types').LlmRequest | 'context_limit' | undefined>;
   modelFailure?(): 'rate_limit' | 'llm_wait_timeout' | 'llm_provider_paused' | undefined;
   helperSteps(): number;

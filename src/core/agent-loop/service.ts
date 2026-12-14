@@ -116,7 +116,11 @@ export function createAgentLoop(
         // До отправки провайдеру шаг ещё не потрачен, после попытки — потрачен.
         const lastRequest = (afterAttempt: boolean) =>
           parentStep + Number(afterAttempt) + (tools?.helperSteps() ?? 0) + 1 >= config.maxSteps;
-        async function prepareFinal(afterAttempt: boolean, recovery = true) {
+        async function prepareFinal(
+          afterAttempt: boolean,
+          recovery = true,
+          providerRefused = false,
+        ) {
           if (
             compact ||
             (recovery && recoveryTried) ||
@@ -129,6 +133,11 @@ export function createAgentLoop(
               { ...prepared, signal: controller.signal },
               recovery,
               lastRequest(afterAttempt),
+              {
+                step: parentStep + Number(afterAttempt) + tools.helperSteps(),
+                deadline,
+                providerRefused,
+              },
             ),
             halted.then(() => undefined),
           ]);
@@ -340,7 +349,7 @@ export function createAgentLoop(
             }
           }
           if (outcome.kind === 'error' && outcome.code === 'context_length') {
-            if ((await prepareFinal(true)) === true) continue;
+            if ((await prepareFinal(true, true, true)) === true) continue;
             return finish({ kind: 'context_limit' });
           }
           if (tools && !safeCurrent())

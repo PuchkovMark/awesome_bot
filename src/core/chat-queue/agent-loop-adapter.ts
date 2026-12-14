@@ -459,7 +459,8 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                 ? jobAttempts.reserve(
                     request,
                     ids,
-                    session && request.messages.some((m) => m.role === 'tool')
+                    session &&
+                      (session.noteAttempted?.() || request.messages.some((m) => m.role === 'tool'))
                       ? 'consume'
                       : undefined,
                   )
