@@ -20,7 +20,9 @@ All paths are repository-root-relative. Read `AGENTS.md`, the related task and b
 
 ## Output
 
-A Russian report in the response: scope and documents, findings with severity/location/explanation, acceptance and verification results, limitations, and explicit passing or unresolved review status for subsequent synchronization. No report file is required.
+Summarize the review in Russian in the response. Include scope and documents, findings with severity, location and explanation, acceptance and verification results, limitations, and an explicit passing or unresolved status for subsequent synchronization.
+
+When the review produces a report, save it in `docs/reviews/` and link it from [the review index](../../../docs/reviews/README.md) and the response. Include the task number or range in the filename. Keep supporting archives and tables in `docs/reviews/materials/` and link them from the report. Preserve earlier findings when recording a follow-up review. Verify relative links before finishing. A brief status update alone needs no separate file.
 
 ## Prohibitions
 

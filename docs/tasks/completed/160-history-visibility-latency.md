@@ -6,7 +6,7 @@
 - Утверждение: 2026-12-14 [владелец подтвердил задачи 158–170 и оба этапа планирования](../../decisions.md#2026-12-14--подтверждение-задач-158170).
 - Дата: 2026-12-14
 - Дата завершения: 2026-12-14
-- Связанные документы: [План фичи](../../plans/completed/160-history-visibility-latency.md) · [План реализации](../../impl-plans/completed/160-history-visibility-latency.md) · [Дорожная карта](../../roadmap.md#задачи-по-повторному-аудиту-пенька) · [Повторный аудит](../../audit/reports/penek-audit-2026-12-14.md#как-отличили-узкое-место-от-медленной-модели) · [Архив проверок](../../audit/reports/penek-audit-2026-12-14.zip) · [156](156-busy-chat-capacity.md) · [108](108-semantic-history-search.md) · [Матрица нагрузки](../../audit/reports/156-busy-chat-capacity.md) · [Исходные серии](../../audit/reports/156-series.csv) · [Архив 156](../../audit/reports/penek-143-157-2026-12-14.zip)
+- Связанные документы: [План фичи](../../plans/completed/160-history-visibility-latency.md) · [План реализации](../../impl-plans/completed/160-history-visibility-latency.md) · [Дорожная карта](../../roadmap.md#задачи-по-повторному-аудиту-пенька) · [Повторный аудит](../../audit/reports/penek-audit-2026-12-14.md#как-отличили-узкое-место-от-медленной-модели) · [Архив проверок](../../audit/reports/penek-audit-2026-12-14.zip) · [156](156-busy-chat-capacity.md) · [108](108-semantic-history-search.md) · [Матрица нагрузки](../../reviews/156-busy-chat-capacity.md) · [Исходные серии](../../reviews/materials/156-series.csv) · [Архив 156](../../reviews/materials/penek-143-157-2026-12-14.zip)
 
 ## Проблема или цель
 

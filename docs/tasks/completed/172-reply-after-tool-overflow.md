@@ -6,7 +6,7 @@
 - Утверждение: 2026-12-14 владелец подтвердил задачу со всеми 14 критериями и заранее согласовал план фичи в этих границах. [Решение](../../decisions.md#2026-12-14--утверждение-задачи-172-и-плана-фичи)
 - Дата: 2026-12-14
 - Дата завершения: 2026-12-14
-- Приёмка: [Отчёт и ревью](../../audit/reports/penek-reply-recovery-172-2026-12-14.md) · [Архив проверок](../../audit/reports/penek-reply-recovery-172-2026-12-14.zip)
+- Приёмка: [Отчёт и ревью](../../reviews/penek-reply-recovery-172-2026-12-14.md) · [Архив проверок](../../reviews/materials/penek-reply-recovery-172-2026-12-14.zip)
 - Связанные документы: [План фичи](../../plans/completed/172-reply-after-tool-overflow.md) · [План реализации](../../impl-plans/completed/172-reply-after-tool-overflow.md) · [Бэклог](../../roadmap.md#бэклог) · [Разбор обращения](../../audit/reports/penek-reply-recovery-2026-12-14.md) · [Архив воспроизведения](../../audit/reports/penek-reply-recovery-2026-12-14.zip) · [Сравнение трёх окон](../../audit/reports/penek-context-windows-2026-12-14.zip) · [Восстановление ответа, 131](131-response-failure-recovery.md) · [Связи ответов, 142](142-reply-context-and-speakers.md) · [Сокращение контекста, 152](152-compact-context-boundary.md)
 
 ## Проблема или цель
