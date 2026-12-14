@@ -46,6 +46,7 @@ function formatResult(
   reference?: (id: number) => string,
   ordered = false,
   addressReference?: (id: number) => string,
+  origin?: { ref: string; gap: boolean },
 ): ToolReply {
   const shown: { entry: Entry; row: HistorySnapshot['rows'][number] }[] = [];
   const localRefs = new Set<string>();
@@ -83,7 +84,9 @@ function formatResult(
       found: snapshot.found,
       shown: shown.length,
       ...(reference && {
-        incomplete: shown.length < snapshot.found || messages.some((m) => m.truncated),
+        ...(origin && { origin: origin.ref }),
+        incomplete:
+          origin?.gap || shown.length < snapshot.found || messages.some((m) => m.truncated),
       }),
       ...(shown.length
         ? {
@@ -266,6 +269,7 @@ export function historyTools(options: {
         required: ['ref'],
         properties: {
           ref: { type: 'string', maxLength: 64 },
+          parents: { type: 'integer', minimum: 0, maximum: 12 },
           replies: { type: 'integer', minimum: 0, maximum: 12 },
         },
       },
@@ -275,22 +279,27 @@ export function historyTools(options: {
         if (!auth.allowed || auth.value !== options.principal || id === undefined)
           return { text: '{"error":"unknown_message"}', outcome: 'denied' };
         const replyLimit = Number(args.replies ?? 0);
-        const rows = thread(auth.value.scope, id, options.cutoffId, replyLimit + 2);
+        const parents = Number(args.parents ?? 0);
+        const read = () =>
+          thread(
+            auth.value.scope,
+            id,
+            options.cutoffId,
+            Math.min(14, parents + replyLimit + 2),
+            parents,
+          );
+        const rows = read();
         if (!rows.length) return { text: '{"error":"unknown_message"}', outcome: 'denied' };
+        const ancestors = rows.filter((row) => row.id < id);
+        const lastParent = ancestors.at(-1) ?? rows[0]!;
+        const count = Math.min(13, ancestors.length + 1 + replyLimit);
+        const snapshot = JSON.stringify(rows);
         return publish(
           formatResult(
             {
-              found: replyLimit ? rows.length : 1,
-              rows: rows.slice(0, replyLimit + 1),
-              countsCurrent: () => {
-                const latest = thread(auth.value.scope, id, options.cutoffId, replyLimit + 2);
-                return (
-                  latest.length === rows.length &&
-                  latest.every(
-                    (row, index) => row.id === rows[index]?.id && row.text === rows[index]?.text,
-                  )
-                );
-              },
+              found: replyLimit ? rows.length : ancestors.length + 1,
+              rows: rows.slice(0, count),
+              countsCurrent: () => JSON.stringify(read()) === snapshot,
             },
             formatter,
             true,
@@ -299,6 +308,8 @@ export function historyTools(options: {
             (text) => toolMessageInputCost(call.id, text) <= maximumCost && (fits?.(text) ?? true),
             references.preview,
             true,
+            undefined,
+            parents ? { ref: String(args.ref), gap: !!lastParent.replyToMessageId } : undefined,
           ),
         );
       },

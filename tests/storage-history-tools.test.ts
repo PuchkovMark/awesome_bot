@@ -81,3 +81,50 @@ test('выборка и счётчик используют один досту�
     files.cleanup();
   }
 });
+
+test('ветка идёт к ближайшим родителям только в видимой части своей беседы', async () => {
+  const files = storageFixture(),
+    storage = await openStorage(files.path),
+    db = new Database(files.path);
+  try {
+    const scope = scopeFor(storage, 'vk:branch'),
+      other = scopeFor(storage, 'vk:other');
+    async function put(s: ConnectionScope, messageId: string, replyToMessageId?: string) {
+      return (
+        await storage.messages.append(s, {
+          chatId: s.chatId,
+          userId: 'vk:a',
+          role: 'user',
+          authorName: 'Аня',
+          text: messageId,
+          timestamp: 100,
+          isGroupChat: true,
+          messageId,
+          ...(replyToMessageId && { replyToMessageId }),
+        })
+      ).id;
+    }
+    await put(scope, 'a');
+    await put(other, 'a');
+    const parent = await put(scope, 'b', 'a');
+    const mid = await put(scope, 'c', 'b');
+    await put(scope, 'd', 'c');
+    await put(scope, 'e', 'c');
+    const until = await put(scope, 'f', 'c');
+    await put(scope, 'g', 'c');
+    const read = (parents = 0, limit = 14) =>
+      storage.contextMessages.thread(scope, mid, until, limit, parents).map((r) => r.messageId);
+    expect(read()).toEqual(['c', 'd', 'e']);
+    expect(read(12)).toEqual(['c', 'b', 'a', 'd', 'e']);
+    expect(read(1, 3)).toEqual(['c', 'b', 'd']);
+    db.prepare(
+      "INSERT INTO personal_deletions(code,chat_id,generation,user_id,request_event,requested_at) VALUES ('test',?,?,'vk:a','hide',0)",
+    ).run(scope.chatId, scope.generation);
+    db.prepare("INSERT INTO personal_hidden_messages VALUES (?,'test',1)").run(parent);
+    expect(read(12)).toEqual(['c', 'd', 'e']);
+  } finally {
+    db.close();
+    await storage.close();
+    files.cleanup();
+  }
+});

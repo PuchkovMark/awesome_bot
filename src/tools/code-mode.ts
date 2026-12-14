@@ -39,7 +39,7 @@ const contracts: Record<string, string> = {
   history_period:
     'Чтение между from и to с фильтром author. Результат messages[].text и messages[].ref.',
   history_read:
-    'Прочитать реплику по ref из истории и до replies ответов ветки. Результат messages[].text.',
+    'Прочитать ref, parents родителей и replies ответов (вместе до 12). Связи messages[].replyTo указывают на ref.',
   command_help:
     'Справка для автора. В ответе приведи точную команду из entries[].syntax и способ применения из usage.',
 };

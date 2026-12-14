@@ -42,7 +42,7 @@ function fixture(
   const registry = createToolRegistry(
     historyTools({
       principal,
-      ...(references && { references }),
+      ...(references && { references, thread: () => rows }),
       group: true,
       timezone: 'UTC',
       cutoffId: 99,
@@ -221,4 +221,26 @@ test('поиск и гибридная выдача сохраняют авто�
     { authorLabel: 'u1', replyTo: messages[1].ref },
   ]);
   expect(cost(hybrid.text)).toBeLessThanOrEqual(2048);
+});
+
+test('чтение от середины сохраняет исходную реплику и учитывает полноту и связи', async () => {
+  const refs = readingReferences<number>(),
+    f = fixture(['станция', 'там', 'место'], 3, refs);
+  const ref = refs.issue(3);
+  f.rows[0] = { ...f.rows[0]!, replyToMessageId: '1' };
+  f.rows[1] = { ...f.rows[1]!, replyToMessageId: '2' };
+  const result = await f.call({ ref, parents: 2 }, 'history_read');
+  const data = JSON.parse(result.text);
+  expect(data.origin).toBe(ref);
+  expect(data.incomplete).toBe(false);
+  expect(data.messages[0].replyTo).toBe(data.messages[1].ref);
+  expect(data.messages[1].replyTo).toBe(data.messages[2].ref);
+  expect(result.current?.()).toBe(true);
+  f.rows[1] = { ...f.rows[1]!, replyToMessageId: 'hidden' };
+  expect(result.current?.()).toBe(false);
+  const limited = JSON.parse(
+    (await f.call({ ref, parents: 2 }, 'history_read', (text) => JSON.parse(text).shown <= 1)).text,
+  );
+  expect(limited).toMatchObject({ origin: ref, incomplete: true, shown: 1 });
+  expect(limited.messages[0].replyTo).toBeUndefined();
 });

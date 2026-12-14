@@ -158,7 +158,13 @@ function selectHistory(
 
 export interface ContextSearch {
   history(scope: ConnectionScope, selection: HistorySelection): HistorySnapshot;
-  thread(scope: ConnectionScope, id: number, cutoffId: number, limit: number): ContextRecord[];
+  thread(
+    scope: ConnectionScope,
+    id: number,
+    cutoffId: number,
+    limit: number,
+    parents?: number,
+  ): ContextRecord[];
   search(
     scope: import('../contracts/index').ConnectionScope,
     query: string,
@@ -175,7 +181,8 @@ export function createContextReader(
     history(scope, selection) {
       return selectHistory(lifecycle, scope, selection);
     },
-    thread(scope, id, cutoffId, limit) {
+    thread(scope, id, cutoffId, limit, parents = 0) {
+      positive(parents + 1, 13);
       positive(id);
       positive(cutoffId);
       positive(limit, 17);
@@ -207,7 +214,32 @@ export function createContextReader(
             textLimit * 4,
             scope.generation,
           ) as HistoryRow[];
-        return rows.map((row) => historyRecord(row, textLimit));
+        const origin = rows[0];
+        if (parents && origin?.replyToMessageId) {
+          const parent = db.prepare(`SELECT ${projection},a.author_number AS authorNumber
+            FROM personal_visible_messages m ${authorJoin} WHERE ${visibleHistory}
+            AND m.id<? AND m.platform_message_id=? LIMIT 1`);
+          let child = origin;
+          // Через недоступное звено не переходим. Ближайшие родители занимают место первыми.
+          for (
+            let depth = 1;
+            depth <= parents && depth < limit && child.replyToMessageId;
+            depth++
+          ) {
+            const row = parent.get(
+              textLimit * 4,
+              textLimit * 4,
+              scope.generation,
+              ...visibility.slice(0, 3),
+              child.id,
+              child.replyToMessageId,
+            ) as HistoryRow | undefined;
+            if (!row) break;
+            rows.splice(depth, 0, row);
+            child = row;
+          }
+        }
+        return rows.slice(0, limit).map((row) => historyRecord(row, textLimit));
       });
     },
     async get(scope, id) {

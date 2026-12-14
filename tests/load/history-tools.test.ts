@@ -40,6 +40,13 @@ test('обе выдачи при 10 000 сообщениях в сутках о�
       limit: 40,
     });
     expect(stored.found).toBe(10000);
+    const last = stored.rows[0]!;
+    app.db.prepare("UPDATE messages SET reply_to_message_id='load-9999' WHERE id=?").run(last.id);
+    expect(
+      app.storage.contextMessages
+        .thread(app.scope, last.id, last.id + 1, 14, 12)
+        .map((m) => m.messageId),
+    ).toEqual(['load-10000', 'load-9999']);
     expect(stored.rows).toHaveLength(40);
     const dates = {
       from: new Date(from).toISOString(),
