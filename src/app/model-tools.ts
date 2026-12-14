@@ -390,7 +390,6 @@ export function applicationTools(
       ...(document ? [document.tool] : []),
     ];
     const recap = recapChoice ? recapTools(recapChoice, principal) : [];
-    let budgetExhausted = false;
     let readyForAnswer = false;
     const delegate: RuntimeTool = {
       ...delegateDescription,
@@ -845,7 +844,6 @@ export function applicationTools(
             )
         : topics.decorate,
       current: () => valid() && topics.current() && (!creation?.bound() || fileVisible()),
-      budgetExhausted: () => budgetExhausted,
       ...(useCodeMode && { readyForAnswer: finishReading }),
       ...((useCodeMode || (group && !recapChoice?.explicit)) && {
         compact(request: LlmRequest, recovery: boolean, lastStep: boolean) {
@@ -982,7 +980,6 @@ export function applicationTools(
               reminderRecord?.confirmation && { confirmation: reminderRecord.confirmation }),
           });
         }
-        if (result.budgetExhausted) budgetExhausted = true;
         if (
           groupCatalog &&
           (call.name === 'generate_image' || call.name === 'save_participant_profile')
@@ -1010,6 +1007,8 @@ export function applicationTools(
           [...histories, ...participants.definitions].some((tool) => tool.name === call.name)
         )
           saveEvidence(result.text);
+        // Возвращаем переполнение именно этого вызова после сохранения доступных выдержек.
+        if (result.budgetExhausted) return { kind: 'tool_overflow' };
         if (result.fileAnswer) {
           if (!groupCatalog || !creation) return { kind: 'file_answer', text: result.text };
           const ready = creation.bound();

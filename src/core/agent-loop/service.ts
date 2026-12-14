@@ -415,15 +415,20 @@ export function createAgentLoop(
               ]);
               const helperFailure = tools.modelFailure?.();
               if (helperFailure) return finish({ kind: helperFailure });
-              if (!compact && tools.budgetExhausted?.()) {
+              if (!results || !safeCurrent()) return finish(stopped ?? { kind: 'cancelled' });
+              if (
+                results.some(
+                  (output) => typeof output !== 'string' && output.kind === 'tool_overflow',
+                )
+              ) {
                 if (prepareFinal(true) === true) continue continuation;
                 return finish({ kind: 'context_limit' });
               }
-              if (!results || !safeCurrent()) return finish(stopped ?? { kind: 'cancelled' });
               for (const [index, call] of batch.entries()) {
                 const output = results[index]!;
                 if (typeof output !== 'string') {
-                  if (call !== terminalCall) return finish(agentError('invalid_response'));
+                  if (call !== terminalCall || output.kind === 'tool_overflow')
+                    return finish(agentError('invalid_response'));
                   if (output.kind === 'file_answer')
                     return call.name === 'create_file' && tools.fileCreation
                       ? finish({ kind: 'complete', text: output.text })

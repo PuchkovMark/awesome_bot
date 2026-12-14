@@ -126,7 +126,6 @@ export interface LoopTools {
     request: import('../../llm/types').LlmRequest,
   ): Promise<readonly import('../../llm/types').LlmToolDescription[]>;
   current(): boolean;
-  budgetExhausted?(): boolean;
   readyForAnswer?(lastStep: boolean): boolean;
   compact?(
     request: import('../../llm/types').LlmRequest,
@@ -147,6 +146,7 @@ export interface LoopTools {
   ): Promise<
     | string
     | RecapAction
+    | { kind: 'tool_overflow' }
     | { kind: 'reminder_handled' }
     | { kind: 'file_answer'; text: string }
     | { kind: 'topic_answer'; text: string }
