@@ -1,0 +1,53 @@
+services:
+  openclaw:
+    build: ./ops/openclaw
+    image: ${OPENCLAW_IMAGE:-awesome-personal-openclaw:2026.12.7-sqlite}
+    restart: unless-stopped
+    stop_grace_period: 1m
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=256m,mode=1777"]
+    environment:
+      TZ: UTC
+      LLM_MODEL: ${LLM_MODEL:?Set LLM_MODEL}
+      OPENCLAW_STATE_DIR: /home/node/.openclaw
+      OPENCLAW_CONFIG_PATH: /run/awesome-owner-live/openclaw.json
+      OPENCLAW_DISABLE_BONJOUR: "1"
+      OPENCLAW_SKIP_CHANNELS: "1"
+    volumes:
+      - type: bind
+        source: ${HARNESS_DATA_DIR:?Set HARNESS_DATA_DIR}/sqlite/state
+        target: /home/node/.openclaw
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${HARNESS_DATA_DIR:?Set HARNESS_DATA_DIR}/sqlite/live
+        target: /run/awesome-owner-live
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${HARNESS_DATA_DIR:?Set HARNESS_DATA_DIR}/sqlite/workspace
+        target: /workspace
+        bind:
+          create_host_path: false
+    secrets:
+      - model_key
+      - gateway_token
+    networks: [model]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "curl", "--noproxy", "*", "--fail", "--silent", "--max-time", "8", "--output", "/dev/null", "http://127.0.0.1:18789/readyz"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 5m
+
+networks:
+  model: {}
+
+secrets:
+  model_key:
+    file: ${HARNESS_DATA_DIR:?Set HARNESS_DATA_DIR}/secrets/model_key
+  gateway_token:
+    file: ${HARNESS_DATA_DIR:?Set HARNESS_DATA_DIR}/secrets/gateway_token

@@ -70,6 +70,7 @@ test('Node.js загружает собранные ESM-модули без за
     'documents',
     'embeddings',
     'evals',
+    'gateway',
     'group-skills',
     'http',
     'images',

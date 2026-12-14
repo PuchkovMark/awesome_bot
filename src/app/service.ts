@@ -3,7 +3,8 @@ import { openPrivateBridge } from './private-bridge';
 import { ownerVkConsent } from './owner-vk-consent';
 import { openCodexBridge } from './codex-bridge';
 import type { CodexBridge } from '../contracts/codex-bridge';
-import { privateBridgeStore } from '../storage/vk-private-bridge';
+import { createBotChannel } from './bot-channel';
+import { clearTransferredRoutes, privateBridgeStore } from '../storage/vk-private-bridge';
 import { ownerCommandsStore } from '../storage/owner-command-store';
 import { createOwnerOperator } from './owner-operator';
 import { isOperatorRequest } from '../contracts/owner-operator';
@@ -191,6 +192,8 @@ export async function runApplication(
     dependencies.restartPreparationMs ?? 32_000,
   );
   const releaseService = dependencies.bindService?.((request) => {
+    if (config.vk.gatewaySocket && request.operation.startsWith('operator_link'))
+      return { ok: false, error: 'unavailable' };
     if (isOperatorRequest(request))
       return operator && !signal.aborted ? operator(request) : { ok: false, error: 'unavailable' };
     if (request.operation === 'restart') return drain.prepare();
@@ -275,18 +278,22 @@ export async function runApplication(
         dependencies.speech ??
         (config.speech ? createOpenAiSpeech(config.speech.apiKey) : undefined);
       const bridgePeer = vkLocalId(config.authorization.ownerId)!;
+      const externalGateway = !!config.vk.gatewaySocket;
+      if (externalGateway) clearTransferredRoutes(storage, config.vk.groupId, bridgePeer);
       const bridgeStore = privateBridgeStore(storage, config.vk.groupId, bridgePeer);
       let bridge: Awaited<ReturnType<typeof openPrivateBridge>> | undefined;
-      const channel: ReturnType<typeof createVkChannel> = createVkChannel(
+      const channel: ReturnType<typeof createVkChannel> = createBotChannel(
         {
           ...config.vk,
-          privateStore: bridgeStore,
-          routePrivate: (message) => personalRouting.route(message),
-          privateCurrent: (message) => {
-            if (message.peerId !== bridgePeer) return true;
-            const row = bridgeStore.owner.get(message.cmid);
-            return !row || (row.step === 'bot' && bridgeStore.owner.current(row.epoch));
-          },
+          ...(!externalGateway && {
+            privateStore: bridgeStore,
+            routePrivate: (message) => personalRouting.route(message),
+            privateCurrent: (message) => {
+              if (message.peerId !== bridgePeer) return true;
+              const row = bridgeStore.owner.get(message.cmid);
+              return !row || (row.step === 'bot' && bridgeStore.owner.current(row.epoch));
+            },
+          }),
           lifecycle,
           chats: storage.chats,
           signal,
@@ -402,7 +409,7 @@ export async function runApplication(
           },
           onReady() {
             if (signal.aborted || ready) return;
-            vkStatus = 'connected';
+            vkStatus = externalGateway ? 'disconnected' : 'connected';
             ready = true;
             clearTimeout(readyTimer);
             logger.event({ event: 'application_ready' }, 'info');
@@ -419,6 +426,26 @@ export async function runApplication(
           },
         },
         dependencies.vk,
+        () =>
+          !!queue?.isRunning() &&
+          (!queue.llmRecovery || queue.llmRecovery.availability() === 'available') &&
+          (!ownerServiceHelpOnly() || !!lifecycle.recoveryCandidate(config.authorization.ownerId)),
+        () =>
+          lifecycle.activeChatIds('vk').flatMap((chatId) => {
+            try {
+              const scope = lifecycle.admissionScope(chatId);
+              const state = controls.read(scope);
+              return [
+                {
+                  peer: vkLocalId(chatId)!,
+                  generation: scope.generation,
+                  allowed: state.enabled && state.mode !== 'silent',
+                },
+              ];
+            } catch {
+              return [];
+            }
+          }),
       );
       const recapRecovery = recapRecoveryWorker(
         storage,
@@ -1185,7 +1212,7 @@ export async function runApplication(
         codex: () => codex,
       });
       const codexPath = dependencies.codexSocket ?? process.env.BOT_CODEX_SOCKET;
-      if (codexPath && dependencies.bindService) {
+      if (!externalGateway && codexPath && dependencies.bindService) {
         try {
           codex = await openCodexBridge(codexPath, {
             linkedEpoch: () => bridgeStore.link()?.epoch ?? null,
@@ -1196,7 +1223,7 @@ export async function runApplication(
         }
       }
       const bridgePath = dependencies.privateBridgeSocket ?? process.env.BOT_PRIVATE_BRIDGE_SOCKET;
-      if (bridgePath && dependencies.bindService) {
+      if (!externalGateway && bridgePath && dependencies.bindService) {
         try {
           bridge = await openPrivateBridge(
             bridgePath,
@@ -1210,7 +1237,7 @@ export async function runApplication(
           // Нет точки подключения OpenClaw. Выбор другого помощника остаётся доступен.
         }
       }
-      personalRouting.resume();
+      if (!externalGateway) personalRouting.resume();
       operator = createOwnerOperator(ownerOptions, {
         issue() {
           if (!bridge?.ready()) throw Error('bridge_unavailable');

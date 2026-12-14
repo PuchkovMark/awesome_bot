@@ -17,7 +17,16 @@ import type { RestoreAdmission } from './database-restore';
 type SavedSnapshot = Snapshot & { file: string };
 export type Attempt = { action: string; at: number; outcome: string; durationMs?: number };
 export type Check = { at: number; durationMs: number; outcome: string; access?: RestoreAdmission };
+export interface BackupSchedule {
+  first: number;
+  closedThrough: number | null;
+  retryAt: number | null;
+}
+
 export interface BackupState {
+  // Старые установки содержат только сведения о снимке и последней попытке.
+  schedule?: BackupSchedule;
+  reviewRequired?: boolean;
   database: string;
   installation: string;
   live: string | null;
@@ -25,6 +34,7 @@ export interface BackupState {
   latest: SavedSnapshot | null;
   publishing: SavedSnapshot | null;
   attempt: Attempt | null;
+  history?: Attempt[];
   verification: Check | null;
 }
 export function backupPaths(databasePath: string) {

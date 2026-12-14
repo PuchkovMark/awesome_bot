@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname "$0")/lab.sh"
+[[ -s $work/vk-fixture/vk-provider.mjs ]]
+docker compose up -d --wait --wait-timeout 160
+node "$root/ops/gateway/tests/fixture.mjs" "$work/vk-fixture" 2000000004 1 /status
+conversation() {
+  docker compose exec -T penek sh -ec 'sqlite3 -readonly "$DATABASE_PATH" "SELECT chat_id FROM chat_connections;"' | grep -Fx vk:2000000004
+}
+stack_wait conversation
+control() {
+  docker compose exec -T openclaw curl --noproxy '*' --max-time 6 -fsS --unix-socket /run/awesome-bot-service/service.sock --json "$1" http://localhost/v1/call
+}
+control '{"operation":"status"}' |grep -q '"vk":"connected"'
+control '{"operation":"operator_decide"}' |grep -q '"ok":false'
+control '{"operation":"operator_link"}' |grep -q '"ok":false'
+stack_service gateway '{"operation":"operator_link_status"}' |grep -q '"linked":false'
+stack_service penek '{"operation":"operator_link_status"}' |grep -q '"ok":false'
+python3 "$root/ops/openclaw/owner-tui.py" --link-status | grep -q 'Личка обслуживается обычным'
+docker compose exec -T openclaw sh -ec '
+  test ! -r /run/awesome-bot-admin/control.sock
+  test ! -e /run/awesome-bot-operator/operator.sock
+  test ! -e /run/gateway-operator/operator.sock
+  test ! -w "$OPENCLAW_CONFIG_PATH"
+  test ! -e /var/lib/penek/data/main.sqlite
+'
+if [[ $(docker compose exec -T penek sh -ec 'sqlite3 -readonly "$DATABASE_PATH" "$1"' sh "SELECT state FROM chat_connections WHERE chat_id='vk:2000000004'") != active ]]; then
+  docker compose exec -T penek node dist/app/cli.js resolve-chat vk:2000000004 --new
+fi
+cabinet_test() {
+  docker compose exec -T cabinet node --input-type=module - "$1" < "$root/ops/stack/tests/cabinet.mjs"
+}
+cabinet_test online
+node "$root/ops/bot/tests/admin.mjs" "$project" "$(docker compose ps -q openclaw)" "$(docker compose ps -q penek)"
+docker compose stop penek
+cabinet_test offline
+docker compose start penek
+stack_wait stack_healthy penek
+cabinet_test resumed
+docker compose exec -T openclaw sh -ec 'test ! -r /run/awesome-bot-admin/control.sock'
+if docker compose exec -T --user 20178:20178 openclaw node /app/admin-session.mjs >/dev/null 2>&1; then exit 1;fi
+echo 'Шлюз, штатные команды, оператор, кабинет и отдельный интерактивный сеанс проверены.'

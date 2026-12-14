@@ -3,18 +3,21 @@ import { request } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { turnProcessor } from './turn.mjs';
 
-const socketPath = '/run/awesome-bot-service/bridge.sock';
+const socketPath = process.env.BOT_PRIVATE_BRIDGE_SOCKET || '/run/awesome-bot-service/bridge.sock';
 function connect(signal) {
   return new Promise((resolve, reject) => {
-    const req = request({ socketPath, path: '/watch', signal, agent: false }, (res) => {
-      if (res.statusCode !== 200) {
-        res.resume();
-        reject(Error('offline'));
-        return;
-      }
-      res.once('error', () => {});
-      res.once('data', (chunk) => resolve({ id: chunk.toString().trim(), stream: res }));
-    });
+    const req = request(
+      { socketPath, path: '/watch', headers: { 'x-bridge-version': '1' }, signal, agent: false },
+      (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          reject(Error('offline'));
+          return;
+        }
+        res.once('error', () => {});
+        res.once('data', (chunk) => resolve({ id: chunk.toString().trim(), stream: res }));
+      },
+    );
     const timeout = setTimeout(() => req.destroy(Error('watch_timeout')), 45000);
     req.once('response', (res) => {
       res.once('data', () => clearTimeout(timeout));
@@ -34,7 +37,7 @@ function call(id, path, method, body, signal) {
         path,
         method,
         agent: false,
-        headers: { 'x-bridge': id },
+        headers: { 'x-bridge-version': '1', 'x-bridge': id },
         signal: globalThis.AbortSignal.any([signal, globalThis.AbortSignal.timeout(45000)]),
       },
       (res) => {

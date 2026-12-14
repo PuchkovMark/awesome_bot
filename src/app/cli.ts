@@ -1,4 +1,4 @@
-import { writeSync } from 'node:fs';
+import { existsSync, writeSync } from 'node:fs';
 import type { Writable } from 'node:stream';
 import {
   loadApplicationConfig,
@@ -97,7 +97,10 @@ export async function runCli(args: readonly string[], options: CliOptions = {}):
         (action !== 'create' && action !== 'verify' && action !== 'status' && action !== 'restore')
       )
         return fail('invalid_arguments');
-      const result = await runBackup(loadBackupConfig(options.config), action);
+      const result =
+        process.env.BOT_BACKUP_SCHEDULE || existsSync('/usr/local/bin/penek-backup')
+          ? await (await import('./backup-operator')).callBackupOperator(action)
+          : await runBackup(loadBackupConfig(options.config), action);
       destination.write(JSON.stringify(result) + '\n');
       return result.ok ? 0 : 1;
     }

@@ -1,3 +1,5 @@
+import { deliveryRetry } from '../gateway/delivery';
+import { vkReplayWindowMs } from '../channels/vk/outbound';
 import { routePrivateInput, type vkPrivateMessages } from '../channels/vk/private-bridge';
 import {
   assistantName,
@@ -38,6 +40,9 @@ export function ownerVkConsent(options: {
   const { store, messages, signal } = options;
   const { owner, community, peer } = store;
   const active = new Set<string>();
+  const retry = deliveryRetry(signal, resume);
+  const jobId = (row: OwnerRoute, step = row.step) =>
+    [row.epoch, row.cmid, row.revision, step].join('/');
   const tasks = new Map<string, Promise<void>>();
   const projects = () => options.codex()?.projects() ?? [];
   const projectDigest = (epoch: string) => owner.digest(epoch, JSON.stringify(projects()));
@@ -105,14 +110,18 @@ export function ownerVkConsent(options: {
       case 'closed':
         return 'Этот вопрос или диалог Codex уже закрыт. Ответ в другой диалог не передан.';
       case 'uncertain': {
-        const ready = availability(null);
-        const substitute = ready.harness
-          ? '[OpenClaw] '
-          : ready.bot
-            ? '[Пенёк] '
-            : ready.codex
-              ? '[Codex] '
-              : '';
+        if (!row.target)
+          return 'Не удалось подтвердить доставку вопроса. Запрос никому не передан. Отправьте его заново.';
+        if (
+          owner.parts(row.epoch, 'result:' + row.cmid).length ||
+          (row.target === 'harness' && store.hasResult(row.cmid, row.epoch))
+        )
+          return (
+            'Ответ ' +
+            assistantName[row.target] +
+            ' получен. Не удалось подтвердить доставку всех частей. Повторно команду не запускал.'
+          );
+        const substitute = row.candidate ? '[' + assistantName[row.candidate] + '] ' : '';
         return (
           substitute +
           'Не удалось подтвердить результат ' +
@@ -131,16 +140,67 @@ export function ownerVkConsent(options: {
       owner.save({ ...row, step: 'cancelled' }, row);
       return;
     }
-    if (row.step === 'project' && row.projects !== projectDigest(row.epoch)) return;
-    const delivered = await messages.publishOwner(
-      row.epoch,
-      'service:' + row.cmid + ':' + row.revision + ':' + row.step,
-      { role: 'service', ...(prompt && { prompt: row.cmid, revision: row.revision }) },
-      signedParts(serviceText(row), ''),
-      store,
-      guard(row),
-    );
-    if (delivered && !prompt && current(row)) owner.save({ ...row, step: 'done' }, row);
+    if (row.step === 'project' && row.projects !== projectDigest(row.epoch)) {
+      if (!projects().length) retry.schedule();
+      return;
+    }
+    const source = 'service:' + row.cmid + ':' + row.revision + ':' + row.step;
+    const prior = owner.parts(row.epoch, source);
+    if (
+      prior.length &&
+      prior.length === prior[0]?.part_count &&
+      prior.every((part) => part.received)
+    ) {
+      if (!prompt) owner.save({ ...row, step: 'done' }, row);
+      return;
+    }
+    const io = guard(row);
+    if (prompt && prior.length) {
+      const original = await waitForVkRead(messages.read(row.cmid, io), io.signal);
+      if (!io.isCurrent()) return;
+      if (!original || version(row.epoch, original) !== row.version || row.expires <= Date.now()) {
+        owner.save({ ...row, step: 'cancelled' }, row);
+        return;
+      }
+    }
+    const delivered = await messages
+      .publishOwner(
+        row.epoch,
+        source,
+        { role: 'service', ...(prompt && { prompt: row.cmid, revision: row.revision }) },
+        signedParts(serviceText(row), ''),
+        store,
+        {
+          signal: io.signal,
+          isCurrent: () => io.isCurrent() && (!prompt || row.expires > Date.now()),
+        },
+      )
+      .catch(() => false);
+    if (!current(row)) return;
+    if (delivered) {
+      if (!prompt) owner.save({ ...row, step: 'done' }, row);
+      return;
+    }
+    if (prompt && row.expires <= Date.now()) {
+      owner.save({ ...row, step: 'cancelled' }, row);
+      return;
+    }
+    const part = owner.parts(row.epoch, source).find((p) => !p.received);
+    if (prompt && part?.started_at && Date.now() - part.started_at >= vkReplayWindowMs) {
+      // Несверенное предложение закрывается. У предупреждения свой ключ,
+      // оно само не может породить цепочку новых предупреждений.
+      change(row, { ...row, step: 'uncertain', target: null, candidate: null });
+      return;
+    }
+    retry.schedule();
+  }
+  function unconfirmed(row: OwnerRoute): OwnerRoute {
+    const ready = availability(null);
+    return {
+      ...row,
+      step: 'uncertain',
+      candidate: ready.harness ? 'harness' : ready.bot ? 'bot' : ready.codex ? 'codex' : null,
+    };
   }
   function change(row: OwnerRoute, next: OwnerRoute) {
     if (current(row) && owner.save(next, row)) launch(next);
@@ -202,7 +262,7 @@ export function ownerVkConsent(options: {
         selection: null,
       });
     if (response.kind !== 'reply' || (row.thread && response.thread !== row.thread))
-      return change(issued, { ...issued, step: 'uncertain' });
+      return change(issued, unconfirmed(issued));
     const delivered = await messages.publishOwner(
       row.epoch,
       'result:' + row.cmid,
@@ -211,11 +271,11 @@ export function ownerVkConsent(options: {
       store,
       guard(issued),
     );
-    if (current(issued)) owner.save({ ...issued, step: delivered ? 'done' : 'uncertain' }, issued);
+    change(issued, { ...issued, step: delivered ? 'done' : 'uncertain' });
   }
   function launch(row: OwnerRoute) {
     if (row.step !== 'codex' && !serviceSteps.has(row.step)) return;
-    const id = [row.epoch, row.cmid, row.revision, row.step].join('/');
+    const id = jobId(row);
     if (active.has(id)) return;
     active.add(id);
     // Вопрос ввода разблокирует текущий ход. В общей очереди он ждал бы сам себя.
@@ -224,9 +284,10 @@ export function ownerVkConsent(options: {
     const work = (tasks.get(lane) ?? Promise.resolve())
       .then(() => (row.step === 'codex' ? submit(row) : service(row)))
       .catch(() => {
+        if (row.step !== 'codex') retry.schedule();
         if (!signal.aborted && row.step === 'codex') {
           const found = owner.get(row.cmid);
-          if (found?.step === 'issued') change(found, { ...found, step: 'uncertain' });
+          if (found?.step === 'issued') change(found, unconfirmed(found));
           else if (current(row)) change(row, { ...row, step: 'invalid' });
         }
       })
@@ -324,30 +385,47 @@ export function ownerVkConsent(options: {
     if (row.step === 'bot') return penekInput(m, row);
     launch(row);
   }
+  function resume() {
+    if (signal.aborted) return;
+    for (const row of owner.pending()) {
+      if (row.step !== 'issued') {
+        launch(row);
+        continue;
+      }
+      const id = jobId(row);
+      if (active.has(id) || active.has(jobId(row, 'codex'))) continue;
+      active.add(id);
+      const io = guard(row);
+      options.track(
+        messages
+          .recoverOwnerResult(row.epoch, 'result:' + row.cmid, store, io)
+          .catch(() => false)
+          .then((confirmed) => change(row, confirmed ? { ...row, step: 'done' } : unconfirmed(row)))
+          .finally(() => active.delete(id)),
+      );
+    }
+  }
   return {
     route,
+    botUnavailable(cmid: number, issued: boolean) {
+      const row = owner.get(cmid);
+      if (!row || row.step !== 'bot' || !current(row)) return false;
+      change(row, issued ? unconfirmed(row) : plan(row, 'bot', true));
+      return true;
+    },
     openClawTimeout(turn: PendingTurn) {
       const row = owner.get(turn.cmid);
       if (!row || row.step !== 'harness' || row.epoch !== turn.epoch) return false;
       const next: OwnerRoute = turn.issued
-        ? { ...row, step: 'uncertain' }
+        ? unconfirmed(row)
         : plan({ ...row, expires: Date.now() + lifetimeMs }, 'harness', true);
       if (!owner.save(next, row)) return false;
       launch(next);
       return true;
     },
     resume() {
-      for (const row of owner.pending()) {
-        if (row.step === 'issued') {
-          const io = guard(row);
-          options.track(
-            messages
-              .recoverOwnerResult(row.epoch, 'result:' + row.cmid, store, io)
-              .catch(() => false)
-              .then((confirmed) => change(row, { ...row, step: confirmed ? 'done' : 'uncertain' })),
-          );
-        } else launch(row);
-      }
+      retry.clear();
+      resume();
     },
     async notify(epoch: string, note: CodexNotification) {
       if (signal.aborted || !owner.current(epoch) || !options.codex()?.ready()) return false;

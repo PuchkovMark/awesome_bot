@@ -1,0 +1,10 @@
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!src/
+!src/**
+!ops/
+!ops/stack/
+!ops/stack/runtime/
+!ops/stack/runtime/**

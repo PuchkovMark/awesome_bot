@@ -16,13 +16,13 @@ if ! grep -Eq '^HARNESS_OWNER_DB_PASSWORD=.+' "$env_file"; then
   fi
   exec "$core" "$env_file" "$action" "$dest"
 fi
-compose=(docker compose --env-file "$env_file")
+compose=(docker compose --project-directory "$PWD" --env-file "$env_file")
 if [[ -n $bot_env ]]; then compose+=(--env-file "$bot_env"); fi
-compose+=(-f compose.openclaw-postgres.yaml)
+compose+=(-f ops/recovery/compose.openclaw-postgres.yaml)
 if [[ -n $bot_env ]]; then
-  compose+=(-f compose.bot.yaml -f compose.bot.service.yaml -f compose.bot.operator.yaml)
+  compose+=(-f ops/recovery/compose.bot.yaml -f ops/recovery/compose.bot.service.yaml -f ops/recovery/compose.bot.operator.yaml)
 fi
-compose+=(-f compose.owner-work.yaml)
+compose+=(-f ops/recovery/compose.owner-work.yaml)
 c(){ "${compose[@]}" "$@"; }
 temp=$(mktemp -d)
 partial=

@@ -39,6 +39,11 @@ function readBinding(p: BackupPaths) {
   }
 }
 
+export function restoreReviewPending(path: string) {
+  const binding = readBinding(backupPaths(path));
+  return !!(binding?.reviewRequired || binding?.switchTo);
+}
+
 export async function openApplicationStorage(
   path: string,
   options?: Parameters<typeof openStorage>[1],
@@ -47,6 +52,7 @@ export async function openApplicationStorage(
   let guard = lockDatabase(p, 'shared');
   try {
     let binding = readBinding(p);
+    if (binding?.reviewRequired) throw new BackupFailure('review_required');
     if (binding?.switchTo) {
       guard.close();
       guard = lockDatabase(p, 'exclusive');

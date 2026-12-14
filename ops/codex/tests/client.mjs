@@ -157,8 +157,15 @@ test(
       const lines = createInterface({ input: connection })[Symbol.asyncIterator]();
       const receive = async () => JSON.parse((await lines.next()).value);
       const send = (message) => connection.write(JSON.stringify(message) + '\n');
-      send({ kind: 'link', epoch: 'owner' });
-      assert.deepEqual((await receive()).projects, ['Тест']);
+      send({ kind: 'link', version: 1, community: 314, peer: 73, epoch: 'owner' });
+      assert.deepEqual(await receive(), {
+        kind: 'ready',
+        version: 1,
+        community: 314,
+        peer: 73,
+        epoch: 'owner',
+        projects: ['Тест'],
+      });
       return { send, receive };
     };
     const req = {
@@ -179,16 +186,30 @@ test(
     first.send(req);
     const reply = await first.receive();
     assert.equal(reply.kind, 'reply');
+    // Потеря квитанции уведомления: его неизменный ключ переживает
+    // новый клиент. Повтор запроса не означает второй запуск задачи.
+    store.choose(store.get(reply.thread, 'owner').thread, 'Тест', 'Запрос', 'owner');
+    store.send(reply.thread, 'Решение владельца');
+    first.send({ kind: 'link', version: 1, community: 314, peer: 73, epoch: 'owner' });
+    assert.equal((await first.receive()).kind, 'ready');
+    const notice = await first.receive();
+    assert.equal(notice.kind, 'notification');
     connection.destroy();
     await task;
     store.close();
     store = registry(dir);
     const second = await start();
+    const recovered = await second.receive();
+    assert.deepEqual(recovered, notice);
+    second.send({ kind: 'ack', epoch: 'owner', id: notice.id, ok: true });
     second.send(req);
     assert.equal((await second.receive()).kind, 'unconfirmed');
     assert.equal(requests.length, 1);
     second.send({ ...req, cmid: 3, id: 'vk:314:73:3', thread: reply.thread, project: undefined });
     assert.equal((await second.receive()).thread, reply.thread);
     assert.equal(requests.length, 2);
+    assert.equal(store.notices().length, 0);
+    second.send({ kind: 'link', version: 2, community: 314, peer: 73, epoch: 'owner' });
+    await task;
   },
 );

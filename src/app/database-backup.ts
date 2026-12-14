@@ -28,11 +28,17 @@ import { reconcileRestore } from '../storage/backup-history';
 import { verifyMigrationHistory } from '../storage/migrate';
 import { migrations } from '../storage/migrations/index';
 import { openStorage } from '../storage/storage';
+import { backupWindow, retryAt } from './backup-schedule';
 import { switchDatabase } from './database-cutover';
 
 export type BackupAction = 'create' | 'verify' | 'status' | 'restore';
-type BackupConfig = { databasePath: string; messageRetentionDays: number };
-type Hooks = { now?: () => number; checkpoint?: (phase: string) => Promise<void> | void };
+export type BackupConfig = { databasePath: string; messageRetentionDays: number };
+type Hooks = {
+  operator?: boolean;
+  scheduled?: boolean;
+  now?: () => number;
+  checkpoint?: (phase: string) => Promise<void> | void;
+};
 
 function errorCode(error: unknown) {
   if (error instanceof BackupFailure) return error.code;
@@ -53,12 +59,7 @@ function trustedSource(p: BackupPaths, c: BackupControl, initialize: boolean) {
   const db = openExisting(p.database);
   try {
     if (snapshotMetadata(db)) throw new BackupFailure('untrusted_source');
-    checkDatabase(db);
-    if (c.state.live === null) {
-      c.state.live = identity;
-      c.persist();
-    }
-    return db;
+    return { db, identity };
   } catch (error) {
     db.close();
     throw error;
@@ -77,10 +78,19 @@ async function rehearse(
     at = now();
   try {
     await openCandidate(snapshot, p.candidate, c.state.installation, at);
-    let source = trustedSource(p, c, false);
+    // Долгая проверка целостности под блокировкой чтения мешает записям
+    // живого бота. Сверяемся со свежим согласованным снимком. При restore
+    // запрет штатных писателей действует от начала операции до замены БД.
+    const { db } = trustedSource(p, c, false);
     try {
+      await copyDatabase(db, p.authority);
+    } finally {
+      db.close();
+    }
+    let source = openExisting(p.authority);
+    try {
+      checkDatabase(source);
       if (verifyMigrationHistory(source, migrations) !== migrations.length) {
-        await copyDatabase(source, p.authority);
         source.close();
         await (await openStorage(p.authority)).close();
         source = openExisting(p.authority);
@@ -135,9 +145,10 @@ interface Operation {
 
 async function updateDailySnapshot({ paths, control, config, now, hooks }: Operation) {
   const state = control.state,
-    source = trustedSource(paths, control, true);
+    { db: source, identity } = trustedSource(paths, control, true);
   try {
     const previous = state.latest;
+    if (previous && previous.createdAt > now()) throw new BackupFailure('clock_regression');
     if (
       previous &&
       Math.floor(previous.createdAt / 86_400_000) === Math.floor(now() / 86_400_000)
@@ -151,12 +162,19 @@ async function updateDailySnapshot({ paths, control, config, now, hooks }: Opera
       }
     }
     const stamp = await createSnapshot(source, paths.incoming, state.installation, now());
+    // createSnapshot проверяет данные, внешние ключи и схему до привязки файла.
+    if (fileIdentity(paths.database) !== identity) throw new BackupFailure('untrusted_source');
+    if (state.live === null) {
+      state.live = identity;
+      control.persist();
+    }
     await hooks.checkpoint?.('copied');
     await rehearse(paths, control, paths.incoming, config, now, hooks);
-    syncFile(paths.incoming);
     state.publishing = { ...stamp, file: fileIdentity(paths.incoming)! };
     control.persist();
     await hooks.checkpoint?.('before_publish');
+    inspectSnapshot(paths.incoming, state.publishing);
+    syncFile(paths.incoming);
     checkAge(stamp, now());
     renameSync(paths.incoming, paths.latest);
     await hooks.checkpoint?.('after_publish');
@@ -172,21 +190,39 @@ async function perform(action: BackupAction, operation: Operation) {
   const latest = control.state.latest;
   if (action === 'create') return updateDailySnapshot(operation);
   if (latest) inspectSnapshot(paths.latest, latest);
-  if (action === 'status') return 'status';
+  if (action === 'status') {
+    if (hooks.operator && control.state.reviewRequired) {
+      const { db } = trustedSource(paths, control, false);
+      try {
+        checkDatabase(db);
+      } finally {
+        db.close();
+      }
+      control.state.reviewRequired = false;
+      control.persist();
+    }
+    return 'status';
+  }
   if (!latest) throw new BackupFailure('snapshot_missing');
   checkAge(latest, now());
   await rehearse(paths, control, paths.latest, config, now, hooks);
   checkAge(latest, now());
   if (action === 'verify') return 'verified';
+  if (hooks.operator) {
+    control.state.reviewRequired = true;
+    control.persist();
+  }
   await switchDatabase(paths, control, now, hooks.checkpoint);
   return 'restored';
 }
 
 async function runOperation(action: BackupAction, operation: Operation) {
-  const { paths, control, now } = operation;
+  const { paths, control, now, hooks } = operation;
   const state = control.state,
     at = now(),
     started = performance.now();
+  if (state.reviewRequired && action !== 'status' && action !== 'restore')
+    throw new BackupFailure('review_required');
   finishSwitch(paths, control);
   finishPublication(paths, control, at);
   if (state.attempt?.outcome === 'running') {
@@ -195,7 +231,44 @@ async function runOperation(action: BackupAction, operation: Operation) {
   }
   cleanStaging(paths);
   expireLatest(paths, control, at);
+  const report = (ok: boolean, outcome: string, nextAt?: number) => {
+    const last = action === 'status' && !ok ? null : state.latest;
+    return {
+      ok,
+      outcome,
+      latestAt: last?.createdAt ?? null,
+      ageMs: last ? Math.max(0, now() - last.createdAt) : null,
+      attempt: state.attempt,
+      history: state.history ?? [],
+      verification: state.verification,
+      closedThrough: state.schedule?.closedThrough ?? null,
+      reviewRequired: state.reviewRequired === true,
+      ...(nextAt !== undefined && { nextAt }),
+    };
+  };
+  if (hooks.scheduled) {
+    let damaged = false;
+    if (state.latest) {
+      try {
+        inspectSnapshot(paths.latest, state.latest);
+      } catch {
+        damaged = true;
+      }
+    }
+    const slot = backupWindow(
+      at,
+      state.schedule,
+      damaged ? null : (state.latest?.createdAt ?? null),
+      damaged,
+    );
+    if (!state.schedule || state.schedule.closedThrough !== slot.schedule.closedThrough) {
+      state.schedule = slot.schedule;
+      control.persist();
+    }
+    if (!slot.create) return report(true, 'not_due', slot.nextAt);
+  }
   if (action !== 'status') {
+    if (state.attempt) state.history = [...(state.history ?? []), state.attempt].slice(-30);
     state.attempt = { action, at, outcome: 'running' };
     control.persist();
   }
@@ -217,18 +290,28 @@ async function runOperation(action: BackupAction, operation: Operation) {
     state.attempt.durationMs = Math.round(performance.now() - started);
     control.persist();
   }
-  return {
-    ok,
-    outcome,
-    latestAt: state.latest?.createdAt ?? null,
-    attempt: state.attempt,
-    verification: state.verification,
-  };
+  let nextAt: number | undefined;
+  if (action === 'create') {
+    const done = now();
+    const slot = backupWindow(done, state.schedule, ok ? (state.latest?.createdAt ?? null) : null);
+    const retry = ok ? null : retryAt(done, outcome);
+    state.schedule = { ...slot.schedule, retryAt: retry };
+    control.persist();
+    nextAt = retry ?? slot.nextAt;
+  }
+  return report(ok, outcome, nextAt);
 }
 
 export async function runBackup(config: BackupConfig, action: BackupAction, hooks: Hooks = {}) {
   try {
     const paths = backupPaths(config.databasePath);
+    // Существующая служебная БД всё ещё нужна для истечения срока хранения
+    // копии, даже если основной файл исчез во время остановки приложения.
+    if (
+      hooks.scheduled &&
+      (action !== 'create' || (!fileIdentity(paths.database) && !fileIdentity(paths.control)))
+    )
+      throw new BackupFailure('database_missing');
     const guard = lockDatabase(paths, action === 'restore' ? 'exclusive' : 'maintenance');
     try {
       privateDirectory(paths.directory);

@@ -1,53 +1,220 @@
+name: penek
+x-container: &container
+  user: "1000:1000"
+  read_only: true
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  stop_grace_period: 45s
+  tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777"]
+
+x-runtime: &runtime
+  TZ: UTC
+  STACK_INSTALLATION_ID: ${COMPOSE_PROJECT_NAME}
+
+x-health: &health
+  interval: 15s
+  timeout: 8s
+  start_period: 1m
+  retries: 3
+
 services:
-  openclaw:
-    build: ./ops/openclaw
-    image: ${OPENCLAW_IMAGE:-awesome-personal-openclaw:2026.12.7-sqlite}
-    restart: unless-stopped
-    stop_grace_period: 1m
-    read_only: true
-    tmpfs: ["/tmp:rw,nosuid,nodev,size=256m,mode=1777"]
+  gateway:
+    <<: *container
+    build:
+      context: .
+      dockerfile: services/gateway/Dockerfile
+    group_add: ["20183", "20184"]
     environment:
-      TZ: UTC
-      LLM_MODEL: ${LLM_MODEL:?Set LLM_MODEL}
+      <<: *runtime
+      VK_GROUP_ID: ${VK_GROUP_ID:-}
+      BOT_OWNER_ID: ${BOT_OWNER_ID:-}
+      DATABASE_PATH: /var/lib/gateway/data/gateway.sqlite
+      VK_GATEWAY_SOCKET: /run/gateway-penek/events.sock
+      BOT_PRIVATE_BRIDGE_SOCKET: /run/gateway-openclaw/bridge.sock
+      BOT_CODEX_SOCKET: /run/awesome-owner-codex/messages.sock
+      VK_GATEWAY_OPERATOR_SOCKET: /run/gateway-operator/operator.sock
+    secrets:
+      - source: gateway-settings
+        target: settings
+    volumes:
+      - gateway-data:/var/lib/gateway/data
+      - gateway-init:/var/lib/stack-init
+      - gateway-operator:/run/gateway-operator
+      - gateway-penek:/run/gateway-penek
+      - gateway-openclaw:/run/gateway-openclaw
+      - "${GATEWAY_CODEX_DIR:-gateway-codex}:/run/awesome-owner-codex"
+    networks: [vk]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "dist/gateway/cli.js", "status"]
+
+  penek:
+    <<: *container
+    build:
+      context: .
+      dockerfile: services/penek/Dockerfile
+      args:
+        BOT_BUILD_REVISION: ${BOT_BUILD_REVISION:-unknown}
+    group_add: ["20178", "20180", "20182", "20183"]
+    environment:
+      <<: *runtime
+      BOT_OWNER_ID: ${BOT_OWNER_ID:-}
+      VK_GROUP_ID: ${VK_GROUP_ID:-}
+      VK_MINI_APP_ID: ${VK_MINI_APP_ID:-}
+      VK_GATEWAY_SOCKET: /run/gateway-penek/events.sock
+      BOT_OPERATOR_SOCKET: /run/awesome-bot-operator/operator.sock
+      BOT_CABINET_SOCKET: /run/awesome-cabinet-bot/cabinet.sock
+      BOT_BACKUP_SCHEDULE: internal
+      BOT_ADMIN_ENABLED: "1"
+      DATABASE_PATH: /var/lib/penek/data/main.sqlite
+      DOCUMENT_WORKSPACE_DIR: /var/lib/penek/documents
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_AUX_MODEL: ${LLM_AUX_MODEL:-claude-haiku-5-5}
+      MODEL_CONTEXT_TOKENS: ${MODEL_CONTEXT_TOKENS:-}
+      LLM_CONCURRENT_CALLS: ${LLM_CONCURRENT_CALLS:-4}
+      LLM_BACKGROUND_CALLS: ${LLM_BACKGROUND_CALLS:-1}
+      LLM_SLOT_WAIT_MS: ${LLM_SLOT_WAIT_MS:-10000}
+      LLM_SERVER_FAILURE_THRESHOLD: ${LLM_SERVER_FAILURE_THRESHOLD:-3}
+      LLM_SERVER_FAILURE_WINDOW_MS: ${LLM_SERVER_FAILURE_WINDOW_MS:-30000}
+      LLM_PROVIDER_PAUSE_MS: ${LLM_PROVIDER_PAUSE_MS:-30000}
+      LLM_PROVIDER_MAX_PAUSE_MS: ${LLM_PROVIDER_MAX_PAUSE_MS:-300000}
+      SUMMARY_INTERVAL_MS: ${SUMMARY_INTERVAL_MS:-300000}
+      SUMMARY_FRAGMENT_SIZE: ${SUMMARY_FRAGMENT_SIZE:-250}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      ADMIN_REVOCATION_REASON_MAX_LENGTH: ${ADMIN_REVOCATION_REASON_MAX_LENGTH:-500}
+      ADMIN_REVOCATION_REASON_RETENTION_DAYS: ${ADMIN_REVOCATION_REASON_RETENTION_DAYS:-90}
+      VERSION_TEXT_MAX_LENGTH: ${VERSION_TEXT_MAX_LENGTH:-32000}
+      VERSION_MAX_PER_ENTITY: ${VERSION_MAX_PER_ENTITY:-100}
+      CHAT_RESPONSES_PER_MINUTE: ${CHAT_RESPONSES_PER_MINUTE:-6}
+      CHAT_MENTION_FLOOD_THRESHOLD: ${CHAT_MENTION_FLOOD_THRESHOLD:-5}
+      CHAT_MENTION_FLOOD_WINDOW_MS: ${CHAT_MENTION_FLOOD_WINDOW_MS:-10000}
+      MESSAGE_RETENTION_DAYS: ${MESSAGE_RETENTION_DAYS:-30}
+      HISTORY_MODEL_PATH: "${PENEK_HISTORY_MODEL_DIR:+/opt/history-model}"
+      VK_DOCUMENTS_ENABLED: ${VK_DOCUMENTS_ENABLED:-1}
+      VK_IMAGE_GENERATION_ENABLED: ${VK_IMAGE_GENERATION_ENABLED:-0}
+      WEB_SEARCH_ENABLED: ${WEB_SEARCH_ENABLED:-0}
+    secrets:
+      - source: penek-settings
+        target: settings
+      - source: penek-prompt
+        target: initial_prompt
+    volumes:
+      - penek-data:/var/lib/penek/data
+      - penek-documents:/var/lib/penek/documents
+      - "${PENEK_HISTORY_MODEL_DIR:-penek-history}:/opt/history-model:ro"
+      - penek-init:/var/lib/stack-init
+      - penek-operator:/run/awesome-bot-operator
+      - gateway-penek:/run/gateway-penek:ro
+      - penek-service:/run/awesome-bot-service
+      - penek-cabinet:/run/awesome-cabinet-bot
+      - penek-admin:/run/awesome-bot-admin
+    networks: [penek]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "/opt/stack/operator.mjs", "health"]
+
+  openclaw:
+    <<: *container
+    build:
+      context: .
+      dockerfile: services/openclaw/Dockerfile
+    group_add: ["20180", "20184"]
+    stop_grace_period: 1m
+    environment:
+      <<: *runtime
+      LLM_MODEL: ${LLM_MODEL:-}
       OPENCLAW_STATE_DIR: /home/node/.openclaw
       OPENCLAW_CONFIG_PATH: /run/awesome-owner-live/openclaw.json
       OPENCLAW_DISABLE_BONJOUR: "1"
       OPENCLAW_SKIP_CHANNELS: "1"
-    volumes:
-      - type: bind
-        source: ${HARNESS_DATA_DIR:?Set HARNESS_DATA_DIR}/sqlite/state
-        target: /home/node/.openclaw
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ${HARNESS_DATA_DIR:?Set HARNESS_DATA_DIR}/sqlite/live
-        target: /run/awesome-owner-live
-        read_only: true
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ${HARNESS_DATA_DIR:?Set HARNESS_DATA_DIR}/sqlite/workspace
-        target: /workspace
-        bind:
-          create_host_path: false
+      AWESOME_BOT_SERVICE: "1"
+      AWESOME_VK_PRIVATE_BRIDGE: "1"
+      BOT_PRIVATE_BRIDGE_SOCKET: /run/gateway-openclaw/bridge.sock
     secrets:
-      - model_key
-      - gateway_token
-    networks: [model]
-    security_opt: [no-new-privileges:true]
-    cap_drop: [ALL]
+      - source: openclaw-settings
+        target: settings
+    volumes:
+      - openclaw-state:/home/node/.openclaw
+      - openclaw-workspace:/workspace
+      - openclaw-config:/run/awesome-owner-live:ro
+      - openclaw-init:/var/lib/stack-init
+      - gateway-openclaw:/run/gateway-openclaw:ro
+      - penek-service:/run/awesome-bot-service:ro
+      - penek-admin:/run/awesome-bot-admin:ro
+    networks: [openclaw]
     healthcheck:
-      test: ["CMD", "curl", "--noproxy", "*", "--fail", "--silent", "--max-time", "8", "--output", "/dev/null", "http://127.0.0.1:18789/readyz"]
-      interval: 10s
-      timeout: 10s
-      retries: 12
+      <<: *health
+      test: ["CMD", "curl", "--noproxy", "*", "--fail", "--silent", "--max-time", "7", "--output", "/dev/null", "http://127.0.0.1:18789/readyz"]
       start_period: 5m
 
+  cabinet:
+    <<: *container
+    build:
+      context: .
+      dockerfile: services/cabinet/Dockerfile
+    group_add: ["20182"]
+    environment:
+      <<: *runtime
+      BOT_OWNER_ID: ${BOT_OWNER_ID:-}
+      BOT_CABINET_SOCKET: /run/awesome-cabinet-bot/cabinet.sock
+      CABINET_DATA_DIR: /var/lib/penek-cabinet
+      WEB_AUTH_DATABASE_PATH: /var/lib/penek-cabinet/auth.sqlite
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:${CABINET_PORT:-5173}}
+      WEB_MINI_ORIGIN: ${WEB_MINI_ORIGIN:-}
+      WEB_MINI_DEV_ORIGIN: ${WEB_MINI_DEV_ORIGIN:-}
+      VK_ID_CLIENT_ID: ${VK_ID_CLIENT_ID:-}
+      VK_MINI_APP_ID: ${VK_MINI_APP_ID:-}
+    ports:
+      - "127.0.0.1:${CABINET_PORT:-5173}:5174"
+    secrets:
+      - source: cabinet-settings
+        target: settings
+    volumes:
+      - cabinet-data:/var/lib/penek-cabinet
+      - cabinet-init:/var/lib/stack-init
+      - penek-cabinet:/run/awesome-cabinet-bot:ro
+    networks: [cabinet]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5174/healthz',{method:'HEAD'}).then(r=>process.exit(r.ok?0:1))"]
+
 networks:
-  model: {}
+  vk: {}
+  penek: {}
+  openclaw: {}
+  cabinet: {}
 
 secrets:
-  model_key:
-    file: ${HARNESS_DATA_DIR:?Set HARNESS_DATA_DIR}/secrets/model_key
-  gateway_token:
-    file: ${HARNESS_DATA_DIR:?Set HARNESS_DATA_DIR}/secrets/gateway_token
+  gateway-settings:
+    file: ${GATEWAY_SETTINGS_FILE:-/dev/null}
+  penek-settings:
+    file: ${PENEK_SETTINGS_FILE:-/dev/null}
+  penek-prompt:
+    file: ${PENEK_PROMPT_FILE:-/dev/null}
+  openclaw-settings:
+    file: ${OPENCLAW_SETTINGS_FILE:-/dev/null}
+  cabinet-settings:
+    file: ${CABINET_SETTINGS_FILE:-/dev/null}
+
+volumes:
+  gateway-init: {}
+  gateway-data: {}
+  gateway-penek: {}
+  gateway-openclaw: {}
+  gateway-codex: {}
+  penek-init: {}
+  penek-data: {}
+  penek-documents: {}
+  penek-history: {}
+  penek-service: {}
+  penek-admin: {}
+  gateway-operator: {}
+  penek-operator: {}
+  penek-cabinet: {}
+  openclaw-init: {}
+  openclaw-state: {}
+  openclaw-workspace: {}
+  openclaw-config: {}
+  cabinet-init: {}
+  cabinet-data: {}

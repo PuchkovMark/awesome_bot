@@ -1,6 +1,6 @@
 import { defaultVersionLimits } from '../storage/version-limits';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { ConfigError } from './errors';
 import { createRedactor } from './secrets';
@@ -105,7 +105,13 @@ export function versionParameters(values: ConfigValues) {
 }
 
 export function baseConfig(values: ConfigValues): AppConfig {
-  const token = requiredParameter(values, 'VK_TOKEN');
+  const gatewaySocket = values.VK_GATEWAY_SOCKET;
+  if (
+    gatewaySocket &&
+    (!isAbsolute(gatewaySocket) || gatewaySocket.includes('\0') || values.VK_TOKEN)
+  )
+    throw new ConfigError('invalid', ['VK_GATEWAY_SOCKET', 'VK_TOKEN']);
+  const token = gatewaySocket ? '' : requiredParameter(values, 'VK_TOKEN');
   const apiKey = requiredParameter(values, 'OPENCODE_API_KEY');
   const model = requiredParameter(values, 'LLM_MODEL');
   requiredParameter(values, 'BOT_OWNER_ID');
@@ -124,7 +130,7 @@ export function baseConfig(values: ConfigValues): AppConfig {
         86_400_000,
       ),
     }),
-    vk: Object.freeze({ token }),
+    vk: Object.freeze({ token, ...(gatewaySocket && { gatewaySocket }) }),
     llm: Object.freeze({ provider: 'opencode', apiKey, model }),
     log: Object.freeze({ level: level as LogLevel }),
   });

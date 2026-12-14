@@ -16,6 +16,8 @@
 !workers/document-converter/converter.py
 !workers/document-sandbox/
 !workers/document-sandbox/launcher.c
+!workers/backup-sandbox/
+!workers/backup-sandbox/launcher.c
 !workers/admin-sandbox/
 !workers/admin-sandbox/launcher.c
 **/.env*

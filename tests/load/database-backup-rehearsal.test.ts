@@ -68,6 +68,7 @@ async function startTestBot(config: ReturnType<typeof loadApplicationConfig>['co
 test('восстановление двух бесед до application_ready с замером простоя', async () => {
   const files = storageFixture(),
     count = 300_000;
+  let duringCopyMs: number, createMs: number;
   const config = loadApplicationConfig({
     env: {
       DATABASE_PATH: files.path,
@@ -134,7 +135,37 @@ test('восстановление двух бесед до application_ready с
       } finally {
         seed.close();
       }
-      expect(await runBackup(options, 'create')).toMatchObject({ ok: true, outcome: 'created' });
+      // Отдельное соединение пишет в журнал и очередь, пока SQLite копирует страницы.
+      const started = performance.now();
+      const copy = runBackup(options, 'create');
+      const write = performance.now();
+      await app.messages.append(a, {
+        chatId: a.chatId,
+        messageId: 'during-copy',
+        userId: 'vk:41',
+        role: 'user',
+        authorName: '',
+        text: 'во время резервирования',
+        timestamp: now + 1,
+      });
+      const writer = openExisting(files.path, false);
+      try {
+        expect(
+          writer
+            .prepare(
+              `INSERT INTO queue_jobs(chat_id,generation,message_id,received_at,expires_at,state,outcome)
+           SELECT m.chat_id,c.generation,m.id,?,?,'terminal','completed'
+           FROM messages m JOIN chat_connections c USING(chat_id)
+           WHERE m.chat_id=? AND m.platform_message_id='during-copy'`,
+            )
+            .run(now + 1, now + 86_400_000, a.chatId).changes,
+        ).toBe(1);
+      } finally {
+        writer.close();
+      }
+      duringCopyMs = Math.round(performance.now() - write);
+      expect(await copy).toMatchObject({ ok: true, outcome: 'created' });
+      createMs = Math.round(performance.now() - started);
       const privacy = personalDataStore(app);
       const request = privacy.requestDeletion(b, 'vk:22', 'test-delete', now + 1);
       expect(privacy.confirmDeletion(b, 'vk:22', request.code, now + 2)).toBe(true);
@@ -184,8 +215,10 @@ test('восстановление двух бесед до application_ready с
     }
     console.log(
       JSON.stringify({
-        messages: count,
-        jobs: count,
+        messages: count + 1,
+        jobs: count + 1,
+        duringCopyMs,
+        createMs,
         bytes,
         rehearsalMs: Math.round(downtimeStart - totalStart),
         downtimeMs: Math.round(finished - downtimeStart),

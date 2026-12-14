@@ -5,7 +5,7 @@ umask 077
 env_file=$(realpath -e "$1")
 archive=$(realpath -e "$2")
 cd "$(dirname "$0")/../../.."
-compose=(docker compose --env-file "$env_file" -f compose.openclaw-postgres.yaml -f compose.owner-work.yaml)
+compose=(docker compose --project-directory "$PWD" --env-file "$env_file" -f ops/recovery/compose.openclaw-postgres.yaml -f ops/recovery/compose.owner-work.yaml)
 c(){ "${compose[@]}" "$@"; }
 temp=$(mktemp -d)
 suffix=$(openssl rand -hex 7)

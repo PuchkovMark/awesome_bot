@@ -1,0 +1,187 @@
+import { randomUUID } from 'node:crypto';
+import { vkRecord } from '../channels/vk/normalize';
+import { VkRequestCancelled } from '../channels/vk/rate-limit';
+
+const mediaPrefix = 'https://gateway.userapi.com/';
+const maxBytes = 16 * 1024 * 1024;
+const denied = () => {
+  throw new VkRequestCancelled();
+};
+export function payload(value: unknown) {
+  if (
+    typeof value !== 'string' ||
+    !value ||
+    value.length > Math.ceil(maxBytes / 3) * 4 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/u.test(value)
+  )
+    return denied();
+  const result = Buffer.from(value, 'base64');
+  if (!result.length || result.length > maxBytes) return denied();
+  return result;
+}
+function urlFor(value: string, upload: boolean) {
+  const url = URL.parse(value);
+  const domains = [
+    'userapi.com',
+    'vkuserphoto.ru',
+    'vkuser.net',
+    'vkuserdocs.ru',
+    'vkuseraudio.net',
+    'vkuseraudio.ru',
+    'vk.ru',
+    'vk.com',
+  ];
+  if (
+    !url ||
+    url.protocol !== 'https:' ||
+    url.port ||
+    url.username ||
+    url.password ||
+    !domains.some((host) => url.hostname === host || url.hostname.endsWith('.' + host)) ||
+    (upload && !url.hostname.includes('.'))
+  )
+    return denied();
+  return url;
+}
+async function limited(response: Response, signal: AbortSignal) {
+  if (
+    !response.ok ||
+    !response.body ||
+    response.redirected ||
+    Number(response.headers.get('content-length')) > maxBytes
+  ) {
+    await response.body?.cancel();
+    return denied();
+  }
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  for await (const part of response.body) {
+    bytes += part.length;
+    if (bytes > maxBytes || signal.aborted) return denied();
+    chunks.push(part);
+  }
+  if (!bytes) return denied();
+  return Buffer.concat(chunks);
+}
+interface Grant {
+  generation: number | undefined;
+  peer: number;
+  source: number;
+  url: string;
+  expires: number;
+  epoch: string | null;
+  upload: boolean;
+}
+export function attachmentRelay(
+  current: (grant: Grant) => boolean,
+  request: typeof fetch = fetch,
+  generation: (peer: number) => number | undefined = () => undefined,
+) {
+  const grants = new Map<string, Grant>();
+  const saved = new Map<string, { file: string; grant: Grant }>();
+  function grant(
+    peer: number,
+    epoch: string | null,
+    value: string,
+    source: number,
+    upload: boolean,
+  ) {
+    const target = mediaPrefix + randomUUID();
+    if (grants.size >= 1024) grants.delete(grants.keys().next().value!);
+    grants.set(target, {
+      peer,
+      generation: generation(peer),
+      source,
+      epoch,
+      url: value,
+      upload,
+      expires: Date.now() + 30000,
+    });
+    return target;
+  }
+  function redact(
+    input: unknown,
+    peer: number,
+    epoch: string | null,
+    source = 0,
+    depth = 0,
+  ): unknown {
+    if (depth > 14) return null;
+    if (Array.isArray(input)) return input.map((x) => redact(x, peer, epoch, source, depth + 1));
+    const obj = vkRecord(input);
+    if (!obj) return input;
+    const cmid = Number(obj.conversation_message_id) || source;
+    return Object.fromEntries(
+      Object.entries(obj).map(([k, item]) => {
+        if (typeof item === 'string' && ['url', 'link_ogg', 'link_mp3', 'upload_url'].includes(k)) {
+          return [k, grant(peer, epoch, item, cmid, k === 'upload_url')];
+        }
+        return [k, redact(item, peer, epoch, cmid, depth + 1)];
+      }),
+    );
+  }
+  function verify(value: Grant | undefined): Grant {
+    if (!value || value.expires < Date.now() || !current(value)) return denied();
+    return value;
+  }
+  return {
+    redact,
+    takeUpload(id: string) {
+      const value = saved.get(id);
+      saved.delete(id);
+      if (!value) return denied();
+      return { peer: verify(value.grant).peer, file: value.file };
+    },
+    close() {
+      grants.clear();
+      saved.clear();
+    },
+    async consume(data: unknown, signal: AbortSignal) {
+      const row = vkRecord(data);
+      if (typeof row?.url !== 'string') return denied();
+      const entry = verify(grants.get(row.url));
+      grants.delete(row.url);
+      let url = urlFor(entry.url, entry.upload);
+      let body: FormData | undefined;
+      if (entry.upload) {
+        body = new FormData();
+        body.set(
+          'file',
+          new Blob([new Uint8Array(payload(row.base64))], { type: 'audio/wav' }),
+          'voice.wav',
+        );
+      } else if (row.base64 !== undefined) return denied();
+      for (let pass = 0; pass <= 3; pass++) {
+        verify(entry);
+        const response = await request(url, {
+          signal,
+          redirect: 'manual',
+          credentials: 'omit',
+          ...(body && { method: 'POST', body }),
+        });
+        if (!body && response.status >= 300 && response.status < 400) {
+          const next = response.headers.get('location');
+          await response.body?.cancel();
+          if (!next) return denied();
+          url = urlFor(new URL(next, url).href, false);
+          continue;
+        }
+        let bytes = await limited(response, signal);
+        verify(entry);
+        if (body) {
+          const file = vkRecord(JSON.parse(bytes.toString()))?.file;
+          if (typeof file !== 'string' || !file || file.length > 16384) return denied();
+          const id = randomUUID();
+          if (saved.size >= 64) saved.delete(saved.keys().next().value!);
+          saved.set(id, { file, grant: entry });
+          bytes = Buffer.from(JSON.stringify({ file: id }));
+        }
+        return {
+          base64: bytes.toString('base64'),
+          type: response.headers.get('content-type') ?? 'application/octet-stream',
+        };
+      }
+      return denied();
+    },
+  };
+}

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-file=${1:-$HOME/.config/awesome-personal/installation.env}
+file=${1:-.env}
 c(){ docker compose --env-file "$file" -f compose.yaml "$@"; }
-test "$(c config --services)" = openclaw
+test "$(c config --services | sort | paste -sd " ")" = "cabinet gateway openclaw penek"
 id=$(c ps --status running -q openclaw)
 test -n "$id"
 docker inspect "$id" | python3 -c '

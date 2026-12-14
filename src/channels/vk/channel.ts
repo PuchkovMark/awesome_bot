@@ -39,6 +39,7 @@ import type { waitForVkRetry } from './rate-limit';
 export interface VkChannelOptions extends VkInboundOptions {
   readonly chats: Pick<Storage['chats'], 'get'>;
   readonly owner?: UserId;
+  readonly gatewayOwner?: number;
   readonly privateLinked?: (id: string) => boolean;
   readonly privateStore?: PrivateBridgeStore;
 }
@@ -68,6 +69,7 @@ export function createVkChannel(
     api,
     ...(dependencies.wait ? { wait: dependencies.wait } : {}),
     ...(options.privateStore && { privateStore: options.privateStore }),
+    ...(options.gatewayOwner && { gatewayOwner: options.gatewayOwner }),
   });
   const administrationEvidence = createVkAdministrationEvidence(api, options.groupId);
   function verifyDelivery(chatId: ChatId, isCurrent: () => boolean) {
@@ -343,7 +345,10 @@ export function createVkChannel(
         !(await guard.allow?.())
       )
         return false;
-      if (options.privateStore?.peer === peer && options.privateStore.link()?.epoch)
+      if (
+        options.gatewayOwner ||
+        (options.privateStore?.peer === peer && options.privateStore.link()?.epoch)
+      )
         return (
           (
             await outbound.send({

@@ -127,7 +127,14 @@ export function assistant({ app, store, dir, peer, community, send }) {
     }
     if (!epoch) return;
     const stamp = epoch;
-    send({ kind: 'ready', epoch, projects: store.projects().map((p) => p.name) });
+    send({
+      kind: 'ready',
+      version: 1,
+      community,
+      peer,
+      epoch,
+      projects: store.projects().map((p) => p.name),
+    });
     for (const row of store.list(epoch)) {
       if (row.selected) await attach(row).catch(() => false);
       if (stamp !== epoch || closed) return;
@@ -319,6 +326,12 @@ export async function run({ store, dir, path, appPath, peer, community }) {
       for (const line of lines) {
         if (line.length > 26 * 1024 * 1024 || active.size > 32) return socket.destroy();
         const r = JSON.parse(line);
+        if (
+          r.kind === 'link' &&
+          r.version !== undefined &&
+          (r.version !== 1 || r.community !== community || r.peer !== peer)
+        )
+          return socket.destroy();
         if (
           r.kind === 'link' &&
           (r.epoch === null ||

@@ -6,13 +6,13 @@ import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const [project, openclaw, bot] = process.argv.slice(2);
-assert.match(project, /^penek178-[a-z0-9]{8}$/u);
+assert.match(project, /^penek(?:178|182)-[a-z0-9]{8}$/u);
 function docker(...args) {
   return execFileSync('docker', args, { encoding: 'utf8', timeout: 10_000 });
 }
 
 for (const [role, id] of [
-  ['bot', bot],
+  [project.startsWith('penek182-') ? 'penek' : 'bot', bot],
   ['openclaw', openclaw],
 ]) {
   assert.match(id, /^[a-f0-9]{64}$/u);

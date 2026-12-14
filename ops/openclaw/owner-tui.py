@@ -17,6 +17,7 @@ import shutil
 import socket
 import sys
 import stat
+import subprocess
 import tempfile
 import termios
 import time
@@ -26,6 +27,16 @@ import uuid
 
 
 def call(path, operation, **fields):
+    if isinstance(path, list):
+        try:
+            output = subprocess.run(path, input=json.dumps(dict(operation=operation, **fields)),
+                                    text=True, timeout=6, check=True, capture_output=True)
+            result = json.loads(output.stdout)
+        except (subprocess.SubprocessError, json.JSONDecodeError) as error:
+            raise OSError("Канал оператора недоступен.") from error
+        if not result.get("ok"):
+            raise ValueError(result.get("error", "unavailable"))
+        return result["value"]
     connection = http.client.HTTPConnection("localhost", timeout=3)
     try:
         connection.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -267,18 +278,23 @@ def run_terminal(command, operator_socket, export_directory=None, work_socket=No
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--socket", default=os.environ.get("VK_BOT_OPERATOR_SOCKET",
-                        str(Path.home() / ".local/share/awesome-bot/operator/operator.sock")))
-    parser.add_argument("--env-file", default=str(Path.home() / ".config/awesome-personal/installation.env"))
-    parser.add_argument("--work-socket", default=os.environ.get("OWNER_WORK_OPERATOR_SOCKET"))
+    parser.add_argument("--socket", default=os.environ.get("VK_BOT_OPERATOR_SOCKET"))
+    parser.add_argument("--gateway-socket", default=os.environ.get("VK_GATEWAY_OPERATOR_SOCKET"))
+    parser.add_argument("--env-file")
+    parser.add_argument("--work-socket", help="Канал ownerwork только для проверки прежней установки")
     parser.add_argument("--session")
     mode = parser.add_mutually_exclusive_group()
     for flag in ("link", "unlink", "link-status"):
         mode.add_argument("--" + flag, action="store_true")
     args = parser.parse_args()
+    compose = ["docker", "compose"]
+    if args.env_file:
+        compose += ["--env-file", args.env_file]
+    def operator(service):
+        return compose + ["exec", "-T", service, "node", "/opt/stack/operator.mjs", service]
     if args.link or args.unlink or args.link_status:
         operation = "operator_link" if args.link else "operator_unlink" if args.unlink else "operator_link_status"
-        result = call(args.socket, operation)
+        result = call(args.gateway_socket or operator("gateway"), operation)
         if args.link:
             print("Отправьте в личку своего сообщества в течение 10 минут одно сообщение с кодом")
             print(result["code"])
@@ -286,12 +302,15 @@ def main():
             print("Личка привязана." if result["linked"] else "Личка обслуживается обычным VK-ботом.")
             print("Мост готов." if result["ready"] else "Мост отключён.")
         return 0
-    command = ["docker", "compose", "--env-file", args.env_file, "exec", "openclaw", "openclaw", "tui"]
+    command = compose + ["exec", "openclaw", "openclaw", "tui"]
     if args.session:
         command += ["--session", args.session]
     work_socket = args.work_socket
-    return run_terminal(command, args.socket, work_socket=work_socket)
+    return run_terminal(command, args.socket or operator("penek"), work_socket=work_socket)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, http.client.HTTPException):
+        sys.exit("Операция не подтверждена. Проверьте доступность нужного сервиса.")

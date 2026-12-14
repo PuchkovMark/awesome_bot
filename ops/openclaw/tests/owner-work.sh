@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../../.."
 env_file=${1:-$HOME/.config/awesome-personal/installation.env}
-compose=(docker compose --env-file "$env_file" -f compose.openclaw-postgres.yaml -f compose.owner-work.yaml)
+compose=(docker compose --project-directory "$PWD" --env-file "$env_file" -f ops/recovery/compose.openclaw-postgres.yaml -f ops/recovery/compose.owner-work.yaml)
 if [[ -n ${OWNER_WORK_TEST_OVERLAY:-} ]]; then compose+=(-f "$OWNER_WORK_TEST_OVERLAY");fi
 c(){ "${compose[@]}" "$@"; }
 suffix=$(openssl rand -hex 6)

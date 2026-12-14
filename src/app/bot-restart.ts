@@ -59,12 +59,13 @@ export function botRestartDrain(signal: AbortSignal, idle: () => boolean, timeou
   return { enterPage, prepare };
 }
 
-/** Не подтверждаем запуск, пока тот же экземпляр не восстановил приём VK. */
+/** В режиме отдельного транспорта приём VK и перезапуск процесса независимы. */
 export async function waitForBotReady(
   instance: string | null,
   status: () => Promise<ServiceReply>,
   signal: AbortSignal,
   timeoutMs: number,
+  remoteTransport = !!process.env.VK_GATEWAY_SOCKET,
 ): Promise<ServiceReply> {
   const stop = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
   while (instance && !stop.aborted) {
@@ -76,7 +77,7 @@ export async function waitForBotReady(
       reply.value.instance !== instance
     )
       break;
-    if (reply.value.state === 'running' && reply.value.vk === 'connected')
+    if (reply.value.state === 'running' && (remoteTransport || reply.value.vk === 'connected'))
       return { ok: true, value: { ...reply.value, state: 'ready' } };
     await delay(150, undefined, { signal: stop }).catch(() => {});
   }

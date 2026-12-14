@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { ownerVkStore } from './owner-vk-routing';
+import type { Database } from 'better-sqlite3';
 import type { Connection } from './connection';
 import type { Storage } from './types';
 import { StorageError } from './errors';
@@ -37,10 +38,58 @@ const digest = (value: string) => createHash('sha256').update(value.toUpperCase(
 export function privateBridgeStore(storage: Storage, community: number, peer: number) {
   const connection = connections.get(storage);
   if (!connection) throw new StorageError('unavailable');
+  return privateBridgeConnection(connection, community, peer);
+}
+
+// Применяется в Пеньке перед первым чтением после перехода или восстановления.
+// Командные квитанции и решения о пропусках остаются у получателя.
+export function clearTransferredRoutes(storage: Storage, community: number, peer: number) {
+  const connection = connections.get(storage);
+  if (!connection) throw new StorageError('unavailable');
+  connection.run((db) => {
+    db.pragma('secure_delete=ON');
+    const changes = db
+      .transaction(() => {
+        if (
+          db
+            .prepare('SELECT 1 FROM vk_private_links WHERE community<>? OR peer<>?')
+            .get(community, peer)
+        )
+          throw new StorageError('stale_scope');
+        db.exec(
+          "UPDATE queue_lease SET token=NULL,expires_at=0,safety_ms=0 WHERE singleton=1 AND token GLOB 'vk-transfer:*'",
+        );
+        let rows = 0;
+        for (const name of [
+          'vk_private_deliveries',
+          'vk_private_routes',
+          'vk_owner_parts',
+          'vk_owner_routes',
+          'vk_private_links',
+        ]) {
+          rows += db
+            .prepare('DELETE FROM ' + name + ' WHERE community=? AND peer=?')
+            .run(community, peer).changes;
+        }
+        db.prepare(
+          "UPDATE poll_checkpoints SET position=NULL,revision=revision+1 WHERE platform='vk' AND stream_id=? AND position IS NOT NULL AND position NOT LIKE 'gateway-gap:%'",
+        ).run(String(community));
+        return rows;
+      })
+      .immediate();
+    if (changes) db.pragma('wal_checkpoint(TRUNCATE)');
+  });
+}
+
+export function privateBridgeDatabase(db: Database, community: number, peer: number) {
+  return privateBridgeConnection({ run: (work) => work(db), close() {} }, community, peer);
+}
+
+function privateBridgeConnection(connection: Connection, community: number, peer: number) {
   const key = [community, peer];
   const owner = ownerVkStore(connection, community, peer);
   function link() {
-    return connection!.run(
+    return connection.run(
       (db) =>
         db
           .prepare(
@@ -50,7 +99,7 @@ export function privateBridgeStore(storage: Storage, community: number, peer: nu
     );
   }
   function receipt(cmid: number) {
-    return connection!.run(
+    return connection.run(
       (db) =>
         db
           .prepare(
@@ -60,7 +109,7 @@ export function privateBridgeStore(storage: Storage, community: number, peer: nu
     );
   }
   function next() {
-    return connection!.run(
+    return connection.run(
       (db) =>
         db
           .prepare(
@@ -68,6 +117,19 @@ export function privateBridgeStore(storage: Storage, community: number, peer: nu
       JOIN vk_private_links USING(community,peer,epoch) WHERE community=? AND peer=? AND state='pending' ORDER BY cmid LIMIT 1`,
           )
           .get(...key) as PendingTurn | undefined,
+    );
+  }
+  function hidden(cmid: number) {
+    return connection.run(
+      (db) =>
+        !!db
+          .prepare(
+            `SELECT 1 FROM vk_private_routes WHERE community=? AND peer=? AND cmid=? AND route<>'bot'
+        UNION ALL SELECT 1 FROM vk_private_deliveries WHERE community=? AND peer=? AND received=?
+        UNION ALL SELECT 1 FROM vk_owner_routes WHERE community=? AND peer=? AND cmid=? AND step<>'bot'
+        UNION ALL SELECT 1 FROM vk_owner_parts WHERE community=? AND peer=? AND received=? AND role<>'bot' LIMIT 1`,
+          )
+          .get(...key, cmid, ...key, cmid, ...key, cmid, ...key, cmid),
     );
   }
   return {
@@ -94,6 +156,16 @@ export function privateBridgeStore(storage: Storage, community: number, peer: nu
             .run(...key, row.cmid, row.epoch).changes === 1,
       );
     },
+    hasResult(cmid: number, epoch: string) {
+      return connection.run(
+        (db) =>
+          !!db
+            .prepare(
+              'SELECT 1 FROM vk_private_routes WHERE community=? AND peer=? AND cmid=? AND epoch=? AND parts IS NOT NULL',
+            )
+            .get(...key, cmid, epoch),
+      );
+    },
     publishing(row: PendingTurn, parts: number) {
       return connection.run(
         (db) =>
@@ -104,7 +176,7 @@ export function privateBridgeStore(storage: Storage, community: number, peer: nu
             .run(parts, ...key, row.cmid, row.epoch, parts).changes === 1,
       );
     },
-    expire(row: PendingTurn, at: number) {
+    expire(row: Pick<PendingTurn, 'cmid' | 'epoch'>, at: number) {
       connection.run((db) =>
         db
           .transaction(() => {
@@ -203,19 +275,23 @@ export function privateBridgeStore(storage: Storage, community: number, peer: nu
           .immediate(),
       );
     },
-    hidden(cmid: number) {
+    // В привязанной личке отсутствие записи не даёт права читать исходник.
+    // Квитанции скрытых частей могут ещё ожидать сверки.
+    visible(cmid: number) {
+      const state = link();
+      if (!state?.boundary || cmid < state.boundary) return !hidden(cmid);
+      if (hidden(cmid)) return false;
+      if (receipt(cmid)?.route === 'bot') return true;
       return connection.run(
         (db) =>
           !!db
             .prepare(
-              `SELECT 1 FROM vk_private_routes WHERE community=? AND peer=? AND cmid=? AND route<>'bot'
-        UNION ALL SELECT 1 FROM vk_private_deliveries WHERE community=? AND peer=? AND received=?
-        UNION ALL SELECT 1 FROM vk_owner_routes WHERE community=? AND peer=? AND cmid=? AND step<>'bot'
-        UNION ALL SELECT 1 FROM vk_owner_parts WHERE community=? AND peer=? AND received=? AND role<>'bot' LIMIT 1`,
+              "SELECT 1 FROM vk_owner_parts WHERE community=? AND peer=? AND received=? AND role='bot'",
             )
-            .get(...key, cmid, ...key, cmid, ...key, cmid, ...key, cmid),
+            .get(...key, cmid),
       );
     },
+    hidden,
     part(cmid: number, part: number) {
       return connection.run((db) =>
         db

@@ -107,6 +107,13 @@ export function ownerVkStore(connection: Connection, community: number, peer: nu
             return false;
           if (!(previous ? update(row, previous) : record(row))) return false;
           if (answer && !record(answer)) throw Error('owner_route_conflict');
+          if (previous?.step === 'bot' && (row.step === 'offer' || row.step === 'none')) {
+            // Шлюз доказал отказ до выдачи. Убираем допуск на чтение
+            // исходника у Пенька до нового адресного согласия.
+            db.prepare(
+              "DELETE FROM vk_private_routes WHERE community=? AND peer=? AND cmid=? AND epoch=? AND route='bot' AND state='done'",
+            ).run(community, peer, row.cmid, row.epoch);
+          }
           // Разрешается заменить лишь невыданный ход, чей срок уже истёк.
           if (
             previous?.step === 'harness' &&
@@ -116,9 +123,16 @@ export function ownerVkStore(connection: Connection, community: number, peer: nu
               .prepare(
                 `UPDATE vk_private_routes SET state='done'
               WHERE community=? AND peer=? AND cmid=? AND epoch=? AND state='pending'
-                AND route='harness' AND timed_out IS NOT NULL AND parts IS NULL AND issued=?`,
+                AND route='harness' AND timed_out IS NOT NULL AND (parts IS NULL OR ?=1) AND issued=?`,
               )
-              .run(community, peer, row.cmid, row.epoch, Number(row.step === 'uncertain'));
+              .run(
+                community,
+                peer,
+                row.cmid,
+                row.epoch,
+                Number(row.step === 'uncertain'),
+                Number(row.step === 'uncertain'),
+              );
             if (!closed.changes) throw Error('owner_timeout_conflict');
           }
           // Обычная очередь моста видит лишь уже разрешённые сообщения.
@@ -267,6 +281,18 @@ export function ownerVkStore(connection: Connection, community: number, peer: nu
       WHERE community=? AND peer=? AND epoch=? AND send_id=? AND started_at=0`,
             )
             .run(Date.now(), community, peer, epoch, id).changes === 1,
+      );
+    },
+    // Разрешено только после доказанного отказа самой первой попытки.
+    rejected(epoch: string, id: number) {
+      return connection.run(
+        (db) =>
+          current(epoch) &&
+          db
+            .prepare(
+              'UPDATE vk_owner_parts SET started_at=0 WHERE community=? AND peer=? AND epoch=? AND send_id=? AND received IS NULL',
+            )
+            .run(community, peer, epoch, id).changes === 1,
       );
     },
     confirm(epoch: string, id: number, received: number) {

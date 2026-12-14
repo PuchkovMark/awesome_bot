@@ -1,0 +1,200 @@
+import { randomUUID } from 'node:crypto';
+import { connect } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createVkApi, type VkApi, type VkApiCall } from './api';
+import { gatewayPeer, routedInput, type GatewayPeer } from './gateway-protocol';
+import { vkRecord, type VkIncoming } from './normalize';
+import { VkRequestCancelled, type VkRequestGuard } from './rate-limit';
+import type { VkPollTransport } from './long-poll';
+
+export interface BotSnapshot {
+  readonly ready: boolean;
+  readonly chats: readonly { peer: number; generation: number; allowed: boolean }[];
+}
+export interface ClientOptions {
+  socket: string;
+  community: number;
+  owner: number;
+  snapshot: () => BotSnapshot;
+}
+async function allowed(guard: VkRequestGuard | undefined) {
+  return (
+    !guard?.signal?.aborted &&
+    guard?.isCurrent?.() !== false &&
+    (!guard?.allow || (await guard.allow())) &&
+    !guard?.signal?.aborted &&
+    guard?.isCurrent?.() !== false
+  );
+}
+export function gatewayClient(options: ClientOptions) {
+  let current: GatewayPeer | undefined;
+  const checks = new Map<string, VkRequestGuard>();
+  const remote = () => {
+    if (!current) throw new VkRequestCancelled();
+    return current;
+  };
+  const scopeFor = (target: number) =>
+    Number.isSafeInteger(target)
+      ? options.snapshot().chats.find((c) => c.peer === target)
+      : undefined;
+  const request: VkApiCall = async (method, parameters, guard) => {
+    const peer = remote();
+    if (!(await allowed(guard))) throw new VkRequestCancelled();
+    const id = randomUUID();
+    if (guard) checks.set(id, guard);
+    try {
+      if (method === 'messages.send' && guard?.beforeSend && !guard.beforeSend())
+        throw new VkRequestCancelled();
+      return await peer.call(
+        'operation',
+        {
+          method,
+          parameters,
+          verify: guard ? id : null,
+          scope: scopeFor(Number(parameters.peer_id ?? parameters.peer_ids ?? parameters.user_id)),
+        },
+        20000,
+        guard?.signal,
+      );
+    } finally {
+      checks.delete(id);
+    }
+  };
+  async function upload(peer: number, kind: string, bytes: Uint8Array, name?: string) {
+    const result = await remote().call(
+      'upload',
+      { peer, kind, name, scope: scopeFor(peer), base64: Buffer.from(bytes).toString('base64') },
+      30000,
+    );
+    if (typeof result !== 'string' || !result) throw Error('gateway_upload');
+    return result;
+  }
+  const api: VkApi = {
+    ...createVkApi(options.community, request),
+    request,
+    getLongPollServer: async () => {
+      throw new VkRequestCancelled();
+    },
+    uploadReplyPhoto: (peer, file) =>
+      upload(peer, file.mediaType, Buffer.from(file.base64, 'base64')),
+    uploadDocument: (peer, file) => upload(peer, 'document', file.bytes, file.name),
+    uploadPrivateDocument: (peer, data) => upload(peer, 'private', data),
+  };
+  const media: typeof fetch = async (input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const file = init?.body instanceof FormData ? init.body.get('file') : null;
+    const base64 =
+      file instanceof Blob ? Buffer.from(await file.arrayBuffer()).toString('base64') : undefined;
+    const result = vkRecord(
+      await remote().call('file', { url, base64 }, 20000, init?.signal ?? undefined),
+    );
+    if (!result || typeof result.base64 !== 'string') throw new VkRequestCancelled();
+    return new Response(Buffer.from(result.base64, 'base64'), {
+      status: 200,
+      headers: {
+        'content-type': String(result.type),
+        'content-length': String(Buffer.byteLength(result.base64, 'base64')),
+      },
+    });
+  };
+  const transport: VkPollTransport = {
+    async run(listener, signal) {
+      const checkpoint = listener.openCheckpoint?.();
+      await listener.onGap('startup');
+      listener.onReady?.();
+      let attempt = 0;
+      while (!signal.aborted) {
+        let gap = -1,
+          online = false;
+        async function status(value: unknown) {
+          const row = vkRecord(value);
+          if (!row || typeof row.connected !== 'boolean' || typeof row.gap !== 'number')
+            throw Error('gateway_status');
+          if (row.gap !== gap) {
+            gap = row.gap;
+            // Позиция Long Poll хранится у шлюза. Здесь сохраняется только
+            // номер подтверждённого разрыва истории, а не число соединений.
+            const marker = 'gateway-gap:' + gap;
+            if (checkpoint && checkpoint.position !== marker) checkpoint.recordGap(marker);
+            if (online) await listener.onGap('lost_position');
+            online = false;
+          }
+          if (!row.connected && online) await listener.onGap('transport_error');
+          if (row.connected && !online) {
+            listener.onResume?.('previous_position');
+            await listener.onUpdates([]);
+          }
+          online = row.connected;
+        }
+        const socket = connect(options.socket);
+        const peer = gatewayPeer(socket, async (operation, data, requestSignal) => {
+          if (current !== peer || signal.aborted) throw new VkRequestCancelled();
+          if (operation === 'authorize') {
+            const guard = typeof data === 'string' ? checks.get(data) : undefined;
+            return !!guard && (await allowed(guard));
+          }
+          if (operation === 'pulse') {
+            await status(data);
+            return options.snapshot();
+          }
+          if (operation === 'replay') return (await listener.beforeReplay?.()) ?? true;
+          if (operation === 'receipt') {
+            const row = vkRecord(data);
+            return !!checkpoint?.commands?.handled(`vk:${Number(row?.peer)}`, String(row?.id));
+          }
+          if ((operation !== 'events' && operation !== 'inspect') || !Array.isArray(data))
+            throw new VkRequestCancelled();
+          const release = await listener.enterPage?.();
+          try {
+            if (requestSignal.aborted || current !== peer || signal.aborted) return false;
+            const events = data.map((raw) => {
+              const input = vkRecord(raw);
+              if (!input) throw new VkRequestCancelled();
+              if (input.message) return routedInput(input.message as VkIncoming);
+              return input.control;
+            });
+            listener.onProgress?.();
+            const accepted =
+              operation === 'inspect'
+                ? await listener.inspect?.(events)
+                : await listener.onUpdates(events);
+            return { accepted: accepted !== false, status: options.snapshot() };
+          } finally {
+            release?.();
+          }
+        });
+        signal.addEventListener('abort', peer.close, { once: true });
+        try {
+          const first = await peer.call(
+            'hello',
+            {
+              community: options.community,
+              owner: options.owner,
+              role: 'penek',
+            },
+            3000,
+            signal,
+          );
+          if (signal.aborted) break;
+          current = peer;
+          await status(first);
+          await peer.call('snapshot', options.snapshot(), 2000, signal);
+          attempt = 0;
+          await peer.closed;
+        } catch {
+          // Любая ошибка здесь относится к соединению. Сам бот остаётся доступен.
+        } finally {
+          signal.removeEventListener('abort', peer.close);
+          peer.close();
+          current = undefined;
+          if (online && !signal.aborted) await listener.onGap('transport_error');
+        }
+        if (!signal.aborted)
+          await delay(Math.min(5000, 200 * 2 ** Math.min(5, attempt++)), undefined, {
+            signal,
+          }).catch(() => {});
+      }
+    },
+  };
+  return { api, transport, documentFetch: media, photoFetch: media, voiceFetch: media };
+}

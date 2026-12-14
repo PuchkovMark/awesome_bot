@@ -2,6 +2,7 @@ import type { UserId } from '../contracts/index';
 
 export const configParameters = [
   'VK_TOKEN',
+  'VK_GATEWAY_SOCKET',
   'OPENCODE_API_KEY',
   'OPENAI_API_KEY',
   'LLM_MODEL',
@@ -55,7 +56,7 @@ export interface AppConfig {
     readonly reasonMaxLength: number;
     readonly reasonRetentionDays: number;
   };
-  readonly vk: { readonly token: string };
+  readonly vk: { readonly token: string; readonly gatewaySocket?: string };
   readonly llm: { readonly provider: 'opencode'; readonly apiKey: string; readonly model: string };
   readonly log: { readonly level: LogLevel };
 }

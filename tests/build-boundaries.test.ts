@@ -5,7 +5,9 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { createSkeletonFixture } from './helpers/skeleton-fixture';
 
 let fixture: ReturnType<typeof createSkeletonFixture>;
-const buildTimeoutMs = 90_000;
+// Это полная сборка TypeScript, проверок и кабинета без сети. На стенде
+// одновременно с Vitest положительный сценарий занимает более двух минут.
+const buildTimeoutMs = 300_000;
 const testTimeoutMs = buildTimeoutMs + 20_000;
 
 beforeAll(() => {

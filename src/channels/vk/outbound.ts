@@ -129,6 +129,7 @@ export function createVkOutbound(options: {
   readonly api: Pick<VkApi, 'request' | 'uploadDocument' | 'uploadReplyPhoto'>;
   readonly wait?: typeof waitForVkRetry;
   readonly privateStore?: PrivateBridgeStore;
+  readonly gatewayOwner?: number;
 }) {
   const { groupId } = options;
   const request = options.api.request;
@@ -520,7 +521,9 @@ export function createVkOutbound(options: {
         isCurrent: () => privateStore!.owner.current(epoch) && prior.isCurrent?.() !== false,
       };
     }
-    const textLimit = vkMessageLength.value - (epoch ? Buffer.byteLength(penekPrefix) : 0);
+    const textLimit =
+      vkMessageLength.value -
+      (epoch || options.gatewayOwner === peer ? Buffer.byteLength(penekPrefix) : 0);
     const account = input.mention && vkLocalId(input.mention.user);
     if (
       input.mention &&

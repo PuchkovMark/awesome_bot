@@ -103,6 +103,7 @@ export async function fixture(
     administrationIntervalMs?: number;
     stopTimeoutMs?: number;
     transport?: VkPollTransport;
+    gatewaySocket?: string;
     greetings?: {
       readonly members?: readonly number[];
       readonly rules?: string;
@@ -128,7 +129,9 @@ export async function fixture(
   if (options.startAt !== 'real') clock.mockReturnValue(start);
   const { config } = loadApplicationConfig({
     env: {
-      VK_TOKEN: 'synthetic-vk',
+      ...(options.gatewaySocket
+        ? { VK_GATEWAY_SOCKET: options.gatewaySocket }
+        : { VK_TOKEN: 'synthetic-vk' }),
       VK_GROUP_ID: String(group),
       BOT_OWNER_ID: ownerId,
       DATABASE_PATH: files.path,
@@ -447,65 +450,80 @@ export async function fixture(
       usage: { input: 0, output: 0 },
     };
   });
+  const appLogger = options.logger ?? logger;
   const launch = () =>
-    runApplication(config, options.logger ?? logger, stop.signal, {
-      ...(options.restartPreparationMs && { restartPreparationMs: options.restartPreparationMs }),
-      ...(options.bindService && { bindService: options.bindService }),
-      ...(options.privateBridgeSocket && { privateBridgeSocket: options.privateBridgeSocket }),
-      ...(options.codexSocket && { codexSocket: options.codexSocket }),
-      vk: {
-        api: {
-          ...api,
-          ...(options.beforeVkRequest
-            ? {
-                async request(...args: Parameters<typeof api.request>) {
-                  await options.beforeVkRequest!(args[0], args[1]);
-                  return api.request(...args);
-                },
-              }
-            : {}),
-          ...(options.upload ? { uploadPrivateDocument: options.upload } : {}),
-          ...(options.uploadReplyPhoto && { uploadReplyPhoto: options.uploadReplyPhoto }),
-          ...(options.uploadDocument && { uploadDocument: options.uploadDocument }),
-        },
-        transport,
-        ...(options.documentFetch && { documentFetch: options.documentFetch }),
-        ...(options.photoFetch && { photoFetch: options.photoFetch }),
-        ...(options.voice && { voiceFetch: options.voice.fetch }),
-      },
-      ...(options.generateImage && { generateImage: options.generateImage }),
-      ...(options.presentationImages && { presentationImages: options.presentationImages }),
-      ...(options.webSearch && { webSearch: options.webSearch }),
-      ...(options.documentConverter && { documentConverter: options.documentConverter }),
-      ...(options.historyEncoder && { historyEncoder: options.historyEncoder }),
-      ...(options.voice && { speech: options.voice.client }),
-      ...(options.toolMode && { toolMode: options.toolMode }),
-      ...(options.modelClients ?? { client: { complete }, auxiliaryClient: { complete } }),
-      groupReplyClient: options.groupReplyClient ?? { complete: assess },
-      onboardingIntervalMs: 5,
-      ...(options.stopTimeoutMs === undefined ? {} : { stopTimeoutMs: options.stopTimeoutMs }),
-      ...(options.administrationIntervalMs === undefined
-        ? {}
-        : {
-            administrationIntervalMs: options.administrationIntervalMs,
-          }),
-      ...(options.greetings
+    runApplication(
+      config,
+      options.gatewaySocket
         ? {
-            greetingIntervalMs: 5,
-            membershipScanMs: 10,
-            membershipStaggerMs: 0,
-            ...(options.greetings.rules ? { greetingRules: () => options.greetings!.rules } : {}),
-            ...(options.greetings.questionnaire
-              ? { questionnaireInvitations: options.greetings.questionnaire }
-              : {}),
+            ...appLogger,
+            event(event, level) {
+              if (event.event === 'vk_connection' && event.reason === 'previous_position')
+                ready.resolve();
+              appLogger.event(event, level);
+            },
           }
-        : {}),
-      chatLimits: {
-        userRequests: options.userRequests ?? 100,
-        chatRequests: 100,
-        ...options.quotas,
+        : appLogger,
+      stop.signal,
+      {
+        ...(options.restartPreparationMs && { restartPreparationMs: options.restartPreparationMs }),
+        ...(options.bindService && { bindService: options.bindService }),
+        ...(options.privateBridgeSocket && { privateBridgeSocket: options.privateBridgeSocket }),
+        ...(options.codexSocket && { codexSocket: options.codexSocket }),
+        vk: {
+          api: {
+            ...api,
+            ...(options.beforeVkRequest
+              ? {
+                  async request(...args: Parameters<typeof api.request>) {
+                    await options.beforeVkRequest!(args[0], args[1]);
+                    return api.request(...args);
+                  },
+                }
+              : {}),
+            ...(options.upload ? { uploadPrivateDocument: options.upload } : {}),
+            ...(options.uploadReplyPhoto && { uploadReplyPhoto: options.uploadReplyPhoto }),
+            ...(options.uploadDocument && { uploadDocument: options.uploadDocument }),
+          },
+          transport,
+          ...(options.documentFetch && { documentFetch: options.documentFetch }),
+          ...(options.photoFetch && { photoFetch: options.photoFetch }),
+          ...(options.voice && { voiceFetch: options.voice.fetch }),
+        },
+        ...(options.generateImage && { generateImage: options.generateImage }),
+        ...(options.presentationImages && { presentationImages: options.presentationImages }),
+        ...(options.webSearch && { webSearch: options.webSearch }),
+        ...(options.documentConverter && { documentConverter: options.documentConverter }),
+        ...(options.historyEncoder && { historyEncoder: options.historyEncoder }),
+        ...(options.voice && { speech: options.voice.client }),
+        ...(options.toolMode && { toolMode: options.toolMode }),
+        ...(options.modelClients ?? { client: { complete }, auxiliaryClient: { complete } }),
+        groupReplyClient: options.groupReplyClient ?? { complete: assess },
+        onboardingIntervalMs: 5,
+        ...(options.stopTimeoutMs === undefined ? {} : { stopTimeoutMs: options.stopTimeoutMs }),
+        ...(options.administrationIntervalMs === undefined
+          ? {}
+          : {
+              administrationIntervalMs: options.administrationIntervalMs,
+            }),
+        ...(options.greetings
+          ? {
+              greetingIntervalMs: 5,
+              membershipScanMs: 10,
+              membershipStaggerMs: 0,
+              ...(options.greetings.rules ? { greetingRules: () => options.greetings!.rules } : {}),
+              ...(options.greetings.questionnaire
+                ? { questionnaireInvitations: options.greetings.questionnaire }
+                : {}),
+            }
+          : {}),
+        chatLimits: {
+          userRequests: options.userRequests ?? 100,
+          chatRequests: 100,
+          ...options.quotas,
+        },
       },
-    });
+    );
   let running = launch();
   async function close(expected: Awaited<ReturnType<typeof runApplication>> = null) {
     stop.abort();

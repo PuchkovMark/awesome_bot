@@ -2,6 +2,8 @@ services:
   bot:
     entrypoint: ["node", "dist/app/bot-supervisor.js"]
     command: ["start"]
+    environment:
+      BOT_BACKUP_SCHEDULE: "${BOT_BACKUP_SCHEDULE:-external}"
     build:
       args:
         BOT_BUILD_REVISION: ${BOT_BUILD_REVISION:-unknown}

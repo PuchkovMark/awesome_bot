@@ -18,6 +18,7 @@ import type { ReceivedInput } from '../../core/chat-queue/types';
 import { waitForVkRead } from './rate-limit';
 import { vkRecapChange } from './recap-recovery';
 import { withVkCommandDelivery } from './command-delivery';
+import { routedMessage } from './gateway-protocol';
 import { createVkLongPoll } from './long-poll';
 import type { VkPollGap, VkPollTransport } from './long-poll';
 import {
@@ -74,6 +75,7 @@ interface AdministrationInbound {
 export interface VkInboundOptions {
   readonly groupId: number;
   readonly token: string;
+  readonly gatewayOwner?: number;
   readonly lifecycle: Lifecycle;
   readonly signal?: AbortSignal;
   readonly inputSignal?: AbortSignal;
@@ -133,7 +135,11 @@ export function createVkInbound(
   dependencies: VkInboundDependencies = {},
 ) {
   const { groupId, token, lifecycle } = options;
-  if (!Number.isSafeInteger(groupId) || groupId <= 0 || !token.trim()) {
+  if (
+    !Number.isSafeInteger(groupId) ||
+    groupId <= 0 ||
+    (!token.trim() && !(options.gatewayOwner && dependencies.api && dependencies.transport))
+  ) {
     throw new TypeError('VK inbound: invalid configuration');
   }
   const signal = options.signal ?? new AbortController().signal;
@@ -352,12 +358,13 @@ export function createVkInbound(
           options.onRecapChange?.(change.chat, change.platformId, change.deleted);
           continue;
         }
-        let parsed = routed
-          ? { kind: 'message' as const, message: routed }
+        const selected = routed ?? routedMessage(update);
+        let parsed = selected
+          ? { kind: 'message' as const, message: selected }
           : parseVkIncoming(update, groupId);
         if (
           parsed.kind === 'message' &&
-          !routed &&
+          !selected &&
           options.routePrivate &&
           parsed.message.peerId === parsed.message.authorId
         ) {

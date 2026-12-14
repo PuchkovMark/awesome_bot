@@ -1,3 +1,5 @@
+import { superviseBackups, type SupervisorBackup } from './backup-supervisor';
+import { configuredBackup, backupWorker } from './backup-worker';
 import { botAdminOptions, startAdminServer, type AdminOptions } from './bot-admin-session';
 import { waitForBotReady } from './bot-restart';
 import { botAdminGroup, type AdminControl } from '../contracts/bot-admin-session';
@@ -31,6 +33,7 @@ export async function startBotSupervisor(options: {
   readonly socketPath: string;
   readonly operatorPath?: string;
   readonly admin?: AdminOptions;
+  readonly backup?: SupervisorBackup;
   readonly spawnBot: () => ChildProcess;
   readonly revision?: string;
   readonly timeoutMs?: number;
@@ -46,6 +49,8 @@ export async function startBotSupervisor(options: {
   let changing: Promise<ServiceReply> | undefined;
   let changingOperation: 'stop' | 'restart' | 'force_restart';
   let admin: Awaited<ReturnType<typeof startAdminServer>> | undefined;
+  let backups: Awaited<ReturnType<typeof superviseBackups>> | undefined;
+  let closingBackups: Promise<void> | undefined;
   let exited = Promise.withResolvers<void>();
 
   function rpc(request: BotServiceRequest | OperatorRequest): Promise<ServiceReply> {
@@ -124,7 +129,7 @@ export async function startBotSupervisor(options: {
     if (request.operation === 'status') return call(request);
     const timeoutMs = options.admin?.readyTimeoutMs ?? 45_000;
     if (request.operation === 'start') {
-      if (child || changing) return { ok: false, error: 'busy' };
+      if (child || changing || backups?.blocked()) return { ok: false, error: 'busy' };
       spawn();
     } else {
       if (request.instance !== instance) return { ok: false, error: 'stale_request' };
@@ -239,6 +244,7 @@ export async function startBotSupervisor(options: {
   function end(code: number) {
     stopping = true;
     closingAdmin ??= admin?.close();
+    closingBackups ??= backups?.close();
     for (const finish of pending.values()) finish(unavailable);
     const closing = servers.map(
       (server) =>
@@ -247,7 +253,7 @@ export async function startBotSupervisor(options: {
           server.closeIdleConnections();
         }),
     );
-    Promise.all([...closing, closingAdmin]).then(
+    Promise.all([...closing, closingAdmin, closingBackups]).then(
       () => finished.resolve(code),
       () => finished.resolve(1),
     );
@@ -304,8 +310,23 @@ export async function startBotSupervisor(options: {
   try {
     await listen(options.socketPath, false);
     if (options.operatorPath) await listen(options.operatorPath, true);
+    if (options.backup) {
+      backups = await superviseBackups(options.backup, {
+        stopped: () => !child && !changing && !stopping,
+        async control(operation, signal) {
+          if (operation === 'stop' && !instance) return { ok: true, outcome: 'stopped' };
+          const reply = await adminControl(
+            operation === 'stop' ? { operation, instance: instance! } : { operation },
+            signal,
+          );
+          return reply.ok
+            ? { ok: true, outcome: operation === 'stop' ? 'stopped' : 'started' }
+            : { ok: false, outcome: reply.error };
+        },
+      });
+    }
     if (options.admin) admin = await startAdminServer(options.admin, adminControl);
-    spawn();
+    if (!backups?.blocked()) spawn();
   } catch (error) {
     end(1);
     throw error;
@@ -314,6 +335,7 @@ export async function startBotSupervisor(options: {
     if (stopping) return finished.promise;
     stopping = true;
     closingAdmin = admin?.close();
+    closingBackups = backups?.close();
     if (child) child.kill('SIGTERM');
     else end(0);
     return finished.promise;
@@ -326,7 +348,21 @@ if (import.meta.main && process.argv[2] !== 'start') {
   process.exitCode = await runProcess(process.argv.slice(2));
 } else if (import.meta.main) {
   try {
+    const schedule = process.env.BOT_BACKUP_SCHEDULE;
+    let backup: SupervisorBackup | undefined;
+    if (schedule) {
+      if (schedule !== 'external' && schedule !== 'internal')
+        throw Error('invalid_backup_schedule');
+      const config = configuredBackup(process.env);
+      const { restoreReviewPending } = await import('./database-access');
+      backup = {
+        enabled: schedule === 'internal',
+        worker: backupWorker(config),
+        pendingReview: () => restoreReviewPending(config.databasePath),
+      };
+    }
     const supervisor = await startBotSupervisor({
+      ...(backup && { backup }),
       socketPath: serviceSocket,
       ...(process.env.BOT_ADMIN_ENABLED === '1' && { admin: botAdminOptions() }),
       ...(process.env.BOT_OPERATOR_SOCKET && { operatorPath: process.env.BOT_OPERATOR_SOCKET }),

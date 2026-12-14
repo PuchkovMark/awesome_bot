@@ -44,6 +44,7 @@ export async function openPrivateBridge(
   signal: AbortSignal,
   clock = () => performance.now(),
   onTimeout?: (row: PendingTurn) => boolean,
+  versioned = false,
 ) {
   let presence: { id: string; response: ServerResponse; pulse: number } | undefined;
   const origin = Date.now() - clock();
@@ -89,6 +90,8 @@ export async function openPrivateBridge(
     } catch {
       /* Неизвестный исход доставки не разрешает ещё одну отправку. */
     }
+    if (!signal.aborted && row.parts !== null && row.route === 'harness' && onTimeout?.(row))
+      return;
     if (!signal.aborted) store.uncertain(row.cmid, row.epoch);
   }
   function inspect() {
@@ -123,6 +126,10 @@ export async function openPrivateBridge(
         res.end(JSON.stringify(data));
       }
       try {
+        if (versioned && req.headers['x-bridge-version'] !== '1') {
+          send(400, {});
+          return;
+        }
         if (req.method === 'GET' && req.url === '/watch') {
           if (connected()) {
             send(409, {});

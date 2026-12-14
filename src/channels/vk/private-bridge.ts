@@ -1,8 +1,9 @@
 import { vkReplayWindowMs } from './outbound';
-import { signedParts } from './outbound-text';
+import { penekPrefix, signedParts } from './outbound-text';
 import type { OwnerPart } from '../../storage/owner-vk-routing';
 import { ownerVersion } from './owner-recipient';
-import type { VkApi } from './api';
+import { createVkApi, VkApiError, vkErrorCode, type VkApi } from './api';
+import { VkRequestCancelled, waitForVkRead } from './rate-limit';
 import {
   isVkGroupChat,
   parseVkIncoming,
@@ -69,38 +70,85 @@ export function parseBridgeReply(value: unknown): BridgeReply | undefined {
 }
 // Общий токен позволяет читать всю личку. Инструментам Пенька выдаём только
 // доступные им источники, даже при повторном чтении по локальному номеру VK.
-export function penekVkApi(api: VkApi, store: PrivateBridgeStore): VkApi {
+export function penekVkApi(api: VkApi, store: PrivateBridgeStore, gateway = false): VkApi {
+  const request: VkApi['request'] = async (method, parameters, guard) => {
+    const result = await api.request(method, parameters, guard);
+    if (
+      Number(parameters.peer_id) !== store.peer ||
+      (method !== 'messages.getByConversationMessageId' && method !== 'messages.getHistory')
+    )
+      return result;
+    const page = vkRecord(result);
+    if (!Array.isArray(page?.items)) return { items: [] };
+    const items = page.items.flatMap((value) => {
+      const row = vkRecord(value),
+        id = vkCmid(row?.conversation_message_id);
+      if (!row || !id || row.peer_id !== store.peer || !store.visible(id)) return [];
+      const quoted = vkRecord(row.reply_message);
+      const parent = vkCmid(quoted?.conversation_message_id);
+      const route = store.owner.get(id);
+      if (gateway && route) {
+        if (
+          row.deleted ||
+          row.is_deleted ||
+          route.step !== 'bot' ||
+          !store.owner.current(route.epoch)
+        )
+          return [];
+        const parsed = parseVkIncoming(
+          { type: 'message_new', group_id: store.community, object: { message: row } },
+          store.community,
+        );
+        if (
+          parsed.kind !== 'message' ||
+          route.version !== store.owner.digest(route.epoch, ownerVersion(parsed.message))
+        )
+          return [];
+      }
+      const visible =
+        parent &&
+        store.visible(parent) &&
+        (!route || route.reply_author === 'bot') &&
+        (quoted?.peer_id === undefined || quoted.peer_id === store.peer);
+      const epoch = store.link()?.epoch;
+      const signed =
+        gateway &&
+        epoch &&
+        row.from_id === -store.community &&
+        store.owner.author(epoch, id)?.role === 'bot';
+      return [
+        {
+          ...row,
+          ...(signed &&
+            typeof row.text === 'string' && {
+              text: row.text.startsWith(penekPrefix)
+                ? row.text.slice(penekPrefix.length)
+                : row.text === penekPrefix.trim()
+                  ? ''
+                  : row.text,
+            }),
+          reply_message: visible
+            ? {
+                conversation_message_id: parent,
+                peer_id: store.peer,
+                from_id: quoted?.from_id,
+                date: quoted?.date,
+              }
+            : undefined,
+          fwd_messages: undefined,
+        },
+      ];
+    });
+    return { items };
+  };
+  const scoped = createVkApi(store.community, request);
   return {
     ...api,
-    async request(method, parameters, guard) {
-      const result = await api.request(method, parameters, guard);
-      if (
-        Number(parameters.peer_id) !== store.peer ||
-        (method !== 'messages.getByConversationMessageId' && method !== 'messages.getHistory')
-      )
-        return result;
-      const page = vkRecord(result);
-      if (!Array.isArray(page?.items)) return result;
-      const items = page.items.flatMap((value) => {
-        const row = vkRecord(value),
-          id = vkCmid(row?.conversation_message_id);
-        if (!row || !id || row.peer_id !== store.peer || store.hidden(id)) return [];
-        const quoted = vkRecord(row.reply_message);
-        const parent = vkCmid(quoted?.conversation_message_id);
-        const route = parent && store.owner.get(id);
-        const visible = parent && !store.hidden(parent) && (!route || route.reply_author === 'bot');
-        return [
-          {
-            ...row,
-            reply_message: visible
-              ? { ...quoted, reply_message: undefined, fwd_messages: undefined }
-              : undefined,
-            fwd_messages: undefined,
-          },
-        ];
-      });
-      return { ...page, items };
-    },
+    request,
+    enrich: (message, guard) =>
+      message.peerId === store.peer && store.link()?.boundary
+        ? scoped.enrich(message, guard)
+        : api.enrich(message, guard),
   };
 }
 export function vkPrivateMessages(
@@ -139,14 +187,29 @@ export function vkPrivateMessages(
     );
     return parsed.kind === 'message' ? parsed.message : null;
   }
-  async function previous(sendId: number, guard: { signal: AbortSignal; isCurrent(): boolean }) {
+  async function previous(
+    sendId: number,
+    guard: { signal: AbortSignal; isCurrent(): boolean },
+    message?: string,
+  ) {
     const history = vkRecord(
-      await api.request('messages.getHistory', { peer_id: peer, count: 200 }, guard),
+      await waitForVkRead(
+        api.request('messages.getHistory', { peer_id: peer, count: 200 }, guard),
+        guard.signal,
+      ),
     );
     if (!Array.isArray(history?.items)) throw Error('delivery_unconfirmed');
     const copies = history.items.filter(
       (m) => m?.peer_id === peer && m.from_id === -group && m.out === 1 && m.random_id === sendId,
     );
+    if (
+      copies.length > 1 ||
+      (copies.length &&
+        (copies[0].deleted ||
+          copies[0].is_deleted ||
+          (message !== undefined && copies[0].text !== message)))
+    )
+      throw Error('ambiguous_delivery');
     return copies.length === 1 ? vkCmid(copies[0]?.conversation_message_id) : undefined;
   }
   return {
@@ -172,26 +235,60 @@ export function vkPrivateMessages(
         if (!part) return false;
         if (part.received) continue;
         let id: number | undefined;
-        if (!part.started_at && store.owner.start(epoch, part.send_id)) {
+        const first = !part.started_at;
+        const started = part.started_at || Date.now();
+        if (first) {
+          if (!store.owner.start(epoch, part.send_id)) return false;
+        } else id = await previous(part.send_id, guard, message);
+        // Отсутствие в последних 200 сообщениях не доказывает отказ.
+        // Повторять можно лишь тем же ключом внутри проверенного окна VK.
+        const valid = () =>
+          guard.isCurrent() && Date.now() >= started && Date.now() - started < vkReplayWindowMs;
+        for (let attempt = 0; !id && attempt < 2 && valid(); attempt++) {
           try {
-            const reply = await api.request(
-              'messages.send',
-              {
-                peer_ids: String(peer),
-                message,
-                random_id: part.send_id,
-                dont_parse_links: 1,
-                disable_mentions: 1,
-              },
-              guard,
+            // После выдачи VK дожидаемся квитанции в пределах отдельного
+            // срока, даже когда прекращён приём следующих событий.
+            const reply = await waitForVkRead(
+              api.request(
+                'messages.send',
+                {
+                  peer_ids: String(peer),
+                  message,
+                  random_id: part.send_id,
+                  dont_parse_links: 1,
+                  disable_mentions: 1,
+                },
+                { signal: guard.signal, isCurrent: valid },
+              ),
+              AbortSignal.timeout(45_000),
             );
             const item = Array.isArray(reply) && reply.length === 1 ? reply[0] : undefined;
+            if (
+              item?.peer_id === peer &&
+              item.error &&
+              !item.conversation_message_id &&
+              !item.message_id
+            )
+              throw new VkApiError(vkErrorCode(item.error.error_code));
             if (item?.peer_id === peer && !item.error) id = vkCmid(item.conversation_message_id);
-          } catch {
-            // VK мог принять сообщение до разрыва. Повторять вслепую нельзя.
+          } catch (error) {
+            if (
+              first &&
+              attempt === 0 &&
+              !guard.signal.aborted &&
+              (error instanceof VkRequestCancelled ||
+                (error instanceof VkApiError &&
+                  error.code !== undefined &&
+                  [5, 6, 7, 15, 27, 100, 900, 901, 902, 910, 914, 917, 921, 925, 927, 932].includes(
+                    error.code,
+                  )))
+            ) {
+              store.owner.rejected(epoch, part.send_id);
+              return false;
+            }
           }
+          if (!id && guard.isCurrent()) id = await previous(part.send_id, guard, message);
         }
-        if (!id && guard.isCurrent()) id = await previous(part.send_id, guard);
         if (!id || !store.owner.confirm(epoch, part.send_id, id)) return false;
       }
       return guard.isCurrent();
@@ -347,6 +444,16 @@ export function vkPrivateMessages(
           }
         }
       }
+      if (route && m.attachments.length) {
+        const latest = await read(row.cmid, guard);
+        if (
+          !latest ||
+          !guard.isCurrent() ||
+          !store.owner.current(row.epoch) ||
+          store.owner.digest(row.epoch, ownerVersion(latest)) !== route.version
+        )
+          return { kind: 'missing' } as const;
+      }
       return { kind: 'message' as const, text, files, notes };
     },
     async publish(
@@ -362,14 +469,19 @@ export function vkPrivateMessages(
         if (!guard.isCurrent()) return false;
         const part = store.part(row.cmid, i);
         if (part.received) continue;
-        if (part.started_at && Date.now() - part.started_at >= vkReplayWindowMs) {
-          const receipt = await previous(part.send_id, guard);
+        if (part.started_at) {
+          const receipt = await previous(part.send_id, guard, parts[i]);
           if (receipt) {
             store.delivered(row.cmid, i, receipt);
             continue;
           }
-          store.uncertain(row.cmid, row.epoch);
-          return false;
+          if (Date.now() < part.started_at || Date.now() - part.started_at >= vkReplayWindowMs) {
+            // Сигнал на сверку незавершённого ответа в живом процессе.
+            // Только settle решает, нужно ли отдельное предупреждение.
+            if (store.hasResult(row.cmid, row.epoch)) store.expire(row, Date.now());
+            else store.uncertain(row.cmid, row.epoch);
+            return false;
+          }
         }
         const attachments: string[] = [];
         if (i === 0)
@@ -391,7 +503,11 @@ export function vkPrivateMessages(
               throw Error('attachment_unavailable');
             attachments.push(ref);
           }
-        if (!guard.isCurrent()) return false;
+        const current = () =>
+          guard.isCurrent() &&
+          (!part.started_at ||
+            (Date.now() >= part.started_at && Date.now() - part.started_at < vkReplayWindowMs));
+        if (!current()) return false;
         store.startPart(row.cmid, i);
         const sent = await api.request(
           'messages.send',
@@ -403,7 +519,7 @@ export function vkPrivateMessages(
             message: parts[i]!,
             ...(attachments.length && { attachment: attachments.join(',') }),
           },
-          guard,
+          { signal: guard.signal, isCurrent: current },
         );
         const item = Array.isArray(sent) && sent.find((s) => s?.peer_id === peer);
         const id = vkCmid(item?.conversation_message_id);

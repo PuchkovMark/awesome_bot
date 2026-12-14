@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -euo pipefail
+mode=$1
+fixture=$2
+root=$3
+[[ "$fixture" =~ ^/tmp/penek182-[a-zA-Z0-9]{8}/vk-fixture$ && "$PWD" == "${fixture%/*}"/*/project ]]
+[[ $(docker compose config --networks) == '' ]]
+send() { node "$root/ops/gateway/tests/fixture.mjs" "$fixture" "$@"; }
+operator() { docker compose exec -T gateway node /opt/stack/operator.mjs gateway <<< "{\"operation\":\"$1\"}"; }
+backup() { BOT_CONTAINER=$(docker compose ps -q penek) bash "$root/ops/bot/backup.sh" "$1"; }
+wait_for() {
+  local limit=$((SECONDS+70))
+  until "$@" >/dev/null 2>&1; do
+    if ((SECONDS>=limit)); then
+      echo "Не дождались $1 на стенде." >&2
+      operator operator_link_status >&2 || true
+      docker compose exec -T gateway node dist/gateway/cli.js status >&2 || true
+      docker compose logs --tail 14 gateway penek openclaw >&2 || true
+      return 1
+    fi
+    sleep 1
+  done
+}
+ready() { operator operator_link_status | grep -q '"ready":true'; }
+linked() { operator operator_link_status | grep -q '"linked":true'; }
+expect_count() {
+  local count
+  count=$(grep -Fc -- "$1" "$fixture/answers.jsonl" || :)
+  [[ $count == "$2" ]]
+}
+cursor() {
+  docker compose exec -T gateway node --input-type=module -e "
+    import Database from 'better-sqlite3';
+    const db = new Database('/var/lib/gateway/data/gateway.sqlite',{readonly:true});
+    console.log(db.prepare('SELECT position FROM gateway_stream').pluck().get());
+    db.close();"
+}
+caught_up() { [[ $(cursor) == "$(wc -l < "$fixture/pages.jsonl")" ]]; }
+bind_owner() {
+  wait_for ready
+  local code
+  code=$(operator operator_link | node -pe 'JSON.parse(require("node:fs").readFileSync(0)).value.code')
+  [[ "$code" =~ ^OC-[0-9a-f]{24}$ ]]
+  send 73 "$1" "$code"
+  wait_for linked
+}
+check_personal() {
+  send 73 "$1" "Прочитай check-115.txt, назови контрольное слово. Запрос $1."
+  wait_for expect_count 'брусника-179-' "$2"
+  wait_for caught_up
+}
+# Передача команды по рабочему каналу опубликована ровно один раз.
+wait_for ready
+if [[ $mode == restore ]]; then
+  backup create
+  backup verify
+fi
+bind_owner 10
+send 74 11 '/помощь'
+wait_for expect_count 'Доступные команды' 1
+wait_for caught_up
+if [[ $mode == restore ]]; then
+  before=$(cursor)
+  backup stop
+  check_personal 12 1
+  backup restore
+  if backup start; then exit 1; fi
+  backup status
+  backup start
+  wait_for linked
+  check_personal 13 2
+  (( $(cursor) > before ))
+else
+  docker compose stop penek
+  check_personal 12 1
+  send 74 15 '/помощь'
+  wait_for expect_count 'Пенёк недоступен' 1
+  wait_for caught_up
+  docker compose restart gateway
+  wait_for linked
+  wait_for ready
+  check_personal 16 2
+  docker compose up -d --no-deps --wait penek
+fi
+send 74 11 '/помощь'
+wait_for caught_up
+expect_count 'Доступные команды' 1
+send 74 21 '/помощь'
+wait_for expect_count 'Доступные команды' 2
+wait_for caught_up
+[[ $(docker compose ps -q | wc -l) == 4 ]]
+echo "Успех $mode. Личка доступна, повторная команда исключена, новая выполнена."

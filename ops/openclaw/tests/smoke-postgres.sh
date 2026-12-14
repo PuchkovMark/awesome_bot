@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../../.."
 stage=${1:-all}
 env_file=${2:-$HOME/.config/awesome-personal/installation.env}
 archive=${3:-}
-compose=(docker compose --env-file "$env_file" -f compose.openclaw-postgres.yaml)
+compose=(docker compose --project-directory "$PWD" --env-file "$env_file" -f ops/recovery/compose.openclaw-postgres.yaml)
 c() { "${compose[@]}" "$@"; }
 gateway=$(c ps --status running -q openclaw)
 postgres=$(c ps --status running -q postgres)

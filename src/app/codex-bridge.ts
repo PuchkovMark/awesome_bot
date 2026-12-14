@@ -50,6 +50,7 @@ export async function openCodexBridge(
   socketPath: string,
   callbacks: {
     linkedEpoch: () => string | null;
+    identity?: { community: number; peer: number };
     notify: (epoch: string, note: CodexNotification) => Promise<boolean>;
   },
 ): Promise<CodexBridge> {
@@ -81,7 +82,11 @@ export async function openCodexBridge(
         projects = [];
         for (const finish of pending.values()) finish({ kind: 'unconfirmed' });
       }
-      send({ kind: 'link', epoch });
+      send({
+        kind: 'link',
+        epoch,
+        ...(callbacks.identity && { version: 1, ...callbacks.identity }),
+      });
     };
     hello();
     const timer = setInterval(hello, 5000);
@@ -98,6 +103,12 @@ export async function openCodexBridge(
       if (!epoch || m.epoch !== epoch || epoch !== callbacks.linkedEpoch()) return;
       const list = m.projects;
       if (m.kind === 'ready') {
+        const identity = callbacks.identity;
+        if (
+          identity &&
+          (m.version !== 1 || m.community !== identity.community || m.peer !== identity.peer)
+        )
+          return socket.destroy();
         if (
           !Array.isArray(list) ||
           list.length > 64 ||
@@ -168,7 +179,9 @@ export async function openCodexBridge(
       const socket = active;
       if (!socket || !ready() || signal.aborted || request.epoch !== epoch || !valid(request))
         return { kind: 'unavailable' };
-      if (pending.has(request.id) || pending.size >= 32) return { kind: 'unconfirmed' };
+      if (pending.has(request.id)) return { kind: 'unconfirmed' };
+      // Вход для ответа на вопрос уже начатого хода не занимает обычная работа.
+      if (pending.size >= (request.question ? 32 : 31)) return { kind: 'unavailable' };
       if (!request.thread && !request.project && projects.length !== 1)
         return { kind: 'project', projects: [...projects] };
       if (request.project && !projects.includes(request.project)) return { kind: 'closed' };

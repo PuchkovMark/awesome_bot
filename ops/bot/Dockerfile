@@ -28,6 +28,10 @@ FROM toolchain AS document-sandbox
 COPY workers/document-sandbox/launcher.c .
 RUN gcc -O2 -Wall -Wextra -Werror -o /document-worker launcher.c && chmod 0555 /document-worker
 
+FROM toolchain AS backup-sandbox
+COPY workers/backup-sandbox/launcher.c .
+RUN gcc -O2 -Wall -Wextra -Werror -o /penek-backup launcher.c && chmod 0555 /penek-backup
+
 FROM toolchain AS admin-sandbox
 COPY workers/admin-sandbox/launcher.c .
 RUN gcc -O2 -Wall -Wextra -Werror -o /penek-admin-shell launcher.c && chmod 0555 /penek-admin-shell
@@ -51,6 +55,7 @@ USER node
 
 FROM documents AS penek-runtime
 RUN install -d -m 2770 -o root -g 20178 /run/awesome-bot-admin
+COPY --from=backup-sandbox /penek-backup /usr/local/bin/penek-backup
 COPY --from=admin-sandbox /penek-admin-shell /usr/local/bin/penek-admin-shell
 
 FROM penek-runtime

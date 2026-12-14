@@ -74,7 +74,12 @@ export default tseslint.config(
     rules: {
       'import-x/no-unresolved': [
         'error',
-        { ignore: ['^\\.\\./\\.\\./\\.\\./dist/storage/(storage|lifecycle-store)\\.js$'] },
+        {
+          ignore: [
+            '^\\.\\./\\.\\./\\.\\./dist/storage/(storage|lifecycle-store)\\.js$',
+            '^\\.\\./\\.\\./\\.\\./dist/app/(backup-worker|database-backup)\\.js$',
+          ],
+        },
       ],
     },
   },
