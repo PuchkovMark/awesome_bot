@@ -424,30 +424,21 @@ export function conversationTopicSession(
           };
         })
       : undefined;
-  const decisionContext = (request: LlmRequest, index: number, cap = limit) => {
-    if (!decision) return request;
-    const target = request.messages[index];
-    if (meeting && !proof && target?.role === 'user') {
-      const data = JSON.parse(target.text);
-      const history = JSON.stringify(data.history ?? []);
-      if (
-        !data.topicEvidence &&
-        (!/встреч/iu.test(history) || !/(?:\d{1,2}:\d{2}|утра|вечера|дня|ночи)/iu.test(history))
-      ) {
-        const evidence = run((db) => meetingEvidence(db, scope, input));
-        if (evidence.rows.length)
-          return withDecision(request, index, cap, {
-            title: 'Встреча, доступные реплики журнала',
-            evidence,
-            show(ids) {
-              reviewed = ids.length === evidence.rows.length && !evidence.incomplete;
-              for (const id of ids) sources.add(id);
-            },
-          });
+  // Имя автора и часы в окне не подтверждают договорённость. Читаем один снимок на обращение.
+  const meetingRows =
+    meeting && !proof && readOnly ? run((db) => meetingEvidence(db, scope, input)) : undefined;
+  const meetingProof = meetingRows?.rows.length
+    ? {
+        title: 'Встреча, доступные реплики журнала',
+        evidence: meetingRows,
+        show(ids: number[]) {
+          reviewed = ids.length === meetingRows.rows.length && !meetingRows.incomplete;
+          for (const id of ids) sources.add(id);
+        },
       }
-    }
-    return withDecision(request, index, cap, proof);
-  };
+    : undefined;
+  const decisionContext = (request: LlmRequest, index: number, cap = limit) =>
+    decision ? withDecision(request, index, cap, proof ?? meetingProof) : request;
   const firstPrivate =
     !group &&
     !hasTopics &&

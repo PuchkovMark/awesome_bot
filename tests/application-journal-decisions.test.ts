@@ -80,6 +80,34 @@ test.each([0, 1, 320, -1])('естественный вопрос о встре�
   }
 });
 
+test.each([
+  ['Аня', 'Что слышно об этом?'],
+  ['Аня', 'Что слышно о встрече?'],
+  ['Аня', 'Что слышно о встрече на 19:00?'],
+  ['Встречный', 'Есть новости?'],
+])('основания встречи при фоне «%s — %s»', async (author, text) => {
+  const f = await fixture({ modelContextTokens: 32768 });
+  try {
+    await meeting(f);
+    await post(f, '503', text, 41, undefined, author);
+    const id = f.submit(mention + ' ' + meetingQuestion, 48);
+    await f.trace(id, 15000);
+    const request = f.complete.mock.calls[0]![0];
+    const data = JSON.parse(request.messages.at(-1)!.text!);
+    const rows = data.topicEvidence?.statements ?? [];
+    const offer = rows.find((row: { text: string }) => row.text.includes('северные ворота'));
+    expect(offer?.line).toBeTruthy();
+    expect(rows).toContainEqual(
+      expect.objectContaining({ text: 'Да, в семь вечера.', replyTo: offer.line }),
+    );
+    expect(f.complete).toHaveBeenCalledTimes(1);
+    expect(f.sends[0]?.reply_message?.conversation_message_id).toBe(id);
+    expect(f.db.prepare('SELECT count(*) FROM conversation_topics').pluck().get()).toBe(0);
+  } finally {
+    await f.close();
+  }
+});
+
 test.each(['101', '102', 'hidden'])('выбранный список у тёзок %s', async (key) => {
   const f = await fixture({ modelContextTokens: 32768 });
   try {
