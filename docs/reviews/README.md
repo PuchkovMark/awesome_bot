@@ -6,6 +6,7 @@
 
 | Задача | Отчёт | Материалы |
 | --- | --- | --- |
+| [173](../tasks/173-meeting-evidence.md) | [Отличать время встречи от времени сообщения](173-meeting-evidence.md) | Тесты и результаты в отчёте |
 | [172](../tasks/completed/172-reply-after-tool-overflow.md) | [Восстановление разговора об исполнителе после переполнения контекста](penek-reply-recovery-172-2026-12-14.md) | [Проверки трёх окон и расход провайдера](materials/penek-reply-recovery-172-2026-12-14.zip) |
 | [171](../tasks/completed/171-chat-membership-answers.md) | [Обращение по имени и вопросы о составе беседы](penek-participant-changes-171-2026-12-14.md) | [Ответы Макса и Алекса, тесты и повтор без сети](materials/penek-participant-changes-171-2026-12-14.zip) |
 | 158–170 | [Поведение Пенька после повторного аудита](158-170-checks-2026-12-14.md) | [Архив проверок](materials/158-170-checks-2026-12-14.zip) |
