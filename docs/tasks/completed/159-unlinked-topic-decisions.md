@@ -6,7 +6,7 @@
 - Утверждение: 2026-12-14 [владелец подтвердил задачи 158–170 и оба этапа планирования](../../decisions.md#2026-12-14--подтверждение-задач-158170).
 - Дата: 2026-12-14
 - Дата завершения: 2026-12-14
-- Связанные документы: [План фичи](../../plans/completed/159-unlinked-topic-decisions.md) · [План реализации](../../impl-plans/completed/159-unlinked-topic-decisions.md) · [Дорожная карта](../../roadmap.md#задачи-по-повторному-аудиту-пенька) · [Повторный аудит](../../research/penek-audit-2026-12-14.md#облачный-город-после-перезапуска) · [Архив проверок](../../research/penek-audit-2026-12-14.zip) · [143](143-conversation-decision-conflicts.md) · [129](../129-recall-discussion-threads.md) · [140](140-explicit-topic-forgetting.md) · [158](158-meeting-time-corrections.md)
+- Связанные документы: [План фичи](../../plans/completed/159-unlinked-topic-decisions.md) · [План реализации](../../impl-plans/completed/159-unlinked-topic-decisions.md) · [Дорожная карта](../../roadmap.md#задачи-по-повторному-аудиту-пенька) · [Повторный аудит](../../research/penek-audit-2026-12-14.md#облачный-город-после-перезапуска) · [Архив проверок](../../research/penek-audit-2026-12-14.zip) · [143](143-conversation-decision-conflicts.md) · [129](129-recall-discussion-threads.md) · [140](140-explicit-topic-forgetting.md) · [158](158-meeting-time-corrections.md)
 
 ## Проблема или цель
 

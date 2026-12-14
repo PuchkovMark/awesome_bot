@@ -6,7 +6,7 @@
 - Утверждение: 2026-12-14 [владелец подтвердил задачи 158–170 и оба этапа планирования](../../decisions.md#2026-12-14--подтверждение-задач-158170).
 - Дата: 2026-12-14
 - Дата завершения: 2026-12-14
-- Связанные документы: [План фичи](../../plans/completed/168-tool-progress-diagnostics.md) · [План реализации](../../impl-plans/completed/168-tool-progress-diagnostics.md) · [Дорожная карта](../../roadmap.md#задачи-по-повторному-аудиту-пенька) · [Повторный аудит](../../research/penek-audit-2026-12-14.md#10-что-можно-объяснить-по-трассе) · [Архив проверок](../../research/penek-audit-2026-12-14.zip) · [147](147-group-reply-diagnostics.md) · [129](../129-recall-discussion-threads.md) · [131](131-response-failure-recovery.md) · [153](153-publication-receipt-boundary.md)
+- Связанные документы: [План фичи](../../plans/completed/168-tool-progress-diagnostics.md) · [План реализации](../../impl-plans/completed/168-tool-progress-diagnostics.md) · [Дорожная карта](../../roadmap.md#задачи-по-повторному-аудиту-пенька) · [Повторный аудит](../../research/penek-audit-2026-12-14.md#10-что-можно-объяснить-по-трассе) · [Архив проверок](../../research/penek-audit-2026-12-14.zip) · [147](147-group-reply-diagnostics.md) · [129](129-recall-discussion-threads.md) · [131](131-response-failure-recovery.md) · [153](153-publication-receipt-boundary.md)
 
 ## Проблема или цель
 

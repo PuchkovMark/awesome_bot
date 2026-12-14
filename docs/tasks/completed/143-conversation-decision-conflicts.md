@@ -6,7 +6,7 @@
 - Дата: 2026-12-13
 - Утверждение: 2026-12-13 [владелец подтвердил задачи 140–157](../../decisions.md#2026-12-13--утверждение-задач-140157) и поручил подготовить планы фич.
 - Дата завершения: 2026-12-14
-- Связанные документы: [План фичи](../../plans/completed/143-conversation-decision-conflicts.md) · [Дорожная карта](../../roadmap.md#задачи-по-итогам-исследования-пенька) · [Исследование, раздел 3](../../research/penek-audit-2026-12-13.md#где-ошибся-предложенный-алгоритм) · [Восстановление веток](../129-recall-discussion-threads.md) · [Оценка диалогов](141-group-dialogue-evals.md) · [План реализации](../../impl-plans/completed/143-conversation-decision-conflicts.md)
+- Связанные документы: [План фичи](../../plans/completed/143-conversation-decision-conflicts.md) · [Дорожная карта](../../roadmap.md#задачи-по-итогам-исследования-пенька) · [Исследование, раздел 3](../../research/penek-audit-2026-12-13.md#где-ошибся-предложенный-алгоритм) · [Восстановление веток](129-recall-discussion-threads.md) · [Оценка диалогов](141-group-dialogue-evals.md) · [План реализации](../../impl-plans/completed/143-conversation-decision-conflicts.md)
 
 ## Проблема или цель
 
