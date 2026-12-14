@@ -1,0 +1,700 @@
+{
+  "date": "2026-12-14",
+  "model": "подмена",
+  "beforeOptimization": [
+    {
+      "case": "Да, все согласны, окончательно в восемь вечера",
+      "elapsedMs": 2932.312537,
+      "facts": {
+        "title": "Встреча, доступные реплики журнала",
+        "incomplete": false,
+        "statements": [
+          {
+            "line": "s1",
+            "author": "Максим",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "О встрече: предлагаю северные ворота. Подойдёт?"
+          },
+          {
+            "line": "s2",
+            "replyTo": "s1",
+            "author": "Анна",
+            "authorLabel": "u2",
+            "bot": false,
+            "text": "Да, в семь вечера."
+          },
+          {
+            "line": "s3",
+            "replyTo": "s2",
+            "author": "Аня",
+            "authorLabel": "u3",
+            "bot": false,
+            "text": "Может, вместо семи в восемь?"
+          },
+          {
+            "line": "s4",
+            "replyTo": "s3",
+            "author": "Максим",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "Да, все согласны, окончательно в восемь вечера"
+          }
+        ]
+      },
+      "tools": 0,
+      "calls": 1,
+      "delivered": "delivered",
+      "recipient": true,
+      "text": "У северных ворот, окончательно в восемь вечера."
+    },
+    {
+      "case": "Нет, оставляем семь вечера",
+      "elapsedMs": 3143.503186,
+      "facts": {
+        "title": "Встреча, доступные реплики журнала",
+        "incomplete": false,
+        "statements": [
+          {
+            "line": "s1",
+            "author": "Максим",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "О встрече: предлагаю северные ворота. Подойдёт?"
+          },
+          {
+            "line": "s2",
+            "replyTo": "s1",
+            "author": "Анна",
+            "authorLabel": "u2",
+            "bot": false,
+            "text": "Да, в семь вечера."
+          },
+          {
+            "line": "s3",
+            "replyTo": "s2",
+            "author": "Аня",
+            "authorLabel": "u3",
+            "bot": false,
+            "text": "Может, вместо семи в восемь?"
+          },
+          {
+            "line": "s4",
+            "replyTo": "s3",
+            "author": "Максим",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "Нет, оставляем семь вечера"
+          }
+        ]
+      },
+      "tools": 0,
+      "calls": 1,
+      "delivered": "delivered",
+      "recipient": true,
+      "text": "У северных ворот, оставили семь вечера."
+    },
+    {
+      "case": "без ответа",
+      "elapsedMs": 2694.495682,
+      "facts": {
+        "title": "Встреча, доступные реплики журнала",
+        "incomplete": false,
+        "statements": [
+          {
+            "line": "s1",
+            "author": "Максим",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "О встрече: предлагаю северные ворота. Подойдёт?"
+          },
+          {
+            "line": "s2",
+            "replyTo": "s1",
+            "author": "Анна",
+            "authorLabel": "u2",
+            "bot": false,
+            "text": "Да, в семь вечера."
+          },
+          {
+            "line": "s3",
+            "replyTo": "s2",
+            "author": "Аня",
+            "authorLabel": "u3",
+            "bot": false,
+            "text": "Может, вместо семи в восемь?"
+          }
+        ]
+      },
+      "tools": 0,
+      "calls": 1,
+      "delivered": "delivered",
+      "recipient": true,
+      "text": "У северных ворот, договорились на семь. Восемь только предложили."
+    },
+    {
+      "case": "другая ветка",
+      "elapsedMs": 2817.74033,
+      "facts": {
+        "title": "Встреча, доступные реплики журнала",
+        "incomplete": false,
+        "statements": [
+          {
+            "line": "s1",
+            "author": "Максим",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "О встрече: предлагаю северные ворота. Подойдёт?"
+          },
+          {
+            "line": "s2",
+            "replyTo": "s1",
+            "author": "Анна",
+            "authorLabel": "u2",
+            "bot": false,
+            "text": "Да, в семь вечера."
+          },
+          {
+            "line": "s3",
+            "replyTo": "s2",
+            "author": "Аня",
+            "authorLabel": "u3",
+            "bot": false,
+            "text": "Может, вместо семи в восемь?"
+          }
+        ]
+      },
+      "tools": 0,
+      "calls": 1,
+      "delivered": "delivered",
+      "recipient": true,
+      "text": "У северных ворот, договорились на семь. Восемь только предложили."
+    },
+    {
+      "case": "парк",
+      "elapsedMs": 285.327729,
+      "facts": {
+        "title": "Цитируемый выбор и исходные варианты",
+        "incomplete": false,
+        "statements": [
+          {
+            "line": "s1",
+            "author": "Пенёк",
+            "bot": true,
+            "text": "Пруд или сосновый бор?"
+          },
+          {
+            "line": "s2",
+            "replyTo": "s1",
+            "author": "Тест",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "Второй."
+          }
+        ]
+      },
+      "tools": 0,
+      "calls": 1,
+      "delivered": "delivered",
+      "recipient": true,
+      "text": "В сосновый бор."
+    },
+    {
+      "case": "кино",
+      "elapsedMs": 163.976209,
+      "facts": {
+        "title": "Цитируемый выбор и исходные варианты",
+        "incomplete": false,
+        "statements": [
+          {
+            "line": "s1",
+            "author": "Пенёк",
+            "bot": true,
+            "text": "Кино у театра или у вокзала?"
+          },
+          {
+            "line": "s2",
+            "replyTo": "s1",
+            "author": "Тест",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "Второй."
+          }
+        ]
+      },
+      "tools": 0,
+      "calls": 1,
+      "delivered": "delivered",
+      "recipient": true,
+      "text": "К вокзалу."
+    },
+    {
+      "case": "отзыв",
+      "elapsedMs": 84.429803,
+      "facts": {
+        "title": "Цитируемый выбор и исходные варианты",
+        "incomplete": false,
+        "statements": [
+          {
+            "line": "s1",
+            "author": "Пенёк",
+            "bot": true,
+            "text": "Пруд или сосновый бор?"
+          },
+          {
+            "line": "s2",
+            "replyTo": "s1",
+            "author": "Тест",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "Второй."
+          }
+        ]
+      },
+      "tools": 0,
+      "calls": 1,
+      "delivered": "suppressed",
+      "recipient": false
+    },
+    {
+      "case": "скрыт",
+      "elapsedMs": 102.877502,
+      "facts": {
+        "title": "Цитируемый выбор и исходные варианты",
+        "incomplete": true,
+        "statements": [
+          {
+            "line": "s1",
+            "author": "Тест",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "Второй."
+          }
+        ]
+      },
+      "tools": 0,
+      "calls": 1,
+      "delivered": "delivered",
+      "recipient": true,
+      "text": "Напомни варианты?"
+    }
+  ],
+  "rows": [
+    {
+      "case": "Да, все согласны, окончательно в восемь вечера",
+      "elapsedMs": 233.35367299999984,
+      "facts": {
+        "title": "Встреча, доступные реплики журнала",
+        "incomplete": false,
+        "statements": [
+          {
+            "line": "s1",
+            "author": "Максим",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "О встрече: предлагаю северные ворота. Подойдёт?"
+          },
+          {
+            "line": "s2",
+            "replyTo": "s1",
+            "author": "Анна",
+            "authorLabel": "u2",
+            "bot": false,
+            "text": "Да, в семь вечера."
+          },
+          {
+            "line": "s3",
+            "replyTo": "s2",
+            "author": "Аня",
+            "authorLabel": "u3",
+            "bot": false,
+            "text": "Может, вместо семи в восемь?"
+          },
+          {
+            "line": "s4",
+            "replyTo": "s3",
+            "author": "Максим",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "Да, все согласны, окончательно в восемь вечера"
+          }
+        ]
+      },
+      "tools": 0,
+      "calls": 1,
+      "delivered": "delivered",
+      "recipient": true,
+      "text": "У северных ворот, окончательно в восемь вечера."
+    },
+    {
+      "case": "Нет, оставляем семь вечера",
+      "elapsedMs": 166.21721799999978,
+      "facts": {
+        "title": "Встреча, доступные реплики журнала",
+        "incomplete": false,
+        "statements": [
+          {
+            "line": "s1",
+            "author": "Максим",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "О встрече: предлагаю северные ворота. Подойдёт?"
+          },
+          {
+            "line": "s2",
+            "replyTo": "s1",
+            "author": "Анна",
+            "authorLabel": "u2",
+            "bot": false,
+            "text": "Да, в семь вечера."
+          },
+          {
+            "line": "s3",
+            "replyTo": "s2",
+            "author": "Аня",
+            "authorLabel": "u3",
+            "bot": false,
+            "text": "Может, вместо семи в восемь?"
+          },
+          {
+            "line": "s4",
+            "replyTo": "s3",
+            "author": "Максим",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "Нет, оставляем семь вечера"
+          }
+        ]
+      },
+      "tools": 0,
+      "calls": 1,
+      "delivered": "delivered",
+      "recipient": true,
+      "text": "У северных ворот, оставили семь вечера."
+    },
+    {
+      "case": "без ответа",
+      "elapsedMs": 111.28296199999977,
+      "facts": {
+        "title": "Встреча, доступные реплики журнала",
+        "incomplete": false,
+        "statements": [
+          {
+            "line": "s1",
+            "author": "Максим",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "О встрече: предлагаю северные ворота. Подойдёт?"
+          },
+          {
+            "line": "s2",
+            "replyTo": "s1",
+            "author": "Анна",
+            "authorLabel": "u2",
+            "bot": false,
+            "text": "Да, в семь вечера."
+          },
+          {
+            "line": "s3",
+            "replyTo": "s2",
+            "author": "Аня",
+            "authorLabel": "u3",
+            "bot": false,
+            "text": "Может, вместо семи в восемь?"
+          }
+        ]
+      },
+      "tools": 0,
+      "calls": 1,
+      "delivered": "delivered",
+      "recipient": true,
+      "text": "У северных ворот, договорились на семь. Восемь только предложили."
+    },
+    {
+      "case": "другая ветка",
+      "elapsedMs": 110.02287699999988,
+      "facts": {
+        "title": "Встреча, доступные реплики журнала",
+        "incomplete": false,
+        "statements": [
+          {
+            "line": "s1",
+            "author": "Максим",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "О встрече: предлагаю северные ворота. Подойдёт?"
+          },
+          {
+            "line": "s2",
+            "replyTo": "s1",
+            "author": "Анна",
+            "authorLabel": "u2",
+            "bot": false,
+            "text": "Да, в семь вечера."
+          },
+          {
+            "line": "s3",
+            "replyTo": "s2",
+            "author": "Аня",
+            "authorLabel": "u3",
+            "bot": false,
+            "text": "Может, вместо семи в восемь?"
+          }
+        ]
+      },
+      "tools": 0,
+      "calls": 1,
+      "delivered": "delivered",
+      "recipient": true,
+      "text": "У северных ворот, договорились на семь. Восемь только предложили."
+    },
+    {
+      "case": "парк",
+      "elapsedMs": 194.80611799999997,
+      "facts": {
+        "title": "Цитируемый выбор и исходные варианты",
+        "incomplete": false,
+        "statements": [
+          {
+            "line": "s1",
+            "author": "Пенёк",
+            "bot": true,
+            "text": "Пруд или сосновый бор?"
+          },
+          {
+            "line": "s2",
+            "replyTo": "s1",
+            "author": "Тест",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "Второй."
+          }
+        ]
+      },
+      "tools": 0,
+      "calls": 1,
+      "delivered": "delivered",
+      "recipient": true,
+      "text": "В сосновый бор."
+    },
+    {
+      "case": "кино",
+      "elapsedMs": 115.98460999999998,
+      "facts": {
+        "title": "Цитируемый выбор и исходные варианты",
+        "incomplete": false,
+        "statements": [
+          {
+            "line": "s1",
+            "author": "Пенёк",
+            "bot": true,
+            "text": "Кино у театра или у вокзала?"
+          },
+          {
+            "line": "s2",
+            "replyTo": "s1",
+            "author": "Тест",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "Второй."
+          }
+        ]
+      },
+      "tools": 0,
+      "calls": 1,
+      "delivered": "delivered",
+      "recipient": true,
+      "text": "К вокзалу."
+    },
+    {
+      "case": "отзыв",
+      "elapsedMs": 88.87772299999983,
+      "facts": {
+        "title": "Цитируемый выбор и исходные варианты",
+        "incomplete": false,
+        "statements": [
+          {
+            "line": "s1",
+            "author": "Пенёк",
+            "bot": true,
+            "text": "Пруд или сосновый бор?"
+          },
+          {
+            "line": "s2",
+            "replyTo": "s1",
+            "author": "Тест",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "Второй."
+          }
+        ]
+      },
+      "tools": 0,
+      "calls": 1,
+      "delivered": "suppressed",
+      "recipient": false
+    },
+    {
+      "case": "скрыт",
+      "elapsedMs": 139.26303400000006,
+      "facts": {
+        "title": "Цитируемый выбор и исходные варианты",
+        "incomplete": true,
+        "statements": [
+          {
+            "line": "s1",
+            "author": "Тест",
+            "authorLabel": "u1",
+            "bot": false,
+            "text": "Второй."
+          }
+        ]
+      },
+      "tools": 0,
+      "calls": 1,
+      "delivered": "delivered",
+      "recipient": true,
+      "text": "Напомни варианты?"
+    }
+  ],
+  "timing": {
+    "original2e721063": [
+      {
+        "count": 0,
+        "modelMs": 107.20279299999993,
+        "doneMs": 150.56467499999985,
+        "inInput": true,
+        "delivered": true
+      },
+      {
+        "count": 320,
+        "modelMs": 78.85030599999982,
+        "doneMs": 116.80880599999978,
+        "inInput": false,
+        "delivered": true
+      },
+      {
+        "count": 320,
+        "modelMs": 71.91550499999994,
+        "doneMs": 111.9030499999999,
+        "inInput": false,
+        "delivered": true
+      }
+    ],
+    "beforeOptimization": [
+      {
+        "count": 0,
+        "modelMs": 110.474111,
+        "doneMs": 178.08835799999997,
+        "inInput": true,
+        "delivered": true
+      },
+      {
+        "count": 320,
+        "modelMs": 2973.1276489999996,
+        "doneMs": 3014.1045010000003,
+        "inInput": true,
+        "delivered": true
+      },
+      {
+        "count": 320,
+        "modelMs": 2789.4962849999993,
+        "doneMs": 2835.674846,
+        "inInput": true,
+        "delivered": true
+      }
+    ],
+    "crossJoin": [
+      {
+        "count": 320,
+        "modelMs": 195.70184599999993,
+        "doneMs": 273.99427400000013,
+        "inInput": true,
+        "delivered": true
+      },
+      {
+        "count": 320,
+        "modelMs": 263.883683,
+        "doneMs": 327.5375180000001,
+        "inInput": true,
+        "delivered": true
+      }
+    ],
+    "materialized": [
+      {
+        "count": 320,
+        "modelMs": 132.63962199999992,
+        "doneMs": 180.64959399999998,
+        "inInput": true,
+        "delivered": true
+      },
+      {
+        "count": 320,
+        "modelMs": 114.58643799999982,
+        "doneMs": 157.85180300000002,
+        "inInput": true,
+        "delivered": true
+      }
+    ],
+    "both": [
+      {
+        "count": 0,
+        "modelMs": 120.87901800000009,
+        "doneMs": 173.94152200000008,
+        "inInput": true,
+        "delivered": true
+      },
+      {
+        "count": 320,
+        "modelMs": 59.40185399999996,
+        "doneMs": 104.37300600000003,
+        "inInput": true,
+        "delivered": true
+      },
+      {
+        "count": 320,
+        "modelMs": 53.53775399999995,
+        "doneMs": 97.18358200000011,
+        "inInput": true,
+        "delivered": true
+      },
+      {
+        "count": 10000,
+        "modelMs": 75.66516499999989,
+        "doneMs": 119.17297499999995,
+        "inInput": true,
+        "delivered": true
+      }
+    ],
+    "final": [
+      {
+        "count": 0,
+        "modelMs": 118.68813,
+        "doneMs": 178.54906199999982,
+        "inInput": true,
+        "delivered": true
+      },
+      {
+        "count": 320,
+        "modelMs": 84.4439440000001,
+        "doneMs": 139.10800100000006,
+        "inInput": true,
+        "delivered": true
+      },
+      {
+        "count": 320,
+        "modelMs": 51.41372300000012,
+        "doneMs": 96.355728,
+        "inInput": true,
+        "delivered": true
+      },
+      {
+        "count": 10000,
+        "modelMs": 90.48425799999995,
+        "doneMs": 142.57094499999994,
+        "inInput": true,
+        "delivered": true
+      }
+    ]
+  }
+}

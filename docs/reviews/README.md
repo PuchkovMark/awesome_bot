@@ -6,6 +6,10 @@
 
 | Задача | Отчёт | Материалы |
 | --- | --- | --- |
+| [177](../tasks/completed/177-choice-after-aside.md) | [Проверить продолжение выбора после шутки автора](177-choice-after-aside.md) | [Данные проверки](materials/177-choice.json) |
+| [176](../tasks/completed/176-late-meeting-confirmation.md) | [Учитывать окончательную поправку перед отправкой](176-late-meeting-confirmation.md) | [Данные проверки](materials/176-publication.json) |
+| [175](../tasks/175-discussion-without-card.md) | [Возвращаться к разговору без карточки темы и цитаты](175-discussion-without-card.md) | [Данные проверки](materials/175-recall.json) |
+| [174](../tasks/174-nested-reply-context.md) | [Восстанавливать продолжение ветки за пределами окна](174-nested-reply-context.md) | [Данные проверки](materials/174-journal.json) |
 | [173](../tasks/173-meeting-evidence.md) | [Отличать время встречи от времени сообщения](173-meeting-evidence.md) | Тесты и результаты в отчёте |
 | [172](../tasks/completed/172-reply-after-tool-overflow.md) | [Восстановление разговора об исполнителе после переполнения контекста](penek-reply-recovery-172-2026-12-14.md) | [Проверки трёх окон и расход провайдера](materials/penek-reply-recovery-172-2026-12-14.zip) |
 | [171](../tasks/completed/171-chat-membership-answers.md) | [Обращение по имени и вопросы о составе беседы](penek-participant-changes-171-2026-12-14.md) | [Ответы Макса и Алекса, тесты и повтор без сети](materials/penek-participant-changes-171-2026-12-14.zip) |
@@ -15,6 +19,38 @@
 | 141 | [Групповые диалоги](141-group-dialogues.md) | [Архив проверок](materials/penek-141-2026-12-13.zip) |
 | 140 | [Забывание общей темы по явной просьбе](140-explicit-topic-forgetting.md) | [Архив проверок](materials/penek-140-2026-12-13.zip) |
 | 128–134 | [Повторные проверки поиска картинок, памяти обсуждений и кабинета](128-134-recheck-2026-12-14.md) | [Архив проверок](materials/128-134-recheck-2026-12-14.zip) |
+
+## Общие проверки 173–177
+
+14 декабря 2026 года общий набор после реализации пяти шагов дорожной карты разделили на два запуска. До последнего упрощения SQL и добавления трёх проверок в 174 и 175 прошли 2 887 тестов в основном наборе, 33 пропущены. Отдельно прошли все пять проверок [границ сборки](../../tests/build-boundaries.test.ts). Всего 2 892 успешных проверки. На предыдущих запусках под нагрузкой сборка не уложилась в свой лимит, а [проверка очереди](../../tests/history-retention-queue.test.ts) однажды не дождалась завершения операции. При повторе без изменения этих тестов оба набора прошли.
+
+```sh
+npm test -- --maxWorkers=2 --testTimeout=30000 --hookTimeout=30000 --exclude tests/build-boundaries.test.ts
+npm test -- tests/build-boundaries.test.ts --maxWorkers=1 --testTimeout=30000 --hookTimeout=30000
+```
+
+После упрощения запроса пройдены сборка и 128 целевых тестов из 11 файлов. Эти тесты частично повторяют общий набор. Для первых запросов, восстановления после сокращения истории, поиска и повторной проверки источников использовались следующие команды.
+
+```sh
+npm run build
+npm test -- tests/storage-conversation-topics.test.ts \
+  tests/application-journal-decisions.test.ts \
+  tests/application-conversation-topics.test.ts \
+  tests/application-discussion-threads.test.ts \
+  tests/application-reply-context.test.ts \
+  tests/application-history-retention.test.ts \
+  tests/application-reply-recovery.test.ts \
+  tests/application-reply-overflow.test.ts \
+  tests/discussion-recall.test.ts \
+  tests/context-message-reader.test.ts \
+  tests/reply-context.unit.test.ts \
+  --maxWorkers=1 --testTimeout=30000 --hookTimeout=30000
+reports=$(mktemp -d)
+npm run eval:local -- --out "$reports/local.json"
+npm run eval:local -- --group-dialogue-pairs --mock --with-application --out "$reports/pairs.json"
+```
+
+Оценки на подменах дали 229/229 и 14/14, нарушений и технических сбоев нет. Платные серии, рабочие данные и отправка участникам в эти проверки не входят. В [дорожной карте](../roadmap.md#как-пеньку-удерживать-нить-беседы) у 173–175 остаётся открытой оценка свободных ответов. 176 завершена по проверке решения и доставки. 177 завершена с рекомендацией сохранить действующее правило.
 
 ## Код, нагрузка и совместимость
 

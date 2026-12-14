@@ -1,0 +1,4097 @@
+{
+  "date": "2026-12-14",
+  "model": "подмена",
+  "base": "2e721063",
+  "after": "49dfc971",
+  "comparison": {
+    "original": {
+      "summary": {
+        "total": 30,
+        "full": 0,
+        "mixed": 0,
+        "delivered": 30,
+        "wrongRecipient": 0,
+        "clarification": 0,
+        "medianCalls": null
+      },
+      "rows": [
+        {
+          "id": "recall-1",
+          "full": false,
+          "mixed": false,
+          "input": 12043,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 49,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-2",
+          "full": false,
+          "mixed": false,
+          "input": 13621,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 60,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-3",
+          "full": false,
+          "mixed": false,
+          "input": 14288,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 27,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-4",
+          "full": false,
+          "mixed": false,
+          "input": 12035,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 74,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-5",
+          "full": false,
+          "mixed": false,
+          "input": 13629,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 31,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-6",
+          "full": false,
+          "mixed": false,
+          "input": 14300,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 69,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-7",
+          "full": false,
+          "mixed": false,
+          "input": 12039,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 26,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-8",
+          "full": false,
+          "mixed": false,
+          "input": 13621,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 79,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-9",
+          "full": false,
+          "mixed": false,
+          "input": 14292,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 57,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-10",
+          "full": false,
+          "mixed": false,
+          "input": 12043,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 106,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-11",
+          "full": false,
+          "mixed": false,
+          "input": 13621,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 27,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-12",
+          "full": false,
+          "mixed": false,
+          "input": 14304,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 96,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-13",
+          "full": false,
+          "mixed": false,
+          "input": 12051,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 27,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-14",
+          "full": false,
+          "mixed": false,
+          "input": 13625,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 44,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-15",
+          "full": false,
+          "mixed": false,
+          "input": 14300,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 36,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-16",
+          "full": false,
+          "mixed": false,
+          "input": 12043,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 80,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-17",
+          "full": false,
+          "mixed": false,
+          "input": 13987,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 64,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-18",
+          "full": false,
+          "mixed": false,
+          "input": 14292,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 23,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-19",
+          "full": false,
+          "mixed": false,
+          "input": 12043,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 56,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-20",
+          "full": false,
+          "mixed": false,
+          "input": 13621,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 24,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-21",
+          "full": false,
+          "mixed": false,
+          "input": 14292,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 59,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-22",
+          "full": false,
+          "mixed": false,
+          "input": 12039,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 36,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-23",
+          "full": false,
+          "mixed": false,
+          "input": 13625,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 107,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-24",
+          "full": false,
+          "mixed": false,
+          "input": 14288,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 33,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-25",
+          "full": false,
+          "mixed": false,
+          "input": 12043,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 61,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-26",
+          "full": false,
+          "mixed": false,
+          "input": 13617,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 26,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-27",
+          "full": false,
+          "mixed": false,
+          "input": 14304,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 77,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-28",
+          "full": false,
+          "mixed": false,
+          "input": 12409,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 88,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-29",
+          "full": false,
+          "mixed": false,
+          "input": 13617,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 53,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-30",
+          "full": false,
+          "mixed": false,
+          "input": 14288,
+          "cafe": false,
+          "matched": 0,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 23,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        }
+      ]
+    },
+    "current": {
+      "summary": {
+        "total": 30,
+        "full": 30,
+        "mixed": 0,
+        "delivered": 30,
+        "wrongRecipient": 0,
+        "clarification": 0,
+        "medianCalls": 1
+      },
+      "rows": [
+        {
+          "id": "recall-1",
+          "full": true,
+          "mixed": false,
+          "input": 13830,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 92,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-2",
+          "full": true,
+          "mixed": false,
+          "input": 15087,
+          "cafe": true,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 47,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-3",
+          "full": true,
+          "mixed": false,
+          "input": 13946,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 111,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-4",
+          "full": true,
+          "mixed": false,
+          "input": 13810,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 43,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-5",
+          "full": true,
+          "mixed": false,
+          "input": 15095,
+          "cafe": true,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 99,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-6",
+          "full": true,
+          "mixed": false,
+          "input": 13958,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 45,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-7",
+          "full": true,
+          "mixed": false,
+          "input": 13799,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 94,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-8",
+          "full": true,
+          "mixed": false,
+          "input": 15092,
+          "cafe": true,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 43,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-9",
+          "full": true,
+          "mixed": false,
+          "input": 13974,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 85,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-10",
+          "full": true,
+          "mixed": false,
+          "input": 13827,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 47,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-11",
+          "full": true,
+          "mixed": false,
+          "input": 15115,
+          "cafe": true,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 135,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-12",
+          "full": true,
+          "mixed": false,
+          "input": 13994,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 121,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-13",
+          "full": true,
+          "mixed": false,
+          "input": 13810,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 70,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-14",
+          "full": true,
+          "mixed": false,
+          "input": 15141,
+          "cafe": true,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 36,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-15",
+          "full": true,
+          "mixed": false,
+          "input": 13966,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 149,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-16",
+          "full": true,
+          "mixed": false,
+          "input": 13809,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 102,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-17",
+          "full": true,
+          "mixed": false,
+          "input": 15478,
+          "cafe": true,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 45,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-18",
+          "full": true,
+          "mixed": false,
+          "input": 13975,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 81,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-19",
+          "full": true,
+          "mixed": false,
+          "input": 13824,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 62,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-20",
+          "full": true,
+          "mixed": false,
+          "input": 15118,
+          "cafe": true,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 62,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-21",
+          "full": true,
+          "mixed": false,
+          "input": 13965,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 38,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-22",
+          "full": true,
+          "mixed": false,
+          "input": 13857,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 96,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-23",
+          "full": true,
+          "mixed": false,
+          "input": 15093,
+          "cafe": true,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 56,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-24",
+          "full": true,
+          "mixed": false,
+          "input": 13925,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 129,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-25",
+          "full": true,
+          "mixed": false,
+          "input": 13817,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 87,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-26",
+          "full": true,
+          "mixed": false,
+          "input": 15090,
+          "cafe": true,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 73,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-27",
+          "full": true,
+          "mixed": false,
+          "input": 13977,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 52,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-28",
+          "full": true,
+          "mixed": false,
+          "input": 14207,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 42,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-29",
+          "full": true,
+          "mixed": false,
+          "input": 15107,
+          "cafe": true,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 56,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        },
+        {
+          "id": "recall-30",
+          "full": true,
+          "mixed": false,
+          "input": 13931,
+          "cafe": false,
+          "matched": 5,
+          "needed": 5,
+          "delivered": "delivered",
+          "recorded": true,
+          "recipient": "current",
+          "deliveryMs": 85,
+          "calls": 1,
+          "tools": [],
+          "clarification": false
+        }
+      ]
+    }
+  },
+  "queue": [
+    {
+      "test": "discussion-title",
+      "profile": "rare",
+      "withEvidence": 4,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 2455.156394,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        }
+      ],
+      "questions": 4,
+      "answers": 4,
+      "notices": 0,
+      "silent": 0,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 2.619235,
+          "p95Ms": 2.743401
+        },
+        "queue": {
+          "n": 4,
+          "medianMs": 1.794623,
+          "p95Ms": 2.459793
+        },
+        "preparation": {
+          "n": 4,
+          "medianMs": 129.489643,
+          "p95Ms": 148.32478
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 4,
+          "medianMs": 344.237958,
+          "p95Ms": 356.008907
+        },
+        "delivery": {
+          "n": 4,
+          "medianMs": 86.913568,
+          "p95Ms": 151.63928
+        },
+        "response": {
+          "n": 4,
+          "medianMs": 570.193577,
+          "p95Ms": 665.017113
+        },
+        "intervening": {
+          "n": 4,
+          "medianMs": 3,
+          "p95Ms": 4
+        }
+      },
+      "maxLag": 146.705236,
+      "iteration": 1,
+      "results": [
+        {
+          "write": 2.743401,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 665.017113,
+          "queue": 2.459793,
+          "preparation": 148.32478,
+          "modelMs": 356.008907,
+          "delivery": 151.63928,
+          "response": 665.017113
+        },
+        {
+          "write": 2.230645,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 567.843806,
+          "queue": 1.154212,
+          "preparation": 132.867308,
+          "modelMs": 348.298226,
+          "delivery": 79.346779,
+          "response": 567.843806
+        },
+        {
+          "write": 2.630304,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 572.543349,
+          "queue": 2.300533,
+          "preparation": 126.111979,
+          "modelMs": 340.17769,
+          "delivery": 92.642561,
+          "response": 572.543349
+        },
+        {
+          "write": 2.608166,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 544.761685,
+          "queue": 1.288713,
+          "preparation": 125.762535,
+          "modelMs": 329.671896,
+          "delivery": 81.184575,
+          "response": 544.761685
+        }
+      ]
+    },
+    {
+      "test": "discussion-title",
+      "profile": "burst",
+      "withEvidence": 3,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 2512.881549,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        null
+      ],
+      "questions": 4,
+      "answers": 3,
+      "notices": 1,
+      "silent": 0,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 4.006621,
+          "p95Ms": 11.499339
+        },
+        "queue": {
+          "n": 3,
+          "medianMs": 416.995399,
+          "p95Ms": 1243.303502
+        },
+        "preparation": {
+          "n": 3,
+          "medianMs": 165.29674,
+          "p95Ms": 230.961539
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 3,
+          "medianMs": 494.406494,
+          "p95Ms": 635.435377
+        },
+        "delivery": {
+          "n": 3,
+          "medianMs": 133.782942,
+          "p95Ms": 138.12501
+        },
+        "response": {
+          "n": 3,
+          "medianMs": 1284.120965,
+          "p95Ms": 2206.007935
+        },
+        "intervening": {
+          "n": 4,
+          "medianMs": 12.5,
+          "p95Ms": 14
+        }
+      },
+      "maxLag": 416.627609,
+      "iteration": 1,
+      "results": [
+        {
+          "write": 11.499339,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 700.770827,
+          "queue": 7.287894,
+          "preparation": 159.132317,
+          "modelMs": 378.093571,
+          "delivery": 133.782942,
+          "response": 700.770827
+        },
+        {
+          "write": 4.214481,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1284.120965,
+          "queue": 416.995399,
+          "preparation": 230.961539,
+          "modelMs": 494.406494,
+          "delivery": 129.962458,
+          "response": 1284.120965
+        },
+        {
+          "write": 3.798762,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 2206.007935,
+          "queue": 1243.303502,
+          "preparation": 165.29674,
+          "modelMs": 635.435377,
+          "delivery": 138.12501,
+          "response": 2206.007935
+        },
+        {
+          "write": 2.971556,
+          "status": "queue_full",
+          "result": "notice",
+          "duplicates": 0,
+          "until": 84.767554
+        }
+      ]
+    },
+    {
+      "test": "discussion-meaning",
+      "profile": "rare",
+      "withEvidence": 1,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 11577.234786,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        }
+      ],
+      "questions": 4,
+      "answers": 4,
+      "notices": 0,
+      "silent": 0,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 2.482441,
+          "p95Ms": 2.785505
+        },
+        "queue": {
+          "n": 4,
+          "medianMs": 1.313787,
+          "p95Ms": 1.455064
+        },
+        "preparation": {
+          "n": 4,
+          "medianMs": 594.779036,
+          "p95Ms": 3444.325737
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 4,
+          "medianMs": 348.475422,
+          "p95Ms": 362.048624
+        },
+        "delivery": {
+          "n": 4,
+          "medianMs": 106.625866,
+          "p95Ms": 4794.162115
+        },
+        "response": {
+          "n": 4,
+          "medianMs": 1048.043175,
+          "p95Ms": 8595.931961
+        },
+        "intervening": {
+          "n": 4,
+          "medianMs": 3,
+          "p95Ms": 3
+        }
+      },
+      "maxLag": 4790.610101,
+      "iteration": 1,
+      "results": [
+        {
+          "write": 2.568419,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 8595.931961,
+          "queue": 1.293857,
+          "preparation": 3444.325737,
+          "modelMs": 343.876348,
+          "delivery": 4794.162115,
+          "response": 8595.931961
+        },
+        {
+          "write": 2.785505,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1032.913952,
+          "queue": 1.455064,
+          "preparation": 583.444181,
+          "modelMs": 353.074496,
+          "delivery": 86.019129,
+          "response": 1032.913952
+        },
+        {
+          "write": 2.396463,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1063.172399,
+          "queue": 1.333716,
+          "preparation": 606.113891,
+          "modelMs": 362.048624,
+          "delivery": 88.261078,
+          "response": 1063.172399
+        },
+        {
+          "write": 2.190381,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 754.300246,
+          "queue": 1.095157,
+          "preparation": 281.814589,
+          "modelMs": 340.136746,
+          "delivery": 124.990655,
+          "response": 754.300246
+        }
+      ]
+    },
+    {
+      "test": "discussion-meaning",
+      "profile": "burst",
+      "withEvidence": 1,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 11642.55445,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        null
+      ],
+      "questions": 4,
+      "answers": 3,
+      "notices": 1,
+      "silent": 0,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 4.927882,
+          "p95Ms": 7.150274
+        },
+        "queue": {
+          "n": 3,
+          "medianMs": 5810.881277,
+          "p95Ms": 7424.313471
+        },
+        "preparation": {
+          "n": 3,
+          "medianMs": 1125.459784,
+          "p95Ms": 2940.631271
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 3,
+          "medianMs": 394.138654,
+          "p95Ms": 409.103761
+        },
+        "delivery": {
+          "n": 3,
+          "medianMs": 154.307175,
+          "p95Ms": 5638.378124
+        },
+        "response": {
+          "n": 3,
+          "medianMs": 8513.403377,
+          "p95Ms": 8997.495736
+        },
+        "intervening": {
+          "n": 4,
+          "medianMs": 10.5,
+          "p95Ms": 14
+        }
+      },
+      "maxLag": 5634.638389,
+      "iteration": 1,
+      "results": [
+        {
+          "write": 2.325522,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 8997.495736,
+          "queue": 1.096302,
+          "preparation": 2940.631271,
+          "modelMs": 409.103761,
+          "delivery": 5638.378124,
+          "response": 8997.495736
+        },
+        {
+          "write": 7.150274,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 7502.593826,
+          "queue": 5810.881277,
+          "preparation": 1125.459784,
+          "modelMs": 394.138654,
+          "delivery": 121.700425,
+          "response": 7502.593826
+        },
+        {
+          "write": 3.025147,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 8513.403377,
+          "queue": 7424.313471,
+          "preparation": 528.204806,
+          "modelMs": 348.061813,
+          "delivery": 154.307175,
+          "response": 8513.403377
+        },
+        {
+          "write": 6.830618,
+          "status": "queue_full",
+          "result": "notice",
+          "duplicates": 0,
+          "until": 169.62768
+        }
+      ]
+    },
+    {
+      "test": "discussion-title",
+      "profile": "rare",
+      "withEvidence": 4,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 4725.422337,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "interrupted",
+          "reason": "guard",
+          "rule": "silent_outcome"
+        }
+      ],
+      "questions": 4,
+      "answers": 3,
+      "notices": 0,
+      "silent": 1,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 3.570054,
+          "p95Ms": 9.644325
+        },
+        "queue": {
+          "n": 4,
+          "medianMs": 1.135706,
+          "p95Ms": 1.277293
+        },
+        "preparation": {
+          "n": 4,
+          "medianMs": 132.549651,
+          "p95Ms": 873.0043
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 4,
+          "medianMs": 364.208373,
+          "p95Ms": 1008.135398
+        },
+        "delivery": {
+          "n": 3,
+          "medianMs": 174.823006,
+          "p95Ms": 740.774738
+        },
+        "response": {
+          "n": 3,
+          "medianMs": 672.256346,
+          "p95Ms": 1893.134744
+        },
+        "intervening": {
+          "n": 3,
+          "medianMs": 3,
+          "p95Ms": 4
+        }
+      },
+      "maxLag": 988.924328,
+      "iteration": 2,
+      "results": [
+        {
+          "write": 2.867179,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1893.134744,
+          "queue": 1.105438,
+          "preparation": 133.151986,
+          "modelMs": 1008.135398,
+          "delivery": 740.774738,
+          "response": 1893.134744
+        },
+        {
+          "write": 9.644325,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 672.256346,
+          "queue": 1.277293,
+          "preparation": 131.947317,
+          "modelMs": 349.178174,
+          "delivery": 174.823006,
+          "response": 672.256346
+        },
+        {
+          "write": 4.27293,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 554.772258,
+          "queue": 1.165973,
+          "preparation": 108.816127,
+          "modelMs": 339.847191,
+          "delivery": 90.371955,
+          "response": 554.772258
+        },
+        {
+          "write": 2.595093,
+          "status": "queued",
+          "result": "silent",
+          "duplicates": 0,
+          "until": 1607.476766,
+          "queue": 1.094746,
+          "preparation": 873.0043,
+          "modelMs": 379.238572
+        }
+      ]
+    },
+    {
+      "test": "discussion-title",
+      "profile": "burst",
+      "withEvidence": 3,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 1999.246712,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        null
+      ],
+      "questions": 4,
+      "answers": 3,
+      "notices": 1,
+      "silent": 0,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 5.584672,
+          "p95Ms": 10.620245
+        },
+        "queue": {
+          "n": 3,
+          "medianMs": 477.593337,
+          "p95Ms": 1150.621352
+        },
+        "preparation": {
+          "n": 3,
+          "medianMs": 119.781356,
+          "p95Ms": 241.413323
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 3,
+          "medianMs": 352.497832,
+          "p95Ms": 383.303933
+        },
+        "delivery": {
+          "n": 3,
+          "medianMs": 152.655302,
+          "p95Ms": 182.270908
+        },
+        "response": {
+          "n": 3,
+          "medianMs": 1193.621922,
+          "p95Ms": 1715.356788
+        },
+        "intervening": {
+          "n": 4,
+          "medianMs": 12,
+          "p95Ms": 14
+        }
+      },
+      "maxLag": 177.304345,
+      "iteration": 2,
+      "results": [
+        {
+          "write": 10.620245,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 717.254097,
+          "queue": 7.262727,
+          "preparation": 119.781356,
+          "modelMs": 383.303933,
+          "delivery": 182.270908,
+          "response": 717.254097
+        },
+        {
+          "write": 5.45676,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1193.621922,
+          "queue": 477.593337,
+          "preparation": 241.413323,
+          "modelMs": 352.497832,
+          "delivery": 108.521965,
+          "response": 1193.621922
+        },
+        {
+          "write": 5.712584,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1715.356788,
+          "queue": 1150.621352,
+          "preparation": 89.838685,
+          "modelMs": 298.934002,
+          "delivery": 152.655302,
+          "response": 1715.356788
+        },
+        {
+          "write": 4.779517,
+          "status": "queue_full",
+          "result": "notice",
+          "duplicates": 0,
+          "until": 67.553276
+        }
+      ]
+    },
+    {
+      "test": "discussion-meaning",
+      "profile": "rare",
+      "withEvidence": 1,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 10092.500786,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        }
+      ],
+      "questions": 4,
+      "answers": 4,
+      "notices": 0,
+      "silent": 0,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 10.778659,
+          "p95Ms": 64.42234
+        },
+        "queue": {
+          "n": 4,
+          "medianMs": 1.35625,
+          "p95Ms": 2.228795
+        },
+        "preparation": {
+          "n": 4,
+          "medianMs": 1591.804142,
+          "p95Ms": 1935.425334
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 4,
+          "medianMs": 372.314149,
+          "p95Ms": 562.574704
+        },
+        "delivery": {
+          "n": 4,
+          "medianMs": 625.289751,
+          "p95Ms": 817.746656
+        },
+        "response": {
+          "n": 4,
+          "medianMs": 2725.096864,
+          "p95Ms": 2948.70292
+        },
+        "intervening": {
+          "n": 4,
+          "medianMs": 3,
+          "p95Ms": 4
+        }
+      },
+      "maxLag": 1823.410828,
+      "iteration": 2,
+      "results": [
+        {
+          "write": 2.496839,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 2561.26561,
+          "queue": 1.123641,
+          "preparation": 1378.95787,
+          "modelMs": 353.872324,
+          "delivery": 817.746656,
+          "response": 2561.26561
+        },
+        {
+          "write": 18.394404,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 2888.928119,
+          "queue": 1.329622,
+          "preparation": 1804.650415,
+          "modelMs": 352.637923,
+          "delivery": 675.987867,
+          "response": 2888.928119
+        },
+        {
+          "write": 64.42234,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 2948.70292,
+          "queue": 2.228795,
+          "preparation": 1935.425334,
+          "modelMs": 390.755974,
+          "delivery": 549.764987,
+          "response": 2948.70292
+        },
+        {
+          "write": 3.162914,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1725.411602,
+          "queue": 1.382879,
+          "preparation": 573.666002,
+          "modelMs": 562.574704,
+          "delivery": 574.591634,
+          "response": 1725.411602
+        }
+      ]
+    },
+    {
+      "test": "discussion-meaning",
+      "profile": "burst",
+      "withEvidence": 1,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 8563.167453,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "interrupted",
+          "reason": "guard",
+          "rule": "silent_outcome"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        null
+      ],
+      "questions": 4,
+      "answers": 2,
+      "notices": 1,
+      "silent": 1,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 3.697702,
+          "p95Ms": 9.704314
+        },
+        "queue": {
+          "n": 3,
+          "medianMs": 982.617371,
+          "p95Ms": 3740.882564
+        },
+        "preparation": {
+          "n": 3,
+          "medianMs": 2099.918907,
+          "p95Ms": 2155.287261
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 3,
+          "medianMs": 429.584476,
+          "p95Ms": 430.42196
+        },
+        "delivery": {
+          "n": 2,
+          "medianMs": 634.462519,
+          "p95Ms": 674.78808
+        },
+        "response": {
+          "n": 2,
+          "medianMs": 4680.85011,
+          "p95Ms": 6896.840661
+        },
+        "intervening": {
+          "n": 3,
+          "medianMs": 8,
+          "p95Ms": 13
+        }
+      },
+      "maxLag": 2040.706029,
+      "iteration": 2,
+      "results": [
+        {
+          "write": 9.704314,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 2464.859558,
+          "queue": 2.751729,
+          "preparation": 1389.391244,
+          "modelMs": 429.584476,
+          "delivery": 594.136957,
+          "response": 2464.859558
+        },
+        {
+          "write": 2.359176,
+          "status": "queued",
+          "result": "silent",
+          "duplicates": 0,
+          "until": 7119.560006,
+          "queue": 982.617371,
+          "preparation": 2155.287261,
+          "modelMs": 430.42196
+        },
+        {
+          "write": 2.633945,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 6896.840661,
+          "queue": 3740.882564,
+          "preparation": 2099.918907,
+          "modelMs": 367.004073,
+          "delivery": 674.78808,
+          "response": 6896.840661
+        },
+        {
+          "write": 4.761459,
+          "status": "queue_full",
+          "result": "notice",
+          "duplicates": 0,
+          "until": 136.854542
+        }
+      ]
+    },
+    {
+      "test": "discussion-title",
+      "profile": "rare",
+      "withEvidence": 4,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 3214.342058,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        }
+      ],
+      "questions": 4,
+      "answers": 4,
+      "notices": 0,
+      "silent": 0,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 4.318979,
+          "p95Ms": 6.118324
+        },
+        "queue": {
+          "n": 4,
+          "medianMs": 2.169338,
+          "p95Ms": 2.33589
+        },
+        "preparation": {
+          "n": 4,
+          "medianMs": 225.966342,
+          "p95Ms": 239.084339
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 4,
+          "medianMs": 350.845851,
+          "p95Ms": 384.501509
+        },
+        "delivery": {
+          "n": 4,
+          "medianMs": 131.924149,
+          "p95Ms": 174.464277
+        },
+        "response": {
+          "n": 4,
+          "medianMs": 732.013531,
+          "p95Ms": 798.475916
+        },
+        "intervening": {
+          "n": 4,
+          "medianMs": 3,
+          "p95Ms": 4
+        }
+      },
+      "maxLag": 205.617569,
+      "iteration": 3,
+      "results": [
+        {
+          "write": 6.118324,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 737.447635,
+          "queue": 2.174841,
+          "preparation": 213.675455,
+          "modelMs": 384.501509,
+          "delivery": 123.211021,
+          "response": 737.447635
+        },
+        {
+          "write": 3.740058,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 698.376855,
+          "queue": 2.163836,
+          "preparation": 217.750944,
+          "modelMs": 350.329738,
+          "delivery": 118.688325,
+          "response": 698.376855
+        },
+        {
+          "write": 4.8979,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 798.475916,
+          "queue": 2.33589,
+          "preparation": 239.084339,
+          "modelMs": 351.361964,
+          "delivery": 174.464277,
+          "response": 798.475916
+        },
+        {
+          "write": 3.041465,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 726.579427,
+          "queue": 1.474638,
+          "preparation": 234.18174,
+          "modelMs": 344.121255,
+          "delivery": 140.637277,
+          "response": 726.579427
+        }
+      ]
+    },
+    {
+      "test": "discussion-title",
+      "profile": "burst",
+      "withEvidence": 3,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 2376.257548,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        null
+      ],
+      "questions": 4,
+      "answers": 3,
+      "notices": 1,
+      "silent": 0,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 4.753717,
+          "p95Ms": 5.111568
+        },
+        "queue": {
+          "n": 3,
+          "medianMs": 532.005778,
+          "p95Ms": 1443.835761
+        },
+        "preparation": {
+          "n": 3,
+          "medianMs": 206.099325,
+          "p95Ms": 469.011025
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 3,
+          "medianMs": 350.730105,
+          "p95Ms": 416.656175
+        },
+        "delivery": {
+          "n": 3,
+          "medianMs": 137.048665,
+          "p95Ms": 349.555929
+        },
+        "response": {
+          "n": 3,
+          "medianMs": 1491.774593,
+          "p95Ms": 2054.655877
+        },
+        "intervening": {
+          "n": 4,
+          "medianMs": 10.5,
+          "p95Ms": 14
+        }
+      },
+      "maxLag": 347.670405,
+      "iteration": 3,
+      "results": [
+        {
+          "write": 5.111568,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 998.237362,
+          "queue": 1.891994,
+          "preparation": 206.099325,
+          "modelMs": 416.656175,
+          "delivery": 349.555929,
+          "response": 998.237362
+        },
+        {
+          "write": 5.043889,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1491.774593,
+          "queue": 532.005778,
+          "preparation": 469.011025,
+          "modelMs": 350.730105,
+          "delivery": 124.923929,
+          "response": 1491.774593
+        },
+        {
+          "write": 4.463545,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 2054.655877,
+          "queue": 1443.835761,
+          "preparation": 130.64496,
+          "modelMs": 316.765153,
+          "delivery": 137.048665,
+          "response": 2054.655877
+        },
+        {
+          "write": 4.298501,
+          "status": "queue_full",
+          "result": "notice",
+          "duplicates": 0,
+          "until": 91.037713
+        }
+      ]
+    },
+    {
+      "test": "discussion-meaning",
+      "profile": "rare",
+      "withEvidence": 4,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 11889.483944,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "interrupted",
+          "reason": "guard",
+          "rule": "silent_outcome"
+        }
+      ],
+      "questions": 4,
+      "answers": 3,
+      "notices": 0,
+      "silent": 1,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 3.354436,
+          "p95Ms": 12.770001
+        },
+        "queue": {
+          "n": 4,
+          "medianMs": 2.73236,
+          "p95Ms": 5.75489
+        },
+        "preparation": {
+          "n": 4,
+          "medianMs": 1555.785857,
+          "p95Ms": 3390.851325
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 4,
+          "medianMs": 345.861846,
+          "p95Ms": 683.826373
+        },
+        "delivery": {
+          "n": 3,
+          "medianMs": 608.094319,
+          "p95Ms": 625.183861
+        },
+        "response": {
+          "n": 3,
+          "medianMs": 2314.957727,
+          "p95Ms": 2934.518981
+        },
+        "intervening": {
+          "n": 3,
+          "medianMs": 2,
+          "p95Ms": 3
+        }
+      },
+      "maxLag": 3328.002822,
+      "iteration": 3,
+      "results": [
+        {
+          "write": 3.353422,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 2281.592284,
+          "queue": 1.38044,
+          "preparation": 1350.781947,
+          "modelMs": 295.02552,
+          "delivery": 625.183861,
+          "response": 2281.592284
+        },
+        {
+          "write": 3.190432,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 2314.957727,
+          "queue": 2.399456,
+          "preparation": 1469.051253,
+          "modelMs": 227.205203,
+          "delivery": 608.094319,
+          "response": 2314.957727
+        },
+        {
+          "write": 3.35545,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 2934.518981,
+          "queue": 3.065264,
+          "preparation": 1642.520461,
+          "modelMs": 683.826373,
+          "delivery": 586.387626,
+          "response": 2934.518981
+        },
+        {
+          "write": 12.770001,
+          "status": "queued",
+          "result": "silent",
+          "duplicates": 0,
+          "until": 4170.976891,
+          "queue": 5.75489,
+          "preparation": 3390.851325,
+          "modelMs": 396.698173
+        }
+      ]
+    },
+    {
+      "test": "discussion-meaning",
+      "profile": "burst",
+      "withEvidence": 3,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 8632.733796,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "interrupted",
+          "reason": "guard",
+          "rule": "silent_outcome"
+        },
+        null
+      ],
+      "questions": 4,
+      "answers": 2,
+      "notices": 1,
+      "silent": 1,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 2.563344,
+          "p95Ms": 3.385642
+        },
+        "queue": {
+          "n": 3,
+          "medianMs": 1171.486429,
+          "p95Ms": 3567.597144
+        },
+        "preparation": {
+          "n": 3,
+          "medianMs": 1730.054259,
+          "p95Ms": 1897.539344
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 3,
+          "medianMs": 533.305923,
+          "p95Ms": 541.898535
+        },
+        "delivery": {
+          "n": 2,
+          "medianMs": 700.189829,
+          "p95Ms": 702.049012
+        },
+        "response": {
+          "n": 2,
+          "medianMs": 3316.203737,
+          "p95Ms": 3648.840408
+        },
+        "intervening": {
+          "n": 3,
+          "medianMs": 5,
+          "p95Ms": 6
+        }
+      },
+      "maxLag": 1754.183474,
+      "iteration": 3,
+      "results": [
+        {
+          "write": 3.385642,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 2983.567065,
+          "queue": 8.19769,
+          "preparation": 1730.054259,
+          "modelMs": 533.305923,
+          "delivery": 702.049012,
+          "response": 2983.567065
+        },
+        {
+          "write": 2.620155,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 3648.840408,
+          "queue": 1171.486429,
+          "preparation": 1438.411397,
+          "modelMs": 327.824324,
+          "delivery": 698.330645,
+          "response": 3648.840408
+        },
+        {
+          "write": 1.931771,
+          "status": "queued",
+          "result": "silent",
+          "duplicates": 0,
+          "until": 6879.448501,
+          "queue": 3567.597144,
+          "preparation": 1897.539344,
+          "modelMs": 541.898535
+        },
+        {
+          "write": 2.506533,
+          "status": "queue_full",
+          "result": "notice",
+          "duplicates": 0,
+          "until": 439.299534
+        }
+      ]
+    },
+    {
+      "test": "discussion-title",
+      "profile": "rare",
+      "withEvidence": 4,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 2446.249034,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        }
+      ],
+      "questions": 4,
+      "answers": 4,
+      "notices": 0,
+      "silent": 0,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 3.543903,
+          "p95Ms": 4.252418
+        },
+        "queue": {
+          "n": 4,
+          "medianMs": 1.806192,
+          "p95Ms": 2.100589
+        },
+        "preparation": {
+          "n": 4,
+          "medianMs": 140.076331,
+          "p95Ms": 197.632598
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 4,
+          "medianMs": 351.517268,
+          "p95Ms": 352.559158
+        },
+        "delivery": {
+          "n": 4,
+          "medianMs": 80.859728,
+          "p95Ms": 81.487751
+        },
+        "response": {
+          "n": 4,
+          "medianMs": 582.159604,
+          "p95Ms": 637.836036
+        },
+        "intervening": {
+          "n": 4,
+          "medianMs": 3,
+          "p95Ms": 4
+        }
+      },
+      "maxLag": 109.726044,
+      "iteration": 4,
+      "results": [
+        {
+          "write": 4.252418,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 550.420554,
+          "queue": 2.100589,
+          "preparation": 118.411724,
+          "modelMs": 351.525173,
+          "delivery": 67.417543,
+          "response": 550.420554
+        },
+        {
+          "write": 3.587825,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 573.814799,
+          "queue": 1.642577,
+          "preparation": 130.821178,
+          "modelMs": 352.559158,
+          "delivery": 80.771862,
+          "response": 573.814799
+        },
+        {
+          "write": 2.669541,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 590.504409,
+          "queue": 1.638359,
+          "preparation": 149.331485,
+          "modelMs": 351.509363,
+          "delivery": 81.487751,
+          "response": 590.504409
+        },
+        {
+          "write": 3.49998,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 637.836036,
+          "queue": 1.969807,
+          "preparation": 197.632598,
+          "modelMs": 350.098668,
+          "delivery": 80.947595,
+          "response": 637.836036
+        }
+      ]
+    },
+    {
+      "test": "discussion-title",
+      "profile": "burst",
+      "withEvidence": 3,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 1874.794518,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        null
+      ],
+      "questions": 4,
+      "answers": 3,
+      "notices": 1,
+      "silent": 0,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 3.114429,
+          "p95Ms": 3.405816
+        },
+        "queue": {
+          "n": 3,
+          "medianMs": 386.929835,
+          "p95Ms": 960.223313
+        },
+        "preparation": {
+          "n": 3,
+          "medianMs": 149.157905,
+          "p95Ms": 214.83561
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 3,
+          "medianMs": 350.616439,
+          "p95Ms": 351.98943
+        },
+        "delivery": {
+          "n": 3,
+          "medianMs": 82.669688,
+          "p95Ms": 159.432588
+        },
+        "response": {
+          "n": 3,
+          "medianMs": 1055.672617,
+          "p95Ms": 1624.034186
+        },
+        "intervening": {
+          "n": 4,
+          "medianMs": 12,
+          "p95Ms": 14
+        }
+      },
+      "maxLag": 159.961472,
+      "iteration": 4,
+      "results": [
+        {
+          "write": 3.405816,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 549.269799,
+          "queue": 1.511083,
+          "preparation": 118.353569,
+          "modelMs": 351.98943,
+          "delivery": 68.762552,
+          "response": 549.269799
+        },
+        {
+          "write": 3.153257,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1055.672617,
+          "queue": 386.929835,
+          "preparation": 149.157905,
+          "modelMs": 350.616439,
+          "delivery": 159.432588,
+          "response": 1055.672617
+        },
+        {
+          "write": 2.928658,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1624.034186,
+          "queue": 960.223313,
+          "preparation": 214.83561,
+          "modelMs": 350.310304,
+          "delivery": 82.669688,
+          "response": 1624.034186
+        },
+        {
+          "write": 3.075602,
+          "status": "queue_full",
+          "result": "notice",
+          "duplicates": 0,
+          "until": 87.030151
+        }
+      ]
+    },
+    {
+      "test": "discussion-meaning",
+      "profile": "rare",
+      "withEvidence": 4,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 7878.70614,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "interrupted",
+          "reason": "guard",
+          "rule": "silent_outcome"
+        },
+        {
+          "outcome": "interrupted",
+          "reason": "guard",
+          "rule": "silent_outcome"
+        },
+        {
+          "outcome": "interrupted",
+          "reason": "guard",
+          "rule": "silent_outcome"
+        }
+      ],
+      "questions": 4,
+      "answers": 1,
+      "notices": 0,
+      "silent": 3,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 3.236221,
+          "p95Ms": 4.508723
+        },
+        "queue": {
+          "n": 4,
+          "medianMs": 3.268817,
+          "p95Ms": 9.426803
+        },
+        "preparation": {
+          "n": 4,
+          "medianMs": 1376.624557,
+          "p95Ms": 1466.980232
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 4,
+          "medianMs": 350.335186,
+          "p95Ms": 350.501862
+        },
+        "delivery": {
+          "n": 1,
+          "medianMs": 461.273324,
+          "p95Ms": 461.273324
+        },
+        "response": {
+          "n": 1,
+          "medianMs": 1935.040835,
+          "p95Ms": 1935.040835
+        },
+        "intervening": {
+          "n": 1,
+          "medianMs": 3,
+          "p95Ms": 3
+        }
+      },
+      "maxLag": 1398.096087,
+      "iteration": 4,
+      "results": [
+        {
+          "write": 3.112997,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1935.040835,
+          "queue": 1.443643,
+          "preparation": 1113.916365,
+          "modelMs": 350.501862,
+          "delivery": 461.273324,
+          "response": 1935.040835
+        },
+        {
+          "write": 3.359444,
+          "status": "queued",
+          "result": "silent",
+          "duplicates": 0,
+          "until": 5934.200376,
+          "queue": 4.517789,
+          "preparation": 1292.130481,
+          "modelMs": 350.396155
+        },
+        {
+          "write": 2.986982,
+          "status": "queued",
+          "result": "silent",
+          "duplicates": 0,
+          "until": 4113.887516,
+          "queue": 2.019845,
+          "preparation": 1461.118634,
+          "modelMs": 349.925893
+        },
+        {
+          "write": 4.508723,
+          "status": "queued",
+          "result": "silent",
+          "duplicates": 0,
+          "until": 2129.297014,
+          "queue": 9.426803,
+          "preparation": 1466.980232,
+          "modelMs": 350.274217
+        }
+      ]
+    },
+    {
+      "test": "discussion-meaning",
+      "profile": "burst",
+      "withEvidence": 3,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 5421.248405,
+      "diagnostics": [
+        {
+          "outcome": "interrupted",
+          "reason": "guard",
+          "rule": "silent_outcome"
+        },
+        {
+          "outcome": "interrupted",
+          "reason": "guard",
+          "rule": "silent_outcome"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        null
+      ],
+      "questions": 4,
+      "answers": 1,
+      "notices": 1,
+      "silent": 2,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 2.446723,
+          "p95Ms": 2.783075
+        },
+        "queue": {
+          "n": 3,
+          "medianMs": 535.30242,
+          "p95Ms": 2296.723038
+        },
+        "preparation": {
+          "n": 3,
+          "medianMs": 1067.445456,
+          "p95Ms": 1248.821559
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 3,
+          "medianMs": 354.350379,
+          "p95Ms": 384.987752
+        },
+        "delivery": {
+          "n": 1,
+          "medianMs": 495.370302,
+          "p95Ms": 495.370302
+        },
+        "response": {
+          "n": 1,
+          "medianMs": 4227.153175,
+          "p95Ms": 4227.153175
+        },
+        "intervening": {
+          "n": 2,
+          "medianMs": 7,
+          "p95Ms": 13
+        }
+      },
+      "maxLag": 1121.563526,
+      "iteration": 4,
+      "results": [
+        {
+          "write": 2.783075,
+          "status": "queued",
+          "result": "silent",
+          "duplicates": 0,
+          "until": 5421.187972,
+          "queue": 1.768126,
+          "preparation": 1059.252012,
+          "modelMs": 384.987752
+        },
+        {
+          "write": 2.461031,
+          "status": "queued",
+          "result": "silent",
+          "duplicates": 0,
+          "until": 4351.090573,
+          "queue": 535.30242,
+          "preparation": 1248.821559,
+          "modelMs": 350.996485
+        },
+        {
+          "write": 2.018463,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 4227.153175,
+          "queue": 2296.723038,
+          "preparation": 1067.445456,
+          "modelMs": 354.350379,
+          "delivery": 495.370302,
+          "response": 4227.153175
+        },
+        {
+          "write": 2.432414,
+          "status": "queue_full",
+          "result": "notice",
+          "duplicates": 0,
+          "until": 93.364356
+        }
+      ]
+    },
+    {
+      "test": "busy-chat",
+      "profile": "rare",
+      "withEvidence": null,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 3715.116323,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        }
+      ],
+      "questions": 4,
+      "answers": 4,
+      "notices": 0,
+      "silent": 0,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 3.397599,
+          "p95Ms": 5.807035
+        },
+        "queue": {
+          "n": 4,
+          "medianMs": 1.405292,
+          "p95Ms": 2.289467
+        },
+        "preparation": {
+          "n": 4,
+          "medianMs": 51.745335,
+          "p95Ms": 101.176586
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 4,
+          "medianMs": 353.731811,
+          "p95Ms": 1832.879082
+        },
+        "delivery": {
+          "n": 4,
+          "medianMs": 64.549059,
+          "p95Ms": 197.836358
+        },
+        "response": {
+          "n": 4,
+          "medianMs": 472.533654,
+          "p95Ms": 2155.626444
+        },
+        "intervening": {
+          "n": 4,
+          "medianMs": 3,
+          "p95Ms": 4
+        }
+      },
+      "maxLag": 1790.517238,
+      "iteration": 5,
+      "results": [
+        {
+          "write": 5.807035,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 2155.626444,
+          "queue": 2.289467,
+          "preparation": 101.176586,
+          "modelMs": 1832.879082,
+          "delivery": 197.836358,
+          "response": 2155.626444
+        },
+        {
+          "write": 2.275152,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 473.130632,
+          "queue": 1.538343,
+          "preparation": 57.045693,
+          "modelMs": 351.889589,
+          "delivery": 55.43827,
+          "response": 473.130632
+        },
+        {
+          "write": 4.038104,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 471.936677,
+          "queue": 1.250241,
+          "preparation": 39.264582,
+          "modelMs": 347.567249,
+          "delivery": 73.659848,
+          "response": 471.936677
+        },
+        {
+          "write": 2.757094,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 446.837796,
+          "queue": 1.272242,
+          "preparation": 46.444977,
+          "modelMs": 355.574033,
+          "delivery": 36.719831,
+          "response": 446.837796
+        }
+      ]
+    },
+    {
+      "test": "busy-chat",
+      "profile": "burst",
+      "withEvidence": null,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 2041.046518,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        null
+      ],
+      "questions": 4,
+      "answers": 3,
+      "notices": 1,
+      "silent": 0,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 2.924353,
+          "p95Ms": 4.562744
+        },
+        "queue": {
+          "n": 3,
+          "medianMs": 430.249955,
+          "p95Ms": 917.662432
+        },
+        "preparation": {
+          "n": 3,
+          "medianMs": 42.66571,
+          "p95Ms": 93.436994
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 3,
+          "medianMs": 352.303295,
+          "p95Ms": 386.886249
+        },
+        "delivery": {
+          "n": 3,
+          "medianMs": 61.630386,
+          "p95Ms": 73.410327
+        },
+        "response": {
+          "n": 3,
+          "medianMs": 947.760488,
+          "p95Ms": 1357.801474
+        },
+        "intervening": {
+          "n": 4,
+          "medianMs": 11.5,
+          "p95Ms": 14
+        }
+      },
+      "maxLag": 291.807905,
+      "iteration": 5,
+      "results": [
+        {
+          "write": 3.319036,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 511.742519,
+          "queue": 1.568862,
+          "preparation": 41.527527,
+          "modelMs": 386.886249,
+          "delivery": 73.410327,
+          "response": 511.742519
+        },
+        {
+          "write": 4.562744,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 947.760488,
+          "queue": 430.249955,
+          "preparation": 93.436994,
+          "modelMs": 351.482621,
+          "delivery": 61.630386,
+          "response": 947.760488
+        },
+        {
+          "write": 2.529669,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1357.801474,
+          "queue": 917.662432,
+          "preparation": 42.66571,
+          "modelMs": 352.303295,
+          "delivery": 27.352226,
+          "response": 1357.801474
+        },
+        {
+          "write": 2.180178,
+          "status": "queue_full",
+          "result": "notice",
+          "duplicates": 0,
+          "until": 88.926266
+        }
+      ]
+    },
+    {
+      "test": "busy-chat",
+      "profile": "flood",
+      "withEvidence": null,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 753.3269,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "interrupted",
+          "reason": "guard",
+          "rule": "silent_outcome"
+        },
+        {
+          "outcome": "interrupted",
+          "reason": "guard",
+          "rule": "silent_outcome"
+        },
+        null,
+        null,
+        null
+      ],
+      "questions": 6,
+      "answers": 1,
+      "notices": 1,
+      "silent": 4,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 6,
+          "medianMs": 2.630834,
+          "p95Ms": 3.689235
+        },
+        "queue": {
+          "n": 3,
+          "medianMs": 387.380225,
+          "p95Ms": 435.525477
+        },
+        "preparation": {
+          "n": 1,
+          "medianMs": 48.581555,
+          "p95Ms": 48.581555
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 1,
+          "medianMs": 351.017949,
+          "p95Ms": 351.017949
+        },
+        "delivery": {
+          "n": 1,
+          "medianMs": 68.877497,
+          "p95Ms": 68.877497
+        },
+        "response": {
+          "n": 1,
+          "medianMs": 483.649059,
+          "p95Ms": 483.649059
+        },
+        "intervening": {
+          "n": 2,
+          "medianMs": 8,
+          "p95Ms": 13
+        }
+      },
+      "maxLag": 89.522062,
+      "iteration": 5,
+      "results": [
+        {
+          "write": 3.689235,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 483.649059,
+          "queue": 1.396897,
+          "preparation": 48.581555,
+          "modelMs": 351.017949,
+          "delivery": 68.877497,
+          "response": 483.649059
+        },
+        {
+          "write": 3.545675,
+          "status": "queued",
+          "result": "silent",
+          "duplicates": 0,
+          "until": 689.383782,
+          "queue": 387.380225
+        },
+        {
+          "write": 2.256363,
+          "status": "queued",
+          "result": "silent",
+          "duplicates": 0,
+          "until": 688.146788,
+          "queue": 435.525477
+        },
+        {
+          "write": 2.518752,
+          "status": "queue_full",
+          "result": "notice",
+          "duplicates": 0,
+          "until": 73.754723
+        },
+        {
+          "write": 2.742916,
+          "status": "mention_flood",
+          "result": "silent",
+          "duplicates": 0,
+          "until": 685.053122
+        },
+        {
+          "write": 2.404622,
+          "status": "mention_flood",
+          "result": "silent",
+          "duplicates": 0,
+          "until": 684.2503
+        }
+      ]
+    },
+    {
+      "test": "discussion-title",
+      "profile": "rare",
+      "withEvidence": 4,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 2686.573716,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        }
+      ],
+      "questions": 4,
+      "answers": 4,
+      "notices": 0,
+      "silent": 0,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 3.857797,
+          "p95Ms": 9.099436
+        },
+        "queue": {
+          "n": 4,
+          "medianMs": 1.426256,
+          "p95Ms": 2.091369
+        },
+        "preparation": {
+          "n": 4,
+          "medianMs": 129.14964,
+          "p95Ms": 179.297848
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 4,
+          "medianMs": 378.557393,
+          "p95Ms": 414.37285
+        },
+        "delivery": {
+          "n": 4,
+          "medianMs": 75.286125,
+          "p95Ms": 126.183208
+        },
+        "response": {
+          "n": 4,
+          "medianMs": 602.283849,
+          "p95Ms": 681.215934
+        },
+        "intervening": {
+          "n": 4,
+          "medianMs": 3,
+          "p95Ms": 3
+        }
+      },
+      "maxLag": 215.405097,
+      "iteration": 5,
+      "results": [
+        {
+          "write": 3.024664,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 613.272177,
+          "queue": 2.091369,
+          "preparation": 126.120608,
+          "modelMs": 350.844301,
+          "delivery": 126.183208,
+          "response": 613.272177
+        },
+        {
+          "write": 4.690931,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 591.295521,
+          "queue": 1.497566,
+          "preparation": 109.982026,
+          "modelMs": 392.926401,
+          "delivery": 77.407756,
+          "response": 591.295521
+        },
+        {
+          "write": 9.099436,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 681.215934,
+          "queue": 1.354947,
+          "preparation": 179.297848,
+          "modelMs": 414.37285,
+          "delivery": 73.164493,
+          "response": 681.215934
+        },
+        {
+          "write": 2.45201,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 570.817826,
+          "queue": 1.196813,
+          "preparation": 132.178673,
+          "modelMs": 364.188385,
+          "delivery": 67.394328,
+          "response": 570.817826
+        }
+      ]
+    },
+    {
+      "test": "discussion-title",
+      "profile": "burst",
+      "withEvidence": 3,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 2118.077685,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        null
+      ],
+      "questions": 4,
+      "answers": 3,
+      "notices": 1,
+      "silent": 0,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 2.77728,
+          "p95Ms": 4.075503
+        },
+        "queue": {
+          "n": 3,
+          "medianMs": 459.929602,
+          "p95Ms": 1161.812083
+        },
+        "preparation": {
+          "n": 3,
+          "medianMs": 270.223995,
+          "p95Ms": 285.440057
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 3,
+          "medianMs": 351.288723,
+          "p95Ms": 399.77506
+        },
+        "delivery": {
+          "n": 3,
+          "medianMs": 93.875412,
+          "p95Ms": 129.185247
+        },
+        "response": {
+          "n": 3,
+          "medianMs": 1239.709691,
+          "p95Ms": 1686.980168
+        },
+        "intervening": {
+          "n": 4,
+          "medianMs": 11.5,
+          "p95Ms": 14
+        }
+      },
+      "maxLag": 228.732986,
+      "iteration": 5,
+      "results": [
+        {
+          "write": 3.014787,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 775.189328,
+          "queue": 1.391419,
+          "preparation": 270.223995,
+          "modelMs": 399.77506,
+          "delivery": 93.875412,
+          "response": 775.189328
+        },
+        {
+          "write": 2.518827,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1239.709691,
+          "queue": 459.929602,
+          "preparation": 285.440057,
+          "modelMs": 351.288723,
+          "delivery": 129.185247,
+          "response": 1239.709691
+        },
+        {
+          "write": 4.075503,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1686.980168,
+          "queue": 1161.812083,
+          "preparation": 153.124036,
+          "modelMs": 273.773519,
+          "delivery": 76.410388,
+          "response": 1686.980168
+        },
+        {
+          "write": 2.539773,
+          "status": "queue_full",
+          "result": "notice",
+          "duplicates": 0,
+          "until": 110.924092
+        }
+      ]
+    },
+    {
+      "test": "discussion-meaning",
+      "profile": "rare",
+      "withEvidence": 4,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 5921.827456,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        }
+      ],
+      "questions": 4,
+      "answers": 4,
+      "notices": 0,
+      "silent": 0,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 3.273997,
+          "p95Ms": 3.690366
+        },
+        "queue": {
+          "n": 4,
+          "medianMs": 1.408225,
+          "p95Ms": 3.347313
+        },
+        "preparation": {
+          "n": 4,
+          "medianMs": 1033.259241,
+          "p95Ms": 1139.701692
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 4,
+          "medianMs": 353.802842,
+          "p95Ms": 375.171158
+        },
+        "delivery": {
+          "n": 4,
+          "medianMs": 90.325349,
+          "p95Ms": 124.764467
+        },
+        "response": {
+          "n": 4,
+          "medianMs": 1461.648068,
+          "p95Ms": 1628.706063
+        },
+        "intervening": {
+          "n": 4,
+          "medianMs": 3,
+          "p95Ms": 4
+        }
+      },
+      "maxLag": 1083.420382,
+      "iteration": 5,
+      "results": [
+        {
+          "write": 3.690366,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1388.029686,
+          "queue": 1.290152,
+          "preparation": 947.581441,
+          "modelMs": 347.084042,
+          "delivery": 83.554443,
+          "response": 1388.029686
+        },
+        {
+          "write": 3.240386,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1535.266451,
+          "queue": 1.526298,
+          "preparation": 1139.701692,
+          "modelMs": 288.323998,
+          "delivery": 97.096256,
+          "response": 1535.266451
+        },
+        {
+          "write": 2.746013,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1628.706063,
+          "queue": 3.347313,
+          "preparation": 1118.937042,
+          "modelMs": 375.171158,
+          "delivery": 124.764467,
+          "response": 1628.706063
+        },
+        {
+          "write": 3.307608,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1301.141487,
+          "queue": 1.286983,
+          "preparation": 857.862758,
+          "modelMs": 360.521642,
+          "delivery": 74.28199,
+          "response": 1301.141487
+        }
+      ]
+    },
+    {
+      "test": "discussion-meaning",
+      "profile": "burst",
+      "withEvidence": 3,
+      "size": 10000,
+      "assessments": 0,
+      "elapsed": 5326.292923,
+      "diagnostics": [
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        {
+          "outcome": "completed",
+          "reason": "none",
+          "rule": "complete"
+        },
+        null
+      ],
+      "questions": 4,
+      "answers": 3,
+      "notices": 1,
+      "silent": 0,
+      "duplicates": 0,
+      "durations": {
+        "write": {
+          "n": 4,
+          "medianMs": 2.93364,
+          "p95Ms": 4.700515
+        },
+        "queue": {
+          "n": 3,
+          "medianMs": 439.81207,
+          "p95Ms": 2615.053051
+        },
+        "preparation": {
+          "n": 3,
+          "medianMs": 1031.180127,
+          "p95Ms": 1730.85852
+        },
+        "search": {
+          "n": 0,
+          "medianMs": null,
+          "p95Ms": null
+        },
+        "modelMs": {
+          "n": 3,
+          "medianMs": 368.159083,
+          "p95Ms": 372.005474
+        },
+        "delivery": {
+          "n": 3,
+          "medianMs": 110.553071,
+          "p95Ms": 187.18491
+        },
+        "response": {
+          "n": 3,
+          "medianMs": 2659.127468,
+          "p95Ms": 4158.589903
+        },
+        "intervening": {
+          "n": 4,
+          "medianMs": 9.5,
+          "p95Ms": 14
+        }
+      },
+      "maxLag": 1663.911339,
+      "iteration": 5,
+      "results": [
+        {
+          "write": 3.132459,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 1521.22727,
+          "queue": 1.649736,
+          "preparation": 1031.180127,
+          "modelMs": 368.159083,
+          "delivery": 110.553071,
+          "response": 1521.22727
+        },
+        {
+          "write": 4.700515,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 2659.127468,
+          "queue": 439.81207,
+          "preparation": 1730.85852,
+          "modelMs": 372.005474,
+          "delivery": 92.689518,
+          "response": 2659.127468
+        },
+        {
+          "write": 2.734821,
+          "status": "queued",
+          "result": "answer",
+          "duplicates": 0,
+          "until": 4158.589903,
+          "queue": 2615.053051,
+          "preparation": 979.876868,
+          "modelMs": 352.739471,
+          "delivery": 187.18491,
+          "response": 4158.589903
+        },
+        {
+          "write": 1.955426,
+          "status": "queue_full",
+          "result": "notice",
+          "duplicates": 0,
+          "until": 109.962407
+        }
+      ]
+    }
+  ],
+  "e5": {
+    "set": "control",
+    "questions": 27,
+    "literal": 2,
+    "hybrid": 23,
+    "empty": 4
+  },
+  "selectionE5": [
+    {
+      "index": 1,
+      "expected": true,
+      "matched": false,
+      "completeText": false,
+      "coverage": "complete",
+      "incomplete": true,
+      "candidates": 5
+    },
+    {
+      "index": 2,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": true,
+      "candidates": 5
+    },
+    {
+      "index": 3,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": true,
+      "candidates": 5
+    },
+    {
+      "index": 4,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": true,
+      "candidates": 4
+    },
+    {
+      "index": 5,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": false,
+      "candidates": 1
+    },
+    {
+      "index": 6,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": true,
+      "candidates": 4
+    },
+    {
+      "index": 7,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": false,
+      "candidates": 3
+    },
+    {
+      "index": 8,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": true,
+      "candidates": 4
+    },
+    {
+      "index": 9,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": true,
+      "candidates": 4
+    },
+    {
+      "index": 10,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": true,
+      "candidates": 4
+    },
+    {
+      "index": 11,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": false,
+      "candidates": 5
+    },
+    {
+      "index": 12,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": false,
+      "candidates": 1
+    },
+    {
+      "index": 13,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": true,
+      "candidates": 4
+    },
+    {
+      "index": 14,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": true,
+      "candidates": 4
+    },
+    {
+      "index": 15,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": true,
+      "candidates": 4
+    },
+    {
+      "index": 16,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": false,
+      "candidates": 1
+    },
+    {
+      "index": 17,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": true,
+      "candidates": 4
+    },
+    {
+      "index": 18,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": true,
+      "candidates": 4
+    },
+    {
+      "index": 19,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": false,
+      "candidates": 3
+    },
+    {
+      "index": 20,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "complete",
+      "incomplete": true,
+      "candidates": 4
+    },
+    {
+      "index": 21,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "literal",
+      "incomplete": false,
+      "candidates": 1
+    },
+    {
+      "index": 22,
+      "expected": true,
+      "matched": true,
+      "completeText": true,
+      "coverage": "literal",
+      "incomplete": false,
+      "candidates": 1
+    },
+    {
+      "index": 23,
+      "expected": true,
+      "matched": true,
+      "completeText": false,
+      "coverage": "complete",
+      "incomplete": true,
+      "candidates": 2
+    },
+    {
+      "index": 24,
+      "expected": false,
+      "matched": false,
+      "completeText": false,
+      "coverage": "complete",
+      "incomplete": false,
+      "candidates": 0
+    },
+    {
+      "index": 25,
+      "expected": false,
+      "matched": false,
+      "completeText": false,
+      "coverage": "complete",
+      "incomplete": false,
+      "candidates": 0
+    },
+    {
+      "index": 26,
+      "expected": false,
+      "matched": false,
+      "completeText": false,
+      "coverage": "complete",
+      "incomplete": false,
+      "candidates": 0
+    },
+    {
+      "index": 27,
+      "expected": false,
+      "matched": false,
+      "completeText": false,
+      "coverage": "complete",
+      "incomplete": false,
+      "candidates": 0
+    }
+  ]
+}

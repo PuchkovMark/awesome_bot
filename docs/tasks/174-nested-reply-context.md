@@ -2,11 +2,11 @@
 
 - Номер: 174
 - Название: Восстанавливать продолжение ветки за пределами окна
-- Статус: утверждено
+- Статус: на ревью
 - Утверждение: 2026-12-14 [владелец утвердил задачи 173–177 с критериями приёмки](../decisions.md#2026-12-14--утверждение-задач-173177).
 - Дата: 2026-12-14
 - Дата завершения: —
-- Связанные документы: [План фичи](../plans/174-nested-reply-context.md) · [План реализации](../impl-plans/174-nested-reply-context.md) · [Дорожная карта](../roadmap.md#как-пеньку-удерживать-нить-беседы) · [Связи ответов, 142](completed/142-reply-context-and-speakers.md) · [Договорённость вне карточки, 159](completed/159-unlinked-topic-decisions.md) · [Списки и тёзки, 164](completed/164-same-name-thread-answers.md) · [Восстановление после переполнения, 172](completed/172-reply-after-tool-overflow.md) · [Контекст](../specs/context.md#метки-групповых-авторов-f211)
+- Связанные документы: [План фичи](../plans/174-nested-reply-context.md) · [План реализации](../impl-plans/174-nested-reply-context.md) · [Дорожная карта](../roadmap.md#как-пеньку-удерживать-нить-беседы) · [Связи ответов, 142](completed/142-reply-context-and-speakers.md) · [Договорённость вне карточки, 159](completed/159-unlinked-topic-decisions.md) · [Списки и тёзки, 164](completed/164-same-name-thread-answers.md) · [Восстановление после переполнения, 172](completed/172-reply-after-tool-overflow.md) · [Контекст](../specs/context.md#метки-групповых-авторов-f211) · [Ревью](../reviews/174-nested-reply-context.md)
 
 ## Проблема или цель
 

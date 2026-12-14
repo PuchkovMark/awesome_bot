@@ -2,11 +2,11 @@
 
 - Номер: 176
 - Название: Учитывать окончательную поправку перед отправкой
-- Статус: утверждено
-- Утверждение: 2026-12-14 [владелец утвердил планы реализации 173–177](../decisions.md#2026-12-14--утверждение-планов-реализации-173177).
+- Статус: выполнено
+- Утверждение: 2026-12-14 [владелец утвердил планы реализации 173–177](../../decisions.md#2026-12-14--утверждение-планов-реализации-173177).
 - Дата: 2026-12-14
-- Дата завершения: —
-- Связанные документы: [Задача](../tasks/176-late-meeting-confirmation.md) · [План фичи](../plans/176-late-meeting-confirmation.md) · [Дорожная карта](../roadmap.md#как-пеньку-удерживать-нить-беседы) · [Утверждение планов фич](../decisions.md#2026-12-14--утверждение-планов-фич-173177) · [Поправки](../specs/agent-loop.md#проверка-актуальности-ответа-в-беседе) · [Проверки 158](../specs/evals.md#пока-бот-ждал-человек-ответил)
+- Дата завершения: 2026-12-14
+- Связанные документы: [Задача](../../tasks/completed/176-late-meeting-confirmation.md) · [План фичи](../../plans/completed/176-late-meeting-confirmation.md) · [Дорожная карта](../../roadmap.md#как-пеньку-удерживать-нить-беседы) · [Утверждение планов фич](../../decisions.md#2026-12-14--утверждение-планов-фич-173177) · [Поправки](../../specs/agent-loop.md#проверка-актуальности-ответа-в-беседе) · [Проверки 158](../../specs/evals.md#пока-бот-ждал-человек-ответил) · [Ревью](../../reviews/176-late-meeting-confirmation.md)
 
 ## Упорядоченные шаги
 
@@ -18,7 +18,7 @@
 
 - Цель: Объединить решение о виде поправки и выборе текста. Сохранять только проверенное время и причину, без произвольного текста участника.
 - Модули и файлы: `src/core/message-router/reply-freshness.ts` (`classifyChange`, `correctionAnswer`), `tests/reply-freshness.unit.test.ts` и `tests/application-late-group-corrections.test.ts`.
-- Тесты: На пяти строках [таблицы задачи](../tasks/176-late-meeting-confirmation.md#критерии-приёмки) различить окончательное решение, предложение, отмену переноса и правку фамилии. Добавить отмену встречи, неизвестное новое время, отрицание старого с новым, личный отказ, цитату, неполный текст, невозможные часы и дописанное поручение. Запустить `npm test -- tests/reply-freshness.unit.test.ts tests/application-late-group-corrections.test.ts`.
+- Тесты: На пяти строках [таблицы задачи](../../tasks/completed/176-late-meeting-confirmation.md#критерии-приёмки) различить окончательное решение, предложение, отмену переноса и правку фамилии. Добавить отмену встречи, неизвестное новое время, отрицание старого с новым, личный отказ, цитату, неполный текст, невозможные часы и дописанное поручение. Запустить `npm test -- tests/reply-freshness.unit.test.ts tests/application-late-group-corrections.test.ts`.
 - Условие готовности: `npm run build` и указанные проверки проходят. Подтверждение с одним допустимым временем даёт 20:00. В трёх контролях остаётся 19:00 без общего переспроса. Отмена встречи закрывает вопрос, неизвестное новое время даёт одно уточнение. Критерии 1–2.
 
 ### 2. Разделить прямой ответ и инициативу
@@ -38,6 +38,6 @@
 ### 4. Ревью и актуализация спецификаций
 
 - Цель: провести `review` по критериям задачи, исправить замечания и повторить ревью. После успешной проверки выполнить `sync-specs`.
-- Модули и файлы: изменения предыдущих шагов, `docs/specs/agent-loop.md`, `docs/specs/evals.md`, `docs/roadmap.md`, `docs/decisions.md`, новый отчёт `docs/reviews/176-late-meeting-confirmation.md` и [указатель](../reviews/README.md). Материалы проверки положить в `docs/reviews/materials/`. Конечные пути трёх документов — `docs/tasks/completed/176-late-meeting-confirmation.md`, `docs/plans/completed/176-late-meeting-confirmation.md`, `docs/impl-plans/completed/176-late-meeting-confirmation.md`.
-- Тесты: `npm test -- tests/reply-freshness.unit.test.ts tests/application-late-group-corrections.test.ts tests/application-autonomous-replies.test.ts tests/router-publication-lifecycle.test.ts tests/router-loop-publication.test.ts tests/response-tracing-publication.test.ts`. При изменении общей проверки публикации провести полный `npm test` из-за влияния на все маршруты доставки. Сверить результаты всех шагов на итоговой версии по [правилам проверки](../project.md#проверка-и-документация).
-- Условие готовности: `npm run build` и проверки проходят. В отчёте отдельно показаны решения, попытки, квитанции и фактические получатели для новых пар и контролей 158. Нет открытых замечаний ревью. Расхождения с планом разрешены владельцем, спецификации согласованы. Только после выполнения критериев поставить «выполнено», указать даты завершения, перенести три документа вместе, обновить и проверить внутренние и входящие ссылки по [правилам хранения](../project.md#хранение-активных-и-выполненных-задач).
+- Модули и файлы: изменения предыдущих шагов, `docs/specs/agent-loop.md`, `docs/specs/evals.md`, `docs/roadmap.md`, `docs/decisions.md`, новый отчёт `docs/reviews/176-late-meeting-confirmation.md` и [указатель](../../reviews/README.md). Материалы проверки положить в `docs/reviews/materials/`. Конечные пути трёх документов — `docs/tasks/completed/176-late-meeting-confirmation.md`, `docs/plans/completed/176-late-meeting-confirmation.md`, `docs/impl-plans/completed/176-late-meeting-confirmation.md`.
+- Тесты: `npm test -- tests/reply-freshness.unit.test.ts tests/application-late-group-corrections.test.ts tests/application-autonomous-replies.test.ts tests/router-publication-lifecycle.test.ts tests/router-loop-publication.test.ts tests/response-tracing-publication.test.ts`. При изменении общей проверки публикации провести полный `npm test` из-за влияния на все маршруты доставки. Сверить результаты всех шагов на итоговой версии по [правилам проверки](../../project.md#проверка-и-документация).
+- Условие готовности: `npm run build` и проверки проходят. В отчёте отдельно показаны решения, попытки, квитанции и фактические получатели для новых пар и контролей 158. Нет открытых замечаний ревью. Расхождения с планом разрешены владельцем, спецификации согласованы. Только после выполнения критериев поставить «выполнено», указать даты завершения, перенести три документа вместе, обновить и проверить внутренние и входящие ссылки по [правилам хранения](../../project.md#хранение-активных-и-выполненных-задач).
