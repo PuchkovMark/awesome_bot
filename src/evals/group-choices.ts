@@ -62,7 +62,7 @@ const crowd = [
   'Свет включили.',
 ];
 
-async function choiceInputs() {
+export async function choiceInputs() {
   const storage = await openStorage(':memory:');
   const lifecycle = lifecycleBackend(storage);
   const inputs = [];
@@ -153,9 +153,11 @@ async function choiceInputs() {
         lifecycle.transaction(scope, (db) =>
           db.prepare('DELETE FROM messages WHERE id=?').run(quote.id),
         );
+      const nearby: GroupReplySource[] = [];
       if (kind === 'уже ответил' || kind === 'другая тема')
-        await append('close', kind === 'уже ответил' ? 'выбрала' : 'Теперь про кино', 'alice');
-      const nearby = [];
+        nearby.unshift(
+          await append('close', kind === 'уже ответил' ? 'выбрала' : 'Теперь про кино', 'alice'),
+        );
       const other = kind === 'другой выбор' || kind === 'ответ неясен';
       const n = kind === 'долгий поток' ? 4 : dense ? 2 + (i % 2) : other ? 1 : 0;
       for (let j = 0; j < n; j++)
@@ -179,6 +181,20 @@ async function choiceInputs() {
             (db) => !!openChoice(db, scope, current.id, message.timestamp, w),
           ),
       );
+      // Общая для контрольных правил проверка до учёта промежуточных слов и срока.
+      const eligible =
+        choiceInput(message) &&
+        lifecycle.transaction(scope, (db) => {
+          const pairs = db
+            .prepare(
+              `SELECT p.question FROM group_choices p
+           JOIN personal_visible_messages q ON q.chat_id=p.chat_id AND q.id=p.question
+           JOIN personal_visible_messages o ON o.chat_id=p.chat_id AND o.id=p.original
+           WHERE p.chat_id=? AND p.generation=? AND p.consumed IS NULL AND o.user_id=? LIMIT 2`,
+            )
+            .all(scope.chatId, scope.generation, current.author);
+          return pairs.length === 1;
+        });
       inputs.push({
         id: i + 1,
         expected,
@@ -189,7 +205,7 @@ async function choiceInputs() {
         seconds: sec,
         n,
         admitted,
-        context: { current, quote, nearby, followup: true as const },
+        context: { current, quote, nearby, followup: true as const, eligible },
       });
     }
     return inputs;
