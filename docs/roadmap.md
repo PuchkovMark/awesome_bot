@@ -405,7 +405,7 @@ F1.6b выполнена по утверждённым задаче и план�
 
 [172 · Сохранение смысла ответа после переполнения выдачи инструментов](tasks/completed/172-reply-after-tool-overflow.md) — выполнено 14 декабря 2026 года. [План фичи](plans/completed/172-reply-after-tool-overflow.md) · [План реализации](impl-plans/completed/172-reply-after-tool-overflow.md) · [Разбор обращения](audit/reports/penek-reply-recovery-2026-12-14.md) · [Повторная проверка](audit/reports/penek-reply-recovery-172-2026-12-14.md) · [Архив](audit/reports/penek-reply-recovery-172-2026-12-14.zip)
 
-[171 · Обращение к Пеньку по имени и ответы о составе беседы](tasks/171-chat-membership-answers.md) — на ревью. Владелец также подтвердил [план фичи](plans/171-chat-membership-answers.md) и [план реализации](impl-plans/171-chat-membership-answers.md). Пенёк узнаёт своё имя при любом выбранном персонаже. Любой участник может спросить о численности, вступлениях, уходах, исключениях и приросте. В ответе различаются ноль событий и пробелы наблюдения.
+[171 · Обращение к Пеньку по имени и ответы о составе беседы](tasks/completed/171-chat-membership-answers.md) — выполнено 14 декабря 2026 года. [План фичи](plans/completed/171-chat-membership-answers.md) · [План реализации](impl-plans/completed/171-chat-membership-answers.md) · [Отчёт](audit/reports/penek-participant-changes-171-2026-12-14.md) · [Архив](audit/reports/penek-participant-changes-171-2026-12-14.zip)
 
 Голосовые вопросы и команда `/скажи` реализованы, задача закрыта по локальной приёмке. [Задача 111](tasks/completed/111-vk-voice-messages.md) · [План фичи](plans/completed/111-vk-voice-messages.md) · [Результаты](impl-plans/completed/111-vk-voice-messages.md)
 
