@@ -81,10 +81,11 @@ export function historySourcesVisible(
   const boundary = historyBounds(db, chatId, now);
   const { count } = db
     .prepare(
-      `SELECT count(*) AS count FROM personal_visible_messages
-    WHERE chat_id=? AND id>? AND timestamp>? AND id IN (SELECT value FROM json_each(?))`,
+      `WITH requested(id) AS MATERIALIZED (SELECT DISTINCT value FROM json_each(?))
+     SELECT count(*) AS count FROM requested r CROSS JOIN personal_visible_messages m ON m.id=r.id
+     WHERE m.chat_id=? AND m.id>? AND m.timestamp>?`,
     )
-    .get(chatId, boundary.clearedThrough, boundary.expiredThrough, JSON.stringify(ids)) as {
+    .get(JSON.stringify(ids), chatId, boundary.clearedThrough, boundary.expiredThrough) as {
     count: number;
   };
   return count === ids.length;
