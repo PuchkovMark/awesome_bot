@@ -88,6 +88,7 @@ export function reviewCurrent(
   return review.row
     ? changes.length === 1 &&
         changes[0]?.id === review.row.id &&
+        changes[0].answer === review.row.answer &&
         changes[0].text === review.row.text
     : changes.length === 0;
 }

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { answer, fixture, mention, until } from './helpers/application-response-fixture';
+import { answer, fixture, mention, peer, until } from './helpers/application-response-fixture';
 import type { LlmResult } from '../src/llm/types';
 const update = 'Уже перенесли на восемь, вопрос закрыт.';
 const invitation = 'Кто завтра идёт на каток?';
@@ -211,3 +211,104 @@ test.each([
   },
   15000,
 );
+
+test.each([32, 33])(
+  'предел пересмотра, человеческих реплик %i',
+  async (count) => {
+    const f = await fixture({ threshold: 12, limit: 12 });
+    const waiting = Promise.withResolvers<LlmResult>();
+    try {
+      f.complete.mockImplementationOnce(() => waiting.promise);
+      const id = f.submit(mention + ' Когда встреча?');
+      await until(() => expect(f.complete).toHaveBeenCalledOnce());
+      const append = f.db.prepare(
+        "INSERT INTO messages(chat_id,platform_message_id,user_id,author_name,role,text,timestamp,sender_bot) VALUES(?,?,'vk:50','Вася','user','Про погоду',?,0)",
+      );
+      for (let i = 0; i < count; i++) append.run(f.scope.chatId, 'bg-' + i, f.start + i);
+      waiting.resolve(result);
+      const trace = await f.trace(id, 12000);
+      expect(trace.payload.diagnostics?.review).toBe(count === 32 ? 'kept' : 'held');
+      expect(f.sends.map((m) => m.text)).toEqual(count === 32 ? ['В семь.'] : []);
+    } finally {
+      waiting.resolve(result);
+      await f.close();
+    }
+  },
+  20000,
+);
+test('уточнение при неподтверждённом новом времени', async () => {
+  const f = await fixture();
+  const waiting = Promise.withResolvers<LlmResult>();
+  try {
+    f.complete.mockImplementationOnce(() => waiting.promise);
+    const id = f.submit(mention + ' Во сколько встречаемся?');
+    await until(() => expect(f.complete).toHaveBeenCalledOnce());
+    await f.journaled(f.submit('Время изменили.', 42, f.message(id)));
+    waiting.resolve(result);
+    const trace = await f.trace(id, 12000);
+    expect(trace.payload.diagnostics?.review).toBe('clarified');
+    expect(f.sends.map((m) => m.text)).toEqual(['Во сколько теперь встречаемся?']);
+  } finally {
+    waiting.resolve(result);
+    await f.close();
+  }
+}, 20000);
+
+test.each(['новая поправка', 'выключение', 'поколение'] as const)(
+  'перед первой отправкой — %s',
+  async (change) => {
+    const f = await fixture({ hold: true });
+    try {
+      f.complete.mockResolvedValueOnce(result);
+      const id = f.submit(mention + ' Когда встреча?');
+      await until(() => expect(f.holds).toHaveLength(1));
+      if (change === 'новая поправка')
+        await f.journaled(f.submit('Всё, на 20:00, согласовано со всеми.', 42, f.message(id)));
+      if (change === 'выключение') await f.storage.chats.update(f.scope, { enabled: false });
+      if (change === 'поколение') {
+        f.membership('chat_kick_user', 73, -314);
+        await until(() =>
+          expect(
+            f.db
+              .prepare('SELECT state FROM chat_connections WHERE chat_id=?')
+              .pluck()
+              .get(f.scope.chatId),
+          ).toBe('uncertain'),
+        );
+        expect((await f.connectGroup(peer)).generation).not.toBe(f.scope.generation);
+        // Служебное сообщение о новом подключении уже доставлено до снятия блокировки.
+        expect(f.sends).toHaveLength(1);
+        expect(f.sends[0]!.text).not.toBe(result.text);
+      }
+      f.holds[0]!.release();
+      await f.holds[0]!.finished;
+      if (change === 'новая поправка')
+        expect((await f.trace(id, 7000)).payload.diagnostics?.review).toBe('held');
+      expect(f.sends).toHaveLength(change === 'поколение' ? 1 : 0);
+      expect(f.sends.some((s) => s.reply_message?.conversation_message_id === id)).toBe(false);
+      expect(f.complete).toHaveBeenCalledOnce();
+    } finally {
+      for (const hold of f.holds) hold.release();
+      await f.close();
+    }
+  },
+  15000,
+);
+test('две конкурирующие поправки до пересмотра удерживают ответ', async () => {
+  const f = await fixture();
+  const waiting = Promise.withResolvers<LlmResult>();
+  try {
+    f.complete.mockImplementationOnce(() => waiting.promise);
+    const id = f.submit(mention + ' Во сколько встречаемся?');
+    await until(() => expect(f.complete).toHaveBeenCalledOnce());
+    await f.journaled(f.submit('Всё, на 20:00, согласовано со всеми.', 42, f.message(id)));
+    await f.journaled(f.submit('Теперь в девять.', 43, f.message(id)));
+    waiting.resolve(result);
+    const trace = await f.trace(id, 12000);
+    expect(trace.payload.diagnostics?.review).toBe('held');
+    expect(f.sends).toHaveLength(0);
+  } finally {
+    waiting.resolve(result);
+    await f.close();
+  }
+}, 15000);
