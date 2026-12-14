@@ -91,6 +91,7 @@ export function prepareLoopInput(input: AgentLoopInput): AgentLoopInput {
   });
 }
 export interface ParsedAttempt {
+  readonly finishReason?: 'length' | 'stop';
   readonly outcome: AgentLoopOutcome;
   readonly usage: { readonly input: number | null; readonly output: number | null };
 }
@@ -119,6 +120,10 @@ export function parseAttempt(value: unknown): ParsedAttempt {
     const usage = value.usage;
     return {
       outcome,
+      ...(kind === 'empty' &&
+        (value.finishReason === 'stop' || value.finishReason === 'length') && {
+          finishReason: value.finishReason,
+        }),
       usage: record(usage)
         ? { input: usageCount(usage.input), output: usageCount(usage.output) }
         : unknownUsage,

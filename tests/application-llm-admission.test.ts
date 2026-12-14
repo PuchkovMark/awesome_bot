@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest';
 import type { LlmRequest, LlmResult } from '../src/llm/types';
 import type { SafeLogger } from '../src/logger/index';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
-import { noticeText } from '../src/storage/notice-types';
+import { noticeTemplate } from '../src/storage/notice-types';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
 import {
   answer,
@@ -125,7 +125,7 @@ test.each(destinations)(
         });
         expect(
           app.sends.find((item) => item.reply_message?.conversation_message_id === id)?.text,
-        ).toBe(sent ? noticeText : undefined);
+        ).toBe(sent ? noticeTemplate('llm_provider_paused') : undefined);
       }
       expect(app.complete).toHaveBeenCalledOnce();
       expect(diagnostics.outcomes()).toEqual([

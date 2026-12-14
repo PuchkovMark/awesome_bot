@@ -1,7 +1,11 @@
 import type { PublicationDecision } from './types';
 import type { RouteMetadata } from '../../storage/queue-types';
 import type { ResponseMode } from '../../storage/index';
-import { isLlmAvailabilityNotice, isPhotoNotice } from '../../storage/notice-types';
+import {
+  isLlmAvailabilityNotice,
+  isPhotoNotice,
+  isResponseNotice,
+} from '../../storage/notice-types';
 export { noticeText, noticeTemplate } from '../../storage/notice-types';
 export function publicationDecision(
   route: RouteMetadata | null,
@@ -39,24 +43,10 @@ export function publicationDecision(
     return route.isGroupChat ? silence : { kind: 'notice', template: 'context_limit' };
   if (kind === 'current_message_too_large')
     return route.isGroupChat ? silence : { kind: 'notice', template: 'current_message_too_large' };
-  if (isLlmAvailabilityNotice(kind)) return { kind: 'notice', template: kind };
+  if (isLlmAvailabilityNotice(kind) || isResponseNotice(kind))
+    return { kind: 'notice', template: kind };
   return typeof kind === 'string' &&
-    [
-      'incomplete',
-      'refused',
-      'empty',
-      'tools_not_supported',
-      'step_limit',
-      'deadline_exceeded',
-      'attempt_limit',
-      'error',
-      'failed',
-      'queue_full',
-      'missing_system_prompt',
-      'static_budget_too_small',
-      'internal_error',
-      'trace_write_failed',
-    ].includes(kind)
+    ['error', 'failed', 'internal_error', 'trace_write_failed'].includes(kind)
     ? { kind: 'notice' }
     : silence;
 }

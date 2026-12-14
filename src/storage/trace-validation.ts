@@ -292,7 +292,17 @@ export function validateTrace(value: unknown): asserts value is TracePayload {
     );
   }
   if (p.summary !== null) {
-    const s = plain(p.summary, ['steps', 'attempts', 'attemptsPerStep', 'durationMs', 'usage']);
+    const s = plain(
+      p.summary,
+      ['steps', 'attempts', 'attemptsPerStep', 'durationMs', 'usage'],
+      ['responseRecovery'],
+    );
+    if (s.responseRecovery !== undefined) {
+      const r = plain(s.responseRecovery, ['stop', 'outcome', 'pages']);
+      one(r.stop, ['length', 'spent', 'stop', 'empty', 'context']);
+      one(r.outcome, ['recovered', 'partial', 'stopped']);
+      num(r.pages);
+    }
     num(s.steps);
     num(s.attempts);
     num(s.durationMs);

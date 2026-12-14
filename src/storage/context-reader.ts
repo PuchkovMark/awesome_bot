@@ -60,6 +60,7 @@ export function historyRecord(row: HistoryRow, limit: number): ContextRecord {
 }
 export interface HistorySelection {
   readonly kind: 'search' | 'period';
+  readonly before?: { readonly timestamp: number; readonly id: number };
   readonly cutoffId: number;
   readonly from?: number;
   readonly to?: number;
@@ -102,6 +103,12 @@ function selectHistory(
   if (from !== undefined && to !== undefined) requireInput(from < to);
   const filters = [visibleHistory, 'm.id<=?'];
   const values: (string | number)[] = [cutoffId];
+  if (selection.before) {
+    requireInput(kind === 'period' && Number.isSafeInteger(selection.before.timestamp));
+    positive(selection.before.id);
+    filters.push('(m.timestamp,m.id)<(?,?)');
+    values.push(selection.before.timestamp, selection.before.id);
+  }
   if (from !== undefined) {
     filters.push('m.timestamp>=?');
     values.push(from);

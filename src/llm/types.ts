@@ -40,7 +40,7 @@ export type LlmResponse = (
   | { readonly kind: 'complete'; readonly text: string }
   | { readonly kind: 'incomplete'; readonly text: string }
   | { readonly kind: 'refused' }
-  | { readonly kind: 'empty' }
+  | { readonly kind: 'empty'; readonly finishReason?: 'length' | 'stop' }
   | {
       readonly kind: 'tool_calls';
       readonly calls: readonly LlmToolCall[];

@@ -1,3 +1,4 @@
+import { noticeTemplate } from '../src/storage/notice-types';
 import { expect, test, vi } from 'vitest';
 import { contextFixture } from './helpers/context';
 import { createAgentLoopQueue } from '../src/core/chat-queue/agent-loop-adapter';
@@ -61,7 +62,7 @@ for (const mode of ['normal', 'active'] as const)
         if (mode === 'normal') {
           const sent = publish.mock.calls[0]!;
           const text = (sent as unknown as [{ text: string }])[0].text;
-          expect(text).toBe('Сейчас не получилось ответить. Попробуйте позже.');
+          expect(text).toBe(noticeTemplate(reason));
           const all = await f.storage.messages.list(f.scope, { limit: 10 });
           const notice = all.find((m) => m.purpose === 'service_notice');
           expect(notice?.text).toBe(text);

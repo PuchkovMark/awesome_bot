@@ -27,6 +27,11 @@ export interface TokenCounter {
   readonly overflowed: boolean;
 }
 export interface AgentLoopSummary {
+  readonly responseRecovery?: {
+    readonly stop: 'length' | 'spent' | 'stop' | 'empty' | 'context';
+    readonly outcome: 'recovered' | 'partial' | 'stopped';
+    readonly pages: number;
+  };
   readonly steps: number;
   readonly attempts: number;
   readonly attemptsPerStep: readonly number[];
@@ -88,6 +93,7 @@ export interface AgentLoop {
 
 /** Доверенный сеанс инструментов одного задания. Параметры модели не содержат этот порт. */
 export interface LoopTools {
+  readonly recovery?: import('./response-recovery').RecoveryOptions;
   readonly fileCreation?: {
     observe(
       request: import('../../llm/types').LlmRequest,

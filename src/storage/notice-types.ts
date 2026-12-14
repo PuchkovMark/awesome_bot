@@ -1,7 +1,23 @@
 import type { ConnectionScope, UserId } from '../contracts/index';
 import type { RouteMetadata } from './queue-types';
 export const noticeText = 'Сейчас не получилось ответить. Попробуйте позже.';
+const responseTemplates = {
+  empty: 'Ответ пришёл пустым. Попробуйте задать вопрос короче.',
+  refused: 'Модель отказалась отвечать на эту просьбу.',
+  incomplete: 'Ответ оборвался. Попробуйте разделить вопрос на части.',
+  deadline_exceeded: 'Не успел закончить ответ. Попробуйте сократить запрос.',
+  step_limit: 'Не хватило шагов, чтобы закончить работу. Уточните, что сделать в первую очередь.',
+  attempt_limit: 'Несколько попыток получить ответ не удались. Попробуйте позже.',
+  queue_full: 'Очередь заполнена. Попробуйте чуть позже.',
+  tools_not_supported: 'Не удалось выполнить запрошенное действие. Попробуйте уточнить просьбу.',
+  missing_system_prompt: 'Бот ещё не настроен. Обратитесь к администратору.',
+  static_budget_too_small: 'Не хватило места для подготовки запроса. Обратитесь к администратору.',
+};
+export function isResponseNotice(kind: unknown): kind is keyof typeof responseTemplates {
+  return typeof kind === 'string' && Object.hasOwn(responseTemplates, kind);
+}
 const templates = {
+  ...responseTemplates,
   generic: noticeText,
   current_message_too_large: 'Сообщение слишком большое для ответа. Попробуйте сократить его.',
   photo_unavailable: 'Не удалось открыть эту картинку.',
@@ -12,9 +28,9 @@ const templates = {
   quota_exhausted: 'Сейчас слишком много запросов. Попробуй чуть позже.',
   context_limit: 'Для этих материалов не хватило места в контексте. Уточни, какие сообщения найти.',
   token_budget_exhausted: 'Бюджет токенов этой беседы исчерпан. Попробуйте позже.',
-  rate_limit: noticeText,
-  llm_wait_timeout: noticeText,
-  llm_provider_paused: noticeText,
+  rate_limit: 'Провайдер ограничил частоту запросов. Попробуйте позже.',
+  llm_wait_timeout: 'Не дождался свободного места в очереди модели. Попробуйте позже.',
+  llm_provider_paused: 'Связь с моделью временно приостановлена. Попробуйте позже.',
 };
 export type NoticeKind = keyof typeof templates;
 export type RateLimitedNotice = 'quota_exhausted' | 'mention_flood' | 'token_budget_exhausted';

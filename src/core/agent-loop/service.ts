@@ -1,4 +1,5 @@
 import type { LlmClient, LlmRequest, LlmMessage, LlmToolCall } from '../../llm/types';
+import { responseRecovery } from './response-recovery';
 import { agentError } from './errors';
 import { createAttemptSummary } from './summary';
 import { loopOptions, parseAttempt, prepareLoopInput } from './validation';
@@ -50,6 +51,7 @@ export function createAgentLoop(
       const started = performance.now();
       const summary = createAttemptSummary(tools?.fileCreation?.previous);
       let contextRecovery = false;
+      const recovery = responseRecovery(tools?.recovery);
       const finish = (
         outcome:
           AgentLoopOutcome | Omit<Extract<AgentLoopExecution, { kind: 'recap_action' }>, 'summary'>,
@@ -58,10 +60,10 @@ export function createAgentLoop(
           ...outcome,
           ...(contextRecovery &&
             outcome.kind !== 'recap_action' && { contextRecovery: true as const }),
-          summary: summary.snapshot(
-            Math.max(0, performance.now() - started),
-            tools?.helperSummary?.(),
-          ),
+          summary: {
+            ...summary.snapshot(Math.max(0, performance.now() - started), tools?.helperSummary?.()),
+            ...recovery.report(outcome.kind === 'complete'),
+          },
         });
       let prepared: AgentLoopInput;
       try {
@@ -162,9 +164,9 @@ export function createAgentLoop(
             sessionId: prepared.sessionId,
             signal: controller.signal,
           };
-          const request = compact
-            ? { ...compact, signal: controller.signal }
-            : (decorateRequest?.(base) ?? base);
+          const request = recovery.reserve(
+            compact ? { ...compact, signal: controller.signal } : (decorateRequest?.(base) ?? base),
+          );
           let calls: readonly LlmToolCall[] | undefined;
           const perform = (
             send: SendLlmCall,
@@ -304,6 +306,27 @@ export function createAgentLoop(
           if (after) return finish(after);
           if (!restored) summary.recordUsage(result.usage);
           const outcome = result.outcome;
+          if (!calls && tools?.recovery && safeCurrent()) {
+            const next = await Promise.race([
+              recovery.next(
+                result,
+                request,
+                controller.signal,
+                parentStep + 1 + tools.helperSteps() < config.maxSteps &&
+                  deadline - performance.now() > 500,
+              ),
+              halted.then(() => undefined),
+            ]);
+            if (checkStopped() || !safeCurrent()) return finish(stopped ?? { kind: 'cancelled' });
+            if (next) {
+              if ('finish' in next) return finish(next.finish);
+              compact = next.request;
+              compactContinues = false;
+              parentStep++;
+              stepAttempts = 0;
+              continue;
+            }
+          }
           if (outcome.kind === 'error' && outcome.code === 'context_length') {
             if (prepareFinal(true) === true) continue;
             return finish({ kind: 'context_limit' });

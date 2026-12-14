@@ -58,7 +58,12 @@ export function normalizeResponse(value: unknown): LlmResult {
   if (finish === 'tool_calls') return llmFailure('invalid_response');
   if (finish === 'content_filter' || nonblank(message.refusal))
     return Object.freeze({ kind: 'refused', usage });
-  if (!nonblank(message.content)) return Object.freeze({ kind: 'empty', usage });
+  if (!nonblank(message.content))
+    return Object.freeze({
+      kind: 'empty',
+      finishReason: finish === 'length' ? ('length' as const) : ('stop' as const),
+      usage,
+    });
   return Object.freeze({
     kind: finish === 'length' ? 'incomplete' : 'complete',
     text: message.content,

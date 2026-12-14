@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { LlmResult } from '../src/llm/types';
 import { chatPassportStore } from '../src/storage/chat-passport-store';
-import { noticeText } from '../src/storage/notice-types';
+import { noticeTemplate } from '../src/storage/notice-types';
 import { answer, fixture, peer, until } from './helpers/application-response-fixture';
 import { pollMessage, vkPollPages } from './helpers/vk-poll-pages';
 
@@ -164,7 +164,7 @@ test('два изменения режима применяются послед
 test('уведомление о переполнении не задерживает локальную команду после записи входа', async () => {
   const app = await fixture();
   const model = Promise.withResolvers<LlmResult>();
-  const receipt = app.holdReceipt((text) => text === noticeText);
+  const receipt = app.holdReceipt((text) => text === noticeTemplate('queue_full'));
   try {
     app.complete.mockImplementationOnce(() => model.promise);
     const first = app.submit('[club314|Пенёк] Подскажи про встречу.');
@@ -177,7 +177,7 @@ test('уведомление о переполнении не задержива
     expect(app.sends).toContainEqual(
       expect.objectContaining({
         peer_id: peer,
-        text: noticeText,
+        text: noticeTemplate('queue_full'),
         reply_message: expect.objectContaining({ conversation_message_id: overflow }),
       }),
     );

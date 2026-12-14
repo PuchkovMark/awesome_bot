@@ -5,6 +5,7 @@ import type { ConnectionScope } from '../contracts/index';
 import type { NoticeBackend, NoticePermit } from './notice-types';
 import {
   isLlmAvailabilityNotice,
+  isResponseNotice,
   isPhotoNotice,
   isRateLimitedNotice,
   noticeTemplate,
@@ -27,6 +28,7 @@ export function createNoticeBackend(
     reserve(scope, messageId, route, interval, now, kind = 'generic', queueFull) {
       requireInput(
         kind === 'generic' ||
+          isResponseNotice(kind) ||
           kind === 'current_message_too_large' ||
           kind === 'context_limit' ||
           isPhotoNotice(kind) ||

@@ -1004,6 +1004,7 @@ export async function runApplication(
             },
           },
           imageService,
+          config.llm.model === 'deepseek-v4.1-flash' ? 8192 : preparation.config.maxOutputTokens,
         ),
         modelInputLimit: config.context.modelContextTokens - preparation.config.maxOutputTokens,
         tracing: config.tracing,

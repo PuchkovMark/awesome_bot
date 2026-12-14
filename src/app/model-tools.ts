@@ -1,3 +1,4 @@
+import { recoveryReader } from './model-tools/recovery-reader';
 import { historyEvidence } from './model-tools/history-evidence';
 import { knownOperation } from '../contracts/reply-diagnostics';
 import { duringTool, markToolTopic } from '../core/chat-queue/attempt-topics';
@@ -117,6 +118,7 @@ export function applicationTools(
   },
   reminderPort?: ReminderToolPort,
   generation?: ImageGeneration,
+  outputLimit = 4096,
 ): NonNullable<AgentLoopQueueOptions['tools']> {
   const members = participantRegistryStore(storage),
     addresses = addressPreferenceStore(storage),
@@ -728,7 +730,36 @@ export function applicationTools(
       (await registry.schemas()).filter((t) => t.name !== 'respond_to' && t.name !== 'create_file');
     let offered: readonly LlmToolDescription[] = [];
     let toolOrdinal = 0;
+    const recovery = recoveryReader({
+      storage,
+      scope,
+      current,
+      file,
+      reader: documents?.reader,
+      allowed: async (name) =>
+        work.isCurrent() &&
+        valid() &&
+        (await registry.schemas()).some((schema) => schema.name === name),
+      track(sources, guard, name, bytes) {
+        for (const id of sources) ids.add(id);
+        guards.push(guard);
+        traces.push({ name, outcome: 'success', bytes, durationMs: 0 });
+      },
+    });
     const session: LoopTools = {
+      ...(!initiative &&
+        modelInputLimit && {
+          recovery: {
+            question: current.text,
+            persona: (JSON.parse(prepared.input.messages.at(-1)!.text) as { persona?: unknown })
+              .persona,
+            inputLimit: modelInputLimit,
+            outputLimit,
+            remaining: () =>
+              Number(tokenBudgetStore(storage).read(scope, group, Date.now()).total.remaining),
+            read: recovery.read,
+          },
+        }),
       ...(image && { generatedPhoto: image.publication }),
       ...(creation && { fileCreation: creation }),
       ...(reminder && {
@@ -738,7 +769,10 @@ export function applicationTools(
       ...(reminder?.verifyRead && { verifyReminderRead: reminder.verifyRead }),
       ...(webForRequest && { webAnswer: webForRequest.finish }),
       ...(recap.length && { recapToolNames: recap.map((tool) => tool.name) }),
-      ...(document && { verifySources: document.verify }),
+      ...((document || file) && {
+        verifySources: async (signal: AbortSignal) =>
+          (await recovery.verify(signal)) && (!document || (await document.verify(signal))),
+      }),
       async schemas(request) {
         const fits = (tools: readonly LlmToolDescription[], reserve: number) =>
           fitsSchemas(
