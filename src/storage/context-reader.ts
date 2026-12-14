@@ -357,3 +357,72 @@ export function createContextReader(
     },
   } satisfies ContextMessageReader & ContextSearch);
 }
+
+// Внутренняя сверка использует ту же видимость, что и history_read. Вопрос всегда за границей.
+export function decisionReader(db: Database, scope: ConnectionScope, cutoff: number) {
+  const current = db
+    .prepare("SELECT 1 FROM chat_connections WHERE chat_id=? AND generation=? AND state='active'")
+    .get(scope.chatId, scope.generation);
+  const bounds = historyBounds(db, scope.chatId);
+  const params = [scope.chatId, bounds.clearedThrough, bounds.expiredThrough, cutoff] as const;
+  const visible = `${visibleHistory} AND m.id<?`;
+  const projection = `m.id, m.platform_message_id AS localRef, m.reply_to_message_id AS parentRef,
+    m.role,substr(m.author_name,1,60) AS author, a.author_number AS number,
+    substr(m.text,1,240) AS text, length(m.text)>240 AS truncated`;
+  const select = `SELECT ${projection} FROM personal_visible_messages m ${authorJoin} WHERE ${visible}`;
+  const byId = db.prepare(`${select} AND m.id=?`);
+  const byRef = db.prepare(`${select} AND m.id<? AND m.platform_message_id=?`);
+  const descendants = db.prepare(`WITH RECURSIVE branch(id, ref) AS (
+    SELECT m.id,m.platform_message_id FROM personal_visible_messages m WHERE ${visible} AND m.id=?
+    UNION ALL
+    SELECT m.id,m.platform_message_id FROM branch b
+    JOIN personal_visible_messages m ON m.reply_to_message_id=b.ref AND m.id>b.id
+    WHERE ${visible} ORDER BY 1 LIMIT 14
+  ) SELECT ${projection} FROM branch b JOIN personal_visible_messages m ON m.id=b.id
+    ${authorJoin} ORDER BY m.id`);
+  const recent = db.prepare(
+    `${select} AND m.id>? AND m.reply_to_message_id=? ORDER BY m.id DESC LIMIT 4`,
+  );
+  type Row = {
+    id: number;
+    localRef: string;
+    parentRef: string | null;
+    role: string;
+    author: string;
+    number: number | null;
+    text: string;
+    truncated: number;
+  };
+  function get(id: number) {
+    if (!current) return;
+    return byId.get(scope.generation, ...params, id) as Row | undefined;
+  }
+  function branch(id: number) {
+    const origin = get(id);
+    if (!origin) return;
+    const selected = new Map([[origin.id, origin]]);
+    let root = origin;
+    for (let depth = 0; root.parentRef && depth < 4; depth++) {
+      const parent = byRef.get(scope.generation, ...params, root.id, root.parentRef) as
+        Row | undefined;
+      if (!parent) break;
+      selected.set(parent.id, parent);
+      root = parent;
+    }
+    const all = descendants.all(...params, root.id, ...params, scope.generation) as Row[];
+    if (all.length > 13) {
+      // В широкой ветке ранние ответы могли вытеснить даже последнюю прямую поправку.
+      for (const anchor of root.id === id ? [root] : [origin, root]) {
+        const last = recent.all(scope.generation, ...params, anchor.id, anchor.localRef) as Row[];
+        for (const row of last) if (selected.size < 13) selected.set(row.id, row);
+      }
+    }
+    for (const row of all) if (selected.size < 13) selected.set(row.id, row);
+    return {
+      root: root.id,
+      rows: [...selected.values()].sort((a, b) => a.id - b.id),
+      incomplete: !!root.parentRef || all.length > 13,
+    };
+  }
+  return { get, branch };
+}

@@ -1,3 +1,4 @@
+import { decisionReader } from '../src/storage/context-reader';
 import { topicLifetime } from '../src/contracts/conversation-topic';
 import Database from 'better-sqlite3';
 import { afterAll, afterEach, expect, test, vi } from 'vitest';
@@ -380,3 +381,46 @@ test.each([true, false])(
     expect(db.prepare('SELECT total_changes()').pluck().get()).toBe(before);
   },
 );
+
+test('внутренняя сверка от середины возвращает предков, соседние ответы и уважает границы', () => {
+  const db = open();
+  const append = (n: number, parent?: number) => {
+    message(db, n);
+    if (parent)
+      db.prepare('UPDATE messages SET reply_to_message_id=? WHERE id=?').run(String(parent), n);
+  };
+  append(1);
+  for (let n = 2; n <= 6; n++) append(n, n - 1);
+  append(7, 1);
+  const reader = decisionReader(db, scope, 8);
+  expect(reader.branch(5)?.rows.map((r) => r.id)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  expect(reader.branch(5)?.incomplete).toBe(false);
+  expect(reader.branch(6)?.incomplete).toBe(true);
+  append(8, 1);
+  db.prepare('UPDATE messages SET timestamp=100 WHERE id=8').run();
+  expect(reader.branch(1)?.rows.at(-1)?.id).toBe(7);
+  expect(reader.branch(8)).toBeUndefined();
+  db.prepare(
+    "INSERT INTO recap_recovery_sources(message_id,chat_id,generation,outcome) VALUES(3,?,1,'deleted')",
+  ).run(scope.chatId);
+  const gap = reader.branch(5);
+  expect(gap?.rows.map((r) => r.id)).toEqual([4, 5, 6]);
+  expect(gap?.incomplete).toBe(true);
+  expect(reader.branch(1)?.rows.map((r) => r.id)).toEqual([1, 2, 7]);
+  expect(decisionReader(db, { ...scope, generation: 2 }, 8).branch(1)).toBeUndefined();
+  expect(decisionReader(db, { ...scope, chatId: 'test:b' }, 8).branch(1)).toBeUndefined();
+});
+
+test('на четырнадцатой строке ветка неполна, но виден последний прямой ответ', () => {
+  const db = open();
+  message(db, 1);
+  for (let i = 2; i <= 23; i++) {
+    message(db, i);
+    db.prepare("UPDATE messages SET reply_to_message_id='1' WHERE id=?").run(i);
+  }
+  expect(decisionReader(db, scope, 14).branch(1)?.incomplete).toBe(false);
+  const wide = decisionReader(db, scope, 24).branch(1)!;
+  expect(wide.incomplete).toBe(true);
+  expect(wide.rows).toHaveLength(13);
+  expect(wide.rows.at(-1)?.id).toBe(23);
+});
