@@ -15,20 +15,24 @@ export function threadGuidance(request: LlmRequest, index: number, limit: number
   const data = JSON.parse(target.text) as {
     history?: Row[];
     current?: { text?: string };
-    reply?: Row;
+    reply?: Row & { text?: string };
+    topicEvidence?: { statements?: Row[] };
   };
-  if (!Array.isArray(data.history)) return request;
+  const statements = data.topicEvidence?.statements ?? [];
+  if (!Array.isArray(data.history) && !statements.length) return request;
   const question = data.current?.text ?? '';
   const authors = new Map<string, string>();
   let duplicates = false;
-  for (const row of data.history) {
+  for (const row of [...(data.history ?? []), ...statements]) {
     if (!row.author || !row.authorLabel || row.bot) continue;
     const prior = authors.get(row.author);
     if (prior && prior !== row.authorLabel) duplicates = true;
     authors.set(row.author, row.authorLabel);
   }
   const time = /(?:вчера|сегодня|позавчера)/iu.test(question);
-  const choice = /(?:втор(?:ой|ая|ое|ую)|перв(?:ый|ая|ое|ую)|выбра[лн])/iu.test(question);
+  const choice = /(?:втор(?:ой|ая|ое|ую)|перв(?:ый|ая|ое|ую)|выбра[лн])/iu.test(
+    question + ' ' + (data.reply?.text ?? ''),
+  );
   if (!time && !duplicates && !choice) return request;
   const rules = [
     duplicates &&

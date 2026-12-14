@@ -460,10 +460,11 @@ export function conversationTopicSession(
         },
       }
     : undefined;
-  const decisionContext = (request: LlmRequest, index: number, cap = limit) =>
-    decision
-      ? withDecision(request, index, cap, proof ?? journalProof, proof ? undefined : base)
-      : request;
+  const decisionContext = (request: LlmRequest, index: number, cap = limit) => {
+    if (!decision) return request;
+    reviewed = false;
+    return withDecision(request, index, cap, proof ?? journalProof, proof ? undefined : base);
+  };
   const firstPrivate =
     !group &&
     !hasTopics &&

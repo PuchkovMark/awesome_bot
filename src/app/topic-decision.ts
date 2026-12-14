@@ -58,7 +58,7 @@ export function withDecision(
   const guidance =
     decisionRule +
     (proof
-      ? ' Сохраняй границы решения. Утверждение части проекта ничего не говорит об отказе от всего остального. Если не хватает времени или места встречи, назови известную часть и уточни недостающее. Прямое согласие в ответ на предложение встречи вместе с указанным в этом ответе временем даёт место и время. Не требуй повторного согласия без возражения. Автор вопроса может отличаться от автора цитаты. Приписывай предложение тому, кто его написал. Говори о пробелах в доступных данных, не обо всей переписке. Ответь текстом, без повторного чтения.'
+      ? ' Сохраняй границы решения. Утверждение части проекта ничего не говорит об отказе от всего остального. Если не хватает времени или места встречи, назови известную часть и уточни недостающее. Прямое согласие в ответ на предложение встречи вместе с указанным в этом ответе временем даёт место и время. Не требуй повторного согласия без возражения. Автор вопроса может отличаться от автора цитаты. Приписывай предложение тому, кто его написал. Говори о пробелах в доступных данных, не обо всей переписке. При incomplete или truncated не выдавай фрагмент за полную проверку. Пропущенная связь не доказывает согласие. Если доступных оснований хватает, сразу ответь текстом.'
       : /проект/iu.test(data.current?.text ?? '')
         ? ' Для вопроса об итогах проекта проверь родителей и прямые ответы содержательной ветки. Используй уже полученные место, ограничение и статус. Если сведения достаточны, заверши текстом.'
         : '');
@@ -70,19 +70,24 @@ export function withDecision(
         ? request.system + '\n' + guidance
         : request.system.slice(0, split) + '\n' + guidance + request.system.slice(split),
   };
-  if (estimateRequestInput(guided) > limit) return request;
-  if (!proof) return guided;
+  const fitted = index === 0 ? fitHistory(guided, limit) : guided;
+  if (estimateRequestInput(fitted) > limit) return request;
+  if (!proof) return fitted;
   const { title, evidence } = proof;
-  if (base && alreadyVisible(base, data, evidence)) {
+  if (base && fitted === guided && alreadyVisible(base, data, evidence)) {
     proof.show(evidence.rows.map((r) => r.id));
     return guided;
   }
-  // Не отделяем позднюю поправку от конца страницы ради более старой карточки.
-  for (let skip = 0; skip < evidence.rows.length; skip++) {
-    const rows = evidence.rows.slice(skip);
+  // Сначала удаляем посторонний фон. Если сама ветка велика, защищаем начало и хвост.
+  const cost = estimateRequestInput(guided);
+  for (let count = evidence.rows.length; count >= 1; count--) {
+    const rows =
+      count === 1
+        ? evidence.rows.slice(-1)
+        : [evidence.rows[0]!, ...evidence.rows.slice(1 - count)];
     const topicEvidence = {
       title,
-      incomplete: evidence.incomplete || skip > 0,
+      incomplete: evidence.incomplete || count < evidence.rows.length,
       statements: rows.map((r, i) => {
         const parent = rows.findIndex((item, j) => j < i && item.localRef === r.parentRef);
         return {
@@ -99,11 +104,11 @@ export function withDecision(
     const messages = guided.messages.slice();
     messages[index] = { ...target, text: JSON.stringify({ ...data, topicEvidence }) };
     const full = { ...guided, messages };
-    if (estimateRequestInput(full) - estimateRequestInput(guided) > 2048) continue;
+    if (estimateRequestInput(full) - cost > 2048) continue;
     const candidate = index === 0 ? fitHistory(full, limit) : full;
     if (estimateRequestInput(candidate) > limit) continue;
     proof.show(rows.map((r) => r.id));
     return candidate;
   }
-  return guided;
+  return fitted;
 }
