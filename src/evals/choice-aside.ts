@@ -1,3 +1,4 @@
+import { choiceQuestion, ordinalChoice, withinChoiceWindow } from '../core/message-router/followup';
 import { choiceInputs } from './group-choices';
 import type { GroupReplySource } from '../storage/group-reply-gate-store';
 
@@ -164,4 +165,48 @@ export function priorChoices() {
         rows.push({ name, ordinary, dense, want, input });
       }
   return rows;
+}
+
+export function allowChoice(policy: Policy, input: ChoiceWindowFacts) {
+  const { quote, current, between, allowed, seconds } = input;
+  if (
+    !allowed ||
+    quote.role !== 'assistant' ||
+    !choiceQuestion(quote.text) ||
+    current.role !== 'user' ||
+    current.senderBot !== 0 ||
+    !ordinalChoice(current.text)
+  )
+    return false;
+  let last = quote.id;
+  for (const message of between) {
+    if (
+      message.id <= last ||
+      message.role !== 'user' ||
+      message.senderBot !== 0 ||
+      !message.text.trim()
+    )
+      return false;
+    last = message.id;
+  }
+  if (current.id <= last || between.length > 4) return false;
+  const own = between.filter((m) => m.author === current.author);
+  const others = between.filter((m) => m.author !== current.author);
+  if (!withinChoiceWindow(seconds * 1000, others.length)) return false;
+  if (
+    others.some((m) => m.text.includes('?') && !(policy === 'addressed' && m.address === 'other'))
+  )
+    return false;
+  if (!own.length || policy === 'permissive') return true;
+  if (policy === 'current' || own.length !== 1) return false;
+  const aside = own[0]!;
+  const text = aside.text.trim();
+  return (
+    Array.from(aside.text).length <= 160 &&
+    !aside.attached &&
+    !aside.forwarded &&
+    aside.address === 'none' &&
+    !ordinalChoice(text) &&
+    !/[?]|^(?:выбра|бер[уё]|теперь про|давай про|купи|закажи|отправь|запиши|напомни)/iu.test(text)
+  );
 }

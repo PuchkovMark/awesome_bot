@@ -1,5 +1,10 @@
 import { test, expect } from 'vitest';
-import { choiceComparisonCases, priorChoices, asideCases } from '../src/evals/choice-aside';
+import {
+  allowChoice,
+  choiceComparisonCases,
+  priorChoices,
+  asideCases,
+} from '../src/evals/choice-aside';
 
 test('проверяемая разметка отделена от входов, все промежуточные слова есть в порядке журнала', async () => {
   const { cases, control } = await choiceComparisonCases();
@@ -40,4 +45,10 @@ test('полная сцена аудита и варианты с удалени
     address: 'other',
   });
   expect(inputs[15]?.current.text).toBe('ладно, тогда второй');
+});
+
+test('результат до оценщика совпадает с рабочим на каждом входе', async () => {
+  const { control, cases } = await choiceComparisonCases();
+  for (const { id, input } of cases)
+    if (control.has(id)) expect(allowChoice('current', input), id).toBe(control.get(id));
 });
