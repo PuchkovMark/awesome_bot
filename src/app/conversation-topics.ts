@@ -1,4 +1,5 @@
 import type { discussionQuery, findDiscussion } from './discussion-recall';
+import { ordinalChoice } from '../core/message-router/followup';
 import { threadGuidance } from '../core/context/thread-guidance';
 import { asksForDecision, withDecision } from './topic-decision';
 import { topicLifetime } from '../contracts/conversation-topic';
@@ -388,9 +389,7 @@ export function conversationTopicSession(
   const choiceId =
     quote &&
     /[?]|куда|как|что|котор|кто/iu.test(inputText) &&
-    /^(?:ладно[, ]*|тогда |давай |беру |выбираю )*(?:перв|втор|трет|четв[её]рт|[1-9](?:\b|$))/iu.test(
-      JSON.parse(quote.text).text?.trim() ?? '',
-    )
+    ordinalChoice(JSON.parse(quote.text).text ?? '')
       ? quote.messageIds[0]
       : undefined;
   const decision =
