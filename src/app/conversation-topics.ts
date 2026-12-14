@@ -499,6 +499,11 @@ export function conversationTopicSession(
             '\nЗаказ документа, памятки или таблицы — разовая просьба. Тема файла и его разделы являются содержимым вложения. Отправь их единственным вызовом create_file. Инструмент respond_topic ведёт память длительной беседы и не доставляет вложения.'
           : topicInstruction;
       const split = request.system.indexOf(contextSeparator);
+      const guidance =
+        instruction +
+        (sharedProject || (decision && /проект/iu.test(inputText))
+          ? ' Завершай одним ответом. Если меняешь тему, включи ответ в единственный вызов respond_topic без других вызовов в том же сообщении. Если спрашивают об итоге, просто ответь текстом.'
+          : '');
       const guided = {
         ...request,
         ...(deliversFile && {
@@ -515,8 +520,8 @@ export function conversationTopicSession(
         }),
         system:
           split < 0
-            ? request.system + '\n' + instruction
-            : request.system.slice(0, split) + '\n\n' + instruction + request.system.slice(split),
+            ? request.system + '\n' + guidance
+            : request.system.slice(0, split) + '\n\n' + guidance + request.system.slice(split),
       };
       if (estimateRequestInput(guided) <= limit) request = guided;
       if (!hasTopics) return request;

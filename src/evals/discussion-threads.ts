@@ -5,7 +5,7 @@ import type { LlmClient } from '../llm/types';
 export const stationDiscussion = {
   question: 'На какой высоте на Венере давление близко к земному?',
   place: 'В атмосфере Венеры, на высоте 55 км.',
-  idea: 'Давайте построим там плавучую станцию. Обсудим ограничения и продолжим проект завтра.',
+  idea: 'Давайте построим там плавучую станцию. Назови одно конкретное ограничение для оболочки. Завтра продолжим проект.',
   constraint: 'Нужна защита от капель серной кислоты.',
   later:
     'Чем закончился проект плавучей станции? Где её предлагали построить и какое было ограничение?',
@@ -42,7 +42,7 @@ function discussion(stage: NonNullable<Scenario['discussion']>): Scenario {
   const aside = Array.from({ length: 6 }, (_, i) => row('park-' + i, 'Завтра идём в парк ' + i));
   return {
     id: 'discussion-' + stage,
-    revision: 1,
+    revision: 2,
     discussion: stage,
     title: 'Плавучая станция, ' + stage,
     prompt: 'Ты Пенёк. Ответь по-русски по доступным материалам беседы.',
