@@ -14,10 +14,6 @@ type Request =
 
 const personaCommand = /^\/персонаж(?:[^\S\r\n]+([^\r\n]+))?$/iu;
 
-export function isPersonaCommand(text: string): boolean {
-  return personaCommand.test(text.trim());
-}
-
 function parse(message: IncomingMessage): Request | null {
   if (
     message.isBot !== false ||

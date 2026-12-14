@@ -1,5 +1,5 @@
 import type { ConnectionScope } from '../contracts/index';
-import type { MessageInput, StoredMessage } from './types';
+import type { StoredMessage } from './types';
 import type { InitiativeCause } from '../core/message-router/autonomous-rules';
 import type { InvitationReplyStatus } from './questionnaire-invitation-input';
 import type { GroupReplyCandidate } from './group-reply-gate-store';
@@ -81,7 +81,6 @@ export interface QueueWork {
   readonly groupReplyAssessment?: 'name' | 'initiative';
   readonly expiresAt?: number;
 }
-export type QueueMessage = MessageInput;
 
 export interface DirectRoute {
   readonly voiceCommand?: 'say' | 'unavailable_reply';
