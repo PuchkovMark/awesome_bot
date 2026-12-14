@@ -1,4 +1,4 @@
-import type { LlmRequest } from '../../llm/types';
+import { requestMeter, type LlmRequest } from '../../llm/types';
 import { messageImageInputTokens } from '../../contracts/message-image';
 import type { AgentLoopMessage } from '../agent-loop/types';
 import type { ContextConfig } from './config';
@@ -46,7 +46,11 @@ export function staticMinimum(text: string, c: ContextConfig): number {
   );
 }
 
-export function estimateRequestInput(request: LlmRequest) {
+export function estimateRequestInput(request: LlmRequest): number {
+  return request[requestMeter]?.(request) ?? byteRequestInput(request);
+}
+
+export function byteRequestInput(request: LlmRequest) {
   return (
     request.messages.reduce((cost, message) => {
       const structured =

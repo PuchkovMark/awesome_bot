@@ -341,3 +341,41 @@ test('отсутствующий родитель не подменяется ч
     await f.storage.close();
   }
 });
+
+import { mainInputMeter } from '../src/app/main-input-meter';
+test('в трёх окнах история растёт по свободному месту с сохранением явного лимита и лички', async () => {
+  const f = await contextFixture();
+  try {
+    const meter = (await mainInputMeter('deepseek-v4.1-flash', 128000))!;
+    expect(meter).toBeDefined();
+    for (let n = 0; n < 132; n++)
+      await f.put('msg' + n, 'Обсуждение ' + n + ' план пятницы'.repeat(98));
+    const current = await f.put('trigger', 'Что решили?');
+    const sizes: number[] = [];
+    for (const modelContextTokens of [32768, 65536, 128000]) {
+      const builder = createContextBuilder({ ...f.options, meter, config: { modelContextTokens } });
+      const r = await builder.prepare(f.work(current.id));
+      if (r.kind !== 'ready') throw Error(r.kind);
+      expect(r.meter).toBeDefined();
+      expect(r.metadata.estimatedTokens).toBeGreaterThan(16000);
+      expect(r.metadata.estimatedTokens + 4096).toBeLessThanOrEqual(modelContextTokens);
+      expect(r.metadata.messageIds.length).toBeLessThanOrEqual(129);
+      expect(r.metadata.scanned).toBeLessThanOrEqual(256);
+      sizes.push(r.metadata.messageIds.length);
+    }
+    expect(sizes[0]).toBeLessThan(sizes[2]!);
+    for (const explicit of [false, true]) {
+      const builder = createContextBuilder({
+        ...f.options,
+        meter,
+        config: { modelContextTokens: 128000, ...(explicit && { inputBudgetTokens: 16000 }) },
+      });
+      const r = await builder.prepare(f.work(current.id, explicit));
+      if (r.kind !== 'ready') throw Error(r.kind);
+      expect(r.meter).toBeUndefined();
+      expect(r.metadata.estimatedTokens).toBeLessThanOrEqual(16000);
+    }
+  } finally {
+    await f.storage.close();
+  }
+}, 15000);

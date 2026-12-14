@@ -118,6 +118,7 @@ export function createContextPreparation(
     messages: options.storage.contextMessages,
     state: options.storage.contextState,
     config: options.config,
+    ...(options.meter && { meter: options.meter }),
     capabilities: options.capabilities,
     ...(options.mediaHelp && { mediaHelp: options.mediaHelp }),
     sessionId: options.sessionId,

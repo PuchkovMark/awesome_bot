@@ -31,6 +31,7 @@ export interface ContextMetadata {
 export type PreparationResult =
   | {
       readonly kind: 'ready';
+      readonly meter?: import('../../llm/types').RequestMeter;
       readonly input: Omit<AgentLoopInput, 'signal'>;
       readonly metadata: ContextMetadata;
       readonly timezone?: string;

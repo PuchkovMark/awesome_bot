@@ -1,4 +1,5 @@
-import type { LlmClient, LlmRequest, LlmMessage, LlmToolCall } from '../../llm/types';
+import { requestMeter } from '../../llm/types';
+import type { LlmClient, LlmRequest, LlmMessage, LlmToolCall, RequestMeter } from '../../llm/types';
 import { responseRecovery } from './response-recovery';
 import { agentError } from './errors';
 import { createAttemptSummary } from './summary';
@@ -36,6 +37,7 @@ export function createAgentLoop(
     readonly current: () => boolean;
   },
   verifyInput?: (signal: AbortSignal) => Promise<boolean>,
+  meter?: RequestMeter,
 ): AgentLoop {
   const config = loopOptions(options);
   let invoke: LlmClient['complete'];
@@ -65,9 +67,9 @@ export function createAgentLoop(
             ...recovery.report(outcome.kind === 'complete'),
           },
         });
-      let prepared: AgentLoopInput;
+      let prepared: AgentLoopInput & Pick<LlmRequest, typeof requestMeter>;
       try {
-        prepared = prepareLoopInput(input);
+        prepared = { ...prepareLoopInput(input), ...(meter && { [requestMeter]: meter }) };
       } catch {
         return finish(agentError('invalid_input'));
       }
@@ -174,6 +176,7 @@ export function createAgentLoop(
               : available;
           if (!safeCurrent()) return finish({ kind: 'cancelled' });
           const base: LlmRequest = {
+            ...(meter && { [requestMeter]: meter }),
             system: retryFileAlone
               ? prepared.system +
                 '\nВ предыдущем ходе действия не выполнялись. Для отправки файла вызови только create_file. Для уточнения или отказа ответь текстом.'

@@ -1,5 +1,5 @@
-import type { LlmRequest } from '../../llm/types';
-import { estimateRequestInput } from './budget';
+import { requestMeter, type LlmRequest } from '../../llm/types';
+import { byteRequestInput, estimateRequestInput } from './budget';
 
 export type InputClass = 'plain' | 'schemas' | 'results';
 export type InputCounter = (request: LlmRequest) => {
@@ -15,7 +15,7 @@ export function requestBudget(counter?: InputCounter, margins: InputMargins = {}
     const fallback = (reason: 'unavailable' | 'unsupported' | 'uncalibrated') => ({
       mode: 'bytes' as const,
       reason,
-      input: estimateRequestInput(request),
+      input: byteRequestInput(request),
       margin: 0,
     });
     if (!counter) return fallback('unavailable');
@@ -30,4 +30,31 @@ export function requestBudget(counter?: InputCounter, margins: InputMargins = {}
       return fallback('unsupported');
     }
   };
+}
+
+export function fitsRequestWindow(request: LlmRequest, window: number) {
+  return (
+    (request[requestMeter]?.(request) ?? byteRequestInput(request)) + request.maxOutputTokens <=
+    window
+  );
+}
+
+// Стоимость проверяем после подстановки целой партии. До получения следующих
+// результатов им оставляем такую же долю, как текущему. Размер сообщения tool
+// отдельно ограничен транспортным конвертом.
+export function fitsPendingResult(
+  request: LlmRequest,
+  pending: readonly string[],
+  text: string,
+  limit: number,
+) {
+  if (!pending.length || pending.length * Buffer.byteLength(text) > 1048576) return false;
+  const candidate = {
+    ...request,
+    messages: [
+      ...request.messages,
+      ...pending.map((callId) => ({ role: 'tool' as const, callId, text })),
+    ],
+  };
+  return estimateRequestInput(candidate) <= limit;
 }

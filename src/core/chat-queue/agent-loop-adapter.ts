@@ -1,3 +1,4 @@
+import { fitHistory } from '../context/history-window';
 import {
   composeSummaries,
   type ContextSummary,
@@ -12,6 +13,7 @@ import {
   type CardReference,
 } from '../context/participant-cards';
 import { visibleLabels } from '../context/visible-labels';
+import { fitsRequestWindow } from '../context/request-budget';
 import { estimateRequestInput } from '../context/budget';
 import { personaContext } from '../context/format';
 import type { AddressPreferenceReference, ConnectionScope, UserId } from '../../contracts/index';
@@ -94,6 +96,7 @@ export interface RecapFallback {
 export type QueuePreparation =
   | {
       readonly kind: 'ready';
+      readonly meter?: import('../../llm/types').RequestMeter;
       readonly input: Omit<AgentLoopInput, 'signal'>;
       readonly metadata?: import('../context/types').ContextMetadata;
       readonly timezone?: string;
@@ -511,7 +514,10 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           (summary) =>
             work.recordTrace({ model: { name: modelName, invoked: 'possible' }, summary }),
           (request, _ordinal, restored) => {
-            if (options.modelInputLimit && estimateRequestInput(request) > options.modelInputLimit)
+            if (
+              options.modelInputLimit &&
+              !fitsRequestWindow(request, options.modelInputLimit + prepared.input.maxOutputTokens)
+            )
               return 'context_limit';
             const ids = [
               ...new Set([...(context?.messageIds ?? []), ...(session?.sourceIds() ?? [])]),
@@ -581,7 +587,9 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                     ...original.layerBytes,
                     messages: original.layerBytes.messages + addedBytes,
                   },
-                  estimatedTokens: original.estimatedTokens + addedBytes,
+                  estimatedTokens: prepared.meter
+                    ? estimateRequestInput(request)
+                    : original.estimatedTokens + addedBytes,
                   absentLayers: original.absentLayers.filter(
                     (layer) =>
                       !(layer === 'persona' && persona) &&
@@ -616,8 +624,13 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             return admission;
           },
           guardedSession,
-          compose || passport || summaries || session?.decorate
+          prepared.meter || compose || passport || summaries || session?.decorate
             ? (request) => {
+                // Схемы уже выбраны по обязательным данным. Истории остаётся
+                // свободная часть окна после резерва на первое чтение.
+                const limit = options.modelInputLimit ?? Infinity;
+                if (prepared.meter)
+                  request = fitHistory(request, limit - (request.tools?.length ? 1536 : 0));
                 request = session?.decorate?.(request, messageIndex) ?? request;
                 const result = compose?.(request);
                 candidateCards = result?.used ?? [];
@@ -635,13 +648,15 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                       summaries.entries,
                       messageIndex,
                       withPassport,
-                      Math.min(
-                        summaries.inputBudget +
-                          (withPassport.tools
-                            ? Buffer.byteLength(JSON.stringify(withPassport.tools))
-                            : 0),
-                        options.modelInputLimit ?? Infinity,
-                      ),
+                      prepared.meter
+                        ? limit
+                        : Math.min(
+                            summaries.inputBudget +
+                              (withPassport.tools
+                                ? Buffer.byteLength(JSON.stringify(withPassport.tools))
+                                : 0),
+                            options.modelInputLimit ?? Infinity,
+                          ),
                     )
                   : undefined;
                 candidateSummaries = enriched?.used ?? [];
@@ -649,7 +664,8 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                   candidatePassport?.used.length || candidateSummaries.length
                     ? withCards.messages[messageIndex]
                     : undefined;
-                return enriched?.request ?? withPassport;
+                const final = enriched?.request ?? withPassport;
+                return prepared.meter ? fitHistory(final, limit) : final;
               }
             : undefined,
           options.llmAdmission
@@ -670,6 +686,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                 work.isCurrent() &&
                 allowed()
             : undefined,
+          prepared.meter,
         );
         const input = { ...prepared.input, signal: lifetime };
         if (recap?.choice.explicit) {

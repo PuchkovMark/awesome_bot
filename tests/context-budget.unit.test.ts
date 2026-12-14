@@ -1,6 +1,11 @@
 import { expect, test } from 'vitest';
 import { contextConfig } from '../src/core/context/config';
-import { contextSeparator, estimateInput, staticMinimum } from '../src/core/context/budget';
+import {
+  contextSeparator,
+  estimateInput,
+  staticMinimum,
+  estimateRequestInput,
+} from '../src/core/context/budget';
 import { validateContextStartup } from '../src/core/context/startup';
 
 const c = contextConfig({ modelContextTokens: 16000 });
@@ -145,4 +150,47 @@ test('карточки расходуют остаток полного ввод
   const { participantCards, ...same } = JSON.parse(exactRoom.request.messages[0]!.text!);
   expect(same).toEqual(source);
   expect(participantCards).toEqual([{ author: 'Саша', authorLabel: 'u1', facts: [first] }]);
+});
+
+import { requestMeter, type LlmRequest } from '../src/llm/types';
+import { fitsRequestWindow } from '../src/core/context/request-budget';
+import { fitHistory } from '../src/core/context/history-window';
+
+test.each([32768, 65536, 128000])('полный запрос и резерв на окне %i', (window) => {
+  const request: LlmRequest = {
+    system: 'правила',
+    messages: [{ role: 'user', text: 'просьба' }],
+    sessionId: 'x',
+    maxOutputTokens: 4096,
+  };
+  for (const maxOutputTokens of [4096, 8192]) {
+    const limit = window - maxOutputTokens;
+    const input = { ...request, maxOutputTokens, [requestMeter]: () => limit };
+    expect(fitsRequestWindow(input, window)).toBe(true);
+    expect(fitsRequestWindow({ ...input, [requestMeter]: () => limit + 1 }, window)).toBe(false);
+  }
+  const data = {
+    current: { text: 'его творчество' },
+    reply: { replyTo: 'line1', text: 'это он' },
+    history: [
+      { line: 'line1', text: 'Кварц' },
+      ...Array.from({ length: 126 }, (_, i) => ({ text: i + ' ' + 'а'.repeat(720) })),
+    ],
+  };
+  const batch: LlmRequest = {
+    ...request,
+    messages: [
+      { role: 'user', text: JSON.stringify(data) },
+      { role: 'assistant', toolCalls: [{ id: 'a', name: 'find_tools', arguments: '{}' }] },
+      { role: 'tool', callId: 'a', text: 'x'.repeat(window / 2) },
+    ],
+  };
+  const fitted = fitHistory(batch, window - 4096);
+  const visible = JSON.parse(fitted.messages[0]!.text!);
+  expect(visible.history.length).toBeLessThan(127);
+  expect(visible.history[0]).toEqual(data.history[0]);
+  expect(visible.history.at(-1).text.startsWith('125 ')).toBe(true);
+  expect(visible.reply).toEqual(data.reply);
+  expect(fitted.messages.slice(1)).toEqual(batch.messages.slice(1));
+  expect(estimateRequestInput(fitted) + 4096).toBeLessThanOrEqual(window);
 });

@@ -1,3 +1,6 @@
+import { requestMeter } from '../llm/types';
+import { withoutHistory } from '../core/context/history-window';
+import { fitsPendingResult } from '../core/context/request-budget';
 import { recoveryNote } from '../core/agent-loop/recovery-note';
 import { readReplyBranch } from './model-tools/reply-recovery';
 import { codeSchemas, nativeSchemas } from './model-tools/catalog';
@@ -797,6 +800,7 @@ export function applicationTools(
           (await recovery.verify(signal)) && (!document || (await document.verify(signal))),
       }),
       async schemas(request) {
+        if (request[requestMeter]) request = withoutHistory(request);
         const decisionReady =
           topics.checkedDecision() && request.messages.some((m) => m.role === 'tool');
         if (decisionReady && !(topics.projectQuestion && discoveredWrites.has('respond_to')))
@@ -1023,17 +1027,17 @@ export function applicationTools(
       async execute(call, issued) {
         const callIndex = work.observer?.begin(call.name);
         scriptEvidence = [];
+        const dynamicFrame = frame[requestMeter] ? withoutHistory(frame) : undefined;
         const available =
-          modelInputLimit === undefined
+          dynamicFrame || modelInputLimit === undefined
             ? Infinity
             : Math.floor(
                 (modelInputLimit - estimateRequestInput(frame)) / Math.max(1, pending.length),
               );
-        const result = await execute(
-          call,
-          issued,
-          false,
-          (text) => toolMessageInputCost(call.id, text) <= available,
+        const result = await execute(call, issued, false, (text) =>
+          dynamicFrame
+            ? fitsPendingResult(dynamicFrame, pending, text, modelInputLimit ?? Infinity)
+            : toolMessageInputCost(call.id, text) <= available,
         );
         const writeHandled =
           result.outcome === 'success' &&

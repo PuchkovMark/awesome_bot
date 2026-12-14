@@ -83,3 +83,25 @@ test.each(['ordinary', 'overflow', 'provider', 'second', 'cached'] as const)(
   },
   10000,
 );
+
+import { estimateRequestInput, byteRequestInput } from '../src/core/context/budget';
+import { requestMeter } from '../src/llm/types';
+test('на основной модели результат каталога проходит, даже когда побайтовый расчёт его отсекает', async () => {
+  const app = await fixture({ modelContextTokens: 32768, model: 'deepseek-v4.1-flash' });
+  try {
+    app.complete
+      .mockResolvedValueOnce(batch('find_tools', { query: 'history_search' }, 18))
+      .mockResolvedValueOnce(answer);
+    const id = app.submit(mention + ' Что у нас в истории?');
+    const { payload } = await app.trace(id, 7000);
+    const request = app.complete.mock.lastCall![0];
+    expect(request[requestMeter]).toBeDefined();
+    expect(request.messages.filter((m) => m.role === 'tool')).toHaveLength(18);
+    expect(estimateRequestInput(request) + request.maxOutputTokens).toBeLessThanOrEqual(32768);
+    expect(byteRequestInput(request) + request.maxOutputTokens).toBeGreaterThan(32768);
+    expect(payload.contextRecovery).toBeUndefined();
+    expect(payload.publication.status).toBe('delivered');
+  } finally {
+    await app.close();
+  }
+}, 14000);

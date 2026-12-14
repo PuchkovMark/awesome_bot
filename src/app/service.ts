@@ -1,3 +1,4 @@
+import { mainInputMeter } from './main-input-meter';
 import { openPrivateBridge } from './private-bridge';
 import { routePrivateInput } from '../channels/vk/private-bridge';
 import { privateBridgeStore } from '../storage/vk-private-bridge';
@@ -657,7 +658,9 @@ export async function runApplication(
           queue.stats().depthQueued === 0 &&
           queue.stats().depthRunning === 0,
       });
+      const meter = await mainInputMeter(config.llm.model, config.context.modelContextTokens);
       const preparation = createContextPreparation({
+        ...(meter && { meter }),
         forwardedMedia: forwardedMediaReader(
           storage,
           selectDocument,
@@ -667,7 +670,7 @@ export async function runApplication(
         mediaHelp: describeMedia,
         summaries: summaries.context,
         storage,
-        config: config.context,
+        config: meter ? { modelContextTokens: config.context.modelContextTokens } : config.context,
         logger,
         sessionId: createLlmSessionId(config.sessionSecret, historyRevision),
         capabilities: ({ chatId }) => channel.capabilities({ chatId }),

@@ -22,7 +22,12 @@ export type LlmMessage =
       readonly toolCalls?: readonly LlmToolCall[];
     }
   | { readonly role: 'tool'; readonly callId: string; readonly text: string };
+// Внутренняя оценка одного задания. В транспортный JSON попадают только
+// явно выбранные поля из prepareRequest.
+export const requestMeter = Symbol('requestMeter');
+export type RequestMeter = (request: LlmRequest) => number;
 export interface LlmRequest {
+  readonly [requestMeter]?: RequestMeter;
   readonly [requestMedia]?: readonly MediaTopic[];
   readonly system: string;
   readonly messages: readonly LlmMessage[];
