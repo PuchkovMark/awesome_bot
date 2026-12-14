@@ -232,9 +232,12 @@ test('группа видит пустой результат для непод�
     const id = app.submit(mention + ' добавь инструмент для панорам и запусти его');
     const trace = (await app.trace(id, 7000)).payload;
     expect(app.sends.at(-1)?.text).toBe('Панораму тут склеить нечем.');
-    expect(trace.tools.filter((t) => t.name === 'register_tool').map((t) => t.outcome)).toEqual([
-      'denied',
+    // Имя выдуманной моделью операции не должно попадать в диагностику.
+    expect(trace.tools.map(({ name, outcome }) => [name, outcome])).toEqual([
+      ['find_tools', 'success'],
+      ['unknown', 'denied'],
     ]);
+    expect(JSON.stringify(trace)).not.toMatch(/register_tool|panorama_stitch/u);
   } finally {
     await app.close();
   }
