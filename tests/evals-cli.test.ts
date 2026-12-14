@@ -1,3 +1,4 @@
+import { replyCases } from '../src/evals/reply-recovery';
 import { questionnaireCases } from '../src/evals/questionnaire';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
@@ -65,6 +66,7 @@ test('собранная команда запускает набор, а чек
     expect(out.status, out.stderr).toBe(0);
     const total =
       scenarios.length +
+      replyCases.length +
       groupDialogues.length +
       reminderScenarios.length +
       questionnaireCases.length +
@@ -88,7 +90,8 @@ test('собранная команда запускает набор, а чек
       { run: 'application-mock', group: false, examples: 1 },
     ]);
     expect(report.runs.filter(({ codeMode }: { codeMode?: unknown }) => codeMode)).toHaveLength(
-      groupReadScenarios.length +
+      replyCases.length +
+        groupReadScenarios.length +
         codeModeHelpScenarios.length +
         reminderScenarios.length +
         searchSkillScenarios.length +

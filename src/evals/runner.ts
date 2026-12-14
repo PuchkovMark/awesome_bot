@@ -247,6 +247,12 @@ export function runDialogue(scene: DialogueScene, options: DialogueOptions = {})
 }
 
 type ScenarioSettings = {
+  readonly meter?: () => import('../llm/types').RequestMeter;
+  readonly observeDelivery?: (
+    trace: TraceRecord['payload'],
+    recorded: boolean,
+    count: number,
+  ) => void;
   readonly playback?: ReturnType<typeof dialoguePlayback>;
   readonly historyEncoder?: HistoryEncoder;
   readonly modelName?: string;
@@ -301,6 +307,7 @@ async function executeScenario(
   const searchSkill = scenario.searchSkill && searchSkillEvaluation(scenario.searchSkill);
   let request: LlmRequest | null = null;
   let answer: PublicationRequest | null = null;
+  let answerCount = 0;
   let documentSource: string | null = null;
   let documentEdits: readonly DocumentEdit[] = [];
   let documentFormats: readonly CreatedFormat[] = [];
@@ -611,6 +618,7 @@ async function executeScenario(
         );
 
       const preparation = createContextPreparation({
+        ...(settings.meter && { meter: settings.meter }),
         storage,
         ...(addressPreferences ? { addressForm: addressPreferences.resolve } : {}),
         ...(passport ? { passport: { read: passport.read, current: passport.current } } : {}),
@@ -637,6 +645,7 @@ async function executeScenario(
           return true;
         },
         async publish(message) {
+          if (message.kind === 'answer') answerCount++;
           if (web) {
             if (message.kind === 'answer') answer = message;
             return web.send(message);
@@ -1016,6 +1025,17 @@ async function executeScenario(
         if (jobId === undefined) return evaluate('trace_missing');
         trace = await storage.traces.get(scope, jobId);
         if (!trace) return evaluate('trace_missing');
+        if (settings.observeDelivery) {
+          const sent = answer as PublicationRequest | null;
+          const recorded = (await storage.messages.list(scope, { limit: 4 })).some(
+            (row) =>
+              row.role === 'assistant' &&
+              row.messageId === '9' &&
+              row.text === sent?.text &&
+              row.replyToMessageId === sent.replyToMessageId,
+          );
+          settings.observeDelivery(trace.payload, recorded, answerCount);
+        }
         if (playback) await playback.verify(storage, scope, answer);
         if (beforeGrant) {
           const after = await storage.authorization.transaction(scope, (tx) =>
