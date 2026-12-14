@@ -105,3 +105,32 @@ test('потеря связи после выдачи не запускает в
     await f.close();
   }
 });
+
+test('Ответ на структурированный вопрос Codex проходит, пока предыдущий ход ждёт этого ответа', async () => {
+  const f = await ownerFixture();
+  const hold = Promise.withResolvers<CodexResponse>();
+  try {
+    await f.router.notify(f.epoch, {
+      id: 'origin',
+      thread: 'A',
+      title: 'Тест',
+      text: 'Выбран диалог',
+    });
+    f.submit.mockImplementationOnce(() => hold.promise);
+    await f.router.route(f.incoming('Запусти проверку', f.sent[0]));
+    await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(1));
+    await f.router.notify(f.epoch, {
+      id: 'question',
+      thread: 'A',
+      title: 'Тест',
+      text: 'Продолжить?',
+      question: 'q1',
+    });
+    await f.router.route(f.incoming('Продолжай', f.sent.at(-1)));
+    await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(2));
+    expect(f.submit.mock.calls[1]?.[0]).toMatchObject({ thread: 'A', question: 'q1' });
+  } finally {
+    hold.resolve({ kind: 'reply', thread: 'A', text: 'Готово', title: 'Тест' });
+    await f.close();
+  }
+});

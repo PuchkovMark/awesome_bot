@@ -218,7 +218,9 @@ export function ownerVkConsent(options: {
     const id = [row.epoch, row.cmid, row.revision, row.step].join('/');
     if (active.has(id)) return;
     active.add(id);
-    const lane = row.step === 'codex' && row.thread ? row.epoch + '/' + row.thread : id;
+    // Вопрос ввода разблокирует текущий ход. В общей очереди он ждал бы сам себя.
+    const lane =
+      row.step === 'codex' && row.thread && !row.question ? row.epoch + '/' + row.thread : id;
     const work = (tasks.get(lane) ?? Promise.resolve())
       .then(() => (row.step === 'codex' ? submit(row) : service(row)))
       .catch(() => {
