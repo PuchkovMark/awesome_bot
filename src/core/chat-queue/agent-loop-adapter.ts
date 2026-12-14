@@ -711,7 +711,10 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           ...(photo && result.kind === 'complete' && { photoAccess: photo }),
           ...(result.kind === 'complete' && result.recipient && { recipient: result.recipient }),
           ...(topicReceipt && { topicReceipt }),
-          ...(session?.completedAction?.() && { completedAction: true }),
+          ...(result.kind === 'complete' &&
+            work.route?.isGroupChat &&
+            !recap?.choice.explicit &&
+            !session?.completedAction?.() && { reviewableReply: true }),
           ...(web?.sources.length && { webSources: web.sources }),
           ...(web?.photos.length && { foundPhotos: web.photos }),
           result: web && result.kind === 'complete' ? { ...result, text: web.text } : result,

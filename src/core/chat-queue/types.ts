@@ -78,7 +78,7 @@ export interface QueueHandlerInput {
 }
 export type QueueHandler = (input: QueueHandlerInput) => Promise<QueueOutcome | QueueCompletion>;
 export interface QueueCompletion {
-  readonly completedAction?: true;
+  readonly reviewableReply?: true;
   readonly photoRevoked?: true;
   readonly webSources?: readonly string[];
   readonly foundPhotos?: readonly import('../../contracts/presentation-image').PresentationImage[];

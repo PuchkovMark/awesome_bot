@@ -153,7 +153,7 @@ export function createPublicationService(options: {
     outcome: unknown,
     details: {
       readonly requireReply?: boolean;
-      readonly completedAction?: true;
+      readonly reviewableReply?: true;
       readonly recipient?: QueueCompletion['recipient'];
       readonly topicReceipt?: QueueCompletion['topicReceipt'];
       readonly durableRecap?: true;
@@ -644,9 +644,9 @@ export function createPublicationService(options: {
         !details.recapReply &&
         !details.documentPrompt &&
         !details.withoutJob &&
-        !details.completedAction
+        details.reviewableReply
       ) {
-        // Подтверждённое действие сохраняет свой ответ даже при сокращении трассы.
+        // Только обычный ответ. Анкета и результаты действий сохраняют собственное подтверждение.
         review = lifecycle.transaction(scope, (db) =>
           reviewReply(db, scope, jobId, work.messageId, Date.now()),
         );
@@ -1103,7 +1103,7 @@ export function createPublicationService(options: {
           : (completion.result ?? { kind: completion.outcome }),
         {
           ...(completion.recipient && { recipient: completion.recipient }),
-          ...(completion.completedAction && { completedAction: true }),
+          ...(completion.reviewableReply && { reviewableReply: true }),
           ...(completion.topicReceipt && { topicReceipt: completion.topicReceipt }),
           ...(completion.durableRecap && { durableRecap: true }),
           ...(completion.durableDocument && { durableDocument: true }),
