@@ -2,6 +2,8 @@ import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { migrate } from '../src/storage/migrate';
 const tables = [
+  'group_choices',
+  'routing_diagnostics',
   'cabinet_live_versions',
   'participant_activity_collection',
   'participant_activity_gaps',
@@ -167,6 +169,13 @@ const tables = [
   'sqlite_sequence',
 ];
 const others = [
+  'group_choices_open',
+  'group_reply_choice',
+  'routing_expiry',
+  'routing_expiry_global',
+  'routing_hidden',
+  'routing_recovery',
+  'routing_recovery_update',
   'participant_history_chat',
   'participant_history_identity',
   'cabinet_live_connection',
@@ -399,3 +408,25 @@ test('все таблицы, FTS, индексы и триггеры класс�
     db.close();
   }
 });
+
+test.each(['group_choices', 'routing_diagnostics'])(
+  '%s удаляется вместе с исходными сообщениями и подключением',
+  (table) => {
+    const db = new Database(':memory:');
+    try {
+      migrate(db);
+      const keys = db
+        .prepare('SELECT DISTINCT id, "table", on_delete FROM pragma_foreign_key_list(?)')
+        .all(table);
+      const sources = table === 'group_choices' ? 2 : 1;
+      expect(keys).toHaveLength(sources + 1);
+      for (const parent of ['messages', 'chat_connections']) {
+        const matches = keys.filter((key) => (key as { table: string }).table === parent);
+        expect(matches).toHaveLength(parent === 'messages' ? sources : 1);
+        for (const key of matches) expect(key).toMatchObject({ on_delete: 'CASCADE' });
+      }
+    } finally {
+      db.close();
+    }
+  },
+);
