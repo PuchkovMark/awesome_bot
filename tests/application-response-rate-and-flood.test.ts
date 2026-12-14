@@ -123,7 +123,7 @@ test(
       await f.published(f.submit('Ответь', 54, botReply));
       expect(f.sends.map((row) => row.text)).toEqual([
         ...Array<string>(6).fill(answer.text),
-        noticeTemplate('generic'),
+        noticeTemplate('queue_full'),
       ]);
       expect(f.slots()).toBe(6);
       expect(f.notices()).toBe(1);

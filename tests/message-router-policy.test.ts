@@ -286,7 +286,11 @@ for (const kind of [
         { enabled: true, responseMode: 'normal' },
         { kind, partialText: 'SECRET', message: 'SECRET' },
       ),
-    ).toEqual({ kind: 'notice' });
+    ).toEqual(
+      kind === 'error' || kind === 'failed'
+        ? { kind: 'notice' }
+        : { kind: 'notice', template: kind },
+    );
     expect(
       publicationDecision(
         { ...route, mode: 'active' },
