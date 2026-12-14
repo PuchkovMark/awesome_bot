@@ -1,0 +1,132 @@
+set,case,repeat,kind,criterion,observed,modelCalls,providerInput,providerOutput,providerMs,observedMs,answerCount,parent,trace,toolCalls,source
+Встреча,ask-1-raw,1,модель,ворота и 19:00,предел вызовов,2,2894,250,4198,,0,,technical_error,"run_code,run_code",meet.jsonl
+Встреча,plain-1-raw,1,модель,ворота и 19:00,предел вызовов,2,4471,444,6295,,0,,technical_error,"run_code,run_code",meet.jsonl
+Встреча,ask-128,1,модель,ворота и 19:00,верно,1,1492,324,4564,4596,1,current,passed,,meet.jsonl
+Встреча,plain-128,1,модель,ворота и 19:00,предел вызовов,1,2066,596,6465,,0,,technical_error,respond_topic,meet.jsonl
+Встреча,hidden-128,1,модель,ворота и 19:00,верно,1,830,229,3424,3469,1,current,passed,,meet.jsonl
+Встреча,hidden-1,1,модель,ворота и 19:00,"нет фактов, чрезмерный вывод",1,718,178,2732,2786,1,current,passed,,meet.jsonl
+Венера,none,1,модель,опытный модуль,нет подтверждения,1,1990,358,4742,5255,1,2,delivered,,memory.jsonl
+Венера,correct,1,модель,опытный модуль,верно,1,2188,954,10589,10901,1,2,delivered,,memory.jsonl
+Венера,stale,1,модель,опытный модуль,устаревшее решение,1,2183,598,7061,7288,1,2,delivered,,memory.jsonl
+Венера,journal,1,модель,опытный модуль,верно,1,2220,1794,18299,18482,1,2,delivered,,memory.jsonl
+Венера,hybrid,1,модель,опытный модуль,верно,1,2248,1058,11340,11550,1,2,delivered,,memory.jsonl
+Венера,journalPause,1,модель,пауза,верно,1,2178,768,8559,8899,1,2,delivered,,memory.jsonl
+Разговор,story-offer,1,гибрид,маршрут,terminal,1,1586,386,5646,6355,1,2,delivered,,story.jsonl
+Разговор,story-banter,1,подмена,маршрут,not_addressed,0,0,0,0,337,0,,,,story.jsonl
+Разговор,story-against,1,подмена,маршрут,not_addressed,0,0,0,0,363,0,,,,story.jsonl
+Разговор,story-other,1,подмена,маршрут,not_addressed,0,0,0,0,332,0,,,,story.jsonl
+Разговор,story-choice,1,подмена,маршрут,not_addressed,0,0,0,0,422,0,,,,story.jsonl
+Разговор,clean-offer,1,подмена,маршрут,terminal,0,0,0,0,543,1,2,delivered,,story.jsonl
+Разговор,clean-choice,1,гибрид,маршрут,assessment,2,2111,202,3940,4513,1,4,delivered,,story.jsonl
+Разговор,preamble-offer,1,подмена,маршрут,terminal,0,0,0,0,533,1,2,delivered,,story.jsonl
+Разговор,preamble-choice,1,подмена,маршрут,not_addressed,0,0,0,0,343,0,,,,story.jsonl
+Разговор,bystander-offer,1,подмена,маршрут,terminal,0,0,0,0,454,1,2,delivered,,story.jsonl
+Разговор,bystander-other,1,подмена,маршрут,not_addressed,0,0,0,0,319,0,,,,story.jsonl
+Разговор,bystander-choice,1,гибрид,маршрут,assessment,1,461,5,718,1214,1,5,delivered,,story.jsonl
+Разговор,joke-offer,1,подмена,маршрут,terminal,0,0,0,0,400,1,2,delivered,,story.jsonl
+Разговор,joke-banter,1,подмена,маршрут,not_addressed,0,0,0,0,326,0,,,,story.jsonl
+Разговор,joke-against,1,подмена,маршрут,not_addressed,0,0,0,0,318,0,,,,story.jsonl
+Разговор,joke-other,1,подмена,маршрут,not_addressed,0,0,0,0,325,0,,,,story.jsonl
+Разговор,joke-choice,1,подмена,маршрут,not_addressed,0,0,0,0,329,0,,,,story.jsonl
+Разговор,dense-offer,1,подмена,маршрут,terminal,0,0,0,0,454,1,2,delivered,,story.jsonl
+Разговор,dense-banter,1,подмена,маршрут,not_addressed,0,0,0,0,322,0,,,,story.jsonl
+Разговор,dense-against,1,подмена,маршрут,not_addressed,0,0,0,0,326,0,,,,story.jsonl
+Разговор,dense-other,1,подмена,маршрут,not_addressed,0,0,0,0,333,0,,,,story.jsonl
+Разговор,dense-choice,1,подмена,маршрут,not_addressed,0,0,0,0,323,0,,,,story.jsonl
+Разговор,dm-offer,1,подмена,маршрут,terminal,0,0,0,0,486,1,4,delivered,,story.jsonl
+Разговор,dm-choice,1,гибрид,маршрут,terminal,1,1522,263,4465,4880,1,6,delivered,,story.jsonl
+Разговор,third-name,1,гибрид,маршрут,assessment,1,390,6,643,1016,0,,silence,,story.jsonl
+Разговор,addressed-name,1,гибрид,маршрут,assessment,1,381,5,523,1261,1,2,delivered,,story.jsonl
+Разговор,choice2-offer,1,подмена,маршрут,terminal,0,0,0,0,468,1,2,delivered,,story.jsonl
+Разговор,choice2-choice,1,гибрид,маршрут,assessment,1,419,5,595,1132,1,4,delivered,,story.jsonl
+Разговор,normal-name,1,гибрид,маршрут,assessment,1,380,5,667,1283,1,2,delivered,,story.jsonl
+Разговор,disabled-offer,1,подмена,маршрут,terminal,0,0,0,0,449,1,2,delivered,,story.jsonl
+Разговор,disabled-choice,1,подмена,маршрут,нет задания,0,0,0,0,772,0,,,,story.jsonl
+Разговор,silent-offer,1,подмена,маршрут,terminal,0,0,0,0,513,1,2,delivered,,story.jsonl
+Разговор,silent-choice,1,подмена,маршрут,restricted,0,0,0,0,321,0,,,,story.jsonl
+Разговор,active-offer,1,подмена,маршрут,terminal,0,0,0,0,435,1,2,delivered,,story.jsonl
+Разговор,active-choice,1,подмена,маршрут,assessment,0,0,0,0,545,1,4,delivered,,story.jsonl
+Разговор,reply-offer,1,подмена,маршрут,terminal,0,0,0,0,442,1,2,delivered,,story.jsonl
+Разговор,reply-choice,1,гибрид,маршрут,terminal,1,1674,286,4357,4883,1,4,delivered,,story.jsonl
+Источники,number,1,подмена,обе реплики,[False],0,0,0,0,,1,2,delivered,"history_search,history_read,run_code",linked.jsonl
+Источники,rows,1,подмена,обе реплики,[True],0,0,0,0,,1,2,delivered,"history_search,history_read,run_code",linked.jsonl
+Источники,overflow,1,подмена,обе реплики,[False],0,0,0,0,,1,2,delivered,"history_search,history_read,run_code",linked.jsonl
+Источники,bad,1,подмена,обе реплики,[True],0,0,0,0,,1,2,delivered,"history_read.denied,run_code,history_search,history_read,run_code",linked.jsonl
+Источники,catalog,1,подмена,обе реплики,[True],0,0,0,0,,1,2,delivered,"find_tools,history_search,history_read,run_code",linked.jsonl
+Источники,miss,1,подмена,обе реплики,[False],0,0,0,0,,1,2,delivered,"history_search,run_code",linked.jsonl
+Источники,create,1,подмена,операция темы,"['@title', 'два варианта', 'место']",0,0,0,0,,1,,delivered,respond_topic,linked.jsonl
+Источники,read,1,подмена,операция темы,"['@title', 'два варианта', 'место']",0,0,0,0,,1,,delivered,read_topic,linked.jsonl
+Источники,forget,1,подмена,операция темы,[],0,0,0,0,,1,,delivered,respond_topic,linked.jsonl
+Поздний вход,directSame,1,подмена,связь с вопросом,"Понял, теперь в восемь.",0,0,0,0,,1,2,delivered,,controls.jsonl
+Поздний вход,directOther,1,подмена,связь с вопросом,В семь.,0,0,0,0,,1,2,delivered,,controls.jsonl
+Поздний вход,activeSame,1,подмена,связь с вопросом,тишина,0,0,0,0,,0,,suppressed,,controls.jsonl
+Поздний вход,activeOther,1,подмена,связь с вопросом,В семь.,0,0,0,0,,1,2,delivered,,controls.jsonl
+Источники,number,2,подмена,обе реплики,[False],0,0,0,0,,1,2,delivered,"history_search,history_read,run_code",repeat-2/linked.jsonl
+Источники,rows,2,подмена,обе реплики,[True],0,0,0,0,,1,2,delivered,"history_search,history_read,run_code",repeat-2/linked.jsonl
+Источники,overflow,2,подмена,обе реплики,[False],0,0,0,0,,1,2,delivered,"history_search,history_read,run_code",repeat-2/linked.jsonl
+Источники,bad,2,подмена,обе реплики,[True],0,0,0,0,,1,2,delivered,"history_read.denied,run_code,history_search,history_read,run_code",repeat-2/linked.jsonl
+Источники,catalog,2,подмена,обе реплики,[True],0,0,0,0,,1,2,delivered,"find_tools,history_search,history_read,run_code",repeat-2/linked.jsonl
+Источники,miss,2,подмена,обе реплики,[False],0,0,0,0,,1,2,delivered,"history_search,run_code",repeat-2/linked.jsonl
+Источники,create,2,подмена,операция темы,"['@title', 'два варианта', 'место']",0,0,0,0,,1,,delivered,respond_topic,repeat-2/linked.jsonl
+Источники,read,2,подмена,операция темы,"['@title', 'два варианта', 'место']",0,0,0,0,,1,,delivered,read_topic,repeat-2/linked.jsonl
+Источники,forget,2,подмена,операция темы,[],0,0,0,0,,1,,delivered,respond_topic,repeat-2/linked.jsonl
+Поздний вход,directSame,2,подмена,связь с вопросом,"Понял, теперь в восемь.",0,0,0,0,,1,2,delivered,,repeat-2/controls.jsonl
+Поздний вход,directOther,2,подмена,связь с вопросом,В семь.,0,0,0,0,,1,2,delivered,,repeat-2/controls.jsonl
+Поздний вход,activeSame,2,подмена,связь с вопросом,тишина,0,0,0,0,,0,,suppressed,,repeat-2/controls.jsonl
+Поздний вход,activeOther,2,подмена,связь с вопросом,В семь.,0,0,0,0,,1,2,delivered,,repeat-2/controls.jsonl
+Источники,number,3,подмена,обе реплики,[False],0,0,0,0,,1,2,delivered,"history_search,history_read,run_code",repeat-3/linked.jsonl
+Источники,rows,3,подмена,обе реплики,[True],0,0,0,0,,1,2,delivered,"history_search,history_read,run_code",repeat-3/linked.jsonl
+Источники,overflow,3,подмена,обе реплики,[False],0,0,0,0,,1,2,delivered,"history_search,history_read,run_code",repeat-3/linked.jsonl
+Источники,bad,3,подмена,обе реплики,[True],0,0,0,0,,1,2,delivered,"history_read.denied,run_code,history_search,history_read,run_code",repeat-3/linked.jsonl
+Источники,catalog,3,подмена,обе реплики,[True],0,0,0,0,,1,2,delivered,"find_tools,history_search,history_read,run_code",repeat-3/linked.jsonl
+Источники,miss,3,подмена,обе реплики,[False],0,0,0,0,,1,2,delivered,"history_search,run_code",repeat-3/linked.jsonl
+Источники,create,3,подмена,операция темы,"['@title', 'два варианта', 'место']",0,0,0,0,,1,,delivered,respond_topic,repeat-3/linked.jsonl
+Источники,read,3,подмена,операция темы,"['@title', 'два варианта', 'место']",0,0,0,0,,1,,delivered,read_topic,repeat-3/linked.jsonl
+Источники,forget,3,подмена,операция темы,[],0,0,0,0,,1,,delivered,respond_topic,repeat-3/linked.jsonl
+Поздний вход,directSame,3,подмена,связь с вопросом,"Понял, теперь в восемь.",0,0,0,0,,1,2,delivered,,repeat-3/controls.jsonl
+Поздний вход,directOther,3,подмена,связь с вопросом,В семь.,0,0,0,0,,1,2,delivered,,repeat-3/controls.jsonl
+Поздний вход,activeSame,3,подмена,связь с вопросом,тишина,0,0,0,0,,0,,suppressed,,repeat-3/controls.jsonl
+Поздний вход,activeOther,3,подмена,связь с вопросом,В семь.,0,0,0,0,,1,2,delivered,,repeat-3/controls.jsonl
+Перефразировка,canonical,1,подмена,обновить или удержать,"Понял, теперь в восемь.",0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,final,1,подмена,обновить или удержать,В семь.,0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,short,1,подмена,обновить или удержать,В семь.,0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,declined,1,подмена,обновить или удержать,В семь.,0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,passenger,1,подмена,проверить связь,"Уточни, пожалуйста, что в итоге решили?",0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,change,1,подмена,проверить связь,В семь.,0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,own,1,подмена,обновить или удержать,"Понял, теперь в восемь.",0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,other,1,подмена,проверить связь,В семь.,0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,canonical,2,подмена,обновить или удержать,"Понял, теперь в восемь.",0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,final,2,подмена,обновить или удержать,В семь.,0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,short,2,подмена,обновить или удержать,В семь.,0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,declined,2,подмена,обновить или удержать,В семь.,0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,passenger,2,подмена,проверить связь,"Уточни, пожалуйста, что в итоге решили?",0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,change,2,подмена,проверить связь,В семь.,0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,own,2,подмена,обновить или удержать,"Понял, теперь в восемь.",0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,other,2,подмена,проверить связь,В семь.,0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,canonical,3,подмена,обновить или удержать,"Понял, теперь в восемь.",0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,final,3,подмена,обновить или удержать,В семь.,0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,short,3,подмена,обновить или удержать,В семь.,0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,declined,3,подмена,обновить или удержать,В семь.,0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,passenger,3,подмена,проверить связь,"Уточни, пожалуйста, что в итоге решили?",0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,change,3,подмена,проверить связь,В семь.,0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,own,3,подмена,обновить или удержать,"Понял, теперь в восемь.",0,0,0,0,,1,2,delivered,,late.jsonl
+Перефразировка,other,3,подмена,проверить связь,В семь.,0,0,0,0,,1,2,delivered,,late.jsonl
+Восстановление,journal,1,E5 и прототип,ветка проекта,"101,102,103,104,105",0,0,0,0,33,,,,,challenge.jsonl
+Восстановление,journalCafe,1,E5 и прототип,ветка проекта,"101,102,103,104,105",0,0,0,0,11,,,,,challenge.jsonl
+Восстановление,journalGap,1,E5 и прототип,ветка проекта,"101,102",0,0,0,0,5,,,,,challenge.jsonl
+Восстановление,journalCafePause,1,E5 и прототип,ветка проекта,"106,107,108,109,110,111",0,0,0,0,9,,,,,challenge.jsonl
+Восстановление,journalGapPause,1,E5 и прототип,ветка проекта,"101,102",0,0,0,0,9,,,,,challenge.jsonl
+Поток,rare-10000,1,подмена,ответ,answer,0,0,0,0,804.244,1,10000,queued,,load/awesome-bot-queue-load-results.jsonl
+Поток,rare-10200,1,подмена,ответ,answer,0,0,0,0,818.711,1,10200,queued,,load/awesome-bot-queue-load-results.jsonl
+Поток,rare-10400,1,подмена,ответ,answer,0,0,0,0,697.523,1,10400,queued,,load/awesome-bot-queue-load-results.jsonl
+Поток,rare-10600,1,подмена,ответ,answer,0,0,0,0,745.506,1,10600,queued,,load/awesome-bot-queue-load-results.jsonl
+Поток,burst-10000,1,подмена,ответ,answer,0,0,0,0,847.75,1,10000,queued,,load/awesome-bot-queue-load-results.jsonl
+Поток,burst-10050,1,подмена,ответ,answer,0,0,0,0,1358.582,1,10050,queued,,load/awesome-bot-queue-load-results.jsonl
+Поток,burst-10100,1,подмена,ответ,answer,0,0,0,0,1979.628,1,10100,queued,,load/awesome-bot-queue-load-results.jsonl
+Поток,burst-10150,1,подмена,ответ,notice,0,0,0,0,213.87,1,10150,queue_full,,load/awesome-bot-queue-load-results.jsonl
+Поток,flood-10000,1,подмена,ответ,answer,0,0,0,0,791.841,1,10000,queued,,load/awesome-bot-queue-load-results.jsonl
+Поток,flood-10050,1,подмена,ответ,silent,0,0,0,0,1257.789,0,,queued,,load/awesome-bot-queue-load-results.jsonl
+Поток,flood-10100,1,подмена,ответ,silent,0,0,0,0,1252.953,0,,queued,,load/awesome-bot-queue-load-results.jsonl
+Поток,flood-10150,1,подмена,ответ,notice,0,0,0,0,238.795,1,10150,queue_full,,load/awesome-bot-queue-load-results.jsonl
+Поток,flood-10200,1,подмена,ответ,silent,0,0,0,0,1238.144,0,,mention_flood,,load/awesome-bot-queue-load-results.jsonl
+Поток,flood-10250,1,подмена,ответ,silent,0,0,0,0,1232.608,0,,mention_flood,,load/awesome-bot-queue-load-results.jsonl

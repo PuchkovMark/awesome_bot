@@ -6,7 +6,7 @@
 - Дата: 2026-12-13
 - Утверждение: 2026-12-13 [владелец подтвердил задачи 140–157](../../decisions.md#2026-12-13--утверждение-задач-140157) и поручил подготовить планы фич.
 - Дата завершения: 2026-12-14
-- Связанные документы: [План фичи](../../plans/completed/152-compact-context-boundary.md) · [Дорожная карта](../../roadmap.md#задачи-по-итогам-исследования-пенька) · [Исследование, раздел 8](../../research/penek-audit-2026-12-13.md#два-предлагаемых-переноса) · [Финальный запрос](../128-web-image-search-and-final-context.md) · [Восстановление веток](../129-recall-discussion-threads.md) · [Групповые инструменты](139-vk-group-skills.md) · [План реализации](../../impl-plans/completed/152-compact-context-boundary.md)
+- Связанные документы: [План фичи](../../plans/completed/152-compact-context-boundary.md) · [Дорожная карта](../../roadmap.md#задачи-по-итогам-исследования-пенька) · [Исследование, раздел 8](../../research/penek-audit-2026-12-13.md#два-предлагаемых-переноса) · [Финальный запрос](128-web-image-search-and-final-context.md) · [Восстановление веток](../129-recall-discussion-threads.md) · [Групповые инструменты](139-vk-group-skills.md) · [План реализации](../../impl-plans/completed/152-compact-context-boundary.md)
 
 ## Проблема или цель
 

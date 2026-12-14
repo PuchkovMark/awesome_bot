@@ -6,7 +6,7 @@
 - Дата: 2026-12-11
 - Актуализация и утверждение владельцем: 2026-12-12
 - Дата завершения: 2026-12-13
-- Связанные документы: [Веха 10](../../roadmap.md#веха-10-личный-кабинет) · [Права и экраны](133-chat-analytics-roles.md) · [Вход в свои беседы](../134-chat-analytics-access.md) · [Отчёт владельца об активности](078-owner-chat-activity-report.md) · [План фичи](../../plans/completed/135-chat-role-activity-report.md) · [План реализации](../../impl-plans/completed/135-chat-role-activity-report.md)
+- Связанные документы: [Веха 10](../../roadmap.md#веха-10-личный-кабинет) · [Права и экраны](133-chat-analytics-roles.md) · [Вход в свои беседы](134-chat-analytics-access.md) · [Отчёт владельца об активности](078-owner-chat-activity-report.md) · [План фичи](../../plans/completed/135-chat-role-activity-report.md) · [План реализации](../../impl-plans/completed/135-chat-role-activity-report.md)
 
 ## Проблема или цель
 

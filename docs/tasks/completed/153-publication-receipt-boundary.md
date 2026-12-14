@@ -6,7 +6,7 @@
 - Дата: 2026-12-13
 - Утверждение: 2026-12-13 [владелец подтвердил задачи 140–157](../../decisions.md#2026-12-13--утверждение-задач-140157) и поручил подготовить планы фич.
 - Дата завершения: 2026-12-14
-- Связанные документы: [План фичи](../../plans/completed/153-publication-receipt-boundary.md) · [Дорожная карта](../../roadmap.md#задачи-по-итогам-исследования-пенька) · [Исследование, разделы 2 и 8](../../research/penek-audit-2026-12-13.md#два-предлагаемых-переноса) · [Память тем](106-conversation-topic-memory.md) · [Трассировка](017-response-tracing.md) · [Восстановление ответа](../131-response-failure-recovery.md) · [План реализации](../../impl-plans/completed/153-publication-receipt-boundary.md)
+- Связанные документы: [План фичи](../../plans/completed/153-publication-receipt-boundary.md) · [Дорожная карта](../../roadmap.md#задачи-по-итогам-исследования-пенька) · [Исследование, разделы 2 и 8](../../research/penek-audit-2026-12-13.md#два-предлагаемых-переноса) · [Память тем](106-conversation-topic-memory.md) · [Трассировка](017-response-tracing.md) · [Восстановление ответа](131-response-failure-recovery.md) · [План реализации](../../impl-plans/completed/153-publication-receipt-boundary.md)
 
 ## Проблема или цель
 

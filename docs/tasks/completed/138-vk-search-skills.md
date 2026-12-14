@@ -5,7 +5,7 @@
 - Статус: выполнено
 - Дата: 2026-12-12
 - Дата завершения: 2026-12-12
-- Связанные документы: [Бэклог](../../roadmap.md#бэклог) · [Веб-поиск 114](114-web-search.md) · [Выбор и доставка картинки 128](../128-web-image-search-and-final-context.md) · [Инструменты Code Mode 123](123-vk-code-mode-and-command-help.md) · [План фичи](../../plans/completed/138-vk-search-skills.md) · [План реализации](../../impl-plans/completed/138-vk-search-skills.md)
+- Связанные документы: [Бэклог](../../roadmap.md#бэклог) · [Веб-поиск 114](114-web-search.md) · [Выбор и доставка картинки 128](128-web-image-search-and-final-context.md) · [Инструменты Code Mode 123](123-vk-code-mode-and-command-help.md) · [План фичи](../../plans/completed/138-vk-search-skills.md) · [План реализации](../../impl-plans/completed/138-vk-search-skills.md)
 
 ## Проблема или цель
 
