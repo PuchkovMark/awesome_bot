@@ -1,0 +1,37 @@
+id,model,ceiling_rub,sources,match_exists,shown_before_filter,candidates,current_correct,filter_first_correct,mcp_then_filter_correct,mcp_comparable_alone_correct,mcp_fixture_ms,mcp_bytes
+1,Samsung Galaxy A56 8/256,30000,ozon,1,3,4,0,1,1,1,22,5001
+2,Apple iPhone 15 128GB,62000,ozon,1,3,4,1,1,1,1,11,5050
+3,Sony WH-1000XM5 Black,32000,ozon,1,3,4,0,1,1,1,15,5052
+4,Samsung 990 PRO 2TB,18000,ozon,1,3,4,1,1,1,1,19,5029
+5,Xiaomi Redmi Note 13 8/256,17000,ozon,0,3,4,1,1,1,0,9,5020
+6,Roborock Q8 Max,35000,ozon,0,3,4,1,1,1,0,10,4856
+7,Яндекс Станция Мини 3,9000,ozon,1,3,4,1,1,1,1,11,5117
+8,Logitech MX Master 3S,11000,ozon,1,3,4,0,1,1,1,11,4971
+9,Samsung Galaxy A56 8/256,30000,wildberries,1,3,4,0,1,1,1,9,5149
+10,Apple iPhone 15 128GB,62000,wildberries,1,3,4,1,1,1,1,9,5198
+11,Sony WH-1000XM5 Black,32000,wildberries,1,3,4,0,1,1,1,10,5200
+12,Samsung 990 PRO 2TB,18000,wildberries,1,3,4,1,1,1,1,11,5177
+13,Xiaomi Redmi Note 13 8/256,17000,wildberries,0,3,4,1,1,1,0,9,5168
+14,Roborock Q8 Max,35000,wildberries,0,3,4,1,1,1,0,13,5004
+15,Яндекс Станция Мини 3,9000,wildberries,1,3,4,1,1,1,1,10,5265
+16,Logitech MX Master 3S,11000,wildberries,1,3,4,0,1,1,1,9,5119
+17,Samsung Galaxy A56 8/256,30000,yandex_market,1,3,4,0,1,1,1,9,5114
+18,Apple iPhone 15 128GB,62000,yandex_market,1,3,4,1,1,1,1,11,5163
+19,Sony WH-1000XM5 Black,32000,yandex_market,1,3,4,0,1,1,1,10,5165
+20,Samsung 990 PRO 2TB,18000,yandex_market,1,3,4,1,1,1,1,11,5142
+21,Xiaomi Redmi Note 13 8/256,17000,yandex_market,0,3,4,1,1,1,0,9,5133
+22,Roborock Q8 Max,35000,yandex_market,0,3,4,1,1,1,0,8,4969
+23,Яндекс Станция Мини 3,9000,yandex_market,1,3,4,1,1,1,1,11,5230
+24,Logitech MX Master 3S,11000,yandex_market,1,3,4,0,1,1,1,10,5084
+25,Samsung Galaxy A56 8/256,30000,three,1,9,12,0,1,1,1,18,10839
+26,Apple iPhone 15 128GB,62000,three,1,9,12,1,1,1,0,20,10803
+27,Sony WH-1000XM5 Black,32000,three,1,9,12,0,1,1,1,19,10882
+28,Samsung 990 PRO 2TB,18000,three,1,9,12,1,1,1,0,19,10785
+29,Xiaomi Redmi Note 13 8/256,17000,three,1,9,12,1,1,1,1,34,10894
+30,Roborock Q8 Max,35000,three,1,9,12,1,1,1,0,32,10625
+31,Яндекс Станция Мини 3,9000,three,1,9,12,1,1,1,1,41,11059
+32,Logitech MX Master 3S,11000,three,1,9,12,0,1,1,0,20,10710
+33,Samsung Galaxy A56 8/256,30000,three,1,9,12,0,1,1,1,30,10853
+34,Sony WH-1000XM5 Black,32000,three,0,9,12,1,1,1,0,15,10868
+35,Samsung 990 PRO 2TB,18000,three,1,9,12,1,1,1,0,17,10765
+36,Logitech MX Master 3S,11000,three,1,9,12,0,1,1,0,21,10710

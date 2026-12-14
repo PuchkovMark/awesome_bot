@@ -1,0 +1,109 @@
+/** Через stdin внутри тестового penek. Реальный каталог данных приложения и VK не изменяем. */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const phase = process.argv[2];
+assert.ok(['initial', 'independent', 'restarted', 'recovered'].includes(phase));
+assert.equal(process.env.BOT_BACKUP_SCHEDULE, 'internal');
+assert.equal(process.env.WEB_SEARCH_ENABLED, '1');
+assert.ok(readFileSync('/run/secrets/settings', 'utf8').includes('TAVILY_API_KEY=FAKE_TAVILY_185'));
+const fromImage = (path) => import(new URL(path, import.meta.url).href);
+const { webSearch } = await fromImage('./dist/web-search/search.js');
+const { openStorage } = await fromImage('./dist/storage/index.js');
+const { lifecycleBackend } = await fromImage('./dist/storage/lifecycle-store.js');
+const { searchResearchStore, recordResearchPending } = await fromImage(
+  './dist/storage/search-research-store.js',
+);
+
+let allowed = true;
+const attempts = [];
+const url = 'https://museum.example/opening';
+const session = webSearch({
+  serper: async () => {
+    attempts.push('serper');
+    return 'quota';
+  },
+  tavily: async () => {
+    attempts.push('tavily');
+    return [{ url, title: 'Музей', excerpt: '' }];
+  },
+  read: async (link) => ({
+    kind: 'ok',
+    url: link,
+    type: 'text/html',
+    body: Buffer.from('<p>Открыт до 19:35.</p>'),
+  }),
+})(new AbortController().signal, () => allowed);
+const query = { kind: 'facts', query: 'музей режим работы' };
+const found = await session.search(query, 'serper');
+assert.equal(found.status, 'ok');
+assert.match(found.found[0].excerpt, /19:35/);
+await session.search(query, 'serper');
+allowed = false;
+assert.equal((await session.search(query)).status, 'cancelled');
+assert.deepEqual(attempts, ['serper', 'tavily']);
+
+const quota = {
+  max: 110,
+  bot: Number(process.env.TAVILY_RESEARCH_DAILY_CREDITS),
+  chat: Number(process.env.TAVILY_RESEARCH_CHAT_CREDITS),
+};
+assert.deepEqual(quota, { max: 110, bot: 110, chat: 110 });
+// Отдельный файл в одноразовом томе. Запуск стенда не меняет журнал рабочего бота.
+const storage = await openStorage('/var/lib/penek/data/check-185.sqlite');
+try {
+  const lifecycle = lifecycleBackend(storage);
+  const chat = 'vk:185';
+  const scope =
+    phase === 'initial'
+      ? lifecycle.apply(lifecycle.begin(chat), { confidence: 'confirmed', bot: 'present' }).scope
+      : lifecycle.current(chat);
+  const append = async (messageId, role, replyToMessageId) =>
+    (
+      await storage.messages.append(scope, {
+        chatId: chat,
+        userId: role === 'user' ? chat : 'vk:42',
+        timestamp: Date.now(),
+        authorName: '',
+        text: 'данные стенда',
+        role,
+        messageId,
+        ...(replyToMessageId && { replyToMessageId }),
+      })
+    ).id;
+  const lookup = (messageId) =>
+    lifecycle.transaction(scope, (db) =>
+      db
+        .prepare('SELECT id FROM messages WHERE chat_id=? AND platform_message_id=?')
+        .pluck()
+        .get(chat, messageId),
+    );
+  const order = searchResearchStore(
+    storage,
+    scope,
+    phase === 'initial' ? await append('1', 'user') : lookup('1'),
+    chat,
+  );
+  if (phase === 'initial') {
+    assert.equal(order.reserve(quota), 'reserved');
+    assert.equal(order.confirm('research-probe-185'), true);
+    await append('2', 'assistant', '1');
+    lifecycle.transaction(scope, (db) => recordResearchPending(db, scope, '2', lookup('1')));
+    await append('3', 'user', '2');
+  }
+  assert.equal(order.reserve(quota), 'duplicate');
+  const status = searchResearchStore(storage, scope, lookup('3'), chat);
+  if (phase !== 'recovered') assert.equal(status.reserve(quota), 'quota');
+  const linked = status.followup('2');
+  assert.equal(linked?.providerId, 'research-probe-185');
+  if (phase === 'restarted' || phase === 'recovered') assert.equal(linked.settle(12), true);
+  assert.equal(
+    lifecycle.transaction(scope, (db) =>
+      db.prepare('SELECT count(*) FROM search_research_charges').pluck().get(),
+    ),
+    1,
+  );
+  console.log(JSON.stringify({ phase, attempts, reservedOnce: true }));
+} finally {
+  await storage.close();
+}

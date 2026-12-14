@@ -11,12 +11,15 @@ export const searchKinds = [
 export const searchProviders = ['serper', 'tavily'] as const;
 export type SearchProviderName = (typeof searchProviders)[number];
 export type SearchKind = (typeof searchKinds)[number];
-export type Marketplace = 'ozon' | 'wildberries';
+export const marketplaces = ['ozon', 'wildberries', 'yandex_market'] as const;
+export type Marketplace = (typeof marketplaces)[number];
 
 export interface SearchQuery {
   readonly query: string;
   readonly kind: SearchKind;
   readonly marketplace?: Marketplace;
+  readonly budget?: number;
+  readonly city?: string;
   readonly depth?: 'basic' | 'advanced';
   readonly includeAnswer?: boolean;
   readonly country?: string;
@@ -36,22 +39,26 @@ export interface SearchCandidate {
 
 export type ProviderResult = readonly SearchCandidate[] | 'unavailable' | 'quota' | 'timeout';
 export type SearchProvider = (query: SearchQuery, signal: AbortSignal) => Promise<ProviderResult>;
-export const marketplaceDomains = { ozon: 'ozon.ru', wildberries: 'wildberries.ru' } as const;
+export const marketplaceDomains = {
+  ozon: 'ozon.ru',
+  wildberries: 'wildberries.ru',
+  yandex_market: 'market.yandex.ru',
+} as const;
 
 export async function providerJson(
   request: typeof fetch,
   endpoint: string,
   headers: Record<string, string>,
-  body: object,
+  body: object | undefined,
   signal: AbortSignal,
 ): Promise<Record<string, unknown> | 'unavailable' | 'quota' | 'timeout'> {
   try {
     const response = await request(endpoint, {
-      method: 'POST',
+      method: body ? 'POST' : 'GET',
       headers: { ...headers, 'content-type': 'application/json' },
       signal,
       redirect: 'error',
-      body: JSON.stringify(body),
+      ...(body && { body: JSON.stringify(body) }),
     });
     if (!response.ok || !response.body) {
       await response.body?.cancel();

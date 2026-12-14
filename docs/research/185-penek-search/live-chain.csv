@@ -1,0 +1,6 @@
+scenario,issued,external_calls,elapsed_ms,result_bytes,ready_for_answer,as_expected
+events,events,1,468,658,1,1
+weather,weather,1,535,294,1,1
+wiki,wiki,1,1241,552,1,1
+forbidden,events,0,44,17,0,1
+combined,events weather,2,810,951,1,1

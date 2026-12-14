@@ -68,6 +68,8 @@ interface ReadOptions {
   readonly bytes: number;
   readonly types: (type: string) => boolean;
   readonly partial?: boolean;
+  readonly current?: () => boolean;
+  readonly redirect?: (url: URL) => boolean;
 }
 
 type Response = PublicResource | { readonly kind: 'redirect'; readonly location: string };
@@ -165,6 +167,8 @@ export function publicResources(
           : await abortable(resolve(host), signal);
         if (!addresses.length || !addresses.every(({ address }) => publicAddress(address)))
           return { kind: 'denied' };
+        if (signal.aborted || options.current?.() === false) return { kind: 'denied' };
+        if (hop && options.redirect?.(url) === false) return { kind: 'limit' };
         const result = await abortable(
           transport(url, addresses[0]!, { ...options, signal }),
           signal,

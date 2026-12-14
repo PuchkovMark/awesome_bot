@@ -16,6 +16,7 @@ import {
 import { codeModeHelpScenarios, groupReadScenarios } from '../src/evals/code-mode';
 import { webImageEvaluation, webImageScenarios } from '../src/evals/web-search';
 import { searchSkillScenarios } from '../src/evals/search-skills';
+import { searchGuidanceSamples } from '../src/evals/search-guidance';
 
 test('оценка смысла веб-ответа получает только отправленный текст', async () => {
   const scenario = webImageScenarios.find((item) => item.webImage === 'partial')!;
@@ -74,6 +75,7 @@ test('собранная команда запускает набор, а чек
       questionnaireCases.length +
       profileUpdateCases.length +
       searchSkillScenarios.length +
+      searchGuidanceSamples.length +
       webImageScenarios.length +
       groupReadScenarios.length +
       codeModeHelpScenarios.length +
@@ -98,6 +100,7 @@ test('собранная команда запускает набор, а чек
         codeModeHelpScenarios.length +
         reminderScenarios.length +
         searchSkillScenarios.length +
+        searchGuidanceSamples.length +
         webImageScenarios.length +
         scenarios.filter((s) => s.discussion).length +
         1,

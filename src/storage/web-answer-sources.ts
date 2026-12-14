@@ -1,7 +1,11 @@
 import { createHash, randomInt } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope, UserId } from '../contracts/index';
-import type { FoundPhotoPublication, PresentationImage } from '../contracts/presentation-image';
+import type {
+  FoundPhotoPublication,
+  PresentationImage,
+  ProductSelection,
+} from '../contracts/presentation-image';
 import { historySourcesVisible } from './history-retention-store';
 import { lifecycleBackend } from './lifecycle-store';
 import type { Storage } from './types';
@@ -52,9 +56,157 @@ export function readWebSources(
         current,
       ) as { answer: number; question: number; url: string }[];
     if (!rows.length) return;
-    const ids = [rows[0]!.answer, rows[0]!.question];
-    if (!historySourcesVisible(db, scope.chatId, ids)) return;
+    const ids = visibleWebIds(db, scope, [rows[0]!.answer], rows[0]!.question);
+    if (!ids) return;
     return { urls: rows.map(({ url }) => url), ids };
+  });
+}
+
+/** Включаем зависимости ответа в повторную проверку перед чтением и отправкой. */
+export function visibleWebIds(
+  db: Database,
+  scope: ConnectionScope,
+  answerIds: readonly number[],
+  question: number,
+) {
+  const sources = db
+    .prepare(
+      `SELECT source_id FROM personal_answer_sources WHERE answer_id IN (SELECT value FROM json_each(?))`,
+    )
+    .pluck()
+    .all(JSON.stringify(answerIds)) as number[];
+  const ids = [...new Set([...answerIds, question, ...sources])];
+  return historySourcesVisible(db, scope.chatId, ids) ? ids : undefined;
+}
+
+export function recordProductSelection(
+  db: Database,
+  scope: ConnectionScope,
+  answer: string,
+  question: number,
+  selection: ProductSelection,
+) {
+  // Нумеруем только показанные ссылки и только после квитанции последней части.
+  const parts = db
+    .prepare(
+      `SELECT DISTINCT m.id,m.platform_message_id,m.text
+   FROM web_answer_sources w JOIN messages m ON m.id=w.answer_id
+   WHERE w.chat_id=? AND w.generation=? AND w.question_id=? ORDER BY m.id`,
+    )
+    .all(scope.chatId, scope.generation, question) as {
+    id: number;
+    platform_message_id: string;
+    text: string;
+  }[];
+  const last = parts.at(-1);
+  if (
+    !last ||
+    last.platform_message_id !== answer ||
+    !visibleWebIds(
+      db,
+      scope,
+      parts.map((p) => p.id),
+      question,
+    )
+  )
+    return;
+  const urls = new Set(
+    db.prepare('SELECT url FROM web_answer_sources WHERE answer_id=?').pluck().all(last.id),
+  );
+  const text = parts.map((part) => part.text).join('\n');
+  const shown = [
+    ...new Set(
+      (text.match(/https?:\/\/[^\s<>"«»]+/giu) ?? []).map((url) =>
+        url.replace(/[.,;!?)\]]+$/u, ''),
+      ),
+    ),
+  ];
+  const items = shown.flatMap((url) => {
+    const item = selection.items.find((c) => c.url === url);
+    if (!item || !urls.has(url)) return [];
+    return [
+      {
+        url,
+        title: item.title,
+        ...(item.seller && { seller: item.seller }),
+        ...(item.variant && { variant: item.variant }),
+        ...(item.condition && { condition: item.condition }),
+      },
+    ];
+  });
+  if (!items.length || items.length > 3 || !selection.query.trim()) return;
+  const { query, city, budget, marketplace, previousAnswer } = selection;
+  if (
+    previousAnswer !== undefined &&
+    !db
+      .prepare(
+        'SELECT 1 FROM web_product_lists WHERE answer_id=? AND answer_id<? AND chat_id=? AND generation=?',
+      )
+      .get(previousAnswer, question, scope.chatId, scope.generation)
+  )
+    return;
+  db.prepare(
+    `INSERT OR IGNORE INTO web_product_lists
+    (answer_id,question_id,chat_id,generation,previous_answer,selection) VALUES(?,?,?,?,?,?)`,
+  ).run(
+    last.id,
+    question,
+    scope.chatId,
+    scope.generation,
+    previousAnswer ?? null,
+    JSON.stringify({ items, query, city, budget, marketplace }),
+  );
+}
+
+export function readProductSelection(
+  storage: Storage,
+  scope: ConnectionScope,
+  current: number,
+  author: UserId,
+  reply?: string,
+) {
+  return lifecycleBackend(storage).transaction(scope, (db) => {
+    if (!historySourcesVisible(db, scope.chatId, [current])) return;
+    // Без явного ответа только последние списки из веток автора.
+    const rows = db
+      .prepare(
+        `SELECT p.answer_id,p.question_id,p.selection
+      FROM web_product_lists p
+      JOIN messages q ON q.id=p.question_id
+      JOIN messages m ON m.id=@current AND m.role='user' AND m.chat_id=p.chat_id AND m.user_id=@author
+      WHERE p.chat_id=@chat AND p.generation=@generation AND p.answer_id<@current
+      AND ((@reply IS NOT NULL AND m.reply_to_message_id=@reply AND EXISTS (
+        SELECT 1 FROM web_answer_sources w JOIN messages a ON a.id=w.answer_id
+        WHERE w.question_id=p.question_id AND a.platform_message_id=@reply))
+      OR (@reply IS NULL AND m.reply_to_message_id IS NULL AND q.user_id=@author AND NOT EXISTS (
+        SELECT 1 FROM web_product_lists n JOIN messages u ON u.id=n.question_id
+        WHERE n.previous_answer=p.answer_id AND n.answer_id<@current AND u.user_id=@author)))
+      ORDER BY p.answer_id DESC LIMIT 2`,
+      )
+      .all({
+        current,
+        author,
+        chat: scope.chatId,
+        generation: scope.generation,
+        reply: reply ?? null,
+      }) as { answer_id: number; question_id: number; selection: string }[];
+    const row = rows[0];
+    if (!row) return;
+    const parts = db
+      .prepare(
+        'SELECT DISTINCT answer_id FROM web_answer_sources WHERE question_id=? ORDER BY answer_id DESC',
+      )
+      .pluck()
+      .all(row.question_id) as number[];
+    if (parts[0] !== row.answer_id) return;
+    const ids = visibleWebIds(db, scope, parts, row.question_id);
+    if (!ids) return;
+    if (rows.length > 1) return { kind: 'ambiguous' } as const;
+    return {
+      kind: 'found' as const,
+      selection: JSON.parse(row.selection) as ProductSelection,
+      ids,
+    };
   });
 }
 

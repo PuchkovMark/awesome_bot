@@ -1,7 +1,8 @@
+import { searchTools } from './helpers/search-tools';
 import { expect, test, vi } from 'vitest';
 import { webSearch } from '../src/web-search/search';
 import { serper } from '../src/web-search/serper';
-import { tavily } from '../src/web-search/tavily';
+import { tavily, tavilyExtract } from '../src/web-search/tavily';
 import type { ProviderResult, SearchQuery } from '../src/web-search/types';
 
 const candidate = { url: 'https://museum.example/schedule', title: 'Музей', excerpt: '' };
@@ -324,4 +325,228 @@ test('источник только со страницей даёт встро�
     () => true,
   );
   expect(ready).toMatchObject({ url: file, imageUrl: file });
+});
+
+test.each([true, false])('площадки не подменяют друг друга, группа %s', async (group) => {
+  const stores = {
+    ozon: 'https://ozon.ru/product/watch-12345/',
+    wildberries: 'https://www.wildberries.ru/catalog/12345/detail.aspx',
+  };
+  const search = vi.fn(async (q: SearchQuery) => [
+    {
+      url: q.marketplace === 'ozon' ? stores.ozon : stores.wildberries,
+      title: 'Часы',
+      excerpt: '',
+    },
+  ]);
+  const tools = await searchTools({
+    session: webSearch({
+      serper: search,
+      read: async (url) => ({
+        kind: 'ok',
+        url,
+        type: 'text/html',
+        body: Buffer.from('<p>Часы 2 000 ₽</p>'),
+      }),
+    })(signal, () => true),
+    text: 'Сравни цены на Ozon и Wildberries',
+    group,
+    providerTools: group,
+    current: () => true,
+  });
+  try {
+    for (const marketplace of ['ozon', 'wildberries', 'ozon'] as const) {
+      const result = await tools.call('web_search', {
+        kind: 'product',
+        query: 'часы',
+        marketplace,
+      });
+      expect(result.status).toBe('ok');
+      expect(tools.finish('[[material:' + result.results[0].ref + ']]').sources).toEqual([
+        stores[marketplace],
+      ]);
+    }
+    expect(search).toHaveBeenCalledTimes(2);
+  } finally {
+    await tools.close();
+  }
+});
+
+test('один раунд, две попытки и чтения без текста запроса, чтения не обходят предел при перенаправлении', async () => {
+  const events: import('../src/contracts/media-activity').MediaActivity[] = [];
+  const read = vi.fn(
+    async (
+      url: string,
+      args: Parameters<
+        ReturnType<typeof import('../src/web-search/public-resource').publicResources>
+      >[1],
+    ) => {
+      if (!args.redirect?.(new URL(url))) return { kind: 'limit' as const };
+      return {
+        kind: 'ok' as const,
+        url,
+        type: 'text/html',
+        body: Buffer.from('<p>Расписание</p>'),
+      };
+    },
+  );
+  const api = webSearch({ serper: async () => 'quota', tavily: async () => [candidate], read })(
+    signal,
+    () => true,
+    undefined,
+    (event) => events.push(event),
+  );
+  await api.search(query);
+  await api.search(query);
+  expect(events.filter((e) => e.operation === 'search')).toHaveLength(1);
+  expect(
+    events
+      .filter((e) => e.operation === 'serper' || e.operation === 'tavily')
+      .map((e) => e.outcome),
+  ).toEqual(['quota', 'ok']);
+  expect(JSON.stringify(events)).not.toContain('музея');
+  for (let i = 0; i < 20; i++) await api.open(candidate.url);
+  expect(read).toHaveBeenCalledTimes(12);
+  expect(api.stopped()).toBe('limit');
+});
+
+test('Extract читает только разрешённую статью и не запрашивает одну страницу дважды', async () => {
+  const url = candidate.url;
+  for (const hours of ['15:00', '18:00']) {
+    const request = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        results: [{ url, raw_content: 'В субботу до ' + hours }],
+        failed_results: [],
+      }),
+    );
+    const api = webSearch({
+      serper: async () => [candidate],
+      extract: tavilyExtract('test', request),
+      read: async (address) => ({
+        kind: 'ok',
+        type: 'text/html',
+        url: address,
+        body: Buffer.from(
+          address.endsWith('/password') ? '<input type="password">' : '<p>Музей</p>',
+        ),
+      }),
+    })(signal, () => true);
+    const tools = await searchTools({
+      session: api,
+      text: 'До скольких открыт музей в субботу? ' + url,
+      current: () => true,
+    });
+    try {
+      const results = await tools.call('web_search', { kind: 'facts', query: 'музей' });
+      const ref = results.results[0].ref;
+      expect(
+        (await tools.call('tavily_extract', { target: ref, query: 'субботу' })).text,
+      ).toContain(hours);
+      expect((await tools.call('tavily_extract', { target: url })).text).toContain(hours);
+      expect(
+        (await tools.call('tavily_extract', { target: 'https://other.example/page' })).status,
+      ).toBe('denied');
+      for (const page of [
+        url + '?secret=1',
+        url + '/password',
+        'https://vk.com/doc1',
+        'http://127.0.0.1/',
+      ])
+        expect((await api.extract!(page, '')).kind).toBe('denied');
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body)).urls).toEqual([url]);
+    } finally {
+      await tools.close();
+    }
+  }
+});
+test('частичный отказ и подмена URL у Extract не создают источник', async () => {
+  for (const bad of [
+    {
+      failed_results: [{ url: candidate.url }],
+      results: [{ url: candidate.url, raw_content: 'неверно' }],
+    },
+    { results: [{ url: 'https://another.example', raw_content: 'неверно' }] },
+  ]) {
+    const client = tavilyExtract('test', async () => Response.json(bad));
+    expect((await client(candidate.url, signal)).kind).toBe('unavailable');
+  }
+});
+
+test('поиск не принимает закрытые данные или попытку отправить их после отзыва', async () => {
+  const search = vi.fn(async () => [candidate]);
+  let live = true;
+  const api = webSearch({ serper: search })(signal, () => live);
+  for (const query of [
+    'token=private',
+    'vk:4141',
+    '[id411|тест]',
+    'улица Лесная, 15',
+    'tvly-synthetic-key',
+    'vk.ru/doc1',
+  ]) {
+    expect((await api.search({ query, kind: 'facts' })).status).toBe('denied');
+  }
+  live = false;
+  expect((await api.search(query)).status).toBe('cancelled');
+  expect(search).not.toHaveBeenCalled();
+});
+test('приветствие и проверка собственной переписки не разрешают скрытый поиск', async () => {
+  const search = vi.fn(async () => [candidate]);
+  for (const text of [
+    'Привет!',
+    'Пенёк, что мы решили вчера?',
+    'О чём говорили в чате?',
+    'Кто писал про Озон?',
+    'Сколько сейчас времени?',
+    'Найди в журнале новость про выставку',
+  ]) {
+    const f = await searchTools({
+      text,
+      current: () => true,
+      session: webSearch({ serper: search })(signal, () => true),
+    });
+    try {
+      expect(f.issued).toEqual([]);
+      expect((await f.call('web_search', query)).error).toBe('tool_denied');
+    } finally {
+      await f.close();
+    }
+  }
+  expect(search).not.toHaveBeenCalled();
+});
+test('уточнение глубины не сливается с обычным поиском, в личке сравнение начинает Tavily', async () => {
+  const client = vi.fn(async () => [candidate]);
+  for (const group of [true, false]) {
+    const first = vi.fn(async () => [candidate]);
+    const f = await searchTools({
+      text: 'Сравни источники',
+      current: () => true,
+      providerTools: group,
+      session: webSearch({
+        serper: first,
+        tavily: client,
+        read: async (url) => ({
+          kind: 'ok',
+          url,
+          type: 'text/html',
+          body: Buffer.from('<p>Факт</p>'),
+        }),
+      })(signal, () => true),
+    });
+    try {
+      client.mockClear();
+      if (group) {
+        await f.call('tavily_search', query);
+        await f.call('tavily_search', { ...query, depth: 'advanced' });
+        expect(client).toHaveBeenCalledTimes(2);
+      } else {
+        await f.call('web_search', query);
+        expect(client).toHaveBeenCalledTimes(1);
+        expect(first).not.toHaveBeenCalled();
+      }
+    } finally {
+      await f.close();
+    }
+  }
 });

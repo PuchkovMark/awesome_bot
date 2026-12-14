@@ -74,9 +74,11 @@ export async function openPublicPage(
   read: ReturnType<typeof publicResources>,
   value: string,
   signal: AbortSignal,
+  allowRedirect?: (url: URL) => boolean,
 ) {
   const result = await read(value, {
     signal,
+    ...(allowRedirect && { redirect: allowRedirect }),
     bytes: 480_000,
     partial: true,
     types: (type) =>
@@ -95,6 +97,13 @@ export async function openPublicPage(
       text = result.body.toString('utf8');
     }
   }
+  if (
+    allowRedirect &&
+    /<input[^>]*type\s*=\s*["']?password|войдите.{0,40}(?:для просмотра|чтобы прочитать)|sign in to (?:read|continue)/iu.test(
+      text,
+    )
+  )
+    return { kind: 'denied' as const };
   const data = /^text\/plain/iu.test(type)
     ? {
         text: cleanText(text, 1800),

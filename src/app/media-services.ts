@@ -6,7 +6,7 @@ import { readDocument } from '../documents/reader';
 import { createDocumentConverter, type DocumentConverter } from '../documents/converter';
 import { webSearch, type WebSearch } from '../web-search/search';
 import { serper } from '../web-search/serper';
-import { tavily } from '../web-search/tavily';
+import { tavily, tavilyExtract, tavilyResearch } from '../web-search/tavily';
 import { documentAccess } from './document-tools';
 import type { ConnectionScope, ChannelAdapter } from '../contracts';
 import type { createChatOnboarding } from '../core/chat-onboarding/service';
@@ -63,6 +63,12 @@ export function createMediaServices({
       webSearch({
         ...(config.webSearch.serper && { serper: serper(config.webSearch.serper) }),
         ...(config.webSearch.tavily && { tavily: tavily(config.webSearch.tavily) }),
+        ...(config.webSearch.tavily &&
+          config.webSearch.extract && { extract: tavilyExtract(config.webSearch.tavily) }),
+        ...(config.webSearch.tavily &&
+          config.webSearch.research && {
+            research: tavilyResearch(config.webSearch.tavily, config.webSearch.research),
+          }),
         observe: (provider, outcome, durationMs, mode, depth) =>
           logger.event(
             {

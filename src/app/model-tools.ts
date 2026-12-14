@@ -39,6 +39,8 @@ import { historyTools } from '../tools/history';
 import { recapTools } from '../tools/recap';
 import { participantTools } from '../tools/participants';
 import { participantRegistryStore } from '../storage/participant-registry';
+import { searchResearchStore } from '../storage/search-research-store';
+import { readProductSelection } from '../storage/web-answer-sources';
 import { tokenBudgetStore } from '../storage/token-budget-store';
 import { addressPreferenceStore } from '../storage/address-preference-store';
 import type { Storage } from '../storage/types';
@@ -58,7 +60,7 @@ import { webTools } from '../tools/web-search';
 import { webImageChoice } from './web-image-choice';
 import { groupImageTool } from './group-image-tool';
 import { requestsImage } from './image-answers';
-import { groupSkillInstruction, groupSkillTool } from '../tools/group-skills';
+import { groupSkillInstruction, groupSkillTool, selectGroupSkill } from '../tools/group-skills';
 import type { ImageGeneration } from './image-generation';
 import { participantProfileTool } from '../tools/participant-profile';
 import { actionProgress } from '../storage/action-progress';
@@ -219,9 +221,10 @@ export function applicationTools(
       if (!work.isCurrent()) return;
       if (selected) topics.includeDiscussion(selected);
     }
+    const webDisclosed = () => !!web?.disclosed(work);
     const webAllowed = () =>
       work.isCurrent() &&
-      !!web?.disclosed(work) &&
+      webDisclosed() &&
       (!prepared.photoAccess || prepared.photoAccess.status() === 'current');
     const webMaterial =
       webAllowed() && (prepared.photoAccess || /https?:\/\//iu.test(current.text));
@@ -278,14 +281,34 @@ export function applicationTools(
         modeForRequest === 'document')
         ? webTools({
             group,
+            researchAccount: searchResearchStore(
+              storage,
+              scope,
+              current.id,
+              current.userId,
+              () => webAllowed() && loopCurrent() && valid(),
+            ),
+            ...(current.replyToMessageId && { reply: current.replyToMessageId }),
+            previous: () =>
+              readProductSelection(
+                storage,
+                scope,
+                current.id,
+                current.userId,
+                current.replyToMessageId ?? undefined,
+              ),
+            collect: (sources) => {
+              for (const id of sources) ids.add(id);
+            },
             providerTools: group && (groupCatalog || modeForRequest !== 'document'),
             recordMedia: (kind) => {
+              if (!guards.includes(webDisclosed)) guards.push(webDisclosed);
               work.recordMedia?.(kind);
               markToolTopic(work, kind);
             },
             session: web.create(
               work.signal,
-              () => webAllowed() && loopCurrent(),
+              () => webAllowed() && loopCurrent() && valid(),
               webImageChoice(
                 prepared.input.sessionId,
                 modelInputLimit ?? Infinity,
@@ -309,7 +332,7 @@ export function applicationTools(
               work.observeMedia,
             ),
             text: current.text,
-            current: () => webAllowed() && loopCurrent(),
+            current: () => webAllowed() && loopCurrent() && valid(),
           })
         : undefined;
     const useCodeMode = !!modeForRequest;
@@ -594,13 +617,13 @@ export function applicationTools(
         };
       },
     };
-    const skill = groupCatalog ? groupSkillTool(!!webForRequest, !!imageTool) : undefined;
+    const availableSkills = {
+      web: webForRequest?.tools.map((tool) => tool.name) ?? [],
+      image: !!imageTool,
+    };
+    const skill = groupCatalog ? groupSkillTool(availableSkills) : undefined;
     const selectedSkill =
-      directImageRequest && imageTool
-        ? 'image-generation'
-        : webForRequest && specializedMode === 'web'
-          ? 'web-search'
-          : undefined;
+      skill && selectGroupSkill(availableSkills, current.text, !!directImageRequest);
     const skillPrompt =
       (specializedMode === 'profile' && group
         ? '\nНа просьбу показать собственный профиль узнай команду через command_help и скажи, как получить полную выдачу в личку. Публичная карточка участника содержит только открытые поля.'
@@ -613,7 +636,7 @@ export function applicationTools(
             ? '\nИнструкция уже прочитана для этого обращения (' +
               selectedSkill +
               ')\n' +
-              groupSkillInstruction(selectedSkill)
+              groupSkillInstruction(selectedSkill, availableSkills)
             : '')
         : '');
     const registry = createToolRegistry(
@@ -743,6 +766,7 @@ export function applicationTools(
     const codeRegistry = readable
       ? createToolRegistry(
           codeModeTools({
+            question: current.text,
             initial: groupRead
               ? (await readable.schemas(true)).filter(
                   (tool) =>
@@ -790,7 +814,13 @@ export function applicationTools(
                 { id: 'r', name, arguments: args },
                 issued,
                 true,
-                (text) => Buffer.byteLength(text) <= (name === 'list_my_reminders' ? 8192 : 1800),
+                (text) =>
+                  Buffer.byteLength(text) <=
+                  (name === 'list_my_reminders' ||
+                  name.startsWith('product_') ||
+                  name === 'tavily_research'
+                    ? 8192
+                    : 1800),
                 () => work.recordMetric?.('main_tool', ++toolOrdinal),
               );
               if (!loopCurrent() || !current())

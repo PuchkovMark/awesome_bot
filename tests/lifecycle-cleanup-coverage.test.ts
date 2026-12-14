@@ -27,6 +27,11 @@ const tables = [
   'reminder_list_disclosures',
   'group_reminders',
   'group_reminder_inputs',
+  'web_product_lists',
+  'search_research_requests',
+  // После удаления чата остаётся обезличенный учёт расхода и расхождений при восстановлении.
+  'search_research_charges',
+  'search_research_unverified',
   'web_answer_sources',
   'web_photo_publications',
   'pending_web_photos',
@@ -205,6 +210,16 @@ const others = [
   'group_reminders_due',
   'group_reminders_boundary',
   'group_reminders_new_boundary',
+  'web_product_lists_chat',
+  'web_product_continuation',
+  'web_product_source_delete',
+  'search_research_quota',
+  'research_answer_remove',
+  'research_hide',
+  'research_confirm_hide',
+  'research_platform_delete',
+  'research_platform_update',
+  'research_dependency_delete',
   'web_answer_sources_question',
   'pending_web_photos_expiry',
   'pending_web_photos_hide',
@@ -432,3 +447,26 @@ test.each(['group_choices', 'routing_diagnostics'])(
     }
   },
 );
+
+test('подборки и запросы удаляются с чатом, у расходов не остаётся идентификаторов чата и автора', () => {
+  const db = new Database(':memory:');
+  try {
+    migrate(db);
+    const links = db.prepare('SELECT DISTINCT "table", on_delete FROM pragma_foreign_key_list(?)');
+    for (const table of ['web_product_lists', 'search_research_requests']) {
+      expect(links.all(table)).toContainEqual({ table: 'chat_connections', on_delete: 'CASCADE' });
+      expect(links.all(table)).toContainEqual({ table: 'messages', on_delete: 'CASCADE' });
+    }
+    expect(links.all('search_research_charges')).toEqual([
+      { table: 'chat_connections', on_delete: 'SET NULL' },
+    ]);
+    const columns = db.prepare('SELECT name FROM pragma_table_info(?)').pluck();
+    for (const table of ['search_research_charges', 'search_research_unverified']) {
+      const fields = columns.all(table).filter((name) => name !== 'generation');
+      expect(fields.sort()).toEqual(['attempted_at', 'id', 'reserved', 'settled_at', 'spent']);
+    }
+    expect(columns.all('search_research_unverified')).not.toContain('generation');
+  } finally {
+    db.close();
+  }
+});

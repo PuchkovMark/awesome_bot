@@ -4,6 +4,7 @@ import { discussionScenarios } from './discussion-threads';
 import { topicScenarios } from './conversation-topics';
 import { webImageScenarios } from './web-search';
 import { searchSkillScenarios } from './search-skills';
+import { searchGuidanceSamples } from './search-guidance';
 import { assessQuestionnaire, questionnaireCases } from './questionnaire';
 import { lstat, stat } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -271,6 +272,10 @@ async function main(args: readonly string[]): Promise<number> {
     for (const scenario of [...searchSkillScenarios, ...webImageScenarios])
       results.push(
         await runScenario(scenario, undefined, { timeoutMs: 8000, modelContextTokens: 32768 }),
+      );
+    for (const { scenario, client } of searchGuidanceSamples)
+      results.push(
+        await runScenario(scenario, client(), { timeoutMs: 8000, modelContextTokens: 32768 }),
       );
     for (const scenario of [codeModeComparison('code'), ...codeModeHelpScenarios])
       results.push(await runScenario(scenario, codeModeMock(scenario), { timeoutMs: 5000 }));

@@ -14,6 +14,18 @@ export function storageFixture() {
 
 export function removeSemanticHistorySchema(db: Database.Database) {
   db.exec(`
+    DROP TRIGGER research_hide;
+    DROP TRIGGER research_confirm_hide;
+    DROP TRIGGER research_platform_delete;
+    DROP TRIGGER research_platform_update;
+    DROP TRIGGER research_dependency_delete;
+    DROP TABLE search_research_requests;
+    DROP TABLE search_research_unverified;
+    DROP TABLE search_research_charges;
+    DELETE FROM schema_migrations WHERE version=105;
+    DROP TRIGGER web_product_source_delete;
+    DROP TABLE web_product_lists;
+    DELETE FROM schema_migrations WHERE version=104;
     DROP TABLE vk_owner_parts;
     DROP TABLE vk_owner_routes;
     ALTER TABLE vk_private_links DROP COLUMN route_key;

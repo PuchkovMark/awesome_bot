@@ -12,6 +12,9 @@ export const mediaOperations = [
   'serper',
   'tavily',
   'page',
+  'extract',
+  'research_create',
+  'research_status',
 ] as const;
 export const mediaOutcomes = [
   'started',
@@ -22,6 +25,10 @@ export const mediaOutcomes = [
   'quota',
   'failed',
   'unknown',
+  'timeout',
+  'limit',
+  'cancelled',
+  'denied',
 ] as const;
 export const mediaSources = [
   'message',

@@ -1,3 +1,5 @@
+import { searchResearch } from './105-search-research';
+import { productPositions } from './104-product-positions';
 import { ownerVkRouting } from './103-owner-vk-routing';
 import { choiceObservation } from './102-choice-observation';
 import { forwardedSources } from './101-forwarded-sources';
@@ -211,4 +213,6 @@ export const migrations: readonly Migration[] = [
   forwardedSources,
   choiceObservation,
   ownerVkRouting,
+  productPositions,
+  searchResearch,
 ];

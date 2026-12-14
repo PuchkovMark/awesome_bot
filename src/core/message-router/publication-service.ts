@@ -1,6 +1,7 @@
 import { receiptEffects, receiptMeasurement } from './publication-receipt';
 import { reviewReply, reviewCurrent } from '../../storage/reply-freshness';
 import { confirmMediaAssets } from '../../storage/media-activity-store';
+import { recordResearchPending } from '../../storage/search-research-store';
 import type {
   AddressPreferenceReference,
   ConnectionScope,
@@ -43,6 +44,7 @@ import { voiceSourceUnavailable } from '../chat-queue/voice';
 import { disclosesAuthorLabel } from './author-label-disclosure';
 import {
   pendingPhotoAnswer,
+  recordProductSelection,
   recordWebSources,
   webPhotoPublication,
 } from '../../storage/web-answer-sources';
@@ -162,6 +164,8 @@ export function createPublicationService(options: {
       readonly generatedPhoto?: QueueCompletion['generatedPhoto'];
       readonly foundPhotos?: QueueCompletion['foundPhotos'];
       readonly webSources?: QueueCompletion['webSources'];
+      readonly webProducts?: QueueCompletion['webProducts'];
+      readonly researchPending?: QueueCompletion['researchPending'];
       readonly recapReply?: QueueCompletion['recapReply'];
       readonly recapSources?: QueueCompletion['recapSources'];
       readonly subjectIds?: readonly import('../../contracts/index').UserId[];
@@ -796,6 +800,10 @@ export function createPublicationService(options: {
                   : undefined,
               );
             }
+            if (effects.web && effects.freshLast && details.webProducts)
+              recordProductSelection(db, scope, messageId, work.messageId, details.webProducts);
+            if (effects.web && effects.freshLast && details.researchPending)
+              recordResearchPending(db, scope, messageId, work.messageId);
             if (details.topicReceipt && effects.completeTopic && contextCurrent())
               topicConfirmed =
                 confirmTopicDelivery(db, scope, details.topicReceipt, [...parts, messageId]) ===
@@ -1130,6 +1138,8 @@ export function createPublicationService(options: {
           ...(completion.generatedPhoto && { generatedPhoto: completion.generatedPhoto }),
           ...(completion.foundPhotos && { foundPhotos: completion.foundPhotos }),
           ...(completion.webSources && { webSources: completion.webSources }),
+          ...(completion.webProducts && { webProducts: completion.webProducts }),
+          ...(completion.researchPending && { researchPending: completion.researchPending }),
           ...(completion.recapSources && { recapSources: completion.recapSources }),
           ...(completion.recapReply && { recapReply: completion.recapReply }),
           toolSourceIds: completion.toolSourceIds ?? [],

@@ -166,6 +166,7 @@ test('поиск выбирается в обычной беседе и выда
         )
         .all(app.scope.chatId),
     ).toEqual([
+      { operation: 'page', count: 1 },
       { operation: 'search', count: 1 },
       { operation: 'serper', count: 1 },
     ]);

@@ -37,8 +37,28 @@ export interface FoundPhotoPublication {
   readonly part: PublicationPartState;
 }
 
+export interface ProductPosition {
+  readonly url: string;
+  readonly title: string;
+  readonly variant?: string;
+  readonly seller?: string;
+  readonly condition?: string;
+}
+
+/** Условия подбора без цен из старой выдачи и временных ссылок модели. */
+export interface ProductSelection {
+  readonly items: readonly ProductPosition[];
+  readonly query: string;
+  readonly city?: string;
+  readonly budget?: number;
+  readonly marketplace?: 'ozon' | 'wildberries' | 'yandex_market';
+  readonly previousAnswer?: number;
+}
+
 export interface WebAnswer {
   readonly text: string;
   readonly sources: readonly string[];
   readonly photos: readonly FoundPresentationImage[];
+  readonly products?: ProductSelection;
+  readonly researchPending?: true;
 }

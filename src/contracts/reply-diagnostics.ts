@@ -34,6 +34,18 @@ export const operationCatalog = [
 ] as const;
 export type OperationName = (typeof operationCatalog)[number];
 export function knownOperation(name: string): OperationName {
+  // Не меняем сохранённую 31-битную маску. Детали внешних запросов фиксирует MediaActivity.
+  if (
+    [
+      'product_search',
+      'product_compare',
+      'product_details',
+      'product_reviews',
+      'tavily_research',
+    ].includes(name)
+  )
+    return 'web_search';
+  if (name === 'tavily_extract') return 'open_web_page';
   return operationCatalog.find((key) => key === name) ?? 'unknown';
 }
 export function operations(names: readonly string[]) {

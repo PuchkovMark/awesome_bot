@@ -2,6 +2,7 @@ import { Worker } from 'node:worker_threads';
 import type { JsonValue } from '../contracts/json';
 import type { LlmToolDescription } from '../llm/types';
 import type { RuntimeTool, ToolReply } from './registry';
+import { webFocus } from './group-skills';
 
 const movementHelp =
   'participant_changes({subject:"changes",period:"last_24h"|"today"|дата}) → все числа вступлений, уходов и прирост за 1 вызов. Только по явной просьбе назвать людей добавь names ("joined"|"departed"|"left"|"removed"). Для размера {subject:"size"}';
@@ -16,6 +17,7 @@ export function compactReadingHelp(tool: LlmToolDescription): LlmToolDescription
   };
 }
 const maxSource = 8192;
+const maxJsonBytes = 8192;
 const maxReads = 8;
 const operationTerms: Record<string, RegExp> = {
   generate_image:
@@ -27,16 +29,19 @@ const operationTerms: Record<string, RegExp> = {
   list_my_reminders: /напом|запланир|remind|schedul/iu,
   create_reminder: /напом|назнач|remind|schedul/iu,
   create_group_reminder: /напом|всем|remind|schedul/iu,
-  web_search: /веб|интернет|сеть|актуальн|картинк|фото|товар|ozon|wildberries|web|online/iu,
+  web_search: /веб|интернет|сеть|актуальн|картинк|фото|web|online/iu,
   serper_search: /serper|места|место|адрес|новост|картинк|фото/iu,
   tavily_search: /tavily|выдержк|сравни|публикаци|новост|углубл/iu,
+  tavily_extract: /извлеки|извлеч|фрагмент.{0,24}страниц|extract/iu,
+  tavily_research: /исследовани|исследуй|research/iu,
   open_web_page: /страниц|ссылк|сайт|page|url|link/iu,
   read_document: /документ|файл|вложени|pdf|office|attachment|document|file/iu,
   participant_changes:
-    /состав|числен|вош[её]|вступ|уш[её]|выход|покин|исключ|прирост|приш[её]|сколько (?:людей|человек)|membership|depart|leave|join/iu,
+    /состав|числен|вош[её]|вступ|уш[её]|выш(?:ел|ла|ли)|выход(?!н)|покин|исключ|прирост|приш[её]|сколько (?:людей|человек)|membership|depart|leave|join/iu,
   participant_search: /участник|люд|человек|автор|имен|имя|person|participant|author|name/iu,
   participant_card: /карточк|профил|кто такой|public|card|profile/iu,
-  history_search: /истори|сообщени|иск|поиск|писал|слов|фраз|history|search|message/iu,
+  history_search:
+    /истори|сообщени|переписк|решил|обсуждал|искать|поиск|писал|слов|фраз|history|search|message/iu,
   history_period: /период|дат|вчера|дн[ия]|день|period|date/iu,
   history_read: /ветк|дочит|подроб|ответ|thread|read|detail/iu,
   command_help: /команд|справ|помощ|расход|профил|как |command|help|usage/iu,
@@ -59,7 +64,54 @@ const contracts: Record<string, string> = {
   command_help:
     'Справка для автора. В ответе приведи точную команду из entries[].syntax и способ применения из usage.',
 };
-const webReads = ['web_search', 'serper_search', 'tavily_search', 'open_web_page'];
+const webReads = new Set([
+  'web_search',
+  'serper_search',
+  'tavily_search',
+  'open_web_page',
+  'tavily_extract',
+  'tavily_research',
+  'product_search',
+  'product_compare',
+  'product_details',
+  'product_reviews',
+]);
+
+function productOperation(text: string) {
+  if (/отзыв|жалуются|что пишут|недостатк/iu.test(text)) return 'product_reviews';
+  if (/сравн|дешевле|разниц/iu.test(text)) return 'product_compare';
+  if (/карточк|детал|характеристик|цен[ауые]|наличи|доставк/iu.test(text)) return 'product_details';
+  return 'product_search';
+}
+
+function matchingTools(available: readonly LlmToolDescription[], query: string, question?: string) {
+  // Имена не ищем как подстроки. В частности, недоступный tavily_search не
+  // должен открывать history_search из-за слова search.
+  const words: string[] =
+    query.toLowerCase().match(/[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*/gu) ?? [];
+  const named = available.filter((tool) => words.includes(tool.name));
+  if (named.length || words.some((word) => word.includes('_'))) return named;
+  const focus =
+    webFocus(query) ??
+    (question &&
+    /карточк|детал|сравн|цен[ауые]|второ/iu.test(query) &&
+    !/участник|профил|человек/iu.test(query)
+      ? webFocus(question)
+      : undefined);
+  const draw = operationTerms.generate_image!.test(query);
+  if (draw) return available.filter((tool) => tool.name === 'generate_image');
+  if (focus === 'product-search') {
+    const preferred = productOperation(query);
+    return available
+      .filter((tool) => tool.name === preferred || tool.name === 'web_search')
+      .sort((a, b) => Number(b.name === preferred) - Number(a.name === preferred));
+  }
+  return available.filter(({ name }) => {
+    if (focus && name === 'web_search') return true;
+    if (focus && !webReads.has(name)) return false;
+    return operationTerms[name]?.test(query);
+  });
+}
 
 function describe(tool: LlmToolDescription) {
   const fields = (tool.parameters.properties ?? {}) as Record<
@@ -85,7 +137,7 @@ function describe(tool: LlmToolDescription) {
 }
 
 function json(text: string): JsonValue {
-  if (Buffer.byteLength(text) > 8192) throw Error('json_size');
+  if (Buffer.byteLength(text) > maxJsonBytes) throw Error('json_size');
   const parsed: JsonValue = JSON.parse(text);
   function check(value: JsonValue, depth: number): void {
     if (depth > 12 || (typeof value === 'number' && !Number.isFinite(value)))
@@ -163,6 +215,7 @@ export function codeModeTools(port: {
   readonly help: boolean;
   readonly groupCatalog?: boolean;
   readonly initial?: readonly LlmToolDescription[];
+  readonly question?: string;
   readonly topic?: string;
   readonly document?: true;
   readonly reminders?: boolean;
@@ -219,18 +272,9 @@ export function codeModeTools(port: {
       async execute(args, _ctx, _call, fits) {
         const query = String(args.query);
         const available = await port.schemas();
+        if (!port.current()) return { text: '{"error":"tool_denied"}', outcome: 'denied' };
         const exact = available.filter((tool) => query.trim().toLowerCase() === tool.name);
-        const named = exact.length ? exact : available.filter((tool) => query.includes(tool.name));
-        const matches = [
-          ...named,
-          ...(exact.length
-            ? []
-            : available.filter(
-                (tool) =>
-                  !named.includes(tool) &&
-                  (query.includes(tool.name) || operationTerms[tool.name]?.test(query)),
-              )),
-        ];
+        const matches = exact.length ? exact : matchingTools(available, query, port.question);
         const found: LlmToolDescription[] = [];
         const serialize = () =>
           JSON.stringify({
@@ -244,7 +288,7 @@ export function codeModeTools(port: {
                 hint: 'В одном run_code получи участника, передай participants[0].ref как author и прочитай каждую нужную фразу отдельно.',
               }),
           });
-        for (const item of matches.length || port.groupCatalog ? matches : available) {
+        for (const item of matches) {
           found.push(item);
           if (found.length > 5 || (fits && !fits(serialize()))) {
             found.pop();
@@ -285,23 +329,33 @@ export function codeModeTools(port: {
           async (name, parameters, current) => {
             if (!port.current()) return '{"error":"tool_denied"}';
             const result = await port.execute(name, parameters, [...issued.values()], current);
+            // Слишком большой следующий ответ не должен выглядеть как
+            // успешно завершённый поиск по первым результатам.
+            if (result.budgetExhausted || Buffer.byteLength(result.text) > maxJsonBytes) {
+              overflow = true;
+              throw Error('read_overflow');
+            }
             if (name === 'participant_changes' && result.outcome === 'success')
               movements.push(json(result.text));
-            if (result.budgetExhausted) overflow = true;
             if (result.outcome === 'denied' || result.outcome === 'failed') readFailed = true;
             if (
               result.outcome === 'success' &&
-              ((port.document && name === 'read_document') || webReads.includes(name))
+              ((port.document && name === 'read_document') || webReads.has(name))
             )
               finishedReads.push(json(result.text));
             return result.text;
           },
-          webReads.some((name) => issued.has(name)) ? 30_000 : port.document ? 28_000 : undefined,
+          [...issued.keys()].some((name) => webReads.has(name))
+            ? 30_000
+            : port.document
+              ? 28_000
+              : undefined,
         );
         if (!port.current()) return { text: '{"error":"tool_denied"}', outcome: 'denied' };
         const reading =
           args.finish === true && finishedReads.length ? JSON.stringify(finishedReads) : undefined;
         const value = returned ?? reading;
+        if (value && Buffer.byteLength(value) > maxJsonBytes) return noRoom;
         // Не даём результату вычисления скрыть, какую часть периода удалось проверить.
         const text =
           movements.length && !(movements.length === 1 && JSON.stringify(movements[0]) === value)
@@ -310,7 +364,11 @@ export function codeModeTools(port: {
                 ...(value !== undefined && { result: json(value) }),
               })
             : value;
-        if (overflow || (text !== undefined && fits && !fits(text))) return noRoom;
+        if (
+          overflow ||
+          (text !== undefined && (Buffer.byteLength(text) > maxJsonBytes || (fits && !fits(text))))
+        )
+          return noRoom;
         return text === undefined
           ? { text: '{"error":"code_failed"}', outcome: 'failed' }
           : { text, ...(args.finish === true && !readFailed && { readyForAnswer: true }) };

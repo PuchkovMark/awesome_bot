@@ -71,6 +71,66 @@ function reconcileInvitationAuthors(staged: Database, newer: Database) {
   }
 }
 
+// Снимок не подтверждает ни действительность ссылки, ни отсутствие более поздних расходов.
+function reconcileSearch(staged: Database, newer: Database) {
+  const present = (db: Database, table: string) =>
+    db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table);
+  if (present(staged, 'web_product_lists')) {
+    const current = present(newer, 'web_product_lists')
+      ? newer.prepare(`SELECT 1 FROM web_product_lists WHERE answer_id=@answer_id AND question_id=@question_id
+        AND chat_id=@chat_id AND generation=@generation AND selection=@selection`)
+      : undefined;
+    const forget = staged.prepare('DELETE FROM web_product_lists WHERE answer_id=?');
+    for (const row of staged
+      .prepare('SELECT answer_id,question_id,chat_id,generation,selection FROM web_product_lists')
+      .all() as { answer_id: number }[]) {
+      if (!current?.get(row)) forget.run(row.answer_id);
+    }
+  }
+  if (!present(staged, 'search_research_charges')) return;
+  const trusted = present(newer, 'search_research_charges');
+  const check = trusted
+    ? newer.prepare(`SELECT 1 FROM search_research_charges
+    WHERE id=@id AND attempted_at=@attempted_at AND reserved=@reserved AND (@spent IS NULL OR spent=@spent)`)
+    : undefined;
+  const suspend = staged.prepare(
+    'INSERT OR IGNORE INTO search_research_unverified VALUES(@id,@attempted_at,@reserved,@settled_at,@spent)',
+  );
+  if (trusted)
+    for (const row of newer
+      .prepare('SELECT * FROM search_research_unverified')
+      .iterate() as Iterable<object>)
+      suspend.run(row);
+  for (const row of staged
+    .prepare('SELECT id,attempted_at,reserved,spent,settled_at FROM search_research_charges')
+    .all() as object[])
+    if (!check?.get(row)) suspend.run(row);
+  staged.exec('DELETE FROM search_research_requests; DELETE FROM search_research_charges');
+  if (!trusted) return;
+  const charge =
+    staged.prepare(`INSERT INTO search_research_charges(id,generation,attempted_at,reserved,settled_at,spent)
+    VALUES(@id,(SELECT generation FROM chat_connections WHERE generation=@generation),@attempted_at,@reserved,@settled_at,@spent)`);
+  for (const row of newer
+    .prepare('SELECT * FROM search_research_charges')
+    .iterate() as Iterable<object>)
+    charge.run(row);
+  // Переносим отметку попытки только для того же вопроса. Статус доступен,
+  // только когда и в архиве, и в свежей БД есть тот же подтверждённый ответ.
+  const request =
+    staged.prepare(`INSERT INTO search_research_requests(question_id,chat_id,generation,charge_id,provider_id,answer_id)
+    SELECT q.id,q.chat_id,c.generation,@charge_id,CASE WHEN a.id IS NOT NULL THEN @provider_id END,a.id
+    FROM personal_visible_messages q JOIN chat_connections c USING(chat_id)
+    LEFT JOIN personal_visible_messages a ON a.id=@answer_id AND a.chat_id=q.chat_id AND a.role='assistant'
+      AND a.platform_message_id=@answer
+    WHERE q.id=@question_id AND q.platform_message_id=@question AND q.role='user' AND q.user_id=@author
+      AND q.chat_id=@chat_id AND c.generation=@generation`);
+  const fresh =
+    newer.prepare(`SELECT r.*,q.platform_message_id AS question,q.user_id AS author,a.platform_message_id AS answer
+    FROM search_research_requests r JOIN personal_visible_messages q ON q.id=r.question_id
+    LEFT JOIN personal_visible_messages a ON a.id=r.answer_id`);
+  for (const row of fresh.iterate() as Iterable<object>) request.run(row);
+}
+
 // Copy only proven, unstarted work. Never restart a publication from an older delivery receipt.
 export function reconcileRestoredWork(staged: Database, newer: Database, now: number) {
   // Старая копия не доказывает, что за время после неё не ответили на вопрос.
@@ -118,5 +178,6 @@ export function reconcileRestoredWork(staged: Database, newer: Database, now: nu
     staged.exec('DELETE FROM speech_jobs WHERE confirmed=0');
   reconcileReminders(staged, newer);
   reconcileInvitationAuthors(staged, newer);
+  reconcileSearch(staged, newer);
   reconcileGroupReplyAssessments(staged, newer);
 }

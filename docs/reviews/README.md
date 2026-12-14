@@ -6,6 +6,7 @@
 
 | Задача | Отчёт | Материалы |
 | --- | --- | --- |
+| [185](../tasks/completed/185-penek-search-tools.md) | [Поиск Пенька и сравнение товаров](185-penek-search-tools.md) | [Опыты с MCP и навыками](../research/185-penek-search/README.md) · [Сеть](materials/185-network/README.md) |
 | [183](../tasks/completed/183-vk-gateway.md) | [Отдельный VK Gateway и личка](183-vk-gateway.md) | [Смешанная страница и потеря квитанции](../../tests/gateway-owner-acceptance.test.ts) |
 | [182](../tasks/completed/182-single-command-deployment.md) | [Единый запуск четырёх контейнеров](182-single-command-deployment.md) | [Сетевой стенд](materials/182-network/README.md) |
 | [181](../tasks/completed/181-bot-internal-backup.md) | [Копирование в контейнере Пенька](181-bot-internal-backup.md) | [Проверка во время приёма VK](../../ops/stack/tests/backup-live.sh) |

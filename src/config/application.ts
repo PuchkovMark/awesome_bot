@@ -112,6 +112,13 @@ export function loadApplicationConfig(options?: ConfigOptions) {
   const search = values.WEB_SEARCH_ENABLED;
   if (search !== undefined && search !== '' && search !== '0' && search !== '1')
     throw new ConfigError('invalid', ['WEB_SEARCH_ENABLED']);
+  const extract = values.TAVILY_EXTRACT_ENABLED;
+  if (extract && extract !== '0' && extract !== '1')
+    throw new ConfigError('invalid', ['TAVILY_EXTRACT_ENABLED']);
+  const quota = (name: 'TAVILY_RESEARCH_DAILY_CREDITS' | 'TAVILY_RESEARCH_CHAT_CREDITS') =>
+    !values[name] || values[name] === '0' ? 0 : positiveParameter(values, name);
+  const bot = quota('TAVILY_RESEARCH_DAILY_CREDITS');
+  const chat = quota('TAVILY_RESEARCH_CHAT_CREDITS');
   const webSearch =
     search === '1'
       ? Object.freeze({
@@ -121,10 +128,14 @@ export function loadApplicationConfig(options?: ConfigOptions) {
           tavily: values.TAVILY_API_KEY?.trim()
             ? requiredParameter(values, 'TAVILY_API_KEY')
             : undefined,
+          ...(extract === '1' && { extract: true }),
+          ...(bot && chat ? { research: Object.freeze({ bot, chat }) } : {}),
         })
       : undefined;
   if (webSearch && !webSearch.serper && !webSearch.tavily)
     throw new ConfigError('missing', ['SERPER_API_KEY', 'TAVILY_API_KEY']);
+  if (webSearch && (webSearch.extract || webSearch.research) && !webSearch.tavily)
+    throw new ConfigError('missing', ['TAVILY_API_KEY']);
   const sessionSecret = requiredParameter(values, 'LLM_SESSION_SECRET');
   if (
     [base.vk.token, base.llm.apiKey, speechApiKey, webSearch?.serper, webSearch?.tavily].includes(

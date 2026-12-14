@@ -83,6 +83,8 @@ export interface QueueCompletion {
   readonly reviewableReply?: true;
   readonly photoRevoked?: true;
   readonly webSources?: readonly string[];
+  readonly webProducts?: import('../../contracts/presentation-image').ProductSelection;
+  readonly researchPending?: true;
   readonly foundPhotos?: readonly import('../../contracts/presentation-image').PresentationImage[];
   readonly generatedPhoto?: import('../../contracts/image-generation').GeneratedPhotoPublication;
   readonly verifyToolSources?: (signal: AbortSignal) => Promise<boolean>;

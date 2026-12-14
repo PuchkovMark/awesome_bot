@@ -1,0 +1,17 @@
+query,expected,by_phrase,by_exact_name
+Ozon,web_search,web_search,web_search
+WB,web_search,,web_search
+ВБ,web_search,,web_search
+Яндекс Маркет,web_search,,web_search
+товары,web_search,web_search,web_search
+найди дешевле,web_search,,web_search
+погода на выходных,web_search,participant_changes,web_search
+афиша,web_search,,web_search
+в интернете,web_search,web_search,web_search
+новости,serper_search,serper_search tavily_search,serper_search
+найди фото,serper_search,serper_search web_search,serper_search
+место рядом,serper_search,serper_search,serper_search
+сравни источники,tavily_search,tavily_search,tavily_search
+почитай отзывы,web_search,,web_search
+ссылка,open_web_page,open_web_page,open_web_page
+открой сайт,open_web_page,open_web_page,open_web_page

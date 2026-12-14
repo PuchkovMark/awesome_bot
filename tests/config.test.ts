@@ -36,6 +36,18 @@ test('включённому поиску достаточно одного на
   expect(load({ TAVILY_API_KEY: 'b' })).toEqual({ serper: undefined, tavily: 'b' });
   expect(load({ SERPER_API_KEY: 'a', TAVILY_API_KEY: 'b' })).toEqual({ serper: 'a', tavily: 'b' });
   expect(load({ WEB_SEARCH_ENABLED: '0' })).toBeUndefined();
+  const limits = { TAVILY_RESEARCH_DAILY_CREDITS: '220', TAVILY_RESEARCH_CHAT_CREDITS: '110' };
+  expect(load({ ...limits, TAVILY_EXTRACT_ENABLED: '1', TAVILY_API_KEY: 'b' })).toMatchObject({
+    extract: true,
+    research: { bot: 220, chat: 110 },
+  });
+  expect(
+    load({ ...limits, TAVILY_API_KEY: 'b', TAVILY_RESEARCH_CHAT_CREDITS: '0' }),
+  ).not.toHaveProperty('research');
+  expect(() => load({ ...limits, SERPER_API_KEY: 'a' })).toThrow(ConfigError);
+  expect(() =>
+    load({ ...limits, TAVILY_API_KEY: 'b', TAVILY_RESEARCH_CHAT_CREDITS: '-1' }),
+  ).toThrow(ConfigError);
   expect(() => load({})).toThrow(ConfigError);
 });
 
