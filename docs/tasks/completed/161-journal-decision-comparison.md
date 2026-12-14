@@ -6,7 +6,7 @@
 - Утверждение: 2026-12-14 [владелец подтвердил задачи 158–170 и оба этапа планирования](../../decisions.md#2026-12-14--подтверждение-задач-158170).
 - Дата: 2026-12-14
 - Дата завершения: 2026-12-14
-- Связанные документы: [План фичи](../../plans/completed/161-journal-decision-comparison.md) · [План реализации](../../impl-plans/completed/161-journal-decision-comparison.md) · [Дорожная карта](../../roadmap.md#задачи-по-повторному-аудиту-пенька) · [Повторный аудит](../../research/penek-audit-2026-12-14.md#12-что-способно-изменить-вывод) · [Архив проверок](../../research/penek-audit-2026-12-14.zip) · [129](129-recall-discussion-threads.md) · [141](141-group-dialogue-evals.md) · [159](159-unlinked-topic-decisions.md)
+- Связанные документы: [План фичи](../../plans/completed/161-journal-decision-comparison.md) · [План реализации](../../impl-plans/completed/161-journal-decision-comparison.md) · [Дорожная карта](../../roadmap.md#задачи-по-повторному-аудиту-пенька) · [Повторный аудит](../../audit/reports/penek-audit-2026-12-14.md#12-что-способно-изменить-вывод) · [Архив проверок](../../audit/reports/penek-audit-2026-12-14.zip) · [129](129-recall-discussion-threads.md) · [141](141-group-dialogue-evals.md) · [159](159-unlinked-topic-decisions.md)
 
 ## Проблема или цель
 

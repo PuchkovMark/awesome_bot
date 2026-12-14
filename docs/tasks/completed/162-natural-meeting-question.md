@@ -6,7 +6,7 @@
 - Утверждение: 2026-12-14 [владелец подтвердил задачи 158–170 и оба этапа планирования](../../decisions.md#2026-12-14--подтверждение-задач-158170).
 - Дата: 2026-12-14
 - Дата завершения: 2026-12-14
-- Связанные документы: [План фичи](../../plans/completed/162-natural-meeting-question.md) · [План реализации](../../impl-plans/completed/162-natural-meeting-question.md) · [Дорожная карта](../../roadmap.md#задачи-по-повторному-аудиту-пенька) · [Повторный аудит](../../research/penek-audit-2026-12-14.md#3-встреча-у-ворот-найденные-источники-и-инструменты) · [Архив проверок](../../research/penek-audit-2026-12-14.zip) · [129](129-recall-discussion-threads.md) · [141](141-group-dialogue-evals.md) · [159](159-unlinked-topic-decisions.md) · [131](131-response-failure-recovery.md)
+- Связанные документы: [План фичи](../../plans/completed/162-natural-meeting-question.md) · [План реализации](../../impl-plans/completed/162-natural-meeting-question.md) · [Дорожная карта](../../roadmap.md#задачи-по-повторному-аудиту-пенька) · [Повторный аудит](../../audit/reports/penek-audit-2026-12-14.md#3-встреча-у-ворот-найденные-источники-и-инструменты) · [Архив проверок](../../audit/reports/penek-audit-2026-12-14.zip) · [129](129-recall-discussion-threads.md) · [141](141-group-dialogue-evals.md) · [159](159-unlinked-topic-decisions.md) · [131](131-response-failure-recovery.md)
 
 ## Проблема или цель
 

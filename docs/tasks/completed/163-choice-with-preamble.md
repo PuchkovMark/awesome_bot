@@ -6,7 +6,7 @@
 - Утверждение: 2026-12-14 [владелец подтвердил задачи 158–170 и оба этапа планирования](../../decisions.md#2026-12-14--подтверждение-задач-158170).
 - Дата: 2026-12-14
 - Дата завершения: 2026-12-14
-- Связанные документы: [План фичи](../../plans/completed/163-choice-with-preamble.md) · [План реализации](../../impl-plans/completed/163-choice-with-preamble.md) · [Дорожная карта](../../roadmap.md#задачи-по-повторному-аудиту-пенька) · [Повторный аудит](../../research/penek-audit-2026-12-14.md#когда-пенёк-сам-задал-вопрос) · [Архив проверок](../../research/penek-audit-2026-12-14.zip) · [144](144-implicit-group-followup.md) · [147](147-group-reply-diagnostics.md)
+- Связанные документы: [План фичи](../../plans/completed/163-choice-with-preamble.md) · [План реализации](../../impl-plans/completed/163-choice-with-preamble.md) · [Дорожная карта](../../roadmap.md#задачи-по-повторному-аудиту-пенька) · [Повторный аудит](../../audit/reports/penek-audit-2026-12-14.md#когда-пенёк-сам-задал-вопрос) · [Архив проверок](../../audit/reports/penek-audit-2026-12-14.zip) · [144](144-implicit-group-followup.md) · [147](147-group-reply-diagnostics.md)
 
 ## Проблема или цель
 

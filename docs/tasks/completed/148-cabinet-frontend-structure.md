@@ -6,7 +6,7 @@
 - Дата: 2026-12-13
 - Утверждение: 2026-12-13 [владелец подтвердил задачи 140–157](../../decisions.md#2026-12-13--утверждение-задач-140157) и поручил подготовить планы фич.
 - Дата завершения: 2026-12-14
-- Связанные документы: [План фичи](../../plans/completed/148-cabinet-frontend-structure.md) · [Дорожная карта](../../roadmap.md#задачи-по-итогам-исследования-пенька) · [Проверка кода](../../research/penek-code-quality-2026-12-13.md#где-сейчас-искать-код-кабинета) · [Кабинет](132-owner-cabinet-docker.md) · [Доступ к аналитике](134-chat-analytics-access.md) · [Отчёт по активности](135-chat-role-activity-report.md) · [План реализации](../../impl-plans/completed/148-cabinet-frontend-structure.md)
+- Связанные документы: [План фичи](../../plans/completed/148-cabinet-frontend-structure.md) · [Дорожная карта](../../roadmap.md#задачи-по-итогам-исследования-пенька) · [Проверка кода](../../audit/reports/penek-code-quality-2026-12-13.md#где-сейчас-искать-код-кабинета) · [Кабинет](132-owner-cabinet-docker.md) · [Доступ к аналитике](134-chat-analytics-access.md) · [Отчёт по активности](135-chat-role-activity-report.md) · [План реализации](../../impl-plans/completed/148-cabinet-frontend-structure.md)
 
 ## Проблема или цель
 
@@ -38,4 +38,4 @@
 
 ## Результаты проверки
 
-Экраны кабинета разделены по назначению. В корне web/src осталась одна точка входа TSX. Проверены браузер и имитация Mini Apps. [Результаты](../../research/143-154-penek-results.md) · [Архив](../../research/penek-143-157-2026-12-14.zip)
+Экраны кабинета разделены по назначению. В корне web/src осталась одна точка входа TSX. Проверены браузер и имитация Mini Apps. [Результаты](../../audit/reports/143-154-penek-results.md) · [Архив](../../audit/reports/penek-143-157-2026-12-14.zip)

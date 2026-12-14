@@ -6,7 +6,7 @@
 - Утверждение: 2026-12-14 [владелец подтвердил задачи 158–170 и оба этапа планирования](../../decisions.md#2026-12-14--подтверждение-задач-158170).
 - Дата: 2026-12-14
 - Дата завершения: 2026-12-14
-- Связанные документы: [План фичи](../../plans/completed/170-tool-catalog-boundaries.md) · [План реализации](../../impl-plans/completed/170-tool-catalog-boundaries.md) · [Дорожная карта](../../roadmap.md#задачи-по-повторному-аудиту-пенька) · [Повторный аудит](../../research/penek-audit-2026-12-14.md#два-следующих-упрощения-без-изменения-поведения) · [Архив проверок](../../research/penek-audit-2026-12-14.zip) · [139](139-vk-group-skills.md) · [147](147-group-reply-diagnostics.md) · [152](152-compact-context-boundary.md) · [168](168-tool-progress-diagnostics.md)
+- Связанные документы: [План фичи](../../plans/completed/170-tool-catalog-boundaries.md) · [План реализации](../../impl-plans/completed/170-tool-catalog-boundaries.md) · [Дорожная карта](../../roadmap.md#задачи-по-повторному-аудиту-пенька) · [Повторный аудит](../../audit/reports/penek-audit-2026-12-14.md#два-следующих-упрощения-без-изменения-поведения) · [Архив проверок](../../audit/reports/penek-audit-2026-12-14.zip) · [139](139-vk-group-skills.md) · [147](147-group-reply-diagnostics.md) · [152](152-compact-context-boundary.md) · [168](168-tool-progress-diagnostics.md)
 
 ## Проблема или цель
 

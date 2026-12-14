@@ -5,22 +5,22 @@ import {
   peer,
   chat,
   until,
-} from '../../tests/helpers/application-response-fixture';
-import { remindersFixture } from '../../tests/helpers/application-reminders-fixture';
-import { storageFixture } from '../../tests/helpers/storage-fixture';
-import { createAuthorizationService } from '../../src/core/authorization/service';
-import { runBackup } from '../../src/app/database-backup';
-import { authConfig } from '../../tests/helpers/authorization-fixture';
-import { openStorage } from '../../src/storage/index';
-import { personalDataStore } from '../../src/storage/personal-data-store';
-import { lifecycleBackend } from '../../src/storage/lifecycle-store';
-import { inQuietHours, readChatControl } from '../../src/storage/chat-control-store';
-import { disclosureStore } from '../../src/storage/chat-disclosure-store';
+} from '../../../tests/helpers/application-response-fixture';
+import { remindersFixture } from '../../../tests/helpers/application-reminders-fixture';
+import { storageFixture } from '../../../tests/helpers/storage-fixture';
+import { createAuthorizationService } from '../../../src/core/authorization/service';
+import { runBackup } from '../../../src/app/database-backup';
+import { authConfig } from '../../../tests/helpers/authorization-fixture';
+import { openStorage } from '../../../src/storage/index';
+import { personalDataStore } from '../../../src/storage/personal-data-store';
+import { lifecycleBackend } from '../../../src/storage/lifecycle-store';
+import { inQuietHours, readChatControl } from '../../../src/storage/chat-control-store';
+import { disclosureStore } from '../../../src/storage/chat-disclosure-store';
 
 // Возвращаем проверке подтверждение страницы из штатного входного обработчика.
 // Исходные события и квитанции хранит обычная подмена VK проекта.
 const observed = vi.hoisted(() => ({ lastPage: undefined as Promise<boolean> | undefined }));
-vi.mock(import('../../src/channels/vk/channel'), async (original) => {
+vi.mock(import('../../../src/channels/vk/channel'), async (original) => {
   const channel = await original();
   return {
     ...channel,

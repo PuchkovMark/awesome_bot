@@ -6,7 +6,7 @@
 - Утверждение: 2026-12-14 [владелец подтвердил задачи 158–170 и оба этапа планирования](../../decisions.md#2026-12-14--подтверждение-задач-158170).
 - Дата: 2026-12-14
 - Дата завершения: 2026-12-14
-- Связанные документы: [План фичи](../../plans/completed/167-group-decision-diagnostics.md) · [План реализации](../../impl-plans/completed/167-group-decision-diagnostics.md) · [Дорожная карта](../../roadmap.md#задачи-по-повторному-аудиту-пенька) · [Повторный аудит](../../research/penek-audit-2026-12-14.md#10-что-можно-объяснить-по-трассе) · [Архив проверок](../../research/penek-audit-2026-12-14.zip) · [147](147-group-reply-diagnostics.md) · [158](158-meeting-time-corrections.md) · [159](159-unlinked-topic-decisions.md) · [163](163-choice-with-preamble.md)
+- Связанные документы: [План фичи](../../plans/completed/167-group-decision-diagnostics.md) · [План реализации](../../impl-plans/completed/167-group-decision-diagnostics.md) · [Дорожная карта](../../roadmap.md#задачи-по-повторному-аудиту-пенька) · [Повторный аудит](../../audit/reports/penek-audit-2026-12-14.md#10-что-можно-объяснить-по-трассе) · [Архив проверок](../../audit/reports/penek-audit-2026-12-14.zip) · [147](147-group-reply-diagnostics.md) · [158](158-meeting-time-corrections.md) · [159](159-unlinked-topic-decisions.md) · [163](163-choice-with-preamble.md)
 
 ## Проблема или цель
 
