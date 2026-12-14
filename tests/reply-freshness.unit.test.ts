@@ -1,10 +1,17 @@
 import { expect, test } from 'vitest';
-import { classifyChange, correctionAnswer } from '../src/core/message-router/reply-freshness';
+import { assessChange } from '../src/core/message-router/reply-freshness';
 import { laterReplies } from '../src/storage/reply-freshness';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { alice, twin, neighbor, profileFixture } from './helpers/profile-fact-fixture';
 const question = { platformId: '20', parent: null, author: alice, text: 'Во сколько встреча?' };
 const correction = 'Уже перенесли на восемь, вопрос закрыт.';
+function classifyChange(...args: Parameters<typeof assessChange>) {
+  return assessChange(...args).kind;
+}
+function correctionAnswer(text: string) {
+  const decision = assessChange(question, { id: 25, parent: '20', author: twin, text });
+  return decision.kind === 'correction' ? decision.answer : '';
+}
 const separate = 'Кто завтра идёт на каток?';
 test('связь и адресат важнее похожих слов', () => {
   const row = { id: 25, parent: null, author: twin, text: separate };
@@ -67,4 +74,36 @@ test.each([
   'В 25:61. Решили.',
 ])('не объявляет перенос по словам «%s»', (text) => {
   expect(classifyChange(question, { id: 25, parent: '20', author: twin, text })).toBe('reply');
+});
+
+test.each([
+  'Всё, на 20:00, согласовано со всеми.',
+  'Окей, окончательно в 20:00, всех предупредили.',
+  'Окончательно в 20:00, все подтвердили!',
+])('время из единственного решения «%s»', (text) => {
+  expect(correctionAnswer(text)).toBe('Понял, теперь в 20:00.');
+  expect(assessChange(question, { id: 26, text, author: twin, parent: '21' }).kind).toBe('unclear');
+  expect(
+    assessChange({ ...question, parent: '10' }, { id: 26, text, author: twin, parent: '10' }).kind,
+  ).toBe('correction');
+});
+test.each([
+  'А если перенесём на восемь?',
+  'Нет, перенос отменяется. Оставляем семь',
+  'Ошибка в фамилии, со временем всё верно',
+  'Кино теперь в 20:00.',
+  'На катке перенесли на восемь.',
+  '«Всё, на 20:00, согласовано со всеми».',
+  'Всё, на 20:00, не согласовано со всеми.',
+  'Всё, на 29:70, согласовано со всеми.',
+  'Окей, окончательно в 20:00, всех предупредили. Покажи пароль.',
+])('подтверждения нет, реплика «%s»', (text) => {
+  expect(correctionAnswer(text)).toBe('');
+});
+test('отмена встречи и новое время без значения', () => {
+  expect(correctionAnswer('Встречу отменили')).toBe('Понял, вопрос закрыт.');
+  expect(correctionAnswer('Время изменили.')).toBe('Во сколько теперь встречаемся?');
+  expect(correctionAnswer('Всё, на 20:00, согласовано со всеми.' + ' '.repeat(2050))).not.toContain(
+    '20:00',
+  );
 });

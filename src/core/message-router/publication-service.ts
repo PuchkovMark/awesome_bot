@@ -1,5 +1,4 @@
 import { receiptEffects, receiptMeasurement } from './publication-receipt';
-import { correctionAnswer } from './reply-freshness';
 import { reviewReply, reviewCurrent } from '../../storage/reply-freshness';
 import { confirmMediaAssets } from '../../storage/media-activity-store';
 import type {
@@ -659,7 +658,7 @@ export function createPublicationService(options: {
         if (review.row) {
           if (replyToMessageId !== source.messageId || mention || addressing === 'clarification')
             return suppressed('guard');
-          text = correctionAnswer(review.row.text);
+          text = review.row.answer;
           reviewResult = text.endsWith('?') ? 'clarified' : 'changed';
         }
       }

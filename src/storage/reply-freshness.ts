@@ -1,6 +1,6 @@
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope } from '../contracts/index';
-import { classifyChange } from '../core/message-router/reply-freshness';
+import { assessChange } from '../core/message-router/reply-freshness';
 import { historyBounds } from './history-retention-store';
 
 interface Row {
@@ -45,7 +45,7 @@ export function laterReplies(
     )
     .all({ ...params, platformId: question.platformId }) as Row[];
   if (rows.length > 32) return null;
-  return rows.map((row) => ({ id: row.id, text: row.text, kind: classifyChange(question, row) }));
+  return rows.map((row) => ({ id: row.id, text: row.text, ...assessChange(question, row) }));
 }
 
 export function reviewReply(
