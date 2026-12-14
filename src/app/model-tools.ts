@@ -711,13 +711,12 @@ export function applicationTools(
       ? createToolRegistry(
           codeModeTools({
             initial: groupRead
-              ? (await readable.schemas(true)).filter((tool) =>
-                  [
-                    'participant_changes',
-                    'participant_search',
-                    'history_search',
-                    'history_read',
-                  ].includes(tool.name),
+              ? (await readable.schemas(true)).filter(
+                  (tool) =>
+                    // При поиске по фото или ссылке оставляем сводку в find_tools,
+                    // чтобы её полная справка не вытеснила результат страницы.
+                    (tool.name === 'participant_changes' && !webMaterial) ||
+                    ['participant_search', 'history_search', 'history_read'].includes(tool.name),
                 )
               : [],
             help:

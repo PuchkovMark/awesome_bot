@@ -3,6 +3,18 @@ import type { JsonValue } from '../contracts/json';
 import type { LlmToolDescription } from '../llm/types';
 import type { RuntimeTool, ToolReply } from './registry';
 
+const movementHelp =
+  'participant_changes({subject:"changes",period:"last_24h"|"today"|дата}) → все числа вступлений, уходов и прирост за 1 вызов. Только по явной просьбе назвать людей добавь names ("joined"|"departed"|"left"|"removed"). Для размера {subject:"size"}';
+export function compactReadingHelp(tool: LlmToolDescription): LlmToolDescription {
+  if (tool.name !== 'run_code' || !tool.description.includes(movementHelp)) return tool;
+  return {
+    ...tool,
+    description: tool.description.replace(
+      movementHelp,
+      'participant_changes({subject:"changes",period:"last_24h"}) → состав, уходы. names только на «кто»',
+    ),
+  };
+}
 const maxSource = 8192;
 const maxReads = 8;
 const operationTerms: Record<string, RegExp> = {
@@ -170,8 +182,7 @@ export function codeModeTools(port: {
   const issued = new Map((port.initial ?? []).map((tool) => [tool.name, tool]));
   const initialHelp = (port.initial ?? []).map((tool) => {
     const { name, args, required } = describe(tool);
-    if (name === 'participant_changes')
-      return 'participant_changes({subject:"changes",period:"last_24h"|"today"|дата}) → все числа вступлений, уходов и прирост за 1 вызов. Только по явной просьбе назвать людей добавь names ("joined"|"departed"|"left"|"removed"). Для размера {subject:"size"}';
+    if (name === 'participant_changes') return movementHelp;
     const fields = Object.entries(args).map(
       ([key, type]) =>
         key +

@@ -1,3 +1,4 @@
+import { compactReadingHelp } from '../../tools/code-mode';
 import { estimateRequestInput } from '../../core/context/budget';
 import type { LlmRequest, LlmToolDescription } from '../../llm/types';
 type Schemas = readonly LlmToolDescription[];
@@ -53,6 +54,8 @@ export function codeSchemas(input: CodeSelection) {
     );
   const fits = (tools: Schemas, room = reserve) =>
     estimateRequestInput({ ...request, tools }) + room <= limit;
+  // При нехватке места полные параметры доступны через find_tools.
+  if (groupCatalog && !fits([...offered, ...native])) offered = offered.map(compactReadingHelp);
   if (!fits(offered, 512)) {
     noRoom.push(...offered.map((t) => t.name));
     offered = [];
@@ -77,6 +80,13 @@ export function codeSchemas(input: CodeSelection) {
     if (!wantsFile || tool.name === 'respond_topic' || discoveredWrites.has(tool.name)) offer(tool);
   return { offered, noRoom };
 }
+
+const compactParticipantHelp = new Map([
+  ['participant_card', 'Карточка по current, reply, mentionN или ref. Ссылки не показывай.'],
+  ['participant_search', 'Имя, обращение или интерес. При тёзках уточни.'],
+  ['participant_list', 'Часть текущего состава.'],
+  ['participant_changes', 'size или changes за last_24h, today или дату. names только на «кто».'],
+]);
 
 interface NativeSelection {
   request: LlmRequest;
@@ -117,6 +127,20 @@ export function nativeSchemas(input: NativeSelection) {
         ];
       return [];
     });
+  // Оставляем место для результатов чтения. Убираем только подробности
+  // справки, чтобы модель по-прежнему могла вызвать помощника и прямой поиск.
+  if (
+    modelInputLimit &&
+    offered.some((t) => t.name === 'participant_changes') &&
+    estimateRequestInput({ ...request, tools: offered }) + 1536 > modelInputLimit
+  ) {
+    offered = offered.map((t) => {
+      const description = compactParticipantHelp.get(t.name);
+      return description && Buffer.byteLength(description) < Buffer.byteLength(t.description)
+        ? { ...t, description }
+        : t;
+    });
+  }
   const priorToFit = offered;
   function fit(): Schemas {
     // Сохраняем место для результата уже доступных инструментов при почти полном окне.

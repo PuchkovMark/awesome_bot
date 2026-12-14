@@ -3,6 +3,7 @@ import { openStorage, scopeFor } from './helpers/connection-scope';
 import type { ChannelAdapter } from '../src/contracts';
 import type { CapabilitySnapshot } from '../src/contracts/capabilities';
 import { createMediaServices } from '../src/app/media-services';
+import { estimateRequestInput } from '../src/core/context/budget';
 import { codeSchemas, nativeSchemas } from '../src/app/model-tools/catalog';
 import type { LlmToolDescription } from '../src/llm/types';
 
@@ -64,6 +65,32 @@ test('нативные схемы первого запроса, явного п
     offered: [],
     noRoom: names(first.offered),
   });
+});
+test('в тесном окне справка сокращается с сохранением параметров и всех операций', () => {
+  const initial = schemas(
+    'participant_changes',
+    'participant_card',
+    'history_search',
+    'delegate',
+  ).map((t) => ({ ...t, description: t.name.repeat(20) }));
+  const input = {
+    request,
+    initial,
+    histories: schemas('history_search'),
+    topics: [],
+    recap: [],
+    explicit: false,
+    focused: false,
+    firstPrivate: false,
+    hasTopics: false,
+  };
+  const cost = estimateRequestInput({ ...request, tools: initial });
+  const tight = nativeSchemas({ ...input, modelInputLimit: cost + 1535 });
+  expect(tight.noRoom).toEqual([]);
+  expect(names(tight.offered)).toEqual(names(initial));
+  expect(tight.offered.map((t) => t.parameters)).toEqual(initial.map((t) => t.parameters));
+  expect(estimateRequestInput({ ...request, tools: tight.offered })).toBeLessThan(cost);
+  expect(nativeSchemas({ ...input, modelInputLimit: cost + 1536 }).offered).toEqual(initial);
 });
 test.each([true, false])(
   'подключение медиа и текущая версия уведомления, группа %s',
