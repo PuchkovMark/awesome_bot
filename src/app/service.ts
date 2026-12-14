@@ -6,11 +6,7 @@ import { createOwnerOperator } from './owner-operator';
 import { isOperatorRequest } from '../contracts/owner-operator';
 import { createOwnerCommands } from './owner-commands';
 import { isOwnerCommand } from '../contracts/owner-commands';
-import type { QueueHandlerInput } from '../core/chat-queue/types';
-import { mediaCapabilities } from './media-capabilities';
-import { imageGeneration } from './image-generation';
 import { imageAnswers } from './image-answers';
-import { openAiImageGenerator } from '../images/openai';
 import {
   addressedSlash,
   commandHelp,
@@ -103,12 +99,8 @@ import { createReminderHandlers } from './reminders';
 import { reminderDisclosure } from '../core/chat-onboarding/introduction-text';
 import { reminderIntent } from '../core/reminders/model-intent';
 import { parseReminderCommand } from '../core/reminders/commands';
-import { documentAccess, forwardedMediaReader } from './document-tools';
-import { readDocument } from '../documents/reader';
-import { createDocumentConverter, type DocumentConverter } from '../documents/converter';
-import { webSearch, type WebSearch } from '../web-search/search';
-import { serper } from '../web-search/serper';
-import { tavily } from '../web-search/tavily';
+import { createMediaServices, type MediaDependencies } from './media-services';
+import { forwardedMediaReader } from './document-tools';
 import { pendingPhotoAnswer, readWebSources } from '../storage/web-answer-sources';
 import { documentSources } from '../storage/document-sources';
 import { isSourceFollowup } from '../tools/web-search';
@@ -120,7 +112,7 @@ import { cabinetOperations, maintainCabinetSocket } from './cabinet-bot';
 import { createServiceReads } from './bot-service';
 import type { ApplicationStatus, ServiceHandler, VkServiceState } from '../contracts/bot-service';
 
-interface ApplicationDependencies {
+interface ApplicationDependencies extends MediaDependencies {
   readonly restartPreparationMs?: number;
   readonly privateBridgeSocket?: string;
   readonly bindService?: (handle: ServiceHandler) => () => void;
@@ -128,10 +120,7 @@ interface ApplicationDependencies {
   readonly vk?: Parameters<typeof createVkChannel>[1];
   readonly client?: LlmClient;
   readonly speech?: SpeechClient;
-  readonly generateImage?: import('../contracts/image-generation').GenerateImage;
   readonly presentationImages?: import('../contracts/presentation-image').PresentationImageProviders;
-  readonly webSearch?: WebSearch;
-  readonly documentConverter?: DocumentConverter;
   readonly auxiliaryClient?: LlmClient;
   readonly historyEncoder?: HistoryEncoder;
   readonly groupReplyClient?: LlmClient;
@@ -526,61 +515,24 @@ export async function runApplication(
           : { intervalMs: dependencies.onboardingIntervalMs }),
       });
       if (speech) onboarding.configureSpeech();
-      if (config.documents) onboarding.configureDocuments();
-      const generateImage =
-        dependencies.generateImage ?? (config.images && openAiImageGenerator(config.images.apiKey));
-      if (generateImage) onboarding.configureImageGeneration();
-      const imageDisclosed = (work: { scope: ConnectionScope; disclosureVersion?: number }) =>
-        onboarding.imageGenerationDisclosed(work.scope, work.disclosureVersion);
-      const imageService = generateImage && imageGeneration(storage, generateImage, imageDisclosed);
-      const searchService =
-        dependencies.webSearch ??
-        (config.webSearch &&
-          webSearch({
-            ...(config.webSearch.serper && { serper: serper(config.webSearch.serper) }),
-            ...(config.webSearch.tavily && { tavily: tavily(config.webSearch.tavily) }),
-            observe: (provider, outcome, durationMs, mode, depth) =>
-              logger.event(
-                {
-                  event: 'web_search',
-                  provider,
-                  outcome,
-                  durationMs,
-                  mode,
-                  ...(depth && { depth }),
-                },
-                'info',
-              ),
-          }));
-      if (searchService) onboarding.configureWebSearch();
-      const searchDisclosed = (work: { scope: ConnectionScope; disclosureVersion?: number }) =>
-        onboarding.webSearchDisclosed(work.scope, work.disclosureVersion);
-      const converter =
-        config.documents &&
-        createDocumentConverter(config.databasePath, config.documentWorkerSocket);
-      const documents = converter
-        ? {
-            reader: (file: Parameters<typeof readDocument>[0], signal: AbortSignal) =>
-              readDocument(file, signal, config.documentWorkerSocket),
-            create: converter.create,
-            converter: dependencies.documentConverter ?? converter,
-            disclosed: (work: { scope: ConnectionScope; disclosureVersion?: number }) =>
-              onboarding.documentDisclosed(work.scope, work.disclosureVersion),
-          }
-        : undefined;
-      const describeMedia = (
-        work: { scope: ConnectionScope; disclosureVersion?: number },
-        caps: import('../contracts/capabilities').CapabilitySnapshot,
-      ) =>
-        mediaCapabilities(
-          caps,
-          !!imageService && imageDisclosed(work),
-          !!documents?.disclosed(work),
-          group(work.scope.chatId),
-        );
-      const mediaHelp = async (work: QueueHandlerInput) =>
-        describeMedia(work, await channel.capabilities({ chatId: work.scope.chatId }));
-      const selectDocument = documents && documentAccess(storage, channel);
+      const {
+        imageService,
+        imageDisclosed,
+        searchService,
+        searchDisclosed,
+        documents,
+        describeMedia,
+        mediaHelp,
+        selectDocument,
+      } = createMediaServices({
+        storage,
+        channel,
+        onboarding,
+        config,
+        dependencies,
+        logger,
+        group,
+      });
       function checkDisclosure(work: { scope: ConnectionScope; disclosureVersion?: number }) {
         if (
           !group(work.scope.chatId) &&
