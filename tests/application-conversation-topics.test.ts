@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { stationDiscussion as station } from '../src/evals/discussion-threads';
 import { estimateRequestInput } from '../src/core/context/budget';
 import { answer, fixture, mention, until } from './helpers/application-response-fixture';
 const turn = (args: object) => ({
@@ -498,6 +499,70 @@ test.each(['delivered', 'unknown', 'unknownAfterDelivery', 'rollback'] as const)
       await f.journaled(f.submit('Контрольное сообщение.', 73));
       expect(state()).toEqual(facts);
       expect(attempts).toBe(1);
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test.each([false, true])(
+  'совместный проект получает источник из прочитанного родителя, другая тема %s',
+  async (other) => {
+    const f = await fixture({ modelContextTokens: 32768 });
+    try {
+      if (other) {
+        f.complete.mockResolvedValueOnce(turn(start));
+        await f.trace(f.submit(address + 'Давай играть в карты.'));
+      }
+      const source = f.submit(station.place, 42);
+      await f.journaled(source);
+      const child = f.submit('В той точке есть облака.', 42, f.message(source));
+      await f.journaled(child);
+      f.complete.mockResolvedValueOnce({
+        kind: 'tool_calls',
+        text: null,
+        usage: answer.usage,
+        calls: [
+          {
+            id: 'read',
+            name: 'run_code',
+            arguments: JSON.stringify({
+              code: 'const r=await callTool("history_search",{query:"точке"});return await callTool("history_read",{ref:r.messages[0].ref,parents:1});',
+            }),
+          },
+        ],
+      });
+      f.complete.mockImplementationOnce(async (req) => {
+        const read = req.messages.findLast((m) => m.role === 'tool');
+        const info = JSON.parse(read!.text!);
+        const place = info.messages.find((m: { text: string }) => m.text === station.place);
+        expect(info.messages[0].replyTo).toBe(place.ref);
+        return turn({
+          ...(other && { action: 'create' }),
+          title: 'Станция',
+          answer: station.constraint,
+          changes: [
+            { key: 'проект', value: 'плавучая станция', refs: ['current'] },
+            { key: 'место', value: '55 км', refs: [place.ref] },
+            { key: 'защита', value: 'от кислоты', speaker: 'bot' },
+          ],
+        });
+      });
+      const q = f.submit(address + station.idea, 41, f.message(child));
+      await f.trace(q, 10000);
+      expect(f.sends.at(-1)?.text).toBe(station.constraint);
+      const evidence = f.db
+        .prepare(
+          `SELECT f.key,m.text FROM topic_facts f JOIN topic_fact_sources s ON s.fact_id=f.id JOIN messages m ON m.id=s.message_id`,
+        )
+        .all();
+      expect(evidence).toEqual(
+        expect.arrayContaining([
+          { key: 'место', text: station.place },
+          { key: 'защита', text: station.constraint },
+          { key: 'проект', text: station.idea },
+        ]),
+      );
     } finally {
       await f.close();
     }

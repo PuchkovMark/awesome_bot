@@ -893,6 +893,12 @@ export function applicationTools(
             creation?.tool.name === call.name)
         )
           completedAction = true;
+        if (
+          result.outcome === 'success' &&
+          messageRefs &&
+          (call.name === 'run_code' || histories.some((h) => h.name === call.name))
+        )
+          topics.exposeHistory(result.text, messageRefs.resolve);
         if (callIndex !== undefined) work.observer?.end(callIndex, call.name, result);
         if (result.budgetExhausted) budgetExhausted = true;
         if (
