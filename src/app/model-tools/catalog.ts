@@ -1,0 +1,168 @@
+import { estimateRequestInput } from '../../core/context/budget';
+import type { LlmRequest, LlmToolDescription } from '../../llm/types';
+type Schemas = readonly LlmToolDescription[];
+type Names = readonly { readonly name: string }[];
+
+interface CodeSelection {
+  initial: Schemas;
+  available: Schemas;
+  native: Schemas;
+  request: LlmRequest;
+  limit: number;
+  groupCatalog: boolean;
+  reserve: number;
+  discoveredWrites: ReadonlySet<string>;
+  offerSkill: boolean;
+  directImageRequest: boolean;
+  wantsFile: boolean;
+  creationSchema: LlmToolDescription | undefined;
+  topicReading: boolean;
+}
+
+/** Схемы уже проверены реестром. Известное имя не добавляет отсутствующую операцию. */
+export function codeSchemas(input: CodeSelection) {
+  const {
+    initial,
+    available,
+    native,
+    request,
+    limit,
+    groupCatalog,
+    reserve,
+    discoveredWrites,
+    offerSkill,
+    directImageRequest,
+    wantsFile,
+    creationSchema,
+    topicReading,
+  } = input;
+  let offered = initial;
+  const noRoom: string[] = [];
+  if (groupCatalog)
+    offered = offered.map((tool) =>
+      tool.name === 'find_tools'
+        ? {
+            ...tool,
+            description:
+              tool.description +
+              ' Операции этого обращения: ' +
+              available.map((item) => item.name).join(', ') +
+              '. Сначала запроси схему по точному имени.',
+          }
+        : tool,
+    );
+  const fits = (tools: Schemas, room = reserve) =>
+    estimateRequestInput({ ...request, tools }) + room <= limit;
+  if (!fits(offered, 512)) {
+    noRoom.push(...offered.map((t) => t.name));
+    offered = [];
+  }
+  const offer = (tool: LlmToolDescription, room = reserve, unique = true) => {
+    if (unique && offered.some((t) => t.name === tool.name)) return;
+    const candidate = [...offered, tool];
+    if (fits(candidate, room)) offered = candidate;
+    else noRoom.push(tool.name);
+  };
+  for (const tool of available)
+    if (
+      discoveredWrites.has(tool.name) ||
+      (offerSkill && tool.name === 'read_skill') ||
+      (directImageRequest && tool.name === 'generate_image')
+    )
+      offer(tool, reserve, false);
+  if (wantsFile && creationSchema) offer(creationSchema, 640);
+  const read = topicReading && available.find((t) => t.name === 'read_topic');
+  if (read) offer(read);
+  for (const tool of native)
+    if (!wantsFile || tool.name === 'respond_topic' || discoveredWrites.has(tool.name)) offer(tool);
+  return { offered, noRoom };
+}
+
+interface NativeSelection {
+  request: LlmRequest;
+  initial: Schemas;
+  modelInputLimit: number | undefined;
+  explicit: boolean;
+  focused: boolean;
+  firstPrivate: boolean;
+  hasTopics: boolean;
+  topics: Names;
+  recap: Names;
+  histories: Names;
+}
+export function nativeSchemas(input: NativeSelection) {
+  const {
+    request,
+    initial,
+    modelInputLimit,
+    explicit,
+    focused,
+    firstPrivate,
+    hasTopics,
+    topics,
+    recap,
+    histories,
+  } = input;
+  let offered = initial;
+  if (!explicit && focused)
+    offered = offered.flatMap((t) => {
+      if (topics.some((x) => x.name === t.name) || recap.some((r) => r.name === t.name)) return [t];
+      if (firstPrivate && histories.some((h) => h.name === t.name))
+        return [
+          {
+            ...t,
+            description:
+              'The journal has only the current message. Use solely for an explicit history request.',
+          },
+        ];
+      return [];
+    });
+  const priorToFit = offered;
+  function fit(): Schemas {
+    // Сохраняем место для результата уже доступных инструментов при почти полном окне.
+    if (
+      !hasTopics &&
+      !focused &&
+      modelInputLimit &&
+      estimateRequestInput({ ...request, tools: offered }) + 2048 > modelInputLimit
+    )
+      offered = offered.filter((t) => !topics.some((x) => x.name === t.name));
+    if (modelInputLimit && estimateRequestInput({ ...request, tools: offered }) > modelInputLimit) {
+      if (hasTopics && !explicit) {
+        const focused = offered.filter(
+          (t) => topics.some((x) => x.name === t.name) || recap.some((x) => x.name === t.name),
+        );
+        if (estimateRequestInput({ ...request, tools: focused }) <= modelInputLimit) return focused;
+        const memory = offered.filter((t) => topics.some((x) => x.name === t.name));
+        if (estimateRequestInput({ ...request, tools: memory }) <= modelInputLimit) {
+          offered = memory;
+          return offered;
+        }
+      }
+      offered = offered.filter((t) => !topics.some((x) => x.name === t.name));
+    }
+    if (modelInputLimit && estimateRequestInput({ ...request, tools: offered }) > modelInputLimit) {
+      // Если всё не помещается, оставляем прямой доступ к журналу и пересказу.
+      const direct = offered.filter((tool) => tool.name !== 'delegate');
+      if (estimateRequestInput({ ...request, tools: direct }) + 1024 <= modelInputLimit)
+        return direct;
+      const historyAndRecap = direct.filter((t) =>
+        [...histories, ...recap].some((tool) => tool.name === t.name),
+      );
+      if (estimateRequestInput({ ...request, tools: historyAndRecap }) <= modelInputLimit)
+        return historyAndRecap;
+      offered = offered.filter((tool) => !histories.some((history) => history.name === tool.name));
+      if (estimateRequestInput({ ...request, tools: offered }) > modelInputLimit) {
+        offered = offered.filter((tool) => recap.some((r) => r.name === tool.name));
+        if (estimateRequestInput({ ...request, tools: offered }) > modelInputLimit) offered = [];
+      }
+    }
+
+    return offered;
+  }
+  const selected = fit();
+  return {
+    offered: selected,
+    noRoom: priorToFit.filter((t) => !selected.includes(t)).map((t) => t.name),
+  };
+}

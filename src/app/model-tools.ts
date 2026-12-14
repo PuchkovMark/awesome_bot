@@ -1,3 +1,4 @@
+import { codeSchemas, nativeSchemas } from './model-tools/catalog';
 import { recoveryReader } from './model-tools/recovery-reader';
 import { historyEvidence } from './model-tools/history-evidence';
 import { knownOperation } from '../contracts/reply-diagnostics';
@@ -1103,147 +1104,46 @@ export function applicationTools(
     }
     async function selectSchemas(request: LlmRequest) {
       if (codeRegistry) {
-        offered = await codeRegistry.schemas(true);
+        const initial = await codeRegistry.schemas(true);
         const available = await catalog();
-        if (groupCatalog)
-          offered = offered.map((tool) =>
-            tool.name === 'find_tools'
-              ? {
-                  ...tool,
-                  description:
-                    tool.description +
-                    ' Операции этого обращения: ' +
-                    available.map((item) => item.name).join(', ') +
-                    '. Сначала запроси схему по точному имени.',
-                }
-              : tool,
-          );
-        const fits = (
-          tools: readonly LlmToolDescription[],
-          reserve = webForRequest ? 2304 : 1536,
-        ) =>
-          estimateRequestInput({
+        const names = new Set([...topics.tools, ...recap, delegate].map((t) => t.name));
+        const selected = codeSchemas({
+          initial,
+          available,
+          native: nativeAlongside ? (await schemas()).filter((t) => names.has(t.name)) : [],
+          request: {
             ...request,
             system: request.system + (webForRequest?.instruction() ?? '') + skillPrompt,
-            tools,
-          }) +
-            reserve <=
-          (modelInputLimit ?? Infinity);
-        if (!fits(offered, 512)) {
-          work.observer?.excluded(
-            offered.map((t) => t.name),
-            'noRoom',
-          );
-          offered = [];
-        }
-        for (const schema of available) {
-          if (
-            (discoveredWrites.has(schema.name) ||
-              (schema.name === 'read_skill' && !helpOnly && !reminder) ||
-              (schema.name === 'generate_image' && directImageRequest)) &&
-            fits([...offered, schema])
-          )
-            offered = [...offered, schema];
-          else if (discoveredWrites.has(schema.name))
-            work.observer?.excluded([schema.name], 'noRoom');
-        }
-        if (
-          wantsFile &&
-          creationSchema &&
-          !offered.some((t) => t.name === creationSchema.name) &&
-          fits([...offered, creationSchema], 640)
-        )
-          offered = [...offered, creationSchema];
-        if (groupRead && topics.hasTopics && !initiative && !wantsFile) {
-          const read = available.find((tool) => tool.name === 'read_topic');
-          if (read && !offered.some((t) => t.name === read.name) && fits([...offered, read]))
-            offered = [...offered, read];
-        }
-        if (nativeAlongside) {
-          const names = new Set([...topics.tools, ...recap, delegate].map((tool) => tool.name));
-          for (const tool of await schemas()) {
-            if (
-              names.has(tool.name) &&
-              (!wantsFile || tool.name === 'respond_topic' || discoveredWrites.has(tool.name)) &&
-              !offered.some((item) => item.name === tool.name) &&
-              fits([...offered, tool])
-            )
-              offered = [...offered, tool];
-          }
-        }
-        return offered;
-      }
-      // Дополнительные карточки вписываются после выбора схем для базового ввода.
-      offered = await schemas();
-      work.observer?.catalog(offered);
-      if (!recapChoice?.explicit && topics.focused())
-        offered = offered.flatMap((t) => {
-          if (topics.tools.some((x) => x.name === t.name) || recap.some((r) => r.name === t.name))
-            return [t];
-          if (topics.firstPrivate && histories.some((h) => h.name === t.name))
-            return [
-              {
-                ...t,
-                description:
-                  'The journal has only the current message. Use solely for an explicit history request.',
-              },
-            ];
-          return [];
+          },
+          limit: modelInputLimit ?? Infinity,
+          groupCatalog,
+          reserve: webForRequest ? 2304 : 1536,
+          discoveredWrites,
+          offerSkill: !helpOnly && !reminder,
+          directImageRequest,
+          wantsFile,
+          creationSchema: creationSchema || undefined,
+          topicReading: !!groupRead && topics.hasTopics && !initiative && !wantsFile,
         });
-      const priorToFit = offered;
-      // Сохраняем место для результата уже доступных инструментов при почти полном окне.
-      if (
-        !topics.hasTopics &&
-        !topics.focused() &&
-        modelInputLimit &&
-        estimateRequestInput({ ...request, tools: offered }) + 2048 > modelInputLimit
-      )
-        offered = offered.filter((t) => !topics.tools.some((x) => x.name === t.name));
-      if (
-        modelInputLimit &&
-        estimateRequestInput({ ...request, tools: offered }) > modelInputLimit
-      ) {
-        if (topics.hasTopics && !recapChoice?.explicit) {
-          const focused = offered.filter(
-            (t) =>
-              topics.tools.some((x) => x.name === t.name) || recap.some((x) => x.name === t.name),
-          );
-          if (estimateRequestInput({ ...request, tools: focused }) <= modelInputLimit)
-            return (offered = focused);
-          const memory = offered.filter((t) => topics.tools.some((x) => x.name === t.name));
-          if (estimateRequestInput({ ...request, tools: memory }) <= modelInputLimit) {
-            offered = memory;
-            return offered;
-          }
-        }
-        offered = offered.filter((t) => !topics.tools.some((x) => x.name === t.name));
+        work.observer?.excluded(selected.noRoom, 'noRoom');
+        return (offered = selected.offered);
       }
-      if (
-        modelInputLimit &&
-        estimateRequestInput({ ...request, tools: offered }) > modelInputLimit
-      ) {
-        // Если всё не помещается, оставляем прямой доступ к журналу и пересказу.
-        const direct = offered.filter((tool) => tool.name !== 'delegate');
-        if (estimateRequestInput({ ...request, tools: direct }) + 1024 <= modelInputLimit)
-          return (offered = direct);
-        const historyAndRecap = direct.filter((t) =>
-          [...histories, ...recap].some((tool) => tool.name === t.name),
-        );
-        if (estimateRequestInput({ ...request, tools: historyAndRecap }) <= modelInputLimit)
-          return (offered = historyAndRecap);
-        offered = offered.filter(
-          (tool) => !histories.some((history) => history.name === tool.name),
-        );
-        if (estimateRequestInput({ ...request, tools: offered }) > modelInputLimit) {
-          offered = offered.filter((tool) => recap.some((r) => r.name === tool.name));
-          if (estimateRequestInput({ ...request, tools: offered }) > modelInputLimit) offered = [];
-        }
-      }
-      work.observer?.excluded(
-        priorToFit.filter((t) => !offered.includes(t)).map((t) => t.name),
-        'noRoom',
-      );
-      return offered;
+      const initial = await schemas();
+      work.observer?.catalog(initial);
+      const selected = nativeSchemas({
+        request,
+        initial,
+        modelInputLimit,
+        explicit: !!recapChoice?.explicit,
+        focused: topics.focused(),
+        hasTopics: topics.hasTopics,
+        firstPrivate: topics.firstPrivate,
+        topics: topics.tools,
+        recap,
+        histories,
+      });
+      work.observer?.excluded(selected.noRoom, 'noRoom');
+      return (offered = selected.offered);
     }
     return session;
   };
