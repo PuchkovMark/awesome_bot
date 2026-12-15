@@ -4,8 +4,18 @@
 
 ## Диалог и инструменты Пенька
 
+[Общая проверка 186–190 и 192–194](186-194.md) · 16 декабря 2026 года. Приёмка открыта. Короткие отчёты ниже разделяют воспроизведённые ошибки, результаты повторов и недостающие проверки.
+
 | Задача | Отчёт | Материалы |
 | --- | --- | --- |
+| [194](../tasks/194-intent-based-tool-selection.md) | [Выбор инструмента по смыслу](194-intent-based-tool-selection.md) | [Шаги проверки](../impl-plans/194-intent-based-tool-selection.md) |
+| [193](../tasks/193-current-news.md) | [Актуальные новости по запросу](193-current-news.md) | [Шаги проверки](../impl-plans/193-current-news.md) |
+| [192](../tasks/192-local-voice-recognition.md) | [Локальная расшифровка речи](192-local-voice-recognition.md) | [Шаги проверки](../impl-plans/192-local-voice-recognition.md) |
+| [190](../tasks/190-vk-gateway-actions.md) | [Права и доставка VK Gateway](190-vk-gateway-actions.md) | [Шаги проверки](../impl-plans/190-vk-gateway-actions.md) |
+| [189](../tasks/189-openclaw-vk-controls.md) | [Личная работа OpenClaw из VK](189-openclaw-vk-controls.md) | [Шаги проверки](../impl-plans/189-openclaw-vk-controls.md) |
+| [188](../tasks/188-vk-conversation-replies.md) | [Реакции, стикеры, правки, карточки и места](188-vk-conversation-replies.md) | [Шаги проверки](../impl-plans/188-vk-conversation-replies.md) |
+| [187](../tasks/187-vk-chat-tools.md) | [Вложения, опросы и закрепления](187-vk-chat-tools.md) | [Шаги проверки](../impl-plans/187-vk-chat-tools.md) |
+| [186](../tasks/186-conversation-tools.md) | [Источник, видимый список и напоминания](186-conversation-tools.md) | [Шаги проверки](../impl-plans/186-conversation-tools.md) |
 | [185](../tasks/completed/185-penek-search-tools.md) | [Поиск Пенька и сравнение товаров](185-penek-search-tools.md) | [Опыты с MCP и навыками](../research/185-penek-search/README.md) · [Сеть](materials/185-network/README.md) |
 | [183](../tasks/completed/183-vk-gateway.md) | [Отдельный VK Gateway и личка](183-vk-gateway.md) | [Смешанная страница и потеря квитанции](../../tests/gateway-owner-acceptance.test.ts) |
 | [182](../tasks/completed/182-single-command-deployment.md) | [Единый запуск четырёх контейнеров](182-single-command-deployment.md) | [Сетевой стенд](materials/182-network/README.md) |
