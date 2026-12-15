@@ -6,6 +6,7 @@ import type { glossaryBotNames } from './name-address';
 import type { ReminderReply } from '../reminders/commands';
 export interface ServiceCommand {
   readonly reminderReply?: ReminderReply;
+  readonly saveProfile?: true;
   readonly action: AuthorizationAction;
   readonly minimumRole: BotRole;
   readonly replayRequest?: boolean;

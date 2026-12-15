@@ -2,7 +2,11 @@ import type { BotRole, ConnectionScope, IncomingMessage } from '../contracts/ind
 import { vkMentionCommand } from '../channels/vk/normalize';
 import { topicForgetIntent } from '../core/context/topic-forget-intent';
 import { sayWords } from '../core/message-router/voice-intent';
-import { privateQuestionnaireHint, privateQuestionnaireViewHint } from '../core/questionnaire/text';
+import {
+  privateQuestionnaireHint,
+  privateQuestionnaireViewHint,
+  saveSubmittedQuestionnaire,
+} from '../core/questionnaire/text';
 import { usageCommandText } from './token-budget';
 
 export const helpAction = {
@@ -61,6 +65,7 @@ export function commandHelp(
     if (ordinary && group) {
       lines.push(
         '/анкета — начать или продолжить заполнение.',
+        `${saveSubmittedQuestionnaire} — записать готовую анкету в профиль её автора. Отправьте команду отдельно через «Ответить» на исходный текст или фото в этой беседе.`,
         '/анкета показать — посмотреть свою анкету.',
         '/анкета пауза · /анкета отмена — приостановить или отменить заполнение.',
         '/анкета вопросы — посмотреть действующий список вопросов.',

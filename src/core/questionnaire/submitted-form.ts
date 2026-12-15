@@ -25,7 +25,8 @@ export function submittedFields(
   const attributed =
     /(?:чужая анкета|анкета (?:моего |моей )?(?:друга|подруги|знакомого)|пересылаю (?:чужую |его |её )анкету|(?:анкета|анкету) (?:участника|участницы|от |для |@|\[id)|(?:его|е[её]|их) анкета)/iu;
   const namedForm = /^(?:[Вв]от )?[Аа]нкет[ау] (?!для себя|обо мне|от меня)[А-ЯЁ][а-яё]+(?:\s|$)/mu;
-  if (ambiguous || attributed.test(text) || namedForm.test(text)) return { fields: [], skipped: 1 };
+  if (ambiguous || attributed.test(text) || namedForm.test(text))
+    return { fields: [], skipped: 1, ambiguous: true };
   for (const original of unquotedLines(text)) {
     const privateField = /[([]?только (?:для )?бот[ау][)\]]?/iu;
     const restricted = privateField.test(original) || /никому не показыва/iu.test(original);

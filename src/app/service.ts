@@ -23,7 +23,12 @@ import {
   unknownHint,
 } from './command-help';
 import { createQuestionnaireProgress } from '../core/questionnaire/progress';
-import { privateQuestionnaireHint } from '../core/questionnaire/text';
+import {
+  privateQuestionnaireHint,
+  isSaveSubmittedQuestionnaire,
+  submittedQuestionnaireHint,
+} from '../core/questionnaire/text';
+import { submittedQuestionnaireHandler, validSubmittedReply } from './submitted-questionnaire';
 import { createLlmAdmission } from '../core/llm-admission';
 import { createPersonaCommands } from './persona-commands';
 import {
@@ -834,6 +839,33 @@ export async function runApplication(
           generation: imageService,
           disclosed: imageDisclosed,
         });
+      const answerQuestionnaire = questionnaireAnswerHandler({
+        llmAdmission,
+        store: questionnaireAttempts,
+        client: modelClient,
+        sessionId: createLlmSessionId(config.sessionSecret, historyRevision),
+        maxOutputTokens: preparation.config.maxOutputTokens,
+        inputLimit: config.context.modelContextTokens - preparation.config.maxOutputTokens,
+        modelName: config.llm.model,
+        disclosed: (work) => checkDisclosure(work)?.allowed ?? true,
+      });
+      const answerSubmitted = submittedQuestionnaireHandler({
+        storage,
+        authorized: async (scope, userId) => {
+          if (!authorization) return false;
+          const actor = authorization.context({ scope, userId });
+          return (
+            (await authorization.role(actor)).allowed &&
+            (await authorization.check(actor, 'onboarding.self.manage', userId)).allowed
+          );
+        },
+        disclosed: (work) => checkDisclosure(work)?.allowed ?? true,
+        prepare: (work) => preparation.prepare(work),
+        client: modelClient,
+        llmAdmission,
+        inputLimit: config.context.modelContextTokens - preparation.config.maxOutputTokens,
+        modelName: config.llm.model,
+      });
       queue = createAgentLoopQueue({
         prepareVoice: createVoiceWork({
           storage,
@@ -917,16 +949,9 @@ export async function runApplication(
           }
           return summaries.answer(work);
         },
-        questionnaireAnswer: questionnaireAnswerHandler({
-          llmAdmission,
-          store: questionnaireAttempts,
-          client: modelClient,
-          sessionId: createLlmSessionId(config.sessionSecret, historyRevision),
-          maxOutputTokens: preparation.config.maxOutputTokens,
-          inputLimit: config.context.modelContextTokens - preparation.config.maxOutputTokens,
-          modelName: config.llm.model,
-          disclosed: (work) => checkDisclosure(work)?.allowed ?? true,
-        }),
+        async questionnaireAnswer(work) {
+          return (await answerSubmitted(work)) ?? answerQuestionnaire(work);
+        },
         storage,
         logger,
         modelName: config.llm.model,
@@ -1344,6 +1369,10 @@ export async function runApplication(
         },
         commandInput: (message) => commandInput(message, config.vk.groupId),
         recognizeCommand: (message, replyToOther, scope) => {
+          if (isSaveSubmittedQuestionnaire(message.text))
+            return validSubmittedReply(connectedStorage, scope, message)
+              ? { action: 'onboarding.self.manage', minimumRole: 'member', saveProfile: true }
+              : helpAction;
           if (unsafeOrder(message, config.vk.groupId)) return helpAction;
           if (recognizesSay(message)) return sayAction;
           const adminCommand = botAdministrators.recognizeGroup(message);
@@ -1435,26 +1464,28 @@ export async function runApplication(
               },
             };
             const input = message.text.trim();
-            const text = unsafeOrder(message, config.vk.groupId)
-              ? 'Пришли команду отдельно, без пересылки или обращения к другому человеку.'
-              : isCommandHelp(input)
-                ? commandHelp(
-                    role.value,
-                    message.isGroupChat ? context.scope : undefined,
-                    state.enabled,
-                    state.mode,
-                    message.userId,
-                    input,
-                    false,
-                    cabinet,
-                  )
-                : unknownHint(
-                    input,
-                    message.isGroupChat &&
-                      questionnaireProgress
-                        .participant(context.scope, message.userId)
-                        .current(Date.now())?.state === 'active',
-                  );
+            const text = isSaveSubmittedQuestionnaire(message.text)
+              ? submittedQuestionnaireHint
+              : unsafeOrder(message, config.vk.groupId)
+                ? 'Пришли команду отдельно, без пересылки или обращения к другому человеку.'
+                : isCommandHelp(input)
+                  ? commandHelp(
+                      role.value,
+                      message.isGroupChat ? context.scope : undefined,
+                      state.enabled,
+                      state.mode,
+                      message.userId,
+                      input,
+                      false,
+                      cabinet,
+                    )
+                  : unknownHint(
+                      input,
+                      message.isGroupChat &&
+                        questionnaireProgress
+                          .participant(context.scope, message.userId)
+                          .current(Date.now())?.state === 'active',
+                    );
             trackPublication(
               message.isGroupChat
                 ? channel.replyGroupControl(context.scope, text, guard)

@@ -306,7 +306,10 @@ export function createMessageRouter(options: RouterOptions) {
               (message.isGroupChat || message.chatId === message.userId)
                 ? { profileUpdate: true as const }
                 : {}),
-              ...(!answerForm || recording || command?.action === 'speech.say'
+              ...(!answerForm ||
+              recording ||
+              command?.saveProfile ||
+              command?.action === 'speech.say'
                 ? { skipQuestionnaire: true as const }
                 : {}),
               ...(decision.kind === 'service' &&

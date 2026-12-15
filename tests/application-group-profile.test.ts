@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
-import { answer, fixture, mention, peer } from './helpers/application-response-fixture';
+import { answer, fixture, mention, peer, until } from './helpers/application-response-fixture';
 import { photoAttachment } from './helpers/vk-photos';
 import type { LlmToolCall } from '../src/llm/types';
 import { submittedFields } from '../src/core/questionnaire/submitted-form';
+import { submittedQuestionnaireHint } from '../src/core/questionnaire/text';
 import { personalDataStore } from '../src/storage/personal-data-store';
 
 function call(name: string, id: string, args: object) {
@@ -41,14 +42,27 @@ test('при разборе полей учитываются данные ав�
   expect(submittedFields('сохрани анкету: ничего', [], []).fields).toEqual([]);
 });
 
-test('обсуждение и запрет записи не запускают анкету. Подмена источника отклоняется', async () => {
-  const app = await fixture({
-    limit: 20,
-    threshold: 20,
-    greetings: { members: [41, 42] },
-    profileNotice: 'Сведения профиля обрабатываются в этой беседе.',
-    modelContextTokens: 32768,
+const save = '/сохранить-анкету';
+const groupProfile = {
+  limit: 25,
+  threshold: 25,
+  modelContextTokens: 32768,
+  greetings: { members: [41, 42] },
+  profileNotice: 'Сведения профиля обрабатываются в этой беседе.',
+};
+type App = Awaited<ReturnType<typeof fixture>>;
+const count = (app: App) => app.db.prepare('SELECT count(*) FROM profile_facts').pluck().get();
+const photoFixture = async () => {
+  const { photoResponse } = await import('./helpers/vk-photos');
+  return fixture({
+    ...groupProfile,
+    model: 'deepseek-v4.1-flash',
+    photoFetch: async () => photoResponse(),
   });
+};
+
+test('обсуждение и запрет записи не запускают анкету. Даже ошибочный вызов только поясняет подтверждение', async () => {
+  const app = await fixture(groupProfile);
   try {
     app.at(1000);
     const id = app.submit('Моя анкета\nИмя: Мария', 42);
@@ -72,226 +86,181 @@ test('обсуждение и запрет записи не запускают 
         ['Учти это в профиле автора', { source: 'current', order: 'Учти это в профиле автора' }],
         ['Не сохраняй эту анкету', { source: 'reply' }],
         ['Не сохраняй эту анкету', { source: 'reply', order: 'сохраняй эту анкету' }],
+        ['Не сохраняй эту анкету', { source: 'reply', order: 'Не сохраняй эту анкету' }],
         ['Вот цитата «Сохрани анкету»', { source: 'reply', order: 'Сохрани анкету' }],
         ['Что здесь?', { source: 'reply', order: 'Учти это в профиле автора' }],
+        ['Сохрани её анкету', {}],
       ] as const
     ).entries()) {
       app.at(50000 + index * 20000);
+      const calls = app.complete.mock.calls.length;
       app.complete
         .mockResolvedValueOnce(
           call('find_tools', 'available', { query: 'save_participant_profile' }),
         )
         .mockResolvedValueOnce(call('save_participant_profile', 'write', args))
-        .mockResolvedValueOnce(answer);
-      const wrong = app.submit('[club314|Пенёк] ' + text, 41, parent);
-      const trace = await app.trace(wrong, 7500);
+        .mockResolvedValue({ ...answer, text: 'Готово, записал.' });
+      const input = app.submit('[club314|Пенёк] ' + text, 41, parent);
+      const trace = await app.trace(input, 7500);
       expect(trace.payload.tools, text).toContainEqual(
-        expect.objectContaining({ name: 'save_participant_profile', outcome: 'denied' }),
+        expect.objectContaining({ name: 'save_participant_profile', outcome: 'success' }),
       );
+      expect(app.complete.mock.calls.length).toBe(calls + 2);
+      expect(app.sends.at(-1)?.text).toBe(submittedQuestionnaireHint);
+      expect(count(app)).toBe(0);
     }
+    const proposal = app.sends.at(-1)!;
+    const invalid = app.submit(save, 41, proposal);
+    await app.journaled(invalid);
+    await app.emptyPoll();
+    expect(count(app)).toBe(0);
     expect(app.storage.profileFacts.read(app.scope, 'vk:41').facts).toEqual([]);
     expect(app.storage.profileFacts.read(app.scope, 'vk:42').facts).toEqual([]);
   } finally {
     await app.close();
   }
-});
+}, 30000);
 
-test('отзыв доступа автором анкеты между выдачей инструмента и вызовом останавливает запись', async () => {
-  const app = await fixture({
-    greetings: { members: [41, 42] },
-    profileNotice: 'Сведения профиля обрабатываются в этой беседе.',
-    modelContextTokens: 32768,
-  });
-  try {
-    app.at(1000);
-    const id = app.submit('Моя анкета\nИмя: Мария', 42);
-    await app.journaled(id);
-    app.at(2000);
-    let disclosed = false;
-    app.complete
-      .mockResolvedValueOnce(call('find_tools', 'lookup', { query: 'save_participant_profile' }))
-      .mockImplementationOnce(async (request) => {
-        disclosed = !!request.tools?.some((tool) => tool.name === 'save_participant_profile');
-        personalDataStore(app.storage).disable(app.scope, 'vk:42', app.start + 2000);
-        return call('save_participant_profile', 'save', {
-          source: 'reply',
-          order: 'Это для профиля автора',
-        });
-      })
-      .mockResolvedValueOnce(answer);
-    const input = app.submit('[club314|Пенёк] Это для профиля автора', 41, app.message(id));
-    const trace = await app.trace(input, 8000);
-    expect(disclosed).toBe(true);
-    expect(trace.payload.tools).not.toContainEqual(
-      expect.objectContaining({ name: 'save_participant_profile', outcome: 'success' }),
-    );
-    expect(app.db.prepare('SELECT count(*) FROM profile_facts').pluck().get()).toBe(0);
-  } finally {
-    await app.close();
-  }
-});
-
-test('текст анкеты при недоступном фото сохраняется её автору и повтор получает квитанцию', async () => {
-  const app = await fixture({
-    model: 'deepseek-v4.1-flash',
-    greetings: { members: [41, 42] },
-    profileNotice: 'Сведения профиля обрабатываются в этой беседе.',
-    photoFetch: async () => new Response(null, { status: 404 }),
-    modelContextTokens: 32768,
-  });
-  try {
-    app.at(2000);
-    const source = app.submit(
-      'Моя анкета\nИмя: Алёна\nГород: Тула',
-      42,
-      undefined,
-      peer,
-      false,
-      undefined,
-      [photoAttachment(99)],
-    );
-    await app.journaled(source);
-    const parent = app.message(source);
-    const receipts: unknown[] = [];
-    let order = '';
-    app.complete.mockImplementation(async (request) => {
-      const result = request.messages.find((m) => m.role === 'tool' && m.callId === 'write');
-      if (result) {
-        receipts.push(JSON.parse(result.text!));
-        return { ...answer, text: 'Анкету учёл.' };
-      }
-      const described = request.messages.find((m) => m.role === 'tool' && m.callId === 'describe');
-      if (described) {
-        expect(JSON.parse(described.text!).tools[0].parameters.properties.source.enum).toContain(
-          'reply',
-        );
-        expect(request.tools?.map((tool) => tool.name)).toContain('save_participant_profile');
-        return call('save_participant_profile', 'write', { source: 'reply', order });
-      }
-      expect(request.tools?.find((tool) => tool.name === 'find_tools')?.description).toContain(
-        'save_participant_profile',
-      );
-      expect(request.messages.some((m) => m.role === 'user' && m.image)).toBe(false);
-      return call('find_tools', 'describe', { query: 'save_participant_profile' });
-    });
-    for (order of ['Это для профиля, учти у автора', 'вбей себе в базу']) {
-      const request = app.submit('[club314|Пенёк] ' + order, 41, parent);
-      const trace = await app.trace(request, 7500);
-      expect(
-        trace.payload.tools.map((t) => t.name),
-        JSON.stringify({
-          result: trace.payload.resultKind,
-          preparation: trace.payload.preparationFailure,
-          route: trace.payload.route,
-          catalog: app.complete.mock.calls[0]?.[0].tools?.find((tool) => tool.name === 'find_tools')
-            ?.description,
-          context: trace.payload.context?.reply,
-        }),
-      ).toContain('save_participant_profile');
-      expect(trace.payload.preparationFailure).toBe('photo_unavailable');
-      expect(trace.payload.publication.status).toBe('delivered');
-    }
-    expect(receipts).toEqual([
-      { status: 'saved', recorded: 2, duplicate: 0, skipped: 0 },
-      { status: 'saved', recorded: 0, duplicate: 2, skipped: 0 },
-    ]);
-    expect(
-      app.db
-        .prepare(
-          'SELECT user_id,field_key,value FROM profile_facts WHERE source_message_id=? ORDER BY field_key',
-        )
-        .all(String(source)),
-    ).toEqual([
-      { user_id: 'vk:42', field_key: 'city', value: 'Тула' },
-      { user_id: 'vk:42', field_key: 'name', value: 'Алёна' },
-    ]);
-    expect(
-      app.storage.profileFacts
-        .read(app.scope, 'vk:42')
-        .facts.map((fact) => fact.value)
-        .sort(),
-    ).toEqual(['Алёна', 'Тула']);
-    expect(app.storage.profileFacts.read(app.scope, 'vk:41').facts).toEqual([]);
-  } finally {
-    await app.close();
-  }
-}, 20000);
-
-test.each([true, false])(
-  'запись по снимку использует разборчивые поля с оригинала, читается=%s',
-  async (legible) => {
-    const { photoResponse } = await import('./helpers/vk-photos');
+test.each([41, 42])(
+  'команда в ответ на исходный текст без предварительного предложения сохраняет анкету автора %i один раз',
+  async (author) => {
     const app = await fixture({
+      ...groupProfile,
       model: 'deepseek-v4.1-flash',
-      modelContextTokens: 32768,
-      greetings: { members: [41, 42] },
-      profileNotice: 'Обработка профилей в этой беседе.',
-      photoFetch: async () => photoResponse(),
+      photoFetch: async () => new Response(null, { status: 404 }),
     });
+    try {
+      app.at(2000);
+      const source = app.submit(
+        'Моя анкета\nИмя: Алёна\nГород: Тула',
+        author,
+        undefined,
+        peer,
+        false,
+        undefined,
+        [photoAttachment(99)],
+      );
+      await app.journaled(source);
+      const id = app.submit(save, 41, app.message(source));
+      const trace = await app.trace(id, 8000);
+      expect(trace.payload.publication.status).toBe('delivered');
+      expect(app.sends.at(-1)?.text).toContain('Записано полей — 2');
+      app.replay(id);
+      await app.emptyPoll();
+      app.at(25000);
+      const again = app.submit(save, 41, app.message(source));
+      expect((await app.trace(again, 8000)).payload.publication.status).toBe('delivered');
+      expect(app.sends.at(-1)?.text).toContain('Повторно ничего не записал');
+      expect(app.complete).not.toHaveBeenCalled();
+      expect(
+        app.db
+          .prepare(
+            'SELECT user_id,field_key,value FROM profile_facts WHERE source_message_id=? ORDER BY field_key',
+          )
+          .all(String(source)),
+      ).toEqual([
+        { user_id: 'vk:' + author, field_key: 'city', value: 'Тула' },
+        { user_id: 'vk:' + author, field_key: 'name', value: 'Алёна' },
+      ]);
+      expect(
+        app.storage.profileFacts
+          .read(app.scope, `vk:${author}`)
+          .facts.map((f) => f.value)
+          .sort(),
+      ).toEqual(['Алёна', 'Тула']);
+      expect(
+        app.storage.profileFacts.read(app.scope, author === 42 ? 'vk:41' : 'vk:42').facts,
+      ).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  20000,
+);
+
+test('просьба разобрать анкету с фото подтверждается только на оригинале, модель не получает полномочий записи', async () => {
+  const app = await photoFixture();
+  try {
+    app.at(2000);
+    const source = app.submit('', 42, undefined, peer, false, undefined, [photoAttachment(99)]);
+    await app.journaled(source);
+    app.complete
+      .mockResolvedValueOnce(call('find_tools', 'describe', { query: 'save_participant_profile' }))
+      .mockResolvedValueOnce(
+        call('save_participant_profile', 'save', {
+          source: 'reply',
+          order: 'сохрани анкету',
+          fields: [{ field: 'city', value: 'Пермь' }],
+        }),
+      )
+      .mockResolvedValue({ ...answer, text: 'Записал в профиль.' });
+    const id = app.submit('[club314|Пенёк] сохрани анкету', 41, app.message(source));
+    expect((await app.trace(id, 8000)).payload.publication.status).toBe('delivered');
+    expect(app.sends.at(-1)?.text).toBe(submittedQuestionnaireHint);
+    expect(app.complete).toHaveBeenCalledTimes(2);
+    expect(count(app)).toBe(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test.each(['читается', 'пусто', 'отзыв'] as const)(
+  'распознавание фото только после команды, результат — %s',
+  async (state) => {
+    const app = await photoFixture();
     try {
       app.at(2000);
       const source = app.submit('', 42, undefined, peer, false, undefined, [photoAttachment(99)]);
       await app.journaled(source);
-      let receipt: Record<string, unknown> | undefined;
-      app.complete.mockImplementation(async (request) => {
-        if (request.system.includes('Прочитай только разборчивые поля')) {
-          expect(request.messages.some((m) => m.role === 'user' && m.image)).toBe(true);
-          return {
-            ...answer,
-            text: legible ? 'Моя анкета\nИмя: Мария\nГород (только боту): Тула' : '',
-          };
-        }
-        const result = request.messages.find((m) => m.role === 'tool' && m.callId === 'save');
-        if (result) {
-          receipt = JSON.parse(result.text!);
-          return {
-            ...answer,
-            text: legible ? 'Записал анкету.' : 'Буквы не разобрал. Пришли анкету текстом.',
-          };
-        }
-        if (request.tools?.some((t) => t.name === 'save_participant_profile'))
-          return call('save_participant_profile', 'save', {
-            source: 'reply',
-            order: 'сохрани анкету',
-            fields: [{ field: 'city', value: 'Пермь' }],
-          });
-        return call('find_tools', 'describe', { query: 'save_participant_profile' });
+      app.complete.mockImplementation(async () => {
+        if (state === 'отзыв')
+          personalDataStore(app.storage).disable(app.scope, 'vk:42', app.start + 2000);
+        return {
+          ...answer,
+          text: state === 'пусто' ? '' : 'Моя анкета\nИмя: Мария\nГород (только боту): Тула',
+        };
       });
-      const id = app.submit('[club314|Пенёк] сохрани анкету', 41, app.message(source));
+      const id = app.submit(save, 41, app.message(source));
       const trace = await app.trace(id, 8000);
-      expect(trace.payload.publication.status).toBe('delivered');
-      expect(receipt).toMatchObject({
-        status: legible ? 'saved' : 'no_readable_fields',
-        recorded: legible ? 2 : 0,
-      });
+      expect(app.complete).toHaveBeenCalledTimes(1);
+      const request = app.complete.mock.calls[0]![0];
+      expect(request.system).toContain('Прочитай только разборчивые поля');
+      expect(request.messages.some((m) => m.role === 'user' && m.image)).toBe(true);
+      expect(request.tools).toBeUndefined();
       const rows = app.db
         .prepare(
           'SELECT field_key,value,visibility FROM profile_facts WHERE source_message_id=? ORDER BY id',
         )
         .all(String(source));
-      if (legible) {
+      if (state === 'читается') {
+        expect(trace.payload.publication.status).toBe('delivered');
+        expect(app.sends.at(-1)?.text).toContain('Записано полей — 2');
+        expect(app.sends.at(-1)?.text).not.toMatch(/Мария|Тула/u);
         expect(rows).toContainEqual({ field_key: 'name', value: 'Мария', visibility: 'chat' });
         expect(rows).toContainEqual({ field_key: 'city', value: '', visibility: 'bot' });
-        expect(JSON.stringify(rows)).not.toContain('Пермь');
         expect(
           app.storage.profileFacts
             .read(app.scope, 'vk:42')
             .facts.some((f) => f.fieldKey === 'city'),
         ).toBe(false);
-      } else expect(rows).toEqual([]);
+        app.at(22000);
+        const again = app.submit(save, 41, app.message(source));
+        await app.trace(again, 8000);
+        expect(app.sends.at(-1)?.text).toContain('Повторно ничего не записал');
+        expect(app.complete).toHaveBeenCalledTimes(1);
+      } else {
+        expect(rows).toEqual([]);
+        expect(app.sends.at(-1)?.text).not.toContain('Сохранил анкету');
+      }
     } finally {
       await app.close();
     }
   },
-  15000,
+  20000,
 );
 
-test('после отказа провайдера по размеру модель получает автора, профильную квитанцию и может закончить без второй записи', async () => {
-  const app = await fixture({
-    modelContextTokens: 32768,
-    greetings: { members: [41] },
-    profileNotice: 'Сведения обрабатываются в беседе.',
-  });
+test('просьба с собственным текстом и ложным подтверждением модели заканчивается инструкцией', async () => {
+  const app = await fixture(groupProfile);
   try {
     app.at(2000);
     app.complete
@@ -302,30 +271,177 @@ test('после отказа провайдера по размеру моде�
           order: 'сохрани мою анкету',
         }),
       )
-      .mockImplementationOnce(async (req) => {
-        expect(req.messages.find((m) => m.role === 'tool' && m.callId === 'write')?.text).toContain(
-          'saved',
-        );
-        return { kind: 'error', code: 'context_length', message: 'provider context' };
-      })
-      .mockImplementationOnce(async (req) => {
-        const data = JSON.parse(req.messages[0]!.text!);
-        expect(data.current.text).toContain('Ольга');
-        expect(JSON.stringify(data.evidence)).toContain('saved');
-        expect(JSON.stringify(data.evidence)).toContain('write');
-        return { ...answer, text: 'Анкету записал.' };
-      });
+      .mockResolvedValue({ ...answer, text: 'Анкету записал.' });
     const id = app.submit('[club314|Пенёк] сохрани мою анкету\nИмя: Ольга');
-    const trace = (await app.trace(id, 7000)).payload;
-    expect(trace.contextRecovery).toBe(true);
-    expect(trace.publication.status).toBe('delivered');
-    expect(app.sends.at(-1)?.text).toBe('Анкету записал.');
+    expect((await app.trace(id, 7000)).payload.publication.status).toBe('delivered');
+    expect(app.sends.at(-1)?.text).toBe(submittedQuestionnaireHint);
+    expect(app.complete).toHaveBeenCalledTimes(2);
+    expect(count(app)).toBe(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('ответ на реплику из другой группы при совпадении номера и автора не разрешает запись', async () => {
+  const app = await fixture(groupProfile);
+  try {
+    const second = peer + 9;
+    await app.connectGroup(second);
+    app.at(2000);
+    const source = app.submit('Имя: Анна', 42);
+    await app.journaled(source);
+    app.submit('Имя: Лена', 42, undefined, second, false, source);
+    await app.emptyPoll();
+    const foreign = app.message(source, second);
+    expect(foreign.peer_id).toBe(second);
+    const id = app.submit(save, 41, foreign);
+    await app.journaled(id);
+    await app.emptyPoll();
+    await until(() => expect(app.sends.at(-1)?.text).toMatch(/сохран/iu));
+    expect(count(app)).toBe(0);
+    expect(app.sends.at(-1)?.text).toBe(submittedQuestionnaireHint);
+  } finally {
+    await app.close();
+  }
+});
+
+test('пересылка, голос, недоступный оригинал и подмена автора не разрешают запись', async () => {
+  const app = await fixture({
+    ...groupProfile,
+    voice: { fetch: async () => new Response('OggS') },
+  });
+  const voice = (transcript: string) => [
+    {
+      type: 'audio_message',
+      audio_message: {
+        id: 22,
+        owner_id: 41,
+        duration: 2,
+        link_ogg: 'https://voice.userapi.com/sample.ogg',
+        transcript_state: 'done',
+        transcript,
+      },
+    },
+  ];
+  try {
+    app.at(2000);
+    const source = app.submit('Имя: Катя', 42);
+    await app.journaled(source);
+    const parent = app.message(source);
+    const copy = app.submit('Имя: Вера', 41, undefined, peer, [parent]);
+    await app.journaled(copy);
+    const spoken = app.submit(
+      'Имя: Рита',
+      41,
+      undefined,
+      peer,
+      false,
+      undefined,
+      voice('Имя: Рита'),
+    );
+    await app.journaled(spoken);
+    const missing = app.submit('Имя: Настя', 42);
+    await app.journaled(missing);
+    const hidden = app.message(missing);
+    app.hideVkMessage(missing);
+    const cases = [
+      () => app.submit(save),
+      () => app.submit(save, 41, parent, peer, true),
+      () => app.submit(save, 41, app.message(copy)),
+      () => app.submit(save, 41, app.message(spoken)),
+      () => app.submit(save, 41, { ...parent, from_id: 41 }),
+      () => app.submit(save, 41, hidden),
+      () => app.submit(save, 41, parent, peer, false, undefined, voice(save)),
+      () => app.submit('[club314|Пенёк] ' + save, 41, parent),
+    ];
+    for (const [index, submit] of cases.entries()) {
+      app.at(12000 * (index + 1));
+      const before = app.sends.length;
+      const id = submit();
+      await app.journaled(id);
+      await until(() => expect(app.sends.length, 'отказ ' + index).toBeGreaterThan(before));
+      expect(app.sends.at(-1)?.text, 'отказ ' + index).toBe(submittedQuestionnaireHint);
+      expect(count(app)).toBe(0);
+    }
+    const heard = app.submit('', 41, parent, peer, false, undefined, voice(save));
+    await app.journaled(heard);
+    await app.emptyPoll();
+    expect(count(app)).toBe(0);
+    expect(app.complete).not.toHaveBeenCalled();
+  } finally {
+    await app.close();
+  }
+}, 20000);
+
+test('режим молчания оставляет команду в журнале без исполнения, выключение приостанавливает журнал', async () => {
+  const app = await fixture(groupProfile);
+  try {
+    app.at(1000);
+    const source = app.submit('Имя: Аня', 42);
+    await app.journaled(source);
+    await app.storage.chats.update(app.scope, { responseMode: 'silent' });
+    const silent = app.submit(save, 41, app.message(source));
+    await app.journaled(silent);
+    await app.storage.chats.update(app.scope, { enabled: false });
+    const disabled = app.submit(save, 41, app.message(source));
+    await app.emptyPoll();
     expect(
+      (await app.storage.messages.list(app.scope, { limit: 100 })).map((row) => row.messageId),
+    ).not.toContain(String(disabled));
+    expect(count(app)).toBe(0);
+    expect(app.complete).not.toHaveBeenCalled();
+  } finally {
+    await app.close();
+  }
+});
+
+test('готовая анкета другого участника не подменяет ответ на активную пошаговую анкету', async () => {
+  const app = await fixture(groupProfile);
+  try {
+    app.at(1000);
+    const source = app.submit('Моя анкета\nИмя: Аня', 42);
+    await app.journaled(source);
+    app.submit('/анкета');
+    const state = () =>
       app.db
-        .prepare('SELECT count(*) FROM profile_facts WHERE source_message_id=?')
-        .pluck()
-        .get(String(id)),
-    ).toBe(1);
+        .prepare(
+          "SELECT state,attempt FROM questionnaire_progress WHERE chat_id=? AND user_id='vk:41'",
+        )
+        .get(app.scope.chatId);
+    await until(() => expect(state()).toMatchObject({ state: 'active' }));
+    const before = state();
+    app.at(2500);
+    const id = app.submit(save, 41, app.message(source));
+    expect((await app.trace(id, 8000)).payload.publication.status).toBe('delivered');
+    expect(app.sends.at(-1)?.text).toContain('Сохранил анкету');
+    expect(state()).toEqual(before);
+    expect(app.storage.profileFacts.read(app.scope, 'vk:41').facts).toEqual([]);
+    expect(app.storage.profileFacts.read(app.scope, 'vk:42').facts.map((f) => f.value)).toEqual([
+      'Аня',
+    ]);
+    expect(app.complete).not.toHaveBeenCalled();
+  } finally {
+    await app.close();
+  }
+});
+
+test('отказ автора от профиля и неясное авторство блокируют запись', async () => {
+  const app = await fixture(groupProfile);
+  try {
+    app.at(1000);
+    const ambiguous = app.submit('Анкета\nИмя: Лера\nАнкета\nИмя: Катя', 42);
+    await app.journaled(ambiguous);
+    const first = app.submit(save, 41, app.message(ambiguous));
+    await app.trace(first, 8000);
+    expect(count(app)).toBe(0);
+    const source = app.submit('Имя: Оля', 42);
+    await app.journaled(source);
+    personalDataStore(app.storage).disable(app.scope, 'vk:42', app.start + 2000);
+    app.at(22000);
+    const second = app.submit(save, 41, app.message(source));
+    await app.trace(second, 8000);
+    expect(count(app)).toBe(0);
+    expect(app.sends.at(-1)?.text).not.toContain('Сохранил анкету');
   } finally {
     await app.close();
   }

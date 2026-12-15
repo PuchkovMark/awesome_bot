@@ -140,7 +140,7 @@ test.runIf(process.env.RUN_GROUP_TOOLS_EVAL === '1').each([
 );
 
 test.runIf(process.env.RUN_GROUP_TOOLS_EVAL === '1')(
-  'DeepSeek записывает анкету по ответу другого тестового участника, когда фото недоступно',
+  'DeepSeek предлагает подтвердить анкету, запись по тексту без доступного фото требует команды',
   async () => {
     const { photoAttachment } = await import('./helpers/vk-photos');
     const model = process.env.LLM_MODEL!;
@@ -170,6 +170,15 @@ test.runIf(process.env.RUN_GROUP_TOOLS_EVAL === '1')(
       await app.journaled(original);
       const id = app.submit(mention + ' вбей себе в базу', 41, app.message(original));
       const trace = (await app.trace(id, 90000)).payload;
+      expect(app.sends.at(-1)?.text).toContain('/сохранить-анкету');
+      expect(
+        app.db
+          .prepare('SELECT count(*) FROM profile_facts WHERE source_message_id=?')
+          .pluck()
+          .get(String(original)),
+      ).toBe(0);
+      const confirmation = app.submit('/сохранить-анкету', 41, app.message(original));
+      expect((await app.trace(confirmation, 9000)).payload.publication.status).toBe('delivered');
       const rows = app.db
         .prepare(
           'SELECT user_id,field_key,value FROM profile_facts WHERE source_message_id=? ORDER BY field_key',

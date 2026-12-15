@@ -22,6 +22,7 @@ import { inferenceAllowed, rememberInferenceRejection } from './profile-inferenc
 import { profileAdmitted } from './personal-data-store';
 import { compositeId, object, requireInput } from './validation';
 import type { Storage } from './types';
+import { isSaveSubmittedQuestionnaire } from '../core/questionnaire/text';
 import type { SubmittedField } from '../core/questionnaire/submitted-form';
 
 function validate(change: ProfileFactChange) {
@@ -398,42 +399,76 @@ export function createProfileFactStore(lifecycle: LifecycleBackend) {
   return { record, writePrivateFact };
 }
 
+export function submittedProfileTarget(
+  life: LifecycleBackend,
+  scope: ConnectionScope,
+  replyId: string,
+  author: UserId,
+) {
+  return life.transaction(scope, (db) =>
+    Boolean(
+      db
+        .prepare(
+          `SELECT 1 FROM personal_visible_messages
+    WHERE chat_id=? AND platform_message_id=? AND user_id=?
+      AND role='user' AND sender_bot=0 AND purpose='conversation' AND forwarded_sources IS NULL
+      AND NOT EXISTS (SELECT 1 FROM message_voice_recordings WHERE message_id=personal_visible_messages.id)`,
+        )
+        .get(scope.chatId, replyId, author),
+    ),
+  );
+}
+
 export function submittedProfile(
   life: LifecycleBackend,
   scope: ConnectionScope,
   requestId: number,
-  sourceId: number,
 ) {
   const records = createProfileFactStore(life);
   function source(db: Database) {
     const now = Date.now();
     const request = origin(db, scope, requestId, true, now);
-    const form = origin(db, scope, sourceId, true, now);
-    if (
-      !request ||
-      !form ||
-      scope.chatId === request.userId ||
-      !profileAdmitted(db, scope, form.userId, form.at, 'write')
-    )
+    if (!request || scope.chatId === request.userId || !isSaveSubmittedQuestionnaire(request.text))
       return;
-    if (
-      requestId !== sourceId &&
-      !db
-        .prepare(
-          'SELECT 1 FROM messages WHERE id=? AND chat_id=? AND reply_to_message_id=? AND id>?',
-        )
-        .get(requestId, scope.chatId, form.messageId, sourceId)
-    )
-      return;
-    if (!db.prepare('SELECT 1 FROM chats WHERE chat_id=? AND enabled=1').get(scope.chatId)) return;
-    return form;
+    // Цель берём только из пары сообщений в журнале. Модель не задаёт ни автора, ни номер.
+    const target = db
+      .prepare(
+        `SELECT s.id AS sourceId, s.attachment_count AS attachmentCount
+       FROM messages q
+       JOIN messages s ON s.chat_id=q.chat_id AND s.platform_message_id=q.reply_to_message_id AND s.id<q.id
+       JOIN chats c ON c.chat_id=q.chat_id AND c.enabled=1 AND c.response_mode<>'silent'
+       WHERE q.id=? AND q.chat_id=? AND q.attachment_count=0
+       AND q.forwarded_sources IS NULL AND s.forwarded_sources IS NULL
+       AND NOT EXISTS (SELECT 1 FROM message_voice_recordings WHERE message_id IN (q.id,s.id))`,
+      )
+      .get(requestId, scope.chatId) as
+      { sourceId: number; attachmentCount: number | null } | undefined;
+    if (!target) return;
+    const form = origin(db, scope, target.sourceId, true, now);
+    if (!form || !profileAdmitted(db, scope, form.userId, form.at, 'write')) return;
+    const existing = db
+      .prepare(
+        `SELECT count(*) FROM profile_facts WHERE chat_id=? AND generation=? AND user_id=?
+        AND source_message_id=? AND source_kind='self' AND change_kind='set'`,
+      )
+      .pluck()
+      .get(scope.chatId, scope.generation, form.userId, form.messageId) as number;
+    return { ...form, ...target, existing };
   }
   return {
     read: () => life.transaction(scope, source),
-    save(expected: Origin, fields: readonly SubmittedField[]) {
+    save(expected: Origin & { sourceId: number }, fields: readonly SubmittedField[]) {
       return life.transaction(scope, (db) => {
         const form = source(db);
-        if (!form || form.userId !== expected.userId || form.text !== expected.text) return;
+        if (
+          !form ||
+          form.sourceId !== expected.sourceId ||
+          form.userId !== expected.userId ||
+          form.text !== expected.text
+        )
+          return;
+        if (form.existing) return { recorded: 0, duplicate: form.existing };
+        const { sourceId } = form;
         let recorded = 0;
         let duplicate = 0;
         for (const item of fields) {

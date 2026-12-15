@@ -79,6 +79,22 @@ export function routeMessage(input: RoutingInput): RoutingDecision {
     return silent('invalid_input');
   if (service) {
     const action = service.command.action;
+    if (service.command.saveProfile) {
+      if (
+        action !== 'onboarding.self.manage' ||
+        !service.allowed ||
+        !settings.enabled ||
+        settings.responseMode === 'silent' ||
+        !message.isGroupChat ||
+        message.isBot !== false
+      )
+        return silent('forbidden');
+      return {
+        kind: 'ordinary',
+        reason: 'name',
+        route: { kind: 'name', mode: settings.responseMode, isGroupChat: true },
+      };
+    }
     if (action === 'speech.say') {
       if (
         !service.allowed ||

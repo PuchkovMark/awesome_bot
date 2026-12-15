@@ -28,3 +28,12 @@ export function questionnaireListText(
 ) {
   return [heading, ...pairs.map(({ question, answer }) => `${question}\n${answer}`)].join('\n\n');
 }
+
+export const saveSubmittedQuestionnaire = '/сохранить-анкету';
+export const submittedQuestionnaireHint =
+  'Анкету не сохранял. Выбери исходное сообщение участника с анкетой в этой беседе и отправь через «Ответить» отдельную команду ' +
+  saveSubmittedQuestionnaire;
+
+export function isSaveSubmittedQuestionnaire(text: string) {
+  return text.trim().toLowerCase() === saveSubmittedQuestionnaire;
+}
