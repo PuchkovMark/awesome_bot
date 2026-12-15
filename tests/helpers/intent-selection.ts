@@ -25,9 +25,6 @@ export async function discover(question: string, query = question) {
   }));
   const exposed: string[] = [];
   const [find] = codeModeTools({
-    groupCatalog: true,
-    help: false,
-    question,
     initial: schemas.slice(0, 4),
     async schemas() {
       return schemas;

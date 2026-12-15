@@ -139,6 +139,19 @@ test.each([
       });
       expect(search).toHaveBeenCalledTimes(direct ? 0 : repeat ? 2 : 1);
       const source = direct ? media : new URL(page).href;
+      app.complete
+        .mockResolvedValueOnce(call('find_tools', 'sources', { query: 'read_web_sources' }))
+        .mockResolvedValueOnce(
+          call('run_code', 'previous', {
+            finish: true,
+            code: 'return await callTool("read_web_sources", {});',
+          }),
+        )
+        .mockImplementationOnce(async (req) => {
+          const prior = JSON.parse(req.messages[0]?.text ?? '{}').evidence[0];
+          expect(prior.status).toBe('ok');
+          return { ...answer, text: '[[link:' + prior.results[0].ref + ']]' };
+        });
       app.submit(
         (destination === peer ? mention + ' ' : '') + 'Дай источник',
         41,

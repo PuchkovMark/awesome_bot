@@ -191,6 +191,7 @@ export function createAgentLoop(
             compact ? { ...compact, signal: controller.signal } : (decorateRequest?.(base) ?? base),
           );
           let calls: readonly LlmToolCall[] | undefined;
+          let recoveryCalls: readonly LlmToolCall[] | undefined;
           const perform = (
             send: SendLlmCall,
           ):
@@ -255,6 +256,8 @@ export function createAgentLoop(
                         offered?.some((t) => t.name === 'respond_to')))
                   )
                     calls = value.calls;
+                  if (!calls && recovery.choosing() && value?.kind === 'tool_calls')
+                    recoveryCalls = value.calls;
                   parsed = parseAttempt(value);
                   if (parsed.outcome.kind === 'error' && parsed.outcome.code === 'client_failure')
                     reservation?.failed?.();
@@ -338,6 +341,7 @@ export function createAgentLoop(
                 controller.signal,
                 parentStep + 1 + tools.helperSteps() < config.maxSteps &&
                   deadline - performance.now() > 500,
+                recoveryCalls,
               ),
               halted.then(() => undefined),
             ]);

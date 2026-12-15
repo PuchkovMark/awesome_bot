@@ -106,6 +106,21 @@ test('потеря квитанции сохраняет входящий фак
   }
 });
 
+test('пересланное подтверждение отклоняется до вызова модели', async () => {
+  const f = await fixture({ modelContextTokens: 32000 });
+  try {
+    f.complete.mockResolvedValueOnce(turn(start));
+    await f.trace(f.submit(address + 'Играем.'));
+    const calls = f.complete.mock.calls.length;
+    f.submit(address + '/забудь тему «Карты»', 41, undefined, undefined, 'Чужие слова');
+    await until(() => expect(f.sends.at(-1)?.text).toContain('без пересылки'));
+    expect(f.complete).toHaveBeenCalledTimes(calls);
+    expect(f.db.prepare('SELECT revision FROM conversation_topics').pluck().get()).toBe(2);
+  } finally {
+    await f.close();
+  }
+});
+
 test('неопределённая просьба, пересылка и чужой адресат не разрешают забыть «Карты»', async () => {
   const f = await fixture({ threshold: 20, limit: 20, modelContextTokens: 32000 });
   try {
@@ -113,7 +128,8 @@ test('неопределённая просьба, пересылка и чуж�
     await f.trace(f.submit(address + 'Играем.'));
     for (const [text, forward] of [
       ['Забудь партию.', false],
-      ['Забудь тему «Карты».', 'Забудь тему «Карты».'],
+      ['Забудь тему «Карты».', false],
+      ['Забудь тему «Карты».', '/забудь тему «Карты».'],
       ['[id88|Оля], забудь тему «Карты».', false],
       ['Если удалишь тему «Карты», сообщи.', false],
       ['«Забудь тему Карты»', false],
@@ -134,7 +150,7 @@ test('неопределённая просьба, пересылка и чуж�
 }, 15_000);
 
 test.each(['участник', 'администратор'])(
-  'удаление общей темы через обычное обращение — %s',
+  'удаление общей темы после подтверждения командой — %s',
   async (who) => {
     const f = await fixture({ threshold: 20, limit: 20, modelContextTokens: 32000 });
     try {
@@ -146,13 +162,13 @@ test.each(['участник', 'администратор'])(
             topic: 1,
             revision,
             action,
-            ...(action === 'forget' && { quote: 'Забудь тему «Карты»' }),
+            ...(action === 'forget' && { quote: '/забудь тему «Карты»' }),
             answer: 'Принято.',
           }),
         );
         const trace = await f.trace(
           f.submit(
-            address + (action === 'forget' ? 'Забудь тему «Карты».' : 'Я присоединяюсь к партии.'),
+            address + (action === 'forget' ? '/забудь тему «Карты».' : 'Я присоединяюсь к партии.'),
             actor,
           ),
         );
@@ -211,7 +227,7 @@ test('ошибочный выбор соседней темы и два один
     await open('Сюрприз');
     for (const topic of [2, 1]) {
       if (topic === 1) await open('карты');
-      const quote = 'Забудь тему «Карты»';
+      const quote = '/забудь тему «Карты»';
       f.complete.mockResolvedValueOnce(
         turn({ action: 'forget', topic, revision: 2, quote, answer: 'Забыл эту тему.' }),
       );
@@ -236,7 +252,7 @@ test('роль администратора проверяется заново 
     await f.storage.authorization.transaction(f.scope, (tx) =>
       tx.grant({ userId: 'vk:89', basis: 'explicit', grantedAt: f.start, grantedBy: 'vk:73' }),
     );
-    const quote = 'Забудь тему «Карты»';
+    const quote = '/забудь тему «Карты»';
     f.complete.mockImplementationOnce(async () => {
       await f.storage.authorization.transaction(f.scope, (tx) => tx.remove('vk:89', false));
       return turn({ action: 'forget', topic: 1, revision: 2, quote, answer: 'Забыл эту тему.' });
@@ -274,7 +290,7 @@ test('отрицание не мешает ответить по делу и н�
     const anchor = f.sends.at(-1);
     const question = 'Не удаляй тему «Карты». Где мы остановились?';
     const state = () => ({
-      topic: f.db.prepare('SELECT revision,closed,last_input FROM conversation_topics').get(),
+      topic: f.db.prepare('SELECT revision,closed FROM conversation_topics').get(),
       facts: f.db.prepare('SELECT * FROM topic_facts ORDER BY id').all(),
       sources: f.db.prepare('SELECT * FROM topic_fact_sources ORDER BY fact_id,message_id').all(),
     });
@@ -310,7 +326,7 @@ test('без актуальной версии, цели или цитаты н�
   try {
     f.complete.mockResolvedValueOnce(turn(start));
     await f.trace(f.submit(address + 'Играем.'));
-    const quote = 'Удали тему «Карты»';
+    const quote = '/забудь тему «Карты»';
     for (const [patch, reason] of [
       [{ revision: 1 }, 'изменилась'],
       [{ revision: undefined }, 'точное название'],
@@ -347,7 +363,7 @@ test.each(['standard', 'code'] as const)(
       const first = f.submit(address + 'Играем.');
       await f.trace(first);
       await f.restart(true);
-      const quote = 'Пенёк, забудь тему „Карты“';
+      const quote = '/забудь тему „Карты“';
       const failed = toolMode === 'code';
       if (failed) f.failSend((text) => (text === 'Забыл эту тему.' ? 'unknown' : undefined));
       f.complete.mockResolvedValueOnce(
@@ -397,7 +413,7 @@ test('гонка во время выбора действия сохраняе�
   try {
     f.complete.mockResolvedValueOnce(turn(start));
     await f.trace(f.submit(address + 'Играем.'));
-    const quote = 'Забудь тему «Карты»';
+    const quote = '/забудь тему «Карты»';
     f.complete.mockImplementationOnce(async () => {
       f.db.prepare('UPDATE conversation_topics SET revision=revision+1 WHERE id=1').run();
       return turn({ action: 'forget', topic: 1, revision: 2, quote, answer: 'Забыл эту тему.' });

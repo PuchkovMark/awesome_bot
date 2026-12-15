@@ -1,3 +1,4 @@
+import { toolCall } from './helpers/application-chat-actions';
 import { distract, hide } from './helpers/group-decisions';
 import { expect, test } from 'vitest';
 import { groupDialogues } from '../src/evals/group-dialogues';
@@ -197,13 +198,17 @@ test.each(['парк', 'кино', 'отзыв', 'скрыт'])(
       const revoke = () => hide(f, anchors[chosen]!);
       if (mode === 'скрыт') revoke();
       const reply = chosen ? 'К вокзалу.' : 'В сосновый бор.';
+      f.complete.mockResolvedValueOnce(toolCall('history_discussion', { context: 'choice' }));
       f.complete.mockImplementationOnce(async () => {
         if (mode === 'отзыв') revoke();
         return { ...answer, text: mode === 'скрыт' ? 'Напомни варианты?' : reply };
       });
       const id = f.submit(mention + ' Куда идём?', 48, f.message(choice));
       await f.trace(id, 15000);
-      const data = JSON.parse(f.complete.mock.calls[0]![0].messages[0]!.text!);
+      const initial = f.complete.mock.calls[0]![0];
+      expect(initial.tools?.some((t) => t.name === 'history_discussion')).toBe(true);
+      expect(JSON.parse(initial.messages[0]!.text!).topicEvidence).toBeUndefined();
+      const data = JSON.parse(f.complete.mock.calls[1]![0].messages[0]!.text!);
       expect(data.reply.text).toBe('Второй.');
       const rows = data.topicEvidence?.statements;
       expect(JSON.stringify(data)).not.toContain(lists[1 - chosen]);

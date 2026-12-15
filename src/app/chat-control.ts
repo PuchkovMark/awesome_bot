@@ -80,7 +80,10 @@ export function createChatControlHandlers(options: {
           command.kind === 'questionnaireEdit',
         );
       const messageId =
-        command.kind === 'greeting' || command.kind === 'invitation' || command.kind === 'off'
+        command.kind === 'greeting' ||
+        command.kind === 'invitation' ||
+        command.kind === 'off' ||
+        command.kind === 'pause'
           ? Number(message.messageId)
           : undefined;
       if (

@@ -1,5 +1,6 @@
 import type { BotRole, ConnectionScope, IncomingMessage } from '../contracts/index';
 import { vkMentionCommand } from '../channels/vk/normalize';
+import { topicForgetIntent } from '../core/context/topic-forget-intent';
 import { sayWords } from '../core/message-router/voice-intent';
 import { privateQuestionnaireHint, privateQuestionnaireViewHint } from '../core/questionnaire/text';
 import { usageCommandText } from './token-budget';
@@ -47,6 +48,10 @@ export function commandHelp(
     topics.push(
       '/помощь профиль — посмотреть и исправить свои факты.',
       '/помощь напоминания — создать, посмотреть или отменить.',
+      '/забудь тему «название» — подтвердить удаление одной темы.',
+      '/нарисуй описание — заказать платное создание изображения.',
+      '/презентация 2 тема — разрешить до двух платных рисунков для презентации.',
+      '/исследуй тема — подтвердить платное исследование по этой теме.',
       '/скажи Доброе утро — прочитать эти слова вслух.',
       '/скажи в ответ на сообщение — прочитать выбранную реплику.',
     );
@@ -80,17 +85,39 @@ export function commandHelp(
       group
         ? '/профиль — получить в личке список своих фактов из этой беседы.'
         : '/профиль — открыть профиль этого личного диалога. Для выбора беседы укажите её ID, например /профиль vk:2000000001.',
+      '/называй меня <форма> — задать обращение в этом чате.',
+      '/обращайся ко мне как в VK — вернуть имя VK.',
+      ...(group
+        ? [
+            '/скрой моё обращение — не показывать его в беседе.',
+            '/показывай моё обращение в беседе — разрешить его показывать.',
+          ]
+        : []),
       'Чтобы исправить факт, ответьте на ту часть личного списка, где он указан. Подставьте номер факта и новое значение, например /исправить 2 Казань.',
     ].join('\n');
   if (topic === 'напоминания' && ordinary) {
     return [
       'Личные напоминания',
-      (group ? 'Пенёк, напомни' : 'Напомни') + ' мне через 20 минут взять документы',
+      (group ? 'Пенёк, /напомни' : '/Напомни') + ' мне через 20 минут взять документы',
       'Напоминание придёт в личку.',
-      'В личке: Мои напоминания — посмотреть список.',
+      'В личке /Мои напоминания — посмотреть список.',
       'Если подтверждение пропало, откройте список и скопируйте предложенную команду проверки или повтора.',
-      'Создать ещё одно #12 — пример команды для копии на тот же срок в личке.',
-      'В личке: Отмени напоминание — выбрать задание. Отмени напоминание 12 — пример отмены по номеру.',
+      '/Уточни напоминание #12 в 18:00 — дополнить задание.',
+      '/Проверь напоминание #12 — узнать статус.',
+      '/Повтори подтверждение #12 — запросить повтор.',
+      ...(group
+        ? [
+            '/Отмени напоминание здесь #12 — отменить своё личное напоминание, которое доставляется в беседу.',
+          ]
+        : []),
+      ...(group && manage
+        ? [
+            '/напомни всем в 18:00 про встречу — общее напоминание.',
+            '/Уточни общее напоминание #12 в 18:00 — уточнить заказ.',
+          ]
+        : []),
+      '/Создать ещё одно #12 — пример команды для копии на тот же срок в личке.',
+      'В личке /Отмени напоминание — выбрать задание. /Отмени напоминание 12 — пример отмены по номеру.',
       'В личке: /пояс-напоминаний Europe/Moscow — выбрать часовой пояс.',
     ].join('\n');
   }
@@ -174,6 +201,44 @@ export function commandInput(message: IncomingMessage, groupId: number): Incomin
       ? (vkMentionCommand(literal, groupId) ?? namedSlash.exec(message.text)?.[1])
       : undefined);
   return command ? { ...message, text: command, literalText: literal } : message;
+}
+
+export function explicitOrder(text: string) {
+  const candidate = namedSlash.exec(text)?.[1] ?? text.trim();
+  const found = /^\/(нарисуй|презентация|исследуй)\s+([\s\S]+)$/iu.exec(candidate);
+  const command = found?.[1]?.toLowerCase();
+  const input = found?.[2]?.trim();
+  if (!input || (command !== 'нарисуй' && command !== 'презентация' && command !== 'исследуй'))
+    return;
+  return { command, input } as const;
+}
+
+// У личного сообщения пересылка может не дойти до worker как отдельный
+// источник. Проверяем исходный конверт до допуска платного заказа или удаления.
+export function unsafeOrder(message: IncomingMessage, groupId: number) {
+  if (!(
+    message.hasForwarded ||
+    message.hasOtherAddress ||
+    message.replyAddress === 'other' ||
+    message.replyAddress === 'unknown' ||
+    message.unverifiedReplyToMessageId
+  ))
+    return false;
+  const literal = message.literalText ?? message.text;
+  const mentioned = message.isMentioned && vkMentionCommand(literal, groupId);
+  if (
+    mentioned &&
+    explicitOrder(mentioned)?.command === 'презентация' &&
+    message.replyAddress === 'other' &&
+    !message.hasForwarded &&
+    !message.hasOtherAddress &&
+    !message.unverifiedReplyToMessageId
+  )
+    return false;
+  const texts = [message.text, literal, vkMentionCommand(literal, groupId)];
+  return texts.some(
+    (text) => !!text && (!!explicitOrder(text) || topicForgetIntent(text).kind === 'request'),
+  );
 }
 
 export function addressedSlash(message: IncomingMessage) {

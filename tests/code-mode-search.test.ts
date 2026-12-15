@@ -25,11 +25,8 @@ const available = [
   ...web,
 ];
 
-function catalog(names = available, group = true, question = '', read?: () => Promise<string>) {
+function catalog(names = available, read?: () => Promise<string>) {
   const [find, run] = codeModeTools({
-    help: false,
-    groupCatalog: group,
-    question,
     async schemas() {
       return names.map((name) => ({
         name,
@@ -106,7 +103,7 @@ test.each([
 });
 
 test('свободный запрос не меняет выданные операции', async () => {
-  const port = catalog(['web_search', 'history_search'], true, 'новость про сайт');
+  const port = catalog(['web_search', 'history_search']);
   await port.search('ссылка');
   const code = 'return await callTool("web_search",{});';
   expect(JSON.parse((await port.script(code)).text)).not.toMatchObject({ name: 'web_search' });
@@ -118,7 +115,6 @@ test('отзыв доступа во время загрузки каталог�
   const exposed: string[] = [];
   let valid = true;
   const [find] = codeModeTools({
-    help: false,
     current: () => valid,
     signal: () => new AbortController().signal,
     async schemas() {
@@ -141,26 +137,23 @@ test('отзыв доступа во время загрузки каталог�
   expect(exposed).toEqual([]);
 });
 
-test.each([true, false])(
-  'недоступное или неполное имя не открывает чужих чтений, группа=%s',
-  async (group) => {
-    const port = catalog(['history_search', 'web_search', 'command_help'], group);
-    for (const name of [
-      'tavily_search',
-      'product_reviews',
-      'hidden_web_search',
-      'web_search_more',
-      'compare_verify_offer',
-      'tavily_research',
-    ]) {
-      expect(await port.search(name)).toEqual([]);
-    }
-    expect(await port.search('WB')).toEqual(group ? [] : ['web_search']);
-  },
-);
+test('недоступное или неполное имя не открывает чужих чтений', async () => {
+  const port = catalog(['history_search', 'web_search', 'command_help']);
+  for (const name of [
+    'tavily_search',
+    'product_reviews',
+    'hidden_web_search',
+    'web_search_more',
+    'compare_verify_offer',
+    'tavily_research',
+  ]) {
+    expect(await port.search(name)).toEqual([]);
+  }
+  expect(await port.search('WB')).toEqual([]);
+});
 
 test('общий размер отчёта чтений удерживается до 8192 байт даже без return', async () => {
-  const port = catalog(products, true, '', async () => JSON.stringify({ text: 'я'.repeat(2100) }));
+  const port = catalog(products, async () => JSON.stringify({ text: 'я'.repeat(2100) }));
   await port.search('product_details');
   const single = 'await callTool("product_details");';
   expect(await port.script(single)).toMatchObject({ readyForAnswer: true });
@@ -172,7 +165,7 @@ test('общий размер отчёта чтений удерживается
 
 test('превышение на один байт во втором чтении не превращает первое в полный ответ', async () => {
   let amount = 8192;
-  const port = catalog(products, true, '', async () => JSON.stringify('x'.repeat(amount++ - 2)));
+  const port = catalog(products, async () => JSON.stringify('x'.repeat(amount++ - 2)));
   await port.search('product_search');
   const read = 'await callTool("product_search");';
   expect(await port.script('return ' + read)).toMatchObject({ readyForAnswer: true });

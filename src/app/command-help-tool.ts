@@ -5,7 +5,6 @@ import { commandHelp } from './command-help';
 export function commandHelpTool(options: {
   readonly group?: ConnectionScope;
   readonly actor: string;
-  readonly topic?: string;
   read(): Promise<
     | {
         role: BotRole;
@@ -19,7 +18,7 @@ export function commandHelpTool(options: {
   return {
     name: 'command_help',
     description:
-      'Узнать команды автора, синтаксис, примеры и где их использовать. Темы: профиль, анкета, напоминания, управление, расход.',
+      'Узнать команды автора, синтаксис, примеры и где их использовать. Темы: профиль (в том числе смена обращения), анкета, напоминания, управление, расход. Для смены обращения предложи команду с /, не повторяй скрытое имя в беседе.',
     access: 'read',
     parameters: {
       type: 'object',
@@ -32,12 +31,9 @@ export function commandHelpTool(options: {
       const requested = String(args.topic ?? '')
         .trim()
         .toLocaleLowerCase('ru');
-      const candidate = /расход|токен|бюджет/u.test(requested)
-        ? 'расход'
-        : ['профиль', 'анкета', 'напоминания', 'управление'].includes(requested)
-          ? requested
-          : '';
-      const topic = options.topic ?? candidate;
+      const topic = ['расход', 'профиль', 'анкета', 'напоминания', 'управление'].includes(requested)
+        ? requested
+        : '';
       const lines = commandHelp(
         state.role,
         options.group,

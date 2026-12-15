@@ -1,4 +1,4 @@
-import type { LlmRequest } from '../../llm/types';
+import type { LlmRequest, LlmToolCall, LlmToolDescription } from '../../llm/types';
 import { estimateRequestInput } from '../context/budget';
 import type { AgentLoopOutcome, AgentLoopSummary } from './types';
 import type { ParsedAttempt } from './validation';
@@ -8,13 +8,76 @@ export interface RecoveryPage {
   readonly lines: readonly string[];
   readonly more: boolean;
 }
+export type RecoverySource = 'history_period' | 'read_document' | 'forwarded_messages';
+export interface RecoveryChoice {
+  source: RecoverySource;
+  minutes?: number;
+}
+
+function chooseSource(available: readonly RecoverySource[]): LlmToolDescription {
+  return {
+    name: 'read_recovery',
+    description:
+      'Прочитать разрешённый источник по частям после обрыва. Для истории укажи точный период minutes. Не вызывай, если отвечаешь из текущего контекста или нужен другой источник.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['source'],
+      properties: {
+        source: { type: 'string', enum: [...available] },
+        ...(available.includes('history_period') && {
+          minutes: { type: 'integer', minimum: 1, maximum: 59940 },
+        }),
+      },
+    },
+  };
+}
+
+function readChoice(
+  available: readonly RecoverySource[],
+  calls: readonly LlmToolCall[],
+): RecoveryChoice | undefined {
+  const call = calls[0];
+  if (
+    calls.length !== 1 ||
+    !call?.id ||
+    call.name !== 'read_recovery' ||
+    typeof call.arguments !== 'string' ||
+    call.arguments.length > 256
+  )
+    return;
+  try {
+    const params = JSON.parse(call.arguments);
+    if (!params || !available.includes(params.source)) return;
+    const { source, minutes } = params;
+    if (source === 'history_period') {
+      if (
+        Object.keys(params).length !== 2 ||
+        !Number.isInteger(minutes) ||
+        minutes < 1 ||
+        minutes > 59940
+      )
+        return;
+      return { source, minutes };
+    }
+    if (Object.keys(params).length === 1) return { source };
+  } catch {
+    return;
+  }
+}
+
 export interface RecoveryOptions {
   readonly question: string;
   readonly persona?: unknown;
   readonly inputLimit: number;
   readonly outputLimit: number;
   remaining(): number;
-  read?(bytes: number, signal: AbortSignal): Promise<RecoveryPage | undefined>;
+  sources?(): Promise<readonly RecoverySource[]>;
+  read?(
+    bytes: number,
+    signal: AbortSignal,
+    choice: RecoveryChoice,
+  ): Promise<RecoveryPage | undefined>;
 }
 type Report = NonNullable<AgentLoopSummary['responseRecovery']>;
 type Next = { request: LlmRequest } | { finish: AgentLoopOutcome } | undefined;
@@ -32,18 +95,17 @@ export function responseRecovery(options: RecoveryOptions | undefined) {
   let prefix = '',
     facts = '',
     pages = 0;
+  let standardOutput: number | undefined;
   let attempted = false,
     partial = false;
   let last: RecoveryPage | undefined;
+  let offered: readonly RecoverySource[] = [];
+  let chosen: RecoveryChoice | undefined;
   let originalSystem: string | undefined;
   const finishPartial = (): Next => {
     const completed = prefix.match(/^[\s\S]*[.!?…](?=\s|$)/u)?.[0];
     if (!completed && !last) return;
     partial = true;
-    const excerpt = last?.lines
-      .filter((line) => /игр|игра|играли|назван|настол|правил|гейм/iu.test(line))
-      .slice(0, 2)
-      .map((line) => line.slice(0, 180));
     const text = completed
       ? completed + '\n\nОтвет оборвался, успел закончить только эту часть.'
       : last!.lines.length === 0 && pages === 0
@@ -54,9 +116,7 @@ export function responseRecovery(options: RecoveryOptions | undefined) {
           pages +
           '). ' +
           (last!.more ? 'Остальные материалы прочитать не успел. ' : '') +
-          (excerpt?.length
-            ? 'Название установить не удалось. Вот выдержки:\n' + excerpt.join('\n')
-            : 'Подходящих подтверждений не нашёл.');
+          'Не удалось подготовить подтверждённый ответ.';
     return { finish: { kind: 'complete', text } };
   };
   return {
@@ -71,14 +131,13 @@ export function responseRecovery(options: RecoveryOptions | undefined) {
           }
         : {};
     },
+    choosing: () => offered.length > 0,
     reserve(req: LlmRequest): LlmRequest {
       if (
         !options ||
-        attempted ||
-        options.outputLimit <= req.maxOutputTokens ||
-        !/подробн|разв[её]рнут|длинн|больш(?:ое|ую|ой) (?:эссе|стать|рассказ)|\d{4,}\s*(?:слов|токен|знак)/iu.test(
-          options.question,
-        )
+        !attempted ||
+        (reason !== 'length' && reason !== 'spent') ||
+        options.outputLimit <= req.maxOutputTokens
       )
         return req;
       const room =
@@ -92,11 +151,19 @@ export function responseRecovery(options: RecoveryOptions | undefined) {
       req: LlmRequest,
       signal: AbortSignal,
       canSend: boolean,
+      calls?: readonly LlmToolCall[],
     ): Promise<Next> {
       if (!options) return;
       const outcome = result.outcome;
       const context = outcome.kind === 'error' && outcome.code === 'context_length';
-      if (outcome.kind === 'incomplete') reason ??= 'length';
+      const choices = offered;
+      offered = [];
+      if (calls) {
+        if (req.tools?.length !== 1 || req.tools[0]?.name !== 'read_recovery' || !choices.length)
+          return;
+        chosen = readChoice(choices, calls);
+        if (!chosen) return;
+      } else if (outcome.kind === 'incomplete') reason ??= 'length';
       else if (outcome.kind === 'empty') {
         const spent = (result.usage.output ?? 0) >= req.maxOutputTokens;
         reason ??= result.finishReason ?? (spent ? 'spent' : 'empty');
@@ -113,7 +180,8 @@ export function responseRecovery(options: RecoveryOptions | undefined) {
       const first = !attempted;
       attempted = true;
       originalSystem ??= req.system;
-      const base = { ...req };
+      standardOutput ??= req.maxOutputTokens;
+      const base = { ...req, maxOutputTokens: standardOutput };
       delete base.tools;
       let request: LlmRequest;
       if (outcome.kind === 'incomplete') {
@@ -137,6 +205,30 @@ export function responseRecovery(options: RecoveryOptions | undefined) {
               : ''),
         };
       } else {
+        if (
+          first &&
+          !context &&
+          canSend &&
+          !signal.aborted &&
+          options.sources &&
+          options.read &&
+          !req.messages.some((m) => m.role === 'tool')
+        ) {
+          const available = await options.sources();
+          if (available.length) {
+            const retry = {
+              ...base,
+              tools: [chooseSource(available)],
+              system:
+                base.system +
+                '\nОтвет оборвался. При необходимости выбери одно чтение. Иначе кратко ответь по имеющимся данным. Других действий нет.',
+            };
+            if (!signal.aborted && estimateRequestInput(retry) <= options.inputLimit) {
+              offered = available;
+              return { request: retry };
+            }
+          }
+        }
         const size =
           options.inputLimit -
           estimateRequestInput({ ...base, messages: [] }) -
@@ -145,12 +237,14 @@ export function responseRecovery(options: RecoveryOptions | undefined) {
           1400;
         if (
           size > 256 &&
-          (first || canSend) &&
+          canSend &&
+          !signal.aborted &&
           options.read &&
-          (last?.more || (first && !req.messages.some((m) => m.role === 'tool')))
+          chosen &&
+          (calls || last?.more)
         ) {
           try {
-            last = await options.read(size, signal);
+            last = await options.read(size, signal, chosen);
           } catch {
             if (signal.aborted) return;
             partial = true;

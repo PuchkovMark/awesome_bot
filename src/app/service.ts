@@ -10,9 +10,11 @@ import { createOwnerOperator } from './owner-operator';
 import { isOperatorRequest } from '../contracts/owner-operator';
 import { createOwnerCommands } from './owner-commands';
 import { isOwnerCommand } from '../contracts/owner-commands';
+import { topicForgetIntent } from '../core/context/topic-forget-intent';
 import { imageAnswers } from './image-answers';
 import {
   addressedSlash,
+  unsafeOrder,
   explicitOrder,
   commandHelp,
   commandInput,
@@ -1342,6 +1344,7 @@ export async function runApplication(
         },
         commandInput: (message) => commandInput(message, config.vk.groupId),
         recognizeCommand: (message, replyToOther, scope) => {
+          if (unsafeOrder(message, config.vk.groupId)) return helpAction;
           if (recognizesSay(message)) return sayAction;
           const adminCommand = botAdministrators.recognizeGroup(message);
           // Личная команда может содержать закрытую причину отзыва.
@@ -1372,7 +1375,11 @@ export async function runApplication(
             parseTimezoneCommand(message.text) !== null
               ? { action: 'chat.configure', minimumRole: 'admin' }
               : null) ??
-            (addressedSlash(message) && !explicitOrder(message.text) ? helpAction : null)
+            (addressedSlash(message) &&
+            !explicitOrder(message.text) &&
+            topicForgetIntent(message.text).kind !== 'request'
+              ? helpAction
+              : null)
           );
         },
         identity: (scope, message) =>
@@ -1428,24 +1435,26 @@ export async function runApplication(
               },
             };
             const input = message.text.trim();
-            const text = isCommandHelp(input)
-              ? commandHelp(
-                  role.value,
-                  message.isGroupChat ? context.scope : undefined,
-                  state.enabled,
-                  state.mode,
-                  message.userId,
-                  input,
-                  false,
-                  cabinet,
-                )
-              : unknownHint(
-                  input,
-                  message.isGroupChat &&
-                    questionnaireProgress
-                      .participant(context.scope, message.userId)
-                      .current(Date.now())?.state === 'active',
-                );
+            const text = unsafeOrder(message, config.vk.groupId)
+              ? 'Пришли команду отдельно, без пересылки или обращения к другому человеку.'
+              : isCommandHelp(input)
+                ? commandHelp(
+                    role.value,
+                    message.isGroupChat ? context.scope : undefined,
+                    state.enabled,
+                    state.mode,
+                    message.userId,
+                    input,
+                    false,
+                    cabinet,
+                  )
+                : unknownHint(
+                    input,
+                    message.isGroupChat &&
+                      questionnaireProgress
+                        .participant(context.scope, message.userId)
+                        .current(Date.now())?.state === 'active',
+                  );
             trackPublication(
               message.isGroupChat
                 ? channel.replyGroupControl(context.scope, text, guard)

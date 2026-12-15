@@ -2,7 +2,6 @@ import { Worker } from 'node:worker_threads';
 import type { JsonValue } from '../contracts/json';
 import type { LlmToolDescription } from '../llm/types';
 import type { RuntimeTool, ToolReply } from './registry';
-import { webFocus } from './group-skills';
 
 const movementHelp =
   'participant_changes({subject:"changes",period:"last_24h"|"today"|дата}) → все числа вступлений, уходов и прирост за 1 вызов. Только по явной просьбе назвать людей добавь names ("joined"|"departed"|"left"|"removed"). Для размера {subject:"size"}';
@@ -19,33 +18,6 @@ export function compactReadingHelp(tool: LlmToolDescription): LlmToolDescription
 const maxSource = 8192;
 const maxJsonBytes = 8192;
 const maxReads = 8;
-const operationTerms: Record<string, RegExp> = {
-  generate_image:
-    /нарис|рисов|рисунок|созда.*(?:фото|изображ|картин)|сгенер|генерац|иллюстрац|draw|paint|generat/iu,
-  read_action_status:
-    /что.*(?:сделан|выполн|остал)|статус|квитанц|ход работ|подтвержден|progress|status/iu,
-  read_skill: /навык|инструкц|skill/iu,
-  save_participant_profile: /анкет|вбей|запи[сш]|сохран|добав.*профил|profile|questionnaire/iu,
-  list_my_reminders: /напом|запланир|remind|schedul/iu,
-  create_reminder: /напом|назнач|remind|schedul/iu,
-  create_group_reminder: /напом|всем|remind|schedul/iu,
-  web_search: /веб|интернет|сеть|актуальн|картинк|фото|web|online/iu,
-  serper_search: /serper|места|место|адрес|новост|картинк|фото/iu,
-  tavily_search: /tavily|выдержк|сравни|публикаци|новост|углубл/iu,
-  tavily_extract: /извлеки|извлеч|фрагмент.{0,24}страниц|extract/iu,
-  tavily_research: /исследовани|исследуй|research/iu,
-  open_web_page: /страниц|ссылк|сайт|page|url|link/iu,
-  read_document: /документ|файл|вложени|pdf|office|attachment|document|file/iu,
-  participant_changes:
-    /состав|числен|вош[её]|вступ|уш[её]|выш(?:ел|ла|ли)|выход(?!н)|покин|исключ|прирост|приш[её]|сколько (?:людей|человек)|membership|depart|leave|join/iu,
-  participant_search: /участник|люд|человек|автор|имен|имя|person|participant|author|name/iu,
-  participant_card: /карточк|профил|кто такой|public|card|profile/iu,
-  history_search:
-    /истори|сообщени|переписк|решил|обсуждал|искать|поиск|писал|слов|фраз|history|search|message/iu,
-  history_period: /период|дат|вчера|дн[ия]|день|period|date/iu,
-  history_read: /ветк|дочит|подроб|ответ|thread|read|detail/iu,
-  command_help: /команд|справ|помощ|расход|профил|как |command|help|usage/iu,
-};
 const contracts: Record<string, string> = {
   read_document:
     'Чтение выбранного файла. Начни с callTool("read_document", {}). query ищет одно слово или заголовок. start продолжает с позиции next. parts содержит места и выдержки.',
@@ -66,6 +38,7 @@ const contracts: Record<string, string> = {
 };
 const webReads = new Set([
   'web_search',
+  'read_web_sources',
   'serper_search',
   'tavily_search',
   'open_web_page',
@@ -77,19 +50,12 @@ const webReads = new Set([
   'product_reviews',
 ]);
 
-function productOperation(text: string) {
-  if (/отзыв|жалуются|что пишут|недостатк/iu.test(text)) return 'product_reviews';
-  if (/сравн|дешевле|разниц/iu.test(text)) return 'product_compare';
-  if (/карточк|детал|характеристик|цен[ауые]|наличи|доставк/iu.test(text)) return 'product_details';
-  return 'product_search';
-}
-
 /** Разрешения уже пересечены с возможностями платформы. Справка не выдаёт схему. */
 export function operationGuide(tools: readonly LlmToolDescription[]) {
   const sections: [string, RegExp][] = [
     [
       'Переписка, автор, время и ветка',
-      /^(?:history_|chat_recap|clarify_recap|read_topic|read_selection)/u,
+      /^(?:history_|read_web_sources|chat_recap|clarify_recap|read_topic|read_selection)/u,
     ],
     ['Люди и состав', /^(?:participant_|save_participant)/u],
     ['Файлы и рисунки', /(?:attachment|document|_file|generate_image)/u],
@@ -98,7 +64,7 @@ export function operationGuide(tools: readonly LlmToolDescription[]) {
     ['Напоминания', /reminder/u],
     [
       'Ответы и действия',
-      /^(?:respond_|send_|react_|reaction_count|remove_reaction|reply_sticker|choose_place|correct_|show_|open_poll|read_poll|close_poll|read_pin|request_pin)/u,
+      /^(?:pause_initiative|respond_|send_|react_|reaction_count|remove_reaction|reply_sticker|choose_place|correct_|show_|open_poll|read_poll|close_poll|read_pin|request_pin)/u,
     ],
     ['Справка и помощь', /.+/u],
   ];
@@ -110,58 +76,6 @@ export function operationGuide(tools: readonly LlmToolDescription[]) {
     groups.get(title)!.push(name);
   }
   return [...groups].map(([label, names]) => label + ' — ' + names.join(', ')).join('. ');
-}
-
-function matchingTools(available: readonly LlmToolDescription[], query: string, question?: string) {
-  // Имена не ищем как подстроки. В частности, недоступный tavily_search не
-  // должен открывать history_search из-за слова search.
-  const words: string[] =
-    query.toLowerCase().match(/[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*/gu) ?? [];
-  const named = available.filter((tool) => words.includes(tool.name));
-  if (named.length || words.some((word) => word.includes('_'))) return named;
-  const focus =
-    webFocus(query) ??
-    (question &&
-    /карточк|детал|сравн|цен[ауые]|второ/iu.test(query) &&
-    !/участник|профил|человек/iu.test(query)
-      ? webFocus(question)
-      : undefined);
-  const draw = operationTerms.generate_image!.test(query);
-  if (draw) return available.filter((tool) => tool.name === 'generate_image');
-  if (focus === 'product-search') {
-    const preferred = productOperation(query);
-    return available
-      .filter((tool) => tool.name === preferred || tool.name === 'web_search')
-      .sort((a, b) => Number(b.name === preferred) - Number(a.name === preferred));
-  }
-  return available.filter(({ name }) => {
-    if (focus && name === 'web_search') return true;
-    if (focus && !webReads.has(name)) return false;
-    return operationTerms[name]?.test(query);
-  });
-}
-
-function describe(tool: LlmToolDescription) {
-  const fields = (tool.parameters.properties ?? {}) as Record<
-    string,
-    {
-      type: string;
-      enum?: string[];
-    }
-  >;
-  return {
-    name: tool.name,
-    description: contracts[tool.name] ?? tool.description,
-    args: Object.fromEntries(
-      Object.entries(fields).map(([name, field]) => [
-        name,
-        field.enum ?? (name === 'from' || name === 'to' ? 'ISO 8601 со смещением' : field.type),
-      ]),
-    ),
-    ...(Array.isArray(tool.parameters.required) && tool.parameters.required.length
-      ? { required: tool.parameters.required }
-      : {}),
-  };
 }
 
 function json(text: string): JsonValue {
@@ -240,15 +154,11 @@ export async function runCode(
 }
 
 export function codeModeTools(port: {
-  readonly help: boolean;
-  readonly groupCatalog?: boolean;
   readonly initial?: readonly LlmToolDescription[];
-  readonly question?: string;
-  readonly topic?: string;
   readonly document?: true;
-  readonly reminders?: boolean;
   exposed?(tools: readonly LlmToolDescription[]): void;
-  discovered?(tool: LlmToolDescription): boolean;
+  direct?(tool: LlmToolDescription): boolean;
+  discovered?(tool: LlmToolDescription): void;
   schemas(): Promise<readonly LlmToolDescription[]>;
   current(): boolean;
   signal(): AbortSignal;
@@ -262,14 +172,16 @@ export function codeModeTools(port: {
   port.exposed?.(port.initial ?? []);
   const issued = new Map((port.initial ?? []).map((tool) => [tool.name, tool]));
   const initialHelp = (port.initial ?? []).map((tool) => {
-    const { name, args, required } = describe(tool);
+    const { name, parameters } = tool;
     if (name === 'participant_changes') return movementHelp;
-    const fields = Object.entries(args).map(
-      ([key, type]) =>
-        key +
-        (required?.includes(key) ? '' : '?') +
-        ':' +
-        (Array.isArray(type) ? type.join('|') : type),
+    const required = Array.isArray(parameters.required) ? parameters.required : [];
+    const properties = (parameters.properties ?? {}) as Record<
+      string,
+      { type: string; enum?: string[] }
+    >;
+    const fields = Object.entries(properties).map(
+      ([key, field]) =>
+        key + (required?.includes(key) ? '' : '?') + ':' + (field.enum?.join('|') ?? field.type),
     );
     const output =
       name === 'participant_search'
@@ -283,15 +195,8 @@ export function codeModeTools(port: {
   return [
     {
       name: 'find_tools',
-      description: port.groupCatalog
-        ? 'Укажи точное имя операции для получения схемы. Свободный запрос возвращает только общую справку.'
-        : port.reminders
-          ? 'Найди операцию для просьбы о напоминаниях. Назначение вызывается отдельно, чтение через run_code.'
-          : port.document
-            ? 'Для вопроса о выбранном файле сначала найди read_document. Затем прочитай файл через run_code и используй его текст.'
-            : port.help
-              ? `Первый вызов для справки о командах.${port.topic ? ` Подходящая тема — «${port.topic}».` : ''}`
-              : 'Найди дополнительные операции чтения по названию или назначению.',
+      description:
+        'Одно точное имя за вызов. Если tools пуст, схема не выдана. Повтори find_tools с одним именем из catalog.',
       access: 'read',
       parameters: {
         type: 'object',
@@ -304,38 +209,39 @@ export function codeModeTools(port: {
         const available = await port.schemas();
         if (!port.current()) return { text: '{"error":"tool_denied"}', outcome: 'denied' };
         const exact = available.filter((tool) => query.trim().toLowerCase() === tool.name);
-        if (port.groupCatalog && !exact.length) {
+        if (!exact.length) {
           const catalog = operationGuide(available);
           for (const guide of [catalog, available.map((item) => item.name).join(', ')]) {
-            const text = JSON.stringify({ tools: [], catalog: guide });
+            const text = JSON.stringify({
+              tools: [],
+              catalog: guide,
+              next: 'find_tools({query: одно точное имя}) по одному на каждую операцию',
+            });
             if (!fits || fits(text)) return { text };
           }
           return noRoom;
         }
-        const matches = exact.length ? exact : matchingTools(available, query, port.question);
-        const found: LlmToolDescription[] = [];
-        const serialize = () =>
-          JSON.stringify({
-            tools: found.map((item) => ({
-              ...describe(item),
-              ...(port.groupCatalog && exact.includes(item) && { parameters: item.parameters }),
-            })),
-            ...(port.topic && { topic: port.topic }),
-            ...(found.some(({ name }) => name === 'participant_search') &&
-              found.some(({ name }) => name === 'history_search') && {
-                hint: 'В одном run_code получи участника, передай participants[0].ref как author и прочитай каждую нужную фразу отдельно.',
-              }),
-          });
-        for (const item of matches) {
-          found.push(item);
-          if (found.length > 5 || (fits && !fits(serialize()))) {
-            found.pop();
-          }
-        }
-        if (fits && (!fits(serialize()) || (!found.length && matches.length))) return noRoom;
-        port.exposed?.(found);
-        for (const item of found) if (!port.discovered?.(item)) issued.set(item.name, item);
-        return { text: serialize() };
+        const item = exact[0]!;
+        let text = JSON.stringify({
+          tools: [
+            {
+              name: item.name,
+              description: contracts[item.name] ?? item.description,
+              parameters: item.parameters,
+            },
+          ],
+        });
+        if (fits && !fits(text))
+          text = JSON.stringify({ tools: [{ name: item.name, parameters: item.parameters }] });
+        const direct = !!port.direct?.(item);
+        // Для прямой операции схема будет среди tools следующего запроса.
+        // Сокращённая квитанция не разрешает вызов через run_code.
+        if (direct && fits && !fits(text)) text = JSON.stringify({ direct: item.name });
+        if (fits && !fits(text)) return noRoom;
+        port.exposed?.([item]);
+        if (direct) port.discovered?.(item);
+        else issued.set(item.name, item);
+        return { text };
       },
     },
     {

@@ -1,5 +1,9 @@
 import type { ConnectionScope } from '../../contracts';
-import type { RecoveryPage } from '../../core/agent-loop/response-recovery';
+import type {
+  RecoveryChoice,
+  RecoveryPage,
+  RecoverySource,
+} from '../../core/agent-loop/response-recovery';
 import type { ContextMessage } from '../../storage/context-types';
 import type { Storage } from '../../storage/types';
 import type { DocumentReader } from '../../documents/reader';
@@ -17,8 +21,6 @@ export function recoveryReader(options: {
   track(ids: readonly number[], guard: () => boolean, name: string, bytes: number): void;
 }) {
   const { storage, scope, current, file, reader } = options;
-  const interval = /за\s+(?:последни[ехйю]\s+)?(\d{1,3})\s*(минут|мин\b|час)/iu.exec(current.text);
-  const minutes = Number(interval?.[1]) * (interval?.[2]?.startsWith('час') ? 60 : 1);
   const forwards =
     current.forwardedIds?.filter((id): id is number => !!id && id < current.id) ?? [];
   let before: { timestamp: number; id: number } | undefined;
@@ -27,10 +29,21 @@ export function recoveryReader(options: {
   let contents: string | undefined;
   let verify: ((signal: AbortSignal) => Promise<boolean>) | undefined;
   return {
+    async sources() {
+      const sources: RecoverySource[] = [];
+      if (await options.allowed('history_period')) sources.push('history_period');
+      if (forwards.length) sources.push('forwarded_messages');
+      if (file && reader && (await options.allowed('read_document'))) sources.push('read_document');
+      return sources;
+    },
     async verify(signal: AbortSignal) {
       return !verify || verify(signal);
     },
-    async read(bytes: number, signal: AbortSignal): Promise<RecoveryPage | undefined> {
+    async read(
+      bytes: number,
+      signal: AbortSignal,
+      choice: RecoveryChoice,
+    ): Promise<RecoveryPage | undefined> {
       const lines: string[] = [];
       const ids: number[] = [];
       let used = 0;
@@ -41,9 +54,12 @@ export function recoveryReader(options: {
         lines.push(line);
         return true;
       };
-      if (minutes > 0 && interval) {
+      if (choice.source === 'history_period') {
+        const { minutes } = choice;
+        if (!minutes || !Number.isSafeInteger(minutes) || minutes < 1 || minutes > 59940)
+          throw Error('denied');
         if (!(await options.allowed('history_period'))) throw Error('denied');
-        const source = interval[0].slice(3);
+        const source = 'последние ' + minutes + ' мин.';
         if (current.id <= 1) return { source, lines, more: false };
         const snapshot = storage.contextMessages.history(scope, {
           kind: 'period',
@@ -70,7 +86,7 @@ export function recoveryReader(options: {
         options.track(ids, snapshot.countsCurrent, 'history_period', used);
         return { source, lines, more: ids.length < snapshot.found };
       }
-      if (forwards.length) {
+      if (choice.source === 'forwarded_messages' && forwards.length) {
         for (; cursor < forwards.length; cursor++) {
           const row = await storage.contextMessages.get(scope, forwards[cursor]!);
           if (!row || row.purpose !== 'conversation' || row.chatId !== scope.chatId) continue;
@@ -92,7 +108,13 @@ export function recoveryReader(options: {
         options.track(ids, () => true, 'forwarded_messages', used);
         return { source: 'пересланные сообщения', lines, more: cursor < forwards.length };
       }
-      if (!file || !reader || !(await options.allowed('read_document'))) return;
+      if (
+        choice.source !== 'read_document' ||
+        !file ||
+        !reader ||
+        !(await options.allowed('read_document'))
+      )
+        return;
       if (contents === undefined) {
         const selected = await file.fetch(signal);
         if (selected.kind !== 'found') throw Error('unavailable');

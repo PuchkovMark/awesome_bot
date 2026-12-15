@@ -72,7 +72,7 @@ function requestForget(
   n: number,
   topic: TopicReceipt,
   userId: UserId = 'test:m',
-  text = 'Забудь тему «Партия».',
+  text = '/забудь тему «Партия».',
   evidence: number[] = [],
 ) {
   message(db, n, userId, 'user', text);
@@ -271,7 +271,7 @@ test('удаление сверяет основание, исходный те�
   });
   const before = state();
   expect(applyTopicEdit(db, scope, 4, denied, true)).toBe('clarify');
-  expect(applyTopicEdit(db, scope, 4, edit(current, { action: 'close', summary: 'Финал' }))).toBe(
+  expect(applyTopicEdit(db, scope, 5, edit(current, { action: 'close', summary: 'Финал' }))).toBe(
     'clarify',
   );
   expect(applyTopicEdit(db, scope, 5, edit(current, {}))).toBe('clarify');
@@ -341,7 +341,7 @@ test('скрытый заголовок нельзя выбрать по пре�
   expect(topicChoices(db, scope, 2)).toMatchObject([{ title: 'Тема 1' }]);
   const request = requestForget(db, 3, next);
   expect(applyTopicEdit(db, scope, 3, request, true)).toBe('clarify');
-  const label = requestForget(db, 4, next, 'test:m', 'Забудь тему «Тема 1»');
+  const label = requestForget(db, 4, next, 'test:m', '/забудь тему «Тема 1»');
   expect(applyTopicEdit(db, scope, 4, label, true)).toBe('clarify');
   message(db, 5);
   const visible = applyTopicEdit(db, scope, 5, create) as TopicReceipt;

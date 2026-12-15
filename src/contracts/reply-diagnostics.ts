@@ -45,7 +45,8 @@ export function knownOperation(name: string): OperationName {
     ].includes(name)
   )
     return 'web_search';
-  if (name === 'read_selection') return 'history_read';
+  if (['read_selection', 'history_discussion', 'read_web_sources'].includes(name))
+    return 'history_read';
   if (name === 'tavily_extract') return 'open_web_page';
   return operationCatalog.find((key) => key === name) ?? 'unknown';
 }

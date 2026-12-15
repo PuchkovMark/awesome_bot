@@ -57,7 +57,11 @@ export function codeSchemas(input: CodeSelection) {
         ? {
             ...t,
             description:
-              'return await callTool(name,args). finish=true для ответа. Доступны participant_search({query}), history_search({query,author?}), history_read({ref,parents?,replies?}), participant_changes({subject,period?}). Остальные через find_tools.',
+              'return await callTool(name,args). finish=true. ' +
+              (available.some((item) => item.name === 'participant_changes')
+                ? 'Состав: participant_changes. '
+                : '') +
+              'Схемы: find_tools.',
           }
         : t.name === 'find_tools'
           ? {
@@ -72,27 +76,28 @@ export function codeSchemas(input: CodeSelection) {
     noRoom.push(...offered.map((t) => t.name));
     offered = [];
   }
-  const offer = (tool: LlmToolDescription, room = reserve, unique = true) => {
-    if (unique && offered.some((t) => t.name === tool.name)) return;
+  const offer = (tool: LlmToolDescription, room = reserve) => {
+    if (offered.some((t) => t.name === tool.name)) return;
     const candidate = [...offered, tool];
     if (fits(candidate, room)) offered = candidate;
     else noRoom.push(tool.name);
   };
+  // Для уже выбранного действия достаточно места под квитанцию. Не вытесняем его
+  // вспомогательными схемами, для которых ещё нужно место под прочитанные данные.
+  for (const name of [...discoveredWrites].reverse()) {
+    const selected = available.find((tool) => tool.name === name);
+    if (selected) offer(selected, 640);
+  }
   for (const tool of available)
-    if (
-      discoveredWrites.has(tool.name) ||
-      (offerSkill && tool.name === 'read_skill') ||
-      tool.name === 'generate_image'
-    )
-      offer(tool, reserve, false);
-  if (groupCatalog && creationSchema) offer(creationSchema, 640);
+    if ((offerSkill && tool.name === 'read_skill') || tool.name === 'generate_image') offer(tool);
+  if (groupCatalog && creationSchema) offer(creationSchema, 1024);
   const read = topicReading && available.find((t) => t.name === 'read_topic');
   if (read) offer(read);
   for (const tool of native)
     offer(
       tool,
       creationSchema && tool.name === 'respond_topic'
-        ? 900
+        ? 1200
         : !creationSchema && (tool.name === 'chat_recap' || tool.name === 'clarify_recap')
           ? 600
           : tool.name === 'delegate'
@@ -175,6 +180,11 @@ export function nativeSchemas(input: NativeSelection) {
       estimateRequestInput({ ...request, tools: offered }) + 2048 > modelInputLimit
     )
       offered = offered.filter((t) => !topics.some((x) => x.name === t.name));
+    if (
+      modelInputLimit &&
+      estimateRequestInput({ ...request, tools: offered }) + 1400 > modelInputLimit
+    )
+      offered = offered.filter((tool) => tool.name !== 'delegate');
     if (modelInputLimit && estimateRequestInput({ ...request, tools: offered }) > modelInputLimit) {
       if (hasTopics && !explicit) {
         const focused = offered.filter(

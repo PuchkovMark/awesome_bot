@@ -1,3 +1,4 @@
+import { toolCall } from './helpers/application-chat-actions';
 import { expect, test } from 'vitest';
 import { groupDialogues, projectFacts, projectHistory } from '../src/evals/group-dialogues';
 import { runDialogue } from '../src/evals/runner';
@@ -15,6 +16,8 @@ test.each(['s4', 's5', 'none'] as const)(
       const row = await runDialogue(scene, {
         client: {
           async complete(req) {
+            if (!req.messages.some((m) => m.role === 'tool'))
+              return toolCall('history_discussion', { subject: 'Облачный город' });
             const data = JSON.parse(req.messages[0]!.text!);
             expect(req.system).toContain('позднее возражение');
             const choice = data.topicEvidence?.statements ?? data.history;
@@ -74,10 +77,12 @@ test.each(['до чтения', 'до отправки', 'без отзыва'])
       await f.restart(true);
       const sentBefore = f.sends.length;
       let checked = false;
+      f.complete.mockResolvedValueOnce(toolCall('history_discussion', { subject: 'Полёт' }));
       f.complete.mockImplementationOnce(async (req) => {
         const data = JSON.parse(req.messages[0]!.text!);
-        expect(JSON.stringify(data.topicEvidence)).toContain('паузе');
-        const visible = JSON.stringify(data.topicEvidence).includes('опытный модуль');
+        const evidence = JSON.stringify(data.topicEvidence?.statements ?? data.history);
+        expect(evidence).toContain('паузе');
+        const visible = evidence.includes('опытный модуль');
         expect(visible).toBe(when !== 'до чтения');
         if (when === 'до отправки') hide();
         checked = true;

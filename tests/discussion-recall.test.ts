@@ -1,3 +1,4 @@
+import { toolCall } from './helpers/application-chat-actions';
 import { fixture, mention, answer } from './helpers/application-response-fixture';
 import { post, distract, hide } from './helpers/group-decisions';
 import { decisionReader } from '../src/storage/context-reader';
@@ -16,6 +17,10 @@ test('30 новых разговоров без карточки и цитаты
     const result = await runDialogue(scene, {
       client: {
         async complete(request) {
+          if (!request.messages.some((m) => m.role === 'tool')) {
+            const subject = scene.input.text.split('«')[1]!.split('»')[0]!;
+            return toolCall('history_discussion', { subject });
+          }
           const data = JSON.parse(request.messages[0]!.text!);
           selected ??= data.topicEvidence?.statements ?? [];
           first ??= [...(data.topicEvidence?.statements ?? []), ...(data.history ?? [])].map(
@@ -47,7 +52,7 @@ test('30 новых разговоров без карточки и цитаты
     correct: 0,
     full: 30,
     mixed: 0,
-    medianCalls: 1,
+    medianCalls: 2,
   });
   const one = rows[0]!;
   const bad = { ...one, correct: true, run: { ...one.run!, recipient: 'other' as const } };
@@ -67,7 +72,7 @@ test('соседи своего чата, обрыв, два одноимённ�
       .prepare('UPDATE messages SET timestamp=timestamp-86400000 WHERE id IN (?,?)')
       .run(first, last);
     const current = (await f.storage.contextMessages.get(f.scope, question))!;
-    const query = discussionQuery(current, 'Europe/Moscow')!;
+    const query = discussionQuery(current, 'Europe/Moscow', 'Барс')!;
     const hybrid = vi.fn(async () => {
       throw Error('Не нужен при точном совпадении');
     });
@@ -78,10 +83,12 @@ test('соседи своего чата, обрыв, два одноимённ�
     const reader = decisionReader(f.db, f.scope, question);
     expect(reader.neighbors(rival).map((r) => r.id)).toEqual([first, last, other]);
     const next = { ...current, id: question + 1, text: 'Я про вчера' };
-    const yesterday = discussionQuery(next, 'Europe/Moscow', current)!;
+    const yesterday = discussionQuery(next, 'Europe/Moscow', 'Барс', 'yesterday', current)!;
     const one = await findDiscussion(f.storage, f.scope, next.id, yesterday, () => true);
     expect(one?.evidence.rows.map((r) => r.id)).toEqual([first, last]);
-    expect(discussionQuery(next, 'Europe/Moscow', { ...current, userId: 'vk:77' })).toBeUndefined();
+    expect(
+      discussionQuery(next, 'Europe/Moscow', 'Барс', 'yesterday', { ...current, userId: 'vk:77' }),
+    ).toBeUndefined();
     const missing = await findDiscussion(
       f.storage,
       f.scope,
@@ -125,7 +132,7 @@ test('повтор вопроса не заслоняет источник из 
     const repeat = await post(f, 'repeat', 'Что решили про «отдых на поляне»?');
     const input = await post(f, 'current', 'Что решили про «отдых на поляне»?');
     const current = (await f.storage.contextMessages.get(f.scope, input))!;
-    const query = discussionQuery(current, 'UTC')!;
+    const query = discussionQuery(current, 'UTC', 'отдых на поляне')!;
     const hits = await Promise.all(
       [repeat, fact].map(async (id) => ({
         message: { ...(await f.storage.contextMessages.get(f.scope, id))!, truncated: false },
@@ -168,6 +175,9 @@ test.each([
     try {
       for (let i = 0; i < 6; i++) await post(f, 'p' + i, 'Пикник у пруда ' + i, 50 + i);
       distract(f);
+      f.complete.mockResolvedValueOnce(
+        toolCall('history_discussion', { subject: 'пикник и джаз' }),
+      );
       f.complete.mockImplementationOnce(async () => {
         if (change === 'номер вне выдачи' || change === 'показанный номер')
           f.db
@@ -201,7 +211,7 @@ test.each([
       });
       const id = f.submit(mention + ' Что решили про «пикник и джаз»?', 47);
       const trace = await f.trace(id, 12000);
-      const input = JSON.parse(f.complete.mock.calls[0]![0].messages[0]!.text!);
+      const input = JSON.parse(f.complete.mock.calls[1]![0].messages[0]!.text!);
       const statements = JSON.stringify(input.topicEvidence);
       if (change.includes('номер'))
         expect(
@@ -228,7 +238,7 @@ test('ограничение ожидания поиска и отзыв при 
     const id = await post(f, 'source', 'Тезис из архива.');
     const input = await post(f, 'question', 'Что решили про «выезд на природу»?');
     const message = (await f.storage.contextMessages.get(f.scope, input))!;
-    const query = discussionQuery(message, 'UTC')!;
+    const query = discussionQuery(message, 'UTC', 'выезд на природу')!;
     const pending = Promise.withResolvers<void>();
     const candidate = vi.fn(async () => {
       await pending.promise;
@@ -277,8 +287,16 @@ test('уточнение периода через приложение сохр
     f.db.prepare('UPDATE messages SET timestamp=timestamp-86400000 WHERE id=?').run(yesterday);
     await post(f, 't', 'Проект «Каменный мост» сегодня возобновили.', 43);
     distract(f);
+    f.complete.mockResolvedValueOnce(toolCall('history_discussion', { subject: 'Каменный мост' }));
     const first = f.submit(mention + ' Что решили про «Каменный мост»?', 47);
     await f.trace(first, 10000);
+    f.complete.mockResolvedValueOnce(
+      toolCall('history_discussion', {
+        subject: 'Каменный мост',
+        period: 'yesterday',
+        previous: true,
+      }),
+    );
     const current = f.submit(mention + ' Я про вчера.', 47);
     await f.trace(current, 10000);
     const evidence = JSON.parse(f.complete.mock.calls.at(-1)![0].messages[0]!.text!).topicEvidence;

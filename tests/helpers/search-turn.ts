@@ -42,7 +42,8 @@ export async function searchTurn(
       return { ...answer, text: render(actual) };
     });
   const id = app.submit(
-    (destination === peer ? mention + ' ' : '') + question,
+    (destination === peer ? (question.startsWith('/') ? '[club314|Пенёк] ' : mention + ' ') : '') +
+      question,
     41,
     parent,
     destination,

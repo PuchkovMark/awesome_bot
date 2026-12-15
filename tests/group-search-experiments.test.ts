@@ -149,10 +149,8 @@ test.each([
       transport,
     });
     const [discover, run] = codeModeTools({
-      help: false,
       signal: () => signal,
       current: () => true,
-      groupCatalog: true,
       schemas: async () => [
         {
           name: 'web_search',

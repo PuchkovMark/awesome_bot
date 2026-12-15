@@ -120,18 +120,10 @@ export function productTools(options: {
           ...(status === 'denied' && { outcome: 'denied' as const }),
         });
         if (!options.current()) return fail('denied');
-        const namedPosition = ordinal(own);
-        if (namedPosition && args.position && args.position !== namedPosition)
-          return fail('clarify');
-        const position =
-          namedPosition ?? (typeof args.position === 'number' ? args.position : undefined);
-        const usePrevious =
-          !!position ||
-          args.previous === true ||
-          (!args.target &&
-            /(?:^|\s)(?:а (?:если|на)|добав(?:ь|ить)|ещ[её] (?:пять|\d)|тот же|ту же|такие же|подешевле)/iu.test(
-              own,
-            ));
+        const position = typeof args.position === 'number' ? args.position : undefined;
+        const usePrevious = position !== undefined || args.previous === true;
+        const namedPosition = usePrevious ? ordinal(own) : undefined;
+        if (namedPosition && position !== namedPosition) return fail('clarify');
         const prior = usePrevious ? options.previous?.() : undefined;
         if (prior?.kind === 'ambiguous' || (position && !prior) || (args.previous && !prior))
           return fail('clarify');

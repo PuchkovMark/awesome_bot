@@ -91,11 +91,27 @@ test.each([
                   query: 'городской музей',
                 }) +
                 ');',
-              'return await callTool("tavily_search", {kind:"facts",query:"время открытия музея"});',
+              'return await callTool("tavily_search", ' +
+                JSON.stringify({
+                  kind: 'facts',
+                  query: 'время открытия музея',
+                  independent: !!additional && available,
+                }) +
+                ');',
             ].join('\n'),
           }),
         )
-        .mockResolvedValueOnce({ ...answer, text: 'Открывается в 11:00.' });
+        .mockImplementationOnce(async (req) => ({
+          ...answer,
+          text:
+            'Открывается в 11:00.' +
+            (question.includes('Дай ссылки')
+              ? ' ' +
+                results(req)
+                  .results.map(({ ref }: { ref: string }) => '[[link:' + ref + ']]')
+                  .join(' ')
+              : ''),
+        }));
       const trace = await app.trace(app.submit(mention + ' ' + question), 6500);
       expect(app.sends.at(-1)?.text).toContain('11:00');
       if (question.includes('Дай ссылки')) {
@@ -171,9 +187,22 @@ test('поиск выбирается в обычной беседе и выда
     ]);
     expect(app.db.prepare('SELECT url FROM web_answer_sources').pluck().all()).toEqual([url]);
     await app.restart(true);
+    app.complete
+      .mockResolvedValueOnce(call('find_tools', 'sources', { query: 'read_web_sources' }))
+      .mockResolvedValueOnce(
+        call('run_code', 'search', {
+          finish: true,
+          code: 'return await callTool("read_web_sources", {});',
+        }),
+      )
+      .mockImplementationOnce(async (req) => ({
+        ...answer,
+        text: '[[link:' + results(req).results[0].ref + ']]',
+      }));
     app.submit(mention + ' Дай источник');
     await until(() => expect(app.sends.at(-1)?.text).toBe(url));
-    expect(app.complete).toHaveBeenCalledTimes(3);
+    expect(app.complete).toHaveBeenCalledTimes(6);
+    expect(search).toHaveBeenCalledTimes(1);
     app.db
       .prepare('DELETE FROM messages WHERE id IN (SELECT question_id FROM web_answer_sources)')
       .run();

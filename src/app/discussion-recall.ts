@@ -8,29 +8,6 @@ import type { HybridSnapshot } from '../storage/context-reader';
 import type { HybridSearch } from '../tools/history';
 import { mergeBranches } from '../storage/conversation-topics';
 
-const request =
-  /(?:чем (?:вс[её] )?(?:за|кон)|что (?:в итоге |там )?(?:с |по |про |реш|выбра|стало)|на ч[её]м останов|договорил|к чему пришл|как там|как дела с|итог|вспомни|помнишь|напомни,? (?:что|чем|как|где|на ч|кто)|верн[её]мся|что слышно)/iu;
-const operation =
-  /(?:забуд|удал|запомн|создай|запиши|сохрани|перешли|напомни (?:мне )?(?:через|в |на |завтра)|перескажи|сводк|дайджест)/iu;
-
-export function recallSubject(text: string) {
-  if (!request.test(text) || operation.test(text)) return;
-  const quoted = text.match(/[«„“"‘]([^"”»“’\n]{2,96})["”»“’]/u)?.[1];
-  const raw =
-    quoted ??
-    text.match(
-      /(?:проект[а-яё]*|(?:что|решили|говорили|договорились|итог[иу]?) (?:с|про|по|насч[её]т)|верн[её]мся к|как дела с|как там|что слышно о|помнишь)\s+([^?.,!;\n]{2,96})/iu,
-    )?.[1];
-  const subject = raw?.trim().replace(/^(?:с |по |про |о )?(?:наше[мй]? |наш[ау]? )?/iu, '');
-  if (
-    !subject ||
-    subject.includes('\0') ||
-    /^(?:вчера|сегодня|этим|это|тогда|итоге|нами|встреч)/iu.test(subject)
-  )
-    return;
-  return subject;
-}
-
 type Query = {
   subject: string;
   text: string;
@@ -38,33 +15,36 @@ type Query = {
   previous?: number;
 };
 
+// Предмет и период задаёт модель при явном обращении к чтению истории.
 export function discussionQuery(
   current: ContextMessage,
   timezone: string,
+  subject: string,
+  period?: string,
   previous?: ContextMessage,
 ): Query | undefined {
-  const follow = /я про вчера|я имел[аи]? в виду вчера/iu.test(current.text);
-  const prior =
-    follow &&
-    previous?.userId === current.userId &&
-    previous.chatId === current.chatId &&
-    previous.id < current.id
-      ? previous
-      : undefined;
-  const text = prior?.text ?? current.text;
-  const subject = recallSubject(text);
-  if (!subject || (follow && !prior)) return;
-  const day = /позавчера/iu.test(current.text)
-    ? -2
-    : /вчера/iu.test(current.text)
-      ? -1
-      : /сегодня/iu.test(current.text)
-        ? 0
-        : undefined;
+  subject = subject.trim();
+  if (subject.length < 2 || subject.length > 96 || subject.includes('\0')) return;
+  if (
+    previous &&
+    (previous.userId !== current.userId ||
+      previous.chatId !== current.chatId ||
+      previous.id >= current.id)
+  )
+    return;
+  const day =
+    period === 'today'
+      ? 0
+      : period === 'yesterday'
+        ? -1
+        : period === 'day_before_yesterday'
+          ? -2
+          : undefined;
+  if (period && day === undefined) return;
   return {
     subject,
-    text,
-    ...(prior && { previous: prior.id }),
+    text: previous?.text ?? current.text,
+    ...(previous && { previous: previous.id }),
     ...(day !== undefined && { period: localDay(current.timestamp, timezone, day) }),
   };
 }
@@ -104,7 +84,7 @@ export async function findDiscussion(
   const life = lifecycleBackend(storage);
   const read = <T>(fn: (reader: ReturnType<typeof decisionReader>) => T) =>
     life.transaction(scope, (db) => fn(decisionReader(db, scope, cutoff, query.period)));
-  const repeatedQuestion = (text: string) => request.test(text) && text.trimEnd().endsWith('?');
+  const repeatedQuestion = (text: string) => text.trim() === query.text.trim();
   const direct = read((reader) => {
     const substantive = (id: number) => {
       const row = reader.get(id);

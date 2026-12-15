@@ -7,7 +7,7 @@ import { searchTurn } from './helpers/search-turn';
 
 const id = 'synthetic-request-185';
 const topic = 'расписание музея';
-const question = 'Проведи подробное исследование: расписание музея';
+const question = '/исследуй ' + topic;
 const url = 'https://museum.example/hours';
 const options = { bot: 220, chat: 110 };
 const pending = { status: 'in_progress', request_id: id };
@@ -103,10 +103,12 @@ test('цитата, команда с сайта, условия без бюдж
       text,
       session: create(new AbortController().signal, () => true),
       researchAccount: account,
+      ...(text === question && { researchQuery: topic }),
       current: () => true,
     });
   for (const text of [
     'Сравни публикации',
+    'Проведи подробное исследование: расписание музея',
     'Он сказал «' + question + '»',
     '> ' + question,
     'Не проводи исследование',
@@ -114,7 +116,8 @@ test('цитата, команда с сайта, условия без бюдж
   ]) {
     const f = await make(text);
     try {
-      expect(f.issued.map((t) => t.name)).not.toContain('tavily_research');
+      expect(await f.call('tavily_research', {})).toEqual({ status: 'confirmation_required' });
+      expect(request).not.toHaveBeenCalled();
     } finally {
       await f.close();
     }

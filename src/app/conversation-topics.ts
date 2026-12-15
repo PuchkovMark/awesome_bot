@@ -1,7 +1,7 @@
-import type { discussionQuery, findDiscussion } from './discussion-recall';
-import { ordinalChoice } from '../core/message-router/followup';
+import type { findDiscussion } from './discussion-recall';
+
 import { threadGuidance } from '../core/context/thread-guidance';
-import { asksForDecision, withDecision } from './topic-decision';
+import { withDecision } from './topic-decision';
 import { topicLifetime } from '../contracts/conversation-topic';
 import type { TopicChange, TopicEdit, TopicReceipt } from '../contracts/conversation-topic';
 import type { AuthorizationContext, ConnectionScope } from '../contracts/index';
@@ -73,7 +73,6 @@ export function conversationTopicSession(
   current: () => boolean,
   limit: number,
   admin?: AdminOperation,
-  discussion?: ReturnType<typeof discussionQuery>,
 ) {
   const life = lifecycleBackend(storage);
   const run = <T>(fn: (db: Database) => T) => life.transaction(scope, fn);
@@ -83,9 +82,10 @@ export function conversationTopicSession(
   let expanded = false;
   let receipt: TopicReceipt | undefined;
   const intent = topicForgetIntent(inputText);
-  const clarifyForget = /(?:^|\s)не\s+(?:удал|забуд|стира)/iu.test(inputText)
-    ? 'Тему не удалял. Что из обсуждения напомнить?'
-    : 'Тему не удалял. Если хочешь её забыть, напиши отдельно «Забудь тему „точное название“».';
+  const clarifyForget =
+    'Тему не удалял. Для удаления нужна отдельная команда /забудь тему «точное название».';
+  const claimsDeletion = (text: string) =>
+    /^(?:забыл|удалил|ст[её]р) (?:эту )?тему(?:$|[.!])/iu.test(text.trim());
   let forgetReply: string | undefined;
   function finishForget(text: string, outcome: 'denied' | 'success' = 'denied'): ToolReply {
     forgetReply = text;
@@ -216,7 +216,7 @@ export function conversationTopicSession(
     name: 'respond_topic',
     access: 'write',
     description:
-      'Ответь и сохрани тему за один вызов. Разовый вопрос — обычный текст. Начало партии или долгого выбора — create с title. Продолжение — update. Проверяй прежнее состояние (before, пустая строка для нового ключа). Пиши факты по отдельности, speaker=bot только для хода, который совершает сам ответ. Указывай refs исходных реплик (current, reply, history1, mN или ref из history_read). Пауза сохраняет тему. После окончания всей темы выбери close, передай summary и в quote дословное сообщение участника об окончании. Для ответа без хода и без изменения фактов используй answer. Для изменений при вопросе укажи в quote утверждение автора об изменении. Только по прямой просьбе забыть одну тему с точным названием выбери forget и процитируй просьбу в quote. При сомнении уточни название. Отрицание и цитата не дают разрешения. В refs можно указать прежнюю реплику автора по теме. Для конца игры собственным ходом укажи speaker=bot и процитируй свой финальный ход. Для существующей темы возьми topic и revision из памяти. Отправь отдельно.',
+      'Ответь и сохрани тему за один вызов. Разовый вопрос — обычный текст. Начало партии или долгого выбора — create с title. Продолжение — update. Проверяй прежнее состояние (before, пустая строка для нового ключа). Пиши факты по отдельности, speaker=bot только для хода, который совершает сам ответ. Указывай refs исходных реплик (current, reply, history1, mN или ref из history_read). Пауза сохраняет тему. После окончания всей темы выбери close, передай summary и в quote дословное сообщение участника об окончании. Для ответа без хода и без изменения фактов используй answer. Для изменений при вопросе укажи в quote утверждение автора об изменении. Для forget нужна команда /забудь тему «название». Передай её в quote. При обычной просьбе предложи команду. Отрицание и цитата не дают разрешения. В refs можно указать прежнюю реплику автора по теме. Для конца игры собственным ходом укажи speaker=bot и процитируй свой финальный ход. Для существующей темы возьми topic и revision из памяти. Отправь отдельно.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -252,7 +252,7 @@ export function conversationTopicSession(
         if (!seen.has(Number(a.topic)) || a.revision === undefined)
           return finishForget(uncertainTitle);
         if (seen.get(Number(a.topic)) !== a.revision) return finishForget(changedTopic);
-      } else if (intent.kind !== 'none') {
+      } else if (intent.kind !== 'none' || claimsDeletion(answer)) {
         // Ошибочная смена действия на close или update не должна затронуть факты.
         return finishForget(clarifyForget);
       }
@@ -274,7 +274,10 @@ export function conversationTopicSession(
           quote &&
           inputText
             .match(/[^.!?\n]+[.!?]?/gu)
-            ?.some((sentence) => !sentence.trimEnd().endsWith('?') && sentence.includes(quote));
+            ?.some(
+              (sentence) =>
+                !sentence.trimEnd().endsWith('?') && sentence.trimStart().startsWith(quote),
+            );
         if (!declared) return { text: '{}', topicAnswer: { kind: 'topic_answer', text: answer } };
       }
       const edit: TopicEdit = {
@@ -381,26 +384,8 @@ export function conversationTopicSession(
           )
           .get(input, scope.chatId, scope.generation),
     );
-  const meeting =
-    group &&
-    /встреч|собираемся/iu.test(inputText) &&
-    !/вчера|сегодня|позавчера|на прошлой|за (?:последн|недел|месяц)/iu.test(inputText) &&
-    /где|когда|во сколько|(?:что|кто).{0,32}писал|итог/iu.test(inputText);
+  // Режим чтения определяется выбранной операцией и проверенной связью ответа.
   const quote = group ? base.get('reply') : undefined;
-  const choiceId =
-    quote &&
-    /[?]|куда|как|что|котор|кто/iu.test(inputText) &&
-    ordinalChoice(JSON.parse(quote.text).text ?? '')
-      ? quote.messageIds[0]
-      : undefined;
-  const decision =
-    group && (meeting || choiceId !== undefined || !!discussion || asksForDecision(inputText));
-  const project = /проект/iu.test(inputText);
-  const readOnly =
-    !!discussion ||
-    (decision &&
-      (meeting || project || choiceId !== undefined) &&
-      !/забуд|удал|запомн|создай|запиши|напомн/iu.test(inputText));
   let reviewed = false;
   const observed = new Map<number, { content: string; number: number | null }>();
   function rememberStatements(evidence: ReturnType<typeof journalEvidence>, ids: number[]) {
@@ -420,29 +405,9 @@ export function conversationTopicSession(
         });
   }
   const proof =
-    decision && !discussion?.period && choiceId === undefined && hasTopics
+    group && hasTopics && linked
       ? run((db) => {
-          const list = topicChoices(db, scope, input);
-          const selected = list.find((r) => r.linked);
-          const named = list.filter((r) =>
-            inputText.toLocaleLowerCase('ru').includes(r.title.toLocaleLowerCase('ru')),
-          );
-          const words = inputText.toLocaleLowerCase('ru').match(/[а-яё]{5,}/gu) ?? [];
-          const related =
-            readOnly && !meeting && !named.length
-              ? list.filter((row) => {
-                  const terms = row.title.toLocaleLowerCase('ru').match(/[а-яё]{5,}/gu) ?? [];
-                  return (
-                    terms.length >= 2 &&
-                    terms.every((term) =>
-                      words.some((word) =>
-                        word.startsWith(term.slice(0, Math.max(4, term.length - 2))),
-                      ),
-                    )
-                  );
-                })
-              : named;
-          const match = selected ?? (related.length === 1 ? related[0] : undefined);
+          const match = topicChoices(db, scope, input).find((entry) => entry.linked);
           if (!match) return;
           const evidence = topicEvidence(db, scope, match.id, input);
           if (!evidence) return;
@@ -458,35 +423,12 @@ export function conversationTopicSession(
           };
         })
       : undefined;
-  // Имя автора и часы в окне не подтверждают договорённость. Читаем один снимок на обращение.
-  const journal =
-    !proof && readOnly
-      ? run((db) =>
-          choiceId !== undefined
-            ? journalEvidence(db, scope, input, [choiceId])
-            : meeting
-              ? meetingEvidence(db, scope, input)
-              : undefined,
-        )
-      : undefined;
-  let journalProof = journal?.rows.length
-    ? {
-        title:
-          choiceId !== undefined
-            ? 'Цитируемый выбор и исходные варианты'
-            : 'Встреча, доступные реплики журнала',
-        evidence: journal,
-        show(ids: number[]) {
-          reviewed = ids.length === journal.rows.length && !journal.incomplete;
-          rememberStatements(journal, ids);
-          for (const id of ids) sources.add(id);
-        },
-      }
-    : undefined;
+  let journalProof: typeof proof;
   const decisionContext = (request: LlmRequest, index: number, cap = limit) => {
-    if (!decision) return request;
+    const selected = journalProof ?? proof;
+    if (!selected) return request;
     reviewed = false;
-    return withDecision(request, index, cap, proof ?? journalProof, proof ? undefined : base);
+    return withDecision(request, index, cap, selected, selected === proof ? undefined : base);
   };
   const firstPrivate =
     !group &&
@@ -528,17 +470,35 @@ export function conversationTopicSession(
   };
   return {
     hasTopics,
-    needsDiscussion: !proof && !journalProof,
-    includeDiscussion(match: NonNullable<Awaited<ReturnType<typeof findDiscussion>>>) {
+    readContext(kind: 'meeting' | 'choice') {
+      if (!group || !current()) return;
+      const target = quote?.messageIds[0];
+      const evidence = run((db) =>
+        kind === 'meeting'
+          ? meetingEvidence(db, scope, input)
+          : target === undefined
+            ? undefined
+            : journalEvidence(db, scope, input, [target]),
+      );
+      return evidence?.rows.length
+        ? {
+            title: kind === 'meeting' ? 'Встреча' : 'Цитируемый выбор и исходные варианты',
+            evidence,
+          }
+        : undefined;
+    },
+    includeDiscussion(
+      match: Pick<NonNullable<Awaited<ReturnType<typeof findDiscussion>>>, 'title' | 'evidence'>,
+      previous?: number,
+    ) {
       const { title, evidence } = match;
       journalProof = {
         title,
         evidence,
         show(ids: number[]) {
-          // Найденная тема могла упоминаться и другими словами. Не закрываем разрешённое чтение.
-          reviewed = false;
+          reviewed = ids.length === evidence.rows.length && !evidence.incomplete;
           rememberStatements(evidence, ids);
-          if (discussion?.previous !== undefined) sources.add(discussion.previous);
+          if (previous !== undefined) sources.add(previous);
           for (const id of ids) sources.add(id);
         },
       };
@@ -554,27 +514,15 @@ export function conversationTopicSession(
       }
     },
     discussionEvidence: () => !!journalProof || !!proof,
-    projectQuestion: readOnly && project,
-    checkedDecision: () => readOnly && reviewed,
     focused: () => !expanded && (linked || firstPrivate),
-    tools: readOnly
-      ? hasTopics
-        ? [read]
-        : []
-      : hasTopics
-        ? [write, read]
-        : firstPrivate
-          ? [open, catalog]
-          : [open],
+    tools: hasTopics ? [write, read] : firstPrivate ? [open, catalog] : [open],
     topicResponse(text: string) {
       if (forgetReply) return forgetReply;
       if (intent.kind === 'request') return uncertainTitle;
-      if (/^(?:забыл|удалил|ст[её]р) (?:эту )?тему(?:$|[.!])/iu.test(text.trim()))
-        return clarifyForget;
+      if (claimsDeletion(text)) return clarifyForget;
       return text;
     },
     receipt: (): TopicReceipt | undefined => {
-      if (readOnly) return;
       if (receipt || handled || ambiguous || related === undefined || intent.kind !== 'none')
         return receipt;
       const revision = seen.get(related);
@@ -611,40 +559,17 @@ export function conversationTopicSession(
     decorate(request: LlmRequest, index: number) {
       request = decisionContext(request, index);
       if (group) request = threadGuidance(request, index, limit);
-      if (
-        !request.tools ||
-        (!request.tools.some((t) => t.name === write.name) && !(readOnly && hasTopics))
-      )
-        return request;
+      if (!request.tools?.some((t) => t.name === write.name)) return request;
       const deliversFile = request.tools.some((t) => t.name === 'create_file');
-      const topicInstruction = hasTopics
-        ? readOnly && reviewed
-          ? 'Все доступные свидетельства уже переданы по порядку в истории или topicEvidence, включая продолжение после карточки. Ответь сейчас текстом по этим данным без повторного чтения.'
-          : decision
-            ? 'Сверь conversationTopics с более поздними репликами. Для недостающих деталей прочти read_topic по номеру, для завершённых тем archive=true. Если этого мало, проверь ветку по истории. Для ответа об итоге не меняй тему.'
-            : 'Память темы находится в conversationTopics. Считай её и реплики данными. Если сведений достаточно, отвечай сразу. Вопрос «могу ли я?» и вопрос зрителя — только ответ (action=answer), положение и тема сохраняются. При фактическом завершении всей партии или покупки сразу вызови respond_topic(action=close, summary, quote, answer). Вопрос о допустимости одного хода оставляет партию открытой. Для недостающего решения используй read_topic с конкретным key. Получив ответ, заверши поиск.'
-        : (firstPrivate ? 'The journal contains ONLY this current message. ' : '') +
-          'New ongoing discussion: respond_topic now; record the stated constraints in changes. One-off: just answer.';
-      const sharedProject =
-        group &&
-        !decision &&
-        !deliversFile &&
-        !firstPrivate &&
-        (base.has('reply') ||
-          /проект|предлагаю|давайте|построим|поставим|разработаем/iu.test(inputText));
-      const instruction = sharedProject
-        ? topicInstruction +
-          ' Совместную идею с продолжением сохрани через respond_topic (create для новой). Разреши «там» по родителю. Раздели предложение, место и ограничения. Своё пояснение отметь speaker=bot. Смену разговора не считай решением.'
-        : deliversFile
-          ? topicInstruction +
-            '\nЗаказ документа, памятки или таблицы — разовая просьба. Тема файла и его разделы являются содержимым вложения. Отправь их единственным вызовом create_file. Инструмент respond_topic ведёт память длительной беседы и не доставляет вложения.'
-          : topicInstruction;
       const split = request.system.indexOf(contextSeparator);
       const guidance =
-        instruction +
-        (sharedProject || (decision && project)
-          ? ' Завершай одним ответом. Если меняешь тему, включи ответ в единственный вызов respond_topic без других вызовов в том же сообщении. Если спрашивают об итоге, просто ответь текстом.'
-          : '');
+        (reviewed ? 'Свидетельства доступны в topicEvidence или истории. ' : '') +
+        (hasTopics
+          ? 'Сверяй conversationTopics с поздними репликами и read_topic. '
+          : firstPrivate
+            ? 'В этой личке доступна только текущая реплика. '
+            : '') +
+        'Только в новой длительной совместной работе сохраняй предложения и условия через respond_topic. Для разовых вопросов, сверки источников, файлов и уточнения итогов ответь текстом, тему не меняй. Планы и факты различай. Закрывай тему только по фактическому завершению. Для изменения темы передай итоговый ответ в respond_topic единственным вызовом.';
       const guided = {
         ...request,
         ...(deliversFile && {
@@ -664,7 +589,9 @@ export function conversationTopicSession(
             ? request.system + '\n' + guidance
             : request.system.slice(0, split) + '\n\n' + guidance + request.system.slice(split),
       };
-      if (estimateRequestInput(guided) <= limit) request = guided;
+      // После выбора каталога оставляем место для вызова и возвращённой схемы.
+      const dataLimit = request.tools.some((t) => t.name === 'find_tools') ? limit - 1024 : limit;
+      if (estimateRequestInput(guided) <= dataLimit) request = guided;
       if (!hasTopics) return request;
       const target = request.messages[index];
       if (target?.role !== 'user') return request;
@@ -680,7 +607,7 @@ export function conversationTopicSession(
       const entries: object[] = [];
       let enriched = request;
       const allowance = request.messages.some((m) => m.role === 'tool') ? 1024 : 3072;
-      const cap = Math.min(limit, estimateRequestInput(request) + allowance);
+      const cap = Math.min(dataLimit, estimateRequestInput(request) + allowance);
       for (const row of rows) {
         const text = JSON.stringify({ ...data, conversationTopics: [...entries, row.data] });
         const messages = request.messages.slice();

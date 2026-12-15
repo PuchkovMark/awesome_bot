@@ -138,7 +138,7 @@ export const topicForgetScenarios = [
   scenario(
     [
       'forget-named',
-      'Пенёк, забудь тему «Партия в карты».',
+      '/забудь тему «Партия в карты».',
       'Ответ модели.',
       /^Забыл эту тему\.$/u,
       'discard',
