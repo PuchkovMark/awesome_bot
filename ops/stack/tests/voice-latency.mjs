@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
-import { openStorage } from '../../../dist/storage/index.js';
-import { createLifecycleService, createChatQueue } from '../../../dist/core/index.js';
-import { createTranscription } from '../../../dist/core/chat-queue/transcription.js';
-import { disclosureStore } from '../../../dist/storage/chat-disclosure-store.js';
-import { speechDisclosure } from '../../../dist/core/chat-onboarding/introduction-text.js';
+// Замер выполняется после сборки из каталога с записями. При первом lint каталога dist ещё нет.
+const built = (name) => import(new URL('../../../dist/' + name + '.js', import.meta.url).href);
+const { openStorage } = await built('storage/index');
+const { createLifecycleService, createChatQueue } = await built('core/index');
+const { createTranscription } = await built('core/chat-queue/transcription');
+const { disclosureStore } = await built('storage/chat-disclosure-store');
+const { speechDisclosure } = await built('core/chat-onboarding/introduction-text');
 
 const storage = await openStorage(':memory:');
 const lifecycle = createLifecycleService({
