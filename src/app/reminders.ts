@@ -3,7 +3,7 @@ import { reminderSubject } from '../core/reminders/fields';
 import type { ConnectionScope, IncomingMessage, UserId } from '../contracts/index';
 import type { createLifecycleService } from '../core/index';
 import type { createVkChannel } from '../channels/index';
-import { GroupReminderRateLimit } from '../storage/group-reminder-store';
+import { GroupReminderRateLimit, type ReminderSource } from '../storage/group-reminder-store';
 import { reminderTimeSource } from '../core/reminders/model-intent';
 import { splitVkText } from '../channels/vk/outbound-text';
 import {
@@ -35,6 +35,25 @@ type Reminder = ReturnType<Store['list']>[number];
 type Lease = NonNullable<ReturnType<Store['claimDelivery']>>;
 type Channel = ReturnType<typeof createVkChannel>;
 type Lifecycle = ReturnType<typeof createLifecycleService>;
+
+export async function reminderSourcesCurrent(
+  channel: Partial<Pick<Channel, 'checkReminderSource'>>,
+  scope: ConnectionScope,
+  author: UserId,
+  sources: readonly ReminderSource[],
+  guard: { signal: AbortSignal; isCurrent: () => boolean },
+) {
+  if (!sources.length || !channel.checkReminderSource) return false;
+  for (const { messageId, digest } of sources) {
+    if (
+      !digest ||
+      !guard.isCurrent() ||
+      !(await channel.checkReminderSource(scope.chatId, messageId, guard, author, digest))
+    )
+      return false;
+  }
+  return guard.isCurrent();
+}
 
 const missing = 'Напоминание не найдено.';
 const closed = 'Чтобы получить напоминание, разрешите сообщения от сообщества и повторите просьбу.';
@@ -400,7 +419,7 @@ export function createReminderHandlers(options: {
         }
         const value = event.text.trim();
         const editing =
-          'agreed' in local.fields && 'draft' in local.fields ? local.fields.draft : undefined;
+          local.replies.length && 'draft' in local.fields ? local.fields.draft : undefined;
         const input = editing ? groupClarification(value, editing) : value;
         const cancel = () =>
           store.group.revise(scope, event.userId, local.prompt, undefined, Date.now());
@@ -411,15 +430,18 @@ export function createReminderHandlers(options: {
           if (cancel()) await groupReply('Не буду назначать напоминание здесь.');
           return;
         }
+        const replies = [
+          ...local.replies,
+          { messageId: event.messageId, digest: createHash('sha256').update(value).digest('hex') },
+        ];
         if (
-          !(await channel.checkReminderSource?.(
-            scope.chatId,
-            local.origin_event,
-            { signal, isCurrent },
+          !(await reminderSourcesCurrent(
+            channel,
+            scope,
             event.userId,
-            local.request_digest,
-          )) ||
-          !isCurrent()
+            [{ messageId: local.origin_event, digest: local.request_digest }, ...replies],
+            { signal, isCurrent },
+          ))
         ) {
           if (isCurrent() && cancel())
             await groupReply('Не удалось подтвердить исходную просьбу. Отправьте её заново.');
@@ -429,7 +451,16 @@ export function createReminderHandlers(options: {
         if (editing && 'draft' in fields)
           fields = reminderFields(input, local.origin_at, controls.read(scope).timezone, fields);
         if ('draft' in fields) {
-          if (!store.group.revise(scope, event.userId, local.prompt, fields, Date.now())) return;
+          if (
+            !store.group.revise(
+              scope,
+              event.userId,
+              local.prompt,
+              { ...fields, replies },
+              Date.now(),
+            )
+          )
+            return;
           const prompts = {
             time: 'Когда напомнить?',
             skipped: 'Такого местного времени нет. Укажите другое.',
@@ -458,7 +489,7 @@ export function createReminderHandlers(options: {
             Date.now(),
             options.limit ?? 1,
             undefined,
-            { prompt: local.prompt, digest: local.request_digest },
+            { prompt: local.prompt, digest: local.request_digest, replies },
           );
           if (saved?.kind === 'saved' && isCurrent())
             await groupReply(

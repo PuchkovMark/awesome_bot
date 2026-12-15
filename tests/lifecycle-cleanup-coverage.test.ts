@@ -225,6 +225,7 @@ const others = [
   'reminder_destinations_reset',
   'reminder_destinations_hide',
   'reminder_destinations_deleted',
+  'reminder_destinations_edited',
   'shown_selections_scope',
   'shown_hide',
   'shown_confirm',

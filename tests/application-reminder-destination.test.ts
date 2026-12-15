@@ -152,3 +152,70 @@ test.each([
   },
   20000,
 );
+
+test.each([
+  'без изменений',
+  'удалено согласие',
+  'изменено согласие',
+  'удалена тема',
+  'изменена тема',
+  'отозвано до уточнения',
+])(
+  'после перезапуска сверяется каждый ответ автора — %s',
+  async (mode) => {
+    const f = await remindersFixture();
+    try {
+      f.privateAccess(41, false);
+      f.massAllowed(false);
+      f.send('[club314|Пенёк] Напомни мне через 20 минут', 41, peer);
+      await until(() => expect(f.sends.at(-1)?.text).toContain('Сообщение увидит вся беседа'));
+      const consent = f.send('да', 41, peer, undefined, f.sends.at(-1));
+      await until(() => expect(f.sends.at(-1)?.text).toContain('О чём напомнить'));
+      const question = f.sends.at(-1)!;
+      await f.halt();
+      await f.launch();
+      await f.resolve(('vk:' + peer) as `vk:${number}`);
+      if (mode === 'отозвано до уточнения') f.hideMessage(consent.conversation_message_id);
+      const subject = f.send('Забрать результаты', 41, peer, undefined, question);
+      if (mode === 'отозвано до уточнения') {
+        await until(() => expect(f.sends.at(-1)?.text).toContain('Не удалось подтвердить'));
+        expect(f.db.prepare('SELECT count(*) FROM group_reminders').pluck().get()).toBe(0);
+        return;
+      }
+      await until(() => expect(f.sends.at(-1)?.text).toContain('Напомню вам здесь'));
+      const replies = String(
+        f.db
+          .prepare("SELECT reply_sources FROM group_reminders WHERE state='pending'")
+          .pluck()
+          .get(),
+      );
+      expect(JSON.parse(replies)).toEqual(
+        [consent, subject].map((row) => ({
+          messageId: String(row.conversation_message_id),
+          digest: expect.stringMatching(/^[a-f0-9]{64}$/u),
+        })),
+      );
+      await f.halt();
+      if (mode === 'удалено согласие') f.hideMessage(consent.conversation_message_id);
+      if (mode === 'изменено согласие') Object.assign(consent, { text: 'нет' });
+      if (mode === 'удалена тема') f.hideMessage(subject.conversation_message_id);
+      if (mode === 'изменена тема') Object.assign(subject, { text: 'другой текст' });
+      f.at(f.origin + 20 * minute);
+      await f.launch();
+      await f.resolve(('vk:' + peer) as `vk:${number}`);
+      const ok = mode === 'без изменений';
+      await until(() =>
+        expect(f.db.prepare('SELECT state FROM group_reminders').pluck().get()).toBe(
+          ok ? 'delivered' : 'cancelled',
+        ),
+      );
+      expect(f.sends.filter((message) => message.text.includes('Забрать результаты'))).toHaveLength(
+        ok ? 1 : 0,
+      );
+      expect(f.db.prepare('SELECT reply_sources FROM group_reminders').pluck().get()).toBeNull();
+    } finally {
+      await f.close();
+    }
+  },
+  20000,
+);

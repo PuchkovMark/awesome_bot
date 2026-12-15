@@ -198,7 +198,7 @@ export function reconcileRestoredWork(staged: Database, newer: Database, now: nu
       .get()
       ? newer.prepare(`SELECT 1 FROM group_reminders WHERE id=@id AND chat_id=@chat_id AND generation=@generation
         AND author_id=@author_id AND origin_event=@origin_event AND personal_reply=@personal_reply
-        AND request_digest=@request_digest AND send_id=@send_id AND due_at=@due_at AND text=@text
+        AND request_digest=@request_digest AND reply_sources=@reply_sources AND send_id=@send_id AND due_at=@due_at AND text=@text
         AND state='pending' AND attempted_at IS NULL`)
       : undefined;
     const forget = staged.prepare('DELETE FROM group_reminders WHERE id=?');

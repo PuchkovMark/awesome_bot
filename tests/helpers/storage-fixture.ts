@@ -18,9 +18,11 @@ export function removeSemanticHistorySchema(db: Database.Database) {
     DROP TRIGGER reminder_destinations_reset;
     DROP TRIGGER reminder_destinations_hide;
     DROP TRIGGER reminder_destinations_deleted;
+    DROP TRIGGER reminder_destinations_edited;
     DROP TABLE reminder_destinations;
     ALTER TABLE group_reminders DROP COLUMN personal_reply;
     ALTER TABLE group_reminders DROP COLUMN request_digest;
+    ALTER TABLE group_reminders DROP COLUMN reply_sources;
     DELETE FROM schema_migrations WHERE name='reminder-destination';
     DROP TRIGGER shown_hide;
     DROP TRIGGER shown_confirm;

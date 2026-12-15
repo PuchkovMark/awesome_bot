@@ -66,54 +66,99 @@ for (const kind of ['news', 'place', 'event', 'attachment'] as const) {
   );
 }
 
-test('архив не возвращает отозванную подборку, согласие и уже исполненную доставку', async () => {
-  const f = await searchStorage();
-  try {
-    const id = await f.append('question');
-    await f.append('answer', 'vk:bot', 'question');
-    f.transact((db) => {
-      recordShownSelection(db, f.scope, 'answer', id, [
-        { kind: 'news', name: 'Источник', position: 1, itemId: 'item', sourceId: id },
-      ]);
-      const args = { chat: f.scope.chatId, g: f.scope.generation, author: f.owner };
-      db.prepare(
-        "INSERT INTO reminder_destinations VALUES (@chat,@g,@author,'q',1,'digest','prompt','{}',90)",
-      ).run(args);
-      db.prepare(
-        "INSERT INTO group_reminders(chat_id,generation,author_id,origin_event,origin_at,state,text,due_at,send_id,personal_reply,request_digest) VALUES (@chat,@g,@author,'q',1,'pending','забрать билет',500,100,'q','digest')",
-      ).run(args);
-    });
-    const newer = new Database(f.files.path, { readonly: true });
-    const file = f.files.path + '.snapshot';
+test.each(['доставлено', 'другое согласие'])(
+  'архив не возвращает отозванную подборку, согласие и уже исполненную доставку — %s',
+  async (mode) => {
+    const f = await searchStorage();
     try {
-      await newer.backup(file);
-      const archived = new Database(file);
+      const id = await f.append('question');
+      await f.append('answer', 'vk:bot', 'question');
+      f.transact((db) => {
+        recordShownSelection(db, f.scope, 'answer', id, [
+          { kind: 'news', name: 'Источник', position: 1, itemId: 'item', sourceId: id },
+        ]);
+        const args = { chat: f.scope.chatId, g: f.scope.generation, author: f.owner };
+        db.prepare(
+          "INSERT INTO reminder_destinations VALUES (@chat,@g,@author,'q',1,'digest','prompt','{}',90)",
+        ).run(args);
+        db.prepare(
+          "INSERT INTO group_reminders(chat_id,generation,author_id,origin_event,origin_at,state,text,due_at,send_id,personal_reply,request_digest,reply_sources) VALUES (@chat,@g,@author,'q',1,'pending','забрать билет',500,100,'q','digest',@refs)",
+        ).run({ ...args, refs: JSON.stringify([{ messageId: 'consent', digest: 'digest' }]) });
+      });
+      const newer = new Database(f.files.path, { readonly: true });
+      const file = f.files.path + '.snapshot';
       try {
-        archived.transaction(() => reconcileRestoredWork(archived, newer, 100))();
-        const count = (table: string) =>
-          archived
-            .prepare('SELECT count(*) FROM ' + table)
-            .pluck()
-            .get();
-        expect(count('reminder_destinations')).toBe(0);
-        expect(count('group_reminders')).toBe(1);
-        expect(count('shown_selections')).toBe(1);
-        f.transact((db) =>
-          db.exec(
-            "DELETE FROM shown_selections; UPDATE group_reminders SET state='delivered',attempted_at=250;",
-          ),
-        );
-        archived.transaction(() => reconcileRestoredWork(archived, newer, 300))();
-        expect(count('group_reminders')).toBe(0);
-        expect(count('shown_selections')).toBe(0);
-        expect(archived.pragma('foreign_key_check')).toEqual([]);
+        await newer.backup(file);
+        const archived = new Database(file);
+        try {
+          archived.transaction(() => reconcileRestoredWork(archived, newer, 100))();
+          const count = (table: string) =>
+            archived
+              .prepare('SELECT count(*) FROM ' + table)
+              .pluck()
+              .get();
+          expect(count('reminder_destinations')).toBe(0);
+          expect(count('group_reminders')).toBe(1);
+          expect(count('shown_selections')).toBe(1);
+          f.transact((db) =>
+            db.exec(
+              'DELETE FROM shown_selections; ' +
+                (mode === 'доставлено'
+                  ? "UPDATE group_reminders SET state='delivered',attempted_at=250;"
+                  : "UPDATE group_reminders SET reply_sources=json_set(reply_sources,'$[0].messageId','other');"),
+            ),
+          );
+          archived.transaction(() => reconcileRestoredWork(archived, newer, 300))();
+          expect(count('group_reminders')).toBe(0);
+          expect(count('shown_selections')).toBe(0);
+          expect(archived.pragma('foreign_key_check')).toEqual([]);
+        } finally {
+          archived.close();
+        }
       } finally {
-        archived.close();
+        newer.close();
       }
     } finally {
-      newer.close();
+      await f.close();
     }
-  } finally {
-    await f.close();
-  }
-});
+  },
+);
+
+test.each(['скрытие', 'удаление', 'изменение'])(
+  'отзыв согласия удаляет черновик и персональную групповую доставку — %s',
+  async (mode) => {
+    const f = await searchStorage();
+    try {
+      const reply = await f.append('consent');
+      const other = scopeFor(f.storage, 'vk:other');
+      f.transact((db) => {
+        const replies = [{ messageId: 'consent', digest: 'digest' }];
+        for (const scope of [f.scope, other]) {
+          const args = { chat: scope.chatId, g: scope.generation, author: f.owner };
+          db.prepare(
+            "INSERT INTO reminder_destinations VALUES (@chat,@g,@author,'draft',1,'digest','prompt',@data,90)",
+          ).run({ ...args, data: JSON.stringify({ replies }) });
+          db.prepare(
+            "INSERT INTO group_reminders(chat_id,generation,author_id,origin_event,origin_at,state,text,due_at,send_id,personal_reply,request_digest,reply_sources) VALUES (@chat,@g,@author,'q',1,'pending','забрать билет',500,@send,'q','digest',@refs)",
+          ).run({ ...args, send: scope === f.scope ? 100 : 101, refs: JSON.stringify(replies) });
+        }
+        if (mode === 'скрытие') {
+          db.prepare(
+            "INSERT INTO personal_deletions(code,chat_id,generation,user_id,request_event,requested_at) VALUES('code',?,?,?,'e',1)",
+          ).run(f.scope.chatId, f.scope.generation, f.owner);
+          db.prepare("INSERT INTO personal_hidden_messages VALUES(?,'code',0)").run(reply);
+        } else if (mode === 'удаление') db.prepare('DELETE FROM messages WHERE id=?').run(reply);
+        else db.prepare("UPDATE messages SET text='нет' WHERE id=?").run(reply);
+        for (const table of ['reminder_destinations', 'group_reminders'])
+          expect(
+            db
+              .prepare('SELECT chat_id FROM ' + table)
+              .pluck()
+              .all(),
+          ).toEqual([other.chatId]);
+      });
+    } finally {
+      await f.close();
+    }
+  },
+);

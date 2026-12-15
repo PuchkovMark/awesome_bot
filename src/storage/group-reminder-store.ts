@@ -25,6 +25,11 @@ interface GroupRow {
   receipt: string | null;
   personal_reply: string | null;
   request_digest: string | null;
+  reply_sources: string | null;
+}
+export interface ReminderSource {
+  readonly messageId: string;
+  readonly digest: string;
 }
 interface Destination {
   readonly origin_event: string;
@@ -55,7 +60,7 @@ export function createGroupReminderStore(
     now: number,
   ) {
     db.prepare(
-      'UPDATE group_reminders SET state=?,text=NULL,draft=NULL,finished_at=? WHERE id=?',
+      'UPDATE group_reminders SET state=?,text=NULL,draft=NULL,reply_sources=NULL,finished_at=? WHERE id=?',
     ).run(state, now, row.id);
     finishResponse(
       db,
@@ -124,7 +129,11 @@ export function createGroupReminderStore(
             'SELECT * FROM reminder_destinations WHERE chat_id=? AND generation=? AND author_id=? AND prompt=? AND expires_at>? AND data IS NOT NULL',
           )
           .get(scope.chatId, scope.generation, author, prompt, now) as Destination | undefined;
-        return row && { ...row, fields: JSON.parse(row.data) as DestinationData };
+        if (!row) return;
+        const fields = JSON.parse(row.data) as DestinationData & {
+          replies?: readonly ReminderSource[];
+        };
+        return { ...row, fields, replies: fields.replies ?? [] };
       });
     },
     cancelLocal(scope: ConnectionScope, author: UserId, id: number, now: number) {
@@ -147,7 +156,7 @@ export function createGroupReminderStore(
       scope: ConnectionScope,
       author: UserId,
       prompt: string,
-      fields: DestinationData | undefined,
+      fields: (DestinationData & { replies: readonly ReminderSource[] }) | undefined,
       now: number,
     ) {
       return lifecycle.transaction(
@@ -158,7 +167,7 @@ export function createGroupReminderStore(
               'UPDATE reminder_destinations SET prompt=NULL,data=? WHERE chat_id=? AND generation=? AND author_id=? AND prompt=? AND expires_at>? AND data IS NOT NULL',
             )
             .run(
-              fields ? JSON.stringify({ ...fields, agreed: true }) : null,
+              fields ? JSON.stringify(fields) : null,
               scope.chatId,
               scope.generation,
               author,
@@ -196,7 +205,7 @@ export function createGroupReminderStore(
       now: number,
       rate: number,
       previous?: { id: number; revision: string | null },
-      destination?: { prompt: string; digest: string },
+      destination?: { prompt: string; digest: string; replies: readonly ReminderSource[] },
     ) {
       return writer((db) => {
         lifecycle.assertScope(db, scope);
@@ -264,11 +273,9 @@ export function createGroupReminderStore(
         }
         if (!responseSlotAvailable(db, scope, rate, now)) throw new GroupReminderRateLimit();
         if (destination)
-          db.prepare('UPDATE group_reminders SET personal_reply=?,request_digest=? WHERE id=?').run(
-            event,
-            destination.digest,
-            id,
-          );
+          db.prepare(
+            'UPDATE group_reminders SET personal_reply=?,request_digest=?,reply_sources=? WHERE id=?',
+          ).run(event, destination.digest, JSON.stringify(destination.replies), id);
         const draft = 'draft' in fields;
         db.prepare(
           'UPDATE group_reminders SET state=?,text=?,draft=?,due_at=?,timezone=? WHERE id=?',
@@ -295,13 +302,18 @@ export function createGroupReminderStore(
         db.prepare(
           "DELETE FROM group_reminders WHERE (state='draft' AND expires_at<=?) OR finished_at<=?",
         ).run(now, now - limits.retention);
-        return db
+        const row = db
           .prepare(
             `SELECT r.* FROM group_reminders r JOIN chat_connections c USING(chat_id,generation)
           WHERE (c.state='active' OR r.due_at+?<?) AND
            ((r.state='pending' AND r.due_at<=?) OR (r.state='sending' AND r.attempted_at<=?)) ORDER BY r.due_at,r.id LIMIT 1`,
           )
           .get(limits.grace, now, now, now - 90_000) as GroupRow | undefined;
+        if (!row) return;
+        const replies = row.reply_sources
+          ? (JSON.parse(row.reply_sources) as ReminderSource[])
+          : [];
+        return { ...row, replies };
       });
     },
     start(scope: ConnectionScope, id: number, now: number, rate: number) {

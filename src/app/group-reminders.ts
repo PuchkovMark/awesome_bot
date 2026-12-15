@@ -8,7 +8,7 @@ import {
   reminderTimeSource,
 } from '../core/reminders/model-intent';
 import { formatReminderTime } from '../core/reminders/time';
-import { reminderFields, reminderPrompt } from './reminders';
+import { reminderFields, reminderPrompt, reminderSourcesCurrent } from './reminders';
 import { ReminderLimit, reminderGraceMs, reminderStore } from '../storage/reminder-store';
 import { GroupReminderRateLimit } from '../storage/group-reminder-store';
 import { chatControlStore } from '../storage/chat-control-store';
@@ -35,7 +35,8 @@ export function createGroupReminderHandlers(options: {
   channel: Pick<
     ReturnType<typeof createVkChannel>,
     'replyGroupControl' | 'massMentionsAllowed' | 'confirmGroupReminder' | 'sendGroupReminder'
-  >;
+  > &
+    Partial<Pick<ReturnType<typeof createVkChannel>, 'checkReminderSource'>>;
   lifecycle: ReturnType<typeof createLifecycleService>;
   signal: AbortSignal;
   limit: number;
@@ -168,7 +169,15 @@ export function createGroupReminderHandlers(options: {
         store.finish(row, confirmed ? 'delivered' : 'unknown', now, 'sending');
         return true;
       }
-      if (row.due_at! + reminderGraceMs < now || !(await allow())) {
+      if (
+        row.due_at! + reminderGraceMs < now ||
+        !(await allow()) ||
+        (personal &&
+          !(await reminderSourcesCurrent(channel, scope, row.author_id, row.replies, {
+            signal,
+            isCurrent,
+          })))
+      ) {
         store.finish(
           row,
           now > row.due_at! + reminderGraceMs ? 'missed' : 'cancelled',
