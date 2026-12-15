@@ -1142,7 +1142,7 @@ export function applicationTools(
             }
           }
           const final = topics.decisionContext(base, 0, plan.reserved);
-          const canAddress = recipientSchema && recipient?.observe(final, true);
+          const canAddress = recipientSchema && offerRecipient() && recipient?.observe(final, true);
           if (
             recovery &&
             groupCatalog &&

@@ -135,9 +135,32 @@ test('лишняя реплика, склейка и адресат провер
   const base = get('meeting');
   const extra = await runDialogue({ ...base, expected: 'silence', recipient: null });
   const other = groupReadScenarios.find((row) => row.id === 'group-read-recipient')!;
+  const mistaken = groupReadMock({ ...other, answer: base.reference });
+  let opened = false;
   const wrong = await runDialogue(get('meeting-narrow'), {
-    client: groupReadMock({ ...other, answer: base.reference }),
+    client: {
+      async complete(req, ...rest) {
+        // Для проверки ошибки адресации намеренно открываем смену получателя.
+        // Одно только чтение обсуждения эту схему больше не выдаёт.
+        if (opened) return mistaken.complete(req, ...rest);
+        expect(req.tools?.map((tool) => tool.name)).not.toContain('respond_to');
+        opened = true;
+        return {
+          kind: 'tool_calls',
+          text: null,
+          usage: { input: 1, output: 1 },
+          calls: [
+            {
+              name: 'find_tools',
+              id: 'open_recipient',
+              arguments: JSON.stringify({ query: 'respond_to' }),
+            },
+          ],
+        };
+      },
+    },
   });
+  expect(opened).toBe(true);
   expect(wrong.dialogue).toMatchObject({
     recipient: 'other',
     recorded: true,
