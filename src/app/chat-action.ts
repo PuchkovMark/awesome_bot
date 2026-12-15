@@ -24,6 +24,7 @@ export interface ActionContext {
   author: (ref: string) => UserId | undefined;
   message: (ref: string) => number | undefined;
   current: () => boolean;
+  currentPlaces: () => readonly import('../storage/shown-selections').ShownItem[];
   isAdmin: (user: UserId) => Promise<boolean>;
 }
 

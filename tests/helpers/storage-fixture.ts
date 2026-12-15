@@ -49,6 +49,11 @@ export function removeSemanticHistorySchema(db: Database.Database) {
     DROP TABLE ordinary_replies;
     DROP TABLE reply_actions;
     DELETE FROM schema_migrations WHERE name='reply-actions';
+    DROP TRIGGER expire_card_connection;
+    DROP TRIGGER expire_card_pause;
+    DROP TRIGGER expire_card_pause_initial;
+    DROP TABLE reply_cards;
+    DELETE FROM schema_migrations WHERE name='reply-cards';
     DROP TRIGGER research_hide;
     DROP TRIGGER research_confirm_hide;
     DROP TRIGGER research_platform_delete;

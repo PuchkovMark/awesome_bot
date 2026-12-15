@@ -1,3 +1,4 @@
+import { cardTools } from './reply-cards';
 import { correctionTools } from './reply-correction';
 import { reactionTools } from './reply-actions';
 import { pinTools } from './chat-pins';
@@ -24,5 +25,6 @@ export function chatActionTools(ctx: ActionContext): RuntimeTool[] {
     ...pinTools(ctx),
     ...reactionTools(ctx),
     ...correctionTools(ctx),
+    ...cardTools(ctx),
   ].map((tool) => guardedChatTool(ctx, tool));
 }

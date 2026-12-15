@@ -688,6 +688,7 @@ export function applicationTools(
             author: (ref) => anchors.get(ref) ?? participants.resolve(ref),
             message: (ref) => material.get(ref)?.messageIds[0] ?? messageRefs?.resolve(ref),
             current: () => work.isCurrent() && loopCurrent() && valid() && topics.current(),
+            currentPlaces: () => webForRequest?.places() ?? [],
             async isAdmin(userId) {
               const result = await authorization.role?.(authorization.context({ scope, userId }));
               if (result?.allowed && (result.value === 'admin' || result.value === 'owner'))

@@ -10,6 +10,7 @@ export interface ReplyAction {
   readonly request: ChatAction;
   readonly text: string;
   readonly ids?: readonly number[];
+  readonly card?: import('./reply-cards').ReplyCard;
 }
 
 export function replySourceIds(action: ReplyAction) {

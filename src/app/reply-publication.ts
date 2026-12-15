@@ -14,6 +14,7 @@ export function replyPublication(
   action: ReplyAction,
   options: {
     fallback?: string;
+    fallbackConfirmed?: (db: Database, messageId: string) => void;
     current?: () => boolean;
     allow?: () => Promise<boolean>;
     confirm?: (db: Database, messageId: string, version: number) => void;
@@ -27,6 +28,7 @@ export function replyPublication(
       text: action.text,
       request: action.request,
       ...(options.fallback && { fallback: options.fallback }),
+      ...(options.fallbackConfirmed && { fallbackConfirmed: options.fallbackConfirmed }),
       allow: async () => current() && (!options.allow || (await options.allow())) && current(),
       attempted: (db) => current() && startReplyAction(db, scope, action),
       failed: (db, status) => {

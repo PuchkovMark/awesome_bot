@@ -335,6 +335,9 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
                         ),
                     }),
                   ...disclosureVersion(task.work),
+                  ...(task.work.followupQuestionId && {
+                    followupQuestionId: task.work.followupQuestionId,
+                  }),
                 },
                 accepted,
               );

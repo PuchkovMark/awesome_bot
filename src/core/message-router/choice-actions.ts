@@ -16,6 +16,7 @@ import { chatControlStore } from '../../storage/chat-control-store';
 import type { ResponsePublication, ResponsePublicationBudget } from '../../storage/queue-types';
 import { actionsAllowed } from '../../storage/action-guards';
 import { createPinController } from './chat-pins';
+import { chooseReplyCard } from './reply-cards';
 import { createReplyController } from './reply-actions';
 import { createPollController } from './chat-polls';
 
@@ -127,6 +128,7 @@ export function installChatActions(runtime: ActionRuntime): ReplyActions {
         !actionsAllowed(storage, scope)
       )
         return;
+      if (event.purpose === 'card') return await chooseReplyCard(runtime, scope, event);
       for (const controller of controllers) await controller.choice(scope, event);
     } catch {
       // Смена подключения отзывает событие. Только незавершённая доставка требует сверки.

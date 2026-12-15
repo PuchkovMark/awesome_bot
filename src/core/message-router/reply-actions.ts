@@ -2,6 +2,7 @@ import type { ConnectionScope } from '../../contracts/index';
 import { lifecycleBackend } from '../../storage/lifecycle-store';
 import { actionsAllowed } from '../../storage/action-guards';
 import { confirmCorrection } from '../../storage/ordinary-replies';
+import { recordReplyCard } from '../../storage/reply-cards';
 import { checkReplyAction, finishReplyAction, replySourceIds } from '../../storage/reply-actions';
 import { recordActionMessage, type ActionRuntime } from './choice-actions';
 
@@ -44,6 +45,8 @@ export function createReplyController(runtime: ActionRuntime) {
           confirmCorrection(db, scope, action, result.version);
         if (published)
           recordActionMessage(db, runtime, scope, { ...request, text: action.text }, receipt!, ids);
+        if (action.card && published)
+          recordReplyCard(db, scope, receipt!, action.question, action.text, action.card);
       });
     },
   };

@@ -1,3 +1,4 @@
+import { shortCardReply } from '../../storage/reply-cards';
 import { recordOrdinaryReply } from '../../storage/ordinary-replies';
 import { publishAction, type ActionSender } from './action-publication';
 import { receiptEffects, receiptMeasurement } from './publication-receipt';
@@ -589,6 +590,25 @@ export function createPublicationService(options: {
         decision.kind === 'notice'
           ? noticeTemplate(traceFailed ? 'generic' : (decision.template ?? 'generic'))
           : decision.text;
+      if (decision.kind === 'answer' && work.followupQuestionId) {
+        const selected = () =>
+          lifecycle.transaction(scope, (db) =>
+            shortCardReply(
+              db,
+              scope,
+              source.userId,
+              work.followupQuestionId!,
+              work.messageId,
+              source.text,
+            ),
+          );
+        const answer = selected();
+        if (answer === null) return suppressed('guard');
+        if (answer !== undefined) {
+          text = answer;
+          targetCurrent = () => selected() === answer;
+        }
+      }
       let replyToMessageId = reply === true ? source.messageId : undefined;
       const target =
         decision.kind === 'answer' && route.isGroupChat ? details.recipient : undefined;
@@ -783,6 +803,7 @@ export function createPublicationService(options: {
               if (
                 review &&
                 !action &&
+                !work.followupQuestionId &&
                 !permit &&
                 !target &&
                 !details.participantCards &&
@@ -857,6 +878,15 @@ export function createPublicationService(options: {
               !parts.size
             )
               action.confirmed?.(db, messageId, 1);
+            if (
+              actionFallback &&
+              action?.fallbackConfirmed &&
+              effects.freshLast &&
+              !parts.size &&
+              part.text === action.fallback &&
+              part.replyToMessageId === replyToMessageId
+            )
+              action.fallbackConfirmed(db, messageId);
             if (effects.web && effects.freshLast && details.webProducts)
               recordProductSelection(db, scope, messageId, work.messageId, details.webProducts);
             if (effects.web && effects.freshLast && details.researchPending)

@@ -6,6 +6,7 @@ export interface ActionPublication {
   /** Без запроса доставка остаётся у обычного текстового канала. */
   readonly request?: ChatAction;
   readonly fallback?: string;
+  readonly fallbackConfirmed?: (db: Database, messageId: string) => void;
   readonly allow?: () => boolean | Promise<boolean>;
   readonly attempted?: (db: Database) => boolean;
   readonly failed?: (db: Database, status: 'unknown' | 'rejected') => void;
