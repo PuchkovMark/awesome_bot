@@ -26,6 +26,8 @@ export function gatewayReceipts(db: Database, now: () => number = Date.now) {
         "DELETE FROM gateway_receipts WHERE stamp<? AND state IN ('accepted','missed','sent')",
       ).run(cutoff);
       db.prepare('DELETE FROM gateway_uploads WHERE created<?').run(cutoff);
+      db.prepare('DELETE FROM gateway_clients WHERE stamp<?').run(now() - 3_600_000);
+      db.prepare('DELETE FROM gateway_choices WHERE expires IS NOT NULL AND expires<=?').run(now());
     },
   };
 }

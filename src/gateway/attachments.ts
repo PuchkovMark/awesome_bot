@@ -1,5 +1,8 @@
+import type { ChatAction } from '../contracts/actions';
+import { imageType } from '../channels/vk/message-photo';
+import { attachmentReference, vkCmid, vkRecord } from '../channels/vk/normalize';
 import { randomUUID } from 'node:crypto';
-import { vkRecord } from '../channels/vk/normalize';
+
 import { VkRequestCancelled } from '../channels/vk/rate-limit';
 
 const mediaPrefix = 'https://gateway.userapi.com/';
@@ -184,4 +187,101 @@ export function attachmentRelay(
       return denied();
     },
   };
+}
+
+export function validDocument(name: string, bytes: Buffer) {
+  if (
+    !bytes.length ||
+    bytes.length > 8 * 1024 * 1024 ||
+    Array.from(name).some((c) => c < ' ' || '/\\'.includes(c))
+  )
+    return false;
+  const ext = name.toLowerCase().split('.').pop();
+  if (ext === 'pdf')
+    return bytes.subarray(0, 5).toString() === '%PDF-' && bytes.subarray(-1024).includes('%%EOF');
+  const markers: Record<string, string> = {
+    pptx: 'ppt/presentation.xml',
+    docx: 'word/document.xml',
+    xlsx: 'xl/workbook.xml',
+  };
+  if (ext && Object.hasOwn(markers, ext))
+    return (
+      bytes.subarray(0, 4).equals(Buffer.from([80, 75, 3, 4])) &&
+      bytes.includes('[Content_Types].xml') &&
+      bytes.includes(markers[ext]!) &&
+      bytes.includes(Buffer.from([80, 75, 5, 6]))
+    );
+  if (!['json', 'md', 'txt', 'csv'].includes(ext ?? '') || bytes.includes(0)) return false;
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    if (ext === 'json') JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function sourceReferences(
+  sources: NonNullable<ChatAction['attachments']>,
+  guard: { signal: AbortSignal; isCurrent(): boolean },
+  source: (id: string) => Promise<Record<string, unknown>>,
+  request: typeof fetch = fetch,
+) {
+  if (!sources.length || sources.length > 10) return denied();
+  let size = 0;
+  const refs: string[] = [];
+  for (const entry of sources) {
+    if (
+      !guard.isCurrent() ||
+      !vkRecord(entry) ||
+      Object.keys(entry).length !== 4 ||
+      !['photo', 'video', 'doc'].includes(entry.kind) ||
+      !vkCmid(entry.position)
+    )
+      return denied();
+    const find = (row: Record<string, unknown>) => {
+      const item = Array.isArray(row.attachments) && vkRecord(row.attachments[entry.position - 1]);
+      const object = item && item.type === entry.kind && vkRecord(item[entry.kind]);
+      if (
+        !object ||
+        typeof entry.reference !== 'string' ||
+        attachmentReference(object) !== entry.reference ||
+        object.is_private ||
+        object.is_deleted ||
+        object.deleted ||
+        object.can_view === false ||
+        object.can_view === 0
+      )
+        return denied();
+      return object;
+    };
+    const object = find(await source(entry.messageId));
+    if (entry.kind !== 'video') {
+      const original = entry.kind === 'photo' ? vkRecord(object.orig_photo) : object;
+      if (!original || typeof original.url !== 'string') return denied();
+      const response = await request(urlFor(original.url, false), {
+        redirect: 'error',
+        credentials: 'omit',
+        signal: guard.signal,
+      });
+      const bytes = await limited(response, guard.signal);
+      size += bytes.length;
+      if (!guard.isCurrent() || size > maxBytes) return denied();
+      if (entry.kind === 'photo') {
+        if (bytes.length > 2 * 1024 * 1024 || !imageType(bytes)) return denied();
+      } else {
+        if (
+          object.size !== bytes.length ||
+          typeof object.title !== 'string' ||
+          !validDocument(object.title, bytes)
+        )
+          return denied();
+      }
+    } else if (object.can_view !== true && object.can_view !== 1) return denied();
+    const ref = entry.kind + entry.reference.replace(':', '_');
+    if (refs.includes(ref)) return denied();
+    refs.push(ref);
+    find(await source(entry.messageId));
+  }
+  return refs;
 }

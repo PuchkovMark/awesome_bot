@@ -116,6 +116,7 @@ export function gatewayClient(options: ClientOptions) {
           method,
           parameters,
           verify: guard ? id : null,
+          ...(guard?.ordinaryReply && { ordinaryReply: true }),
           scope: scopeFor(Number(parameters.peer_id ?? parameters.peer_ids ?? parameters.user_id)),
         },
         20000,
@@ -298,6 +299,14 @@ export function gatewayClient(options: ClientOptions) {
     actions,
     onAction(receive: (event: ChatChoice) => Promise<void>) {
       handler = receive;
+    },
+    async buttons(peer: number, user: number) {
+      return (
+        !!extensions?.includes('buttons') &&
+        (await remote()
+          .call('buttons', { peer, user }, 1200)
+          .catch(() => false)) === true
+      );
     },
     extensions(peer: number) {
       return scopeFor(peer)?.allowed ? (extensions ?? []) : [];

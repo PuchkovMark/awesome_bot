@@ -4,6 +4,7 @@ import { VkApiError, type VkApi } from '../channels/vk/api';
 import { vkReplayWindowMs } from '../channels/vk/outbound';
 import { waitForVkRead } from '../channels/vk/rate-limit';
 import { directRequest, type Access } from './availability';
+import { observeButtons, readButton } from './choices';
 import { gatewayReceipts } from './receipts';
 import type { OwnerRouting } from './routing';
 import type { GatewayStore } from './storage';
@@ -129,6 +130,28 @@ export function gatewayInbound(options: {
     const separate: Promise<boolean>[] = [];
     const page = new Set<string>();
     for (const update of updates) {
+      if (vkRecord(update)?.type === 'message_event') {
+        if (!inspect) {
+          const button = readButton(
+            store.db,
+            community,
+            access,
+            update,
+            owner.store.link()?.epoch ?? undefined,
+          );
+          if (
+            button &&
+            button.purpose !== 'question' &&
+            peers.ready() &&
+            peers.supports('buttons')
+          ) {
+            // Выдаём событие ровно один раз и в порядке страницы. Отдельный
+            // обработчик не запускает журнальную или модельную ветку сообщения.
+            await peers.current?.call('choice', button, 8000, signal).catch(() => false);
+          }
+        }
+        continue;
+      }
       const event = parseVkIncoming(update, community);
       if (event.kind === 'membership') {
         const peer = Number(event.chatId.slice(3));
@@ -158,6 +181,7 @@ export function gatewayInbound(options: {
         if (!inspect && prior.state === 'notice') separate.push(unavailable(msg));
         continue;
       }
+      if (!inspect && msg.authorId > 0) observeButtons(store.db, msg.peerId, msg.authorId, update);
       if (msg.peerId === owner.store.peer) {
         if (msg.authorId !== msg.peerId) continue;
         if (inspect) {

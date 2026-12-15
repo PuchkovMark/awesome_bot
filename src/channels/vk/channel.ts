@@ -46,6 +46,7 @@ export interface VkChannelOptions extends VkInboundOptions {
 }
 
 interface VkChannelDependencies {
+  readonly buttons?: (peer: number, user: number) => Promise<boolean>;
   readonly extensions?: (peer: number) => readonly ActionCapability[];
   readonly actions?: NonNullable<ChannelAdapter['actions']>;
   readonly onAction?: NonNullable<ChannelAdapter['onAction']>;
@@ -249,6 +250,8 @@ export function createVkChannel(
           /* Без актуального ответа возможность остаётся неизвестной. */
         }
       }
+      const enabled =
+        peer && user && send === 'supported' ? await dependencies.buttons?.(peer, user) : false;
       const membershipEvents: CapabilityState =
         peer === undefined || isVkGroupChat(peer)
           ? present && inbound.hasMembershipObservation(context.chatId)
@@ -271,7 +274,12 @@ export function createVkChannel(
             present &&
             send === 'supported' &&
             dependencies.extensions &&
-            Object.fromEntries(dependencies.extensions(peer).map((name) => [name, 'supported']))),
+            Object.fromEntries(
+              dependencies
+                .extensions(peer)
+                .filter((name) => name !== 'buttons' || enabled)
+                .map((name) => [name, 'supported']),
+            )),
           ...(api.uploadReplyPhoto && { uploadPhoto: send }),
           ...(api.uploadDocument && { uploadDocument: send }),
           directMessage:

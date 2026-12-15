@@ -70,7 +70,7 @@ function jpegSize(bytes: Buffer): readonly [number, number] | undefined {
 
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-function imageType(bytes: Buffer): MessageImage['mediaType'] | undefined {
+export function imageType(bytes: Buffer): MessageImage['mediaType'] | undefined {
   if (bytes.length < 12) return;
   if (bytes.readUInt16BE(0) === 0xffd8) {
     const size = jpegSize(bytes);

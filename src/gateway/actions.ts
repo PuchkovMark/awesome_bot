@@ -1,14 +1,21 @@
-import { createHash } from 'node:crypto';
+import type { Database } from 'better-sqlite3';
+import {
+  actionHash as hash,
+  deliverAction,
+  matchesPublication,
+  publication,
+} from './action-delivery';
+import { canUseButtons } from './choices';
+import { vkMessageLength } from '../channels/vk/outbound-text';
+import { sourceReferences } from './attachments';
 import type { ActionCapability, ActionResult, ChatAction } from '../contracts/actions';
+import { VkApiError } from '../channels/vk/api';
 import type { VkApi } from '../channels/vk/api';
 import { VkRequestCancelled, type VkRequestGuard } from '../channels/vk/rate-limit';
 import { isVkGroupChat, vkCmid, vkRecord } from '../channels/vk/normalize';
 import type { GatewayPeer } from '../channels/vk/gateway-protocol';
 import type { Access } from './availability';
 
-function hash(text: string) {
-  return createHash('sha256').update(text).digest('hex');
-}
 function check(value: unknown): asserts value {
   if (!value) throw new VkRequestCancelled();
 }
@@ -109,13 +116,122 @@ async function inspect(
   };
 }
 
+async function mutate(
+  db: Database,
+  api: VkApi,
+  peer: number,
+  generation: number,
+  action: ChatAction,
+  guard: VkRequestGuard,
+  reconcile: boolean,
+): Promise<ActionResult> {
+  const target = action.target!;
+  const pin = action.kind === 'pin';
+  const id = hash(JSON.stringify(['bot', peer, generation, '', action.id]));
+  const fingerprint = hash(JSON.stringify(action));
+  const old = db.prepare('SELECT state,fingerprint FROM gateway_actions WHERE key=?').get(id) as
+    { state: string; fingerprint: string } | undefined;
+  if (old) {
+    check(old.fingerprint === fingerprint);
+    if (old.state === 'confirmed') return { status: 'confirmed', messageId: target };
+    if (old.state === 'rejected') return { status: 'rejected' };
+  } else {
+    check(!reconcile);
+    if (pin) {
+      const state = await inspect(api, peer, action, guard);
+      check(
+        state.canPin &&
+          state.pinned !== undefined &&
+          state.pinned === action.previous &&
+          state.targetHash === action.targetHash &&
+          state.previousHash === action.previousHash &&
+          state.pinned !== target,
+      );
+    } else {
+      const actual = await message(api, peer, target, guard);
+      if (action.reaction === 0) {
+        const own = db
+          .prepare(
+            `SELECT content FROM gateway_actions WHERE peer=? AND generation=? AND role='bot' AND target=? AND kind='react' AND state='confirmed' ORDER BY rowid DESC LIMIT 1`,
+          )
+          .pluck()
+          .get(peer, generation, Number(target));
+        check(vkCmid(actual.reaction_id) && own === hash(String(actual.reaction_id)));
+      }
+    }
+    check((await guard.allow?.()) && guard.isCurrent?.());
+    const conflict = db
+      .prepare(
+        `SELECT 1 FROM gateway_actions WHERE peer=? AND generation=? AND kind=? AND state='pending' AND (kind='pin' OR target=?)`,
+      )
+      .get(peer, generation, action.kind, Number(target));
+    if (conflict) return { status: 'unknown' };
+    db.prepare(
+      `INSERT INTO gateway_actions(key,fingerprint,peer,generation,epoch,role,purpose,kind,target,revision,state,stamp,content,attachments)
+      VALUES(?,?,?,?,'','bot',?,?,?,1,'pending',?,?,?)`,
+    ).run(
+      id,
+      fingerprint,
+      peer,
+      generation,
+      action.purpose,
+      action.kind,
+      Number(target),
+      Date.now(),
+      hash(String(action.reaction ?? target)),
+      hash(''),
+    );
+    try {
+      if (pin) await api.request('messages.pin', { peer_id: peer, cmid: Number(target) }, guard);
+      else if (action.reaction === 0)
+        await api.request(
+          'messages.deleteReaction',
+          { peer_id: peer, cmid: Number(target) },
+          guard,
+        );
+      else
+        await api.request(
+          'messages.sendReaction',
+          { peer_id: peer, cmid: Number(target), reaction_id: action.reaction! },
+          guard,
+        );
+    } catch (error) {
+      if (
+        error instanceof VkRequestCancelled ||
+        (error instanceof VkApiError && error.code && ![6, 10].includes(error.code))
+      ) {
+        db.prepare(
+          "UPDATE gateway_actions SET state='rejected' WHERE key=? AND state='pending'",
+        ).run(id);
+        return { status: 'rejected' };
+      }
+    }
+  }
+  try {
+    const confirmed = pin
+      ? (await inspect(api, peer, action, guard)).pinned === target
+      : (await message(api, peer, target, guard)).reaction_id === action.reaction;
+    if (confirmed && guard.isCurrent?.()) {
+      db.prepare(
+        "UPDATE gateway_actions SET state='confirmed',cmid=? WHERE key=? AND state='pending'",
+      ).run(Number(target), id);
+      return { status: 'confirmed', messageId: target };
+    }
+  } catch {
+    /* Сверка чтением доступна после восстановления связи. */
+  }
+  return { status: 'unknown' };
+}
+
 export async function performAction(
+  db: Database,
   api: VkApi,
   access: Access,
   client: GatewayPeer,
   extensions: readonly ActionCapability[],
   data: unknown,
   signal: AbortSignal,
+  media?: typeof fetch,
 ): Promise<ActionResult> {
   const request = vkRecord(data);
   exact(request, ['target', 'generation', 'verify', 'action']);
@@ -137,6 +253,12 @@ export async function performAction(
       raw.id.length <= 200 &&
       ['poll', 'card', 'pin', 'reply'].includes(String(raw.purpose)),
   );
+  check(
+    typeof raw.purpose === 'string' &&
+      (raw.reconcileOnly === undefined || typeof raw.reconcileOnly === 'boolean'),
+  );
+  const reconcile = raw.reconcileOnly === true;
+  delete raw.reconcileOnly;
   const action = raw as unknown as ChatAction;
   const isCurrent = () => {
     const scope = access.check(target);
@@ -157,6 +279,163 @@ export async function performAction(
   if (action.kind === 'inspect' && action.purpose === 'pin' && extensions.includes('pin')) {
     exact(raw, ['id', 'kind', 'purpose', 'target', 'userId']);
     return inspect(api, target, action, guard);
+  }
+  if (action.kind === 'inspect' && action.purpose === 'reply' && extensions.includes('reaction')) {
+    exact(raw, ['id', 'kind', 'purpose', 'target']);
+    check(cmid(action.target));
+    await message(api, target, action.target!, guard);
+    const page = vkRecord(
+      await api.request(
+        'messages.getMessagesReactions',
+        { peer_id: target, cmids: Number(action.target) },
+        guard,
+      ),
+    );
+    const item =
+      Array.isArray(page?.items) && page.items.length === 1 ? vkRecord(page.items[0]) : undefined;
+    check(isCurrent() && item?.cmid === Number(action.target) && Array.isArray(item.counters));
+    let total = 0;
+    for (const counter of item.counters) {
+      const n = vkRecord(counter)?.count;
+      check(typeof n === 'number' && Number.isSafeInteger(n) && n >= 0);
+      total += n;
+    }
+    return { status: 'confirmed', reactions: total };
+  }
+  if (action.kind === 'pin' || action.kind === 'react') {
+    if (action.kind === 'pin') {
+      exact(raw, [
+        'id',
+        'kind',
+        'purpose',
+        'target',
+        'targetHash',
+        'previous',
+        'previousHash',
+        'userId',
+      ]);
+      check(
+        action.purpose === 'pin' &&
+          extensions.includes('pin') &&
+          (action.previous === null || cmid(action.previous)) &&
+          typeof action.targetHash === 'string',
+      );
+      if (action.userId !== undefined) actor(action.userId);
+    } else {
+      exact(raw, ['id', 'kind', 'purpose', 'target', 'reaction']);
+      check(
+        action.purpose === 'reply' &&
+          extensions.includes('reaction') &&
+          (action.reaction === 0 || vkCmid(action.reaction)),
+      );
+    }
+    check(cmid(action.target));
+    return mutate(db, api, target, generation, action, guard, reconcile);
+  }
+  // messages.unpin не принимает cmid. Без точного выбора не снимаем закреп.
+  const community = Number(
+    db.prepare('SELECT community FROM gateway_stream WHERE id=1').pluck().get(),
+  );
+  if (action.kind === 'edit' || action.kind === 'publish' || action.kind === 'sticker') {
+    const edit = action.kind === 'edit';
+    const sticker = action.kind === 'sticker';
+    exact(raw, [
+      'id',
+      'kind',
+      'purpose',
+      'target',
+      ...(sticker
+        ? ['sticker']
+        : [
+            'text',
+            'choice',
+            'userId',
+            ...(edit ? ['version'] : ['attachments', 'latitude', 'longitude']),
+          ]),
+    ]);
+    if (action.userId !== undefined) actor(action.userId);
+    if (action.target !== undefined) check(cmid(action.target));
+    if (edit) check(extensions.includes('edit') && action.target && vkCmid(action.version));
+    if (sticker)
+      check(
+        action.purpose === 'reply' &&
+          action.target &&
+          extensions.includes('sticker') &&
+          vkCmid(action.sticker),
+      );
+    else
+      check(
+        typeof action.text === 'string' &&
+          (!!action.text.trim() || action.attachments?.length) &&
+          Buffer.byteLength(action.text) <= vkMessageLength.value,
+      );
+    if (action.latitude !== undefined || action.longitude !== undefined)
+      check(
+        extensions.includes('map') &&
+          !action.attachments &&
+          !action.choice &&
+          typeof action.latitude === 'number' &&
+          Math.abs(action.latitude) <= 90 &&
+          typeof action.longitude === 'number' &&
+          Math.abs(action.longitude) <= 180,
+      );
+    if (action.choice !== undefined) {
+      check(
+        vkRecord(action.choice) &&
+          extensions.includes('buttons') &&
+          action.purpose !== 'reply' &&
+          (reconcile || edit || canUseButtons(db, target, actor(action.userId))),
+      );
+      if (action.purpose === 'card') check(action.choice.userId);
+    }
+    if (action.attachments)
+      check(
+        extensions.includes('mixedAttachments') &&
+          action.purpose === 'reply' &&
+          !action.choice &&
+          Array.isArray(action.attachments),
+      );
+    const choiceActor =
+      action.choice?.userId !== undefined ? actor(action.choice.userId) : undefined;
+    const previous = edit
+      ? publication(db, target, generation, '', Number(action.target))
+      : undefined;
+    const key = hash(JSON.stringify(['bot', target, generation, '', action.id]));
+    const existing = db.prepare('SELECT 1 FROM gateway_actions WHERE key=?').get(key);
+    let refs: string[] | undefined;
+    if (!existing) {
+      check(!reconcile);
+      if (edit)
+        check(
+          previous &&
+            previous.role === 'bot' &&
+            previous.purpose === action.purpose &&
+            previous.revision === action.version &&
+            previous.attachments === hash(''),
+        );
+      const source = action.target && (await message(api, target, action.target, guard));
+      if (previous) check(source && matchesPublication(source, previous, community));
+      if (action.attachments)
+        refs = await sourceReferences(
+          action.attachments,
+          guard,
+          (id) => message(api, target, id, guard),
+          media,
+        );
+      check(await guard.allow());
+    }
+    return deliverAction({
+      db,
+      api,
+      peer: target,
+      generation,
+      community,
+      action,
+      guard,
+      ...(previous && { prior: previous }),
+      ...(refs && { references: refs }),
+      ...(choiceActor && { choiceActor }),
+    });
   }
   throw new VkRequestCancelled();
 }

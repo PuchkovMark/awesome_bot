@@ -6,6 +6,7 @@ export interface VkRequestGuard {
   readonly signal?: AbortSignal;
   readonly isCurrent?: () => boolean;
   readonly allow?: () => boolean | Promise<boolean>;
+  readonly ordinaryReply?: boolean;
   readonly beforeSend?: () => boolean;
 }
 

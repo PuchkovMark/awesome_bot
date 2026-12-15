@@ -129,7 +129,7 @@ function confirmedMedia(row: Record<string, unknown> | undefined): string | unde
     if (!ref) return;
     identities.push(item.type + ref.replace(':', '_'));
   }
-  return identities.sort().join(',');
+  return identities.join(',');
 }
 
 export function createVkOutbound(options: {
@@ -322,7 +322,13 @@ export function createVkOutbound(options: {
               message: params.message ? penekPrefix + params.message : penekPrefix.trim(),
             }
           : params;
-        const response = await request('messages.send', wire, guard);
+        const response = await request(
+          'messages.send',
+          wire,
+          input.kind === 'answer' && !params.attachment && !params.keyboard
+            ? { ...guard, ordinaryReply: true }
+            : guard,
+        );
         const item =
           Array.isArray(response) && response.length === 1 ? vkRecord(response[0]) : undefined;
         if (item?.peer_id !== peer) throw new VkApiError(undefined);
@@ -661,7 +667,6 @@ export function createVkOutbound(options: {
       const references = attachments.join(',');
       const identity = attachments
         .map((reference) => reference.split('_').slice(0, 2).join('_'))
-        .sort()
         .join(',');
       return sendAttachment(
         peer,
@@ -727,7 +732,6 @@ export function createVkOutbound(options: {
           : undefined;
       const referenceId = attachments
         .map((item) => item.split('_').slice(0, 2).join('_'))
-        .sort()
         .join(',');
       return sendAttachment(
         peer,

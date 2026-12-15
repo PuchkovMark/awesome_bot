@@ -1,4 +1,6 @@
 import type { ActionCapability } from '../contracts/actions';
+import { actionHash } from './action-delivery';
+import { canUseButtons } from './choices';
 import { performAction } from './actions';
 import type { Database } from 'better-sqlite3';
 import type { GatewayHandler, GatewayPeer } from '../channels/vk/gateway-protocol';
@@ -144,8 +146,19 @@ export function botOperations(
     return remember(target, ref);
   }
   return async (operation, data, signal) => {
+    if (operation === 'buttons' && extensions?.includes('buttons')) {
+      const input = vkRecord(data);
+      const chat = Number(input?.peer);
+      const row = access.check(chat);
+      return (
+        !!row?.verified &&
+        !!row.allowed &&
+        chat >= 2000000000 &&
+        canUseButtons(db, chat, Number(input?.user))
+      );
+    }
     if (operation === 'action' && extensions)
-      return performAction(api, access, peer, extensions, data, signal);
+      return performAction(db, api, access, peer, extensions, data, signal, request);
     if (operation === 'upload') return upload(data, signal);
     if (operation === 'file') return media.consume(data, signal);
     ensure(operation === 'operation');
@@ -219,6 +232,42 @@ export function botOperations(
       }),
     });
     ensure(current());
+    if (
+      method === 'messages.send' &&
+      extensions?.includes('edit') &&
+      generation !== undefined &&
+      target >= 2_000_000_000 &&
+      verify &&
+      vkRecord(data)?.ordinaryReply === true &&
+      !args.keyboard &&
+      !args.attachment
+    ) {
+      const line = Array.isArray(result) && result.length === 1 ? vkRecord(result[0]) : undefined;
+      const cmid = line?.conversation_message_id;
+      if (
+        line?.peer_id === target &&
+        !line.error &&
+        typeof cmid === 'number' &&
+        Number.isSafeInteger(cmid) &&
+        cmid > 0
+      ) {
+        const key = actionHash(JSON.stringify(['ordinary', target, generation, args.random_id]));
+        db.prepare(
+          `INSERT OR IGNORE INTO gateway_actions(key,fingerprint,peer,generation,epoch,role,purpose,kind,target,revision,cmid,send_id,state,stamp,content,attachments)
+          VALUES(?,?,?,?,'','bot','reply','publish',NULL,1,?,?,'confirmed',?,?,?)`,
+        ).run(
+          key,
+          actionHash(JSON.stringify(args)),
+          target,
+          generation,
+          cmid,
+          args.random_id,
+          Date.now(),
+          actionHash(String(args.message)),
+          actionHash(''),
+        );
+      }
+    }
     if (method === 'messages.isMessagesFromGroupAllowed' && verify != null && target < 2000000000) {
       const permitted = vkRecord(result)?.is_allowed;
       permission.delete(target);

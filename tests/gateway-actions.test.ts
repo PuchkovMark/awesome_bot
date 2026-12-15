@@ -1,0 +1,303 @@
+import { expect, test } from 'vitest';
+import type { ChatAction, ChatChoice, ConnectionScope } from '../src/contracts/index';
+import { gatewayStand, wait } from './helpers/gateway-stand';
+import { pollMessage } from './helpers/vk-poll-pages';
+import { vkRecord } from '../src/channels/vk/normalize';
+
+async function actionsStand() {
+  const peer = 2000000041;
+  const messages = new Map<number, Record<string, unknown>>();
+  messages.set(10, {
+    peer_id: peer,
+    conversation_message_id: 10,
+    from_id: 41,
+    text: 'обсудим',
+    attachments: [],
+  });
+  let cmid = 10,
+    lose = false,
+    history = true,
+    pin: number | undefined,
+    canPin = true;
+  const stand = await gatewayStand({
+    actions: ['buttons', 'edit', 'reaction', 'pin', 'sticker', 'map', 'mixedAttachments'],
+    async request(method, params) {
+      if (method === 'messages.getHistory') return { items: history ? [...messages.values()] : [] };
+      if (method === 'messages.getByConversationMessageId')
+        return { items: [messages.get(Number(params.conversation_message_ids))].filter(Boolean) };
+      if (method === 'messages.getConversationMembers')
+        return { items: [{ member_id: 41, is_admin: true }] };
+      if (method === 'messages.getConversationsById')
+        return {
+          items: [
+            {
+              peer: { id: peer },
+              can_write: { allowed: true },
+              chat_settings: {
+                state: 'in',
+                acl: { can_change_pin: canPin },
+                pinned_messages_count: pin ? 1 : 0,
+                ...(pin && { pinned_message: messages.get(pin) }),
+              },
+            },
+          ],
+        };
+      if (method === 'messages.pin') {
+        pin = Number(params.cmid);
+        return 1;
+      }
+      if (method === 'messages.sendReaction' || method === 'messages.deleteReaction') {
+        messages.get(Number(params.cmid))!.reaction_id = Number(params.reaction_id ?? 0);
+        return 1;
+      }
+      if (method === 'messages.getMessagesReactions')
+        return { items: [{ cmid: 10, counters: [{ count: 3, user_ids: [41, 42, 43] }] }] };
+      if (method === 'messages.edit') {
+        const row = messages.get(Number(params.cmid))!;
+        row.text = params.message;
+        row.keyboard = params.keyboard;
+        if (lose) throw Error('timeout');
+        return 1;
+      }
+      if (method !== 'messages.send') throw Error('method');
+      const row = {
+        peer_id: peer,
+        conversation_message_id: ++cmid,
+        from_id: -314,
+        random_id: params.random_id,
+        out: 1,
+        text: params.message,
+        keyboard: params.keyboard,
+        ...(params.forward && { reply_message: { conversation_message_id: 10 } }),
+      };
+      messages.set(cmid, row);
+      if (lose) throw Error('timeout');
+      return [row];
+    },
+  });
+  const scope = { chatId: 'vk:' + peer, generation: 1 } as ConnectionScope;
+  const bot = await stand.startBot();
+  const evt = pollMessage(peer, 10, 'обсудим', 41);
+  stand.feed.add({
+    ...evt,
+    object: { ...evt.object, client_info: { inline_keyboard: true, button_actions: ['callback'] } },
+  });
+  await wait(() => stand.seen.length === 1);
+  const events: ChatChoice[] = [];
+  bot.onAction(async (choice) => {
+    events.push(choice);
+  });
+  const click = (id: number, index: number, event: string, user = 41) => {
+    const keyboard = JSON.parse(String(messages.get(id)?.keyboard));
+    const payload = JSON.parse(keyboard.buttons.flat()[index - 1].action.payload);
+    return {
+      type: 'message_event',
+      group_id: 314,
+      object: {
+        user_id: user,
+        peer_id: peer,
+        conversation_message_id: id,
+        event_id: event,
+        payload,
+      },
+    };
+  };
+  const publish: ChatAction = {
+    id: 'poll-1',
+    purpose: 'poll',
+    kind: 'publish',
+    target: '10',
+    text: 'Вопрос?',
+    userId: 'vk:41',
+    choice: { version: 1, labels: ['Раз', 'Два', 'Три'] },
+  };
+  const perform = (action: ChatAction) => bot.actions.perform(scope, action, () => true);
+  return {
+    stand,
+    scope,
+    events,
+    click,
+    publish,
+    perform,
+    messages,
+    bot,
+    loss(v: boolean, h: boolean) {
+      lose = v;
+      history = h;
+    },
+    setPin(v: boolean) {
+      canPin = v;
+    },
+  };
+}
+
+test('события 1 → 3 → 1, повтор первого и подделка не попадают в обычный вход', async () => {
+  const f = await actionsStand();
+  try {
+    expect(await f.perform(f.publish)).toEqual({
+      status: 'confirmed',
+      messageId: '11',
+      version: 1,
+    });
+    const first = f.click(11, 1, 'a');
+    f.stand.feed.add(
+      first,
+      f.click(11, 3, 'b'),
+      f.click(11, 1, 'c'),
+      first,
+      { ...first, object: { ...first.object, event_id: 'd', conversation_message_id: 12 } },
+      { ...first, object: { ...first.object, event_id: 'e', payload: { key: 'чужой' } } },
+    );
+    await wait(() => f.events.length === 3);
+    expect(f.events.map((e) => [e.index, e.sequence])).toEqual([
+      [1, 1],
+      [3, 2],
+      [1, 3],
+    ]);
+    expect(f.stand.seen).toEqual(['обсудим']);
+    const edit: ChatAction = {
+      ...f.publish,
+      id: 'edit',
+      kind: 'edit',
+      version: 1,
+      target: '11',
+      text: 'Счёт',
+    };
+    expect(await f.perform(edit)).toEqual({ status: 'confirmed', messageId: '11', version: 2 });
+    expect(f.click(11, 1, 'a')).toEqual(first);
+    expect((await f.perform({ ...edit, id: 'late' })).status).toBe('rejected');
+    expect((await f.perform({ ...edit, id: 'wrong', purpose: 'pin', version: 2 })).status).toBe(
+      'rejected',
+    );
+    expect(
+      (
+        await f.perform({
+          ...edit,
+          id: 'next',
+          version: 2,
+          choice: { version: 2, labels: ['Да', 'Нет'] },
+        })
+      ).status,
+    ).toBe('confirmed');
+    f.stand.feed.add(
+      { ...first, object: { ...first.object, event_id: 'old' } },
+      f.click(11, 2, 'new'),
+    );
+    await wait(() => f.events.length === 4);
+    expect(f.events.at(-1)).toMatchObject({ index: 2, version: 2 });
+  } finally {
+    await f.stand.close();
+  }
+});
+test('кнопка имеет адресата, срок и поколение, старое нажатие не открывает соседний вопрос', async () => {
+  const f = await actionsStand();
+  try {
+    const choice = { version: 1, userId: 'vk:41' as const, labels: ['Да', 'Нет'] };
+    expect((await f.perform({ ...f.publish, purpose: 'card', choice })).status).toBe('confirmed');
+    expect(
+      (
+        await f.perform({
+          ...f.publish,
+          id: 'expired',
+          choice: { ...choice, expiresAt: Date.now() - 1 },
+        })
+      ).status,
+    ).toBe('rejected');
+    expect((await f.perform({ ...f.publish, id: 'unknown', userId: 'vk:99' })).status).toBe(
+      'rejected',
+    );
+    f.stand.feed.add(f.click(11, 1, 'stranger', 42), f.click(11, 2, 'author'));
+    await wait(() => f.events.length === 1);
+    expect(f.events[0]).toMatchObject({ purpose: 'card', userId: 'vk:41', index: 2 });
+    f.stand.change({ ready: true, chats: [{ peer: f.stand.group, allowed: true, generation: 2 }] });
+    f.stand.feed.add(f.click(11, 1, 'expired'), pollMessage(f.stand.group, 20, '2', 41));
+    await wait(() => f.stand.seen.length === 2);
+    expect(f.events).toHaveLength(1);
+  } finally {
+    await f.stand.close();
+  }
+});
+test('после потери квитанции и перезапуска повтор сверяет только исходную публикацию', async () => {
+  const f = await actionsStand();
+  try {
+    f.loss(true, false);
+    expect((await f.perform(f.publish)).status).toBe('unknown');
+    await f.stand.stopGateway();
+    await f.stand.start();
+    await wait(() => f.stand.connected());
+    f.loss(false, true);
+    expect((await f.perform({ ...f.publish, text: 'подмена' })).status).toBe('rejected');
+    expect(await f.perform(f.publish)).toEqual({
+      status: 'confirmed',
+      messageId: '11',
+      version: 1,
+    });
+    expect(await f.perform(f.publish)).toMatchObject({ messageId: '11' });
+    expect(f.stand.sent.filter((s) => s.method === 'messages.send')).toHaveLength(1);
+    expect(vkRecord(f.messages.get(11))?.text).toBe('Вопрос?');
+  } finally {
+    await f.stand.close();
+  }
+});
+
+test('изменение закрепа требует неизменную цель и право сообщества, реакция не выдаёт людей', async () => {
+  const f = await actionsStand();
+  try {
+    const info = await f.perform({
+      id: 'inspect',
+      kind: 'inspect',
+      purpose: 'pin',
+      target: '10',
+      userId: 'vk:41',
+    });
+    expect(info).toMatchObject({ admin: true, pinned: null, canPin: true });
+    const pin: ChatAction = {
+      id: 'pin',
+      kind: 'pin',
+      target: '10',
+      purpose: 'pin',
+      targetHash: info.targetHash!,
+      previous: null,
+    };
+    f.setPin(false);
+    expect((await f.perform(pin)).status).toBe('rejected');
+    f.setPin(true);
+    expect((await f.perform({ ...pin, targetHash: 'fake' })).status).toBe('rejected');
+    expect((await f.perform(pin)).status).toBe('confirmed');
+    expect((await f.perform(pin)).status).toBe('confirmed');
+    expect((await f.perform({ ...pin, kind: 'unpin' })).status).toBe('rejected');
+    expect(f.stand.sent.filter((s) => s.method === 'messages.pin')).toHaveLength(1);
+    const react: ChatAction = {
+      id: 'react',
+      kind: 'react',
+      target: '10',
+      purpose: 'reply',
+      reaction: 2,
+    };
+    expect((await f.perform({ ...react, id: 'delete', reaction: 0 })).status).toBe('rejected');
+    expect((await f.perform(react)).status).toBe('confirmed');
+    expect(
+      await f.perform({ id: 'inspect', kind: 'inspect', target: '10', purpose: 'reply' }),
+    ).toEqual({ status: 'confirmed', reactions: 3 });
+    expect((await f.perform({ ...react, id: 'delete', reaction: 0 })).status).toBe('confirmed');
+  } finally {
+    await f.stand.close();
+  }
+});
+test('сверка неизвестной операции не отправляет новую, чужое сообщение нельзя подменить', async () => {
+  const f = await actionsStand();
+  try {
+    expect((await f.perform({ ...f.publish, reconcileOnly: true })).status).toBe('rejected');
+    expect((await f.perform({ ...f.publish, kind: 'edit', version: 1 })).status).toBe('rejected');
+    expect(f.stand.sent).toHaveLength(0);
+    expect((await f.perform(f.publish)).status).toBe('confirmed');
+    f.messages.get(11)!.from_id = -315;
+    expect(
+      (await f.perform({ ...f.publish, id: 'edit', target: '11', kind: 'edit', version: 1 }))
+        .status,
+    ).toBe('rejected');
+    expect(f.stand.sent.some((s) => s.method === 'messages.edit')).toBe(false);
+  } finally {
+    await f.stand.close();
+  }
+});

@@ -21,6 +21,11 @@ type ApiMethod =
   | 'messages.getHistory'
   | 'messages.getConversationsById'
   | 'messages.send'
+  | 'messages.edit'
+  | 'messages.sendReaction'
+  | 'messages.deleteReaction'
+  | 'messages.getMessagesReactions'
+  | 'messages.pin'
   | 'messages.setActivity'
   | 'messages.isMessagesFromGroupAllowed';
 
