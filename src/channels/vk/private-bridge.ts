@@ -441,7 +441,9 @@ export function vkPrivateMessages(
             source.conversation_message_id === m.reply.cmid &&
             !source.deleted &&
             !source.is_deleted &&
-            typeof source.text === 'string'
+            typeof source.text === 'string' &&
+            (!author.fingerprint ||
+              author.fingerprint === store.owner.digest(row.epoch, source.text))
           ) {
             replyTo = m.reply.cmid;
             if (

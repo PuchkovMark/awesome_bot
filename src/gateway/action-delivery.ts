@@ -5,7 +5,7 @@ import type { VkApi } from '../channels/vk/api';
 import { VkApiError } from '../channels/vk/api';
 import { vkCmid, vkRecord } from '../channels/vk/normalize';
 import { VkRequestCancelled, type VkRequestGuard } from '../channels/vk/rate-limit';
-import { choices } from './choices';
+import { choices, matchesKeyboard } from './choices';
 
 export const actionHash = (value: string) => createHash('sha256').update(value).digest('hex');
 export interface ActionReceipt {
@@ -70,7 +70,9 @@ export function matchesPublication(
   row: Record<string, unknown>,
   receipt: ActionReceipt,
   community: number,
+  digest?: (value: string) => string,
 ) {
+  if (receipt.role === 'harness' && !digest) return false;
   const refs = attachmentIdentity(row.attachments);
   return (
     row.peer_id === receipt.peer &&
@@ -79,9 +81,9 @@ export function matchesPublication(
     !row.deleted &&
     !row.is_deleted &&
     typeof row.text === 'string' &&
-    actionHash(row.text) === receipt.content &&
+    (digest ?? actionHash)(row.text) === receipt.content &&
     refs !== undefined &&
-    actionHash(refs) === receipt.attachments
+    (refs && digest ? digest(refs) : actionHash(refs)) === receipt.attachments
   );
 }
 interface Delivery {
@@ -99,6 +101,7 @@ interface Delivery {
   prior?: ActionReceipt;
   references?: string[];
   randomId?: number;
+  digest?: (value: string) => string;
 }
 export async function deliverAction(input: Delivery): Promise<ActionResult> {
   const {
@@ -118,13 +121,15 @@ export async function deliverAction(input: Delivery): Promise<ActionResult> {
     sticker = action.kind === 'sticker';
   const revision = edit ? action.version! + 1 : 1;
   const key = actionHash(JSON.stringify([role, peer, generation, epoch, action.id]));
-  const fingerprint = actionHash(JSON.stringify([purpose, action]));
+  const digest = input.digest ?? actionHash;
+  const fingerprint = digest(JSON.stringify([purpose, action]));
   const rejected = { status: 'rejected' } as const;
   const unknown = { status: 'unknown' } as const;
   const get = () =>
     db.prepare('SELECT * FROM gateway_actions WHERE key=?').get(key) as ActionReceipt | undefined;
   let receipt = get();
   const existing = !!receipt;
+  if (role === 'harness' && !input.digest) return rejected;
   if (receipt?.fingerprint !== undefined && receipt.fingerprint !== fingerprint) return rejected;
   if (receipt?.state === 'confirmed')
     return { status: 'confirmed', messageId: String(receipt.cmid), version: receipt.revision };
@@ -171,8 +176,8 @@ export async function deliverAction(input: Delivery): Promise<ActionResult> {
           revision,
           id,
           Date.now(),
-          actionHash(message),
-          actionHash(
+          digest(message),
+          (refs || sticker ? digest : actionHash)(
             sticker
               ? 'sticker' + action.sticker
               : refs
@@ -188,6 +193,12 @@ export async function deliverAction(input: Delivery): Promise<ActionResult> {
         );
         if (action.choice)
           keyboard = choices(db, key, action.choice, input.choiceActor ?? null, prior?.key);
+        else if (
+          edit &&
+          prior &&
+          db.prepare('SELECT 1 FROM gateway_choices WHERE action=? LIMIT 1').get(prior.key)
+        )
+          keyboard = JSON.stringify({ inline: true, buttons: [] });
       })();
     } catch {
       return rejected;
@@ -200,6 +211,21 @@ export async function deliverAction(input: Delivery): Promise<ActionResult> {
       "UPDATE gateway_actions SET state='confirmed',cmid=? WHERE key=? AND state='pending'",
     ).run(cmid, key);
     return { status: 'confirmed', messageId: String(cmid), version: revision };
+  }
+  function sameResult(row: Record<string, unknown>) {
+    if (
+      !matchesPublication(row, receipt!, community, input.digest) ||
+      !matchesKeyboard(db, key, action.choice, row.keyboard)
+    )
+      return false;
+    if (action.latitude !== undefined) {
+      const coordinates = vkRecord(vkRecord(row.geo)?.coordinates);
+      if (coordinates?.latitude !== action.latitude || coordinates.longitude !== action.longitude)
+        return false;
+    } else if (row.geo != null) return false;
+    return (
+      edit || !action.target || vkRecord(row.reply_message)?.conversation_message_id === target
+    );
   }
   async function reconcile(): Promise<ActionResult> {
     if (!guard.isCurrent?.()) return unknown;
@@ -219,17 +245,10 @@ export async function deliverAction(input: Delivery): Promise<ActionResult> {
         (m) =>
           m &&
           (edit ? m.conversation_message_id === target : m.random_id === receipt!.send_id) &&
-          matchesPublication(m, receipt!, community),
+          sameResult(m),
       );
     if (results.length !== 1) return unknown;
     const row = results[0]!;
-    if (action.latitude !== undefined) {
-      const coordinates = vkRecord(vkRecord(row.geo)?.coordinates);
-      if (coordinates?.latitude !== action.latitude || coordinates.longitude !== action.longitude)
-        return unknown;
-    }
-    if (!edit && action.target && vkRecord(row.reply_message)?.conversation_message_id !== target)
-      return unknown;
     const cmid = vkCmid(row.conversation_message_id);
     return cmid ? finish(cmid) : unknown;
   }
@@ -271,27 +290,22 @@ export async function deliverAction(input: Delivery): Promise<ActionResult> {
     );
     const item = Array.isArray(result) && result.length === 1 ? vkRecord(result[0]) : undefined;
     if (item?.peer_id === peer && !item.error && vkCmid(item.conversation_message_id)) {
-      if (refs) {
-        const response = vkRecord(
-          await api
-            .request(
-              'messages.getByConversationMessageId',
-              { peer_id: peer, conversation_message_ids: Number(item.conversation_message_id) },
-              guard,
-            )
-            .catch(() => undefined),
-        );
-        const row =
-          Array.isArray(response?.items) && response.items.length === 1
-            ? vkRecord(response.items[0])
-            : undefined;
-        if (
-          !row ||
-          row.conversation_message_id !== item.conversation_message_id ||
-          !matchesPublication(row, receipt, community)
-        )
-          return unknown;
-      }
+      // Числовая квитанция не подтверждает состав полученного сообщения.
+      const response = vkRecord(
+        await api
+          .request(
+            'messages.getByConversationMessageId',
+            { peer_id: peer, conversation_message_ids: Number(item.conversation_message_id) },
+            guard,
+          )
+          .catch(() => undefined),
+      );
+      const row =
+        Array.isArray(response?.items) && response.items.length === 1
+          ? vkRecord(response.items[0])
+          : undefined;
+      if (!row || row.conversation_message_id !== item.conversation_message_id || !sameResult(row))
+        return unknown;
       return finish(Number(item.conversation_message_id));
     }
     if (item?.peer_id === peer && item.error && !item.conversation_message_id && !item.message_id)

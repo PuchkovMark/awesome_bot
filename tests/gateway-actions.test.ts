@@ -6,7 +6,7 @@ import { gatewayStand, wait } from './helpers/gateway-stand';
 import { pollMessage } from './helpers/vk-poll-pages';
 import { vkRecord } from '../src/channels/vk/normalize';
 
-async function actionsStand(editOnly = false) {
+async function actionsStand(editOnly = false, onSend?: (message: Record<string, unknown>) => void) {
   const peer = 2000000041;
   const messages = new Map<number, Record<string, unknown>>();
   messages.set(10, {
@@ -70,11 +70,18 @@ async function actionsStand(editOnly = false) {
         from_id: -314,
         random_id: params.random_id,
         out: 1,
-        text: params.message,
+        text: params.message ?? '',
         keyboard: params.keyboard,
+        ...(params.sticker_id && {
+          attachments: [{ type: 'sticker', sticker: { sticker_id: params.sticker_id } }],
+        }),
+        ...(params.lat !== undefined && {
+          geo: { coordinates: { latitude: params.lat, longitude: params.long } },
+        }),
         ...(params.forward && { reply_message: { conversation_message_id: 10 } }),
       };
       messages.set(cmid, row);
+      onSend?.(row);
       if (lose) throw Error('timeout');
       return [row];
     },
@@ -197,6 +204,7 @@ test('по списку фото шлюз выдаёт запрошенные м
         out: 1,
         text: params.message,
         random_id: params.random_id,
+        reply_message: { conversation_message_id: 10 },
         attachments: [
           { type: 'photo', photo: { owner_id: -314, id: 22 } },
           { type: 'doc', doc: { owner_id: -314, id: 31 } },
@@ -478,3 +486,39 @@ test('сверка неизвестной операции не отправля
     await f.stand.close();
   }
 });
+
+test.each(['keyboard', 'sticker', 'geo', 'reply'] as const)(
+  'квитанция не подтверждает изменённое поле %s. После сверки повторно не отправляем',
+  async (mode) => {
+    let original: Record<string, unknown> | undefined;
+    const f = await actionsStand(false, (message) => {
+      original = { ...message };
+      if (mode === 'keyboard')
+        message.keyboard = String(message.keyboard).replace('Раз', 'Подмена');
+      if (mode === 'sticker')
+        message.attachments = [{ type: 'sticker', sticker: { sticker_id: 43 } }];
+      if (mode === 'geo') message.geo = { coordinates: { latitude: 43, longitude: 31 } };
+      if (mode === 'reply') message.reply_message = { conversation_message_id: 99 };
+    });
+    try {
+      const card = { id: 'action', purpose: 'reply', target: '10' } as const;
+      const action: ChatAction =
+        mode === 'sticker'
+          ? { ...card, kind: 'sticker', sticker: 42 }
+          : mode === 'geo'
+            ? { ...card, kind: 'publish', latitude: 43, longitude: 32, text: 'Адрес' }
+            : f.publish;
+      expect(await f.perform(action)).toEqual({ status: 'unknown' });
+      expect(await f.perform({ ...action, reconcileOnly: true })).toEqual({ status: 'unknown' });
+      expect(original).toBeDefined();
+      f.messages.set(11, original!);
+      expect(await f.perform({ ...action, reconcileOnly: true })).toMatchObject({
+        status: 'confirmed',
+        messageId: '11',
+      });
+      expect(f.stand.sent.filter((s) => s.method === 'messages.send')).toHaveLength(1);
+    } finally {
+      await f.stand.close();
+    }
+  },
+);

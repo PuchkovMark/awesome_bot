@@ -43,6 +43,24 @@ function respond(method, params) {
         text: params.message ?? '',
         random_id: params.random_id,
         attachment: params.attachment,
+        ...(params.attachment && {
+          attachments: String(params.attachment)
+            .split(',')
+            .map((ref) => {
+              const match = /^(photo|doc|audio_message|video)(-?\d+)_(\d+)/u.exec(ref);
+              if (!match) throw Error('Неизвестный формат вложения');
+              return {
+                type: match[1],
+                [match[1]]: { owner_id: Number(match[2]), id: Number(match[3]) },
+              };
+            }),
+        }),
+        ...(params.forward && {
+          reply_message: {
+            conversation_message_id: JSON.parse(String(params.forward)).conversation_message_ids[0],
+          },
+        }),
+        ...(params.keyboard && { keyboard: params.keyboard }),
         out: 1,
         date: Math.floor(Date.now() / 1000),
       };

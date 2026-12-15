@@ -73,6 +73,7 @@ export function privateControls(
       )
         return reject;
       const epoch = row.epoch;
+      const digest = (value: string) => store.owner.digest(epoch, value);
       const opened = db
         .prepare(
           `SELECT cmid,state FROM gateway_actions WHERE role='harness' AND peer=? AND epoch=? AND purpose=? AND kind='publish' AND target=?`,
@@ -98,7 +99,7 @@ export function privateControls(
           !source ||
           source.conversation_message_id !== active.cmid ||
           !guard.isCurrent() ||
-          !matchesPublication(source, active, community)
+          !matchesPublication(source, active, community, digest)
         )
           return reject;
         if (source.text === text) return { status: 'confirmed', messageId: String(active.cmid) };
@@ -123,6 +124,7 @@ export function privateControls(
       return deliverAction({
         db,
         api,
+        digest,
         guard,
         peer,
         generation: 0,

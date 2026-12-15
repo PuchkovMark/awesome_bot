@@ -54,7 +54,7 @@ async function client(socketPath: string) {
   };
 }
 
-test.each(['next', 'run', 'reply'] as const)(
+test.each(['next', 'run', 'reply', 'outage'] as const)(
   'при живом pulse остановилась фаза %s',
   async (phase) => {
     const files = storageFixture();
@@ -133,6 +133,21 @@ test.each(['next', 'run', 'reply'] as const)(
       const reply = '/reply/' + epoch + '/2';
       const input = wire.call('/next');
       if (phase !== 'next') expect((await input).item?.cmid).toBe(2);
+      if (phase === 'outage') {
+        // После простоя дольше 600 с + 45 с на сверку старый ход не получает
+        // нового окна, в том числе через повторный /pulse.
+        clock.mockImplementation(() => start + 646000);
+        expect((await wire.call('/pulse')).check).toBe(true);
+        await wire.call('/pulse');
+        expect(store.receipt(2)).toMatchObject({ state: 'unconfirmed' });
+        expect(store.next()).toBeUndefined();
+        expect(await wire.call(reply, { text: 'позднее', files: [] })).toEqual({
+          status: 200,
+          item: null,
+        });
+        expect(sends).toEqual([]);
+        return;
+      }
       const delivery =
         phase === 'reply' ? wire.call(reply, { text: 'готово', files: [] }) : undefined;
       if (phase !== 'run') await entered.promise;

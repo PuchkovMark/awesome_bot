@@ -63,7 +63,8 @@ export function jobRegistry(db, runtime, clock = () => globalThis.performance.no
     expire(identity);
     return db
       .prepare(
-        `SELECT id,cmid,state,question,deadline,answer,accepted,posted,run,kind FROM bridge_jobs WHERE ${scope} AND kind='job' AND state NOT IN ('stopped','done','unknown','expired') ORDER BY cmid`,
+        `SELECT id,cmid,state,question,deadline,answer,accepted,posted,run,kind,
+          CASE WHEN state='ready' THEN json_array_length(reply,'$.files') ELSE 0 END AS files FROM bridge_jobs WHERE ${scope} AND kind='job' AND state NOT IN ('stopped','done','unknown','expired') ORDER BY cmid`,
       )
       .all(...binding(identity));
   }
@@ -150,7 +151,18 @@ export function jobRegistry(db, runtime, clock = () => globalThis.performance.no
   function status(identity) {
     const jobs = list(identity);
     return jobs.length
-      ? jobs.map((row) => 'Задание №' + row.cmid + ' — ' + lifecycle[row.state] + '.').join('\n')
+      ? jobs
+          .map(
+            (row) =>
+              'Задание №' +
+              row.cmid +
+              ' — ' +
+              (row.files > 0
+                ? 'файлы готовы (' + row.files + '), доставка не подтверждена'
+                : lifecycle[row.state]) +
+              '.',
+          )
+          .join('\n')
       : 'Нет активных заданий в этой личке.';
   }
   async function cancel(identity, source) {

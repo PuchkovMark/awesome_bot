@@ -91,6 +91,11 @@ export async function controlsStand(
         random_id: params.random_id,
         text: params.message,
         keyboard: params.keyboard,
+        ...(params.forward && {
+          reply_message: {
+            conversation_message_id: JSON.parse(String(params.forward)).conversation_message_ids[0],
+          },
+        }),
         attachments,
       };
       submitted.push(Number(params.random_id));

@@ -7,7 +7,23 @@ test('клиент видит только одноразовый адрес, с
   let downloads = 0;
   const s = await gatewayStand({
     async request() {
-      return { items: [{ conversation_message_id: 4, attachments: [{ doc: { url } }] }] };
+      return {
+        items: [
+          {
+            conversation_message_id: 4,
+            attachments: [
+              {
+                doc: {
+                  url,
+                  access_key: 'secret',
+                  access_token: 'secret',
+                  preview: { upload_key: 'secret' },
+                },
+              },
+            ],
+          },
+        ],
+      };
     },
     async media(input) {
       expect(String(input)).toBe(url);

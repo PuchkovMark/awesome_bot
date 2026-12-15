@@ -85,7 +85,7 @@ export function choices(
         fingerprint,
       );
   }
-  return keyboard(db, key, choice);
+  return JSON.stringify(keyboard(db, key, choice));
 }
 export function keyboard(db: Database, key: string, choice: Choice) {
   const entries = db
@@ -102,7 +102,50 @@ export function keyboard(db: Database, key: string, choice: Choice) {
   }));
   const rows = [];
   for (let i = 0; i < buttons.length; i += 2) rows.push(buttons.slice(i, i + 2));
-  return JSON.stringify({ inline: true, buttons: rows });
+  return { inline: true, buttons: rows };
+}
+function vkObject(value: unknown) {
+  try {
+    return vkRecord(typeof value === 'string' ? JSON.parse(value) : value);
+  } catch {
+    return undefined;
+  }
+}
+export function matchesKeyboard(
+  db: Database,
+  key: string,
+  choice: Choice | undefined,
+  received: unknown,
+) {
+  const actual = vkObject(received);
+  if (!choice)
+    return received == null || (Array.isArray(actual?.buttons) && actual.buttons.length === 0);
+  if (!(actual?.inline === true || actual?.inline === 1) || !Array.isArray(actual.buttons))
+    return false;
+  try {
+    const expected = keyboard(db, key, choice).buttons;
+    if (expected.length !== actual.buttons.length) return false;
+    for (const [index, row] of actual.buttons.entries()) {
+      if (!Array.isArray(row) || row.length !== expected[index]?.length) return false;
+      for (const [column, button] of row.entries()) {
+        const action = vkRecord(vkRecord(button)?.action);
+        const expectedAction = expected[index]?.[column]?.action;
+        const value = vkObject(action?.payload);
+        if (
+          !expectedAction ||
+          action?.type !== 'callback' ||
+          action.label !== expectedAction.label ||
+          !value ||
+          Object.keys(value).length !== 1 ||
+          value.key !== vkObject(expectedAction.payload)?.key
+        )
+          return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 export function readButton(
   db: Database,

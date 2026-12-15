@@ -93,15 +93,18 @@ export async function openPrivateBridge(
   // публикации допустима только сверка тех же частей.
   let notifying = false;
   async function settle(row: PendingTurn) {
-    const left = row.timed_out! + ioMs - now();
+    const left = Math.min(row.timed_out!, row.accepted_at + turnMs) + ioMs - now();
+    if (left <= 0) {
+      store.uncertain(row.cmid, row.epoch);
+      return;
+    }
     try {
       if (row.parts === null && row.route === 'harness' && onTimeout?.(row)) {
         store.finish(row.cmid, row.epoch);
         return;
       }
       if (
-        left > 0 &&
-        (await bounded(signal, left, async (active) => {
+        await bounded(signal, left, async (active) => {
           const guard = { signal: active, isCurrent: () => !active.aborted && matches(row) };
           if (row.parts !== null) {
             const managed = await controls?.reconcile(row, row.parts, guard);
@@ -111,7 +114,7 @@ export async function openPrivateBridge(
             ? 'Не удалось подтвердить результат. Повторно команду не запускал.'
             : 'Не удалось начать выполнение запроса в OpenClaw.';
           return messages.publish(row, { text, files: [] }, store, guard);
-        }))
+        })
       ) {
         store.finish(row.cmid, row.epoch);
         return;
@@ -126,7 +129,7 @@ export async function openPrivateBridge(
   function inspect() {
     let row = store.next();
     if (row && row.timed_out === null && remaining(row) <= 0) {
-      store.expire(row, now());
+      store.expire(row, row.accepted_at + turnMs);
       row = store.next();
     }
     if (row && row.timed_out !== null && !notifying) {

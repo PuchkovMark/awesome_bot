@@ -95,3 +95,23 @@ test('после отвязки поздний выбор и готовый ре
     await s.close();
   }
 });
+
+test('после чужой правки вопроса ответ на него не продолжает поручение', async () => {
+  const run = vi.fn(async () => ({ runId: 'substituted' }));
+  const s = await controlsStand({ run, waitForRun: async () => visible('Неверный ответ') });
+  try {
+    s.send('Сделай презентацию');
+    await s.wait(() => s.find('В каком формате'));
+    const q = s.find('В каком формате')!;
+    const initial = q.text;
+    q.text = 'Выберите другое действие';
+    s.send('Оба', q);
+    await s.wait(() => s.find('Ответьте на исходное сообщение'));
+    expect(run).not.toHaveBeenCalled();
+    q.text = initial;
+    s.send('Оба', q);
+    await s.wait(() => run.mock.calls.length === 1);
+  } finally {
+    await s.close();
+  }
+});

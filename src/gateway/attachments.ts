@@ -115,12 +115,20 @@ export function attachmentRelay(
     if (!obj) return input;
     const cmid = Number(obj.conversation_message_id) || source;
     return Object.fromEntries(
-      Object.entries(obj).map(([k, item]) => {
-        if (typeof item === 'string' && ['url', 'link_ogg', 'link_mp3', 'upload_url'].includes(k)) {
-          return [k, grant(peer, epoch, item, cmid, k === 'upload_url')];
-        }
-        return [k, redact(item, peer, epoch, cmid, depth + 1)];
-      }),
+      Object.entries(obj)
+        .filter(
+          ([key]) =>
+            !['access_key', 'access_token', 'upload_key', 'api_key'].includes(key.toLowerCase()),
+        )
+        .map(([k, item]) => {
+          if (
+            typeof item === 'string' &&
+            ['url', 'link_ogg', 'link_mp3', 'upload_url'].includes(k)
+          ) {
+            return [k, grant(peer, epoch, item, cmid, k === 'upload_url')];
+          }
+          return [k, redact(item, peer, epoch, cmid, depth + 1)];
+        }),
     );
   }
   function verify(value: Grant | undefined): Grant {

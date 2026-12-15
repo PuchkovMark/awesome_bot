@@ -71,12 +71,12 @@ export function privateDelivery(
       return;
     return api.uploadBridgeDocument?.(peer, { name: file.name, bytes, mediaType: file.type });
   }
-  const receipt = (id: number) =>
+  const receipt = (epoch: string, id: number) =>
     db
       .prepare(
-        "SELECT * FROM gateway_actions WHERE peer=? AND send_id=? AND role='harness' AND purpose='result'",
+        "SELECT * FROM gateway_actions WHERE peer=? AND epoch=? AND send_id=? AND role='harness' AND purpose='result'",
       )
-      .get(peer, id) as ActionReceipt | undefined;
+      .get(peer, epoch, id) as ActionReceipt | undefined;
   return {
     delivered(epoch: string) {
       if (!store.owner.current(epoch)) return [];
@@ -139,7 +139,7 @@ export function privateDelivery(
       for (let index = 0; index < count; index++) {
         if (!guard.isCurrent()) return;
         const part = store.part(row.cmid, index);
-        const old = receipt(part.send_id);
+        const old = receipt(row.epoch, part.send_id);
         const file = reply.files[index - parts.length];
         if (part.received) {
           if (file && old && old.attachments !== actionHash(''))
@@ -170,6 +170,7 @@ export function privateDelivery(
           peer,
           community,
           role: 'harness',
+          digest: (value) => store.owner.digest(row.epoch, value),
           generation: 0,
           epoch: row.epoch,
           purpose: 'result',
@@ -196,8 +197,14 @@ export function privateDelivery(
       for (let index = 0; index < count; index++) {
         const part = store.part(row.cmid, index);
         if (part.received) continue;
-        const prior = receipt(part.send_id);
-        if (!prior || !guard.isCurrent()) return false;
+        const prior = receipt(row.epoch, part.send_id);
+        if (
+          !prior ||
+          prior.state === 'rejected' ||
+          !guard.isCurrent() ||
+          !store.owner.current(row.epoch)
+        )
+          return false;
         const page = vkRecord(
           await api.request('messages.getHistory', { peer_id: peer, count: 200 }, guard),
         );
@@ -205,11 +212,22 @@ export function privateDelivery(
           ? page.items
               .map(vkRecord)
               .filter(
-                (m) => m && m.random_id === part.send_id && matchesPublication(m, prior, community),
+                (m) =>
+                  m &&
+                  m.random_id === part.send_id &&
+                  matchesPublication(m, prior, community, (value) =>
+                    store.owner.digest(row.epoch, value),
+                  ),
               )
           : [];
         const cmid = matches.length === 1 && vkCmid(matches[0]?.conversation_message_id);
-        if (!cmid || !guard.isCurrent()) return false;
+        if (
+          !cmid ||
+          (prior.cmid !== null && prior.cmid !== cmid) ||
+          !guard.isCurrent() ||
+          !store.owner.current(row.epoch)
+        )
+          return false;
         db.prepare(
           "UPDATE gateway_actions SET state='confirmed',cmid=? WHERE key=? AND state='pending'",
         ).run(cmid, prior.key);

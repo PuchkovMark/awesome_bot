@@ -86,7 +86,9 @@ test('отмена очереди и адресное подтверждение
     cancelRun.mockResolvedValueOnce({ runId: 'other', status: 'cancelled' });
     await expect(jobs.cancel(item, 33)).resolves.toContain('неизвестен');
     expect(jobs.get(pending).state).toBe('stopping');
-    expect(jobs.ready(pending, { text: 'готово', files: [] })).toBe(true);
+    expect(jobs.ready(pending, { text: 'готово', files: [{ name: 'скрытое имя' }] })).toBe(true);
+    expect(jobs.status(item)).toContain('файлы готовы (1), доставка не подтверждена');
+    expect(jobs.status(item)).not.toContain('скрытое имя');
     await expect(jobs.cancel(item, 33)).resolves.toContain('завершена');
   } finally {
     db.close();

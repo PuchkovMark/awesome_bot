@@ -206,13 +206,25 @@ export function ownerVkStore(connection: Connection, community: number, peer: nu
         const control = db.prepare("SELECT 1 FROM sqlite_schema WHERE name='gateway_actions'").get()
           ? (db
               .prepare(
-                `SELECT target,purpose FROM gateway_actions WHERE peer=? AND epoch=? AND role='harness' AND purpose IN ('status','question') AND kind='publish' AND cmid=? AND state='confirmed'`,
+                `SELECT a.target,a.purpose,
+                  (SELECT x.content FROM gateway_actions x
+                    WHERE x.peer=a.peer AND x.epoch=a.epoch AND x.role=a.role AND x.purpose=a.purpose
+                      AND x.cmid=a.cmid AND x.state='confirmed' ORDER BY x.revision DESC LIMIT 1) AS fingerprint
+                FROM gateway_actions a WHERE a.peer=? AND a.epoch=? AND a.role='harness'
+                  AND a.purpose IN ('status','question') AND a.kind='publish'
+                  AND a.cmid=? AND a.state='confirmed'`,
               )
-              .get(peer, epoch, received) as { target: number; purpose: string } | undefined)
+              .get(peer, epoch, received) as
+              { target: number; purpose: string; fingerprint: string } | undefined)
           : undefined;
         if (control)
           return !old.length && !result
-            ? { role: 'harness', harnessInput: control.target, question: control.purpose }
+            ? {
+                role: 'harness',
+                harnessInput: control.target,
+                question: control.purpose,
+                fingerprint: control.fingerprint,
+              }
             : undefined;
         if (old.length)
           return !result && old.length === 1
