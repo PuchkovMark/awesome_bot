@@ -1,4 +1,5 @@
 // Только тестовый проект. В производственный образ файл не попадает.
+import { createHash } from 'node:crypto';
 import { readFileSync, appendFileSync, existsSync } from 'node:fs';
 import { setTimeout as pause } from 'node:timers/promises';
 const sdk = new URL('node_modules/vk-io/lib/index.mjs', 'file:///opt/awesome-bot-app/');
@@ -111,7 +112,24 @@ function respond(method, params) {
 APIRequest.prototype.make = async function () {
   return { response: respond(this.method, this.params) };
 };
-Upload.prototype.messageDocument = async () => 'doc-42_321';
+Upload.prototype.messageDocument = async ({ peer_id, title, source }) => {
+  if (title !== 'stand-189.pptx' && title !== 'stand-189.pdf') return 'doc-42_321';
+  const id = title === 'stand-189.pptx' ? 1891 : 1892;
+  if (source.filename !== title || !Buffer.isBuffer(source.value)) throw Error('document-source');
+  appendFileSync(
+    '/tmp/vk-fixture/calls.jsonl',
+    JSON.stringify({
+      method: 'private-document-189',
+      peer: Number(peer_id),
+      id,
+      name: title,
+      type: source.contentType,
+      size: source.value.length,
+      hash: createHash('sha256').update(source.value).digest('hex'),
+    }) + '\n',
+  );
+  return 'doc-42_' + id;
+};
 Upload.prototype.messagePhoto = async () => 'photo-42_322';
 globalThis.fetch = async (input, init) => {
   const url = new URL(String(input));

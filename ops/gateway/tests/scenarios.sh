@@ -49,6 +49,51 @@ check_personal() {
   wait_for expect_count 'брусника-179-' "$2"
   wait_for caught_up
 }
+materials_ready() {
+  # Смотрим только состояние и счётчики своего тестового задания, внутри личного сервиса.
+  docker compose exec -T openclaw node --input-type=module -e '
+    import { DatabaseSync } from "node:sqlite";
+    const db = new DatabaseSync(process.env.OPENCLAW_STATE_DIR+"/vk-private-delivery.sqlite",{readOnly:true});
+    const rows = db.prepare(`SELECT j.state, j.answer, count(*) AS delivered, count(DISTINCT m.digest) AS files
+      FROM bridge_jobs j JOIN bridge_materials m USING(community,owner,peer,epoch,cmid)
+      WHERE j.community=42 AND j.peer=73 AND j.owner=73 AND j.cmid=150007 AND m.origin=?
+      GROUP BY j.id`).all("delivered");
+    db.close();
+    if(rows.length!==1 || rows[0].state!=="done" || rows[0].answer!==3 ||
+        rows[0].delivered!==2 || rows[0].files!==2) process.exitCode=1;
+  '
+}
+check_materials() {
+  # Материалы стенда поступают только в изолированную файловую систему OpenClaw.
+  # Обычная личка, выбор формата, вызов исполнителя и передача файлов идут через штатные мосты.
+  node "$root/ops/gateway/tests/documents.mjs" prepare "$fixture" | docker compose exec -T openclaw node --input-type=module -e '
+    import {readFileSync,writeFileSync} from "node:fs";
+    const files = JSON.parse(readFileSync(0,"utf8"));
+    for (const {name,data} of files) {
+      if (!["stand-189.pptx","stand-189.pdf"].includes(name)) throw Error("unexpected");
+      writeFileSync("/workspace/"+name,Buffer.from(data,"base64"),{flag:"wx",mode:0o600});
+    }
+  '
+  send 73 150007 "Подготовь презентацию, проверка материалов 189"
+  wait_for expect_count 'Задание №150007. В каком формате прислать презентацию?' 1
+  local question
+  question=$(node -e '
+    const rows=require("node:fs").readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse);
+    const question=rows.find(m=>m.peer_id===73&&m.text.includes("Задание №150007. В каком формате"));
+    console.log(question.conversation_message_id);
+  ' "$fixture/answers.jsonl")
+  [[ "$question" =~ ^[0-9]+$ ]]
+  send 73 150008 'Оба' "$question"
+  wait_for expect_count 'Принято. Подготовлю PPTX и PDF.' 1
+  wait_for expect_count 'Файл «stand-189.pdf»' 1
+  wait_for materials_ready
+  send 73 150008 'Оба' "$question"
+  send 73 150009 'Что сейчас в работе?'
+  wait_for expect_count 'Нет активных заданий в этой личке' 2
+  wait_for caught_up
+  expect_count 'Принято. Подготовлю PPTX и PDF.' 1
+  node "$root/ops/gateway/tests/documents.mjs" verify "$fixture"
+}
 check_mobile() {
   local question
   send 73 150001 'Подготовь презентацию'
@@ -114,5 +159,6 @@ send 74 21 '/помощь'
 wait_for expect_count 'Доступные команды' 2
 wait_for caught_up
 check_mobile
+if [[ $mode == gateway ]]; then check_materials; fi
 [[ $(docker compose ps -q | wc -l) == 4 ]]
 echo "Успех $mode. Личка доступна, повторная команда исключена, новая выполнена."

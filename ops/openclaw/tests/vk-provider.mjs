@@ -1,43 +1,74 @@
 // Фиктивная модель видит только запросы из своего сетевого пространства.
 // Контрольное слово доступно только после успешного вызова инструмента read.
 import http from 'node:http';
+
+function invoke(data, name, id, args) {
+  if (!data.tools?.some((t) => t.function?.name === name))
+    throw Error('Недоступен инструмент ' + name);
+  return {
+    role: 'assistant',
+    content: null,
+    tool_calls: [
+      {
+        ...(data.stream ? { index: 0 } : {}),
+        id,
+        type: 'function',
+        function: { name, arguments: JSON.stringify(args) },
+      },
+    ],
+  };
+}
+function respond(data) {
+  const last = data.messages.findLastIndex((m) => m.role === 'user');
+  const input = JSON.stringify(data.messages[last]?.content ?? '');
+  if (input.includes('проверка материалов 189')) {
+    // Только фиксированная команда внутри одноразового OpenClaw. Из запроса
+    // берётся лишь UUID задания из метки, поставленной мостом.
+    const marker = /\[VK ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/150007\]/u.exec(input);
+    if (!marker || !input.includes('Владелец выбрал формат: PPTX и PDF.'))
+      throw Error('Не подтверждены задание и оба формата');
+    const directory = '/workspace/.vk-private/' + marker[1] + '/150007';
+    const calls = data.messages.slice(last + 1).filter((m) => m.role === 'tool');
+    if (!calls.length)
+      return invoke(data, 'exec', 'call_files189', {
+        command:
+          'cp -- /workspace/stand-189.pptx /workspace/stand-189.pdf ' +
+          directory +
+          '/ && echo delivered-to-workspace-189',
+      });
+    if (!JSON.stringify(calls).includes('delivered-to-workspace-189'))
+      throw Error('Не подтверждена подготовка материалов');
+    return {
+      role: 'assistant',
+      content: [
+        'Подготовлены два материала 189.',
+        'MEDIA: ' + directory + '/stand-189.pptx',
+        'MEDIA: ' + directory + '/stand-189.pdf',
+      ].join('\n'),
+    };
+  }
+  const match = JSON.stringify(data.messages.filter((m) => m.role === 'tool')).match(
+    /брусника-179-[a-f0-9]{10}/u,
+  );
+  if (match) {
+    console.log('actual_read');
+    return { role: 'assistant', content: match[0] };
+  }
+  return invoke(data, 'read', 'call_read179', { path: '/workspace/check-115.txt' });
+}
 http
   .createServer(async (req, res) => {
     let b = '';
     for await (const c of req) b += c;
     try {
-      const data = JSON.parse(b),
-        tool = data.tools?.some((t) => t.function?.name === 'read');
-      const match = JSON.stringify(data.messages?.filter((m) => m.role === 'tool')).match(
-        /брусника-179-[a-f0-9]{10}/u,
-      );
-      if (match) console.log('actual_read');
-      if (!match && !tool) throw Error('read tool unavailable');
+      const data = JSON.parse(b);
       const info = {
         id: 'chatcmpl-179',
         created: Math.floor(Date.now() / 1000),
         model: data.model,
       };
-      const msg = {
-        role: 'assistant',
-        ...(match
-          ? { content: match[0] }
-          : {
-              content: null,
-              tool_calls: [
-                {
-                  ...(data.stream ? { index: 0 } : {}),
-                  id: 'call_read179',
-                  type: 'function',
-                  function: {
-                    name: 'read',
-                    arguments: JSON.stringify({ path: '/workspace/check-115.txt' }),
-                  },
-                },
-              ],
-            }),
-      };
-      const finish_reason = match ? 'stop' : 'tool_calls';
+      const msg = respond(data);
+      const finish_reason = msg.tool_calls ? 'tool_calls' : 'stop';
       if (data.stream) {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
         for (const [delta, finish] of [
