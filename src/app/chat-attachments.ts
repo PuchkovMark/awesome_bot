@@ -11,6 +11,7 @@ import {
   type FoundAttachment,
 } from '../storage/message-attachments';
 import { unquotedParts } from '../core/author-text';
+import { replyPublication } from './reply-publication';
 import { actionDenied, actionReply, type ActionContext } from './chat-action';
 import { historyInstant } from '../tools/history';
 import { readingReferences } from '../tools/reading-references';
@@ -204,7 +205,7 @@ export function attachmentTools(ctx: ActionContext): RuntimeTool[] {
           (part) =>
             /(?:^|[^\p{L}])(?:пришли|скинь|вышли|перешли|пришлите|отправь|прикрепи|отправьте|кинь|покажи|дай|приложи)(?!\p{L})/u.test(
               part,
-            ) && !/(?:не\s+|не надо|не нужно|не стоит)/u.test(part),
+            ) && !/(?:^|\s)не(?:\s+|$)/u.test(part),
         )
       )
         return actionDenied;
@@ -235,16 +236,21 @@ export function attachmentTools(ctx: ActionContext): RuntimeTool[] {
           text: 'Уточни, пожалуйста, какой материал прислать. Можно ответить на список с его номером.',
         });
       if (!verifyAttachments(storage, scope, rows)) return actionDenied;
-      if (args.format === 'thumbnail' || /миниатюр|превью/iu.test(question.text))
-        return actionReply({
-          text: 'Предварительный просмотр недоступен. Могу прислать выбранное вложение в доступном виде.',
-        });
+      const request = unquotedParts(question.text).join(' ');
+      const preview = /миниатюр|превью/iu.test(request);
+      const original = /оригинал|как документ|документом/iu.test(request);
       if (
-        (args.format === 'original_document' || /оригинал|как документ/iu.test(question.text)) &&
-        rows.some((row) => row.kind !== 'doc')
+        (preview && original) ||
+        (args.format === 'thumbnail' && !preview) ||
+        (args.format === 'original_document' && !original)
       )
         return actionReply({
-          text: 'Исходный файл документом не подтверждён. Прислать доступную копию?',
+          text: 'Уточни формат. Показать миниатюру или прислать оригинал документом?',
+        });
+      const format = preview ? 'thumbnail' : original ? 'original_document' : undefined;
+      if (format && rows.some((row) => row.kind !== 'photo' && !(original && row.kind === 'doc')))
+        return actionReply({
+          text: 'Для этого набора не могу подтвердить запрошенный формат. Выбери фото отдельно.',
         });
       if (rows.some((row) => !row.reference))
         return actionReply({
@@ -256,11 +262,14 @@ export function attachmentTools(ctx: ActionContext): RuntimeTool[] {
           : 'Выбранные вложения';
       const sources = [...new Set([...(selection?.ids ?? []), ...rows.map((row) => row.id)])];
       const current = () => verifyAttachments(storage, scope, rows);
-      return actionReply(
+      return replyPublication(
+        ctx,
         {
           text,
-          allow: current,
-          fallback: 'Не удалось приложить выбранные материалы. Набор не отправлен.',
+          operation: 'attachments',
+          question: question.id,
+          target: question.id,
+          ids: sources,
           request: {
             id: 'attachments-' + scope.generation + '-' + question.id,
             kind: 'publish',
@@ -273,11 +282,18 @@ export function attachmentTools(ctx: ActionContext): RuntimeTool[] {
               position,
               kind,
               reference: reference!,
+              ...(kind === 'photo' && format && { format }),
             })),
           },
         },
-        sources,
-        current,
+        {
+          current,
+          fallback: original
+            ? 'Получить оригинал документом не удалось. Прислать доступную копию?'
+            : preview
+              ? 'Миниатюра недоступна. Прислать фотографию?'
+              : 'Не удалось приложить выбранные материалы. Набор не отправлен.',
+        },
       );
     },
   });

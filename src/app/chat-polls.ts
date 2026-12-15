@@ -40,6 +40,7 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
   if (!adapter.actions || capabilities.support.edit !== 'supported') return [];
   const lifecycle = lifecycleBackend(storage);
   const selected = () => selectedPoll(storage, scope, question.replyToMessageId);
+  let closing: number | undefined;
   const tools: RuntimeTool[] = [
     {
       name: 'open_poll',
@@ -141,7 +142,13 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
             ),
           }),
           sourceIds: pollSources(poll),
-          current: () => selected()?.revision === poll.revision,
+          current: () => {
+            const current = selected();
+            if (current?.id === poll.id && current.revision === poll.revision) return true;
+            if (closing !== poll.id) return false;
+            const final = lifecycle.transaction(scope, (db) => readPoll(db, scope, poll.id));
+            return final?.state === 'closed' && final.revision === poll.revision + 1;
+          },
         };
       },
     },
@@ -190,6 +197,7 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
               !stagePollUpdate(db, scope, next, request)
             )
               throw Error('stale_poll');
+            closing = poll.id;
             return true;
           },
         },

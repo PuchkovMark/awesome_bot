@@ -798,7 +798,11 @@ export function createPublicationService(options: {
                   ? document.files.length + Number(!!document.replyPhoto)
                   : (!actionFallback && action?.request?.attachments?.length) ||
                       foundPhotos?.photos.length ||
-                      (voice || generatedPhoto ? 1 : undefined),
+                      (voice ||
+                      generatedPhoto ||
+                      (!actionFallback && action?.request?.kind === 'sticker')
+                        ? 1
+                        : undefined),
               );
               if (
                 review &&

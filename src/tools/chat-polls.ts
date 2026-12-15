@@ -41,11 +41,31 @@ export function deadline(text: string, at: number) {
 }
 export function provenance(text: string, options: readonly string[]) {
   const fold = (s: string) => s.normalize('NFC').toLowerCase().replaceAll('ё', 'е').trim();
-  return (
-    new Set(options.map(fold)).size === options.length &&
-    options.every((option) => {
-      const value = fold(option);
-      return value.length > 0 && fold(text).includes(value);
-    })
-  );
+  const normalized = options.map(fold);
+  if (new Set(normalized).size !== options.length) return false;
+  const source = fold(text);
+  let at = 0;
+  for (const [index, option] of normalized.entries()) {
+    if (!option) return false;
+    // «В пятницу, субботу или воскресенье» допускает повтор общего предлога.
+    const short = index > 0 && /^в /u.test(normalized[0]!) ? option.replace(/^в /u, '') : option;
+    const find = (value: string) => {
+      if (!value) return;
+      let start = source.indexOf(value, at);
+      while (start >= 0) {
+        const end = start + value.length;
+        if (!(
+          (/[\p{L}\d]/u.test(value[0]!) && /[\p{L}\d]/u.test(source[start - 1] ?? '')) ||
+          (/[\p{L}\d]/u.test(value.at(-1)!) && /[\p{L}\d]/u.test(source[end] ?? ''))
+        ))
+          return end;
+        start = source.indexOf(value, start + 1);
+      }
+      return;
+    };
+    const end = find(option) ?? find(short);
+    if (end === undefined) return false;
+    at = end;
+  }
+  return true;
 }

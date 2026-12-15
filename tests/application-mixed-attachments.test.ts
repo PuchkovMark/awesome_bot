@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { actionFixture, toolCall } from './helpers/application-chat-actions';
 import { mention } from './helpers/application-response-fixture';
 
@@ -50,3 +50,68 @@ test('запрос списка не отправляет файлы, повто
     await f.close();
   }
 });
+test.each(['thumbnail', 'original_document', 'unknown'] as const)(
+  'точная форма выбранного фото без подмены — %s',
+  async (mode) => {
+    const f = await actionFixture(['mixedAttachments']);
+    try {
+      const source = f.submit('Фото у пруда', 42, undefined, undefined, false, undefined, [
+        { type: 'photo', photo: { id: 12, owner_id: 42 } },
+      ]);
+      await f.journaled(source);
+      const format = mode === 'thumbnail' ? 'thumbnail' : 'original_document';
+      f.complete
+        .mockResolvedValueOnce(toolCall('search_attachments', { kind: 'photo', reply: true }))
+        .mockImplementationOnce(async (req) => {
+          const data = JSON.parse(req.messages.find((m) => m.role === 'tool')?.text ?? '{}');
+          return toolCall('send_attachments', { refs: [data.items[0].ref], format });
+        });
+      f.answers.push({
+        status:
+          mode === 'unknown' ? 'unknown' : mode === 'original_document' ? 'rejected' : 'confirmed',
+        messageId: '901',
+      });
+      const id = f.submit(
+        mention +
+          (format === 'thumbnail' ? ' Покажи миниатюру' : ' Пришли мне оригинал документом'),
+        41,
+        f.message(source),
+      );
+      await f.trace(id);
+      expect(f.requests).toMatchObject([
+        {
+          target: String(id),
+          attachments: [
+            { kind: 'photo', position: 1, messageId: String(source), reference: '42:12', format },
+          ],
+        },
+      ]);
+      if (mode === 'original_document') {
+        expect(f.sends).toHaveLength(1);
+        expect(f.sends[0]?.text).toContain('Прислать доступную копию?');
+      } else expect(f.sends).toHaveLength(0);
+      if (mode === 'unknown') {
+        expect(f.db.prepare('SELECT state FROM reply_actions').pluck().get()).toBe('unknown');
+        await f.restart(true);
+        f.answers.push({ status: 'confirmed', messageId: '901' });
+        f.db.prepare('UPDATE reply_actions SET next_check=0').run();
+        await vi.waitFor(() => expect(f.requests).toHaveLength(2), { timeout: 8500 });
+        expect(f.requests[1]).toEqual({ ...f.requests[0], reconcileOnly: true });
+        expect(f.db.prepare('SELECT state,arguments FROM reply_actions').get()).toEqual({
+          state: 'confirmed',
+          arguments: null,
+        });
+        expect(
+          f.db
+            .prepare("SELECT attachment_count FROM messages WHERE platform_message_id='901'")
+            .pluck()
+            .get(),
+        ).toBe(1);
+        expect(f.sends).toHaveLength(0);
+      }
+    } finally {
+      await f.close();
+    }
+  },
+  18000,
+);

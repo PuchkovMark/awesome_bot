@@ -138,7 +138,9 @@ test('закрытие текстом проверяет роль и адрес�
     await f.published(f.submit(mention + ' Закрой опрос', 42));
     expect(f.sends[0]?.text).toContain('администратор');
     expect(f.requests).toHaveLength(1);
-    f.complete.mockResolvedValueOnce(toolCall('close_poll'));
+    f.complete
+      .mockResolvedValueOnce(toolCall('read_poll'))
+      .mockResolvedValueOnce(toolCall('close_poll'));
     expect(
       (await f.trace(f.submit(mention + ' Закрой опрос', 41))).payload.publication.status,
     ).toBe('delivered');

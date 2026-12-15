@@ -4,6 +4,7 @@ import { pinDescription, requestedPin } from '../tools/chat-pins';
 import { pinMessage, pinMatches, recordPinRequest, type PinDraft } from '../storage/pin-requests';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import { actionsAllowed } from '../storage/action-guards';
+import { replyPublication } from './reply-publication';
 import { actionDenied, actionReply, noArguments, type ActionContext } from './chat-action';
 import type { RuntimeTool } from '../tools/registry';
 export function pinTools(ctx: ActionContext): RuntimeTool[] {
@@ -129,9 +130,22 @@ export function pinTools(ctx: ActionContext): RuntimeTool[] {
         const current = () =>
           Date.now() < draft.until &&
           lifecycle.transaction(scope, (db) => pinMatches(db, scope, draft));
-        return actionReply(
+        const sources = [...new Set([item.id, ...(previous ? [previous.id] : [])])];
+        const sourceKey = ({ id, hash, messageId }: typeof item) => ({ id, hash, messageId });
+        return replyPublication(
+          ctx,
           {
             text,
+            operation: 'pin_confirmation',
+            question: question.id,
+            target: question.id,
+            ids: sources,
+            pin: {
+              ...draft,
+              revision: lifecycle.revision(scope),
+              target: sourceKey(item),
+              previous: previous ? sourceKey(previous) : null,
+            },
             request: {
               id: 'pin-request-' + scope.generation + '-' + question.id,
               kind: 'publish',
@@ -143,12 +157,12 @@ export function pinTools(ctx: ActionContext): RuntimeTool[] {
                 choice: { version: 1, labels: ['Подтвердить', 'Отказать'], expiresAt: draft.until },
               }),
             },
-            allow: current,
-            confirmed: (db, messageId) => recordPinRequest(db, scope, draft, messageId),
+          },
+          {
+            current,
+            confirm: (db, messageId) => recordPinRequest(db, scope, draft, messageId),
             fallback: 'Запрос подтверждения не доставлен. Закреп я не менял.',
           },
-          [...new Set([item.id, ...(previous ? [previous.id] : [])])],
-          current,
         );
       },
     },

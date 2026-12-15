@@ -3,7 +3,16 @@ import type { ChatAction, ConnectionScope } from '../contracts/index';
 import { historySourcesVisible } from './history-retention-store';
 
 export interface ReplyAction {
-  readonly operation: 'react' | 'remove' | 'sticker' | 'edit' | 'card' | 'map' | 'choice';
+  readonly operation:
+    | 'react'
+    | 'remove'
+    | 'sticker'
+    | 'edit'
+    | 'card'
+    | 'map'
+    | 'choice'
+    | 'attachments'
+    | 'pin_confirmation';
   readonly question: number;
   readonly target: number;
   readonly source?: number;
@@ -11,6 +20,7 @@ export interface ReplyAction {
   readonly text: string;
   readonly ids?: readonly number[];
   readonly card?: import('./reply-cards').ReplyCard;
+  readonly pin?: import('./pin-requests').PinDraft & { revision: number };
 }
 
 export function replySourceIds(action: ReplyAction) {

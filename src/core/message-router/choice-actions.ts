@@ -44,6 +44,7 @@ export function recordActionMessage(
     request.text!,
     request.target,
     () => runtime.current(scope),
+    request.attachments?.length ?? (request.kind === 'sticker' ? 1 : undefined),
   );
   personalDataStore(runtime.storage).recordAnswerSources(db, scope, messageId, sources);
 }

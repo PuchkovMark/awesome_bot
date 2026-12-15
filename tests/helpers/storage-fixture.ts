@@ -42,6 +42,7 @@ export function removeSemanticHistorySchema(db: Database.Database) {
     DROP TRIGGER pin_hide; DROP TRIGGER pin_hidden; DROP TRIGGER pin_delete;
     DROP TRIGGER pin_update; DROP TRIGGER pin_text_update; DROP TABLE pin_requests;
     DELETE FROM schema_migrations WHERE name='pin-requests';
+    DROP TRIGGER reply_source_delete;
     DROP TRIGGER reply_hide;
     DROP TRIGGER reply_hidden;
     DROP TRIGGER reply_delete;
