@@ -17,6 +17,17 @@ import { dialogues, type Dialogue } from './fixtures/intent-selection';
 import { answer, fixture, mention, peer } from './helpers/application-response-fixture';
 
 const output = process.env.INTENT_CONTRACT_OUT;
+// 195 добавляет к контрольной тридцатке отдельное сравнение всей сотни.
+// Измерения и разрешения пробы 196 остаются неизменными.
+const all = process.env.INTENT_CONTRACT_ALL === '1';
+test.runIf(!!output && all)(
+  '195. Сто диалогов с подменёнными источниками и клиентом',
+  async () => {
+    const { compareNatural } = await import('./helpers/natural-contract');
+    await compareNatural(output!);
+  },
+  900000,
+);
 // Отдельный отрицательный контроль. После 194 пути сеансов закрыты до загрузки.
 const section = process.env.INTENT_CONTRACT_SESSION === '1' ? 'session' : 'events';
 const articleUrl = (id: string) => 'https://agenda.example/' + section + '/' + id;
@@ -171,7 +182,7 @@ async function observe(item: Dialogue, index: (s: string[]) => number, factory: 
   }
 }
 
-test.runIf(!!output)(
+test.runIf(!!output && !all)(
   '186/194. Тридцать диалогов на неизменном сценарном клиенте',
   async () => {
     expect(sample.filter((x) => x.group === 'chat')).toHaveLength(10);
