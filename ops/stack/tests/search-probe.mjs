@@ -43,6 +43,23 @@ allowed = false;
 assert.equal((await session.search(query)).status, 'cancelled');
 assert.deepEqual(attempts, ['serper', 'tavily']);
 
+// Подтверждение принадлежности периоду проверяем по собранному коду, отдельно от текста модели.
+const { newsWindow, newsEvidence } = await fromImage('./dist/web-search/news.js');
+const since = newsWindow(Date.UTC(2026, 11, 15, 21, 5), 'Europe/Moscow', 'today');
+assert.equal(since.from, '2026-12-15T21:00:00Z');
+const dates = newsEvidence(
+  {
+    title: 'Открытие',
+    url,
+    published: '2026-12-15T21:00:00Z',
+    eventTime: '2026-12-15T20:59:59Z',
+    dateSource: 'page',
+  },
+  since,
+);
+assert.equal(dates.publication, 'in_period');
+assert.equal(dates.event, 'earlier');
+
 const quota = {
   max: 110,
   bot: Number(process.env.TAVILY_RESEARCH_DAILY_CREDITS),

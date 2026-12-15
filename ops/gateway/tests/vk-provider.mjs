@@ -66,6 +66,13 @@ function respond(method, params) {
         date: Math.floor(Date.now() / 1000),
       };
       appendFileSync(answers, JSON.stringify(message) + '\n');
+      if (peer === 2000000006 && message.text.includes('Ромашка-193')) {
+        appendFileSync(
+          '/tmp/vk-fixture/calls.jsonl',
+          JSON.stringify({ method: 'news-receipt-lost' }) + '\n',
+        );
+        return [];
+      }
       if (peer === 73 && message.text.includes('нужен выбор формата')) {
         appendFileSync(
           '/tmp/vk-fixture/calls.jsonl',
