@@ -94,3 +94,62 @@ test('отмена очереди и адресное подтверждение
     db.close();
   }
 });
+
+test.each(['pair', 'missing'])(
+  'служебный ответ %s не является заданием до подтверждения доставки',
+  async (kind) => {
+    const plugin = new URL('../ops/openclaw/private-bridge/', import.meta.url);
+    const { turnProcessor } = await import(new URL('turn.mjs', plugin).href);
+    const { mobileProcessor } = await import(new URL('mobile.mjs', plugin).href);
+    const files = storageFixture();
+    const run = vi.fn();
+    const turns = turnProcessor(files.directory, files.directory, { run });
+    const mobile = mobileProcessor(turns, new AbortController().signal);
+    const { epoch, community, owner, peer, acceptedAt, remainingMs } = job();
+    const binding = { epoch, community, owner, peer };
+    const first = { ...binding, cmid: 150005, kind, acceptedAt, remainingMs };
+    const status = { ...first, cmid: 150006, kind: 'message', text: 'Что сейчас в работе?' };
+    const pending = [first];
+    const receipt = Promise.withResolvers<{
+      delivered: true;
+      messageId: number;
+      files: number[];
+    }>();
+    let sending = false;
+    const pulse = () =>
+      mobile.tick({ binding, jobs: pending, events: [] }, async (path: string) => {
+        if (path.startsWith('/next/')) return { item: path.endsWith('/150005') ? first : status };
+        if (path.startsWith('/reply/') && path.endsWith('/150005')) {
+          sending = true;
+          return receipt.promise;
+        }
+        throw Error('Лишний вызов');
+      });
+    try {
+      await vi.waitFor(() => {
+        pulse();
+        expect(sending).toBe(true);
+      });
+      pending.push(status);
+      await vi.waitFor(() => {
+        pulse();
+        expect(turns.jobs.get(status)?.state).toBe('ready');
+      });
+      expect(JSON.parse(turns.jobs.get(status).reply).text).toBe(
+        'Нет активных заданий в этой личке.',
+      );
+      expect(await turns.jobs.cancel(status, first.cmid)).toBe(
+        'Нет такого активного задания в этой личке.',
+      );
+      expect(run).not.toHaveBeenCalled();
+      receipt.resolve({ delivered: true, messageId: 150010, files: [] });
+      await vi.waitFor(() => expect(turns.jobs.get(first)?.state).toBe('done'));
+      expect(turns.jobs.list(status)).toHaveLength(0);
+    } finally {
+      receipt.resolve({ delivered: true, messageId: 150010, files: [] });
+      await mobile.close();
+      turns.close();
+      files.cleanup();
+    }
+  },
+);

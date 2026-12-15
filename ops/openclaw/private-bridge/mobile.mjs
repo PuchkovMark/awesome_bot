@@ -195,7 +195,8 @@ export function mobileProcessor(turns, signal) {
     }
     const next = items.find(
       ({ job }) =>
-        job.kind === 'job' && ['queued', 'running', 'starting', 'stopping'].includes(job.state),
+        (job.kind === 'job' || job.kind === 'service') &&
+        ['queued', 'running', 'starting', 'stopping'].includes(job.state),
     );
     if (!model && next) perform(next.row);
     // Неопределённый исход одной публикации не блокирует выдачу других статусов.
@@ -204,7 +205,8 @@ export function mobileProcessor(turns, signal) {
         job.state === 'ready' ||
         job.state === 'stopped' ||
         (job.state === 'waiting' && !job.question) ||
-        (['starting', 'running', 'stopping'].includes(job.state) &&
+        (job.kind === 'job' &&
+          ['starting', 'running', 'stopping'].includes(job.state) &&
           jobs.now() - job.accepted >= longJobMs &&
           job.posted !== 'disabled' &&
           job.posted !== (job.state === 'stopping' ? 'stopping' : 'running')),

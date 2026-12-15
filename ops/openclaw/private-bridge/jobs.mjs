@@ -92,7 +92,8 @@ export function jobRegistry(db, runtime, clock = () => globalThis.performance.no
       item.acceptedAt,
       deadline,
       question ? 'waiting' : 'queued',
-      kind,
+      // Квитанция привязки и уведомление о пропавшем сообщении не задания.
+      item.kind === 'pair' || item.kind === 'missing' ? 'service' : kind,
       JSON.stringify(item),
     );
     const saved = get(item);
