@@ -1,12 +1,18 @@
-// Сырые расшифровки читаются только из синтетического прогона, наружу идут агрегаты.
+// Расшифровки получает только локальный процесс. В отчёт идут агрегаты.
 import { readFileSync } from 'node:fs';
-import { corpus, words, wordErrors } from '../../../tests/fixtures/voice/benchmark.ts';
+import { corpus as synthetic, words, wordErrors } from '../../../tests/fixtures/voice/benchmark.ts';
 import { strict as assert } from 'node:assert';
 
+const consented = process.argv[2] === '--consented';
+const corpus = consented ? JSON.parse(readFileSync('corpus.json', 'utf8')) : synthetic;
 const data = readFileSync(0, 'utf8')
   .trim()
   .split('\n')
   .map((line) => JSON.parse(line));
+if (consented) {
+  const keys = [...new Set(data.map((r) => r.engine + '-' + r.model))].sort();
+  assert.deepEqual(keys, ['direct-base', 'direct-small', 'mcp-base', 'mcp-small']);
+}
 const decimal = new Map(
   Object.entries({
     одиннадцать: '11',
@@ -33,7 +39,8 @@ for (const [key, records] of Object.entries(
   assert.equal(records.length, corpus.length + 3);
   assert(cold.first && cold.clip === corpus[0].id);
   const timings = [];
-  let cpu = 0;
+  let cpu = 0,
+    dateReviews = 0;
   const totals = { insert: 0, remove: 0, replace: 0, errors: 0, words: 0 };
   const markers = { dates: [0, 0], names: [0, 0], numbers: [0, 0], negation: [0, 0] };
   for (const sample of corpus) {
@@ -41,9 +48,10 @@ for (const [key, records] of Object.entries(
     assert.equal(matches.length, 1);
     const result = matches[0];
     const errors = wordErrors(sample.text, result.text);
+    if (consented && sample.dates.length && errors.errors) dateReviews++;
     for (const key in totals) totals[key] += errors[key];
     for (const [label, counts] of Object.entries(markers)) {
-      for (const item of label === 'negation' ? ['не'] : sample[label]) {
+      for (const item of label === 'negation' && !consented ? ['не'] : sample[label]) {
         const expected = count(sample.text, item);
         counts[0] += Math.min(expected, count(result.text, item));
         counts[1] += expected;
@@ -65,7 +73,10 @@ for (const [key, records] of Object.entries(
       coldKiB: cold.rss,
       cpuMs: cpu,
       peakKiB: Math.max(...records.map((r) => r.rss)),
-      median: rounded((timings[mid - 1] + timings[mid]) / 2),
+      ...(consented && { dateReviews, count: corpus.length }),
+      median: rounded(
+        timings.length % 2 ? timings[Math.floor(mid)] : (timings[mid - 1] + timings[mid]) / 2,
+      ),
       p95: rounded(timings[Math.ceil(timings.length * 0.95) - 1]),
       ...totals,
       wer: rounded((100 * totals.errors) / totals.words),

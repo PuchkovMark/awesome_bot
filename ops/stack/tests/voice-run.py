@@ -1,4 +1,4 @@
-"""Один локальный процесс за раз. В stdout идут только результаты синтетических опытов."""
+"""Один локальный процесс за раз. Вывод подаётся напрямую в локальное вычисление агрегатов."""
 import json
 from pathlib import Path
 import os
@@ -10,7 +10,7 @@ import wave
 root = Path.cwd()
 clips = [row['id'] for row in json.loads(Path("corpus.json").read_text())]
 directory = root / "inbox"
-base_env = dict(PATH="/usr/bin:/bin", HOME=str(root), OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
+base_env = dict(PATH="/usr/bin:/bin", HOME=str(root), TMPDIR=str(root), OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
 
 def call(server, index, method, params):
     line = dict(jsonrpc="2.0", method=method, params=params)
