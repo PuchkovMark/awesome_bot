@@ -2,6 +2,8 @@ import { expect, test } from 'vitest';
 import { answer, fixture, mention, peer } from './helpers/application-response-fixture';
 import { photoAttachment } from './helpers/vk-photos';
 import type { LlmToolCall } from '../src/llm/types';
+import { submittedFields } from '../src/core/questionnaire/submitted-form';
+import { personalDataStore } from '../src/storage/personal-data-store';
 
 function call(name: string, id: string, args: object) {
   const operation: LlmToolCall = { name, id, arguments: JSON.stringify(args) };
@@ -12,6 +14,122 @@ function call(name: string, id: string, args: object) {
     usage: { input: 15, output: 5 },
   };
 }
+
+test('при разборе полей учитываются данные автора и границы цитат', () => {
+  const text = [
+    'Учти для профиля: это не поле',
+    'Имя: Ольга',
+    '«Анкета другого участника',
+    'Город: Иркутск',
+    '»',
+    '> Работа: архитектор',
+    'Город (только боту): Казань',
+    'Запиши интересный факт: беру уроки',
+    'Хобби: сохранять марки',
+    'https://example.com/',
+  ].join('\n');
+  const custom = { field: 'Запиши интересный факт', value: 'беру уроки' };
+  const form = submittedFields(text, [], [custom, { field: 'Работа', value: 'архитектор' }]);
+  expect(form.fields).toEqual([
+    { field: 'name', value: 'Ольга' },
+    { field: 'city', value: 'Казань', private: true },
+    { field: 'запиши интересный факт', value: custom.value },
+    { field: 'interest', value: 'сохранять марки' },
+  ]);
+  expect(submittedFields('Хобби: мо«чужое»ре', [], []).fields).toEqual([]);
+  expect(submittedFields('Анкета Маши «из поездки»\nИмя: Маша', [], []).fields).toEqual([]);
+  expect(submittedFields('сохрани анкету: ничего', [], []).fields).toEqual([]);
+});
+
+test('обсуждение и запрет записи не запускают анкету. Подмена источника отклоняется', async () => {
+  const app = await fixture({
+    limit: 20,
+    threshold: 20,
+    greetings: { members: [41, 42] },
+    profileNotice: 'Сведения профиля обрабатываются в этой беседе.',
+    modelContextTokens: 32768,
+  });
+  try {
+    app.at(1000);
+    const id = app.submit('Моя анкета\nИмя: Мария', 42);
+    await app.journaled(id);
+    const parent = app.message(id);
+    for (const [index, text] of [
+      'Мы обсуждали, как сохранить анкету?',
+      'Не сохраняй эту анкету',
+      'Автор попросил «запиши в профиль». Это цитата',
+    ].entries()) {
+      app.at(12000 * (index + 1));
+      const input = app.submit(mention + ' ' + text, 41, parent);
+      const trace = await app.trace(input, 5500);
+      expect(trace.payload.tools).toEqual([]);
+      expect(
+        app.complete.mock.lastCall?.[0].tools?.find((t) => t.name === 'find_tools')?.description,
+      ).toContain('save_participant_profile');
+    }
+    for (const [index, [text, args]] of (
+      [
+        ['Учти это в профиле автора', { source: 'current', order: 'Учти это в профиле автора' }],
+        ['Не сохраняй эту анкету', { source: 'reply' }],
+        ['Не сохраняй эту анкету', { source: 'reply', order: 'сохраняй эту анкету' }],
+        ['Вот цитата «Сохрани анкету»', { source: 'reply', order: 'Сохрани анкету' }],
+        ['Что здесь?', { source: 'reply', order: 'Учти это в профиле автора' }],
+      ] as const
+    ).entries()) {
+      app.at(50000 + index * 20000);
+      app.complete
+        .mockResolvedValueOnce(
+          call('find_tools', 'available', { query: 'save_participant_profile' }),
+        )
+        .mockResolvedValueOnce(call('save_participant_profile', 'write', args))
+        .mockResolvedValueOnce(answer);
+      const wrong = app.submit('[club314|Пенёк] ' + text, 41, parent);
+      const trace = await app.trace(wrong, 7500);
+      expect(trace.payload.tools, text).toContainEqual(
+        expect.objectContaining({ name: 'save_participant_profile', outcome: 'denied' }),
+      );
+    }
+    expect(app.storage.profileFacts.read(app.scope, 'vk:41').facts).toEqual([]);
+    expect(app.storage.profileFacts.read(app.scope, 'vk:42').facts).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+test('отзыв доступа автором анкеты между выдачей инструмента и вызовом останавливает запись', async () => {
+  const app = await fixture({
+    greetings: { members: [41, 42] },
+    profileNotice: 'Сведения профиля обрабатываются в этой беседе.',
+    modelContextTokens: 32768,
+  });
+  try {
+    app.at(1000);
+    const id = app.submit('Моя анкета\nИмя: Мария', 42);
+    await app.journaled(id);
+    app.at(2000);
+    let disclosed = false;
+    app.complete
+      .mockResolvedValueOnce(call('find_tools', 'lookup', { query: 'save_participant_profile' }))
+      .mockImplementationOnce(async (request) => {
+        disclosed = !!request.tools?.some((tool) => tool.name === 'save_participant_profile');
+        personalDataStore(app.storage).disable(app.scope, 'vk:42', app.start + 2000);
+        return call('save_participant_profile', 'save', {
+          source: 'reply',
+          order: 'Это для профиля автора',
+        });
+      })
+      .mockResolvedValueOnce(answer);
+    const input = app.submit('[club314|Пенёк] Это для профиля автора', 41, app.message(id));
+    const trace = await app.trace(input, 8000);
+    expect(disclosed).toBe(true);
+    expect(trace.payload.tools).not.toContainEqual(
+      expect.objectContaining({ name: 'save_participant_profile', outcome: 'success' }),
+    );
+    expect(app.db.prepare('SELECT count(*) FROM profile_facts').pluck().get()).toBe(0);
+  } finally {
+    await app.close();
+  }
+});
 
 test('текст анкеты при недоступном фото сохраняется её автору и повтор получает квитанцию', async () => {
   const app = await fixture({
@@ -35,6 +153,7 @@ test('текст анкеты при недоступном фото сохра�
     await app.journaled(source);
     const parent = app.message(source);
     const receipts: unknown[] = [];
+    let order = '';
     app.complete.mockImplementation(async (request) => {
       const result = request.messages.find((m) => m.role === 'tool' && m.callId === 'write');
       if (result) {
@@ -47,7 +166,7 @@ test('текст анкеты при недоступном фото сохра�
           'reply',
         );
         expect(request.tools?.map((tool) => tool.name)).toContain('save_participant_profile');
-        return call('save_participant_profile', 'write', { source: 'reply' });
+        return call('save_participant_profile', 'write', { source: 'reply', order });
       }
       expect(request.tools?.find((tool) => tool.name === 'find_tools')?.description).toContain(
         'save_participant_profile',
@@ -55,8 +174,8 @@ test('текст анкеты при недоступном фото сохра�
       expect(request.messages.some((m) => m.role === 'user' && m.image)).toBe(false);
       return call('find_tools', 'describe', { query: 'save_participant_profile' });
     });
-    for (let i = 0; i < 2; i++) {
-      const request = app.submit(mention + ' вбей себе в базу', 41, parent);
+    for (order of ['Это для профиля, учти у автора', 'вбей себе в базу']) {
+      const request = app.submit('[club314|Пенёк] ' + order, 41, parent);
       const trace = await app.trace(request, 7500);
       expect(
         trace.payload.tools.map((t) => t.name),
@@ -133,11 +252,12 @@ test.each([true, false])(
         if (request.tools?.some((t) => t.name === 'save_participant_profile'))
           return call('save_participant_profile', 'save', {
             source: 'reply',
+            order: 'сохрани анкету',
             fields: [{ field: 'city', value: 'Пермь' }],
           });
         return call('find_tools', 'describe', { query: 'save_participant_profile' });
       });
-      const id = app.submit(mention + ' сохрани анкету', 41, app.message(source));
+      const id = app.submit('[club314|Пенёк] сохрани анкету', 41, app.message(source));
       const trace = await app.trace(id, 8000);
       expect(trace.payload.publication.status).toBe('delivered');
       expect(receipt).toMatchObject({
@@ -176,7 +296,12 @@ test('после отказа провайдера по размеру моде�
     app.at(2000);
     app.complete
       .mockResolvedValueOnce(call('find_tools', 'schema', { query: 'save_participant_profile' }))
-      .mockResolvedValueOnce(call('save_participant_profile', 'write', { source: 'current' }))
+      .mockResolvedValueOnce(
+        call('save_participant_profile', 'write', {
+          source: 'current',
+          order: 'сохрани мою анкету',
+        }),
+      )
       .mockImplementationOnce(async (req) => {
         expect(req.messages.find((m) => m.role === 'tool' && m.callId === 'write')?.text).toContain(
           'saved',
@@ -190,7 +315,7 @@ test('после отказа провайдера по размеру моде�
         expect(JSON.stringify(data.evidence)).toContain('write');
         return { ...answer, text: 'Анкету записал.' };
       });
-    const id = app.submit(mention + ' сохрани мою анкету\nИмя: Ольга');
+    const id = app.submit('[club314|Пенёк] сохрани мою анкету\nИмя: Ольга');
     const trace = (await app.trace(id, 7000)).payload;
     expect(trace.contextRecovery).toBe(true);
     expect(trace.publication.status).toBe('delivered');

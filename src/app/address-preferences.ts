@@ -8,27 +8,22 @@ import { chatControlStore } from '../storage/chat-control-store';
 import type { Storage } from '../storage/index';
 import type { TrackPublication } from './control-publications';
 
-const botName = /^пен[её]к(?![\p{L}\p{N}_])[\s,!:.—-]*/iu;
-
 function parse(message: IncomingMessage): AddressPreferenceChange | null {
   if (
     message.isBot !== false ||
     message.hasForwarded ||
+    message.attachments.length ||
     message.replyAddress === 'other' ||
-    message.replyAddress === 'unknown'
+    message.replyAddress === 'unknown' ||
+    (!message.isGroupChat && message.chatId !== message.userId)
   )
     return null;
-  const name = botName.exec(message.text.trim());
-  if (message.isGroupChat) {
-    if (!name && !message.isReplyToBot && (!message.isMentioned || message.hasOtherAddress))
-      return null;
-  } else if (message.chatId !== message.userId) return null;
-  const text = message.text.trim().slice(name?.[0].length ?? 0);
-  if (/^обращайся ко мне как в vk[.!]?$/iu.test(text)) return { kind: 'reset' };
-  if (/^скрой мо[её] обращение[.!]?$/iu.test(text)) return { kind: 'visibility', value: 'bot' };
-  if (/^показывай мо[её] обращение в беседе[.!]?$/iu.test(text))
+  const text = message.text.trim();
+  if (/^\/обращайся ко мне как в vk[.!]?$/iu.test(text)) return { kind: 'reset' };
+  if (/^\/скрой мо[её] обращение[.!]?$/iu.test(text)) return { kind: 'visibility', value: 'bot' };
+  if (/^\/показывай мо[её] обращение в беседе[.!]?$/iu.test(text))
     return { kind: 'visibility', value: 'chat' };
-  const form = /^называй меня +([^\p{Cc}\p{Zl}\p{Zp}]+)$/iu.exec(text)?.[1]?.trim();
+  const form = /^\/называй меня +([^\p{Cc}\p{Zl}\p{Zp}]+)$/iu.exec(text)?.[1]?.trim();
   return form ? { kind: 'set', form } : null;
 }
 
@@ -44,7 +39,11 @@ export function createAddressPreferenceHandlers(options: {
   return {
     recognize(message: IncomingMessage) {
       return parse(message)
-        ? ({ action: 'profile.self.address', minimumRole: 'member' } as const)
+        ? ({
+            action: 'profile.self.address',
+            minimumRole: 'member',
+            journalLabel: 'Настройка обращения',
+          } as const)
         : null;
     },
     async execute(scope: ConnectionScope, message: IncomingMessage, current: () => boolean) {

@@ -1,11 +1,68 @@
 import { expect, test } from 'vitest';
 import { answer, fixture, peer, until } from './helpers/application-response-fixture';
+import { toolCall } from './helpers/application-chat-actions';
 import { addressPreferenceStore } from '../src/storage/address-preference-store';
 import { personalDataStore } from '../src/storage/personal-data-store';
 import { participantRegistryStore } from '../src/storage/participant-registry';
 
 const profileNotice = 'Тестовое уведомление о профиле';
 const user = 'vk:41';
+
+test.each([peer, 41])(
+  'модель помогает выбрать обращение в чате %s. Только команда автора меняет настройку',
+  async (destination) => {
+    const f = await fixture({ profileNotice, modelContextTokens: 32768 });
+    const group = destination === peer;
+    const send = (text: string) => f.submit(text, 41, undefined, destination);
+    const utterance = (text: string) => send(group ? '[club314|Пенёк] ' + text : text);
+    try {
+      f.at(1000);
+      const hint = 'Для смены обращения отправь /называй меня <форма>.';
+      f.complete
+        .mockResolvedValueOnce(toolCall('find_tools', { query: 'command_help' }))
+        .mockResolvedValueOnce(
+          toolCall('run_code', {
+            code: 'return await callTool("command_help", {topic: "профиль"});',
+          }),
+        )
+        .mockResolvedValueOnce({ ...answer, text: hint });
+      const order = utterance(group ? 'Хочу, чтобы для тебя я был Рысь' : 'называй меня Рысь');
+      if (!group) await until(() => expect(f.sends.some((m) => m.peer_id === 41)).toBe(true));
+      const trace = await f.trace(order, 8500, destination);
+      expect(trace.payload.publication.status).toBe('delivered');
+      const guide = f.complete.mock.calls[2]![0].messages.find(
+        (message) => message.role === 'tool' && message.callId === 'run_code',
+      )?.text;
+      expect(guide).toContain('/называй меня');
+      expect(guide).toContain('/обращайся ко мне как в VK');
+      if (group) expect(guide).toContain('/скрой моё обращение');
+      expect(f.sends.at(-1)?.text).toBe(hint);
+      expect(f.db.prepare('SELECT * FROM address_preferences').all()).toEqual([]);
+      f.at(15000);
+      const discussed = utterance('Пока не называй меня Рысь. Что делает «/называй меня Рысь»?');
+      await f.trace(discussed, 6000, destination);
+      expect(f.db.prepare('SELECT * FROM address_preferences').all()).toEqual([]);
+      const calls = f.complete.mock.calls.length;
+      f.at(30000);
+      send('/называй меня Рысь');
+      await until(() =>
+        expect(
+          f.db.prepare('SELECT chat_id,user_id,form,visibility FROM address_preferences').all(),
+        ).toEqual([
+          {
+            chat_id: 'vk:' + destination,
+            user_id: user,
+            form: 'Рысь',
+            visibility: group ? 'chat' : 'bot',
+          },
+        ]),
+      );
+      expect(f.complete.mock.calls).toHaveLength(calls);
+    } finally {
+      await f.close();
+    }
+  },
+);
 
 test('при выходе обращение скрыто, ранний возврат не оживляет старую отправку и запись', async () => {
   const f = await fixture({ profileNotice, active: true, hold: true });
@@ -14,7 +71,7 @@ test('при выходе обращение скрыто, ранний возв
   const secret = 'ПроверочноеОбращение049';
   try {
     f.at(1000);
-    f.submit('Пенёк, называй меня ' + secret);
+    f.submit('/называй меня ' + secret);
     await until(() => expect(store.resolve(f.scope, user, Date.now(), true)?.text).toBe(secret));
     const old = store.resolve(f.scope, user, Date.now(), true)!.reference;
     f.complete.mockResolvedValueOnce({ ...answer, text: secret + ', готово.' });
@@ -58,7 +115,7 @@ test('команда меняет выбор только автора, скры
   try {
     f.at(1000);
     const store = addressPreferenceStore(f.storage);
-    const first = f.submit('Пенёк, называй меня Рысь');
+    const first = f.submit('/называй меня Рысь');
     await until(() =>
       expect(store.resolve(f.scope, user, f.start + 1000, true)?.text).toBe('Рысь'),
     );
@@ -72,13 +129,13 @@ test('команда меняет выбор только автора, скры
       'называй меня Ягодой',
     ])
       await f.journaled(f.submit(phrase, 73));
-    await f.journaled(f.submit('Пенёк, называй меня Ягодой', 41, undefined, peer, true));
+    await f.journaled(f.submit('/называй меня Ягодой', 41, undefined, peer, true));
     expect(store.resolve(f.scope, user, f.start + 1000, true)?.text).toBe('Рысь');
     expect(store.resolve(f.scope, 'vk:73', f.start + 1000, true)).toBeUndefined();
-    f.submit('Пенёк, скрой моё обращение');
+    f.submit('/скрой моё обращение');
     await until(() => expect(store.resolve(f.scope, user, f.start + 1000, true)).toBeUndefined());
     const secret = 'ЗакрытыйНикR43';
-    const hidden = f.submit('Пенёк, называй меня ' + secret);
+    const hidden = f.submit('/называй меня ' + secret);
     await until(() =>
       expect(
         personalDataStore(f.storage).export(f.scope, user, f.start + 1000).addressPreference,
@@ -89,9 +146,9 @@ test('команда меняет выбор только автора, скры
       (await f.storage.messages.list(f.scope, { limit: 30 })).find(
         (row) => row.messageId === String(hidden),
       ),
-    ).toMatchObject({ purpose: 'service_notice' });
+    ).toMatchObject({ purpose: 'service_notice', text: 'Настройка обращения' });
     expect(f.sends.some((row) => row.text.includes(secret))).toBe(false);
-    f.submit('Пенёк, обращайся ко мне как в VK');
+    f.submit('/обращайся ко мне как в VK');
     await until(() =>
       expect(
         personalDataStore(f.storage).export(f.scope, user, f.start + 1000).addressPreference,
@@ -110,16 +167,16 @@ test('закрытый допуск, молчаливый режим и выкл
   try {
     const store = addressPreferenceStore(f.storage);
     f.at(1000);
-    await f.journaled(f.submit('Пенёк, называй меня Рысь'));
+    await f.journaled(f.submit('/называй меня Рысь'));
     await until(() =>
       expect(f.sends.some((row) => row.text.includes('доступный профиль'))).toBe(true),
     );
     expect(store.resolve(f.scope, user, f.start + 1000, true)).toBeUndefined();
     await f.storage.chats.update(f.scope, { responseMode: 'silent' });
     const count = f.sends.length;
-    await f.journaled(f.submit('Пенёк, называй меня Клён', 73));
+    await f.journaled(f.submit('/называй меня Клён', 73));
     await f.storage.chats.update(f.scope, { enabled: false });
-    f.submit('Пенёк, называй меня Маяк', 73);
+    f.submit('/называй меня Маяк', 73);
     expect(f.sends).toHaveLength(count);
     expect(f.db.prepare('SELECT * FROM address_preferences').all()).toEqual([]);
   } finally {
@@ -133,8 +190,8 @@ test('подтверждённое удаление и семидневная о
     f.at(1000);
     const privacy = personalDataStore(f.storage);
     const store = addressPreferenceStore(f.storage);
-    f.submit('Пенёк, называй меня Рысь', 41);
-    f.submit('Пенёк, называй меня Клён', 42);
+    f.submit('/называй меня Рысь', 41);
+    f.submit('/называй меня Клён', 42);
     await until(() =>
       expect(f.db.prepare('SELECT count(*) FROM address_preferences').pluck().get()).toBe(2),
     );
@@ -162,7 +219,7 @@ test('два полных тёзки получают свои формы, по�
     f.at(1000);
     await f.journaled(f.submit('Встречаемся у фонтана', 41));
     await f.journaled(f.submit('Встречаемся у маяка', 42));
-    f.submit('Пенёк, называй меня Рысь «тест» [id29|ник]', 41);
+    f.submit('Пенёк, /называй меня Рысь «тест» [id29|ник]', 41);
     await until(() =>
       expect(
         addressPreferenceStore(f.storage).resolve(f.scope, user, f.start + 1000, true)?.text,
@@ -198,7 +255,7 @@ test('два полных тёзки получают свои формы, по�
     );
     f.name(41, 'Саша', 'Петров');
     f.at(302_000);
-    f.submit('Пенёк, обращайся ко мне как в VK');
+    f.submit('/обращайся ко мне как в VK');
     await until(() =>
       expect(
         addressPreferenceStore(f.storage).resolve(f.scope, user, f.start + 302000, true),
@@ -228,7 +285,7 @@ test.each(['скрытие', 'сброс', 'отключение'] as const)(
       f.name(41, 'Саша');
       f.at(1000);
       const secret = 'ЛичныйМаркерF52';
-      f.submit('Пенёк, называй меня ' + secret);
+      f.submit('/называй меня ' + secret);
       await until(() =>
         expect(
           addressPreferenceStore(f.storage).resolve(f.scope, user, f.start + 1000, true)?.text,
@@ -245,10 +302,7 @@ test.each(['скрытие', 'сброс', 'отключение'] as const)(
       await entered.promise;
       if (change === 'отключение')
         personalDataStore(f.storage).disable(f.scope, user, f.start + 1000);
-      else
-        f.submit(
-          change === 'скрытие' ? 'Пенёк, скрой моё обращение' : 'Пенёк, обращайся ко мне как в VK',
-        );
+      else f.submit(change === 'скрытие' ? '/скрой моё обращение' : '/обращайся ко мне как в VK');
       await until(() =>
         expect(
           addressPreferenceStore(f.storage).resolve(f.scope, user, f.start + 1000, true),
@@ -280,7 +334,7 @@ test.each(['до', 'после'] as const)(
     const f = await fixture({ profileNotice, active: true, hold: when === 'до' });
     try {
       f.at(1000);
-      f.submit('Пенёк, называй меня Рысь');
+      f.submit('/называй меня Рысь');
       await until(() =>
         expect(
           addressPreferenceStore(f.storage).resolve(f.scope, user, f.start + 1000, true)?.text,

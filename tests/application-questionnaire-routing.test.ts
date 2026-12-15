@@ -117,12 +117,18 @@ test('обычная реплика, цитата, пересылка и неп�
     expect(attempt(app)).toEqual(original);
     expect(attempt(app, peer, 42)).toBeUndefined();
     expect(app.db.prepare('SELECT count(*) FROM questionnaire_inputs').pluck().get()).toBe(0);
-    expect(app.complete).not.toHaveBeenCalled();
+    // Оба обращения по имени вне своей попытки остаются обычным разговором.
+    await until(() => expect(app.complete).toHaveBeenCalledTimes(2));
+    for (const [request] of app.complete.mock.calls)
+      expect(JSON.parse(request.messages.at(-1)!.text!)).toMatchObject({
+        kind: 'untrusted_chat_data',
+        current: { text: 'Пенёк, ' + body },
+      });
     app.complete.mockImplementation(async (request) => extracted(request));
     app.at(2000);
     await app.published(app.submit('Пенёк, ' + body));
     expect(attempt(app)?.state).toBe('completed');
-    expect(app.complete).toHaveBeenCalledTimes(1);
+    expect(app.complete).toHaveBeenCalledTimes(3);
   } finally {
     await app.close();
   }
@@ -137,7 +143,7 @@ test('прежняя личная анкета после перезапуска
     seedLegacyPrivateForm(app.db, lifecycleBackend(app.storage).current('vk:41'), app.start);
     const opened = attempt(app, 41);
     await app.restart(true);
-    send('Начать');
+    send('/помощь');
     await until(() => expect(app.sends.at(-1)?.text).toContain('Доступные команды'));
     expect(app.complete).not.toHaveBeenCalled();
     app.at(2000);

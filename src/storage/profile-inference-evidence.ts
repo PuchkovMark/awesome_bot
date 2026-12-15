@@ -51,9 +51,13 @@ const uncertain =
 
 const knownFields = new Set(fields.values());
 
+export function isKnownInferenceField(field: string) {
+  return knownFields.has(inferenceField(field));
+}
+
 export function hasCustomInferenceField(text: string) {
   const field = ownField.exec(text.normalize('NFC').trim())?.[1];
-  return field !== undefined && !knownFields.has(inferenceField(field));
+  return field !== undefined && !isKnownInferenceField(field);
 }
 
 /** Проверяем буквальное утверждение от первого лица и связь значения с ним. */

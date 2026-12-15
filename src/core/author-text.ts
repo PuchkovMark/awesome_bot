@@ -23,17 +23,29 @@ function quoteEnd(text: string, match: RegExpExecArray): number {
   return end;
 }
 
-/** Участки текста разделены цитатами, поэтому намерение проверяется внутри каждого. */
+/** Каждый участок принадлежит автору, разделённые цитатой участки не склеиваются. */
 export function unquotedParts(text: string): readonly string[] {
-  const normalized = normalize(text);
+  return unquotedOriginalParts(normalize(text));
+}
+
+/** Сохраняет исходные символы для проверки дословного значения. */
+export function unquotedOriginalParts(text: string): readonly string[] {
   const quotes = new RegExp(quotePattern, 'gmu');
   const parts: string[] = [];
   let start = 0;
-  for (let match = quotes.exec(normalized); match; match = quotes.exec(normalized)) {
-    parts.push(normalized.slice(start, match.index));
-    start = quoteEnd(normalized, match);
+  for (let match = quotes.exec(text); match; match = quotes.exec(text)) {
+    parts.push(text.slice(start, match.index));
+    start = quoteEnd(text, match);
     quotes.lastIndex = start;
   }
-  parts.push(normalized.slice(start));
+  parts.push(text.slice(start));
   return parts;
+}
+
+/** Только целые строки без цитат. Разрыв помечен, чтобы не склеить части поля. */
+export function unquotedLines(text: string): readonly string[] {
+  return unquotedOriginalParts(text)
+    .join('\0')
+    .split(/\r\n?|[\n\u2028\u2029]/u)
+    .filter((line) => !line.includes('\0'));
 }

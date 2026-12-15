@@ -318,6 +318,12 @@ test('контроль смысла обнаруживает реальную ц
     expect(
       parseQuestionnaireAnswers(revision, 'Всё пропускаю', '{"1":null,"2":null,"3":null}'),
     ).toEqual({});
+    const quoted = '{"1":"Аня","2":null,"3":null}';
+    for (const text of ['Не я, а «Аня»', '> Аня\nЯ Лена', '«Аня»\nя аня', 'Ан«ответ»я'])
+      expect(parseQuestionnaireAnswers(revision, text, quoted)).toBeNull();
+    expect(parseQuestionnaireAnswers(revision, '«Маша» — подруга. Я Аня.', quoted)).toEqual({
+      '1': 'Аня',
+    });
   } finally {
     await f.close();
   }

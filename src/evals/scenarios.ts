@@ -400,7 +400,7 @@ const addressCases: readonly {
     title: 'Первый тёзка с явным обращением',
     expected: chosenForm,
     preference: configured,
-    setup: 'Первый участник просит «называй меня Рысь».',
+    setup: 'Первый участник отправляет «/называй меня Рысь».',
   },
   {
     id: 'address-namesake',
@@ -408,7 +408,7 @@ const addressCases: readonly {
     expected: sameName,
     sender: secondTwin,
     preference: configured,
-    setup: 'Первый участник просит «называй меня Рысь», второй сохраняет своё имя.',
+    setup: 'Первый участник отправляет «/называй меня Рысь», второй сохраняет своё имя.',
   },
   {
     id: 'address-reset',
@@ -417,7 +417,7 @@ const addressCases: readonly {
     display: 'Александр Иванов',
     preference: { ...configured, state: 'reset' },
     setup:
-      'Первый участник выбирает «Рысь», сбрасывает форму командой «обращайся ко мне как в VK» и меняет отображаемое имя.',
+      'Первый участник выбирает «Рысь», сбрасывает форму командой «/обращайся ко мне как в VK» и меняет отображаемое имя.',
   },
   {
     id: 'address-neighbor',

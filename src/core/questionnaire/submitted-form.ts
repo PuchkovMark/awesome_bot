@@ -1,5 +1,10 @@
 import type { QuestionnaireQuestion } from '../../contracts/questionnaire';
-import { inferenceField, verifiedInference } from '../../storage/profile-inference-evidence';
+import {
+  inferenceField,
+  isKnownInferenceField,
+  verifiedInference,
+} from '../../storage/profile-inference-evidence';
+import { unquotedLines } from '../author-text';
 
 export interface SubmittedField {
   field: string;
@@ -15,12 +20,13 @@ export function submittedFields(
 ) {
   const fields = new Map<string, SubmittedField>();
   let skipped = 0;
+  // Подпись чужой анкеты или несколько анкет запрещают присвоить ответы отправителю.
   const ambiguous = (text.match(/^\s*(?:моя |мои )?анкет[аы]\s*[:.]?\s*$/gimu) ?? []).length > 1;
   const attributed =
     /(?:чужая анкета|анкета (?:моего |моей )?(?:друга|подруги|знакомого)|пересылаю (?:чужую |его |её )анкету|(?:анкета|анкету) (?:участника|участницы|от |для |@|\[id)|(?:его|е[её]|их) анкета)/iu;
   const namedForm = /^(?:[Вв]от )?[Аа]нкет[ау] (?!для себя|обо мне|от меня)[А-ЯЁ][а-яё]+(?:\s|$)/mu;
   if (ambiguous || attributed.test(text) || namedForm.test(text)) return { fields: [], skipped: 1 };
-  for (const original of text.split(/\r?\n/u)) {
+  for (const original of unquotedLines(text)) {
     const privateField = /[([]?только (?:для )?бот[ау][)\]]?/iu;
     const restricted = privateField.test(original) || /никому не показыва/iu.test(original);
     const line = original
@@ -54,9 +60,20 @@ export function submittedFields(
       !value ||
       /^(?:[-—?]+|пропуск|пропускаю|не указано|неразборчиво)$/iu.test(value) ||
       value.length > 600 ||
-      (/анкет[ау]|пен[её]к|сохран[иь]|вбей|запиши|https?:/iu.test(field) && !numbered)
+      /^[a-z][a-z\d+.-]*:\/\//iu.test(content)
     ) {
       if (numbered || labeled) skipped++;
+      continue;
+    }
+    // Двоеточие в поручении само по себе не создаёт поле профиля.
+    if (
+      labeled &&
+      !numbered &&
+      !isKnownInferenceField(field) &&
+      !questions.some((q) => q.text === field) &&
+      !proposed.some((candidate) => candidate.field === field && candidate.value === value)
+    ) {
+      skipped++;
       continue;
     }
     field = inferenceField(field);
