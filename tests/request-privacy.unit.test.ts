@@ -54,3 +54,58 @@ test('проверка перед каждым запросом, даже в р�
   await api.open('https://museum.example/allowed');
   expect(read).not.toHaveBeenCalled();
 });
+
+test('короткая реплика, двухбуквенный автор и частные адреса блокируются до обоих сетевых портов', async () => {
+  const guard = requestPrivacy();
+  guard.observe(
+    JSON.stringify({
+      current: { text: 'Мой позывной Камертон' },
+      history: [{ author: 'Ян', text: 'На выходных нас нет' }],
+    }),
+  );
+  guard.observe(JSON.stringify({ current: { text: 'Мой запасной позывной теперь Альфа' } }));
+  const serper = vi.fn(async () => []);
+  const read = vi.fn(async () => ({ kind: 'unavailable' as const }));
+  const session = webSearch({ serper, read })(
+    new AbortController().signal,
+    () => true,
+    undefined,
+    undefined,
+    guard,
+  );
+  for (const query of [
+    'Мой позывной Камертон',
+    'Ян новости Воронежа',
+    'Мой запасной позывной теперь Альфа',
+  ]) {
+    expect((await session.search({ kind: 'news', query })).status).toBe('denied');
+  }
+  for (const url of [
+    'https://VK.com./im?sel=42',
+    'https://static.userapi.com../doc',
+    'https://example.test/path?sess%69on=41',
+    'https://example.test/session/123',
+    'https://example.test/Ян',
+    'https://ян.example.test/article',
+  ]) {
+    await session.open(url);
+  }
+  expect(serper).not.toHaveBeenCalled();
+  expect(read).not.toHaveBeenCalled();
+  expect(guard.allows('Маяк новости Воронежа')).toBe(true);
+});
+
+test('защита добавленных слоёв не относит уже опубликованный материал к частным данным', () => {
+  const guard = requestPrivacy();
+  guard.observeEnrichment(
+    JSON.stringify({
+      evidence: [{ title: 'Афиша', text: 'Площади города Воронежа' }],
+      participantCards: [{ nickname: 'Пеликан' }],
+      chatPassport: { glossary: 'Камертон' },
+      chatSummaries: [{ text: 'Туманность' }],
+    }),
+  );
+  for (const token of ['Пеликан', 'Камертон', 'Туманность'])
+    expect(guard.allows(token + ' сегодня')).toBe(false);
+  expect(guard.allows('Афиша Воронежа')).toBe(true);
+});

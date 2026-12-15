@@ -176,7 +176,7 @@ export function webTools(options: {
     });
     return fits && (!fits(serialize()) || (!output.length && found.length))
       ? { text: '{}', outcome: 'failed', budgetExhausted: true }
-      : { text: serialize() };
+      : { text: serialize(), ...(status === 'denied' && { outcome: 'denied' as const }) };
   }
 
   const products = productTools({

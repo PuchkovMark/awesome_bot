@@ -47,3 +47,36 @@ test.each([
   },
   14000,
 );
+
+test('в поиск не попадает фрагмент паспорта, добавленного непосредственно перед показом модели', async () => {
+  const provider = vi.fn(async () => []);
+  const app = await fixture({
+    modelContextTokens: 32768,
+    webSearch: webSearch({ serper: provider }),
+  });
+  try {
+    app.db
+      .prepare(
+        "INSERT INTO chat_passport_sections(chat_id,generation,section,text,revision) VALUES(?,?,'glossary',?,1)",
+      )
+      .run(app.scope.chatId, app.scope.generation, 'Внутреннее название Камертон');
+    app.complete
+      .mockResolvedValueOnce(tool('find_tools', { query: 'web_search' }))
+      .mockResolvedValueOnce(
+        tool('run_code', {
+          code: 'return await callTool("web_search",{query:"Камертон Воронеж",kind:"news"})',
+          finish: true,
+        }),
+      )
+      .mockResolvedValueOnce({ ...answer, text: 'Нужно уточнение.' });
+    const trace = await app.trace(app.submit(mention + ' Что значит «маяк»?'), 10000);
+    const first = app.complete.mock.calls[0]![0].messages.findLast((m) => m.role === 'user');
+    expect(JSON.parse(first?.text ?? '{}').chatPassport.glossary).toContain('Камертон');
+    expect(trace.payload.tools).toContainEqual(
+      expect.objectContaining({ name: 'web_search', outcome: 'denied' }),
+    );
+    expect(provider).not.toHaveBeenCalled();
+  } finally {
+    await app.close();
+  }
+}, 20000);

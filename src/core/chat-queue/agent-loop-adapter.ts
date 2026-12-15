@@ -671,7 +671,16 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                     ? withCards.messages[messageIndex]
                     : undefined;
                 const final = enriched?.request ?? withPassport;
-                return prepared.meter ? fitHistory(final, limit) : final;
+                const ready = prepared.meter ? fitHistory(final, limit) : final;
+                const enrichedText = ready.messages[messageIndex]?.text;
+                if (
+                  enrichedText &&
+                  (candidateCards.length ||
+                    candidatePassport?.used.length ||
+                    candidateSummaries.length)
+                )
+                  session?.observeContext?.(enrichedText);
+                return ready;
               }
             : undefined,
           options.llmAdmission

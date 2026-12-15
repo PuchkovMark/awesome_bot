@@ -888,7 +888,7 @@ export function applicationTools(
               work.observer?.nested(name, result, args);
               if (
                 result.outcome === 'success' &&
-                /^(?:participant_|history_|read_document|read_topic|list_my_reminders|search_attachments)/u.test(
+                /^(?:participant_|history_|read_document|read_topic|list_my_reminders|search_attachments|read_poll|read_pin|read_action_status|reaction_count)/u.test(
                   name,
                 )
               )
@@ -1004,6 +1004,9 @@ export function applicationTools(
         if (!fits(withRecipient, document ? 3100 : webForRequest ? 2304 : useCodeMode ? 420 : 2048))
           return base;
         return (offered = withRecipient);
+      },
+      observeContext(text) {
+        privacy?.observeEnrichment(text);
       },
       topicReceipt: topics.receipt,
       topicResponse: topics.topicResponse,

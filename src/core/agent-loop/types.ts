@@ -119,6 +119,8 @@ export interface LoopTools {
   completedAction?(): boolean;
   topicReceipt?(): import('../../contracts/conversation-topic').TopicReceipt | undefined;
   topicResponse?(text: string): string;
+  /** Окончательные данные, доступные модели после добавления карточек, паспорта и сводок. */
+  observeContext?(text: string): void;
   decorate?(
     request: import('../../llm/types').LlmRequest,
     index: number,

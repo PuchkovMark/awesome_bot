@@ -52,6 +52,10 @@ export function publicUrl(value: string) {
         : !host.includes('.') || /\.(?:localhost|local|internal|home\.arpa)$/iu.test(host)
     )
       return;
+    if (url.hostname.endsWith('.')) {
+      if (host.endsWith('.')) return;
+      url.hostname = host;
+    }
     url.hash = '';
     return url;
   } catch {
