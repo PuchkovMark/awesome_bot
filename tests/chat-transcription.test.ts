@@ -222,3 +222,24 @@ test('без ключа синтеза или весов принимаем го
     await app.close();
   }
 }, 15000);
+
+test('технические пометки вместо речи VK допускают локальный путь, частичный текст остаётся', async () => {
+  const voice = mockVoice();
+  const app = await fixture({ voice });
+  try {
+    const id = app.submit('', 41, undefined, peer, false, undefined, [
+      recording('[музыка] [неразборчиво]'),
+      recording('Встреча [неразборчиво] мая.', 23),
+    ]);
+    await until(() => expect(row(app, id)?.decided).toBe(1));
+    expect(row(app, id)?.text).toContain(
+      'В воскресенье пойдём за малиной.\nВстреча [неразборчиво] мая.',
+    );
+    expect(row(app, id)?.platform).toBe('empty');
+    expect(voice.transcribe).toHaveBeenCalledOnce();
+    expect(voice.fetch).toHaveBeenCalledOnce();
+    expect(app.sends).toHaveLength(0);
+  } finally {
+    await app.close();
+  }
+});

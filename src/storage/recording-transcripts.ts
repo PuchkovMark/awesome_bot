@@ -1,7 +1,7 @@
 import { read, enabled, visible, type RecordingRow } from './voice-decision';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope } from '../contracts/index';
-import type { VoiceRecording } from '../contracts/voice-message';
+import { usableTranscript, type VoiceRecording } from '../contracts/voice-message';
 import { speechDisclosed } from './chat-disclosure-store';
 import { acceptsHistoryInput, historySourcesVisible } from './history-retention-store';
 import { historyAppended } from './history-wakeup';
@@ -12,16 +12,6 @@ import type { MessageInput, Storage } from './types';
 import { requireInput } from './validation';
 
 export type InputRecording = VoiceRecording & { readonly position: number };
-export function usableTranscript(text: string) {
-  const clean = text.trim();
-  return clean.length <= 16384 &&
-    !clean.includes('\0') &&
-    /[\p{L}\p{N}]/u.test(
-      clean.replace(/\[(?:неразборчиво|музыка|шум|тишина|аплодисменты|music|silence)\]/giu, ''),
-    )
-    ? clean
-    : null;
-}
 export function speechText(rows: readonly RecordingRow[]) {
   if (!rows.some((row) => row.text)) return null;
   return rows.map((row) => row.text || '[неразборчиво]').join('\n');

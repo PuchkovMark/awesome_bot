@@ -5,6 +5,17 @@ export type VoiceTranscript =
   | { readonly state: 'ready'; readonly text: string }
   | { readonly state: 'absent' | 'pending' | 'empty' | 'error' };
 
+export function usableTranscript(text: string) {
+  const clean = text.trim();
+  return clean.length <= 16384 &&
+    !clean.includes('\0') &&
+    /[\p{L}\p{N}]/u.test(
+      clean.replace(/\[(?:неразборчиво|музыка|шум|тишина|аплодисменты|music|silence)\]/giu, ''),
+    )
+    ? clean
+    : null;
+}
+
 export interface VoiceRecording {
   readonly reference?: string;
   readonly position?: number;

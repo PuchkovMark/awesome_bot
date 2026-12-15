@@ -1,13 +1,14 @@
 import type { RecordingRow } from '../../storage/voice-decision';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ConnectionScope, IncomingMessage } from '../../contracts/index';
-import type { LocalRecognizer, VoiceMessagePort, VoiceSource } from '../../contracts/voice-message';
-import type { MessageInput, ResponseMode, Storage } from '../../storage/types';
 import {
-  recordingTranscripts,
   usableTranscript,
-  type InputRecording,
-} from '../../storage/recording-transcripts';
+  type LocalRecognizer,
+  type VoiceMessagePort,
+  type VoiceSource,
+} from '../../contracts/voice-message';
+import type { MessageInput, ResponseMode, Storage } from '../../storage/types';
+import { recordingTranscripts, type InputRecording } from '../../storage/recording-transcripts';
 import { directlyAddressesName } from '../message-router/name-address';
 
 function inputs(attachments: IncomingMessage['attachments']): InputRecording[] {

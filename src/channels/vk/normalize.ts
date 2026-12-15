@@ -5,7 +5,7 @@ import type {
   KnownBoolean,
   MembershipEvent,
 } from '../../contracts/index';
-import type { VoiceTranscript } from '../../contracts/voice-message';
+import { usableTranscript, type VoiceTranscript } from '../../contracts/voice-message';
 
 const chatPeerStart = 2_000_000_000;
 const attachmentKinds = new Set([
@@ -189,9 +189,11 @@ export function vkVoiceTranscript(audio: Record<string, unknown> | undefined): V
       ? { state: 'pending' }
       : { state: 'absent' };
   }
-  const text = typeof audio?.transcript === 'string' ? audio.transcript.trim() : undefined;
-  if (text && text.length <= 16_384 && /[\p{L}\p{N}]/u.test(text)) return { state: 'ready', text };
-  return text === '' || state === 'done' ? { state: 'empty' } : { state: 'absent' };
+  if (typeof audio?.transcript === 'string') {
+    const text = usableTranscript(audio.transcript);
+    return text ? { state: 'ready', text } : { state: 'empty' };
+  }
+  return state === 'done' ? { state: 'empty' } : { state: 'absent' };
 }
 
 export function parseVkAttachments(value: unknown): readonly Attachment[] {
