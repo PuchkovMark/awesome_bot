@@ -15,6 +15,7 @@ import { personalDataStore } from '../../storage/personal-data-store';
 import { chatControlStore } from '../../storage/chat-control-store';
 import type { ResponsePublication, ResponsePublicationBudget } from '../../storage/queue-types';
 import { actionsAllowed } from '../../storage/action-guards';
+import { createPinController } from './chat-pins';
 import { createPollController } from './chat-polls';
 
 export interface ActionRuntime {
@@ -101,7 +102,7 @@ export function installChatActions(runtime: ActionRuntime): ReplyActions {
   const { adapter, storage, signal, author } = runtime;
   const lifecycle = lifecycleBackend(storage);
   const polls = createPollController(runtime);
-  const controllers = [polls];
+  const controllers = [polls, createPinController(runtime)];
   const choose = async (event: ChatChoice) => {
     if (
       signal.aborted ||
