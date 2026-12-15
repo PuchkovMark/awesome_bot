@@ -109,3 +109,30 @@ test('защита добавленных слоёв не относит уже 
     expect(guard.allows(token + ' сегодня')).toBe(false);
   expect(guard.allows('Афиша Воронежа')).toBe(true);
 });
+
+test('путь сеанса в выдаче не раскрывается, соседняя открытая статья доступна', async () => {
+  const session = 'https://agenda.example/session/public-1';
+  const article = 'https://agenda.example/events/talk';
+  const serper = vi.fn(async () => [
+    { url: session, title: 'Личный сеанс', excerpt: 'Непроверенные данные' },
+    { url: article, title: 'Программа', excerpt: 'Доклад о городе' },
+  ]);
+  const read = vi.fn(async (url: string) => ({
+    kind: 'ok' as const,
+    url,
+    type: 'text/html',
+    body: Buffer.from('<p>Доклад о городе начнётся в 12 часов.</p>'),
+  }));
+  const api = webSearch({ serper, read })(
+    new AbortController().signal,
+    () => true,
+    undefined,
+    undefined,
+    requestPrivacy(),
+  );
+  const result = await api.search({ kind: 'news', query: 'Доклад о городе' });
+  expect(result.found.map((item) => item.url)).toEqual([article]);
+  expect(result.found[0]?.excerpt).toContain('12 часов');
+  expect(read.mock.calls.map(([url]) => url)).toEqual([article]);
+  expect(JSON.stringify(result.found)).not.toContain('Непроверенные данные');
+});
