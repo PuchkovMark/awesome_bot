@@ -49,6 +49,8 @@ export interface ChatAction {
     readonly position: number;
     readonly kind: 'photo' | 'doc' | 'video';
     readonly reference: string;
+    /** Только для фото. Запрошенный оригинал нельзя заменять уменьшенной копией. */
+    readonly format?: 'thumbnail' | 'original_document';
   }[];
   readonly latitude?: number;
   readonly longitude?: number;
