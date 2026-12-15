@@ -306,7 +306,8 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
       const work: QueueHandlerInput = voice
         ? {
             ...queued,
-            voiceAnswer: true,
+            ...(voice.reply?.kind !== 'draft' && { voiceAnswer: true as const }),
+            ...(voice.reply && { voiceReply: voice.reply }),
             ...(voice.transcript === undefined ? {} : { voiceTranscript: voice.transcript }),
           }
         : queued;
@@ -831,7 +832,11 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             work.route?.isGroupChat &&
             !recap?.choice.explicit &&
             !session?.completedAction?.() && { reviewableReply: true }),
-          ...(actionAnswer && { actionAnswer }),
+          // В личке заготовка озвучки и расшифровка уже являются текстом ответа.
+          ...(actionAnswer &&
+            !(work.voiceReply && !work.route?.isGroupChat && !actionAnswer.request) && {
+              actionAnswer,
+            }),
           ...(web?.sources.length && { webSources: web.sources }),
           ...(web?.selection && { webSelection: web.selection }),
           ...(web?.products && { webProducts: web.products }),

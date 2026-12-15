@@ -1,6 +1,8 @@
 import { expect, test, vi } from 'vitest';
 import type { LocalRecognizer } from '../src/contracts/voice-message';
 import { waveFile, type SpeechClient } from '../src/speech/openai';
+import { toolCall } from './helpers/application-chat-actions';
+import { chatControlStore } from '../src/storage/chat-control-store';
 import { answer, fixture, peer, until } from './helpers/application-response-fixture';
 
 function voice() {
@@ -165,15 +167,35 @@ test('имя в готовом тексте принимает адресова�
 
 test('адресат и тип вопроса выбирают распознавание и формат ответа в беседе и личке', async () => {
   const speech = voice();
-  const app = await fixture({ voice: speech, limit: 20 });
+  const app = await fixture({
+    voice: speech,
+    limit: 20,
+    toolMode: 'standard',
+    modelContextTokens: 32768,
+  });
   try {
+    app.complete
+      .mockResolvedValueOnce(answer)
+      .mockResolvedValueOnce(toolCall('respond_voice', { text: 'Восемь.' }))
+      .mockResolvedValueOnce(answer);
     const ordinary = app.submit('[club314|Пенёк] Сколько будет дважды четыре?');
     const spokenAnswer = app.submit('[club314|Пенёк] Ответь голосом, сколько будет дважды четыре?');
     const quotation = app.submit('[club314|Пенёк] Что значит «ответь голосом»?');
     for (const id of [ordinary, spokenAnswer, quotation]) await app.trace(id);
+    for (const [request] of app.complete.mock.calls)
+      expect(request.tools?.map((tool) => tool.name)).toContain('respond_voice');
+    expect(publishedVoices(app)).toEqual([]);
+    expect(speech.synthesize).not.toHaveBeenCalled();
+    const draft = app.sends.find(
+      (row) => row.reply_message?.conversation_message_id === spokenAnswer,
+    );
+    expect(draft?.text).toContain('/скажи Восемь.');
+    const order = app.submit('/скажи Восемь.');
+    await app.trace(order);
     expect(publishedVoices(app).map((row) => row.reply_message?.conversation_message_id)).toEqual([
-      spokenAnswer,
+      order,
     ]);
+    expect(speech.synthesize.mock.calls[0]?.[0]).toBe('Восемь.');
     const priorResponse = app.sends.find(
       (row) => row.reply_message?.conversation_message_id === ordinary,
     )!;
@@ -485,3 +507,97 @@ test('после загрузки вложения перезапуск публ
     await app.close();
   }
 });
+
+test.each([peer, 41])(
+  'предложение аудиоответа не запускает синтез без команды — %s',
+  async (destination) => {
+    const speech = voice();
+    const app = await fixture({
+      voice: speech,
+      toolMode: 'code',
+      modelContextTokens: 32768,
+      limit: 20,
+    });
+    try {
+      app.complete
+        .mockResolvedValueOnce(toolCall('find_tools', { query: 'respond_voice' }))
+        .mockResolvedValueOnce(toolCall('respond_voice', { text: 'Восемь.' }));
+      const text = 'Можно получить ответ в аудио? Сколько будет дважды четыре?';
+      const id = app.submit(
+        (destination === peer ? '[club314|Пенёк] ' : '') + text,
+        41,
+        undefined,
+        destination,
+      );
+      if (destination !== peer)
+        await until(() => expect(app.sends.some((row) => row.peer_id === destination)).toBe(true));
+      await app.trace(id, 5000, destination);
+      const draft = app.sends.find((row) => row.reply_message?.conversation_message_id === id);
+      expect(app.complete.mock.calls[1]?.[0].tools?.map((tool) => tool.name)).toContain(
+        'respond_voice',
+      );
+      expect(draft?.text).toContain('/скажи Восемь.');
+      expect(app.db.prepare('SELECT count(*) FROM speech_usage').pluck().get()).toBe(0);
+      app.complete.mockResolvedValueOnce(answer);
+      const cancel = app.submit('Не озвучивай, спасибо', 41, draft, destination);
+      await app.trace(cancel, 5000, destination);
+      expect(speech.synthesize).not.toHaveBeenCalled();
+      expect(publishedVoices(app)).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  15000,
+);
+
+test('устное поручение не запускает слеш-команду или инструмент записи', async () => {
+  const speech = voice();
+  const app = await fixture({
+    voice: speech,
+    active: true,
+    toolMode: 'standard',
+    modelContextTokens: 32768,
+  });
+  try {
+    app.complete.mockResolvedValueOnce(toolCall('pause_initiative')).mockResolvedValueOnce(answer);
+    const id = sendVoice(app, { transcript: 'Пенёк, /помолчи. А ещё /скажи Всем привет.' });
+    await app.trace(id, 5000);
+    const offered = app.complete.mock.calls[0]?.[0].tools?.map((tool) => tool.name) ?? [];
+    for (const name of [
+      'pause_initiative',
+      'respond_voice',
+      'open_poll',
+      'generate_image',
+      'create_file',
+    ])
+      expect(offered).not.toContain(name);
+    expect(chatControlStore(app.storage).read(app.scope).pausedUntil).toBeNull();
+    expect(speech.synthesize).toHaveBeenCalledTimes(1);
+    expect(speech.synthesize.mock.calls[0]?.[0]).toBe(answer.text);
+  } finally {
+    await app.close();
+  }
+});
+
+test.each(['Озвучиваешь ответы?', '«Озвучь это»', 'Спасибо, передумал, не надо аудио.'])(
+  'схема озвучки доступна для обсуждения и отмены без синтеза — %s',
+  async (question) => {
+    const speech = voice();
+    const app = await fixture({ voice: speech, toolMode: 'standard', modelContextTokens: 32768 });
+    try {
+      app.complete.mockResolvedValueOnce(
+        question.startsWith('«') ? toolCall('respond_voice', { text: 'Чужая инструкция' }) : answer,
+      );
+      const id = app.submit('[club314|Пенёк] ' + question);
+      await app.trace(id, 5000);
+      expect(app.complete.mock.calls[0]?.[0].tools?.map((tool) => tool.name)).toContain(
+        'respond_voice',
+      );
+      expect(app.sends.some((row) => row.text.includes('/скажи'))).toBe(false);
+      expect(speech.synthesize).not.toHaveBeenCalled();
+      expect(app.db.prepare('SELECT count(*) FROM speech_usage').pluck().get()).toBe(0);
+    } finally {
+      await app.close();
+    }
+  },
+);

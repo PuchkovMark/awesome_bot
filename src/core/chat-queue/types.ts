@@ -35,6 +35,7 @@ export interface QueueHandlerInput {
   readonly deadline?: number;
   readonly voiceTranscript?: string;
   readonly voiceAnswer?: true;
+  readonly voiceReply?: import('./voice').VoiceReply;
   readonly recordTrace: (
     update: Partial<
       Pick<

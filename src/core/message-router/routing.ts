@@ -2,13 +2,13 @@ import type { IncomingMessage } from '../../contracts/index';
 import type { RoutingInput, RoutingDecision } from './types';
 import {
   directlyAddressesName,
-  addressesRecapByName,
+  leadingBotAddress,
   matchGroupBotName,
   ownNameText,
 } from './name-address';
 import { validIncoming } from './validation';
 import { autonomousCause } from './autonomous-rules';
-import { voiceAddressesName, voiceRequest } from './voice-intent';
+import { voiceAddressesName } from './voice-intent';
 
 function unavailableAttachmentReply(message: IncomingMessage): boolean {
   return (
@@ -30,7 +30,7 @@ function attachmentReplyAddress(message: IncomingMessage): boolean {
         !!message.replyAuthorId &&
         !message.hasOtherAddress &&
         !message.hasForwarded &&
-        ((message.replyHasVoice === true && voiceRequest(message.text) !== undefined) ||
+        (message.replyHasVoice === true ||
           message.replyHasPhoto === true ||
           message.replyHasDocument === true ||
           message.attachments.some(({ kind }) => kind === 'photo' || kind === 'doc'))))
@@ -58,7 +58,7 @@ export function ordinaryGroupRoute(message: IncomingMessage, questionnaireName =
   );
   if (platform) return platform;
   return questionnaireName ||
-    (!message.hasForwarded && addressesRecapByName(message.text)) ||
+    (!message.hasForwarded && leadingBotAddress(message.text)) ||
     directlyAddressesName(message.text)
     ? 'name'
     : null;
@@ -155,7 +155,7 @@ export function routeMessage(input: RoutingInput): RoutingDecision {
       return silent(platform === 'reply_unknown' ? platform : 'reply_other');
     const named =
       !message.hasForwarded &&
-      (directlyAddressesName(message.text) ||
+      (voiceAddressesName(message.text) ||
         message.attachments.some(
           ({ voiceTranscript }) =>
             voiceTranscript?.state === 'ready' && voiceAddressesName(voiceTranscript.text),
@@ -169,13 +169,12 @@ export function routeMessage(input: RoutingInput): RoutingDecision {
         }
       : silent('not_addressed');
   }
-  // Имя и просьба к доступной записи явно выбирают бота для чтения цитаты.
+  // Имя адресует Пеньку реплику к записи. Форму ответа выбирает модель после проверки источника.
   if (
     message.isGroupChat &&
     message.replyHasVoice &&
     attachmentReplyAddress(message) &&
-    /^\s*пен[её]к[,! ]+/iu.test(message.text) &&
-    voiceRequest(message.text)
+    /^\s*пен[её]к[,! ]+/iu.test(message.text)
   ) {
     return {
       kind: 'ordinary',

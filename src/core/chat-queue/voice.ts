@@ -14,20 +14,17 @@ import type { ContextRecord } from '../../storage/context-types';
 import type { Storage } from '../../storage/types';
 import type { AgentLoopSummary } from '../agent-loop/types';
 import { createAttemptSummary } from '../agent-loop/summary';
-import { sayWords, wantsVoiceAnswer, voiceRequest } from '../message-router/voice-intent';
+import { sayWords } from '../message-router/voice-intent';
 import type { QueueCompletion, QueueHandlerInput, QueueOutcome } from './types';
 
 const repeatQuestion =
   'Не удалось разобрать речь. Повторите, пожалуйста, вопрос или напишите его текстом.';
 export const voiceSourceUnavailable = 'Не удалось прочитать выбранное сообщение.';
 
-const unclearDate = 'В записи есть неразборчивый фрагмент. Уточните, пожалуйста, дату текстом.';
-function needsDateConfirmation(question: string, recording: string) {
-  return (
-    /\[неразборчиво\]/iu.test(recording) &&
-    /(?:когда|дат[ауые]|числ[ао]|какой день|во сколько)/iu.test(question)
-  );
-}
+const unclearSpeech = 'В записи есть неразборчивый фрагмент. Повторите его или напишите текстом.';
+
+// Пометка распознавателя обозначает потерю части исходной записи.
+const partialSpeech = (recording: string) => /\[неразборчиво\]/iu.test(recording);
 
 type VoiceStatus = 'current' | 'question_unavailable' | 'source_unavailable';
 
@@ -38,7 +35,12 @@ export interface PreparedVoiceAccess {
   confirm(messageId: string): void;
 }
 
+export type VoiceReply =
+  | { kind: 'draft'; current: () => boolean }
+  | { kind: 'transcript'; sourceId: number; receipt: string; text: string; current: () => boolean };
+
 export interface VoiceQuestion {
+  readonly reply?: VoiceReply;
   readonly transcript?: string;
   finish(completion: QueueOutcome | QueueCompletion): Promise<QueueOutcome | QueueCompletion>;
 }
@@ -74,11 +76,7 @@ export function createVoiceWork(options: {
     const question = entry;
     const recording = store.recording(scope, question.id);
     const disclosed = () => options.disclosed(scope, work.disclosureVersion);
-    const purpose =
-      !route.voiceCommand && !recording && question.replyToMessageId
-        ? voiceRequest(question.text)
-        : undefined;
-    if (purpose && question.replyToMessageId) {
+    if (!route.voiceCommand && !recording && question.replyToMessageId) {
       const source = await messages.reply(scope, question.replyToMessageId, question.id, 16384);
       if (!work.isCurrent()) return { outcome: 'interrupted' };
       const voice = source && store.recording(scope, source.id);
@@ -105,19 +103,21 @@ export function createVoiceWork(options: {
         if (!work.isCurrent()) return { outcome: 'interrupted' };
         if (!available) return complete(voiceSourceUnavailable);
         if (!voice.text) return complete(repeatQuestion);
-        if (purpose === 'text')
-          return {
-            ...complete(voice.text),
-            toolSourceIds: sourceIds,
-            toolResultsCurrent: current,
-            verifyToolSources: check,
-          };
-        if (needsDateConfirmation(question.text, voice.text)) return complete(unclearDate);
-        // Отдельный запрос смысла передаём модели как вопрос к проверенной цитате.
+        // Цитата доступна для дословного чтения или ответа по смыслу. Вызовы записи закрыты.
+        const partial = partialSpeech(voice.text);
         return {
           transcript: question.text,
+          reply: {
+            kind: 'transcript',
+            sourceId: source.id,
+            receipt: source.messageId,
+            text: voice.text,
+            current,
+          },
           async finish(completion) {
             if (typeof completion === 'string') return completion;
+            if (partial && completion.result?.kind === 'complete' && !completion.actionAnswer)
+              completion = complete(unclearSpeech, completion.result.summary);
             return {
               ...completion,
               toolSourceIds: [...new Set([...sourceIds, ...(completion.toolSourceIds ?? [])])],
@@ -129,7 +129,16 @@ export function createVoiceWork(options: {
         };
       }
     }
-    if (!route.voiceCommand && !recording && !wantsVoiceAnswer(question.text)) return null;
+    if (!route.voiceCommand && !recording) {
+      if (!options.speech || !disclosed() || question.forwardedIds?.length) return null;
+      return {
+        reply: {
+          kind: 'draft',
+          current: () => disclosed() && store.currentSources(scope, [question.id]),
+        },
+        finish: async (completion) => completion,
+      };
+    }
     const words = route.voiceCommand ? sayWords(question.text) : undefined;
     if (words === '' && route.voiceCommand === 'unavailable_reply')
       return complete(voiceSourceUnavailable);
@@ -169,7 +178,7 @@ export function createVoiceWork(options: {
         ? recording.text
         : question.text
       : undefined;
-    const uncertain = recording?.text && needsDateConfirmation(question.text, recording.text);
+    const uncertain = recording?.text && partialSpeech(recording.text);
     if (!configuredSpeech) {
       if (!recording) return complete('Голосовые функции сейчас недоступны.');
       const ids = [question.id];
@@ -187,7 +196,7 @@ export function createVoiceWork(options: {
         !signal.aborted &&
         current();
       if (!(await check(work.signal)) || !work.isCurrent()) return { outcome: 'interrupted' };
-      if (!questionText || uncertain) return complete(uncertain ? unclearDate : repeatQuestion);
+      if (!questionText || uncertain) return complete(uncertain ? unclearSpeech : repeatQuestion);
       return {
         transcript: questionText,
         finish: async (result) => {
@@ -359,7 +368,7 @@ export function createVoiceWork(options: {
       const checked = await verify(work.signal, isCurrent);
       if (checked !== 'current') return unavailable(checked);
       if (!questionText || uncertain)
-        return speak(complete(uncertain ? unclearDate : repeatQuestion));
+        return speak(complete(uncertain ? unclearSpeech : repeatQuestion));
     }
     return {
       ...(questionText !== undefined && { transcript: questionText }),

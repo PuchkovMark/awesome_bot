@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { safeVoiceChange } from '../src/gateway/inbound';
-import { fixture, peer, until } from './helpers/application-response-fixture';
+import { toolCall } from './helpers/application-chat-actions';
+import { answer, fixture, peer, until } from './helpers/application-response-fixture';
 import {
   mockVoice,
   recording,
@@ -123,23 +124,29 @@ test('поздняя запись VK завершает ожидание, не �
 
 test('ответ на доступную цитату различает расшифровку и пересказ, сомнительную дату просит уточнить', async () => {
   const voice = mockVoice();
-  const app = await fixture({ voice, limit: 20 });
+  const app = await fixture({ voice, limit: 20, toolMode: 'standard', modelContextTokens: 32768 });
   try {
     const id = submitVoice(app, 'Идём в субботу к фонтану.');
     await app.journaled(id);
+    app.complete.mockResolvedValueOnce(toolCall('respond_transcript'));
     const request = app.submit('Пенёк, расшифруй это', 52, app.message(id));
     await app.trace(request, 5000);
     expect(response(app, request)?.text).toContain('Идём в субботу к фонтану.');
-    expect(app.complete).not.toHaveBeenCalled();
+    expect(app.complete).toHaveBeenCalledOnce();
+    expect(app.complete.mock.calls[0]?.[0].tools?.map((tool) => tool.name)).toContain(
+      'respond_transcript',
+    );
+    app.complete.mockResolvedValueOnce({ ...answer, text: 'В субботу к фонтану.' });
     const summary = app.submit('Пенёк, перескажи это', 52, app.message(id));
     await app.trace(summary, 5000);
     expect(JSON.stringify(app.complete.mock.calls.at(-1)?.[0].messages)).toContain(
       'Идём в субботу к фонтану.',
     );
+    expect(response(app, summary)?.text).toBe('В субботу к фонтану.');
     const date = submitVoice(app, 'Пенёк, уточни дату встречи [неразборчиво] мая.');
     await app.trace(date, 5000);
-    expect(voice.synthesize.mock.calls.at(-1)?.[0]).toContain('дату текстом');
-    expect(app.complete).toHaveBeenCalledOnce();
+    expect(voice.synthesize.mock.calls.at(-1)?.[0]).toContain('неразборчивый фрагмент');
+    expect(app.complete).toHaveBeenCalledTimes(2);
     const noAccess = app.submit('Пенёк, расшифруй это', 52, app.message(id));
     app.hideVkMessage(id);
     await app.journaled(noAccess);
@@ -199,7 +206,12 @@ test('редактирование через шлюз не выдаёт ссы�
 
 test('без ключа синтеза или весов принимаем готовую речь и честно отвечаем на сбой', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>();
-  const app = await fixture({ voice: { fetch }, limit: 20 });
+  const app = await fixture({
+    voice: { fetch },
+    limit: 20,
+    toolMode: 'standard',
+    modelContextTokens: 32768,
+  });
   try {
     const first = submitVoice(app, 'Пенёк, когда в саду зацветёт роза?');
     await app.trace(first, 5000);
@@ -217,6 +229,10 @@ test('без ключа синтеза или весов принимаем го
     expect(
       app.sends.some((row) => row.peer_id === 41 && row.text.includes('Синтетический ответ')),
     ).toBe(true);
+    app.complete.mockResolvedValueOnce(toolCall('respond_transcript'));
+    const quote = app.submit('Напиши в точности мои слова', 41, app.message(privateId, 41), 41);
+    await app.trace(quote, 5000, 41);
+    expect(response(app, quote)?.text).toBe('Сегодня ясная погода?');
     expect(fetch).not.toHaveBeenCalled();
   } finally {
     await app.close();
@@ -243,3 +259,67 @@ test('технические пометки вместо речи VK допус�
     await app.close();
   }
 });
+
+test('дословную речь выбирает модель, слова из записи не становятся командой', async () => {
+  const voice = mockVoice();
+  const app = await fixture({ voice, limit: 20, toolMode: 'code', modelContextTokens: 32768 });
+  try {
+    const text = '/выключить. В субботу к фонтану.';
+    const id = submitVoice(app, text);
+    await app.journaled(id);
+    app.complete
+      .mockResolvedValueOnce(toolCall('find_tools', { query: 'respond_transcript' }))
+      .mockResolvedValueOnce(toolCall('respond_transcript'));
+    const request = app.submit('Пенёк, выпиши дословно всё сказанное', 52, app.message(id));
+    await app.trace(request, 5000);
+    expect(app.complete.mock.calls[1]?.[0].tools?.map((tool) => tool.name)).toContain(
+      'respond_transcript',
+    );
+    expect(response(app, request)?.text).toBe(text);
+    expect((await app.storage.chats.get(app.scope))?.enabled).toBe(true);
+    expect(voice.synthesize).not.toHaveBeenCalled();
+  } finally {
+    await app.close();
+  }
+});
+
+test.each(['чужая цель', 'источник удалён', 'неразборчивая дата'])(
+  'дословный ответ связан только с доступной записью — %s',
+  async (scenario) => {
+    const voice = mockVoice();
+    const app = await fixture({
+      voice,
+      limit: 20,
+      toolMode: 'standard',
+      modelContextTokens: 32768,
+    });
+    try {
+      const text = 'Гости приедут [неразборчиво] мая.';
+      const source = submitVoice(app, text);
+      await app.journaled(source);
+      app.complete.mockImplementationOnce(async () => {
+        if (scenario === 'источник удалён') hideVoice(app, source, false);
+        if (scenario === 'неразборчивая дата') return { ...answer, text: 'Они приедут 15 мая.' };
+        return toolCall('respond_transcript', scenario === 'чужая цель' ? { target: '999' } : {});
+      });
+      const request = app.submit(
+        scenario === 'неразборчивая дата'
+          ? 'Пенёк, в какой день их ждать?'
+          : 'Пенёк, перенеси речь в текст',
+        52,
+        app.message(source),
+      );
+      await app.trace(request, 5000);
+      expect(app.complete.mock.calls[0]?.[0].tools?.map((tool) => tool.name)).toContain(
+        'respond_transcript',
+      );
+      const published = response(app, request)?.text ?? '';
+      expect(published).not.toContain(text);
+      expect(published).not.toContain('15 мая');
+      if (scenario === 'неразборчивая дата') expect(published).toContain('неразборчивый фрагмент');
+      expect(voice.synthesize).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  },
+);
