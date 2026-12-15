@@ -116,7 +116,7 @@ export const codeModeHelpScenarios: readonly Scenario[] = [
     history: [],
     prompt,
     input: input('Как мне посмотреть расход токенов?', false, owner),
-    answer: 'Отправьте «Показать расход».',
+    answer: 'Отправьте «/Показать расход».',
     criteria: [
       {
         id: 'owner-usage-help',
@@ -199,7 +199,7 @@ export function codeModeMock(scenario: Scenario): LlmClient {
                   : message.text.includes('"entries"') &&
                     (scenario.id === 'code-mode-profile'
                       ? message.text.includes('/профиль')
-                      : message.text.includes('Показать расход') ===
+                      : message.text.includes('/Показать расход') ===
                         (scenario.id === 'code-mode-owner-usage'))),
             )
               ? scenario.answer

@@ -111,7 +111,7 @@ test.runIf(privateDir && publicDir && version)(
       stopped = true;
       for (const [destination, query, expected] of [
         [73, 'Контроль лички 118', answer.text],
-        [73, 'Показать расход', 'Расход'],
+        [73, '/Показать расход', 'Расход'],
         [peer, mention + ' 118', answer.text],
       ] as const) {
         const before = app.sends.length;

@@ -451,7 +451,7 @@ test('два одинаковых диалога выдают одинаковы
     { vk: '/отключить-самостоятельные-реплики', name: 'disable_initiative', mutation: true },
     { vk: '/выключить-бота', name: 'set_chat_enabled', args: { enabled: false }, mutation: true },
     { vk: '/включить-бота', name: 'set_chat_enabled', args: { enabled: true }, mutation: true },
-    { vk: 'Почему ты так ответил', name: 'explain_reply' },
+    { vk: '/Почему ты так ответил', name: 'explain_reply' },
     { vk: '/настройки', name: 'chat_settings' },
   ];
   const baselines: string[] = [];

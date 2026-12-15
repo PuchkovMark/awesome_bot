@@ -268,8 +268,8 @@ test('строка из групповой справки открывает с�
     const topic = await request(shortcut!, actor, destination, 'Управление\n');
     expect(topic).toContain('скопируйте следующую строку в личку сообщества');
     expect(topic).not.toContain('Повод ответа:');
-    const command = topic.split('\n').find((line) => line.startsWith('почему ты так ответил '));
-    expect(command).toBe(`почему ты так ответил ${scope.chatId}@${scope.generation}`);
+    const command = topic.split('\n').find((line) => line.startsWith('/почему ты так ответил '));
+    expect(command).toBe(`/почему ты так ответил ${scope.chatId}@${scope.generation}`);
     return command!;
   }
 
@@ -514,14 +514,14 @@ test('команды VK сохраняют паузу, выключение от
     event(2, '/режим активный', administrator);
     await vi.waitFor(() => expect(controls.read(scope).mode).toBe('active'));
     const { reply: neighbor } = event(3, 'Обычный разговор', administrator);
-    event(4, 'помолчи', member, peer, neighbor);
+    event(4, '/помолчи', member, peer, neighbor);
     await vi.waitFor(async () =>
       expect(
         (await storage.messages.list(scope, { limit: 30 })).some((row) => row.messageId === '4'),
       ).toBe(true),
     );
     expect(controls.read(scope).pausedUntil).toBeNull();
-    event(5, 'помолчи');
+    event(5, '/помолчи');
     await vi.waitFor(() => expect(controls.read(scope).pausedUntil).not.toBeNull());
     await vi.waitFor(() =>
       expect(
@@ -535,7 +535,7 @@ test('команды VK сохраняют паузу, выключение от
       ),
     ).not.toContain(target);
     const until = controls.read(scope).pausedUntil;
-    event(6, 'помолчи', administrator);
+    event(6, '/помолчи', administrator);
     event(7, '[club314|Пенёк] Старый вопрос');
     await entered.promise;
     event(8, '[club314|Пенёк] Второй старый вопрос');
@@ -578,8 +578,8 @@ test('команды VK сохраняют паузу, выключение от
     ).toBe(false);
     expect(controls.read(scope)).toMatchObject({ mode: 'active', pausedUntil: until });
 
-    event(14, `почему ты так ответил ${target}`, member, member);
-    event(15, `почему ты так ответил ${target}`, administrator, administrator);
+    event(14, `/почему ты так ответил ${target}`, member, member);
+    event(15, `/почему ты так ответил ${target}`, administrator, administrator);
     await vi.waitFor(() =>
       expect(sent().filter((row) => String(row.message).includes('Повод ответа'))).toEqual([
         expect.objectContaining({
@@ -589,7 +589,7 @@ test('команды VK сохраняют паузу, выключение от
       ]),
     );
     holdAdmin = true;
-    event(16, `почему ты так ответил ${target}`, administrator, administrator);
+    event(16, `/почему ты так ответил ${target}`, administrator, administrator);
     await beforeRevocation.promise;
     await storage.authorization.transaction(scope, (tx) => tx.remove(`vk:${administrator}`, false));
     afterRevocation.resolve();

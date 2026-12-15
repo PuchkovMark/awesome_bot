@@ -21,7 +21,7 @@ test('код справки возвращает владельцу точную
   const call = { id: 'help', name: 'command_help', arguments: '{}' };
   const result = await tool.execute({ topic: 'расход' }, context, call);
   const { entries } = JSON.parse(result.text);
-  expect(entries[0]).toMatchObject({ syntax: 'Показать расход' });
+  expect(entries[0]).toMatchObject({ syntax: '/Показать расход' });
   expect(commandHelp('owner', undefined, true, 'normal', 'vk:1', '/помощь расход')).toBe(
     entries[0].syntax + ' — ' + entries[0].usage,
   );

@@ -16,7 +16,6 @@ import {
   commandHelp,
   commandInput,
   isCommandHelp,
-  isPrivateStart,
   helpAction,
   unknownHint,
 } from './command-help';
@@ -1377,7 +1376,6 @@ export async function runApplication(
         },
         commandInput: (message) => commandInput(message, config.vk.groupId),
         recognizeCommand: (message, replyToOther, scope) => {
-          if (isPrivateStart(message)) return helpAction;
           if (recognizesSay(message)) return sayAction;
           const adminCommand = botAdministrators.recognizeGroup(message);
           // Личная команда может содержать закрытую причину отзыва.
@@ -1464,25 +1462,24 @@ export async function runApplication(
               },
             };
             const input = message.text.trim();
-            const text =
-              isCommandHelp(input) || isPrivateStart(message)
-                ? commandHelp(
-                    role.value,
-                    message.isGroupChat ? context.scope : undefined,
-                    state.enabled,
-                    state.mode,
-                    message.userId,
-                    input,
-                    false,
-                    cabinet,
-                  )
-                : unknownHint(
-                    input,
-                    message.isGroupChat &&
-                      questionnaireProgress
-                        .participant(context.scope, message.userId)
-                        .current(Date.now())?.state === 'active',
-                  );
+            const text = isCommandHelp(input)
+              ? commandHelp(
+                  role.value,
+                  message.isGroupChat ? context.scope : undefined,
+                  state.enabled,
+                  state.mode,
+                  message.userId,
+                  input,
+                  false,
+                  cabinet,
+                )
+              : unknownHint(
+                  input,
+                  message.isGroupChat &&
+                    questionnaireProgress
+                      .participant(context.scope, message.userId)
+                      .current(Date.now())?.state === 'active',
+                );
             trackPublication(
               message.isGroupChat
                 ? channel.replyGroupControl(context.scope, text, guard)

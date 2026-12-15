@@ -76,7 +76,7 @@ test('после поиска четырём участникам хватает
         reserved: 0n,
       });
 
-      app.submit('Показать расход', 73, undefined, 73);
+      app.submit('/Показать расход', 73, undefined, 73);
       await until(() =>
         expect(
           app.sends.some(

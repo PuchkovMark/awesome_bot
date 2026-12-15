@@ -16,21 +16,6 @@ export function isCommandHelp(text: string) {
   return helpRequest.test(text.trim());
 }
 
-export function isPrivateStart(message: IncomingMessage) {
-  return (
-    !message.isGroupChat &&
-    message.userId === message.chatId &&
-    message.isBot === false &&
-    !message.attachments.length &&
-    !message.isMentioned &&
-    !message.hasOtherAddress &&
-    !message.hasForwarded &&
-    !message.isReplyToBot &&
-    message.replyAddress === undefined &&
-    /^начать$/iu.test((message.literalText ?? message.text).trim())
-  );
-}
-
 export function commandHelp(
   role: BotRole,
   groupScope: ConnectionScope | undefined,
@@ -117,8 +102,8 @@ export function commandHelp(
       '',
       'Чтобы узнать, почему бот ответил в этой беседе, скопируйте следующую строку в личку сообщества.',
       forModel
-        ? 'почему ты так ответил <ID беседы>@<поколение>'
-        : `почему ты так ответил ${groupScope.chatId}@${groupScope.generation}`,
+        ? '/почему ты так ответил <ID беседы>@<поколение>'
+        : `/почему ты так ответил ${groupScope.chatId}@${groupScope.generation}`,
     ].join('\n');
   const usageLine = usageCommandText + ' — расход по беседам.';
   if (topic === 'расход' && usage) return usageLine;
@@ -134,7 +119,7 @@ export function commandHelp(
     );
     if (group) lines.push('Пенёк, что было вчера? — пересказать переписку.');
     if (group && mode === 'active')
-      lines.push('Помолчи — поставить самостоятельные реплики на паузу.');
+      lines.push('/помолчи — поставить самостоятельные реплики на паузу.');
   }
   if (ordinary || manage) lines.push('/персонаж — текущий персонаж и доступные имена.');
   if (group && (ordinary || manage))
@@ -148,7 +133,7 @@ export function commandHelp(
   if (usage) {
     const target = 'vk:2000000041@7 vk:42';
     lines.push(
-      'Приостановленные беседы — управление подключениями.',
+      '/Приостановленные беседы — управление подключениями.',
       'Владелец может включить или выключить ранее подключённую беседу или личку. Примеры команд из лички владельца — /выключить-бота vk:2000000041@7 и /включить-бота vk:42@3.',
       '/беседы-без-админов — восстановление управления.',
       usageLine,
@@ -202,7 +187,7 @@ export function addressedSlash(message: IncomingMessage) {
   )
     return false;
   const text = message.text.trim();
-  if (!text.startsWith('/')) return false;
+  if (!/^\/[\p{L}\p{N}_-]+(?:\s|$)/u.test(text)) return false;
   return (
     namedSlash.test(message.literalText ?? '') ||
     isCommandHelp(text) ||

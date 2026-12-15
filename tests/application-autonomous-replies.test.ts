@@ -97,7 +97,7 @@ test.each([
         }),
       );
     if (which === 'pause') {
-      f.submit('помолчи');
+      f.submit('/помолчи');
       await until(() => expect(f.sends).toHaveLength(1));
     }
     if (which === 'flood') {

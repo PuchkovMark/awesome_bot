@@ -72,7 +72,7 @@ test.skipIf(!socket)(
           .get(),
       ).toBe(0);
       await rpc({ operation: 'operator_unlink' });
-      feed.add(pollMessage(73, 830, 'Показать расход', 73));
+      feed.add(pollMessage(73, 830, '/Показать расход', 73));
       await wait(() =>
         expect(
           app.sends.some((m) => m.peer_id === 73 && /расход|токен/u.test(m.text.toLowerCase())),

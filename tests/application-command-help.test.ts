@@ -152,7 +152,7 @@ test('помощь и команды совпадают и учитывают п
     expect(admin).toContain('/назначить-админа · /снять-админа — ответом');
     expect(admin).not.toMatch(/\/(?:отозвать-админа|аудит-админа|отменить-отзыв)/u);
     const managementTopic = '/помощь управление — продлить паузу или узнать, почему бот ответил.';
-    const diagnosticCommand = `почему ты так ответил ${app.scope.chatId}@${app.scope.generation}`;
+    const diagnosticCommand = `/почему ты так ответил ${app.scope.chatId}@${app.scope.generation}`;
     for (const actor of [42, 73]) {
       const help = await request('/помощь', actor, 'Доступные команды');
       expect(help.split('\n')).toContain(managementTopic);
@@ -211,7 +211,7 @@ test('помощь и команды совпадают и учитывают п
     ])
       expect(owner).toContain(`${command} vk:2000000041@7 vk:42`);
     expect(await request('/команды', 73, 'Приостановленные беседы', 73)).toBe(owner);
-    await request('Приостановленные беседы', 73, 'бесед', 73);
+    await request('/Приостановленные беседы', 73, 'бесед', 73);
     expect(app.complete).not.toHaveBeenCalled();
   } finally {
     await app.close();
@@ -234,7 +234,7 @@ test('открытие темы сохраняет паузу, а скопиро
       return reply()!.text;
     };
     app.at(1000);
-    await response('Помолчи', 'Самостоятельные реплики на паузе', 41);
+    await response('/Помолчи', 'Самостоятельные реплики на паузе', 41);
     const original = pausedUntil()!;
     expect(original).toBeGreaterThan(app.start + 2000);
     app.at(2000);
@@ -278,7 +278,7 @@ test.each([undefined, 'Уведомление о профиле'])(
       for (const [command, actor] of [
         ['/помощь', 41],
         ['/команды', 42],
-        ['Начать', 43],
+        ['/помощь', 43],
         ['/команды напоминания', 44],
       ] as const) {
         app.submit(command, actor, undefined, actor);
@@ -298,7 +298,7 @@ test.each([undefined, 'Уведомление о профиле'])(
             .pluck()
             .get('vk:' + actor),
         ).toBe('active');
-        if (command === 'Начать') {
+        if (actor === 43) {
           const count = app.sends.length;
           app.submit('/помощь', actor, undefined, actor);
           await until(() => expect(app.sends[count]?.text).toBe(texts.at(-1)));
@@ -318,13 +318,13 @@ test.each([undefined, 'Уведомление о профиле'])(
   },
 );
 
-test('приветствие и «Начать» подряд обрабатываются по одному разу при повторной доставке VK', async () => {
+test('приветствие и «/помощь» подряд обрабатываются по одному разу при повторной доставке VK', async () => {
   const app = await fixture();
   try {
     const send = (text: string) => app.submit(text, 41, undefined, 41);
     const replies = () => app.sends.filter((s) => s.peer_id === 41).map((s) => s.text);
     const greeting = send('Привет');
-    const start = send('Начать');
+    const start = send('/помощь');
     await until(() => {
       expect(replies()).toContain(answer.text);
       expect(replies()).toContainEqual(expect.stringContaining('Доступные команды'));
@@ -377,7 +377,7 @@ test('перезапуск возвращает участнику справк�
   const app = await fixture();
   try {
     const state = app.db.prepare('SELECT state,pause_reason FROM chat_connections WHERE chat_id=?');
-    app.submit('Начать', 41, undefined, 41);
+    app.submit('/помощь', 41, undefined, 41);
     await until(() => expect(app.sends.at(-1)?.peer_id).toBe(41));
     app.submit('Начать', 42, undefined, 42, true);
     await until(() => expect(state.get('vk:42')).toMatchObject({ pause_reason: 'first_seen' }));
@@ -388,7 +388,7 @@ test('перезапуск возвращает участнику справк�
     const before = journal.all();
     const sent = app.sends.length;
     for (const actor of [41, 42]) {
-      app.submit('Начать', actor, undefined, actor);
+      app.submit('/команды', actor, undefined, actor);
       app.submit('/помощь', actor, undefined, actor);
     }
     app.submit('/помощь', 43, undefined, 43);

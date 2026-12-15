@@ -56,7 +56,7 @@ const simple = new Map<string, ChatControlCommand['kind']>([
   ['/настройки', 'settings'],
   ['/включить-бота', 'on'],
   ['/выключить-бота', 'off'],
-  ['помолчи', 'pause'],
+  ['/помолчи', 'pause'],
   ['/отключить-самостоятельные-реплики', 'disableAutonomous'],
 ]);
 
@@ -85,14 +85,14 @@ export function parseChatControl(
   location: 'group' | 'private',
 ): ChatControlRequest | undefined {
   const clean = text.trim().toLowerCase();
-  if (/^почему ты так ответил(?:\s|$)/u.test(clean)) {
+  if (/^\/почему ты так ответил(?:\s|$)/u.test(clean)) {
     if (location === 'group') return { command: 'invalid' };
-    const parts = clean.slice('почему ты так ответил'.length).trim().split(/\s+/u);
+    const parts = clean.slice('/почему ты так ответил'.length).trim().split(/\s+/u);
     const target = parts.length === 1 ? parseChatBinding(parts[0]) : undefined;
     return target ? { command: 'explain', target } : { command: 'invalid' };
   }
   const [name, ...args] = clean.split(/\s+/u);
-  if (!name || (name === 'помолчи' && (location === 'private' || args.length))) return undefined;
+  if (!name || (name === '/помолчи' && (location === 'private' || args.length))) return undefined;
   if (location === 'group' && name === '/анкета' && args.join(' ') === 'вопросы изменить')
     return { command: { kind: 'questionnaireEdit' } };
   if (name === '/вопросы')

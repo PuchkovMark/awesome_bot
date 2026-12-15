@@ -44,10 +44,10 @@ test('привязка, выходы из строя, повтор страни�
       expect(route(n, 'личный секрет 119', true)).toBeUndefined();
       expect(route(n + 1, 'вопрос при сбое', false)).toBeUndefined();
       expect(s.owner.get(n + 1)?.step).toBe('offer');
-      expect(route(n + 2, 'Пенёк, Показать расход', false)?.cmid).toBe(n + 2);
+      expect(route(n + 2, 'Пенёк, /Показать расход', false)?.cmid).toBe(n + 2);
       expect(route(n, 'личный секрет 119', false)).toBeUndefined();
       expect(route(n + 1, 'вопрос при сбое', true)).toBeUndefined();
-      expect(route(n + 2, 'Пенёк, Показать расход', true)?.cmid).toBe(n + 2);
+      expect(route(n + 2, 'Пенёк, /Показать расход', true)?.cmid).toBe(n + 2);
       expect(s.next()?.cmid).toBe(n);
       s.finish(n, link!);
     }
@@ -65,13 +65,13 @@ test('привязка, выходы из строя, повтор страни�
         reply: { cmid: 46, authorId: -314, date: 1000, text: 'личный секрет' },
       })?.reply,
     ).toBeUndefined();
-    expect(directRoute(s, true, message(3, 'Показать расход', 2_000_000_004))?.text).toBe(
-      'Показать расход',
+    expect(directRoute(s, true, message(3, '/Показать расход', 2_000_000_004))?.text).toBe(
+      '/Показать расход',
     );
     s.detach();
     expect(s.next()).toBeUndefined();
     expect(route(45, 'давний запрос', false)).toBeUndefined();
-    expect(route(50, 'Показать расход', true)?.cmid).toBe(50);
+    expect(route(50, '/Показать расход', true)?.cmid).toBe(50);
     const late = s.issue();
     vi.spyOn(Date, 'now').mockReturnValue(late.expiresAt);
     route(51, late.code, true);
@@ -240,7 +240,7 @@ test('реальный вход приложения направляет лич
         value: { linked: true, ready: false },
       }),
     );
-    feed.add(pollMessage(73, 715, 'Пенёк, Показать расход', 73));
+    feed.add(pollMessage(73, 715, 'Пенёк, /Показать расход', 73));
     await until(() =>
       expect(
         app.sends.some((m) => m.peer_id === 73 && /расход|токен/u.test(m.text.toLowerCase())),
@@ -360,7 +360,7 @@ test('корректная остановка, авария процесса и 
       await status(false);
       const start = app.sends.length;
       feed.add(pollMessage(73, n + 1, 'Вопрос при сбое ' + i, 73));
-      feed.add(pollMessage(73, n + 2, 'Пенёк, Показать расход', 73));
+      feed.add(pollMessage(73, n + 2, 'Пенёк, /Показать расход', 73));
       feed.add(pollMessage(peer, n + 3, mention, 73));
       await until(() => {
         const replies = app.sends.slice(start);

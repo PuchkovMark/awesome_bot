@@ -25,7 +25,7 @@ const administrator = 31;
 const member = 55;
 const logger: SafeLogger = { event() {}, componentError() {}, debugError() {}, debugText() {} };
 const answer = 'Тестовый ответ модели';
-const overview = 'Приостановленные беседы';
+const overview = '/Приостановленные беседы';
 const firstPeer = 2_000_000_011;
 const chat = (peer: number): ChatId => `vk:${peer}`;
 
@@ -274,11 +274,12 @@ test('после решения владельца доступна справк
     f.update(f.event('Начать', member), f.event('/помощь', member), f.textOverview());
     await vi.waitFor(() => expect(f.sends.at(-1)?.peer).toBe(owner));
     expect(f.sends.filter((row) => row.peer === member)).toEqual([]);
-    const command = 'Продолжить ' + paused.chatId + ' ' + paused.generation + '/' + paused.revision;
+    const command =
+      '/Продолжить ' + paused.chatId + ' ' + paused.generation + '/' + paused.revision;
     expect(f.sends.at(-1)?.text).toContain(command);
     f.update(f.event(command));
     await vi.waitFor(() => expect(f.sends.at(-1)?.text).toContain(paused.chatId + ' продолжена'));
-    f.update(f.event('Начать', member));
+    f.update(f.event('/помощь', member));
     await vi.waitFor(() =>
       expect(f.sends.at(-1)).toMatchObject({
         peer: member,
@@ -329,7 +330,7 @@ test('ранний личный путь принимает целую кома�
     const previous = f.paused();
     const row = previous[0]!;
     expect(row.revision).toBe(0);
-    const reset = `Начать заново ${row.chatId} ${row.generation}/0`;
+    const reset = `/Начать заново ${row.chatId} ${row.generation}/0`;
     const allowedCalls = () =>
       f.attempt.mock.calls.filter(([method]) => method === 'messages.isMessagesFromGroupAllowed');
     const rightsBefore = allowedCalls().length;
@@ -350,15 +351,15 @@ test('ранний личный путь принимает целую кома�
     );
     expect(f.paused()).toEqual(previous);
 
-    f.update(f.event(`Продолжить ${row.chatId} ${row.generation}/9007199254740992`));
+    f.update(f.event(`/Продолжить ${row.chatId} ${row.generation}/9007199254740992`));
     await vi.waitFor(() => expect(f.sends).toHaveLength(2));
     expect(allowedCalls().length).toBe(rightsBefore + 1);
     for (const invalid of [
       `${reset} ${row.chatId}`,
-      `Начать заново ${row.chatId} 0/0`,
-      `Продолжить ${row.chatId} ${row.generation}/-1`,
-      `Продолжить vk:9007199254740992 ${row.generation}/0`,
-      `Продолжить ${row.chatId}\n${row.generation}/0`,
+      `/Начать заново ${row.chatId} 0/0`,
+      `/Продолжить ${row.chatId} ${row.generation}/-1`,
+      `/Продолжить vk:9007199254740992 ${row.generation}/0`,
+      `/Продолжить ${row.chatId}\n${row.generation}/0`,
     ])
       f.update(f.event(invalid));
     await vi.waitFor(() => expect(f.sends).toHaveLength(7));
@@ -453,7 +454,7 @@ test('карточки владельца продолжают выбранну�
       });
       for (const button of card.keyboard!.buttons[0]!) {
         expect(JSON.parse(button.action.payload)).toEqual({
-          pausedChat: `${button.action.label} ${row.chatId} ${row.generation}/${row.revision}`,
+          pausedChat: `/${button.action.label} ${row.chatId} ${row.generation}/${row.revision}`,
         });
       }
     }
@@ -516,7 +517,7 @@ test.each([911, 912])(
       f.rejectKeyboard(code);
       f.update(f.event(overview));
       await vi.waitFor(() => expect(f.sends).toHaveLength(1));
-      const expected = `Продолжить ${row!.chatId} ${row!.generation}/${row!.revision}`;
+      const expected = `/Продолжить ${row!.chatId} ${row!.generation}/${row!.revision}`;
       expect(f.sends[0]!.text).toContain(expected);
       expect(f.sends[0]!.keyboard).toBeUndefined();
       f.update(f.event(expected));
@@ -587,7 +588,7 @@ test('десять строк обзора приводят к независи�
     await vi.waitFor(() => expect(disclosure.gate(activeScope).version).toBe(disclosed));
 
     const pauseSnapshot = f.paused();
-    const parts = () => f.sends.filter(({ text }) => text.startsWith(`${overview} VK`));
+    const parts = () => f.sends.filter(({ text }) => text.startsWith('Приостановленные беседы VK'));
     f.update(f.textOverview());
     await vi.waitFor(() =>
       expect(parts().flatMap(({ text }) => text.split('\n\n').slice(1))).toHaveLength(10),
@@ -611,9 +612,9 @@ test('десять строк обзора приводят к независи�
       const { chatId, generation, revision } = pauseSnapshot[index]!;
       expect(lines).toEqual([
         expect.stringContaining(`Беседа ${chatId}`),
-        `Продолжить ${chatId} ${generation}/${revision}`,
+        `/Продолжить ${chatId} ${generation}/${revision}`,
         expect.stringContaining('Сохраняет текущую историю'),
-        `Начать заново ${chatId} ${generation}/${revision}`,
+        `/Начать заново ${chatId} ${generation}/${revision}`,
         expect.stringContaining('Удаляет данные прежнего подключения'),
       ]);
     }

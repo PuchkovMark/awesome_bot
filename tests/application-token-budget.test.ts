@@ -55,7 +55,7 @@ test('отчёт владельца показывает базовый лими
       ),
     ).toBe(true);
     expect(store.reconcile(app.scope, 'warmup', { input: 18, output: null })).toBe(true);
-    app.submit('Показать расход', owner, undefined, owner);
+    app.submit('/Показать расход', owner, undefined, owner);
     const report = () =>
       app.sends.find(
         ({ peer_id, text }) => peer_id === owner && text.startsWith('Расход за 24 часа'),
@@ -253,8 +253,8 @@ test('прямой отказ делит период уведомлений, а
       ),
     ).toBe(true);
     expect(budget.reconcile(scope, 'profile-test', { input: 15, output: 2 })).toBe(true);
-    submit(55, 'показать расход');
-    submit(owner, 'показать расход');
+    submit(55, '/показать расход');
+    submit(owner, '/показать расход');
     await vi.waitFor(() => expect(reports()).toHaveLength(1));
     expect(reports()[0]).toMatchObject({
       peer: owner,
@@ -265,7 +265,7 @@ test('прямой отказ делит период уведомлений, а
     expect(reports()[0]?.text).not.toContain('Синтетическое обращение');
     await shutdown?.();
     await start();
-    submit(owner, 'Показать расход');
+    submit(owner, '/Показать расход');
     await vi.waitFor(() => expect(reports()).toHaveLength(2));
     expect(reports()[1]).toEqual(reports()[0]);
     expect(complete).toHaveBeenCalledOnce();

@@ -112,7 +112,7 @@ export function formatChatControl(
       : 'Приглашения к анкете включены.';
   if (result.status === 'permanent') return 'Самостоятельные реплики отключены.';
   if (result.status === 'expired') return 'Действующей паузы для продления нет.';
-  if (result.status === 'inactive') return 'Команда «помолчи» доступна в активном режиме.';
+  if (result.status === 'inactive') return 'Команда «/помолчи» доступна в активном режиме.';
   const time = (at: number) =>
     new Intl.DateTimeFormat('ru', {
       dateStyle: 'short',

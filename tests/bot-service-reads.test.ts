@@ -27,7 +27,7 @@ test('сокет возвращает текущие группы и тот же
       store.reserve(app.scope, true, { key, purpose: 'summary', input: 20, output: 15 }, time);
       store.reconcile(app.scope, key, { input: 18, output: null });
     }
-    app.submit('Показать расход', 73, undefined, 73);
+    app.submit('/Показать расход', 73, undefined, 73);
     await until(() =>
       expect(
         app.sends.some(

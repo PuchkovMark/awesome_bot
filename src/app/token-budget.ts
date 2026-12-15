@@ -3,7 +3,7 @@ import { isVkGroupChat, vkChatId, type VkIncoming } from '../channels/vk/normali
 import type { UserId } from '../contracts/index';
 import type { createTokenBudgetAdministration } from '../core/index';
 
-export const usageCommandText = 'Показать расход';
+export const usageCommandText = '/Показать расход';
 export const isUsageCommand = (text: string) =>
   text.trim().toLowerCase() === usageCommandText.toLowerCase();
 

@@ -8,7 +8,7 @@ import type { ConnectionVersion, PausedConnection, UserId } from '../contracts/i
 import type { createLifecycleService, PublicationGuard } from '../core/index';
 import { StorageError } from '../storage/errors';
 
-const listCommand = 'приостановленные беседы';
+const listCommand = '/приостановленные беседы';
 const overviewTitle = 'Приостановленные беседы VK';
 const buttonLabels = { continue: 'Продолжить', new: 'Начать заново' } as const;
 
@@ -29,7 +29,7 @@ function parseCommand(text: string): Command | undefined {
   if (clean.startsWith(listCommand) && /^\s/u.test(clean.slice(listCommand.length)))
     return { kind: 'invalid' };
 
-  const verb = /^(продолжить|начать[ \t]+заново)(?=\s|$)/u.exec(clean)?.[0];
+  const verb = /^\/(продолжить|начать[ \t]+заново)(?=\s|$)/u.exec(clean)?.[0];
   if (!verb) return undefined;
   const tail = clean.slice(verb.length);
   const targetText = tail.trim();
@@ -42,7 +42,7 @@ function parseCommand(text: string): Command | undefined {
   if (peer === undefined || !Number.isSafeInteger(generation) || !Number.isSafeInteger(revision))
     return { kind: 'invalid' };
   return {
-    kind: verb === 'продолжить' ? 'continue' : 'new',
+    kind: verb === '/продолжить' ? 'continue' : 'new',
     selected: { chatId: vkChatId(peer), generation, revision },
   };
 }
@@ -81,7 +81,7 @@ function pauseReason(row: PausedConnection) {
 }
 
 function buttonCommand(row: PausedConnection, kind: keyof typeof buttonLabels) {
-  return `${buttonLabels[kind]} ${row.chatId} ${row.generation}/${row.revision}`;
+  return `/${buttonLabels[kind]} ${row.chatId} ${row.generation}/${row.revision}`;
 }
 
 function textRow(row: PausedConnection) {
@@ -192,8 +192,8 @@ export function createPausedChatCommands(options: {
       await channel.replyPrivateControl(
         sender,
         inline
-          ? 'Отправьте «Приостановленные беседы» и выберите действие под нужной беседой.'
-          : 'Скопируйте целую команду из списка «Приостановленные беседы».',
+          ? 'Отправьте «/Приостановленные беседы» и выберите действие под нужной беседой.'
+          : 'Скопируйте целую команду из списка «/Приостановленные беседы».',
         guard,
       );
       return;
@@ -257,8 +257,8 @@ export function createPausedChatCommands(options: {
       }
       outcome =
         'selected' in command
-          ? `Состояние беседы ${command.selected.chatId} изменилось. Обновите список командой «Приостановленные беседы».`
-          : 'Код недействителен или срок подтверждения истёк. Обновите список командой «Приостановленные беседы».';
+          ? `Состояние беседы ${command.selected.chatId} изменилось. Обновите список командой «/Приостановленные беседы».`
+          : 'Код недействителен или срок подтверждения истёк. Обновите список командой «/Приостановленные беседы».';
     }
     await channel.replyPrivateControl(sender, outcome, guard);
   }
