@@ -30,6 +30,7 @@ export interface ChatPoll extends PollDefinition {
   readonly remoteVersion: number;
   readonly failed: number | null;
   readonly pending: ChatAction | null;
+  readonly pendingDeadline: number | null;
   readonly nextCheck: number | null;
   readonly counts: readonly number[];
   readonly backup: boolean;
@@ -50,7 +51,7 @@ export function readPoll(db: Database, scope: ConnectionScope, id: number): Chat
   const row = db
     .prepare(
       `SELECT p.question_id AS id,q.user_id AS author,q.platform_message_id AS question,p.state,
-    p.title,p.options,p.buttons,p.deadline,p.revision,p.displayed,p.remote_version AS remoteVersion,
+    p.title,p.options,p.buttons,p.deadline,p.pending_deadline AS pendingDeadline,p.revision,p.displayed,p.remote_version AS remoteVersion,
     p.failed_revision AS failed,p.control_revision AS control,p.backup,p.pending,p.next_check AS nextCheck,
     a.platform_message_id AS messageId,r.platform_message_id AS prompt,p.prompt_id AS promptId,
     p.consent_id AS consentId,p.consent_until AS consentUntil,p.answer_id AS answerId
@@ -220,6 +221,7 @@ export function acceptVote(
     poll.state !== 'open' ||
     !active(db, scope, poll, now) ||
     (poll.deadline !== null && poll.deadline <= now) ||
+    (poll.pendingDeadline !== null && poll.pendingDeadline <= now) ||
     !Number.isSafeInteger(index) ||
     index < 1 ||
     index > poll.options.length ||
@@ -287,6 +289,33 @@ export function closePoll(
   );
 }
 
+/** Переход из бессрочного голосования. Срок вступает в силу после квитанции правки. */
+export function stagePollDeadline(
+  db: Database,
+  scope: ConnectionScope,
+  id: number,
+  author: UserId,
+  at: number,
+  now = Date.now(),
+) {
+  const poll = readPoll(db, scope, id);
+  if (
+    !poll ||
+    poll.author !== author ||
+    !active(db, scope, poll, now) ||
+    !Number.isSafeInteger(at) ||
+    at <= now
+  )
+    return false;
+  return (
+    db
+      .prepare(
+        "UPDATE chat_polls SET pending_deadline=?,revision=revision+1 WHERE question_id=? AND state='open' AND deadline IS NULL AND pending IS NULL AND pending_deadline IS NULL",
+      )
+      .run(at, id).changes === 1
+  );
+}
+
 export function stagePollUpdate(
   db: Database,
   scope: ConnectionScope,
@@ -328,7 +357,7 @@ export function settlePoll(
   if (result.status === 'rejected') {
     const fallback = poll.state === 'closed' && !backup && request.kind === 'edit';
     db.prepare(
-      `UPDATE chat_polls SET pending=NULL,next_check=NULL,failed_revision=CASE WHEN ? THEN NULL ELSE attempt_revision END,
+      `UPDATE chat_polls SET pending=NULL,pending_deadline=NULL,next_check=NULL,failed_revision=CASE WHEN ? THEN NULL ELSE attempt_revision END,
       backup=CASE WHEN ? THEN 1 ELSE backup END,
       state=CASE WHEN state='opening' THEN 'cancelled' ELSE state END WHERE question_id=?`,
     ).run(Number(fallback), Number(fallback), id);
@@ -356,7 +385,7 @@ export function settlePoll(
   }
   db.prepare(
     `UPDATE chat_polls SET displayed=attempt_revision,pending=NULL,next_check=NULL,
-    remote_version=?,failed_revision=NULL WHERE question_id=?`,
+    deadline=coalesce(pending_deadline,deadline),pending_deadline=NULL,remote_version=?,failed_revision=NULL WHERE question_id=?`,
   ).run(result.version ?? 1, id);
   if (poll.state === 'opening' && poll.deadline !== null && poll.deadline <= now)
     closePoll(db, scope, id, now);

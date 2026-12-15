@@ -115,3 +115,34 @@ test.each(['thumbnail', 'original_document', 'unknown'] as const)(
   },
   18000,
 );
+
+test.each([
+  'Дай ссылку на фото',
+  'Покажи список фотографий',
+  'Скажи, кто написал «пришли фото»',
+  'Покажи, кто прислал фото',
+])('запрос сведений об источнике не разрешает прикрепить файл — %s', async (question) => {
+  const f = await actionFixture(['mixedAttachments']);
+  try {
+    const source = f.submit('Фото у пруда', 42, undefined, undefined, false, undefined, [
+      { type: 'photo', photo: { id: 12, owner_id: 42 } },
+    ]);
+    await f.journaled(source);
+    f.complete
+      .mockResolvedValueOnce(toolCall('search_attachments', { kind: 'photo', reply: true }))
+      .mockImplementationOnce(async (req) => {
+        const data = JSON.parse(req.messages.find((m) => m.role === 'tool')?.text ?? '{}');
+        return toolCall('send_attachments', { refs: [data.items[0].ref] });
+      });
+    const id = f.submit(mention + ' ' + question, 41, f.message(source));
+    await f.trace(id);
+    const read = f.complete.mock.calls[1]?.[0].messages.find((message) => message.role === 'tool');
+    expect(JSON.parse(read?.text ?? '{}')).toMatchObject({
+      found: 1,
+      items: [{ ref: expect.any(String) }],
+    });
+    expect(f.requests).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});

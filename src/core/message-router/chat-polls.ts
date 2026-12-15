@@ -74,7 +74,7 @@ function keyboard(input: PollDefinition) {
   return input.buttons
     ? {
         choice: {
-          version: 1,
+          version: input.deadline === null ? 1 : 2,
           labels: [...input.options.map((_, i) => String(i + 1)), 'Завершить опрос'],
           ...(input.deadline !== null && { expiresAt: input.deadline }),
         },
@@ -217,11 +217,12 @@ export function createPollController(runtime: ActionRuntime) {
     if (result) await flush(scope, result.id, result.request);
   }
   async function choice(scope: ConnectionScope, event: ChatChoice) {
-    if (event.purpose !== 'poll' || event.version !== 1 || !ready(scope)) return;
+    if (event.purpose !== 'poll' || !ready(scope)) return;
     const poll = lifecycle.transaction(scope, (db) => pollByMessage(db, scope, event.messageId));
     if (
       !poll ||
       !poll.buttons ||
+      event.version !== (poll.deadline === null ? 1 : 2) ||
       poll.messageId !== event.messageId ||
       poll.state !== 'open' ||
       controls.read(scope).responseRevision !== poll.control

@@ -1,6 +1,6 @@
 import { unquotedParts } from '../core/author-text';
 
-export function explicit(text: string, kind: 'open' | 'close') {
+export function explicit(text: string, kind: 'open' | 'close', replyToPoll = false) {
   return unquotedParts(text).some((part) => {
     if (
       /(?:^|\s)(?:не|если|может|обсудим|предложи|придумай|подготовь|черновик)(?:[,\s]|$)|штатн|вконтакте|\bvk\b/iu.test(
@@ -12,18 +12,38 @@ export function explicit(text: string, kind: 'open' | 'close') {
       (kind === 'open'
         ? /(?:^|[^\p{L}])(?:открой|создай|устрой|запусти|сделай|проведи|начни|организуй)(?!\p{L})/u
         : /(?:^|[^\p{L}])(?:заверши|закрой|закончи|останови)(?!\p{L})/u
-      ).test(part) && /опрос|голосован/u.test(part)
+      ).test(part) &&
+      ((kind === 'close' && replyToPoll) || /(?<!\p{L})(?:опрос|голосован)/u.test(part))
     );
   });
 }
 
+/** Длительность встречи или время одного из вариантов не задают срок принятия голосов. */
 export function deadline(text: string, at: number) {
-  const time = unquotedParts(text).join(' ');
+  const timers = unquotedParts(text).flatMap((part) => [
+    ...part.matchAll(
+      /(?<!\p{L})(?:(?:закрой|закрыть|останови|заверши|завершить|закончи)(?:\s+(?:опрос|голосование|его))?(?:\s+через)?|(?:опрос|голосование)\s+(?:на|до)|(?:таймер|срок(?:ом)?)(?:\s+на)?)(?!\p{L})/gu,
+    ),
+  ]);
+  if (!timers.length) return null;
+  if (timers.length !== 1) return 'unclear';
+  const timer = timers[0]!;
+  const following = timer.input.slice(timer.index + timer[0].length);
   const match =
-    /(?:через|на)\s+(?:(\d{1,4}|один|одну|два|две|три)\s+)?(час(?:а|ов)?|минут[уы]?|день|дня|дней)(?!\p{L})/u.exec(
-      time,
+    /^\s+(?:(\d{1,4}|один|одну|два|две|три)\s+)?(час(?:а|ов)?|минут[уы]?|день|дня|дней)(?!\p{L})/u.exec(
+      following,
     );
-  if (!match) return null;
+  if (!match) {
+    if (timer[0].endsWith(' на') && /^\s+тему(?!\p{L})/u.test(following)) return null;
+    if (
+      /^(?:закрой|останови|заверши|закончи)(?:\s+(?:опрос|голосование|его))?$/u.test(timer[0]) &&
+      /^\s*(?:сейчас|пожалуйста)?[\s.!]*$/u.test(following) &&
+      !/(?:через|завтра|послезавтра|в \d)/u.test(timer.input.slice(0, timer.index))
+    )
+      return null;
+    return 'unclear';
+  }
+  if (timer[0].endsWith(' до')) return 'unclear';
   const value = match[1];
   const amount =
     !value || value.startsWith('од')

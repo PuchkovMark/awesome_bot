@@ -6,7 +6,7 @@ CREATE TABLE chat_polls (
   control_revision INTEGER NOT NULL,
   title TEXT NOT NULL, options TEXT NOT NULL CHECK(json_array_length(options) BETWEEN 2 AND 9),
   buttons INTEGER NOT NULL CHECK(buttons IN (0,1)),
-  deadline INTEGER, consent_until INTEGER, prompt_id INTEGER UNIQUE, consent_id INTEGER UNIQUE,
+  deadline INTEGER, pending_deadline INTEGER, consent_until INTEGER, prompt_id INTEGER UNIQUE, consent_id INTEGER UNIQUE,
   answer_id INTEGER UNIQUE, result_id INTEGER UNIQUE,
   state TEXT NOT NULL CHECK(state IN ('consent','opening','open','closed','cancelled')),
   revision INTEGER NOT NULL DEFAULT 1, displayed INTEGER NOT NULL DEFAULT 0, remote_version INTEGER NOT NULL DEFAULT 0,

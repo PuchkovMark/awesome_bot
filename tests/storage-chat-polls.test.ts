@@ -6,6 +6,7 @@ import {
   reservePoll,
   settlePoll,
   stagePollUpdate,
+  stagePollDeadline,
 } from '../src/storage/chat-polls';
 import { openRequest, updateRequest } from '../src/core/message-router/chat-polls';
 import { searchStorage } from './helpers/search-storage';
@@ -104,6 +105,56 @@ test('без срока смена суток не закрывает опрос
       expect(
         acceptVote(db, f.scope, id, { userId: f.owner, index: 2, sequence: 1, eventId: '1' }),
       ).toBe(false);
+    });
+  } finally {
+    await f.close();
+  }
+});
+
+test('потеря квитанции таймера не разрешает поздний голос или повторное назначение срока', async () => {
+  const f = await searchStorage();
+  try {
+    const id = await seed(f, null);
+    const at = Date.now() + 60_000;
+    const edit = f.transact((db) => {
+      expect(stagePollDeadline(db, f.scope, id, 'vk:other', at)).toBe(false);
+      expect(stagePollDeadline(db, f.scope, id, f.owner, at)).toBe(true);
+      const poll = readPoll(db, f.scope, id)!;
+      const request = updateRequest(f.scope, { ...poll, deadline: at });
+      expect(stagePollUpdate(db, f.scope, poll, request)).toBe(true);
+      expect(settlePoll(db, f.scope, id, request, { status: 'unknown' })).toBe(false);
+      return request;
+    });
+    await f.reopen();
+    f.transact((db) => {
+      expect(stagePollDeadline(db, f.scope, id, f.owner, at + 60_000)).toBe(false);
+      expect(readPoll(db, f.scope, id)).toMatchObject({
+        state: 'open',
+        pendingDeadline: at,
+        deadline: null,
+      });
+      expect(
+        acceptVote(
+          db,
+          f.scope,
+          id,
+          { userId: f.owner, index: 1, sequence: 3, eventId: 'late' },
+          at,
+        ),
+      ).toBe(false);
+      expect(
+        settlePoll(
+          db,
+          f.scope,
+          id,
+          edit,
+          { status: 'confirmed', messageId: '2', version: 2 },
+          at + 10,
+        ),
+      ).toBe(true);
+      expect(readPoll(db, f.scope, id)).toMatchObject({ pendingDeadline: null, deadline: at });
+      expect(closePoll(db, f.scope, id, at + 11)).toBe(true);
+      expect(closePoll(db, f.scope, id, at + 12)).toBe(false);
     });
   } finally {
     await f.close();

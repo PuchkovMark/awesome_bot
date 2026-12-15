@@ -8,6 +8,7 @@ import {
   selectedPoll,
   settlePoll,
   stagePollUpdate,
+  stagePollDeadline,
   type ChatPoll,
   type PollDefinition,
 } from '../storage/chat-polls';
@@ -40,7 +41,7 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
   if (!adapter.actions || capabilities.support.edit !== 'supported') return [];
   const lifecycle = lifecycleBackend(storage);
   const selected = () => selectedPoll(storage, scope, question.replyToMessageId);
-  let closing: number | undefined;
+  let changing: number | undefined;
   const tools: RuntimeTool[] = [
     {
       name: 'open_poll',
@@ -77,10 +78,7 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
             text: 'Открыть голосование Пенька? Укажи вопрос и как минимум два разных варианта.',
           });
         const at = deadline(question.text, question.timestamp);
-        if (
-          (at !== null && at <= Date.now()) ||
-          (at === null && /(?:срок|до \d|через |закро[йется]|заверши)/iu.test(question.text))
-        )
+        if (at === 'unclear' || (at !== null && at <= Date.now()))
           return actionReply({ text: 'Уточни срок голосования, например «закрой через час».' });
         const definition: PollDefinition = {
           title,
@@ -145,9 +143,9 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
           current: () => {
             const current = selected();
             if (current?.id === poll.id && current.revision === poll.revision) return true;
-            if (closing !== poll.id) return false;
+            if (changing !== poll.id) return false;
             const final = lifecycle.transaction(scope, (db) => readPoll(db, scope, poll.id));
-            return final?.state === 'closed' && final.revision === poll.revision + 1;
+            return final?.revision === poll.revision + 1;
           },
         };
       },
@@ -159,19 +157,29 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
     access: 'write',
     requiredCapabilities: ['edit'],
     description:
-      'Отдельно завершить указанный опрос Пенька по просьбе автора или действующего администратора. Не изменяет закреп.',
+      'Завершить указанный опрос Пенька по просьбе автора или администратора. По отдельной просьбе автора можно задать срок бессрочному опросу. Не изменяет закреп.',
     parameters: noArguments,
     async execute() {
       const poll = selected();
-      if (!explicit(question.text, 'close') || !poll || poll.state !== 'open' || poll.pending)
+      if (
+        !explicit(question.text, 'close', !!question.replyToMessageId) ||
+        !poll ||
+        poll.state !== 'open' ||
+        poll.pending
+      )
         return actionReply({
           text: 'Ответь на сообщение действующего опроса с просьбой закрыть его.',
         });
       if (!(await allowedClose(ctx, poll)))
         return actionReply({ text: 'Завершить опрос может его автор или администратор.' });
+      const at = deadline(question.text, question.timestamp);
+      if (explicit(question.text, 'open') || at === 'unclear' || (at !== null && at <= Date.now()))
+        return actionReply({ text: 'Уточни, какой опрос и когда нужно закрыть.' });
+      if (at !== null && (poll.author !== question.userId || poll.deadline !== null))
+        return actionReply({ text: 'Срок может задать только автор бессрочного голосования.' });
       const request = updateRequest(scope, {
         ...poll,
-        state: 'closed',
+        ...(at === null ? { state: 'closed' as const } : { deadline: at }),
         revision: poll.revision + 1,
       });
       return actionReply(
@@ -179,6 +187,9 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
           text: request.text!,
           request,
           ...hooks(ctx, poll.id, request),
+          ...(at !== null && {
+            fallback: 'Срок установить не удалось. Голосование остаётся без таймера.',
+          }),
           allow: async () =>
             (await allowedClose(ctx, poll)) &&
             lifecycle.transaction(scope, (db) => {
@@ -189,7 +200,11 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
               );
             }),
           attempted: (db) => {
-            if (!closePoll(db, scope, poll.id, Date.now(), true)) return false;
+            const changed =
+              at === null
+                ? closePoll(db, scope, poll.id, Date.now(), true)
+                : stagePollDeadline(db, scope, poll.id, question.userId, at);
+            if (!changed) return false;
             const next = readPoll(db, scope, poll.id);
             if (
               !next ||
@@ -197,7 +212,7 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
               !stagePollUpdate(db, scope, next, request)
             )
               throw Error('stale_poll');
-            closing = poll.id;
+            changing = poll.id;
             return true;
           },
         },

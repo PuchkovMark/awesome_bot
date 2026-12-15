@@ -152,6 +152,7 @@ test('закрытие текстом проверяет роль и адрес�
 });
 test.each([
   'Придумай варианты',
+  'Создай вопрос для обсуждения',
   'Подготовь штатный опрос VK',
   'Может, устроить опрос?',
   'Не создавай опрос',
@@ -162,6 +163,96 @@ test.each([
     await f.published(f.submit(mention + ' ' + text + ' ' + options.join(', ')));
     expect(f.requests).toHaveLength(0);
     expect(f.db.prepare('SELECT * FROM chat_polls').all()).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+test.each([
+  ['Готовы встретиться через час?', null],
+  ['Закрой через час.', 3600000],
+  ['Встретимся через два часа? Закрой опрос через 10 минут.', 600000],
+  ['Вариант «закрой через час» был шуткой.', null],
+  ['Оставь без срока.', null],
+  ['Закрой завтра утром.', 'unknown'],
+] as const)('таймер только по отдельной просьбе — %s', async (extra, delta) => {
+  const f = await actionFixture(['buttons', 'edit']);
+  try {
+    await open(f, '. ' + extra);
+    if (delta === 'unknown') {
+      expect(f.requests).toEqual([]);
+      expect(f.sends[0]?.text).toContain('Уточни срок');
+      return;
+    }
+    expect(f.requests).toHaveLength(1);
+    expect(f.db.prepare('SELECT deadline FROM chat_polls').pluck().get()).toBe(
+      delta === null ? null : f.start + delta,
+    );
+    if (delta === null) expect(f.requests[0]?.text).not.toContain('Завершение');
+    else expect(f.requests[0]?.text).toContain('Завершение');
+  } finally {
+    await f.close();
+  }
+});
+
+test('таймер действующего опроса устанавливает только автор, выбор сверяет обновлённую кнопку', async () => {
+  const f = await actionFixture(['buttons', 'edit'], {
+    vkAdmins: [42],
+    greetings: { members: [41, 42] },
+  });
+  try {
+    await open(f);
+    const set = async (user: number) => {
+      f.complete
+        .mockResolvedValueOnce(toolCall('read_poll'))
+        .mockResolvedValueOnce(toolCall('close_poll'));
+      return (await f.trace(f.submit(mention + ' Закрой опрос через час', user))).payload
+        .publication.status;
+    };
+    expect(await set(42)).toBe('delivered');
+    expect(f.requests).toHaveLength(1);
+    expect(f.sends[0]?.text).toContain('автор');
+    expect(await set(41)).toBe('delivered');
+    const at = f.start + 3_600_000;
+    expect(f.requests[1]).toMatchObject({
+      kind: 'edit',
+      target: '901',
+      choice: { version: 2, expiresAt: at },
+    });
+    expect(f.requests[1]?.text).toContain('Завершение');
+    expect(f.requests[1]?.text).not.toContain('завершено');
+    await f.restart(true);
+    const get = () => f.db.prepare('SELECT deadline,state FROM chat_polls').get();
+    expect(get()).toMatchObject({ deadline: at, state: 'open' });
+    await f.choose(choice(f, 1, 1));
+    expect(f.requests).toHaveLength(2);
+    await f.choose({ ...choice(f, 1, 2), version: 2 });
+    expect(f.requests[2]?.text).toContain('Проголосовали 1');
+    f.at(3_600_001);
+    await f.choose({ ...choice(f, 2, 3), version: 2 });
+    expect(f.db.prepare('SELECT option FROM chat_poll_votes').pluck().get()).toBe(1);
+  } finally {
+    await f.close();
+  }
+}, 15000);
+
+test('отказ изменить срок не закрывает опрос и не включает таймер', async () => {
+  const f = await actionFixture(['buttons', 'edit']);
+  try {
+    await open(f);
+    f.answers.push({ status: 'rejected' });
+    f.complete.mockResolvedValueOnce(toolCall('close_poll'));
+    const target = f.message(
+      f.submit(f.requests[0]!.text!, -group, undefined, undefined, false, 901),
+    );
+    await f.trace(f.submit(mention + ' Закрой через час', 41, target));
+    expect(f.requests).toHaveLength(2);
+    expect(f.sends[0]?.text).toContain('Срок установить не удалось');
+    expect(f.db.prepare('SELECT deadline,state,pending FROM chat_polls').get()).toEqual({
+      deadline: null,
+      state: 'open',
+      pending: null,
+    });
   } finally {
     await f.close();
   }

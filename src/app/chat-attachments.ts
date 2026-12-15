@@ -53,6 +53,21 @@ function period(value: unknown, timezone: string) {
     return Temporal.PlainDate.from(value).toZonedDateTime(timezone).epochMilliseconds;
   return historyInstant(value);
 }
+/** Проверка поручения перед отправкой, в том числе при ошибочном выборе модели. */
+function attachmentRequested(text: string) {
+  return unquotedParts(text).some((part) => {
+    const action =
+      /(?<!\p{L})(?:пришли|скинь|вышли|перешли|пришлите|отправь|прикрепи|отправьте|кинь|покажи|дай|приложи)(?!\p{L})/u.exec(
+        part,
+      );
+    if (!action || /(?<!\p{L})(?:не|если|может|обсудим)(?!\p{L})/u.test(part)) return false;
+    // Показать список, ссылку или сведения об авторе не значит приложить само вложение.
+    const object = part.slice(action.index + action[0].length);
+    return !/(?<!\p{L})(?:список|перечень|ссылк[уи]|адрес|названи[ея]|описани[ея]|имя|подпис[ьи]|кто|когда|где|какие|чей|откуда|сколько)(?!\p{L})/u.test(
+      object,
+    );
+  });
+}
 export function attachmentTools(ctx: ActionContext): RuntimeTool[] {
   const { storage, scope, question, timezone } = ctx;
   const issued = readingReferences<FoundAttachment>();
@@ -200,15 +215,7 @@ export function attachmentTools(ctx: ActionContext): RuntimeTool[] {
       },
     },
     async execute(args) {
-      if (
-        !unquotedParts(question.text).some(
-          (part) =>
-            /(?:^|[^\p{L}])(?:пришли|скинь|вышли|перешли|пришлите|отправь|прикрепи|отправьте|кинь|покажи|дай|приложи)(?!\p{L})/u.test(
-              part,
-            ) && !/(?:^|\s)не(?:\s+|$)/u.test(part),
-        )
-      )
-        return actionDenied;
+      if (!attachmentRequested(question.text)) return actionDenied;
       const refs = (args.refs ?? []) as string[],
         shown = (args.shown ?? []) as number[];
       if (!!refs.length === !!shown.length) return actionDenied;
