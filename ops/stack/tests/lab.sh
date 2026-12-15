@@ -73,7 +73,15 @@ assert cfg['name']==sys.argv[3] and set(cfg['services'])=={'gateway','penek','op
 assert all(pathlib.Path(s['file']).parent==work/'keys' for s in cfg['secrets'].values())
 assert all('external' not in s and s['name'].startswith(cfg['name']+'_') for s in cfg['volumes'].values())
 for name,svc in cfg['services'].items():
-    assert all(m['type']=='volume' for m in svc['volumes'])
+    admission,=[m for m in svc['volumes'] if m['type']!='volume']
+    assert admission['type']=='bind' and admission['target']=='/run/stack-admission.json' and admission['read_only']
+    assert admission['source']=='/run/penek-network/'+cfg['name']+'/'+name+'.json'
+    assert not admission.get('bind',{}).get('create_host_path')
+    permit=work/(name+'.json')
+    permit.write_text(json.dumps(dict(version=1,project=cfg['name'],prefix=svc['environment']['STACK_NETWORK_PREFIX'],
+        role=name,boot=pathlib.Path('/proc/sys/kernel/random/boot_id').read_text().strip()),separators=(',',':'))+'\n')
+    permit.chmod(0o444)
+    admission['source']=str(permit)
     svc.pop('networks')
     svc.pop('ports',None)
     svc['network_mode']='none'

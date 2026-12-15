@@ -1,0 +1,19 @@
+[Unit]
+Description=Admission for Penek container networks (%i)
+Wants=network-online.target
+After=network-online.target nftables.service
+Before=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node /usr/local/lib/penek-network/network/operator.mjs boot %i
+RemainAfterExit=yes
+TimeoutStartSec=45
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+PrivateTmp=yes
+
+[Install]
+WantedBy=docker.service

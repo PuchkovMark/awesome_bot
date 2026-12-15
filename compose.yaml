@@ -11,6 +11,7 @@ x-container: &container
 x-runtime: &runtime
   TZ: UTC
   STACK_INSTALLATION_ID: ${COMPOSE_PROJECT_NAME}
+  STACK_NETWORK_PREFIX: ${STACK_NETWORK_PREFIX:-pnk}
 
 x-health: &health
   interval: 15s
@@ -45,6 +46,12 @@ services:
       - gateway-penek:/run/gateway-penek
       - gateway-openclaw:/run/gateway-openclaw
       - "${GATEWAY_CODEX_DIR:-gateway-codex}:/run/awesome-owner-codex"
+      - type: bind
+        source: /run/penek-network/${COMPOSE_PROJECT_NAME}/gateway.json
+        target: /run/stack-admission.json
+        read_only: true
+        bind:
+          create_host_path: false
     networks: [vk]
     healthcheck:
       <<: *health
@@ -113,6 +120,12 @@ services:
       - penek-service:/run/awesome-bot-service
       - penek-cabinet:/run/awesome-cabinet-bot
       - penek-admin:/run/awesome-bot-admin
+      - type: bind
+        source: /run/penek-network/${COMPOSE_PROJECT_NAME}/penek.json
+        target: /run/stack-admission.json
+        read_only: true
+        bind:
+          create_host_path: false
     networks: [penek]
     healthcheck:
       <<: *health
@@ -146,6 +159,12 @@ services:
       - gateway-openclaw:/run/gateway-openclaw:ro
       - penek-service:/run/awesome-bot-service:ro
       - penek-admin:/run/awesome-bot-admin:ro
+      - type: bind
+        source: /run/penek-network/${COMPOSE_PROJECT_NAME}/openclaw.json
+        target: /run/stack-admission.json
+        read_only: true
+        bind:
+          create_host_path: false
     networks: [openclaw]
     healthcheck:
       <<: *health
@@ -178,16 +197,38 @@ services:
       - cabinet-data:/var/lib/penek-cabinet
       - cabinet-init:/var/lib/stack-init
       - penek-cabinet:/run/awesome-cabinet-bot:ro
+      - type: bind
+        source: /run/penek-network/${COMPOSE_PROJECT_NAME}/cabinet.json
+        target: /run/stack-admission.json
+        read_only: true
+        bind:
+          create_host_path: false
     networks: [cabinet]
     healthcheck:
       <<: *health
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5174/healthz',{method:'HEAD'}).then(r=>process.exit(r.ok?0:1))"]
 
 networks:
-  vk: {}
-  penek: {}
-  openclaw: {}
-  cabinet: {}
+  vk:
+    enable_ipv6: true
+    driver_opts:
+      com.docker.network.bridge.name: "${STACK_NETWORK_PREFIX:-pnk}-vk"
+      com.docker.network.bridge.enable_icc: "false"
+  penek:
+    enable_ipv6: true
+    driver_opts:
+      com.docker.network.bridge.name: "${STACK_NETWORK_PREFIX:-pnk}-bot"
+      com.docker.network.bridge.enable_icc: "false"
+  openclaw:
+    enable_ipv6: true
+    driver_opts:
+      com.docker.network.bridge.name: "${STACK_NETWORK_PREFIX:-pnk}-claw"
+      com.docker.network.bridge.enable_icc: "false"
+  cabinet:
+    enable_ipv6: true
+    driver_opts:
+      com.docker.network.bridge.name: "${STACK_NETWORK_PREFIX:-pnk}-web"
+      com.docker.network.bridge.enable_icc: "false"
 
 secrets:
   gateway-settings:

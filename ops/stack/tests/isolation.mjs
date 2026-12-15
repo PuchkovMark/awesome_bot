@@ -62,8 +62,15 @@ function verify(config) {
     assert.ok(app.security_opt.includes('no-new-privileges:true'));
     assert.equal(app.ports?.length ?? 0, Number(name === 'cabinet'));
     if (app.ports) assert.equal(app.ports[0].host_ip, '127.0.0.1');
-    assert.deepEqual(app.volumes.map((v) => v.source).sort(), channels[name].slice().sort());
-    for (const v of app.volumes) {
+    const binds = app.volumes.filter((v) => v.type === 'bind');
+    assert.equal(binds.length, 1);
+    assert.equal(binds[0].target, '/run/stack-admission.json');
+    assert.equal(binds[0].source, '/run/penek-network/' + config.name + '/' + name + '.json');
+    assert.equal(binds[0].read_only, true);
+    assert.ok(!binds[0].bind?.create_host_path);
+    const volumes = app.volumes.filter((v) => v !== binds[0]);
+    assert.deepEqual(volumes.map((v) => v.source).sort(), channels[name].slice().sort());
+    for (const v of volumes) {
       assert.equal(v.type, 'volume');
       assert.equal(
         v.read_only === true,

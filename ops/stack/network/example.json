@@ -1,0 +1,15 @@
+{
+  "project": "penek184-lab",
+  "prefix": "lab184",
+  "ipv4": {
+    "uplink": "wan0",
+    "closed": ["192.0.2.0/24"],
+    "dns": []
+  },
+  "ipv6": {
+    "uplink": "wan0",
+    "closed": ["2001:db8::/32"],
+    "dns": []
+  },
+  "legacy": {}
+}

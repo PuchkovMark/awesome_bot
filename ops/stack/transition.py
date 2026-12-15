@@ -65,6 +65,20 @@ def inputs(old, stack):
 
 def transition(config, old, work, mode):
     stack=Installation(config)
+    # Копирование прежнего комплекта не должно начинаться при ошибке допуска.
+    # Изолированный опыт с network_mode=none не подключает сетей Linux.
+    if mode in ('prepare','activate') and not all(
+            s.get('network_mode')=='none' for s in stack.cfg['services'].values()):
+        subprocess.run(['node','--input-type=module','-e',"""
+          import {readFileSync} from 'node:fs';
+          import {checkCompose} from './ops/stack/network/installation.mjs';
+          import {checkAdmissions} from './ops/stack/network/operator.mjs';
+          import {bootId} from './ops/stack/runtime/network-admission.mjs';
+          const model=JSON.parse(readFileSync(0,'utf8'));
+          const site={project:model.name,prefix:model.services.gateway.environment.STACK_NETWORK_PREFIX};
+          checkCompose(site,model);
+          checkAdmissions(site,bootId());
+        """],input=json.dumps(stack.cfg),text=True,check=True)
     check(work.is_absolute() and work.resolve()==work)
     work.mkdir(mode=0o700,exist_ok=True)
     check(work.stat().st_uid==1000 and not work.stat().st_mode&0o077)

@@ -2,12 +2,14 @@ import { spawn, execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, lstatSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { prepare } from './installation.mjs';
+import { requireAdmission } from './network-admission.mjs';
 import { settings } from './settings.mjs';
 
 process.umask(0o077);
 const [role, program, ...args] = process.argv.slice(2);
 let env;
 try {
+  requireAdmission(role, process.env);
   env = settings(role, process.env);
 } catch (error) {
   console.error(error.message);
