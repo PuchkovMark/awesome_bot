@@ -57,3 +57,45 @@ cabinet_test resumed
 docker compose exec -T openclaw sh -ec 'test ! -r /run/awesome-bot-admin/control.sock'
 if docker compose exec -T --user 20178:20178 openclaw node /app/admin-session.mjs >/dev/null 2>&1; then exit 1;fi
 echo 'Шлюз, штатные команды, оператор, кабинет и отдельный интерактивный сеанс проверены.'
+
+# Последний этап использует тот же одноразовый проект. Вместо процесса бота
+# к сокету подключаем его штатный клиент без обращения к модели.
+actions=$root/ops/stack/tests/channel-actions.mjs
+cp "$actions" "$work/vk-fixture/channel-actions.mjs"
+printf '\n(await import("./channel-actions.mjs")).install({APIRequest,rows,answers,pages});\n' >> "$work/vk-fixture/vk-provider.mjs"
+node --input-type=module - <<'JS'
+import { readFileSync, writeFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const config = JSON.parse(readFileSync('compose.yaml','utf8'));
+assert.match(config.name,/^penek182-[a-z0-9]{8}$/u);
+assert.ok(Object.values(config.services).every(service => service.network_mode === 'none'));
+const { gateway, penek } = config.services;
+gateway.environment.VK_GATEWAY_ACTIONS =
+  'buttons,edit,pin,map,mixedAttachments,reaction:2=Спасибо,sticker:42=Да,privateVoice,privatePhoto';
+penek.entrypoint = ['sleep','infinity'];
+penek.command = [];
+penek.healthcheck = { disable:true };
+writeFileSync('compose.yaml', JSON.stringify(config));
+JS
+docker compose stop openclaw
+docker compose up -d --no-deps gateway penek
+stack_wait stack_healthy gateway
+action_check() {
+  local service=$1
+  shift
+  docker compose exec -T "$service" node --input-type=module - "$@" < "$actions"
+}
+action_check gateway seed
+action_check penek loss
+target=$(action_check gateway pending)
+[[ $target =~ ^[1-9][0-9]+$ ]]
+docker compose restart gateway
+stack_wait stack_healthy gateway
+touch "$work/vk-fixture/visible-188"
+docker compose start openclaw
+stack_wait stack_healthy openclaw
+docker compose stop cabinet
+action_check penek recover "$target"
+action_check penek changed "$target"
+action_check gateway verified
+echo 'Проверены права VK, отказ в правке чужого ответа, восстановление редакции и устаревшая кнопка.'
