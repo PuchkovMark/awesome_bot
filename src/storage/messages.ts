@@ -55,9 +55,10 @@ export function validateMessage(message: MessageInput): void {
     let last = 0;
     for (const item of message.attachmentMetadata) {
       object(item, ['kind', 'position', 'reference', 'name']);
-      requireInput(['doc', 'photo', 'video'].includes(item.kind));
+      requireInput(typeof item.kind === 'string' && ['doc', 'photo', 'video'].includes(item.kind));
       requireInput(
-        Number.isSafeInteger(item.position) &&
+        typeof item.position === 'number' &&
+          Number.isSafeInteger(item.position) &&
           item.position > last &&
           item.position <= (message.attachmentCount ?? 0),
       );
@@ -67,7 +68,7 @@ export function validateMessage(message: MessageInput): void {
         requireInput(
           typeof item.name === 'string' &&
             item.name.length <= 220 &&
-            !/[:/\\\u0000-\u001f]/u.test(item.name),
+            !/[:/\\\p{Cc}]/u.test(item.name),
         );
       last = item.position;
     }

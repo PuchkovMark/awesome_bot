@@ -372,6 +372,7 @@ export function createAgentLoop(
               (call) =>
                 (tools.recapToolNames?.includes(call.name) ||
                   tools.reminderToolNames?.includes(call.name) ||
+                  tools.actionToolNames?.includes(call.name) ||
                   (tools.fileCreation && call.name === 'create_file') ||
                   call.name === 'respond_topic' ||
                   call.name === 'respond_to') &&
@@ -450,6 +451,11 @@ export function createAgentLoop(
                 if (typeof output !== 'string') {
                   if (call !== terminalCall || output.kind === 'tool_overflow')
                     return finish(agentError('invalid_response'));
+                  if (output.kind === 'action_answer')
+                    return tools.actionToolNames?.includes(call.name) &&
+                      tools.actionAnswer?.()?.text === output.text
+                      ? finish({ kind: 'complete', text: output.text })
+                      : finish(agentError('invalid_response'));
                   if (output.kind === 'file_answer')
                     return call.name === 'create_file' && tools.fileCreation
                       ? finish({ kind: 'complete', text: output.text })

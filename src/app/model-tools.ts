@@ -1,3 +1,4 @@
+import { chatActionTools } from './chat-action-tools';
 import { discussionQuery, findDiscussion } from './discussion-recall';
 import { participantChanges } from '../tools/participant-changes';
 import { requestMeter } from '../contracts/request-meter';
@@ -673,9 +674,35 @@ export function applicationTools(
         sourceSelection +
         (skill ? '\n' + skill.description + '. Подробности через read_skill по необходимости.' : '')
       : '';
+    const chatTools =
+      group && !initiative && !recapChoice?.explicit && capabilities && adapter.actions
+        ? chatActionTools({
+            storage,
+            scope,
+            question: current,
+            principal,
+            adapter,
+            capabilities,
+            timezone: prepared.timezone ?? 'UTC',
+            signal: work.signal,
+            author: (ref) => anchors.get(ref) ?? participants.resolve(ref),
+            message: (ref) => material.get(ref)?.messageIds[0] ?? messageRefs?.resolve(ref),
+            current: () => work.isCurrent() && loopCurrent() && valid() && topics.current(),
+            async isAdmin(userId) {
+              const result = await authorization.role?.(authorization.context({ scope, userId }));
+              return !!result?.allowed && (result.value === 'admin' || result.value === 'owner');
+            },
+          })
+        : [];
+    const actionToolNames = chatTools
+      .filter((tool) => tool.access === 'write')
+      .map((tool) => tool.name);
+    let actionAnswer:
+      import('../core/message-router/action-publication').ActionPublication | undefined;
     const registry = createToolRegistry(
       [
         ...used,
+        ...chatTools,
         ...(creation ? [creation.tool] : []),
         ...(skill ? [skill] : []),
         ...recap,
@@ -691,6 +718,8 @@ export function applicationTools(
       async (name) =>
         work.voiceTranscript !== undefined
           ? false
+        actionToolNames.includes(name)
+          ? !completedAction && loopCurrent() && (!useCodeMode || discoveredWrites.has(name))
           : profileTool && name === profileTool.name
             ? saveRequested && !!form?.read() && loopCurrent()
             : image && name === image.tool.name
@@ -728,7 +757,9 @@ export function applicationTools(
               : []),
             ...((groupCatalog || modeForRequest === 'document') && document ? [document.tool] : []),
             ...(skill ? [skill] : []),
-            ...(groupCatalog ? [progressTool] : []),
+            ...(groupCatalog
+              ? [progressTool, ...chatTools.filter((tool) => tool.access === 'read')]
+              : []),
             ...(webForRequest?.tools ?? []),
             ...(!initiative && (groupCatalog || !reminder)
               ? [
@@ -810,6 +841,7 @@ export function applicationTools(
             groupCatalog,
             discovered(tool) {
               if (
+                !actionToolNames.includes(tool.name) &&
                 !writes.some((w) => w.name === tool.name) &&
                 !(
                   groupCatalog &&
@@ -918,6 +950,7 @@ export function applicationTools(
             read: recovery.read,
           },
         }),
+      ...(chatTools.length && { actionToolNames, actionAnswer: () => actionAnswer }),
       ...(image && { generatedPhoto: image.publication }),
       ...(creation && { fileCreation: creation }),
       ...(reminder && {
@@ -1295,6 +1328,15 @@ export function applicationTools(
             }
           }
           return { kind: 'file_answer', text: ready ? result.text : '' };
+        }
+        if (
+          result.outcome === 'success' &&
+          result.actionAnswer &&
+          actionToolNames.includes(call.name)
+        ) {
+          completedAction = true;
+          actionAnswer = result.actionAnswer;
+          return { kind: 'action_answer', text: actionAnswer.text };
         }
         if (result.reminderHandled) {
           if (!groupCatalog) return { kind: 'reminder_handled' };

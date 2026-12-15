@@ -1,3 +1,4 @@
+import { publishAction, type ActionSender } from './action-publication';
 import { receiptEffects, receiptMeasurement } from './publication-receipt';
 import { reviewReply, reviewCurrent } from '../../storage/reply-freshness';
 import { confirmMediaAssets } from '../../storage/media-activity-store';
@@ -117,6 +118,7 @@ async function bounded<T>(signal: AbortSignal, promise: Promise<T>): Promise<T |
 export function createPublicationService(options: {
   readonly storage: Storage;
   readonly port?: PublicationPort;
+  readonly actions?: ActionSender;
   readonly noticeIntervalMs?: number;
   readonly queueFullTimeoutMs?: number;
   readonly onFailure?: (code: PublicationFailure) => void;
@@ -156,6 +158,7 @@ export function createPublicationService(options: {
     details: {
       readonly requireReply?: boolean;
       readonly reviewableReply?: true;
+      readonly actionAnswer?: QueueCompletion['actionAnswer'];
       readonly recipient?: QueueCompletion['recipient'];
       readonly topicReceipt?: QueueCompletion['topicReceipt'];
       readonly durableRecap?: true;
@@ -410,6 +413,20 @@ export function createPublicationService(options: {
       const settings = await options.storage.chats.get(scope);
       if (!settings || !readyToSend()) return suppressed(guardReason());
       let decision = publicationDecision(route, settings, outcome);
+      const action = decision.kind === 'answer' ? details.actionAnswer : undefined;
+      if (
+        action &&
+        (decision.kind !== 'answer' ||
+          action.text !== decision.text ||
+          !route.isGroupChat ||
+          details.recipient ||
+          details.document ||
+          details.generatedPhoto ||
+          details.foundPhotos ||
+          voiceAccess ||
+          (action.request && !options.actions))
+      )
+        return suppressed('guard');
       if (decision.kind === 'silence')
         return suppressed(fixedContextNotice ? 'response_mode' : 'none');
       if (
@@ -464,6 +481,7 @@ export function createPublicationService(options: {
       if (
         (decision.kind === 'notice' ||
           details.requireReply ||
+          action ||
           details.durableRecap ||
           details.document ||
           details.generatedPhoto ||
@@ -713,6 +731,7 @@ export function createPublicationService(options: {
           ? documentRequestStore(options.storage, scope, jobId)
           : undefined;
       const parts = new Set<string>();
+      let actionFallback = false;
       let deliveredText = '';
       let journalFailed = false,
         accepting = true;
@@ -756,11 +775,14 @@ export function createPublicationService(options: {
                 isCurrent,
                 document
                   ? document.files.length + Number(!!document.replyPhoto)
-                  : (foundPhotos?.photos.length ?? (voice || generatedPhoto ? 1 : undefined)),
+                  : (!actionFallback && action?.request?.attachments?.length) ||
+                      foundPhotos?.photos.length ||
+                      (voice || generatedPhoto ? 1 : undefined),
               );
               if (effects.web && details.webSources?.length)
                 recordWebSources(db, scope, messageId, work.messageId, details.webSources);
-              if (effects.choice) confirmChoice(db, scope, work.messageId, messageId, Date.now());
+              if (effects.choice && !action)
+                confirmChoice(db, scope, work.messageId, messageId, Date.now());
               voice?.confirm(messageId);
               if (jobId !== undefined && effects.assets)
                 confirmMediaAssets(db, scope, jobId, Date.now(), {
@@ -812,6 +834,15 @@ export function createPublicationService(options: {
               if (delivered.length)
                 recordShownSelection(db, scope, messageId, work.messageId, delivered);
             }
+            if (
+              action &&
+              !actionFallback &&
+              effects.freshLast &&
+              part.text === action.text &&
+              part.replyToMessageId === replyToMessageId &&
+              !parts.size
+            )
+              action.confirmed?.(db, messageId, 1);
             if (effects.web && effects.freshLast && details.webProducts)
               recordProductSelection(db, scope, messageId, work.messageId, details.webProducts);
             if (effects.web && effects.freshLast && details.researchPending)
@@ -847,35 +878,60 @@ export function createPublicationService(options: {
       try {
         const port = options.port;
         const kind = decision.kind;
-        const dispatch = () =>
-          bounded(
+        const dispatch = () => {
+          const request: PublicationRequest = {
+            scope,
+            kind,
+            text,
+            ...replyFields(),
+            ...(replyAuthor && { replyAuthor }),
+            ...(mention && { mention }),
+            ...guard,
+            ...(voice && { voice: voice.publication }),
+            ...(document && { document }),
+            ...(generatedPhoto && { generatedPhoto }),
+            ...(foundPhotos && addressing !== 'clarification' && { foundPhotos }),
+            ...(target ||
+            meter ||
+            measuredJob !== undefined ||
+            addressPreference ||
+            participantCards ||
+            toolResultsCurrent ||
+            recapSources ||
+            passportCurrent
+              ? { beforeSend }
+              : {}),
+            ...(progress && { recapPart: progress.part }),
+            confirmPart,
+          };
+          if (!action?.request || !options.actions)
+            return bounded(work.signal, port.publish(request));
+          return bounded(
             work.signal,
-            port.publish({
-              scope,
-              kind,
-              text,
-              ...replyFields(),
-              ...(replyAuthor && { replyAuthor }),
-              ...(mention && { mention }),
-              ...guard,
-              ...(voice && { voice: voice.publication }),
-              ...(document && { document }),
-              ...(generatedPhoto && { generatedPhoto }),
-              ...(foundPhotos && addressing !== 'clarification' && { foundPhotos }),
-              ...(target ||
-              meter ||
-              measuredJob !== undefined ||
-              addressPreference ||
-              participantCards ||
-              toolResultsCurrent ||
-              recapSources ||
-              passportCurrent
-                ? { beforeSend }
-                : {}),
-              ...(progress && { recapPart: progress.part }),
-              confirmPart,
-            }),
+            publishAction(
+              options.actions,
+              action,
+              request,
+              (fn) => lifecycle.transaction(scope, fn),
+              (messageId, version) => {
+                lifecycle.transaction(scope, (db) => {
+                  action.confirmed?.(db, messageId, version);
+                  if (measuredJob !== undefined) {
+                    measureStart(db);
+                    confirmMeasuredPart(db, scope, measuredJob, true);
+                  }
+                });
+                parts.add(messageId);
+                confirmedParts = 1;
+              },
+              async (fallback) => {
+                actionFallback = true;
+                text = fallback;
+                return port.publish({ ...request, text });
+              },
+            ),
           );
+        };
         result = await dispatch();
         if (
           target &&
@@ -1141,6 +1197,7 @@ export function createPublicationService(options: {
           : (completion.result ?? { kind: completion.outcome }),
         {
           ...(completion.recipient && { recipient: completion.recipient }),
+          ...(completion.actionAnswer && { actionAnswer: completion.actionAnswer }),
           ...(completion.reviewableReply && { reviewableReply: true }),
           ...(completion.topicReceipt && { topicReceipt: completion.topicReceipt }),
           ...(completion.durableRecap && { durableRecap: true }),

@@ -114,6 +114,8 @@ export interface LoopTools {
   generatedPhoto?():
     import('../../contracts/image-generation').GeneratedPhotoPublication | undefined;
   verifySources?(signal: AbortSignal): Promise<boolean>;
+  readonly actionToolNames?: readonly string[];
+  actionAnswer?(): import('../message-router/action-publication').ActionPublication | undefined;
   completedAction?(): boolean;
   topicReceipt?(): import('../../contracts/conversation-topic').TopicReceipt | undefined;
   topicResponse?(text: string): string;
@@ -153,6 +155,7 @@ export interface LoopTools {
     | { kind: 'reminder_handled' }
     | { kind: 'file_answer'; text: string }
     | { kind: 'topic_answer'; text: string }
+    | { kind: 'action_answer'; text: string }
     | {
         kind: 'addressed_answer';
         text: string;

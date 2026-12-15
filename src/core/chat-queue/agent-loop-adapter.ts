@@ -792,7 +792,11 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
         )
           return { outcome: 'completed' };
         const topicReceipt = result.kind === 'complete' ? session?.topicReceipt?.() : undefined;
-        const web = result.kind === 'complete' ? session?.webAnswer?.(result.text) : undefined;
+        const actionAnswer = result.kind === 'complete' ? session?.actionAnswer?.() : undefined;
+        const web =
+          result.kind === 'complete' && !actionAnswer
+            ? session?.webAnswer?.(result.text)
+            : undefined;
         const file =
           result.kind === 'complete'
             ? session?.fileCreation?.publication(result.summary)
@@ -818,6 +822,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             work.route?.isGroupChat &&
             !recap?.choice.explicit &&
             !session?.completedAction?.() && { reviewableReply: true }),
+          ...(actionAnswer && { actionAnswer }),
           ...(web?.sources.length && { webSources: web.sources }),
           ...(web?.selection && { webSelection: web.selection }),
           ...(web?.products && { webProducts: web.products }),

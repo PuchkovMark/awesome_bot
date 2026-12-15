@@ -197,10 +197,7 @@ export function parseVkAttachments(value: unknown): readonly Attachment[] {
     const audio = type === 'audio_message' ? vkRecord(row?.audio_message) : undefined;
     const doc = type === 'doc' ? vkRecord(row?.doc) : undefined;
     const name =
-      doc &&
-      typeof doc.title === 'string' &&
-      doc.title.trim() &&
-      !/[:/\\\u0000-\u001f]/u.test(doc.title)
+      doc && typeof doc.title === 'string' && doc.title.trim() && !/[:/\\\p{Cc}]/u.test(doc.title)
         ? documentName(doc).trim()
         : undefined;
     const reference =

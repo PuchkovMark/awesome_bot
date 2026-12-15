@@ -1,0 +1,18 @@
+import { attachmentTools } from '../tools/chat-attachments';
+import { guardedChatTool, type ActionContext } from '../tools/chat-action';
+import type { RuntimeTool } from '../tools/registry';
+
+export function chatActionTools(ctx: ActionContext): RuntimeTool[] {
+  const { capabilities, scope, question, adapter } = ctx;
+  if (
+    !adapter.actions ||
+    capabilities.context.chatId !== scope.chatId ||
+    (capabilities.context.userId !== undefined &&
+      capabilities.context.userId !== question.userId) ||
+    question.role !== 'user' ||
+    question.senderBot !== false ||
+    question.purpose !== 'conversation'
+  )
+    return [];
+  return [...attachmentTools(ctx)].map((tool) => guardedChatTool(ctx, tool));
+}

@@ -743,7 +743,11 @@ export async function runApplication(
       if (signal.aborted) return;
 
       startupFailure = 'queue_failed';
+      const actionAdapter: import('../contracts/index').ChannelAdapter = channel;
       const publication = createPublicationService({
+        ...(actionAdapter.actions && {
+          actions: { port: actionAdapter.actions, author: `vk:-${config.vk.groupId}` as const },
+        }),
         storage,
         port: channel.publicationPort,
         addressCurrent,

@@ -81,6 +81,7 @@ export type QueueHandler = (input: QueueHandlerInput) => Promise<QueueOutcome | 
 export interface QueueCompletion {
   readonly feedbackContext?: { readonly data: unknown; readonly ids: readonly number[] };
   readonly reviewableReply?: true;
+  readonly actionAnswer?: import('../message-router/action-publication').ActionPublication;
   readonly photoRevoked?: true;
   readonly webSources?: readonly string[];
   readonly webSelection?: readonly import('../../contracts/shown-item').ShownItem[];

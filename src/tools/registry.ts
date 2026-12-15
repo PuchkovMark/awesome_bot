@@ -12,6 +12,7 @@ export interface ToolReply {
   };
   readonly reminderHandled?: true;
   readonly fileAnswer?: true;
+  readonly actionAnswer?: import('../core/message-router/action-publication').ActionPublication;
   readonly topicAnswer?: { kind: 'topic_answer'; text: string };
   readonly recapAction?: import('../core/chat-summaries/recap-period').RecapAction;
   readonly budgetExhausted?: boolean;
