@@ -1,5 +1,6 @@
 // Модель и VK подменяются только в одноразовом проекте без сети.
 import assert from 'node:assert/strict';
+import { setTimeout as pause } from 'node:timers/promises';
 import { appendFileSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 const directory = '/tmp/vk-fixture/';
 if (import.meta.url.startsWith('file:///opt/')) {
@@ -41,9 +42,10 @@ if (import.meta.url.startsWith('file:///opt/')) {
     });
   };
 } else if (import.meta.url.startsWith('file:///tmp/vk-fixture/')) {
-  await import('./vk-provider.mjs');
-  const { APIRequest } =
-    await import('file:///opt/awesome-bot-app/node_modules/vk-io/lib/index.mjs');
+  await import(new URL('./vk-provider.mjs', import.meta.url).href);
+  const { APIRequest } = await import(
+    new URL('node_modules/vk-io/lib/index.mjs', 'file:///opt/awesome-bot-app/').href
+  );
   const make = APIRequest.prototype.make;
   APIRequest.prototype.make = async function () {
     if (this.method === 'messages.sendMessageEventAnswer') return { response: 1 };
@@ -64,7 +66,7 @@ if (import.meta.url.startsWith('file:///opt/')) {
     writeFileSync(file, rows.map((r) => JSON.stringify(r) + '\n').join(''));
     if (existsSync(directory + 'hold')) {
       writeFileSync(directory + 'waiting', '1');
-      await new Promise((resolve) => setTimeout(resolve, 60000));
+      await pause(60000);
     }
     return { response: 1 };
   };

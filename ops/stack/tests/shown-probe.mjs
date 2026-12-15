@@ -4,19 +4,21 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { createGroupReminderHandlers } from './dist/app/group-reminders.js';
-import { openStorage } from './dist/storage/index.js';
-import { lifecycleBackend } from './dist/storage/lifecycle-store.js';
-import { migrate, verifyMigrationHistory } from './dist/storage/migrate.js';
-import { migrations } from './dist/storage/migrations/index.js';
-import { reminderStore } from './dist/storage/reminder-store.js';
-import { reconcileRestoredWork } from './dist/storage/restore-work.js';
-import { readShownSelection, recordShownSelection } from './dist/storage/shown-selections.js';
-import {
-  readProductSelection,
-  recordProductSelection,
-  recordWebSources,
-} from './dist/storage/web-answer-sources.js';
+// При передаче через stdin import.meta.url указывает на рабочий каталог образа.
+const fromImage = (path) => import(new URL(path, import.meta.url).href);
+const { createGroupReminderHandlers } = await fromImage('./dist/app/group-reminders.js');
+const { openStorage } = await fromImage('./dist/storage/index.js');
+const { lifecycleBackend } = await fromImage('./dist/storage/lifecycle-store.js');
+const { migrate, verifyMigrationHistory } = await fromImage('./dist/storage/migrate.js');
+const { migrations } = await fromImage('./dist/storage/migrations/index.js');
+const { reminderStore } = await fromImage('./dist/storage/reminder-store.js');
+const { reconcileRestoredWork } = await fromImage('./dist/storage/restore-work.js');
+const { readShownSelection, recordShownSelection } = await fromImage(
+  './dist/storage/shown-selections.js',
+);
+const { readProductSelection, recordProductSelection, recordWebSources } = await fromImage(
+  './dist/storage/web-answer-sources.js',
+);
 
 const old = migrations.slice(0, 105);
 const chat = 'vk:2000000186';

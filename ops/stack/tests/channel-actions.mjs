@@ -145,8 +145,9 @@ async function evidence(mode) {
 }
 
 async function client(mode, target) {
-  const { gatewayClient } = await import('./dist/channels/vk/gateway-client.js');
-  const { routedMessage } = await import('./dist/channels/vk/gateway-protocol.js');
+  const fromImage = (path) => import(new URL(path, import.meta.url).href);
+  const { gatewayClient } = await fromImage('./dist/channels/vk/gateway-client.js');
+  const { routedMessage } = await fromImage('./dist/channels/vk/gateway-protocol.js');
   const generation = mode === 'changed' ? 2 : 1;
   const scope = { chatId: 'vk:' + peer, generation };
   const bot = gatewayClient({
