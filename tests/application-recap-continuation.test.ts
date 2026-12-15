@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
-import { answer, chat, fixture } from './helpers/application-response-fixture';
+import { fixture } from './helpers/recap-choice';
+import { answer, chat } from './helpers/application-response-fixture';
 import { vkPollPages } from './helpers/vk-poll-pages';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
 import { chatSummaryStore } from '../src/storage/chat-summary-store';

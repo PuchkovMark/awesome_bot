@@ -10,6 +10,33 @@ import { documentRequestStore } from '../storage/document-request-store';
 import type { Storage } from '../storage/types';
 import type { RuntimeTool } from '../tools/registry';
 
+import { unquotedParts } from '../core/author-text';
+
+// Предохранитель изменяющего действия. Запрос справки или цитата не дают права на публикацию.
+export function fileOrder(text: string) {
+  const parts = unquotedParts(text);
+  if (
+    parts.some((part) =>
+      /(?:не надо|не нужно|отмен|передумал|не (?:делай|создавай|присылай|записывай|отправляй|готовь))/u.test(
+        part,
+      ),
+    )
+  )
+    return 'cancel';
+  for (const part of parts) {
+    const request =
+      /(?:^|[^\p{L}])(?:создай|сделай|подготовь|собери|сформируй|выгрузи|запиши|сохрани|оформи|пришли|отправь|переведи|составь|сгенерируй|мне (?:нуж[еа]?н|пригодится))(?!\p{L})/u;
+    if (
+      request.test(part) &&
+      /файл|документ|памятк|таблиц|ворд|эксел|повестк|\b(?:json|xlsx|csv|pdf|docx|word|excel|spreadsheet)\b/u.test(
+        part,
+      )
+    )
+      return 'order';
+  }
+  return 'none';
+}
+
 interface SavedStep {
   readonly digest: string;
   readonly calls: readonly LlmToolCall[];

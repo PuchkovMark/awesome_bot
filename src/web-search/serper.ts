@@ -34,6 +34,13 @@ export function serper(key: string, request = fetch): SearchProvider {
             url: 'https://www.google.com/maps/search/?' + params,
             address,
             excerpt: address,
+            ...(typeof row.latitude === 'number' &&
+              Math.abs(row.latitude) <= 90 &&
+              typeof row.longitude === 'number' &&
+              Math.abs(row.longitude) <= 180 && {
+                latitude: row.latitude,
+                longitude: row.longitude,
+              }),
           },
         ];
       });

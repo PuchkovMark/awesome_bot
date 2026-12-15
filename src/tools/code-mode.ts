@@ -87,7 +87,10 @@ function productOperation(text: string) {
 /** Разрешения уже пересечены с возможностями платформы. Справка не выдаёт схему. */
 export function operationGuide(tools: readonly LlmToolDescription[]) {
   const sections: [string, RegExp][] = [
-    ['Переписка, автор, время и ветка', /^(?:history_|chat_recap|clarify_recap|read_topic)/u],
+    [
+      'Переписка, автор, время и ветка',
+      /^(?:history_|chat_recap|clarify_recap|read_topic|read_selection)/u,
+    ],
     ['Люди и состав', /^(?:participant_|save_participant)/u],
     ['Файлы и рисунки', /(?:attachment|document|_file|generate_image)/u],
     ['Публичные факты, новости, места и фото', /^(?:web_|serper_|tavily_|open_web)/u],

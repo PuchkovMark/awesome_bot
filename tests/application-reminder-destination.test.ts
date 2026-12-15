@@ -1,0 +1,89 @@
+import { expect, test } from 'vitest';
+import { remindersFixture, peer, until } from './helpers/application-reminders-fixture';
+const minute = 60000;
+const input = '[club314|Пенёк] Напомни мне через 20 минут забрать билет';
+test.each([
+  'доставка',
+  'отмена',
+  'отказ',
+  'другой участник',
+  'истёк срок',
+  'исправление',
+  'новая просьба',
+  'уточнение',
+])(
+  'закрытая личка, %s',
+  async (mode) => {
+    const f = await remindersFixture();
+    try {
+      f.privateAccess(41, false);
+      f.massAllowed(false);
+      const request = f.send(
+        mode === 'уточнение' ? '[club314|Пенёк] Напомни мне забрать билет' : input,
+        41,
+        peer,
+      );
+      await until(() => expect(f.sends.at(-1)?.text).toContain('Сообщение увидит вся беседа'));
+      const prompt = f.sends.at(-1)!;
+      const count = () =>
+        f.db.prepare("SELECT count(*) FROM group_reminders WHERE state='pending'").pluck().get();
+      expect(count()).toBe(0);
+      expect(prompt.text).not.toContain('билет');
+      if (mode === 'истёк срок') f.at(f.origin + 16 * minute);
+      if (mode === 'исправление') Object.assign(request, { text: input + ' и паспорт' });
+      if (mode === 'новая просьба') {
+        f.send(input + ' номер два', 41, peer);
+        await until(() => expect(f.sends).toHaveLength(2));
+      }
+      const consent = f.send(
+        mode === 'отказ' ? 'нет' : 'да',
+        mode === 'другой участник' ? 42 : 41,
+        peer,
+        undefined,
+        prompt,
+      );
+      if (mode === 'уточнение') {
+        await until(() => expect(f.sends.at(-1)?.text).toContain('Когда напомнить'));
+        f.send('через 20 минут', 41, peer, undefined, f.sends.at(-1));
+      }
+      if (!['доставка', 'отмена', 'уточнение'].includes(mode)) {
+        await f.halt();
+        expect(count()).toBe(0);
+        return;
+      }
+      await until(() => expect(count()).toBe(1));
+      const row = f.db.prepare('SELECT id,due_at,personal_reply FROM group_reminders').get() as {
+        id: number;
+        due_at: number;
+        personal_reply: string;
+      };
+      expect(row.due_at).toBe(f.origin + 20 * minute);
+      expect(row.personal_reply).toBe(String(request.conversation_message_id));
+      await until(() => expect(f.sends.at(-1)?.text).toContain('Напомню вам здесь'));
+      f.repeat(consent);
+      if (mode === 'отмена') {
+        f.send('отмени напоминание здесь #' + row.id, 41, peer);
+        await until(() => expect(count()).toBe(0));
+        expect(f.db.prepare('SELECT state FROM group_reminders').pluck().get()).toBe('cancelled');
+        return;
+      }
+      await f.halt();
+      f.at(f.origin + 20 * minute);
+      await f.launch();
+      await f.resolve(('vk:' + peer) as `vk:${number}`);
+      await until(() => expect(f.sends.filter((s) => s.text.includes('билет'))).toHaveLength(1));
+      const delivered = f.sends.at(-1)!;
+      expect(delivered.text).not.toMatch(/@all|@online|@все/iu);
+      expect(delivered.reply_message?.conversation_message_id).toBe(
+        request.conversation_message_id,
+      );
+      expect(delivered.peer_id).toBe(peer);
+      await until(() =>
+        expect(f.db.prepare('SELECT state FROM group_reminders').pluck().get()).toBe('delivered'),
+      );
+    } finally {
+      await f.close();
+    }
+  },
+  20000,
+);

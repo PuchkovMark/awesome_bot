@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import { reminderSubject } from '../core/reminders/fields';
 import type { ConnectionScope, IncomingMessage, UserId } from '../contracts/index';
 import type { createLifecycleService } from '../core/index';
 import type { createVkChannel } from '../channels/index';
+import { GroupReminderRateLimit } from '../storage/group-reminder-store';
 import { reminderTimeSource } from '../core/reminders/model-intent';
 import { splitVkText } from '../channels/vk/outbound-text';
 import {
@@ -210,14 +212,17 @@ function recoveryStatus(item: Reminder | undefined) {
 
 export function createReminderHandlers(options: {
   readonly storage: Storage;
-  readonly channel: Pick<Channel, 'replyPrivateControl' | 'replyGroupControl'> & {
-    reminderDelivery(
-      user: UserId,
-    ): Pick<
-      ReturnType<Channel['reminderDelivery']>,
-      'canWrite' | 'publish' | 'confirm' | 'question'
-    >;
-  };
+  readonly limit?: number;
+  readonly channel: Pick<Channel, 'replyPrivateControl' | 'replyGroupControl'> &
+    Partial<Pick<Channel, 'deliverGroupControl' | 'checkReminderSource'>> & {
+      reminderDelivery(
+        user: UserId,
+      ): Pick<
+        ReturnType<Channel['reminderDelivery']>,
+        'canWrite' | 'publish' | 'confirm' | 'question'
+      > &
+        Partial<Pick<ReturnType<Channel['reminderDelivery']>, 'permission'>>;
+    };
   readonly lifecycle: Lifecycle;
   readonly signal: AbortSignal;
   readonly track: TrackPublication;
@@ -229,7 +234,14 @@ export function createReminderHandlers(options: {
 
   async function recipient(userId: UserId, isCurrent: () => boolean) {
     const endpoint = channel.reminderDelivery(userId);
-    if (!(await endpoint.canWrite({ signal, isCurrent })) || !isCurrent()) return undefined;
+    const access = endpoint.permission
+      ? await endpoint.permission({ signal, isCurrent })
+      : (await endpoint.canWrite({ signal, isCurrent }))
+        ? 'allowed'
+        : 'unknown';
+    if (!isCurrent()) return;
+    if (access === 'failed') return 'closed' as const;
+    if (access !== 'allowed') return;
     try {
       return { userId, scope: lifecycle.admissionScope(userId) };
     } catch (error) {
@@ -276,8 +288,29 @@ export function createReminderHandlers(options: {
     }
   }
 
+  function localReply(scope: ConnectionScope, message: IncomingMessage) {
+    if (
+      !message.isGroupChat ||
+      message.isBot !== false ||
+      message.hasForwarded ||
+      message.hasOtherAddress ||
+      message.attachments.length
+    )
+      return;
+    const cancel = /^(?:пен[её]к[,! ]+)?отмени напоминание здесь #?([1-9]\d{0,9})[.!]?$/iu.exec(
+      message.text.trim(),
+    );
+    if (cancel) return { cancel: Number(cancel[1]) } as const;
+    if (!message.isReplyToBot || message.replyAddress !== 'bot' || !message.replyToMessageId)
+      return;
+    const prompt = message.replyToMessageId;
+    const row = store.group.destination(scope, message.userId, prompt, Date.now());
+    return row && { ...row, prompt };
+  }
   return Object.freeze({
     recognize(scope: ConnectionScope, message: IncomingMessage) {
+      if (localReply(scope, message))
+        return { action: 'reminder.manage', minimumRole: 'member', replayRequest: false } as const;
       const command = incomingReminderCommand(message);
       if (!command) {
         const value = privateReminderReply(message);
@@ -322,7 +355,8 @@ export function createReminderHandlers(options: {
         : natural
           ? ({ kind: 'natural' } as const)
           : incomingReminderCommand(event);
-      if (!command) return;
+      const local = !model && localReply(scope, event);
+      if (!command && !local) return;
       function isCurrent() {
         if (signal.aborted || !current()) return false;
         try {
@@ -333,6 +367,102 @@ export function createReminderHandlers(options: {
         }
       }
       if (!isCurrent()) return;
+      const guard = { signal, isCurrent, allow: async () => isCurrent() };
+      const ask = async (origin: string, text: string) => {
+        const receipt = await channel.deliverGroupControl?.(scope, text, guard);
+        if (receipt && isCurrent())
+          store.group.prompt(scope, origin, receipt.messageId, Date.now());
+      };
+      const groupReply = (text: string) => channel.replyGroupControl(scope, text, guard);
+      if (local) {
+        if (replayOnly) return;
+        if ('cancel' in local) {
+          const ok = store.group.cancelLocal(scope, event.userId, local.cancel, Date.now());
+          return groupReply(
+            ok
+              ? 'Отменил напоминание в этой беседе.'
+              : 'Не нашёл такого активного напоминания у вас в беседе.',
+          );
+        }
+        const value = event.text.trim();
+        const editing = 'agreed' in local.fields && 'draft' in local.fields;
+        const cancel = () =>
+          store.group.revise(scope, event.userId, local.prompt, undefined, Date.now());
+        if (
+          !value ||
+          /^(нет|не надо|отмена|отмени|не нужно)[.!]?$/iu.test(value) ||
+          (!editing && !/^(да|согласен|согласна|напомни здесь|да,? здесь)[.!]?$/iu.test(value))
+        ) {
+          if (cancel()) await groupReply('Не буду назначать напоминание здесь.');
+          return;
+        }
+        if (
+          !(await channel.checkReminderSource?.(
+            scope.chatId,
+            local.origin_event,
+            { signal, isCurrent },
+            event.userId,
+            local.request_digest,
+          )) ||
+          !isCurrent()
+        ) {
+          if (isCurrent() && cancel())
+            await groupReply('Не удалось подтвердить исходную просьбу. Отправьте её заново.');
+          return;
+        }
+        let fields = local.fields;
+        if (editing && 'draft' in fields)
+          fields = reminderFields(value, local.origin_at, controls.read(scope).timezone, fields);
+        if ('draft' in fields) {
+          if (!store.group.revise(scope, event.userId, local.prompt, fields, Date.now())) return;
+          const prompts = {
+            time: 'Когда напомнить?',
+            skipped: 'Такого местного времени нет. Укажите другое.',
+            text: 'О чём напомнить?',
+            zone: 'В каком часовом поясе?',
+            overlap: 'Время повторяется. Выберите первый или второй момент.',
+          };
+          await ask(
+            local.origin_event,
+            prompts[fields.draft.needs] +
+              ' Ответьте на это сообщение. Напоминание увидят все в беседе.',
+          );
+          return;
+        }
+        if (fields.dueAt <= Date.now()) {
+          if (cancel()) await groupReply('Время уже прошло. Укажите новый срок в новой просьбе.');
+          return;
+        }
+        try {
+          const saved = store.group.save(
+            scope,
+            event.userId,
+            local.origin_event,
+            local.origin_at,
+            { ...fields, confirmation: () => [] },
+            Date.now(),
+            options.limit ?? 1,
+            undefined,
+            { prompt: local.prompt, digest: local.request_digest },
+          );
+          if (saved?.kind === 'saved' && isCurrent())
+            await groupReply(
+              'Напомню вам здесь ' +
+                formatReminderTime(fields.dueAt, fields.timezone) +
+                ' (' +
+                fields.timezone +
+                '). Для отмены напишите «отмени напоминание здесь #' +
+                saved.id +
+                '».',
+            );
+        } catch (error) {
+          if (!(error instanceof ReminderLimit) && !(error instanceof GroupReminderRateLimit))
+            throw error;
+          if (cancel()) await groupReply('Достигнут лимит. Напоминание не назначено.');
+        }
+        return;
+      }
+      if (!command) return;
       if (command.kind === 'private-list-info') {
         const text = 'Личный список доступен владельцу в его личке по команде «Мои напоминания».';
         const guard = { signal, isCurrent, allow: async () => isCurrent() };
@@ -349,14 +479,56 @@ export function createReminderHandlers(options: {
           ? { scope, userId: event.userId }
           : undefined;
       if (!isCurrent()) return;
-      if (!target) {
+      if (
+        target === 'closed' &&
+        command.kind === 'create' &&
+        channel.deliverGroupControl &&
+        !replayOnly
+      ) {
+        const digest = createHash('sha256').update(event.text.trim()).digest('hex');
+        const fields = reminderFields(
+          command.input,
+          event.timestamp,
+          controls.read(scope).timezone,
+          undefined,
+          model?.text,
+        );
+        try {
+          if (
+            store.group.offer(
+              scope,
+              event.userId,
+              event.messageId,
+              event.timestamp,
+              digest,
+              fields,
+              Date.now(),
+            )
+          )
+            await ask(
+              event.messageId,
+              'Личка закрыта. Напомнить вам здесь? Сообщение увидит вся беседа. Ответьте «да» на это сообщение в течение 15 минут. Для личного напоминания разрешите сообщения от сообщества и повторите просьбу.',
+            );
+        } catch (error) {
+          if (!(error instanceof ReminderLimit)) throw error;
+          await groupReply('Не удалось принять напоминание. Сократите просьбу.');
+        }
+        return;
+      }
+      if (!target || target === 'closed') {
         if (event.isGroupChat && !replayOnly)
           track(
-            channel.replyGroupControl(scope, closed, {
-              signal,
-              isCurrent,
-              allow: async () => isCurrent(),
-            }),
+            channel.replyGroupControl(
+              scope,
+              target === 'closed'
+                ? closed
+                : 'Не удалось проверить доступ к личке. Напоминание не назначено.',
+              {
+                signal,
+                isCurrent,
+                allow: async () => isCurrent(),
+              },
+            ),
           );
         return;
       }

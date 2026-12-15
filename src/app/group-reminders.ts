@@ -40,6 +40,7 @@ export function createGroupReminderHandlers(options: {
   signal: AbortSignal;
   limit: number;
   authorized(scope: ConnectionScope, user: UserId): Promise<boolean>;
+  personalAllowed?(scope: ConnectionScope, user: UserId): Promise<boolean>;
 }) {
   const { channel, lifecycle, signal } = options;
   const store = reminderStore(options.storage).group;
@@ -141,8 +142,16 @@ export function createGroupReminderHandlers(options: {
         return false;
       }
       const isCurrent = () => scope.generation === row.generation && active(scope);
+      const personal = row.personal_reply
+        ? { messageId: row.personal_reply, author: row.author_id, digest: row.request_digest ?? '' }
+        : undefined;
       const allow = async () =>
-        isCurrent() && (await options.authorized(scope, row.author_id)) && isCurrent();
+        isCurrent() &&
+        (personal
+          ? !!row.request_digest && !!(await options.personalAllowed?.(scope, row.author_id))
+          : await options.authorized(scope, row.author_id)) &&
+        isCurrent();
+      const text = personal ? 'Напоминаю вам. ' + row.text : row.text;
       const guard = { signal, isCurrent, allow };
       if (row.state === 'sending') {
         const confirmed =
@@ -150,10 +159,11 @@ export function createGroupReminderHandlers(options: {
           isCurrent() &&
           (await channel.confirmGroupReminder(
             row.chat_id,
-            groupReminderText(row.text),
+            personal ? text : groupReminderText(row.text),
             row.receipt,
             row.attempted_at!,
             { signal, isCurrent },
+            personal,
           ));
         store.finish(row, confirmed ? 'delivered' : 'unknown', now, 'sending');
         return true;
@@ -171,7 +181,7 @@ export function createGroupReminderHandlers(options: {
       let receipt = false;
       const outcome = await channel.sendGroupReminder(
         scope,
-        row.text,
+        text,
         row.send_id,
         (id) => {
           store.receipt(row.id, id);
@@ -185,6 +195,7 @@ export function createGroupReminderHandlers(options: {
             return started;
           },
         },
+        personal,
       );
       if (!started) store.finish(row, 'cancelled', Date.now(), 'pending');
       else if (outcome === 'delivered' || !receipt)

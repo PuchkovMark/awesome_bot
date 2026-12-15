@@ -14,6 +14,21 @@ export function storageFixture() {
 
 export function removeSemanticHistorySchema(db: Database.Database) {
   db.exec(`
+    DROP TRIGGER reminder_destinations_clear;
+    DROP TRIGGER reminder_destinations_reset;
+    DROP TRIGGER reminder_destinations_hide;
+    DROP TRIGGER reminder_destinations_deleted;
+    DROP TABLE reminder_destinations;
+    ALTER TABLE group_reminders DROP COLUMN personal_reply;
+    ALTER TABLE group_reminders DROP COLUMN request_digest;
+    DELETE FROM schema_migrations WHERE name='reminder-destination';
+    DROP TRIGGER shown_hide;
+    DROP TRIGGER shown_confirm;
+    DROP TRIGGER shown_deleted;
+    DROP TRIGGER shown_changed;
+    DROP TRIGGER shown_dependent;
+    DROP TABLE shown_selections;
+    DELETE FROM schema_migrations WHERE name='shown-selections';
     DROP TRIGGER research_hide;
     DROP TRIGGER research_confirm_hide;
     DROP TRIGGER research_platform_delete;

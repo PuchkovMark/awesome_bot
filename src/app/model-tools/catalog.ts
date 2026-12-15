@@ -14,8 +14,6 @@ interface CodeSelection {
   reserve: number;
   discoveredWrites: ReadonlySet<string>;
   offerSkill: boolean;
-  directImageRequest: boolean;
-  wantsFile: boolean;
   creationSchema: LlmToolDescription | undefined;
   topicReading: boolean;
 }
@@ -32,8 +30,6 @@ export function codeSchemas(input: CodeSelection) {
     reserve,
     discoveredWrites,
     offerSkill,
-    directImageRequest,
-    wantsFile,
     creationSchema,
     topicReading,
   } = input;
@@ -52,14 +48,24 @@ export function codeSchemas(input: CodeSelection) {
     estimateRequestInput({ ...request, tools }) + room <= limit;
   // При нехватке места полные параметры доступны через find_tools.
   if (groupCatalog && !fits([...offered, ...native])) offered = offered.map(compactReadingHelp);
-  if (groupCatalog && !fits(offered, reserve)) {
+  if (
+    groupCatalog &&
+    !fits([...offered, ...native, ...(creationSchema ? [creationSchema] : [])], reserve)
+  ) {
     offered = offered.map((t) =>
-      t.name === 'find_tools'
+      t.name === 'run_code'
         ? {
             ...t,
-            description: 'Схемы по точному имени. ' + available.map((item) => item.name).join(', '),
+            description:
+              'return await callTool(name,args). finish=true для ответа. Доступны participant_search({query}), history_search({query,author?}), history_read({ref,parents?,replies?}), participant_changes({subject,period?}). Остальные через find_tools.',
           }
-        : t,
+        : t.name === 'find_tools'
+          ? {
+              ...t,
+              description:
+                'Схемы по точному имени. ' + available.map((item) => item.name).join(', '),
+            }
+          : t,
     );
   }
   if (!fits(offered, 512)) {
@@ -76,14 +82,23 @@ export function codeSchemas(input: CodeSelection) {
     if (
       discoveredWrites.has(tool.name) ||
       (offerSkill && tool.name === 'read_skill') ||
-      (directImageRequest && tool.name === 'generate_image')
+      tool.name === 'generate_image'
     )
       offer(tool, reserve, false);
-  if (wantsFile && creationSchema) offer(creationSchema, 640);
+  if (groupCatalog && creationSchema) offer(creationSchema, 640);
   const read = topicReading && available.find((t) => t.name === 'read_topic');
   if (read) offer(read);
   for (const tool of native)
-    if (!wantsFile || tool.name === 'respond_topic' || discoveredWrites.has(tool.name)) offer(tool);
+    offer(
+      tool,
+      creationSchema && tool.name === 'respond_topic'
+        ? 900
+        : !creationSchema && (tool.name === 'chat_recap' || tool.name === 'clarify_recap')
+          ? 600
+          : tool.name === 'delegate'
+            ? reserve + 1600
+            : reserve,
+    );
   return { offered, noRoom };
 }
 

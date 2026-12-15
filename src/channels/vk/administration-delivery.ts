@@ -66,6 +66,7 @@ export function createVkAdministrationDelivery(
   }
   return Object.freeze({
     canWrite,
+    permission,
     deliver,
     question(text: string, guard: VkRequestGuard, confirmed: (id: string) => void) {
       return deliver(text, guard, undefined, confirmed);

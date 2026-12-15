@@ -515,7 +515,8 @@ export function applicationSummaries(options: {
         : undefined;
       if (pending === 'closed') return { outcome: 'interrupted' };
       const discussing = discussesRecapCommand(source.text);
-      const explicit = !!pending || isRecapRequest(source.text) || discussing;
+      const group = options.group(work.scope.chatId);
+      const explicit = !!pending || (!group && (isRecapRequest(source.text) || discussing));
       const settings = await storage.contextState.settings(work.scope);
       if (!settings?.enabled) return null;
       const timezone = pending?.timezone ?? settings.timezone;
@@ -547,7 +548,7 @@ export function applicationSummaries(options: {
         : source;
       if (!original) return { outcome: 'interrupted' };
       const parsed =
-        explicit && !discussing
+        (explicit || group) && !discussing
           ? parseRecapPeriod(
               source.text,
               source.timestamp,
@@ -556,12 +557,15 @@ export function applicationSummaries(options: {
               original.timestamp,
             )
           : { kind: 'clarify' as const, known: {} };
-      if (parsed.kind === 'period') return finishRecap(work, source, reply, binding, parsed);
+      if (explicit && parsed.kind === 'period')
+        return finishRecap(work, source, reply, binding, parsed);
+      const known = parsed.kind === 'clarify' ? parsed.known : {};
       return {
         choice: {
           timestamp: original.timestamp,
           timezone,
-          known: parsed.known,
+          known,
+          ...(parsed.kind === 'period' && { requestedPeriod: parsed.period }),
           explicit,
           firstAvailable: () => store.bounds(work.scope, reply.root - 1).first,
         },
@@ -573,7 +577,7 @@ export function applicationSummaries(options: {
             source,
             reply,
             binding,
-            { ...action, known: parsed.known },
+            { ...action, known },
             { summary, model },
           );
         },

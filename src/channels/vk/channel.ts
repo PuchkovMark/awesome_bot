@@ -377,14 +377,17 @@ export function createVkChannel(
         : null;
     },
     massMentionsAllowed,
+    checkReminderSource: outbound.canReply,
     async sendGroupReminder(
       scope: ConnectionScope,
       text: string,
       sendId: number,
       receivedId: (id: string) => void,
       guard: PublicationGuard & { beforeSend(): boolean },
+      personal?: { messageId: string; author: UserId; digest: string },
     ) {
       if (
+        !personal &&
         !(await massMentionsAllowed(scope.chatId, {
           signal: guard.signal,
           isCurrent: guard.isCurrent,
@@ -395,9 +398,15 @@ export function createVkChannel(
         await outbound.send({
           ...guard,
           chatId: scope.chatId,
-          kind: 'service',
+          kind: personal ? 'answer' : 'service',
           text,
-          massReminder: true,
+          ...(personal
+            ? {
+                replyAuthor: personal.author,
+                replyToMessageId: personal.messageId,
+                replyDigest: personal.digest,
+              }
+            : { massReminder: true as const }),
           sendId,
           receivedId,
           confirmPart() {},

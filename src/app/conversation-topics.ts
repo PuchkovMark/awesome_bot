@@ -553,6 +553,7 @@ export function conversationTopicSession(
         if (id !== undefined && id < input) refs.set(ref, [id]);
       }
     },
+    discussionEvidence: () => !!journalProof || !!proof,
     projectQuestion: readOnly && project,
     checkedDecision: () => readOnly && reviewed,
     focused: () => !expanded && (linked || firstPrivate),

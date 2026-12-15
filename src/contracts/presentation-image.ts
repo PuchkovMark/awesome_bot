@@ -56,6 +56,7 @@ export interface ProductSelection {
 }
 
 export interface WebAnswer {
+  readonly selection?: readonly import('./shown-item').ShownItem[];
   readonly text: string;
   readonly sources: readonly string[];
   readonly photos: readonly FoundPresentationImage[];

@@ -243,7 +243,7 @@ test.each(['анкета', 'пересказ'] as const)(
       });
       expect(
         app.sends.filter(({ text }) => text === 'собираю, минутку').map(({ peer_id }) => peer_id),
-      ).toEqual(firstPath === 'пересказ' ? [peer] : []);
+      ).toEqual([]);
       expect(app.complete).toHaveBeenCalledOnce();
       expect(diagnostics.outcomes()).toEqual(['rate_limit', 'llm_provider_paused']);
       expect(spending(app, peer)).toEqual({

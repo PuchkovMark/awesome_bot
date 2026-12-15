@@ -12,6 +12,7 @@ export type RecapPeriodResult =
   | { readonly kind: 'clarify'; readonly known: RecapBounds };
 
 export interface RecapChoice {
+  readonly requestedPeriod?: CalendarPeriod;
   readonly explicit?: boolean;
   readonly firstAvailable?: () => number | null;
   readonly timestamp: number;

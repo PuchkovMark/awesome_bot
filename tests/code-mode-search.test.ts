@@ -2,12 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import type { ToolContext } from '../src/contracts/index';
 import { codeModeTools } from '../src/tools/code-mode';
-import {
-  groupSkillInstruction,
-  groupSkillTool,
-  selectGroupSkill,
-  webGuidanceNeeded,
-} from '../src/tools/group-skills';
+import { groupSkillInstruction, groupSkillTool, sourceSelection } from '../src/tools/group-skills';
 
 const products = ['product_search', 'product_compare', 'product_details', 'product_reviews'];
 const web = [
@@ -202,13 +197,9 @@ test('новые веб-чтения попадают в резервный ре
 test('выбор навыка ограничен реальными операциями, инструкции не раскрывают скрытые имена', async () => {
   const full = { web, image: true, experimental: true };
   const reduced = { web: ['web_search', 'open_web_page'], image: false };
-  expect(selectGroupSkill(full, 'поищи на Маркете', false)).toBe('product-search');
-  expect(selectGroupSkill(full, 'какая погода в субботу?', false)).toBe('local-plans');
-  expect(selectGroupSkill(full, 'Сколько стоит билет на концерт?', false)).toBe('local-plans');
-  expect(selectGroupSkill(full, 'сверь две публикации', false)).toBe('source-check');
-  expect(selectGroupSkill(full, 'нарисуй фото', true)).toBe('image-generation');
-  expect(selectGroupSkill(reduced, 'нарисуй фото', true)).toBeUndefined();
-  expect(selectGroupSkill({ web, image: true }, 'Подбери на ВБ', false)).toBe('web-search');
+  expect(sourceSelection).toContain('No preliminary call');
+  expect(groupSkillTool(full)?.description).toContain('product-search');
+  expect(groupSkillTool(reduced)?.description).not.toContain('product-search');
   expect(groupSkillInstruction('web-search', reduced)).toContain('web_search');
   expect(groupSkillInstruction('web-search', reduced)).not.toMatch(/serper|tavily|read_skill/i);
   expect(groupSkillInstruction('product-search', reduced)).toBe('');
@@ -221,17 +212,4 @@ test('выбор навыка ограничен реальными операц
       arguments: '{}',
     }),
   ).toMatchObject({ outcome: 'denied' });
-});
-
-test.each([
-  'Как дела?',
-  'Сколько сейчас времени?',
-  'О чём говорили в чате?',
-  'Что мы решили про афишу?',
-  'Кто писал про Озон?',
-  'Артём написал «найди фото»',
-  'Артём написал «найди товар на WB»',
-])('не подставляем веб-навык на «%s»', (text) => {
-  expect(webGuidanceNeeded(text)).toBe(false);
-  expect(selectGroupSkill({ web, image: true, experimental: true }, text, false)).toBeUndefined();
 });

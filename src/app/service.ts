@@ -461,9 +461,18 @@ export async function runApplication(
         lifecycle,
         signal,
         track: trackPublication,
+        limit: config.responseRate.responsesPerMinute,
       });
       const groupReminders = createGroupReminderHandlers({
         storage,
+        personalAllowed: async (scope, user) =>
+          !!authorization &&
+          (
+            await authorization.check(
+              authorization.context({ scope, userId: user }),
+              'reminder.manage',
+            )
+          ).allowed,
         channel,
         lifecycle,
         signal,

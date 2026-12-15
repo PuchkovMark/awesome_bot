@@ -819,6 +819,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             !recap?.choice.explicit &&
             !session?.completedAction?.() && { reviewableReply: true }),
           ...(web?.sources.length && { webSources: web.sources }),
+          ...(web?.selection && { webSelection: web.selection }),
           ...(web?.products && { webProducts: web.products }),
           ...(web?.researchPending && { researchPending: true }),
           ...(web?.photos.length && { foundPhotos: web.photos }),

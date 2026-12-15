@@ -1,5 +1,5 @@
 import type { PrivateBridgeStore } from '../../storage/vk-private-bridge';
-import { randomInt } from 'node:crypto';
+import { randomInt, createHash } from 'node:crypto';
 import type { QuestionnaireInvitationDispatch } from '../../core/greetings/invitation';
 import type { OutgoingMessage, PublishedPart } from '../../contracts/index';
 import { VkApiError, vkErrorCode, vkReadRetryable } from './api';
@@ -8,7 +8,14 @@ import type { PresentationImage } from '../../contracts/presentation-image';
 import type { DocumentPublication } from '../../contracts/message-document';
 import type { VoicePublication } from '../../contracts/voice-message';
 import type { VkApi } from './api';
-import { attachmentReference, isVkGroupChat, vkCmid, vkId, vkRecord } from './normalize';
+import {
+  vkAddressedText,
+  attachmentReference,
+  isVkGroupChat,
+  vkCmid,
+  vkId,
+  vkRecord,
+} from './normalize';
 import {
   splitVkText,
   vkMentionParts,
@@ -46,6 +53,7 @@ export interface VkSendRequest extends OutgoingMessage, VkRequestGuard {
   readonly massReminder?: true;
   readonly mention?: import('../../contracts/adapter').ParticipantMention;
   readonly replyAuthor?: PublishedPart['userId'];
+  readonly replyDigest?: string;
   readonly inlineKeyboard?: VkInlineKeyboard;
   readonly voice?: VoicePublication;
   readonly document?: DocumentPublication;
@@ -578,7 +586,15 @@ export function createVkOutbound(options: {
       } catch {
         /* Перед отправкой проверяется область источника. */
       }
-      if (!parent || (input.replyAuthor && input.replyAuthor !== `vk:${parent.author}`))
+      if (
+        !parent ||
+        (input.replyAuthor && input.replyAuthor !== 'vk:' + parent.author) ||
+        (input.replyDigest &&
+          input.replyDigest !==
+            createHash('sha256')
+              .update(vkAddressedText(parent.text, groupId).withoutMention.trim())
+              .digest('hex'))
+      )
         return {
           kind: 'failed',
           confirmedParts: 0,
@@ -828,6 +844,7 @@ export function createVkOutbound(options: {
       receipt: string,
       notBefore: number,
       guard: VkRequestGuard,
+      reply?: { messageId: string; author: PublishedPart['userId'] },
     ) {
       const peer = vkLocalId(chatId);
       const cmid = localMessageId(receipt);
@@ -836,7 +853,10 @@ export function createVkOutbound(options: {
       return (
         row?.author === -groupId &&
         row.text === text &&
-        row.reply === undefined &&
+        (reply
+          ? row.reply?.conversation_message_id === localMessageId(reply.messageId) &&
+            'vk:' + row.reply?.from_id === reply.author
+          : row.reply === undefined) &&
         row.date >= Math.floor(notBefore / 1000)
       );
     },
@@ -845,13 +865,22 @@ export function createVkOutbound(options: {
       sourceId: string | undefined,
       guard: VkRequestGuard,
       author?: PublishedPart['userId'],
+      digest?: string,
     ): Promise<boolean> {
       const peer = vkLocalId(chatId);
       const cmid = localMessageId(sourceId);
       if (peer === undefined || cmid === undefined) return false;
       try {
         const parent = await lookup(peer, cmid, guard);
-        return !!parent && (!author || author === `vk:${parent.author}`);
+        return (
+          !!parent &&
+          (!author || author === 'vk:' + parent.author) &&
+          (!digest ||
+            digest ===
+              createHash('sha256')
+                .update(vkAddressedText(parent.text, groupId).withoutMention.trim())
+                .digest('hex'))
+        );
       } catch {
         return false;
       }

@@ -285,20 +285,7 @@ export function parseVkIncoming(update: unknown, groupId: number): ParseResult {
   )
     return { kind: 'invalid' };
 
-  const recipients = new Set<number>();
-  const firstText = row.text.search(/\S/u);
-  // Для slash-команды адресацию отдельно проверяет vkMentionCommand по исходному тексту.
-  const withoutMention = row.text.replace(
-    /\[(id|club|public)([0-9]+)\|[^[\]\r\n]+\]([^\S\r\n]*,(?!\s*\/))?/gu,
-    (match: string, type: string, id: string, comma: string | undefined, offset: number) => {
-      const recipient = vkId(Number(id) * (type === 'id' ? 1 : -1));
-      if (recipient === undefined) return match;
-      recipients.add(recipient);
-      if (recipient !== -groupId) return match;
-      return offset === firstText ? '' : (comma ?? '');
-    },
-  );
-  const isMentioned = recipients.has(-groupId);
+  const { recipients, withoutMention, isMentioned } = vkAddressedText(row.text, groupId);
   const quotedPeer = vkRecord(row.reply_message)?.peer_id;
   const reply =
     !isVkGroupChat(peerId) && quotedPeer != null && quotedPeer !== peerId
@@ -407,4 +394,23 @@ export function normalizeVkIncoming(
     timestamp: message.timestamp,
     attachments: message.attachments,
   };
+}
+
+export function vkAddressedText(text: string, groupId: number) {
+  const recipients = new Set<number>();
+  const firstText = text.search(/\S/u);
+  // Для slash-команды адресацию отдельно проверяет vkMentionCommand по исходному тексту.
+  const withoutMention = text.replace(
+    /\[(id|club|public)([0-9]+)\|[^[\]\r\n]+\]([^\S\r\n]*,(?!\s*\/))?/gu,
+    (match: string, type: string, id: string, comma: string | undefined, offset: number) => {
+      const recipient = vkId(Number(id) * (type === 'id' ? 1 : -1));
+      if (recipient === undefined) return match;
+      recipients.add(recipient);
+      if (recipient !== -groupId) return match;
+      return offset === firstText ? '' : (comma ?? '');
+    },
+  );
+  const isMentioned = recipients.has(-groupId);
+
+  return { recipients, withoutMention, isMentioned };
 }

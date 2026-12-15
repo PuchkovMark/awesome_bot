@@ -22,7 +22,7 @@ export function recapTools(choice: RecapChoice, principal: AuthorizationContext)
     {
       name: 'chat_recap',
       description:
-        'Пересказать, о чём говорили за период. Для последних N часов передай minutes=N×60, для всей истории all=true, иначе from/to ISO. Конец исключён. Вызывай отдельно только по просьбе автора.' +
+        'Пересказать, о чём говорили за период. Для последних N часов передай minutes=N×60, для всей истории all=true, иначе from/to ISO. Конец исключён. Для календарного периода из просьбы передай {}. Вызывай отдельно только по просьбе о пересказе чата.' +
         clock +
         bounds,
       access: 'read',
@@ -39,6 +39,8 @@ export function recapTools(choice: RecapChoice, principal: AuthorizationContext)
       async execute(args, context) {
         const auth = toolAuthorization(context);
         if (!auth.allowed || auth.value !== principal) return denied;
+        if (Object.keys(args).length === 0 && choice.requestedPeriod)
+          return { text: '{}', recapAction: { kind: 'period', period: choice.requestedPeriod } };
         let from: number | undefined, to: number | undefined;
         if (args.all !== undefined) {
           if (

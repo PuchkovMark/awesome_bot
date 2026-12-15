@@ -33,7 +33,13 @@ export interface SearchCandidate {
   readonly excerpt: string;
   readonly imageUrl?: string;
   readonly published?: string;
+  readonly eventTime?: string;
+  readonly modified?: string;
+  readonly newsLocation?: string;
+  readonly dateSource?: 'page' | 'provider';
   readonly address?: string;
+  readonly latitude?: number;
+  readonly longitude?: number;
   readonly providerAnswer?: string;
 }
 

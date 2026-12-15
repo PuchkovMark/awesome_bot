@@ -23,7 +23,17 @@ interface GroupRow {
   send_id: number;
   attempted_at: number | null;
   receipt: string | null;
+  personal_reply: string | null;
+  request_digest: string | null;
 }
+interface Destination {
+  readonly origin_event: string;
+  readonly origin_at: number;
+  readonly request_digest: string;
+  readonly data: string;
+}
+export type DestinationData =
+  { text: string; draft: ReminderDraft } | { text: string; dueAt: number; timezone: string };
 export function createGroupReminderStore(
   connection: Connection,
   lifecycle: LifecycleBackend,
@@ -55,6 +65,108 @@ export function createGroupReminderStore(
     );
   }
   return {
+    offer(
+      scope: ConnectionScope,
+      author: UserId,
+      event: string,
+      originAt: number,
+      digest: string,
+      fields: DestinationData,
+      now: number,
+    ) {
+      return writer((db) => {
+        lifecycle.assertScope(db, scope);
+        limits.checkLength(fields.text);
+        if (
+          db
+            .prepare(
+              'SELECT 1 FROM reminder_destinations WHERE chat_id=? AND generation=? AND origin_event=?',
+            )
+            .get(scope.chatId, scope.generation, event)
+        )
+          return false;
+        db.prepare(
+          'UPDATE reminder_destinations SET data=NULL,prompt=NULL WHERE chat_id=? AND generation=? AND author_id=?',
+        ).run(scope.chatId, scope.generation, author);
+        return (
+          db
+            .prepare(
+              'INSERT INTO reminder_destinations(chat_id,generation,author_id,origin_event,origin_at,request_digest,data,expires_at) VALUES(?,?,?,?,?,?,?,?)',
+            )
+            .run(
+              scope.chatId,
+              scope.generation,
+              author,
+              event,
+              originAt,
+              digest,
+              JSON.stringify(fields),
+              now + limits.grace,
+            ).changes === 1
+        );
+      });
+    },
+    prompt(scope: ConnectionScope, event: string, prompt: string, now: number) {
+      return lifecycle.transaction(
+        scope,
+        (db) =>
+          db
+            .prepare(
+              'UPDATE reminder_destinations SET prompt=? WHERE chat_id=? AND generation=? AND origin_event=? AND expires_at>? AND data IS NOT NULL AND prompt IS NULL',
+            )
+            .run(prompt, scope.chatId, scope.generation, event, now).changes === 1,
+      );
+    },
+    destination(scope: ConnectionScope, author: UserId, prompt: string, now: number) {
+      return lifecycle.transaction(scope, (db) => {
+        const row = db
+          .prepare(
+            'SELECT * FROM reminder_destinations WHERE chat_id=? AND generation=? AND author_id=? AND prompt=? AND expires_at>? AND data IS NOT NULL',
+          )
+          .get(scope.chatId, scope.generation, author, prompt, now) as Destination | undefined;
+        return row && { ...row, fields: JSON.parse(row.data) as DestinationData };
+      });
+    },
+    cancelLocal(scope: ConnectionScope, author: UserId, id: number, now: number) {
+      return writer((db) => {
+        lifecycle.assertScope(db, scope);
+        const row = select(db, id);
+        if (
+          !row?.personal_reply ||
+          row.chat_id !== scope.chatId ||
+          row.generation !== scope.generation ||
+          row.author_id !== author ||
+          row.state !== 'pending'
+        )
+          return false;
+        finish(db, row, 'cancelled', now);
+        return true;
+      });
+    },
+    revise(
+      scope: ConnectionScope,
+      author: UserId,
+      prompt: string,
+      fields: DestinationData | undefined,
+      now: number,
+    ) {
+      return lifecycle.transaction(
+        scope,
+        (db) =>
+          db
+            .prepare(
+              'UPDATE reminder_destinations SET prompt=NULL,data=? WHERE chat_id=? AND generation=? AND author_id=? AND prompt=? AND expires_at>? AND data IS NOT NULL',
+            )
+            .run(
+              fields ? JSON.stringify({ ...fields, agreed: true }) : null,
+              scope.chatId,
+              scope.generation,
+              author,
+              prompt,
+              now,
+            ).changes === 1,
+      );
+    },
     draft(scope: ConnectionScope, author: UserId, id: number, now: number) {
       return lifecycle.transaction(scope, (db) => {
         const row = select(db, id);
@@ -84,6 +196,7 @@ export function createGroupReminderStore(
       now: number,
       rate: number,
       previous?: { id: number; revision: string | null },
+      destination?: { prompt: string; digest: string },
     ) {
       return writer((db) => {
         lifecycle.assertScope(db, scope);
@@ -98,6 +211,25 @@ export function createGroupReminderStore(
           .get(scope.chatId, scope.generation, event) as number | undefined;
         if (replay) return { kind: 'replay' } as const;
         limits.checkLength(fields.text);
+        if (
+          destination &&
+          ('draft' in fields ||
+            previous ||
+            !db
+              .prepare(
+                'UPDATE reminder_destinations SET data=NULL,prompt=NULL WHERE chat_id=? AND generation=? AND author_id=? AND origin_event=? AND request_digest=? AND prompt=? AND data IS NOT NULL AND expires_at>?',
+              )
+              .run(
+                scope.chatId,
+                scope.generation,
+                author,
+                event,
+                destination.digest,
+                destination.prompt,
+                now,
+              ).changes)
+        )
+          return;
         let id;
         if (previous) {
           const row = select(db, previous.id);
@@ -131,6 +263,12 @@ export function createGroupReminderStore(
           );
         }
         if (!responseSlotAvailable(db, scope, rate, now)) throw new GroupReminderRateLimit();
+        if (destination)
+          db.prepare('UPDATE group_reminders SET personal_reply=?,request_digest=? WHERE id=?').run(
+            event,
+            destination.digest,
+            id,
+          );
         const draft = 'draft' in fields;
         db.prepare(
           'UPDATE group_reminders SET state=?,text=?,draft=?,due_at=?,timezone=? WHERE id=?',
@@ -153,6 +291,7 @@ export function createGroupReminderStore(
     },
     next(now: number) {
       return writer((db) => {
+        db.prepare('DELETE FROM reminder_destinations WHERE expires_at<=?').run(now);
         db.prepare(
           "DELETE FROM group_reminders WHERE (state='draft' AND expires_at<=?) OR finished_at<=?",
         ).run(now, now - limits.retention);

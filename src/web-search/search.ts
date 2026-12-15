@@ -1,3 +1,4 @@
+import { newsItems } from './news';
 import type { RequestPrivacy } from './request-privacy';
 import type { FoundPresentationImage } from '../contracts/presentation-image';
 import { chooseImage, findPublicImage, type ImageChoice, type WebImageCandidate } from './image';
@@ -325,6 +326,14 @@ export function webSearch(options: {
           url: original.href,
           title: cleanText(candidate.title, 120),
           excerpt: cleanText(candidate.address, 320),
+          address: cleanText(candidate.address, 320),
+          ...(candidate.latitude !== undefined &&
+            candidate.longitude !== undefined &&
+            Math.abs(candidate.latitude) <= 90 &&
+            Math.abs(candidate.longitude) <= 180 && {
+              latitude: candidate.latitude,
+              longitude: candidate.longitude,
+            }),
         };
       }
       const page = await openPublicPage(limitedRead, original.href, signal);
@@ -344,6 +353,15 @@ export function webSearch(options: {
         title,
         excerpt,
         ...(candidate.published && { published: cleanText(candidate.published, 80) }),
+        ...(query.kind === 'news' && {
+          ...(page.publication && {
+            published: cleanText(page.publication, 80),
+            dateSource: 'page' as const,
+          }),
+          ...(page.modified && { modified: cleanText(page.modified, 80) }),
+          ...(page.eventTime && { eventTime: cleanText(page.eventTime, 80) }),
+          ...(page.newsLocation && { newsLocation: cleanText(page.newsLocation, 100) }),
+        }),
         ...(query.includeAnswer &&
           candidate.providerAnswer && { providerAnswer: cleanText(candidate.providerAnswer, 650) }),
       };
@@ -391,7 +409,7 @@ export function webSearch(options: {
             exhausted = true;
             break;
           }
-          if (query.kind !== 'image' && query.kind !== 'product' && found.length === 3) break;
+          if (!['news', 'image', 'product'].includes(query.kind) && found.length === 3) break;
           const key = item.imageUrl || item.url;
           if (seen.has(key)) continue;
           seen.add(key);
@@ -411,6 +429,7 @@ export function webSearch(options: {
           )
             found.push(candidate);
         }
+        if (query.kind === 'news') found.splice(0, found.length, ...newsItems(found));
         if (query.kind === 'product') {
           const offers = found.flatMap((c) => (c.offer ? [c.offer] : []));
           // Точную модель из предыдущего выбора сопоставляем локально, после общего кэша.

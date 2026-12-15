@@ -2,6 +2,10 @@ import { readFileSync } from 'node:fs';
 import { unquotedParts } from '../core/author-text';
 import type { RuntimeTool } from './registry';
 
+export const sourceSelection = readFileSync(
+  new URL('../group-skills/source-selection/SKILL.md', import.meta.url),
+  'utf8',
+).trim();
 const skills = [
   'web-search',
   'product-search',
@@ -19,8 +23,6 @@ const instructions = new Map(
 interface Availability {
   readonly web: readonly string[];
   readonly image: boolean;
-  /** Только для парного опыта. В рабочем каталоге новые навыки читаются по запросу. */
-  readonly experimental?: boolean;
 }
 
 const marketplace =
@@ -83,18 +85,6 @@ function allowed(name: Skill, access: Availability) {
     default:
       return has('web_search');
   }
-}
-
-export function selectGroupSkill(
-  access: Availability,
-  text: string,
-  directImage: boolean,
-): Skill | undefined {
-  if (directImage) return access.image ? 'image-generation' : undefined;
-  const focus = webFocus(text);
-  if (!focus) return;
-  if (access.experimental && allowed(focus, access)) return focus;
-  return allowed('web-search', access) ? 'web-search' : undefined;
 }
 
 export function groupSkillInstruction(name: Skill, access: Availability) {

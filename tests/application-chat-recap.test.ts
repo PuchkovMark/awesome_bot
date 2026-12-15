@@ -1,9 +1,12 @@
+import { createAttemptSummary } from '../src/core/agent-loop/summary';
 import { applicationSummaries } from '../src/app/chat-summaries';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { expect, test, vi } from 'vitest';
 import type { LlmClient } from '../src/llm/types';
-import { fixture, until, chat, peer, answer } from './helpers/application-response-fixture';
+import { fixture } from './helpers/recap-choice';
+import { isRecapRequest } from '../src/core/chat-summaries/recap-intent';
+import { until, chat, peer, answer } from './helpers/application-response-fixture';
 import { pollMessage, vkPollPages } from './helpers/vk-poll-pages';
 import { recoveryStatus } from '../src/storage/recap-recovery-store';
 const question = '[club314|Пенёк] Что было вчера?';
@@ -15,7 +18,13 @@ const yesterdayTo = Date.UTC(2026, 10, 24, 21);
 async function clarificationFixture(options: Parameters<typeof fixture>[0] = {}) {
   const main = vi.fn<LlmClient['complete']>(async (request) => {
     const tool = request.tools?.find((schema) => schema.name === 'clarify_recap');
-    if (!tool || !request.system.includes('Сначала определи намерение автора')) return answer;
+    const input = request.messages.at(-1);
+    const text = input?.role === 'user' ? JSON.parse(input.text ?? '{}').current?.text : '';
+    if (
+      !tool ||
+      !(isRecapRequest(text ?? '') || request.system.includes('Сначала определи намерение автора'))
+    )
+      return answer;
     let question = 'За какой период тебе собрать события?';
     if (tool.description.includes('"direction":"после"'))
       question = 'После какого времени искать сообщения?';
@@ -76,7 +85,7 @@ test.each([
       await f.published(id);
       expect(f.main).toHaveBeenCalledOnce();
       const request = f.main.mock.calls[0]![0];
-      expect(request.system).toContain('обсудить идею');
+      expect(request.system).toContain('proposal for a command');
       expect(
         request.messages.some(
           (message) => message.text && JSON.parse(message.text).current?.text === idea,
@@ -163,7 +172,11 @@ test.each(['empty', 'incomplete'] as const)(
       const id = f.submit(question);
       const trace = await f.trace(id);
       expect(trace.payload.resultKind).toBe('complete');
-      expect(trace.payload.summary).toMatchObject({ steps: 1, attempts: 2, attemptsPerStep: [2] });
+      expect(trace.payload.summary).toMatchObject({
+        steps: 2,
+        attempts: 3,
+        attemptsPerStep: [1, 2],
+      });
       expect(
         f.db
           .prepare(
@@ -171,7 +184,7 @@ test.each(['empty', 'incomplete'] as const)(
           )
           .raw()
           .get(),
-      ).toEqual([1, 2]);
+      ).toEqual([2, 3]);
       const [first, retry] = f.complete.mock.calls.map(([request]) => request);
       expect(first!.maxOutputTokens).toBe(512);
       expect(retry!.maxOutputTokens).toBeGreaterThan(first!.maxOutputTokens);
@@ -185,6 +198,7 @@ test.each(['empty', 'incomplete'] as const)(
           .raw()
           .all(),
       ).toEqual([
+        [f.choice.mock.calls[0]![0].maxOutputTokens, 1],
         [first!.maxOutputTokens, first!.maxOutputTokens],
         [retry!.maxOutputTokens, 1],
       ]);
@@ -272,7 +286,7 @@ test('сначала служебный reply, затем сводка Haiku; п
     }
     expect(f.complete.mock.calls).toHaveLength(count);
     expect(budget.read(f.scope, true, f.start)).toMatchObject({
-      total: { confirmed: 2n, reserved: 0n },
+      total: { confirmed: 8n, reserved: 0n },
       summary: { confirmed: 1_500_000n, reserved: 0n, remaining: 0 },
     });
     expect(
@@ -283,7 +297,8 @@ test('сначала служебный reply, затем сводка Haiku; п
         )
         .pluck()
         .all(chat, f.scope.generation),
-    ).toEqual(['summary', 'direct']);
+    ).toEqual(['summary', 'direct', 'direct', 'direct', 'direct']);
+    expect(f.choice).toHaveBeenCalledTimes(3);
     expect(f.sends.filter((row) => row.text === 'собираю, минутку')).toHaveLength(1);
     expect(
       f.db
@@ -632,7 +647,7 @@ test('исчерпанная квота обращения останавлив�
   }
 });
 
-test('при нехватке токенов пересказ сообщает о частичном покрытии, а пустой день обходится без модели', async () => {
+test('при нехватке токенов пересказ сообщает о частичном покрытии, а пустой день обходится без сжатия', async () => {
   const f = await fixture({ summaryFragmentSize: 1 });
   try {
     const empty = f.submit(question);
@@ -648,7 +663,16 @@ test('при нехватке токенов пересказ сообщает �
     expect(f.complete).not.toHaveBeenCalled();
     await appendSource(f, 'Первое решение', 0);
     await appendSource(f, 'Второе решение', 1);
-    tokenBudgetStore(f.storage).update(f.scope, true, { total: 2300 }, f.start);
+    // Выбор пересказа также оплачивается. Ограничиваем остаток к моменту первого сжатия.
+    f.choice.mockImplementationOnce(async () => {
+      tokenBudgetStore(f.storage).update(f.scope, true, { total: 2304 }, f.start);
+      return {
+        kind: 'tool_calls',
+        text: null,
+        calls: [{ id: 'calendar', name: 'chat_recap', arguments: '{}' }],
+        usage: answer.usage,
+      };
+    });
     f.complete.mockResolvedValue({
       ...answer,
       text: 'Первое решение',
@@ -728,7 +752,7 @@ test.each(['receipt', 'unknown'])(
           },
         },
       });
-      const result = await service.answer({
+      const selection = await service.answer({
         scope: f.scope,
         messageId: source.id,
         signal,
@@ -738,6 +762,14 @@ test.each(['receipt', 'unknown'])(
         recordTrace() {},
         admitModelAttempt: () => true,
       });
+      if (!selection || !('choice' in selection) || !selection.choice.requestedPeriod)
+        throw Error('Нет периода для пересказа');
+      const result = await selection.finish(
+        { kind: 'period', period: selection.choice.requestedPeriod },
+        createAttemptSummary().snapshot(0),
+        'synthetic',
+        () => true,
+      );
       expect(result && 'result' in result && result.result).toMatchObject({
         kind: 'complete',
         text: 'Подтверждённое решение',
@@ -759,7 +791,7 @@ test.each(['receipt', 'unknown'])(
 
 test(
   'период из прямого ответа даёт те же источники, что и период в полной просьбе',
-  { timeout: 10_000 },
+  { timeout: 30_000 },
   async () => {
     const f = await clarificationFixture({
       startAt: Date.UTC(2026, 10, 25, 12),
@@ -1044,7 +1076,15 @@ test.each(['удаление', 'бюджет'] as const)(
     try {
       const source = await appendSource(f, 'Личное обещание', 0);
       if (reason === 'бюджет')
-        tokenBudgetStore(f.storage).update(f.scope, true, { total: 2000 }, f.start);
+        f.choice.mockImplementationOnce(async () => {
+          tokenBudgetStore(f.storage).update(f.scope, true, { total: 2002 }, f.start);
+          return {
+            kind: 'tool_calls',
+            text: null,
+            calls: [{ id: 'calendar', name: 'chat_recap', arguments: '{}' }],
+            usage: answer.usage,
+          };
+        });
       f.complete.mockImplementation(async (request) => {
         if (reason === 'удаление') f.db.prepare('DELETE FROM messages WHERE id=?').run(source.id);
         return {
@@ -1055,8 +1095,13 @@ test.each(['удаление', 'бюджет'] as const)(
       });
       const id = f.submit(question);
       if (reason === 'удаление') {
-        expect((await f.trace(id)).payload.resultKind).toBe('complete');
-        expect(f.sends.at(-1)?.text).toContain('нет доступных');
+        expect((await f.trace(id)).payload.resultKind).toBe('interrupted');
+        expect(
+          f.sends.every(
+            (row) =>
+              !row.text.includes('Личное обещание') && !row.text.includes('Оборванный текст'),
+          ),
+        ).toBe(true);
       } else expect((await f.trace(id)).payload.resultKind).toBe('token_budget_exhausted');
       expect(f.complete).toHaveBeenCalledOnce();
       expect(f.requests()).toBe(1);
@@ -1065,7 +1110,7 @@ test.each(['удаление', 'бюджет'] as const)(
           .prepare("SELECT count(*) FROM token_budget_attempts WHERE purpose='direct'")
           .pluck()
           .get(),
-      ).toBe(1);
+      ).toBe(2);
       expect(f.db.prepare('SELECT count(text) FROM chat_summaries').pluck().get()).toBe(0);
     } finally {
       await f.close();

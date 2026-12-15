@@ -48,6 +48,7 @@ import {
   recordWebSources,
   webPhotoPublication,
 } from '../../storage/web-answer-sources';
+import { recordShownSelection } from '../../storage/shown-selections';
 import type { FoundPhotoPublication } from '../../contracts/presentation-image';
 export interface PublicationGuard {
   readonly signal: AbortSignal;
@@ -164,6 +165,7 @@ export function createPublicationService(options: {
       readonly generatedPhoto?: QueueCompletion['generatedPhoto'];
       readonly foundPhotos?: QueueCompletion['foundPhotos'];
       readonly webSources?: QueueCompletion['webSources'];
+      readonly webSelection?: QueueCompletion['webSelection'];
       readonly webProducts?: QueueCompletion['webProducts'];
       readonly researchPending?: QueueCompletion['researchPending'];
       readonly recapReply?: QueueCompletion['recapReply'];
@@ -800,6 +802,16 @@ export function createPublicationService(options: {
                   : undefined,
               );
             }
+            if (effects.web && newlyConfirmed && details.webSelection) {
+              const visible = new Set(
+                (part.text.match(/https?:\/\/[^\s<>"«»]+/giu) ?? []).map((url) =>
+                  url.replace(/[.,;!?)\]]+$/u, ''),
+                ),
+              );
+              const delivered = details.webSelection.filter((it) => it.url && visible.has(it.url));
+              if (delivered.length)
+                recordShownSelection(db, scope, messageId, work.messageId, delivered);
+            }
             if (effects.web && effects.freshLast && details.webProducts)
               recordProductSelection(db, scope, messageId, work.messageId, details.webProducts);
             if (effects.web && effects.freshLast && details.researchPending)
@@ -1138,6 +1150,7 @@ export function createPublicationService(options: {
           ...(completion.generatedPhoto && { generatedPhoto: completion.generatedPhoto }),
           ...(completion.foundPhotos && { foundPhotos: completion.foundPhotos }),
           ...(completion.webSources && { webSources: completion.webSources }),
+          ...(completion.webSelection && { webSelection: completion.webSelection }),
           ...(completion.webProducts && { webProducts: completion.webProducts }),
           ...(completion.researchPending && { researchPending: completion.researchPending }),
           ...(completion.recapSources && { recapSources: completion.recapSources }),

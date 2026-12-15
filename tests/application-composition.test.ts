@@ -29,7 +29,7 @@ test('открытие схем и ограничения места не доб
   };
   const first = codeSchemas(input);
   expect(names(first.offered)).toEqual(['find_tools', 'run_code', 'read_topic', 'respond_topic']);
-  expect(first.offered[0]?.description).toContain('history_read, create_reminder, read_topic');
+  for (const tool of input.available) expect(first.offered[0]?.description).toContain(tool.name);
   const second = codeSchemas({ ...input, discoveredWrites: new Set(['create_reminder']) });
   expect(names(second.offered)).toEqual([
     'find_tools',

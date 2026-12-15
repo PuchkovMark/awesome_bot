@@ -41,7 +41,7 @@ function extract(html: string) {
     if ('attrs' in node) {
       const attr = (name: string) => node.attrs.find((item) => item.name === name)?.value;
       if (tag === 'meta') {
-        const key = attr('property') ?? attr('name');
+        const key = attr('property') ?? attr('name') ?? attr('itemprop');
         const value = attr('content');
         if (key && value && !meta.has(key)) meta.set(key, cleanText(value, 2048));
       }
@@ -63,6 +63,10 @@ function extract(html: string) {
       .filter(Boolean)
       .join('\n'),
     title: cleanText(meta.get('og:title') ?? '', 160),
+    publication: meta.get('article:published_time') ?? meta.get('datePublished'),
+    modified: meta.get('article:modified_time') ?? meta.get('dateModified'),
+    eventTime: meta.get('event:start_time') ?? meta.get('startDate'),
+    newsLocation: meta.get('geo.placename') ?? meta.get('locationCreated'),
     credit: meta.get('image:credit') ?? meta.get('og:image:credit'),
     image: meta.get('og:image') || inlineImage,
     audio: audio || meta.has('og:audio') || meta.get('og:type')?.startsWith('music.') === true,
@@ -108,6 +112,10 @@ export async function openPublicPage(
     ? {
         text: cleanText(text, 1800),
         title: '',
+        publication: undefined,
+        modified: undefined,
+        eventTime: undefined,
+        newsLocation: undefined,
         credit: undefined,
         image: undefined,
         audio: false,
