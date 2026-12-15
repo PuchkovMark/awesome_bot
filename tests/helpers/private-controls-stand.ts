@@ -232,6 +232,7 @@ export async function controlsStand(
     submitted,
     wait,
     tick,
+    bridge,
     pulse: () => bridge('/pulse', 'POST'),
     find,
     click,

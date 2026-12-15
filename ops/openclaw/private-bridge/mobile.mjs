@@ -1,4 +1,4 @@
-import { binding } from './jobs.mjs';
+import { binding, stoppedText } from './jobs.mjs';
 
 const formats = ['PPTX', 'PDF', 'PPTX и PDF'];
 const longJobMs = 5000;
@@ -136,14 +136,19 @@ export function mobileProcessor(turns, signal) {
       return;
     }
     if (job.state !== 'ready' && job.state !== 'stopped') return;
-    const response =
-      job.state === 'stopped'
-        ? reply(
-            job.run
-              ? 'Работа остановлена. Уже выполненные действия сохранены.'
-              : 'Задание снято до начала работы.',
-          )
-        : JSON.parse(job.reply);
+    const response = job.state === 'stopped' ? reply(stoppedText(job.run)) : JSON.parse(job.reply);
+    if (job.kind === 'control' && response.completedBy) {
+      const original = jobs.get({ ...row, cmid: response.completedBy });
+      if (original?.state !== 'done' || !original.delivery) return;
+      // Доступна только сверка существующего ответа, включая повтор после сбоя.
+      const result = await call('/reply/' + identifier(row), 'POST', {
+        ...response,
+        messageId: original.delivery,
+      });
+      if (result?.delivered === true && result.messageId === original.delivery)
+        jobs.delivered(row, original.delivery);
+      return;
+    }
     if (job.posted === 'running' || job.posted === 'stopping') {
       await stage(
         job.state === 'stopped' ? 'stopped' : response.files.length ? 'files' : 'ready',

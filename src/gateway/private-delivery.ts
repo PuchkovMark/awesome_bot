@@ -116,6 +116,51 @@ export function privateDelivery(
             : [],
       }));
     },
+    // Только команда уже выданного хода. Сверяем ровно один доставленный
+    // текстовый ответ, опубликованный после приёма команды в той же привязке.
+    confirmedBy(row: PendingTurn, receipt: unknown) {
+      const claim = vkRecord(receipt);
+      const source = vkCmid(claim?.completedBy),
+        messageId = vkCmid(claim?.messageId);
+      if (
+        !source ||
+        !messageId ||
+        source >= row.cmid ||
+        !claim ||
+        Object.keys(claim).length !== 3 ||
+        typeof claim.text !== 'string' ||
+        !claim.text ||
+        claim.text.length > 256 ||
+        row.route !== 'harness' ||
+        !row.issued ||
+        row.parts !== null ||
+        !store.owner.current(row.epoch)
+      )
+        return;
+      const digest = store.owner.digest(row.epoch, JSON.stringify({ text: claim.text, files: [] }));
+      const confirmed = db
+        .prepare(
+          `SELECT 1 FROM gateway_private_results g
+        JOIN vk_private_routes r ON r.epoch=g.epoch AND r.peer=g.peer AND r.cmid=g.source
+        JOIN vk_private_deliveries d ON d.community=r.community AND d.peer=r.peer AND d.cmid=r.cmid
+        JOIN gateway_actions a ON a.epoch=g.epoch AND a.peer=d.peer AND a.send_id=d.send_id AND a.cmid=d.received
+        WHERE r.community=? AND r.peer=? AND r.epoch=? AND r.cmid=? AND r.route='harness'
+          AND r.state='done' AND r.parts=1 AND g.text_parts=1 AND g.fingerprint=?
+          AND d.received=? AND d.part=0 AND a.state='confirmed' AND a.role='harness'
+          AND a.purpose='result' AND a.stamp>=? AND a.attachments=?`,
+        )
+        .get(
+          community,
+          peer,
+          row.epoch,
+          source,
+          digest,
+          messageId,
+          row.accepted_at,
+          actionHash(''),
+        );
+      return confirmed ? messageId : undefined;
+    },
     async publish(row: PendingTurn, reply: BridgeReply, guard: Guard) {
       if (!guard.isCurrent() || !store.owner.current(row.epoch)) return;
       const parts = signedParts(reply.text, '[OpenClaw] ');

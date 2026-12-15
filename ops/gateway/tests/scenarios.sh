@@ -49,6 +49,20 @@ check_personal() {
   wait_for expect_count 'брусника-179-' "$2"
   wait_for caught_up
 }
+cancellation_done() {
+  # И поручение, и команда закрыты в той же привязке. Квитанция о публикации только одна.
+  docker compose exec -T gateway node --input-type=module -e '
+    import Database from "better-sqlite3";
+    const db = new Database("/var/lib/gateway/data/gateway.sqlite",{readonly:true});
+    const result = db.prepare(`SELECT count(*) AS records, count(DISTINCT r.epoch) AS bindings,
+        count(d.received) AS messages, max(d.cmid) AS source
+      FROM vk_private_routes r LEFT JOIN vk_private_deliveries d USING(community,peer,cmid)
+      WHERE r.community=42 AND r.peer=73 AND r.cmid IN (150001,150003) AND r.state=?`).get("done");
+    db.close();
+    if(result.records!==2 || result.bindings!==1 || result.messages!==1 || result.source!==150001)
+      process.exitCode=1;
+  '
+}
 materials_ready() {
   # Смотрим только состояние и счётчики своего тестового задания, внутри личного сервиса.
   docker compose exec -T openclaw node --input-type=module -e '
@@ -108,7 +122,8 @@ check_mobile() {
   # Подмена возвращает пустой ответ на уже принятую публикацию статуса.
   wait_for grep -q 'status-receipt-lost' "$fixture/calls.jsonl"
   send 73 150003 'Отмени' "$question"
-  wait_for grep -q 'Задание снято до начала работы' "$fixture/answers.jsonl"
+  wait_for expect_count 'Задание снято до начала работы' 1
+  wait_for cancellation_done
   send 73 150004 'Подготовь презентацию'
   wait_for expect_count 'В каком формате прислать презентацию?' 2
   operator operator_unlink | grep -q '"linked":false'
@@ -117,6 +132,7 @@ check_mobile() {
   wait_for expect_count 'Нет активных заданий в этой личке' 1
   wait_for caught_up
   expect_count 'нужен выбор формата' 1
+  expect_count 'Задание снято до начала работы' 1
   expect_count 'брусника-179-' 2
 }
 # Передача команды по рабочему каналу опубликована ровно один раз.

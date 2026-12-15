@@ -41,6 +41,7 @@ async function bounded<T>(
 export interface OwnerControls {
   pulse(epoch: string): unknown;
   delivered(epoch: string): unknown;
+  confirmedBy(row: PendingTurn, receipt: unknown): number | undefined;
   publish(
     row: PendingTurn,
     reply: BridgeReply,
@@ -323,8 +324,17 @@ export async function openPrivateBridge(
                 }
                 chunks.push(part);
               }
-              const reply = parseBridgeReply(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+              const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+              const reply = parseBridgeReply(body);
               if (!reply) {
+                if (extended && guard(active).isCurrent()) {
+                  const messageId = extended.confirmedBy(row, body);
+                  if (messageId) {
+                    store.finish(row.cmid, row.epoch);
+                    send(200, { delivered: true, messageId, files: [] });
+                    return;
+                  }
+                }
                 send(400, {});
                 return;
               }

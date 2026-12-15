@@ -12,6 +12,10 @@ const lifecycle = {
   unknown: 'результат неизвестен',
   expired: 'срок истёк, остановка не подтверждена',
 };
+export const stoppedText = (run) =>
+  run
+    ? 'Выполнение остановлено. Уже выполненные действия сохранены.'
+    : 'Задание снято до начала работы.';
 const terminal = ['done', 'expired', 'stopped', 'unknown'];
 const idOf = (item) => item.epoch + '/' + item.cmid;
 export function binding(item) {
@@ -166,6 +170,31 @@ export function jobRegistry(db, runtime, clock = () => globalThis.performance.no
           .join('\n')
       : 'Нет активных заданий в этой личке.';
   }
+  // Фиксируем результат отмены вместе с зависимой квитанцией команды. Даже
+  // после остановки между переходом и отправкой публикует только само задание.
+  function stop(row, identity, expected) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const at = now();
+      const changed =
+        db
+          .prepare(
+            "UPDATE bridge_jobs SET state='stopped',input=NULL WHERE id=? AND state=? AND deadline>?",
+          )
+          .run(row.id, expected, at).changes === 1;
+      if (changed && identity.cmid > row.cmid) {
+        const covered = { completedBy: row.cmid, text: stoppedText(row.run) };
+        db.prepare(
+          "UPDATE bridge_jobs SET state='ready',reply=?,input=NULL WHERE id=? AND kind='control' AND state='queued' AND deadline>?",
+        ).run(JSON.stringify(covered), idOf(identity), at);
+      }
+      db.exec('COMMIT');
+      return changed;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
   async function cancel(identity, source) {
     const active = list(identity);
     const selected = source === undefined ? active : active.filter((row) => row.cmid === source);
@@ -175,14 +204,8 @@ export function jobRegistry(db, runtime, clock = () => globalThis.performance.no
         : 'Нет такого активного задания в этой личке.';
     const row = selected[0];
     if (row.state === 'ready') return 'Работа уже завершена. Доставка ещё не подтверждена.';
-    if (
-      db
-        .prepare(
-          "UPDATE bridge_jobs SET state='stopped',input=NULL WHERE id=? AND state IN ('waiting','queued')",
-        )
-        .run(row.id).changes
-    )
-      return 'Задание снято до начала работы.';
+    if ((row.state === 'waiting' || row.state === 'queued') && stop(row, identity, row.state))
+      return stoppedText(row.run);
     if (row.state === 'stopping') return 'Остановка уже запрошена. Результат неизвестен.';
     if (
       !db
@@ -205,13 +228,9 @@ export function jobRegistry(db, runtime, clock = () => globalThis.performance.no
         if (
           result?.runId === row.run &&
           result.status === 'cancelled' &&
-          db
-            .prepare(
-              "UPDATE bridge_jobs SET state='stopped',input=NULL WHERE id=? AND state='stopping' AND deadline>?",
-            )
-            .run(row.id, now()).changes
+          stop(row, identity, 'stopping')
         )
-          return 'Выполнение остановлено. Уже выполненные действия сохранены.';
+          return stoppedText(row.run);
       } catch {
         // Известно лишь то, что остановка была запрошена.
       } finally {
