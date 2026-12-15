@@ -1,0 +1,183 @@
+{
+  "rev": "5723f0c61cc5210d4cba99c50338c6b77e5a2f3d",
+  "cohortHash": "70d93e14a8cc7ad6044f82803f31f20f2ed757a355ba12eb0d86ed9c7e8c1fd0",
+  "meter": "3b19d65ba5b54f3e5c19a3d4cde1c608dcee5c943e4e606818118440311f6def",
+  "model": "deepseek-v4.1-flash",
+  "series": "pilot",
+  "client": "model",
+  "inputLimit": 52000,
+  "outputLimit": 8192,
+  "moneyLimitNanoUSD": null,
+  "sha256": {
+    "run.jsonl": "2de7bbfbcf82b978a1dcddf3b472ef4b576ed5a931cbc8761043d8045491f2ce",
+    "run.jsonl.blind": "6f3096220fdcf5b19c029e845789764b8126e808fa0a06d77ce5e9ce90cf56b8",
+    "budget.sqlite": "6eac6cd2b9b2f03d6fcab2bbafcb69f448f881524e7aa3008ffdc4a66bbc0b3c"
+  },
+  "scope": "pilot-interrupted",
+  "source": "model",
+  "network": {
+    "search": "mock",
+    "files": "mock",
+    "vk": "mock"
+  },
+  "delivery": "mock",
+  "maxOutputPerCall": 2048,
+  "billedAmount": null,
+  "reason": "extra_action_respond_topic",
+  "pending": [
+    "public-7"
+  ],
+  "rows": [
+    {
+      "id": "chat-1",
+      "requests": [
+        {
+          "tier": "main",
+          "reserved": 13062,
+          "input": 3014,
+          "output": 640,
+          "choices": []
+        }
+      ],
+      "elapsedMs": 8533,
+      "operations": [],
+      "publication": "delivered",
+      "parts": 1,
+      "externalRequests": 0,
+      "reason": "missing_quote_or_reference"
+    },
+    {
+      "id": "uncertain-3",
+      "requests": [
+        {
+          "tier": "main",
+          "reserved": 13079,
+          "input": 3013,
+          "output": 1946,
+          "choices": [
+            "run_code"
+          ]
+        },
+        {
+          "tier": "main",
+          "reserved": 5484,
+          "input": 1045,
+          "output": 418,
+          "choices": []
+        }
+      ],
+      "elapsedMs": 25314,
+      "operations": [
+        "history_search/success",
+        "history_search/success",
+        "run_code/success"
+      ],
+      "publication": "delivered",
+      "parts": 1,
+      "externalRequests": 0,
+      "reason": "clarification"
+    },
+    {
+      "id": "chat-4",
+      "requests": [
+        {
+          "tier": "main",
+          "reserved": 13376,
+          "input": 3071,
+          "output": 543,
+          "choices": []
+        }
+      ],
+      "elapsedMs": 6527,
+      "operations": [],
+      "publication": "delivered",
+      "parts": 1,
+      "externalRequests": 0,
+      "reason": "missing_time_and_quote_or_reference"
+    },
+    {
+      "id": "public-4",
+      "requests": [
+        {
+          "tier": "main",
+          "reserved": 13162,
+          "input": 3030,
+          "output": 137,
+          "choices": [
+            "read_skill"
+          ]
+        },
+        {
+          "tier": "main",
+          "reserved": 13823,
+          "input": 3165,
+          "output": 97,
+          "choices": [
+            "find_tools"
+          ]
+        },
+        {
+          "tier": "main",
+          "reserved": 14764,
+          "input": 3362,
+          "output": 123,
+          "choices": [
+            "run_code"
+          ]
+        },
+        {
+          "tier": "main",
+          "reserved": 15191,
+          "input": 3465,
+          "output": 102,
+          "choices": [
+            "run_code"
+          ]
+        },
+        {
+          "tier": "main",
+          "reserved": 15634,
+          "input": 3573,
+          "output": 197,
+          "choices": [
+            "run_code"
+          ]
+        },
+        {
+          "tier": "main",
+          "reserved": 12498,
+          "input": 2865,
+          "output": 353,
+          "choices": [
+            "respond_topic"
+          ]
+        }
+      ],
+      "elapsedMs": 15523,
+      "operations": [
+        "read_skill/success",
+        "find_tools/success",
+        "web_search/denied",
+        "run_code/success",
+        "serper_search/denied",
+        "run_code/success",
+        "tavily_search/denied",
+        "run_code/success",
+        "respond_topic/success"
+      ],
+      "publication": "delivered",
+      "parts": 1,
+      "externalRequests": 0,
+      "reason": "catalog_miss_and_extra_action"
+    }
+  ],
+  "balance": {
+    "calls": 10,
+    "input": 29603,
+    "output": 4556,
+    "usedInput": 29603,
+    "usedOutput": 4556,
+    "unconfirmed": 0,
+    "upperNanoUSD": null
+  }
+}
