@@ -1,13 +1,20 @@
 import { Buffer } from 'node:buffer';
 import { request } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
+import { mobileProcessor } from './mobile.mjs';
 import { turnProcessor } from './turn.mjs';
 
 const socketPath = process.env.BOT_PRIVATE_BRIDGE_SOCKET || '/run/awesome-bot-service/bridge.sock';
 function connect(signal) {
   return new Promise((resolve, reject) => {
     const req = request(
-      { socketPath, path: '/watch', headers: { 'x-bridge-version': '1' }, signal, agent: false },
+      {
+        socketPath,
+        path: '/watch',
+        headers: { 'x-bridge-version': '1', 'x-bridge-controls': '1' },
+        signal,
+        agent: false,
+      },
       (res) => {
         if (res.statusCode !== 200) {
           res.resume();
@@ -79,6 +86,7 @@ export default {
           ctx.workspaceDir ?? '/workspace',
           api.runtime.subagent,
         );
+        const mobile = mobileProcessor(turns, signal);
         task = (async () => {
           try {
             while (!signal.aborted) {
@@ -97,13 +105,8 @@ export default {
                 stream = watch.stream;
                 stream.once('close', () => connection.abort());
                 while (!online.aborted) {
-                  const { pending, check } = await call(
-                    watch.id,
-                    '/pulse',
-                    'POST',
-                    undefined,
-                    online,
-                  );
+                  const packet = await call(watch.id, '/pulse', 'POST', undefined, online);
+                  const { pending, check } = packet;
                   if (check && !job) {
                     const status = await globalThis.fetch('http://127.0.0.1:18789/readyz', {
                       signal: globalThis.AbortSignal.any([
@@ -113,7 +116,11 @@ export default {
                     });
                     if (status.ok) await call(watch.id, '/ready', 'POST', undefined, online);
                   }
-                  if (pending && !job) {
+                  if (packet.controls === 1) {
+                    mobile.tick(packet, (path, method, body) =>
+                      call(watch.id, path, method, body, online),
+                    );
+                  } else if (pending && !job) {
                     job = (async () => {
                       const { item } = await call(watch.id, '/next', 'GET', undefined, online);
                       if (!item) return;
@@ -145,6 +152,7 @@ export default {
               if (!signal.aborted) await delay(500, undefined, { signal }).catch(() => {});
             }
           } finally {
+            await mobile.close();
             turns.close();
           }
         })();

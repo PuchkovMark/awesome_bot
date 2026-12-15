@@ -37,6 +37,15 @@ async function bounded<T>(
   }
 }
 
+export interface OwnerControls {
+  pulse(epoch: string): unknown;
+  update(
+    row: PendingTurn,
+    stage: string,
+    guard: { signal: AbortSignal; isCurrent(): boolean },
+  ): Promise<unknown>;
+}
+
 export async function openPrivateBridge(
   path: string,
   store: PrivateBridgeStore,
@@ -45,10 +54,13 @@ export async function openPrivateBridge(
   clock = () => performance.now(),
   onTimeout?: (row: PendingTurn) => boolean,
   versioned = false,
+  controls?: OwnerControls,
 ) {
-  let presence: { id: string; response: ServerResponse; pulse: number } | undefined;
+  let presence:
+    { id: string; response: ServerResponse; pulse: number; controls: boolean } | undefined;
   const origin = Date.now() - clock();
-  const now = () => Math.trunc(origin + clock());
+  // Монотонная граница не даёт сдвигу часов назад продлить ход.
+  const now = () => Math.max(Date.now(), Math.trunc(origin + clock()));
   const remaining = (row: PendingTurn) => row.accepted_at + turnMs - now();
   const connected = () =>
     !!presence &&
@@ -56,7 +68,9 @@ export async function openPrivateBridge(
     !presence.response.destroyed &&
     clock() - presence.pulse < 4000;
   const matches = (row: PendingTurn) => {
-    const current = store.next();
+    const current = controls
+      ? store.pending().find((entry) => entry.cmid === row.cmid)
+      : store.next();
     return (
       current?.epoch === row.epoch &&
       current.cmid === row.cmid &&
@@ -136,7 +150,12 @@ export async function openPrivateBridge(
             return;
           }
           presence?.response.destroy();
-          const live = { id: randomUUID(), response: res, pulse: clock() };
+          const live = {
+            id: randomUUID(),
+            response: res,
+            pulse: clock(),
+            controls: !!controls && req.headers['x-bridge-controls'] === '1',
+          };
           presence = live;
           res.on('close', () => {
             if (presence === live) presence = undefined;
@@ -149,10 +168,46 @@ export async function openPrivateBridge(
           send(403, {});
           return;
         }
-        const row = inspect();
+        const first = inspect();
+        const extended = presence?.controls && controls;
+        const specific =
+          extended &&
+          /^\/(?:next|reply|stage)\/([a-f0-9-]{36})\/([1-9]\d{0,14})(?:\/([a-z-]+))?$/u.exec(
+            req.url ?? '',
+          );
+        const row = specific
+          ? store
+              .pending()
+              .find((entry) => entry.epoch === specific[1] && entry.cmid === Number(specific[2]))
+          : first;
         if (req.method === 'POST' && req.url === '/pulse') {
           presence!.pulse = clock();
-          send(200, { pending: row?.timed_out === null, check: !!store.link()?.stalled });
+          const link = store.link();
+          send(200, {
+            pending: row?.timed_out === null,
+            check: !!link?.stalled,
+            ...(extended && {
+              controls: 1,
+              binding: link?.epoch
+                ? {
+                    community: store.community,
+                    peer: store.peer,
+                    owner: store.peer,
+                    epoch: link.epoch,
+                  }
+                : null,
+              jobs: store
+                .pending()
+                .filter((entry) => entry.timed_out === null && remaining(entry) > 0)
+                .map((entry) => ({
+                  cmid: entry.cmid,
+                  epoch: entry.epoch,
+                  acceptedAt: entry.accepted_at,
+                  remainingMs: remaining(entry),
+                })),
+              events: link?.epoch ? extended.pulse(link.epoch) : [],
+            }),
+          });
           return;
         }
         if (req.method === 'POST' && req.url === '/ready') {
@@ -172,7 +227,28 @@ export async function openPrivateBridge(
           signal: active,
           isCurrent: () => !active.aborted && isCurrent(),
         });
-        if (req.method === 'GET' && req.url === '/next') {
+        if (
+          extended &&
+          specific &&
+          req.method === 'POST' &&
+          specific[3] &&
+          req.url?.startsWith('/stage/') &&
+          row.issued &&
+          row.route === 'harness' &&
+          isCurrent()
+        ) {
+          send(
+            200,
+            await bounded(signal, Math.min(ioMs, remaining(row)), (active) =>
+              extended.update(row, specific[3]!, guard(active)),
+            ),
+          );
+          return;
+        }
+        if (
+          req.method === 'GET' &&
+          (req.url === '/next' || (specific && req.url === '/next/' + row.epoch + '/' + row.cmid))
+        ) {
           if (reading || publishing) {
             send(200, { item: null });
             return;
@@ -190,6 +266,11 @@ export async function openPrivateBridge(
                       cmid: row.cmid,
                       acceptedAt: row.accepted_at,
                       remainingMs: remaining(row),
+                      ...(extended && {
+                        community: store.community,
+                        peer: store.peer,
+                        owner: store.peer,
+                      }),
                       ...item,
                     }
                   : null,
@@ -238,7 +319,10 @@ export async function openPrivateBridge(
                 return;
               }
               store.finish(row.cmid, row.epoch);
-              send(200, { delivered: true });
+              send(200, {
+                delivered: true,
+                ...(extended && { messageId: store.part(row.cmid, 0).received }),
+              });
             } finally {
               active.removeEventListener('abort', cancel);
             }

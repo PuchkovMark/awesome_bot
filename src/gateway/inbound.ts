@@ -139,6 +139,7 @@ export function gatewayInbound(options: {
             update,
             owner.store.link()?.epoch ?? undefined,
           );
+          if (button?.purpose === 'question') owner.button(button);
           if (
             button &&
             button.purpose !== 'question' &&

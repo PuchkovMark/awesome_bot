@@ -168,6 +168,8 @@ export function turnProcessor(stateDir, workspace, runtime) {
   async function execute(item, signal, id) {
     signal.throwIfAborted();
     const row = db.prepare('SELECT * FROM turns WHERE id=?').get(id);
+    if (item.community !== undefined && !row && jobs.get(item)?.state !== 'queued')
+      return { text: uncertain, files: [] };
     if (row?.reply) return JSON.parse(row.reply);
     const created = Math.min(row?.created ?? Date.now(), item.acceptedAt ?? Date.now());
     const now = globalThis.performance.now();

@@ -1,3 +1,5 @@
+import type { ActionCapability } from '../contracts/actions';
+import { privateControls } from './private-controls';
 import { once } from 'node:events';
 import { chmod, lstat } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -157,6 +159,7 @@ export async function openOwnerRouting(options: {
   media?: typeof fetch;
   signal: AbortSignal;
   botReady: () => boolean;
+  actions?: readonly ActionCapability[];
   bridgeSocket?: string;
   codexSocket?: string;
   operatorSocket?: string;
@@ -183,6 +186,7 @@ export async function openOwnerRouting(options: {
       ? { documentFetch: options.media, photoFetch: options.media, voiceFetch: options.media }
       : {},
   );
+  const controls = privateControls(db, store, api, options.actions ?? []);
   const tasks = new Set<Promise<void>>();
   let codex: CodexBridge | undefined;
   let bridge: Awaited<ReturnType<typeof openPrivateBridge>> | undefined;
@@ -222,6 +226,7 @@ export async function openOwnerRouting(options: {
       undefined,
       router.openClawTimeout,
       true,
+      controls,
     ).catch(() => undefined);
   if (options.codexSocket)
     codex = await openCodexBridge(options.codexSocket, {
@@ -235,6 +240,7 @@ export async function openOwnerRouting(options: {
   return {
     store,
     botApi,
+    button: controls.button,
     operator,
     resume: router.resume,
     botUnavailable: router.botUnavailable,

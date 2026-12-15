@@ -46,6 +46,7 @@ export async function runGateway(options: GatewayOptions, signal: AbortSignal) {
       api,
       signal: stop,
       botReady: () => peers?.ready() ?? false,
+      ...(options.actions && { actions: options.actions }),
       ...(options.media && { media: options.media }),
       ...(options.bridgeSocket && { bridgeSocket: options.bridgeSocket }),
       ...(options.codexSocket && { codexSocket: options.codexSocket }),

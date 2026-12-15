@@ -115,6 +115,8 @@ export function ownerVkConsent(options: {
       case 'invalid':
         return 'Не удалось проверить исходное сообщение или выбор. Отправьте запрос заново.';
       case 'closed':
+        if (row.target === 'harness')
+          return 'OpenClaw недоступен. Управление заданием другому помощнику не передано.';
         return 'Этот вопрос или диалог Codex уже закрыт. Ответ в другой диалог не передан.';
       case 'uncertain': {
         if (!row.target)
