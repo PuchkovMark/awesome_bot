@@ -21,6 +21,8 @@ export interface ChatChoice {
 export interface ChatAction {
   /** Стабильный ключ одной попытки, одинаковый при сверке исхода. */
   readonly id: string;
+  /** После сбоя разрешена только сверка уже начатой попытки. */
+  readonly reconcileOnly?: boolean;
   readonly kind: 'publish' | 'edit' | 'react' | 'sticker' | 'pin' | 'unpin' | 'inspect';
   readonly purpose: ChatChoice['purpose'] | 'reply';
   readonly target?: PlatformMessageId;
