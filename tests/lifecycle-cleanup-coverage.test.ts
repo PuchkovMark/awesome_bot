@@ -27,6 +27,8 @@ const tables = [
   'reminder_list_disclosures',
   'group_reminders',
   'group_reminder_inputs',
+  'reminder_destinations',
+  'shown_selections',
   'web_product_lists',
   'search_research_requests',
   // После удаления чата остаётся обезличенный учёт расхода и расхождений при восстановлении.
@@ -210,6 +212,17 @@ const others = [
   'group_reminders_due',
   'group_reminders_boundary',
   'group_reminders_new_boundary',
+  'reminder_destinations_expiry',
+  'reminder_destinations_clear',
+  'reminder_destinations_reset',
+  'reminder_destinations_hide',
+  'reminder_destinations_deleted',
+  'shown_selections_scope',
+  'shown_hide',
+  'shown_confirm',
+  'shown_deleted',
+  'shown_changed',
+  'shown_dependent',
   'web_product_lists_chat',
   'web_product_continuation',
   'web_product_source_delete',
@@ -453,7 +466,11 @@ test('подборки и запросы удаляются с чатом, у р
   try {
     migrate(db);
     const links = db.prepare('SELECT DISTINCT "table", on_delete FROM pragma_foreign_key_list(?)');
-    for (const table of ['web_product_lists', 'search_research_requests']) {
+    expect(links.all('reminder_destinations')).toContainEqual({
+      table: 'chat_connections',
+      on_delete: 'CASCADE',
+    });
+    for (const table of ['web_product_lists', 'search_research_requests', 'shown_selections']) {
       expect(links.all(table)).toContainEqual({ table: 'chat_connections', on_delete: 'CASCADE' });
       expect(links.all(table)).toContainEqual({ table: 'messages', on_delete: 'CASCADE' });
     }

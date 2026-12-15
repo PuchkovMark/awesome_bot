@@ -724,17 +724,17 @@ export function applicationTools(
       async (name) =>
         work.voiceTranscript !== undefined
           ? false
-        actionToolNames.includes(name)
-          ? !completedAction && loopCurrent() && (!useCodeMode || discoveredWrites.has(name))
-          : profileTool && name === profileTool.name
-            ? saveRequested && !!form?.read() && loopCurrent()
-            : image && name === image.tool.name
-              ? image.current() && loopCurrent()
-              : creation && name === creation.tool.name
-                ? fileCurrent() && loopCurrent()
-                : writes.some((tool) => tool.name === name)
-                  ? discoveredWrites.has(name) && !!(await reminder?.allowed())
-                  : (name === 'respond_topic' || name === 'respond_to') && work.isCurrent(),
+          : actionToolNames.includes(name)
+            ? !completedAction && loopCurrent() && (!useCodeMode || discoveredWrites.has(name))
+            : profileTool && name === profileTool.name
+              ? saveRequested && !!form?.read() && loopCurrent()
+              : image && name === image.tool.name
+                ? image.current() && loopCurrent()
+                : creation && name === creation.tool.name
+                  ? fileCurrent() && loopCurrent()
+                  : writes.some((tool) => tool.name === name)
+                    ? discoveredWrites.has(name) && !!(await reminder?.allowed())
+                    : (name === 'respond_topic' || name === 'respond_to') && work.isCurrent(),
     );
     const creationSchema =
       creation &&

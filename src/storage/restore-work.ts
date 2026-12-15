@@ -75,6 +75,18 @@ function reconcileInvitationAuthors(staged: Database, newer: Database) {
 function reconcileSearch(staged: Database, newer: Database) {
   const present = (db: Database, table: string) =>
     db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table);
+  if (present(staged, 'shown_selections')) {
+    const current = present(newer, 'shown_selections')
+      ? newer.prepare(`SELECT 1 FROM shown_selections WHERE answer_id=@answer_id AND question_id=@question_id
+        AND chat_id=@chat_id AND generation=@generation AND items=@items`)
+      : undefined;
+    const forget = staged.prepare('DELETE FROM shown_selections WHERE answer_id=?');
+    for (const row of staged.prepare('SELECT * FROM shown_selections').all() as {
+      answer_id: number;
+    }[]) {
+      if (!current?.get(row)) forget.run(row.answer_id);
+    }
+  }
   if (present(staged, 'web_product_lists')) {
     const current = present(newer, 'web_product_lists')
       ? newer.prepare(`SELECT 1 FROM web_product_lists WHERE answer_id=@answer_id AND question_id=@question_id
@@ -176,6 +188,26 @@ export function reconcileRestoredWork(staged: Database, newer: Database, now: nu
     staged.exec('DELETE FROM semantic_history_state');
   if (staged.prepare("SELECT 1 FROM sqlite_schema WHERE name='speech_jobs'").get())
     staged.exec('DELETE FROM speech_jobs WHERE confirmed=0');
+  // Ожидающий выбор места доставки после восстановления уже нельзя считать актуальным.
+  if (staged.prepare("SELECT 1 FROM sqlite_schema WHERE name='reminder_destinations'").get()) {
+    staged.exec('DELETE FROM reminder_destinations');
+    const current = newer
+      .prepare("SELECT 1 FROM sqlite_schema WHERE name='reminder_destinations'")
+      .get()
+      ? newer.prepare(`SELECT 1 FROM group_reminders WHERE id=@id AND chat_id=@chat_id AND generation=@generation
+        AND author_id=@author_id AND origin_event=@origin_event AND personal_reply=@personal_reply
+        AND request_digest=@request_digest AND send_id=@send_id AND due_at=@due_at AND text=@text
+        AND state='pending' AND attempted_at IS NULL`)
+      : undefined;
+    const forget = staged.prepare('DELETE FROM group_reminders WHERE id=?');
+    for (const row of staged
+      .prepare(
+        "SELECT * FROM group_reminders WHERE personal_reply IS NOT NULL AND state IN ('draft','pending','sending','unknown')",
+      )
+      .all() as { id: number; state: string }[]) {
+      if (row.state !== 'pending' || !current?.get(row)) forget.run(row.id);
+    }
+  }
   reconcileReminders(staged, newer);
   reconcileInvitationAuthors(staged, newer);
   reconcileSearch(staged, newer);
