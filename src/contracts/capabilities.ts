@@ -34,6 +34,8 @@ export interface CapabilitySnapshot {
     Record<Exclude<CapabilityName, OptionalCapability>, CapabilityState> &
       Partial<Record<OptionalCapability, CapabilityState>>
   >;
+  readonly reactionChoices?: readonly { id: number; label: string }[];
+  readonly stickerChoices?: readonly { id: number; label: string }[];
   readonly maxMessageLength: MessageLengthLimit;
   readonly textFormats: readonly TextFormat[];
 }
