@@ -408,6 +408,7 @@ export function vkPrivateMessages(
         } else notes.push('Вложение ' + (index + 1) + ' (' + a.kind + ') недоступно.');
       }
       let text = m.literalText ?? m.text;
+      let control: { source: number; messageId: number; purpose: string } | undefined;
       if (!guard.isCurrent() || !store.owner.current(row.epoch)) throw Error('cancelled');
       if (
         m.reply?.authorId === -group &&
@@ -439,8 +440,21 @@ export function vkPrivateMessages(
             !source.is_deleted &&
             typeof source.text === 'string'
           ) {
-            text +=
-              '\nЦитата ответа на запрос №' + author.harnessInput + ' в этой личке: ' + source.text;
+            if (
+              author.harnessInput &&
+              (author.question === 'question' || author.question === 'status')
+            ) {
+              control = {
+                source: author.harnessInput,
+                messageId: m.reply.cmid,
+                purpose: author.question,
+              };
+            } else
+              text +=
+                '\nЦитата ответа на запрос №' +
+                author.harnessInput +
+                ' в этой личке: ' +
+                source.text;
           }
         }
       }
@@ -454,7 +468,19 @@ export function vkPrivateMessages(
         )
           return { kind: 'missing' } as const;
       }
-      return { kind: 'message' as const, text, files, notes };
+      return {
+        kind: 'message' as const,
+        text,
+        files,
+        notes,
+        ...(control && { control }),
+        ...(m.hasForwarded || m.payload || m.attachments.length ? { untrustedControl: true } : {}),
+        ...(m.hasReply &&
+          !control &&
+          (route?.question === 'question' || route?.question === 'status') && {
+            invalidControl: true,
+          }),
+      };
     },
     async publish(
       row: BridgeRoute,

@@ -108,6 +108,17 @@ function privateBridgeConnection(connection: Connection, community: number, peer
           .get(...key, cmid) as BridgeRoute | { route: 'bot' } | undefined,
     );
   }
+  function pending() {
+    return connection.run(
+      (db) =>
+        db
+          .prepare(
+            `SELECT cmid,epoch,route,state,accepted_at,timed_out,issued,parts FROM vk_private_routes
+      JOIN vk_private_links USING(community,peer,epoch) WHERE community=? AND peer=? AND state='pending' ORDER BY cmid LIMIT 100`,
+          )
+          .all(...key) as PendingTurn[],
+    );
+  }
   function next() {
     return connection.run(
       (db) =>
@@ -120,6 +131,16 @@ function privateBridgeConnection(connection: Connection, community: number, peer
     );
   }
   function hidden(cmid: number) {
+    if (
+      connection.run(
+        (db) =>
+          !!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='gateway_actions'").get() &&
+          !!db
+            .prepare("SELECT 1 FROM gateway_actions WHERE peer=? AND cmid=? AND role='harness'")
+            .get(peer, cmid),
+      )
+    )
+      return true;
     return connection.run(
       (db) =>
         !!db
@@ -139,6 +160,7 @@ function privateBridgeConnection(connection: Connection, community: number, peer
     link,
     receipt,
     next,
+    pending,
     checked(epoch: string) {
       connection.run((db) =>
         db

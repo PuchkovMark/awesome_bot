@@ -76,6 +76,13 @@ export function ownerVkConsent(options: {
       question: keepReply ? row.question : null,
       reply_author: keepReply ? row.reply_author : null,
     };
+    if (
+      target === 'harness' &&
+      row.reply_author === 'harness' &&
+      (row.question === 'question' || row.question === 'status') &&
+      next.step === 'offer'
+    )
+      return { ...next, step: 'closed', candidate: null };
     if (next.step === 'codex' && !thread) {
       const names = projects();
       next.projects = projectDigest(row.epoch);

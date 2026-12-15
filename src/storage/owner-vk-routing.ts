@@ -151,7 +151,7 @@ export function ownerVkStore(connection: Connection, community: number, peer: nu
                 row.epoch,
                 row.step,
                 row.step === 'bot' ? 'done' : 'pending',
-                row.step === 'bot' ? null : Date.now(),
+                row.step === 'bot' ? null : Math.min(Date.now(), row.expires - 600_000),
               );
             if (!dispatched.changes) throw Error('owner_dispatch_conflict');
           }
@@ -203,6 +203,17 @@ export function ownerVkStore(connection: Connection, community: number, peer: nu
           WHERE community=? AND peer=? AND r.epoch=? AND d.received=? AND r.route IN ('harness','pair') LIMIT 2`,
           )
           .all(community, peer, epoch, received) as { cmid: number }[];
+        const control = db.prepare("SELECT 1 FROM sqlite_schema WHERE name='gateway_actions'").get()
+          ? (db
+              .prepare(
+                `SELECT target,purpose FROM gateway_actions WHERE peer=? AND epoch=? AND role='harness' AND kind='publish' AND cmid=? AND state='confirmed'`,
+              )
+              .get(peer, epoch, received) as { target: number; purpose: string } | undefined)
+          : undefined;
+        if (control)
+          return !old.length && !result
+            ? { role: 'harness', harnessInput: control.target, question: control.purpose }
+            : undefined;
         if (old.length)
           return !result && old.length === 1
             ? { role: 'harness', harnessInput: old[0]!.cmid }

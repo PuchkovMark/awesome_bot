@@ -1,3 +1,4 @@
+import { jobRegistry } from './jobs.mjs';
 import { Buffer } from 'node:buffer';
 import { mkdir, open, readdir, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
@@ -129,6 +130,7 @@ export function turnProcessor(stateDir, workspace, runtime) {
   db.exec(
     'PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, run TEXT, reply TEXT, created INTEGER NOT NULL)',
   );
+  const jobs = jobRegistry(db, runtime);
   async function historical(sessionKey, marker) {
     const { messages } = await runtime.getSessionMessages({ sessionKey, limit: 100 });
     const index = messages.findLastIndex((m) => m.role === 'user' && content(m).includes(marker));
@@ -153,6 +155,11 @@ export function turnProcessor(stateDir, workspace, runtime) {
     )
       throw Error('invalid_event');
     const id = item.epoch + '/' + item.cmid;
+    if (item.community !== undefined) {
+      const state = jobs.get(item);
+      if (!state || !['queued', 'starting', 'running', 'stopping'].includes(state.state))
+        throw Error('inactive_job');
+    }
     if (active.has(id)) return active.get(id);
     const task = execute(item, signal, id).finally(() => active.delete(id));
     active.set(id, task);
@@ -221,6 +228,7 @@ export function turnProcessor(stateDir, workspace, runtime) {
       ]
         .filter(Boolean)
         .join('\n');
+      if (item.community !== undefined && !jobs.claim(item)) throw Error('inactive_job');
       db.prepare('INSERT INTO turns(id,created) VALUES(?,?)').run(id, created);
       const run = await runtime.run({
         sessionKey,
@@ -235,6 +243,7 @@ export function turnProcessor(stateDir, workspace, runtime) {
       });
       limit.check();
       db.prepare('UPDATE turns SET run=? WHERE id=?').run(run.runId, id);
+      if (item.community !== undefined) jobs.started(item, run.runId);
       row = db.prepare('SELECT * FROM turns WHERE id=?').get(id);
     }
     if (!text && row?.run) {
@@ -268,5 +277,5 @@ export function turnProcessor(stateDir, workspace, runtime) {
       reply.text = 'OpenClaw завершил обращение без текстового ответа.';
     return reply;
   }
-  return { process, close: () => db.close() };
+  return { jobs, process, close: () => db.close() };
 }
