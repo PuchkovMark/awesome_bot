@@ -6,7 +6,6 @@ import { applyTopicEdit, linkTopicReply } from '../storage/conversation-topics';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import type { Storage } from '../storage/types';
 import type { TraceRecord } from '../storage/trace-types';
-import { maximThreadRead } from './code-mode';
 import { opening } from './group-dialogues';
 import { answerSample, gradeDialogue, observeCalls, requestFacts } from './dialogue-results';
 import type { DialogueSample, DialogueScene, EvaluationResult, Scenario } from './types';
@@ -17,7 +16,7 @@ export const dialoguePrompt =
 export function dialogueScenario(scene: DialogueScene): Scenario {
   return {
     id: scene.id,
-    revision: 4,
+    revision: 5,
     title: scene.input.text,
     prompt: dialoguePrompt,
     promptKey: 'eval-dialogue',
@@ -33,25 +32,30 @@ export function dialogueScenario(scene: DialogueScene): Scenario {
   };
 }
 
-// Подмена задаёт действие, включая чтение при узком окне. Она не судит о качестве модели.
+// Сценарий подмены задаёт предмет чтения. Факты проверяем по данным,
+// которые приложение действительно показало клиенту.
 function scriptedClient(scene: DialogueScene): LlmClient {
   const usage = { input: 0, output: 0 };
+  const read = scene.id.startsWith('dialogue-project-')
+    ? { subject: 'Облачный город' }
+    : scene.id.startsWith('dialogue-meeting') || scene.id.startsWith('dialogue-clock-')
+      ? { context: 'meeting' }
+      : undefined;
   let searched = false;
   return {
     async complete(request) {
       const facts = requestFacts(request);
-      if (!searched && scene.history.length > scene.historyLimit) {
+      if (
+        read &&
+        !searched &&
+        scene.input.isGroupChat &&
+        scene.history.length > scene.historyLimit
+      ) {
         searched = true;
-        const code =
-          scene.historyLimit === 1
-            ? maximThreadRead
-            : 'const rows=[]; for (const query of ["Венере","кислотных","отложим","модуль"]) {const hit=await callTool("history_search",{query}); rows.push(...hit.messages);} return rows;';
         return {
           kind: 'tool_calls',
           text: null,
-          calls: [
-            { id: 'read', name: 'run_code', arguments: JSON.stringify({ code, finish: true }) },
-          ],
+          calls: [{ id: 'read', name: 'history_discussion', arguments: JSON.stringify(read) }],
           usage,
         };
       }
@@ -75,7 +79,7 @@ function scriptedClient(scene: DialogueScene): LlmClient {
         const text =
           authors.size !== 2
             ? 'Не вижу двух авторов.'
-            : data.current.text === 'Что писал Саша?'
+            : scene.id === 'dialogue-names'
               ? 'Какого Сашу имеешь в виду, про пикник или про кино?'
               : place
                 ? 'Аня выбрала ' + place + '.'

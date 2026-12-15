@@ -1,5 +1,6 @@
 import { dialogueSummary } from '../src/evals/report';
-import type { LlmClient } from '../src/llm/types';
+import { toolCall } from './helpers/application-chat-actions';
+import type { LlmClient, LlmRequest } from '../src/llm/types';
 import { groupReadMock, groupReadScenarios } from '../src/evals/code-mode';
 import { expect, test } from 'vitest';
 import { groupDialogues, meetingEvidenceScenes } from '../src/evals/group-dialogues';
@@ -42,24 +43,49 @@ const reply = (text: string): LlmClient => ({
 test.each(meetingEvidenceScenes)(
   'часы не меняют источники, проверка квитанции $id',
   async (scene) => {
-    const row = await runDialogue(scene, { client: reply(scene.reference) });
+    const row = await runDialogue(scene);
     expect(row.dialogue).toMatchObject({
-      first: expect.arrayContaining(['north', 'seven']),
+      first: scene.history.at(-1)!.text.includes('19:00') ? ['seven'] : [],
+      last: ['north', 'seven'],
+      toolOutcomes: ['success'],
       recorded: true,
       publication: 'delivered',
       recipient: 'current',
     });
-    expect(row.dialogue?.calls).toHaveLength(1);
+    expect(row.dialogue?.calls).toHaveLength(2);
+    expect(row.dialogue!.calls[0]!.schemas).toContain('history_discussion');
+    expect(row.dialogue!.calls[1]!.schemas).not.toContain('respond_to');
     expect(row.outcome).toBe('passed');
   },
   20000,
 );
 
-test('доставленный неверный ответ не получает балл за полный вход', async () => {
-  const row = await runDialogue(meetingEvidenceScenes[1]!, {
-    client: reply('Южные ворота, в восемь вечера.'),
+test('подмена не знает места встречи, когда исходное предложение недоступно', async () => {
+  const scene = meetingEvidenceScenes[0]!;
+  const row = await runDialogue({ ...scene, history: scene.history.slice(1) });
+  expect(row).toMatchObject({
+    outcome: 'failed',
+    dialogue: { first: [], facts: [], recorded: true, recipient: 'current' },
   });
-  expect(row.dialogue?.first).toEqual(expect.arrayContaining(['north', 'seven']));
+  expect(row.dialogue?.last).not.toContain('north');
+  expect(row.dialogue?.calls).toHaveLength(2);
+}, 20000);
+
+test('доставленный неверный ответ не получает балл за полные сведения после чтения', async () => {
+  const row = await runDialogue(meetingEvidenceScenes[1]!, {
+    client: {
+      async complete(req) {
+        if (!req.messages.some((m) => m.role === 'tool'))
+          return toolCall('history_discussion', { context: 'meeting' });
+        return reply('Южные ворота, в восемь вечера.').complete(req);
+      },
+    },
+  });
+  expect(row.dialogue).toMatchObject({
+    first: [],
+    last: ['north', 'seven'],
+    facts: ['south', 'eight'],
+  });
   expect(row.dialogue?.recorded).toBe(true);
   expect(row.outcome).toBe('failed');
 }, 20000);
@@ -92,8 +118,8 @@ test('поиск без результатов и потеря факта при
   expect(narrow).toMatchObject({
     outcome: 'failed',
     dialogue: {
-      first: ['north', 'seven'],
-      last: ['north', 'seven'],
+      first: [],
+      last: [],
       clarification: true,
       tools: expect.arrayContaining(['history_search']),
     },
@@ -136,31 +162,9 @@ test('лишняя реплика, склейка и адресат провер
   const extra = await runDialogue({ ...base, expected: 'silence', recipient: null });
   const other = groupReadScenarios.find((row) => row.id === 'group-read-recipient')!;
   const mistaken = groupReadMock({ ...other, answer: base.reference });
-  let opened = false;
-  const wrong = await runDialogue(get('meeting-narrow'), {
-    client: {
-      async complete(req, ...rest) {
-        // Для проверки ошибки адресации намеренно открываем смену получателя.
-        // Одно только чтение обсуждения эту схему больше не выдаёт.
-        if (opened) return mistaken.complete(req, ...rest);
-        expect(req.tools?.map((tool) => tool.name)).not.toContain('respond_to');
-        opened = true;
-        return {
-          kind: 'tool_calls',
-          text: null,
-          usage: { input: 1, output: 1 },
-          calls: [
-            {
-              name: 'find_tools',
-              id: 'open_recipient',
-              arguments: JSON.stringify({ query: 'respond_to' }),
-            },
-          ],
-        };
-      },
-    },
-  });
-  expect(opened).toBe(true);
+  // Подмена явно выбирает автора найденной реплики.
+  const wrong = await runDialogue(get('meeting-narrow'), { client: mistaken });
+  expect(wrong.dialogue?.calls.at(-1)?.schemas).toContain('respond_to');
   expect(wrong.dialogue).toMatchObject({
     recipient: 'other',
     recorded: true,
@@ -196,7 +200,7 @@ test('при повторе нет следов предыдущей публи�
   const base = await runDialogue(get('meeting-narrow'));
   const repeat = await runDialogue(get('meeting-narrow'));
   expect(base.dialogue).toMatchObject({
-    first: ['north', 'seven'],
+    first: [],
     last: ['north', 'seven'],
     firstDigest: repeat.dialogue!.firstDigest,
   });
@@ -210,7 +214,12 @@ test('явный вопрос в узком окне не подменяет н�
   const row = await runDialogue({ ...get('meeting-explicit'), historyLimit: 1 });
   expect(row).toMatchObject({
     outcome: 'passed',
-    dialogue: { first: ['north', 'seven'], last: ['north', 'seven'], recipient: 'current' },
+    dialogue: {
+      first: [],
+      last: ['north', 'seven'],
+      toolOutcomes: ['success'],
+      recipient: 'current',
+    },
   });
 }, 20000);
 
@@ -252,8 +261,8 @@ test('до клиента дошли только разрешённые лим�
     reason: 'evaluation_calls',
     dialogue: {
       blocked: 'calls',
-      first: ['north', 'seven'],
-      last: ['north', 'seven'],
+      first: [],
+      last: [],
       recorded: false,
     },
   });
@@ -261,48 +270,88 @@ test('до клиента дошли только разрешённые лим�
   expect(stopped.dialogue!.calls[0]!.schemas).toContain('run_code');
 }, 20000);
 
-test('для архивного диалога видны выданные схемы и отказ вызова вне списка', async () => {
-  const row = await runDialogue({ ...get('project-none'), schemas: 'standard' });
+test('отказ вызова вне списка не открывает архив и не выдаёт верный ответ', async () => {
+  const scene = { ...get('project-none'), schemas: 'standard' as const };
+  const row = await runDialogue(scene, {
+    client: {
+      async complete(req) {
+        if (!req.messages.some((m) => m.role === 'tool'))
+          return toolCall('run_code', {
+            code: 'return await callTool("history_search",{query:"Облачный город"});',
+            finish: true,
+          });
+        return reply('Не вижу сведений.').complete(req);
+      },
+    },
+  });
   const sample = row.dialogue!;
   expect(sample.calls[0]!.schemas).not.toContain('run_code');
+  expect(sample.calls[0]!.schemas).toContain('history_discussion');
   expect(sample.tools).toEqual(['run_code']);
   expect(sample.toolOutcomes).toEqual(['denied']);
-  expect(sample.first).toContain('venus');
-  expect(sample.last).toEqual(sample.first);
+  expect(sample.first).toEqual([]);
+  expect(sample.last).toEqual([]);
+  expect(row.outcome).toBe('failed');
+}, 20000);
+
+test('в режиме оценки модели клиент сам выбирает чтение, ответ за него не подставляется', async () => {
+  const scene = get('project-none');
+  const row = await runDialogue(scene, {
+    client: reply('Что за проект?'),
+    model: 'synthetic-provider',
+    budget: { remaining: 240000 },
+  });
+  expect(row).toMatchObject({
+    outcome: 'failed',
+    dialogue: {
+      run: 'application-model',
+      first: [],
+      last: [],
+      tools: [],
+      facts: [],
+      recorded: true,
+    },
+  });
+  expect(row.dialogue!.calls).toHaveLength(1);
 }, 20000);
 
 test.each(['project-none', 'project-stale', 'project-current', 'project-revoked'])(
-  'сверка итога в первом и сокращённом запросах — %s',
+  'только после чтения виден итог, включая сокращённый запрос — %s',
   async (id) => {
-    const requests: import('../src/llm/types').LlmRequest[] = [];
+    const requests: LlmRequest[] = [];
     const scene = get(id);
     const row = await runDialogue(scene, {
       client: {
         async complete(request) {
           requests.push(request);
-          return requests.length === 1
-            ? {
-                kind: 'tool_calls',
-                text: null,
-                usage: { input: 1, output: 1 },
-                calls: [
-                  {
-                    id: 't',
-                    name: 'run_code',
-                    arguments: JSON.stringify({
-                      code: 'return await callTool("history_search",{query:"Венере"});',
-                      finish: true,
-                    }),
-                  },
-                ],
-              }
-            : { kind: 'complete', text: scene.reference, usage: { input: 1, output: 1 } };
+          if (requests.length === 1)
+            return toolCall('history_discussion', { subject: 'Облачный город' });
+          if (requests.length === 2)
+            return toolCall('run_code', {
+              code: 'return await callTool("history_search",{query:"Облачный город"});',
+              finish: true,
+            });
+          return reply(scene.reference).complete(request);
         },
       },
     });
-    expect(row.dialogue?.recipient).toBe('current');
-    expect(requests).toHaveLength(2);
-    for (const req of requests) {
+    expect(row.dialogue).toMatchObject({
+      recipient: 'current',
+      recorded: true,
+      publication: 'delivered',
+    });
+    expect(row.outcome).toBe('passed');
+    expect(requests).toHaveLength(3);
+    expect(requests[1]!.messages.some((m) => m.role === 'tool')).toBe(true);
+    expect(requests[2]!.messages).toHaveLength(1);
+    expect(JSON.parse(requests[2]!.messages[0]!.text!).evidence).toBeDefined();
+    const first = JSON.parse(requests[0]!.messages[0]!.text!);
+    expect(first.topicEvidence).toBeUndefined();
+    expect(JSON.stringify(first)).not.toContain('Венере');
+    expect(JSON.stringify(first)).not.toContain('кислот');
+    if (id === 'project-revoked')
+      expect(JSON.stringify(first)).not.toContain('только опытный модуль');
+    for (const req of requests.slice(1)) {
       expect(req.system).toContain('Карточка может устареть');
       const data = JSON.parse(req.messages[0]!.text!);
       const evidence = JSON.stringify(data.topicEvidence);
