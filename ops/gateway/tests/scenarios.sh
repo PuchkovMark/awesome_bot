@@ -49,6 +49,31 @@ check_personal() {
   wait_for expect_count 'брусника-179-' "$2"
   wait_for caught_up
 }
+check_mobile() {
+  local question
+  send 73 150001 'Подготовь презентацию'
+  wait_for expect_count 'В каком формате прислать презентацию?' 1
+  question=$(node -e 'const fs=require("node:fs"); const rows=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse); console.log(rows.find(m => m.peer_id===73 && m.text.includes("В каком формате прислать презентацию?")).conversation_message_id)' "$fixture/answers.jsonl")
+  [[ "$question" =~ ^[0-9]+$ ]]
+  docker compose restart openclaw
+  wait_for ready
+  wait_for linked
+  send 73 150002 'Что сейчас в работе?'
+  wait_for expect_count 'нужен выбор формата' 1
+  # Подмена возвращает пустой ответ на уже принятую публикацию статуса.
+  wait_for grep -q 'status-receipt-lost' "$fixture/calls.jsonl"
+  send 73 150003 'Отмени' "$question"
+  wait_for grep -q 'Задание снято до начала работы' "$fixture/answers.jsonl"
+  send 73 150004 'Подготовь презентацию'
+  wait_for expect_count 'В каком формате прислать презентацию?' 2
+  operator operator_unlink | grep -q '"linked":false'
+  bind_owner 150005
+  send 73 150006 'Что сейчас в работе?'
+  wait_for expect_count 'Нет активных заданий в этой личке' 1
+  wait_for caught_up
+  expect_count 'нужен выбор формата' 1
+  expect_count 'брусника-179-' 2
+}
 # Передача команды по рабочему каналу опубликована ровно один раз.
 wait_for ready
 if [[ $mode == restore ]]; then
@@ -88,5 +113,6 @@ expect_count 'Доступные команды' 1
 send 74 21 '/помощь'
 wait_for expect_count 'Доступные команды' 2
 wait_for caught_up
+check_mobile
 [[ $(docker compose ps -q | wc -l) == 4 ]]
 echo "Успех $mode. Личка доступна, повторная команда исключена, новая выполнена."

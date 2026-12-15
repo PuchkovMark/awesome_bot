@@ -23,7 +23,24 @@ docker compose exec -T openclaw sh -ec '
   test ! -e /run/gateway-operator/operator.sock
   test ! -w "$OPENCLAW_CONFIG_PATH"
   test ! -e /var/lib/penek/data/main.sqlite
+  test ! -e /var/lib/gateway/data/gateway.sqlite
+  test -z "${VK_GATEWAY_ACTIONS:-}"
 '
+docker compose exec -T penek sh -ec '
+  test ! -e /var/lib/gateway/data/gateway.sqlite
+  test -z "${VK_GATEWAY_ACTIONS:-}"
+  test -z "$(sqlite3 -readonly "$DATABASE_PATH" "$1")"
+' sh "SELECT name FROM sqlite_master WHERE name IN ('bridge_jobs','bridge_materials','gateway_actions','gateway_private_results')"
+docker compose exec -T gateway node --input-type=module - <<'JS'
+import Database from 'better-sqlite3';
+import { strict as assert } from 'node:assert';
+const db = new Database('/var/lib/gateway/data/gateway.sqlite',{readonly:true});
+const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").pluck().all();
+assert.ok(db.pragma('user_version',{simple:true}) >= 2);
+for(const name of ['gateway_actions','gateway_choices','gateway_private_results']) assert.ok(tables.includes(name));
+for(const name of ['bridge_jobs','bridge_materials','turns','chat_connections']) assert.ok(!tables.includes(name));
+db.close();
+JS
 if [[ $(docker compose exec -T penek sh -ec 'sqlite3 -readonly "$DATABASE_PATH" "$1"' sh "SELECT state FROM chat_connections WHERE chat_id='vk:2000000004'") != active ]]; then
   docker compose exec -T penek node dist/app/cli.js resolve-chat vk:2000000004 --new
 fi

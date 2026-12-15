@@ -47,6 +47,13 @@ function respond(method, params) {
         date: Math.floor(Date.now() / 1000),
       };
       appendFileSync(answers, JSON.stringify(message) + '\n');
+      if (peer === 73 && message.text.includes('нужен выбор формата')) {
+        appendFileSync(
+          '/tmp/vk-fixture/calls.jsonl',
+          JSON.stringify({ method: 'status-receipt-lost' }) + '\n',
+        );
+        return [];
+      }
       return [message];
     }
     case 'messages.setActivity':
