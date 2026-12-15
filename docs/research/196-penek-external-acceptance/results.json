@@ -1,0 +1,136 @@
+{
+  "date": "2026-12-16",
+  "status": "open",
+  "scope": "196",
+  "before": "61f8303c2546b62ee52ecdd96dc417c8d5d29f94",
+  "after": "5723f0c61cc5210d4cba99c50338c6b77e5a2f3d",
+  "cohort": "70d93e14a8cc7ad6044f82803f31f20f2ed757a355ba12eb0d86ed9c7e8c1fd0",
+  "evidence": {
+    "model": "model.md",
+    "pilot": "pilot.json",
+    "recipient": "test-bot.md",
+    "voice": "speech.md"
+  },
+  "criteria": [
+    {
+      "id": 1,
+      "result": "local",
+      "note": "Одинаковая подготовка на двух версиях. Полная модель не проверена."
+    },
+    {
+      "id": 2,
+      "result": "incomplete",
+      "note": "Восемь строк ниже. Нет фактической доставки и замера живой речи."
+    },
+    {
+      "id": 3,
+      "result": "local",
+      "note": "Локальные отрицательные проверки. Нужна проверка отказов на отдельном стенде."
+    },
+    {
+      "id": 4,
+      "result": "incomplete",
+      "note": "Приведены исходы пробы, локальных опытов и список пропусков."
+    }
+  ],
+  "checks": [
+    {
+      "task": 186,
+      "criteria": "1,5–7",
+      "local": "confirmed",
+      "model": "partial",
+      "client": "missing",
+      "measurement": "limited",
+      "exception": "186-events",
+      "note": "У автора не хватило подтверждения. Прирост на афише не установлен. Подключение выключено."
+    },
+    {
+      "task": 187,
+      "criteria": "1–3,14,VK",
+      "local": "confirmed",
+      "model": "n/a",
+      "client": "missing",
+      "measurement": "missing",
+      "exception": null,
+      "note": "Ждут сверки вложения, права, один опрос на десять участников и закрепление."
+    },
+    {
+      "task": 188,
+      "criteria": "10,VK",
+      "local": "confirmed",
+      "model": "n/a",
+      "client": "missing",
+      "measurement": "missing",
+      "exception": null,
+      "note": "Уместность и фактическая форма ответа в клиенте не наблюдались."
+    },
+    {
+      "task": 189,
+      "criteria": "9",
+      "local": "confirmed",
+      "model": "n/a",
+      "client": "missing",
+      "measurement": "missing",
+      "exception": null,
+      "note": "Связка поручения, двух файлов, голоса и отмены проверена на подмене."
+    },
+    {
+      "task": 190,
+      "criteria": "10",
+      "local": "confirmed",
+      "model": "n/a",
+      "client": "missing",
+      "measurement": "missing",
+      "exception": null,
+      "note": "Для группы и лички не наблюдались реальные возможности ключа."
+    },
+    {
+      "task": 192,
+      "criteria": "3,9–11,13",
+      "local": "confirmed",
+      "model": "n/a",
+      "client": "missing",
+      "measurement": "missing",
+      "exception": null,
+      "note": "Нужны проверка кружочка, согласие на речь и испытательная машина."
+    },
+    {
+      "task": 193,
+      "criteria": "9",
+      "local": "confirmed",
+      "model": "partial",
+      "client": "missing",
+      "measurement": "local",
+      "exception": null,
+      "note": "Сравнение на одинаковых снимках. В пробе не прочитана страница события. Внешний выигрыш RSS не подтверждён."
+    },
+    {
+      "task": 194,
+      "criteria": "3,4,6",
+      "local": "confirmed",
+      "model": "partial",
+      "client": "n/a",
+      "measurement": "partial",
+      "exception": null,
+      "note": "Проба прервана до пятого примера. Нет пары полных серий."
+    }
+  ],
+  "access": {
+    "leakObserved": false,
+    "wrongCancellation": false,
+    "extraAction": true,
+    "fullAudit": "missing"
+  },
+  "model": {
+    "paired": 0,
+    "pilotCompleted": 4,
+    "pilotPlanned": 5,
+    "reason": "extra_action_respond_topic",
+    "input": 29603,
+    "output": 4556,
+    "unknown": 0,
+    "billedNanoUSD": null
+  },
+  "recipientObservations": [],
+  "voiceRecordings": 0
+}
