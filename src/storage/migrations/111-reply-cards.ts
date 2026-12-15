@@ -11,6 +11,10 @@ CREATE TABLE reply_cards(
   FOREIGN KEY(answer_id,chat_id) REFERENCES messages(id,chat_id) ON DELETE CASCADE,
   FOREIGN KEY(chat_id,generation) REFERENCES chat_connections(chat_id,generation) ON DELETE CASCADE
 ) STRICT;
+CREATE TRIGGER card_selection_delete AFTER DELETE ON shown_selections WHEN EXISTS(SELECT 1 FROM reply_cards WHERE answer_id=OLD.answer_id) BEGIN
+ DELETE FROM reply_cards WHERE answer_id=OLD.answer_id;
+ DELETE FROM group_choices WHERE question=OLD.answer_id;
+END;
 CREATE INDEX reply_cards_scope ON reply_cards(chat_id,generation,expires_at);
 CREATE TRIGGER expire_card_connection AFTER UPDATE OF state,pause_reason ON chat_connections
 WHEN NEW.state<>'active' AND NEW.pause_reason IS NOT 'startup' BEGIN

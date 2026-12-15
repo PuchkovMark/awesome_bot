@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { updatePublishedText } from './published-text';
 import type { Database } from 'better-sqlite3';
 import type { ActionResult, ChatAction, ConnectionScope, UserId } from '../contracts/index';
@@ -245,8 +246,12 @@ export function acceptVote(
     .get(id, userId) as { option: number; sequence: number } | undefined;
   if (previous && previous.sequence >= sequence) return false;
   if (
-    !db.prepare('INSERT OR IGNORE INTO chat_poll_events(poll,event) VALUES(?,?)').run(id, eventId)
-      .changes
+    !db.prepare('INSERT OR IGNORE INTO chat_poll_events(poll,event) VALUES(?,?)').run(
+      id,
+      createHash('sha256')
+        .update(JSON.stringify([scope.generation, id, eventId]))
+        .digest('hex'),
+    ).changes
   )
     return false;
   db.prepare(

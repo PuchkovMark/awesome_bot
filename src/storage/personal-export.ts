@@ -223,6 +223,27 @@ export function readPersonalExport(
         )
         .all(chat, generation, user),
     },
+    pollVotes: db
+      .prepare(
+        `SELECT a.platform_message_id AS poll,v.option FROM chat_poll_votes v
+       JOIN chat_polls p ON p.question_id=v.poll JOIN personal_visible_messages a ON p.answer_id=a.id
+       WHERE p.chat_id=? AND p.generation=? AND v.voter=? AND a.id>? AND a.timestamp>? ORDER BY a.id`,
+      )
+      .all(chat, generation, user, bounds.clearedThrough, bounds.expiredThrough),
+    pendingPinChanges: db
+      .prepare(
+        `SELECT p.operation,p.state FROM pin_requests p
+       JOIN personal_visible_messages a ON p.prompt_id=a.id
+       WHERE p.chat_id=? AND p.generation=? AND p.actor=? AND a.id>? AND a.timestamp>? ORDER BY a.id`,
+      )
+      .all(chat, generation, user, bounds.clearedThrough, bounds.expiredThrough),
+    attachments: db
+      .prepare(
+        `SELECT m.platform_message_id AS message,a.kind,a.name,a.position FROM message_attachments a
+       JOIN personal_visible_messages m ON m.id=a.message_id
+       WHERE a.chat_id=? AND a.generation=? AND m.user_id=? AND m.role='user' AND m.id>? AND m.timestamp>? ORDER BY m.id,a.position`,
+      )
+      .all(chat, generation, user, bounds.clearedThrough, bounds.expiredThrough),
     profilingDisabledAt: choice?.disabledAt ?? null,
     reminders:
       chat === user

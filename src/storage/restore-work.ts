@@ -1,5 +1,6 @@
 import type { Database } from 'better-sqlite3';
 import { reconcileGroupReplyAssessments } from './group-reply-gate-store';
+import { revokeArchivedActions } from './restore-actions';
 import { matchingColumns } from './database-restore';
 
 function reconcileReminders(staged: Database, newer: Database) {
@@ -148,6 +149,7 @@ export function reconcileRestoredWork(staged: Database, newer: Database, now: nu
   // Старая копия не доказывает, что за время после неё не ответили на вопрос.
   if (staged.prepare("SELECT 1 FROM sqlite_schema WHERE name='group_choices'").get())
     staged.exec('DELETE FROM group_choices WHERE consumed IS NULL');
+  revokeArchivedActions(staged, newer);
   const waiting = newer
     .prepare(
       `SELECT j.id,j.chat_id,j.generation,j.message_id,m.platform_message_id

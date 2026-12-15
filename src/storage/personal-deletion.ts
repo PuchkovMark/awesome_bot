@@ -85,6 +85,11 @@ export function confirmDeletion(
     .run(now, chat, chat, scope.generation, user, code, Number(origin === 'tui'), now, now);
   if (!changed.changes) return false;
   eraseParticipantActivity(db, scope, user);
+  db.prepare('DELETE FROM pin_requests WHERE chat_id=? AND generation=? AND actor=?').run(
+    chat,
+    scope.generation,
+    user,
+  );
   db.prepare(
     'DELETE FROM questionnaire_inputs WHERE chat_id=? AND generation=? AND message_id IN (SELECT id FROM messages WHERE chat_id=? AND user_id=?)',
   ).run(chat, scope.generation, chat, user);
@@ -281,6 +286,8 @@ export function confirmDeletion(
   const remaining = db
     .prepare(
       `SELECT 1 FROM chat_participants WHERE chat_id=@chat AND user_id=@user
+    UNION ALL SELECT 1 FROM chat_poll_votes v JOIN chat_polls p ON p.question_id=v.poll WHERE p.chat_id=@chat AND v.voter=@user
+    UNION ALL SELECT 1 FROM pin_requests WHERE chat_id=@chat AND actor=@user
     UNION ALL SELECT 1 FROM participant_requests WHERE chat_id=@chat AND user_id=@user
     UNION ALL SELECT 1 FROM participant_movements WHERE chat_id=@chat AND user_id=@user
     UNION ALL SELECT 1 FROM chat_metrics_attempts WHERE chat_id=@chat AND participant_id=@user

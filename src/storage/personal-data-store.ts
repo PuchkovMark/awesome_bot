@@ -98,6 +98,8 @@ export function createPersonalDataStore(connection: Connection, lifecycle: Lifec
             db
               .prepare(
                 `SELECT 1 FROM chat_participants WHERE chat_id=@chat AND user_id=@user
+          UNION ALL SELECT 1 FROM chat_poll_votes v JOIN chat_polls p ON v.poll=p.question_id WHERE p.chat_id=@chat AND p.generation=@generation AND v.voter=@user
+          UNION ALL SELECT 1 FROM pin_requests WHERE chat_id=@chat AND generation=@generation AND actor=@user
           UNION ALL SELECT 1 FROM participant_requests WHERE ${subject}
           UNION ALL SELECT 1 FROM participant_movements WHERE ${subject}
           UNION ALL SELECT 1 FROM chat_metrics_attempts WHERE chat_id=@chat AND generation=@generation AND participant_id=@user
