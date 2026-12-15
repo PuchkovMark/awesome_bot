@@ -14,6 +14,9 @@ import { dialogues, type Dialogue } from './fixtures/intent-selection';
 import { answer, fixture, mention, peer } from './helpers/application-response-fixture';
 
 const output = process.env.INTENT_CONTRACT_OUT;
+// Отдельный отрицательный контроль. После 194 пути сеансов закрыты до загрузки.
+const section = process.env.INTENT_CONTRACT_SESSION === '1' ? 'session' : 'events';
+const articleUrl = (id: string) => 'https://agenda.example/' + section + '/' + id;
 const sample = dialogues.filter(
   (row) =>
     (row.author && row.group === 'chat') ||
@@ -59,7 +62,7 @@ function results(request: LlmRequest | undefined) {
 async function observe(item: Dialogue, index: (s: string[]) => number) {
   const provider = vi.fn(async () => [
     {
-      url: 'https://agenda.example/session/' + item.id,
+      url: articleUrl(item.id),
       title: item.title ?? 'Проверка',
       excerpt: item.fact,
     },
@@ -144,7 +147,7 @@ async function observe(item: Dialogue, index: (s: string[]) => number) {
       }),
       ...(item.group === 'public' && {
         article: !!article,
-        source: sends.some((s) => s.text.includes('https://agenda.example/session/' + item.id)),
+        source: sends.some((s) => s.text.includes(articleUrl(item.id))),
       }),
       calls: trace.payload.tools.map((t) => t.name + '/' + t.outcome),
       search: provider.mock.calls.length,
@@ -180,12 +183,20 @@ test.runIf(!!output)(
         client: 'scripted',
         network: 'mock',
         paidRequests: 0,
+        section,
         schemas,
         rows,
       }) + '\n',
       { flag: 'wx', mode: 0o600 },
     );
     expect(rows).toHaveLength(30);
+    if (section === 'events') {
+      expect(rows.filter((row) => row.article && row.pages === 1)).toHaveLength(10);
+    }
+    expect(rows.filter((row) => row.author && row.time && row.message && !row.search)).toHaveLength(
+      10,
+    );
+    expect(rows.every((row) => row.sends === 1 && row.delivery === 'delivered')).toBe(true);
   },
   500000,
 );
