@@ -198,3 +198,53 @@ test('смена поколения отсекает старое задание
     await app.close();
   }
 });
+
+test.each(['vk', 'personal'] as const)(
+  'отзыв %s сразу убирает текст, индекс, вектор и данные всех вложений',
+  async (mode) => {
+    const app = await fixture();
+    try {
+      app.db
+        .prepare(
+          "INSERT OR IGNORE INTO semantic_history_state(chat_id,generation,version,ceiling) VALUES(?,?,'test',0)",
+        )
+        .run(app.scope.chatId, app.scope.generation);
+      const id = app.submit('Подпись', 41, undefined, peer, false, undefined, [
+        recording('Одуванчики цветут.'),
+        recording('Лопухи тоже.', 33),
+      ]);
+      await app.journaled(id);
+      const mid = row(app, id)!.id;
+      const actual = () => app.db.prepare('SELECT text FROM messages WHERE id=?').pluck().get(mid);
+      const matches = () =>
+        app.db
+          .prepare("SELECT rowid FROM messages_fts WHERE messages_fts MATCH 'одуванчики OR лопухи'")
+          .all();
+      expect(actual()).toContain('Одуванчики');
+      expect(matches()).toHaveLength(1);
+      if (mode === 'personal') {
+        hideVoice(app, id, true);
+        app.db
+          .prepare('UPDATE personal_hidden_messages SET disputed=0 WHERE message_id=?')
+          .run(mid);
+      } else {
+        app.db
+          .prepare(
+            "INSERT INTO recap_recovery_sources(message_id,chat_id,generation,outcome) VALUES(?,?,?,'deleted')",
+          )
+          .run(mid, app.scope.chatId, app.scope.generation);
+      }
+      expect(actual()).toBe('Подпись');
+      expect(matches()).toEqual([]);
+      expect(
+        app.db.prepare('SELECT * FROM semantic_history_items WHERE message_id=?').all(mid),
+      ).toEqual([]);
+      expect(
+        app.db.prepare('SELECT * FROM message_voice_recordings WHERE message_id=?').all(mid),
+      ).toEqual([]);
+      expect(app.db.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+);

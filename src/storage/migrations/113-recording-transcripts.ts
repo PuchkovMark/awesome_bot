@@ -44,6 +44,14 @@ END;
 CREATE TRIGGER message_voice_platform_update AFTER UPDATE OF outcome ON recap_recovery_sources WHEN NEW.outcome='deleted' BEGIN
  DELETE FROM message_voice_recordings WHERE message_id=NEW.message_id;
 END;
+-- При отзыве самой записи удаляем и текстовую проекцию из журнала, FTS и очереди векторов.
+-- Удаление родительской реплики уже очищает все дочерние строки по внешним ключам.
+CREATE TRIGGER voice_projection_erasure AFTER DELETE ON message_voice_recordings
+WHEN OLD.state='confirmed' AND OLD.caption IS NOT NULL AND EXISTS(SELECT 1 FROM messages WHERE id=OLD.message_id) BEGIN
+ UPDATE messages SET text=OLD.caption WHERE id=OLD.message_id AND chat_id=OLD.chat_id AND text<>OLD.caption;
+ DELETE FROM semantic_history_items WHERE message_id=OLD.message_id;
+ DELETE FROM chat_summaries WHERE id IN (SELECT summary_id FROM chat_summary_sources WHERE message_id=OLD.message_id);
+END;
 CREATE TRIGGER voice_pause AFTER UPDATE OF enabled ON chats WHEN NEW.enabled=0 BEGIN
  UPDATE message_voice_recordings SET state='cancelled',decided=1
  WHERE chat_id=NEW.chat_id AND state IN ('pending','failed');

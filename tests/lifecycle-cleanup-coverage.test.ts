@@ -274,6 +274,10 @@ const others = [
   'image_generation_platform_delete',
   'image_generation_platform_update',
   'message_voice_connection',
+  'message_voice_pending',
+  'voice_projection_erasure',
+  'voice_pause',
+  'voice_hide',
   'message_voice_personal_erasure',
   'message_voice_confirm_erasure',
   'message_voice_platform_delete',
@@ -439,7 +443,7 @@ test('все таблицы, FTS, индексы и триггеры класс�
   }
 });
 
-test.each(['group_choices', 'routing_diagnostics'])(
+test.each(['group_choices', 'routing_diagnostics', 'message_voice_recordings'])(
   '%s удаляется вместе с исходными сообщениями и подключением',
   (table) => {
     const db = new Database(':memory:');

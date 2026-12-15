@@ -57,6 +57,7 @@ export function removeSemanticHistorySchema(db: Database.Database) {
     DELETE FROM schema_migrations WHERE name='reply-cards';
     DROP TRIGGER voice_hide;
     DROP TRIGGER voice_pause;
+    DROP TRIGGER voice_projection_erasure;
     DELETE FROM schema_migrations WHERE name='recording-transcripts';
     DROP TRIGGER research_hide;
     DROP TRIGGER research_confirm_hide;
