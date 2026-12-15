@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { abortable, publicResources, publicUrl } from '../../../src/web-search/public-resource';
 
 const operations = {
+  rss: ['fetch_feed_entries', 'fetch_article_content'],
   events: ['list_cities', 'search_events', 'get_event'],
   weather: ['openmeteo_search_locations', 'openmeteo_get_forecast'],
   wiki: ['wikipedia_get_summary', 'wikipedia_get_article', 'wikipedia_get_references'],
@@ -73,7 +74,12 @@ export function experiment(config: Configuration) {
         signal,
         current: active,
         bytes: 1_000_000,
-        types: (type) => type === 'application/json',
+        types: (type) =>
+          grant.service === 'rss'
+            ? grant.name === 'fetch_feed_entries'
+              ? type === 'application/rss+xml'
+              : type === 'text/html'
+            : type === 'application/json',
         // Перенаправления выключены, даже если следующий хост публичный.
         redirect: () => false,
       });
