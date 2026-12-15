@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { actionFixture, toolCall } from './helpers/application-chat-actions';
-import { group } from './helpers/application-response-fixture';
+import { answer, group } from './helpers/application-response-fixture';
 
 const thanks = '[club314|Пенёк] Спасибо!';
 const mark = toolCall('react_to_message', { label: 'Спасибо' });
@@ -63,16 +63,29 @@ test.each([
   'Спасибо, а во сколько начало?',
   'Спасибо, исправь объявление',
   'Спасибо! Тут ошибка',
-  '«Спасибо»',
   'Можно согласовать?',
-])('вопрос или поручение нельзя закрыть реакцией — %s', async (text) => {
+])('на вопрос или поручение модель выбирает текст среди тех же форм — %s', async (text) => {
   const f = await actionFixture(['reaction', 'sticker']);
   try {
-    f.complete.mockResolvedValueOnce(mark);
+    f.complete.mockResolvedValueOnce(answer);
     const id = f.submit('[club314|Пенёк] ' + text);
     await f.trace(id);
     expect(f.requests).toHaveLength(0);
-    expect(JSON.stringify(f.complete.mock.calls[0]![0].tools)).not.toContain('react_to_message');
+    expect(f.sends).toHaveLength(1);
+    expect(f.complete.mock.calls[0]?.[0].tools?.map((t) => t.name)).toEqual(
+      expect.arrayContaining(['react_to_message', 'reply_sticker']),
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test('одна цитата не даёт основания для действия даже при выданной схеме', async () => {
+  const f = await actionFixture(['reaction', 'sticker']);
+  try {
+    f.complete.mockResolvedValueOnce(mark);
+    await f.trace(f.submit('[club314|Пенёк] «Спасибо»'));
+    expect(f.requests).toEqual([]);
   } finally {
     await f.close();
   }

@@ -61,7 +61,9 @@ test.each(['thumbnail', 'original_document', 'unknown'] as const)(
       await f.journaled(source);
       const format = mode === 'thumbnail' ? 'thumbnail' : 'original_document';
       f.complete
-        .mockResolvedValueOnce(toolCall('search_attachments', { kind: 'photo', reply: true }))
+        .mockResolvedValueOnce(
+          toolCall('search_attachments', { kind: 'photo', reply: true, purpose: 'send' }),
+        )
         .mockImplementationOnce(async (req) => {
           const data = JSON.parse(req.messages.find((m) => m.role === 'tool')?.text ?? '{}');
           return toolCall('send_attachments', { refs: [data.items[0].ref], format });
@@ -73,7 +75,9 @@ test.each(['thumbnail', 'original_document', 'unknown'] as const)(
       });
       const id = f.submit(
         mention +
-          (format === 'thumbnail' ? ' Покажи миниатюру' : ' Пришли мне оригинал документом'),
+          (format === 'thumbnail'
+            ? ' Хватит уменьшенного изображения, закинь сюда'
+            : ' Пришли мне оригинал документом'),
         41,
         f.message(source),
       );
@@ -117,6 +121,7 @@ test.each(['thumbnail', 'original_document', 'unknown'] as const)(
 );
 
 test.each([
+  'Покажи, кто кидал этот файл',
   'Дай ссылку на фото',
   'Покажи список фотографий',
   'Скажи, кто написал «пришли фото»',
@@ -201,4 +206,49 @@ test.each(['неверный номер', 'ссылка на первый', 'в�
     }
   },
   20000,
+);
+
+test.each(['свой источник', 'подмена источника', 'нет точной цели'])(
+  'ссылка для отправки сверяется с целью реплики — %s',
+  async (scenario) => {
+    const f = await actionFixture(['mixedAttachments']);
+    try {
+      const attach = (title: string, id: number) =>
+        f.submit(title, 42, undefined, undefined, false, undefined, [
+          { type: 'doc', doc: { id, owner_id: 42, title, ext: 'pdf' } },
+        ]);
+      const first = attach('Бланк 15', 15);
+      await f.journaled(first);
+      const second = attach('Бланк 16', 16);
+      await f.journaled(second);
+      const caption = scenario === 'нет точной цели' ? 'Бланк' : 'Бланк 15';
+      f.complete
+        .mockResolvedValueOnce(toolCall('search_attachments', { caption, purpose: 'send' }))
+        .mockImplementationOnce(async (req) => {
+          const data = JSON.parse(req.messages.find((m) => m.role === 'tool')?.text ?? '{}');
+          expect(data.found).toBe(scenario === 'нет точной цели' ? 2 : 1);
+          return toolCall('send_attachments', { refs: [data.items[0].ref] });
+        });
+      const parent =
+        scenario === 'нет точной цели'
+          ? undefined
+          : f.message(scenario === 'свой источник' ? first : second);
+      const id = f.submit('[club314|Пенёк] Пришли сам файл, бланк 15', 41, parent);
+      await f.trace(id);
+      if (scenario === 'свой источник') {
+        expect(f.requests).toMatchObject([
+          {
+            kind: 'publish',
+            target: String(id),
+            attachments: [{ kind: 'doc', messageId: String(first), reference: '42:15' }],
+          },
+        ]);
+      } else {
+        expect(f.requests).toEqual([]);
+        expect(f.sends.at(-1)?.text).toContain('Уточни');
+      }
+    } finally {
+      await f.close();
+    }
+  },
 );

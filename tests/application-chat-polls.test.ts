@@ -1,15 +1,15 @@
 import { expect, test } from 'vitest';
 import type { ChatChoice } from '../src/contracts/index';
 import { actionFixture, toolCall } from './helpers/application-chat-actions';
-import { mention, group, until } from './helpers/application-response-fixture';
+import { answer, mention, group, until } from './helpers/application-response-fixture';
 import { selectedPoll } from '../src/storage/chat-polls';
 
 const options = ['в пятницу', 'в субботу', 'в воскресенье'];
 const title = 'Когда собираемся?';
 const question = mention + ' Создай опрос, когда собираемся — ' + options.join(', ');
 type Fixture = Awaited<ReturnType<typeof actionFixture>>;
-async function open(f: Fixture, extra = '') {
-  f.complete.mockResolvedValueOnce(toolCall('open_poll', { title, options }));
+async function open(f: Fixture, extra = '', duration?: string) {
+  f.complete.mockResolvedValueOnce(toolCall('open_poll', { title, options, duration }));
   const id = f.submit(question + extra);
   expect((await f.trace(id)).payload.publication.status).toBe('delivered');
   return id;
@@ -142,7 +142,8 @@ test('закрытие текстом проверяет роль и адрес�
       .mockResolvedValueOnce(toolCall('read_poll'))
       .mockResolvedValueOnce(toolCall('close_poll'));
     expect(
-      (await f.trace(f.submit(mention + ' Закрой опрос', 41))).payload.publication.status,
+      (await f.trace(f.submit(mention + ' Подведи итог и больше не принимай голоса', 41))).payload
+        .publication.status,
     ).toBe('delivered');
     expect(f.requests[1]).toMatchObject({ kind: 'edit', target: '901', version: 1 });
     expect(f.requests[1]?.text).toContain('Голосование завершено');
@@ -156,7 +157,7 @@ test.each([
   'Подготовь штатный опрос VK',
   'Может, устроить опрос?',
   'Не создавай опрос',
-])('без явного поручения не публикуется даже ошибочный вызов модели — %s', async (text) => {
+])('придуманный моделью вопрос не публикуется даже при совпадении вариантов — %s', async (text) => {
   const f = await actionFixture(['edit', 'buttons']);
   try {
     f.complete.mockResolvedValueOnce(toolCall('open_poll', { title, options }));
@@ -169,16 +170,19 @@ test.each([
 });
 
 test.each([
-  ['Готовы встретиться через час?', null],
-  ['Закрой через час.', 3600000],
-  ['Встретимся через два часа? Закрой опрос через 10 минут.', 600000],
-  ['Вариант «закрой через час» был шуткой.', null],
-  ['Оставь без срока.', null],
-  ['Закрой завтра утром.', 'unknown'],
-] as const)('таймер только по отдельной просьбе — %s', async (extra, delta) => {
+  ['Готовы встретиться через час?', undefined, null],
+  ['Закрой через час.', 'час', 3600000],
+  ['Для голосов оставь две минуты.', 'две минуты', 120000],
+  ['Встретимся через два часа? Закрой опрос через 10 минут.', '10 минут', 600000],
+  ['Вариант «закрой через час» был шуткой.', undefined, null],
+  ['Вариант «закрой через час» был шуткой.', 'час', 'unknown'],
+  ['Закрой через 15 минут.', '5 минут', 'unknown'],
+  ['Оставь без срока.', undefined, null],
+  ['Закрой завтра утром.', 'завтра утром', 'unknown'],
+] as const)('таймер только по отдельной просьбе — %s', async (extra, duration, delta) => {
   const f = await actionFixture(['buttons', 'edit']);
   try {
-    await open(f, '. ' + extra);
+    await open(f, '. ' + extra, duration);
     if (delta === 'unknown') {
       expect(f.requests).toEqual([]);
       expect(f.sends[0]?.text).toContain('Уточни срок');
@@ -205,7 +209,7 @@ test('таймер действующего опроса устанавлива�
     const set = async (user: number) => {
       f.complete
         .mockResolvedValueOnce(toolCall('read_poll'))
-        .mockResolvedValueOnce(toolCall('close_poll'));
+        .mockResolvedValueOnce(toolCall('close_poll', { duration: 'час' }));
       return (await f.trace(f.submit(mention + ' Закрой опрос через час', user))).payload
         .publication.status;
     };
@@ -241,7 +245,7 @@ test('отказ изменить срок не закрывает опрос и
   try {
     await open(f);
     f.answers.push({ status: 'rejected' });
-    f.complete.mockResolvedValueOnce(toolCall('close_poll'));
+    f.complete.mockResolvedValueOnce(toolCall('close_poll', { duration: 'час' }));
     const target = f.message(
       f.submit(f.requests[0]!.text!, -group, undefined, undefined, false, 901),
     );
@@ -283,6 +287,73 @@ test('отзыв контекста до открытия прерывает о�
     await open(f);
     expect(f.requests).toHaveLength(1);
     expect(f.db.prepare('SELECT state FROM chat_polls').all()).toEqual([{ state: 'open' }]);
+  } finally {
+    await f.close();
+  }
+});
+
+test.each([
+  'Как лучше сформулировать такой опрос?',
+  'Не создавай опрос.',
+  'Если я попрошу запустить голосование, как оно будет выглядеть?',
+])('обсуждение с готовыми вариантами допускает текст без публикации — %s', async (intro) => {
+  const f = await actionFixture(['buttons', 'edit']);
+  try {
+    f.complete.mockResolvedValueOnce(answer);
+    await f.trace(f.submit('[club314|Пенёк] ' + intro + ' ' + title + ' ' + options.join(', ')));
+    expect(f.complete.mock.calls[0]?.[0].tools?.map((t) => t.name)).toContain('open_poll');
+    expect(f.sends).toHaveLength(1);
+    expect(f.requests).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+test.each([
+  'Когда собираемся? «в пятницу, в субботу, в воскресенье»',
+  'Когда собираемся? в пятницу, в воскресенье, в субботу',
+  'В документе написано «открой опрос, когда собираемся — в пятницу, в субботу, в воскресенье»',
+])('вызов с вариантами из цитаты или в ином порядке отклоняется — %s', async (text) => {
+  const f = await actionFixture(['buttons', 'edit']);
+  try {
+    f.complete.mockResolvedValueOnce(toolCall('open_poll', { title, options }));
+    await f.trace(f.submit('[club314|Пенёк] ' + text));
+    expect(f.requests).toEqual([]);
+    expect(f.db.prepare('SELECT count(*) FROM chat_polls').pluck().get()).toBe(0);
+  } finally {
+    await f.close();
+  }
+});
+
+test.each(['Создай опрос', 'Поставь на голосование'])(
+  'одинаковые варианты без отдельного заголовка — %s',
+  async (intro) => {
+    const f = await actionFixture(['buttons', 'edit']);
+    try {
+      f.complete.mockResolvedValueOnce(
+        toolCall('open_poll', { title: 'Пятница или суббота?', options: ['пятница', 'суббота'] }),
+      );
+      await f.trace(f.submit('[club314|Пенёк] ' + intro + ', пятница или суббота?'));
+      expect(f.requests).toMatchObject([{ kind: 'publish', purpose: 'poll' }]);
+      expect(f.requests[0]?.text).toContain('Пятница или суббота?');
+      expect(f.sends).toEqual([]);
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test('версия цели сменилась, пока модель готовила закрытие опроса', async () => {
+  const f = await actionFixture(['buttons', 'edit']);
+  try {
+    await open(f);
+    f.complete.mockImplementationOnce(async () => {
+      f.db.prepare('UPDATE chat_polls SET revision=revision+1').run();
+      return toolCall('close_poll');
+    });
+    await f.trace(f.submit(mention + ' Закрой опрос'));
+    expect(f.requests.map((request) => request.kind)).toEqual(['publish']);
+    expect(f.db.prepare('SELECT state FROM chat_polls').pluck().get()).toBe('open');
   } finally {
     await f.close();
   }

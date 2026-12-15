@@ -7,6 +7,7 @@ import type {
 } from '../contracts/index';
 import type { Storage } from '../storage/index';
 import type { ContextMessage } from '../storage/context-types';
+import { unquotedParts } from '../core/author-text';
 import { actionsAllowed } from '../storage/action-guards';
 import { toolAuthorization } from '../tools/authorization';
 import type { RuntimeTool, ToolReply } from '../tools/registry';
@@ -60,6 +61,9 @@ export function guardedChatTool(context: ActionContext, tool: RuntimeTool): Runt
         question.purpose !== 'conversation' ||
         question.role !== 'user' ||
         question.senderBot !== false ||
+        // Цитаты и результаты чтения не заменяют собственную реплику участника.
+        (tool.access === 'write' &&
+          !unquotedParts(question.text).some((part) => /[\p{L}\p{N}\p{So}]/u.test(part))) ||
         !context.current() ||
         !actionsAllowed(storage, scope, [question.id])
       )

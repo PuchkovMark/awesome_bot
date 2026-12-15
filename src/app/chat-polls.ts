@@ -1,4 +1,4 @@
-import { explicit, deadline, provenance } from '../tools/chat-polls';
+import { deadline, provenance } from '../tools/chat-polls';
 import { openRequest, updateRequest, pollText } from '../core/message-router/chat-polls';
 import {
   closePoll,
@@ -17,6 +17,14 @@ import { actionsAllowed } from '../storage/action-guards';
 import { actionReply, noArguments, type ActionContext } from './chat-action';
 import type { RuntimeTool } from '../tools/registry';
 import type { ChatAction } from '../contracts/index';
+
+const duration = {
+  type: 'string',
+  minLength: 1,
+  maxLength: 60,
+  description:
+    'Только для таймера опроса скопируй из просьбы длительность без предлога, например «час» или «10 минут». Не бери время события или варианта. Если срок неясен, уточни до вызова.',
+} as const;
 
 function hooks(ctx: ActionContext, id: number, request: ChatAction) {
   return {
@@ -48,12 +56,13 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
       access: 'write',
       requiredCapabilities: ['send', 'reply', 'edit'],
       description:
-        'Отдельно открыть опрос Пенька по однозначной просьбе с готовым вопросом и вариантами из текущего сообщения. Дословно сохрани варианты в порядке запроса. Для черновика и штатного опроса платформы дай текст и инструкцию для публикации участником. Неясное уточни.',
+        'Отдельно открыть опрос Пенька по однозначной просьбе с готовым вопросом и вариантами из текущего сообщения. Скопируй сам вопрос и варианты в порядке запроса. При обсуждении, отрицании или неоднозначности не публикуй. Для черновика и штатного опроса платформы дай текст и инструкцию для публикации участником. Неясное уточни.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         required: ['title', 'options'],
         properties: {
+          duration,
           title: { type: 'string', minLength: 1, maxLength: 200 },
           options: {
             type: 'array',
@@ -66,18 +75,17 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
         const title = (args.title as string).trim();
         const options = (args.options as string[]).map((value) => value.trim());
         if (
-          !explicit(question.text, 'open') ||
           !title ||
           options.length < 2 ||
-          !provenance(question.text, options) ||
+          !provenance(question.text, title, options) ||
           [title, ...options].some((value) =>
-            /[\r\n]|@(?:all|online)|\[(?:id|club)\d+\|/iu.test(value),
+            /[\p{Cc}\p{Cf}]|@(?:all|online)|\[(?:id|club)\d+\|/iu.test(value),
           )
         )
           return actionReply({
             text: 'Открыть голосование Пенька? Укажи вопрос и как минимум два разных варианта.',
           });
-        const at = deadline(question.text, question.timestamp);
+        const at = deadline(question.text, question.timestamp, args.duration as string | undefined);
         if (at === 'unclear' || (at !== null && at <= Date.now()))
           return actionReply({ text: 'Уточни срок голосования, например «закрой через час».' });
         const definition: PollDefinition = {
@@ -151,19 +159,22 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
       },
     },
   ];
-  if (!selected()) return tools;
+  const target = selected();
+  if (!target || target.state !== 'open' || target.pending) return tools;
   tools.push({
     name: 'close_poll',
     access: 'write',
     requiredCapabilities: ['edit'],
     description:
       'Завершить указанный опрос Пенька по просьбе автора или администратора. По отдельной просьбе автора можно задать срок бессрочному опросу. Не изменяет закреп.',
-    parameters: noArguments,
-    async execute() {
+    parameters: { type: 'object', additionalProperties: false, properties: { duration } },
+    async execute(args) {
       const poll = selected();
       if (
-        !explicit(question.text, 'close', !!question.replyToMessageId) ||
-        !poll ||
+        poll?.id !== target.id ||
+        poll.messageId !== target.messageId ||
+        poll.author !== target.author ||
+        poll.revision !== target.revision ||
         poll.state !== 'open' ||
         poll.pending
       )
@@ -172,8 +183,8 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
         });
       if (!(await allowedClose(ctx, poll)))
         return actionReply({ text: 'Завершить опрос может его автор или администратор.' });
-      const at = deadline(question.text, question.timestamp);
-      if (explicit(question.text, 'open') || at === 'unclear' || (at !== null && at <= Date.now()))
+      const at = deadline(question.text, question.timestamp, args.duration as string | undefined);
+      if (at === 'unclear' || (at !== null && at <= Date.now()))
         return actionReply({ text: 'Уточни, какой опрос и когда нужно закрыть.' });
       if (at !== null && (poll.author !== question.userId || poll.deadline !== null))
         return actionReply({ text: 'Срок может задать только автор бессрочного голосования.' });
@@ -196,10 +207,15 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
               const latest = readPoll(db, scope, poll.id);
               return (
                 latest?.pending?.id === request.id ||
-                (latest?.state === 'open' && !latest.pending && latest.revision === poll.revision)
+                (selected()?.id === target.id &&
+                  latest?.state === 'open' &&
+                  !latest.pending &&
+                  latest.revision === poll.revision)
               );
             }),
           attempted: (db) => {
+            const current = selected();
+            if (current?.id !== target.id || current.revision !== target.revision) return false;
             const changed =
               at === null
                 ? closePoll(db, scope, poll.id, Date.now(), true)

@@ -22,64 +22,67 @@ async function seed(f: Fixture, organizer = 73, declaration = announcement) {
   ]);
   return { parent, source };
 }
-test('поправка от третьего лица проверяется по объявлению, меняется только время и индекс', async () => {
-  const f = await actionFixture(['edit']);
-  try {
-    const { parent } = await seed(f);
-    f.complete.mockResolvedValueOnce(correct);
-    const trace = await f.trace(f.submit(challenge, 42, parent));
-    expect(trace.payload.publication.status).toBe('delivered');
-    expect(f.requests).toMatchObject([
-      {
-        kind: 'edit',
-        purpose: 'reply',
-        version: 1,
-        target: String(parent.conversation_message_id),
-        targetHash: messageHash(old),
+test.each([challenge, 'На часах должно стоять 19:30, обнови'])(
+  'поправка проверяется по объявлению, меняется только время и индекс — %s',
+  async (request) => {
+    const f = await actionFixture(['edit']);
+    try {
+      const { parent } = await seed(f);
+      f.complete.mockResolvedValueOnce(correct);
+      const trace = await f.trace(f.submit(request, 42, parent));
+      expect(trace.payload.publication.status).toBe('delivered');
+      expect(f.requests).toMatchObject([
+        {
+          kind: 'edit',
+          purpose: 'reply',
+          version: 1,
+          target: String(parent.conversation_message_id),
+          targetHash: messageHash(old),
+          text: fresh,
+        },
+      ]);
+      expect(f.sends).toHaveLength(1);
+      expect(
+        f.db
+          .prepare(
+            'SELECT m.text,m.reply_to_message_id AS parent,o.version FROM ordinary_replies o JOIN messages m ON o.response_id=m.id',
+          )
+          .get(),
+      ).toEqual({
         text: fresh,
-      },
-    ]);
-    expect(f.sends).toHaveLength(1);
-    expect(
-      f.db
-        .prepare(
-          'SELECT m.text,m.reply_to_message_id AS parent,o.version FROM ordinary_replies o JOIN messages m ON o.response_id=m.id',
-        )
-        .get(),
-    ).toEqual({
-      text: fresh,
-      parent: String(parent.reply_message!.conversation_message_id),
-      version: 2,
-    });
-    expect(
-      f.db
-        .prepare(
-          "SELECT count(*) FROM messages_fts f JOIN ordinary_replies o ON o.response_id=f.rowid WHERE messages_fts MATCH '18'",
-        )
-        .pluck()
-        .get(),
-    ).toBe(0);
-    expect(
-      f.db
-        .prepare(
-          "SELECT count(*) FROM messages_fts f JOIN ordinary_replies o ON o.response_id=f.rowid WHERE messages_fts MATCH '30'",
-        )
-        .pluck()
-        .get(),
-    ).toBe(1);
-    await f.restart(true);
-    await f.trace(f.submit(mention + ' Когда встреча клуба?', 41));
-    expect(JSON.stringify(f.complete.mock.calls.at(-1)![0].messages)).toContain('19:30');
-  } finally {
-    await f.close();
-  }
-});
+        parent: String(parent.reply_message!.conversation_message_id),
+        version: 2,
+      });
+      expect(
+        f.db
+          .prepare(
+            "SELECT count(*) FROM messages_fts f JOIN ordinary_replies o ON o.response_id=f.rowid WHERE messages_fts MATCH '18'",
+          )
+          .pluck()
+          .get(),
+      ).toBe(0);
+      expect(
+        f.db
+          .prepare(
+            "SELECT count(*) FROM messages_fts f JOIN ordinary_replies o ON o.response_id=f.rowid WHERE messages_fts MATCH '30'",
+          )
+          .pluck()
+          .get(),
+      ).toBe(1);
+      await f.restart(true);
+      await f.trace(f.submit(mention + ' Когда встреча клуба?', 41));
+      expect(JSON.stringify(f.complete.mock.calls.at(-1)![0].messages)).toContain('19:30');
+    } finally {
+      await f.close();
+    }
+  },
+);
 test.each([
   'не организатор',
   'другая встреча',
   'ложная поправка',
-  'вопрос',
-  'произвольный текст',
+  'цитата',
+  'два варианта в просьбе',
   'ссылка',
   'два времени',
   'противоречие',
@@ -128,10 +131,10 @@ test.each([
     );
     await f.trace(
       f.submit(
-        scenario === 'вопрос'
-          ? 'А может, в 19:30?'
-          : scenario === 'произвольный текст'
-            ? 'Теперь напиши от себя про 19:30'
+        scenario === 'цитата'
+          ? 'Он сказал «исправь на 19:30»'
+          : scenario === 'два варианта в просьбе'
+            ? 'По-моему, должно быть 19:30 или 20:00'
             : scenario === 'ложная поправка'
               ? 'Исправь время на 20:00'
               : challenge,
@@ -164,6 +167,25 @@ test.each(['unknown', 'rejected'] as const)(
         await f.trace(f.submit(challenge, 43, parent));
         expect(f.requests).toHaveLength(1);
       }
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test.each(['А может, в 19:30?', 'Теперь напиши от себя про 19:30'])(
+  'можно выбрать обычный ответ вместо доступной правки — %s',
+  async (text) => {
+    const f = await actionFixture(['edit']);
+    try {
+      const { parent } = await seed(f);
+      f.complete.mockResolvedValueOnce(answer);
+      await f.trace(f.submit(text, 42, parent));
+      expect(f.complete.mock.calls.at(-1)?.[0].tools?.map((t) => t.name)).toContain(
+        'correct_reply',
+      );
+      expect(f.sends).toHaveLength(2);
+      expect(f.requests).toEqual([]);
     } finally {
       await f.close();
     }

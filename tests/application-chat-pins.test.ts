@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import type { ChatChoice } from '../src/contracts/index';
 import { messageHash } from '../src/storage/pin-requests';
 import { actionFixture, toolCall } from './helpers/application-chat-actions';
-import { mention, until, group } from './helpers/application-response-fixture';
+import { answer, mention, until, group } from './helpers/application-response-fixture';
 
 type Fixture = Awaited<ReturnType<typeof actionFixture>>;
 const text = 'Объявление. Начало встречи в 19 часов.';
@@ -20,7 +20,7 @@ function choice(f: Fixture, user: number, index = 1): ChatChoice {
     sequence: user,
   };
 }
-async function request(f: Fixture, operation: 'pin' | 'unpin' = 'pin', user = 41) {
+async function request(f: Fixture, operation: 'pin' | 'unpin' = 'pin', user = 41, phrase?: string) {
   const old = f.submit(previous, 42);
   await f.journaled(old);
   const source = f.submit(text, 42);
@@ -33,7 +33,8 @@ async function request(f: Fixture, operation: 'pin' | 'unpin' = 'pin', user = 41
   f.answers.push(observation);
   f.complete.mockResolvedValueOnce(toolCall('request_pin', { operation }));
   const id = f.submit(
-    mention + (operation === 'pin' ? ' Закрепи сообщение' : ' Открепи сообщение'),
+    '[club314|Пенёк] ' +
+      (phrase ?? (operation === 'pin' ? 'Закрепи это сообщение' : 'Открепи сообщение')),
     user,
     f.message(source),
   );
@@ -56,9 +57,16 @@ test.each([42, 73, 44])(
         f.db
           .prepare("INSERT INTO bot_admin_grants VALUES(?,?,'explicit',?,NULL)")
           .run(f.scope.chatId, 'vk:44', f.start);
-      const { source, old, observation } = await request(f, 'pin', user === 73 ? 73 : 41);
+      const { source, old, observation } = await request(
+        f,
+        'pin',
+        user === 73 ? 73 : 41,
+        user === 73 ? 'Помести это сообщение в закреп' : undefined,
+      );
       await f.choose(choice(f, 41));
       await f.choose({ ...choice(f, user), purpose: 'poll' });
+      await f.choose({ ...choice(f, user), generation: f.scope.generation + 1 });
+      await f.choose({ ...choice(f, user), version: 2 });
       expect(f.requests).toHaveLength(2);
       f.answers.push(observation);
       await f.choose(choice(f, user));
@@ -131,6 +139,22 @@ test('открепление только конкретной цели и то�
     expect(f.db.prepare('SELECT state FROM pin_requests').pluck().get()).toBe('rejected');
     expect(f.requests.at(-1)?.text).toContain('не удалось');
     expect(f.complete).toHaveBeenCalledTimes(1);
+  } finally {
+    await f.close();
+  }
+});
+
+test('чтение текущего закрепа не создаёт запроса администраторам', async () => {
+  const f = await actionFixture(['pin', 'buttons', 'edit']);
+  try {
+    const source = f.submit(text, 42);
+    await f.journaled(source);
+    f.answers.push({ ...status, pinned: String(source), previousHash: messageHash(text) });
+    f.complete.mockResolvedValueOnce(toolCall('read_pin')).mockResolvedValueOnce(answer);
+    await f.trace(f.submit(mention + ' Кто это закрепил?', 41, f.message(source)));
+    expect(f.requests.map((r) => r.kind)).toEqual(['inspect']);
+    expect(f.db.prepare('SELECT count(*) FROM pin_requests').pluck().get()).toBe(0);
+    expect(f.sends).toHaveLength(1);
   } finally {
     await f.close();
   }

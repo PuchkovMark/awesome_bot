@@ -139,7 +139,7 @@ export function cardTools(ctx: ActionContext): RuntimeTool[] {
       access: 'write',
       requiredCapabilities: ['send', 'reply'],
       description:
-        'Показать подробности или точку публичного места из уже показанного списка. Номер должен совпасть с выбором участника. При недоступности точки сохраню адрес или ссылку.',
+        'Показать подробности или точку публичного места из уже показанного списка. Номер должен совпасть с выбором участника. Используй map только для просьбы показать, где находится место. При недоступности точки сохраню адрес или ссылку.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -154,10 +154,7 @@ export function cardTools(ctx: ActionContext): RuntimeTool[] {
         const item = found?.items.find((row) => row.position === args.position);
         if (!found || !item || selectionNumber(question.text) !== item.position) return unclear();
         const current = () => JSON.stringify(lookup()) === JSON.stringify(found);
-        const map =
-          args.view === 'map' &&
-          /(?:карте|геометк|точк)/iu.test(question.text) &&
-          capabilities.support.map === 'supported';
+        const map = args.view === 'map' && capabilities.support.map === 'supported';
         const { text, point } = placeReply(found.items, item, map);
         if (!point) return actionReply({ text }, found.ids, current);
         return replyPublication(

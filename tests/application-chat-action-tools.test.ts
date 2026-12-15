@@ -4,16 +4,21 @@ import { mention } from './helpers/application-response-fixture';
 const options = ['в пятницу', 'в субботу'];
 const title = 'Когда собираемся?';
 const question = mention + ' Создай опрос, когда собираемся — ' + options.join(', ');
-test.each(['open_poll', 'react_to_message'])(
-  'операция %s в основном каталоге только после запроса схемы',
-  async (name) => {
+test.each([
+  ['open_poll', question],
+  ['open_poll', '[club314|Пенёк] Поставь на голосование, когда собираемся — ' + options.join(', ')],
+  ['react_to_message', '[club314|Пенёк] Большое спасибо!'],
+  ['react_to_message', '[club314|Пенёк] Спасибо, выручил!'],
+] as const)(
+  'операция %s в основном каталоге только после запроса схемы — %s',
+  async (name, text) => {
     const poll = name === 'open_poll';
     const f = await actionFixture(['buttons', 'edit', 'reaction'], { toolMode: 'code' });
     try {
       f.complete
         .mockResolvedValueOnce(toolCall('find_tools', { query: name }))
         .mockResolvedValueOnce(toolCall(name, poll ? { title, options } : { label: 'Спасибо' }));
-      const id = f.submit(poll ? question : '[club314|Пенёк] Спасибо!');
+      const id = f.submit(text);
       const trace = await f.trace(id);
       expect(trace.payload.publication.status).toBe('delivered');
       const offered = (n: number) =>

@@ -133,6 +133,7 @@ test.each([true, false])(
 );
 test.each([
   'обычная',
+  'перефразировка',
   'ошибка отправки',
   'без карты',
   'без координат',
@@ -162,12 +163,15 @@ test.each([
       toolCall('choose_place', { position: scenario === 'подмена позиции' ? 1 : 2, view: 'map' }),
     );
     const id = f.submit(
-      mention + ' Покажи второе кафе на карте.',
+      mention +
+        (scenario === 'перефразировка'
+          ? ' Где находится второй вариант? Скинь координаты.'
+          : ' Покажи второе кафе на карте.'),
       41,
       scenario === 'другой список' ? undefined : parent,
     );
     await f.trace(id);
-    if (scenario === 'обычная' || scenario === 'ошибка отправки') {
+    if (['обычная', 'перефразировка', 'ошибка отправки'].includes(scenario)) {
       expect(f.requests).toMatchObject([
         { kind: 'publish', purpose: 'reply', target: String(id), latitude: 48.2, longitude: 52.2 },
       ]);

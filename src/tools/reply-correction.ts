@@ -1,30 +1,33 @@
 import { unquotedParts } from '../core/author-text';
-const time = /(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?![\d:])/gu;
-const subject =
-  /^(?:(?:объявление|подтверждаю|окончательно|уточнение)[.!:,\s]+)?((?:встреча|сбор|начало(?: встречи| мероприятия)?|лекция|тренировка|концерт|мероприятие|занятие)(?: [а-яё-]+){0,5}?) (?:состоится |будет |начнется )?(?:в |на |— )?((?:[01]?\d|2[0-3]):[0-5]\d)(?=[.!]|$)/u;
 
-/** Проверяем ровно один фрагмент. Ссылки и произвольный текст от модели не принимаются. */
+const time = /(?<![\p{L}\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?![\p{L}\d:])/gu;
+
+/** Сравниваем одну строку расписания. Проверка не зависит от названия события. */
 export function scheduleFact(text: string, announcement = false) {
-  const plain = unquotedParts(text)[0]?.trim() ?? '';
-  if (!plain || text.length > 1024 || text.match(time)?.length !== 1) return;
-  const match = subject.exec(plain);
-  if (!match || /(?:^|\s)(?:не|если|возможно|предположительно|либо|или)\s/u.test(plain)) return;
-  if (announcement && !/^[.!\s]*$/u.test(plain.slice(match[0].length))) return;
-  return { subject: match[1]!, time: match[2]! };
+  if (text.length > 1024 || text.match(time)?.length !== 1) return;
+  const parts = unquotedParts(text);
+  if (announcement && parts.length !== 1) return;
+  const plain = parts[0]?.trim() ?? '';
+  const match = Array.from(plain.matchAll(time))[0];
+  if (!match) return;
+  const end = plain.slice(match.index + match[0].length);
+  if (announcement ? !/^[.!\s]*$/u.test(end) : !/^(?:[.!]|$)/u.test(end)) return;
+  const prefix = plain.slice(0, match.index).trim();
+  // Перед строкой организатор может поставить заголовок отдельным предложением.
+  const subject = announcement ? prefix.replace(/^[\p{L}-]{1,32}[.!]\s+/u, '') : prefix;
+  if (!/^[\p{L}\d][\p{L}\d —–-]{1,119}$/u.test(subject)) return;
+  return { subject, time: match[0] };
 }
 
 export function correctedTime(text: string, before: string, after: string, challenge: string) {
   const original = scheduleFact(text);
-  const request = unquotedParts(challenge).join(' ').trim();
+  const supplied = unquotedParts(challenge).flatMap((part) => part.match(time) ?? []);
   if (
     !original ||
     original.time !== before ||
     before === after ||
-    !/^([01]?\d|2[0-3]):[0-5]\d$/u.test(after) ||
-    !/(?:^|\s)(?:ошиб|опечатк|исправ|поправ|неверн|перепут|не в )/u.test(request) ||
-    /(?:^|\s)(?:не (?:исправ|меняй)|если|может|напиши|представь)/u.test(request) ||
-    !request.match(time)?.includes(after) ||
-    request.endsWith('?')
+    supplied.filter((value) => value === after).length !== 1 ||
+    supplied.some((value) => value !== before && value !== after)
   )
     return;
   return { ...original, corrected: text.replace(before, after) };

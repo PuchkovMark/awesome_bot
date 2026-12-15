@@ -1,4 +1,4 @@
-import { availableChoices, shortThanks, asksRemoval } from '../tools/reply-actions';
+import { availableChoices } from '../tools/reply-actions';
 import type { RuntimeTool } from '../tools/registry';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import { actionsAllowed } from '../storage/action-guards';
@@ -13,7 +13,7 @@ export function reactionTools(ctx: ActionContext): RuntimeTool[] {
   if (!port) return [];
   const tools: RuntimeTool[] = [];
   const id = 'reply-' + scope.generation + '-' + question.id;
-  if (!question.attachmentCount && !question.forwardedIds?.length && shortThanks(question.text)) {
+  if (!question.attachmentCount && !question.forwardedIds?.length) {
     for (const form of ['reaction', 'sticker'] as const) {
       const choices = availableChoices(capabilities, form);
       if (!choices.length) continue;
@@ -26,7 +26,7 @@ export function reactionTools(ctx: ActionContext): RuntimeTool[] {
           (react
             ? 'Поставить одну реакцию на текущее сообщение'
             : 'Ответить на текущее сообщение одним доступным стикером') +
-          ' вместо слов в ответ на короткую благодарность. Не для вопросов, поручений или ошибок. Не добавляй текст.',
+          ' вместо слов, если достаточно короткого отклика. На вопрос, просьбу или замечание отвечай по существу, даже если участник ещё и поблагодарил. Не добавляй текст к реакции или стикеру.',
         parameters: {
           type: 'object',
           additionalProperties: false,
@@ -35,7 +35,7 @@ export function reactionTools(ctx: ActionContext): RuntimeTool[] {
         },
         async execute(args) {
           const item = choices.find((choice) => choice.label === args.label);
-          if (!item || !shortThanks(question.text)) return actionDenied;
+          if (!item) return actionDenied;
           const text = (react ? 'Реакция «' : 'Стикер «') + item.label + '»';
           return replyPublication(
             ctx,
@@ -93,7 +93,7 @@ export function reactionTools(ctx: ActionContext): RuntimeTool[] {
       description:
         'По прямой просьбе снять собственную реакцию Пенька с реплики, на которую ответил участник.',
       async execute() {
-        if (!asksRemoval(question.text) || !own() || !current()) return actionDenied;
+        if (!own() || !current()) return actionDenied;
         return replyPublication(
           ctx,
           {

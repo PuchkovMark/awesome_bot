@@ -20,7 +20,7 @@ test('сводка содержит только число, снять можн
     await f.trace(f.submit(mention + ' Сними свою реакцию', 41, f.message(old)));
     expect(f.requests.filter((r) => r.reaction === 0)).toHaveLength(0);
     f.complete.mockResolvedValueOnce(toolCall('remove_reaction'));
-    await f.trace(f.submit(mention + ' Сними свою реакцию', 41, f.message(first)));
+    await f.trace(f.submit(mention + ' Давай тут без твоего лайка', 41, f.message(first)));
     expect(f.requests).toMatchObject([
       { kind: 'react', reaction: 2, target: String(first) },
       { kind: 'inspect', target: String(first) },
@@ -34,7 +34,7 @@ test('один подтверждённый стикер без текста, с
   const f = await actionFixture(['sticker']);
   try {
     f.complete.mockResolvedValueOnce(toolCall('reply_sticker', { label: 'Ёлка' }));
-    const id = f.submit(thanks);
+    const id = f.submit('[club314|Пенёк] Спасибо, выручил!');
     await f.trace(id);
     f.submit('', -group, undefined, undefined, false, 901, [{ type: 'sticker' }]);
     await f.journaled(f.submit('проверка', 42));
@@ -77,7 +77,7 @@ test.each(['rejected', 'unknown'] as const)(
     try {
       f.complete.mockResolvedValueOnce(mark);
       f.answers.push({ status });
-      const id = f.submit(thanks);
+      const id = f.submit('[club314|Пенёк] Спасибо, выручил!');
       await f.trace(id);
       expect(f.db.prepare('SELECT state FROM reply_actions').pluck().get()).toBe(status);
       expect(f.sends).toHaveLength(status === 'rejected' ? 1 : 0);

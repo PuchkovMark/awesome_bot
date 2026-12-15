@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { ActionResult } from '../contracts/index';
-import { pinDescription, requestedPin } from '../tools/chat-pins';
+import { pinDescription } from '../tools/chat-pins';
 import { pinMessage, pinMatches, recordPinRequest, type PinDraft } from '../storage/pin-requests';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import { actionsAllowed } from '../storage/action-guards';
 import { replyPublication } from './reply-publication';
-import { actionDenied, actionReply, noArguments, type ActionContext } from './chat-action';
+import { actionReply, noArguments, type ActionContext } from './chat-action';
 import type { RuntimeTool } from '../tools/registry';
 export function pinTools(ctx: ActionContext): RuntimeTool[] {
   const { storage, scope, question, adapter, timezone, capabilities } = ctx;
@@ -60,19 +60,18 @@ export function pinTools(ctx: ActionContext): RuntimeTool[] {
       access: 'write',
       requiredCapabilities: ['send', 'reply', 'pin'],
       description:
-        'По явной просьбе запросить закрепление или снятие конкретной реплики. Цель — прямая цитата или выданная ссылка. Всегда требуется отдельное подтверждение администратора.',
+        'По явной просьбе запросить закрепление или снятие конкретной реплики. Цель — прямая цитата или выданная ссылка. Вопрос о текущем закрепе требует только чтения. Для изменения всегда нужно отдельное подтверждение администратора.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         required: ['operation'],
         properties: {
           operation: { type: 'string', enum: ['pin', 'unpin'] },
-          ref: { type: 'string', maxLength: 60 },
+          ref: { type: 'string', minLength: 1, maxLength: 60 },
         },
       },
       async execute(args) {
         const operation = args.operation as 'pin' | 'unpin';
-        if (!requestedPin(question.text, operation)) return actionDenied;
         const id = typeof args.ref === 'string' ? ctx.message(args.ref) : undefined;
         const target = id
           ? (await storage.contextMessages.get(scope, id))?.messageId
