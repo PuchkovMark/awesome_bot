@@ -65,6 +65,12 @@ export async function openStorage(
   }
   const connection = await openConnection(path, migrate);
   try {
+    // Встроенная функция SQLite lower() меняет регистр только латиницы ASCII.
+    connection.run((db) =>
+      db.function('search_fold', { deterministic: true }, (text) =>
+        typeof text === 'string' ? text.normalize('NFC').toLowerCase() : null,
+      ),
+    );
     const backend = createLifecycleBackend(connection);
     const versions = createVersionBackend(connection, backend, limits);
     const traces = createTraceBackend(backend);

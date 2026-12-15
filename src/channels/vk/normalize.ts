@@ -161,6 +161,19 @@ export function attachmentReference(row: Record<string, unknown> | undefined): s
   return owner !== undefined && id !== undefined ? `${owner}:${id}` : undefined;
 }
 
+export function documentName(doc: Record<string, unknown> | undefined) {
+  const title = typeof doc?.title === 'string' ? doc.title : 'документ';
+  const extension = typeof doc?.ext === 'string' && /^[a-z\d]{1,8}$/i.test(doc.ext) ? doc.ext : '';
+  return (
+    Array.from(title.slice(0, 200), (char) =>
+      char < ' ' || char === '\x7f' || char === '/' || char === '\\' ? ' ' : char,
+    ).join('') +
+    (extension && !title.toLowerCase().endsWith('.' + extension.toLowerCase())
+      ? '.' + extension.toLowerCase()
+      : '')
+  );
+}
+
 function vkVoiceTranscript(audio: Record<string, unknown> | undefined): VoiceTranscript {
   const state = audio?.transcript_state;
   if (typeof audio?.transcript_error === 'number' && audio.transcript_error !== 0)
@@ -182,15 +195,26 @@ export function parseVkAttachments(value: unknown): readonly Attachment[] {
     const row = vkRecord(attachment);
     const type = row?.type;
     const audio = type === 'audio_message' ? vkRecord(row?.audio_message) : undefined;
+    const doc = type === 'doc' ? vkRecord(row?.doc) : undefined;
+    const name =
+      doc &&
+      typeof doc.title === 'string' &&
+      doc.title.trim() &&
+      !/[:/\\\u0000-\u001f]/u.test(doc.title)
+        ? documentName(doc).trim()
+        : undefined;
     const reference =
       type === 'photo'
         ? vkPhotoReference(row?.photo)
         : type === 'doc'
-          ? attachmentReference(vkRecord(row?.doc))
-          : attachmentReference(audio);
+          ? attachmentReference(doc)
+          : type === 'video'
+            ? attachmentReference(vkRecord(row?.video))
+            : attachmentReference(audio);
     return {
       kind: typeof type === 'string' && attachmentKinds.has(type) ? type : 'unknown',
       ...(reference === undefined ? {} : { reference }),
+      ...(name && { name }),
       ...(type === 'audio_message' ? { voiceTranscript: vkVoiceTranscript(audio) } : {}),
     };
   });

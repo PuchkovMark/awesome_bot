@@ -1,5 +1,6 @@
 import { reminderDestination } from './107-reminder-destination';
 import { shownSelections } from './106-shown-selections';
+import { messageAttachments } from './106-message-attachments';
 import { searchResearch } from './105-search-research';
 import { productPositions } from './104-product-positions';
 import { ownerVkRouting } from './103-owner-vk-routing';
@@ -219,4 +220,5 @@ export const migrations: readonly Migration[] = [
   searchResearch,
   shownSelections,
   reminderDestination,
+  messageAttachments,
 ];

@@ -22,6 +22,7 @@ const fields = [
   'replyToMessageId',
   'timestamp',
   'attachmentCount',
+  'attachmentMetadata',
   'forwardedSources',
   'photoReferences',
   'voiceRecording',
@@ -49,6 +50,28 @@ export function validateMessage(message: MessageInput): void {
   timestamp(message.timestamp);
   if (message.attachmentCount !== undefined && message.attachmentCount !== null)
     requireInput(Number.isSafeInteger(message.attachmentCount) && message.attachmentCount >= 0);
+  if (message.attachmentMetadata) {
+    requireInput(message.isGroupChat === true && Array.isArray(message.attachmentMetadata));
+    let last = 0;
+    for (const item of message.attachmentMetadata) {
+      object(item, ['kind', 'position', 'reference', 'name']);
+      requireInput(['doc', 'photo', 'video'].includes(item.kind));
+      requireInput(
+        Number.isSafeInteger(item.position) &&
+          item.position > last &&
+          item.position <= (message.attachmentCount ?? 0),
+      );
+      if (item.reference !== undefined)
+        requireInput(typeof item.reference === 'string' && /^[\w:-]{1,64}$/u.test(item.reference));
+      if (item.name !== undefined)
+        requireInput(
+          typeof item.name === 'string' &&
+            item.name.length <= 220 &&
+            !/[:/\\\u0000-\u001f]/u.test(item.name),
+        );
+      last = item.position;
+    }
+  }
   if (message.forwardedSources) {
     requireInput(
       message.isGroupChat === true &&
@@ -141,7 +164,13 @@ export function appendMessage(db: Database, message: MessageInput): AppendResult
   validateMessage(message);
   const hasPhotoMetadata = message.photoReferences !== undefined || message.replyHasPhoto;
   const hasDocuments = message.documentReferences !== undefined || message.replyHasDocument;
-  if (hasPhotoMetadata || hasDocuments || message.voiceRecording || message.forwardedSources)
+  if (
+    message.attachmentMetadata ||
+    hasPhotoMetadata ||
+    hasDocuments ||
+    message.voiceRecording ||
+    message.forwardedSources
+  )
     requireInput(db.inTransaction);
   const inserted = db
     .prepare(
@@ -178,6 +207,23 @@ export function appendMessage(db: Database, message: MessageInput): AppendResult
         JSON.stringify([...new Set(sources)]),
         inserted.id,
       );
+    }
+    if (message.attachmentMetadata?.length) {
+      const insert = db.prepare(
+        'INSERT INTO message_attachments(message_id,chat_id,generation,position,kind,name,reference) ' +
+          "SELECT ?,chat_id,generation,?,?,?,? FROM chat_connections WHERE chat_id=? AND state='active'",
+      );
+      for (const item of message.attachmentMetadata)
+        requireInput(
+          insert.run(
+            inserted.id,
+            item.position,
+            item.kind,
+            item.name ?? null,
+            item.reference ?? null,
+            message.chatId,
+          ).changes === 1,
+        );
     }
     if (hasPhotoMetadata) {
       const result = db
@@ -244,7 +290,8 @@ export function createMessageStore(
     append(message) {
       return connection.run((db) =>
         !db.inTransaction &&
-        (message.photoReferences !== undefined ||
+        (message.attachmentMetadata !== undefined ||
+          message.photoReferences !== undefined ||
           message.replyHasPhoto ||
           message.documentReferences !== undefined ||
           message.replyHasDocument ||

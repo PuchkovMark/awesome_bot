@@ -153,6 +153,22 @@ export function createMessageRouter(options: RouterOptions) {
         ...(message.isGroupChat &&
           message.hasForwarded &&
           message.forwardedSources && { forwardedSources: message.forwardedSources }),
+        ...(message.isGroupChat &&
+          !command &&
+          message.attachments.length > 0 && {
+            attachmentMetadata: message.attachments.flatMap(({ kind, reference, name }, index) =>
+              kind === 'photo' || kind === 'doc' || kind === 'video'
+                ? ([
+                    {
+                      kind,
+                      position: index + 1,
+                      ...(reference && { reference }),
+                      ...(name && { name }),
+                    },
+                  ] as const)
+                : [],
+            ),
+          }),
         ...(message.attachments.length > 0 && {
           photoReferences: message.attachments
             .filter(({ kind }) => kind === 'photo')

@@ -29,6 +29,12 @@ export function removeSemanticHistorySchema(db: Database.Database) {
     DROP TRIGGER shown_dependent;
     DROP TABLE shown_selections;
     DELETE FROM schema_migrations WHERE name='shown-selections';
+    DROP TRIGGER attachment_hide;
+    DROP TRIGGER attachment_hidden;
+    DROP TRIGGER attachment_deleted;
+    DROP TRIGGER attachment_updated;
+    DROP TABLE message_attachments;
+    DELETE FROM schema_migrations WHERE name='message-attachments';
     DROP TRIGGER research_hide;
     DROP TRIGGER research_confirm_hide;
     DROP TRIGGER research_platform_delete;

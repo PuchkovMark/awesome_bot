@@ -8,6 +8,8 @@ export type NeutralText = string;
 export interface Attachment {
   readonly kind: string;
   readonly reference?: string;
+  /** Только отображаемое имя, без пути или адреса загрузки. */
+  readonly name?: string;
   readonly voiceTranscript?: VoiceTranscript;
 }
 

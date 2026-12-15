@@ -12,6 +12,12 @@ export interface MessageInput {
   readonly forwardedSources?: NonNullable<
     import('../contracts/events').IncomingMessage['forwardedSources']
   >;
+  readonly attachmentMetadata?: readonly {
+    readonly kind: 'photo' | 'doc' | 'video';
+    readonly position: number;
+    readonly reference?: string;
+    readonly name?: string;
+  }[];
   readonly photoReferences?: readonly (string | null)[];
   readonly replyHasPhoto?: true;
   readonly documentReferences?: readonly (string | null)[];

@@ -2,7 +2,7 @@ import { maxDocumentBytes } from '../../contracts/message-document';
 import type { MessageDocumentPort } from '../../contracts/message-document';
 import type { VkApi } from './api';
 import { matchingVkMessage } from './message-photo';
-import { attachmentReference, vkCmid, vkRecord } from './normalize';
+import { documentName, attachmentReference, vkCmid, vkRecord } from './normalize';
 import { vkLocalId } from './outbound';
 import { waitForVkRead } from './rate-limit';
 
@@ -54,19 +54,6 @@ async function downloadDocument(url: URL, signal: AbortSignal, fetch: typeof glo
       void stream.cancel().catch(() => {});
     }
   }
-}
-
-function documentName(doc: Record<string, unknown> | undefined) {
-  const title = typeof doc?.title === 'string' ? doc.title : 'документ';
-  const extension = typeof doc?.ext === 'string' && /^[a-z\d]{1,8}$/i.test(doc.ext) ? doc.ext : '';
-  return (
-    Array.from(title.slice(0, 200), (char) =>
-      char < ' ' || char === '\x7f' || char === '/' || char === '\\' ? ' ' : char,
-    ).join('') +
-    (extension && !title.toLowerCase().endsWith('.' + extension.toLowerCase())
-      ? '.' + extension.toLowerCase()
-      : '')
-  );
 }
 
 export function vkMessageDocument(
