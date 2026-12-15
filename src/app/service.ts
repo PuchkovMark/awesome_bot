@@ -13,6 +13,7 @@ import { isOwnerCommand } from '../contracts/owner-commands';
 import { imageAnswers } from './image-answers';
 import {
   addressedSlash,
+  explicitOrder,
   commandHelp,
   commandInput,
   isCommandHelp,
@@ -104,7 +105,6 @@ import { reminderStore } from '../storage/reminder-store';
 import { createGroupReminderHandlers } from './group-reminders';
 import { createReminderHandlers } from './reminders';
 import { reminderDisclosure } from '../core/chat-onboarding/introduction-text';
-import { reminderIntent } from '../core/reminders/model-intent';
 import { parseReminderCommand } from '../core/reminders/commands';
 import { createMediaServices, type MediaDependencies } from './media-services';
 import { forwardedMediaReader } from './document-tools';
@@ -324,29 +324,6 @@ export async function runApplication(
               ? onboarding.capture(scope)
               : undefined,
           notifyPrivate: async (scope, current, message) => {
-            const intent =
-              !message.hasForwarded &&
-              !parseReminderCommand(message.text, false) &&
-              reminderIntent(message.text);
-            if (intent === 'personal' || intent === 'list') {
-              if (onboarding.gate(scope).version === null)
-                await onboarding.notifyPrivate(scope, current, true);
-              const version = onboarding.gate(scope).version;
-              if (version === null || !current()) return false;
-              if (intent === 'list' && !reminderStore(storage!).listDisclosed(scope, version)) {
-                const same = () =>
-                  current() &&
-                  lifecycle.isAdmissionCurrent(scope) &&
-                  onboarding.gate(scope).version === version;
-                const delivery = await channel.privateControlDelivery(
-                  scope.chatId,
-                  reminderDisclosure,
-                  { signal, isCurrent: same, allow: async () => same() },
-                );
-                if (delivery !== 'delivered' || !same()) return false;
-                reminderStore(storage!).listDisclosed(scope, version, true);
-              }
-            }
             if (!onboarding.configuredForPrivate()) {
               const gate = onboarding.gate(scope);
               if (
@@ -813,6 +790,7 @@ export async function runApplication(
         dependencies.client ?? createLlmClient(config.llm, { mainConversation: true });
       const web = searchService && {
         create: searchService,
+        groupId: config.vk.groupId,
         disclosed: searchDisclosed,
         client: dependencies.client ?? createLlmClient(config.llm),
       };
@@ -820,6 +798,10 @@ export async function runApplication(
         documents &&
         documentAnswers({
           storage,
+          groupId: config.vk.groupId,
+          authorized: async (scope, userId) =>
+            !!authorization &&
+            (await authorization.role(authorization.context({ scope, userId }))).allowed,
           adapter: channel,
           mediaHelp,
           reader: documents.reader,
@@ -840,14 +822,13 @@ export async function runApplication(
         imageService &&
         imageAnswers({
           storage,
+          groupId: config.vk.groupId,
+          authorized: async (scope, userId) =>
+            !!authorization &&
+            (await authorization.role(authorization.context({ scope, userId }))).allowed,
           adapter: channel,
           context: authorization.context,
-          client: mainClient,
           model: config.llm.model,
-          inputLimit: config.context.modelContextTokens - 1200,
-          session: createLlmSessionId('image:' + config.sessionSecret, historyRevision),
-          admission: llmAdmission,
-          mediaHelp,
           generation: imageService,
           disclosed: imageDisclosed,
         });
@@ -862,11 +843,7 @@ export async function runApplication(
         llmRecovery: config.llmRecovery,
         ...(answerDocument && { documentAnswer: answerDocument }),
         ...(answerImage && {
-          imageAnswer: (work) =>
-            answerImage(
-              work,
-              work.route?.isGroupChat && (dependencies.toolMode ?? 'code') === 'code',
-            ),
+          imageAnswer: (work) => answerImage(work),
         }),
         ...(searchService && {
           async webSourceAnswer(work: import('../core/chat-queue/types').QueueHandlerInput) {
@@ -964,12 +941,28 @@ export async function runApplication(
             store: reminderStore(storage),
             privateAvailable: (userId, isCurrent, signal) =>
               channel.reminderDelivery(userId).canWrite({ signal, isCurrent }),
-            disclosed: (work, list) =>
-              list
-                ? work.disclosureVersion !== undefined &&
-                  checkDisclosure(work)?.allowed === true &&
-                  reminderStore(storage!).listDisclosed(work.scope, work.disclosureVersion)
-                : checkDisclosure(work)?.allowed === true,
+            disclosed: (work) => checkDisclosure(work)?.allowed ?? true,
+            async disclosePrivate(work, list, current) {
+              const { scope } = work;
+              if (!current() || group(scope.chatId)) return;
+              if (onboarding.gate(scope).version === null)
+                await onboarding.notifyPrivate(scope, current, true);
+              const version = onboarding.gate(scope).version;
+              if (version === null || !current()) return;
+              const same = () =>
+                lifecycle.isAdmissionCurrent(scope) && onboarding.gate(scope).version === version;
+              const valid = () => current() && same();
+              if (list && !reminderStore(storage!).listDisclosed(scope, version)) {
+                const delivery = await channel.privateControlDelivery(
+                  scope.chatId,
+                  reminderDisclosure,
+                  { signal: work.signal, isCurrent: valid, allow: async () => valid() },
+                );
+                if (delivery !== 'delivered' || !valid()) return;
+                reminderStore(storage!).listDisclosed(scope, version, true);
+              }
+              return same;
+            },
             allowed: async (scope, userId, everyone) =>
               !!authorization &&
               (
@@ -978,11 +971,13 @@ export async function runApplication(
                   everyone ? 'reminder.group' : 'reminder.manage',
                 )
               ).allowed,
-            async assign(scope, event, everyone, text, current) {
+            async assign(scope, event, everyone, text, current, cancelId, continueHere) {
               if (everyone) return groupReminders.assign(scope, event, text, current);
               const operations: Promise<unknown>[] = [];
               await reminders.execute(scope, event, current, false, undefined, {
                 text,
+                ...(cancelId !== undefined && { cancelId }),
+                ...(continueHere !== undefined && { continueHere }),
                 track: (op) => {
                   operations.push(op);
                 },
@@ -1000,13 +995,13 @@ export async function runApplication(
               else if (inGroup)
                 await channel.replyGroupControl(
                   scope,
-                  'Проверьте назначение в личке по команде «Мои напоминания».',
+                  'Проверьте назначение в личке по команде «/мои напоминания».',
                   guard,
                 );
               else
                 await channel.replyPrivateControl(
                   userId,
-                  'Напоминание не назначено. Можно написать «Напомни мне через 20 минут проверить заявку».',
+                  'Напоминание не назначено. Можно написать «/напомни мне через 20 минут проверить заявку».',
                   guard,
                 );
             },
@@ -1377,7 +1372,7 @@ export async function runApplication(
             parseTimezoneCommand(message.text) !== null
               ? { action: 'chat.configure', minimumRole: 'admin' }
               : null) ??
-            (addressedSlash(message) ? helpAction : null)
+            (addressedSlash(message) && !explicitOrder(message.text) ? helpAction : null)
           );
         },
         identity: (scope, message) =>

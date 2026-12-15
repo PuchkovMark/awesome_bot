@@ -1,7 +1,19 @@
 import { expect, test } from 'vitest';
 import { remindersFixture, peer, until } from './helpers/application-reminders-fixture';
 const minute = 60000;
-const input = '[club314|Пенёк] Напомни мне через 20 минут забрать билет';
+function answerTopic(f: Awaited<ReturnType<typeof remindersFixture>>, continueHere: boolean) {
+  for (const [name, args] of [
+    ['find_tools', { query: 'create_reminder' }],
+    ['create_reminder', { continueHere }],
+  ] as const)
+    f.complete.mockResolvedValueOnce({
+      kind: 'tool_calls',
+      calls: [{ name, id: name, arguments: JSON.stringify(args) }],
+      text: null,
+      usage: { input: 1, output: 1 },
+    });
+}
+const input = '[club314|Пенёк] /Напомни мне через 20 минут забрать билет';
 test.each([
   'доставка',
   'потеря квитанции',
@@ -21,7 +33,7 @@ test.each([
       f.privateAccess(41, false);
       f.massAllowed(false);
       const request = f.send(
-        mode === 'уточнение' ? '[club314|Пенёк] Напомни мне забрать билет' : input,
+        mode === 'уточнение' ? '[club314|Пенёк] /Напомни мне забрать билет' : input,
         41,
         peer,
       );
@@ -72,7 +84,7 @@ test.each([
       await until(() => expect(f.sends.at(-1)?.text).toContain('Напомню вам здесь'));
       f.repeat(consent);
       if (mode === 'отмена') {
-        f.send('отмени напоминание здесь #' + row.id, 41, peer);
+        f.send('/отмени напоминание здесь #' + row.id, 41, peer);
         await until(() => expect(count()).toBe(0));
         expect(f.db.prepare('SELECT state FROM group_reminders').pluck().get()).toBe('cancelled');
         return;
@@ -125,7 +137,7 @@ test.each([
   ['через 20 минут', 'О чём', 'Нет, не надо. Это только в личке', false],
   ['через 20 минут', 'О чём', 'Передумал, лучше в личку', false],
   ['через 20 минут', 'О чём', 'Не в группе, только в ЛС', false],
-  ['забрать билет', 'Когда', 'Напомни мне через 20 минут о враче', false],
+  ['забрать билет', 'Когда', '/Напомни мне через 20 минут о враче', false],
   ['забрать билет', 'Когда', 'Нет, через 20 минут в личку', false],
   ['через 20 минут', 'О чём', 'Не забыть документы', true],
 ] as const)(
@@ -135,10 +147,11 @@ test.each([
     try {
       f.privateAccess(41, false);
       f.massAllowed(false);
-      f.send('[club314|Пенёк] Напомни мне ' + request, 41, peer);
+      f.send('[club314|Пенёк] /Напомни мне ' + request, 41, peer);
       await until(() => expect(f.sends.at(-1)?.text).toContain('Сообщение увидит вся беседа'));
       f.send('да', 41, peer, undefined, f.sends.at(-1));
       await until(() => expect(f.sends.at(-1)?.text).toContain(prompt));
+      if (prompt === 'О чём') answerTopic(f, allowed);
       f.send(answer, 41, peer, undefined, f.sends.at(-1));
       await until(() =>
         expect(f.sends.at(-1)?.text).toContain(allowed ? 'Напомню вам здесь' : 'Не буду назначать'),
@@ -167,7 +180,7 @@ test.each([
     try {
       f.privateAccess(41, false);
       f.massAllowed(false);
-      f.send('[club314|Пенёк] Напомни мне через 20 минут', 41, peer);
+      f.send('[club314|Пенёк] /Напомни мне через 20 минут', 41, peer);
       await until(() => expect(f.sends.at(-1)?.text).toContain('Сообщение увидит вся беседа'));
       const consent = f.send('да', 41, peer, undefined, f.sends.at(-1));
       await until(() => expect(f.sends.at(-1)?.text).toContain('О чём напомнить'));
@@ -176,6 +189,7 @@ test.each([
       await f.launch();
       await f.resolve(('vk:' + peer) as `vk:${number}`);
       if (mode === 'отозвано до уточнения') f.hideMessage(consent.conversation_message_id);
+      answerTopic(f, true);
       const subject = f.send('Забрать результаты', 41, peer, undefined, question);
       if (mode === 'отозвано до уточнения') {
         await until(() => expect(f.sends.at(-1)?.text).toContain('Не удалось подтвердить'));

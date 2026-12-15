@@ -57,7 +57,7 @@ export async function reminderSourcesCurrent(
 
 const missing = 'Напоминание не найдено.';
 const closed = 'Чтобы получить напоминание, разрешите сообщения от сообщества и повторите просьбу.';
-const recoveryHint = 'Проверить напоминание можно в личке по команде «Мои напоминания».';
+const recoveryHint = 'Проверить напоминание можно в личке по команде «/Мои напоминания».';
 const display = {
   delivered: 'доставлено',
   cancelled: 'отменено',
@@ -80,11 +80,7 @@ function confirmationParts(text: string, dueAt: number, timezone: string, copyId
 
 // Согласие выдано только для этой просьбы. Принимаем лишь недостающее поле.
 function groupClarification(value: string, draft: ReminderDraft) {
-  if (draft.needs === 'text') {
-    const changed =
-      /(?<!\p{L})(?:нет|отмен\p{L}*|передумал[аи]?|не\s+(?:в|надо|нужно|стоит|хочу|здесь|сюда|напоминай|пиши|отправляй)|только\s+мне|лс|личк[аеуи]|личн\p{L}*\s+сообщен\p{L}*|вместо|напомн(?:и|ите)|всем)(?!\p{L})/iu;
-    return changed.test(value) ? undefined : value;
-  }
+  if (draft.needs === 'text') return value;
   if (draft.needs === 'overlap') return /^(?:первый|второй)$/iu.test(value) ? value : undefined;
   const field = draft.needs === 'zone' ? 'zone' : 'time';
   const reply = reminderReplyValue(value);
@@ -155,7 +151,7 @@ export function reminderPrompt(
   proposedZone: string | undefined,
 ) {
   const lead = `Для напоминания #${item.id} `;
-  const command = `«уточни напоминание #${item.id}`;
+  const command = `«/уточни напоминание #${item.id}`;
   switch (item.draft?.needs) {
     case 'zone':
       return (
@@ -226,15 +222,15 @@ function summary(item: Reminder, now: number) {
     const lines = [parts.join(' · ')];
     const action = confirmationAction(item);
     if (action) lines.push(action);
-    if (item.dueAt! > now) lines.push('Копия на тот же срок.', `Создать ещё одно #${item.id}`);
+    if (item.dueAt! > now) lines.push('Копия на тот же срок.', `/Создать ещё одно #${item.id}`);
     return lines.join('\n');
   }
   return parts.join(' · ');
 }
 
 function confirmationAction(item: Reminder) {
-  if (item.confirmation === 'failed') return `Повтори подтверждение #${item.id}`;
-  if (item.confirmation === 'unknown') return `Проверь напоминание #${item.id}`;
+  if (item.confirmation === 'failed') return `/Повтори подтверждение #${item.id}`;
+  if (item.confirmation === 'unknown') return `/Проверь напоминание #${item.id}`;
 }
 
 function recoveryStatus(item: Reminder | undefined) {
@@ -330,9 +326,7 @@ export function createReminderHandlers(options: {
       message.attachments.length
     )
       return;
-    const cancel = /^(?:пен[её]к[,! ]+)?отмени напоминание здесь #?([1-9]\d{0,9})[.!]?$/iu.exec(
-      message.text.trim(),
-    );
+    const cancel = /^\/отмени напоминание здесь #?([1-9]\d{0,9})[.!]?$/iu.exec(message.text.trim());
     if (cancel) return { cancel: Number(cancel[1]) } as const;
     if (!message.isReplyToBot || message.replyAddress !== 'bot' || !message.replyToMessageId)
       return;
@@ -342,7 +336,16 @@ export function createReminderHandlers(options: {
   }
   return Object.freeze({
     recognize(scope: ConnectionScope, message: IncomingMessage) {
-      if (localReply(scope, message))
+      const local = localReply(scope, message);
+      if (
+        local &&
+        !('cancel' in local) &&
+        local.replies.length &&
+        'draft' in local.fields &&
+        local.fields.draft.needs === 'text'
+      )
+        return null;
+      if (local)
         return { action: 'reminder.manage', minimumRole: 'member', replayRequest: false } as const;
       const command = incomingReminderCommand(message);
       if (!command) {
@@ -380,15 +383,31 @@ export function createReminderHandlers(options: {
       current: () => boolean,
       replayOnly?: boolean,
       natural?: ReminderReply,
-      model?: { readonly text: string; readonly track: TrackPublication },
+      model?: {
+        readonly text: string;
+        readonly cancelId?: number;
+        readonly continueHere?: boolean;
+        readonly track: TrackPublication;
+      },
     ) {
       const track = model?.track ?? options.track;
       const command = model
-        ? ({ kind: 'create', input: reminderTimeSource(event.text) } as const)
+        ? model.cancelId !== undefined
+          ? ({ kind: 'cancel', id: model.cancelId } as const)
+          : ({ kind: 'create', input: reminderTimeSource(event.text) } as const)
         : natural
           ? ({ kind: 'natural' } as const)
           : incomingReminderCommand(event);
-      const local = !model && localReply(scope, event);
+      const local = (!model || model.continueHere !== undefined) && localReply(scope, event);
+      if (
+        model?.continueHere !== undefined &&
+        (!local ||
+          'cancel' in local ||
+          !local.replies.length ||
+          !('draft' in local.fields) ||
+          local.fields.draft.needs !== 'text')
+      )
+        return;
       if (!command && !local) return;
       function isCurrent() {
         if (signal.aborted || !current()) return false;
@@ -420,7 +439,11 @@ export function createReminderHandlers(options: {
         const value = event.text.trim();
         const editing =
           local.replies.length && 'draft' in local.fields ? local.fields.draft : undefined;
-        const input = editing ? groupClarification(value, editing) : value;
+        const input = editing
+          ? editing.needs === 'text' && !model?.continueHere
+            ? undefined
+            : groupClarification(value, editing)
+          : value;
         const cancel = () =>
           store.group.revise(scope, event.userId, local.prompt, undefined, Date.now());
         if (
@@ -497,7 +520,7 @@ export function createReminderHandlers(options: {
                 formatReminderTime(fields.dueAt, fields.timezone) +
                 ' (' +
                 fields.timezone +
-                '). Для отмены напишите «отмени напоминание здесь #' +
+                '). Для отмены напишите «/отмени напоминание здесь #' +
                 saved.id +
                 '».',
             );
@@ -509,16 +532,6 @@ export function createReminderHandlers(options: {
         return;
       }
       if (!command) return;
-      if (command.kind === 'private-list-info') {
-        const text = 'Личный список доступен владельцу в его личке по команде «Мои напоминания».';
-        const guard = { signal, isCurrent, allow: async () => isCurrent() };
-        track(
-          event.isGroupChat
-            ? channel.replyGroupControl(scope, text, guard)
-            : channel.replyPrivateControl(event.userId, text, guard),
-        );
-        return;
-      }
       const target = event.isGroupChat
         ? await recipient(event.userId, isCurrent)
         : (await channel.reminderDelivery(event.userId).canWrite({ signal, isCurrent }))
@@ -595,7 +608,11 @@ export function createReminderHandlers(options: {
           );
           const description = text.length > 120 ? text.slice(0, 120).join('') + '…' : text.join('');
           return (
-            (dueLabel(item) ?? 'Черновик') + ' · ' + description + '\nОтмени напоминание ' + item.id
+            (dueLabel(item) ?? 'Черновик') +
+            ' · ' +
+            description +
+            '\n/Отмени напоминание ' +
+            item.id
           );
         });
         reply(choices.join('\n\n') || 'Сейчас нечего отменять.');
@@ -690,7 +707,7 @@ export function createReminderHandlers(options: {
                 (text.trim().replace(/\s+/gu, ' ').slice(0, 80) || 'поручение пока не указано'),
             );
             reply(
-              'Какое напоминание уточнить? Ответьте на его вопрос или напишите «Уточни напоминание #номер …».\n' +
+              'Какое напоминание уточнить? Ответьте на его вопрос или напишите «/Уточни напоминание #номер …».\n' +
                 choices.join('\n'),
             );
             return;
@@ -716,7 +733,7 @@ export function createReminderHandlers(options: {
           if (assignment.kind === 'choose') {
             const candidates = assignment.items.map(({ id }) => `#${id}`).join(', ');
             reply(
-              `С этой просьбой могут совпадать напоминания ${candidates}. Откройте «Мои напоминания» и выберите нужное по номеру.`,
+              `С этой просьбой могут совпадать напоминания ${candidates}. Откройте «/Мои напоминания» и выберите нужное по номеру.`,
             );
             return;
           }
@@ -766,7 +783,7 @@ export function createReminderHandlers(options: {
             (command.id === undefined || event.hasForwarded || event.attachments.length)
           ) {
             reply(
-              'Укажите номер черновика и текст поручения отдельным сообщением. Например, «Уточни напоминание #' +
+              'Укажите номер черновика и текст поручения отдельным сообщением. Например, «/Уточни напоминание #' +
                 selected.id +
                 ' взять документы».',
             );

@@ -1,11 +1,9 @@
 import type { IncomingMessage } from '../../contracts/index';
-import { asksForRecall, foreignReminderList, reminderIntent } from './model-intent';
 import { reminderReplyValue, startsWithNamedReminderDate } from './time';
 
 export type ReminderCommand =
   | { readonly kind: 'create'; readonly input: string }
   | { readonly kind: 'list' }
-  | { readonly kind: 'private-list-info' }
   | { readonly kind: 'cancel-options' }
   | { readonly kind: 'cancel'; readonly id: number }
   | { readonly kind: 'clarify'; readonly id?: number; readonly input: string }
@@ -14,23 +12,14 @@ export type ReminderCommand =
   | { readonly kind: 'copy'; readonly id: number }
   | { readonly kind: 'timezone'; readonly input: string };
 
-const botName = /^пен[её]к(?![\p{L}\p{N}_])\s*[,!:.—-]?\s*/iu;
-const directedToGroup = /^(?:и\s+|нам(?:\s|$)|всем(?:\s|$))/iu;
-const timeFirst = /^(?:через|в|сегодня|завтра|послезавтра|вечером|утром|дн[её]м|ночью)(?:\s|$)/iu;
-
 export function parseReminderCommand(text: string, group: boolean): ReminderCommand | undefined {
-  const own = text.trim().replace(botName, '');
+  const literal = text.trim();
+  if (!literal.startsWith('/')) return;
+  const own = literal.slice(1);
   if (/^мои напоминания[.!?]?$/iu.test(own)) return { kind: 'list' };
-  if (asksForRecall(own)) return;
-  if (foreignReminderList(own) || (group && reminderIntent(own) === 'list'))
-    return { kind: 'private-list-info' };
-  const create = /^напомни(?:те)?\s+(?:(мне)\s+)?([\s\S]+)$/iu.exec(own);
-  if (create) {
-    const input = create[2]!.trim();
-    if (!directedToGroup.test(input) && (create[1] || timeFirst.test(input))) {
-      return { kind: 'create', input };
-    }
-  }
+  const create = /^напомни(?:те)?\s+(?:мне\s+)?([\s\S]+)$/iu.exec(own);
+  if (create && !/^(?:и|нам|всем|всей)(?:\s|$)/iu.test(create[1]!))
+    return { kind: 'create', input: create[1]!.trim() };
   if (group) return undefined;
   const copy = /^создать ещ[её] одно\s+#?(\d+)[.!]?$/iu.exec(own);
   if (copy && Number.isSafeInteger(Number(copy[1])) && Number(copy[1]) > 0)
@@ -61,7 +50,7 @@ export function parseReminderCommand(text: string, group: boolean): ReminderComm
       return { kind: 'clarify', id, input: numbered[3] ?? '' };
     return undefined;
   }
-  const zone = /^\/пояс-напоминаний(?:\s+(.+))?$/iu.exec(own);
+  const zone = /^пояс-напоминаний(?:\s+(.+))?$/iu.exec(own);
   if (zone) return { kind: 'timezone', input: zone[1] ?? '' };
   return undefined;
 }
@@ -74,15 +63,15 @@ export function incomingReminderCommand(message: IncomingMessage) {
     message.replyAddress === 'unknown' ||
     (replyToOther &&
       (!message.isGroupChat || message.isMentioned !== true || message.soleBotMention !== true)) ||
-    (!message.isGroupChat && message.chatId !== message.userId) ||
-    (message.isGroupChat &&
-      !message.isMentioned &&
-      !message.isReplyToBot &&
-      !botName.test(message.text.trim()))
+    message.hasForwarded ||
+    message.attachments.length > 0 ||
+    (!message.isGroupChat && message.chatId !== message.userId)
   ) {
     return undefined;
   }
-  const command = parseReminderCommand(message.text, message.isGroupChat);
+  // У единственного упоминания сообщества может остаться запятая перед явной командой.
+  const text = replyToOther ? message.text.trimStart().replace(/^,\s*(?=\/)/u, '') : message.text;
+  const command = parseReminderCommand(text, message.isGroupChat);
   return replyToOther && command?.kind !== 'create' ? undefined : command;
 }
 

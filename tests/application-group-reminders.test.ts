@@ -14,7 +14,7 @@ test('создатель бота при закрытой личке получ�
     f.privateAccess(73, false);
     f.complete
       .mockResolvedValueOnce(call('find_tools', { query: 'create_group_reminder' }))
-      .mockResolvedValueOnce(call('create_group_reminder', {}));
+      .mockResolvedValueOnce(call('create_group_reminder', { text: 'созвон @online' }));
     f.send('[club314|Пенёк] Напомни всем здесь через 20 минут про созвон @online', 73, peer);
     await until(() =>
       expect(f.db.prepare('SELECT state FROM group_reminders').pluck().get()).toBe('pending'),
@@ -70,7 +70,7 @@ test.each(['отозвана роль', 'отключены массовые у�
           "INSERT INTO bot_admin_grants(chat_id,user_id,basis,granted_at,granted_by) VALUES(?,?,'explicit',?,?)",
         )
         .run('vk:' + peer, 'vk:41', f.origin, 'vk:73');
-      discoverAndAssign(f, change === 'отозвана роль' ? '' : 'посторонняя тема');
+      discoverAndAssign(f, 'созвон');
       f.send('[club314|Пенёк] Напомни всем через 20 минут про созвон', 41, peer);
       await until(() =>
         expect(f.db.prepare('SELECT state FROM group_reminders').pluck().get()).toBe('pending'),
@@ -130,8 +130,8 @@ test('групповой черновик уточняет исходный ад
       expect(f.sends.some((s) => s.text.includes('уточни общее напоминание #'))).toBe(true),
     );
     const id = f.db.prepare('SELECT id FROM group_reminders').pluck().get();
-    f.send('[club314|Пенёк] Уточни общее напоминание #' + id + ' через 30 минут', 41, peer);
-    f.send('[club314|Пенёк] Уточни общее напоминание #' + id + ' через 20 минут', 73, peer);
+    f.send('[club314|Пенёк] /Уточни общее напоминание #' + id + ' через 30 минут', 41, peer);
+    f.send('[club314|Пенёк] /Уточни общее напоминание #' + id + ' через 20 минут', 73, peer);
     await until(() =>
       expect(f.db.prepare('SELECT state,due_at FROM group_reminders').get()).toEqual({
         state: 'pending',
@@ -175,7 +175,18 @@ test('право в другой беседе и роль администрат
             .map((m) => m.text)
             .join(''),
         ).not.toContain('create_group_reminder');
-        return { kind: 'complete', text: 'Напоминание назначено.', usage: { input: 1, output: 1 } };
+        return {
+          kind: 'tool_calls',
+          text: null,
+          calls: [
+            {
+              id: 'denied',
+              name: 'create_group_reminder',
+              arguments: JSON.stringify({ text: 'встречу' }),
+            },
+          ],
+          usage: { input: 1, output: 1 },
+        };
       });
     f.send('[club314|Пенёк] Напомни всем через 20 минут про встречу', 41, peer);
     await until(() =>

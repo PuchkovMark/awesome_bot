@@ -2,11 +2,7 @@ import type { ConnectionScope, IncomingMessage, UserId } from '../contracts/inde
 import type { createLifecycleService } from '../core/lifecycle/service';
 import type { createVkChannel } from '../channels/index';
 import { groupReminderText } from '../channels/vk/outbound-text';
-import {
-  reminderIntent,
-  reminderTaskText,
-  reminderTimeSource,
-} from '../core/reminders/model-intent';
+import { reminderTaskText, reminderTimeSource } from '../core/reminders/model-intent';
 import { formatReminderTime } from '../core/reminders/time';
 import { reminderFields, reminderPrompt, reminderSourcesCurrent } from './reminders';
 import { ReminderLimit, reminderGraceMs, reminderStore } from '../storage/reminder-store';
@@ -14,19 +10,20 @@ import { GroupReminderRateLimit } from '../storage/group-reminder-store';
 import { chatControlStore } from '../storage/chat-control-store';
 import type { Storage } from '../storage/types';
 
-function clarification(event: IncomingMessage) {
+function groupCommand(event: IncomingMessage) {
   if (
     !event.isGroupChat ||
     event.isBot !== false ||
     event.hasOtherAddress ||
     event.hasForwarded ||
+    event.attachments.length ||
     event.replyAddress === 'other' ||
     event.replyAddress === 'unknown'
   )
     return;
-  const found = /^(?:пен[её]к[,!:.— -]+)?уточни общее напоминание #?(\d+)\s+([\s\S]+)$/iu.exec(
-    event.text.trim(),
-  );
+  const create = /^\/напомни(?:те)?\s+всем\s+([\s\S]+)$/iu.exec(event.text.trim());
+  if (create) return { input: create[1], id: undefined };
+  const found = /^\/уточни общее напоминание #?(\d+)\s+([\s\S]+)$/iu.exec(event.text.trim());
   if (found && Number.isSafeInteger(Number(found[1])))
     return { id: Number(found[1]), input: found[2]! };
 }
@@ -53,7 +50,7 @@ export function createGroupReminderHandlers(options: {
   }
   return {
     recognize(event: IncomingMessage) {
-      if (clarification(event))
+      if (groupCommand(event))
         return { action: 'reminder.group', minimumRole: 'admin', replayRequest: true } as const;
     },
     async assign(
@@ -68,12 +65,9 @@ export function createGroupReminderHandlers(options: {
         isCurrent() && (await options.authorized(scope, event.userId)) && isCurrent();
       const guard = { signal, isCurrent, allow };
       const reply = (text: string) => channel.replyGroupControl(scope, text, guard);
-      const clarify = clarification(event);
-      if (
-        !clarify &&
-        (reminderIntent(event.text) !== 'group' || reminderTaskText(event.text, task) === undefined)
-      )
-        return;
+      const command = groupCommand(event);
+      const clarify = command?.id !== undefined ? command : undefined;
+      if (!command && reminderTaskText(event.text, task) === undefined) return;
       if (!(await allow())) return;
       if (!(await channel.massMentionsAllowed(scope.chatId, { signal, isCurrent }))) {
         if (isCurrent())
@@ -81,14 +75,17 @@ export function createGroupReminderHandlers(options: {
         return;
       }
       if (!(await allow())) return;
-      const previous = clarify && store.draft(scope, event.userId, clarify.id, Date.now());
+      const previous =
+        clarify?.id !== undefined
+          ? store.draft(scope, event.userId, clarify.id, Date.now())
+          : undefined;
       if (clarify && !previous) return;
       const fields = reminderFields(
-        clarify?.input ?? reminderTimeSource(event.text),
+        command?.input ?? reminderTimeSource(event.text),
         previous?.originAt ?? event.timestamp,
         controls.read(scope).timezone,
         previous,
-        clarify ? undefined : task,
+        command ? undefined : task,
         'group',
       );
       try {

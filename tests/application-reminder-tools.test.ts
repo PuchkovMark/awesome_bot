@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { remindersFixture, until, peer } from './helpers/application-reminders-fixture';
-import { reminderIntent } from '../src/core/reminders/model-intent';
+import { reminderNumber, reminderTaskText } from '../src/core/reminders/model-intent';
 
 const call = (name: string, args: Record<string, unknown>) => ({
   kind: 'tool_calls' as const,
@@ -16,7 +16,7 @@ test('личная свободная просьба из беседы откр�
       .mockResolvedValueOnce(call('find_tools', { query: 'create_reminder' }))
       .mockImplementationOnce(async (req) => {
         expect(req.tools?.map((t) => t.name)).toContain('create_reminder');
-        return call('create_reminder', { text: 'мне нужно проверить заявку' });
+        return call('create_reminder', { text: 'проверить заявку' });
       });
     f.at(f.origin + 4 * 60000);
     f.send(
@@ -41,27 +41,20 @@ test('личная свободная просьба из беседы откр�
   }
 });
 
-test.each([
-  ['Что у меня запланировано?', 'list'],
-  ['Напомни мне написать Максиму', 'personal'],
-  ['Через 20 минут напомни мне написать Максиму', 'personal'],
-  ['Через 20 минут мне нужно проверить заявку', undefined],
-  ['Мне нужно проверить заявку', undefined],
-  ['Напомни, что мы решили вчера', undefined],
-  ['Он написал «поставь напоминание»', undefined],
-  ['Напомни Максиму прийти', undefined],
-  ['Что у Иры запланировано?', undefined],
-  ['Напомни всем здесь в 18:00 про созвон', 'group'],
-])('граница намерения автора %s', (text, expected) =>
-  expect(reminderIntent(String(text))).toBe(expected),
-);
+test('сервис проверяет аргументы автора без выбора намерения по глаголу', () => {
+  expect(reminderTaskText('Завтра дай знать про встречу', 'про встречу')).toBe('про встречу');
+  expect(reminderTaskText('Сказали «про встречу»', 'про встречу')).toBeUndefined();
+  expect(reminderNumber('Сними №32, оставь другое', 32)).toBe(true);
+  expect(reminderNumber('Сними «№32»', 32)).toBe(false);
+  expect(reminderNumber('В 12:00', 12)).toBe(false);
+});
 
 test('личное чтение доступно только в личке и ответ со списком проходит вне журнала', async () => {
   const f = await remindersFixture();
   try {
-    f.send('Напомни мне через 20 минут забрать ключи');
+    f.send('/Напомни мне через 20 минут забрать ключи');
     await until(() => expect(f.sends.some((s) => s.text.includes('забрать ключи'))).toBe(true));
-    f.send('[club314|Пенёк] Напомни мне через 30 минут забрать папку', 41, peer);
+    f.send('[club314|Пенёк] /Напомни мне через 30 минут забрать папку', 41, peer);
     await until(() =>
       expect(f.sends.some((s) => s.peer_id === 41 && s.text.includes('забрать папку'))).toBe(true),
     );
@@ -98,8 +91,9 @@ test('личное чтение доступно только в личке и �
         .pluck()
         .get('Ваше дело сегодня — забрать ключи.'),
     ).toBe(0);
+    expect(f.sends.filter((s) => s.text.includes('сроки ваших назначений'))).toHaveLength(1);
     const keys = f.pending().find((row) => row.text === 'забрать ключи')!;
-    f.send('Отмени напоминание ' + keys.id);
+    f.send('/Отмени напоминание ' + keys.id);
     await until(() =>
       expect(f.pending().find((row) => row.id === keys.id)?.state).toBe('cancelled'),
     );
@@ -118,25 +112,28 @@ test('личное чтение доступно только в личке и �
         true,
       ),
     );
-    const before = f.complete.mock.calls.length;
+    expect(f.sends.filter((s) => s.text.includes('сроки ваших назначений'))).toHaveLength(1);
+    f.complete
+      .mockResolvedValueOnce(call('find_tools', { query: 'list_my_reminders' }))
+      .mockImplementationOnce(async (req) => {
+        const result = req.messages
+          .filter((m) => m.role === 'tool')
+          .map((m) => m.text)
+          .join(' ');
+        expect(result).not.toContain('list_my_reminders');
+        expect(result).not.toContain('забрать папку');
+        return {
+          kind: 'complete',
+          text: 'Личный список доступен в личке.',
+          usage: { input: 1, output: 1 },
+        };
+      });
     f.send('[club314|Пенёк] Какие у меня напоминания?', 41, peer);
     await until(() =>
       expect(
-        f.sends.some(
-          (s) => s.peer_id === peer && s.text.startsWith('Личный список доступен владельцу'),
-        ),
+        f.sends.some((s) => s.peer_id === peer && s.text === 'Личный список доступен в личке.'),
       ).toBe(true),
     );
-    expect(f.complete.mock.calls.length).toBe(before);
-    f.send('Что у Иры запланировано?');
-    await until(() =>
-      expect(
-        f.sends.some(
-          (s) => s.peer_id === 41 && s.text.startsWith('Личный список доступен владельцу'),
-        ),
-      ).toBe(true),
-    );
-    expect(f.complete.mock.calls.length).toBe(before);
   } finally {
     await f.close();
   }
@@ -240,3 +237,65 @@ test.each(['потеря', 'уточнение'])(
     }
   },
 );
+
+test('адресат и время личной просьбы без слова «напомни», отмена по номеру только у автора', async () => {
+  const f = await remindersFixture();
+  try {
+    f.complete
+      .mockResolvedValueOnce(call('find_tools', { query: 'create_reminder' }))
+      .mockResolvedValueOnce(call('create_reminder', { text: 'забрать заказ' }));
+    f.send('Маякни мне через 20 минут, надо забрать заказ');
+    await until(() =>
+      expect(f.pending()[0]).toMatchObject({
+        text: 'забрать заказ',
+        dueAt: f.origin + 20 * 60_000,
+        state: 'pending',
+      }),
+    );
+    const id = f.pending()[0]!.id;
+    for (const user of [42, 41]) {
+      f.complete
+        .mockResolvedValueOnce(call('find_tools', { query: 'cancel_reminder' }))
+        .mockResolvedValueOnce(call('cancel_reminder', { id }));
+      f.send('Сними, пожалуйста, №' + id, user);
+      if (user === 42) {
+        await until(() =>
+          expect(
+            f.sends.some((s) => s.peer_id === 42 && s.text === 'Напоминание не найдено.'),
+          ).toBe(true),
+        );
+        expect(f.pending()[0]!.state).toBe('pending');
+      } else await until(() => expect(f.pending()[0]!.state).toBe('cancelled'));
+    }
+    expect(f.sends.some((s) => s.peer_id === 42 && s.text.includes('забрать заказ'))).toBe(false);
+  } finally {
+    await f.close();
+  }
+});
+
+test('обсуждение и выбор схемы без чтения не уведомляют о передаче списка и не перехватывают обычный ответ', async () => {
+  const f = await remindersFixture();
+  try {
+    f.complete
+      .mockResolvedValueOnce(call('find_tools', { query: 'list_my_reminders' }))
+      .mockResolvedValueOnce({
+        kind: 'complete',
+        text: 'Можно узнать свои планы в личке.',
+        usage: { input: 1, output: 1 },
+      });
+    f.send('Не показывай мои напоминания. Где их можно посмотреть?');
+    await until(() =>
+      expect(f.sends.some((s) => s.text === 'Можно узнать свои планы в личке.')).toBe(true),
+    );
+    expect(f.sends.some((s) => s.text.includes('сроки ваших назначений'))).toBe(false);
+    expect(f.pending()).toEqual([]);
+    expect(
+      f.db
+        .prepare('SELECT COUNT(*) FROM messages WHERE text=?')
+        .pluck()
+        .get('Можно узнать свои планы в личке.'),
+    ).toBe(1);
+  } finally {
+    await f.close();
+  }
+});

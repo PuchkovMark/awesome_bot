@@ -1,16 +1,17 @@
 import type { ConnectionScope, IncomingMessage, UserId } from '../contracts/index';
 import type { QueueHandlerInput } from '../core/chat-queue/types';
-import {
-  explicitReminderContent,
-  reminderIntent,
-  reminderTaskText,
-} from '../core/reminders/model-intent';
+import { reminderNumber, reminderTaskText } from '../core/reminders/model-intent';
 import type { ContextMessage } from '../storage/context-types';
 import type { RuntimeTool } from '../tools/registry';
 import type { reminderStore } from '../storage/reminder-store';
 
 export interface ReminderToolPort {
-  disclosed(work: QueueHandlerInput, list: boolean): boolean;
+  disclosed(work: QueueHandlerInput): boolean;
+  disclosePrivate(
+    work: QueueHandlerInput,
+    list: boolean,
+    current: () => boolean,
+  ): Promise<(() => boolean) | undefined>;
   privateAvailable(userId: UserId, current: () => boolean, signal: AbortSignal): Promise<boolean>;
   allowed(scope: ConnectionScope, user: UserId, group: boolean): Promise<boolean>;
   assign(
@@ -19,6 +20,8 @@ export interface ReminderToolPort {
     group: boolean,
     task: string,
     current: () => boolean,
+    cancelId?: number,
+    continueHere?: boolean,
   ): Promise<void>;
   unassigned(
     scope: ConnectionScope,
@@ -54,34 +57,35 @@ export function reminderToolSession(
     (!route.isGroupChat && message.userId !== message.chatId)
   )
     return;
-  const intent = reminderIntent(message.text);
-  if (
-    !intent ||
-    (intent === 'group' && !route.isGroupChat) ||
-    (intent === 'list' && route.isGroupChat)
-  )
-    return;
+
   const { scope } = work;
   const target = { scope, userId: message.userId };
+  let disclosed: (() => boolean) | undefined;
+  let assigned = false;
+  let read = false;
+  let attempted: string | undefined;
   const current = () =>
-    !work.signal.aborted && work.isCurrent() && port.disclosed(work, intent === 'list');
-  const allowed = async () =>
-    current() && (await port.allowed(scope, message.userId, intent === 'group')) && current();
+    !work.signal.aborted && work.isCurrent() && port.disclosed(work) && (disclosed?.() ?? true);
+  const operations: RuntimeTool[] = [];
+  async function allowed(name: string) {
+    return (
+      operations.some((t) => t.name === name) &&
+      current() &&
+      (await port.allowed(scope, message.userId, name === 'create_group_reminder')) &&
+      current()
+    );
+  }
   async function privateCurrent(signal: AbortSignal) {
     return (
       !signal.aborted &&
-      (await allowed()) &&
+      (await allowed('list_my_reminders')) &&
       (await port.privateAvailable(target.userId, current, signal)) &&
       !signal.aborted &&
       current()
     );
   }
   const denied = { text: '{"error":"tool_denied"}', outcome: 'denied' } as const;
-  const operations: RuntimeTool[] = [];
-  const extracted = explicitReminderContent(message.text, intent);
-  let assigned = false;
-  let read = false;
-  if (intent === 'list') {
+  if (!route.isGroupChat) {
     const cursors = new Map<string, { dueAt: number; id: number }>();
     operations.push({
       name: 'list_my_reminders',
@@ -96,6 +100,10 @@ export function reminderToolSession(
         if (!live() || !(await privateCurrent(work.signal)) || !live()) return denied;
         const after = typeof args.cursor === 'string' ? cursors.get(args.cursor) : undefined;
         if (args.cursor !== undefined && !after) return denied;
+        attempted = 'list_my_reminders';
+        if (!disclosed)
+          disclosed = await port.disclosePrivate(work, true, () => current() && live());
+        if (!disclosed || !current() || !live()) return denied;
         const get = () => port.store.personalPage(target, Date.now(), after);
         const rows = get();
         const [item, next] = rows;
@@ -103,6 +111,7 @@ export function reminderToolSession(
         const result = item
           ? [
               {
+                id: item.id,
                 text: points!.slice(0, 500).join(''),
                 ...(points!.length > 500 && { truncated: true }),
                 dueAt: new Date(item.dueAt).toISOString(),
@@ -120,26 +129,71 @@ export function reminderToolSession(
         };
       },
     });
-  } else {
-    const group = intent === 'group';
+  }
+  const reply =
+    route.isGroupChat && route.kind === 'reply' && message.replyToMessageId
+      ? port.store.group.destination(scope, message.userId, message.replyToMessageId, Date.now())
+      : undefined;
+  const pendingTopic = !!(
+    reply?.replies.length &&
+    'draft' in reply.fields &&
+    reply.fields.draft.needs === 'text'
+  );
+  const actions = route.isGroupChat
+    ? pendingTopic
+      ? ['create_reminder']
+      : ['create_reminder', 'create_group_reminder']
+    : ['create_reminder', 'cancel_reminder'];
+  for (const name of actions) {
+    const group = name === 'create_group_reminder';
+    const cancel = name === 'cancel_reminder';
     operations.push({
-      name: group ? 'create_group_reminder' : 'create_reminder',
+      name,
       access: 'write',
-      description:
-        extracted !== undefined
-          ? 'Назначить напоминание из исходной просьбы. Вызови напрямую с пустым объектом {}. Поручение, срок и адресата определит сервис.'
-          : 'Отдельный завершающий вызов вне run_code. text — дословное поручение автора без времени и команды, пустая строка для уточнения. Срок вычислит сервис из исходной реплики.',
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        ...(extracted === undefined && { required: ['text'] }),
-        properties: { text: { type: 'string' } },
-      },
+      description: pendingTopic
+        ? 'Ответ автора на запрос темы. true только для темы прежней просьбы. При отказе или смене адресата false.'
+        : cancel
+          ? 'Отменить своё личное напоминание. Нужен номер из текущей просьбы автора.'
+          : (group ? 'Всем в беседе. ' : 'Автору в личку. ') +
+            'text — дословная тема без срока либо пустая строка для уточнения.',
+      parameters: pendingTopic
+        ? {
+            type: 'object',
+            additionalProperties: false,
+            required: ['continueHere'],
+            properties: { continueHere: { type: 'boolean' } },
+          }
+        : cancel
+          ? {
+              type: 'object',
+              additionalProperties: false,
+              required: ['id'],
+              properties: { id: { type: 'integer', minimum: 1 } },
+            }
+          : {
+              type: 'object',
+              additionalProperties: false,
+              required: ['text'],
+              properties: { text: { type: 'string' } },
+            },
       async execute(args) {
+        const id = cancel && typeof args.id === 'number' ? args.id : undefined;
+        const continuation =
+          pendingTopic && typeof args.continueHere === 'boolean' ? args.continueHere : undefined;
+        if (pendingTopic && continuation === undefined) return denied;
         const text =
-          extracted ??
-          (typeof args.text === 'string' ? reminderTaskText(message.text, args.text) : undefined);
-        if (text === undefined || !live() || !(await allowed()) || !live()) return denied;
+          cancel || pendingTopic
+            ? ''
+            : typeof args.text === 'string'
+              ? reminderTaskText(message.text, args.text)
+              : undefined;
+        if (cancel && (id === undefined || !reminderNumber(message.text, id))) return denied;
+        if (text === undefined || assigned || !live() || !(await allowed(name)) || !live())
+          return denied;
+        if (!route.isGroupChat && !disclosed) {
+          disclosed = await port.disclosePrivate(work, false, () => current() && live());
+          if (!disclosed || !current() || !live()) return denied;
+        }
         const event: IncomingMessage = {
           ...message,
           kind: 'message',
@@ -148,40 +202,35 @@ export function reminderToolSession(
           isAdmin: 'unknown',
           isMentioned: route.kind === 'mention',
           isReplyToBot: route.kind === 'reply',
+          ...(pendingTopic && { replyAddress: 'bot' as const }),
           attachments: [],
         };
-        await port.assign(scope, event, group, text, () => current() && live());
+        await port.assign(scope, event, group, text, () => current() && live(), id, continuation);
         assigned = true;
         return { text: '{}', reminderHandled: true };
       },
     });
   }
   return {
-    intent,
-    instruction:
-      intent === 'list'
-        ? '\nДля личного списка найди list_my_reminders через find_tools и прочитай страницы через run_code. Если каталог пуст, сообщи о доступе к списку только через личную команду.'
-        : '\nАвтор просит назначить напоминание. Найди ' +
-          operations[0]!.name +
-          ' через find_tools. Затем вызови эту функцию напрямую ' +
-          (extracted === undefined
-            ? 'с дословным поручением в text, без срока и команды.'
-            : 'с пустыми аргументами {}. Сервис извлечёт тему из исходного сообщения.') +
-          ' Только сервис подтверждает назначение.',
+    instruction: pendingTopic
+      ? '\nИспользуй create_reminder для ответа на запрос темы личного напоминания в беседе.'
+      : '\nНапоминания подтверждает сервис. Уточни неясного адресата.',
     operations,
     allowed,
-    ...(intent === 'list' && {
-      verifyRead: (signal: AbortSignal) => (read ? privateCurrent(signal) : Promise.resolve(true)),
-    }),
+    attempt(name: string) {
+      if (actions.includes(name)) attempted = name;
+    },
+    verifyRead: (signal: AbortSignal) => (read ? privateCurrent(signal) : Promise.resolve(true)),
     async privateAnswer(text: string, stillCurrent: () => boolean) {
       if (assigned) return true;
-      if (!read && intent !== 'list') {
+      if (!attempted) return false;
+      if (!read && attempted !== 'list_my_reminders') {
         if (stillCurrent() && current())
           await port.unassigned(
             scope,
             message.userId,
             route.isGroupChat,
-            intent === 'group',
+            attempted === 'create_group_reminder',
             () => current() && stillCurrent(),
             work.signal,
           );
@@ -192,7 +241,7 @@ export function reminderToolSession(
         if (local())
           await port.privateReply(
             target.userId,
-            'Личный список можно посмотреть командой «Мои напоминания».',
+            'Личный список можно посмотреть командой «/мои напоминания».',
             local,
             work.signal,
           );

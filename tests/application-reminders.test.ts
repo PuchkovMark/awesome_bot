@@ -10,7 +10,7 @@ function shortParts() {
   return vi.spyOn(outboundText, 'splitVkText').mockImplementation((text) => split(text, 640));
 }
 const future = Date.UTC(2026, 10, 24, 15);
-const recoveryHint = 'Проверить напоминание можно в личке по команде «Мои напоминания».';
+const recoveryHint = 'Проверить напоминание можно в личке по команде «/Мои напоминания».';
 
 test('после отказа повтор по номеру отправляет только оставшуюся часть с прежним ключом', async () => {
   const f = await remindersFixture();
@@ -19,7 +19,7 @@ test('после отказа повтор по номеру отправляе�
   const text = 'а'.repeat(450) + ' ' + ending;
   try {
     f.refuseOnce(ending);
-    const original = f.send(direct + 'Напомни мне через 1 минуту ' + text, 41, peer);
+    const original = f.send(direct + '/Напомни мне через 1 минуту ' + text, 41, peer);
     await until(() => expect(f.sends.find((row) => row.peer_id === peer)?.text).toBe(recoveryHint));
     const item = f.pending()[0]!;
     const parts = f.db
@@ -44,18 +44,18 @@ test('после отказа повтор по номеру отправляе�
         .map(([, args]) => Number(args.random_id));
 
     f.repeat(original);
-    f.send('Мои напоминания');
+    f.send('/Мои напоминания');
     await until(() =>
       expect(
         f.sends.some(
-          (row) => row.peer_id === 41 && row.text.includes(`Повтори подтверждение #${item.id}`),
+          (row) => row.peer_id === 41 && row.text.includes(`/Повтори подтверждение #${item.id}`),
         ),
       ).toBe(true),
     );
     expect(requests()).toEqual(parts.map(({ sendId }) => sendId));
 
     const before = f.sends.length;
-    f.send(`Повтори подтверждение #${item.id}`);
+    f.send(`/Повтори подтверждение #${item.id}`);
     await until(() =>
       expect(
         f.db.prepare('SELECT confirmation FROM personal_reminders WHERE id=?').pluck().get(item.id),
@@ -88,7 +88,7 @@ test.each(['скрытая квитанция', 'потеря ответа'] as 
     try {
       if (fault === 'скрытая квитанция') f.hide(prefix);
       else f.lost(prefix);
-      const original = f.send(direct + 'Напомни мне через 1 минуту взять билет', 41, peer);
+      const original = f.send(direct + '/Напомни мне через 1 минуту взять билет', 41, peer);
       await until(() =>
         expect(f.sends.find((row) => row.peer_id === peer)?.text).toBe(recoveryHint),
       );
@@ -108,7 +108,7 @@ test.each(['скрытая квитанция', 'потеря ответа'] as 
       const beforeReads = reads();
       let sentBefore = f.sends.length;
       f.repeat(original);
-      f.send(`Проверь напоминание #${item.id}`);
+      f.send(`/Проверь напоминание #${item.id}`);
       await until(() =>
         expect(f.sends.slice(sentBefore).at(-1)).toMatchObject({
           peer_id: 41,
@@ -126,7 +126,7 @@ test.each(['скрытая квитанция', 'потеря ответа'] as 
         expect(reads()).toBeGreaterThan(beforeReads);
         f.reveal();
         sentBefore = f.sends.length;
-        f.send(`Проверь напоминание #${item.id}`);
+        f.send(`/Проверь напоминание #${item.id}`);
         await until(() =>
           expect(f.sends.slice(sentBefore).at(-1)).toMatchObject({
             peer_id: 41,
@@ -154,11 +154,11 @@ test('при сверке первой части подтверждения г�
   const ending = 'конец второго фрагмента';
   try {
     f.hide('Напомню вам');
-    f.send(direct + 'Напомни мне через 1 минуту ' + 'а'.repeat(450) + ' ' + ending, 41, peer);
+    f.send(direct + '/Напомни мне через 1 минуту ' + 'а'.repeat(450) + ' ' + ending, 41, peer);
     await until(() => expect(f.sends.find((row) => row.peer_id === peer)?.text).toBe(recoveryHint));
     const id = f.pending()[0]!.id;
     f.reveal();
-    f.send(`Проверь напоминание #${id}`);
+    f.send(`/Проверь напоминание #${id}`);
     await until(() => expect(f.sends.at(-1)?.text).toContain('Доставка подтверждения неизвестна.'));
     expect(f.sends.some(({ text }) => text.includes(ending))).toBe(false);
     const states = f.db
@@ -181,7 +181,7 @@ test.each(['отказ', 'потеря ответа'] as const)(
   'та же просьба после сбоя «%s» и перезапуска сохраняет номер и одну доставку в 12:01 UTC',
   async (fault) => {
     const f = await remindersFixture(Date.UTC(2026, 10, 25, 12));
-    const request = direct + 'Напомни мне через 1 минуту взять билет';
+    const request = direct + '/Напомни мне через 1 минуту взять билет';
     const dueAt = f.origin + minute;
     const confirmations = () => f.sends.filter(({ text }) => text.startsWith('Напомню вам'));
     try {
@@ -226,8 +226,8 @@ test.each(['отказ', 'потеря ответа'] as const)(
       await f.resolve(`vk:${peer}`);
       f.repeat(original);
       f.repeat(repeated);
-      f.send('Мои напоминания');
-      const action = fault === 'отказ' ? 'Повтори подтверждение' : 'Проверь напоминание';
+      f.send('/Мои напоминания');
+      const action = fault === 'отказ' ? '/Повтори подтверждение' : '/Проверь напоминание';
       await until(() => expect(f.sends.at(-1)?.text).toContain(`${action} #${item.id}`));
       f.send(`${action} #${item.id}`);
       await until(() =>
@@ -259,17 +259,17 @@ test('календарная просьба совпадает по дню, вр
   const dueAt = Date.UTC(2026, 10, 26, 15);
   try {
     f.refuseOnce('взять билет');
-    f.send(direct + 'Напомни мне завтра в 18:00 по Москве взять билет', 41, peer);
+    f.send(direct + '/Напомни мне завтра в 18:00 по Москве взять билет', 41, peer);
     await until(() => expect(f.sends.at(-1)?.text).toBe(recoveryHint));
     const item = f.pending()[0]!;
     f.at(f.origin + 20_000);
-    f.send('Напомни мне 26.11.2026 в 18:00 Europe/Moscow взять билет');
-    await until(() => expect(f.sends.at(-1)?.text).toContain(`Повтори подтверждение #${item.id}`));
+    f.send('/Напомни мне 26.11.2026 в 18:00 Europe/Moscow взять билет');
+    await until(() => expect(f.sends.at(-1)?.text).toContain(`/Повтори подтверждение #${item.id}`));
     expect(f.pending()).toEqual([item]);
 
-    f.send('Напомни мне 26.11.2026 в 18:00 Asia/Riyadh взять билет');
-    f.send('Напомни мне 26.11.2026 в 18:01 Europe/Moscow взять билет');
-    f.send('Напомни мне 27.11.2026 в 18:00 Europe/Moscow взять билет');
+    f.send('/Напомни мне 26.11.2026 в 18:00 Asia/Riyadh взять билет');
+    f.send('/Напомни мне 26.11.2026 в 18:01 Europe/Moscow взять билет');
+    f.send('/Напомни мне 27.11.2026 в 18:00 Europe/Moscow взять билет');
     await until(() =>
       expect(f.sends.filter(({ text }) => text.startsWith('Напомню вам'))).toHaveLength(3),
     );
@@ -309,7 +309,7 @@ test('копия и восстановление остаются в личке 
     );
     f.refuseOnce('взять билет');
     const originalA = f.send(
-      direct + 'Напомни мне через 1 минуту взять билет',
+      direct + '/Напомни мне через 1 минуту взять билет',
       41,
       peer,
       f.origin,
@@ -319,7 +319,7 @@ test('копия и восстановление остаются в личке 
     await until(() => expect(f.sends.at(-1)).toMatchObject({ peer_id: peer, text: recoveryHint }));
     f.refuseOnce('забрать ключи');
     const originalB = f.send(
-      direct + 'Напомни мне через 1 минуту забрать ключи',
+      direct + '/Напомни мне через 1 минуту забрать ключи',
       42,
       secondPeer,
       f.origin,
@@ -335,28 +335,28 @@ test('копия и восстановление остаются в личке 
     expect(originalA.conversation_message_id).toBe(originalB.conversation_message_id);
     const aId = a!.id;
     const bId = b!.id;
-    for (const cmd of ['Проверь напоминание', 'Повтори подтверждение', 'Создать ещё одно']) {
+    for (const cmd of ['/Проверь напоминание', '/Повтори подтверждение', '/Создать ещё одно']) {
       expect((await ask(`${cmd} #${aId}`, 42)).text).toBe('Напоминание не найдено.');
     }
-    const listed = (await ask('Мои напоминания')).text;
-    expect(listed).toContain(`Копия на тот же срок.\nСоздать ещё одно #${aId}`);
+    const listed = (await ask('/Мои напоминания')).text;
+    expect(listed).toContain(`Копия на тот же срок.\n/Создать ещё одно #${aId}`);
     expect(listed).not.toContain('забрать ключи');
 
-    const copied = await ask(`Создать ещё одно #${aId}`);
+    const copied = await ask(`/Создать ещё одно #${aId}`);
     const copy = f.pending().find(({ id }) => id !== aId && id !== bId)!;
     expect(copy).toMatchObject({ chatId: 'vk:41', dueAt, timezone: a!.timezone, text: a!.text });
     expect(copied.text).toContain(`Копия #${copy.id}.`);
     f.repeat(copied.event);
     for (const original of [originalA, originalB]) f.repeat(original);
-    const listA = (await ask('Мои напоминания')).text;
+    const listA = (await ask('/Мои напоминания')).text;
     expect(listA).toContain(`#${aId} ·`);
     expect(listA).toContain(`#${copy.id} ·`);
-    const listB = (await ask('Мои напоминания', 42)).text;
+    const listB = (await ask('/Мои напоминания', 42)).text;
     expect(listB).toContain(`#${bId} ·`);
     expect(listB).not.toContain('взять билет');
     expect(f.pending()).toHaveLength(3);
-    expect((await ask(`Повтори подтверждение #${aId}`)).text).toContain('взять билет');
-    expect((await ask(`Повтори подтверждение #${bId}`, 42)).text).toContain('забрать ключи');
+    expect((await ask(`/Повтори подтверждение #${aId}`)).text).toContain('взять билет');
+    expect((await ask(`/Повтори подтверждение #${bId}`, 42)).text).toContain('забрать ключи');
     const confirmations = f.sends.filter(({ text }) => text.startsWith('Напомню вам'));
     expect(confirmations.map(({ peer_id, text }) => [peer_id, text.split('\n').at(-1)])).toEqual([
       [41, 'взять билет'],
@@ -401,24 +401,24 @@ test('копирование закрывается в момент срока, 
     return f.sends[index]!.text;
   }
   try {
-    await ask('Напомни мне через 1 минуту проверить почту');
-    await ask('Напомни мне через 5 минут забрать заказ');
+    await ask('/Напомни мне через 1 минуту проверить почту');
+    await ask('/Напомни мне через 5 минут забрать заказ');
     const first = f.pending()[0]!.id;
     const second = f.pending()[1]!.id;
-    expect(await ask(`Отмени напоминание #${second}`)).toContain('отменено');
-    expect(await ask(`Создать ещё одно #${second}`)).toContain('отменено');
+    expect(await ask(`/Отмени напоминание #${second}`)).toContain('отменено');
+    expect(await ask(`/Создать ещё одно #${second}`)).toContain('отменено');
     f.hold();
     f.at(f.origin + minute);
     await until(() => expect(f.holds).toHaveLength(1));
-    expect(await ask(`Создать ещё одно #${first}`)).toContain('отправьте просьбу с новым сроком');
+    expect(await ask(`/Создать ещё одно #${first}`)).toContain('отправьте просьбу с новым сроком');
     expect(f.pending().map(({ id }) => id)).toEqual([first, second]);
     f.holds.shift()?.();
     await until(() => expect(f.pending()[0]?.state).toBe('delivered'));
     const old = f.life.current('vk:41');
     const next = await f.resolve('vk:41', 'new');
     expect(next.generation).not.toBe(old.generation);
-    expect(await ask(`Создать ещё одно #${first}`)).toBe('Напоминание не найдено.');
-    expect(await ask(`Проверь напоминание #${second}`)).toBe('Напоминание не найдено.');
+    expect(await ask(`/Создать ещё одно #${first}`)).toBe('Напоминание не найдено.');
+    expect(await ask(`/Проверь напоминание #${second}`)).toBe('Напоминание не найдено.');
     expect(f.pending()).toEqual([]);
     expect(f.complete).not.toHaveBeenCalled();
   } finally {
@@ -431,7 +431,7 @@ test('задержанная сверка подтверждения пропу�
   const dueAt = f.origin + minute;
   try {
     f.hide('Напомню вам');
-    f.send('Напомни мне через 1 минуту взять билет');
+    f.send('/Напомни мне через 1 минуту взять билет');
     await until(() =>
       expect(f.db.prepare('SELECT confirmation FROM personal_reminders').pluck().get()).toBe(
         'unknown',
@@ -449,7 +449,7 @@ test('задержанная сверка подтверждения пропу�
     f.reveal();
     const countBefore = reads();
     const release = f.holdRead(41, confirmed.conversation_message_id);
-    f.send(`Проверь напоминание #${id}`);
+    f.send(`/Проверь напоминание #${id}`);
     await until(() => expect(reads()).toBe(countBefore + 1));
     f.at(dueAt);
     await until(() => expect(f.pending()[0]?.state).toBe('delivered'));
@@ -483,10 +483,10 @@ test('личный выбор отмены показывает реальные
     return f.sends[index]!.text;
   }
   try {
-    const choose = 'Отмени напоминание';
+    const choose = '/Отмени напоминание';
     expect(await ask(choose)).toBe('Сейчас нечего отменять.');
-    await ask('Напомни мне через 1 час прочитать письмо', 42);
-    await ask('Напомни мне через 2 часа забрать ключи');
+    await ask('/Напомни мне через 1 час прочитать письмо', 42);
+    await ask('/Напомни мне через 2 часа забрать ключи');
     const id = f.pending().find((r) => r.text === 'забрать ключи')!.id;
     expect(id).toBeGreaterThan(1);
     const single = await ask(choose);
@@ -494,7 +494,7 @@ test('личный выбор отмены показывает реальные
     expect(single).toContain('UTC');
     expect(single).toContain(choose + ' ' + id);
     expect(single).not.toContain('прочитать письмо');
-    await ask('Напомни мне вечером забрать книгу');
+    await ask('/Напомни мне вечером забрать книгу');
     const draft = f.pending().find((r) => r.text === 'забрать книгу')!.id;
     const options = await ask(choose);
     expect(options).toContain(single);
@@ -544,13 +544,13 @@ test.each([
   async function showList(at: number) {
     f.at(at);
     const since = f.sends.length;
-    f.send('Мои напоминания');
+    f.send('/Мои напоминания');
     await until(() =>
       expect(f.sends.slice(since).some(({ text }) => text.includes(scenario.label))).toBe(true),
     );
   }
   try {
-    f.send('Напомни мне ' + scenario.input);
+    f.send('/Напомни мне ' + scenario.input);
     await until(() => expect(f.sends.at(-1)?.text).toContain('Напомню вам'));
     expect(f.sends.at(-1)).toMatchObject({
       peer_id: 41,
@@ -580,13 +580,13 @@ test('уточнение времени сохраняет известную д
   const f = await remindersFixture(Date.UTC(2026, 10, 25, 12));
   const task = 'отправить ссылку https://example.org/docs';
   try {
-    f.send('Напомни мне 27 ноября по Москве ' + task);
+    f.send('/Напомни мне 27 ноября по Москве ' + task);
     await until(() => expect(f.pending()[0]).toMatchObject({ state: 'draft', text: task }));
     const id = f.pending()[0]!.id;
     await until(() =>
-      expect(f.sends.at(-1)?.text).toContain('уточни напоминание #' + id + ' 18:00»'),
+      expect(f.sends.at(-1)?.text).toContain('/уточни напоминание #' + id + ' 18:00»'),
     );
-    f.send('Уточни напоминание #' + id + ' 18:00');
+    f.send('/Уточни напоминание #' + id + ' 18:00');
     await until(() => expect(f.sends.at(-1)?.text).toContain('Напомню вам'));
     expect(f.pending()[0]).toMatchObject({
       state: 'pending',
@@ -603,20 +603,20 @@ test.each(['2', '#2', undefined])(
   async (number) => {
     const f = await remindersFixture(Date.UTC(2026, 10, 25, 12));
     try {
-      f.send('Напомни мне через 20 минут проверить почту');
+      f.send('/Напомни мне через 20 минут проверить почту');
       await until(() => expect(f.sends.at(-1)?.text).toContain('Напомню вам'));
-      f.send('Напомни мне завтра взять паспорт');
+      f.send('/Напомни мне завтра взять паспорт');
       await until(() => expect(f.sends.at(-1)?.text).toContain('Для напоминания #2'));
       const before = f.pending();
       expect(before).toEqual([
         expect.objectContaining({ id: 1, state: 'pending', dueAt: f.origin + 20 * minute }),
         expect.objectContaining({ id: 2, state: 'draft', dueAt: null }),
       ]);
-      f.send('Уточни напоминание 1 завтра в 18:00 по Москве');
+      f.send('/Уточни напоминание 1 завтра в 18:00 по Москве');
       await until(() => expect(f.sends.at(-1)?.text).toBe('Напоминание #1 не ждёт уточнения.'));
       expect(f.pending()).toEqual(before);
 
-      const prefix = 'Уточни напоминание' + (number === undefined ? '' : ' ' + number);
+      const prefix = '/Уточни напоминание' + (number === undefined ? '' : ' ' + number);
       f.send(prefix + ' завтра в 18:00 по Москве');
       await until(() =>
         expect(f.sends.at(-1)).toMatchObject({
@@ -640,8 +640,8 @@ test.each(['2', '#2', undefined])(
 );
 
 test.each([
-  [41, 'Напомни мне через 20 минут взять документы'],
-  [peer, 'Пенёк, напомни мне через 20 минут взять документы'],
+  [41, '/Напомни мне через 20 минут взять документы'],
+  [peer, 'Пенёк, /напомни мне через 20 минут взять документы'],
 ] as const)(
   'копия строки справки в диалоге %d создаёт ровно одно личное напоминание',
   async (chat, example) => {
@@ -655,7 +655,7 @@ test.each([
         );
       await until(() => expect(help()).toBeDefined());
       const lines = help()!.text.split('\n');
-      const copied = lines.find((line) => /^(?:Пенёк, )?напомни мне /iu.test(line));
+      const copied = lines.find((line) => /^(?:Пенёк, )?\/напомни мне /iu.test(line));
       expect(copied).toBe(example);
       expect(lines).toContain('Напоминание придёт в личку.');
 
@@ -700,13 +700,13 @@ test.each([
 ] as const)('подтверждение и доставка для «%s»', async (input, dueAt) => {
   const f = await remindersFixture(Date.UTC(2026, 10, 25, 12));
   try {
-    f.send('Напомни мне ' + input);
+    f.send('/Напомни мне ' + input);
     if (input.includes(' или ') || input.includes('несколько')) {
       await until(() => expect(f.sends.at(-1)?.text).toContain('выберите один срок'));
       const draft = f.pending()[0]!;
       expect(draft).toMatchObject({ state: 'draft', text: 'забрать посылку', dueAt: null });
       const interval = input.includes('несколько') ? 'через 1 час 30 минут' : 'через 2 часа';
-      const clarify = `уточни напоминание #${draft.id} ${interval}`;
+      const clarify = `/уточни напоминание #${draft.id} ${interval}`;
       expect(f.sends.at(-1)?.text).toContain(clarify);
       f.at(f.origin + 5 * minute);
       f.send(clarify);
@@ -723,7 +723,7 @@ test.each([
     else expect(confirmed).toContain(input.includes(' или ') ? '14:00 (UTC)' : '13:30 (UTC)');
     if (input.includes('30 минут') || input.startsWith('27.11')) {
       f.at(input.startsWith('27.11') ? Date.UTC(2026, 10, 25, 15) : f.origin + 60 * minute);
-      f.send('Мои напоминания');
+      f.send('/Мои напоминания');
       await until(() => expect(f.sends.at(-1)?.text).toContain('#' + f.pending()[0]!.id));
       expect(f.pending()[0]!.state).toBe('pending');
     }
@@ -742,19 +742,19 @@ test.each([
 
 test.each([
   {
-    request: 'Пенёк, напомни мне через 1 час и 30 забрать посылку',
+    request: 'Пенёк, /напомни мне через 1 час и 30 забрать посылку',
     destination: peer,
     text: 'забрать посылку',
     clarify: true,
   },
   {
-    request: 'Напомни мне через 1 час 30 мин забрать билет',
+    request: '/Напомни мне через 1 час 30 мин забрать билет',
     destination: 41,
     text: 'забрать билет',
     clarify: false,
   },
   {
-    request: 'Напомни мне через 1 час, 30 минут забрать посылку',
+    request: '/Напомни мне через 1 час, 30 минут забрать посылку',
     destination: 41,
     text: 'забрать посылку',
     clarify: false,
@@ -778,7 +778,7 @@ test.each([
         }),
       ]);
       draftId = f.pending()[0]!.id;
-      const clarification = `уточни напоминание #${draftId} через 1 час 30 минут`;
+      const clarification = `/уточни напоминание #${draftId} через 1 час 30 минут`;
       expect(f.sends.at(-1)).toMatchObject({
         peer_id: 41,
         text: expect.stringContaining(clarification),
@@ -802,7 +802,7 @@ test.each([
     ]);
 
     f.at(f.origin + 60 * minute);
-    f.send('Мои напоминания');
+    f.send('/Мои напоминания');
     await until(() => expect(f.sends.at(-1)?.text).toContain(`#${id} · `));
     expect(f.pending()[0]).toMatchObject({ id, state: 'pending', dueAt });
     expect(deliveries()).toEqual([]);
@@ -827,10 +827,10 @@ test('неполное уточнение сохраняет черновик, �
   const f = await remindersFixture(Date.UTC(2026, 10, 25, 12));
   const text = 'забрать посылку';
   try {
-    f.send(`Напомни мне вечером ${text}`);
+    f.send(`/Напомни мне вечером ${text}`);
     await until(() => expect(f.sends.at(-1)?.text).toContain('укажите точное время'));
     const id = f.pending()[0]!.id;
-    const clarify = `Уточни напоминание #${id}`;
+    const clarify = `/Уточни напоминание #${id}`;
     f.at(f.origin + 5 * minute);
     f.send(`${clarify} через 1 час и 30`);
     await until(() =>
@@ -859,10 +859,10 @@ test.each(['Пенёк,', '[club314|Пенёк],', '[club314|Пенёк]'])(
   async (prefix) => {
     const f = await remindersFixture();
     try {
-      const event = f.send(prefix + ' напомни мне через 20 минут взять билет', 41, peer);
+      const event = f.send(prefix + ' /напомни мне через 20 минут взять билет', 41, peer);
       await until(() => expect(f.sends.at(-1)?.text).toContain('Напомню вам'));
       f.repeat(event);
-      f.send('Мои напоминания');
+      f.send('/Мои напоминания');
       await until(() => expect(f.sends.at(-1)?.text).toContain('#' + f.pending()[0]!.id));
       expect(f.pending()).toHaveLength(1);
       expect(f.sends.at(-1)?.text).toContain('взять билет');
@@ -889,7 +889,7 @@ test.each(['ответ участнику', 'отдельная реплика']
       const dueAt = requestedAt + 20 * minute;
       f.at(requestedAt);
       const request = f.send(
-        '[club314|Пенёк], напомни мне через 20 минут взять билет',
+        '[club314|Пенёк], /напомни мне через 20 минут взять билет',
         41,
         peer,
         requestedAt,
@@ -947,7 +947,7 @@ test('ответы участнику с неясной адресацией и�
     f.hideMessage(hidden.conversation_message_id);
     const at = f.origin + minute;
     f.at(at);
-    const text = 'напомни мне через 20 минут взять билет';
+    const text = '/напомни мне через 20 минут взять билет';
     const events = [
       f.send('Пенёк, ' + text, 41, peer, at, parent),
       f.send('[club314|Пенёк], [id42|Саша], ' + text, 41, peer, at, parent),
@@ -986,7 +986,7 @@ test('при закрытой личке ответ участнику даёт 
     const parent = f.send('Встреча у входа.', 42, peer);
     const at = f.origin + minute;
     f.at(at);
-    f.send('[club314|Пенёк], напомни мне через 20 минут взять билет', 41, peer, at, parent);
+    f.send('[club314|Пенёк], /напомни мне через 20 минут взять билет', 41, peer, at, parent);
     await until(() => expect(f.sends).toHaveLength(1));
     expect(f.sends[0]).toMatchObject({
       peer_id: peer,
@@ -1004,7 +1004,7 @@ test('групповая просьба подтверждается тольк�
   const f = await remindersFixture();
   try {
     const original = f.send(
-      direct + 'Напомни мне взять документы завтра в 18:00 по Москве',
+      direct + '/Напомни мне взять документы завтра в 18:00 по Москве',
       41,
       peer,
     );
@@ -1049,7 +1049,7 @@ test('закрытая личка и чужие просьбы не создаю
   const f = await remindersFixture();
   try {
     f.privateAccess(41, false);
-    f.send(direct + 'Напомни мне через 20 минут прочитать письмо', 41, peer);
+    f.send(direct + '/Напомни мне через 20 минут прочитать письмо', 41, peer);
     await until(() =>
       expect(f.sends[0]).toMatchObject({
         peer_id: peer,
@@ -1059,38 +1059,38 @@ test('закрытая личка и чужие просьбы не создаю
     expect(f.sends[0]?.text).not.toContain('прочитать письмо');
     expect(f.pending()).toEqual([]);
     f.privateAccess(41, true);
-    f.send('[club315|Другое сообщество], напомни мне через 20 минут взять билет', 41, peer);
-    f.send('[club314|Пенёк], напомни мне через 20 минут позвать [id42|Иру]', 41, peer);
+    f.send('[club315|Другое сообщество], /напомни мне через 20 минут взять билет', 41, peer);
+    f.send('[club314|Пенёк], /напомни мне через 20 минут позвать [id42|Иру]', 41, peer);
     f.send(direct + '«Напомни мне взять паспорт завтра в 18:00»', 41, peer);
     f.send(direct + 'Напомни нам завтра в 18:00', 41, peer);
-    f.send('Напомни мне проверить билеты завтра в 18:00');
+    f.send('/Напомни мне проверить билеты завтра в 18:00');
     await until(() => expect(f.pending()[0]).toMatchObject({ state: 'draft' }));
     const first = f.pending()[0]!.id;
-    f.send('Напомни мне посмотреть расписание вечером');
+    f.send('/Напомни мне посмотреть расписание вечером');
     await until(() => expect(f.pending()).toHaveLength(2));
     const second = f.pending()[1]!.id;
-    f.send('Уточни напоминание Europe/Moscow');
+    f.send('/Уточни напоминание Europe/Moscow');
     await until(() =>
       expect(f.sends.some(({ text }) => text.includes('Укажите номер черновика'))).toBe(true),
     );
-    f.send(`Уточни напоминание #${first} Europe/Moscow`);
-    f.send(`Уточни напоминание #${second} завтра в 18:00 Europe/Moscow`);
+    f.send(`/Уточни напоминание #${first} Europe/Moscow`);
+    f.send(`/Уточни напоминание #${second} завтра в 18:00 Europe/Moscow`);
     await until(() =>
       expect(f.pending().map(({ state }) => state)).toEqual(['pending', 'pending']),
     );
-    f.send(`Отмени напоминание ${first}`, 42);
+    f.send(`/Отмени напоминание ${first}`, 42);
     await until(() =>
       expect(
         f.sends.some(({ peer_id, text }) => peer_id === 42 && text === 'Напоминание не найдено.'),
       ).toBe(true),
     );
-    f.send('Мои напоминания', 42);
+    f.send('/Мои напоминания', 42);
     await until(() =>
       expect(
         f.sends.some(({ peer_id, text }) => peer_id === 42 && text === 'Напоминаний пока нет.'),
       ).toBe(true),
     );
-    f.send(`Отмени напоминание ${first}`);
+    f.send(`/Отмени напоминание ${first}`);
     await until(() => expect(f.pending()[0]).toMatchObject({ state: 'cancelled', text: null }));
     f.send('Мои напоминания', 41, peer);
     await until(() =>
@@ -1101,7 +1101,7 @@ test('закрытая личка и чужие просьбы не создаю
         ),
       ).toBe(false),
     );
-    f.send(direct + 'Мои напоминания', 41, peer);
+    f.send(direct + '/Мои напоминания', 41, peer);
     await until(() =>
       expect(
         f.sends.some(
@@ -1131,7 +1131,7 @@ test('закрытая личка и чужие просьбы не создаю
 test.each([0, 1])('возобновление в 18:15:00.00%s соблюдает границу опоздания', async (offset) => {
   const f = await remindersFixture();
   try {
-    f.send('Напомни мне взять документы завтра в 18:00 по Москве');
+    f.send('/Напомни мне взять документы завтра в 18:00 по Москве');
     await until(() => expect(f.sends).toHaveLength(1));
     await f.halt();
     f.at(future + 15 * minute + offset);
@@ -1142,7 +1142,7 @@ test.each([0, 1])('возобновление в 18:15:00.00%s соблюдае�
     );
     if (offset) {
       expect(f.sends).toHaveLength(1);
-      f.send('Мои напоминания');
+      f.send('/Мои напоминания');
       await until(() => expect(f.sends[1]?.text).toContain('срок пропущен'));
       expect(f.sends[1]?.text).not.toContain('взять документы');
     } else expect(f.sends[1]?.text).toBe('Напоминание с опозданием.\nвзять документы');
@@ -1155,13 +1155,13 @@ test.each([0, 1])('возобновление в 18:15:00.00%s соблюдае�
 test('отмена перед запросом и закрытая личка на сроке не дают отправку', async () => {
   const f = await remindersFixture();
   try {
-    f.send('Напомни мне через 20 минут первое дело');
-    f.send('Напомни мне через 21 минуту второе дело');
+    f.send('/Напомни мне через 20 минут первое дело');
+    f.send('/Напомни мне через 21 минуту второе дело');
     await until(() => expect(f.sends).toHaveLength(2));
     f.hold();
     f.at(f.origin + 20 * minute);
     await until(() => expect(f.holds).toHaveLength(1));
-    f.send(`Отмени напоминание ${f.pending()[0]?.id}`);
+    f.send(`/Отмени напоминание ${f.pending()[0]?.id}`);
     await until(() => expect(f.sends?.[2]?.text).toContain('отменено'));
     f.holds.shift()?.();
     f.privateAccess(41, false);
@@ -1185,7 +1185,7 @@ test('отмена перед запросом и закрытая личка н
 test('потерянный ответ VK блокирует повтор после фактической отправки', async () => {
   const f = await remindersFixture();
   try {
-    f.send('Напомни мне через 20 минут взять документы', 41);
+    f.send('/Напомни мне через 20 минут взять документы', 41);
     await until(() => expect(f.sends).toHaveLength(1));
     f.lost('Напоминание.');
     f.at(f.origin + 20 * minute);
@@ -1209,7 +1209,7 @@ test('отдельные части подтверждения и доставк
   const long = 'а'.repeat(450) + ' конец';
   const chunks = splitVkText('Напоминание.\n' + long);
   try {
-    f.send('Напомни мне через 20 минут ' + long);
+    f.send('/Напомни мне через 20 минут ' + long);
     await until(() =>
       expect(f.db.prepare('SELECT confirmation FROM personal_reminders').pluck().get()).toBe(
         'delivered',
@@ -1252,7 +1252,7 @@ test('отдельные части подтверждения и доставк
 test('смена поколения между захватом и запросом отменяет отправку по старому подключению', async () => {
   const f = await remindersFixture();
   try {
-    f.send('Напомни мне через 20 минут взять документы');
+    f.send('/Напомни мне через 20 минут взять документы');
     await until(() => expect(f.sends).toHaveLength(1));
     f.hold();
     f.at(f.origin + 20 * minute);
@@ -1262,7 +1262,7 @@ test('смена поколения между захватом и запрос�
     expect(replacement.generation).not.toBe(original.generation);
     await until(() => expect(f.pending()).toEqual([]));
     f.holds.shift()?.();
-    f.send('Мои напоминания');
+    f.send('/Мои напоминания');
     await until(() => expect(f.sends[1]?.text).toBe('Напоминаний пока нет.'));
     expect(f.sends).toHaveLength(2);
   } finally {
@@ -1274,19 +1274,19 @@ test('отменённый черновик виден семь суток вм�
   const f = await remindersFixture();
   try {
     f.db.prepare("INSERT INTO sqlite_sequence(name,seq) VALUES('personal_reminders',11)").run();
-    f.send('Напомни мне забрать книгу вечером');
+    f.send('/Напомни мне забрать книгу вечером');
     await until(() => expect(f.pending()[0]?.state).toBe('draft'));
     const id = f.pending()[0]!.id;
     expect(id).toBe(12);
-    f.send('Напомни мне через 8 дней взять ключи');
+    f.send('/Напомни мне через 8 дней взять ключи');
     await until(() => expect(f.pending()[1]?.state).toBe('pending'));
     const due = f.pending()[1]!.dueAt!;
-    f.send('Отмени напоминание ' + id);
+    f.send('/Отмени напоминание ' + id);
     await until(() => expect(f.pending()[0]?.state).toBe('cancelled'));
     const cancelled = f.pending()[0]!.finishedAt!;
     async function list() {
       const start = f.sends.length;
-      f.send('Мои напоминания');
+      f.send('/Мои напоминания');
       await until(() =>
         expect(f.sends.slice(start).some((row) => row.text.includes('взять ключи'))).toBe(true),
       );
@@ -1313,7 +1313,7 @@ test('короткое время в личке дополняет просьб�
   try {
     f.send('/пояс-напоминаний Europe/Moscow');
     await until(() => expect(f.sends.at(-1)?.text).toContain('Europe/Moscow'));
-    f.send('Пенёк, напомни мне завтра настроить тебе погоду', 41, peer);
+    f.send('Пенёк, /напомни мне завтра настроить тебе погоду', 41, peer);
     await until(() => expect(f.sends.at(-1)?.text).toContain('В 13:00'));
     expect(f.sends.at(-1)?.peer_id).toBe(41);
     f.at(f.origin + 6 * minute);
@@ -1350,7 +1350,7 @@ test('короткое время в личке дополняет просьб�
 test('Москва с цитатой после перезапуска назначает одно напоминание и сохраняет разовый пояс', async () => {
   const f = await remindersFixture();
   try {
-    const originalRequest = f.send('Напомни мне завтра в 13:00 настроить тебе погоду');
+    const originalRequest = f.send('/Напомни мне завтра в 13:00 настроить тебе погоду');
     await until(() => expect(f.sends.at(-1)?.text).toContain('Можно ответить «Москва»'));
     const question = f.sends.at(-1)!;
     await until(() =>
@@ -1365,7 +1365,7 @@ test('Москва с цитатой после перезапуска назн�
     const answer = f.send('Москва', 41, 41, f.origin, question);
     f.repeat(answer);
     await until(() => expect(f.sends.at(-1)?.text).toContain('Напомню вам'));
-    f.send('Мои напоминания');
+    f.send('/Мои напоминания');
     await until(() => expect(f.sends.at(-1)?.text).toContain('#1 ·'));
     expect(f.pending()).toMatchObject([
       {
@@ -1387,10 +1387,10 @@ test('выбор по вопросу при двух черновиках и п�
   const f = await remindersFixture();
   try {
     f.send('/пояс-напоминаний Europe/Moscow');
-    f.send('Напомни мне завтра забрать посылку');
+    f.send('/Напомни мне завтра забрать посылку');
     await until(() => expect(f.sends.at(-1)?.text).toContain('Для напоминания #1'));
     const first = f.sends.at(-1)!;
-    f.send('Напомни мне завтра взять билет');
+    f.send('/Напомни мне завтра взять билет');
     await until(() => expect(f.sends.at(-1)?.text).toContain('Для напоминания #2'));
     const undecided = f.send('В 13:00');
     await until(() => expect(f.sends.at(-1)?.text).toContain('Какое напоминание'));
@@ -1400,11 +1400,11 @@ test('выбор по вопросу при двух черновиках и п�
     await until(() => expect(f.sends.at(-1)?.text).toContain('Напомню вам'));
     f.repeat(undecided);
     f.repeat(chosen);
-    f.send('Мои напоминания');
+    f.send('/Мои напоминания');
     await until(() => expect(f.sends.at(-1)?.text).toContain('#2 · ожидается уточнение'));
     expect(f.pending().map((r) => r.state)).toEqual(['pending', 'draft']);
     expect(f.complete).not.toHaveBeenCalled();
-    f.send('Уточни напоминание #2 13:00');
+    f.send('/Уточни напоминание #2 13:00');
     await until(() => expect(f.pending()[1]?.state).toBe('pending'));
   } finally {
     await f.close();
@@ -1414,18 +1414,18 @@ test('выбор по вопросу при двух черновиках и п�
 test('разговор при открытом черновике и цитата просроченного вопроса оставляют назначения пустыми', async () => {
   const f = await remindersFixture();
   try {
-    f.send('Напомни мне завтра в 13:00 взять билет');
+    f.send('/Напомни мне завтра в 13:00 взять билет');
     await until(() => expect(f.sends.at(-1)?.text).toContain('Для напоминания #1'));
     const question = f.sends.at(-1)!;
     f.send('Как дела?');
     await until(() => expect(f.complete).toHaveBeenCalled());
-    f.send('Мои напоминания');
+    f.send('/Мои напоминания');
     await until(() => expect(f.sends.at(-1)?.text).toContain('#1 · ожидается уточнение'));
     f.at(f.origin + 15 * minute);
-    f.send('Напомни мне завтра в 13:00 забрать посылку');
+    f.send('/Напомни мне завтра в 13:00 забрать посылку');
     await until(() => expect(f.sends.at(-1)?.text).toContain('Для напоминания #2'));
     f.send('Москва', 41, 41, f.origin + 15 * minute, question);
-    f.send('Мои напоминания');
+    f.send('/Мои напоминания');
     await until(() =>
       expect(f.sends.some((row) => row.text.includes('#2 · ожидается уточнение'))).toBe(true),
     );
@@ -1439,7 +1439,7 @@ test('цитата вопроса с неподтверждённой доста
   const f = await remindersFixture();
   try {
     f.hide('Для напоминания');
-    f.send('Напомни мне завтра в 13:00 взять документы');
+    f.send('/Напомни мне завтра в 13:00 взять документы');
     await until(() => expect(f.sends.at(-1)?.text).toContain('Для напоминания #1'));
     const question = f.sends.at(-1)!;
     // Дожидаемся попытки сверки скрытого вопроса. Затем цитату можно подтвердить на входе.
@@ -1454,12 +1454,12 @@ test('цитата вопроса с неподтверждённой доста
     );
     f.reveal();
     f.send('Москва', 41, 41, f.origin, question);
-    f.send('Мои напоминания');
+    f.send('/Мои напоминания');
     await until(() =>
       expect(f.sends.some((row) => row.text.includes('#1 · ожидается уточнение'))).toBe(true),
     );
     expect(f.pending().map((r) => r.state)).toEqual(['draft']);
-    f.send('Уточни напоминание #1 Europe/Moscow');
+    f.send('/Уточни напоминание #1 Europe/Moscow');
     await until(() => expect(f.pending()[0]?.state).toBe('pending'));
   } finally {
     await f.close();
@@ -1469,14 +1469,14 @@ test('цитата вопроса с неподтверждённой доста
 test('предмет принимает только актуальный вопрос либо явный номер при двух черновиках', async () => {
   const f = await remindersFixture();
   try {
-    f.send('Напомни мне об этом завтра в 18:00 по Москве');
+    f.send('/Напомни мне об этом завтра в 18:00 по Москве');
     await until(() => expect(f.sends.at(-1)?.text).toContain('о чём напомнить'));
     const first = f.sends.at(-1)!;
-    f.send('Напомни мне про это завтра в 19:00 по Москве');
+    f.send('/Напомни мне про это завтра в 19:00 по Москве');
     await until(() => expect(f.sends.at(-1)?.text).toContain('Для напоминания #2'));
     const second = f.sends.at(-1)!;
     f.send('Соседняя фраза');
-    f.send('Уточни напоминание взять чужой билет');
+    f.send('/Уточни напоминание взять чужой билет');
     f.send('Об этом!', 41, 41, f.origin, first);
     await until(() =>
       expect(f.sends.filter((s) => s.text.includes('о чём напомнить'))).toHaveLength(3),
@@ -1484,7 +1484,7 @@ test('предмет принимает только актуальный воп
     const actual = f.sends.findLast((s) => s.text.includes('о чём напомнить'))!;
     f.send('Старый ответ', 41, 41, f.origin, first);
     f.send('Чужой текст', 71, 71, f.origin, second);
-    f.send('Уточни напоминание #2 проверить билеты');
+    f.send('/Уточни напоминание #2 проверить билеты');
     await until(() => expect(f.pending()[1]?.state).toBe('pending'));
     expect(f.pending()[0]).toMatchObject({ state: 'draft', text: '' });
     const answer = f.send('взять документы', 41, 41, f.origin, actual);
@@ -1510,7 +1510,7 @@ test.each([false, true])(
       await until(() => expect(f.sends.at(-1)?.text).toContain('Europe/Moscow'));
       const context = f.send('Встреча у ворот в семь. Секрет чужой реплики.', 73, peer);
       const request = f.send(
-        direct + 'напомни мне об этом завтра',
+        direct + '/напомни мне об этом завтра',
         41,
         peer,
         f.origin,
@@ -1544,7 +1544,7 @@ test.each([false, true])(
         { text, dueAt, timezone: 'Europe/Moscow', state: 'pending' },
       ]);
       expect(f.sends.at(-1)?.text).toContain('18:00');
-      f.send('Мои напоминания');
+      f.send('/Мои напоминания');
       await until(() => expect(f.sends.at(-1)?.text).toContain('Подтверждение доставлено'));
       expect(f.sends.at(-1)?.text).toContain(text);
       f.at(dueAt);
