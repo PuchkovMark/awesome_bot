@@ -19,7 +19,10 @@ function invoke(data, name, id, args) {
   };
 }
 function respond(data) {
-  const last = data.messages.findLastIndex((m) => m.role === 'user');
+  const turn = data.messages.findLastIndex(
+    (m) => m.role === 'user' && /\[VK [0-9a-f-]{36}\/\d+\]/u.test(JSON.stringify(m.content)),
+  );
+  const last = turn >= 0 ? turn : data.messages.findLastIndex((m) => m.role === 'user');
   const input = JSON.stringify(data.messages[last]?.content ?? '');
   if (input.includes('проверка материалов 189')) {
     // Только фиксированная команда внутри одноразового OpenClaw. Из запроса
@@ -47,9 +50,9 @@ function respond(data) {
       ].join('\n'),
     };
   }
-  const match = JSON.stringify(data.messages.filter((m) => m.role === 'tool')).match(
-    /брусника-179-[a-f0-9]{10}/u,
-  );
+  const match = JSON.stringify(
+    data.messages.slice(last + 1).filter((m) => m.role === 'tool'),
+  ).match(/брусника-179-[a-f0-9]{10}/u);
   if (match) {
     console.log('actual_read');
     return { role: 'assistant', content: match[0] };
