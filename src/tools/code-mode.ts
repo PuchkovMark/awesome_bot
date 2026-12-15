@@ -98,7 +98,7 @@ export function operationGuide(tools: readonly LlmToolDescription[]) {
     ['Напоминания', /reminder/u],
     [
       'Ответы и действия',
-      /^(?:respond_|send_|react_|remove_reaction|correct_|show_|open_poll|read_poll|close_poll|read_pin|request_pin)/u,
+      /^(?:respond_|send_|react_|reaction_count|remove_reaction|reply_sticker|choose_place|correct_|show_|open_poll|read_poll|close_poll|read_pin|request_pin)/u,
     ],
     ['Справка и помощь', /.+/u],
   ];

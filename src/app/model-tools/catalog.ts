@@ -96,7 +96,10 @@ export function codeSchemas(input: CodeSelection) {
         : !creationSchema && (tool.name === 'chat_recap' || tool.name === 'clarify_recap')
           ? 600
           : tool.name === 'delegate'
-            ? reserve + 1600
+            ? offered.some((t) => t.name === 'respond_topic') ||
+              request.messages.some((m) => m.role === 'tool')
+              ? reserve + 1600
+              : Math.min(reserve, 1536)
             : reserve,
     );
   return { offered, noRoom };

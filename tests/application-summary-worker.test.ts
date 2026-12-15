@@ -154,6 +154,12 @@ test('после двух обрывов фон завершает следую�
       db.prepare('SELECT retry_after FROM chat_summaries WHERE retry_after>0').pluck().all(),
     ).toEqual([f.start + 3600000]);
     expect(f.complete).toHaveBeenCalledTimes(3);
+    f.complete.mockResolvedValueOnce({
+      kind: 'tool_calls',
+      usage: answer.usage,
+      text: null,
+      calls: [{ name: 'chat_recap', id: 'calendar', arguments: '{}' }],
+    });
     await f.trace(f.submit('[club314|Пенёк] Что обсуждали 21 ноября?'));
     await until(() => expect(ready('rolling')).toEqual([3]));
     expect(ready('day')).toEqual([1, 2]);

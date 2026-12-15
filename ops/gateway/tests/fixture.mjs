@@ -1,10 +1,10 @@
 import { appendFileSync } from 'node:fs';
-const [, , directory, peer, cmid, text, reply, file] = process.argv;
+const [, , directory, peer, cmid, text, reply, file, actor] = process.argv;
 if (!text || !Number(peer) || !Number(cmid)) throw Error('DIR PEER CMID TEXT [REPLY_CMID] [file]');
 const message = {
   id: Number(cmid),
   peer_id: Number(peer),
-  from_id: Number(peer) >= 2000000000 ? 73 : Number(peer),
+  from_id: Number(peer) >= 2000000000 ? (actor === '74' ? 74 : 73) : Number(peer),
   date: Math.floor(Date.now() / 1000),
   conversation_message_id: Number(cmid),
   text,

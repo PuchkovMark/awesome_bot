@@ -4,6 +4,8 @@ const minute = 60000;
 const input = '[club314|Пенёк] Напомни мне через 20 минут забрать билет';
 test.each([
   'доставка',
+  'потеря квитанции',
+  'удаление просьбы после согласия',
   'отмена',
   'отказ',
   'другой участник',
@@ -46,7 +48,15 @@ test.each([
         await until(() => expect(f.sends.at(-1)?.text).toContain('Когда напомнить'));
         f.send('через 20 минут', 41, peer, undefined, f.sends.at(-1));
       }
-      if (!['доставка', 'отмена', 'уточнение'].includes(mode)) {
+      if (
+        ![
+          'доставка',
+          'потеря квитанции',
+          'удаление просьбы после согласия',
+          'отмена',
+          'уточнение',
+        ].includes(mode)
+      ) {
         await f.halt();
         expect(count()).toBe(0);
         return;
@@ -68,9 +78,22 @@ test.each([
         return;
       }
       await f.halt();
+      if (mode === 'потеря квитанции') {
+        f.lost('Напоминаю вам');
+        f.hide('Напоминаю вам');
+      }
+      if (mode === 'удаление просьбы после согласия')
+        f.hideMessage(request.conversation_message_id);
       f.at(f.origin + 20 * minute);
       await f.launch();
       await f.resolve(('vk:' + peer) as `vk:${number}`);
+      if (mode === 'удаление просьбы после согласия') {
+        await until(() =>
+          expect(f.db.prepare('SELECT state FROM group_reminders').pluck().get()).toBe('cancelled'),
+        );
+        expect(f.sends.some((s) => s.text.includes('билет'))).toBe(false);
+        return;
+      }
       await until(() => expect(f.sends.filter((s) => s.text.includes('билет'))).toHaveLength(1));
       const delivered = f.sends.at(-1)!;
       expect(delivered.text).not.toMatch(/@all|@online|@все/iu);
@@ -78,6 +101,16 @@ test.each([
         request.conversation_message_id,
       );
       expect(delivered.peer_id).toBe(peer);
+      if (mode === 'потеря квитанции') {
+        await until(() =>
+          expect(f.db.prepare('SELECT state FROM group_reminders').pluck().get()).toBe('unknown'),
+        );
+        await f.halt();
+        await f.launch();
+        await f.resolve(('vk:' + peer) as `vk:${number}`);
+        expect(f.sends.filter((s) => s.text.includes('билет'))).toHaveLength(1);
+        return;
+      }
       await until(() =>
         expect(f.db.prepare('SELECT state FROM group_reminders').pluck().get()).toBe('delivered'),
       );
