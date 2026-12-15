@@ -13,7 +13,7 @@ test('личная свободная просьба из беседы откр�
   const f = await remindersFixture();
   try {
     f.complete
-      .mockResolvedValueOnce(call('find_tools', { query: 'создать напоминание' }))
+      .mockResolvedValueOnce(call('find_tools', { query: 'create_reminder' }))
       .mockImplementationOnce(async (req) => {
         expect(req.tools?.map((t) => t.name)).toContain('create_reminder');
         return call('create_reminder', { text: 'мне нужно проверить заявку' });

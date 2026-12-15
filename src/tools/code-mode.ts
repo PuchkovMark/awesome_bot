@@ -84,6 +84,31 @@ function productOperation(text: string) {
   return 'product_search';
 }
 
+/** Разрешения уже пересечены с возможностями платформы. Справка не выдаёт схему. */
+export function operationGuide(tools: readonly LlmToolDescription[]) {
+  const sections: [string, RegExp][] = [
+    ['Переписка, автор, время и ветка', /^(?:history_|chat_recap|clarify_recap|read_topic)/u],
+    ['Люди и состав', /^(?:participant_|save_participant)/u],
+    ['Файлы и рисунки', /(?:attachment|document|_file|generate_image)/u],
+    ['Публичные факты, новости, места и фото', /^(?:web_|serper_|tavily_|open_web)/u],
+    ['Товары', /^product_/u],
+    ['Напоминания', /reminder/u],
+    [
+      'Ответы и действия',
+      /^(?:respond_|send_|react_|remove_reaction|correct_|show_|open_poll|read_poll|close_poll|read_pin|request_pin)/u,
+    ],
+    ['Справка и помощь', /.+/u],
+  ];
+  const groups = new Map<string, string[]>();
+  for (const { name } of tools) {
+    const title = sections.find(([, pattern]) => pattern.test(name))?.[0];
+    if (!title) continue;
+    if (!groups.has(title)) groups.set(title, []);
+    groups.get(title)!.push(name);
+  }
+  return [...groups].map(([label, names]) => label + ' — ' + names.join(', ')).join('. ');
+}
+
 function matchingTools(available: readonly LlmToolDescription[], query: string, question?: string) {
   // Имена не ищем как подстроки. В частности, недоступный tavily_search не
   // должен открывать history_search из-за слова search.
@@ -255,13 +280,15 @@ export function codeModeTools(port: {
   return [
     {
       name: 'find_tools',
-      description: port.reminders
-        ? 'Найди операцию для просьбы о напоминаниях. Назначение вызывается отдельно, чтение через run_code.'
-        : port.document
-          ? 'Для вопроса о выбранном файле сначала найди read_document. Затем прочитай файл через run_code и используй его текст.'
-          : port.help
-            ? `Первый вызов для справки о командах.${port.topic ? ` Подходящая тема — «${port.topic}».` : ''}`
-            : 'Найди дополнительные операции чтения по названию или назначению.',
+      description: port.groupCatalog
+        ? 'Укажи точное имя операции для получения схемы. Свободный запрос возвращает только общую справку.'
+        : port.reminders
+          ? 'Найди операцию для просьбы о напоминаниях. Назначение вызывается отдельно, чтение через run_code.'
+          : port.document
+            ? 'Для вопроса о выбранном файле сначала найди read_document. Затем прочитай файл через run_code и используй его текст.'
+            : port.help
+              ? `Первый вызов для справки о командах.${port.topic ? ` Подходящая тема — «${port.topic}».` : ''}`
+              : 'Найди дополнительные операции чтения по названию или назначению.',
       access: 'read',
       parameters: {
         type: 'object',
@@ -274,6 +301,14 @@ export function codeModeTools(port: {
         const available = await port.schemas();
         if (!port.current()) return { text: '{"error":"tool_denied"}', outcome: 'denied' };
         const exact = available.filter((tool) => query.trim().toLowerCase() === tool.name);
+        if (port.groupCatalog && !exact.length) {
+          const catalog = operationGuide(available);
+          for (const guide of [catalog, available.map((item) => item.name).join(', ')]) {
+            const text = JSON.stringify({ tools: [], catalog: guide });
+            if (!fits || fits(text)) return { text };
+          }
+          return noRoom;
+        }
         const matches = exact.length ? exact : matchingTools(available, query, port.question);
         const found: LlmToolDescription[] = [];
         const serialize = () =>

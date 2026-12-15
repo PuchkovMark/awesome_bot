@@ -160,7 +160,7 @@ export function codeModeMock(scenario: Scenario): LlmClient {
         ++step === 1
           ? {
               name: 'find_tools',
-              args: { query: artem ? 'участник и поиск истории' : 'справка команды' },
+              args: { query: artem ? 'history_search' : 'command_help' },
             }
           : step === 2
             ? {

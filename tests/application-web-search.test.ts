@@ -79,9 +79,8 @@ test.each([
     });
     try {
       app.complete
-        .mockResolvedValueOnce(
-          call('find_tools', 'catalog', { query: 'serper_search tavily_search' }),
-        )
+        .mockResolvedValueOnce(call('find_tools', 'catalog', { query: 'serper_search' }))
+        .mockResolvedValueOnce(call('find_tools', 'details', { query: 'tavily_search' }))
         .mockResolvedValueOnce(
           call('run_code', 'search', {
             finish: true,
@@ -133,7 +132,7 @@ test('поиск выбирается в обычной беседе и выда
         expect(req.tools?.map(({ name }) => name)).toEqual(
           expect.arrayContaining(['find_tools', 'run_code']),
         );
-        return call('find_tools', 'catalog', { query: 'веб поиск' });
+        return call('find_tools', 'catalog', { query: 'web_search' });
       })
       .mockResolvedValueOnce(
         call('run_code', 'search', {
@@ -334,7 +333,7 @@ test('Code Mode ждёт медленную страницу и открывае
   const app = await fixture({ webSearch: webSearch({ serper: primary, tavily: backup, read }) });
   try {
     app.complete
-      .mockResolvedValueOnce(call('find_tools', 'catalog', { query: 'открыть ссылку' }))
+      .mockResolvedValueOnce(call('find_tools', 'catalog', { query: 'open_web_page' }))
       .mockResolvedValueOnce(
         call('run_code', 'search', {
           finish: true,

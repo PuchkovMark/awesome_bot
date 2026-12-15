@@ -157,7 +157,7 @@ test('справка по профилю и финальный текст пос
           { ...chipsik, key: 'max' },
           chipsik,
         );
-        return calls(call('find_tools', 'catalog', { query: 'справка команд' }));
+        return calls(call('find_tools', 'catalog', { query: 'command_help' }));
       })
       .mockResolvedValueOnce(
         calls(
@@ -215,7 +215,7 @@ test.each([false, true])(
       });
       let id = 0;
       app.complete
-        .mockResolvedValueOnce(calls(call('find_tools', 'catalog', { query: 'поиск истории' })))
+        .mockResolvedValueOnce(calls(call('find_tools', 'catalog', { query: 'history_search' })))
         .mockResolvedValueOnce(
           calls(
             call('run_code', 'fact', {

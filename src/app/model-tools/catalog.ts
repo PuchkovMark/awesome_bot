@@ -1,4 +1,4 @@
-import { compactReadingHelp } from '../../tools/code-mode';
+import { compactReadingHelp, operationGuide } from '../../tools/code-mode';
 import { estimateRequestInput } from '../../core/context/budget';
 import type { LlmRequest, LlmToolDescription } from '../../llm/types';
 type Schemas = readonly LlmToolDescription[];
@@ -44,11 +44,7 @@ export function codeSchemas(input: CodeSelection) {
       tool.name === 'find_tools'
         ? {
             ...tool,
-            description:
-              tool.description +
-              ' Операции этого обращения: ' +
-              available.map((item) => item.name).join(', ') +
-              '. Сначала запроси схему по точному имени.',
+            description: tool.description + ' ' + operationGuide(available),
           }
         : tool,
     );
@@ -56,6 +52,16 @@ export function codeSchemas(input: CodeSelection) {
     estimateRequestInput({ ...request, tools }) + room <= limit;
   // При нехватке места полные параметры доступны через find_tools.
   if (groupCatalog && !fits([...offered, ...native])) offered = offered.map(compactReadingHelp);
+  if (groupCatalog && !fits(offered, reserve)) {
+    offered = offered.map((t) =>
+      t.name === 'find_tools'
+        ? {
+            ...t,
+            description: 'Схемы по точному имени. ' + available.map((item) => item.name).join(', '),
+          }
+        : t,
+    );
+  }
   if (!fits(offered, 512)) {
     noRoom.push(...offered.map((t) => t.name));
     offered = [];

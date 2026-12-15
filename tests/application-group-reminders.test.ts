@@ -13,7 +13,7 @@ test('создатель бота при закрытой личке получ�
     f.massAllowed(true);
     f.privateAccess(73, false);
     f.complete
-      .mockResolvedValueOnce(call('find_tools', { query: 'напомнить всем' }))
+      .mockResolvedValueOnce(call('find_tools', { query: 'create_group_reminder' }))
       .mockResolvedValueOnce(call('create_group_reminder', {}));
     f.send('[club314|Пенёк] Напомни всем здесь через 20 минут про созвон @online', 73, peer);
     await until(() =>
@@ -49,7 +49,7 @@ test('создатель бота при закрытой личке получ�
 
 function discoverAndAssign(f: Awaited<ReturnType<typeof remindersFixture>>, text: string) {
   for (const [name, args] of [
-    ['find_tools', { query: 'напоминание всем' }],
+    ['find_tools', { query: 'create_group_reminder' }],
     ['create_group_reminder', { text }],
   ] as const)
     f.complete.mockResolvedValueOnce({

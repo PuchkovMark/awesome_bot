@@ -140,7 +140,7 @@ test('выбирает первую редакцию по ответу и пря
           expect(request.tools?.map((tool) => tool.name)).toEqual(
             expect.arrayContaining(['find_tools', 'run_code']),
           );
-          return call('find_tools', 'discovery', { query: 'прочитать документ' });
+          return call('find_tools', 'discovery', { query: 'read_document' });
         })
         .mockResolvedValueOnce(
           call('run_code', 'document', {
@@ -549,7 +549,7 @@ test('если выбранный файл удалён перед ответо�
     const first = app.submit('Лекция', 41, undefined, peer, false, undefined, [testDocument(30)]);
     await app.journaled(first);
     app.complete
-      .mockResolvedValueOnce(call('find_tools', 'select', { query: 'документ' }))
+      .mockResolvedValueOnce(call('find_tools', 'select', { query: 'read_document' }))
       .mockResolvedValueOnce(
         call('run_code', 'data', {
           finish: true,

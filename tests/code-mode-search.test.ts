@@ -81,7 +81,7 @@ test('исходные фразы 185 и точные имена проходя�
   for (const row of rows) {
     const [query, expected] = row.split(',');
     for (const port of [original, current]) {
-      expect(await port.search(query!), query).toContain(expected);
+      expect(await port.search(query!), query).toEqual([]);
       expect(await port.search(expected!), query).toEqual([expected]);
     }
   }
@@ -104,21 +104,19 @@ test.each([
   ['нарисуй картинку', 'generate_image'],
   ['фрагмент страницы', 'tavily_extract'],
   ['подробное исследование', 'tavily_research'],
-])('по запросу «%s» выдаётся %s', async (query, expected) => {
-  const names = await catalog().search(query);
-  expect(names).toContain(expected);
-  if (web.includes(expected)) expect(names.every((name) => web.includes(name))).toBe(true);
-  else expect(names.every((name) => !web.includes(name))).toBe(true);
+])('справка «%s» не открывает %s до явного выбора', async (query, expected) => {
+  const port = catalog();
+  expect(await port.search(query)).toEqual([]);
+  expect(await port.search(expected)).toEqual([expected]);
 });
 
-test('при неоднозначности карточки учитывается исходная реплика', async () => {
-  expect(await catalog(available, true, 'Сколько стоит товар на WB?').search('карточка')).toEqual([
-    'product_details',
-    'web_search',
-  ]);
-  expect(await catalog(available, true, 'Кто такой Олег?').search('карточка')).toEqual([
-    'participant_card',
-  ]);
+test('свободный запрос не меняет выданные операции', async () => {
+  const port = catalog(['web_search', 'history_search'], true, 'новость про сайт');
+  await port.search('ссылка');
+  const code = 'return await callTool("web_search",{});';
+  expect(JSON.parse((await port.script(code)).text)).not.toMatchObject({ name: 'web_search' });
+  await port.search('web_search');
+  expect(JSON.parse((await port.script(code)).text)).toMatchObject({ name: 'web_search' });
 });
 
 test('отзыв доступа во время загрузки каталога не оставляет выданную схему', async () => {
@@ -162,7 +160,7 @@ test.each([true, false])(
     ]) {
       expect(await port.search(name)).toEqual([]);
     }
-    expect(await port.search('WB')).toEqual(['web_search']);
+    expect(await port.search('WB')).toEqual(group ? [] : ['web_search']);
   },
 );
 

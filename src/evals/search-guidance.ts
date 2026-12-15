@@ -80,7 +80,7 @@ export const searchGuidanceSamples = [true, false].flatMap((group) =>
     const scenario: Scenario = {
       ...base,
       id: 'vk-guidance-' + (group ? 'group-' : 'private-') + name,
-      title: 'Каталог по фразе · ' + name,
+      title: 'Доступ к операции · ' + name,
       input: {
         ...base.input,
         text: 'Пенёк, ' + text,
@@ -125,6 +125,9 @@ export const searchGuidanceSamples = [true, false].flatMap((group) =>
         },
       ],
     };
-    return { scenario, client: () => guidanceClient(query, operation) };
+    return {
+      scenario,
+      client: () => guidanceClient(group && query ? operation : query, operation),
+    };
   }),
 );
