@@ -49,6 +49,22 @@ check_personal() {
   wait_for expect_count 'брусника-179-' "$2"
   wait_for caught_up
 }
+check_running_cancel() {
+  # В закреплённом OpenClaw 2026.12.7 нет subagent.cancelRun. Пока модель
+  # занята, платформа должна честно сообщить, что остановка не подтверждена.
+  send 73 150010 'Прочитай check-115.txt, назови контрольное слово. Запрос 150010.'
+  wait_for docker compose exec -T openclaw test -f /tmp/run-189-started
+  send 73 150011 'Отмени'
+  wait_for expect_count 'Среда не подтвердила остановку. Работа могла продолжиться.' 1
+  expect_count 'брусника-179-' 2
+  docker compose exec -T openclaw touch /tmp/run-189-release
+  wait_for expect_count 'брусника-179-' 3
+  wait_for caught_up
+  check_personal 150012 4
+  expect_count 'Задание снято до начала работы' 1
+  expect_count 'Среда не подтвердила остановку. Работа могла продолжиться.' 1
+  echo 'Остановка начатой работы не обещана. Пришли результат и ответ на следующее поручение.'
+}
 cancellation_done() {
   # И поручение, и команда закрыты в той же привязке. Квитанция о публикации только одна.
   docker compose exec -T gateway node --input-type=module -e '
@@ -175,6 +191,9 @@ send 74 21 '/помощь'
 wait_for expect_count 'Доступные команды' 2
 wait_for caught_up
 check_mobile
-if [[ $mode == gateway ]]; then check_materials; fi
+if [[ $mode == gateway ]]; then
+  check_materials
+  check_running_cancel
+fi
 [[ $(docker compose ps -q | wc -l) == 4 ]]
 echo "Успех $mode. Личка доступна, повторная команда исключена, новая выполнена."

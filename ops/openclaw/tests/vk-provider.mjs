@@ -1,6 +1,8 @@
 // Фиктивная модель видит только запросы из своего сетевого пространства.
 // Контрольное слово доступно только после успешного вызова инструмента read.
+import { existsSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
 
 function invoke(data, name, id, args) {
   if (!data.tools?.some((t) => t.function?.name === name))
@@ -18,7 +20,7 @@ function invoke(data, name, id, args) {
     ],
   };
 }
-function respond(data) {
+async function respond(data) {
   const turn = data.messages.findLastIndex(
     (m) => m.role === 'user' && /\[VK [0-9a-f-]{36}\/\d+\]/u.test(JSON.stringify(m.content)),
   );
@@ -57,6 +59,16 @@ function respond(data) {
     console.log('actual_read');
     return { role: 'assistant', content: match[0] };
   }
+  if (/\[VK [0-9a-f-]{36}\/150010\]/u.test(input)) {
+    // Удерживаем только этот вызов внутри одноразового OpenClaw. Проверка
+    // отпустит его после получения ответа на команду отмены через шлюз.
+    writeFileSync('/tmp/run-189-started', '');
+    const deadline = Date.now() + 45_000;
+    while (!existsSync('/tmp/run-189-release')) {
+      if (Date.now() > deadline) throw Error('Не получена квитанция о попытке остановки');
+      await delay(100);
+    }
+  }
   return invoke(data, 'read', 'call_read179', { path: '/workspace/check-115.txt' });
 }
 http
@@ -70,7 +82,7 @@ http
         created: Math.floor(Date.now() / 1000),
         model: data.model,
       };
-      const msg = respond(data);
+      const msg = await respond(data);
       const finish_reason = msg.tool_calls ? 'tool_calls' : 'stop';
       if (data.stream) {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
