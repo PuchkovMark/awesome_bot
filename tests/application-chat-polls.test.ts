@@ -1,0 +1,166 @@
+import { expect, test } from 'vitest';
+import type { ChatChoice } from '../src/contracts/index';
+import { actionFixture, toolCall } from './helpers/application-chat-actions';
+import { mention, group, until } from './helpers/application-response-fixture';
+import { selectedPoll } from '../src/storage/chat-polls';
+
+const options = ['в пятницу', 'в субботу', 'в воскресенье'];
+const title = 'Когда собираемся?';
+const question = mention + ' Создай опрос, когда собираемся — ' + options.join(', ');
+type Fixture = Awaited<ReturnType<typeof actionFixture>>;
+async function open(f: Fixture, extra = '') {
+  f.complete.mockResolvedValueOnce(toolCall('open_poll', { title, options }));
+  const id = f.submit(question + extra);
+  expect((await f.trace(id)).payload.publication.status).toBe('delivered');
+  return id;
+}
+function choice(
+  f: Fixture,
+  index: number,
+  sequence: number,
+  user = 41,
+  messageId = '901',
+): ChatChoice {
+  return {
+    ...f.scope,
+    userId: `vk:${user}` as const,
+    messageId,
+    purpose: 'poll',
+    version: 1,
+    index,
+    eventId: 'id' + sequence,
+    sequence,
+  };
+}
+test('публикация, раздельный счёт, повторы, смена выбора и единственный итог', async () => {
+  const f = await actionFixture(['buttons', 'edit']);
+  try {
+    const id = await open(f);
+    expect(f.requests).toMatchObject([
+      {
+        kind: 'publish',
+        target: String(id),
+        purpose: 'poll',
+        choice: { labels: ['1', '2', '3', 'Завершить опрос'] },
+      },
+    ]);
+    expect(f.requests[0]?.text).toContain('Проголосовали 0.');
+    expect(f.requests[0]?.text).not.toContain('UTC');
+    await open(f);
+    expect(f.requests).toHaveLength(2);
+    for (let i = 1; i <= 10; i++) await f.choose(choice(f, i <= 5 ? 1 : i <= 8 ? 2 : 3, i, 40 + i));
+    const latest = () => f.requests.at(-1);
+    expect(latest()).toMatchObject({ kind: 'edit', target: '901', version: 10 });
+    expect(latest()?.text).toContain('5 (50 %) █████░░░░░');
+    expect(latest()?.text).toContain('3 (30 %)');
+    expect(latest()?.text).toContain('2 (20 %)');
+    expect(latest()?.text).toContain('Проголосовали 10.');
+    await f.choose(choice(f, 2, 11));
+    expect(latest()?.text?.match(/4 \(40 %\)/gu)).toHaveLength(2);
+    expect(latest()?.text).toContain('Проголосовали 10.');
+    const count = f.requests.length;
+    for (const event of [
+      choice(f, 1, 1),
+      choice(f, 2, 12),
+      choice(f, 4, 13, 45),
+      choice(f, 0, 14),
+      { ...choice(f, 1, 15), generation: 999 },
+      { ...choice(f, 1, 16), version: 2 },
+      { ...choice(f, 1, 17), purpose: 'pin' as const },
+      choice(f, 1, 18, 41, '903'),
+    ])
+      await f.choose(event);
+    expect(f.requests).toHaveLength(count);
+    await f.choose(choice(f, 3, 19, 41, '902'));
+    expect(latest()?.text).toContain('Проголосовали 1.');
+    await f.restart(true);
+    expect(selectedPoll(f.storage, f.scope, '901')?.counts).toEqual([4, 4, 2]);
+    await Promise.all([f.choose(choice(f, 4, 20)), f.choose(choice(f, 4, 21, 73))]);
+    expect(latest()?.text).toContain('Голосование завершено');
+    expect(latest()?.choice).toBeUndefined();
+    expect(f.requests).toHaveLength(count + 2);
+    await f.choose(choice(f, 1, 22));
+    expect(f.requests).toHaveLength(count + 2);
+    expect(f.complete).toHaveBeenCalledTimes(2);
+    expect(f.sends).toHaveLength(0);
+  } finally {
+    await f.close();
+  }
+});
+
+test('открытые номера требуют согласия инициатора и прямого ответа. Вход сохранён до выбора без модели', async () => {
+  const f = await actionFixture(['edit']);
+  try {
+    await open(f);
+    expect(f.requests).toEqual([]);
+    const prompt = f.sends[0]!;
+    expect(prompt.text).toContain('виден всей беседе');
+    await f.journaled(f.submit('Да', 42, prompt));
+    expect(f.requests).toHaveLength(0);
+    await f.journaled(f.submit('Да', 41, prompt));
+    await until(() => expect(f.requests).toHaveLength(1));
+    expect(f.requests[0]?.choice).toBeUndefined();
+    const text = f.requests[0]!.text!;
+    const target = f.message(f.submit(text, -group, undefined, undefined, false, 901));
+    await f.journaled(f.submit('2', 42));
+    expect(f.requests).toHaveLength(1);
+    const vote = f.submit('2', 42, target);
+    await f.journaled(vote);
+    await until(() => expect(f.requests).toHaveLength(2));
+    expect(f.requests[1]?.text).toContain('1 (100 %)');
+    expect(f.complete).toHaveBeenCalledTimes(1);
+  } finally {
+    await f.close();
+  }
+});
+test('по просьбе администратора VK опрос закрывается. После отказа правки итог отправлен отдельно', async () => {
+  const f = await actionFixture(['buttons', 'edit'], {
+    vkAdmins: [42],
+    greetings: { members: [41, 42] },
+  });
+  try {
+    await open(f);
+    f.answers.push({ status: 'rejected' });
+    await f.choose(choice(f, 4, 1, 42));
+    expect(f.requests.map((r) => r.kind)).toEqual(['publish', 'edit', 'publish']);
+    expect(f.requests[2]?.text).toContain('Голосование завершено');
+    await f.choose(choice(f, 4, 2));
+    expect(f.requests).toHaveLength(3);
+  } finally {
+    await f.close();
+  }
+});
+test('закрытие текстом проверяет роль и адресует правку исходному опросу', async () => {
+  const f = await actionFixture(['buttons', 'edit']);
+  try {
+    await open(f);
+    f.complete.mockResolvedValueOnce(toolCall('close_poll'));
+    await f.published(f.submit(mention + ' Закрой опрос', 42));
+    expect(f.sends[0]?.text).toContain('администратор');
+    expect(f.requests).toHaveLength(1);
+    f.complete.mockResolvedValueOnce(toolCall('close_poll'));
+    expect(
+      (await f.trace(f.submit(mention + ' Закрой опрос', 41))).payload.publication.status,
+    ).toBe('delivered');
+    expect(f.requests[1]).toMatchObject({ kind: 'edit', target: '901', version: 1 });
+    expect(f.requests[1]?.text).toContain('Голосование завершено');
+  } finally {
+    await f.close();
+  }
+});
+test.each([
+  'Придумай варианты',
+  'Подготовь штатный опрос VK',
+  'Может, устроить опрос?',
+  'Не создавай опрос',
+])('без явного поручения не публикуется даже ошибочный вызов модели — %s', async (text) => {
+  const f = await actionFixture(['edit', 'buttons']);
+  try {
+    f.complete.mockResolvedValueOnce(toolCall('open_poll', { title, options }));
+    await f.published(f.submit(mention + ' ' + text + ' ' + options.join(', ')));
+    expect(f.requests).toHaveLength(0);
+    expect(f.db.prepare('SELECT * FROM chat_polls').all()).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});

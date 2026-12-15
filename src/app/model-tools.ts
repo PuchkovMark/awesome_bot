@@ -690,15 +690,20 @@ export function applicationTools(
             current: () => work.isCurrent() && loopCurrent() && valid() && topics.current(),
             async isAdmin(userId) {
               const result = await authorization.role?.(authorization.context({ scope, userId }));
-              return !!result?.allowed && (result.value === 'admin' || result.value === 'owner');
+              if (result?.allowed && (result.value === 'admin' || result.value === 'owner'))
+                return true;
+              const snapshot = await adapter.humanMembership?.(scope, work.signal);
+              return (
+                !!snapshot?.complete &&
+                snapshot.members.some((m) => m.userId === userId && m.role === 'admin')
+              );
             },
           })
         : [];
     const actionToolNames = chatTools
       .filter((tool) => tool.access === 'write')
       .map((tool) => tool.name);
-    let actionAnswer:
-      import('../core/message-router/action-publication').ActionPublication | undefined;
+    let actionAnswer: import('../core/message-router/action-answer').ActionPublication | undefined;
     const registry = createToolRegistry(
       [
         ...used,

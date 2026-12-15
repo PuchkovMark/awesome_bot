@@ -7,12 +7,10 @@ import type {
 } from '../contracts/index';
 import type { Storage } from '../storage/index';
 import type { ContextMessage } from '../storage/context-types';
-import { lifecycleBackend } from '../storage/lifecycle-store';
-import { readChatControl } from '../storage/chat-control-store';
-import { historySourcesVisible } from '../storage/history-retention-store';
-import { toolAuthorization } from './authorization';
-import type { RuntimeTool, ToolReply } from './registry';
-import type { ActionPublication } from '../core/message-router/action-publication';
+import { actionsAllowed } from '../storage/action-guards';
+import { toolAuthorization } from '../tools/authorization';
+import type { RuntimeTool, ToolReply } from '../tools/registry';
+import type { ActionPublication } from '../core/message-router/action-answer';
 
 export interface ActionContext {
   storage: Storage;
@@ -29,25 +27,6 @@ export interface ActionContext {
   isAdmin: (user: UserId) => Promise<boolean>;
 }
 
-export function actionsAllowed(
-  storage: Storage,
-  scope: ConnectionScope,
-  ids: readonly number[] = [],
-) {
-  try {
-    return lifecycleBackend(storage).transaction(scope, (db) => {
-      const state = readChatControl(db, scope.chatId);
-      return (
-        state.enabled &&
-        state.mode !== 'silent' &&
-        (state.pausedUntil ?? 0) <= Date.now() &&
-        historySourcesVisible(db, scope.chatId, [...new Set(ids)])
-      );
-    });
-  } catch {
-    return false;
-  }
-}
 export const actionDenied = { text: '{"error":"tool_denied"}', outcome: 'denied' } as const;
 
 export function actionReply(

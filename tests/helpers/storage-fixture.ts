@@ -35,6 +35,10 @@ export function removeSemanticHistorySchema(db: Database.Database) {
     DROP TRIGGER attachment_updated;
     DROP TABLE message_attachments;
     DELETE FROM schema_migrations WHERE name='message-attachments';
+    DROP TRIGGER poll_hide; DROP TRIGGER poll_confirm_hide; DROP TRIGGER poll_remove; DROP TRIGGER poll_update;
+    DROP TRIGGER poll_forget_voter; DROP TRIGGER poll_vote_remove;
+    DROP TABLE chat_poll_votes; DROP TABLE chat_poll_events; DROP TABLE chat_polls;
+    DELETE FROM schema_migrations WHERE name='chat-polls';
     DROP TRIGGER research_hide;
     DROP TRIGGER research_confirm_hide;
     DROP TRIGGER research_platform_delete;

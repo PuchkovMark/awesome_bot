@@ -34,6 +34,7 @@ import { questionnaireAnswerHandler } from '../core/questionnaire/answer';
 import { questionnaireProgressStore } from '../storage/questionnaire-progress-store';
 import { createProfileCommands } from './profile-commands';
 import { createProfileUpdates } from '../core/profile-updates/service';
+import { installChatActions } from '../core/message-router/choice-actions';
 import { createGroupReplyGate } from '../core/message-router/group-reply-gate';
 import { createGroupReplyClient } from './group-reply-client';
 import { applicationSemanticHistory } from './semantic-history';
@@ -1269,7 +1270,34 @@ export async function runApplication(
           throw error;
         }
       }
+      const chatActions = actionAdapter.actions
+        ? installChatActions({
+            adapter: actionAdapter,
+            storage,
+            signal,
+            author: `vk:-${config.vk.groupId}`,
+            budget: () => queue?.responseBudget,
+            current: (scope) =>
+              !signal.aborted &&
+              !!queue?.isRunning() &&
+              group(scope.chatId) &&
+              lifecycle.isAdmissionCurrent(scope) &&
+              !!onboarding.gate(scope).version,
+            async admin(scope, userId) {
+              const role = await commandAuthorization.role(
+                commandAuthorization.context({ scope, userId }),
+              );
+              if (role.allowed && (role.value === 'owner' || role.value === 'admin')) return true;
+              const membership = await actionAdapter.humanMembership?.(scope, signal);
+              return (
+                !!membership?.complete &&
+                membership.members.some((m) => m.userId === userId && m.role === 'admin')
+              );
+            },
+          })
+        : undefined;
       const router = createMessageRouter({
+        ...(chatActions && { chatActions }),
         storage,
         queue,
         logger,

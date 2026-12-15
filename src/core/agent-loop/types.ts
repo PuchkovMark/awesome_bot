@@ -115,7 +115,7 @@ export interface LoopTools {
     import('../../contracts/image-generation').GeneratedPhotoPublication | undefined;
   verifySources?(signal: AbortSignal): Promise<boolean>;
   readonly actionToolNames?: readonly string[];
-  actionAnswer?(): import('../message-router/action-publication').ActionPublication | undefined;
+  actionAnswer?(): import('../message-router/action-answer').ActionPublication | undefined;
   completedAction?(): boolean;
   topicReceipt?(): import('../../contracts/conversation-topic').TopicReceipt | undefined;
   topicResponse?(text: string): string;

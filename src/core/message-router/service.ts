@@ -40,6 +40,7 @@ export interface RouterOptions {
   readonly logger?: SafeLogger;
   readonly storage: Storage;
   readonly queue: ChatQueue;
+  readonly chatActions?: import('./choice-actions').ReplyActions;
   readonly groupReplyGate?: (scope: ConnectionScope, id: number, now: number) => boolean;
   readonly authorization?: RouterAuthorization;
   readonly canAnswerQuestionnaire?: (
@@ -192,6 +193,7 @@ export function createMessageRouter(options: RouterOptions) {
         timestamp: message.timestamp,
         ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
       };
+      let choice = false;
       const result = await options.queue.admitRouted(
         scope,
         record,
@@ -205,6 +207,16 @@ export function createMessageRouter(options: RouterOptions) {
             !command && !recording && message.isGroupChat && message.replyAddress === 'bot'
               ? message.replyToMessageId
               : undefined;
+          if (
+            receipt &&
+            answerForm &&
+            !message.attachments.length &&
+            !message.hasOtherAddress &&
+            options.chatActions?.recognizes(scope, message)
+          ) {
+            choice = true;
+            return { reason: 'service', route: null, skipQuestionnaire: true };
+          }
           const invitation =
             receipt &&
             (options.invitationReply?.(
@@ -337,6 +349,16 @@ export function createMessageRouter(options: RouterOptions) {
             return !gate || (gate.respond && gate.ordinary !== false);
           },
         });
+      if (
+        choice &&
+        result.admission.status === 'not_needed' &&
+        options.queue.isRunning() &&
+        (!isCurrent || isCurrent())
+      ) {
+        const gate = disclosure?.();
+        if (!gate || (gate.journal && gate.respond && gate.ordinary !== false))
+          await options.chatActions?.reply(scope, message, result.admission.messageId);
+      }
       const invitationStatus = result.decision?.questionnaireInvitation?.status;
       if (
         result.admission.status === 'not_needed' &&

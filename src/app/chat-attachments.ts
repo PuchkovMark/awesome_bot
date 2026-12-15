@@ -12,9 +12,9 @@ import {
 } from '../storage/message-attachments';
 import { unquotedParts } from '../core/author-text';
 import { actionDenied, actionReply, type ActionContext } from './chat-action';
-import { historyInstant } from './history';
-import { readingReferences } from './reading-references';
-import type { RuntimeTool } from './registry';
+import { historyInstant } from '../tools/history';
+import { readingReferences } from '../tools/reading-references';
+import type { RuntimeTool } from '../tools/registry';
 
 function description(row: FoundAttachment, timezone: string) {
   const date = new Intl.DateTimeFormat('ru-RU', {

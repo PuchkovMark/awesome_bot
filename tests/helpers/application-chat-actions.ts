@@ -64,7 +64,7 @@ export async function actionFixture(
     return extended;
   });
   try {
-    const f = await fixture({ toolMode: 'standard', ...options });
+    const f = await fixture({ toolMode: 'standard', modelContextTokens: 32768, ...options });
     return {
       ...f,
       requests,

@@ -1,19 +1,8 @@
 import type { Database } from 'better-sqlite3';
-import type { ActionPort, ChatAction, UserId } from '../../contracts/index';
+import type { ActionPort, UserId } from '../../contracts/index';
 import type { PublicationRequest, PublicationResult } from './publication-service';
 
-/** Подготовлено доверенной операцией текущего хода. Никаких вызовов при генерации ответа. */
-export interface ActionPublication {
-  readonly text: string;
-  /** Без запроса доставка остаётся у обычного текстового канала. */
-  readonly request?: ChatAction;
-  readonly fallback?: string;
-  readonly allow?: () => boolean | Promise<boolean>;
-  readonly attempted?: (db: Database) => boolean;
-  readonly failed?: (db: Database, status: 'unknown' | 'rejected') => void;
-  readonly confirmed?: (db: Database, messageId: string, version: number) => void;
-}
-
+import type { ActionPublication } from './action-answer';
 export interface ActionSender {
   readonly port: ActionPort;
   readonly author: UserId;
