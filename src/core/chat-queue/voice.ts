@@ -3,7 +3,6 @@ import type { ConnectionScope } from '../../contracts/index';
 import type { VoiceMessagePort, VoicePublication } from '../../contracts/voice-message';
 import {
   maxSpeechTextLength,
-  recognitionModel,
   synthesisModel,
   synthesisReserve,
   type SpeechClient,
@@ -15,11 +14,20 @@ import type { ContextRecord } from '../../storage/context-types';
 import type { Storage } from '../../storage/types';
 import type { AgentLoopSummary } from '../agent-loop/types';
 import { createAttemptSummary } from '../agent-loop/summary';
-import { sayWords, wantsVoiceAnswer } from '../message-router/voice-intent';
+import { sayWords, wantsVoiceAnswer, voiceRequest } from '../message-router/voice-intent';
 import type { QueueCompletion, QueueHandlerInput, QueueOutcome } from './types';
 
-const repeatQuestion = 'Не удалось разобрать речь. Повторите, пожалуйста, вопрос.';
+const repeatQuestion =
+  'Не удалось разобрать речь. Повторите, пожалуйста, вопрос или напишите его текстом.';
 export const voiceSourceUnavailable = 'Не удалось прочитать выбранное сообщение.';
+
+const unclearDate = 'В записи есть неразборчивый фрагмент. Уточните, пожалуйста, дату текстом.';
+function needsDateConfirmation(question: string, recording: string) {
+  return (
+    /\[неразборчиво\]/iu.test(recording) &&
+    /(?:когда|дат[ауые]|числ[ао]|какой день|во сколько)/iu.test(question)
+  );
+}
 
 type VoiceStatus = 'current' | 'question_unavailable' | 'source_unavailable';
 
@@ -65,6 +73,62 @@ export function createVoiceWork(options: {
     if (!entry) return route.voiceCommand ? { outcome: 'interrupted' } : null;
     const question = entry;
     const recording = store.recording(scope, question.id);
+    const disclosed = () => options.disclosed(scope, work.disclosureVersion);
+    const purpose =
+      !route.voiceCommand && !recording && question.replyToMessageId
+        ? voiceRequest(question.text)
+        : undefined;
+    if (purpose && question.replyToMessageId) {
+      const source = await messages.reply(scope, question.replyToMessageId, question.id, 16384);
+      if (!work.isCurrent()) return { outcome: 'interrupted' };
+      const voice = source && store.recording(scope, source.id);
+      if (source && voice) {
+        const sourceIds = [question.id, source.id];
+        const current = () =>
+          disclosed() &&
+          store.currentSources(scope, sourceIds) &&
+          store.recording(scope, source.id)?.text === voice.text;
+        const check = async (signal: AbortSignal) => {
+          if (signal.aborted || !current()) return false;
+          const selected = {
+            ...source,
+            text: voice.caption ?? source.text,
+            recordings: voice.rows,
+          };
+          const state = await options.port.check(scope.chatId, question, selected, {
+            signal,
+            isCurrent: current,
+          });
+          return state === 'current' && !signal.aborted && current();
+        };
+        const available = await check(work.signal);
+        if (!work.isCurrent()) return { outcome: 'interrupted' };
+        if (!available) return complete(voiceSourceUnavailable);
+        if (!voice.text) return complete(repeatQuestion);
+        if (purpose === 'text')
+          return {
+            ...complete(voice.text),
+            toolSourceIds: sourceIds,
+            toolResultsCurrent: current,
+            verifyToolSources: check,
+          };
+        if (needsDateConfirmation(question.text, voice.text)) return complete(unclearDate);
+        // Отдельный запрос смысла передаём модели как вопрос к проверенной цитате.
+        return {
+          transcript: question.text,
+          async finish(completion) {
+            if (typeof completion === 'string') return completion;
+            return {
+              ...completion,
+              toolSourceIds: [...new Set([...sourceIds, ...(completion.toolSourceIds ?? [])])],
+              toolResultsCurrent: () => current() && (completion.toolResultsCurrent?.() ?? true),
+              verifyToolSources: async (signal) =>
+                (await check(signal)) && ((await completion.verifyToolSources?.(signal)) ?? true),
+            };
+          },
+        };
+      }
+    }
     if (!route.voiceCommand && !recording && !wantsVoiceAnswer(question.text)) return null;
     const words = route.voiceCommand ? sayWords(question.text) : undefined;
     if (words === '' && route.voiceCommand === 'unavailable_reply')
@@ -85,12 +149,60 @@ export function createVoiceWork(options: {
     }
     if (words === '' && !selected)
       return complete('Напишите /скажи и текст или отправьте /скажи в ответ на сообщение.');
-    const configuredSpeech = options.speech;
-    if (!configuredSpeech) return complete('Голосовые функции сейчас недоступны.');
-    const speech = configuredSpeech;
-    const disclosed = () => options.disclosed(scope, work.disclosureVersion);
     if (!disclosed())
       return complete('Голосовые функции будут доступны после уведомления об обработке записей.');
+    const questionSource = recording
+      ? { ...question, text: recording.caption ?? question.text, recordings: recording.rows }
+      : question;
+    const selectedVoice = selected && store.recording(scope, selected.id);
+    const selectedSource =
+      selected && selectedVoice
+        ? {
+            ...selected,
+            text: selectedVoice.caption ?? selected.text,
+            recordings: selectedVoice.rows,
+          }
+        : selected;
+    const configuredSpeech = options.speech;
+    const questionText = recording?.text
+      ? recording.caption === null
+        ? recording.text
+        : question.text
+      : undefined;
+    const uncertain = recording?.text && needsDateConfirmation(question.text, recording.text);
+    if (!configuredSpeech) {
+      if (!recording) return complete('Голосовые функции сейчас недоступны.');
+      const ids = [question.id];
+      const current = () =>
+        disclosed() &&
+        store.currentSources(scope, ids) &&
+        store.recording(scope, question.id)?.text === recording.text;
+      const check = async (signal: AbortSignal) =>
+        !signal.aborted &&
+        current() &&
+        (await options.port.check(scope.chatId, questionSource, undefined, {
+          signal,
+          isCurrent: current,
+        })) === 'current' &&
+        !signal.aborted &&
+        current();
+      if (!(await check(work.signal)) || !work.isCurrent()) return { outcome: 'interrupted' };
+      if (!questionText || uncertain) return complete(uncertain ? unclearDate : repeatQuestion);
+      return {
+        transcript: questionText,
+        finish: async (result) => {
+          if (typeof result === 'string') return result;
+          return {
+            ...result,
+            toolSourceIds: [...new Set([...ids, ...(result.toolSourceIds ?? [])])],
+            toolResultsCurrent: () => current() && (result.toolResultsCurrent?.() ?? true),
+            verifyToolSources: async (signal) =>
+              (await check(signal)) && ((await result.verifyToolSources?.(signal)) ?? true),
+          };
+        },
+      };
+    }
+    const speech = configuredSpeech;
     const job = store.start(scope, work.jobId);
     if (!job || job.confirmed || (job.attemptedAt !== null && job.attachment === null))
       return { outcome: 'interrupted' };
@@ -118,10 +230,15 @@ export function createVoiceWork(options: {
       const before = status();
       if (before !== 'current') return before;
       if (signal.aborted || !current()) return 'question_unavailable';
-      lastStatus = await options.port.check(scope.chatId, question, selected ?? undefined, {
-        signal,
-        isCurrent: () => current() && status() === 'current',
-      });
+      lastStatus = await options.port.check(
+        scope.chatId,
+        questionSource,
+        selectedSource ?? undefined,
+        {
+          signal,
+          isCurrent: () => current() && status() === 'current',
+        },
+      );
       return signal.aborted || !current() ? 'question_unavailable' : status();
     }
     function unavailable(reason: VoiceStatus): QueueCompletion {
@@ -238,39 +355,14 @@ export function createVoiceWork(options: {
       return speak(complete(saved.text, summary));
     }
     if (words !== undefined) return speak(complete(words || selected!.text));
-    let transcript: string | undefined;
     if (recording) {
       const checked = await verify(work.signal, isCurrent);
       if (checked !== 'current') return unavailable(checked);
-      transcript =
-        recording.transcript.state === 'ready'
-          ? recording.transcript.text
-          : (recording.recognition ?? undefined);
-      if (transcript === undefined) {
-        const audio = await options.port.download(scope.chatId, question, recording, {
-          signal: work.signal,
-          isCurrent: () => isCurrent() && status() === 'current',
-        });
-        if (!isCurrent() || status() !== 'current') return unavailable(status());
-        if (!audio) return { outcome: 'failed' };
-        const verified = await verify(work.signal, isCurrent);
-        if (verified !== 'current') return unavailable(verified);
-        const recognized = await attempt(
-          recognitionModel,
-          { input: Math.ceil(audio.durationSeconds * 10), output: 0 },
-          () => speech.transcribe(audio, work.signal),
-        );
-        if ('outcome' in recognized) return recognized;
-        if (recognized.kind === 'failed') return { outcome: 'failed' };
-        if (!isCurrent() || status() !== 'current') return unavailable(status());
-        if (!store.saveRecognition(scope, question.id, recognized.text))
-          return { outcome: 'interrupted' };
-        transcript = recognized.text;
-      }
-      if (!transcript) return speak(complete(repeatQuestion));
+      if (!questionText || uncertain)
+        return speak(complete(uncertain ? unclearDate : repeatQuestion));
     }
     return {
-      ...(transcript !== undefined && { transcript }),
+      ...(questionText !== undefined && { transcript: questionText }),
       finish: (completion) =>
         typeof completion === 'string' ? Promise.resolve(completion) : speak(completion),
     };

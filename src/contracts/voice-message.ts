@@ -1,9 +1,14 @@
+export const maxRecordingSeconds = 120;
+export const maxRecordingBytes = 8 * 1024 * 1024;
+
 export type VoiceTranscript =
   | { readonly state: 'ready'; readonly text: string }
-  | { readonly state: 'absent' | 'pending' | 'empty' };
+  | { readonly state: 'absent' | 'pending' | 'empty' | 'error' };
 
 export interface VoiceRecording {
   readonly reference?: string;
+  readonly position?: number;
+  readonly durationSeconds?: number;
   readonly transcript: VoiceTranscript;
 }
 
@@ -13,7 +18,18 @@ export interface RecordingAudio {
   readonly durationSeconds: number;
 }
 
+export interface LocalRecognizer {
+  transcribe(
+    audio: RecordingAudio,
+    signal: AbortSignal,
+  ): Promise<
+    | { readonly kind: 'transcript'; readonly text: string; readonly cpuMs?: number }
+    | { readonly kind: 'failed'; readonly cpuMs?: number }
+  >;
+}
+
 export interface VoiceSource {
+  readonly recordings?: readonly { position: number; reference: string | null }[];
   readonly messageId: string;
   readonly userId: import('./identifiers').UserId;
   readonly timestamp: number;
@@ -32,6 +48,12 @@ export interface VoiceMessagePort {
     selected: VoiceSource | undefined,
     guard: VoiceAccessGuard,
   ): Promise<'current' | 'question_unavailable' | 'source_unavailable'>;
+  inspect(
+    chatId: import('./identifiers').ChatId,
+    question: VoiceSource,
+    recording: VoiceRecording,
+    guard: VoiceAccessGuard,
+  ): Promise<VoiceTranscript | null>;
   download(
     chatId: import('./identifiers').ChatId,
     question: VoiceSource,

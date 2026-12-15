@@ -8,7 +8,7 @@ import {
 } from './name-address';
 import { validIncoming } from './validation';
 import { autonomousCause } from './autonomous-rules';
-import { voiceAddressesName } from './voice-intent';
+import { voiceAddressesName, voiceRequest } from './voice-intent';
 
 function unavailableAttachmentReply(message: IncomingMessage): boolean {
   return (
@@ -30,7 +30,8 @@ function attachmentReplyAddress(message: IncomingMessage): boolean {
         !!message.replyAuthorId &&
         !message.hasOtherAddress &&
         !message.hasForwarded &&
-        (message.replyHasPhoto === true ||
+        ((message.replyHasVoice === true && voiceRequest(message.text) !== undefined) ||
+          message.replyHasPhoto === true ||
           message.replyHasDocument === true ||
           message.attachments.some(({ kind }) => kind === 'photo' || kind === 'doc'))))
   );
@@ -152,11 +153,13 @@ export function routeMessage(input: RoutingInput): RoutingDecision {
       message.replyAddress === 'other'
     )
       return silent(platform === 'reply_unknown' ? platform : 'reply_other');
-    const transcript = recording.voiceTranscript;
     const named =
       !message.hasForwarded &&
       (directlyAddressesName(message.text) ||
-        (transcript?.state === 'ready' && voiceAddressesName(transcript.text)));
+        message.attachments.some(
+          ({ voiceTranscript }) =>
+            voiceTranscript?.state === 'ready' && voiceAddressesName(voiceTranscript.text),
+        ));
     const kind = platform ?? (named ? 'name' : null);
     return kind
       ? {
@@ -165,6 +168,20 @@ export function routeMessage(input: RoutingInput): RoutingDecision {
           route: { kind, mode: settings.responseMode, isGroupChat: true },
         }
       : silent('not_addressed');
+  }
+  // Имя и просьба к доступной записи явно выбирают бота для чтения цитаты.
+  if (
+    message.isGroupChat &&
+    message.replyHasVoice &&
+    attachmentReplyAddress(message) &&
+    /^\s*пен[её]к[,! ]+/iu.test(message.text) &&
+    voiceRequest(message.text)
+  ) {
+    return {
+      kind: 'ordinary',
+      reason: 'name',
+      route: { kind: 'name', mode: settings.responseMode, isGroupChat: true },
+    };
   }
   const gate = message.isGroupChat ? input.replyGate : undefined;
   const photoName =

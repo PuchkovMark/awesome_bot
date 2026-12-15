@@ -1,3 +1,4 @@
+import { speechDisclosure } from '../src/core/chat-onboarding/introduction-text';
 import { trackUpdate } from './helpers/track-update';
 import Database from 'better-sqlite3';
 import { writeFile } from 'node:fs/promises';
@@ -62,7 +63,7 @@ async function retentionApp(client: LlmClient, beforeSend?: (text: string) => vo
       provider: 'OpenCode Go',
       dataPolicy: 'history',
       storagePolicy: 'test',
-      detailsText: 'Тестовое раскрытие',
+      detailsText: speechDisclosure,
       detailsUrl: 'https://example.test/details',
       ownerContact: 'Тестовый контакт',
       change: 'material',

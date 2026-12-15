@@ -5,6 +5,7 @@ import { replyActions } from './110-reply-actions';
 import { pinRequests } from './109-pin-requests';
 import { chatPolls } from './108-chat-polls';
 import { messageAttachments } from './106-message-attachments';
+import { recordingTranscripts } from './106-recording-transcripts';
 import { searchResearch } from './105-search-research';
 import { productPositions } from './104-product-positions';
 import { ownerVkRouting } from './103-owner-vk-routing';
@@ -229,4 +230,5 @@ export const migrations: readonly Migration[] = [
   pinRequests,
   replyActions,
   replyCards,
+  recordingTranscripts,
 ];

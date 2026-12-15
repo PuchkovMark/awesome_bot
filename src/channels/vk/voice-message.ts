@@ -1,12 +1,20 @@
-import type {
-  RecordingAudio,
-  VoiceMessagePort,
-  VoiceSource,
-  VoiceAccessGuard,
+import {
+  maxRecordingBytes,
+  maxRecordingSeconds,
+  type RecordingAudio,
+  type VoiceMessagePort,
+  type VoiceSource,
+  type VoiceAccessGuard,
+  type VoiceRecording,
 } from '../../contracts/voice-message';
-import { maxRecordingBytes, maxRecordingSeconds } from '../../speech/openai';
 import type { VkApi } from './api';
-import { attachmentReference, parseVkIncoming, vkCmid, vkRecord } from './normalize';
+import {
+  attachmentReference,
+  parseVkIncoming,
+  vkCmid,
+  vkRecord,
+  vkVoiceTranscript,
+} from './normalize';
 import { vkLocalId } from './outbound';
 import { waitForVkRead } from './rate-limit';
 
@@ -31,6 +39,15 @@ function mediaUrl(value: unknown, upload = false): URL | undefined {
     return url;
 }
 
+function sameCaption(row: Record<string, unknown>, expected: string, groupId: number) {
+  if (row.text === expected) return true;
+  const normalized = parseVkIncoming(
+    { type: 'message_new', group_id: groupId, object: { message: row } },
+    groupId,
+  );
+  return normalized.kind === 'message' && normalized.message.text === expected;
+}
+
 function matchSource(items: readonly unknown[], peer: number, source: VoiceSource) {
   const matches = items
     .map(vkRecord)
@@ -46,6 +63,20 @@ function matchSource(items: readonly unknown[], peer: number, source: VoiceSourc
     [row.is_deleted, row.deleted].some((flag) => flag != null && flag !== 0 && flag !== false)
   )
     return;
+  if (source.recordings?.length) {
+    const files = row.attachments;
+    if (
+      !Array.isArray(files) ||
+      !source.recordings.every(({ position, reference }) => {
+        const item = vkRecord(files[position]);
+        return (
+          item?.type === 'audio_message' &&
+          (!reference || attachmentReference(vkRecord(item.audio_message)) === reference)
+        );
+      })
+    )
+      return;
+  }
   return row;
 }
 
@@ -65,7 +96,7 @@ async function download(
   if (!reader) return null;
   try {
     if (
-      !response.ok ||
+      response.status !== 200 ||
       response.redirected ||
       Number(response.headers.get('content-length')) > maxRecordingBytes
     )
@@ -79,6 +110,8 @@ async function download(
       if (size > maxRecordingBytes || signal.aborted) return null;
       parts.push(chunk.value);
     }
+    const expected = response.headers.get('content-length');
+    if (expected && Number(expected) !== size) return null;
     const bytes = Buffer.concat(parts, size);
     const valid =
       type === 'audio/ogg'
@@ -116,7 +149,45 @@ export function vkVoiceMessage(
     return isCurrent(guard) && Array.isArray(result?.items) ? result.items : [];
   }
 
+  async function locate(
+    peer: number,
+    source: VoiceSource,
+    recording: VoiceRecording,
+    guard: VoiceAccessGuard,
+  ) {
+    const items = await lookup(peer, [source.messageId], guard);
+    const message = matchSource(items, peer, source);
+    if (
+      !isCurrent(guard) ||
+      !Array.isArray(message?.attachments) ||
+      (recording.position !== undefined && !sameCaption(message, source.text, groupId))
+    )
+      return;
+    const matches = message.attachments
+      .map(vkRecord)
+      .filter(
+        (item, position) =>
+          item?.type === 'audio_message' &&
+          (recording.position === undefined || recording.position === position),
+      )
+      .map((item) => vkRecord(item?.audio_message))
+      .filter(
+        (audio) =>
+          recording.reference === undefined || attachmentReference(audio) === recording.reference,
+      );
+    return matches.length === 1 ? matches[0] : undefined;
+  }
   return {
+    async inspect(chatId, question, recording, guard) {
+      const peer = vkLocalId(chatId);
+      if (!peer || !recording.reference) return null;
+      try {
+        const audio = await locate(peer, question, recording, guard);
+        return audio && isCurrent(guard) ? vkVoiceTranscript(audio) : null;
+      } catch {
+        return null;
+      }
+    },
     async check(chatId, question, selected, guard) {
       const peer = vkLocalId(chatId);
       if (!peer) return 'question_unavailable';
@@ -127,25 +198,16 @@ export function vkVoiceMessage(
           guard,
         );
         const message = matchSource(items, peer, question);
-        if (!message) return 'question_unavailable';
+        if (
+          !message ||
+          (question.recordings?.length && !sameCaption(message, question.text, groupId))
+        )
+          return 'question_unavailable';
         if (!selected) return 'current';
         const parent = matchSource(items, peer, selected);
         const reply = vkRecord(message.reply_message);
-        const normalized =
-          parent &&
-          parseVkIncoming(
-            {
-              type: 'message_new',
-              group_id: groupId,
-              object: { message: parent },
-            },
-            groupId,
-          );
-        const sameWords =
-          parent?.text === selected.text ||
-          (normalized?.kind === 'message' && normalized.message.text === selected.text);
         return parent &&
-          sameWords &&
+          sameCaption(parent, selected.text, groupId) &&
           reply &&
           reply.conversation_message_id === parent.conversation_message_id &&
           (reply.from_id == null || reply.from_id === parent.from_id) &&
@@ -161,19 +223,12 @@ export function vkVoiceMessage(
       const peer = vkLocalId(chatId);
       if (!peer) return null;
       try {
-        const items = await lookup(peer, [question.messageId], guard);
-        const message = matchSource(items, peer, question);
-        if (!Array.isArray(message?.attachments)) return null;
-        const matches = message.attachments
-          .map(vkRecord)
-          .filter((item) => item?.type === 'audio_message')
-          .map((item) => vkRecord(item?.audio_message))
-          .filter(
-            (audio) =>
-              recording.reference === undefined ||
-              attachmentReference(audio) === recording.reference,
-          );
-        const audio = matches.length === 1 ? matches[0] : undefined;
+        const audio = await locate(peer, question, recording, guard);
+        if (
+          !audio ||
+          (recording.position !== undefined && vkVoiceTranscript(audio).state === 'ready')
+        )
+          return null;
         const durationSeconds = audio?.duration;
         if (
           typeof durationSeconds !== 'number' ||

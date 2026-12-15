@@ -221,8 +221,7 @@ export function forwardedMediaReader(
   return async (work, source, signal) => {
     const permitted = () => speechAllowed(work.scope, work.disclosureVersion);
     const recording = permitted() ? speech.recording(work.scope, source.id) : undefined;
-    const transcript =
-      recording?.transcript.state === 'ready' ? recording.transcript.text : recording?.recognition;
+    const transcript = recording?.text;
     const parts: string[] = [];
     const checks: ((signal: AbortSignal) => Promise<boolean>)[] = [];
     let incomplete = false;
@@ -254,7 +253,7 @@ export function forwardedMediaReader(
       }
     }
     return {
-      ...(transcript && { transcript }),
+      ...(transcript && { transcript, caption: recording?.caption ?? source.text }),
       documents: parts,
       incomplete,
       async verify(signal) {

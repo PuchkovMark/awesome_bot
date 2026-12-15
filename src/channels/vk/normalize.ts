@@ -83,6 +83,7 @@ export interface VkEnrichment {
     readonly text?: string;
     readonly hasPhoto?: true;
     readonly hasDocument?: true;
+    readonly hasVoice?: true;
     readonly unavailablePhoto?: true;
     readonly unavailableDocument?: true;
   };
@@ -174,10 +175,14 @@ export function documentName(doc: Record<string, unknown> | undefined) {
   );
 }
 
-function vkVoiceTranscript(audio: Record<string, unknown> | undefined): VoiceTranscript {
+export function vkVoiceTranscript(audio: Record<string, unknown> | undefined): VoiceTranscript {
   const state = audio?.transcript_state;
-  if (typeof audio?.transcript_error === 'number' && audio.transcript_error !== 0)
-    return { state: 'absent' };
+  if (
+    (typeof audio?.transcript_error === 'number' && audio.transcript_error !== 0) ||
+    state === 'error' ||
+    state === 'failed'
+  )
+    return { state: 'error' };
   if (state !== undefined && state !== 'done') {
     return typeof state === 'string' &&
       ['pending', 'processing', 'in_progress', 'requested', 'waiting'].includes(state)
@@ -185,7 +190,7 @@ function vkVoiceTranscript(audio: Record<string, unknown> | undefined): VoiceTra
       : { state: 'absent' };
   }
   const text = typeof audio?.transcript === 'string' ? audio.transcript.trim() : undefined;
-  if (text && text.length <= 16_384) return { state: 'ready', text };
+  if (text && text.length <= 16_384 && /[\p{L}\p{N}]/u.test(text)) return { state: 'ready', text };
   return text === '' || state === 'done' ? { state: 'empty' } : { state: 'absent' };
 }
 
@@ -213,6 +218,9 @@ export function parseVkAttachments(value: unknown): readonly Attachment[] {
       ...(reference === undefined ? {} : { reference }),
       ...(name && { name }),
       ...(type === 'audio_message' ? { voiceTranscript: vkVoiceTranscript(audio) } : {}),
+      ...(typeof audio?.duration === 'number' &&
+        audio.duration > 0 &&
+        Number.isFinite(audio.duration) && { voiceDurationSeconds: audio.duration }),
     };
   });
 }
@@ -393,6 +401,7 @@ export function normalizeVkIncoming(
     ...(reply?.authorId === undefined ? {} : { replyAuthorId: vkChatId(reply.authorId) }),
     ...(selection?.hasPhoto ? { replyHasPhoto: true } : {}),
     ...(selection?.hasDocument ? { replyHasDocument: true } : {}),
+    ...(selection?.hasVoice ? { replyHasVoice: true } : {}),
     isReplyToBot: reply?.authorId === -groupId,
     ...(botQuote?.authorId === -groupId && botQuote.text !== undefined
       ? { botReplyText: botQuote.text }

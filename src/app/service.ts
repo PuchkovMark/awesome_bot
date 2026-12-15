@@ -93,6 +93,8 @@ import { createHistoryHandlers } from './history-retention';
 import { chatLimits, type ChatLimits } from '../core/chat-limits/config';
 import { createTokenBudgetMembership } from '../core/chat-limits/token-budget-membership';
 import { createUsageCommand, isUsageCommand } from './token-budget';
+import { installedRecognizer } from '../speech/local';
+import { createTranscription } from '../core/chat-queue/transcription';
 import { createVoiceWork } from '../core/chat-queue/voice';
 import { createOpenAiSpeech, type SpeechClient } from '../speech/openai';
 import { recognizesSay, sayAction } from '../core/message-router/voice-intent';
@@ -127,6 +129,7 @@ interface ApplicationDependencies extends MediaDependencies {
   readonly vk?: Parameters<typeof createVkChannel>[1];
   readonly client?: LlmClient;
   readonly speech?: SpeechClient;
+  readonly recognizer?: import('../contracts/voice-message').LocalRecognizer;
   readonly presentationImages?: import('../contracts/presentation-image').PresentationImageProviders;
   readonly auxiliaryClient?: LlmClient;
   readonly historyEncoder?: HistoryEncoder;
@@ -162,6 +165,7 @@ export async function runApplication(
   let queue: ChatQueue | undefined;
   let queueStop: Promise<void> | undefined;
   let poll: Promise<void> | undefined;
+  let transcriptionWork: Promise<void> | undefined;
   let introductionWork: Promise<void> | undefined;
   let administrationWork: Promise<void> | undefined;
   let membershipWork: Promise<void> | undefined;
@@ -346,7 +350,16 @@ export async function runApplication(
                 reminderStore(storage!).listDisclosed(scope, version, true);
               }
             }
-            if (!onboarding.configuredForPrivate()) return true;
+            if (!onboarding.configuredForPrivate()) {
+              const gate = onboarding.gate(scope);
+              if (
+                !message.attachments.some((item) => item.voiceTranscript) &&
+                (!gate.journal || gate.version !== null)
+              )
+                return true;
+              if (gate.version === null) await onboarding.notifyPrivate(scope, current, true);
+              return current() && onboarding.gate(scope).version !== null;
+            }
             if (onboarding.privatePending(scope)) {
               const command = (message.literalText ?? message.text).trim();
               const commandAllowed = !message.hasForwarded && !message.attachments.length;
@@ -389,6 +402,20 @@ export async function runApplication(
                 !!message.text.trim())
             );
           },
+          onVoiceEdit(message) {
+            if (!queue?.isRunning()) return false;
+            try {
+              return (
+                transcription.late(
+                  lifecycle.admissionScope(message.chatId),
+                  message,
+                  message.attachments,
+                ) === true
+              );
+            } catch {
+              return false;
+            }
+          },
           onRecapChange: (chat, id, deleted) => recapRecovery.change(chat, id, deleted),
           openCheckpoint: () => queue!.pollCheckpoint(String(config.vk.groupId)),
           ...(dependencies.bindService && { enterPage: drain.enterPage }),
@@ -414,6 +441,7 @@ export async function runApplication(
             ready = true;
             clearTimeout(readyTimer);
             logger.event({ event: 'application_ready' }, 'info');
+            transcriptionWork = transcription.run().catch(() => stop('storage_failed'));
             introductionWork = onboarding.run().catch(() => stop('vk_failed'));
             membershipWork = membership.run().catch(() => stop('storage_failed'));
             administrationWork = checkAdministration().catch(() => stop('vk_failed'));
@@ -448,6 +476,16 @@ export async function runApplication(
             }
           }),
       );
+      const recognizer = dependencies.recognizer ?? installedRecognizer();
+      const transcription = createTranscription({
+        storage,
+        port: channel.voiceMessage,
+        signal,
+        hasSynthesis: !!speech,
+        ...(recognizer && { recognizer }),
+        scopes: () => lifecycle.activeChatIds('vk').map((chat) => lifecycle.admissionScope(chat)),
+        ready: () => channel.historyReady() && queue?.isRunning() === true,
+      });
       const recapRecovery = recapRecoveryWorker(
         storage,
         channel.verifyRecapMessages,
@@ -557,12 +595,13 @@ export async function runApplication(
         provider: 'OpenCode Go',
         describeRights: describeVkRights,
         replayWindowMs: vkIntroductionReplayWindowMs,
+        privateSpeechOnStart: !!speech,
         groups: () => lifecycle.activeChatIds('vk').filter(group),
         ...(dependencies.onboardingIntervalMs === undefined
           ? {}
           : { intervalMs: dependencies.onboardingIntervalMs }),
       });
-      if (speech) onboarding.configureSpeech();
+      onboarding.configureSpeech();
       const {
         imageService,
         imageDisclosed,
@@ -1298,6 +1337,7 @@ export async function runApplication(
         : undefined;
       const router = createMessageRouter({
         ...(chatActions && { chatActions }),
+        transcription,
         storage,
         queue,
         logger,
@@ -1598,6 +1638,7 @@ export async function runApplication(
       codex?.close(),
       queueStop ?? queue?.stop(input.signal),
       poll,
+      transcriptionWork,
       introductionWork,
       administrationWork,
       membershipWork,

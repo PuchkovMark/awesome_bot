@@ -19,6 +19,7 @@ import type { TraceRecord } from '../../src/storage/trace-types';
 import type { SafeLogger } from '../../src/logger/index';
 import {
   choiceDisclosure,
+  speechDisclosure,
   imageGenerationDisclosure,
   messageDocumentDisclosure,
   webSearchDisclosure,
@@ -83,7 +84,8 @@ export async function fixture(
     presentationImages?: import('../../src/contracts/presentation-image').PresentationImageProviders;
     webSearch?: import('../../src/web-search/search').WebSearch;
     voice?: {
-      client: import('../../src/speech/openai').SpeechClient;
+      client?: import('../../src/speech/openai').SpeechClient;
+      transcribe?: import('../../src/contracts/voice-message').LocalRecognizer['transcribe'];
       fetch: typeof globalThis.fetch;
     };
     logger?: SafeLogger;
@@ -161,14 +163,15 @@ export async function fixture(
   const db = new Database(files.path);
   db.pragma('foreign_keys=ON');
   const disclosure = disclosureStore(storage);
-  const version = disclosure.register(
+  disclosure.register(
     {
       ...(options.profileNotice ? { profileNotice: options.profileNotice } : {}),
       provider: 'OpenCode Go',
       dataPolicy: 'history',
       storagePolicy: 'test',
       detailsText:
-        'Тестовая формулировка' +
+        'Тестовая формулировка\n\n' +
+        speechDisclosure +
         (options.choices ? '\n\n' + choiceDisclosure : '') +
         (options.documentFetch ? '\n\n' + messageDocumentDisclosure : '') +
         (options.generateImage ? '\n\n' + imageGenerationDisclosure : '') +
@@ -495,7 +498,8 @@ export async function fixture(
         ...(options.webSearch && { webSearch: options.webSearch }),
         ...(options.documentConverter && { documentConverter: options.documentConverter }),
         ...(options.historyEncoder && { historyEncoder: options.historyEncoder }),
-        ...(options.voice && { speech: options.voice.client }),
+        ...(options.voice?.client && { speech: options.voice.client }),
+        ...(options.voice?.transcribe && { recognizer: { transcribe: options.voice.transcribe } }),
         ...(options.toolMode && { toolMode: options.toolMode }),
         ...(options.modelClients ?? { client: { complete }, auxiliaryClient: { complete } }),
         groupReplyClient: options.groupReplyClient ?? { complete: assess },
@@ -548,11 +552,7 @@ export async function fixture(
       options.resume || options.existingChat ? 'continue' : 'new',
     );
     const scope = lifecycleBackend(storage).current(chat);
-    await until(() =>
-      expect(disclosure.gate(scope).version).toBe(
-        options.voice ? disclosure.latest()?.version : version,
-      ),
-    );
+    await until(() => expect(disclosure.gate(scope).version).toBe(disclosure.latest()?.version));
     if (options.active) await storage.chats.update(scope, { responseMode: 'active' });
     sends.length = 0;
     return {
@@ -631,9 +631,7 @@ export async function fixture(
         await resolveApplicationChat({ databasePath: files.path, ownerId }, id, 'new');
         const connected = lifecycleBackend(storage).current(id);
         await until(() =>
-          expect(disclosure.gate(connected).version).toBe(
-            options.voice ? disclosure.latest()?.version : version,
-          ),
+          expect(disclosure.gate(connected).version).toBe(disclosure.latest()?.version),
         );
         return connected;
       },
@@ -707,6 +705,12 @@ export async function fixture(
       },
       message(id: number, destination = peer) {
         return messages.get(messageKey(destination, id))!;
+      },
+      async updateVoice(id: number, attachments: readonly unknown[], destination = peer) {
+        const prior = messages.get(messageKey(destination, id))!;
+        const message = { ...prior, attachments };
+        remember(message);
+        return listener.onUpdates([{ type: 'message_edit', group_id: group, object: { message } }]);
       },
       replay(id: number, destination?: number) {
         const message =

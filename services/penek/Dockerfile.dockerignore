@@ -26,3 +26,5 @@
 !ops/stack/
 !ops/stack/runtime/
 !ops/stack/runtime/*.mjs
+!workers/speech/
+!workers/speech/*.c

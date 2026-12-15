@@ -14,6 +14,7 @@ import {
   messagePhotoDisclosure,
   messageDocumentDisclosure,
   imageGenerationDisclosure,
+  previousSpeechDisclosure,
   speechDisclosure,
   webSearchDisclosure,
 } from './introduction-text';
@@ -29,6 +30,7 @@ export function createChatOnboarding(options: {
   describeRights: (administration: boolean) => string;
   intervalMs?: number;
   replayWindowMs?: number;
+  privateSpeechOnStart?: boolean;
 }) {
   const store = disclosureStore(options.storage);
   const recoveringPrivate = new Set<number>();
@@ -103,7 +105,12 @@ export function createChatOnboarding(options: {
     if (
       introduction.state === 'delivered' &&
       includesSpeechDisclosure(current) &&
-      gate(scope).version === null
+      gate(scope).version === null &&
+      !store
+        .publications(scope)
+        .some(
+          (row) => row.state === 'delivered' && row.receipt && row.text?.includes(speechDisclosure),
+        )
     )
       store.ensure(scope, 'update', current.version);
     const publications = store.publications(scope);
@@ -185,7 +192,10 @@ export function createChatOnboarding(options: {
         provider: current.provider,
         dataPolicy: current.dataPolicy,
         storagePolicy: current.storagePolicy,
-        detailsText: current.detailsText + '\n\n' + fragment,
+        detailsText:
+          fragment === speechDisclosure && current.detailsText.includes(previousSpeechDisclosure)
+            ? current.detailsText.replaceAll(previousSpeechDisclosure, speechDisclosure)
+            : current.detailsText + '\n\n' + fragment,
         detailsUrl: current.detailsUrl,
         ownerContact: current.ownerContact,
         profileNotice: current.profileNotice ?? null,
@@ -197,7 +207,7 @@ export function createChatOnboarding(options: {
   const privateDisclosure = (latest: ReturnType<typeof store.latest>) =>
     Boolean(
       latest?.profileNotice ||
-      includesSpeechDisclosure(latest) ||
+      (options.privateSpeechOnStart !== false && includesSpeechDisclosure(latest)) ||
       latest?.detailsText.includes(messageDocumentDisclosure) ||
       latest?.detailsText.includes(imageGenerationDisclosure) ||
       latest?.detailsText.includes(webSearchDisclosure),

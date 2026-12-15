@@ -23,9 +23,22 @@ export function recognizesSay(message: IncomingMessage) {
 }
 
 export function voiceAddressesName(text: string): boolean {
-  return voiceName.test(text.normalize('NFC'));
+  return unquotedParts(text).some((part) => voiceName.test(part.normalize('NFC')));
 }
 
 export function wantsVoiceAnswer(text: string): boolean {
   return unquotedParts(text).some((part) => voiceAnswer.test(part.trim()));
+}
+
+export function voiceRequest(text: string) {
+  for (const part of unquotedParts(text)) {
+    const request = part.trim().replace(/^(?:пен[её]к[,! ]+)?(?:пожалуйста[, ]+)?/iu, '');
+    if (
+      /^(?:расшифруй|дай (?:мне )?(?:текст|расшифровку)|переведи в текст)(?=$|[\s,.!?])/iu.test(
+        request,
+      )
+    )
+      return 'text';
+    if (/^(?:(?:коротко|кратко) )?перескажи(?=$|[\s,.!?])/iu.test(request)) return 'summary';
+  }
 }

@@ -1,3 +1,4 @@
+import { claimVoiceDecision } from './voice-decision';
 import { pruneRouting, recordRouting } from './routing-diagnostics';
 import { openChoice } from './group-choices';
 import { groupChoiceDisclosed } from './chat-disclosure-store';
@@ -310,6 +311,7 @@ export function createQueueBackend(
       responseRate?: ResponseRateConfig,
       autonomous = false,
       serviceInput?: true,
+      voiceId?: number,
     ): RoutedAdmission {
       const observedAt = Date.now();
       let choiceStage: import('./group-choices').ChoiceObservation | undefined;
@@ -563,6 +565,7 @@ export function createQueueBackend(
               return false;
             },
             config,
+            voiceId,
           );
           const routed = chosen as import('./queue-types').RoutedQueueDecision | null;
           const route = routed?.route;
@@ -654,6 +657,7 @@ export function createQueueBackend(
       message: MessageInput,
       decision: QueueDecision,
       config: QueueConfig,
+      voiceId?: number,
     ): QueueAdmission {
       const snapshotMessage = { ...message };
       requireInput(typeof decision === 'function');
@@ -667,17 +671,30 @@ export function createQueueBackend(
           validateMessage(snapshotMessage);
           if (!acceptsHistoryInput(db, scope, snapshotMessage))
             return { status: 'history_unavailable' };
-          const appended = messages.append(snapshotMessage);
+          const preparedAt =
+            voiceId === undefined
+              ? undefined
+              : claimVoiceDecision(db, scope, voiceId, snapshotMessage);
+          if (
+            voiceId !== undefined &&
+            (preparedAt === undefined || Date.now() - preparedAt >= config.maxQueueAgeMs)
+          )
+            return { status: 'duplicate', messageId: voiceId };
+          const appended =
+            voiceId === undefined
+              ? messages.append(snapshotMessage)
+              : { status: 'prepared', id: voiceId };
           if (appended.status === 'duplicate')
             return { status: 'duplicate', messageId: appended.id };
           if (
+            voiceId === undefined &&
             snapshotMessage.isGroupChat &&
             snapshotMessage.role === 'user' &&
             snapshotMessage.senderBot === false
           )
             noteParticipantMessage(db, scope, snapshotMessage.userId, snapshotMessage.timestamp);
           const now = Date.now();
-          const expires = now + config.maxQueueAgeMs;
+          const expires = (preparedAt ?? now) + config.maxQueueAgeMs;
           timestamp(expires);
           const snapshot = Object.freeze({
             message: Object.freeze(readMessage(db, scope.chatId, appended.id)!),

@@ -11,6 +11,7 @@ export interface Attachment {
   /** Только отображаемое имя, без пути или адреса загрузки. */
   readonly name?: string;
   readonly voiceTranscript?: VoiceTranscript;
+  readonly voiceDurationSeconds?: number;
 }
 
 export interface IncomingMessage {
@@ -31,6 +32,7 @@ export interface IncomingMessage {
   /** Подтверждённое адаптером фото в сообщении, выбранном через «Ответить». */
   readonly replyHasPhoto?: true;
   readonly replyHasDocument?: true;
+  readonly replyHasVoice?: true;
   /** Непроверенная ссылка позволяет отклонить действие, но не подтверждает ответ. */
   readonly unverifiedReplyToMessageId?: PlatformMessageId;
   readonly isReplyToBot: boolean;

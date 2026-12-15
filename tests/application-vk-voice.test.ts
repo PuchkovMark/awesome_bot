@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import type { LocalRecognizer } from '../src/contracts/voice-message';
 import { waveFile, type SpeechClient } from '../src/speech/openai';
 import { answer, fixture, peer, until } from './helpers/application-response-fixture';
 
@@ -8,17 +9,17 @@ function voice() {
     wave: waveFile(Buffer.from([0, 0, 1, 0])),
     usage: { input: 11, output: 23, audioOutput: 10 },
   }));
-  const transcribe = vi.fn<SpeechClient['transcribe']>(async () => ({
+  const transcribe = vi.fn<LocalRecognizer['transcribe']>(async () => ({
     kind: 'transcript',
     text: 'Какой день идёт после среды?',
-    usage: { input: 20, output: 0, durationSeconds: 2 },
+    cpuMs: 3,
   }));
   const fetch = vi.fn<typeof globalThis.fetch>(async (url, request) =>
     request?.method === 'POST'
       ? Response.json({ file: 'private-upload-id' })
       : new Response('OggS' + String(url)),
   );
-  return { synthesize, transcribe, fetch, client: { synthesize, transcribe } };
+  return { synthesize, transcribe, fetch, client: { synthesize } };
 }
 
 const recording = (transcript?: string) => [
@@ -148,7 +149,6 @@ test('имя в готовом тексте принимает адресова�
     const rejected = [
       sendVoice(app, { transcript: 'Пенёкский, какой день?' }),
       sendVoice(app, { transcript: 'Какой день?' }),
-      sendVoice(app),
       sendVoice(app, { text: '[id52|Ира]', transcript: 'Пенёк, какой день?' }),
       sendVoice(app, { parent: app.message(other), transcript: 'Пенёк, какой день?' }),
     ];
@@ -199,20 +199,20 @@ test('адресат и тип вопроса выбирают распозна�
         .prepare("SELECT duration_ms FROM speech_usage WHERE model='gpt-transcribe'")
         .pluck()
         .all(),
-    ).toEqual([2000, 2000, 2000]);
+    ).toEqual([]);
     expect(publishedVoices(app)).toHaveLength(4);
   } finally {
     await app.close();
   }
 }, 12_000);
 
-test('чистый шум вызывает голосовую просьбу повторить, сбой сервиса оставляет технический текст', async () => {
+test('шум и сбой локального распознавания вызывают просьбу повторить', async () => {
   const speech = voice();
   speech.transcribe
     .mockResolvedValueOnce({
       kind: 'transcript',
       text: '',
-      usage: { input: 20, output: 0, durationSeconds: 2 },
+      cpuMs: 3,
     })
     .mockResolvedValueOnce({ kind: 'failed' });
   const app = await fixture({ voice: speech });
@@ -223,7 +223,7 @@ test('чистый шум вызывает голосовую просьбу п�
     const offline = sendVoice(app, { text: '[club314|Пенёк]' });
     expect((await app.trace(offline)).payload.publication.status).toBe('delivered');
     expect(app.complete).not.toHaveBeenCalled();
-    expect(publishedVoices(app)).toHaveLength(1);
+    expect(publishedVoices(app)).toHaveLength(2);
   } finally {
     await app.close();
   }
@@ -258,14 +258,15 @@ test('молчаливый режим записывает голосовое, �
     await app.storage.chats.update(app.scope, { responseMode: 'silent' });
     const watched = sendVoice(app, { text: '[club314|Пенёк]' });
     await app.journaled(watched);
+    await until(() => expect(speech.transcribe).toHaveBeenCalledOnce());
     await app.storage.chats.update(app.scope, { enabled: false });
     const disabled = sendVoice(app, { text: '[club314|Пенёк]' });
     await app.emptyPoll();
     expect(
       (await app.storage.messages.list(app.scope, { limit: 100 })).map((row) => row.messageId),
     ).not.toContain(String(disabled));
-    expect(speech.fetch).not.toHaveBeenCalled();
-    expect(speech.transcribe).not.toHaveBeenCalled();
+    expect(speech.fetch).toHaveBeenCalledOnce();
+    expect(speech.transcribe).toHaveBeenCalledOnce();
     expect(app.complete).not.toHaveBeenCalled();
     expect(publishedVoices(app)).toHaveLength(0);
   } finally {
@@ -339,7 +340,8 @@ test('готовая расшифровка и команда ждут теку�
     const say = app.submit('/скажи Проверка');
     await app.trace(say);
     const addressed = sendVoice(app, { transcript: 'Пенёк, какой день?' });
-    await app.trace(addressed);
+    await app.journaled(addressed);
+    expect(app.db.prepare('SELECT count(*) FROM message_voice_recordings').pluck().get()).toBe(0);
     expect(speech.transcribe).not.toHaveBeenCalled();
     expect(speech.synthesize).not.toHaveBeenCalled();
     expect(app.complete).not.toHaveBeenCalled();

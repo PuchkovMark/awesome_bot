@@ -139,14 +139,16 @@ export function readPersonalExport(
       : [],
     messages: db
       .prepare(
-        `SELECT m.platform_message_id,m.text,m.timestamp,m.author_name,
-        coalesce(v.recognition,v.transcript_text) AS voice_transcript
+        `SELECT m.platform_message_id,coalesce(v.caption,m.text) AS text,m.timestamp,m.author_name,
+        (SELECT group_concat(coalesce(t.recognition,t.transcript_text),char(10) ORDER BY t.position)
+         FROM message_voice_recordings t WHERE t.message_id=m.id AND t.chat_id=m.chat_id AND t.generation=?) AS voice_transcript
       FROM personal_visible_messages m LEFT JOIN message_voice_recordings v
-        ON v.message_id=m.id AND v.chat_id=m.chat_id AND v.generation=?
+        ON v.message_id=m.id AND v.chat_id=m.chat_id AND v.generation=? AND v.position=(
+          SELECT min(position) FROM message_voice_recordings WHERE message_id=m.id)
       WHERE m.chat_id=? AND m.user_id=? AND m.role='user' AND m.id>? AND m.timestamp>?
       ORDER BY m.timestamp,m.id`,
       )
-      .all(generation, chat, user, bounds.clearedThrough, bounds.expiredThrough)
+      .all(generation, generation, chat, user, bounds.clearedThrough, bounds.expiredThrough)
       .map((entry) => {
         const { voice_transcript, ...message } = entry as { voice_transcript: string | null };
         return voice_transcript === null ? message : { ...message, voice_transcript };

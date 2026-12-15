@@ -92,6 +92,21 @@ export function readDisclosureGate(db: Database, scope: ConnectionScope): Disclo
   };
 }
 
+export function speechDisclosed(db: Database, scope: ConnectionScope, version: number) {
+  const gate = readDisclosureGate(db, scope);
+  return (
+    gate.journal &&
+    gate.version === version &&
+    includesSpeechDisclosure(latest(db)) &&
+    !!db
+      .prepare(
+        `SELECT 1 FROM disclosure_publications WHERE chat_id=? AND generation=? AND version=?
+      AND kind IN ('introduction','update') AND state='delivered' AND receipt IS NOT NULL AND instr(text,?)>0`,
+      )
+      .get(scope.chatId, scope.generation, version, speechDisclosure)
+  );
+}
+
 export function groupInitiativeDisclosed(db: Database, scope: ConnectionScope) {
   return groupDisclosureDelivered(db, scope, activeGroupReplyDisclosure);
 }
@@ -274,21 +289,7 @@ export function createDisclosureStore(connection: Connection, lifecycle: Lifecyc
       });
     },
     speechDisclosed(scope: ConnectionScope, id: number) {
-      return lifecycle.transaction(scope, (db) => {
-        const gate = readDisclosureGate(db, scope);
-        return (
-          gate.journal &&
-          gate.version === id &&
-          includesSpeechDisclosure(latest(db)) &&
-          !!db
-            .prepare(
-              `SELECT 1 FROM disclosure_publications
-            WHERE chat_id=? AND generation=? AND version=? AND kind IN ('introduction','update')
-            AND state='delivered' AND instr(text,?)>0`,
-            )
-            .get(scope.chatId, scope.generation, id, speechDisclosure)
-        );
-      });
+      return lifecycle.transaction(scope, (db) => speechDisclosed(db, scope, id));
     },
     publications(scope: ConnectionScope) {
       return lifecycle.transaction(

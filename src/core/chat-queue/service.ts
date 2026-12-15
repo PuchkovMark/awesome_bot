@@ -758,7 +758,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
       receivedInputs.set(input, { chatId, scope, current });
       return input;
     },
-    async admitRouted(scope, message, decision, guard, serviceInput, received) {
+    async admitRouted(scope, message, decision, guard, serviceInput, received, voiceId) {
       const input = received && receivedInputs.get(received);
       if (phase !== 'running' && (phase !== 'stopping' || !input))
         return { admission: { status: 'stopped' }, decision: null };
@@ -785,6 +785,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           responseRate,
           options.autonomousReplies,
           serviceInput,
+          voiceId,
         );
         if (result.admission.status === 'queue_full') counters.rejected = add(counters.rejected, 1);
         emit();

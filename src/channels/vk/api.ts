@@ -320,6 +320,10 @@ async function verifyReply(
       ...(typeof parent?.text === 'string' ? { text: parent.text } : {}),
       ...(hasPhoto ? { hasPhoto: true } : {}),
       ...(hasDocument ? { hasDocument: true } : {}),
+      ...(parent &&
+        parseVkAttachments(parent.attachments).some(
+          (item) => item.voiceTranscript !== undefined,
+        ) && { hasVoice: true as const }),
       ...(!parent && hasPhoto && { unavailablePhoto: true }),
       ...(!parent && hasDocument && { unavailableDocument: true }),
     };

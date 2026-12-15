@@ -134,7 +134,9 @@ test('источник голосового переживает перезап�
     ).toEqual({ status: 'duplicate', id: result.id });
     reopened.connection.run((db) => {
       const select = db.prepare('SELECT * FROM message_voice_recordings WHERE message_id=?');
-      expect(select.get(result.id)).toEqual({
+      expect(select.get(result.id)).toMatchObject({
+        position: 0,
+        state: 'legacy',
         message_id: result.id,
         chat_id: base.chatId,
         generation: 1,

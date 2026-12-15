@@ -7,6 +7,7 @@ export interface RecapCandidate {
   readonly role: 'user' | 'assistant';
   readonly timestamp: number;
   readonly text: string;
+  readonly recordings?: readonly { readonly position: number; readonly reference: string | null }[];
 }
 export type RecapVerification =
   | { id: number; outcome: 'confirmed'; editedText: string | null }

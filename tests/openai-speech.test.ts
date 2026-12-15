@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { createOpenAiSpeech, recognitionModel, synthesisModel } from '../src/speech/openai';
+import { createOpenAiSpeech, synthesisModel } from '../src/speech/openai';
 
 class Realtime extends EventTarget {
   readonly send = vi.fn<(message: string) => void>();
@@ -68,27 +68,6 @@ test('отмена сокета исключает публикацию част
   expect(ws.close).toHaveBeenCalledOnce();
 });
 
-test.each(['Девятый зал', '  '])(
-  'распознавание передаёт только звук и возвращает длительность',
-  async (text) => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
-      Response.json({ text, usage: { type: 'duration', seconds: 1.25 } }),
-    );
-    const client = createOpenAiSpeech('test-openai', { fetch });
-    const result = await client.transcribe(
-      { bytes: Uint8Array.of(1, 2, 3), type: 'audio/ogg', durationSeconds: 2 },
-      new AbortController().signal,
-    );
-    expect(result).toEqual({
-      kind: 'transcript',
-      text: text.trim(),
-      usage: { input: 13, output: 0, durationSeconds: 1.25 },
-    });
-    const [url, options] = fetch.mock.calls[0]!;
-    expect(url).toBe('https://api.openai.com/v1/audio/transcriptions');
-    const form = options?.body as FormData;
-    expect(form.get('model')).toBe(recognitionModel);
-    expect(form.get('file')).toMatchObject({ name: 'voice.ogg', type: 'audio/ogg', size: 3 });
-    expect([...form.keys()]).toEqual(['file', 'model', 'prompt']);
-  },
-);
+test('клиент OpenAI предоставляет только синтез', () => {
+  expect(Object.keys(createOpenAiSpeech('synthetic'))).toEqual(['synthesize']);
+});

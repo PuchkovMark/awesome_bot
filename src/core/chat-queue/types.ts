@@ -190,6 +190,7 @@ export interface ChatQueue {
     guard?: RoutedAdmissionGuard,
     serviceInput?: true,
     received?: ReceivedInput,
+    voiceId?: number,
   ): Promise<RoutedAdmission>;
   stop(inputSignal?: AbortSignal): Promise<void>;
   traceStats(): Readonly<Record<import('../response-tracing/metrics').TraceEvent, number>>;

@@ -40,6 +40,13 @@ function verify(
       groupId,
     );
     if (parsed.kind !== 'message') return { id, outcome: 'mismatch' };
+    if (
+      candidate.recordings?.some(({ position, reference }) => {
+        const file = parsed.message.attachments[position];
+        return !reference || !file?.voiceTranscript || file.reference !== reference;
+      })
+    )
+      return { id, outcome: 'mismatch' };
     text = parsed.message.text;
   }
   if (text === candidate.text) return { id, outcome: 'confirmed', editedText: null };

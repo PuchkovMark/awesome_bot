@@ -4,6 +4,7 @@ import type { PhotoPreparation } from './message-photo';
 
 export type ForwardedMedia = {
   readonly transcript?: string;
+  readonly caption?: string;
   readonly documents?: readonly string[];
   readonly incomplete?: boolean;
   verify?(signal: AbortSignal): Promise<boolean>;
@@ -67,7 +68,7 @@ export async function prepareForwards(
     if (signal.aborted || !work.isCurrent()) break;
     const entry = {
       ...JSON.parse(serialize(source)),
-      ...(source.attachmentCount && { text: source.text }),
+      ...(source.attachmentCount && { text: media.caption ?? source.text }),
       ...(image && { image: true }),
       ...(media.transcript && { transcript: media.transcript }),
       ...(media.documents?.length && { documents: media.documents }),

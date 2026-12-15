@@ -58,3 +58,32 @@ test('потеря допуска не подтверждает записи', a
   await expect(denied(chat, [source(1)], () => true)).rejects.toThrow();
   expect(request).toHaveBeenCalledTimes(1);
 });
+
+test('сверка голосового сопоставляет подпись с каждой исходной записью без чтения звука', async () => {
+  const ready = {
+    ...source(1),
+    recordings: [
+      { position: 0, reference: '12:6' },
+      { position: 2, reference: '12:7' },
+    ],
+  };
+  const recording = (id: number) => ({
+    type: 'audio_message',
+    audio_message: { owner_id: 12, id },
+  });
+  const request = vi.fn(async () => ({
+    items: [{ ...row(1), attachments: [recording(6), { type: 'photo' }, recording(7)] }],
+  }));
+  const read = vkRecapVerifier({ request }, 5, new AbortController().signal, async () => true);
+  expect(await read(chat, [ready], () => true)).toEqual([
+    { id: 1, outcome: 'confirmed', editedText: null },
+  ]);
+  const replaced = {
+    ...ready,
+    recordings: [
+      { position: 0, reference: '12:6' },
+      { position: 2, reference: '12:9' },
+    ],
+  };
+  expect(await read(chat, [replaced], () => true)).toEqual([{ id: 1, outcome: 'mismatch' }]);
+});

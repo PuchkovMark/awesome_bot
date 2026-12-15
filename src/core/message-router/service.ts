@@ -37,6 +37,9 @@ function fromDecision(value: RoutedQueueDecision): RoutingDecision {
   };
 }
 export interface RouterOptions {
+  readonly transcription?: ReturnType<
+    typeof import('../chat-queue/transcription').createTranscription
+  >;
   readonly logger?: SafeLogger;
   readonly storage: Storage;
   readonly queue: ChatQueue;
@@ -180,12 +183,13 @@ export function createMessageRouter(options: RouterOptions) {
           documentReferences: documents.map(({ reference }) => reference ?? null),
         }),
         ...(message.replyHasDocument && { replyHasDocument: true as const }),
-        ...(recording && {
-          voiceRecording: {
-            ...(recording.reference === undefined ? {} : { reference: recording.reference }),
-            transcript: recording.voiceTranscript ?? { state: 'absent' as const },
-          },
-        }),
+        ...(recording &&
+          !options.transcription && {
+            voiceRecording: {
+              ...(recording.reference === undefined ? {} : { reference: recording.reference }),
+              transcript: recording.voiceTranscript ?? { state: 'absent' as const },
+            },
+          }),
         text:
           command?.action === 'speech.say'
             ? commandMessage.text
@@ -193,21 +197,22 @@ export function createMessageRouter(options: RouterOptions) {
         timestamp: message.timestamp,
         ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
       };
-      let choice = false;
+      const admit = async (message: IncomingMessage, voiceId?: number) => {
+        let choice = false;
       const result = await options.queue.admitRouted(
-        scope,
-        record,
-        (snapshot) => {
-          const answerForm =
-            message.isBot === false &&
-            !message.hasForwarded &&
-            message.replyAddress !== 'unknown' &&
-            (message.isGroupChat || message.chatId === message.userId);
-          const receipt =
-            !command && !recording && message.isGroupChat && message.replyAddress === 'bot'
-              ? message.replyToMessageId
-              : undefined;
-          if (
+          scope,
+          record,
+          (snapshot) => {
+            const answerForm =
+              message.isBot === false &&
+              !message.hasForwarded &&
+              message.replyAddress !== 'unknown' &&
+              (message.isGroupChat || message.chatId === message.userId);
+            const receipt =
+              !command && !recording && message.isGroupChat && message.replyAddress === 'bot'
+                ? message.replyToMessageId
+                : undefined;
+            if (
             receipt &&
             answerForm &&
             !message.attachments.length &&
@@ -218,138 +223,139 @@ export function createMessageRouter(options: RouterOptions) {
             return { reason: 'service', route: null, skipQuestionnaire: true };
           }
           const invitation =
-            receipt &&
-            (options.invitationReply?.(
-              scope,
-              message.userId,
-              receipt,
-              snapshot.message.id,
-              snapshot.receivedAt,
-            ) ??
-              (isQuestionnaireInvitationWarning(message.botReplyText) ? 'ignore' : undefined));
-          const glossary =
-            !service && message.isGroupChat && snapshot.settings.responseMode !== 'silent'
-              ? passport?.read(scope).find(({ section }) => section === 'glossary')
-              : undefined;
-          const decision = routeMessage({
-            message,
-            settings: snapshot.settings,
-            considerInitiative: options.queue.autonomousReplies === true,
-            ...(passport && {
-              replyGate: {
-                allowInitiative:
-                  !service &&
-                  message.isGroupChat &&
-                  message.isBot === false &&
-                  !message.isMentioned &&
-                  !message.isReplyToBot &&
-                  !message.replyToMessageId &&
-                  !message.hasOtherAddress &&
-                  snapshot.settings.responseMode === 'active' &&
-                  options.groupReplyGate?.(scope, snapshot.message.id, snapshot.receivedAt) ===
-                    true,
-                ...(glossary ? { glossary: glossaryBotNames(glossary) } : {}),
-              },
-            }),
-            questionnaireName:
-              !service &&
-              answerForm &&
-              message.isGroupChat &&
-              addressesQuestionnaireByName(message.text) &&
-              options.canAnswerQuestionnaire?.(
+              receipt &&
+              (options.invitationReply?.(
                 scope,
                 message.userId,
+                receipt,
                 snapshot.message.id,
                 snapshot.receivedAt,
-              ) === true,
-            ...(service ? { service } : {}),
-          });
-          if (receipt && invitation && decision.kind === 'ordinary') {
-            const status = answerForm && !message.attachments.length ? invitation : 'ignore';
-            return {
-              questionnaireInvitation: { receipt, status },
-              reason: status === 'answer' ? decision.reason : 'service',
-              route: status === 'answer' ? decision.route : null,
-            };
-          }
-          return {
-            reason: decision.reason,
-            ...(options.groupReplyGate &&
-              !service &&
-              choiceInput(message) &&
-              (decision.reason === 'not_addressed' ||
-                (decision.kind === 'assessment' &&
-                  decision.assessment.kind === 'initiative' &&
-                  !decision.assessment.matchedName)) && { checkChoice: true as const }),
-            ...(ambiguousForgetSource(message) && { blockTopicEdit: true as const }),
-            ...(decision.kind === 'assessment' &&
-              snapshot.settings.responseMode !== 'silent' && {
-                assessment: {
-                  ...decision.assessment,
-                  mode: snapshot.settings.responseMode,
-                  ...(message.replyAuthorId ? { replyAuthorId: message.replyAuthorId } : {}),
-                  otherAddress: message.hasOtherAddress === true,
-                  forwarded: message.hasForwarded === true,
+              ) ??
+                (isQuestionnaireInvitationWarning(message.botReplyText) ? 'ignore' : undefined));
+            const glossary =
+              !service && message.isGroupChat && snapshot.settings.responseMode !== 'silent'
+                ? passport?.read(scope).find(({ section }) => section === 'glossary')
+                : undefined;
+            const decision = routeMessage({
+              message,
+              settings: snapshot.settings,
+              considerInitiative: options.queue.autonomousReplies === true,
+              ...(passport && {
+                replyGate: {
+                  allowInitiative:
+                    !service &&
+                    message.isGroupChat &&
+                    message.isBot === false &&
+                    !message.isMentioned &&
+                    !message.isReplyToBot &&
+                    !message.replyToMessageId &&
+                    !message.hasOtherAddress &&
+                    snapshot.settings.responseMode === 'active' &&
+                    options.groupReplyGate?.(scope, snapshot.message.id, snapshot.receivedAt) ===
+                      true,
+                  ...(glossary ? { glossary: glossaryBotNames(glossary) } : {}),
                 },
               }),
-            ...(!command &&
-            !recording &&
-            message.isBot === false &&
-            !message.hasForwarded &&
-            !message.text.trimStart().startsWith('/') &&
-            (message.isGroupChat || message.chatId === message.userId)
-              ? { profileUpdate: true as const }
-              : {}),
-            ...(!answerForm || recording || command?.action === 'speech.say'
-              ? { skipQuestionnaire: true as const }
-              : {}),
-            ...(decision.kind === 'service' &&
-            command &&
-            ['reminder.manage', 'profile.self.address'].includes(command.action)
-              ? { privateCommand: true as const }
-              : {}),
-            route: decision.kind === 'ordinary' ? decision.route : null,
-            ...(decision.kind === 'silence' && decision.initiative
-              ? { initiative: decision.initiative }
-              : {}),
-          };
-        },
-        disclosure,
-        command?.journalLabel === undefined ? undefined : true,
-        received,
-      );
-      const decision = result.decision ? fromDecision(result.decision) : null;
-      if (decision) {
-        metrics?.record(decision);
-        try {
-          options.onDecision?.(decision);
-        } catch {
-          /* Диагностика не меняет решение. */
+              questionnaireName:
+                !service &&
+                answerForm &&
+                message.isGroupChat &&
+                addressesQuestionnaireByName(message.text) &&
+                options.canAnswerQuestionnaire?.(
+                  scope,
+                  message.userId,
+                  snapshot.message.id,
+                  snapshot.receivedAt,
+                ) === true,
+              ...(service ? { service } : {}),
+            });
+            if (receipt && invitation && decision.kind === 'ordinary') {
+              const status = answerForm && !message.attachments.length ? invitation : 'ignore';
+              return {
+                questionnaireInvitation: { receipt, status },
+                reason: status === 'answer' ? decision.reason : 'service',
+                route: status === 'answer' ? decision.route : null,
+              };
+            }
+            return {
+              reason: decision.reason,
+              ...(options.groupReplyGate &&
+                !service &&
+                choiceInput(message) &&
+                (decision.reason === 'not_addressed' ||
+                  (decision.kind === 'assessment' &&
+                    decision.assessment.kind === 'initiative' &&
+                    !decision.assessment.matchedName)) && { checkChoice: true as const }),
+              ...(ambiguousForgetSource(message) && { blockTopicEdit: true as const }),
+              ...(decision.kind === 'assessment' &&
+                snapshot.settings.responseMode !== 'silent' && {
+                  assessment: {
+                    ...decision.assessment,
+                    mode: snapshot.settings.responseMode,
+                    ...(message.replyAuthorId ? { replyAuthorId: message.replyAuthorId } : {}),
+                    otherAddress: message.hasOtherAddress === true,
+                    forwarded: message.hasForwarded === true,
+                  },
+                }),
+              ...(!command &&
+              !recording &&
+              message.isBot === false &&
+              !message.hasForwarded &&
+              !message.text.trimStart().startsWith('/') &&
+              (message.isGroupChat || message.chatId === message.userId)
+                ? { profileUpdate: true as const }
+                : {}),
+              ...(!answerForm || recording || command?.action === 'speech.say'
+                ? { skipQuestionnaire: true as const }
+                : {}),
+              ...(decision.kind === 'service' &&
+              command &&
+              ['reminder.manage', 'profile.self.address'].includes(command.action)
+                ? { privateCommand: true as const }
+                : {}),
+              route: decision.kind === 'ordinary' ? decision.route : null,
+              ...(decision.kind === 'silence' && decision.initiative
+                ? { initiative: decision.initiative }
+                : {}),
+            };
+          },
+          disclosure,
+          command?.journalLabel === undefined ? undefined : true,
+          voiceId === undefined ? received : undefined,
+          voiceId,
+        );
+        const decision = result.decision ? fromDecision(result.decision) : null;
+        if (decision) {
+          metrics?.record(decision);
+          try {
+            options.onDecision?.(decision);
+          } catch {
+            /* Диагностика не меняет решение. */
+          }
         }
-      }
-      if (result.floodNotice) {
-        const candidate = result.floodNotice;
-        options.onFlood?.(scope, candidate, () => {
-          if (!options.queue.isRunning() || (isCurrent && !isCurrent())) return false;
-          const gate = disclosure?.();
-          return (
-            !gate ||
-            (gate.respond &&
-              gate.ordinary !== false &&
-              gate.version === candidate.disclosureVersion)
-          );
-        });
-      }
-      if (result.admission.status === 'queue_full' && decision?.kind === 'ordinary')
-        await options.onQueueFull?.(scope, result.admission.messageId, decision.route, {
-          signal: options.queue.signal,
-          isCurrent: () => {
+        if (result.floodNotice) {
+          const candidate = result.floodNotice;
+          options.onFlood?.(scope, candidate, () => {
             if (!options.queue.isRunning() || (isCurrent && !isCurrent())) return false;
             const gate = disclosure?.();
-            return !gate || (gate.respond && gate.ordinary !== false);
-          },
-        });
-      if (
+            return (
+              !gate ||
+              (gate.respond &&
+                gate.ordinary !== false &&
+                gate.version === candidate.disclosureVersion)
+            );
+          });
+        }
+        if (result.admission.status === 'queue_full' && decision?.kind === 'ordinary')
+          await options.onQueueFull?.(scope, result.admission.messageId, decision.route, {
+            signal: options.queue.signal,
+            isCurrent: () => {
+              if (!options.queue.isRunning() || (isCurrent && !isCurrent())) return false;
+              const gate = disclosure?.();
+              return !gate || (gate.respond && gate.ordinary !== false);
+            },
+          });
+        if (
         choice &&
         result.admission.status === 'not_needed' &&
         options.queue.isRunning() &&
@@ -360,41 +366,78 @@ export function createMessageRouter(options: RouterOptions) {
           await options.chatActions?.reply(scope, message, result.admission.messageId);
       }
       const invitationStatus = result.decision?.questionnaireInvitation?.status;
-      if (
-        result.admission.status === 'not_needed' &&
-        (invitationStatus === 'restart' ||
-          invitationStatus === 'warning' ||
-          invitationStatus === 'pending')
-      )
-        options.onInvitationHint?.(scope, invitationStatus, message.userId, () => {
-          if (!options.queue.isRunning() || (isCurrent && !isCurrent())) return false;
-          const gate = disclosure?.();
-          return !gate || (gate.journal && gate.respond && gate.ordinary !== false);
-        });
-      const replayOnly = !!(
-        command?.replayRequest &&
-        service?.allowed &&
-        (result.admission.status === 'duplicate' ||
-          result.admission.status === 'history_unavailable')
-      );
-      if (
-        context &&
-        ((result.admission.status === 'not_needed' && decision?.kind === 'service') || replayOnly)
-      ) {
-        await options.executeCommand?.(
-          context,
-          commandMessage,
-          () => {
-            if (isCurrent && !isCurrent()) return false;
+        if (
+          result.admission.status === 'not_needed' &&
+          (invitationStatus === 'restart' ||
+            invitationStatus === 'warning' ||
+            invitationStatus === 'pending')
+        )
+          options.onInvitationHint?.(scope, invitationStatus, message.userId, () => {
+            if (!options.queue.isRunning() || (isCurrent && !isCurrent())) return false;
             const gate = disclosure?.();
-            return !gate || (gate.journal && gate.respond);
-          },
-          replayOnly || undefined,
-          command ?? undefined,
-          isObserving,
+            return !gate || (gate.journal && gate.respond && gate.ordinary !== false);
+          });
+        const replayOnly = !!(
+          command?.replayRequest &&
+          service?.allowed &&
+          (result.admission.status === 'duplicate' ||
+            result.admission.status === 'history_unavailable')
         );
+        if (
+          context &&
+          ((result.admission.status === 'not_needed' && decision?.kind === 'service') || replayOnly)
+        ) {
+          await options.executeCommand?.(
+            context,
+            commandMessage,
+            () => {
+              if (isCurrent && !isCurrent()) return false;
+              const gate = disclosure?.();
+              return !gate || (gate.journal && gate.respond);
+            },
+            replayOnly || undefined,
+            command ?? undefined,
+            isObserving,
+          );
+        }
+        return { decision, admission: result.admission };
+      };
+      if (recording && options.transcription && !command && message.isBot === false) {
+        const gate = disclosure?.();
+        if (gate?.respond && gate.version !== null && options.queue.isRunning()) {
+          const staged = options.transcription.stage(
+            scope,
+            record,
+            message,
+            settings.responseMode,
+            gate.version,
+            gate.ordinary !== false,
+            () => (!isCurrent || isCurrent()) && options.queue.isRunning(),
+            async (prepared, id) => {
+              await admit(prepared, id);
+            },
+          );
+          if (staged)
+            return {
+              decision: null,
+              admission: {
+                status:
+                  staged.status === 'duplicate' ? ('duplicate' as const) : ('not_needed' as const),
+                messageId: staged.id,
+              },
+            };
+        }
+        // До уведомления в журнал допускается только исходная подпись.
+        return admit({
+          ...message,
+          attachments: message.attachments.map((item) =>
+            item.voiceTranscript
+              ? { ...item, voiceTranscript: { state: 'absent' as const } }
+              : item,
+          ),
+        });
       }
-      return { decision, admission: result.admission };
+      return admit(message);
     },
   });
 }

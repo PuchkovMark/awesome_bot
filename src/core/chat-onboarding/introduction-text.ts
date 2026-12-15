@@ -18,8 +18,12 @@ export const webSearchDisclosure =
 export const reminderDisclosure =
   'По вашему вопросу о личных напоминаниях в этой личке OpenCode Go может получить текст и сроки ваших назначений.';
 
-export const speechDisclosure =
+export const previousSpeechDisclosure =
   'Пенёк отвечает синтезированным голосом. Для голосового ответа или команды /скажи текст передаётся в OpenAI. Если у адресованной Пеньку записи нет готовой расшифровки VK, для распознавания в OpenAI передаётся запись.';
+
+export const speechDisclosure =
+  'Пенёк в фоне получает текст новых голосовых сообщений и доступной речи в кружочках. Если нет текста VK, распознавание возможно только локально. Текст используется для контекста, поиска и пересказа и может передаваться модели. ' +
+  'Пенёк отвечает синтезированным голосом. Для озвучки ответа и команды /скажи в OpenAI передаётся только текст.';
 
 export function includesSpeechDisclosure(version: DisclosureVersion | undefined): boolean {
   return version?.detailsText.includes(speechDisclosure) === true;

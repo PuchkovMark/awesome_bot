@@ -1,3 +1,4 @@
+import { speechDisclosure } from '../src/core/chat-onboarding/introduction-text';
 import { trackUpdate } from './helpers/track-update';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -49,7 +50,7 @@ test('активная беседа получает один reply при се�
       provider: 'OpenCode Go',
       dataPolicy: 'history',
       storagePolicy: 'test',
-      detailsText: 'Тестовое раскрытие',
+      detailsText: speechDisclosure,
       detailsUrl: 'https://example.test/details',
       ownerContact: 'Тестовый контакт',
       change: 'material',

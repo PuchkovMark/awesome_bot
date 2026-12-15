@@ -112,10 +112,10 @@ test('голос и скрытый оригинал учитываются ра�
   const f = await fixture({
     modelContextTokens: 32768,
     voice: {
+      async transcribe() {
+        throw Error('уже есть текст');
+      },
       client: {
-        async transcribe() {
-          throw Error('уже есть текст');
-        },
         async synthesize() {
           throw Error('не нужно озвучивать');
         },

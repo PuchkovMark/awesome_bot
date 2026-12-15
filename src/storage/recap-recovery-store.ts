@@ -3,6 +3,8 @@ import type { Database } from 'better-sqlite3';
 import type { RecapCandidate, RecapVerification } from '../contracts/recap-recovery';
 import { lifecycleBackend } from './lifecycle-store';
 import type { ChatId, ConnectionScope } from '../contracts/index';
+import { read as voiceRows } from './voice-decision';
+import { speechDisclosed } from './chat-disclosure-store';
 import { historyBounds } from './history-retention-store';
 
 export function recoveryPeriods(first: string, last: string, timezone: string) {
@@ -182,7 +184,24 @@ export function recapRecoveryStore(storage: object) {
             Math.max(day.cursor, clearedThrough),
             expiredThrough,
           ) as RecapCandidate[];
-        return { ...day, scope, control, rows, last: rows.length < 100 };
+        // VK возвращает исходную подпись. Локальный текст может остаться
+        // в пересказе только при сверке всех ссылок исходного поколения.
+        const candidates = rows.map((row) => {
+          const recordings = voiceRows(db, scope, row.id);
+          const first = recordings[0];
+          if (
+            !first?.version ||
+            first.caption === null ||
+            !speechDisclosed(db, scope, first.version)
+          )
+            return row;
+          return {
+            ...row,
+            text: first.caption,
+            recordings: recordings.map(({ position, reference }) => ({ position, reference })),
+          };
+        });
+        return { ...day, scope, control, rows: candidates, last: rows.length < 100 };
       });
     },
     current(batch: RecoveryBatch) {

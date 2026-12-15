@@ -12,6 +12,58 @@ import type { BotPeers } from './peers';
 
 type Event = { message: VkIncoming } | { control: unknown };
 
+// Даже в уведомлениях о правке не пересылаем сырое вложение, ссылку или ключ доступа.
+export function safeVoiceChange(update: unknown, community: number) {
+  const change = vkRecapChange(update, community);
+  if (!change) return;
+  const object = vkRecord(vkRecord(update)?.object);
+  const row = vkRecord(object?.message) ?? object;
+  const identity = {
+    peer_id: Number(change.chat.slice(3)),
+    conversation_message_id: Number(change.platformId),
+  };
+  const event = { type: change.deleted ? 'message_delete' : 'message_edit', group_id: community };
+  const minimal = { ...event, object: identity };
+  if (change.deleted || row?.deleted || row?.is_deleted) return minimal;
+  const parsed = parseVkIncoming(
+    { type: 'message_new', group_id: community, object: { message: row } },
+    community,
+  );
+  if (
+    parsed.kind !== 'message' ||
+    !parsed.message.attachments.some((item) => item.voiceTranscript?.state === 'ready')
+  )
+    return minimal;
+  const message = parsed.message;
+  const attachments = message.attachments.map(({ reference, voiceTranscript }) => {
+    if (!voiceTranscript || !reference) return { type: 'unknown' };
+    const [owner_id, id] = reference.split(':').map(Number);
+    return {
+      type: 'audio_message',
+      audio_message: {
+        owner_id,
+        id,
+        ...(voiceTranscript.state === 'ready' && {
+          transcript_state: 'done',
+          transcript: voiceTranscript.text,
+        }),
+      },
+    };
+  });
+  return {
+    ...event,
+    object: {
+      message: {
+        ...identity,
+        date: message.timestamp / 1000,
+        from_id: message.authorId,
+        text: message.literalText ?? message.text,
+        attachments,
+      },
+    },
+  };
+}
+
 export function gatewayInbound(options: {
   store: GatewayStore;
   peers: BotPeers;
@@ -165,7 +217,8 @@ export function gatewayInbound(options: {
         continue;
       }
       if (event.kind !== 'message') {
-        if (vkRecapChange(update, community)) events.push({ control: update });
+        const control = safeVoiceChange(update, community);
+        if (control) events.push({ control });
         continue;
       }
       const msg = event.message;
@@ -174,6 +227,17 @@ export function gatewayInbound(options: {
       page.add(key);
       const prior = receipts.find(key);
       if (prior) {
+        if (
+          !inspect &&
+          prior.state === 'accepted' &&
+          msg.attachments.some((item) => item.voiceTranscript?.state === 'ready')
+        ) {
+          const control = safeVoiceChange(
+            { type: 'message_edit', group_id: community, object: vkRecord(update)?.object },
+            community,
+          );
+          if (control) events.push({ control });
+        }
         if (!inspect && prior.state === 'issued') {
           const routed =
             msg.peerId === owner.store.peer && owner.store.owner.get(msg.cmid)?.step === 'bot';

@@ -118,7 +118,7 @@ export function validateMessage(message: MessageInput): void {
       );
     else
       requireInput(
-        ['absent', 'pending', 'empty'].includes(recording.transcript.state) &&
+        ['absent', 'pending', 'empty', 'error'].includes(recording.transcript.state) &&
           !('text' in recording.transcript),
       );
   }

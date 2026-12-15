@@ -26,6 +26,7 @@ import {
   normalizeVkIncoming,
   parseVkIncoming,
   vkChatId,
+  vkRecord,
   type VkIncoming,
 } from './normalize';
 
@@ -89,6 +90,7 @@ export interface VkInboundOptions {
     current: () => boolean,
     message: VkIncoming,
   ) => Promise<boolean>;
+  readonly onVoiceEdit?: (message: IncomingMessage) => boolean;
   readonly onRecapChange?: (chat: ChatId, messageId: string, deleted: boolean) => void;
   readonly onReady?: () => void;
   readonly openCheckpoint?: () => PollCheckpoint;
@@ -355,6 +357,22 @@ export function createVkInbound(
         }
         const change = options.onRecapChange && vkRecapChange(update, groupId);
         if (change) {
+          if (!change.deleted && options.onVoiceEdit) {
+            const value = vkRecord(vkRecord(update)?.object);
+            const row = vkRecord(value?.message) ?? value;
+            const parsed = parseVkIncoming(
+              { type: 'message_new', group_id: groupId, object: { message: row } },
+              groupId,
+            );
+            if (
+              parsed.kind === 'message' &&
+              !row?.deleted &&
+              !row?.is_deleted &&
+              parsed.message.attachments.some((item) => item.voiceTranscript?.state === 'ready') &&
+              options.onVoiceEdit(normalizeVkIncoming(parsed.message, groupId))
+            )
+              continue;
+          }
           options.onRecapChange?.(change.chat, change.platformId, change.deleted);
           continue;
         }

@@ -1,8 +1,9 @@
 import { randomInt } from 'node:crypto';
 import type { ConnectionScope } from '../contracts/index';
-import type { VoicePublication, VoiceTranscript } from '../contracts/voice-message';
-import type { SpeechUsage } from '../speech/openai';
-import { historySourcesVisible } from './history-retention-store';
+import { recordingTranscripts, speechText } from './recording-transcripts';
+import type { VoicePublication } from '../contracts/voice-message';
+import { synthesisModel, type SpeechUsage } from '../speech/openai';
+import { historySourcesVisible, historyBounds } from './history-retention-store';
 import { lifecycleBackend } from './lifecycle-store';
 import type { Storage } from './types';
 import { requireInput } from './validation';
@@ -21,6 +22,7 @@ interface SpeechJob {
 
 export function speechStore(storage: Storage) {
   const lifecycle = lifecycleBackend(storage);
+  const transcripts = recordingTranscripts(storage);
   function currentSources(scope: ConnectionScope, ids: readonly number[]) {
     return lifecycle.transaction(scope, (db) => historySourcesVisible(db, scope.chatId, ids));
   }
@@ -40,45 +42,70 @@ export function speechStore(storage: Storage) {
   }
   return {
     currentSources,
-    recording(scope: ConnectionScope, id: number) {
+    // Прогноз ограничен первым вложением старого платного маршрута, на котором
+    // подтверждены локальный результат, допуск очереди и завершение обращения.
+    accounting(scope: ConnectionScope, from: number, until: number) {
+      requireInput(
+        Number.isSafeInteger(from) && Number.isSafeInteger(until) && from >= 0 && from < until,
+      );
       return lifecycle.transaction(scope, (db) => {
-        if (!historySourcesVisible(db, scope.chatId, [id])) return undefined;
-        const row = db
+        const { clearedThrough, expiredThrough } = historyBounds(db, scope.chatId);
+        const recordings = db
           .prepare(
             `
-          SELECT reference,transcript_state AS state,transcript_text AS text,recognition
-          FROM message_voice_recordings WHERE chat_id=? AND generation=? AND message_id=?`,
+          SELECT total(v.duration_ms) FILTER (WHERE v.transcript_text IS NOT NULL) AS platformMs,
+            total(v.duration_ms) FILTER (WHERE v.recognition IS NOT NULL) AS localMs,
+            total(v.duration_ms) FILTER (WHERE v.state='failed') AS failedMs,
+            count(*) FILTER (WHERE v.duration_ms IS NULL) AS unknownDurations,
+            count(*) FILTER (WHERE v.state='pending') AS pending,
+            count(DISTINCT v.message_id) FILTER (WHERE v.state='confirmed') AS messagesWithText,
+            count(DISTINCT v.message_id) FILTER (WHERE v.recognition IS NOT NULL AND NOT EXISTS (
+              SELECT 1 FROM message_voice_recordings other
+              WHERE other.message_id=v.message_id AND other.transcript_text IS NOT NULL
+            )) AS addedByLocal,
+            total(v.cpu_ms) AS cpuMs,
+            total(v.duration_ms) FILTER (WHERE v.recognition IS NOT NULL AND v.previous_request=1 AND EXISTS (
+              SELECT 1 FROM queue_jobs j WHERE j.message_id=m.id AND j.chat_id=v.chat_id AND j.generation=v.generation
+              AND j.state='terminal' AND j.outcome='completed'
+            )) AS estimatedReplacedMs
+          FROM message_voice_recordings v JOIN personal_visible_messages m ON m.id=v.message_id AND m.chat_id=v.chat_id
+          WHERE v.chat_id=? AND v.generation=? AND v.state IN ('pending','confirmed','failed')
+            AND m.id>? AND m.timestamp>? AND m.timestamp>=? AND m.timestamp<?`,
           )
-          .get(scope.chatId, scope.generation, id) as
-          | {
-              reference: string | null;
-              state: VoiceTranscript['state'];
-              text: string | null;
-              recognition: string | null;
-            }
-          | undefined;
-        if (!row) return;
-        const transcript: VoiceTranscript =
-          row.state === 'ready' ? { state: 'ready', text: row.text! } : { state: row.state };
-        return {
-          ...(row.reference === null ? {} : { reference: row.reference }),
-          transcript,
-          recognition: row.recognition,
+          .get(scope.chatId, scope.generation, clearedThrough, expiredThrough, from, until) as {
+          platformMs: number;
+          localMs: number;
+          failedMs: number;
+          unknownDurations: number;
+          pending: number;
+          messagesWithText: number;
+          addedByLocal: number;
+          cpuMs: number;
+          estimatedReplacedMs: number;
         };
+        // Бюджет учитывает все прямые обращения чата за тот же интервал. Не
+        // приписываем голосовым стоимость соседних текстовых сообщений.
+        const budget = db
+          .prepare(
+            `
+          SELECT total(t.input_tokens+t.output_tokens) FILTER (WHERE s.attempt_key IS NULL) AS directModelTokens,
+            total(t.input_tokens+t.output_tokens) FILTER (WHERE s.attempt_key IS NOT NULL AND s.model=?) AS synthesisTokens,
+            count(*) FILTER (WHERE t.input_tokens IS NULL OR t.output_tokens IS NULL) AS unknownAttempts
+          FROM token_budget_attempts t LEFT JOIN speech_usage s USING(chat_id,generation,attempt_key)
+          WHERE t.chat_id=? AND t.generation=? AND t.purpose='direct' AND t.admitted_at>=? AND t.admitted_at<?`,
+          )
+          .get(synthesisModel, scope.chatId, scope.generation, from, until) as {
+          directModelTokens: number;
+          synthesisTokens: number;
+          unknownAttempts: number;
+        };
+        return { ...recordings, ...budget };
       });
     },
-    saveRecognition(scope: ConnectionScope, id: number, text: string) {
-      return lifecycle.transaction(
-        scope,
-        (db) =>
-          historySourcesVisible(db, scope.chatId, [id]) &&
-          db
-            .prepare(
-              `UPDATE message_voice_recordings SET recognition=?
-          WHERE chat_id=? AND generation=? AND message_id=? AND recognition IS NULL`,
-            )
-            .run(text, scope.chatId, scope.generation, id).changes === 1,
-      );
+    recording(scope: ConnectionScope, id: number) {
+      const rows = transcripts.get(scope, id);
+      const first = rows[0];
+      return first && { caption: first.caption, text: speechText(rows), rows };
     },
     start(scope: ConnectionScope, jobId: number) {
       return lifecycle.transaction(scope, (db) => {

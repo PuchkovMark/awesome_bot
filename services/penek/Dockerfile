@@ -65,7 +65,7 @@ RUN install -d -m 2770 -o root -g 20178 /run/awesome-bot-admin
 COPY --from=backup-sandbox /penek-backup /usr/local/bin/penek-backup
 COPY --from=admin-sandbox /penek-admin-shell /usr/local/bin/penek-admin-shell
 
-FROM penek-runtime
+FROM penek-runtime AS penek-standard
 ARG BOT_BUILD_REVISION=unknown
 ENV NODE_ENV=production TZ=UTC BOT_BUILD_REVISION=$BOT_BUILD_REVISION
 COPY --from=build /opt/awesome-bot-app/package.json ./
@@ -79,3 +79,33 @@ COPY ops/stack/runtime/ /opt/stack/
 USER node
 ENTRYPOINT ["node", "/opt/stack/start.mjs", "penek"]
 CMD ["node", "dist/app/bot-supervisor.js", "start"]
+
+# Отдельная цель для испытаний речи на linux/amd64. В рабочем слое нет MCP,
+# загрузчика моделей, компилятора или каталога с записями.
+FROM toolchain AS speech-build
+WORKDIR /build
+ADD --checksum=sha256:cd702189cb5e608c8bc487f4b151db593c4455925b37cc06ef76b44861911db1 https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.8.5 whisper.tar.gz
+ADD --checksum=sha256:7e143e986ce8d76510df5272ecee206bf8e259a77bb9074369767482b16021b3 https://github.com/OrihuelaConde/local-whisper-mcp/releases/download/v1.2.0/local-whisper-mcp-1.2.0-linux-x64.tar.gz libraries.tar.gz
+COPY workers/speech/*.c ./
+RUN test "$(uname -m)" = x86_64 \
+ && tar xf whisper.tar.gz && tar xf libraries.tar.gz ./runtimes/linux-x64 ./LICENSE ./THIRD-PARTY-NOTICES.txt \
+ && install -d /opt/speech/lib && cp LICENSE THIRD-PARTY-NOTICES.txt /opt/speech/ \
+ && cp runtimes/linux-x64/*.so /opt/speech/lib/ \
+ && (cd /opt/speech/lib && for file in libggml*.so; do ln -s "$file" "$file.0"; done && ln -s libwhisper.so libwhisper.so.1) \
+ && gcc -Wall -Wextra -Werror -O2 guard.c -o /opt/speech/worker \
+ && gcc -Wall -Wextra -Werror -O2 recognize.c -o /opt/speech/recognize \
+    -Iwhisper.cpp-1.8.5/include -Iwhisper.cpp-1.8.5/ggml/include -L/opt/speech/lib \
+    -Wl,-rpath-link,/opt/speech/lib,--disable-new-dtags,-rpath,/opt/speech/lib -lwhisper \
+ && chmod -R a+rX /opt/speech
+ADD --checksum=sha256:60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin /opt/speech/ggml-base.bin
+RUN chmod 0444 /opt/speech/ggml-base.bin
+
+FROM penek-standard AS speech-runtime
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libgomp1 \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=speech-build /opt/speech /opt/speech
+USER node
+
+# Без явного --target speech-runtime доступен только готовый текст и синтез.
+FROM penek-standard
