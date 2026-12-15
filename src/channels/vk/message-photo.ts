@@ -114,6 +114,12 @@ export function imageType(bytes: Buffer): MessageImage['mediaType'] | undefined 
     return 'image/webp';
 }
 
+export function photoDimensions(bytes: Buffer) {
+  const kind = imageType(bytes);
+  if (kind === 'image/jpeg') return jpegSize(bytes);
+  if (kind === 'image/png') return [bytes.readUInt32BE(16), bytes.readUInt32BE(20)] as const;
+}
+
 async function readImage(
   url: URL,
   signal: AbortSignal,

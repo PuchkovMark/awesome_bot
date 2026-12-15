@@ -1,5 +1,5 @@
 import type { ChatAction } from '../contracts/actions';
-import { imageType } from '../channels/vk/message-photo';
+import { imageType, photoDimensions } from '../channels/vk/message-photo';
 import { attachmentReference, documentName, vkCmid, vkRecord } from '../channels/vk/normalize';
 import { randomUUID } from 'node:crypto';
 
@@ -230,20 +230,66 @@ export function validDocument(name: string, bytes: Buffer) {
   }
 }
 
+type PhotoFormat = 'thumbnail' | 'original_document';
+type PhotoUpload = (
+  format: PhotoFormat,
+  mediaType: 'image/jpeg' | 'image/png',
+  bytes: Buffer,
+) => Promise<string | undefined>;
+function photoCopy(object: Record<string, unknown>, format?: PhotoFormat) {
+  const original = vkRecord(object.orig_photo);
+  if (format !== 'thumbnail') return original;
+  const copies = Array.isArray(object.sizes) ? object.sizes : [];
+  let thumbnail: Record<string, unknown> | undefined;
+  let pixels = 0;
+  for (const candidate of copies) {
+    const copy = vkRecord(candidate);
+    const width = vkCmid(copy?.width),
+      height = vkCmid(copy?.height);
+    if (
+      !width ||
+      !height ||
+      width > 512 ||
+      height > 512 ||
+      typeof copy?.url !== 'string' ||
+      copy.url === original?.url ||
+      width * height <= pixels
+    )
+      continue;
+    if (
+      vkCmid(original?.width) &&
+      vkCmid(original?.height) &&
+      width * height >= Number(original!.width) * Number(original!.height)
+    )
+      continue;
+    thumbnail = copy;
+    pixels = width * height;
+  }
+  return thumbnail;
+}
 export async function sourceReferences(
   sources: NonNullable<ChatAction['attachments']>,
   guard: { signal: AbortSignal; isCurrent(): boolean },
   source: (id: string) => Promise<Record<string, unknown>>,
   request: typeof fetch = fetch,
+  upload?: PhotoUpload,
 ) {
   if (!sources.length || sources.length > 10) return denied();
   let size = 0;
   const refs: string[] = [];
+  const seen = new Set<string>();
+  const verify: (() => Promise<void>)[] = [];
   for (const entry of sources) {
     if (
       !guard.isCurrent() ||
       !vkRecord(entry) ||
-      Object.keys(entry).length !== 4 ||
+      typeof entry.reference !== 'string' ||
+      typeof entry.messageId !== 'string' ||
+      Object.keys(entry).some(
+        (k) => !['messageId', 'position', 'kind', 'reference', 'format'].includes(k),
+      ) ||
+      (entry.format !== undefined &&
+        (entry.kind !== 'photo' || !['thumbnail', 'original_document'].includes(entry.format))) ||
       !['photo', 'video', 'doc'].includes(entry.kind) ||
       !vkCmid(entry.position)
     )
@@ -264,10 +310,38 @@ export async function sourceReferences(
         return denied();
       return object;
     };
+    let ref = entry.kind + entry.reference.replace(':', '_');
+    const key = ref + '/' + (entry.format ?? '');
+    if (seen.has(key)) return denied();
+    seen.add(key);
     const object = find(await source(entry.messageId));
     if (entry.kind !== 'video') {
-      const original = entry.kind === 'photo' ? vkRecord(object.orig_photo) : object;
+      const original = entry.kind === 'photo' ? photoCopy(object, entry.format) : object;
       if (!original || typeof original.url !== 'string') return denied();
+      const fingerprint = JSON.stringify([
+        original.url,
+        original.width,
+        original.height,
+        original.size,
+        original.title,
+        original.ext,
+      ]);
+      verify.push(async () => {
+        const current = find(await source(entry.messageId));
+        const selected = entry.kind === 'photo' ? photoCopy(current, entry.format) : current;
+        if (
+          !selected ||
+          JSON.stringify([
+            selected.url,
+            selected.width,
+            selected.height,
+            selected.size,
+            selected.title,
+            selected.ext,
+          ]) !== fingerprint
+        )
+          return denied();
+      });
       const response = await request(urlFor(original.url, false), {
         redirect: 'error',
         credentials: 'omit',
@@ -277,7 +351,31 @@ export async function sourceReferences(
       size += bytes.length;
       if (!guard.isCurrent() || size > maxBytes) return denied();
       if (entry.kind === 'photo') {
-        if (bytes.length > 2 * 1024 * 1024 || !imageType(bytes)) return denied();
+        const type = imageType(bytes);
+        if (bytes.length > 2 * 1024 * 1024 || !type) return denied();
+        if (entry.format) {
+          const dimensions = photoDimensions(bytes);
+          if (
+            !dimensions ||
+            type === 'image/webp' ||
+            original.width !== dimensions[0] ||
+            original.height !== dimensions[1] ||
+            !upload
+          )
+            return denied();
+          await verify.at(-1)!();
+          if (!guard.isCurrent()) return denied();
+          const uploaded = await upload(entry.format, type, bytes);
+          const expected = entry.format === 'thumbnail' ? 'photo' : 'doc';
+          if (
+            !guard.isCurrent() ||
+            !uploaded ||
+            !uploaded.startsWith(expected) ||
+            !/^(?:photo|doc)-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(uploaded)
+          )
+            return denied();
+          ref = uploaded;
+        }
       } else {
         if (
           object.size !== bytes.length ||
@@ -286,11 +384,20 @@ export async function sourceReferences(
         )
           return denied();
       }
-    } else if (object.can_view !== true && object.can_view !== 1) return denied();
-    const ref = entry.kind + entry.reference.replace(':', '_');
+    } else {
+      if (object.can_view !== true && object.can_view !== 1) return denied();
+      verify.push(async () => {
+        const current = find(await source(entry.messageId));
+        if (current.can_view !== true && current.can_view !== 1) return denied();
+      });
+    }
     if (refs.includes(ref)) return denied();
     refs.push(ref);
-    find(await source(entry.messageId));
   }
+  for (const check of verify) {
+    if (!guard.isCurrent()) return denied();
+    await check();
+  }
+  if (!guard.isCurrent()) return denied();
   return refs;
 }

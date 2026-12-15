@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { ActionCapability } from '../../src/contracts/actions';
 import { gatewayClient, type BotSnapshot } from '../../src/channels/vk/gateway-client';
 import { routedMessage } from '../../src/channels/vk/gateway-protocol';
-import { createVkApi, type VkApiCall } from '../../src/channels/vk/api';
+import { createVkApi, type VkApiCall, type VkApi } from '../../src/channels/vk/api';
 import { runGateway } from '../../src/gateway/service';
 import { storageFixture } from './storage-fixture';
 import { vkPollPages } from './vk-poll-pages';
@@ -15,6 +15,7 @@ export async function gatewayStand(
     actions?: readonly ActionCapability[];
     request?: VkApiCall;
     media?: typeof fetch;
+    uploads?: Pick<VkApi, 'uploadReplyPhoto' | 'uploadBridgeDocument'>;
   } = {},
 ) {
   const files = storageFixture();
@@ -52,7 +53,7 @@ export async function gatewayStand(
         socket,
         community,
         owner,
-        api,
+        api: { ...api, ...options.uploads },
         transport: feed.transport,
         ...(options.actions && {
           actions: options.actions,

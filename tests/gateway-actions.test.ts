@@ -1,3 +1,4 @@
+import { photoResponse, photoAttachment, testPhotoBytes } from './helpers/vk-photos';
 import { sourceReferences } from '../src/gateway/attachments';
 import { expect, test } from 'vitest';
 import type { ChatAction, ChatChoice, ConnectionScope } from '../src/contracts/index';
@@ -137,6 +138,102 @@ async function actionsStand(editOnly = false) {
   };
 }
 
+test('по списку фото шлюз выдаёт запрошенные миниатюру и оригинал разными вложениями', async () => {
+  const target = 2000000041;
+  const preview = photoAttachment(12);
+  const second = photoAttachment(13);
+  const original = { width: 1, height: 1, url: 'https://sun8.userapi.com/original.png' };
+  const seen: string[] = [];
+  let received: Record<string, unknown> | undefined;
+  let showOriginal = true;
+  const stand = await gatewayStand({
+    actions: ['mixedAttachments'],
+    media: async (url) => {
+      seen.push(String(url));
+      if (String(url) === original.url) return photoResponse(1);
+      if (String(url) === preview.photo.sizes[0]!.url) return photoResponse();
+      throw Error('лишняя загрузка');
+    },
+    uploads: {
+      async uploadReplyPhoto(peer, photo) {
+        expect(peer).toBe(target);
+        expect(photo.base64).toBe(testPhotoBytes[0]);
+        return 'photo-314_22';
+      },
+      async uploadBridgeDocument(peer, file) {
+        expect(peer).toBe(target);
+        expect(file.name).toBe('photo.png');
+        expect(Buffer.from(file.bytes).toString('base64')).toBe(testPhotoBytes[1]);
+        return 'doc-314_31';
+      },
+    },
+    async request(method, params) {
+      if (method === 'messages.getByConversationMessageId') {
+        if (Number(params.conversation_message_ids) === 42) return { items: [received] };
+        return {
+          items: [
+            {
+              peer_id: target,
+              conversation_message_id: 10,
+              text: 'Файлы',
+              from_id: 42,
+              attachments: [
+                preview,
+                {
+                  type: 'photo',
+                  photo: { ...second.photo, ...(showOriginal && { orig_photo: original }) },
+                },
+              ],
+            },
+          ],
+        };
+      }
+      if (method !== 'messages.send') throw Error('unexpected');
+      expect(params.attachment).toBe('photo-314_22,doc-314_31');
+      received = {
+        peer_id: target,
+        conversation_message_id: 42,
+        from_id: -314,
+        out: 1,
+        text: params.message,
+        random_id: params.random_id,
+        attachments: [
+          { type: 'photo', photo: { owner_id: -314, id: 22 } },
+          { type: 'doc', doc: { owner_id: -314, id: 31 } },
+        ],
+      };
+      return [received];
+    },
+  });
+  try {
+    const bot = await stand.startBot();
+    const scope = { chatId: 'vk:' + target, generation: 1 } as ConnectionScope;
+    const photo = {
+      kind: 'photo',
+      messageId: '10',
+      position: 2,
+      reference: '42:13',
+      format: 'original_document',
+    } as const;
+    const action: ChatAction = {
+      id: 'show',
+      kind: 'publish',
+      target: '10',
+      purpose: 'reply',
+      text: 'Материалы',
+      attachments: [{ ...photo, reference: '42:12', position: 1, format: 'thumbnail' }, photo],
+    };
+    expect((await bot.actions.perform(scope, action, () => true)).status).toBe('confirmed');
+    expect((await bot.actions.perform(scope, action, () => true)).status).toBe('confirmed');
+    showOriginal = false;
+    const missing = { ...action, id: 'missing', attachments: [photo] };
+    expect((await bot.actions.perform(scope, missing, () => true)).status).toBe('rejected');
+    expect(seen).toEqual([preview.photo.sizes[0]!.url, original.url]);
+    expect(stand.sent.filter((e) => e.method === 'messages.send')).toHaveLength(1);
+  } finally {
+    await stand.close();
+  }
+});
 test('исходные вложения проверяются по типу, месту и реальному содержимому', async () => {
   const media = async () => new Response('текст');
   const guard = { signal: new AbortController().signal, isCurrent: () => true };

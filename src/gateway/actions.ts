@@ -433,6 +433,19 @@ export async function performAction(
           guard,
           (id) => message(api, target, id, guard),
           media,
+          async (format, mediaType, bytes) => {
+            check(await guard.allow());
+            if (format === 'thumbnail')
+              return api.uploadReplyPhoto?.(target, {
+                mediaType,
+                base64: bytes.toString('base64'),
+              });
+            return api.uploadBridgeDocument?.(target, {
+              name: mediaType === 'image/png' ? 'photo.png' : 'photo.jpg',
+              mediaType,
+              bytes,
+            });
+          },
         );
       check(await guard.allow());
     }
