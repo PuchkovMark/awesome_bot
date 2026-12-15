@@ -8,6 +8,9 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { expect, test, vi } from 'vitest';
 import { estimateRequestInput } from '../src/core/context/budget';
+import { deepSeekModel, loadDeepSeekCounter } from '../src/llm/deepseek-input';
+import { prepareRequest } from '../src/llm/validation';
+import type { CounterFactory } from '../src/core/context/request-budget';
 import type { LlmRequest, LlmResult } from '../src/llm/types';
 import { webSearch } from '../src/web-search/search';
 import { dialogues, type Dialogue } from './fixtures/intent-selection';
@@ -59,7 +62,8 @@ function results(request: LlmRequest | undefined) {
     results?: { title: string; ref: string; excerpt: string }[];
   }[];
 }
-async function observe(item: Dialogue, index: (s: string[]) => number) {
+async function observe(item: Dialogue, index: (s: string[]) => number, factory: CounterFactory) {
+  const count = factory();
   const provider = vi.fn(async () => [
     {
       url: articleUrl(item.id),
@@ -154,6 +158,11 @@ async function observe(item: Dialogue, index: (s: string[]) => number) {
       pages: page.mock.calls.length,
       delivery: trace.payload.publication.status,
       sends: sends.length,
+      inputTokens: requests.map((request) => count(request).text),
+      outputLimits: requests.map((request) => request.maxOutputTokens),
+      wireBytes: requests.map((request) =>
+        Buffer.byteLength(prepareRequest(request, deepSeekModel, true).body),
+      ),
       estimatedInput: requests.reduce((n, r) => n + estimateRequestInput(r), 0),
       ms,
     };
@@ -174,7 +183,9 @@ test.runIf(!!output)(
       return found < 0 ? schemas.push(names) - 1 : found;
     };
     const rows = [];
-    for (const row of sample) rows.push(await observe(row, index));
+    const counter = await loadDeepSeekCounter(deepSeekModel);
+    if (!counter) throw Error('Не удалось загрузить проверенный счётчик DeepSeek');
+    for (const row of sample) rows.push(await observe(row, index, counter));
     const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
     writeFileSync(
       output!,
