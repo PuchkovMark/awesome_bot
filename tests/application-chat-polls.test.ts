@@ -257,3 +257,33 @@ test('отказ изменить срок не закрывает опрос и
     await f.close();
   }
 });
+
+test('отзыв контекста до открытия прерывает опрос без публикации или повтора при возврате', async () => {
+  const f = await actionFixture(['buttons', 'edit']);
+  try {
+    const source = f.submit('Встречаемся на выходных', 42);
+    await f.journaled(source);
+    f.complete.mockImplementationOnce(async () => {
+      f.db
+        .prepare('DELETE FROM messages WHERE chat_id=? AND platform_message_id=?')
+        .run(f.scope.chatId, String(source));
+      return toolCall('open_poll', { title, options });
+    });
+    const id = f.submit(question, 41, f.message(source));
+    expect((await f.trace(id)).payload.resultKind).toBe('cancelled');
+    await until(() => {
+      expect(f.db.prepare('SELECT state,outcome FROM queue_jobs').all()).toEqual([
+        { state: 'terminal', outcome: 'interrupted' },
+      ]);
+    });
+    expect(f.requests).toHaveLength(0);
+    expect(f.sends).toHaveLength(0);
+    await f.restart(true);
+    expect(f.db.prepare('SELECT count(*) FROM chat_polls').pluck().get()).toBe(0);
+    await open(f);
+    expect(f.requests).toHaveLength(1);
+    expect(f.db.prepare('SELECT state FROM chat_polls').all()).toEqual([{ state: 'open' }]);
+  } finally {
+    await f.close();
+  }
+});
