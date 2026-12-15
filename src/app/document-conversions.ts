@@ -1,8 +1,8 @@
-import { assessDocumentRequest } from './media-decision';
+import { documentOrderKey } from './media-decision';
+import type { DocumentOrder } from '../contracts/document-operation';
 import { createHash } from 'node:crypto';
 import type { ChannelAdapter } from '../contracts/index';
 import { maxDocumentBytes } from '../contracts/message-document';
-import { unquotedParts } from '../core/author-text';
 import { createAttemptSummary } from '../core/agent-loop/summary';
 import type { AgentLoopOutcome, AgentLoopSummary } from '../core/agent-loop/types';
 import { createJobModelAttempts } from '../core/chat-queue/delegated-attempts';
@@ -26,7 +26,6 @@ import {
   editDecision,
   editFragments,
   editMaterial,
-  requestsDocumentEdit,
 } from '../documents/editing';
 import type { LlmClient, LlmRequest } from '../llm/types';
 import type { ContextMessage } from '../storage/context-types';
@@ -35,73 +34,6 @@ import { documentSources } from '../storage/document-sources';
 import type { Storage } from '../storage/types';
 import type { DocumentFile, DocumentChoice } from '../contracts/message-document';
 import { describeDocumentProblem, documentAccess } from './document-tools';
-
-const convert =
-  /(?<!\p{L})(?:преобразуй|конвертируй|сконвертируй|переведи|экспортируй|перегон[иь]|собери|сохрани|сделай|создай|пришли|верни|подготовь|оформи|нужен|нужна)(?!\p{L})/iu;
-const word =
-  /(?<![\p{L}\d])(?:docx|word|ворд\p{L}*|редактируем\p{L}+\s+(?:документ|файл)\p{L}*)(?![\p{L}\d])/iu;
-const pdf = /(?<![\p{L}\d])(?:pdf|пдф)(?![\p{L}\d])/iu;
-const justPdf = /(?:только|один)\s+(?:pdf|пдф)(?!\p{L})/iu;
-const justWord = /(?:только|один)\s+(?:docx|word|ворд)(?!\p{L})/iu;
-const unknownFormat =
-  /(?<![\p{L}\d])(?:в\s+(?:excel|xlsx?|doc|png|jpe?g|rtf|odt|pptx|txt)|формат[еа]?\s+(?:excel|xlsx?|doc|png|jpe?g|rtf|odt|pptx|txt))(?![\p{L}\d])/iu;
-const explicit = /(?<!\p{L})(?:преобразуй|конвертируй|сконвертируй|экспортируй)(?!\p{L})/iu;
-const sourceFormat =
-  /(?<!\p{L})из\s+(?:(?:этого\s+)?(?:файла|документа)\s+)?(?:word|docx|ворда|pdf|пдф|txt)(?!\p{L})/giu;
-
-// Только целая просьба из слов локального экспорта допускает работу без решения модели.
-function simpleConversion(text: string) {
-  const body = text
-    .toLowerCase()
-    .trim()
-    .replace(/^(?:\[club\d+\|[^\]]+\]|пен[её]к)[,!: .-]*/iu, '')
-    .replace(/^(?:вопрос\s+|теперь\s+|пожалуйста[, ]+)+/iu, '')
-    .replace(/[.!]+$/u, '')
-    .trim();
-  const words = body.split(/\s+/u);
-  return (
-    convert.test(words[0] ?? '') &&
-    words.length > 1 &&
-    words
-      .slice(1)
-      .every((token) =>
-        /^(?:из|в|и|мне|формат[еа]?|этот|этого|этой|приложенн(?:ый|ого)|прикрепл[её]нн(?:ый|ого)|файл[а]?|документ[а]?|текст[а]?|только|word|docx?|ворд[ае]?|pdf|пдф|txt)$/iu.test(
-          token,
-        ),
-      )
-  );
-}
-
-function conversionIntent(text: string) {
-  const edit = requestsDocumentEdit(text);
-  if (!convert.test(text) && !edit) return;
-  if (unknownFormat.test(text)) return { kind: 'unsupported', edit } as const;
-  const target = /\sв\s+(?:формат\s+)?(?=(?:pdf|пдф|word|ворд|docx)(?!\p{L}))/iu.exec(text);
-  const names = (target ? text.slice(target.index + target[0].length) : text).replace(
-    sourceFormat,
-    '',
-  );
-  const formats = namedFormats(names);
-  if (edit && !formats.length) formats.push('docx');
-  if (formats.length || explicit.test(text)) return { kind: 'convert', formats, edit } as const;
-}
-
-function namedFormats(names: string) {
-  const formats: ExchangeFormat[] = [];
-  if (word.test(names) && !justPdf.test(names)) formats.push('docx');
-  if (pdf.test(names) && !justWord.test(names)) formats.push('pdf');
-  return formats;
-}
-
-function chosenDocument(text: string, choices: readonly DocumentChoice[]) {
-  const number = /^\s*#?(\d+)\s*[.!]?\s*$/u.exec(text)?.[1];
-  if (number) return choices[Number(number) - 1];
-  const normalized = text.normalize('NFC').toLocaleLowerCase('ru');
-  const matching = choices.filter(({ name }) =>
-    normalized.includes(name.normalize('NFC').toLocaleLowerCase('ru')),
-  );
-  return matching.length === 1 ? matching[0] : undefined;
-}
 
 function problemText(problem: ConversionProblem, format?: ExchangeFormat) {
   switch (problem) {
@@ -147,6 +79,8 @@ export function documentConversions(options: {
   return async (
     work: QueueHandlerInput,
     question: ContextMessage,
+    order: DocumentOrder,
+    initial?: AgentLoopSummary,
   ): Promise<QueueCompletion | null> => {
     const pending = sources.prompt(work.scope, question);
     const original = pending
@@ -154,16 +88,16 @@ export function documentConversions(options: {
       : question;
     if (!original) return null;
     const requestText = original.text;
-    const intent = conversionIntent(unquotedParts(requestText).join(' '));
-    if (!intent) return null;
+    const editing = pending?.data.edit ?? order.operation === 'edit';
     const source = await select(work, original, () => options.disclosed(work));
     if (!source) return null;
     const beginAt = performance.now();
     const progress = documentRequestStore(options.storage, work.scope, work.jobId);
     const recordedUsage = progress.read()?.attempts_json;
     const usage = createAttemptSummary(
-      recordedUsage ? (JSON.parse(recordedUsage) as AgentLoopSummary) : undefined,
+      recordedUsage ? (JSON.parse(recordedUsage) as AgentLoopSummary) : initial,
     );
+    const firstAttempt = usage.snapshot(0).attempts;
     const snapshot = () => usage.snapshot(Math.max(0, Math.round(performance.now() - beginAt)));
     function finish(result: AgentLoopOutcome): QueueCompletion {
       const summary = snapshot();
@@ -185,25 +119,15 @@ export function documentConversions(options: {
     const sourceId = source.sourceId;
     if (!sourceId) return answer(describeDocumentProblem('document_unavailable'));
     let reference = pending?.data.reference;
-    let formats = pending?.data.formats ?? (intent.kind === 'convert' ? intent.formats : []);
+    const formats: readonly ExchangeFormat[] = pending?.data.formats.length
+      ? pending.data.formats
+      : (order.formats ?? (editing ? ['docx'] : []));
     if (pending) {
       if (sourceId !== pending.data.sourceId)
         return answer(describeDocumentProblem('document_unavailable'));
       if (pending.data.choices) {
-        reference = chosenDocument(question.text, pending.data.choices)?.reference;
+        reference = order.item ? pending.data.choices[order.item - 1]?.reference : undefined;
         if (!reference) return answer('Укажи имя файла или его номер из списка.');
-      } else {
-        const value = unquotedParts(question.text)
-          .join(' ')
-          .replace(/\[club\d+\|[^\]]+\]/giu, '')
-          .trim();
-        if (
-          !/^(?:(?:пенек[, ]+)?(?:в|пришли|давай)\s+)?(?:ворд|word|docx|пдф|pdf)(?:\s+и\s+(?:ворд|word|docx|пдф|pdf))?[.!?]?$/iu.test(
-            value,
-          )
-        )
-          return null;
-        formats = namedFormats(value);
       }
       if (!sources.consumePrompt(work.scope, pending.id, question)) return null;
     }
@@ -214,27 +138,11 @@ export function documentConversions(options: {
       ...answer(text),
       toolSourceIds: ids,
       toolResultsCurrent: visible,
-      documentPrompt: { requestId: original.id, sourceId, formats, ...fields },
+      documentPrompt: { requestId: original.id, sourceId, formats, edit: editing, ...fields },
     });
-    if (!pending && !progress.read() && !simpleConversion(requestText)) {
-      const decision = await assessDocumentRequest(
-        options,
-        work,
-        requestText,
-        {
-          name: 'преобразовать приложенный Word или TXT и при необходимости отредактировать его текст',
-          selectedDocument: true,
-        },
-        ids,
-        current,
-        usage,
-      );
-      if (decision)
-        return decision.kind === 'cancelled' ? { outcome: 'interrupted' } : finish(decision);
-    }
     let selected = await source.fetch(work.signal, reference);
     if (selected.kind === 'multiple_documents' && current()) {
-      const choice = chosenDocument(original.text, selected.choices);
+      const choice = order.item ? selected.choices[order.item - 1] : undefined;
       if (choice) selected = await source.fetch(work.signal, choice.reference);
       else if (selected.choices.length) {
         const names = selected.choices.map(({ name }, i) => `${i + 1}. ${name}`).join('\n');
@@ -246,12 +154,9 @@ export function documentConversions(options: {
     if (!current() || selected.kind === 'question_unavailable') return { outcome: 'interrupted' };
     if (selected.kind !== 'found') return answer(describeDocumentProblem(selected.kind));
     if (!formats.length)
-      return prompt(
-        intent.kind === 'unsupported' && !pending
-          ? 'Доступные форматы результата — Word и PDF. Какой нужен?'
-          : 'В каком формате прислать документ — Word или PDF?',
-        { reference: selected.reference },
-      );
+      return prompt('В каком формате прислать документ — Word или PDF?', {
+        reference: selected.reference,
+      });
     const { verify } = selected;
 
     const fingerprint = createHash('sha256')
@@ -263,7 +168,12 @@ export function documentConversions(options: {
       .update('\0')
       .update(selected.file.bytes)
       .digest('hex');
-    if (!progress.begin(sourceId, fingerprint)) {
+    if (
+      !progress.begin(sourceId, fingerprint, {
+        key: documentOrderKey,
+        value: JSON.stringify(order),
+      })
+    ) {
       progress.clear();
       return answer('Содержимое выбранного файла изменилось. Повтори просьбу для новой редакции.');
     }
@@ -334,12 +244,12 @@ export function documentConversions(options: {
       | 'rate_limit'
       | 'cancelled'
       | 'unavailable';
-    const help = intent.edit ? await options.mediaHelp(work) : undefined;
+    const help = editing ? await options.mediaHelp(work) : undefined;
     async function edit(
       snapshotFile: Extract<ConversionResult, { kind: 'inspected' }>,
     ): Promise<ConversionResult | { kind: 'clarify'; question: string } | { kind: ModelProblem }> {
       const all = new Map(snapshotFile.blocks.map((block) => [block.id, block]));
-      const fragments = editFragments(requestText, snapshotFile.blocks);
+      const fragments = editFragments(requestText, snapshotFile.blocks, order.sections);
       const attempt = createJobModelAttempts(work, current, options.admission, undefined, true);
       function request(batch: readonly DocumentBlock[]): LlmRequest {
         return {
@@ -387,7 +297,7 @@ export function documentConversions(options: {
               }
               return send(async () => {
                 const step = snapshot().attempts;
-                usage.beginAttempt(step);
+                usage.beginAttempt(step - firstAttempt);
                 progress.usage(snapshot());
                 const response = await measureModelCall(
                   reservation,
@@ -441,7 +351,7 @@ export function documentConversions(options: {
     try {
       result = await runWorker(
         progress.source(selected.file),
-        intent.edit ? { inspect: true } : { formats },
+        editing ? { inspect: true } : { formats },
       );
       if (result.kind === 'inspected') result = await edit(result);
     } finally {

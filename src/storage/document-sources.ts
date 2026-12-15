@@ -9,6 +9,7 @@ import { historySourcesVisible } from './history-retention-store';
 import { readMessagePhotoMetadata } from './messages';
 
 export interface DocumentPrompt {
+  readonly edit?: boolean;
   readonly requestId: number;
   readonly sourceId: number;
   readonly formats: readonly ExchangeFormat[];

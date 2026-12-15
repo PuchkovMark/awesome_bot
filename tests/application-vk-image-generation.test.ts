@@ -18,7 +18,7 @@ function draw(description: string): LlmResult {
 const call = draw('Красная лодка ночью');
 const photo = [{ type: 'photo', photo: { owner_id: -group, id: 45 } }];
 
-test('в группе вызывается только выданная операция, потеря квитанции и повтор не создают дубль', async () => {
+test('в группе модель готовит описание, после подтверждения потеря квитанции и повтор не создают дубль', async () => {
   const generateImage = vi.fn<GenerateImage>().mockResolvedValue(ready);
   const uploadReplyPhoto = vi.fn(async () => 'photo-' + group + '_45');
   const app = await fixture({ generateImage, uploadReplyPhoto });
@@ -33,14 +33,13 @@ test('в группе вызывается только выданная опе�
       expect(request.tools?.map(({ name }) => name)).not.toContain('install_tool');
       return call;
     });
-    app.complete.mockImplementationOnce(async (request) => {
-      expect(
-        request.messages.find((m) => m.role === 'tool' && m.callId === 'paint')?.text,
-      ).toContain('ready');
-      return { ...answer, text: 'Готов рисунок.' };
-    });
+    const draft = app.submit('Пенёк, нарисуй красную лодку ночью');
+    await app.trace(draft, 8000);
+    expect(app.sends.at(-1)?.text).toContain('/нарисуй Красная лодка ночью');
+    expect(generateImage).not.toHaveBeenCalled();
+    expect(app.db.prepare('SELECT count(*) FROM image_generation_attempts').pluck().get()).toBe(0);
     app.failSend((caption) => (caption === 'Готов рисунок.' ? 'unknownAfterDelivery' : undefined));
-    const requested = app.submit('Пенёк, нарисуй красную лодку ночью');
+    const requested = app.submit('Пенёк, /нарисуй Красная лодка ночью');
     expect((await app.trace(requested, 8000)).payload.publication.status).toBe('delivered');
     const sent = app.sends.find((row) => row.reply_message?.conversation_message_id === requested);
     expect(sent?.attachments).toEqual(photo);
@@ -81,8 +80,7 @@ test.each([
       photoFetch: async () => photoResponse(),
     });
     try {
-      app.complete.mockResolvedValueOnce(draw('Планета Венера'));
-      const first = app.submit('[club314|Пенёк] Нарисуй планету Венеру');
+      const first = app.submit('[club314|Пенёк] /нарисуй Планета Венера');
       await app.trace(first);
       const parent = app.sends.at(-1)!;
       expect(parent.attachments).toEqual(photo);
@@ -95,14 +93,18 @@ test.each([
       const id = app.submit(requestText, 41, parent);
       const trace = await app.trace(id, 8000);
       expect(trace.payload.route?.kind).toBe('reply');
+      expect(generateImage).not.toHaveBeenCalled();
+      expect(app.sends.at(-1)?.text).toContain('/нарисуй Скульптура Венеры');
+      const confirmation = app.submit('/нарисуй Скульптура Венеры', 41, app.sends.at(-1)!);
+      await app.trace(confirmation, 8000);
       expect(generateImage).toHaveBeenCalledExactlyOnceWith(
         'Скульптура Венеры',
         '1024x1024',
         expect.any(AbortSignal),
       );
-      expect(app.sends.filter((row) => row.reply_message?.conversation_message_id === id)).toEqual([
-        expect.objectContaining({ attachments: photo }),
-      ]);
+      expect(
+        app.sends.filter((row) => row.reply_message?.conversation_message_id === confirmation),
+      ).toEqual([expect.objectContaining({ attachments: photo })]);
     } finally {
       await app.close();
     }
@@ -128,12 +130,11 @@ test('личка доставляет рисунок после уведомле
         ),
       ).toBe(true),
     );
-    app.complete.mockResolvedValue(call);
-    const rejected = app.submit('Нарисуй лодку', 41, undefined, 41);
+    const rejected = app.submit('/нарисуй лодку', 41, undefined, 41);
     expect((await app.trace(rejected, 7000, 41)).payload.publication.status).toBe('delivered');
     expect(app.sends.at(-1)?.text).toContain('Не получилось создать рисунок');
     expect(app.db.prepare('SELECT count(*) FROM image_generation_attempts').pluck().get()).toBe(0);
-    const delivered = app.submit('Нарисуй красную лодку ночью', 41, undefined, 41);
+    const delivered = app.submit('/нарисуй красную лодку ночью', 41, undefined, 41);
     expect((await app.trace(delivered, 7000, 41)).payload.publication.status).toBe('delivered');
     expect(app.sends.at(-1)).toMatchObject({ peer_id: 41, attachments: photo });
   } finally {
@@ -160,7 +161,7 @@ test('отказ VK при загрузке рисунка до отправки
         ? { ...answer, text: 'Вот лодка.' }
         : call;
     });
-    const id = app.submit('[club314|Пенёк] Нарисуй красную лодку');
+    const id = app.submit('[club314|Пенёк] /нарисуй красную лодку');
     expect((await app.trace(id, 7000)).payload.publication.status).toBe('delivered');
     expect(app.sends.at(-1)).toMatchObject({
       peer_id: peer,
@@ -174,7 +175,7 @@ test('отказ VK при загрузке рисунка до отправки
 }, 12_000);
 
 test.runIf(process.env.RUN_IMAGE_ROUTE_MODEL === '1')(
-  'DeepSeek вызывает генератор для прямого заказа и для вежливого продолжения в VK',
+  'DeepSeek готовит подтверждения прямого заказа и вежливого продолжения в VK',
   async () => {
     const { createLlmClient } = await import('../src/llm/index');
     const { readFile } = await import('node:fs/promises');
@@ -212,6 +213,10 @@ test.runIf(process.env.RUN_IMAGE_ROUTE_MODEL === '1')(
           publication: firstTrace.publication,
         }),
       ).toBe('delivered');
+      const first = app.sends.at(-1)!;
+      expect(first.text).toContain('/нарисуй ');
+      expect(generateImage).not.toHaveBeenCalled();
+      await app.trace(app.submit(first.text.slice(first.text.indexOf('/нарисуй ')), 41, first));
       expect(app.sends.at(-1)?.attachments).toEqual(photo);
       expect(generateImage).toHaveBeenCalledOnce();
       const [description] = generateImage.mock.calls[0]!;
@@ -236,7 +241,13 @@ test.runIf(process.env.RUN_IMAGE_ROUTE_MODEL === '1')(
       const sent = app.sends.filter(
         (row) => row.reply_message?.conversation_message_id === followup,
       );
-      expect(sent).toEqual([expect.objectContaining({ attachments: photo })]);
+      expect(sent).toEqual([
+        expect.objectContaining({ text: expect.stringContaining('/нарисуй ') }),
+      ]);
+      expect(generateImage).toHaveBeenCalledOnce();
+      const second = sent[0]!;
+      await app.trace(app.submit(second.text.slice(second.text.indexOf('/нарисуй ')), 41, second));
+      expect(app.sends.at(-1)?.attachments).toEqual(photo);
       expect(generateImage).toHaveBeenCalledTimes(2);
       const [sculpture] = generateImage.mock.calls[1]!;
       expect(sculpture).toMatch(/скульптур|стату|изваян|sculpture|statue/iu);
@@ -249,6 +260,7 @@ test.runIf(process.env.RUN_IMAGE_ROUTE_MODEL === '1')(
 );
 
 test.each([
+  'Он сказал «/нарисуй маяк»',
   'Сгенерируй текст приглашения',
   'А можешь теперь создать текст приглашения?',
   'Ты вообще умеешь рисовать?',
@@ -262,6 +274,7 @@ test.each([
     uploadReplyPhoto: async () => 'photo-' + group + '_45',
   });
   try {
+    app.complete.mockResolvedValueOnce(call);
     const id = app.submit('[club314|Пенёк] ' + text);
     expect((await app.trace(id, 6500)).payload.publication.status).toBe('delivered');
     expect(generateImage).not.toHaveBeenCalled();
@@ -269,7 +282,8 @@ test.each([
       app.complete.mock.calls
         .flatMap(([request]) => request.tools ?? [])
         .some(({ name }) => name === 'generate_image'),
-    ).toBe(false);
+    ).toBe(true);
+    expect(app.db.prepare('SELECT count(*) FROM image_generation_attempts').pluck().get()).toBe(0);
   } finally {
     await app.close();
   }
@@ -334,3 +348,46 @@ test.each([false, true])('отказ на весь заказ до скачив�
     await app.close();
   }
 });
+
+test.each([41, peer])(
+  'пересылка не подтверждает платный заказ в чате %i',
+  async (destination) => {
+    const generateImage = vi.fn<GenerateImage>().mockResolvedValue(ready);
+    const uploadDocument = vi.fn(async () => 'doc-' + group + '_45');
+    const app = await fixture({
+      generateImage,
+      documentFetch: vi.fn(),
+      uploadDocument,
+      uploadReplyPhoto: async () => 'photo-' + group + '_45',
+    });
+    try {
+      if (destination === 41) {
+        app.submit('Привет', 41, undefined, 41);
+        await until(() => expect(app.sends.some((row) => row.peer_id === 41)).toBe(true));
+      }
+      for (const command of ['/нарисуй маяк', '/презентация 1 Маяк']) {
+        const previous = app.sends.length;
+        app.submit(
+          (destination === 41 ? '' : '[club314|Пенёк] ') + command,
+          41,
+          undefined,
+          destination,
+          'Слова другого участника',
+        );
+        await until(() =>
+          expect(app.sends.slice(previous).some((row) => row.text.includes('без пересылки'))).toBe(
+            true,
+          ),
+        );
+      }
+      expect(generateImage).not.toHaveBeenCalled();
+      expect(uploadDocument).not.toHaveBeenCalled();
+      expect(app.db.prepare('SELECT count(*) FROM image_generation_attempts').pluck().get()).toBe(
+        0,
+      );
+    } finally {
+      await app.close();
+    }
+  },
+  16000,
+);

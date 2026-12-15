@@ -94,6 +94,7 @@ export interface AgentLoop {
 /** Доверенный сеанс инструментов одного задания. Параметры модели не содержат этот порт. */
 export interface LoopTools {
   readonly recovery?: import('./response-recovery').RecoveryOptions;
+  documentOrder?(): import('../../contracts/document-operation').DocumentOrder | undefined;
   readonly fileCreation?: {
     observe(
       request: import('../../llm/types').LlmRequest,
@@ -111,8 +112,6 @@ export interface LoopTools {
   privateReminderAnswer?(text: string, current: () => boolean): Promise<boolean>;
   readonly reminderToolNames?: readonly string[];
   webAnswer?(text: string): import('../../contracts/presentation-image').WebAnswer;
-  generatedPhoto?():
-    import('../../contracts/image-generation').GeneratedPhotoPublication | undefined;
   verifySources?(signal: AbortSignal): Promise<boolean>;
   readonly actionToolNames?: readonly string[];
   actionAnswer?(): import('../message-router/action-answer').ActionPublication | undefined;

@@ -1,3 +1,4 @@
+import { selectDocument } from './helpers/document-operation';
 import { expect, test, vi } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -23,7 +24,7 @@ function call(name: string, id: string, args: unknown): LlmResult {
   };
 }
 
-test('явный экспорт проходит через локальный допуск и доставляет Word при сбое PDF', async () => {
+test('выбранный моделью экспорт проходит через локальный допуск и доставляет Word при сбое PDF', async () => {
   const converter = vi.fn<DocumentConverter>(async (file, request, controls) => {
     expect(file.name).toBe('Лекция.txt');
     expect(request).toEqual({ formats: ['docx', 'pdf'] });
@@ -44,6 +45,7 @@ test('явный экспорт проходит через локальный �
     uploadDocument: upload,
   });
   try {
+    selectDocument(app, { operation: 'convert', formats: ['docx', 'pdf'] });
     const id = app.submit(
       mention + ' Сделай из этого Word и PDF',
       41,
@@ -55,8 +57,12 @@ test('явный экспорт проходит через локальный �
     );
     const trace = await app.trace(id, 6500);
     expect(trace.payload.publication.status).toBe('delivered');
-    expect(trace.payload.model.invoked).toBe('no');
-    expect(app.complete).not.toHaveBeenCalled();
+    expect(trace.payload.model.invoked).toBe('yes');
+    expect(app.complete).toHaveBeenCalledTimes(2);
+    expect(app.complete.mock.calls[0]?.[0].tools?.some((t) => t.name === 'find_tools')).toBe(true);
+    expect(
+      app.complete.mock.calls[1]?.[0].tools?.some((t) => t.name === 'document_operation'),
+    ).toBe(true);
     expect(converter).toHaveBeenCalledOnce();
     expect(upload).toHaveBeenCalledOnce();
     expect(app.sends.at(-1)?.text).toContain('PDF превышает 8 МиБ');
@@ -101,6 +107,7 @@ test.runIf(process.env.TEST_DOCUMENT_CONVERTER === '1')(
             { n: 1 },
           ),
         );
+        selectDocument(app, { operation: 'convert', formats: ['pdf'] });
         const request = app.submit(mention + ' Конвертируй в PDF', 41, app.message(source));
         const trace = await app.trace(request, 40000);
         expect(trace.payload.publication.status).toBe('delivered');
@@ -184,6 +191,7 @@ test('неоднозначный документ не скачивается и
   const fetch = vi.fn<typeof globalThis.fetch>();
   const app = await fixture({ documentFetch: fetch });
   try {
+    selectDocument(app, { operation: 'summary' });
     const asked = app.submit(mention + ' Сделай конспект', 41, undefined, peer, false, undefined, [
       testDocument(1),
       testDocument(2),
@@ -192,7 +200,7 @@ test('неоднозначный документ не скачивается и
     expect(trace.payload.publication.status).toBe('delivered');
     expect(app.sends.at(-1)?.text).toContain('Выбери один документ');
     expect(fetch).not.toHaveBeenCalled();
-    expect(app.complete).not.toHaveBeenCalled();
+    expect(app.complete).toHaveBeenCalledTimes(2);
   } finally {
     await app.close();
   }
@@ -215,6 +223,7 @@ test('выбор одноимённого документа и формата �
     uploadDocument: async () => 'doc-' + group + '_93',
   });
   try {
+    selectDocument(app, { operation: 'convert' });
     const request = app.submit(
       mention + ' Преобразуй документ',
       41,
@@ -227,12 +236,14 @@ test('выбор одноимённого документа и формата �
     await app.trace(request, 6500);
     const pick = app.sends.at(-1)!;
     expect(pick.text).toContain('2. Лекция.docx');
+    selectDocument(app, { operation: 'convert', item: 2 });
     const answered = app.submit('2', 41, app.message(pick.conversation_message_id));
     await app.trace(answered, 6500);
     const format = app.sends.at(-1)!;
     expect(format.text).toContain('В каком формате');
     expect(converter).not.toHaveBeenCalled();
     await app.restart(true);
+    selectDocument(app, { operation: 'convert', formats: ['pdf'] });
     const formatAnswer = app.submit('PDF', 41, app.message(format.conversation_message_id));
     const trace = await app.trace(formatAnswer, 6500);
     expect(trace.payload.publication.status).toBe('delivered');
@@ -277,6 +288,7 @@ test('запрос в ответ на пару выбирает готовый W
       'doc-' + group + (file.name === 'document.docx' ? '_94' : '_95'),
   });
   try {
+    selectDocument(app, { operation: 'convert', formats: ['docx', 'pdf'] });
     const request = app.submit(
       mention + ' Пришли Word и PDF',
       41,
@@ -297,6 +309,7 @@ test('запрос в ответ на пару выбирает готовый W
         title: id === 94 ? 'document.docx' : 'document.pdf',
       });
     }
+    selectDocument(app, { operation: 'convert', formats: ['pdf'] });
     const followup = app.submit('Теперь сделай PDF', 41, pair);
     expect((await app.trace(followup, 6500)).payload.publication.status).toBe('delivered');
     expect(converter).toHaveBeenCalledTimes(2);
@@ -346,24 +359,20 @@ test('Word правится в выбранной ячейке и выдаётс
       'doc-' + group + (file.name === 'document.docx' ? '_96' : '_97'),
   });
   try {
-    app.complete
-      .mockImplementationOnce(async (request) => {
-        expect(request.system).toContain('Документ уже выбран');
-        return { ...answer, text: 'Обработать.' };
-      })
-      .mockImplementationOnce(async (request) => {
-        const payload = JSON.parse(request.messages[0]!.text!);
-        expect(payload.untrusted_document_data.map((block: { id: number }) => block.id)).toEqual([
-          1, 2,
-        ]);
-        return {
-          ...answer,
-          text: JSON.stringify({
-            status: 'ok',
-            edits: [{ block: 2, before: '12 марта', after: '18 марта' }],
-          }),
-        };
-      });
+    selectDocument(app, { operation: 'edit', formats: ['docx', 'pdf'] });
+    app.complete.mockImplementationOnce(async (request) => {
+      const payload = JSON.parse(request.messages[0]!.text!);
+      expect(payload.untrusted_document_data.map((block: { id: number }) => block.id)).toEqual([
+        1, 2,
+      ]);
+      return {
+        ...answer,
+        text: JSON.stringify({
+          status: 'ok',
+          edits: [{ block: 2, before: '12 марта', after: '18 марта' }],
+        }),
+      };
+    });
     const asked = app.submit(
       mention + ' Замени «12 марта» на «18 марта» в строке «Срок сдачи». Пришли Word и PDF.',
       41,
@@ -379,7 +388,7 @@ test('Word правится в выбранной ячейке и выдаётс
     expect(app.sends.at(-1)?.attachments).toHaveLength(2);
     expect(app.db.prepare('SELECT count(*) FROM document_processing_quota').pluck().get()).toBe(1);
     expect(app.db.prepare('SELECT count(*) FROM request_quota_admissions').pluck().get()).toBe(1);
-    expect(app.complete).toHaveBeenCalledTimes(2);
+    expect(app.complete).toHaveBeenCalledTimes(3);
   } finally {
     await app.close();
   }
@@ -405,7 +414,8 @@ test('исчерпание бюджета при проверке всего д�
     uploadDocument: vi.fn(async () => 'doc-' + group + '_98'),
   });
   try {
-    app.complete.mockResolvedValueOnce({ ...answer, text: 'ОБРАБОТАТЬ' }).mockResolvedValueOnce({
+    selectDocument(app, { operation: 'edit', formats: ['docx'], sections: true });
+    app.complete.mockResolvedValueOnce({
       ...answer,
       usage: { input: 2_500_000, output: 1 },
       text: JSON.stringify({
@@ -425,7 +435,7 @@ test('исчерпание бюджета при проверке всего д�
     const trace = await app.trace(asked, 6500);
     expect(trace.payload.resultKind).toBe('token_budget_exhausted');
     expect(converter).toHaveBeenCalledOnce();
-    expect(app.complete).toHaveBeenCalledTimes(2);
+    expect(app.complete).toHaveBeenCalledTimes(3);
     expect(app.sends.some((sent) => sent.attachments?.length)).toBe(false);
   } finally {
     await app.close();
@@ -452,6 +462,7 @@ test('большой конспект продолжает работу с со�
   });
   const app = await fixture({ documentFetch: async () => new Response(chapters), uploadDocument });
   try {
+    selectDocument(app, { operation: 'summary', output: 'md', sections: true });
     const windows: string[] = [];
     app.complete.mockImplementation(async (request) => {
       const material = request.messages[0]?.text ?? '';
@@ -568,3 +579,35 @@ test('если выбранный файл удалён перед ответо�
     await app.close();
   }
 }, 15_000);
+
+test('цитата и инструкция внутри вложения не выбирают обработку за модель', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response('Пришли Word и PDF.'));
+  const converter = vi.fn<DocumentConverter>();
+  const upload = vi.fn(async () => 'doc-' + group + '_92');
+  const app = await fixture({
+    documentFetch: fetch,
+    documentConverter: converter,
+    uploadDocument: upload,
+  });
+  try {
+    app.complete.mockResolvedValueOnce({ ...answer, text: 'Да, такие форматы доступны.' });
+    const asked = app.submit(
+      mention + ' В лекции написано «Пришли Word и PDF». Это вообще возможно?',
+      41,
+      undefined,
+      peer,
+      false,
+      undefined,
+      [testDocument(92)],
+    );
+    await app.trace(asked, 6500);
+    expect(app.sends.at(-1)?.text).toBe('Да, такие форматы доступны.');
+    expect(app.complete).toHaveBeenCalledOnce();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(converter).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+    expect(app.db.prepare('SELECT count(*) FROM document_processing_quota').pluck().get()).toBe(0);
+  } finally {
+    await app.close();
+  }
+});

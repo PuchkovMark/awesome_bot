@@ -126,7 +126,13 @@ export interface AgentLoopQueueOptions extends Omit<ChatQueueOptions, 'handler' 
   ) => Promise<QueueCompletion | RecapFallback | null>;
   readonly imageAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
   readonly webSourceAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
-  readonly documentAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
+  readonly documentAnswer?: (
+    work: QueueHandlerInput,
+    selected?: {
+      order: import('../../contracts/document-operation').DocumentOrder;
+      summary: AgentLoopSummary;
+    },
+  ) => Promise<QueueCompletion | null>;
   readonly questionnaireAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
   readonly prepareVoice?: (
     work: QueueHandlerInput,
@@ -782,6 +788,36 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           resultKind: result.kind,
           ...(result.contextRecovery && { contextRecovery: true }),
         });
+        const order =
+          result.kind === 'complete' && session?.actionAnswer?.() && session.documentOrder?.();
+        if (order) {
+          if (
+            !allowed() ||
+            !session?.current() ||
+            !work.isCurrent() ||
+            work.voiceTranscript !== undefined ||
+            work.voiceAnswer
+          )
+            return { outcome: 'interrupted' };
+          const processed = await options.documentAnswer?.(
+            { ...work, signal: lifetime },
+            { order, summary: result.summary },
+          );
+          if (!processed) return { outcome: 'failed' };
+          const completion: QueueCompletion = {
+            ...guards,
+            ...processed,
+            toolSourceIds: [
+              ...new Set([...(guards.toolSourceIds ?? []), ...(processed.toolSourceIds ?? [])]),
+            ],
+            toolResultsCurrent: () =>
+              (guards.toolResultsCurrent?.() ?? true) && (processed.toolResultsCurrent?.() ?? true),
+            verifyToolSources: async (signal) =>
+              (!guards.verifyToolSources || (await guards.verifyToolSources(signal))) &&
+              (!processed.verifyToolSources || (await processed.verifyToolSources(signal))),
+          };
+          return voice ? voice.finish(completion) : completion;
+        }
         const outcome =
           result.kind === 'complete'
             ? 'completed'
@@ -818,8 +854,6 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
         const completion: QueueCompletion = {
           ...(feedback && { feedbackContext: feedback }),
           outcome,
-          ...(result.kind === 'complete' &&
-            session?.generatedPhoto?.() && { generatedPhoto: session.generatedPhoto()! }),
           ...(prepared.photoFailure &&
             result.kind !== 'complete' && {
               preparationFailure: prepared.photoFailure,
@@ -832,9 +866,11 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             work.route?.isGroupChat &&
             !recap?.choice.explicit &&
             !session?.completedAction?.() && { reviewableReply: true }),
-          // В личке заготовка озвучки и расшифровка уже являются текстом ответа.
+          // В личке текст черновика или расшифровки уже есть в ответе. Для операций
+          // с проверками и квитанциями сохраняем специальный допуск публикации.
           ...(actionAnswer &&
-            !(work.voiceReply && !work.route?.isGroupChat && !actionAnswer.request) && {
+            (work.route?.isGroupChat ||
+              Object.keys(actionAnswer).some((key) => key !== 'text')) && {
               actionAnswer,
             }),
           ...(web?.sources.length && { webSources: web.sources }),

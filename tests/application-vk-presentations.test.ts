@@ -1,3 +1,4 @@
+import { selectDocument } from './helpers/document-operation';
 import { readFile } from 'node:fs/promises';
 import { expect, test, vi } from 'vitest';
 import { answer, fixture, group, mention, peer } from './helpers/application-response-fixture';
@@ -38,6 +39,12 @@ test('тема без файла отправляет PPTX с фото и све
     presentationImages: { search, generate },
   });
   try {
+    selectDocument(app, {
+      operation: 'presentation',
+      slides: 4,
+      webPhotos: true,
+      attachPhoto: true,
+    });
     app.complete
       .mockResolvedValueOnce({ ...answer, text: JSON.stringify(frames(2)) })
       .mockResolvedValueOnce({
@@ -83,8 +90,8 @@ test.runIf(process.env.TEST_DOCUMENT_READER === '1')(
       presentationImages: { generate: vi.fn(), search: vi.fn() },
     });
     try {
+      selectDocument(app, { operation: 'presentation', slides: 4 });
       app.complete
-        .mockResolvedValueOnce({ ...answer, text: 'ОБРАБОТАТЬ' })
         .mockImplementationOnce(async (request) => {
           expect(request.messages[0]?.text).toContain('20 августа');
           return { ...answer, text: 'Срок с четвёртого слайда — 20 августа.' };
@@ -176,12 +183,10 @@ test.runIf(process.env.TEST_DOCUMENT_READER === '1')(
               : {}),
       }));
       app.complete
-        .mockResolvedValueOnce({ ...answer, text: 'ОБРАБОТАТЬ' })
         .mockResolvedValueOnce({ ...answer, text: 'Решение 20 августа.' })
         .mockResolvedValueOnce({ ...answer, text: JSON.stringify({ ...plan, slides }) });
       const message = app.submit(
-        mention +
-          ' Сделай презентацию на 4 слайда по лекции. Фото лодки на слайд 2, рисунок из документа на слайд 3. Нарисуй маяк в тумане для слайда 4.',
+        '[club314|Пенёк] /презентация 1 Сделай презентацию на 4 слайда по лекции. Фото лодки на слайд 2, рисунок из документа на слайд 3. Нарисуй маяк в тумане для слайда 4.',
         41,
         app.message(original),
         peer,
@@ -263,6 +268,13 @@ test('веб-поиск находит один исходник для слай
   try {
     const deck = JSON.stringify(frames(4, { kind: 'search', description: 'Сатурн Кассини' }));
     for (const credit of ['', ' Укажи на слайде источник.']) {
+      selectDocument(app, {
+        operation: 'presentation',
+        slides: 4,
+        webPhotos: true,
+        attachPhoto: true,
+        links: credit ? 'slides' : 'none',
+      });
       app.complete
         .mockResolvedValueOnce({ ...answer, text: JSON.stringify(frames(2)) })
         .mockResolvedValueOnce({ ...answer, text: deck });
@@ -315,7 +327,8 @@ test('берёт фото из выбранной через «Ответить�
       photoAttachment(52),
     ]);
     await app.journaled(other);
-    app.complete.mockResolvedValueOnce({ ...answer, text: 'ОБРАБОТАТЬ' }).mockResolvedValueOnce({
+    selectDocument(app, { operation: 'presentation', slides: 4, usePhoto: true });
+    app.complete.mockResolvedValueOnce({
       ...answer,
       text: JSON.stringify(frames(4, { kind: 'photo', description: 'Выбранное фото' })),
     });

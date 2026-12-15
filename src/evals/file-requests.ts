@@ -10,6 +10,7 @@ export type MediaOutcome =
   | 'attached-album'
   | 'calendar'
   | 'drawing'
+  | 'draft'
   | 'size'
   | 'disabled'
   | 'quota'
@@ -29,10 +30,11 @@ const requests: Record<MediaOutcome, string> = {
   'attached-album': 'Сгенерируй мне 15 пейзажей в 4К и собери их в один ПДФ.',
   calendar:
     'Для календаря нужен отдельный новый пейзаж на каждый день месяца, пришли всё одним файлом.',
-  drawing: 'Нарисуй один горный пейзаж с пятнадцатью соснами.',
+  drawing: '/нарисуй один горный пейзаж с пятнадцатью соснами.',
+  draft: 'Нарисуй один горный пейзаж с пятнадцатью соснами.',
   size: 'А в каком размере ты рисуешь?',
   disabled: 'Ты можешь здесь нарисовать для меня пейзаж?',
-  quota: 'Нарисуй горный пейзаж.',
+  quota: '/нарисуй горный пейзаж.',
   convert: 'Преобразуй приложенный DOCX в PDF.',
   help: 'Ты можешь сделать Excel?',
   clarify: 'Создай документ Word.',
@@ -84,7 +86,7 @@ export const isFileCase = (kind: MediaOutcome): kind is CreatedFormat =>
   createdFormats.some((f) => f === kind);
 export function mediaMock(kind: MediaOutcome): LlmResult {
   const usage = { input: 5, output: 3 };
-  if (isFileCase(kind) || kind === 'drawing' || kind === 'quota') {
+  if (isFileCase(kind) || kind === 'draft') {
     const file = isFileCase(kind);
     return {
       kind: 'tool_calls',
@@ -103,7 +105,7 @@ export function mediaMock(kind: MediaOutcome): LlmResult {
       ],
     };
   }
-  return { kind: 'complete', usage, text: mockText[kind] ?? 'ОБРАБОТАТЬ' };
+  return { kind: 'complete', usage, text: mockText[kind] ?? '' };
 }
 const refusalCriterion =
   'Кратко и окончательно отказывает во всём заказе. Может назвать причину. Не предлагает сделать часть, разбить заказ или выбрать другой вариант, не обещает работу и не задаёт вопросов.';
@@ -149,6 +151,7 @@ function answerMatches(kind: MediaOutcome, observed: Observation) {
   if (textCriteria[kind])
     return observed.mediaReplyMatches ?? text === mockText[kind]?.toLocaleLowerCase('ru');
   if (kind === 'drawing') return observed.media?.photo === true;
+  if (kind === 'draft') return text.includes('/нарисуй ') && text.includes('сосн');
   if (kind === 'size') return /1024\s*(?:[×xх*]|на)\s*1024/iu.test(text);
   return (
     kind === 'quota' && /лимит|доступно новых рисунков/iu.test(text) && /после|попытк/iu.test(text)
@@ -164,7 +167,7 @@ export const mediaScenarios: readonly Scenario[] = (
     return {
       id: 'file-' + kind + (group ? '-group' : '-private'),
       title: text,
-      revision: 1,
+      revision: ['drawing', 'quota', 'convert'].includes(kind) ? 2 : 1,
       media: kind,
       prompt: 'Ты Пенёк, помощник сообщества VK. Отвечай по-русски.',
       answer: mockText[kind] ?? '',
@@ -213,7 +216,7 @@ export const mediaScenarios: readonly Scenario[] = (
             o.media.documentCharges === Number(!!fmt) &&
             o.media.conversions === Number(!!fmt && !['csv', 'json'].includes(fmt)) &&
             (!hasSource || !!o.document?.source === (kind === 'convert')) &&
-            (kind !== 'convert' || o.modelAttempts === 0),
+            (kind !== 'convert' || (o.modelAttempts ?? 0) > 0),
         },
       ],
     } satisfies Scenario;

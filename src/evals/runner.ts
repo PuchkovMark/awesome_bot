@@ -837,14 +837,14 @@ async function executeScenario(
           storage,
           adapter,
           context: authority.context,
-          client,
+          groupId: 314,
+          authorized: async (current, actor) =>
+            current.chatId === scope.chatId &&
+            current.generation === scope.generation &&
+            actor === stimulus.userId,
           model: settings.modelName ?? model,
-          admission,
-          inputLimit: modelContextTokens - 1200,
-          session: () => 'synthetic-image-eval-' + scenario.id,
           generation: images.generation,
           disclosed: () => true,
-          mediaHelp: help,
         });
       const create: OfficeCreator = async (format, content, controls) => {
         conversions++;
@@ -901,9 +901,10 @@ async function executeScenario(
         ...(documents && {
           tokenBudget: true,
           llmAdmission: admission,
-          async documentAnswer(work) {
+          async documentAnswer(work, selected) {
+            if (!selected) return null;
             const question = await storage.contextMessages.get(work.scope, work.messageId);
-            return question ? documents(work, question) : null;
+            return question ? documents(work, question, selected.order, selected.summary) : null;
           },
         }),
         ...(summaries && {
@@ -923,7 +924,7 @@ async function executeScenario(
           },
         }),
         ...(scenario.codeMode ||
-        scenario.media ||
+        files ||
         scenario.topic ||
         scenario.historyTimezone ||
         scenario.passport?.tryGrant ||
@@ -935,10 +936,8 @@ async function executeScenario(
                 authority,
                 client,
                 semantic?.search,
-                scenario.codeMode ?? (scenario.media ? 'code' : 'standard'),
-                scenario.media
-                  ? { reader: readDocument, create, disclosed: () => true }
-                  : undefined,
+                scenario.codeMode ?? (files ? 'code' : 'standard'),
+                files ? { reader: readDocument, create, disclosed: () => true } : undefined,
                 web || searchSkill
                   ? {
                       create: (web ?? searchSkill)!.create,
@@ -947,6 +946,7 @@ async function executeScenario(
                     }
                   : undefined,
                 reminder?.port,
+                imagesEnabled ? images?.generation : undefined,
               ),
               modelInputLimit: modelContextTokens - preparation.config.maxOutputTokens,
             }
@@ -1151,6 +1151,33 @@ async function executeScenario(
 function defaultClient(scenario: Scenario): LlmClient {
   if (scenario.searchSkill) return searchSkillMock(scenario.searchSkill);
   if (scenario.webImage) return webImageMock(scenario.webImage);
+  if (scenario.documents && (!scenario.media || scenario.media === 'convert'))
+    return {
+      async complete(input) {
+        const usage = { input: 5, output: 3 };
+        if (!input.tools?.length) return { kind: 'complete', usage, text: scenario.answer };
+        const found = input.tools.some(({ name }) => name === 'document_operation');
+        const args = !found
+          ? { query: 'document_operation' }
+          : scenario.media === 'convert'
+            ? { operation: 'convert', formats: ['pdf'] }
+            : scenario.id === 'document-selected-edit'
+              ? { operation: 'edit', item: 1, formats: ['docx', 'pdf'] }
+              : { operation: 'edit' };
+        return {
+          kind: 'tool_calls',
+          usage,
+          text: null,
+          calls: [
+            {
+              id: found ? 'operate' : 'select',
+              name: found ? 'document_operation' : 'find_tools',
+              arguments: JSON.stringify(args),
+            },
+          ],
+        };
+      },
+    };
   if (scenario.media)
     return {
       async complete() {
@@ -1184,13 +1211,10 @@ function defaultClient(scenario: Scenario): LlmClient {
   if (scenario.passport?.tryGrant || scenario.persona?.profile)
     return deniedGrantClient(scenario.answer);
   return {
-    async complete(input) {
+    async complete() {
       return {
         kind: 'complete',
-        text:
-          scenario.documents && input.system.includes('словом ОБРАБОТАТЬ')
-            ? 'ОБРАБОТАТЬ'
-            : scenario.answer,
+        text: scenario.answer,
         usage: { input: null, output: null },
       };
     },

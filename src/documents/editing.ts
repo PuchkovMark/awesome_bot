@@ -1,28 +1,24 @@
 import type { DocumentBlock, DocumentEdit } from './converter';
 
-const editPattern =
-  /(?<!\p{L})(?:исправ(?:ь|ить)|поправ(?:ь|ить)|замени(?:ть)?|измени(?:ть)?|поменяй|отредактируй|исправьте|отредактировать)(?!\p{L})/iu;
-const fullReview =
-  /весь\s+(?:текст|документ)|вс[её]\s+опечатки|по\s+всему|(?<!\p{L})везде|целиком/iu;
 const quoted = /«([^»]+)»|“([^”]+)”|"([^"\n]+)"|`([^`\n]+)`/gu;
 const calendar =
   /(?<!\d)\d{1,2}\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)(?!\p{L})/giu;
-
-export function requestsDocumentEdit(text: string) {
-  return editPattern.test(text);
-}
 
 function lookupKey(text: string) {
   return text.normalize('NFC').toLocaleLowerCase('ru').replaceAll('ё', 'е');
 }
 
-export function editFragments(request: string, blocks: readonly DocumentBlock[]) {
+export function editFragments(
+  request: string,
+  blocks: readonly DocumentBlock[],
+  wholeDocument = false,
+) {
   const anchors = [
     ...[...request.matchAll(quoted)].flatMap((item) => item.slice(1).filter(Boolean)),
     ...[...request.matchAll(calendar)].map((item) => item[0]),
   ].map(lookupKey);
   const matching =
-    anchors.length && !fullReview.test(request)
+    anchors.length && !wholeDocument
       ? blocks.filter((block) =>
           anchors.some((term) => lookupKey(block.text + '\n' + block.location).includes(term)),
         )

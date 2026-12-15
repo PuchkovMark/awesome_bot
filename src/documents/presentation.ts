@@ -22,7 +22,7 @@ export interface Presentation {
 
 export function requestedSlideCount(text: string): number {
   const expression =
-    /([0-9]{1,4}|один|два|три|четыре|пять|шесть|семь|восемь|девять|десять|одиннадцать|двенадцать|тринадцать|четырнадцать)\s+слайд(?:ов|а)?(?=$|[^\p{L}])/iu;
+    /([0-9]{1,4}|один|два|три|четыре|пять|шесть|семь|восемь|девять|десять|одиннадцать|двенадцать|тринадцать|четырнадцать)\s+слайд(?:ов|ах|ами|а)?(?=$|[^\p{L}])/iu;
   const value = expression.exec(text)?.[1]?.toLowerCase();
   if (!value) return 6;
   const words = [

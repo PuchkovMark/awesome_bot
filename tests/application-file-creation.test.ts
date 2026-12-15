@@ -378,9 +378,9 @@ test('при одновременном выборе файла и подпис�
     if (file.kind !== 'tool_calls') throw Error('file_call');
     app.complete
       .mockImplementationOnce(async (request) => {
-        expect(request.system).toContain('разовая просьба');
-        expect(request.tools?.find((tool) => tool.name === 'respond_topic')?.description).toContain(
-          'только текст',
+        expect(request.system).toContain('document_operation');
+        expect(request.tools?.map((t) => t.name)).toEqual(
+          expect.arrayContaining(['create_file', 'respond_topic']),
         );
         return {
           ...file,

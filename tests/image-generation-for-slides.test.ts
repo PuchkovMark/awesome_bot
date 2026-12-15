@@ -1,3 +1,4 @@
+import { selectDocument } from './helpers/document-operation';
 import { expect, test, vi } from 'vitest';
 import type { GenerateImage } from '../src/contracts/image-generation';
 import type { DocumentOutput } from '../src/contracts/message-document';
@@ -47,7 +48,7 @@ test.each([false, true])(
       });
       app.complete.mockResolvedValue({ ...answer, text: JSON.stringify(plan) });
       const id = app.submit(
-        '[club314|Пенёк] Сделай презентацию на 2 слайда. Нарисуй маяк и лодку для двух слайдов.',
+        '[club314|Пенёк] /презентация 2 Сделай презентацию на 2 слайда. Нарисуй маяк и лодку для двух слайдов.',
       );
       expect((await app.trace(id, 8500)).payload.publication.status).toBe('delivered');
       if (limited) {
@@ -91,6 +92,7 @@ test('цитата о рисунке в теме презентации не з�
   const uploadDocument = vi.fn(async () => 'doc-' + group + '_54');
   const app = await fixture({ documentFetch: vi.fn(), generateImage, uploadDocument });
   try {
+    selectDocument(app, { operation: 'presentation', slides: 2 });
     app.complete.mockResolvedValue({ ...answer, text: JSON.stringify(plan) });
     const id = app.submit('[club314|Пенёк] Сделай презентацию на 2 слайда о фразе «Нарисуй маяк».');
     expect((await app.trace(id, 7000)).payload.publication.status).toBe('delivered');
@@ -100,3 +102,25 @@ test('цитата о рисунке в теме презентации не з�
     await app.close();
   }
 });
+
+test('презентация с рисунками требует команды и не превышает подтверждённый объём', async () => {
+  const generateImage = vi.fn<GenerateImage>();
+  const uploadDocument = vi.fn(async () => 'doc-' + group + '_55');
+  const app = await fixture({ documentFetch: vi.fn(), generateImage, uploadDocument });
+  try {
+    selectDocument(app, { operation: 'presentation', slides: 2, drawings: true });
+    const suggestion = app.submit('[club314|Пенёк] Нужны слайды с двумя рисунками.');
+    await app.trace(suggestion, 7000);
+    expect(app.sends.at(-1)?.text).toContain('/презентация ');
+    expect(app.complete).toHaveBeenCalledTimes(2);
+    app.complete.mockResolvedValue({ ...answer, text: JSON.stringify(plan) });
+    const id = app.submit('[club314|Пенёк] /презентация 1 Нарисуй маяк на 2 слайдах.');
+    await app.trace(id, 7000);
+    expect(app.sends.at(-1)?.text).toContain('Лимит рисунков для этой презентации не подтверждён');
+    expect(uploadDocument).not.toHaveBeenCalled();
+    expect(generateImage).not.toHaveBeenCalled();
+    expect(app.db.prepare('SELECT count(*) FROM image_generation_attempts').pluck().get()).toBe(0);
+  } finally {
+    await app.close();
+  }
+}, 18000);

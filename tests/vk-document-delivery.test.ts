@@ -1,3 +1,4 @@
+import { selectDocument } from './helpers/document-operation';
 import { expect, test, vi } from 'vitest';
 import { summaryDelivery } from '../src/documents/summary';
 import type { DocumentOutput } from '../src/contracts/message-document';
@@ -10,10 +11,10 @@ import { answer, fixture, group, mention, peer } from './helpers/application-res
 test('граница исходящего сообщения считается в байтах UTF-8', () => {
   const limit = vkMessageLength.value;
   const text = 'я'.repeat(limit / 2);
-  expect(summaryDelivery(text, 'краткий конспект', limit)).toEqual({ text });
-  expect(summaryDelivery(text + '!', 'конспект', limit).file?.name).toBe('summary.md');
-  expect(summaryDelivery('готово', 'конспект файлом', limit).file?.name).toBe('summary.md');
-  const file = summaryDelivery('Текст', 'конспект файлом TXT', limit).file;
+  expect(summaryDelivery(text, 'text', limit)).toEqual({ text });
+  expect(summaryDelivery(text + '!', 'text', limit).file?.name).toBe('summary.md');
+  expect(summaryDelivery('готово', 'md', limit).file?.name).toBe('summary.md');
+  const file = summaryDelivery('Текст', 'txt', limit).file;
   expect(file?.name).toBe('summary.txt');
   expect(Buffer.from(file!.bytes).toString()).toBe('Текст\n');
 });
@@ -29,6 +30,7 @@ test('потерянная квитанция подтверждается по 
   });
   try {
     app.failSend((text) => (text === 'Готов конспект.' ? 'unknownAfterDelivery' : undefined));
+    selectDocument(app, { operation: 'summary', output: 'txt' });
     app.complete.mockResolvedValue({ ...answer, text: 'Решение — встречаемся в библиотеке.' });
     const asked = app.submit(
       mention + ' Сделай конспект файлом TXT',
@@ -68,6 +70,7 @@ test('после перезапуска используется сохранё�
   });
   const firstLookup = app.holdReceipt((text) => text === 'Готов конспект.');
   try {
+    selectDocument(app, { operation: 'summary', output: 'md' });
     app.complete.mockResolvedValue({ ...answer, text: 'Решение принято.' });
     const asked = app.submit(
       mention + ' Сделай конспект файлом',
@@ -117,6 +120,7 @@ test('при отказе загрузки бот сообщает о сбое �
     uploadDocument: upload,
   });
   try {
+    selectDocument(app, { operation: 'summary', output: 'md' });
     app.complete.mockResolvedValue({ ...answer, text: 'Решение принято.' });
     const asked = app.submit(
       mention + ' Сделай конспект файлом',
@@ -246,6 +250,7 @@ test('после перезапуска SQLite восстанавливает о
   });
   const lookup = app.holdReceipt((text) => text === 'Готов документ.');
   try {
+    selectDocument(app, { operation: 'convert', formats: ['docx', 'pdf'] });
     app.failSend((text) => (text === 'Готов документ.' ? 'unknownAfterDelivery' : undefined));
     const asked = app.submit(
       mention + ' Сделай Word и PDF из этого файла',
