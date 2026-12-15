@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, vi } from 'vitest';
 import { runApplication } from '../../src/app/service';
 import {
-  addressesRecapByName,
+  leadingBotAddress,
   directlyAddressesName,
 } from '../../src/core/message-router/name-address';
 import { initializePrompt, resolveApplicationChat } from '../../src/app/setup';
@@ -446,8 +446,7 @@ export async function fixture(
   const assess = vi.fn<LlmClient['complete']>(async (request) => {
     const data = JSON.parse(request.messages[0]!.text!);
     const text = data.исходная.текст as string;
-    const addressed =
-      directlyAddressesName(text) || (!data.пересылка && addressesRecapByName(text));
+    const addressed = directlyAddressesName(text) || (!data.пересылка && leadingBotAddress(text));
     return {
       kind: 'complete',
       text: addressed ? 'ответить' : 'промолчать',

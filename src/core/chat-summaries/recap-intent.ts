@@ -1,24 +1,3 @@
-import { unquotedParts } from '../author-text';
-
-const recapIntent =
-  /(?:что (?:у нас |здесь |в чате )?(?:было(?! бы)|обсуждали|произошло)|перескажи|(?:сделай|дай) сводку|подведи итоги)(?!\p{L})/u;
-const otherObject = /перескажи\s+(?:шутку|книгу|фильм|рассказ|сюжет|анекдот)(?!\p{L})/u;
-
-export function discussesRecapCommand(text: string) {
-  if (!/переска[жз]|сводк|выжимк|дайджест|итоги/iu.test(text)) return false;
-  return unquotedParts(text).some((part) =>
-    /(?:нужна|добавим|добавить|предлагаю|пример|формулировк[аи])\s+(?:новую?\s+)?команд/iu.test(
-      part,
-    ),
-  );
-}
-
-export function isRecapRequest(text: string) {
-  const parts = unquotedParts(text);
-  return (
-    parts.some((part) => recapIntent.test(part)) && !parts.some((part) => otherObject.test(part))
-  );
-}
 export const recapChoiceInstruction =
   'Сначала определи намерение автора по всей текущей реплике. Предложения о возможностях бота ' +
   '(например, «нужна команда …» или «давайте добавим …») обсуждай обычным текстом. Если просят только обсудить идею, ответь сразу без инструментов. Слова «перескажи …» ' +

@@ -5,7 +5,7 @@ import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { expect, test, vi } from 'vitest';
 import type { LlmClient } from '../src/llm/types';
 import { fixture } from './helpers/recap-choice';
-import { isRecapRequest } from '../src/core/chat-summaries/recap-intent';
+import { isRecapRequest } from './helpers/scripted-recap';
 import { until, chat, peer, answer } from './helpers/application-response-fixture';
 import { pollMessage, vkPollPages } from './helpers/vk-poll-pages';
 import { recoveryStatus } from '../src/storage/recap-recovery-store';

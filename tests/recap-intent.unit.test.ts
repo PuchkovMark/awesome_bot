@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { isRecapRequest } from '../src/core/chat-summaries/recap-intent';
+import { isRecapRequest } from './helpers/scripted-recap';
 
 test.each([
   'объясни фразу «что было вчера?»',

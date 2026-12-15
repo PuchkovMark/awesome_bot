@@ -20,7 +20,7 @@ import { summaryEngine, type SummaryRun } from '../core/chat-summaries/worker';
 import { SummaryFailure, type Compression } from '../core/chat-summaries/compress';
 import { localDay } from '../core/chat-summaries/calendar';
 import { recap } from '../core/chat-summaries/recap';
-import { discussesRecapCommand, isRecapRequest } from '../core/chat-summaries/recap-intent';
+
 import {
   parseRecapPeriod,
   type RecapAction,
@@ -514,9 +514,8 @@ export function applicationSummaries(options: {
         ? store.recapInput(work.scope, work.messageId)
         : undefined;
       if (pending === 'closed') return { outcome: 'interrupted' };
-      const discussing = discussesRecapCommand(source.text);
-      const group = options.group(work.scope.chatId);
-      const explicit = !!pending || (!group && (isRecapRequest(source.text) || discussing));
+      // Самостоятельного выбора пересказа по тексту нет. Связь с вопросом проверена БД.
+      const explicit = !!pending;
       const settings = await storage.contextState.settings(work.scope);
       if (!settings?.enabled) return null;
       const timezone = pending?.timezone ?? settings.timezone;
@@ -547,16 +546,13 @@ export function applicationSummaries(options: {
         ? await storage.contextMessages.get(work.scope, pending.root)
         : source;
       if (!original) return { outcome: 'interrupted' };
-      const parsed =
-        (explicit || group) && !discussing
-          ? parseRecapPeriod(
-              source.text,
-              source.timestamp,
-              timezone,
-              pending?.known,
-              original.timestamp,
-            )
-          : { kind: 'clarify' as const, known: {} };
+      const parsed = parseRecapPeriod(
+        source.text,
+        source.timestamp,
+        timezone,
+        pending?.known,
+        original.timestamp,
+      );
       if (explicit && parsed.kind === 'period')
         return finishRecap(work, source, reply, binding, parsed);
       const known = parsed.kind === 'clarify' ? parsed.known : {};

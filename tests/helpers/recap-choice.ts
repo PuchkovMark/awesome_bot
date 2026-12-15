@@ -1,8 +1,8 @@
 import { vi } from 'vitest';
 import type { LlmClient } from '../../src/llm/types';
 import { fixture as application, answer } from './application-response-fixture';
-import { discussesRecapCommand } from '../../src/core/chat-summaries/recap-intent';
-import { recapPeriod } from '../../src/core/chat-summaries/recap';
+import { discussesRecapCommand } from './scripted-recap';
+import { recapPeriod } from './scripted-recap';
 /** Имитация действия для проверок сжатия на известных фразах этого набора.
  * Обращения к основной модели и сжимающей модели учитываем раздельно. */
 export async function fixture(options: Parameters<typeof application>[0] = {}) {

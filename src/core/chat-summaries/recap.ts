@@ -2,19 +2,7 @@
 import type { ChatSummaryStore, SummaryPeriod } from '../../storage/chat-summary-store';
 import { localDay } from './calendar';
 import type { SummaryEngine, SummaryPiece, SummaryRun } from './worker';
-import { parseRecapPeriod } from './recap-period';
-import { isRecapRequest } from './recap-intent';
 import { SummaryFailure } from './compress';
-
-export function recapPeriod(
-  text: string,
-  now: number,
-  timezone: string,
-): SummaryPeriod | 'clarify' | null {
-  if (!isRecapRequest(text)) return null;
-  const result = parseRecapPeriod(text, now, timezone);
-  return result.kind === 'period' ? result.period : 'clarify';
-}
 
 export async function recap(
   engine: SummaryEngine,

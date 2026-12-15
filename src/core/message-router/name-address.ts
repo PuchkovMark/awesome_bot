@@ -1,4 +1,3 @@
-import { isRecapRequest } from '../chat-summaries/recap-intent';
 import { unquotedText as ownNameText } from '../author-text';
 import type { PassportEntry } from '../../contracts/chat-passport';
 
@@ -123,13 +122,9 @@ export function addressesQuestionnaireByName(text: string): boolean {
   return !!address && /[\p{L}\p{N}]/u.test(ownNameText(normalized.slice(address[0].length)));
 }
 
-export function addressesRecapByName(text: string) {
-  const match = /^\s*пен[её]к\s*,\s*([\s\S]+)$/iu.exec(text.normalize('NFC'));
-  if (!match) return false;
-  const request = match[1]!;
-  return (
-    /^(?:что|перескажи|сделай|дай|подведи)(?!\p{L})/iu.test(request) && isRecapRequest(request)
-  );
+// Запятая после имени отмечает адресацию, остальные слова выбирает модель.
+export function leadingBotAddress(text: string) {
+  return /^\s*пен[её]к\s*,\s*\S/iu.test(ownNameText(text));
 }
 
 export function directlyAddressesName(text: string): boolean {

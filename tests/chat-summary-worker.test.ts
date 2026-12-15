@@ -1,4 +1,4 @@
-import { recapPeriod } from '../src/core/chat-summaries/recap';
+import { recapPeriod } from './helpers/scripted-recap';
 import { expect, test } from 'vitest';
 import { openStorage } from '../src/storage/index';
 import { scopeFor } from './helpers/connection-scope';
