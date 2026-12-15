@@ -199,7 +199,7 @@ export function createMessageRouter(options: RouterOptions) {
       };
       const admit = async (message: IncomingMessage, voiceId?: number) => {
         let choice = false;
-      const result = await options.queue.admitRouted(
+        const result = await options.queue.admitRouted(
           scope,
           record,
           (snapshot) => {
@@ -213,16 +213,16 @@ export function createMessageRouter(options: RouterOptions) {
                 ? message.replyToMessageId
                 : undefined;
             if (
-            receipt &&
-            answerForm &&
-            !message.attachments.length &&
-            !message.hasOtherAddress &&
-            options.chatActions?.recognizes(scope, message)
-          ) {
-            choice = true;
-            return { reason: 'service', route: null, skipQuestionnaire: true };
-          }
-          const invitation =
+              receipt &&
+              answerForm &&
+              !message.attachments.length &&
+              !message.hasOtherAddress &&
+              options.chatActions?.recognizes(scope, message)
+            ) {
+              choice = true;
+              return { reason: 'service', route: null, skipQuestionnaire: true };
+            }
+            const invitation =
               receipt &&
               (options.invitationReply?.(
                 scope,
@@ -356,16 +356,16 @@ export function createMessageRouter(options: RouterOptions) {
             },
           });
         if (
-        choice &&
-        result.admission.status === 'not_needed' &&
-        options.queue.isRunning() &&
-        (!isCurrent || isCurrent())
-      ) {
-        const gate = disclosure?.();
-        if (!gate || (gate.journal && gate.respond && gate.ordinary !== false))
-          await options.chatActions?.reply(scope, message, result.admission.messageId);
-      }
-      const invitationStatus = result.decision?.questionnaireInvitation?.status;
+          choice &&
+          result.admission.status === 'not_needed' &&
+          options.queue.isRunning() &&
+          (!isCurrent || isCurrent())
+        ) {
+          const gate = disclosure?.();
+          if (!gate || (gate.journal && gate.respond && gate.ordinary !== false))
+            await options.chatActions?.reply(scope, message, result.admission.messageId);
+        }
+        const invitationStatus = result.decision?.questionnaireInvitation?.status;
         if (
           result.admission.status === 'not_needed' &&
           (invitationStatus === 'restart' ||

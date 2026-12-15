@@ -1,5 +1,5 @@
 export const reminderDestination={
-version:107,name:'reminder-destination',
+version:112,name:'reminder-destination',
 sql:`
 ALTER TABLE group_reminders ADD COLUMN personal_reply TEXT;
 ALTER TABLE group_reminders ADD COLUMN request_digest TEXT;

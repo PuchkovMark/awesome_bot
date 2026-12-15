@@ -1,11 +1,11 @@
-import { reminderDestination } from './107-reminder-destination';
-import { shownSelections } from './106-shown-selections';
+import { reminderDestination } from './112-reminder-destination';
+import { shownSelections } from './107-shown-selections';
 import { replyCards } from './111-reply-cards';
 import { replyActions } from './110-reply-actions';
 import { pinRequests } from './109-pin-requests';
 import { chatPolls } from './108-chat-polls';
 import { messageAttachments } from './106-message-attachments';
-import { recordingTranscripts } from './106-recording-transcripts';
+import { recordingTranscripts } from './113-recording-transcripts';
 import { searchResearch } from './105-search-research';
 import { productPositions } from './104-product-positions';
 import { ownerVkRouting } from './103-owner-vk-routing';
@@ -223,12 +223,12 @@ export const migrations: readonly Migration[] = [
   ownerVkRouting,
   productPositions,
   searchResearch,
-  shownSelections,
-  reminderDestination,
   messageAttachments,
+  shownSelections,
   chatPolls,
   pinRequests,
   replyActions,
   replyCards,
+  reminderDestination,
   recordingTranscripts,
 ];

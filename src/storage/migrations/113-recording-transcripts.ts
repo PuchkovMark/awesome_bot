@@ -1,5 +1,5 @@
 export const recordingTranscripts = {
-  version: 106,
+  version: 113,
   name: 'recording-transcripts',
   sql: `
 DROP TRIGGER message_voice_personal_erasure;

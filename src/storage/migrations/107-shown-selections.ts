@@ -4,7 +4,7 @@ const invalidate = `
  OR EXISTS(SELECT 1 FROM json_each(shown_selections.items) WHERE json_extract(value,'$.sourceId')=NEW.message_id);
 `;
 export const shownSelections = {
- version: 106, name: 'shown-selections',
+ version: 107, name: 'shown-selections',
  sql: `
 CREATE TABLE shown_selections(
  answer_id INTEGER PRIMARY KEY, question_id INTEGER NOT NULL,
