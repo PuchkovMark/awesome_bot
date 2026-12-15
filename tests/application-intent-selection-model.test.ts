@@ -56,6 +56,7 @@ test.runIf(process.env.RUN_INTENT_SELECTION_EVAL === '1')(
       const app = await fixture({
         model,
         modelContextTokens: 32768,
+        maintainLease: true,
         threshold: 50,
         modelClients: { client, auxiliaryClient: client },
         documentFetch: async () => new Response(row.file ?? ''),

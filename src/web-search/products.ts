@@ -52,17 +52,21 @@ const accessory =
 const used = /уцен[ке]|восстановлен|б\/у|бывш\p{L}* в употреблении|refurbished/iu;
 const conditionWords =
   /по (?:\S+ )?карт|с (?:\S+ )?карт|кошел|подписк|карт(?:а|ой) (?:ozon|wb|яндекс)|с промокод|в рассрочку/iu;
+const priceExpression =
+  /(?:до|не (?:дороже|более)|бюджет(?:ом)?|максимум)\s*[:—-]?\s*(\d{1,3}(?:[ \u00a0]\d{3})+|\d+)\s*(тыс|[кk](?!\p{L}))?/iu;
 export function priceLimit(text: string) {
-  const m =
-    /(?:до|не (?:дороже|более)|бюджет(?:ом)?|максимум)\s*[:—-]?\s*(\d{1,3}(?:[ \u00a0]\d{3})+|\d+)\s*(тыс|[кk](?!\p{L}))?/iu.exec(
-      text,
-    );
+  const m = priceExpression.exec(text);
   if (!m) return;
   const value = Number(m[1]!.replace(/\s/gu, '')) * (m[2] ? 1000 : 1);
   if (value > 0 && value <= 100_000_000) return value;
 }
 /** Сохраняем явные требования, даже если при сокращении строки модель их потеряла. */
 export function productQuery(query: string, authorText: string) {
+  // Число уже передаётся как budget. В строку провайдеру достаточно отправить товар и условия.
+  const limit = priceLimit(authorText);
+  if (limit !== undefined && priceLimit(query) === limit) {
+    query = query.replace(priceExpression, ' ').replace(/₽/gu, ' ').replace(/\s+/gu, ' ').trim();
+  }
   const words = normalized(query);
   const direct = normalized(authorText.replace(/https?:\/\/\S+|\[(?:club|id)\d+\|[^\]]+\]/giu, ''));
   const requirements =

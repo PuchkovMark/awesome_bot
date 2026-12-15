@@ -52,6 +52,7 @@ export function until(check: () => void | Promise<void>) {
 export async function fixture(
   options: {
     restartPreparationMs?: number;
+    maintainLease?: boolean;
     privateBridgeSocket?: string;
     codexSocket?: string;
     bindService?: (handle: import('../../src/contracts/bot-service').ServiceHandler) => () => void;
@@ -557,7 +558,7 @@ export async function fixture(
     sends.length = 0;
     return {
       at(ms: number) {
-        if (options.active || options.greetings) {
+        if (options.active || options.greetings || options.maintainLease) {
           // Промежуточные продления аренды при скачке управляемых часов.
           db.prepare(
             'UPDATE queue_lease SET expires_at=max(expires_at,?) WHERE token IS NOT NULL',
