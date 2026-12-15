@@ -42,6 +42,9 @@ export async function publishAction(
   const messageId = result.messageId ?? (!published ? request.target : undefined);
   if (
     !messageId ||
+    (request.kind === 'edit' &&
+      request.version !== undefined &&
+      result.version !== request.version + 1) ||
     (published && messageId === input.replyToMessageId) ||
     (!published && messageId !== request.target)
   )

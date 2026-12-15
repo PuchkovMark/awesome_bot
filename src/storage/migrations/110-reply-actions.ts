@@ -20,7 +20,7 @@ CREATE INDEX reply_action_checks ON reply_actions(chat_id,generation,next_check)
 CREATE INDEX reply_action_target ON reply_actions(chat_id,generation,target_id,operation);
 CREATE TABLE ordinary_replies(
   response_id INTEGER PRIMARY KEY, chat_id TEXT NOT NULL, generation INTEGER NOT NULL, author TEXT NOT NULL,
-  parent TEXT, version INTEGER NOT NULL, digest TEXT NOT NULL, expires_at INTEGER NOT NULL,
+  parent TEXT, version INTEGER NOT NULL, digest TEXT NOT NULL,
   FOREIGN KEY(response_id,chat_id) REFERENCES messages(id,chat_id) ON DELETE CASCADE,
   FOREIGN KEY(chat_id,generation) REFERENCES chat_connections(chat_id,generation) ON DELETE CASCADE
 ) STRICT;

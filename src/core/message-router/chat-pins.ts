@@ -16,7 +16,7 @@ import {
 import { lifecycleBackend } from '../../storage/lifecycle-store';
 import { actionsAllowed } from '../../storage/action-guards';
 import type { ActionRuntime } from './choice-actions';
-import { updatePublishedText } from '../../storage/chat-polls';
+import { updatePublishedText } from '../../storage/published-text';
 
 export function createPinController(runtime: ActionRuntime) {
   const { storage, adapter, signal } = runtime;

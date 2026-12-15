@@ -1,3 +1,4 @@
+import { recordOrdinaryReply } from '../../storage/ordinary-replies';
 import { publishAction, type ActionSender } from './action-publication';
 import { receiptEffects, receiptMeasurement } from './publication-receipt';
 import { reviewReply, reviewCurrent } from '../../storage/reply-freshness';
@@ -779,6 +780,19 @@ export function createPublicationService(options: {
                       foundPhotos?.photos.length ||
                       (voice || generatedPhoto ? 1 : undefined),
               );
+              if (
+                review &&
+                !action &&
+                !permit &&
+                !target &&
+                !details.participantCards &&
+                options.actions?.author === userId &&
+                !parts.size &&
+                effects.freshLast &&
+                part.text === text &&
+                part.replyToMessageId === source.messageId
+              )
+                recordOrdinaryReply(db, scope, messageId, userId);
               if (effects.web && details.webSources?.length)
                 recordWebSources(db, scope, messageId, work.messageId, details.webSources);
               if (effects.choice && !action)
