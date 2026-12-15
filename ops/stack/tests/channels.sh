@@ -5,7 +5,7 @@ source "$(dirname "$0")/lab.sh"
 docker compose up -d --wait --wait-timeout 160
 node "$root/ops/gateway/tests/fixture.mjs" "$work/vk-fixture" 2000000004 1 /status
 conversation() {
-  docker compose exec -T penek sh -ec 'sqlite3 -readonly "$DATABASE_PATH" "SELECT chat_id FROM chat_connections;"' | grep -Fx vk:2000000004
+  docker compose exec -T penek sh -ec 'sqlite3 -readonly -cmd ".timeout 3000" "$DATABASE_PATH" "SELECT chat_id FROM chat_connections;"' | grep -Fx vk:2000000004
 }
 stack_wait conversation
 control() {

@@ -83,8 +83,18 @@ try {
   assert.match(await run('stop'), /"state":"stopped"/u);
   const started = await run('start');
   assert.match(started, /"state":"ready"/u);
-  assert.match(started, /"vk":"connected"/u);
   const current = instance(started);
+  // Процесс готов раньше, чем завершается присоединение к каналу шлюза.
+  const deadline = Date.now() + 15_000;
+  let status = started;
+  while (!status.includes('"vk":"connected"') && Date.now() < deadline) {
+    assert.match(status, /"state":"ready"/u);
+    assert.equal(instance(status), current);
+    await delay(200);
+    status = await run('status');
+  }
+  assert.equal(instance(status), current);
+  assert.match(status, /"vk":"connected"/u);
   assert.notEqual(current, initial);
   const restarted = await run('restart');
   assert.match(restarted, /"state":"ready"/u);
