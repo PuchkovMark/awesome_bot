@@ -47,6 +47,7 @@ export interface VkChannelOptions extends VkInboundOptions {
 
 interface VkChannelDependencies {
   readonly buttons?: (peer: number, user: number) => Promise<boolean>;
+  readonly actionCatalog?: () => import('./gateway-protocol').ActionCatalog;
   readonly extensions?: (peer: number) => readonly ActionCapability[];
   readonly actions?: NonNullable<ChannelAdapter['actions']>;
   readonly onAction?: NonNullable<ChannelAdapter['onAction']>;
@@ -261,6 +262,22 @@ export function createVkChannel(
       return Object.freeze({
         context: Object.freeze({ ...context }),
         observedAt: Date.now(),
+        ...(peer &&
+          isVkGroupChat(peer) &&
+          present &&
+          send === 'supported' &&
+          dependencies.extensions?.(peer).includes('reaction') &&
+          dependencies.actionCatalog && {
+            reactionChoices: dependencies.actionCatalog().reactionChoices,
+          }),
+        ...(peer &&
+          isVkGroupChat(peer) &&
+          present &&
+          send === 'supported' &&
+          dependencies.extensions?.(peer).includes('sticker') &&
+          dependencies.actionCatalog && {
+            stickerChoices: dependencies.actionCatalog().stickerChoices,
+          }),
         support: Object.freeze({
           send,
           reply: send,

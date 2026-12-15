@@ -1,10 +1,11 @@
+import { sourceReferences } from '../src/gateway/attachments';
 import { expect, test } from 'vitest';
 import type { ChatAction, ChatChoice, ConnectionScope } from '../src/contracts/index';
 import { gatewayStand, wait } from './helpers/gateway-stand';
 import { pollMessage } from './helpers/vk-poll-pages';
 import { vkRecord } from '../src/channels/vk/normalize';
 
-async function actionsStand() {
+async function actionsStand(editOnly = false) {
   const peer = 2000000041;
   const messages = new Map<number, Record<string, unknown>>();
   messages.set(10, {
@@ -20,7 +21,9 @@ async function actionsStand() {
     pin: number | undefined,
     canPin = true;
   const stand = await gatewayStand({
-    actions: ['buttons', 'edit', 'reaction', 'pin', 'sticker', 'map', 'mixedAttachments'],
+    actions: editOnly
+      ? ['edit']
+      : ['buttons', 'edit', 'reaction', 'pin', 'sticker', 'map', 'mixedAttachments'],
     async request(method, params) {
       if (method === 'messages.getHistory') return { items: history ? [...messages.values()] : [] };
       if (method === 'messages.getByConversationMessageId')
@@ -125,11 +128,88 @@ async function actionsStand() {
       lose = v;
       history = h;
     },
+    pinMessage(id?: number) {
+      pin = id;
+    },
     setPin(v: boolean) {
       canPin = v;
     },
   };
 }
+
+test('исходные вложения проверяются по типу, месту и реальному содержимому', async () => {
+  const media = async () => new Response('текст');
+  const guard = { signal: new AbortController().signal, isCurrent: () => true };
+  const doc = {
+    id: 11,
+    owner_id: 41,
+    title: 'документ',
+    ext: 'txt',
+    size: 10,
+    url: 'https://docs.userapi.com/file',
+  };
+  const video = { id: 14, owner_id: 41, can_view: 1 };
+  const requested = [
+    { messageId: '10', reference: '41:11', position: 1, kind: 'doc' },
+    { messageId: '10', reference: '41:14', position: 2, kind: 'video' },
+  ] as const;
+  const read = async () => ({
+    attachments: [
+      { type: 'doc', doc },
+      { type: 'video', video },
+    ],
+  });
+  expect(await sourceReferences(requested, guard, read, media)).toEqual(['doc41_11', 'video41_14']);
+  await expect(
+    sourceReferences([requested[0], requested[0]], guard, read, media),
+  ).rejects.toThrow();
+  await expect(
+    sourceReferences([{ ...requested[0], position: 2 }], guard, read, media),
+  ).rejects.toThrow();
+  await expect(
+    sourceReferences([{ ...requested[0], reference: '90:11' }], guard, read, media),
+  ).rejects.toThrow();
+  await expect(
+    sourceReferences(requested, guard, read, async () => new Response('иной тип')),
+  ).rejects.toThrow();
+  doc.ext = 'pdf';
+  await expect(sourceReferences(requested, guard, read, media)).rejects.toThrow();
+  doc.ext = 'txt';
+  video.can_view = 0;
+  await expect(sourceReferences(requested, guard, read, media)).rejects.toThrow();
+  doc.url = 'https://private.invalid/file';
+  await expect(sourceReferences(requested, guard, read, media)).rejects.toThrow();
+});
+test('обычный ответ нельзя править в закрепе даже при выключенном управлении закрепом', async () => {
+  const f = await actionsStand(true);
+  try {
+    const reply: ChatAction = {
+      id: 'reply',
+      purpose: 'reply',
+      kind: 'publish',
+      target: '10',
+      text: 'В 9',
+    };
+    expect(await f.perform(reply)).toMatchObject({ status: 'confirmed', messageId: '11' });
+    const edit: ChatAction = {
+      id: 'edit',
+      purpose: 'reply',
+      kind: 'edit',
+      target: '11',
+      version: 1,
+      text: 'В 10',
+    };
+    f.pinMessage(11);
+    expect((await f.perform(edit)).status).toBe('rejected');
+    f.pinMessage(999);
+    expect((await f.perform(edit)).status).toBe('rejected');
+    expect(f.stand.sent.some((s) => s.method === 'messages.edit')).toBe(false);
+    f.pinMessage();
+    expect((await f.perform(edit)).status).toBe('confirmed');
+  } finally {
+    await f.stand.close();
+  }
+});
 
 test('события 1 → 3 → 1, повтор первого и подделка не попадают в обычный вход', async () => {
   const f = await actionsStand();

@@ -13,7 +13,7 @@ import { VkApiError } from '../channels/vk/api';
 import type { VkApi } from '../channels/vk/api';
 import { VkRequestCancelled, type VkRequestGuard } from '../channels/vk/rate-limit';
 import { isVkGroupChat, vkCmid, vkRecord } from '../channels/vk/normalize';
-import type { GatewayPeer } from '../channels/vk/gateway-protocol';
+import type { ActionCatalog, GatewayPeer } from '../channels/vk/gateway-protocol';
 import type { Access } from './availability';
 
 function check(value: unknown): asserts value {
@@ -232,6 +232,7 @@ export async function performAction(
   data: unknown,
   signal: AbortSignal,
   media?: typeof fetch,
+  catalog?: ActionCatalog,
 ): Promise<ActionResult> {
   const request = vkRecord(data);
   exact(request, ['target', 'generation', 'verify', 'action']);
@@ -326,7 +327,8 @@ export async function performAction(
       check(
         action.purpose === 'reply' &&
           extensions.includes('reaction') &&
-          (action.reaction === 0 || vkCmid(action.reaction)),
+          (action.reaction === 0 ||
+            catalog?.reactionChoices.some((item) => item.id === action.reaction)),
       );
     }
     check(cmid(action.target));
@@ -350,7 +352,7 @@ export async function performAction(
             'text',
             'choice',
             'userId',
-            ...(edit ? ['version'] : ['attachments', 'latitude', 'longitude']),
+            ...(edit ? ['version', 'targetHash'] : ['attachments', 'latitude', 'longitude']),
           ]),
     ]);
     if (action.userId !== undefined) actor(action.userId);
@@ -361,7 +363,7 @@ export async function performAction(
         action.purpose === 'reply' &&
           action.target &&
           extensions.includes('sticker') &&
-          vkCmid(action.sticker),
+          catalog?.stickerChoices.some((item) => item.id === action.sticker),
       );
     else
       check(
@@ -411,10 +413,20 @@ export async function performAction(
             previous.role === 'bot' &&
             previous.purpose === action.purpose &&
             previous.revision === action.version &&
+            (action.targetHash === undefined || action.targetHash === previous.content) &&
             previous.attachments === hash(''),
         );
       const source = action.target && (await message(api, target, action.target, guard));
       if (previous) check(source && matchesPublication(source, previous, community));
+      if (edit && action.purpose === 'reply') {
+        const { pinned } = await inspect(
+          api,
+          target,
+          { kind: 'inspect', id: action.id, purpose: 'pin' },
+          guard,
+        );
+        check(pinned !== undefined && pinned !== action.target);
+      }
       if (action.attachments)
         refs = await sourceReferences(
           action.attachments,

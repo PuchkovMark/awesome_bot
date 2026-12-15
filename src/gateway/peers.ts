@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { chmod } from 'node:fs/promises';
 import { removeStaleSocket } from '../app/unix-socket';
 import {
+  type ActionCatalog,
   actionVersion,
   gatewayPeer,
   type GatewayHandler,
@@ -14,6 +15,7 @@ import type { Access } from './availability';
 import type { ActionCapability } from '../contracts/actions';
 interface PeerOptions {
   actions?: readonly ActionCapability[];
+  catalog?: ActionCatalog;
   socket: string;
   community: number;
   owner: number;
@@ -56,7 +58,7 @@ export async function listenBot(options: PeerOptions) {
         live = peer;
         return {
           ...options.status(),
-          ...(actions && { actions: actionVersion, extensions: actions }),
+          ...(actions && { actions: actionVersion, extensions: actions, catalog: options.catalog }),
         };
       }
       if (!operations || peer !== live) throw Error('gateway_peer');

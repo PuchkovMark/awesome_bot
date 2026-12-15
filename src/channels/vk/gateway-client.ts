@@ -9,6 +9,7 @@ import type {
   ChatChoice,
 } from '../../contracts/actions';
 import {
+  actionCatalog,
   actionCapabilities,
   actionVersion,
   gatewayPeer,
@@ -41,6 +42,7 @@ async function allowed(guard: VkRequestGuard | undefined) {
 export function gatewayClient(options: ClientOptions) {
   let current: GatewayPeer | undefined;
   const checks = new Map<string, VkRequestGuard>();
+  let catalog = actionCatalog(undefined);
   let extensions: readonly ActionCapability[] | undefined;
   let handler: ((event: ChatChoice) => Promise<void>) | undefined;
   const authorizations = new Map<
@@ -272,6 +274,7 @@ export function gatewayClient(options: ClientOptions) {
           const hello = vkRecord(first);
           extensions =
             hello?.actions === actionVersion ? actionCapabilities(hello.extensions) : undefined;
+          catalog = actionCatalog(hello?.catalog);
           current = peer;
           await status(first);
           await peer.call('snapshot', options.snapshot(), 2000, signal);
@@ -307,6 +310,9 @@ export function gatewayClient(options: ClientOptions) {
           .call('buttons', { peer, user }, 1200)
           .catch(() => false)) === true
       );
+    },
+    actionCatalog() {
+      return catalog;
     },
     extensions(peer: number) {
       return scopeFor(peer)?.allowed ? (extensions ?? []) : [];

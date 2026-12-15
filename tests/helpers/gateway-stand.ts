@@ -54,7 +54,13 @@ export async function gatewayStand(
         owner,
         api,
         transport: feed.transport,
-        ...(options.actions && { actions: options.actions }),
+        ...(options.actions && {
+          actions: options.actions,
+          catalog: {
+            reactionChoices: [{ id: 2, label: 'Спасибо' }],
+            stickerChoices: [{ id: 42, label: 'Да' }],
+          },
+        }),
         ...(options.media && { media: options.media }),
         status(online, penek) {
           attached = penek;

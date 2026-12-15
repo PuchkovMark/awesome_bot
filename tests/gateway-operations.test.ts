@@ -15,6 +15,12 @@ test('запрещены неизвестный адресат и операци
       { peer_id: 41 },
       { attachment: 'doc-314_1' },
       { forward: JSON.stringify({ peer_id: 73, conversation_message_ids: [2], is_reply: true }) },
+      {
+        keyboard: JSON.stringify({
+          inline: true,
+          buttons: [[{ action: { type: 'callback', payload: '{}', label: 'да' } }]],
+        }),
+      },
       { access_token: 'secret' },
       { random_id: 0 },
     ])

@@ -21,6 +21,55 @@ const extensions: readonly ActionCapability[] = [
 export function actionCapabilities(input: unknown) {
   return extensions.filter((cap) => Array.isArray(input) && input.includes(cap));
 }
+export interface ActionCatalog {
+  reactionChoices: readonly { id: number; label: string }[];
+  stickerChoices: readonly { id: number; label: string }[];
+}
+export function actionCatalog(raw: unknown): ActionCatalog {
+  const options = vkRecord(raw);
+  const clean = (values: unknown) => {
+    const choices = new Map<number, string>();
+    if (Array.isArray(values))
+      for (const value of values.slice(0, 32)) {
+        const option = vkRecord(value);
+        if (
+          typeof option?.id === 'number' &&
+          Number.isSafeInteger(option.id) &&
+          option.id > 0 &&
+          typeof option.label === 'string' &&
+          option.label.trim() &&
+          option.label.length <= 40 &&
+          !/\p{Cc}/u.test(option.label)
+        )
+          choices.set(option.id, option.label);
+      }
+    return Array.from(choices, ([id, label]) => ({ id, label }));
+  };
+  return {
+    reactionChoices: clean(options?.reactionChoices),
+    stickerChoices: clean(options?.stickerChoices),
+  };
+}
+export function gatewayExtensions(value: string | undefined) {
+  const names = value?.split(',').map((s) => s.trim()) ?? [];
+  const variants = (kind: string) =>
+    names
+      .filter((entry) => entry.startsWith(kind + ':'))
+      .map((entry) => {
+        const [id, label] = entry.slice(kind.length + 1).split('=');
+        return { id: Number(id), label };
+      });
+  const catalog = actionCatalog({
+    reactionChoices: variants('reaction'),
+    stickerChoices: variants('sticker'),
+  });
+  const actions = actionCapabilities(names).filter(
+    (name) => name !== 'reaction' && name !== 'sticker',
+  ) as ActionCapability[];
+  if (catalog.reactionChoices.length) actions.push('reaction');
+  if (catalog.stickerChoices.length) actions.push('sticker');
+  return { actions, catalog };
+}
 const maxFrame = 34 * 1024 * 1024;
 const slots = 64;
 const ownerInput = Symbol('gateway-input');

@@ -94,7 +94,7 @@ interface Delivery {
   role?: 'bot' | 'harness';
   epoch?: string;
   choiceActor?: number;
-  purpose?: 'status' | 'question';
+  purpose?: 'status' | 'question' | 'result';
   action: ChatAction;
   prior?: ActionReceipt;
   references?: string[];
@@ -172,7 +172,19 @@ export async function deliverAction(input: Delivery): Promise<ActionResult> {
           id,
           Date.now(),
           actionHash(message),
-          actionHash(sticker ? 'sticker' + action.sticker : refs),
+          actionHash(
+            sticker
+              ? 'sticker' + action.sticker
+              : refs
+                  .split(',')
+                  .map((ref) =>
+                    ref
+                      .split('_')
+                      .slice(0, ref.startsWith('audio_message') ? 3 : 2)
+                      .join('_'),
+                  )
+                  .join(','),
+          ),
         );
         if (action.choice)
           keyboard = choices(db, key, action.choice, input.choiceActor ?? null, prior?.key);

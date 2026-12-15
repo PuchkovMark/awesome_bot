@@ -3,14 +3,15 @@ import { actionHash } from './action-delivery';
 import { canUseButtons } from './choices';
 import { performAction } from './actions';
 import type { Database } from 'better-sqlite3';
-import type { GatewayHandler, GatewayPeer } from '../channels/vk/gateway-protocol';
+import type { ActionCatalog, GatewayHandler, GatewayPeer } from '../channels/vk/gateway-protocol';
 import { vkRecord } from '../channels/vk/normalize';
 import { VkRequestCancelled } from '../channels/vk/rate-limit';
 import type { VkApiCall } from '../channels/vk/api';
 import { createdFileTypes, type DocumentOutput } from '../contracts/message-document';
 import type { OwnerRouting } from './routing';
 import type { Access } from './availability';
-import { attachmentRelay, payload } from './attachments';
+import { imageType } from '../channels/vk/message-photo';
+import { attachmentRelay, payload, validDocument } from './attachments';
 
 const operations = {
   'users.get': ['user_ids'],
@@ -51,6 +52,27 @@ function ids(value: unknown) {
   ensure(list.every(Number.isSafeInteger));
   return list;
 }
+function verifyTextKeyboard(value: string | number) {
+  const keyboard = vkRecord(JSON.parse(String(value)));
+  ensure(
+    keyboard?.inline === true &&
+      Array.isArray(keyboard.buttons) &&
+      keyboard.buttons.length > 0 &&
+      keyboard.buttons.length <= 5,
+  );
+  for (const row of keyboard.buttons) {
+    ensure(Array.isArray(row) && row.length > 0 && row.length <= 5);
+    for (const entry of row) {
+      const action = vkRecord(vkRecord(entry)?.action);
+      ensure(
+        action?.type === 'text' &&
+          typeof action.label === 'string' &&
+          action.label.length > 0 &&
+          action.label.length <= 40,
+      );
+    }
+  }
+}
 function parse(data: unknown) {
   const request = vkRecord(data);
   ensure(typeof request?.method === 'string' && Object.hasOwn(operations, request.method));
@@ -74,6 +96,7 @@ export function botOperations(
   peer: GatewayPeer,
   request?: typeof fetch,
   extensions?: readonly ActionCapability[],
+  catalog?: ActionCatalog,
 ): GatewayHandler {
   const api = owner.botApi;
   const store = owner.store;
@@ -105,15 +128,17 @@ export function botOperations(
     () => media.close(),
     () => media.close(),
   );
-  const remember = (target: number, reference: string) => {
+  const remember = (target: number, reference: string, bytes: number) => {
     db.prepare(
-      'INSERT OR REPLACE INTO gateway_uploads(peer,reference,created,generation,epoch) VALUES(?,?,?,?,?)',
-    ).run(target, reference, Date.now(), generationFor(target) ?? null, epoch(target));
+      'INSERT OR REPLACE INTO gateway_uploads(peer,reference,created,generation,epoch,bytes) VALUES(?,?,?,?,?,?)',
+    ).run(target, reference, Date.now(), generationFor(target) ?? null, epoch(target), bytes);
     return reference;
   };
-  const uploaded = db.prepare(
-    'SELECT 1 FROM gateway_uploads WHERE peer=? AND reference=? AND generation IS ? AND epoch IS ?',
-  );
+  const uploaded = db
+    .prepare(
+      'SELECT bytes FROM gateway_uploads WHERE peer=? AND reference=? AND generation IS ? AND epoch IS ?',
+    )
+    .pluck();
   async function upload(data: unknown, signal: AbortSignal) {
     const row = vkRecord(data);
     const target = Number(row?.peer);
@@ -125,6 +150,11 @@ export function botOperations(
         !signal.aborted,
     );
     const bytes = payload(row.base64);
+    ensure(bytes.length <= 8 * 1024 * 1024);
+    if (row.kind === 'document' && typeof row.name === 'string')
+      ensure(validDocument(row.name, bytes));
+    if (row.kind === 'image/jpeg' || row.kind === 'image/png')
+      ensure(imageType(bytes) === row.kind);
     const before = epoch(target);
     const scope = generationFor(target);
     let ref;
@@ -143,7 +173,7 @@ export function botOperations(
         writable(target) &&
         scope === generationFor(target),
     );
-    return remember(target, ref);
+    return remember(target, ref, bytes.length);
   }
   return async (operation, data, signal) => {
     if (operation === 'buttons' && extensions?.includes('buttons')) {
@@ -158,7 +188,7 @@ export function botOperations(
       );
     }
     if (operation === 'action' && extensions)
-      return performAction(db, api, access, peer, extensions, data, signal, request);
+      return performAction(db, api, access, peer, extensions, data, signal, request, catalog);
     if (operation === 'upload') return upload(data, signal);
     if (operation === 'file') return media.consume(data, signal);
     ensure(operation === 'operation');
@@ -169,10 +199,12 @@ export function botOperations(
       return api.request(method, args, { signal });
     }
     let target: number;
+    let audioBytes = 0;
     if (method === 'docs.save') {
       const upload = media.takeUpload(String(args.file));
       target = upload.peer;
       args.file = upload.file;
+      audioBytes = upload.bytes;
     } else {
       const list = ids(args.peer_id ?? args.peer_ids ?? args.user_id);
       ensure(list.length === 1 || method === 'messages.getConversationsById');
@@ -194,14 +226,19 @@ export function botOperations(
       ensure(
         Number.isSafeInteger(args.random_id) && args.random_id && typeof args.message === 'string',
       );
-      if (args.attachment !== undefined)
-        ensure(
-          String(args.attachment)
-            .split(',')
-            .every((ref) =>
-              uploaded.get(target, ref, generationFor(target) ?? null, epoch(target)),
-            ),
-        );
+      if (args.keyboard !== undefined) verifyTextKeyboard(args.keyboard);
+      if (args.attachment !== undefined) {
+        const refs = String(args.attachment).split(',');
+        ensure(refs.length <= 10 && refs.length === new Set(refs).size);
+        let count = 0;
+        for (const ref of refs) {
+          if (ref.startsWith('audio_message')) ensure(refs.length === 1);
+          const bytes = uploaded.get(target, ref, generationFor(target) ?? null, epoch(target));
+          ensure(typeof bytes === 'number' && bytes > 0 && bytes <= 8 * 1024 * 1024);
+          count += bytes;
+          ensure(count <= 16 * 1024 * 1024);
+        }
+      }
       if (args.forward !== undefined) {
         const quoted = vkRecord(JSON.parse(String(args.forward)));
         const cmids = quoted?.conversation_message_ids;
@@ -301,7 +338,11 @@ export function botOperations(
     if (method === 'docs.save') {
       const audio = vkRecord(vkRecord(result)?.audio_message);
       if (audio?.owner_id && audio.id)
-        remember(target, 'audio_message' + Number(audio.owner_id) + '_' + Number(audio.id));
+        remember(
+          target,
+          'audio_message' + Number(audio.owner_id) + '_' + Number(audio.id),
+          audioBytes,
+        );
     }
     if (
       method === 'messages.getHistory' ||

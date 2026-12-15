@@ -87,3 +87,11 @@ test('токен не может совмещаться со шлюзом, от�
   expect(() => baseConfig({ ...env, VK_TOKEN: 'secret' })).toThrow();
   expect(() => baseConfig({ ...env, VK_GATEWAY_SOCKET: 'vk.sock' })).toThrow();
 });
+
+import { gatewayExtensions } from '../src/channels/vk/gateway-protocol';
+test('реакции и стикеры требуют разрешённых вариантов, неизвестное имя не закрывает редактор', () => {
+  expect(gatewayExtensions('edit,unknown,sticker,reaction:7=Спасибо,reaction:-1=Нет')).toEqual({
+    actions: ['edit', 'reaction'],
+    catalog: { reactionChoices: [{ id: 7, label: 'Спасибо' }], stickerChoices: [] },
+  });
+});

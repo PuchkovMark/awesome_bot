@@ -1,6 +1,6 @@
 import type { ChatAction } from '../contracts/actions';
 import { imageType } from '../channels/vk/message-photo';
-import { attachmentReference, vkCmid, vkRecord } from '../channels/vk/normalize';
+import { attachmentReference, documentName, vkCmid, vkRecord } from '../channels/vk/normalize';
 import { randomUUID } from 'node:crypto';
 
 import { VkRequestCancelled } from '../channels/vk/rate-limit';
@@ -81,7 +81,7 @@ export function attachmentRelay(
   generation: (peer: number) => number | undefined = () => undefined,
 ) {
   const grants = new Map<string, Grant>();
-  const saved = new Map<string, { file: string; grant: Grant }>();
+  const saved = new Map<string, { file: string; grant: Grant; bytes: number }>();
   function grant(
     peer: number,
     epoch: string | null,
@@ -133,7 +133,7 @@ export function attachmentRelay(
       const value = saved.get(id);
       saved.delete(id);
       if (!value) return denied();
-      return { peer: verify(value.grant).peer, file: value.file };
+      return { peer: verify(value.grant).peer, file: value.file, bytes: value.bytes };
     },
     close() {
       grants.clear();
@@ -146,13 +146,22 @@ export function attachmentRelay(
       grants.delete(row.url);
       let url = urlFor(entry.url, entry.upload);
       let body: FormData | undefined;
+      let audioSize = 0;
       if (entry.upload) {
+        const wave = payload(row.base64);
+        audioSize = wave.length;
+        if (
+          audioSize <= 44 ||
+          audioSize > 8 * 1024 * 1024 ||
+          wave.toString('ascii', 0, 4) !== 'RIFF' ||
+          wave.toString('ascii', 8, 16) !== 'WAVEfmt ' ||
+          wave.readUInt32LE(4) !== audioSize - 8 ||
+          wave.readUInt16LE(20) !== 1 ||
+          wave.readUInt32LE(24) !== 24000
+        )
+          return denied();
         body = new FormData();
-        body.set(
-          'file',
-          new Blob([new Uint8Array(payload(row.base64))], { type: 'audio/wav' }),
-          'voice.wav',
-        );
+        body.set('file', new Blob([new Uint8Array(wave)], { type: 'audio/wav' }), 'voice.wav');
       } else if (row.base64 !== undefined) return denied();
       for (let pass = 0; pass <= 3; pass++) {
         verify(entry);
@@ -176,7 +185,7 @@ export function attachmentRelay(
           if (typeof file !== 'string' || !file || file.length > 16384) return denied();
           const id = randomUUID();
           if (saved.size >= 64) saved.delete(saved.keys().next().value!);
-          saved.set(id, { file, grant: entry });
+          saved.set(id, { file, grant: entry, bytes: audioSize });
           bytes = Buffer.from(JSON.stringify({ file: id }));
         }
         return {
@@ -273,7 +282,7 @@ export async function sourceReferences(
         if (
           object.size !== bytes.length ||
           typeof object.title !== 'string' ||
-          !validDocument(object.title, bytes)
+          !validDocument(documentName(object), bytes)
         )
           return denied();
       }
