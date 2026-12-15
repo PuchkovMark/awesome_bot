@@ -7,7 +7,9 @@ import { listenBot, type BotPeers } from './peers';
 import { botOperations } from './operations';
 import { gatewayInbound } from './inbound';
 
+import type { ActionCapability } from '../contracts/actions';
 export interface GatewayOptions {
+  actions?: readonly ActionCapability[];
   database: string;
   community: number;
   owner: number;
@@ -58,7 +60,9 @@ export async function runGateway(options: GatewayOptions, signal: AbortSignal) {
       owner: peer,
       access,
       status: () => ({ connected, gap: Number(gap.get()) }),
-      operations: (client) => botOperations(store.db, routes, access, client, options.media),
+      ...(options.actions && { actions: options.actions }),
+      operations: (client, extensions) =>
+        botOperations(store.db, routes, access, client, options.media, extensions),
     });
     const inbound = gatewayInbound({ store, peers, owner, api, access, community, signal: stop });
     inbound.cleanup();

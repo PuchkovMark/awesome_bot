@@ -2,7 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { connect } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createVkApi, type VkApi, type VkApiCall } from './api';
-import { gatewayPeer, routedInput, type GatewayPeer } from './gateway-protocol';
+import type {
+  ActionCapability,
+  ActionPort,
+  ActionResult,
+  ChatChoice,
+} from '../../contracts/actions';
+import {
+  actionCapabilities,
+  actionVersion,
+  gatewayPeer,
+  routedInput,
+  type GatewayPeer,
+} from './gateway-protocol';
 import { vkRecord, type VkIncoming } from './normalize';
 import { VkRequestCancelled, type VkRequestGuard } from './rate-limit';
 import type { VkPollTransport } from './long-poll';
@@ -29,6 +41,12 @@ async function allowed(guard: VkRequestGuard | undefined) {
 export function gatewayClient(options: ClientOptions) {
   let current: GatewayPeer | undefined;
   const checks = new Map<string, VkRequestGuard>();
+  let extensions: readonly ActionCapability[] | undefined;
+  let handler: ((event: ChatChoice) => Promise<void>) | undefined;
+  const authorizations = new Map<
+    string,
+    { target: number; generation: number; guard: VkRequestGuard }
+  >();
   const remote = () => {
     if (!current) throw new VkRequestCancelled();
     return current;
@@ -37,6 +55,53 @@ export function gatewayClient(options: ClientOptions) {
     Number.isSafeInteger(target)
       ? options.snapshot().chats.find((c) => c.peer === target)
       : undefined;
+  const actions: ActionPort = {
+    async perform(scope, action, allow, signal) {
+      const target = Number(scope.chatId.slice(3));
+      const peer = current;
+      const reject = { status: 'rejected' } as const;
+      const guard: VkRequestGuard = {
+        ...(signal && { signal }),
+        allow,
+        isCurrent() {
+          const row = scopeFor(target);
+          return (
+            peer === current &&
+            options.snapshot().ready &&
+            !!row?.allowed &&
+            row.generation === scope.generation
+          );
+        },
+      };
+      if (
+        !peer ||
+        !extensions ||
+        scope.chatId !== `vk:${target}` ||
+        target < 2_000_000_000 ||
+        !(await allowed(guard))
+      )
+        return reject;
+      const verify = randomUUID();
+      authorizations.set(verify, { target, generation: scope.generation, guard });
+      try {
+        const result = vkRecord(
+          await peer.call(
+            'action',
+            { target, generation: scope.generation, action, verify },
+            30000,
+            signal,
+          ),
+        );
+        if (!result || !['confirmed', 'unknown', 'rejected'].includes(String(result.status)))
+          return { status: 'unknown' };
+        return result as unknown as ActionResult;
+      } catch (error) {
+        return error instanceof VkRequestCancelled ? reject : { status: 'unknown' };
+      } finally {
+        authorizations.delete(verify);
+      }
+    },
+  };
   const request: VkApiCall = async (method, parameters, guard) => {
     const peer = remote();
     if (!(await allowed(guard))) throw new VkRequestCancelled();
@@ -129,6 +194,32 @@ export function gatewayClient(options: ClientOptions) {
         const socket = connect(options.socket);
         const peer = gatewayPeer(socket, async (operation, data, requestSignal) => {
           if (current !== peer || signal.aborted) throw new VkRequestCancelled();
+          if (operation === 'authorize-action') {
+            const input = vkRecord(data);
+            const token =
+              typeof input?.verify === 'string' ? authorizations.get(input.verify) : undefined;
+            return (
+              !!token &&
+              token.target === input?.target &&
+              token.generation === input.generation &&
+              (await allowed(token.guard))
+            );
+          }
+          if (operation === 'choice') {
+            const event = data as ChatChoice;
+            const chat = scopeFor(Number(event.chatId.slice(3)));
+            if (
+              !handler ||
+              !extensions?.includes('buttons') ||
+              !chat?.allowed ||
+              !options.snapshot().ready ||
+              event.generation !== chat.generation ||
+              requestSignal.aborted
+            )
+              return false;
+            await handler(event);
+            return true;
+          }
           if (operation === 'authorize') {
             const guard = typeof data === 'string' ? checks.get(data) : undefined;
             return !!guard && (await allowed(guard));
@@ -171,11 +262,15 @@ export function gatewayClient(options: ClientOptions) {
               community: options.community,
               owner: options.owner,
               role: 'penek',
+              actions: actionVersion,
             },
             3000,
             signal,
           );
           if (signal.aborted) break;
+          const hello = vkRecord(first);
+          extensions =
+            hello?.actions === actionVersion ? actionCapabilities(hello.extensions) : undefined;
           current = peer;
           await status(first);
           await peer.call('snapshot', options.snapshot(), 2000, signal);
@@ -187,6 +282,7 @@ export function gatewayClient(options: ClientOptions) {
           signal.removeEventListener('abort', peer.close);
           peer.close();
           current = undefined;
+          extensions = undefined;
           if (online && !signal.aborted) await listener.onGap('transport_error');
         }
         if (!signal.aborted)
@@ -196,5 +292,18 @@ export function gatewayClient(options: ClientOptions) {
       }
     },
   };
-  return { api, transport, documentFetch: media, photoFetch: media, voiceFetch: media };
+  return {
+    api,
+    transport,
+    actions,
+    onAction(receive: (event: ChatChoice) => Promise<void>) {
+      handler = receive;
+    },
+    extensions(peer: number) {
+      return scopeFor(peer)?.allowed ? (extensions ?? []) : [];
+    },
+    documentFetch: media,
+    photoFetch: media,
+    voiceFetch: media,
+  };
 }

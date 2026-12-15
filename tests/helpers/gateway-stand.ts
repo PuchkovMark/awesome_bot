@@ -1,5 +1,6 @@
 import { expect, vi } from 'vitest';
 import { join } from 'node:path';
+import type { ActionCapability } from '../../src/contracts/actions';
 import { gatewayClient, type BotSnapshot } from '../../src/channels/vk/gateway-client';
 import { routedMessage } from '../../src/channels/vk/gateway-protocol';
 import { createVkApi, type VkApiCall } from '../../src/channels/vk/api';
@@ -9,7 +10,13 @@ import { vkPollPages } from './vk-poll-pages';
 
 export const wait = (check: () => unknown) =>
   vi.waitFor(() => expect(check()).toBeTruthy(), { interval: 15, timeout: 5000 });
-export async function gatewayStand(options: { request?: VkApiCall; media?: typeof fetch } = {}) {
+export async function gatewayStand(
+  options: {
+    actions?: readonly ActionCapability[];
+    request?: VkApiCall;
+    media?: typeof fetch;
+  } = {},
+) {
   const files = storageFixture();
   const socket = join(files.directory, 'vk.sock');
   const feed = vkPollPages();
@@ -47,6 +54,7 @@ export async function gatewayStand(options: { request?: VkApiCall; media?: typeo
         owner,
         api,
         transport: feed.transport,
+        ...(options.actions && { actions: options.actions }),
         ...(options.media && { media: options.media }),
         status(online, penek) {
           attached = penek;

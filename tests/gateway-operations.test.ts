@@ -1,3 +1,4 @@
+import type { ConnectionScope, ChatAction } from '../src/contracts/index';
 import { expect, test } from 'vitest';
 import { gatewayStand } from './helpers/gateway-stand';
 
@@ -62,6 +63,57 @@ test('штатное личное уведомление не разрешает
       api.request('messages.getHistory', { peer_id: 81, count: 1 }, guard),
     ).rejects.toThrow();
     expect(s.sent).toHaveLength(3);
+  } finally {
+    await s.close();
+  }
+});
+test('расширение согласуется отдельно и повторно проверяет адрес и разрешение', async () => {
+  const s = await gatewayStand({
+    actions: ['pin'],
+    async request(method, params) {
+      if (method === 'messages.getConversationMembers')
+        return { items: [{ member_id: 42, is_admin: true }] };
+      return {
+        items: [
+          {
+            peer: { id: Number(params.peer_ids) },
+            can_write: { allowed: true },
+            chat_settings: { state: 'in', acl: { can_change_pin: true }, pinned_messages_count: 0 },
+          },
+        ],
+      };
+    },
+  });
+  try {
+    const bot = await s.startBot();
+    const scope = { chatId: 'vk:' + s.group, generation: 1 } as ConnectionScope;
+    const inspect: ChatAction = { kind: 'inspect', purpose: 'pin', id: 'control', userId: 'vk:42' };
+    expect(bot.extensions(s.group)).toEqual(['pin']);
+    expect(await bot.actions.perform(scope, inspect, () => true)).toEqual({
+      status: 'confirmed',
+      admin: true,
+      canPin: true,
+      pinned: null,
+    });
+    s.sent.length = 0;
+    for (const patch of [
+      { kind: 'delete' },
+      { method: 'messages.send' },
+      { peer_id: 82 },
+      { role: 'admin' },
+    ])
+      expect(
+        (await bot.actions.perform(scope, { ...inspect, ...patch } as ChatAction, () => true))
+          .status,
+      ).toBe('rejected');
+    let checks = 0;
+    expect((await bot.actions.perform(scope, inspect, () => ++checks === 1)).status).not.toBe(
+      'confirmed',
+    );
+    expect(
+      (await bot.actions.perform({ ...scope, generation: 0 }, inspect, () => true)).status,
+    ).toBe('rejected');
+    expect(s.sent).toHaveLength(0);
   } finally {
     await s.close();
   }

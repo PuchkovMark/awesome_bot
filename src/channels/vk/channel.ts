@@ -5,6 +5,7 @@ import { cachedVkChatTitles } from './chat-titles';
 import { waitForVkRead } from './rate-limit';
 import type { VkIncoming } from './normalize';
 import type {
+  ActionCapability,
   PublishedPart,
   CapabilityState,
   ChannelAdapter,
@@ -45,6 +46,9 @@ export interface VkChannelOptions extends VkInboundOptions {
 }
 
 interface VkChannelDependencies {
+  readonly extensions?: (peer: number) => readonly ActionCapability[];
+  readonly actions?: NonNullable<ChannelAdapter['actions']>;
+  readonly onAction?: NonNullable<ChannelAdapter['onAction']>;
   readonly api?: VkApi;
   readonly transport?: VkPollTransport;
   readonly wait?: typeof waitForVkRetry;
@@ -197,6 +201,8 @@ export function createVkChannel(
 
   const adapter = {
     platform: 'vk',
+    ...(dependencies.actions && { actions: dependencies.actions }),
+    ...(dependencies.onAction && { onAction: dependencies.onAction }),
     messagePhoto: vkMessagePhoto(api, dependencies.photoFetch),
     messageDocument: vkMessageDocument(api, dependencies.documentFetch),
     voiceMessage: vkVoiceMessage(api, options.groupId, dependencies.voiceFetch),
@@ -260,6 +266,12 @@ export function createVkChannel(
           getUserName: user !== undefined && user > 0 ? 'supported' : 'unknown',
           adminInfo: 'unknown',
           membershipEvents,
+          ...(peer &&
+            isVkGroupChat(peer) &&
+            present &&
+            send === 'supported' &&
+            dependencies.extensions &&
+            Object.fromEntries(dependencies.extensions(peer).map((name) => [name, 'supported']))),
           ...(api.uploadReplyPhoto && { uploadPhoto: send }),
           ...(api.uploadDocument && { uploadDocument: send }),
           directMessage:

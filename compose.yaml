@@ -31,6 +31,7 @@ services:
       BOT_OWNER_ID: ${BOT_OWNER_ID:-}
       DATABASE_PATH: /var/lib/gateway/data/gateway.sqlite
       VK_GATEWAY_SOCKET: /run/gateway-penek/events.sock
+      VK_GATEWAY_ACTIONS: ${VK_GATEWAY_ACTIONS:-}
       BOT_PRIVATE_BRIDGE_SOCKET: /run/gateway-openclaw/bridge.sock
       BOT_CODEX_SOCKET: /run/awesome-owner-codex/messages.sock
       VK_GATEWAY_OPERATOR_SOCKET: /run/gateway-operator/operator.sock

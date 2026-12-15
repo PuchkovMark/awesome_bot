@@ -1,3 +1,5 @@
+import type { ActionCapability } from '../contracts/actions';
+import { performAction } from './actions';
 import type { Database } from 'better-sqlite3';
 import type { GatewayHandler, GatewayPeer } from '../channels/vk/gateway-protocol';
 import { vkRecord } from '../channels/vk/normalize';
@@ -69,6 +71,7 @@ export function botOperations(
   access: Access,
   peer: GatewayPeer,
   request?: typeof fetch,
+  extensions?: readonly ActionCapability[],
 ): GatewayHandler {
   const api = owner.botApi;
   const store = owner.store;
@@ -141,6 +144,8 @@ export function botOperations(
     return remember(target, ref);
   }
   return async (operation, data, signal) => {
+    if (operation === 'action' && extensions)
+      return performAction(api, access, peer, extensions, data, signal);
     if (operation === 'upload') return upload(data, signal);
     if (operation === 'file') return media.consume(data, signal);
     ensure(operation === 'operation');

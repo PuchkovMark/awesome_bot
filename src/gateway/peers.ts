@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { chmod } from 'node:fs/promises';
 import { removeStaleSocket } from '../app/unix-socket';
 import {
+  actionVersion,
   gatewayPeer,
   type GatewayHandler,
   type GatewayPeer,
@@ -10,19 +11,22 @@ import {
 import { vkRecord } from '../channels/vk/normalize';
 import type { Access } from './availability';
 
+import type { ActionCapability } from '../contracts/actions';
 interface PeerOptions {
+  actions?: readonly ActionCapability[];
   socket: string;
   community: number;
   owner: number;
   access: Access;
   status: () => { connected: boolean; gap: number };
   changed: () => void;
-  operations: (peer: GatewayPeer) => GatewayHandler;
+  operations: (peer: GatewayPeer, extensions?: readonly ActionCapability[]) => GatewayHandler;
 }
 export async function listenBot(options: PeerOptions) {
   await removeStaleSocket(options.socket);
   let live: GatewayPeer | undefined;
   let enabled = false;
+  let actions: readonly ActionCapability[] | undefined;
   let confirmed = false;
   let lastUpdate = 0;
   let generation = 0;
@@ -47,9 +51,13 @@ export async function listenBot(options: PeerOptions) {
           hello.role !== 'penek'
         )
           throw Error('gateway_identity');
-        operations = options.operations(peer);
+        actions = hello.actions === actionVersion ? (options.actions ?? []) : undefined;
+        operations = options.operations(peer, actions);
         live = peer;
-        return options.status();
+        return {
+          ...options.status(),
+          ...(actions && { actions: actionVersion, extensions: actions }),
+        };
       }
       if (!operations || peer !== live) throw Error('gateway_peer');
       if (operation === 'snapshot') {
@@ -101,6 +109,9 @@ export async function listenBot(options: PeerOptions) {
     void pulse().catch(() => {});
   }, 900);
   return {
+    supports(cap: ActionCapability) {
+      return !!live && !!actions?.includes(cap);
+    },
     get current() {
       return confirmed && performance.now() - lastUpdate < 2400 ? live : undefined;
     },

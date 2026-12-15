@@ -1,3 +1,4 @@
+import type { ActionCapability } from '../../contracts/actions';
 import type { Socket } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { VkApiError } from './api';
@@ -6,6 +7,20 @@ import type { VkIncoming } from './normalize';
 import { VkRequestCancelled } from './rate-limit';
 
 export const gatewayVersion = 1;
+// Расширение согласуется отдельно. Получатель версии 1 не обязан знать о нём.
+export const actionVersion = 1;
+const extensions: readonly ActionCapability[] = [
+  'buttons',
+  'edit',
+  'reaction',
+  'sticker',
+  'pin',
+  'map',
+  'mixedAttachments',
+];
+export function actionCapabilities(input: unknown) {
+  return extensions.filter((cap) => Array.isArray(input) && input.includes(cap));
+}
 const maxFrame = 34 * 1024 * 1024;
 const slots = 64;
 const ownerInput = Symbol('gateway-input');

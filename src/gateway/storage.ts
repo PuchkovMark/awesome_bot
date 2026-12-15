@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import { lstatSync, existsSync } from 'node:fs';
 import type { PollCheckpoint } from '../contracts/lifecycle';
-import { gatewaySchema } from './migrations';
+import { gatewayActionsSql, gatewaySchema } from './migrations';
 
 function verifyPath(file: string) {
   if (!existsSync(file)) return;
@@ -33,13 +33,15 @@ export function openGatewayStore(path: string, community: number) {
         db.prepare('INSERT INTO gateway_stream(id,community) VALUES (1,?)').run(community);
       })();
     }
+    const version = db.pragma('user_version', { simple: true });
     if (
-      db.pragma('user_version', { simple: true }) !== 1 ||
+      (version !== 1 && version !== 2) ||
       !db
         .prepare('SELECT 1 FROM gateway_stream WHERE id=1 AND community=? AND ready=1')
         .get(community)
     )
       throw Error('gateway_wrong_installation');
+    if (version === 1) db.transaction(() => db.exec(gatewayActionsSql)).immediate();
     const cursor = db.prepare('SELECT position FROM gateway_stream WHERE id=1').pluck();
     const save = db.prepare('UPDATE gateway_stream SET position=? WHERE id=1');
     const checkpoint: PollCheckpoint = {
