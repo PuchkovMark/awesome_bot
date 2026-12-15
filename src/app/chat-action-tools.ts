@@ -1,3 +1,4 @@
+import { reactionTools } from './reply-actions';
 import { pinTools } from './chat-pins';
 import { pollTools } from './chat-polls';
 import { attachmentTools } from './chat-attachments';
@@ -16,7 +17,7 @@ export function chatActionTools(ctx: ActionContext): RuntimeTool[] {
     question.purpose !== 'conversation'
   )
     return [];
-  return [...attachmentTools(ctx), ...pollTools(ctx), ...pinTools(ctx)].map((tool) =>
-    guardedChatTool(ctx, tool),
+  return [...attachmentTools(ctx), ...pollTools(ctx), ...pinTools(ctx), ...reactionTools(ctx)].map(
+    (tool) => guardedChatTool(ctx, tool),
   );
 }

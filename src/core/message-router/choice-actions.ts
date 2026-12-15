@@ -16,6 +16,7 @@ import { chatControlStore } from '../../storage/chat-control-store';
 import type { ResponsePublication, ResponsePublicationBudget } from '../../storage/queue-types';
 import { actionsAllowed } from '../../storage/action-guards';
 import { createPinController } from './chat-pins';
+import { createReplyController } from './reply-actions';
 import { createPollController } from './chat-polls';
 
 export interface ActionRuntime {
@@ -102,6 +103,7 @@ export function installChatActions(runtime: ActionRuntime): ReplyActions {
   const { adapter, storage, signal, author } = runtime;
   const lifecycle = lifecycleBackend(storage);
   const polls = createPollController(runtime);
+  const replies = createReplyController(runtime);
   const controllers = [polls, createPinController(runtime)];
   const choose = async (event: ChatChoice) => {
     if (
@@ -142,6 +144,7 @@ export function installChatActions(runtime: ActionRuntime): ReplyActions {
           const scope = lifecycle.current(chatId, true);
           if (!runtime.current(scope)) continue;
           for (const controller of controllers) await controller.sweep(scope);
+          await replies.sweep(scope);
         } catch {
           // Временная недоступность одной беседы не прерывает проверку остальных.
         }

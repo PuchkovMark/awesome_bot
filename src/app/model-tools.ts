@@ -698,7 +698,7 @@ export function applicationTools(
                 snapshot.members.some((m) => m.userId === userId && m.role === 'admin')
               );
             },
-          })
+          }).filter((tool) => work.voiceTranscript === undefined || tool.access === 'read')
         : [];
     const actionToolNames = chatTools
       .filter((tool) => tool.access === 'write')

@@ -22,6 +22,8 @@ export async function actionFixture(
   options: Parameters<typeof fixture>[0] = {},
 ) {
   const requests: ChatAction[] = [];
+  const reactionChoices = [{ id: 2, label: 'Спасибо' }];
+  const stickerChoices = [{ id: 42, label: 'Ёлка' }];
   let serial = 900;
   let handler: ((choice: ChatChoice) => Promise<void>) | undefined;
   const answers: (ActionResult | ((request: ChatAction) => ActionResult))[] = [];
@@ -54,6 +56,8 @@ export async function actionFixture(
         const snap = await channel.capabilities(...args);
         return {
           ...snap,
+          reactionChoices,
+          stickerChoices,
           support: {
             ...snap.support,
             ...Object.fromEntries(caps.map((cap) => [cap, 'supported'])),
@@ -68,6 +72,8 @@ export async function actionFixture(
     return {
       ...f,
       requests,
+      reactionChoices,
+      stickerChoices,
       answers,
       async choose(event: ChatChoice) {
         if (!handler) throw Error('Нет регистрации кнопок');

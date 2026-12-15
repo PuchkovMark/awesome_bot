@@ -1,5 +1,6 @@
 import { reminderDestination } from './107-reminder-destination';
 import { shownSelections } from './106-shown-selections';
+import { replyActions } from './110-reply-actions';
 import { pinRequests } from './109-pin-requests';
 import { chatPolls } from './108-chat-polls';
 import { messageAttachments } from './106-message-attachments';
@@ -225,4 +226,5 @@ export const migrations: readonly Migration[] = [
   messageAttachments,
   chatPolls,
   pinRequests,
+  replyActions,
 ];
