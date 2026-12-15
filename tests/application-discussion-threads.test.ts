@@ -9,6 +9,13 @@ const useTool = (name: string, args: object) => ({
   calls: [{ name, id: name, arguments: JSON.stringify(args) }],
 });
 type App = Awaited<ReturnType<typeof fixture>>;
+
+function chooseStation(f: App) {
+  f.complete.mockResolvedValueOnce(
+    useTool('history_discussion', { subject: 'построить плавучую станцию' }),
+  );
+}
+
 function switchSubject(f: App) {
   f.db
     .prepare(
@@ -62,14 +69,17 @@ test.each([true, false])(
       const final =
         'Венера, 55 км. Защита от кислоты. ' +
         (agreement ? 'Отложили до марта.' : 'Пока только предложение.');
+      chooseStation(f);
       f.complete
         .mockResolvedValueOnce(useTool('run_code', { code: code + 'return b;', finish: true }))
         .mockResolvedValueOnce({ ...answer, text: final });
       const q = f.submit(mention + ' ' + station.later, 43);
       await f.trace(q, 12000);
       const reqs = f.complete.mock.calls.map(([r]) => r);
-      expect(JSON.stringify(reqs[0]?.messages)).toContain(station.place);
-      for (const req of reqs)
+      expect(reqs[0]?.tools?.map((t) => t.name)).toContain('history_discussion');
+      expect(JSON.stringify(reqs[0]?.messages)).not.toContain(station.place);
+      expect(JSON.stringify(reqs[1]?.messages)).toContain(station.place);
+      for (const req of reqs.slice(1))
         expect(req.tools?.some((tool) => tool.name === 'respond_to')).not.toBe(true);
       expect(f.sends.at(-1)?.reply_message?.conversation_message_id).toBe(q);
       const last = reqs.at(-1)!;
@@ -124,6 +134,7 @@ test.each(['finish', 'overflow', 'revoked'])(
     try {
       const ids = await seed(f, false);
       switchSubject(f);
+      chooseStation(f);
       f.complete.mockResolvedValueOnce(
         useTool('run_code', {
           code: code + 'return b.messages.length;',
@@ -161,6 +172,7 @@ test.each([true, false])('явная передача итога проекта,
     await f.journaled(target);
     const text = 'Маяк пока только предложили.';
     f.complete
+      .mockResolvedValueOnce(useTool('history_discussion', { subject: 'маяк' }))
       .mockResolvedValueOnce(useTool('find_tools', { query: 'respond_to' }))
       .mockResolvedValueOnce(
         useTool('run_code', {
@@ -175,9 +187,10 @@ test.each([true, false])('явная передача итога проекта,
     const q = f.submit(mention + ' Передай автору предложения, чем закончился проект маяка.', 43);
     await f.trace(q, 12000);
     const requests = f.complete.mock.calls.map(([req]) => req);
-    expect(requests).toHaveLength(3);
-    expect(requests[0]?.tools?.map((t) => t.name)).not.toContain('respond_to');
-    expect(requests[2]?.tools?.map((t) => t.name)).toContain('respond_to');
+    expect(requests).toHaveLength(4);
+    expect(requests[0]?.tools?.map((t) => t.name)).toContain('history_discussion');
+    expect(requests[1]?.tools?.map((t) => t.name)).not.toContain('respond_to');
+    expect(requests[3]?.tools?.map((t) => t.name)).toContain('respond_to');
     expect(f.sends.at(-1)?.reply_message?.conversation_message_id).toBe(target);
     expect(f.sends.at(-1)?.text).toBe(text);
   } finally {
@@ -193,7 +206,8 @@ test.each(['обычное чтение', 'переполнение выдачи
       const ids = await seed(f, false);
       switchSubject(f);
       const text = 'На Венере, 55 км. Нужна защита от кислоты. Пока только предложение.';
-      for (let i = 1; i <= 5; i++) {
+      chooseStation(f);
+      for (let i = 2; i <= 5; i++) {
         if (i === 5 && mode === 'переполнение у модели') {
           f.complete.mockResolvedValueOnce({ kind: 'error', code: 'context_length', message: '' });
           break;
