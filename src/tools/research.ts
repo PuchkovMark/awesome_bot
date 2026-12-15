@@ -81,6 +81,7 @@ export function researchTool(options: {
       if (
         !query ||
         !safeSearchText(query) ||
+        !service.allows(query) ||
         !/^[\p{L}\p{N} ,?()–—-]{3,180}$/u.test(query) ||
         /\d{7}|(?:\d[ -]*){10}/u.test(query) ||
         !query

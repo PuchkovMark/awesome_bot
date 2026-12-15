@@ -68,6 +68,7 @@ import { submittedProfile } from '../storage/profile-fact-store';
 import { submittedFields } from '../core/questionnaire/submitted-form';
 import { questionnaireStore } from '../storage/questionnaire-store';
 import { unquotedParts } from '../core/author-text';
+import { requestPrivacy } from '../web-search/request-privacy';
 import type { WebSearch } from '../web-search/search';
 
 import { keepReturnedLinks } from './compact-history';
@@ -271,6 +272,10 @@ export function applicationTools(
     let additionalModelSteps = 0;
     let noteAttempted = false;
     let parents: Awaited<ReturnType<typeof readReplyBranch>>['parents'] = [];
+    const privacy = groupCatalog && web && webAllowed() ? requestPrivacy() : undefined;
+    if (privacy)
+      for (const message of prepared.input.messages)
+        if (message.text) privacy.observe(message.text);
     const webForRequest =
       !initiative &&
       web &&
@@ -330,6 +335,7 @@ export function applicationTools(
                 },
               ),
               work.observeMedia,
+              privacy,
             ),
             text: current.text,
             current: () => webAllowed() && loopCurrent() && valid(),
@@ -826,6 +832,16 @@ export function applicationTools(
               if (!loopCurrent() || !current())
                 return { text: '{"error":"tool_denied"}', outcome: 'denied' };
               work.observer?.nested(name, result, args);
+              if (
+                result.outcome === 'success' &&
+                /^(?:participant_|history_|read_document|read_topic|list_my_reminders|search_attachments)/u.test(
+                  name,
+                )
+              )
+                privacy?.observe(
+                  result.text,
+                  name === 'read_document' || name === 'list_my_reminders',
+                );
               remember(result);
               if (changes && name === changes.name && result.outcome === 'success') {
                 movementEvidence.add(result.text);
@@ -1307,6 +1323,12 @@ export function applicationTools(
               [...histories, ...participantReads].some((tool) => tool.name === call.name),
           };
       for (const label of result.authorLabels ?? []) knownLabels.add(label);
+      if (
+        call.name !== 'run_code' &&
+        result.outcome === 'success' &&
+        (result.sourceIds?.length || result.subjectIds?.length)
+      )
+        privacy?.observe(result.text);
       remember(result);
       traces.push({
         name: knownOperation(call.name),

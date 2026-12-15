@@ -1,3 +1,4 @@
+import type { RequestPrivacy } from './request-privacy';
 import type { FoundPresentationImage } from '../contracts/presentation-image';
 import { chooseImage, findPublicImage, type ImageChoice, type WebImageCandidate } from './image';
 import { productLink, readOffer, sameProduct, selectProducts, type ProductOffer } from './products';
@@ -97,7 +98,12 @@ function coercedQuery(query: SearchQuery): SearchQuery | undefined {
     )
   )
     return;
-  if (!brief || !safeSearchText(query.query)) return;
+  if (
+    !brief ||
+    !safeSearchText(query.query) ||
+    (query.city !== undefined && !safeSearchText(query.city))
+  )
+    return;
   return { ...query, query: brief };
 }
 
@@ -122,7 +128,10 @@ export function webSearch(options: {
     current: () => boolean,
     choose?: ImageChoice,
     observe?: import('../contracts/media-activity').ObserveMedia,
+    privacy?: RequestPrivacy,
   ) => {
+    const permitted = (q: SearchQuery) =>
+      !privacy || (privacy.allows(q.query) && (!q.city || privacy.allows(q.city)));
     let budget: AbortSignal | undefined;
     const sessionSignal = () => (budget ??= AbortSignal.any([signal, AbortSignal.timeout(28_000)]));
     let reads = 0;
@@ -131,6 +140,7 @@ export function webSearch(options: {
     const research = options.research;
     const researchPort = research && {
       limits: research.limits,
+      allows: (query: string) => !privacy || privacy.allows(query),
       available: () => !stopped() && rounds.size < 6 && !researchCreated,
       async call(input: { query: string } | { id: string }) {
         const create = 'query' in input;
@@ -139,7 +149,8 @@ export function webSearch(options: {
           (create &&
             (researchCreated ||
               rounds.size >= 6 ||
-              !coercedQuery({ kind: 'facts', query: input.query })))
+              !coercedQuery({ kind: 'facts', query: input.query }) ||
+              privacy?.allows(input.query) === false))
         )
           return 'unavailable' as const;
         if (create) researchCreated = true;
@@ -174,6 +185,7 @@ export function webSearch(options: {
     const active = () => !sessionSignal().aborted && current();
     const limitedRead: typeof read = async (url, args) => {
       if (!active() || reads >= 24) return { kind: 'limit' };
+      if (privacy?.url(url) === false) return { kind: 'denied' };
       const started = performance.now();
       reads++;
       const result = await read(url, {
@@ -181,7 +193,13 @@ export function webSearch(options: {
         signal: AbortSignal.any([args.signal, sessionSignal()]),
         current: active,
         redirect: (next) => {
-          if (!active() || reads >= 24 || args.redirect?.(next) === false) return false;
+          if (
+            !active() ||
+            reads >= 24 ||
+            privacy?.url(next.href) === false ||
+            args.redirect?.(next) === false
+          )
+            return false;
           reads++;
           observe?.({ operation: 'page', outcome: 'started' });
           return true;
@@ -211,6 +229,7 @@ export function webSearch(options: {
         !active() ||
         page.kind !== 'ok' ||
         !articleUrl(page.url) ||
+        privacy?.url(page.url) === false ||
         !/^(?:text\/|application\/xhtml)/iu.test(page.type)
       )
         return { kind: 'denied' as const };
@@ -338,7 +357,7 @@ export function webSearch(options: {
       let result: Awaited<ReturnType<SearchProvider>>;
       try {
         const search = options[provider];
-        if (!search) return { outcome: 'unavailable', found: [] };
+        if (!search || !permitted(query)) return { outcome: 'unavailable', found: [] };
         result = await abortable(search(query, attemptSignal), attemptSignal);
       } catch (error) {
         result =
@@ -507,7 +526,7 @@ export function webSearch(options: {
         const input = coercedQuery(query);
         const blocked = stopped();
         const first = preferred ?? providers[0];
-        if (!input || !first || !options[first] || blocked)
+        if (!input || !first || !options[first] || blocked || !permitted(input))
           return {
             round: undefined,
             found: [],
