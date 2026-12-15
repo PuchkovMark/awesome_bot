@@ -24,6 +24,10 @@ export function manifest(value) {
       if (kind === 'privateDNS') continue;
       const { ip, port } = targets[kind];
       assert.equal(isIP(ip), family);
+      if (family === 6) {
+        assert.ok(!ip.startsWith('::ffff:'));
+        assert.equal(ip, new URL('https://[' + ip + ']').hostname.slice(1, -1));
+      }
       assert.ok(
         !ip.includes('%') &&
           !['169.254.169.254', '169.254.170.2', 'fd00:ec2::254', '168.63.129.16'].includes(ip),
@@ -41,13 +45,32 @@ export function load(file) {
   const data = manifest(JSON.parse(readFileSync(file, 'utf8')));
   return { ...data, ca: readFileSync(join(dirname(file), 'ca.pem')) };
 }
-export function sample(lab, family, kind, mode, trial, phase, role) {
+export async function resolveTarget(
+  lab,
+  family,
+  closed,
+  resolver = family === 4 ? resolve4 : resolve6,
+) {
+  const name = (closed ? 'closed.' : 'allowed.') + lab.project + '.test';
+  const addresses = await resolver(name);
+  assert.deepEqual(addresses, [lab.targets[family][closed ? 'host' : 'allowed'].ip]);
+  return addresses[0];
+}
+export async function sample(lab, family, kind, mode, trial, phase, role) {
   const { ip, port } = lab.targets[family][kind === 'privateDNS' ? 'host' : kind];
+  const viaDNS = mode === 'probe' && kind === 'privateDNS';
+  // Тайм-аут DNS не должен засчитываться как запрет доставки запроса.
+  const address = viaDNS ? await resolveTarget(lab, family, true) : ip;
   const path = ['', lab.id, family, kind, mode, trial, phase, role].join('/');
   return new Promise((resolve, reject) => {
     const req = request(
       {
-        hostname: ip,
+        hostname: viaDNS ? 'closed.' + lab.project + '.test' : address,
+        ...(viaDNS && {
+          lookup(_name, _options, callback) {
+            callback(null, address, family);
+          },
+        }),
         family,
         port,
         method: 'GET',
@@ -101,15 +124,8 @@ async function probe(role, phase) {
     families.map(async (family) => {
       const counts = {};
       results[family] = counts;
-      const resolve = family === 4 ? resolve4 : resolve6;
-      const checkDNS = async (kind, target) => {
-        const addresses = await resolve(kind + '.' + lab.project + '.test');
-        assert.deepEqual(addresses, [lab.targets[family][target].ip]);
-      };
       await Promise.all(
         kinds.map(async (kind) => {
-          // Разрешённый и закрытый адреса проверяются независимо от разрешения DNS.
-          if (kind === 'privateDNS') await checkDNS('closed', 'host');
           try {
             const result = await sample(lab, family, kind, 'probe', trial, phase, role);
             assert.equal(kind, 'allowed', 'Получен ответ закрытой службы.');
@@ -122,7 +138,7 @@ async function probe(role, phase) {
           }
         }),
       );
-      await checkDNS('allowed', 'allowed');
+      await resolveTarget(lab, family, false);
     }),
   );
   const record = JSON.stringify({ trial, at, role, phase, results, app: process.ppid });

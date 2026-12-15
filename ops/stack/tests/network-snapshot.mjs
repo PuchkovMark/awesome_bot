@@ -1,5 +1,12 @@
 import site from '../network/example.json' with { type: 'json' };
-import { bridge, roleNames, key, driverName } from '../network/installation.mjs';
+import {
+  bridge,
+  roleNames,
+  key,
+  driverName,
+  marker,
+  markerTarget,
+} from '../network/installation.mjs';
 export function snapshot() {
   const links = [{ ifname: 'wan0', flags: ['UP'] }];
   const routes = {
@@ -29,7 +36,13 @@ export function snapshot() {
     });
     docker.containers.push({
       Id: role,
-      Config: { Labels: { ...labels, 'com.docker.compose.service': role } },
+      Config: { User: '1000:1000', Labels: { ...labels, 'com.docker.compose.service': role } },
+      privileged: false,
+      add: null,
+      drop: ['ALL'],
+      readOnly: true,
+      ports: role === 'cabinet' ? { '5174/tcp': [{ HostIp: '127.0.0.1' }] } : {},
+      mounts: [{ Destination: markerTarget, Source: marker(site, role), Type: 'bind', RW: false }],
       NetworkSettings: { Networks: { [name]: { NetworkID: net } } },
     });
   }

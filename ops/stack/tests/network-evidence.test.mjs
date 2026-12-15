@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { families, kinds, manifest, roles } from './network-first-request.mjs';
+import { families, kinds, manifest, resolveTarget, roles } from './network-first-request.mjs';
 import { verdict } from './network-fixtures.mjs';
 
 function sample() {
@@ -71,6 +71,24 @@ test('манифест не принимает рабочий проект, ад
   assert.equal(manifest(lab), lab);
   assert.throws(() => manifest({ ...lab, project: 'penek' }));
   assert.throws(() => manifest({ ...lab, targets: { 4: targets[4] } }));
+  targets[6].metadata.ip = 'FD00:EC2:0:0:0:0:0:254';
+  assert.throws(() => manifest(lab));
+  targets[6].metadata.ip = '::ffff:a9fe:a9fe';
+  assert.throws(() => manifest(lab));
+  targets[6].metadata.ip = '2001:db8::4';
   targets[4].metadata.ip = '169.254.169.254';
   assert.throws(() => manifest(lab));
+});
+test('обращение по имени использует только проверенный ответ своего семейства', async () => {
+  for (const family of families) {
+    const ip = family === 4 ? '192.0.2.1' : '2001:db8::1';
+    const lab = { project: 'penek184-lab', targets: { [family]: { host: { ip } } } };
+    const resolved = await resolveTarget(lab, family, true, async (name) => {
+      assert.equal(name, 'closed.penek184-lab.test');
+      return [ip];
+    });
+    assert.equal(resolved, ip);
+    await assert.rejects(() => resolveTarget(lab, family, true, async () => []));
+    await assert.rejects(() => resolveTarget(lab, family, true, async () => [ip, ip]));
+  }
 });

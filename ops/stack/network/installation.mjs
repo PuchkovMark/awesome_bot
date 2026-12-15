@@ -167,6 +167,29 @@ export function checkCompose(site, model) {
 
 const label = (obj, field) => obj.Labels?.['com.docker.compose.' + field];
 
+function checkRuntime(site, role, c) {
+  const mounts = c.mounts.filter((m) => m.Destination === markerTarget);
+  const ports = c.ports ?? {};
+  const web = ports['5174/tcp'];
+  requireValue(
+    c.Config.User === '1000:1000' &&
+      c.privileged === false &&
+      !c.add?.length &&
+      c.drop?.includes('ALL') &&
+      c.readOnly === true &&
+      !c.mounts.some(
+        (m) => m.Source.endsWith('/docker.sock') || m.Destination.endsWith('/docker.sock'),
+      ) &&
+      mounts.length === 1 &&
+      mounts[0].Source === marker(site, role) &&
+      mounts[0].Type === 'bind' &&
+      mounts[0].RW === false &&
+      Object.keys(ports).length === Number(role === 'cabinet') &&
+      (role !== 'cabinet' || (web?.length === 1 && web[0].HostIp === '127.0.0.1')),
+    'Проверьте права, публикацию порта и монтирование допуска для ' + role + '.',
+  );
+}
+
 // До Docker при загрузке допустимы отсутствующие мосты, но не совпадения с чужим интерфейсом.
 // В режиме live сверяем активные конечные точки и все сети каждого контейнера.
 export function checkBridges(site, links, docker, live = false) {
@@ -206,6 +229,7 @@ export function checkBridges(site, links, docker, live = false) {
           c.NetworkSettings.Networks[net.Name].NetworkID === net.Id,
         'Не совпадают роль и подключение.',
       );
+      if (live) checkRuntime(site, role, c);
     }
   }
   if (live)

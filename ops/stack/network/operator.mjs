@@ -87,7 +87,11 @@ function dockerSnapshot() {
   const apps = ids('ps', '--quiet', '--no-trunc');
   // Не запрашивать окружение, журналы и секреты контейнеров.
   const format =
-    '{"Id":"{{.Id}}","Config":{"Labels":{{json .Config.Labels}}},"NetworkSettings":{"Networks":{{json .NetworkSettings.Networks}}}}';
+    '{"Id":"{{.Id}}","Config":{"Labels":{{json .Config.Labels}},"User":{{json .Config.User}}},' +
+    '"NetworkSettings":{"Networks":{{json .NetworkSettings.Networks}}},' +
+    '"privileged":{{json .HostConfig.Privileged}},"add":{{json .HostConfig.CapAdd}},' +
+    '"drop":{{json .HostConfig.CapDrop}},"readOnly":{{json .HostConfig.ReadonlyRootfs}},' +
+    '"ports":{{json .HostConfig.PortBindings}},"mounts":{{json .Mounts}}}';
   return {
     networks: nets.length ? JSON.parse(execute('docker', 'network', 'inspect', ...nets)) : [],
     containers: apps.length

@@ -15,7 +15,7 @@ export function build(lab, source, offline, work) {
   assert.equal(source.name, lab.project);
   assert.equal(offline.name, lab.project);
   const model = structuredClone(offline);
-  model.networks = source.networks;
+  model.networks = structuredClone(source.networks);
   for (const role of roles) {
     const svc = model.services[role];
     assert.equal(svc.network_mode, 'none');
