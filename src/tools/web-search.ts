@@ -1,3 +1,4 @@
+import { visibleSelectionLinks } from '../core/selection';
 import { newsWindow, newsEvidence, newsItems, type NewsPeriod } from '../web-search/news';
 import type { ShownItem } from '../contracts/shown-item';
 import { foundPhotoMaxSide, maxFoundPhotos, photoOrderProblem } from '../contracts/photo-order';
@@ -631,7 +632,8 @@ export function webTools(options: {
     },
     answerInstruction,
     finish(text: string): WebAnswer {
-      const selection: ShownItem[] = [];
+      const candidates: (Omit<ShownItem, 'position'> & { url: string })[] = [];
+      const repeated = new Set<string>();
       const sources = new Set<string>();
       const photos = new Map<string, FoundPresentationImage>();
       const urls = new Set<string>();
@@ -659,10 +661,10 @@ export function webTools(options: {
                 : candidate.kind === 'places' && marker === 'source'
                   ? 'place'
                   : undefined;
-          if (listKind && candidate.title && !urls.has(candidate.url) && selection.length < 6) {
-            selection.push({
+          if (listKind && urls.has(candidate.url)) repeated.add(candidate.url);
+          if (listKind && candidate.title && !urls.has(candidate.url) && candidates.length < 6) {
+            candidates.push({
               kind: listKind,
-              position: selection.length + 1,
               name: candidate.title,
               itemId: candidate.url,
               url: candidate.url,
@@ -712,6 +714,11 @@ export function webTools(options: {
           bibliography.push(title ? title + ' — ' + item.url : item.url);
         }
       }
+      const visible = visibleSelectionLinks(formatted);
+      const selection = candidates.flatMap((item) => {
+        const position = repeated.has(item.url) ? undefined : visible.get(item.url);
+        return position === undefined ? [] : [{ ...item, position }];
+      });
       const shown = products.receipt([...urls]);
       return {
         ...(selection.length && { selection }),

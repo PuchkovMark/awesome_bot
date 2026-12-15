@@ -15,6 +15,7 @@ import {
   extractReminderTime,
   formatReminderTime,
   reminderTimezone,
+  reminderReplyValue,
   resolveReminderTime,
 } from '../core/reminders/time';
 import { chatControlStore } from '../storage/chat-control-store';
@@ -56,6 +57,19 @@ function confirmationParts(text: string, dueAt: number, timezone: string, copyId
   return splitVkText(
     `Напомню вам в этой личке ${formatReminderTime(dueAt, timezone)} (${timezone}).${copy}\n${text}`,
   );
+}
+
+// Согласие выдано только для этой просьбы. Принимаем лишь недостающее поле.
+function groupClarification(value: string, draft: ReminderDraft) {
+  if (draft.needs === 'text') {
+    const changed =
+      /(?<!\p{L})(?:нет|отмен\p{L}*|передумал[аи]?|не\s+(?:в|надо|нужно|стоит|хочу|здесь|сюда|напоминай|пиши|отправляй)|только\s+мне|лс|личк[аеуи]|личн\p{L}*\s+сообщен\p{L}*|вместо|напомн(?:и|ите)|всем)(?!\p{L})/iu;
+    return changed.test(value) ? undefined : value;
+  }
+  if (draft.needs === 'overlap') return /^(?:первый|второй)$/iu.test(value) ? value : undefined;
+  const field = draft.needs === 'zone' ? 'zone' : 'time';
+  const reply = reminderReplyValue(value);
+  return reply?.field === field ? reply.input : undefined;
 }
 
 export function reminderFields(
@@ -385,12 +399,13 @@ export function createReminderHandlers(options: {
           );
         }
         const value = event.text.trim();
-        const editing = 'agreed' in local.fields && 'draft' in local.fields;
+        const editing =
+          'agreed' in local.fields && 'draft' in local.fields ? local.fields.draft : undefined;
+        const input = editing ? groupClarification(value, editing) : value;
         const cancel = () =>
           store.group.revise(scope, event.userId, local.prompt, undefined, Date.now());
         if (
-          !value ||
-          /^(нет|не надо|отмена|отмени|не нужно)[.!]?$/iu.test(value) ||
+          !input ||
           (!editing && !/^(да|согласен|согласна|напомни здесь|да,? здесь)[.!]?$/iu.test(value))
         ) {
           if (cancel()) await groupReply('Не буду назначать напоминание здесь.');
@@ -412,7 +427,7 @@ export function createReminderHandlers(options: {
         }
         let fields = local.fields;
         if (editing && 'draft' in fields)
-          fields = reminderFields(value, local.origin_at, controls.read(scope).timezone, fields);
+          fields = reminderFields(input, local.origin_at, controls.read(scope).timezone, fields);
         if ('draft' in fields) {
           if (!store.group.revise(scope, event.userId, local.prompt, fields, Date.now())) return;
           const prompts = {

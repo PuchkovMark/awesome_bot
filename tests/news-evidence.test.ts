@@ -91,6 +91,20 @@ test('дата со страницы отдельно от события, по�
       dateSource: 'page',
     });
     const [a, b] = result.results;
+    const opening = 'Открытие [[source:' + a.ref + ']]';
+    const concert = 'Концерт [[source:' + b.ref + ']]';
+    const sparse = first.finish('1. Цветы\n2. ' + opening + '\n3) ' + concert);
+    expect(sparse.selection).toMatchObject([
+      { position: 2, name: 'Открытие' },
+      { position: 3, name: 'Концерт' },
+    ]);
+    for (const ambiguous of [
+      '1. ' + opening + '\n1. ' + concert,
+      '1. ' + opening + '\n2. ' + opening,
+      '2. ' + opening + ' и ' + concert,
+      '2. Афиша\n' + opening,
+    ])
+      expect(first.finish(ambiguous).selection).toBeUndefined();
     const shown = first.finish(
       '1. Концерт [[source:' + b.ref + ']]\n2. Открытие [[source:' + a.ref + ']]',
     );

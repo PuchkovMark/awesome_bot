@@ -1,3 +1,4 @@
+import { visibleSelectionLinks } from '../selection';
 import { shortCardReply } from '../../storage/reply-cards';
 import { recordOrdinaryReply } from '../../storage/ordinary-replies';
 import { publishAction, type ActionSender } from './action-publication';
@@ -864,12 +865,10 @@ export function createPublicationService(options: {
               );
             }
             if (effects.web && newlyConfirmed && details.webSelection) {
-              const visible = new Set(
-                (part.text.match(/https?:\/\/[^\s<>"«»]+/giu) ?? []).map((url) =>
-                  url.replace(/[.,;!?)\]]+$/u, ''),
-                ),
+              const visible = visibleSelectionLinks(part.text);
+              const delivered = details.webSelection.filter(
+                (it) => it.url && visible.get(it.url) === it.position,
               );
-              const delivered = details.webSelection.filter((it) => it.url && visible.has(it.url));
               if (delivered.length)
                 recordShownSelection(db, scope, messageId, work.messageId, delivered);
             }

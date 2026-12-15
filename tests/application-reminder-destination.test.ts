@@ -120,3 +120,35 @@ test.each([
   },
   20000,
 );
+
+test.each([
+  ['через 20 минут', 'О чём', 'Нет, не надо. Это только в личке', false],
+  ['через 20 минут', 'О чём', 'Передумал, лучше в личку', false],
+  ['через 20 минут', 'О чём', 'Не в группе, только в ЛС', false],
+  ['забрать билет', 'Когда', 'Напомни мне через 20 минут о враче', false],
+  ['забрать билет', 'Когда', 'Нет, через 20 минут в личку', false],
+  ['через 20 минут', 'О чём', 'Не забыть документы', true],
+] as const)(
+  'согласие на группу ограничено прежней просьбой — %s → %s → %s',
+  async (request, prompt, answer, allowed) => {
+    const f = await remindersFixture();
+    try {
+      f.privateAccess(41, false);
+      f.massAllowed(false);
+      f.send('[club314|Пенёк] Напомни мне ' + request, 41, peer);
+      await until(() => expect(f.sends.at(-1)?.text).toContain('Сообщение увидит вся беседа'));
+      f.send('да', 41, peer, undefined, f.sends.at(-1));
+      await until(() => expect(f.sends.at(-1)?.text).toContain(prompt));
+      f.send(answer, 41, peer, undefined, f.sends.at(-1));
+      await until(() =>
+        expect(f.sends.at(-1)?.text).toContain(allowed ? 'Напомню вам здесь' : 'Не буду назначать'),
+      );
+      const rows = f.db.prepare("SELECT text FROM group_reminders WHERE state='pending'").all();
+      expect(rows).toEqual(allowed ? [{ text: answer }] : []);
+      expect(f.sends.some((message) => message.text.includes(answer))).toBe(false);
+    } finally {
+      await f.close();
+    }
+  },
+  20000,
+);

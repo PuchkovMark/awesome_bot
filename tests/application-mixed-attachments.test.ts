@@ -146,3 +146,59 @@ test.each([
     await f.close();
   }
 });
+
+test.each(['неверный номер', 'ссылка на первый', 'верный номер'])(
+  'действие ограничено показанным выбором участника — %s',
+  async (mode) => {
+    const f = await actionFixture(['mixedAttachments']);
+    try {
+      for (const [id, caption] of [
+        [6, 'Зал справа'],
+        [5, 'Зал слева'],
+      ] as const) {
+        const source = f.submit(caption, 42, undefined, undefined, false, undefined, [
+          { type: 'photo', photo: { id, owner_id: 42 } },
+        ]);
+        await f.journaled(source);
+      }
+      f.complete
+        .mockResolvedValueOnce(toolCall('search_attachments', { caption: 'Зал' }))
+        .mockImplementationOnce(async (req) => {
+          const data = JSON.parse(req.messages.find((m) => m.role === 'tool')?.text ?? '{}');
+          return toolCall('show_attachments', {
+            refs: data.items.map((item: { ref: string }) => item.ref),
+          });
+        });
+      const first = f.submit(mention + ' Найди фото зала');
+      await f.trace(first);
+      const target = f.sends.at(-1)!;
+      expect(target.text).toMatch(/1\. фото .*Зал слева\n2\. фото .*Зал справа/u);
+      if (mode === 'ссылка на первый') {
+        f.complete
+          .mockResolvedValueOnce(toolCall('search_attachments', { caption: 'слева' }))
+          .mockImplementationOnce(async (req) => {
+            const data = JSON.parse(req.messages.find((m) => m.role === 'tool')?.text ?? '{}');
+            expect(data.found).toBe(1);
+            return toolCall('send_attachments', { refs: [data.items[0].ref] });
+          });
+      } else {
+        f.complete.mockResolvedValueOnce(
+          toolCall('send_attachments', { shown: [mode === 'верный номер' ? 2 : 1] }),
+        );
+      }
+      const second = f.submit(mention + ' Пришли второе фото', 41, target);
+      await f.trace(second);
+      if (mode === 'верный номер') {
+        expect(f.requests).toMatchObject([
+          { attachments: [{ kind: 'photo', position: 1, reference: '42:6' }] },
+        ]);
+      } else {
+        expect(f.sends.at(-1)?.text).toContain('Уточни');
+        expect(f.requests).toEqual([]);
+      }
+    } finally {
+      await f.close();
+    }
+  },
+  20000,
+);

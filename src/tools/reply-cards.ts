@@ -9,7 +9,7 @@ interface ShownItem {
   readonly latitude?: number;
   readonly longitude?: number;
 }
-import { unquotedParts } from '../core/author-text';
+import { selectionNumbers } from '../core/selection';
 
 export function usablePlaces(items: readonly ShownItem[]) {
   return (
@@ -30,17 +30,7 @@ export function usablePlaces(items: readonly ShownItem[]) {
 }
 
 export function selectionNumber(text: string) {
-  const nums = unquotedParts(text)
-    .flatMap((part) => [
-      ...part.matchAll(
-        /(?<![\p{L}\d])(?:перв(?:ый|ое|ую|ая|ого)|втор(?:ой|ое|ую|ая|ого)|трет(?:ий|ье|ью|ья|ьего)|четверт(?:ый|ое|ую|ая|ого)|пят(?:ый|ое|ую|ая|ого)|[1-5])(?![\p{L}\d])/gu,
-      ),
-    ])
-    .map(([value]) =>
-      value.length === 1
-        ? Number(value)
-        : ['перв', 'втор', 'трет', 'четверт', 'пят'].findIndex((x) => value.startsWith(x)) + 1,
-    );
+  const nums = selectionNumbers(text);
   return nums.length === 1 ? nums[0] : undefined;
 }
 export function choicesForPlaces(items: readonly ShownItem[]) {

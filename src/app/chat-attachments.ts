@@ -11,6 +11,7 @@ import {
   type FoundAttachment,
 } from '../storage/message-attachments';
 import { unquotedParts } from '../core/author-text';
+import { selectionNumbers } from '../core/selection';
 import { replyPublication } from './reply-publication';
 import { actionDenied, actionReply, type ActionContext } from './chat-action';
 import { historyInstant } from '../tools/history';
@@ -219,15 +220,30 @@ export function attachmentTools(ctx: ActionContext): RuntimeTool[] {
       const refs = (args.refs ?? []) as string[],
         shown = (args.shown ?? []) as number[];
       if (!!refs.length === !!shown.length) return actionDenied;
-      const selection = shown.length
-        ? readShownSelection(
-            storage,
-            scope,
-            question.id,
-            question.userId,
-            question.replyToMessageId,
-          )
-        : undefined;
+      const requested = selectionNumbers(question.text);
+      const clarify = () =>
+        actionReply({
+          text: 'Уточни, пожалуйста, какой материал прислать. Можно ответить на список с его номером.',
+        });
+      if (
+        requested.length &&
+        (requested.length !== shown.length ||
+          requested.some((position, i) => shown[i] !== position))
+      )
+        return clarify();
+      const selection =
+        shown.length || question.replyToMessageId
+          ? readShownSelection(
+              storage,
+              scope,
+              question.id,
+              question.userId,
+              question.replyToMessageId,
+            )
+          : undefined;
+      // При ответе на список ссылка из нового поиска не заменяет показанный пункт.
+      if (refs.length && selection?.items.some((item) => item.kind === 'attachment'))
+        return clarify();
       const rows = shown.length
         ? shown.map((position) => {
             const item = selection?.items.find((row) => row.position === position);
@@ -239,9 +255,7 @@ export function attachmentTools(ctx: ActionContext): RuntimeTool[] {
         refs.some((ref) => ambiguous.has(ref)) ||
         new Set(rows.map(identity)).size !== rows.length
       )
-        return actionReply({
-          text: 'Уточни, пожалуйста, какой материал прислать. Можно ответить на список с его номером.',
-        });
+        return clarify();
       if (!verifyAttachments(storage, scope, rows)) return actionDenied;
       const request = unquotedParts(question.text).join(' ');
       const preview = /миниатюр|превью/iu.test(request);
