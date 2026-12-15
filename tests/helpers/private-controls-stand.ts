@@ -30,7 +30,12 @@ function call(socketPath: string, path: string, method: string, body?: unknown, 
     req.end(body !== undefined ? JSON.stringify(body) : undefined);
   });
 }
-export async function controlsStand(runtime: object, buttons = true, edit = true) {
+export async function controlsStand(
+  runtime: object,
+  buttons = true,
+  edit = true,
+  personalMedia = false,
+) {
   const files = storageFixture(),
     personal = storageFixture();
   const stop = new AbortController();
@@ -42,9 +47,20 @@ export async function controlsStand(runtime: object, buttons = true, edit = true
   const rows = new Map<number, Row>();
   const uploads: string[] = [];
   let cmid = 100;
+  let dropReply = false,
+    failUpload = '',
+    dropAttachment = false;
+  const submitted: number[] = [];
   const api = {
     ...createVkApi(314, async (method, params, guard) => {
       expect(guard?.isCurrent?.()).not.toBe(false);
+      if (method === 'docs.getMessagesUploadServer')
+        return { upload_url: 'https://upload.userapi.com/voice' };
+      if (method === 'docs.save')
+        return {
+          type: 'audio_message',
+          audio_message: { id: 92, owner_id: -314, link_ogg: 'https://audio.userapi.com/voice' },
+        };
       if (method === 'messages.getHistory') return { items: sent };
       if (method === 'messages.getByConversationMessageId')
         return { items: [rows.get(Number(params.conversation_message_ids))].filter(Boolean) };
@@ -58,7 +74,14 @@ export async function controlsStand(runtime: object, buttons = true, edit = true
       const attachments = String(params.attachment ?? '')
         .split(',')
         .filter(Boolean)
-        .map((ref) => ({ type: 'doc', doc: { id: Number(ref.split('_')[1]), owner_id: -314 } }));
+        .map((ref) => {
+          const type = ref.startsWith('audio_message')
+            ? 'audio_message'
+            : ref.startsWith('photo')
+              ? 'photo'
+              : 'doc';
+          return { type, [type]: { id: Number(ref.split('_').at(-1)), owner_id: -314 } };
+        });
       const copy = {
         peer_id: Number(params.peer_ids),
         conversation_message_id: ++cmid,
@@ -70,12 +93,22 @@ export async function controlsStand(runtime: object, buttons = true, edit = true
         keyboard: params.keyboard,
         attachments,
       };
+      submitted.push(Number(params.random_id));
       rows.set(cmid, copy);
       sent.push(copy);
+      if (dropAttachment && attachments.length) {
+        dropAttachment = false;
+        throw Error('accepted_but_response_lost');
+      }
       return [copy];
     }),
+    async uploadReplyPhoto() {
+      uploads.push('photo');
+      return 'photo-314_91';
+    },
     async uploadBridgeDocument(_peer: number, file: { name: string }) {
       uploads.push(file.name);
+      if (file.name === failUpload) throw Error('upload_failed');
       return 'doc-314_' + uploads.length;
     },
   };
@@ -88,6 +121,13 @@ export async function controlsStand(runtime: object, buttons = true, edit = true
       database: files.path,
       operatorSocket,
       bridgeSocket,
+      personal: personalMedia ? ['privateVoice', 'privatePhoto'] : [],
+      media: async (url, options) => {
+        if (String(url) !== 'https://upload.userapi.com/voice' || options?.method !== 'POST')
+          throw Error('unexpected_media');
+        uploads.push('voice');
+        return Response.json({ file: 'voice' });
+      },
       actions: edit ? ['buttons', 'edit'] : ['buttons'],
       api,
       transport: transport.transport,
@@ -116,8 +156,14 @@ export async function controlsStand(runtime: object, buttons = true, edit = true
     req.once('error', reject);
     req.end();
   });
-  const bridge = (path: string, method: string, body?: unknown) =>
-    call(bridgeSocket, path, method, body, token);
+  const bridge = async (path: string, method: string, body?: unknown) => {
+    const result = await call(bridgeSocket, path, method, body, token);
+    if (dropReply && path.startsWith('/reply/') && result.delivered) {
+      dropReply = false;
+      throw Error('ack_lost');
+    }
+    return result;
+  };
   const operator = (operation: string) => call(operatorSocket, '/v1/call', 'POST', { operation });
   const plugin = new URL('../../ops/openclaw/private-bridge/', import.meta.url);
   const { turnProcessor } = await import(new URL('turn.mjs', plugin).href);
@@ -173,8 +219,15 @@ export async function controlsStand(runtime: object, buttons = true, edit = true
   };
   return {
     send,
+    loseResponse(file: string) {
+      failUpload = file;
+      dropReply = true;
+      dropAttachment = true;
+    },
+    submitted,
     wait,
     tick,
+    pulse: () => bridge('/pulse', 'POST'),
     find,
     click,
     operator,

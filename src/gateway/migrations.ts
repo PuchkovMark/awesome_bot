@@ -31,6 +31,7 @@ PRAGMA user_version=1;
 // В шлюзе нет текстов вопросов, ответов и файлов. Отпечатки позволяют проверить
 // тот же запрос и видимый результат, не сохраняя переписку приложений.
 export const gatewayActionsSql = `
+ALTER TABLE gateway_uploads ADD COLUMN bytes INTEGER;
 CREATE TABLE gateway_actions (
  key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, peer INTEGER NOT NULL,
  generation INTEGER NOT NULL, epoch TEXT NOT NULL, role TEXT NOT NULL,
@@ -51,6 +52,15 @@ CREATE TABLE gateway_choices (
 CREATE INDEX gateway_choice_token ON gateway_choices(token);
 CREATE TABLE gateway_button_events (
  sequence INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT UNIQUE NOT NULL, stamp INTEGER NOT NULL
+) STRICT;
+CREATE TABLE gateway_private_buttons(
+ peer INTEGER NOT NULL,epoch TEXT NOT NULL,source INTEGER NOT NULL,event TEXT NOT NULL,
+ cmid INTEGER NOT NULL,ordinal INTEGER NOT NULL,version INTEGER NOT NULL,
+ PRIMARY KEY(peer,epoch,source)
+) STRICT;
+CREATE TABLE gateway_private_results(
+ peer INTEGER NOT NULL,epoch TEXT NOT NULL,source INTEGER NOT NULL,fingerprint TEXT NOT NULL, text_parts INTEGER NOT NULL,
+ PRIMARY KEY(peer,epoch,source)
 ) STRICT;
 CREATE TABLE gateway_clients(
  peer INTEGER NOT NULL, actor INTEGER NOT NULL, buttons INTEGER NOT NULL, stamp INTEGER NOT NULL,

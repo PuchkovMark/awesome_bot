@@ -206,7 +206,7 @@ export function ownerVkStore(connection: Connection, community: number, peer: nu
         const control = db.prepare("SELECT 1 FROM sqlite_schema WHERE name='gateway_actions'").get()
           ? (db
               .prepare(
-                `SELECT target,purpose FROM gateway_actions WHERE peer=? AND epoch=? AND role='harness' AND kind='publish' AND cmid=? AND state='confirmed'`,
+                `SELECT target,purpose FROM gateway_actions WHERE peer=? AND epoch=? AND role='harness' AND purpose IN ('status','question') AND kind='publish' AND cmid=? AND state='confirmed'`,
               )
               .get(peer, epoch, received) as { target: number; purpose: string } | undefined)
           : undefined;

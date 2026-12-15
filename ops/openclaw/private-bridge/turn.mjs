@@ -1,23 +1,14 @@
+import { materialStore, materialType } from './materials.mjs';
 import { jobRegistry } from './jobs.mjs';
 import { Buffer } from 'node:buffer';
 import { mkdir, open, readdir, realpath, writeFile } from 'node:fs/promises';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { constants } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 const uncertain = 'Не удалось подтвердить результат. Повторно команду не запускал.';
 const mediaDirective = /^\s*MEDIA:\s*(.+?)\s*$/u;
 const turnTimeoutMs = 600_000;
-const types = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.pdf': 'application/pdf',
-  '.json': 'application/json',
-  '.txt': 'text/plain',
-  '.csv': 'text/csv',
-  '.wav': 'audio/wav',
-};
 function filename(raw) {
   return (
     Array.from(basename(String(raw)), (c) => (c < ' ' || '/\\'.includes(c) ? '_' : c))
@@ -26,7 +17,7 @@ function filename(raw) {
       .replace(/^\.+/u, '') || 'attachment'
   );
 }
-async function replyFiles(text, directory) {
+async function replyFiles(text, directory, item) {
   const files = [];
   let total = 0;
   const lines = [];
@@ -40,11 +31,15 @@ async function replyFiles(text, directory) {
       if (files.length >= 10) throw Error();
       const target = resolve(directory, match[1]);
       if (dirname(target) !== directory || (await realpath(target)) !== target) throw Error();
-      const f = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+      const f = await open(
+        target,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      );
       try {
         const s = await f.stat();
         if (
           !s.isFile() ||
+          s.nlink !== 1 ||
           s.size <= 0 ||
           s.size > 8 * 1024 * 1024 ||
           total + s.size > 16 * 1024 * 1024
@@ -57,10 +52,13 @@ async function replyFiles(text, directory) {
           if (!r.bytesRead) throw Error();
           offset += r.bytesRead;
         }
+        const type = materialType(basename(target), bytes);
+        if (type === 'audio/wav' && !/(?:голос|озвуч)/iu.test(item.text ?? ''))
+          throw Error('voice_not_requested');
         total += bytes.length;
         files.push({
           name: basename(target),
-          type: types[extname(target).toLowerCase()] ?? 'application/octet-stream',
+          type,
           data: bytes.toString('base64'),
         });
       } finally {
@@ -131,6 +129,7 @@ export function turnProcessor(stateDir, workspace, runtime) {
     'PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, run TEXT, reply TEXT, created INTEGER NOT NULL)',
   );
   const jobs = jobRegistry(db, runtime);
+  const materials = materialStore(db, workspace, jobs.now);
   async function historical(sessionKey, marker) {
     const { messages } = await runtime.getSessionMessages({ sessionKey, limit: 100 });
     const index = messages.findLastIndex((m) => m.role === 'user' && content(m).includes(marker));
@@ -217,8 +216,18 @@ export function turnProcessor(stateDir, workspace, runtime) {
         const path = join(directory, n + 1 + '-' + filename(file.name));
         await writeFile(path, Buffer.from(file.data, 'base64'), {
           mode: 0o600,
-          flag: constants.O_CREAT | constants.O_TRUNC | constants.O_WRONLY | constants.O_NOFOLLOW,
+          flag: constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW,
         });
+        if (item.community !== undefined) {
+          try {
+            materials.record(item, 'received', n + 1, basename(path), {
+              ...file,
+              name: filename(file.name),
+            });
+          } catch {
+            /* Непроверенный формат не включается в повторную выдачу. */
+          }
+        }
         paths.push(path);
       }
       limit.check();
@@ -274,10 +283,15 @@ export function turnProcessor(stateDir, workspace, runtime) {
     }
     if (!text) text = (await historical(sessionKey, marker)) || uncertain;
     limit.check();
-    const reply = await replyFiles(text, directory);
+    const reply = await replyFiles(text, directory, item);
+    limit.check();
+    if (item.community !== undefined) {
+      for (const [index, file] of reply.files.entries())
+        materials.record(item, 'ready', index + 1, file.name, file);
+    }
     if (!reply.text && !reply.files.length)
       reply.text = 'OpenClaw завершил обращение без текстового ответа.';
     return reply;
   }
-  return { jobs, process, close: () => db.close() };
+  return { jobs, materials, process, close: () => db.close() };
 }

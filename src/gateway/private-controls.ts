@@ -23,29 +23,40 @@ export function privateControls(
   extensions: readonly ActionCapability[],
 ) {
   const { peer, community } = store;
-  const events: (Press & { epoch: string })[] = [];
+  // Держим первое нажатие до получения результата, чтобы потеря /pulse не потеряла выбор.
   return {
     button(event: Press) {
       const epoch = store.link()?.epoch;
-      if (!extensions.includes('buttons') || !epoch || events.length >= 32) return;
+      if (!extensions.includes('buttons') || !epoch) return;
       const original = store.owner.author(epoch, Number(event.messageId));
       if (
         original?.role === 'harness' &&
         original.question === 'question' &&
         original.harnessInput === event.source
       )
-        events.push({ ...event, epoch });
+        db.prepare(
+          'INSERT OR IGNORE INTO gateway_private_buttons(peer,epoch,source,event,cmid,ordinal,version) VALUES(?,?,?,?,?,?,?)',
+        ).run(
+          peer,
+          epoch,
+          event.source,
+          event.eventId,
+          Number(event.messageId),
+          event.index,
+          event.version,
+        );
     },
     pulse(epoch: string) {
-      return events
-        .splice(0)
-        .filter((event) => event.epoch === epoch)
-        .map((event) => ({
-          id: event.eventId,
-          messageId: Number(event.messageId),
-          version: event.version,
-          index: event.index,
-        }));
+      db.prepare(
+        `DELETE FROM gateway_private_buttons AS b WHERE b.peer=? AND NOT EXISTS
+        (SELECT 1 FROM vk_private_routes r WHERE r.peer=b.peer AND r.epoch=b.epoch AND r.cmid=b.source AND r.state='pending' AND r.timed_out IS NULL)`,
+      ).run(peer);
+      if (!store.owner.current(epoch)) return [];
+      return db
+        .prepare(
+          'SELECT event AS id,cmid AS messageId,version,ordinal AS "index" FROM gateway_private_buttons WHERE peer=? AND epoch=? ORDER BY source LIMIT 100',
+        )
+        .all(peer, epoch);
     },
     async update(
       row: PendingTurn,

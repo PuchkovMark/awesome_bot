@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync, rmSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import { actionCapabilities } from '../channels/vk/gateway-protocol';
+import { gatewayExtensions } from '../channels/vk/gateway-protocol';
 import { runGateway } from './service';
 const statusFile = '/tmp/vk-gateway-status.json';
 
@@ -41,9 +41,12 @@ async function main() {
     await runGateway(
       {
         token: required('VK_TOKEN'),
-        actions: actionCapabilities(
-          process.env.VK_GATEWAY_ACTIONS?.split(',').map((s) => s.trim()),
+        personal: (['privatePhoto', 'privateVoice'] as const).filter((name) =>
+          process.env.VK_GATEWAY_ACTIONS?.split(',')
+            .map((s) => s.trim())
+            .includes(name),
         ),
+        ...gatewayExtensions(process.env.VK_GATEWAY_ACTIONS),
         community,
         owner,
         database: location('DATABASE_PATH'),

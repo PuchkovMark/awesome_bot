@@ -61,7 +61,9 @@ export function parseBridgeReply(value: unknown): BridgeReply | undefined {
       !/^[a-zA-Z0-9+/]+={0,2}$/u.test(f.data)
     )
       return;
-    bytes += Buffer.byteLength(f.data, 'base64');
+    const decoded = Buffer.from(f.data, 'base64');
+    if (decoded.length > 8 * 1024 * 1024 || decoded.toString('base64') !== f.data) return;
+    bytes += decoded.length;
     if (bytes > bridgeByteLimit) return;
     files.push({ name: f.name, type: f.type, data: f.data });
   }
@@ -408,6 +410,7 @@ export function vkPrivateMessages(
         } else notes.push('Вложение ' + (index + 1) + ' (' + a.kind + ') недоступно.');
       }
       let text = m.literalText ?? m.text;
+      let replyTo: number | undefined;
       let control: { source: number; messageId: number; purpose: string } | undefined;
       if (!guard.isCurrent() || !store.owner.current(row.epoch)) throw Error('cancelled');
       if (
@@ -440,6 +443,7 @@ export function vkPrivateMessages(
             !source.is_deleted &&
             typeof source.text === 'string'
           ) {
+            replyTo = m.reply.cmid;
             if (
               author.harnessInput &&
               (author.question === 'question' || author.question === 'status')
@@ -474,6 +478,7 @@ export function vkPrivateMessages(
         files,
         notes,
         ...(control && { control }),
+        ...(replyTo && { replyTo, replyText: m.literalText ?? m.text }),
         ...(m.hasForwarded || m.payload || m.attachments.length ? { untrustedControl: true } : {}),
         ...(m.hasReply &&
           !control &&

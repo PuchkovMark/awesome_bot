@@ -1,4 +1,5 @@
 import type { ActionCapability } from '../contracts/actions';
+import { privateDelivery, type PersonalMedia } from './private-delivery';
 import { privateControls } from './private-controls';
 import { once } from 'node:events';
 import { chmod, lstat } from 'node:fs/promises';
@@ -160,6 +161,7 @@ export async function openOwnerRouting(options: {
   signal: AbortSignal;
   botReady: () => boolean;
   actions?: readonly ActionCapability[];
+  personal?: readonly PersonalMedia[];
   bridgeSocket?: string;
   codexSocket?: string;
   operatorSocket?: string;
@@ -226,7 +228,7 @@ export async function openOwnerRouting(options: {
       undefined,
       router.openClawTimeout,
       true,
-      controls,
+      { ...controls, ...privateDelivery(db, store, api, options.personal ?? [], options.media) },
     ).catch(() => undefined);
   if (options.codexSocket)
     codex = await openCodexBridge(options.codexSocket, {

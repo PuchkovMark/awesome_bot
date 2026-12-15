@@ -24,6 +24,9 @@ test.each([false, true])(
       if (buttons) {
         s.click(question, 3, 'click-1');
         s.click(question, 3, 'click-1');
+        await vi.waitFor(async () => expect((await s.pulse()).events).toHaveLength(1));
+        // Обрыв после формирования первого ответа /pulse, до получения его исполнителем.
+        expect((await s.pulse()).events).toHaveLength(1);
       } else s.send('Оба', question);
       await s.wait(() => s.find('Итог'));
       expect(run).toHaveBeenCalledTimes(1);

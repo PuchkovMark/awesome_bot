@@ -30,8 +30,8 @@ function scopeMatches(item, scope) {
 // Сервер сообщает только актуальные маршруты. Смысл выбора, очередь и ответы
 // принадлежат этой SQLite. Пульс соединения не ждёт ни ввод-вывод, ни модель.
 export function mobileProcessor(turns, signal) {
-  const { jobs } = turns;
-  let model, reader, publisher, current;
+  const { jobs, materials } = turns;
+  let model, reader, publisher, current, lastPublication;
   const epoch = () => current?.binding?.epoch;
   function active(row) {
     return (
@@ -44,6 +44,7 @@ export function mobileProcessor(turns, signal) {
   async function control(item, text) {
     if (item.invalidControl || item.untrustedControl)
       return reply('Ответьте на исходное сообщение OpenClaw без пересылок и вложений.');
+    if (materials.handles(item, text)) return materials.select(item, text);
     if (show.test(text)) return reply(jobs.status(item));
     if (cancel.test(text)) return reply(await jobs.cancel(item, item.control?.source));
     if (item.control?.purpose === 'question' && format.test(text)) {
@@ -66,10 +67,11 @@ export function mobileProcessor(turns, signal) {
     const result = await call('/next/' + identifier(row), 'GET');
     const item = result?.item;
     if (!item || !scopeMatches(item, row) || epoch() !== row.epoch) return;
-    const text = plain(item.text);
+    const text = plain(item.replyText ?? item.text);
     const manage =
       item.kind === 'message' &&
-      (show.test(text) ||
+      (materials.handles(item, text) ||
+        show.test(text) ||
         cancel.test(text) ||
         format.test(text) ||
         item.control ||
@@ -148,8 +150,13 @@ export function mobileProcessor(turns, signal) {
       ).catch(() => {});
     }
     if (!active(row)) return;
-    const result = await call('/reply/' + identifier(row), 'POST', response);
-    if (result?.delivered === true) jobs.delivered(row, result.messageId);
+    const verified = await materials.verify(row, response);
+    if (!active(row)) return;
+    const result = await call('/reply/' + identifier(row), 'POST', verified);
+    if (result?.delivered === true) {
+      materials.delivered(row, result.messageId, result.files);
+      jobs.delivered(row, result.messageId);
+    }
   }
   function tick(packet, call) {
     current = packet;
@@ -160,6 +167,12 @@ export function mobileProcessor(turns, signal) {
     const identity = packet.binding;
     binding(identity);
     if (!Array.isArray(packet.jobs) || !Array.isArray(packet.events)) throw Error('invalid_scope');
+    for (const receipt of packet.delivered ?? []) {
+      const row = { ...identity, cmid: receipt.cmid };
+      if (!['ready', 'stopped'].includes(jobs.get(row)?.state)) continue;
+      materials.delivered(row, receipt.messageId, receipt.files);
+      jobs.delivered(row, receipt.messageId);
+    }
     for (const event of packet.events) jobs.choose(identity, event);
     const pending = packet.jobs
       .filter((row) => row.epoch === identity.epoch)
@@ -185,22 +198,26 @@ export function mobileProcessor(turns, signal) {
         job.kind === 'job' && ['queued', 'running', 'starting', 'stopping'].includes(job.state),
     );
     if (!model && next) perform(next.row);
-    const ready =
-      items.find(({ job }) => job.state === 'ready' || job.state === 'stopped') ??
-      items.find(({ job }) => job.state === 'waiting' && !job.question) ??
-      items.find(
-        ({ job }) =>
-          ['starting', 'running', 'stopping'].includes(job.state) &&
+    // Неопределённый исход одной публикации не блокирует выдачу других статусов.
+    const publishable = items.filter(
+      ({ job }) =>
+        job.state === 'ready' ||
+        job.state === 'stopped' ||
+        (job.state === 'waiting' && !job.question) ||
+        (['starting', 'running', 'stopping'].includes(job.state) &&
           jobs.now() - job.accepted >= longJobMs &&
           job.posted !== 'disabled' &&
-          job.posted !== (job.state === 'stopping' ? 'stopping' : 'running'),
-      );
-    if (!publisher && ready)
+          job.posted !== (job.state === 'stopping' ? 'stopping' : 'running')),
+    );
+    const ready = publishable.find(({ row }) => row.cmid > lastPublication) ?? publishable[0];
+    if (!publisher && ready) {
+      lastPublication = ready.row.cmid;
       publisher = publish(ready.row, call)
         .catch(() => {})
         .finally(() => {
           publisher = undefined;
         });
+    }
   }
   return {
     tick,

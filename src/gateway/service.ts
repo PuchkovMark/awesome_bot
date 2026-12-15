@@ -7,9 +7,13 @@ import { listenBot, type BotPeers } from './peers';
 import { botOperations } from './operations';
 import { gatewayInbound } from './inbound';
 
+import type { ActionCatalog } from '../channels/vk/gateway-protocol';
+import type { PersonalMedia } from './private-delivery';
 import type { ActionCapability } from '../contracts/actions';
 export interface GatewayOptions {
   actions?: readonly ActionCapability[];
+  catalog?: ActionCatalog;
+  personal?: readonly PersonalMedia[];
   database: string;
   community: number;
   owner: number;
@@ -47,6 +51,7 @@ export async function runGateway(options: GatewayOptions, signal: AbortSignal) {
       signal: stop,
       botReady: () => peers?.ready() ?? false,
       ...(options.actions && { actions: options.actions }),
+      ...(options.personal && { personal: options.personal }),
       ...(options.media && { media: options.media }),
       ...(options.bridgeSocket && { bridgeSocket: options.bridgeSocket }),
       ...(options.codexSocket && { codexSocket: options.codexSocket }),
@@ -62,8 +67,9 @@ export async function runGateway(options: GatewayOptions, signal: AbortSignal) {
       access,
       status: () => ({ connected, gap: Number(gap.get()) }),
       ...(options.actions && { actions: options.actions }),
+      ...(options.catalog && { catalog: options.catalog }),
       operations: (client, extensions) =>
-        botOperations(store.db, routes, access, client, options.media, extensions),
+        botOperations(store.db, routes, access, client, options.media, extensions, options.catalog),
     });
     const inbound = gatewayInbound({ store, peers, owner, api, access, community, signal: stop });
     inbound.cleanup();

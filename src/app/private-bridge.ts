@@ -8,6 +8,7 @@ import type { PendingTurn, PrivateBridgeStore } from '../storage/vk-private-brid
 import {
   bridgeByteLimit,
   parseBridgeReply,
+  type BridgeReply,
   type vkPrivateMessages,
 } from '../channels/vk/private-bridge';
 import { removeStaleSocket } from './unix-socket';
@@ -39,6 +40,17 @@ async function bounded<T>(
 
 export interface OwnerControls {
   pulse(epoch: string): unknown;
+  delivered(epoch: string): unknown;
+  publish(
+    row: PendingTurn,
+    reply: BridgeReply,
+    guard: { signal: AbortSignal; isCurrent(): boolean },
+  ): Promise<{ messageId: number | null; files: number[] } | undefined>;
+  reconcile(
+    row: PendingTurn,
+    count: number,
+    guard: { signal: AbortSignal; isCurrent(): boolean },
+  ): Promise<boolean | undefined>;
   update(
     row: PendingTurn,
     stage: string,
@@ -91,7 +103,10 @@ export async function openPrivateBridge(
         left > 0 &&
         (await bounded(signal, left, async (active) => {
           const guard = { signal: active, isCurrent: () => !active.aborted && matches(row) };
-          if (row.parts !== null) return messages.reconcile(row, row.parts, store, guard);
+          if (row.parts !== null) {
+            const managed = await controls?.reconcile(row, row.parts, guard);
+            return managed ?? messages.reconcile(row, row.parts, store, guard);
+          }
           const text = row.issued
             ? 'Не удалось подтвердить результат. Повторно команду не запускал.'
             : 'Не удалось начать выполнение запроса в OpenClaw.';
@@ -206,6 +221,7 @@ export async function openPrivateBridge(
                   remainingMs: remaining(entry),
                 })),
               events: link?.epoch ? extended.pulse(link.epoch) : [],
+              delivered: link?.epoch ? extended.delivered(link.epoch) : [],
             }),
           });
           return;
@@ -309,6 +325,16 @@ export async function openPrivateBridge(
                 send(400, {});
                 return;
               }
+              if (extended) {
+                const result = await extended.publish(row, reply, guard(active));
+                if (!result || !guard(active).isCurrent()) {
+                  send(409, {});
+                  return;
+                }
+                store.finish(row.cmid, row.epoch);
+                send(200, { delivered: true, ...result });
+                return;
+              }
               if (
                 !guard(active).isCurrent() ||
                 !store.publishing(row, signedParts(reply.text, '[OpenClaw] ').length) ||
@@ -319,10 +345,7 @@ export async function openPrivateBridge(
                 return;
               }
               store.finish(row.cmid, row.epoch);
-              send(200, {
-                delivered: true,
-                ...(extended && { messageId: store.part(row.cmid, 0).received }),
-              });
+              send(200, { delivered: true });
             } finally {
               active.removeEventListener('abort', cancel);
             }
