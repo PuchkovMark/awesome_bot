@@ -29,6 +29,9 @@ export interface ChatAction {
   readonly text?: string;
   readonly userId?: UserId;
   readonly previous?: PlatformMessageId | null;
+  /** Дайджесты текста видимых реплик для сверки цели и прежнего закрепа. */
+  readonly targetHash?: string;
+  readonly previousHash?: string;
   readonly choice?: {
     readonly version: number;
     readonly labels: readonly string[];
@@ -54,6 +57,8 @@ export interface ActionResult {
   readonly messageId?: PlatformMessageId;
   readonly version?: number;
   readonly pinned?: PlatformMessageId | null;
+  readonly targetHash?: string;
+  readonly previousHash?: string;
   readonly canPin?: boolean;
   readonly admin?: boolean;
   readonly reactions?: number;
