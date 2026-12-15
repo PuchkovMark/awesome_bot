@@ -108,9 +108,7 @@ import { reminderIntent } from '../core/reminders/model-intent';
 import { parseReminderCommand } from '../core/reminders/commands';
 import { createMediaServices, type MediaDependencies } from './media-services';
 import { forwardedMediaReader } from './document-tools';
-import { pendingPhotoAnswer, readWebSources } from '../storage/web-answer-sources';
-import { documentSources } from '../storage/document-sources';
-import { isSourceFollowup } from '../tools/web-search';
+import { pendingPhotoAnswer } from '../storage/web-answer-sources';
 import { createAttemptSummary } from '../core/agent-loop/summary';
 
 import { botRestartDrain, startServiceQueue } from './bot-restart';
@@ -810,7 +808,6 @@ export async function runApplication(
         maxOutputTokens: preparation.config.maxOutputTokens,
       });
       const connectedStorage = storage;
-      const webSources = documentSources(connectedStorage);
       const questionnaireAttempts = questionnaireProgressStore(storage);
       const mainClient =
         dependencies.client ?? createLlmClient(config.llm, { mainConversation: true });
@@ -927,33 +924,7 @@ export async function runApplication(
                 };
               }
             }
-            const question = await connectedStorage.contextMessages.get(work.scope, work.messageId);
-            if (!question || !work.isCurrent() || !isSourceFollowup(question.text)) return null;
-            const sources = readWebSources(
-              connectedStorage,
-              work.scope,
-              question.id,
-              question.userId,
-              question.replyToMessageId,
-            );
-            const text =
-              sources?.urls.join('\n') ??
-              (question.replyToMessageId
-                ? 'Для этого сообщения ссылка на источник не сохранилась.'
-                : 'Укажи сообщение, к которому нужна ссылка на источник.');
-            return {
-              outcome: 'completed' as const,
-              result: {
-                kind: 'complete' as const,
-                text,
-                summary: createAttemptSummary().snapshot(0),
-              },
-              ...(sources && {
-                toolSourceIds: sources.ids,
-                toolResultsCurrent: () =>
-                  searchDisclosed(work) && webSources.visible(work.scope, sources.ids),
-              }),
-            };
+            return null;
           },
         }),
         async recapAnswer(work) {
