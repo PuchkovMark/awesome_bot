@@ -6,6 +6,10 @@ if [[ ${1:-} == network ]];then
     echo 'Сетевая политика не проверена. Нужна подготовленная машина и файл имитаторов.' >&2
     exit 3
   fi
+  if node -e "process.exit(JSON.parse(require('node:fs').readFileSync(process.argv[1])).version===184?0:1)" "$2";then
+    exec node "$here/network-fixtures.mjs" check "$2"
+  fi
+  echo 'Для прежней схемы проверяются только HTTP и IPv4. Это не приёмка 184.' >&2
   exec node "$here/network.mjs" check "$2"
 fi
 source "$here/lab.sh"

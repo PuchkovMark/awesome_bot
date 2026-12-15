@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { checkBridges, checkCompose, installation, routePolicy } from '../network/installation.mjs';
 import { snapshot } from './network-snapshot.mjs';
+import { build } from './network-model.mjs';
 
 test('предварительный расчёт повторяем, закрывает VPN и не меняет снимок', () => {
   const data = snapshot(),
@@ -82,6 +83,18 @@ test('штатный Compose с вымышленными параметрами,
     assert.ok(!svc.privileged && !svc.cap_add && !svc.network_mode);
   }
   assert.equal(model.services.cabinet.ports[0].host_ip, '127.0.0.1');
+  const offline = structuredClone(model);
+  for (const role of Object.values(offline.services)) {
+    delete role.networks;
+    role.network_mode = 'none';
+  }
+  offline.services.openclaw.command = ['node', '/synthetic.mjs'];
+  const lab = build(site, model, offline, '/tmp/synthetic');
+  assert.equal(lab.services.openclaw.command.at(-1), '/synthetic.mjs');
+  assert.match(lab.services.gateway.command[2], /gateway first/);
+  assert.equal(lab.services.penek.command.at(-1), 'start');
+  assert.ok(!lab.services.cabinet.network_mode);
+  assert.ok(!JSON.stringify(model).includes('network-first-request'));
   model.services.penek.networks.vk = {};
   assert.throws(() => checkCompose(site, model));
 });

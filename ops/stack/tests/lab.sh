@@ -11,10 +11,19 @@ if [[ ${1:-} != --isolated ]]; then
 fi
 shift
 export COMPOSE_DISABLE_ENV_FILE=1
-work=$(mktemp -d /tmp/penek182-XXXXXXXX)
-project=${work##*/}
-project=${project,,}
-[[ $project =~ ^penek182-[a-z0-9]{8}$ ]]
+lab_manifest=
+if [[ ${BASH_SOURCE[0]} == "$0" && ${1:-} == network184 ]];then
+  [[ $EUID == 1000 ]] || { echo 'Подготовьте синтетические ключи от пользователя стенда UID 1000.' >&2; exit 2; }
+  lab_manifest=$(realpath "${2:?Нужен манифест отдельного стенда}")
+  project=$(node "$root/ops/stack/tests/network-model.mjs" project "$lab_manifest")
+  work=$PWD/$project
+  mkdir -m 700 "$work"
+else
+  work=$(mktemp -d /tmp/penek182-XXXXXXXX)
+  project=${work##*/}
+  project=${project,,}
+  [[ $project =~ ^penek182-[a-z0-9]{8}$ ]]
+fi
 personal=private-operator-${project##*-}
 deployment=$work/$personal/project
 install -d -m 700 "$deployment" "$work/keys" "$work/vk-fixture"
@@ -31,7 +40,7 @@ cleanup_stack() {
   python3 -c 'import shutil,sys;shutil.rmtree(sys.argv[1])' "$work"
   exit "$status"
 }
-trap cleanup_stack EXIT
+if [[ -z $lab_manifest ]]; then trap cleanup_stack EXIT; fi
 trap 'exit 130' INT
 trap 'exit 143' TERM
 cd "$deployment"
@@ -60,7 +69,7 @@ WEB_MINI_ORIGIN=https://mini.invalid
 ENV
 cp "$template" "$work/source.yaml"
 docker compose -f "$work/source.yaml" --env-file "$config" --project-directory "$deployment" config --format json > "$work/active.json"
-if [[ ${1:-} == gateway || ${1:-} == restore ]]; then
+if [[ ${1:-} == gateway || ${1:-} == restore || -n $lab_manifest ]]; then
   node "$root/ops/openclaw/prepare-config.mjs" "$work/synthetic" --fresh --bot --private
 fi
 python3 - "$work" "$root" "$project" <<'PY'
@@ -113,6 +122,11 @@ for name,svc in cfg['services'].items():
 cfg.pop('networks',None)
 pathlib.Path('compose.yaml').write_text(json.dumps(cfg))
 PY
+if [[ -n $lab_manifest ]]; then
+  node "$root/ops/stack/tests/network-model.mjs" setup "$lab_manifest" "$work"
+  echo "Подготовлен проект без запуска. Каталог $deployment"
+  exit
+fi
 [[ $(docker compose config --services | sort | paste -sd ' ') == 'cabinet gateway openclaw penek' ]]
 stack_wait() {
   local limit=$((SECONDS+180))

@@ -3,8 +3,13 @@ set -euo pipefail
 mode=$1
 fixture=$2
 root=$3
-[[ "$fixture" =~ ^/tmp/penek182-[a-zA-Z0-9]{8}/vk-fixture$ && "$PWD" == "${fixture%/*}"/*/project ]]
-[[ $(docker compose config --networks) == '' ]]
+if [[ $mode == network184 ]];then
+  [[ "$fixture" == "$(node "$root/ops/stack/tests/network-model.mjs" check "${4:?Нужен манифест}")" ]]
+  mode=gateway
+else
+  [[ "$fixture" =~ ^/tmp/penek182-[a-zA-Z0-9]{8}/vk-fixture$ && "$PWD" == "${fixture%/*}"/*/project ]]
+  [[ $(docker compose config --networks) == '' ]]
+fi
 send() { node "$root/ops/gateway/tests/fixture.mjs" "$fixture" "$@"; }
 operator() { docker compose exec -T gateway node /opt/stack/operator.mjs gateway <<< "{\"operation\":\"$1\"}"; }
 backup() { BOT_CONTAINER=$(docker compose ps -q penek) bash "$root/ops/bot/backup.sh" "$1"; }

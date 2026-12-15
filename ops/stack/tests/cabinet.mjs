@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 const phase = process.argv[2];
 assert.ok(['online', 'offline', 'resumed'].includes(phase));
-assert.match(process.env.STACK_INSTALLATION_ID, /^penek182-[a-z0-9]{8}$/u);
+assert.match(process.env.STACK_INSTALLATION_ID, /^penek(?:182-[a-z0-9]{8}|184-[a-z0-9]{3,20})$/u);
 assert.equal(process.env.VK_MINI_APP_ID, '7301');
 assert.equal(process.env.BOT_OWNER_ID, 'vk:73');
 const origin = process.env.WEB_ORIGIN;
