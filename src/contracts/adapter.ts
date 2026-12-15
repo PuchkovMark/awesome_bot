@@ -1,3 +1,4 @@
+import type { ActionPort, ChatChoice } from './actions';
 import type { CapabilityContext, CapabilitySnapshot } from './capabilities';
 import type { MessageDocumentPort } from './message-document';
 import type { IncomingEvent, OutgoingMessage } from './events';
@@ -57,6 +58,8 @@ export type HumanMembership =
 
 export interface ChannelAdapter {
   readonly platform: PlatformId;
+  readonly actions?: ActionPort;
+  onAction?(handler: (event: ChatChoice) => Promise<void>): void;
   capabilities(context: CapabilityContext): Promise<CapabilitySnapshot>;
   start(handler: EventHandler): Promise<void>;
   send(message: OutgoingMessage): Promise<SendResult>;

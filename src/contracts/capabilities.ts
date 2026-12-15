@@ -1,5 +1,7 @@
+import type { ActionCapability } from './actions';
 import type { ChatId, Timestamp, UserId } from './identifiers';
 
+type OptionalCapability = 'uploadDocument' | 'uploadPhoto' | 'mention' | ActionCapability;
 export type CapabilityName =
   | 'send'
   | 'typing'
@@ -8,9 +10,7 @@ export type CapabilityName =
   | 'adminInfo'
   | 'membershipEvents'
   | 'directMessage'
-  | 'uploadDocument'
-  | 'uploadPhoto'
-  | 'mention';
+  | OptionalCapability;
 export type CapabilityState = 'supported' | 'unsupported' | 'unknown';
 export type TextFormat = 'plain' | 'markdown' | 'html';
 export type MessageLengthLimit =
@@ -31,8 +31,8 @@ export interface CapabilitySnapshot {
   readonly context: CapabilityContext;
   readonly observedAt: Timestamp;
   readonly support: Readonly<
-    Record<Exclude<CapabilityName, 'uploadDocument' | 'uploadPhoto' | 'mention'>, CapabilityState> &
-      Partial<Record<'uploadDocument' | 'uploadPhoto' | 'mention', CapabilityState>>
+    Record<Exclude<CapabilityName, OptionalCapability>, CapabilityState> &
+      Partial<Record<OptionalCapability, CapabilityState>>
   >;
   readonly maxMessageLength: MessageLengthLimit;
   readonly textFormats: readonly TextFormat[];
