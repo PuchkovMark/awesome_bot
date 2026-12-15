@@ -200,6 +200,7 @@ export function routeMessage(input: RoutingInput): RoutingDecision {
       if (!message.text.trim()) return silent('not_addressed');
       const name = matchGroupBotName(message.literalText ?? message.text, gate.glossary);
       const initiative =
+        !name &&
         settings.responseMode === 'active' &&
         gate.allowInitiative &&
         message.attachments.length === 0;
@@ -210,7 +211,6 @@ export function routeMessage(input: RoutingInput): RoutingDecision {
             assessment: {
               kind: initiative ? 'initiative' : 'name',
               ...name,
-              ...(initiative && name ? { matchedName: true as const } : {}),
             },
           }
         : silent('not_addressed');
