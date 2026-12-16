@@ -17,7 +17,27 @@ globalThis.fetch = async (url, init) => {
       : previous?.role === 'user'
         ? JSON.parse(previous.content).evidence
         : undefined;
-  if (evidence) {
+  if (existsSync('/tmp/intent-pause')) {
+    const name = tools?.some((t) => t.function?.name === 'pause_initiative')
+      ? 'pause_initiative'
+      : 'find_tools';
+    if (!tools?.some((t) => t.function?.name === name)) {
+      log('unexpected');
+      throw new Error('В адресованном запросе нет каталога или выбранной операции');
+    }
+    log(name);
+    content = null;
+    toolCalls = [
+      {
+        type: 'function',
+        id: 'pause195_' + name,
+        function: {
+          name,
+          arguments: JSON.stringify(name === 'find_tools' ? { query: 'pause_initiative' } : {}),
+        },
+      },
+    ];
+  } else if (evidence) {
     if (JSON.stringify(evidence).includes('Журавль-194')) {
       log('evidence');
       content = 'Подтверждено по журналу. Журавль-194.';

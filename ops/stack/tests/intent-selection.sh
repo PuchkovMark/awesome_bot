@@ -27,9 +27,11 @@ known() { [[ $(sql "SELECT count(*) FROM messages WHERE text LIKE '%Журавл
 answered() { [[ $(grep -Fc 'Подтверждено по журналу' "$work/vk-fixture/answers.jsonl" || :) == "$1" ]]; }
 question() {
   local author=73
+  local text='Что отмечено в записи о светофоре'
   # Владелец уже исчерпал три обращения в минуту. Продолжает второй участник.
   if (( $1 >= 6 )); then author=74; fi
-  send_event "$1" "[club42|Пенёк] Что отмечено в записи о светофоре, проверка $1?" '' '' "$author"
+  if (( $1 % 2 == 0 )); then text='На ком у нас светофор'; fi
+  send_event "$1" "[club42|Пенёк] $text, проверка $1?" '' '' "$author"
 }
 diagnose() {
   docker exec "$bot" cat /tmp/intent-check || :
@@ -85,7 +87,7 @@ stack_wait settled
 [[ $(docker exec "$bot" grep -cx history /tmp/intent-check) == 5 ]]
 [[ $(docker exec "$bot" grep -cx evidence /tmp/intent-check) == 5 ]]
 [[ $(docker compose ps -q gateway) == "$receiver" ]]
-! docker exec "$bot" grep -qx unexpected /tmp/intent-check
+if docker exec "$bot" grep -qx unexpected /tmp/intent-check; then exit 1; fi
 node --input-type=module - "$work/vk-fixture/answers.jsonl" <<'JS'
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -96,3 +98,42 @@ assert.ok(rows.every(r=>r.peer_id===2000000004));
 console.log('Проверено ответов из журнала',rows.length);
 JS
 echo 'Локальная история работает без кабинета и без OpenClaw. После возврата шлюза повторного исполнения нет.'
+
+# Сценарная модель выбирает паузу. Проверяем действие в БД и доставку, а не понимание модели.
+send_event 8 '/режим активный'
+active() { [[ $(sql 'SELECT response_mode FROM chats') == active ]]; }
+stack_wait active
+docker exec "$bot" touch /tmp/intent-pause
+request_pause() { send_event 9 '[club42|Пенёк] Дай нам пока поговорить самим' '' '' 74; }
+before=$(date +%s%3N)
+request_pause
+confirmed() { grep -q 'на паузе' "$work/vk-fixture/answers.jsonl"; }
+stack_wait confirmed
+pause_state() { sql "SELECT paused_until,next_participant_pause FROM chat_controls WHERE chat_id='vk:2000000004'"; }
+saved=$(pause_state)
+IFS='|' read -r until_time next_time <<< "$saved"
+(( until_time >= before + 900000 && until_time <= $(date +%s%3N) + 900000 ))
+(( next_time == until_time + 900000 ))
+[[ $(docker exec "$bot" grep -cx pause_initiative /tmp/intent-check) == 1 ]]
+if docker exec "$bot" grep -qx unexpected /tmp/intent-check; then exit 1; fi
+docker compose restart penek
+stack_wait stack_healthy penek
+stack_wait ready
+# /tmp находится в tmpfs и создаётся заново. После запуска модель вызываться не должна.
+docker exec "$bot" touch /tmp/intent-check
+# После восстановления позиции шлюза проверка доставки в группу может ещё идти.
+# Служебное событие позволяет её повторить. Проверяем команду после фактического допуска.
+started=$(docker inspect -f '{{.State.StartedAt}}' "$bot")
+delivery_ready() {
+  docker logs --since "$started" "$bot" 2>&1 | grep -F '"reason":"delivery_allowed"' >/dev/null
+}
+send_event 10 '/status'
+stack_wait delivery_ready
+request_pause
+send_event 11 '/помолчи'
+received() { [[ $(sql "SELECT count(*) FROM chat_control_commands WHERE chat_id='vk:2000000004' AND message_id IN (9,11)") == 2 ]]; }
+stack_wait received
+[[ $(pause_state) == "$saved" ]]
+[[ $(sql 'SELECT count(*) FROM queue_jobs') == 6 ]]
+docker exec "$bot" sh -ec 'test ! -s /tmp/intent-check'
+echo 'Адресованная просьба включила паузу на 15 минут. Перезапуск, дубль и /помолчи сохранили оба срока.'
