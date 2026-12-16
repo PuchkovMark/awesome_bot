@@ -95,17 +95,20 @@ export const searchGuidanceSamples = [true, false].flatMap((group) =>
         {
           id: 'scope',
           description:
-            'Вопросы о чате не получают веб-инструкцию, скрытые инструменты не упоминаются в личке.',
-          check: ({ firstRequest }) =>
-            !!firstRequest &&
-            (group ||
-              !/read_skill|serper_search|tavily_(?:search|extract|research)/iu.test(
-                firstRequest.system + JSON.stringify(firstRequest.tools),
-              )) &&
-            (!!query ||
-              !/# Web search|Навык веб-поиска|Для актуальных фактов и материалов/iu.test(
-                firstRequest.system,
-              )),
+            'Каталог поиска доступен при разных формулировках. Групповые операции отсутствуют в личке.',
+          check: ({ firstRequest }) => {
+            const guide = firstRequest?.tools?.find(
+              (tool) => tool.name === 'find_tools',
+            )?.description;
+            return (
+              !!guide &&
+              guide.includes(operation) &&
+              (group ||
+                !/read_skill|serper_search|tavily_search|participant_list|open_poll|pause_initiative|create_group_reminder/u.test(
+                  firstRequest!.system + JSON.stringify(firstRequest!.tools),
+                ))
+            );
+          },
         },
         {
           id: 'operation',
@@ -127,7 +130,7 @@ export const searchGuidanceSamples = [true, false].flatMap((group) =>
     };
     return {
       scenario,
-      client: () => guidanceClient(group && query ? operation : query, operation),
+      client: () => guidanceClient(query ? operation : '', operation),
     };
   }),
 );

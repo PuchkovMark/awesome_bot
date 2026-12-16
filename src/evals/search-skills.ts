@@ -177,9 +177,12 @@ export function searchSkillMock(mode: SearchSkillCase): LlmClient {
           ? 'Поиск временно недоступен.'
           : mode === 'conversation'
             ? 'Привет!'
-            : [location, publication, hours, ...refs.map((r) => '[[source:' + r.ref + ']]')].join(
-                ' ',
-              );
+            : [
+                location,
+                publication,
+                hours,
+                ...refs.map((r) => (mode === 'compare' ? '[[link:' : '[[source:') + r.ref + ']]'),
+              ].join(' ');
       return { kind: 'complete', usage, text };
     },
   };

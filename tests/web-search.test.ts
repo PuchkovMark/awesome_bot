@@ -491,7 +491,8 @@ test('поиск не принимает закрытые данные или п
   expect((await api.search(query)).status).toBe('cancelled');
   expect(search).not.toHaveBeenCalled();
 });
-test('приветствие и проверка собственной переписки не разрешают скрытый поиск', async () => {
+test('приветствие и обсуждение журнала не запускают поиск и не прячут доступную схему', async () => {
+  let initial: string[] | undefined;
   const search = vi.fn(async () => [candidate]);
   for (const text of [
     'Привет!',
@@ -507,15 +508,19 @@ test('приветствие и проверка собственной пере
       session: webSearch({ serper: search })(signal, () => true),
     });
     try {
-      expect(f.issued).toEqual([]);
-      expect((await f.call('web_search', query)).error).toBe('tool_denied');
+      const names = f.issued.map((item) => item.name);
+      initial ??= names;
+      expect(names).toEqual(initial);
+      expect(names).toContain('web_search');
+      expect(names).not.toContain('tavily_search');
+      expect((await f.call('tavily_search', query)).error).toBe('tool_denied');
     } finally {
       await f.close();
     }
   }
   expect(search).not.toHaveBeenCalled();
 });
-test('уточнение глубины не сливается с обычным поиском, в личке сравнение начинает Tavily', async () => {
+test('разные параметры глубины не сливаются, а слово «сравни» не переключает поставщика в личке', async () => {
   const client = vi.fn(async () => [candidate]);
   for (const group of [true, false]) {
     const first = vi.fn(async () => [candidate]);
@@ -542,8 +547,8 @@ test('уточнение глубины не сливается с обычны�
         expect(client).toHaveBeenCalledTimes(2);
       } else {
         await f.call('web_search', query);
-        expect(client).toHaveBeenCalledTimes(1);
-        expect(first).not.toHaveBeenCalled();
+        expect(first).toHaveBeenCalledTimes(1);
+        expect(client).not.toHaveBeenCalled();
       }
     } finally {
       await f.close();

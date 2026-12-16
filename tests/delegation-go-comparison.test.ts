@@ -73,6 +73,11 @@ async function compare(options: {
       );
       return {
         async complete(input: Parameters<typeof client.complete>[0]) {
+          if (role === 'main' && !attempts.length) {
+            expect(input.messages.some((message) => message.text?.includes(source))).toBe(false);
+            if (mode !== 'direct')
+              expect(input.tools?.some((tool) => tool.name === 'delegate')).toBe(true);
+          }
           const toolMessages = input.messages.filter((message) => message.role === 'tool');
           let receivedSource = false;
           if (role === 'helper')
@@ -123,6 +128,8 @@ async function compare(options: {
     };
     const app = await fixture({
       model: options.mainModel,
+      // Оставляем место для прямой схемы delegate. Сравнение скрывает find_tools.
+      modelContextTokens: 30_000,
       auxiliaryModel,
       systemPrompt,
       modelClients: {
