@@ -10,10 +10,16 @@ import { memeScenes, renderMeme } from '../tools/meme-render';
 import type { RuntimeTool, ToolReply } from '../tools/registry';
 
 const denied = { text: '{"status":"denied"}', outcome: 'denied' } as const;
-export function memeCurrent(storage: Storage, work: QueueHandlerInput) {
+export function memeCurrent(
+  storage: Storage,
+  work: Pick<QueueHandlerInput, 'scope' | 'messageId' | 'route'>,
+) {
+  // После перезапуска самостоятельная шутка устаревает и без прямого ответа.
+  // Явную просьбу в оживлённой беседе не отменяет посторонняя реплика.
+  const frontier = work.route?.kind === 'initiative' ? work.messageId : null;
   return lifecycleBackend(storage).transaction(
     work.scope,
-    (db) => laterReplies(db, work.scope, work.messageId, null, Date.now())?.length === 0,
+    (db) => laterReplies(db, work.scope, work.messageId, frontier, Date.now())?.length === 0,
   );
 }
 

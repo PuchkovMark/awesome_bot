@@ -1,3 +1,4 @@
+import { memeCurrent } from '../src/app/meme-tool';
 import { expect, test, vi } from 'vitest';
 import type { PresentationImage } from '../src/contracts/presentation-image';
 import type { LlmResult } from '../src/llm/types';
@@ -212,3 +213,30 @@ test('потеря ответа VK после публикации мема не
     await f.close();
   }
 }, 25000);
+
+test('при возобновлении инициативы смена темы без Ответить отменяет шутку', async () => {
+  const f = await setup(upload());
+  try {
+    const first = f.submit('Ещё один перенос?', 42);
+    await f.journaled(first);
+    const row = (await f.storage.messages.list(f.scope, { limit: 5 })).find(
+      (m) => m.messageId === String(first),
+    )!;
+    const work = {
+      scope: f.scope,
+      messageId: row.id,
+      route: { kind: 'initiative', mode: 'active', isGroupChat: true, cause: 'group_reply_gate' },
+    } as const;
+    expect(memeCurrent(f.storage, work)).toBe(true);
+    await f.journaled(f.submit('Поезд в Самару теперь отправляется с другой платформы.', 43));
+    expect(memeCurrent(f.storage, work)).toBe(false);
+    expect(
+      memeCurrent(f.storage, {
+        ...work,
+        route: { kind: 'mention', mode: 'normal', isGroupChat: true },
+      }),
+    ).toBe(true);
+  } finally {
+    await f.close();
+  }
+}, 15000);
