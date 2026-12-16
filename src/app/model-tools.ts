@@ -1,3 +1,4 @@
+import { memeTool } from './meme-tool';
 import { vkMentionCommand } from '../channels/vk/normalize';
 import { voiceReplyTools } from './voice-reply-tools';
 import { readWebSources, readProductSelection } from '../storage/web-answer-sources';
@@ -134,6 +135,7 @@ export function applicationTools(
   reminderPort?: ReminderToolPort,
   generation?: ImageGeneration,
   outputLimit = 4096,
+  verifyMessages?: import('../contracts/recap-recovery').VerifyRecapMessages,
 ): NonNullable<AgentLoopQueueOptions['tools']> {
   const members = participantRegistryStore(storage),
     addresses = addressPreferenceStore(storage),
@@ -664,6 +666,28 @@ export function applicationTools(
       if (current.senderBot === false && !current.forwardedIds?.length)
         chatTools.push(participantProfileTool(principal));
     }
+    if (
+      groupRead &&
+      verifyMessages &&
+      addressable &&
+      current.senderBot === false &&
+      work.voiceTranscript === undefined &&
+      !work.voiceAnswer &&
+      !current.forwardedIds?.length &&
+      capabilities.support.uploadPhoto === 'supported'
+    ) {
+      chatTools.push(
+        memeTool(
+          storage,
+          work,
+          current,
+          principal,
+          (ref) => material.get(ref)?.messageIds[0] ?? messageRefs?.resolve(ref),
+          knownLabels,
+          verifyMessages,
+        ),
+      );
+    }
     chatTools.push(...voiceReplyTools(work, current));
     if (materials) chatTools.push(materials.tool);
     const actionToolNames = chatTools
@@ -697,7 +721,9 @@ export function applicationTools(
               loopCurrent() &&
               (name === imageTool?.name
                 ? image?.current() === true
-                : !useCodeMode || discoveredWrites.has(name))
+                : (initiative && name === 'make_meme') ||
+                  !useCodeMode ||
+                  discoveredWrites.has(name))
             : creation && name === creation.tool.name
               ? fileCurrent() && loopCurrent()
               : writes.some((tool) => tool.name === name)
@@ -791,6 +817,7 @@ export function applicationTools(
       const native = (await registry.schemas(work.voiceTranscript !== undefined)).filter((tool) => {
         if (completedWrites.has(tool.name) || !allowTopic(tool.name)) return false;
         if (writes.some((write) => write.name === tool.name)) return permitted.has(tool.name);
+        if (initiative && tool.name === 'make_meme') return true;
         if (!conversationCatalog || reads.some((read) => read.name === tool.name)) return false;
         if (tool.name === webForRequest?.facts?.name)
           return webAllowed() && !webForRequest.summaries().length;

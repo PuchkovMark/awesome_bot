@@ -48,6 +48,7 @@ export function knownOperation(name: string): OperationName {
     return 'web_search';
   if (['read_selection', 'history_discussion', 'read_web_sources'].includes(name))
     return 'history_read';
+  if (name === 'make_meme') return 'generate_image';
   if (name === 'tavily_extract' || name === 'select_web_evidence') return 'open_web_page';
   return operationCatalog.find((key) => key === name) ?? 'unknown';
 }

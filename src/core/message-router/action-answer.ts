@@ -3,6 +3,7 @@ import type { ChatAction } from '../../contracts/index';
 /** Подготовлено доверенной операцией текущего хода. Никаких вызовов при генерации ответа. */
 export interface ActionPublication {
   readonly text: string;
+  readonly meme?: import('../../contracts/presentation-image').PresentationImage;
   /** Без запроса доставка остаётся у обычного текстового канала. */
   readonly request?: ChatAction;
   readonly fallback?: string;

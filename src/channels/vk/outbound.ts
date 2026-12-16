@@ -673,7 +673,7 @@ export function createVkOutbound(options: {
         parent,
         { ...input, mediaReferences: references },
         publication.part,
-        input.text,
+        publication.imageOnly ? '' : input.text,
         confirmedMedia,
         identity,
         (observed) => observed.media === identity,

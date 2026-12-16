@@ -868,7 +868,9 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             !session?.completedAction?.() && { reviewableReply: true }),
           // В личке текст черновика или расшифровки уже есть в ответе. Для операций
           // с проверками и квитанциями сохраняем специальный допуск публикации.
+          ...(actionAnswer?.meme && { localMeme: true as const, foundPhotos: [actionAnswer.meme] }),
           ...(actionAnswer &&
+            !actionAnswer.meme &&
             (work.route?.isGroupChat ||
               Object.keys(actionAnswer).some((key) => key !== 'text')) && {
               actionAnswer,

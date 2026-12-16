@@ -170,6 +170,7 @@ export function createPublicationService(options: {
       readonly documentPrompt?: QueueCompletion['documentPrompt'];
       readonly generatedPhoto?: QueueCompletion['generatedPhoto'];
       readonly foundPhotos?: QueueCompletion['foundPhotos'];
+      readonly localMeme?: true;
       readonly webSources?: QueueCompletion['webSources'];
       readonly webSelection?: QueueCompletion['webSelection'];
       readonly webProducts?: QueueCompletion['webProducts'];
@@ -260,7 +261,11 @@ export function createPublicationService(options: {
             outcome: result,
           });
         if (details.foundPhotos?.length || details.document?.replyPhoto)
-          deliveryMedia.push({ operation: 'delivered_photo', source: 'internet', outcome: result });
+          deliveryMedia.push({
+            operation: 'delivered_photo',
+            source: details.localMeme ? 'generated' : 'internet',
+            outcome: result,
+          });
         if (details.document?.files.some((item) => item.file.name === 'presentation.pptx')) {
           const origins = new Set(
             traces
@@ -716,7 +721,10 @@ export function createPublicationService(options: {
       const generatedPhoto = decision.kind === 'answer' ? details.generatedPhoto : undefined;
       const foundPhotos =
         decision.kind === 'answer' && details.foundPhotos?.length && jobId !== undefined
-          ? webPhotoPublication(options.storage, scope, jobId, details.foundPhotos)
+          ? {
+              ...webPhotoPublication(options.storage, scope, jobId, details.foundPhotos),
+              ...(details.localMeme && { imageOnly: true as const }),
+            }
           : undefined;
       if (
         foundPhotos &&
@@ -736,6 +744,7 @@ export function createPublicationService(options: {
           {
             text,
             photos: foundPhotos.photos,
+            ...(details.localMeme && { localMeme: true }),
             urls: details.webSources ?? [],
             persona: JSON.stringify(persona?.ref ?? null),
           },
@@ -1253,6 +1262,7 @@ export function createPublicationService(options: {
           ...(completion.documentPrompt && { documentPrompt: completion.documentPrompt }),
           ...(completion.generatedPhoto && { generatedPhoto: completion.generatedPhoto }),
           ...(completion.foundPhotos && { foundPhotos: completion.foundPhotos }),
+          ...(completion.localMeme && { localMeme: true }),
           ...(completion.webSources && { webSources: completion.webSources }),
           ...(completion.webSelection && { webSelection: completion.webSelection }),
           ...(completion.webProducts && { webProducts: completion.webProducts }),
@@ -1313,7 +1323,10 @@ export function createPublicationService(options: {
           imageGenerationStore(options.storage, work.scope, work.jobId).clear();
       }
       if (result === 'found_photo_delivery_failed') {
-        if (work.route?.isGroupChat)
+        if (completion.localMeme) {
+          if (work.route?.kind !== 'initiative')
+            await explain('Не удалось приложить мем. Могу пошутить текстом.');
+        } else if (work.route?.isGroupChat)
           await explain(
             'Поиск нашёл фото. Приложить найденное фото к ответу в этой беседе не удалось.',
           );

@@ -1,3 +1,4 @@
+import { memeCurrent } from './meme-tool';
 import { mainInputMeter } from './main-input-meter';
 import { openPrivateBridge } from './private-bridge';
 import { ownerVkConsent } from './owner-vk-consent';
@@ -879,65 +880,66 @@ export async function runApplication(
         ...(answerImage && {
           imageAnswer: (work) => answerImage(work),
         }),
-        ...(searchService && {
-          async webSourceAnswer(work: import('../core/chat-queue/types').QueueHandlerInput) {
-            if (!work.route || work.route.kind === 'initiative' || !searchDisclosed(work))
-              return null;
-            if (work.route.isGroupChat) {
-              const pending = pendingPhotoAnswer(connectedStorage, work.scope, work.jobId);
-              const stored = pending.read();
-              if (stored) {
-                const stillCurrent = () => !work.signal.aborted && searchDisclosed(work);
-                const verify = async () => {
-                  if (stored === 'stale' || !stillCurrent()) return false;
-                  const current = pending.read();
-                  const persona = await connectedStorage.contextState.persona(work.scope);
-                  if (
-                    !current ||
-                    current === 'stale' ||
-                    current.answer.persona !== JSON.stringify(persona?.ref ?? null)
+        async webSourceAnswer(work) {
+          if (work.route?.isGroupChat) {
+            const pending = pendingPhotoAnswer(connectedStorage, work.scope, work.jobId);
+            const stored = pending.read();
+            if (stored) {
+              const meme = stored !== 'stale' && stored.answer.localMeme;
+              const stillCurrent = () =>
+                !work.signal.aborted &&
+                (meme
+                  ? memeCurrent(connectedStorage, work)
+                  : !!searchService && work.route?.kind !== 'initiative' && searchDisclosed(work));
+              const verify = async () => {
+                if (stored === 'stale' || !stillCurrent()) return false;
+                const current = pending.read();
+                const persona = await connectedStorage.contextState.persona(work.scope);
+                if (
+                  !current ||
+                  current === 'stale' ||
+                  current.answer.persona !== JSON.stringify(persona?.ref ?? null)
+                )
+                  return false;
+                const checked = await channel.verifyRecapMessages(
+                  work.scope.chatId,
+                  stored.rows,
+                  stillCurrent,
+                );
+                return (
+                  stillCurrent() &&
+                  stored.rows.every((row) =>
+                    checked.some(
+                      (entry) =>
+                        entry.id === row.id &&
+                        entry.outcome === 'confirmed' &&
+                        (entry.editedText === null || entry.editedText === row.text),
+                    ),
                   )
-                    return false;
-                  const checked = await channel.verifyRecapMessages(
-                    work.scope.chatId,
-                    stored.rows,
-                    stillCurrent,
-                  );
-                  return (
-                    stillCurrent() &&
-                    stored.rows.every((row) =>
-                      checked.some(
-                        (entry) =>
-                          entry.id === row.id &&
-                          entry.outcome === 'confirmed' &&
-                          (entry.editedText === null || entry.editedText === row.text),
-                      ),
-                    )
-                  );
-                };
-                if (stored === 'stale' || !work.isCurrent() || !(await verify())) {
-                  pending.clear();
-                  return { outcome: 'interrupted' as const };
-                }
-                return {
-                  outcome: 'completed' as const,
-                  result: {
-                    kind: 'complete' as const,
-                    text: stored.answer.text,
-                    summary: createAttemptSummary().snapshot(0),
-                  },
-                  foundPhotos: stored.answer.photos,
-                  webSources: stored.answer.urls,
-                  toolSourceIds: stored.ids,
-                  verifyToolSources: verify,
-                  toolResultsCurrent: () =>
-                    stillCurrent() && pending.current(stored.ids, stored.answer.digest),
-                };
+                );
+              };
+              if (stored === 'stale' || !work.isCurrent() || !(await verify())) {
+                pending.clear();
+                return { outcome: 'interrupted' as const };
               }
+              return {
+                outcome: 'completed' as const,
+                result: {
+                  kind: 'complete' as const,
+                  text: stored.answer.text,
+                  summary: createAttemptSummary().snapshot(0),
+                },
+                foundPhotos: stored.answer.photos,
+                ...(meme ? { localMeme: true as const } : { webSources: stored.answer.urls }),
+                toolSourceIds: stored.ids,
+                verifyToolSources: verify,
+                toolResultsCurrent: () =>
+                  stillCurrent() && pending.current(stored.ids, stored.answer.digest),
+              };
             }
-            return null;
-          },
-        }),
+          }
+          return null;
+        },
         async recapAnswer(work) {
           if (selectDocument) {
             const question = await connectedStorage.contextMessages.get(work.scope, work.messageId);
@@ -1043,6 +1045,7 @@ export async function runApplication(
           },
           imageService,
           config.llm.model === 'deepseek-v4.1-flash' ? 8192 : preparation.config.maxOutputTokens,
+          channel.verifyRecapMessages,
         ),
         modelInputLimit: config.context.modelContextTokens - preparation.config.maxOutputTokens,
         tracing: config.tracing,

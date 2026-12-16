@@ -31,6 +31,7 @@ export interface PresentationImageProviders {
 }
 
 export interface FoundPhotoPublication {
+  readonly imageOnly?: true;
   readonly photos: readonly PresentationImage[];
   readonly uploaded: (index: number) => string | null;
   readonly rememberUpload: (index: number, attachment: string) => void;

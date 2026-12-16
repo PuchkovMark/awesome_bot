@@ -35,6 +35,8 @@ function respond(method, params) {
       const duplicate = sent.find((m) => m.peer_id === peer && m.random_id === params.random_id);
       if (duplicate) return [duplicate];
       const id = 100000 + sent.length;
+      const replyId = params.forward && JSON.parse(String(params.forward)).conversation_message_ids[0];
+      const parent = replyId && messages(peer).find(row=>row.conversation_message_id===replyId);
       const message = {
         id,
         message_id: id,
@@ -58,7 +60,8 @@ function respond(method, params) {
         }),
         ...(params.forward && {
           reply_message: {
-            conversation_message_id: JSON.parse(String(params.forward)).conversation_message_ids[0],
+            conversation_message_id: replyId,
+            ...(parent && {from_id:parent.from_id,date:parent.date}),
           },
         }),
         ...(params.keyboard && { keyboard: params.keyboard }),

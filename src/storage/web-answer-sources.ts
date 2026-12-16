@@ -288,6 +288,7 @@ export function webPhotoPublication(
 }
 
 interface PendingPhotoAnswer {
+  localMeme?: true;
   text: string;
   photos: readonly PresentationImage[];
   urls: readonly string[];

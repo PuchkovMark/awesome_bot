@@ -49,6 +49,33 @@ send_event 1 /status
 stack_wait connected
 if [[ $(sql 'SELECT state FROM chat_connections') != active ]]; then cli resolve-chat vk:2000000004 --new; fi
 sleep 6
+if [[ ${1:-} == memes ]]; then
+  docker exec "$bot" touch /tmp/intent-meme
+  confirmed_meme() { [[ $(sql "SELECT count(*) FROM web_photo_publications WHERE receipt IS NOT NULL") == "$1" ]]; }
+  joke() { send_event "$1" '[club42|Пенёк] Сделай мем про переносы встречи'; }
+  docker compose stop cabinet
+  joke 2
+  stack_wait confirmed_meme 1
+  docker compose start cabinet
+  stack_wait stack_healthy cabinet
+  docker compose stop openclaw
+  joke 2
+  joke 3
+  stack_wait confirmed_meme 2
+  [[ $(docker exec "$bot" grep -cx make_meme /tmp/intent-check) == 2 ]]
+  [[ $(docker compose ps -q gateway) == "$receiver" ]]
+  node --input-type=module - "$work/vk-fixture/answers.jsonl" <<'JS'
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const rows=readFileSync(process.argv[2],'utf8').trim().split('\n').map(s=>JSON.parse(s))
+  .filter(r=>[2,3].includes(r.reply_message?.conversation_message_id));
+assert.deepEqual(rows.map(r=>r.attachment),['photo-42_322','photo-42_322']);
+assert.ok(rows.every(r=>r.peer_id===2000000004 && r.text===''));
+assert.equal(new Set(rows.map(r=>r.random_id)).size,2);
+JS
+  echo 'Доставлены два фото без дублей и подписей при остановке кабинета и OpenClaw.'
+  exit 0
+fi
 send_event 2 'За светофор отвечает Журавль-194'
 stack_wait known
 sleep 2

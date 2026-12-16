@@ -96,6 +96,10 @@ export function codeSchemas(input: CodeSelection) {
       tool.name === 'select_web_evidence'
     )
       offer(tool);
+  if (!groupCatalog) {
+    const joke = available.find((tool) => tool.name === 'make_meme');
+    if (joke) offer(joke, 0);
+  }
   if (groupCatalog && creationSchema) offer(creationSchema, 1024);
   const read = topicReading && available.find((t) => t.name === 'read_topic');
   if (read) offer(read);

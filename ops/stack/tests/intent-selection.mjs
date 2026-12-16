@@ -17,7 +17,14 @@ globalThis.fetch = async (url, init) => {
       : previous?.role === 'user'
         ? JSON.parse(previous.content).evidence
         : undefined;
-  if (existsSync('/tmp/intent-pause')) {
+  if (existsSync('/tmp/intent-meme')) {
+    const name = tools?.some(t=>t.function?.name==='make_meme') ? 'make_meme' : 'find_tools';
+    log(name);
+    content=null;
+    const args = name==='find_tools' ? {query:'make_meme'} :
+        {source:'current',scene:'postpone',top:'Переносим на пятницу',bottom:'Год уточним'};
+    toolCalls=[{type:'function',id:'meme191_'+name,function:{name,arguments:JSON.stringify(args)}}];
+  } else if (existsSync('/tmp/intent-pause')) {
     const name = tools?.some((t) => t.function?.name === 'pause_initiative')
       ? 'pause_initiative'
       : 'find_tools';

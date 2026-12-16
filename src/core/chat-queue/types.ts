@@ -88,6 +88,7 @@ export interface QueueCompletion {
   readonly webSelection?: readonly import('../../contracts/shown-item').ShownItem[];
   readonly webProducts?: import('../../contracts/presentation-image').ProductSelection;
   readonly researchPending?: true;
+  readonly localMeme?: true;
   readonly foundPhotos?: readonly import('../../contracts/presentation-image').PresentationImage[];
   readonly generatedPhoto?: import('../../contracts/image-generation').GeneratedPhotoPublication;
   readonly verifyToolSources?: (signal: AbortSignal) => Promise<boolean>;
