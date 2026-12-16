@@ -8,6 +8,8 @@
 
 | Задача | Отчёт | Материалы |
 | --- | --- | --- |
+| [196](../tasks/196-penek-external-acceptance.md) | [Внешняя приёмка восьми задач](196-penek-external-acceptance.md) | [Короткая проба и ограничения](../research/196-penek-external-acceptance/model.md) |
+| [195](../tasks/195-penek-natural-requests.md) | [Обычные просьбы, пауза и команды](195-penek-natural-requests.md) | [Сценарии и результаты](../research/195-penek-natural-requests.md) |
 | [194](../tasks/194-intent-based-tool-selection.md) | [Выбор инструмента по смыслу](194-intent-based-tool-selection.md) | [Шаги проверки](../impl-plans/194-intent-based-tool-selection.md) |
 | [193](../tasks/193-current-news.md) | [Актуальные новости по запросу](193-current-news.md) | [Шаги проверки](../impl-plans/193-current-news.md) |
 | [192](../tasks/192-local-voice-recognition.md) | [Локальная расшифровка речи](192-local-voice-recognition.md) | [Шаги проверки](../impl-plans/192-local-voice-recognition.md) |
@@ -36,6 +38,10 @@
 | 141 | [Групповые диалоги](141-group-dialogues.md) | [Архив проверок](materials/penek-141-2026-12-13.zip) |
 | 140 | [Забывание общей темы по явной просьбе](140-explicit-topic-forgetting.md) | [Архив проверок](materials/penek-140-2026-12-13.zip) |
 | 128–134 | [Повторные проверки поиска картинок, памяти обсуждений и кабинета](128-134-recheck-2026-12-14.md) | [Архив проверок](materials/128-134-recheck-2026-12-14.zip) |
+
+## Сетевая изоляция четырёх контейнеров
+
+[184. Испытание в гостевой Linux](184-persistent-network-isolation.md) · [Исходные измерения IPv4 и IPv6](materials/184-persistent-network-isolation/qemu.json)
 
 ## Общие проверки 173–177
 
