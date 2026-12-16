@@ -51,7 +51,12 @@ if [[ $(sql 'SELECT state FROM chat_connections') != active ]]; then cli resolve
 sleep 6
 if [[ ${1:-} == memes ]]; then
   docker exec "$bot" touch /tmp/intent-meme
-  confirmed_meme() { [[ $(sql "SELECT count(*) FROM web_photo_publications WHERE receipt IS NOT NULL") == "$1" ]]; }
+  # До отправки наблюдаем только имитатор VK. Проверка БД не должна
+  # конкурировать с транзакциями подготовки и публикации в том же процессе.
+  confirmed_meme() {
+    [[ $(grep -Fc 'photo-42_322' "$work/vk-fixture/answers.jsonl" || :) == "$1" ]] || return 1
+    [[ $(sql "SELECT count(*) FROM web_photo_publications WHERE receipt IS NOT NULL") == "$1" ]]
+  }
   joke() { send_event "$1" '[club42|Пенёк] Сделай мем про переносы встречи'; }
   docker compose stop cabinet
   joke 2
@@ -59,7 +64,15 @@ if [[ ${1:-} == memes ]]; then
   docker compose start cabinet
   stack_wait stack_healthy cabinet
   docker compose stop openclaw
-  joke 2
+  # Повторяем исходное событие вместе с датой, как при повторной доставке.
+  node --input-type=module - "$work/vk-fixture/pages.jsonl" <<'JS'
+import { appendFileSync, readFileSync } from 'node:fs';
+const file = process.argv[2];
+const replay = readFileSync(file, 'utf8').trim().split('\n').find(line =>
+  JSON.parse(line).some(update => update.object.message.conversation_message_id === 2));
+if (!replay) throw Error('Нет исходного события для повтора');
+appendFileSync(file, replay + '\n');
+JS
   joke 3
   stack_wait confirmed_meme 2
   [[ $(docker exec "$bot" grep -cx make_meme /tmp/intent-check) == 2 ]]
