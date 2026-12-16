@@ -1,0 +1,325 @@
+{
+  "date": "2026-12-16",
+  "beforeCommit": "62bda8c3",
+  "afterCommit": "8023c2a3",
+  "model": "deepseek-v4.1-flash",
+  "window": 128000,
+  "counter": "local, excludes 256 margin",
+  "fixture": "tests/application-web-evidence.test.ts",
+  "network": false,
+  "before": {
+    "chosen": {
+      "name": "chosen",
+      "ms": 619,
+      "tokens": [
+        3264,
+        3519,
+        1661
+      ],
+      "total": 8444,
+      "searches": 1,
+      "pages": 3,
+      "hits": [
+        1,
+        2,
+        1
+      ],
+      "bytes": 1191,
+      "status": "ok"
+    },
+    "long": {
+      "name": "long",
+      "ms": 664,
+      "tokens": [
+        3264,
+        3550,
+        3283
+      ],
+      "total": 10097,
+      "searches": 1,
+      "pages": 3,
+      "hits": [
+        0,
+        0,
+        0
+      ],
+      "bytes": 2,
+      "status": "ok"
+    },
+    "one": {
+      "name": "one",
+      "ms": 599,
+      "tokens": [
+        3264,
+        3550,
+        3283
+      ],
+      "total": 10097,
+      "searches": 1,
+      "pages": 3,
+      "hits": [
+        0,
+        0,
+        0
+      ],
+      "bytes": 2,
+      "status": "ok"
+    },
+    "partial": {
+      "name": "partial",
+      "ms": 640,
+      "tokens": [
+        3264,
+        3519,
+        1967
+      ],
+      "total": 8750,
+      "searches": 1,
+      "pages": 3,
+      "hits": [
+        2,
+        2,
+        0
+      ],
+      "bytes": 2472,
+      "status": "ok"
+    },
+    "repeat": {
+      "name": "repeat",
+      "ms": 815,
+      "tokens": [
+        3264,
+        3519,
+        2132
+      ],
+      "total": 8915,
+      "searches": 1,
+      "pages": 3,
+      "hits": [
+        3,
+        3,
+        3
+      ],
+      "bytes": 2716,
+      "status": "ok"
+    },
+    "short": {
+      "name": "short",
+      "ms": 829,
+      "tokens": [
+        3264,
+        3519,
+        1845
+      ],
+      "total": 8628,
+      "searches": 1,
+      "pages": 3,
+      "hits": [
+        2,
+        2,
+        2
+      ],
+      "bytes": 1765,
+      "status": "ok"
+    },
+    "source": {
+      "name": "source",
+      "ms": 576,
+      "tokens": [
+        3264,
+        3519,
+        1592
+      ],
+      "total": 8375,
+      "searches": 1,
+      "pages": 3,
+      "hits": [
+        1,
+        2,
+        1
+      ],
+      "bytes": 902,
+      "status": "ok"
+    }
+  },
+  "after": {
+    "chosen": {
+      "name": "chosen",
+      "ms": 966,
+      "tokens": [
+        3368,
+        3623,
+        1381
+      ],
+      "total": 8372,
+      "searches": 1,
+      "pages": 3,
+      "hits": [
+        0,
+        1,
+        0
+      ],
+      "bytes": 376,
+      "status": "ok"
+    },
+    "direct": {
+      "name": "direct",
+      "ms": 1038,
+      "tokens": [
+        3368,
+        1550
+      ],
+      "total": 4918,
+      "searches": 1,
+      "pages": 3,
+      "hits": [
+        1,
+        1,
+        1
+      ],
+      "bytes": 950,
+      "status": "ok"
+    },
+    "greeting": {
+      "name": "greeting",
+      "base": 3256,
+      "total": 3356,
+      "delta": 100,
+      "unit": "tokens",
+      "searches": 0
+    },
+    "long": {
+      "name": "long",
+      "ms": 1102,
+      "tokens": [
+        3368,
+        3654,
+        1751
+      ],
+      "total": 8773,
+      "searches": 1,
+      "pages": 3,
+      "hits": [
+        1,
+        1,
+        1
+      ],
+      "bytes": 1797,
+      "status": "ok"
+    },
+    "one": {
+      "name": "one",
+      "ms": 977,
+      "tokens": [
+        3368,
+        3654,
+        1449
+      ],
+      "total": 8471,
+      "searches": 1,
+      "pages": 3,
+      "hits": [
+        0,
+        1,
+        0
+      ],
+      "bytes": 659,
+      "status": "ok"
+    },
+    "partial": {
+      "name": "partial",
+      "ms": 963,
+      "tokens": [
+        3368,
+        3623,
+        1751
+      ],
+      "total": 8742,
+      "searches": 1,
+      "pages": 3,
+      "hits": [
+        1,
+        1,
+        1
+      ],
+      "bytes": 1797,
+      "status": "ok"
+    },
+    "repeat": {
+      "name": "repeat",
+      "ms": 1174,
+      "tokens": [
+        3368,
+        3623,
+        1581
+      ],
+      "total": 8572,
+      "searches": 1,
+      "pages": 3,
+      "hits": [
+        1,
+        1,
+        1
+      ],
+      "bytes": 1042,
+      "status": "ok"
+    },
+    "short": {
+      "name": "short",
+      "ms": 1031,
+      "tokens": [
+        3368,
+        3623,
+        1551
+      ],
+      "total": 8542,
+      "searches": 1,
+      "pages": 3,
+      "hits": [
+        1,
+        1,
+        1
+      ],
+      "bytes": 950,
+      "status": "ok"
+    },
+    "source": {
+      "name": "source",
+      "ms": 1089,
+      "tokens": [
+        3368,
+        3623,
+        1297
+      ],
+      "total": 8288,
+      "searches": 1,
+      "pages": 3,
+      "hits": [
+        0,
+        1,
+        0
+      ],
+      "bytes": 87,
+      "status": "ok"
+    },
+    "inspect": {
+      "name": "inspect",
+      "ms": 1736,
+      "tokens": [
+        3368,
+        4059,
+        1328
+      ],
+      "total": 8755,
+      "searches": 1,
+      "pages": 3,
+      "hits": [
+        0,
+        1,
+        0
+      ],
+      "bytes": 182,
+      "status": "ok"
+    }
+  }
+}

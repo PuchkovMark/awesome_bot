@@ -8,6 +8,8 @@
 
 | Задача | Отчёт | Материалы |
 | --- | --- | --- |
+| [197](../tasks/197-deepseek-context-window.md) | [Прямой поиск и выбор выдержек](197-web-search.md) | [Измерения](../research/197-deepseek-context-window/web-search.json) |
+| [191](../tasks/191-contextual-memes.md) | [Контекстные мемы](191-contextual-memes.md) | [Сопоставление](../research/191-contextual-memes.md) |
 | [196](../tasks/196-penek-external-acceptance.md) | [Внешняя приёмка восьми задач](196-penek-external-acceptance.md) | [Короткая проба и ограничения](../research/196-penek-external-acceptance/model.md) |
 | [195](../tasks/195-penek-natural-requests.md) | [Обычные просьбы, пауза и команды](195-penek-natural-requests.md) | [Сценарии и результаты](../research/195-penek-natural-requests.md) |
 | [194](../tasks/194-intent-based-tool-selection.md) | [Выбор инструмента по смыслу](194-intent-based-tool-selection.md) | [Шаги проверки](../impl-plans/194-intent-based-tool-selection.md) |

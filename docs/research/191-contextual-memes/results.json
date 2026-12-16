@@ -1,0 +1,78 @@
+[
+  {
+    "topic": "waiting",
+    "search": {
+      "name": "search_meme_templates",
+      "arguments": {
+        "query": "waiting",
+        "limit": 3
+      }
+    },
+    "matched": true,
+    "count": 91,
+    "lookup": {
+      "name": "get_meme_template",
+      "arguments": {
+        "slug": "waiting-cat"
+      }
+    },
+    "slots": 1,
+    "hasMeaning": false,
+    "ms": 542
+  },
+  {
+    "topic": "choice",
+    "search": {
+      "name": "search_meme_templates",
+      "arguments": {
+        "query": "choice",
+        "limit": 3
+      }
+    },
+    "matched": true,
+    "count": 85,
+    "lookup": {
+      "name": "get_meme_template",
+      "arguments": {
+        "slug": "two-buttons"
+      }
+    },
+    "slots": 3,
+    "hasMeaning": false,
+    "ms": 302
+  },
+  {
+    "topic": "surprise",
+    "search": {
+      "name": "search_meme_templates",
+      "arguments": {
+        "query": "surprise",
+        "limit": 3
+      }
+    },
+    "matched": true,
+    "count": 489,
+    "lookup": {
+      "name": "get_meme_template",
+      "arguments": {
+        "slug": "surprised-koala"
+      }
+    },
+    "slots": 2,
+    "hasMeaning": false,
+    "ms": 298
+  },
+  {
+    "topic": "postpone",
+    "search": {
+      "name": "search_meme_templates",
+      "arguments": {
+        "query": "postpone",
+        "limit": 3
+      }
+    },
+    "matched": false,
+    "count": 0,
+    "ms": 138
+  }
+]
