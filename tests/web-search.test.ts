@@ -582,3 +582,36 @@ test('повторное чтение по выданному ref не скач�
     await b.close();
   }
 });
+
+test('модель может дочитать указанное ею место за первым окном длинного абзаца', async () => {
+  const read = vi.fn(async (url: string) => ({
+    kind: 'ok' as const,
+    url,
+    type: 'text/html',
+    body: Buffer.from(
+      '<p>История музея. ' + 'Экспозиция. '.repeat(110) + 'Касса по субботам до 17:30.</p>',
+    ),
+  }));
+  const start = webSearch({
+    serper: async () => [{ ...candidate, published: '2026-12-09' }],
+    read,
+  });
+  const current = () => true;
+  const tools = await searchTools({ session: start(signal, current), text: 'Музей', current });
+  try {
+    const {
+      results: [card],
+    } = await tools.call('web_search', { kind: 'facts', query: 'история музея' });
+    expect(card.excerpt).not.toContain('17:30');
+    const page = await tools.call('open_web_page', {
+      target: card.ref,
+      query: 'касса по субботам',
+    });
+    expect(page.text).toContain('17:30');
+    expect(card.truncated).toBe(true);
+    expect(page).toMatchObject({ ref: card.ref, truncated: true, published: '2026-12-09' });
+    expect(read).toHaveBeenCalledOnce();
+  } finally {
+    await tools.close();
+  }
+});

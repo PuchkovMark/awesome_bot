@@ -140,5 +140,13 @@ export function pageExcerpt(text: string, query: string, limit = 820) {
         score: words.filter((word) => line.toLowerCase().includes(word)).length,
       }))
       .sort((left, right) => right.score - left.score)[0]?.index ?? 0;
-  return cleanText(lines.slice(Math.max(0, best - 1), best + 3).join(' '), limit);
+  const preview = cleanText(lines.slice(Math.max(0, best - 1), best + 3).join(' '), limit);
+  // Модель может назвать фразу за границей окна, в том числе внутри одного
+  // длинного абзаца. Не возвращаем его начало второй раз.
+  const phrase = query.trim().toLowerCase();
+  if (!phrase || preview.toLowerCase().includes(phrase)) return preview;
+  const at = text.toLowerCase().indexOf(phrase);
+  if (at < 0) return preview;
+  const start = Math.max(0, at - Math.floor(limit / 4));
+  return cleanText(text.slice(start).replace(/^[\uDC00-\uDFFF]/u, ''), limit);
 }

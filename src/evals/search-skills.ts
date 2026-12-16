@@ -171,7 +171,7 @@ export function searchSkillMock(mode: SearchSkillCase): LlmClient {
       }
       const content = req.messages[0]?.text ?? '';
       const payload = JSON.parse(content.startsWith('{') ? content : '{}');
-      const refs: { ref: string }[] = payload.webResults?.[0]?.results ?? [];
+      const refs: { ref: string }[] = payload.evidence?.[0]?.results ?? [];
       const text =
         mode === 'unavailable'
           ? 'Поиск временно недоступен.'

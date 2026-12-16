@@ -15,6 +15,7 @@ import {
 } from './types';
 
 export interface VerifiedCandidate extends SearchCandidate {
+  readonly truncated?: boolean;
   readonly offer?: ProductOffer;
   readonly photo?: FoundPresentationImage;
   readonly width?: number;
@@ -254,6 +255,16 @@ export function webSearch(options: {
     // Внутри одного задания можно дочитать уже проверенную страницу по ref.
     // Закрытая область Extract и карточки товаров проверяются своим путём.
     const verifiedPages = new Map<string, { url: string; title: string; text: string }>();
+    function passage(page: { url: string; title: string; text: string }, query: string) {
+      const text = pageExcerpt(page.text, query);
+      return {
+        kind: 'ok' as const,
+        url: page.url,
+        title: page.title,
+        text,
+        ...(page.text.length > text.length && { truncated: true }),
+      };
+    }
     const open = async (url: string, query = '', article = false) => {
       const page = await openPublicPage(
         limitedRead,
@@ -261,14 +272,7 @@ export function webSearch(options: {
         sessionSignal(),
         article ? (next) => !!articleUrl(next.href) : undefined,
       );
-      return page.kind === 'ok'
-        ? {
-            kind: 'ok' as const,
-            url: page.url,
-            title: page.title,
-            text: pageExcerpt(page.text, query),
-          }
-        : page;
+      return page.kind === 'ok' ? passage(page, query) : page;
     };
     async function productPage(value: string, signal = sessionSignal()) {
       const original = productLink(value);
@@ -358,6 +362,7 @@ export function webSearch(options: {
         url: url.href,
         title,
         excerpt,
+        ...(page.text.length > excerpt.length && { truncated: true }),
         ...(candidate.published && { published: cleanText(candidate.published, 80) }),
         ...(query.kind === 'news' && {
           ...(page.publication && {
@@ -610,12 +615,7 @@ export function webSearch(options: {
         if (!active() || privacy?.url(url) === false) return;
         const page = verifiedPages.get(url);
         if (!page) return;
-        return {
-          kind: 'ok' as const,
-          url: page.url,
-          title: page.title,
-          text: pageExcerpt(page.text, query),
-        };
+        return passage(page, query);
       },
       async openImage(url: string) {
         if (!active()) return;

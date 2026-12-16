@@ -125,10 +125,10 @@ export function webTools(options: {
     // не решая за модель, какая из разных публикаций важнее.
     const limit = Math.max(0, ...entries.map((e) => e.points.length));
     const preview = (count: number, length: number, withAnswer = false) => {
-      const results = entries.slice(0, count).map(({ card, points }) => ({
+      const results = entries.slice(0, count).map(({ card, points, item }) => ({
         ...card,
         excerpt: points.slice(0, length).join(''),
-        ...(length < points.length && { truncated: true }),
+        ...((item.truncated || length < points.length) && { truncated: true }),
       }));
       return JSON.stringify({
         status,
@@ -427,22 +427,21 @@ export function webTools(options: {
           kind: 'page',
           results: [{ ref, kind: 'page' }],
         });
+        const points = Array.from(page.text);
         for (const limit of [820, 460, 230, 95]) {
-          const text = JSON.stringify({
-            status: 'ok',
+          const metadata = {
             ref,
             title: page.title,
-            text: Array.from(page.text).slice(0, limit).join(''),
-            ...(Array.from(page.text).length > limit && { truncated: true }),
-          });
+            ...(candidate?.published &&
+              candidate.url === page.url && { published: candidate.published }),
+            ...((points.length > limit || ('truncated' in page && page.truncated === true)) && {
+              truncated: true,
+            }),
+          };
+          const excerpt = points.slice(0, limit).join('');
+          const text = JSON.stringify({ status: 'ok', ...metadata, text: excerpt });
           if (!fits || fits(text)) {
-            const { text: excerpt, truncated } = JSON.parse(text);
-            fragments.remember({
-              ref,
-              title: page.title,
-              excerpt,
-              ...(truncated && { truncated }),
-            });
+            fragments.remember({ ...metadata, excerpt });
             return { text };
           }
         }

@@ -205,3 +205,42 @@ test.each([true, false])(
   },
   30000,
 );
+
+test('на приветствие прямой поиск доступен без обращения к сети и второй модели', async () => {
+  const search = vi.fn(async () => []);
+  const app = await fixture({
+    model,
+    modelContextTokens: 128000,
+    webSearch: webSearch({ serper: search }),
+  });
+  try {
+    app.complete.mockResolvedValueOnce({ ...answer, text: 'Привет!' });
+    await app.trace(app.submit(mention + ' Привет!'), 20000);
+    expect(search).not.toHaveBeenCalled();
+    expect(app.complete).toHaveBeenCalledOnce();
+    const request = app.complete.mock.calls[0]![0];
+    const names = request.tools?.map((t) => t.name);
+    expect(names).toContain('search_facts');
+    expect(names).not.toContain('select_web_evidence');
+    const without = { ...request, tools: request.tools!.filter((t) => t.name !== 'search_facts') };
+    const margin = request[requestMeter]?.available?.() ? 256 : 0;
+    const total = estimateRequestInput(request) - margin;
+    const base = estimateRequestInput(without) - margin;
+    expect(total).toBeGreaterThan(base);
+    if (margin) expect(total - base).toBeLessThan(130);
+    if (process.env.WEB_EVIDENCE_REPORT)
+      await writeFile(
+        process.env.WEB_EVIDENCE_REPORT + '/greeting.json',
+        JSON.stringify({
+          name: 'greeting',
+          base,
+          total,
+          delta: total - base,
+          unit: margin ? 'tokens' : 'bytes',
+          searches: search.mock.calls.length,
+        }),
+      );
+  } finally {
+    await app.close();
+  }
+}, 30000);
