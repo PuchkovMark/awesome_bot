@@ -1,0 +1,352 @@
+{
+  "revision": "04f22a66",
+  "fixture": "offline",
+  "model": "deepseek-v4.1-flash",
+  "modelRequestsSent": 0,
+  "web": [
+    {
+      "op": "web_search",
+      "selected": false,
+      "read": 3,
+      "calls": [
+        3264,
+        3519,
+        1774
+      ],
+      "spent": 8557,
+      "hits": [
+        2,
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "evidence": [
+        [
+          260,
+          260
+        ],
+        260,
+        260
+      ],
+      "summaries": [
+        2
+      ],
+      "tools": 0,
+      "once": 1556,
+      "selectedShort": 1385,
+      "one": 1446,
+      "without": 1296,
+      "outcome": "complete",
+      "fillerRepeats": 36
+    },
+    {
+      "op": "web_search",
+      "selected": true,
+      "read": 3,
+      "calls": [
+        3264,
+        3519,
+        1653
+      ],
+      "spent": 8436,
+      "hits": [
+        1,
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "evidence": [
+        [
+          260
+        ],
+        260,
+        260
+      ],
+      "summaries": [
+        2
+      ],
+      "tools": 0,
+      "once": 1439,
+      "selectedShort": 1378,
+      "one": 1439,
+      "without": 1292,
+      "outcome": "complete",
+      "fillerRepeats": 36
+    },
+    {
+      "op": "web_search",
+      "selected": false,
+      "read": 3,
+      "calls": [
+        3264,
+        3519,
+        1779
+      ],
+      "spent": 8562,
+      "hits": [
+        2,
+        2,
+        2,
+        0,
+        0,
+        0
+      ],
+      "evidence": [
+        [
+          119,
+          147,
+          116
+        ],
+        119,
+        147,
+        116
+      ],
+      "summaries": [
+        3
+      ],
+      "tools": 0,
+      "once": 1570,
+      "selectedShort": 1408,
+      "one": 1435,
+      "without": 1317,
+      "outcome": "complete",
+      "fillerRepeats": 1
+    },
+    {
+      "op": "web_search",
+      "selected": true,
+      "read": 3,
+      "calls": [
+        3264,
+        3519,
+        1633
+      ],
+      "spent": 8416,
+      "hits": [
+        1,
+        2,
+        1,
+        0,
+        0,
+        0
+      ],
+      "evidence": [
+        [
+          147
+        ],
+        119,
+        147,
+        116
+      ],
+      "summaries": [
+        3
+      ],
+      "tools": 0,
+      "once": 1428,
+      "selectedShort": 1401,
+      "one": 1428,
+      "without": 1313,
+      "outcome": "complete",
+      "fillerRepeats": 1
+    },
+    {
+      "op": "tavily_search",
+      "selected": false,
+      "read": 3,
+      "calls": [
+        3264,
+        3550,
+        3283
+      ],
+      "spent": 10097,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "evidence": [],
+      "summaries": [
+        0
+      ],
+      "tools": 9,
+      "once": 3283,
+      "selectedShort": null,
+      "one": null,
+      "without": 3283,
+      "outcome": "complete",
+      "fillerRepeats": 36
+    },
+    {
+      "op": "tavily_search",
+      "selected": true,
+      "read": 3,
+      "calls": [
+        3264,
+        3550,
+        3283
+      ],
+      "spent": 10097,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "evidence": [],
+      "summaries": [
+        0
+      ],
+      "tools": 9,
+      "once": 3283,
+      "selectedShort": null,
+      "one": null,
+      "without": 3283,
+      "outcome": "complete",
+      "fillerRepeats": 36
+    },
+    {
+      "op": "tavily_search",
+      "selected": false,
+      "read": 3,
+      "calls": [
+        3264,
+        3550,
+        1900
+      ],
+      "spent": 8714,
+      "hits": [
+        2,
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "evidence": [
+        [
+          398,
+          426
+        ],
+        350,
+        350
+      ],
+      "summaries": [
+        2
+      ],
+      "tools": 0,
+      "once": 1635,
+      "selectedShort": 1380,
+      "one": 1488,
+      "without": 1292,
+      "outcome": "complete",
+      "fillerRepeats": 4
+    },
+    {
+      "op": "tavily_search",
+      "selected": true,
+      "read": 3,
+      "calls": [
+        3264,
+        3550,
+        1772
+      ],
+      "spent": 8586,
+      "hits": [
+        1,
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "evidence": [
+        [
+          426
+        ],
+        350,
+        350
+      ],
+      "summaries": [
+        2
+      ],
+      "tools": 0,
+      "once": 1498,
+      "selectedShort": 1390,
+      "one": 1498,
+      "without": 1301,
+      "outcome": "complete",
+      "fillerRepeats": 4
+    }
+  ],
+  "window": [
+    {
+      "predicted": 615999,
+      "margin": 256,
+      "estimatedText": 615743,
+      "fit": true,
+      "max_tokens": 384000,
+      "effort": "max",
+      "window": 999999,
+      "exceedsProviderOutput": false
+    },
+    {
+      "predicted": 616000,
+      "margin": 256,
+      "estimatedText": 615744,
+      "fit": true,
+      "max_tokens": 384000,
+      "effort": "max",
+      "window": 1000000,
+      "exceedsProviderOutput": false
+    },
+    {
+      "predicted": 616001,
+      "margin": 256,
+      "estimatedText": 615745,
+      "fit": false,
+      "max_tokens": 384000,
+      "effort": "max",
+      "window": 1000001,
+      "exceedsProviderOutput": false
+    },
+    {
+      "predicted": 500000,
+      "margin": 256,
+      "estimatedText": 499744,
+      "fit": true,
+      "max_tokens": 384000,
+      "effort": "max",
+      "window": 884000,
+      "exceedsProviderOutput": false
+    },
+    {
+      "predicted": 500000,
+      "margin": 256,
+      "estimatedText": 499744,
+      "fit": true,
+      "max_tokens": 500000,
+      "effort": "max",
+      "window": 1000000,
+      "exceedsProviderOutput": true
+    }
+  ],
+  "transport": [
+    {
+      "responseBytes": 1048576,
+      "outcome": "complete"
+    },
+    {
+      "responseBytes": 1048577,
+      "outcome": "response_too_large"
+    }
+  ]
+}
