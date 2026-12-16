@@ -15,6 +15,7 @@ const call = (name: string, args: object, id = name): LlmResult => ({
 const model = 'deepseek-v4.1-flash';
 const cases = [
   ['direct', 'search_facts', 8, ''],
+  ['inspect', 'search_facts', 8, ''],
   ['short', 'web_search', 8, 'return x;'],
   ['chosen', 'web_search', 8, 'return {...x,results:x.results.slice(1,2)};'],
   ['partial', 'web_search', 90, 'return x;'],
@@ -72,6 +73,18 @@ test.each(cases)(
       });
       if (name === 'direct')
         app.complete.mockResolvedValueOnce(call('search_facts', { query: 'расписание музея' }));
+      else if (name === 'inspect')
+        app.complete
+          .mockResolvedValueOnce(call('search_facts', { query: 'расписание музея', inspect: true }))
+          .mockImplementationOnce(async (request) => {
+            const cards = JSON.parse(request.messages.at(-1)!.text!).results;
+            const selected = cards.find((card: { excerpt: string }) =>
+              card.excerpt.includes('Кедр'),
+            );
+            return call('select_web_evidence', {
+              parts: [{ ref: selected.ref, excerpt: 'Кедр открыт в 11:00.' }],
+            });
+          });
       else
         app.complete
           .mockResolvedValueOnce(call('find_tools', { query: tool }))
@@ -112,11 +125,19 @@ test.each(cases)(
       expect(requests).toHaveLength(name === 'direct' ? 2 : 3);
       expect(search).toHaveBeenCalledOnce();
       expect(read).toHaveBeenCalledTimes(3);
-      expect(hits).toEqual(['chosen', 'one', 'source'].includes(name) ? [0, 1, 0] : [1, 1, 1]);
+      expect(hits).toEqual(
+        ['chosen', 'one', 'source', 'inspect'].includes(name) ? [0, 1, 0] : [1, 1, 1],
+      );
       expect(text).toContain('11:00');
       if (name === 'partial' || name === 'long' || name === 'one')
         expect(text).toContain('"truncated":true');
       if (name === 'source') expect(text).not.toContain('Аудиогид Аудиогид');
+      if (name === 'inspect') {
+        const frame = JSON.stringify(last.messages);
+        expect(frame).not.toMatch(/Маяк|Север|Аудиогид/);
+        expect(frame).toContain('2026-12-10');
+        expect(frame.split('Кедр')).toHaveLength(2);
+      }
       expect(text).not.toContain('�');
     } finally {
       await app.close();
