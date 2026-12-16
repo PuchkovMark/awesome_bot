@@ -32,7 +32,6 @@ const input = {
   compactEvidence: [],
   webResults: [],
   webInstruction: '',
-  citations: [],
 };
 const details = (r: LlmRequest) => JSON.parse(r.messages[0]!.text!);
 test('без вызова модели проверяем точную границу обязательных данных и схемы', () => {

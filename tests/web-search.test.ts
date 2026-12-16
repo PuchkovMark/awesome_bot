@@ -555,3 +555,30 @@ test('разные параметры глубины не сливаются, а
     }
   }
 });
+
+test('повторное чтение по выданному ref не скачивает страницу и недоступно другому запросу', async () => {
+  const read = vi.fn(async (url: string) => ({
+    kind: 'ok' as const,
+    url,
+    type: 'text/html',
+    body: Buffer.from('<p>Начало статьи</p><p>Вторая строка</p><p>Дальше</p><p>Касса до семи.</p>'),
+  }));
+  const start = webSearch({ serper: async () => [candidate], read });
+  let active = true;
+  const current = () => active;
+  const a = await searchTools({ session: start(signal, current), text: 'Музей', current });
+  const b = await searchTools({ session: start(signal, current), text: 'Музей', current });
+  try {
+    const result = await a.call('web_search', { kind: 'facts', query: 'музей' });
+    const target = result.results[0].ref;
+    expect(result.results[0].excerpt).not.toContain('семи');
+    expect((await a.call('open_web_page', { target, query: 'Касса' })).text).toContain('семи');
+    expect((await b.call('open_web_page', { target })).status).toBe('denied');
+    active = false;
+    expect((await a.call('open_web_page', { target })).error).toBe('tool_denied');
+    expect(read).toHaveBeenCalledOnce();
+  } finally {
+    await a.close();
+    await b.close();
+  }
+});

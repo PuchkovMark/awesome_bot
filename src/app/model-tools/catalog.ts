@@ -89,7 +89,13 @@ export function codeSchemas(input: CodeSelection) {
     if (selected) offer(selected, 640);
   }
   for (const tool of available)
-    if ((offerSkill && tool.name === 'read_skill') || tool.name === 'generate_image') offer(tool);
+    if (
+      (offerSkill && tool.name === 'read_skill') ||
+      tool.name === 'generate_image' ||
+      tool.name === 'search_facts' ||
+      tool.name === 'select_web_evidence'
+    )
+      offer(tool);
   if (groupCatalog && creationSchema) offer(creationSchema, 1024);
   const read = topicReading && available.find((t) => t.name === 'read_topic');
   if (read) offer(read);

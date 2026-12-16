@@ -21,7 +21,8 @@ export function cleanText(value: string, limit: number) {
   return value
     .replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ')
     .trim()
-    .slice(0, limit);
+    .slice(0, limit)
+    .replace(/[\uD800-\uDBFF]$/u, '');
 }
 
 function extract(html: string) {

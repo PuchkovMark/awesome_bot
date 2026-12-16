@@ -1,3 +1,4 @@
+import { webEvidence } from './web-evidence';
 import { visibleSelectionLinks } from '../core/selection';
 import { newsWindow, newsEvidence, newsItems, type NewsPeriod } from '../web-search/news';
 import type { ShownItem } from '../contracts/shown-item';
@@ -28,7 +29,7 @@ const denied = { text: '{"status":"denied"}', outcome: 'denied' } as const;
 const webMarker = /\[\[(material|photo|source|link|event|place):(ref_[a-f0-9]{18})\]\]/gu;
 export const webAnswerInstruction =
   '\nОформляй результат выполненного веб-поиска по полю status. empty означает, что подходящего результата нет, partial — часть поиска недоступна, unavailable — поиск временно недоступен. limit — проверку прервал предел, selection_unavailable — не удалось сравнить изображения. ' +
-  'Отметь основания фактов как [[source:ref_...]], для видимых ссылок на источники по просьбе автора используй [[link:ref_...]], запрошенные ссылки на материалы как [[material:ref_...]], фото для отправки как [[photo:ref_...]]. Подставь выданный ref. Адрес места назови по выдаче. Для каждого пункта подборки укажи [[place:ref_...]] для места или [[event:ref_...]] для конкретного сеанса. Не подменяй событие страницей всей афиши. Для ссылок используй только выданные метки.';
+  'truncated и omitted означают неполные данные. Сохраняй даты и разногласия. Отметь основания фактов как [[source:ref_...]], для видимых ссылок на источники по просьбе автора используй [[link:ref_...]], запрошенные ссылки на материалы как [[material:ref_...]], фото для отправки как [[photo:ref_...]]. Подставь выданный ref. Адрес места назови по выдаче. Для каждого пункта подборки укажи [[place:ref_...]] для места или [[event:ref_...]] для конкретного сеанса. Не подменяй событие страницей всей афиши. Для ссылок используй только выданные метки.';
 export const webSearchInstruction =
   '\nДля актуальных фактов и материалов найди web_search или open_web_page через find_tools. ' +
   'Для одного фото вызови web_search с kind=image один раз через run_code с finish=true. Поиск сам проверяет резерв и выбирает снимок. Для фото по присланной ссылке используй open_web_page с kind=image. ' +
@@ -67,13 +68,10 @@ export function webTools(options: {
     options.recordMedia?.('web');
   };
   const references = readingReferences<Evidence>();
+  const fragments = webEvidence(options.current);
   const issued = new WeakMap<VerifiedCandidate, string>();
   const photoRefs = new Map<string, string>();
   const summaries = new Map<string, SearchEvidence>();
-  const citations = new Map<
-    string,
-    { ref: string; title: string; excerpt: string; published?: string }
-  >();
   const rounds =
     readingReferences<NonNullable<Awaited<ReturnType<SearchSession['search']>>['round']>>();
   const roundRefs = new WeakMap<NonNullable<ReturnType<typeof rounds.resolve>>, string>();
@@ -99,27 +97,14 @@ export function webTools(options: {
       kind === 'news'
         ? newsWindow(options.at ?? Date.now(), options.timezone ?? 'UTC', period)
         : undefined;
-    const output: (Material & { title: string; excerpt: string; published?: string })[] = [];
-    let providerAnswer = found.find((item) => item.providerAnswer)?.providerAnswer;
-    const materials: Material[] = [];
-    const serialize = () =>
-      JSON.stringify({
-        status,
-        round,
-        providers,
-        ...(missing?.length && { missing }),
-        ...(window && { window, coverage: 'partial' }),
-        ...(providerAnswer && { providerAnswer }),
-        results: output,
-      });
-    for (const item of window ? newsItems(found) : found) {
+    const entries = (window ? newsItems(found) : found).map((item) => {
       const evidence = { ...item, kind };
       const ref =
         (item.photo && photoRefs.get(item.photo.base64)) ??
         issued.get(item) ??
         references.preview(evidence);
       const material = { ref, kind: item.photo ? ('photo' as const) : kind };
-      output.push({
+      const card = {
         ...material,
         ...(item.offer && {
           offer: {
@@ -130,27 +115,64 @@ export function webTools(options: {
           },
         }),
         title: cleanText(item.title, 120),
-        excerpt: item.excerpt,
         ...(window && { dates: newsEvidence(item, window) }),
         ...(item.published && { published: item.published }),
+      };
+      return { item, evidence, material, card, points: Array.from(item.excerpt) };
+    });
+    const providerAnswer = found.find((item) => item.providerAnswer)?.providerAnswer;
+    // Сначала место всем источникам. Укорачиваем по границам символов,
+    // не решая за модель, какая из разных публикаций важнее.
+    const limit = Math.max(0, ...entries.map((e) => e.points.length));
+    const preview = (count: number, length: number, withAnswer = false) => {
+      const results = entries.slice(0, count).map(({ card, points }) => ({
+        ...card,
+        excerpt: points.slice(0, length).join(''),
+        ...(length < points.length && { truncated: true }),
+      }));
+      return JSON.stringify({
+        status,
+        round,
+        providers,
+        ...(missing?.length && { missing }),
+        ...(window && { window, coverage: 'partial' }),
+        ...(withAnswer && providerAnswer && { providerAnswer }),
+        ...(count < entries.length && { omitted: entries.length - count }),
+        results,
       });
-      if (fits && !fits(serialize())) {
-        providerAnswer = undefined;
-        if (!fits(serialize())) output.pop();
+    };
+    let count = entries.length;
+    let text = preview(count, limit, true);
+    if (fits && !fits(text)) {
+      let low = Math.min(48, limit);
+      while (count && !fits(preview(count, low))) count--;
+      text = preview(count, low);
+      if (!fits(text) || (!count && entries.length)) {
+        summaries.set(round ?? 'open:' + kind, { status: 'limit', kind, results: [] });
+        const notice = '{"status":"limit","results":[]}';
+        return fits(notice)
+          ? { text: notice }
+          : { text: '{}', outcome: 'failed', budgetExhausted: true };
       }
-      if (output.at(-1)?.ref !== ref) continue;
-      if (!references.resolve(ref)) references.issue(evidence);
-      issued.set(item, ref);
-      if (item.photo) photoRefs.set(item.photo.base64, ref);
+      let high = limit;
+      while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        const candidate = preview(count, mid);
+        if (fits(candidate)) {
+          text = candidate;
+          low = mid;
+        } else high = mid - 1;
+      }
+    }
+    const materials: Material[] = [];
+    for (const { item, evidence, material } of entries.slice(0, count)) {
+      if (!references.resolve(material.ref)) references.issue(evidence);
+      issued.set(item, material.ref);
+      if (item.photo) photoRefs.set(item.photo.base64, material.ref);
       materials.push(material);
-      if (!item.photo) {
-        citations.set(ref, {
-          ref,
-          title: cleanText(item.title, 100),
-          excerpt: cleanText(item.excerpt, 350),
-          ...(item.published && { published: item.published }),
-        });
-      }
+    }
+    if (kind === 'facts' || kind === 'news' || kind === 'places') {
+      for (const card of JSON.parse(text).results) fragments.remember(card);
     }
     summaries.set(round ?? 'open:' + (materials[0]?.ref ?? kind), {
       status,
@@ -158,9 +180,7 @@ export function webTools(options: {
       results: materials,
       ...(providers && { providers }),
     });
-    return fits && (!fits(serialize()) || (!output.length && found.length))
-      ? { text: '{}', outcome: 'failed', budgetExhausted: true }
-      : { text: serialize(), ...(status === 'denied' && { outcome: 'denied' as const }) };
+    return { text, ...(status === 'denied' && { outcome: 'denied' as const }) };
   }
 
   const products = productTools({
@@ -384,7 +404,8 @@ export function webTools(options: {
               }
             : extract && options.session.extract
               ? await options.session.extract(url, question)
-              : await options.session.open(url, question);
+              : (candidate && options.session.previouslyRead(url, question)) ||
+                (await options.session.open(url, question));
         if (!options.current()) return denied;
         if (page.kind !== 'ok' || !page.text) {
           const status = options.session.stopped() ?? (page.kind === 'ok' ? 'empty' : page.kind);
@@ -401,7 +422,6 @@ export function webTools(options: {
                 excerpt: page.text,
                 kind: 'page',
               });
-        citations.set(ref, { ref, title: page.title, excerpt: cleanText(page.text, 350) });
         summaries.set('open:' + ref, {
           status: 'ok',
           kind: 'page',
@@ -412,9 +432,19 @@ export function webTools(options: {
             status: 'ok',
             ref,
             title: page.title,
-            text: page.text.slice(0, limit),
+            text: Array.from(page.text).slice(0, limit).join(''),
+            ...(Array.from(page.text).length > limit && { truncated: true }),
           });
-          if (!fits || fits(text)) return { text };
+          if (!fits || fits(text)) {
+            const { text: excerpt, truncated } = JSON.parse(text);
+            fragments.remember({
+              ref,
+              title: page.title,
+              excerpt,
+              ...(truncated && { truncated }),
+            });
+            return { text };
+          }
         }
         return { text: '{}', outcome: 'failed', budgetExhausted: true };
       },
@@ -502,12 +532,39 @@ export function webTools(options: {
       return { text, sourceIds: prior.ids };
     },
   };
+  const search = searchTool();
+  const facts: RuntimeTool = {
+    name: 'search_facts',
+    access: 'read',
+    description:
+      'Проверить публичный факт и ответить. Без личных данных. Для дальнейшего отбора укажи inspect=true.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['query'],
+      properties: {
+        query: { type: 'string', minLength: 1, maxLength: 260 },
+        inspect: { type: 'boolean' },
+      },
+    },
+    async execute(args, context, call, fits) {
+      if (!options.session.providers.length || !options.current()) return denied;
+      const result = await search.execute(
+        { kind: 'facts', query: args.query },
+        context,
+        call,
+        (text) => Buffer.byteLength(text) <= 1800 && (!fits || fits(text)),
+      );
+      if (result.outcome || result.budgetExhausted || !options.current()) return result;
+      return { ...result, ...(args.inspect !== true && { readyForAnswer: true as const }) };
+    },
+  };
   const tools: readonly RuntimeTool[] = [
     ...(options.priorSources ? [priorSourcesTool] : []),
     ...(options.shown ? [selectionTool] : []),
     ...(research ? [research.tool] : []),
     ...(options.providerTools ? options.session.providers.map(searchTool) : []),
-    searchTool(),
+    search,
     ...products.tools,
     pageTool(false),
     ...(options.session.extract ? [pageTool(true)] : []),
@@ -580,8 +637,14 @@ export function webTools(options: {
         })
         .map((item, index) => ({ ...item, position: index + 1 }));
     },
-    citations: () => Array.from(citations.values()),
-    summaries: () => [...summaries.values()],
+    fragments,
+    facts: options.session.providers.length ? facts : undefined,
+    summaries: () =>
+      [...summaries.values()].map((summary) =>
+        ['facts', 'page', 'news', 'places'].includes(summary.kind)
+          ? { kind: summary.kind, status: summary.status }
+          : summary,
+      ),
     instruction: () => {
       if (!tools.length) return '';
       if (summaries.size) return answerInstruction();
@@ -623,7 +686,7 @@ export function webTools(options: {
       const formatted = response
         .replace(webMarker, (_full: string, marker: string, ref: string) => {
           const candidate = references.resolve(ref);
-          if (!candidate) return '';
+          if (!candidate || !fragments.allows(ref)) return '';
           if (marker === 'photo' && candidate.photo && photos.size < maxFoundPhotos) {
             photos.set(ref, candidate.photo);
             sources.add(candidate.photo.source);

@@ -28,7 +28,6 @@ type CompactInput = {
   readonly requiredEvidence?: ReadonlySet<string>;
   readonly compactEvidence: readonly string[];
   readonly webResults: readonly unknown[];
-  readonly citations: readonly unknown[];
   readonly webInstruction: string;
 };
 
@@ -101,15 +100,6 @@ export function compactContext(input: CompactInput) {
     if (estimateRequestInput(compact()) > limit) {
       evidence.pop();
       shortened = true;
-    }
-  }
-  if (group) {
-    for (const citation of input.citations) {
-      evidence.push(citation);
-      if (estimateRequestInput(compact()) > limit) {
-        evidence.pop();
-        shortened = true;
-      }
     }
   }
   if (!group && !evidence.length && !webResults.length) return 'context_limit' as const;

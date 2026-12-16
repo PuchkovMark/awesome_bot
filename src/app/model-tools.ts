@@ -490,6 +490,10 @@ export function applicationTools(
       pending: readonly string[] = [],
       parentSteps = 0;
     let helper: ReturnType<typeof createJobDelegation> | undefined;
+    const fragments = webForRequest?.fragments;
+    let chosenWeb: string | undefined;
+    const webOnly = new Set<string>();
+    let webScript = false;
     const { items: compactEvidence, save: saveEvidence } = evidenceWindow(modelInputLimit ?? 32768);
     const historyReads = historyEvidence((ref) => messageRefs?.resolve(ref));
     let scriptEvidence: string[] = [];
@@ -670,6 +674,8 @@ export function applicationTools(
     const registry = createToolRegistry(
       [
         ...used,
+        ...(webForRequest?.facts ? [webForRequest.facts] : []),
+        ...(fragments ? [fragments.tool] : []),
         ...chatTools,
         ...(creation ? [creation.tool] : []),
         ...(skill ? [skill] : []),
@@ -786,6 +792,9 @@ export function applicationTools(
         if (completedWrites.has(tool.name) || !allowTopic(tool.name)) return false;
         if (writes.some((write) => write.name === tool.name)) return permitted.has(tool.name);
         if (!conversationCatalog || reads.some((read) => read.name === tool.name)) return false;
+        if (tool.name === webForRequest?.facts?.name)
+          return webAllowed() && !webForRequest.summaries().length;
+        if (tool.name === fragments?.tool.name) return fragments.available();
         if (tool.name === 'generate_image') return image?.current() === true;
         return tool.name !== 'delegate' || nativeAlongside;
       });
@@ -807,6 +816,8 @@ export function applicationTools(
             exposed: (items) => work.observer?.open(items),
             direct(tool) {
               return (
+                tool.name === webForRequest?.facts?.name ||
+                tool.name === fragments?.tool.name ||
                 actionToolNames.includes(tool.name) ||
                 writes.some((w) => w.name === tool.name) ||
                 (conversationCatalog &&
@@ -860,7 +871,16 @@ export function applicationTools(
                 movementEvidence.add(result.text);
               }
               historyReads.observe(name, result);
-              if (result.outcome === 'success') scriptEvidence.push(result.text);
+              if (result.outcome === 'success') {
+                scriptEvidence.push(result.text);
+                webScript &&= [
+                  'web_search',
+                  'tavily_search',
+                  'serper_search',
+                  'open_web_page',
+                  'tavily_extract',
+                ].includes(name);
+              }
               if (result.outcome === 'denied') topicWriteBlocked = true;
               for (const label of result.authorLabels ?? []) knownLabels.add(label);
               if (traces.length < 96)
@@ -990,6 +1010,12 @@ export function applicationTools(
           if (!latest || latest.role !== 'user') return;
           const current = () => !request.signal?.aborted && work.isCurrent() && valid();
           const evidence = [...historyReads.complete(compactEvidence)];
+          if (chosenWeb && fragments) {
+            const other = evidence
+              .filter((text) => !webOnly.has(text))
+              .flatMap((text) => fragments.compact(text, true) ?? []);
+            evidence.splice(0, evidence.length, chosenWeb, ...other);
+          }
           if (recovery)
             work.recordTrace({ contextRecovery: true, contextRecoveryCause: options.cause });
           if (group && !initiative && reply?.replyToMessageId) {
@@ -1032,7 +1058,6 @@ export function applicationTools(
             compactEvidence: evidence,
             requiredEvidence: movementEvidence,
             webResults,
-            citations: group ? (webForRequest?.citations() ?? []) : [],
             webInstruction: webResults.length ? webForRequest!.answerInstruction() : '',
           });
           if (plan === 'context_limit') return plan;
@@ -1155,6 +1180,7 @@ export function applicationTools(
         reminder?.attempt(call.name);
         const callIndex = work.observer?.begin(call.name);
         scriptEvidence = [];
+        webScript = true;
         const dynamicFrame = frame[requestMeter] ? withoutHistory(frame) : undefined;
         const available =
           dynamicFrame || modelInputLimit === undefined
@@ -1214,6 +1240,19 @@ export function applicationTools(
           movementEvidence.add(result.text);
         if (!useCodeMode && histories.some((h) => h.name === call.name))
           historyReads.observe(call.name, result);
+        if (
+          call.name === fragments?.tool.name &&
+          result.outcome === 'success' &&
+          result.readyForAnswer
+        ) {
+          chosenWeb = result.text;
+          readyForAnswer = true;
+        }
+        if (call.name === webForRequest?.facts?.name && result.outcome === 'success') {
+          saveEvidence(result.text);
+          webOnly.add(result.text);
+          if (result.readyForAnswer) readyForAnswer = true;
+        }
         if (useCodeMode && call.name === 'run_code') {
           if (
             result.outcome === 'success' &&
@@ -1221,6 +1260,8 @@ export function applicationTools(
           )
             saveEvidence(result.text);
           else if (result.budgetExhausted) scriptEvidence.forEach(saveEvidence);
+          if (webScript && scriptEvidence.length && result.outcome === 'success')
+            webOnly.add(result.text);
           if (result.readyForAnswer && scriptEvidence.length) readyForAnswer = true;
         }
         if (
@@ -1326,9 +1367,11 @@ export function applicationTools(
           work.recordMetric?.(readOnly ? 'subagent_tool' : 'main_tool', ++toolOrdinal);
         }),
       );
+      const returned = call.name === 'run_code' && reply.outcome === 'success';
+      const content = returned && group ? keepReturnedLinks(reply.text) : reply.text;
       const result = fitsToolEnvelope(call.id, reply.text)
-        ? group && call.name === 'run_code' && reply.outcome === 'success'
-          ? { ...reply, text: keepReturnedLinks(reply.text) }
+        ? returned
+          ? { ...reply, text: fragments?.compact(content) ?? content }
           : reply
         : {
             text: '{"status":"incomplete","gaps":["Результат превысил допустимый размер."]}',

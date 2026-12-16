@@ -37,6 +37,7 @@ export function knownOperation(name: string): OperationName {
   // Не меняем сохранённую 31-битную маску. Детали внешних запросов фиксирует MediaActivity.
   if (
     [
+      'search_facts',
       'product_search',
       'product_compare',
       'product_details',
@@ -47,7 +48,7 @@ export function knownOperation(name: string): OperationName {
     return 'web_search';
   if (['read_selection', 'history_discussion', 'read_web_sources'].includes(name))
     return 'history_read';
-  if (name === 'tavily_extract') return 'open_web_page';
+  if (name === 'tavily_extract' || name === 'select_web_evidence') return 'open_web_page';
   return operationCatalog.find((key) => key === name) ?? 'unknown';
 }
 export function operations(names: readonly string[]) {

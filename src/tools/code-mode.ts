@@ -59,7 +59,10 @@ export function operationGuide(tools: readonly LlmToolDescription[]) {
     ],
     ['Люди и состав', /^(?:participant_|save_participant)/u],
     ['Файлы и рисунки', /(?:attachment|document|_file|generate_image)/u],
-    ['Публичные факты, новости, места и фото', /^(?:web_|serper_|tavily_|open_web)/u],
+    [
+      'Публичные факты, новости, места и фото',
+      /^(?:web_|serper_|tavily_|open_web|search_facts|select_web_evidence)/u,
+    ],
     ['Товары', /^product_/u],
     ['Напоминания', /reminder/u],
     [

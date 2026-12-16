@@ -251,6 +251,9 @@ export function webSearch(options: {
         return { kind: result.kind === 'quota' ? 'unavailable' : result.kind };
       return { kind: 'ok' as const, url: page.url, title: page.title, text: result.text };
     }
+    // Внутри одного задания можно дочитать уже проверенную страницу по ref.
+    // Закрытая область Extract и карточки товаров проверяются своим путём.
+    const verifiedPages = new Map<string, { url: string; title: string; text: string }>();
     const open = async (url: string, query = '', article = false) => {
       const page = await openPublicPage(
         limitedRead,
@@ -347,7 +350,10 @@ export function webSearch(options: {
       const excerpt =
         pageExcerpt(page.text, query.query, length) || cleanText(candidate.excerpt, length);
       const title = page.title || cleanText(candidate.title, 100);
-      if (['facts', 'news', 'places'].includes(query.kind) && !excerpt) return;
+      if (['facts', 'news', 'places'].includes(query.kind)) {
+        if (!excerpt) return;
+        if (page.text) verifiedPages.set(url.href, { url: url.href, title, text: page.text });
+      }
       return {
         url: url.href,
         title,
@@ -600,6 +606,17 @@ export function webSearch(options: {
           }
         : undefined,
       open,
+      previouslyRead(url: string, query: string) {
+        if (!active() || privacy?.url(url) === false) return;
+        const page = verifiedPages.get(url);
+        if (!page) return;
+        return {
+          kind: 'ok' as const,
+          url: page.url,
+          title: page.title,
+          text: pageExcerpt(page.text, query),
+        };
+      },
       async openImage(url: string) {
         if (!active()) return;
         const image = await findPublicImage(
