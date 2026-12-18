@@ -12,7 +12,38 @@ export function storageFixture() {
   };
 }
 
+// Возвращаем только конечные ссылки тестовой базы к форме 119, чтобы
+// следующая миграция действительно началась с прежней схемы.
+function removeMessageReferences(db: Database.Database) {
+  const tables = db
+    .prepare(
+      `SELECT DISTINCT t.name FROM sqlite_schema t,pragma_foreign_key_list(t.name) f
+    WHERE t.type='table' AND f."table"='message_references'`,
+    )
+    .pluck()
+    .all() as string[];
+  for (const table of tables) {
+    const [definition, ...objects] = db
+      .prepare(
+        `SELECT sql FROM sqlite_schema WHERE tbl_name=? AND sql IS NOT NULL
+      AND name NOT IN (?,?) ORDER BY rowid`,
+      )
+      .pluck()
+      .all(table, 'link_' + table + '_insert', 'link_' + table + '_update') as string[];
+    db.exec(`CREATE TEMP TABLE old_links AS SELECT * FROM ${table};
+      DROP TABLE ${table};
+      ${definition!.replaceAll('REFERENCES message_references(', 'REFERENCES messages(')};
+      INSERT INTO ${table} SELECT * FROM old_links;
+      DROP TABLE temp.old_links;
+      ${objects.join(';\n')};`);
+  }
+  db.exec(
+    "DROP INDEX queue_initiative_reference; DROP TABLE message_references; DELETE FROM schema_migrations WHERE name='message-references'",
+  );
+}
+
 export function removeSemanticHistorySchema(db: Database.Database) {
+  removeMessageReferences(db);
   db.exec(`
     DROP TRIGGER task_choice_done;
     DROP TABLE long_task_edits;
