@@ -137,6 +137,7 @@
 | 125 | Редактирование Word и экспорт в PDF в VK | выполнено | [Задача](tasks/completed/125-vk-word-editing-and-pdf-export.md) · [План фичи](plans/completed/125-vk-word-editing-and-pdf-export.md) · [План реализации и приёмка](impl-plans/completed/125-vk-word-editing-and-pdf-export.md#результаты-приёмки) |
 | 126 | Личные напоминания и напоминания всей беседе VK | выполнено | [Задача](tasks/completed/126-reminders-via-model-tool.md) · [План фичи](plans/completed/126-reminders-via-model-tool.md) · [План реализации и приёмка](impl-plans/completed/126-reminders-via-model-tool.md#результаты-приёмки) |
 | 127 | Создание файлов по запросу и отказ на чрезмерный заказ | выполнено | [Задача](tasks/completed/127-bot-capability-limits.md) · [План фичи](plans/completed/127-bot-capability-limits.md) · [План реализации и приёмка](impl-plans/completed/127-bot-capability-limits.md#результаты-приёмки) |
+| 208 | Исправить замечания ревью Пенька и кабинета | утверждено | [Задача](tasks/208-penek-cabinet-review-fixes.md) · [План фичи](plans/208-penek-cabinet-review-fixes.md) · [Шаги](impl-plans/208-penek-cabinet-review-fixes.md) · [Три отчёта](reviews/README.md#ревью-приложений-18-декабря) |
 
 ## Задачи по итогам исследования Пенька
 
