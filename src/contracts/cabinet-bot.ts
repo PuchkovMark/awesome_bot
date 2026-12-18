@@ -128,6 +128,13 @@ export type CabinetQuery =
   | CabinetChange
   | ResetQuery
   | ({ operation: 'command_status'; requestId: string } & CabinetTarget);
+export function changesCabinet(query: CabinetQuery) {
+  return (
+    'requestId' in query &&
+    query.operation !== 'command_status' &&
+    query.operation !== 'reset_status'
+  );
+}
 export type CabinetResult =
   | { ok: true; value: CabinetValue }
   | {

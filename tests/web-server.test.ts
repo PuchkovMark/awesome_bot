@@ -181,6 +181,9 @@ test('локальная роль в VK ID и Mini Apps выдаёт тольк�
     store: storage.authorization,
     config: { ownerId, reasonMaxLength: 100, reasonRetentionDays: 5 },
   });
+  const fetching = Promise.withResolvers<void>(),
+    titles = Promise.withResolvers<ReadonlyMap<typeof adminChat.chatId, string>>();
+  let waitForTitle = false;
   const f = await webFixture({
     clock: () => now,
     fetcher: async (input, init) =>
@@ -194,6 +197,11 @@ test('локальная роль в VK ID и Mini Apps выдаёт тольк�
       storage,
       ownerId,
       authorization,
+      chatTitles: async () => {
+        if (!waitForTitle) return new Map();
+        fetching.resolve();
+        return titles.promise;
+      },
       group: () => true,
       clock: () => now,
     }),
@@ -294,7 +302,16 @@ test('локальная роль в VK ID и Mini Apps выдаёт тольк�
         ],
       });
     }
+    waitForTitle = true;
+    const card = post(
+      '/api/cabinet',
+      { operation: 'local_chat', chatId: adminChat.chatId, generation: adminChat.generation },
+      sessions[0]!,
+    );
+    await fetching.promise;
     revoke(adminChat);
+    titles.resolve(new Map([[adminChat.chatId, 'закрыто']]));
+    expect((await card).status).toBe(403);
     for (const headers of sessions) {
       expect((await report(adminChat, headers)).status).toBe(403);
       expect((await report(creatorChat, headers)).status).toBe(200);

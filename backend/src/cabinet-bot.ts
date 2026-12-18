@@ -5,6 +5,7 @@ import {
   cabinetProtocol,
   cabinetReadinessPath,
   type CabinetReadiness,
+  changesCabinet,
   type CabinetCall,
 } from '../../src/contracts/cabinet-bot';
 
@@ -65,14 +66,20 @@ function probe(socketPath: string): Promise<CabinetReadiness> {
 }
 export function cabinetBotClient(socketPath: string) {
   let known: string | undefined;
+  let invalidation = 0;
+  function forget() {
+    known = undefined;
+    invalidation++;
+  }
   let checking: Promise<CabinetReadiness> | undefined;
   async function check(): Promise<CabinetReadiness> {
     const key = await identity(socketPath);
+    if (known && key !== known) forget();
     if (!key) return 'unavailable';
     const state = await probe(socketPath);
-    if (state === 'unknown' && key === known && key === (await identity(socketPath)))
-      return 'compatible';
-    if (state === 'incompatible' || state === 'unavailable') known = undefined;
+    if (key !== (await identity(socketPath))) return 'unavailable';
+    if (state === 'unknown' && key === known) return 'compatible';
+    if (state === 'incompatible' || state === 'unavailable') forget();
     return state;
   }
   function readiness() {
@@ -84,10 +91,7 @@ export function cabinetBotClient(socketPath: string) {
   const send: CabinetCall = (actor, query, binding, signal) =>
     new Promise((resolve) => {
       let connected = false;
-      const changing =
-        'requestId' in query &&
-        query.operation !== 'command_status' &&
-        query.operation !== 'reset_status';
+      const changing = changesCabinet(query);
       const unavailable = () =>
         resolve({
           ok: false,
@@ -142,26 +146,19 @@ export function cabinetBotClient(socketPath: string) {
     });
 
   const call: CabinetCall = async (actor, query, binding, signal) => {
-    if (
-      'requestId' in query &&
-      query.operation !== 'command_status' &&
-      query.operation !== 'reset_status'
-    ) {
+    if (changesCabinet(query)) {
       const state = await readiness();
       if (state !== 'ready' && state !== 'compatible') return { ok: false, error: 'not_sent' };
     }
     const list = query.operation === 'chats' || query.operation === 'member_chats';
     const before = list ? await identity(socketPath) : undefined;
+    const version = invalidation;
     const result = await send(actor, query, binding, signal);
-    if (
-      before &&
-      result.ok &&
-      'chats' in result.value &&
-      Array.isArray(result.value.chats) &&
-      'next' in result.value &&
-      before === (await identity(socketPath))
-    )
-      known = before;
+    if (before && before === (await identity(socketPath))) {
+      // Запоздалая страница не может вернуть допуск после ошибочной.
+      if (!result.ok && result.error === 'unavailable') forget();
+      else if (result.ok && version === invalidation) known = before;
+    }
     return result;
   };
   return Object.assign(call, { readiness });

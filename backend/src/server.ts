@@ -2,6 +2,7 @@ import { requestListener } from '../../src/http/request-listener';
 import {
   cabinetQuery,
   type CabinetReadiness,
+  changesCabinet,
   type CabinetCall,
   type CabinetValue,
 } from '../../src/contracts/cabinet-bot';
@@ -227,12 +228,7 @@ export function createWebServer(
               return reply(403, { error: 'forbidden' });
             if (!options.cabinet)
               return reply(503, {
-                error:
-                  'requestId' in query &&
-                  query.operation !== 'command_status' &&
-                  query.operation !== 'reset_status'
-                    ? 'not_sent'
-                    : 'unavailable',
+                error: changesCabinet(query) ? 'not_sent' : 'unavailable',
               });
             if (store.owner(auth.hash, auth.kind) !== user)
               return reply(401, { error: 'sign_in_required' });

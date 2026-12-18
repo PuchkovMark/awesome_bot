@@ -10,11 +10,17 @@ function object(value: unknown): value is Record<string, unknown> {
 function named(value: unknown, keys: string[]) {
   return object(value) && keys.every((k) => Object.hasOwn(value, k));
 }
+function count(value: unknown) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+function mode(value: unknown) {
+  return value === null || value === 'normal' || value === 'active' || value === 'silent';
+}
 function target(value: unknown, local: boolean) {
   if (
     !object(value) ||
     !vkId(value.chatId) ||
-    !Number.isSafeInteger(value.generation) ||
+    !count(value.generation) ||
     !(value.title === null || typeof value.title === 'string')
   )
     return false;
@@ -22,10 +28,20 @@ function target(value: unknown, local: boolean) {
   return (
     value.platform === 'vk' &&
     (value.kind === 'private' || value.kind === 'group') &&
-    Number.isSafeInteger(value.revision) &&
+    count(value.revision) &&
     (value.state === 'active' || value.state === 'uncertain') &&
     typeof value.enabled === 'boolean' &&
-    named(value, ['mode', 'startedAt', 'reason', 'images', 'web'])
+    mode(value.mode) &&
+    (value.startedAt === null || count(value.startedAt)) &&
+    (value.reason === null ||
+      value.reason === 'startup' ||
+      value.reason === 'observation_lost' ||
+      value.reason === 'first_seen' ||
+      value.reason === 'membership_signal' ||
+      value.reason === 'verification_uncertain') &&
+    count(value.images) &&
+    count(value.web) &&
+    (!('todayMessages' in value) || count(value.todayMessages))
   );
 }
 function shape(query: CabinetQuery, v: Record<string, unknown>) {
@@ -40,7 +56,12 @@ function shape(query: CabinetQuery, v: Record<string, unknown>) {
           (Number.isSafeInteger(v.day) && Number.isSafeInteger(v.through)))
       );
     case 'local_chat':
-      return target(v.chat, true);
+      return (
+        object(v.chat) &&
+        target(v.chat, true) &&
+        v.chat.chatId === query.chatId &&
+        v.chat.generation === query.generation
+      );
     case 'watch':
       return typeof v.cursor === 'string' && object(v.changes);
     case 'members':
@@ -90,10 +111,7 @@ function shape(query: CabinetQuery, v: Record<string, unknown>) {
         named(v.report, ['from', 'through', 'total', 'granularity', 'startedAt'])
       );
     case 'settings':
-      return (
-        typeof v.enabled === 'boolean' &&
-        (v.mode === null || v.mode === 'normal' || v.mode === 'active' || v.mode === 'silent')
-      );
+      return typeof v.enabled === 'boolean' && mode(v.mode);
     case 'budget':
       return (
         named(v.total, ['limit', 'confirmed', 'reserved', 'remaining', 'incompleteAttempts']) &&
