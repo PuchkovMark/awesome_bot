@@ -13,7 +13,7 @@ import {
   cabinetReportSection,
   type CabinetSectionResult,
 } from '../../../src/contracts/cabinet-report-section';
-import { type CabinetPeriod, type CabinetReport } from '../../../src/contracts/cabinet-reports';
+import { type CabinetPeriod } from '../../../src/contracts/cabinet-reports';
 import { CabinetError, type CabinetClient } from '../shared/api';
 
 import { CoverageNotice, missingTokenMeasurement } from '../shared/ui/CoverageNotice';
@@ -86,12 +86,9 @@ export function ChatReports({
     async (_, signal) => {
       const target = { chatId: chat.chatId, generation: chat.generation, period };
       if (view === 'local')
-        return client.detail<CabinetSectionResult>(
-          { operation: 'local_report', ...target, section: kind },
-          signal,
-        );
+        return client.detail({ operation: 'local_report', ...target, section: kind }, signal);
       return cabinetReportSection(
-        await client.detail<CabinetReport>({ operation: 'report', ...target }, signal),
+        await client.detail({ operation: 'report', ...target }, signal),
         kind,
       );
     },

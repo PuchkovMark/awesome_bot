@@ -14,11 +14,7 @@ import { LiveStatus } from '../shared/live/LiveStatus';
 import { useLiveRead } from '../shared/live/useLiveRead';
 import { useLiveStamp } from '../shared/live/LiveChanges';
 import { useEffect, useRef, useState } from 'react';
-import type {
-  CabinetChat,
-  CabinetDiagnostics,
-  CabinetTrace,
-} from '../../../src/contracts/cabinet-bot';
+import type { CabinetChat, CabinetTrace } from '../../../src/contracts/cabinet-bot';
 import type { CabinetClient } from '../shared/api';
 
 const label = (code: string) => mediaLabels[code] ?? code;
@@ -78,7 +74,7 @@ export function ChatDetails({
     'diagnostics/' + chat.chatId + '/' + chat.generation,
     tab === 'details' && stamp !== undefined ? stamp + '/' + reload : undefined,
     (_, signal) =>
-      client.detail<CabinetDiagnostics>(
+      client.detail(
         { operation: 'diagnostics', chatId: chat.chatId, generation: chat.generation },
         signal,
       ),

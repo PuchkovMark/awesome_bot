@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import type { CabinetTarget } from '../../../../src/contracts/cabinet-bot';
-import type { CabinetLiveSnapshot, CabinetWatch } from '../../../../src/contracts/cabinet-live';
+import type { CabinetWatch } from '../../../../src/contracts/cabinet-live';
 import { CabinetError, type CabinetClient } from '../api';
 
 import type { Changes } from './LiveChanges';
@@ -54,7 +54,7 @@ export function useCabinetWatch(
         flight.abort();
       }, 23_000);
       try {
-        const result = await client.detail<CabinetLiveSnapshot>(
+        const result = await client.detail(
           {
             operation: 'watch',
             view,

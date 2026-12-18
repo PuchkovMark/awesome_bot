@@ -65,8 +65,7 @@ export function LocalChats({
   const read = useLiveRead(
     'local-chats/' + rightsRevision + '/' + (after ?? ''),
     listStamp,
-    (_, signal) =>
-      client.detail<MemberChatList>({ operation: 'member_chats', ...(after && { after }) }, signal),
+    (_, signal) => client.detail({ operation: 'member_chats', ...(after && { after }) }, signal),
   );
   const data = read?.data ?? read?.error?.message;
   const known =
@@ -83,7 +82,7 @@ export function LocalChats({
     async (_, signal) =>
       selected && !known
         ? (
-            await client.detail<{ chat: MemberChatList['chats'][number] }>(
+            await client.detail(
               {
                 operation: 'local_chat',
                 chatId: selected.chatId,

@@ -1,14 +1,37 @@
-import { useCallback, useEffect, useState } from 'react';
-import type {
-  CabinetChat,
-  CabinetChange,
-  CommandProgress,
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import {
+  cabinetQuery,
+  type CabinetChat,
+  type CabinetChange,
 } from '../../../../src/contracts/cabinet-bot';
 import { CabinetError, type CabinetClient } from '../../shared/api';
 
 type ChangeInput<T> = T extends CabinetChange
   ? Omit<T, 'requestId' | 'chatId' | 'generation'>
   : never;
+
+function restore(slot: string, chat: CabinetChat): CabinetChange | null {
+  try {
+    const saved = sessionStorage.getItem(slot);
+    if (!saved) return null;
+    const query = cabinetQuery(JSON.parse(saved));
+    if (
+      query &&
+      (query.operation === 'set_budget' ||
+        query.operation === 'continue_chat' ||
+        query.operation === 'set_chat_enabled' ||
+        query.operation === 'set_chat_mode') &&
+      query.chatId === chat.chatId &&
+      query.generation === chat.generation
+    )
+      return query;
+  } catch {
+    // При недоступном хранилище запись будет отклонена до отправки.
+  }
+  return null;
+}
+const waiting = 'Команда выполняется. Проверяем результат…';
+
 export function useChatCommand(
   client: CabinetClient,
   chat: CabinetChat,
@@ -16,94 +39,136 @@ export function useChatCommand(
   section: string,
 ) {
   const slot = 'cabinet-command/' + section + '/' + chat.chatId + '/' + chat.generation;
-  const [pending, setPending] = useState<CabinetChange | null>(() => {
-    try {
-      return JSON.parse(sessionStorage.getItem(slot) ?? 'null');
-    } catch {
-      return null;
-    }
-  });
-  const [message, setMessage] = useState('');
+  const [pending, setPending] = useState<CabinetChange | null>(() => restore(slot, chat));
+  const [message, setMessage] = useState(pending ? waiting : '');
   const [busy, setBusy] = useState(false);
-  const forget = useCallback(() => {
-    sessionStorage.removeItem(slot);
-    setPending(null);
-  }, [slot]);
+  const [retry, setRetry] = useState(false);
+  const writing = useRef(false);
+  const version = useRef(0);
+  const refreshAfterRead = useEffectEvent(refresh);
+  useEffect(
+    () => () => {
+      version.current++;
+      writing.current = false;
+    },
+    [client, slot],
+  );
+  const forget = useCallback(
+    (text: string) => {
+      setPending(null);
+      setRetry(false);
+      setMessage(text);
+      try {
+        sessionStorage.removeItem(slot);
+      } catch {
+        // При следующем входе всё равно разрешено только чтение статуса.
+      }
+    },
+    [slot],
+  );
   useEffect(() => {
-    if (!pending || busy) return;
-    let active = true;
+    if (
+      !pending ||
+      busy ||
+      pending.chatId !== chat.chatId ||
+      pending.generation !== chat.generation
+    )
+      return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const check = async () => {
       try {
-        const state = await client.detail<CommandProgress>({
-          operation: 'command_status',
-          requestId: pending.requestId,
-          chatId: chat.chatId,
-          generation: chat.generation,
-        });
-        if (!active) return;
-        if (state.state === 'done') {
-          forget();
-          setMessage('Изменение сохранено.');
-          refresh();
-        } else setMessage('Результат требует проверки. Можно повторить ту же команду.');
+        const result = await client.detail(
+          {
+            operation: 'command_status',
+            requestId: pending.requestId,
+            chatId: pending.chatId,
+            generation: pending.generation,
+          },
+          signal,
+        );
+        if (signal.aborted || writing.current) return;
+        if (result.state === 'done') {
+          forget('Изменение сохранено.');
+          refreshAfterRead();
+          return;
+        }
+        setRetry(result.state === 'absent');
+        setMessage(
+          result.state === 'working'
+            ? waiting
+            : 'Результат требует проверки. Можно повторить ту же команду.',
+        );
       } catch (error) {
-        if (!active) return;
+        if (signal.aborted || writing.current) return;
         if (
           error instanceof CabinetError &&
           ['stale_request', 'forbidden', 'invalid_request'].includes(error.reason)
         ) {
-          forget();
-          setMessage(error.message);
-          refresh();
-        } else setMessage('Результат требует проверки. Ждём связи с ботом.');
+          forget(error.message);
+          refreshAfterRead();
+          return;
+        }
+        setMessage('Результат требует проверки. Ждём связи с ботом.');
       }
+      timer = setTimeout(poll, 4500);
     };
-    const poll = () => {
+    function poll() {
       check().catch(() => {
-        if (active) setMessage('Результат требует проверки.');
+        if (!signal.aborted) setMessage('Результат требует проверки.');
       });
-    };
+    }
     poll();
-    const timer = setInterval(poll, 4500);
     return () => {
-      active = false;
-      clearInterval(timer);
+      controller.abort();
+      clearTimeout(timer);
     };
-  }, [pending, busy, client, chat.chatId, chat.generation, forget, refresh]);
+  }, [pending, busy, client, chat.chatId, chat.generation, forget]);
   function send(change: ChangeInput<CabinetChange>) {
-    submit(change).catch(() => {
-      setBusy(false);
-      setMessage('Не удалось сохранить состояние команды. Проверьте настройки браузера.');
-    });
+    submit(change).catch(() => setMessage('Результат требует проверки.'));
   }
   async function submit(change: ChangeInput<CabinetChange>) {
-    if (busy) return;
-    const query = pending ?? {
-      ...change,
-      requestId: crypto.randomUUID(),
-      chatId: chat.chatId,
-      generation: chat.generation,
-    };
-    setBusy(true);
-    setMessage('Отправляем команду…');
-    sessionStorage.setItem(slot, JSON.stringify(query));
-    setPending(query);
+    if (writing.current || (pending && !retry)) return;
+    const current = ++version.current;
+    writing.current = true;
     try {
-      await client.detail(query);
-      forget();
-      setMessage('Изменение сохранено.');
-      refresh();
-    } catch (error) {
-      if (
-        error instanceof CabinetError &&
-        ['not_sent', 'stale_request', 'forbidden', 'invalid_request'].includes(error.reason)
-      ) {
-        forget();
-        setMessage(error.message);
-      } else setMessage('Результат требует проверки.');
+      const query = pending ?? {
+        ...change,
+        requestId: crypto.randomUUID(),
+        chatId: chat.chatId,
+        generation: chat.generation,
+      };
+      sessionStorage.setItem(slot, JSON.stringify(query));
+      setBusy(true);
+      setRetry(false);
+      setMessage('Отправляем команду…');
+      setPending(query);
+      try {
+        const result = await client.detail(query);
+        if (version.current !== current) return;
+        if (result.state === 'done') {
+          forget('Изменение сохранено.');
+          refresh();
+        } else setMessage(waiting);
+      } catch (error) {
+        if (version.current !== current) return;
+        if (
+          error instanceof CabinetError &&
+          ['not_sent', 'stale_request', 'forbidden', 'invalid_request'].includes(error.reason)
+        )
+          forget(error.message);
+        else setMessage('Результат требует проверки.');
+      }
+    } catch {
+      if (version.current === current)
+        setMessage('Не удалось сохранить состояние команды. Проверьте настройки браузера.');
     } finally {
-      setBusy(false);
+      if (version.current === current) {
+        writing.current = false;
+        setBusy(false);
+      }
     }
   }
-  return { send, pending, busy, message };
+  return { send, pending, busy, message, retry };
 }

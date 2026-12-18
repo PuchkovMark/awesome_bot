@@ -143,6 +143,7 @@ test('карточка сохраняет поля при обновлении �
       if (query.operation === 'set_chat_enabled') {
         changes.push(query);
         enabled = query.enabled;
+        return Response.json({ state: 'done' });
       } else if (query.operation !== 'settings') throw Error('Неожиданная операция');
       return Response.json({ enabled, mode: 'normal' });
     },
@@ -663,6 +664,79 @@ test.each([false, true])('отклонение запроса при смене 
     );
     expect(host.textContent).not.toContain('SECRET');
     expect(button.disabled).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test.each([true, false])(
+  'выход не отменяется старой проверкой доступа, Mini Apps %s',
+  async (mini) => {
+    for (const failed of [false, true]) {
+      const delayed = Promise.withResolvers<Response>();
+      let reads = 0;
+      const fetcher: typeof fetch = async (path) => {
+        if (path === '/api/auth/mini') return Response.json({ token: 'fixture' });
+        if (path === '/api/access')
+          return ++reads === 1 ? Response.json({ role: 'owner' }) : delayed.promise;
+        if (path === '/api/logout') return new Response(null, { status: 204 });
+        return new Promise<Response>(() => {});
+      };
+      const client = createCabinetClient(
+        new URL('http://localhost/' + (mini ? 'mini?vk_app_id=42&sign=fixture' : '')),
+        vi.fn(),
+        vi.fn(),
+        fetcher,
+      );
+      const host = document.createElement('div'),
+        root = createRoot(host);
+      const logout = () =>
+        Array.from(host.querySelectorAll('button')).find(
+          (button) => button.textContent === 'Выйти',
+        );
+      try {
+        await act(async () => root.render(<Cabinet client={client} />));
+        expect(logout()).toBeDefined();
+        await act(async () => {
+          window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+        });
+        expect(reads).toBe(2);
+        await act(async () => logout()!.click());
+        await act(async () => {
+          if (failed) delayed.reject(new Error('устаревший ответ'));
+          else delayed.resolve(Response.json({ role: 'owner' }));
+        });
+        expect(logout()).toBeUndefined();
+        expect(host.textContent).toContain(mini ? 'снова откройте' : 'Войти через VK ID');
+        expect(host.textContent).not.toContain('Не удалось соединиться');
+      } finally {
+        await act(async () => root.unmount());
+      }
+    }
+  },
+);
+
+test('повторное восстановление вкладки оставляет только свежую роль', async () => {
+  const late = Promise.withResolvers<Response>();
+  let n = 0;
+  const fetcher: typeof fetch = async (path) => {
+    if (path === '/api/access')
+      return ++n === 2 ? late.promise : Response.json({ role: n === 1 ? 'owner' : 'local' });
+    return new Promise<Response>(() => {});
+  };
+  const client = createCabinetClient(new URL('http://localhost/'), vi.fn(), vi.fn(), fetcher);
+  const host = document.createElement('div'),
+    root = createRoot(host);
+  try {
+    await act(async () => root.render(<Cabinet client={client} />));
+    for (let i = 0; i < 2; i++)
+      await act(async () => {
+        window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+      });
+    expect(n).toBe(3);
+    await act(async () => late.resolve(Response.json({ role: 'owner' })));
+    expect(host.textContent).not.toContain('Мои локальные права');
+    expect(host.textContent).toContain('Выйти');
   } finally {
     await act(async () => root.unmount());
   }

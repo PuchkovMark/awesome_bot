@@ -48,7 +48,7 @@ export function ChatReconnection({
     if (!requestId) return;
     let current = true;
     void client
-      .detail<ResetCard>({
+      .detail({
         operation: 'prepare_reset',
         chatId: chat.chatId,
         generation: chat.generation,
@@ -73,7 +73,7 @@ export function ChatReconnection({
       operation: 'show_reset' | 'confirm_reset' | 'cancel_reset' | 'reset_status',
       ticket: string,
     ) => {
-      return client.detail<ResetCard>({
+      return client.detail({
         operation,
         requestId,
         ticket,
@@ -248,7 +248,7 @@ export function ResetReceipt({ client, chat }: { client: CabinetClient; chat: Ca
     const check = async () => {
       try {
         const target = JSON.parse(saved);
-        const result = await client.detail<ResetCard>({ ...target, operation: 'reset_status' });
+        const result = await client.detail({ ...target, operation: 'reset_status' });
         if (!active) return;
         if (result.state === 'confirmed' || result.state === 'cancelled') {
           setNotice(

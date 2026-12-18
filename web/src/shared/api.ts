@@ -3,7 +3,35 @@ import type {
   CabinetChats,
   CabinetQuery,
   CabinetDiagnostics,
+  CabinetSettings,
+  CabinetBudget,
+  CabinetChange,
+  ResetQuery,
+  ResetCard,
+  CommandProgress,
 } from '../../../src/contracts/cabinet-bot';
+import type {
+  MemberChat,
+  MemberChatList,
+  MemberReport,
+} from '../../../src/contracts/cabinet-participants';
+import type { CabinetLiveSnapshot } from '../../../src/contracts/cabinet-live';
+import type { CabinetReport } from '../../../src/contracts/cabinet-reports';
+import type { CabinetSectionResult } from '../../../src/contracts/cabinet-report-section';
+
+type DetailQuery = Exclude<CabinetQuery, { operation: 'chats' }>;
+type Details = Record<CabinetChange['operation'] | 'command_status', CommandProgress> &
+  Record<ResetQuery['operation'], ResetCard> & {
+    settings: CabinetSettings;
+    diagnostics: CabinetDiagnostics;
+    budget: CabinetBudget;
+    local_chat: { chat: MemberChat };
+    member_chats: MemberChatList;
+    members: MemberReport;
+    watch: CabinetLiveSnapshot;
+    report: CabinetReport;
+    local_report: CabinetSectionResult;
+  };
 export class CabinetError extends Error {
   readonly reason: string;
   constructor(reason: string, message: string) {
@@ -137,10 +165,10 @@ export function createCabinetClient(
   }
   return {
     mini,
-    async detail<T = CabinetDiagnostics>(
-      query: Exclude<CabinetQuery, { operation: 'chats' }>,
+    async detail<Q extends DetailQuery>(
+      query: Q,
       signal?: AbortSignal,
-    ): Promise<T> {
+    ): Promise<Details[Q['operation']]> {
       const response = await post('/api/cabinet', query, signal);
       if (!response.ok) {
         const reason = (await response.json().catch(() => ({}))).error ?? 'unavailable';
@@ -156,7 +184,7 @@ export function createCabinetClient(
                   : 'Данные бота временно недоступны';
         throw new CabinetError(reason, message);
       }
-      return (await response.json()) as T;
+      return (await response.json()) as Details[Q['operation']];
     },
     async chats(
       after: CabinetChats['next'],

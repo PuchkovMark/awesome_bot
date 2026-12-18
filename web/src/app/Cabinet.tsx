@@ -1,7 +1,7 @@
 import { LocalChats } from '../chats/LocalChats';
 import { ChatList } from '../chats/ChatList';
 import { localRoute, localHash, invalidLocalRoute, type LocalRoute } from '../shared/local-route';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
@@ -64,45 +64,57 @@ export function Cabinet({ client }: { client: CabinetClient }) {
   const signedIn = screen === 'owner' || screen === 'local';
   const [busy, setBusy] = useState(false);
   const [logoutError, setLogoutError] = useState(false);
+  const version = useRef(0);
+  const changing = useRef(false);
   useEffect(() => {
-    let active = true;
     function update(request: Promise<Screen>) {
+      const read = ++version.current;
       request.then(
         (value) => {
-          if (active) setScreen(value);
+          if (version.current === read) setScreen(value);
         },
         () => {
-          if (active) setScreen('error');
+          if (version.current === read) setScreen('error');
         },
       );
     }
     update(client.load());
     const restored = (event: PageTransitionEvent) => {
-      if (event.persisted) update(client.read());
+      if (event.persisted && !changing.current) update(client.read());
     };
     window.addEventListener('pageshow', restored);
     return () => {
-      active = false;
+      version.current++;
+      changing.current = false;
       window.removeEventListener('pageshow', restored);
     };
   }, [client]);
   function click() {
-    setBusy(true);
-    setLogoutError(false);
-    changeSession().catch(() => {
-      if (signedIn) setLogoutError(true);
-      else setScreen('error');
-    });
+    changeSession().catch(() => setScreen('error'));
   }
   async function changeSession() {
+    if (changing.current) return;
+    changing.current = true;
+    const change = ++version.current;
+    setBusy(true);
+    setLogoutError(false);
     try {
-      setScreen(await (signedIn ? client.logout() : client.signIn()));
+      const next = await (signedIn ? client.logout() : client.signIn());
+      if (version.current !== change) return;
+      setScreen(next);
       if (signedIn) {
         goLocal(undefined, true);
         setLocalView(false);
       }
+    } catch {
+      if (version.current !== change) return;
+      if (signedIn) setLogoutError(true);
+      else setScreen('error');
     } finally {
-      setBusy(false);
+      if (version.current === change) {
+        changing.current = false;
+        setBusy(false);
+      }
     }
   }
   const message =

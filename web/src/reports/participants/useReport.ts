@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useLiveRead } from '../../shared/live/useLiveRead';
 import { useLiveStamp } from '../../shared/live/LiveChanges';
 import { CabinetError, type CabinetClient } from '../../shared/api';
-import type { MemberReport, MemberQuery } from '../../../../src/contracts/cabinet-participants';
+import type { MemberQuery } from '../../../../src/contracts/cabinet-participants';
 
 type ReportQuery = Extract<MemberQuery, { operation: 'members' }>;
 export function useReport(
@@ -27,9 +27,9 @@ export function useReport(
       if (background && query.section === 'activity' && query.asOf !== undefined) {
         const latest = { ...query };
         delete latest.asOf;
-        return client.detail<MemberReport>(latest, signal);
+        return client.detail(latest, signal);
       }
-      return client.detail<MemberReport>(query, signal);
+      return client.detail(query, signal);
     },
     scope,
   );

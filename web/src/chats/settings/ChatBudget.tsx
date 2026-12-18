@@ -6,11 +6,7 @@ import Paper from '@mui/material/Paper';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useCallback, useState } from 'react';
-import type {
-  CabinetChat,
-  CabinetBudget,
-  CabinetBalance,
-} from '../../../../src/contracts/cabinet-bot';
+import type { CabinetChat, CabinetBalance } from '../../../../src/contracts/cabinet-bot';
 import type { CabinetClient } from '../../shared/api';
 import { useChatCommand } from './useChatCommand';
 import { LiveValue } from '../../shared/ui/LiveValue';
@@ -33,7 +29,7 @@ export function ChatBudget({
     'budget/' + chat.chatId + '/' + chat.generation,
     stamp === undefined ? undefined : stamp + '/' + reload + '/' + version,
     (_, signal) =>
-      client.detail<CabinetBudget>(
+      client.detail(
         { operation: 'budget', chatId: chat.chatId, generation: chat.generation },
         signal,
       ),
@@ -129,7 +125,7 @@ export function ChatBudget({
           {cmd.message}
         </Alert>
       )}
-      {cmd.pending && !cmd.busy && (
+      {cmd.pending && cmd.retry && !cmd.busy && (
         <Button variant="outlined" onClick={() => cmd.send(cmd.pending!)}>
           Повторить изменение предела
         </Button>
