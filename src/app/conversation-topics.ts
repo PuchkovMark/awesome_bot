@@ -556,9 +556,9 @@ export function conversationTopicSession(
                 );
               }).length === observed.size),
       ),
-    decorate(request: LlmRequest, index: number) {
-      request = decisionContext(request, index);
-      if (group) request = threadGuidance(request, index, limit);
+    decorate(request: LlmRequest, index: number, ceiling = limit) {
+      request = decisionContext(request, index, ceiling);
+      if (group) request = threadGuidance(request, index, ceiling);
       if (!request.tools?.some((t) => t.name === write.name)) return request;
       const deliversFile = request.tools.some((t) => t.name === 'create_file');
       const split = request.system.indexOf(contextSeparator);
@@ -569,7 +569,7 @@ export function conversationTopicSession(
           : firstPrivate
             ? 'В этой личке доступна только текущая реплика. '
             : '') +
-        'Только в новой длительной совместной работе сохраняй предложения и условия через respond_topic. Для разовых вопросов, сверки источников, файлов и уточнения итогов ответь текстом, тему не меняй. Планы и факты различай. Закрывай тему только по фактическому завершению. Для изменения темы передай итоговый ответ в respond_topic единственным вызовом.';
+        'Только в новой длительной совместной работе сохраняй предложения и условия через respond_topic. Для разовых вопросов, сверки источников, файлов и уточнения итогов тему не меняй. Планы и факты различай. Закрывай тему только по фактическому завершению. Для изменения темы передай итоговый ответ в respond_topic единственным вызовом.';
       const guided = {
         ...request,
         ...(deliversFile && {
@@ -579,7 +579,7 @@ export function conversationTopicSession(
                   ...t,
                   description:
                     t.description +
-                    ' Для заказа файла используй create_file. Эта операция отправляет только текст.',
+                    ' Для файлов есть отдельные инструменты. Эта операция отправляет только текст.',
                 }
               : t,
           ),
@@ -590,7 +590,10 @@ export function conversationTopicSession(
             : request.system.slice(0, split) + '\n\n' + guidance + request.system.slice(split),
       };
       // После выбора каталога оставляем место для вызова и возвращённой схемы.
-      const dataLimit = request.tools.some((t) => t.name === 'find_tools') ? limit - 1024 : limit;
+      const dataLimit = Math.min(
+        ceiling,
+        request.tools.some((t) => t.name === 'find_tools') ? limit - 1024 : limit,
+      );
       if (estimateRequestInput(guided) <= dataLimit) request = guided;
       if (!hasTopics) return request;
       const target = request.messages[index];

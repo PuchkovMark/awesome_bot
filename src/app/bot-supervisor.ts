@@ -1,3 +1,4 @@
+import { superviseSearch } from './searxng-supervisor';
 import { superviseBackups, type SupervisorBackup } from './backup-supervisor';
 import { configuredBackup, backupWorker } from './backup-worker';
 import { botAdminOptions, startAdminServer, type AdminOptions } from './bot-admin-session';
@@ -34,6 +35,7 @@ export async function startBotSupervisor(options: {
   readonly operatorPath?: string;
   readonly admin?: AdminOptions;
   readonly backup?: SupervisorBackup;
+  readonly searchEnabled?: boolean;
   readonly spawnBot: () => ChildProcess;
   readonly revision?: string;
   readonly timeoutMs?: number;
@@ -240,6 +242,7 @@ export async function startBotSupervisor(options: {
     )
       throw Error('admin_group_shared');
   }
+  let search: ReturnType<typeof superviseSearch>;
   let closingAdmin: Promise<void> | undefined;
   function end(code: number) {
     stopping = true;
@@ -253,7 +256,7 @@ export async function startBotSupervisor(options: {
           server.closeIdleConnections();
         }),
     );
-    Promise.all([...closing, closingAdmin, closingBackups]).then(
+    Promise.all([...closing, closingAdmin, closingBackups, search?.close()]).then(
       () => finished.resolve(code),
       () => finished.resolve(1),
     );
@@ -327,6 +330,7 @@ export async function startBotSupervisor(options: {
     }
     if (options.admin) admin = await startAdminServer(options.admin, adminControl);
     if (!backups?.blocked()) spawn();
+    search = superviseSearch({ enabled: options.searchEnabled === true });
   } catch (error) {
     end(1);
     throw error;
@@ -363,6 +367,7 @@ if (import.meta.main && process.argv[2] !== 'start') {
     }
     const supervisor = await startBotSupervisor({
       ...(backup && { backup }),
+      searchEnabled: process.env.WEB_SEARCH_ENABLED === '1',
       socketPath: serviceSocket,
       ...(process.env.BOT_ADMIN_ENABLED === '1' && { admin: botAdminOptions() }),
       ...(process.env.BOT_OPERATOR_SOCKET && { operatorPath: process.env.BOT_OPERATOR_SOCKET }),

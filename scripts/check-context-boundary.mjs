@@ -112,6 +112,12 @@ export function checkContextBoundary(root = process.cwd()) {
                 statement.members.every(
                   (m) =>
                     !m.name ||
+                    (statement.name.text === 'ContextMessageReader' &&
+                      ts.isMethodSignature(m) &&
+                      m.name.getText(body) === 'conversation' &&
+                      m.parameters.length === 2 &&
+                      m.parameters[0]?.type?.getText(body) === 'ConnectionScope' &&
+                      m.parameters[1]?.type?.kind === ts.SyntaxKind.NumberKeyword) ||
                     [
                       'get',
                       'list',

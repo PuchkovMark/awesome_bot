@@ -1,11 +1,11 @@
 import { sentAttempt, offeredCalls } from './attempt-topics';
 import { randomUUID } from 'node:crypto';
 import type { LlmClient, LlmRequest, LlmUsage } from '../../llm/types';
-import {
-  createDelegation,
-  type DelegateResult,
-  type DelegationHost,
-} from '../agent-loop/delegation';
+import { createDelegation, type DelegationHost } from '../agent-loop/delegation';
+import { delegationBudget } from '../agent-loop/delegation-budget';
+import { helperMeasurement, type HelperWindow } from '../agent-loop/delegation-context';
+import { delegateEnvelopeBytes, detailSchema } from '../agent-loop/delegation-result';
+import type { DelegationDetails } from '../../contracts/reply-diagnostics';
 import { toolAuthorization } from '../../tools/authorization';
 import type { ToolContext } from '../../contracts/tool';
 import type { QueueHandlerInput } from './types';
@@ -15,36 +15,33 @@ import { scheduleLlmCall, type LlmAdmission, type SendLlmCall } from '../llm-adm
 import { measureModelCall } from '../model-measurement';
 import type { ModelStep } from '../../contracts/chat-metrics';
 
-const resultEnvelopeBytes = 4096;
+export { delegateFeedback, fitsToolEnvelope } from '../agent-loop/delegation-result';
 
-export function fitsToolEnvelope(callId: string, text: string) {
-  return (
-    Buffer.byteLength(JSON.stringify({ role: 'tool', callId, text })) <=
-    resultEnvelopeBytes + Buffer.byteLength(JSON.stringify(callId))
+/** Верхняя граница бюджета выдачи с учётом обрамления и пока не полученных ответов. */
+export function feedbackLimit(request: LlmRequest, pending: readonly string[], limit = Infinity) {
+  const room =
+    limit - estimateRequestInput(request) - Buffer.byteLength(JSON.stringify(detailSchema)) - 128;
+  const overhead = pending.reduce(
+    (n, id) => n + messageInputCost(Buffer.byteLength(JSON.stringify(id))),
+    0,
+  );
+  return Math.max(
+    512,
+    Math.min(delegateEnvelopeBytes, Math.floor((room - overhead) / Math.max(1, pending.length))),
   );
 }
 
-/** Верхняя граница относится к сериализации целого сообщения tool для оценки F4.6. */
-export function delegateFeedback(callId: string, result: DelegateResult) {
-  const { status, answer, citations, gaps } = result;
-  const message = {
-    role: 'tool' as const,
-    callId,
-    text: JSON.stringify({ status, answer, citations, gaps }),
-  };
-  if (!fitsToolEnvelope(callId, message.text))
-    message.text = JSON.stringify({
-      status: 'incomplete',
-      gaps: ['Результат превысил допустимый размер.'],
-    });
-  return message;
-}
-
 /** Прогноз включает основное сообщение assistant с вызовами и уже полученные ответы инструментов. */
-export function finalRequestReserve(request: LlmRequest, pending: readonly string[]) {
+export function finalRequestReserve(
+  request: LlmRequest,
+  pending: readonly string[],
+  resultEnvelopeBytes = delegateEnvelopeBytes,
+  details = false,
+) {
   return (
     estimateRequestInput(request) +
     request.maxOutputTokens +
+    (details ? Buffer.byteLength(JSON.stringify(detailSchema)) + 128 : 0) +
     pending.reduce(
       (sum, id) =>
         sum + messageInputCost(resultEnvelopeBytes + Buffer.byteLength(JSON.stringify(id))),
@@ -68,7 +65,8 @@ export function createJobModelAttempts(
   let ordinal = 0;
   let helperFailure: 'rate_limit' | 'llm_wait_timeout' | 'llm_provider_paused' | undefined;
   // Повтор сохраняет объект запроса. Продолжение после чтения получает новый.
-  const helperUsage = new Map<LlmRequest, LlmUsage[]>();
+  const helperUsage = new WeakMap<LlmRequest, LlmUsage[]>();
+  const steps: LlmUsage[][] = [];
   function reserve(
     request: LlmRequest,
     ids: readonly number[],
@@ -102,12 +100,17 @@ export function createJobModelAttempts(
       sent(step?: ModelStep) {
         admitted.sent?.(step);
         sentAttempt(work, key, request, step);
-        if (!request.messages.some((m) => m.role === 'user' && m.image)) return;
+        if (!request.messages.some((m) => m.role === 'user' && (m.image || m.images))) return;
         work.recordMedia?.('image');
         if (
           photoSourceId !== undefined &&
           inputPhoto &&
-          request.messages.some((m) => m.role === 'user' && m.image?.base64 === inputPhoto.base64)
+          request.messages.some(
+            (m) =>
+              m.role === 'user' &&
+              (m.image?.base64 === inputPhoto.base64 ||
+                m.images?.some((image) => image?.base64 === inputPhoto.base64)),
+          )
         )
           work.observeMedia?.({
             operation: 'photo_model',
@@ -119,7 +122,7 @@ export function createJobModelAttempts(
   }
   return {
     reserve,
-    helperSummary: () => [...helperUsage.values()],
+    helperSummary: () => steps,
     helperFailure: () => helperFailure,
     async helper(
       client: LlmClient,
@@ -128,6 +131,7 @@ export function createJobModelAttempts(
       protectedTokens: number,
       current: () => boolean,
       modelStep: ModelStep,
+      onSend?: () => void,
     ) {
       const proceed = () => current() && helperFailure === undefined;
       const perform = (send: SendLlmCall) => {
@@ -139,11 +143,19 @@ export function createJobModelAttempts(
         }
         return send(async () => {
           const step = helperUsage.get(request) ?? [];
+          if (!helperUsage.has(request)) steps.push(step);
           helperUsage.set(request, step);
           const slot = step.push({ input: null, output: null }) - 1;
           let result;
           try {
-            result = await measureModelCall(admitted, () => client.complete(request), modelStep);
+            result = await measureModelCall(
+              admitted,
+              () => {
+                onSend?.();
+                return client.complete(request);
+              },
+              modelStep,
+            );
           } catch {
             result = { kind: 'error', code: 'network', message: 'Сбой модели помощника.' } as const;
           }
@@ -166,7 +178,10 @@ export function createJobModelAttempts(
         perform,
       );
       if (scheduled.kind === 'ready') return scheduled.value;
-      if (scheduled.kind === 'llm_wait_timeout' || scheduled.kind === 'llm_provider_paused') {
+      if (
+        (scheduled.kind === 'llm_wait_timeout' && !onSend) ||
+        scheduled.kind === 'llm_provider_paused'
+      ) {
         helperFailure ??= scheduled.kind;
       }
     },
@@ -178,7 +193,16 @@ export function createJobDelegation(options: {
   work: QueueHandlerInput;
   client: LlmClient;
   attempts: ReturnType<typeof createJobModelAttempts>;
-  materials: Pick<DelegationHost, 'resolve' | 'visible' | 'allowedTools' | 'read'>;
+  materials: Pick<
+    DelegationHost,
+    'resolve' | 'visible' | 'allowedTools' | 'read' | 'readers' | 'verify' | 'dataVersion'
+  >;
+  unlimited?: boolean;
+  profile?: HelperWindow;
+  remainingTokens?: () => number;
+  previousBranches?: number;
+  inputLimit?: number;
+  deadline?: number;
   principal: ToolContext;
   signal: AbortSignal;
   settings: Required<AgentLoopOptions>;
@@ -195,39 +219,166 @@ export function createJobDelegation(options: {
   )
     throw new TypeError('Некорректная область делегирования.');
   const initial = options.finalRequest().request;
-  const signal = AbortSignal.any([work.signal, options.signal]);
-  let helperSteps = 0;
+  const budget = delegationBudget(options.settings.maxSteps, !!options.profile, options.unlimited);
+  const initialDeadline = work.deadline;
+  const deadline = Math.min(initialDeadline ?? Infinity, options.deadline ?? Infinity);
+  const reserveMs = Math.min(5000, Math.max(1, Math.ceil(options.settings.timeoutMs / 10)));
+  const signal = AbortSignal.any([
+    work.signal,
+    options.signal,
+    ...(!options.unlimited && options.profile && Number.isFinite(deadline)
+      ? [AbortSignal.timeout(Math.max(0, Math.floor(deadline - performance.now() - reserveMs)))]
+      : []),
+  ]);
+  // Между поручениями Пенёк может ждать основную модель. Очередь прибавляет
+  // это время к сроку задания. Таймер ветви запускаем только при её назначении.
+  function remaining() {
+    const current = work.deadline;
+    const extension =
+      options.unlimited &&
+      initialDeadline !== undefined &&
+      current !== undefined &&
+      Number.isFinite(initialDeadline)
+        ? current - initialDeadline
+        : 0;
+    return deadline + extension - performance.now() - reserveMs;
+  }
   const current = (ids: readonly number[]) =>
     !signal.aborted &&
     work.isCurrent() &&
     options.materials.visible(ids) &&
     options.isLoopCurrent();
+  const diagnostics = new Map<number, DelegationDetails>();
+  const branches = new Map<string, number>();
+  const startedAt = new Map<number, number>();
+  const hy4 = options.profile?.model === 'hy4-flash';
+  const limit = () => {
+    const { request, pending } = options.finalRequest();
+    return options.profile ? feedbackLimit(request, pending, options.inputLimit) : 4096;
+  };
+  function protect() {
+    const final = options.finalRequest();
+    return finalRequestReserve(
+      final.request,
+      final.pending,
+      Math.max(4096, limit()),
+      !!options.profile,
+    );
+  }
+  function availableTokens() {
+    if (!hy4 || !options.remainingTokens) return;
+    return Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, options.remainingTokens() - protect()));
+  }
   const execute = createDelegation({
     ...options.materials,
+    ...(options.unlimited && {
+      unlimited: true,
+      branchSignal() {
+        const left = remaining();
+        return Number.isFinite(left)
+          ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(0, Math.floor(left)))])
+          : signal;
+      },
+    }),
+    previousBranches: options.previousBranches ?? 0,
+    ...(hy4 && options.remainingTokens && { remainingTokens: () => availableTokens()! }),
+    ...(options.profile && { profile: options.profile }),
     sessionId: initial.sessionId,
     maxOutputTokens: initial.maxOutputTokens,
     signal,
     retry: options.settings,
     visible: current,
-    takeHelperStep() {
-      if (helperSteps + options.parentSteps() + 1 >= options.settings.maxSteps) return false;
-      helperSteps++;
-      return true;
+    takeHelperStep: (branch) =>
+      budget.available(branch, options.parentSteps()) &&
+      ((!options.profile && !options.unlimited) || remaining() > 0),
+    assigned(id, branch) {
+      branches.set(id, branch);
+      startedAt.set(branch, performance.now());
     },
-    branch(ordinal, phase) {
-      work.recordMetric?.(phase === 'started' ? 'branch_started' : 'branch_finished', ordinal);
+    consulted: (branch) => work.observer?.consulted(branch),
+    finished(branch, result) {
+      const started = budget.finish(branch);
+      if (started) work.recordMetric?.('branch_finished', branch);
+      const detail = diagnostics.get(branch);
+      work.observer?.delegation(branch, {
+        attempts: 0,
+        estimated: 0,
+        method: 'bytes',
+        confirmed: 0,
+        unknown: 0,
+        consulted: false,
+        ...(hy4 && {
+          model: 'hy4-flash',
+          compactions: 0,
+          confirmedOutput: 0,
+          unknownOutput: 0,
+          durationMs: Math.max(0, Math.floor(performance.now() - startedAt.get(branch)!)),
+        }),
+        ...detail,
+        state: !started && result.status === 'unavailable' ? 'denied' : result.status,
+        citations: result.citations.length,
+      });
     },
-    attempt(request, ids, modelStep) {
-      const final = options.finalRequest();
-      return options.attempts.helper(
+    async attempt(request, ids, modelStep, compacting) {
+      const { branch, step } = modelStep;
+      const measurement = helperMeasurement(request, options.profile, availableTokens());
+      if (!measurement.fits) return;
+      const sent = () => {
+        if (budget.sent(branch, step) && step === 0) work.recordMetric?.('branch_started', branch);
+        const previous = diagnostics.get(branch);
+        const fallbackReason = measurement.reason ?? previous?.fallbackReason;
+        diagnostics.set(branch, {
+          state: 'unavailable',
+          citations: 0,
+          consulted: false,
+          attempts: (previous?.attempts ?? 0) + 1,
+          unknown: (previous?.unknown ?? 0) + 1,
+          confirmed: previous?.confirmed ?? 0,
+          method: previous && previous.method !== measurement.method ? 'mixed' : measurement.method,
+          estimated: (previous?.estimated ?? 0) + measurement.input,
+          ...(hy4 && {
+            compactions: (previous?.compactions ?? 0) + Number(!!compacting),
+            confirmedOutput: previous?.confirmedOutput ?? 0,
+            unknownOutput: (previous?.unknownOutput ?? 0) + 1,
+            ...(fallbackReason && { fallbackReason }),
+          }),
+        });
+      };
+      const result = await options.attempts.helper(
         options.client,
         request,
         ids,
-        finalRequestReserve(final.request, final.pending),
-        () => current(ids),
+        protect(),
+        () =>
+          !request.signal?.aborted &&
+          current(ids) &&
+          (step > 0 || diagnostics.has(branch) || budget.available(branch, options.parentSteps())),
         modelStep,
+        sent,
       );
+      const stats = diagnostics.get(branch);
+      if (stats && result && 'usage' in result)
+        diagnostics.set(branch, {
+          ...stats,
+          confirmed: stats.confirmed + (result.usage.input ?? 0),
+          unknown: stats.unknown - Number(result.usage.input !== null),
+          ...(hy4 &&
+            result.usage.output !== null && {
+              confirmedOutput: (stats.confirmedOutput ?? 0) + result.usage.output,
+              unknownOutput: (stats.unknownOutput ?? 1) - 1,
+            }),
+        });
+      return result;
     },
   });
-  return { execute, helperSteps: () => helperSteps };
+  return {
+    execute,
+    consulted(details: string) {
+      const branch = branches.get(details.slice('delegate:'.length));
+      if (branch) work.observer?.consulted(branch);
+    },
+    feedbackLimit: limit,
+    stepLimit: budget.limit,
+    helperSteps: budget.used,
+  };
 }

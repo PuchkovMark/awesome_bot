@@ -42,6 +42,7 @@ export function compactContext(input: CompactInput) {
     persona?: unknown;
   };
   let compactPhoto = latest.image;
+  let compactAlbum = latest.images;
   const evidence: unknown[] = Array.from(input.requiredEvidence ?? [], (text) => JSON.parse(text));
   const system =
     request.system +
@@ -55,11 +56,13 @@ export function compactContext(input: CompactInput) {
       {
         role: 'user' as const,
         ...(compactPhoto && { image: compactPhoto }),
+        ...(compactAlbum && { images: compactAlbum }),
         text: JSON.stringify({
           kind: 'untrusted_chat_data',
           current: data.current,
-          ...(latest.image &&
-            !compactPhoto && {
+          ...((latest.image || latest.images) &&
+            !compactPhoto &&
+            !compactAlbum && {
               photo: 'Снимок недоступен в данном шаге. Не делай выводов о его содержимом.',
             }),
           reply: group ? withoutLinks(data.reply) : data.reply,
@@ -91,6 +94,7 @@ export function compactContext(input: CompactInput) {
   }
   if (group && estimateRequestInput(compact()) > limit) {
     compactPhoto = undefined;
+    compactAlbum = undefined;
     shortened = true;
   }
   if (estimateRequestInput(compact()) > limit) return 'context_limit' as const;

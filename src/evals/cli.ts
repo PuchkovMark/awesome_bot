@@ -15,6 +15,8 @@ import { groupReplyScenarios } from './group-reply-gate';
 import { runProfileUpdateMocks, runProfileUpdateModel } from './profile-updates';
 import { formatVkChecklist } from './checklist';
 import { runDialoguePairs } from './dialogue-pairs';
+import { memeSceneCheck } from './meme-scenes';
+import { longTaskChecks } from './long-tasks';
 import { writeLocalReport, writeLocalJson } from './report';
 import { runLocalChatSummary, runScenario, runDialogue } from './runner';
 import { localHistoryEncoder } from '../embeddings/e5';
@@ -285,7 +287,12 @@ async function main(args: readonly string[]): Promise<number> {
       results.push(await runScenario(scenario, reminderMock(scenario), { timeoutMs: 5000 }));
     for (const sample of questionnaireCases)
       results.push(assessQuestionnaire(sample, sample.mockOutput));
-    results.push(...runProfileUpdateMocks(), await runLocalChatSummary());
+    results.push(
+      ...runProfileUpdateMocks(),
+      await runLocalChatSummary(),
+      ...longTaskChecks(),
+      memeSceneCheck(),
+    );
   }
   try {
     await writeLocalReport(output, results, new Date(), modelRun ? 'model' : 'local');

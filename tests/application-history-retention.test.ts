@@ -1,4 +1,7 @@
-import { speechDisclosure } from '../src/core/chat-onboarding/introduction-text';
+import {
+  messagePhotoDisclosure,
+  speechDisclosure,
+} from '../src/core/chat-onboarding/introduction-text';
 import { trackUpdate } from './helpers/track-update';
 import Database from 'better-sqlite3';
 import { writeFile } from 'node:fs/promises';
@@ -63,7 +66,7 @@ async function retentionApp(client: LlmClient, beforeSend?: (text: string) => vo
       provider: 'OpenCode Go',
       dataPolicy: 'history',
       storagePolicy: 'test',
-      detailsText: speechDisclosure,
+      detailsText: [speechDisclosure, messagePhotoDisclosure].join('\n\n'),
       detailsUrl: 'https://example.test/details',
       ownerContact: 'Тестовый контакт',
       change: 'material',
@@ -482,12 +485,12 @@ test('администратор очищает беседу; повтор за�
   }
 });
 
-test('истечение источника перед второй частью в лимитере прекращает отправку и журналирование', async () => {
-  const text = 'Первая часть ' + 'пример '.repeat(380) + 'Граница второй части';
+test('истечение источника перед публикацией в лимитере прекращает отправку и журналирование', async () => {
+  const text = 'Ответ на цитату. ' + 'пример '.repeat(190) + 'Конец ответа.';
   const complete = vi.fn<LlmClient['complete']>().mockResolvedValue(answer(text));
   const blocked = vi.fn();
   const app = await retentionApp({ complete }, (text) => {
-    if (text.includes('Граница второй части')) {
+    if (text.includes('Конец ответа.')) {
       app.clock.mockReturnValue(epoch + 1000);
       blocked();
     }
@@ -500,19 +503,12 @@ test('истечение источника перед второй частью
     await vi.waitFor(() => expect(blocked).toHaveBeenCalledTimes(1), { interval: 5 });
     await vi.waitFor(
       async () =>
-        expect((await app.storage.traces.last(scope))?.payload.publication.reason).toBe(
-          'partial_delivery',
-        ),
+        expect((await app.storage.traces.last(scope))?.payload.publication.status).toBe('failed'),
       { interval: 5 },
     );
-    expect(app.sent().filter((row) => String(row.message).startsWith('Первая часть'))).toHaveLength(
-      1,
-    );
-    expect(app.sent().some((row) => String(row.message).includes('Граница второй части'))).toBe(
-      false,
-    );
+    expect(app.sent().some((row) => String(row.message).includes('Конец ответа.'))).toBe(false);
     const history = await app.storage.messages.list(scope, { limit: 10 });
-    expect(history.filter((row) => row.role === 'assistant')).toHaveLength(1);
+    expect(history.filter((row) => row.role === 'assistant')).toHaveLength(0);
     expect(complete).toHaveBeenCalledTimes(1);
   } finally {
     await app.close();

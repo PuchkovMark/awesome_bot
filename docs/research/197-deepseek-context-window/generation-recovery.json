@@ -1,0 +1,796 @@
+{
+  "date": "2026-12-16",
+  "network": false,
+  "provider": "synthetic",
+  "inputTokensPerAttempt": 10000,
+  "ordinaryOutputTokens": 120,
+  "quota": 2500000,
+  "cases": [
+    {
+      "version": "ecb167a1ff05",
+      "earlyStop16384": {
+        "medianSuiteMs": 0.579,
+        "runs": 60,
+        "results": [
+          {
+            "title": "обрыв до текста",
+            "calls": [
+              16384,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 16504,
+            "kind": "complete",
+            "final": "Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "два обрыва до текста",
+            "calls": [
+              16384,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 32768,
+            "kind": "empty",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "stopped"
+            }
+          },
+          {
+            "title": "обрыв в середине",
+            "calls": [
+              16384,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 16504,
+            "kind": "complete",
+            "final": "Первый пункт готов. Вто Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "дублирующее продолжение",
+            "calls": [
+              16384,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 32768,
+            "kind": "complete",
+            "final": "Первый пункт готов.\n\nОтвет оборвался, успел закончить только эту часть.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "partial"
+            }
+          },
+          {
+            "title": "обрыв, потом сеть",
+            "calls": [
+              16384,
+              384000
+            ],
+            "acts": 0,
+            "input": 10000,
+            "output": 16384,
+            "kind": "error",
+            "code": "network",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "stopped"
+            }
+          },
+          {
+            "title": "после инструментов",
+            "calls": [
+              16384,
+              65536,
+              384000
+            ],
+            "acts": 1,
+            "input": 30000,
+            "output": 16624,
+            "kind": "complete",
+            "final": "Первый пункт готов. Вто Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "пусто на последнем шаге",
+            "calls": [
+              16384,
+              65536,
+              65536,
+              65536,
+              65536,
+              65536
+            ],
+            "acts": 5,
+            "input": 60000,
+            "output": 16984,
+            "kind": "empty",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "stopped"
+            }
+          },
+          {
+            "title": "часть на последнем шаге",
+            "calls": [
+              16384,
+              65536,
+              65536,
+              65536,
+              65536,
+              65536
+            ],
+            "acts": 5,
+            "input": 60000,
+            "output": 16984,
+            "kind": "complete",
+            "final": "Первый пункт готов.\n\nОтвет оборвался, успел закончить только эту часть.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "partial"
+            }
+          },
+          {
+            "title": "обрыв на вызове инструмента",
+            "calls": [
+              16384
+            ],
+            "acts": 0,
+            "input": 0,
+            "output": 0,
+            "kind": "error",
+            "code": "unsupported_response"
+          },
+          {
+            "title": "малый остаток",
+            "calls": [
+              1
+            ],
+            "acts": 0,
+            "input": 10000,
+            "output": 1,
+            "kind": "token_budget_exhausted",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "stopped"
+            }
+          },
+          {
+            "title": "квота исчерпана первым шагом",
+            "calls": [
+              16000
+            ],
+            "acts": 0,
+            "input": 10000,
+            "output": 16000,
+            "kind": "token_budget_exhausted",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "stopped"
+            }
+          }
+        ]
+      },
+      "fullReserve": {
+        "medianSuiteMs": 0.5,
+        "runs": 60,
+        "results": [
+          {
+            "title": "обрыв до текста",
+            "calls": [
+              16384,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 16504,
+            "kind": "complete",
+            "final": "Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "два обрыва до текста",
+            "calls": [
+              16384,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 400384,
+            "kind": "empty",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "stopped"
+            }
+          },
+          {
+            "title": "обрыв в середине",
+            "calls": [
+              16384,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 16504,
+            "kind": "complete",
+            "final": "Первый пункт готов. Вто Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "дублирующее продолжение",
+            "calls": [
+              16384,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 400384,
+            "kind": "complete",
+            "final": "Первый пункт готов.\n\nОтвет оборвался, успел закончить только эту часть.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "partial"
+            }
+          },
+          {
+            "title": "обрыв, потом сеть",
+            "calls": [
+              16384,
+              384000
+            ],
+            "acts": 0,
+            "input": 10000,
+            "output": 16384,
+            "kind": "error",
+            "code": "network",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "stopped"
+            }
+          },
+          {
+            "title": "после инструментов",
+            "calls": [
+              16384,
+              65536,
+              384000
+            ],
+            "acts": 1,
+            "input": 30000,
+            "output": 65776,
+            "kind": "complete",
+            "final": "Первый пункт готов. Вто Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "пусто на последнем шаге",
+            "calls": [
+              16384,
+              65536,
+              65536,
+              65536,
+              65536,
+              65536
+            ],
+            "acts": 5,
+            "input": 60000,
+            "output": 66136,
+            "kind": "empty",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "stopped"
+            }
+          },
+          {
+            "title": "часть на последнем шаге",
+            "calls": [
+              16384,
+              65536,
+              65536,
+              65536,
+              65536,
+              65536
+            ],
+            "acts": 5,
+            "input": 60000,
+            "output": 66136,
+            "kind": "complete",
+            "final": "Первый пункт готов.\n\nОтвет оборвался, успел закончить только эту часть.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "partial"
+            }
+          },
+          {
+            "title": "обрыв на вызове инструмента",
+            "calls": [
+              16384
+            ],
+            "acts": 0,
+            "input": 0,
+            "output": 0,
+            "kind": "error",
+            "code": "unsupported_response"
+          },
+          {
+            "title": "малый остаток",
+            "calls": [
+              1
+            ],
+            "acts": 0,
+            "input": 10000,
+            "output": 1,
+            "kind": "token_budget_exhausted",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "stopped"
+            }
+          },
+          {
+            "title": "квота исчерпана первым шагом",
+            "calls": [
+              16000
+            ],
+            "acts": 0,
+            "input": 10000,
+            "output": 16000,
+            "kind": "token_budget_exhausted",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "stopped"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "version": "2f87dc6fa5a9",
+      "earlyStop16384": {
+        "medianSuiteMs": 1.225,
+        "runs": 60,
+        "results": [
+          {
+            "title": "обрыв до текста",
+            "calls": [
+              384000,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 16504,
+            "kind": "complete",
+            "final": "Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "два обрыва до текста",
+            "calls": [
+              384000,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 32768,
+            "kind": "empty",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "stopped"
+            }
+          },
+          {
+            "title": "обрыв в середине",
+            "calls": [
+              384000,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 16504,
+            "kind": "complete",
+            "final": "Первый пункт готов. Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "дублирующее продолжение",
+            "calls": [
+              384000,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 32768,
+            "kind": "complete",
+            "final": "Первый пункт готов.\n\nОтвет оборвался, успел закончить только эту часть.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "partial"
+            }
+          },
+          {
+            "title": "обрыв, потом сеть",
+            "calls": [
+              384000,
+              384000
+            ],
+            "acts": 0,
+            "input": 10000,
+            "output": 16384,
+            "kind": "complete",
+            "final": "Первый пункт готов.\n\nОтвет оборвался, успел закончить только эту часть.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "partial"
+            }
+          },
+          {
+            "title": "после инструментов",
+            "calls": [
+              384000,
+              384000,
+              384000
+            ],
+            "acts": 1,
+            "input": 30000,
+            "output": 16624,
+            "kind": "complete",
+            "final": "Первый пункт готов. Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "пусто на последнем шаге",
+            "calls": [
+              384000,
+              384000,
+              384000,
+              384000,
+              384000,
+              384000,
+              384000
+            ],
+            "acts": 5,
+            "input": 70000,
+            "output": 17104,
+            "kind": "complete",
+            "final": "Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "часть на последнем шаге",
+            "calls": [
+              384000,
+              384000,
+              384000,
+              384000,
+              384000,
+              384000,
+              384000
+            ],
+            "acts": 5,
+            "input": 70000,
+            "output": 17104,
+            "kind": "complete",
+            "final": "Первый пункт готов. Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "обрыв на вызове инструмента",
+            "calls": [
+              384000,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 16504,
+            "kind": "complete",
+            "final": "Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "малый остаток",
+            "calls": [
+              1
+            ],
+            "acts": 0,
+            "input": 10000,
+            "output": 1,
+            "kind": "token_budget_exhausted",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "stopped"
+            }
+          },
+          {
+            "title": "квота исчерпана первым шагом",
+            "calls": [
+              16000
+            ],
+            "acts": 0,
+            "input": 10000,
+            "output": 16000,
+            "kind": "complete",
+            "final": "Первый пункт готов.\n\nОтвет оборвался, успел закончить только эту часть.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "partial"
+            }
+          }
+        ]
+      },
+      "fullReserve": {
+        "medianSuiteMs": 1.26,
+        "runs": 60,
+        "results": [
+          {
+            "title": "обрыв до текста",
+            "calls": [
+              384000,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 384120,
+            "kind": "complete",
+            "final": "Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "два обрыва до текста",
+            "calls": [
+              384000,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 768000,
+            "kind": "empty",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "stopped"
+            }
+          },
+          {
+            "title": "обрыв в середине",
+            "calls": [
+              384000,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 384120,
+            "kind": "complete",
+            "final": "Первый пункт готов. Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "дублирующее продолжение",
+            "calls": [
+              384000,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 768000,
+            "kind": "complete",
+            "final": "Первый пункт готов.\n\nОтвет оборвался, успел закончить только эту часть.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "partial"
+            }
+          },
+          {
+            "title": "обрыв, потом сеть",
+            "calls": [
+              384000,
+              384000
+            ],
+            "acts": 0,
+            "input": 10000,
+            "output": 384000,
+            "kind": "complete",
+            "final": "Первый пункт готов.\n\nОтвет оборвался, успел закончить только эту часть.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "partial"
+            }
+          },
+          {
+            "title": "после инструментов",
+            "calls": [
+              384000,
+              384000,
+              384000
+            ],
+            "acts": 1,
+            "input": 30000,
+            "output": 384240,
+            "kind": "complete",
+            "final": "Первый пункт готов. Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "пусто на последнем шаге",
+            "calls": [
+              384000,
+              384000,
+              384000,
+              384000,
+              384000,
+              384000,
+              384000
+            ],
+            "acts": 5,
+            "input": 70000,
+            "output": 384720,
+            "kind": "complete",
+            "final": "Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "часть на последнем шаге",
+            "calls": [
+              384000,
+              384000,
+              384000,
+              384000,
+              384000,
+              384000,
+              384000
+            ],
+            "acts": 5,
+            "input": 70000,
+            "output": 384720,
+            "kind": "complete",
+            "final": "Первый пункт готов. Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "обрыв на вызове инструмента",
+            "calls": [
+              384000,
+              384000
+            ],
+            "acts": 0,
+            "input": 20000,
+            "output": 384120,
+            "kind": "complete",
+            "final": "Второй пункт готов.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "recovered"
+            }
+          },
+          {
+            "title": "малый остаток",
+            "calls": [
+              1
+            ],
+            "acts": 0,
+            "input": 10000,
+            "output": 1,
+            "kind": "token_budget_exhausted",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "stopped"
+            }
+          },
+          {
+            "title": "квота исчерпана первым шагом",
+            "calls": [
+              16000
+            ],
+            "acts": 0,
+            "input": 10000,
+            "output": 16000,
+            "kind": "complete",
+            "final": "Первый пункт готов.\n\nОтвет оборвался, успел закончить только эту часть.",
+            "state": {
+              "stop": "length",
+              "pages": 0,
+              "outcome": "partial"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

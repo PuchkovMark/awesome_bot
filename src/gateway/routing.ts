@@ -13,7 +13,7 @@ import { removeStaleSocket } from '../app/unix-socket';
 import { VkApiError, type VkApi } from '../channels/vk/api';
 import { vkCmid, vkRecord, type VkIncoming, isVkGroupChat } from '../channels/vk/normalize';
 import { vkReplayWindowMs } from '../channels/vk/outbound';
-import { penekPrefix, vkMessageLength } from '../channels/vk/outbound-text';
+import { penekPrefix, vkAnswerFits, vkMessageLength } from '../channels/vk/outbound-text';
 import { ownerVersion, penekInput } from '../channels/vk/owner-recipient';
 import { penekVkApi, vkPrivateMessages } from '../channels/vk/private-bridge';
 import { VkRequestCancelled, waitForVkRead } from '../channels/vk/rate-limit';
@@ -94,6 +94,23 @@ function botTransport(api: VkApi, store: PrivateBridgeStore, signal: AbortSignal
   return {
     ...visible,
     async request(method, args, guard) {
+      if (method === 'messages.edit' && Number(args.peer_id) === peer) {
+        const epoch = store.link()?.epoch;
+        if (!epoch) return visible.request(method, args, guard);
+        const cmid = vkCmid(args.cmid);
+        if (!cmid || !guard?.requirePenekPrefix || owner.author(epoch, cmid)?.role !== 'bot')
+          throw new VkRequestCancelled();
+        const message = penekPrefix + args.message;
+        if (!vkAnswerFits(message)) throw new VkRequestCancelled();
+        return visible.request(
+          method,
+          { ...args, message },
+          {
+            ...guard,
+            isCurrent: () => store.link()?.epoch === epoch && guard.isCurrent?.() !== false,
+          },
+        );
+      }
       if (method !== 'messages.send' || Number(args.peer_ids) !== peer)
         return visible.request(method, args, guard);
       const epoch = store.link()?.epoch;

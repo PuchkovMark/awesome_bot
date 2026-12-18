@@ -1,3 +1,4 @@
+import { maxMessageImageBytes } from '../contracts/message-image';
 import type { GenerateImage } from '../contracts/image-generation';
 
 export const imageModel = 'gpt-image-2.6-flare';
@@ -37,27 +38,54 @@ export function openAiImageGenerator(
   apiKey: string,
   fetch: typeof globalThis.fetch = globalThis.fetch,
 ): GenerateImage {
-  return async (prompt, size, signal) => {
+  return async (prompt, size, signal, source) => {
     if (signal.aborted || !prompt.trim() || Buffer.byteLength(prompt) > 6000)
       return { kind: 'rejected' };
     const decoder = await import('sharp').catch(() => undefined);
     if (!decoder || signal.aborted) return { kind: 'rejected' };
     try {
-      const response = await fetch('https://api.openai.com/v1/images/generations', {
-        method: 'POST',
-        signal: AbortSignal.any([signal, AbortSignal.timeout(imageTimeoutMs)]),
-        redirect: 'error',
-        headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: imageModel,
-          prompt,
-          size,
-          n: 1,
-          quality: imageQuality,
-          output_format: 'jpeg',
-          output_compression: 88,
-        }),
-      });
+      const params = {
+        model: imageModel,
+        prompt,
+        size,
+        n: 1,
+        quality: imageQuality,
+        output_format: 'jpeg',
+        output_compression: 88,
+      };
+      const headers: Record<string, string> = { Authorization: 'Bearer ' + apiKey };
+      let body: FormData | string;
+      if (source) {
+        if (!source.base64 || source.base64.length > 4 * Math.ceil(maxMessageImageBytes / 3))
+          return { kind: 'rejected' };
+        const file = Buffer.from(source.base64, 'base64');
+        if (
+          file.length > maxMessageImageBytes ||
+          file.toString('base64') !== source.base64 ||
+          !['image/png', 'image/jpeg', 'image/webp'].includes(source.mediaType)
+        )
+          return { kind: 'rejected' };
+        body = new FormData();
+        for (const [name, value] of Object.entries(params)) body.set(name, String(value));
+        body.set(
+          'image[]',
+          new Blob([file], { type: source.mediaType }),
+          'source.' + source.mediaType.slice(6),
+        );
+      } else {
+        headers['Content-Type'] = 'application/json';
+        body = JSON.stringify(params);
+      }
+      const response = await fetch(
+        'https://api.openai.com/v1/images/' + (source ? 'edits' : 'generations'),
+        {
+          method: 'POST',
+          signal: AbortSignal.any([signal, AbortSignal.timeout(imageTimeoutMs)]),
+          redirect: 'error',
+          headers,
+          body,
+        },
+      );
       if (!response.ok) {
         await response.body?.cancel();
         return {

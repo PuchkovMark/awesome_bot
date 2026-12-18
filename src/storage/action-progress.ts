@@ -16,7 +16,7 @@ export function actionProgress(
     const readMessage = (id: number) =>
       db
         .prepare(
-          'SELECT id,role,user_id,platform_message_id,reply_to_message_id FROM personal_visible_messages WHERE chat_id=? AND id=?',
+          'SELECT id,role,user_id,platform_message_id,reply_to_message_id FROM context_visible_messages WHERE chat_id=? AND id=?',
         )
         .get(scope.chatId, id) as
         | {
@@ -36,7 +36,7 @@ export function actionProgress(
       if (selectedMessage.role === 'assistant') {
         input = db
           .prepare(
-            "SELECT id FROM personal_visible_messages WHERE chat_id=? AND platform_message_id=? AND role='user'",
+            "SELECT id FROM context_visible_messages WHERE chat_id=? AND platform_message_id=? AND role='user'",
           )
           .pluck()
           .get(scope.chatId, selectedMessage.reply_to_message_id) as number | undefined;
@@ -45,7 +45,7 @@ export function actionProgress(
     } else {
       input = db
         .prepare(
-          `SELECT j.message_id FROM queue_jobs j JOIN personal_visible_messages m ON m.id=j.message_id
+          `SELECT j.message_id FROM queue_jobs j JOIN context_visible_messages m ON m.id=j.message_id
         WHERE j.chat_id=? AND j.generation=? AND m.user_id=? AND m.role='user' AND m.id<? ORDER BY m.id DESC LIMIT 1`,
         )
         .pluck()

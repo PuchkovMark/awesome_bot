@@ -1,0 +1,16 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const [role,phase,mark]=process.argv.slice(2),dirs={gateway:'/var/lib/gateway/data',cabinet:'/var/lib/penek-cabinet',penek:'/var/lib/penek/documents',openclaw:'/workspace'};
+assert.equal(process.getuid(),1000);
+const file=dirs[role]+'/audit-'+role;
+if(phase==='create')fs.writeFileSync(file,mark,{flag:'wx',mode:0o600});
+assert.equal(fs.readFileSync(file,'utf8'),mark);
+for(const [r,p] of Object.entries(dirs)) if (r!==role){
+ assert.throws(()=>fs.readdirSync(p),e=>['ENOENT','EACCES'].includes(e.code));
+ for(const target of ['Отчёт.xlsx','audit-'+r]){
+  const link='/tmp/sheet-probe';
+  fs.symlinkSync(p+'/'+target,link);
+  try{assert.throws(()=>fs.readFileSync(link),e=>['ENOENT','EACCES'].includes(e.code))}finally{fs.unlinkSync(link)}
+ }
+}
+console.log(role,phase,'own ok, foreign dirs 0, links 0')

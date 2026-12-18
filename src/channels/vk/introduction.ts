@@ -14,12 +14,6 @@ import { vkLocalId } from './outbound';
 // Повтор в Test Bot через 15,6 секунды вернул ту же запись. В рабочем окне оставляем запас.
 export { vkReplayWindowMs as vkIntroductionReplayWindowMs } from './outbound';
 
-export function describeVkRights(administration: boolean): string {
-  return administration
-    ? 'Режим VK: отправка сообщений доступна.'
-    : 'Ограниченный режим VK: права администратора сообщества в беседе не подтверждены.';
-}
-
 export function createVkIntroduction(options: {
   readonly owner: UserId;
   readonly privateLinked?: (id: string) => boolean;
@@ -107,6 +101,7 @@ export function createVkIntroduction(options: {
         isCurrent: () =>
           guard.isCurrent() && (guard.replyToInput === true || !options.privateLinked?.(chatId)),
         kind: 'service',
+        disclosure: true,
         chatId,
         text,
         sendId,
@@ -118,28 +113,6 @@ export function createVkIntroduction(options: {
       return result.kind === 'delivered' && receipt
         ? { kind: 'delivered', receipt }
         : { kind: result.kind === 'failed' ? 'failed' : 'unknown' };
-    },
-    async hasAdministration(scope: ConnectionScope, guard: IntroductionGuard) {
-      const chatId = address(scope, 'chat');
-      if (!chatId || !guard.isCurrent()) return false;
-      try {
-        const result = vkRecord(
-          await options.api.request(
-            'messages.getConversationMembers',
-            { peer_id: vkLocalId(chatId)! },
-            guard,
-          ),
-        );
-        return (
-          guard.isCurrent() &&
-          Array.isArray(result?.items) &&
-          result.items
-            .map(vkRecord)
-            .some((item) => item?.member_id === -options.groupId && item.is_admin === true)
-        );
-      } catch {
-        return false;
-      }
     },
     async confirm(
       scope: ConnectionScope,

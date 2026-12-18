@@ -20,6 +20,7 @@ test('Node.js загружает собранные ESM-модули без за
   modules.push(pathToFileURL(resolve('dist/speech/openai.js')).href);
   modules.push(pathToFileURL(resolve('dist/http/request-listener.js')).href);
   modules.push(pathToFileURL(resolve('dist/images/openai.js')).href);
+  modules.push(pathToFileURL(resolve('dist/weather/session.js')).href);
   modules.push(pathToFileURL(resolve('dist/evals/runner.js')).href);
   modules.push(pathToFileURL(resolve('dist/evals/cli.js')).href);
   modules.push(pathToFileURL(resolve('dist/app/cli.js')).href);
@@ -79,6 +80,7 @@ test('Node.js загружает собранные ESM-модули без за
     'speech',
     'storage',
     'tools',
+    'weather',
     'web',
     'web-search',
   ]);

@@ -85,6 +85,11 @@ export type LogEvent =
     >)
   | { event: 'router_stats'; window: 'run'; senderUnknown: number }
   | {
+      event: 'get_weather';
+      outcome: 'loaded' | 'cached' | 'shared' | 'denied' | 'unavailable' | 'limit';
+      durationMs: number;
+    }
+  | {
       event: 'web_search';
       provider: 'serper' | 'tavily';
       mode?: import('../web-search/types').SearchKind;

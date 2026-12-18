@@ -332,7 +332,7 @@ test('изменение обоих лимитов доступно владел
       allowed: true,
       value: { total: { limit: 6000, reserved: 22n }, initiative: { limit: 5000, reserved: 22n } },
     });
-    expect(store.read(neighbor, false, at).total.limit).toBe(500000);
+    expect(store.read(neighbor, false, at).total.limit).toBe(2_500_000);
 
     authorization.dispose();
     await storage.close();
@@ -426,7 +426,7 @@ test('существующая SQLite сразу применяет ступен
       {
         chatId: personal,
         people: null,
-        total: { limit: 500_000, confirmed: 70n, reserved: 0n, remaining: 499_930 },
+        total: { limit: 2_500_000, confirmed: 70n, reserved: 0n, remaining: 2_499_930 },
         initiative: null,
         summary: null,
       },

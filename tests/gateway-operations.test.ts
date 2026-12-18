@@ -1,6 +1,9 @@
 import type { ConnectionScope, ChatAction } from '../src/contracts/index';
-import { expect, test } from 'vitest';
-import { gatewayStand } from './helpers/gateway-stand';
+import { expect, test, vi } from 'vitest';
+import { uploadVkDocument } from '../src/channels/vk/document-upload';
+import type { VkApiCall } from '../src/channels/vk/api';
+import { pollMessage } from './helpers/vk-poll-pages';
+import { gatewayStand, wait } from './helpers/gateway-stand';
 
 test('запрещены неизвестный адресат и операция, смена сообщества, чужая цитата и неподтверждённая загрузка', async () => {
   const s = await gatewayStand();
@@ -31,6 +34,27 @@ test('запрещены неизвестный адресат и операци
     await expect(api.request('messages.send', send, { allow: () => false })).rejects.toThrow();
     expect(s.sent).toEqual([]);
     await api.request('messages.send', send, { allow: () => true });
+    expect(s.sent).toEqual([{ method: 'messages.send', params: send }]);
+  } finally {
+    await s.close();
+  }
+});
+test('после отказа файла шлюз пропускает один полный текст в пределах байтов VK', async () => {
+  const s = await gatewayStand();
+  try {
+    const { api } = await s.startBot();
+    const send = { peer_ids: String(s.group), message: 'я'.repeat(2000), random_id: 14 };
+    const guard = { allow: () => true, ordinaryReply: 'after_upload_failure' as const };
+    await expect(
+      api.request('messages.send', send, { ...guard, ordinaryReply: true }),
+    ).rejects.toThrow();
+    await expect(
+      api.request('messages.send', { ...send, message: send.message + 'a' }, guard),
+    ).rejects.toThrow();
+    await expect(
+      api.request('messages.send', send, { ...guard, allow: () => false }),
+    ).rejects.toThrow();
+    await api.request('messages.send', send, guard);
     expect(s.sent).toEqual([{ method: 'messages.send', params: send }]);
   } finally {
     await s.close();
@@ -124,3 +148,117 @@ test('расширение согласуется отдельно и повто
     await s.close();
   }
 });
+
+test('прочтение требует принятого от шлюза номера, действующего допуска и подтверждения Пенька', async () => {
+  const s = await gatewayStand({ request: async () => 1 });
+  try {
+    const { api } = await s.startBot();
+    const req = { peer_id: s.group, up_to_cmid: 7 };
+    const read = (params: Record<string, string | number>, allow = true) =>
+      api.request('messages.markAsRead', params, { allow: () => allow });
+    await expect(read(req)).rejects.toThrow();
+    s.feed.add(pollMessage(s.group, 7, 'Пенёк, скажи'));
+    await wait(() => s.seen.length === 1);
+    const denials: Record<string, string | number>[] = [
+      { peer_id: s.group },
+      { ...req, up_to_cmid: 8 },
+      { ...req, up_to_cmid: 0 },
+      { ...req, up_to_cmid: '7' },
+      { ...req, mark_conversation_as_read: 1 },
+      { ...req, peer_id: 73 },
+      { ...req, message_ids: 123 },
+    ];
+    for (const params of denials) await expect(read(params)).rejects.toThrow();
+    await expect(read(req, false)).rejects.toThrow();
+    await expect(api.request('messages.markAsRead', req, undefined)).rejects.toThrow();
+    expect(s.sent.filter((r) => r.method === 'messages.markAsRead')).toHaveLength(0);
+    await expect(read(req)).resolves.toBe(1);
+    s.change({ ready: true, chats: [{ peer: s.group, generation: 1, allowed: false }] });
+    await expect(read(req)).rejects.toThrow();
+    expect(s.sent.filter((r) => r.method === 'messages.markAsRead')).toEqual([
+      { method: 'messages.markAsRead', params: req },
+    ]);
+  } finally {
+    await s.close();
+  }
+});
+
+test.each(['повтор', 'отзыв прав', 'поколение', 'отмена'])(
+  'обрыв загрузки через сокет шлюза — %s',
+  async (mode) => {
+    const call = vi.fn<VkApiCall>(async (method) => {
+      if (method === 'docs.getMessagesUploadServer')
+        return { upload_url: 'https://pu.vk.ru/secret' };
+      if (method === 'docs.save') return { type: 'doc', doc: { owner_id: -314, id: 42 } };
+      throw Error('unexpected');
+    });
+    const controller = new AbortController();
+    const posted = Promise.withResolvers<void>();
+    const interrupted = Promise.withResolvers<void>();
+    const cancelled = Promise.withResolvers<void>();
+    const post = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(async (_url, init) => {
+        init?.signal?.addEventListener('abort', () => cancelled.resolve(), { once: true });
+        posted.resolve();
+        await interrupted.promise;
+        throw Object.assign(Error('secret'), { code: 'ECONNRESET' });
+      })
+      .mockResolvedValueOnce(Response.json({ file: 'private-key' }));
+    const s = await gatewayStand({
+      uploads: {
+        uploadDocument: (peer, file, guard) =>
+          uploadVkDocument(
+            call,
+            peer,
+            file,
+            guard?.signal,
+            post,
+            undefined,
+            guard?.isCurrent,
+            guard?.allow,
+          ),
+      },
+    });
+    try {
+      const { api } = await s.startBot();
+      let permitted = true;
+      const allow = vi.fn(() => permitted);
+      const upload = api.uploadDocument!(
+        s.group,
+        { name: 'document.txt', bytes: Buffer.from('Учебный файл') },
+        { signal: controller.signal, allow },
+      );
+      await posted.promise;
+      if (mode === 'отзыв прав') permitted = false;
+      if (mode === 'поколение') {
+        s.change({ ready: true, chats: [{ peer: s.group, generation: 2, allowed: true }] });
+        await api.request('messages.getHistory', { peer_id: s.group, count: 1 }, undefined);
+      }
+      if (mode === 'отмена') {
+        controller.abort();
+        await expect(upload).rejects.toThrow('gateway_timeout');
+        await cancelled.promise;
+      }
+      interrupted.resolve();
+      if (mode === 'повтор') {
+        await expect(upload).resolves.toBe('doc-314_42');
+        expect(post).toHaveBeenCalledTimes(2);
+        expect(call.mock.calls.map(([method]) => method)).toEqual([
+          'docs.getMessagesUploadServer',
+          'docs.getMessagesUploadServer',
+          'docs.save',
+        ]);
+        expect(allow).toHaveBeenCalledTimes(2);
+      } else {
+        if (mode !== 'отмена') await expect(upload).rejects.toThrow('VK API request failed');
+        expect(post).toHaveBeenCalledOnce();
+        expect(call).toHaveBeenCalledOnce();
+      }
+      expect(s.sent.some((request) => request.method === 'messages.send')).toBe(false);
+    } finally {
+      interrupted.resolve();
+      await s.close();
+    }
+  },
+);

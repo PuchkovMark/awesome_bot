@@ -7,6 +7,8 @@ export interface RecapCandidate {
   readonly role: 'user' | 'assistant';
   readonly timestamp: number;
   readonly text: string;
+  /** У опубликованного мема в журнале есть подпись, на платформе только фото. */
+  readonly publishedPhoto?: string;
   readonly recordings?: readonly { readonly position: number; readonly reference: string | null }[];
 }
 export type RecapVerification =

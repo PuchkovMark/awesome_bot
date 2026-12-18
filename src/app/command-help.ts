@@ -15,6 +15,18 @@ export const helpAction = {
   journalLabel: 'Подсказка по командам',
 } as const;
 
+export function isPlanCommand(message: IncomingMessage) {
+  return (
+    ['/план', '/стоп', '/продолжить'].includes(message.text.trim().toLowerCase()) &&
+    message.isBot === false &&
+    !message.hasForwarded &&
+    !message.hasOtherAddress &&
+    !message.attachments.length &&
+    message.replyAddress !== 'unknown' &&
+    !message.unverifiedReplyToMessageId
+  );
+}
+
 const helpRequest = /^\/(?:помощь|команды)(?:\s+([\s\S]+))?$/iu;
 
 export function isCommandHelp(text: string) {
@@ -30,6 +42,7 @@ export function commandHelp(
   request = '/помощь',
   forModel = false,
   localCabinet?: string,
+  assistantSelected = false,
 ) {
   const group = groupScope !== undefined;
   const ordinary = enabled && mode !== 'silent';
@@ -37,6 +50,22 @@ export function commandHelp(
   const topic = helpRequest.exec(request.trim())?.[1]?.toLowerCase();
   const usage = !group && role === 'owner';
   const topics: string[] = [];
+  if (ordinary && !group) {
+    const prefix = assistantSelected ? 'Пенёк, ' : '';
+    if (topic === 'контексты' || topic === 'контекст')
+      return [
+        'Личные разговоры с Пеньком',
+        prefix + '/новый-контекст Отпуск — начать пустой разговор. Название можно пропустить.',
+        prefix + '/контексты — список с датами. Для второй страницы добавь 2.',
+        prefix +
+          '/контекст 2 — открыть разговор. Можно также ответить на сообщение или файл из него.',
+        prefix + '/сжать — сохранить краткую сводку, оставив переписку.',
+        prefix + '/удалить-контекст 2 — проверить состав удаления и получить код на пять минут.',
+        prefix +
+          '/подтвердить-удаление-контекста <код> — удалить разговор и отменить его напоминания.',
+      ].join('\n');
+    topics.push(prefix + '/помощь контексты — создать, открыть, сжать или удалить разговор.');
+  }
   if (localCabinet) {
     const line = 'Кабинет этой беседы — ' + localCabinet;
     if (topic === 'кабинет' || topic === 'аналитика') return line;
@@ -53,7 +82,7 @@ export function commandHelp(
       '/помощь профиль — посмотреть и исправить свои факты.',
       '/помощь напоминания — создать, посмотреть или отменить.',
       '/забудь тему «название» — подтвердить удаление одной темы.',
-      '/нарисуй описание — заказать платное создание изображения.',
+      'Попроси нарисовать картинку или напиши /нарисуй описание. Для правки приложи одно фото или ответь на него. Создание и правка платные.',
       '/презентация 2 тема — разрешить до двух платных рисунков для презентации.',
       '/исследуй тема — подтвердить платное исследование по этой теме.',
       '/скажи Доброе утро — прочитать эти слова вслух.',
@@ -146,6 +175,7 @@ export function commandHelp(
   const lines = ['Доступные команды', ...topics];
   if (ordinary) {
     lines.push(
+      (assistantSelected ? 'Пенёк, ' : '') + '/план · /стоп · /продолжить — свои работы.',
       '/профиль — свои факты. /мои-данные — выгрузка.',
       '/отключить-профиль · /удалить-мои-данные · /статус-удаления',
     );

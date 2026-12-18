@@ -66,15 +66,16 @@ export function splitVkText(
   return parts;
 }
 
-/** Только первая часть адресного ответа включает уведомления. */
-export function vkMentionParts(id: number, name: string, text: string) {
-  if (!text.trim()) return [];
+export function vkAnswerFits(text: string, prefix = '') {
+  if (Buffer.byteLength(prefix) + Buffer.byteLength(text) > vkMessageLength.value) return false;
+  const visible = (prefix + text).replace(/\[(?:id|club)\d+\|([^\]\r\n]+)\]/gu, '$1');
+  return visible.length <= 1500 || Array.from(graphemes.segment(visible)).length <= 1500;
+}
+
+export function vkMentionPrefix(id: number, name: string) {
   const label =
     [...name.replace(/[^\p{L}\p{N}\p{M} '-]+/gu, ' ').trim()].slice(0, 40).join('') || 'Участник';
-  const prefix = `[id${id}|${label}]`;
-  // Вынести отметку отдельно, чтобы сохранить исходные цитаты и ссылки буквально.
-  if (/[@*[]/u.test(text)) return [prefix, ...splitVkText(text)];
-  return splitVkText(prefix + ', ' + text);
+  return '[id' + id + '|' + label + '], ';
 }
 
 export function groupReminderText(task: string) {

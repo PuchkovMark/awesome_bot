@@ -1,3 +1,4 @@
+import { gatewayClient } from '../src/channels/vk/gateway-client';
 import { test, expect } from 'vitest';
 import { connect } from 'node:net';
 import { gatewayPeer } from '../src/channels/vk/gateway-protocol';
@@ -46,3 +47,68 @@ test('зависший получатель отсоединяется, позд
     await s.close();
   }
 });
+
+test('новый сокет сохраняет номер разрыва и замечает потерю позиции при недоступном шлюзе', async () => {
+  const s = await gatewayStand();
+  const events: string[] = [];
+  let cursor: string | null = null;
+  const bot = gatewayClient({
+    socket: s.socket,
+    community: 314,
+    owner: 73,
+    snapshot: () => hello.status,
+  });
+  const stop = new AbortController();
+  const run = bot.transport.run(
+    {
+      openCheckpoint: () => ({
+        get position() {
+          return cursor;
+        },
+        recordGap(value) {
+          cursor = value ?? null;
+        },
+        acceptPage() {
+          throw Error('Позицию подтверждает только шлюз');
+        },
+      }),
+      async onGap(reason) {
+        events.push(reason);
+      },
+      onResume(reason) {
+        events.push(reason);
+      },
+      async onUpdates() {
+        return true;
+      },
+    },
+    stop.signal,
+  );
+  try {
+    await wait(() => s.connected());
+    const initial = cursor;
+    await s.stopGateway();
+    await wait(() => events.at(-1) === 'transport_error');
+    await s.start();
+    await wait(() => s.connected());
+    expect(cursor).toBe(initial);
+    expect(events).toEqual([
+      'startup',
+      'previous_position',
+      'transport_error',
+      'previous_position',
+    ]);
+    await s.stopGateway();
+    await wait(() => events.at(-1) === 'transport_error');
+    s.feed.add();
+    s.feed.forgetBefore(1);
+    await s.start();
+    await wait(() => s.connected());
+    expect(cursor).not.toBe(initial);
+    expect(events.slice(-3)).toEqual(['transport_error', 'lost_position', 'previous_position']);
+  } finally {
+    stop.abort();
+    await run;
+    await s.close();
+  }
+}, 15000);

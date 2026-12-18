@@ -22,6 +22,8 @@ import {
   speechDisclosure,
   imageGenerationDisclosure,
   messageDocumentDisclosure,
+  messagePhotoDisclosure,
+  weatherDisclosure,
   webSearchDisclosure,
 } from '../../src/core/chat-onboarding/introduction-text';
 import { disclosureStore } from '../../src/storage/chat-disclosure-store';
@@ -71,9 +73,16 @@ export async function fixture(
     model?: string;
     systemPrompt?: string;
     auxiliaryModel?: string;
+    delegation?: import('../../src/app/auxiliary-input-meter').DelegationSettings;
     llmEnv?: Partial<Record<`LLM_${string}`, string>>;
     historyEncoder?: import('../../src/embeddings/e5').HistoryEncoder;
-    modelClients?: { client?: LlmClient; auxiliaryClient?: LlmClient };
+    modelClients?: {
+      client?: LlmClient;
+      auxiliaryClient?: LlmClient;
+      delegationClient?: LlmClient;
+      recapClient?: LlmClient;
+    };
+    taskChoiceClient?: LlmClient;
     groupReplyClient?: LlmClient;
     photoFetch?: typeof globalThis.fetch;
     documentFetch?: typeof globalThis.fetch;
@@ -83,6 +92,7 @@ export async function fixture(
     uploadDocument?: NonNullable<import('../../src/channels/vk/api').VkApi['uploadDocument']>;
     generateImage?: import('../../src/contracts/image-generation').GenerateImage;
     presentationImages?: import('../../src/contracts/presentation-image').PresentationImageProviders;
+    weather?: ReturnType<typeof import('../../src/weather/session').weatherService>;
     webSearch?: import('../../src/web-search/search').WebSearch;
     voice?: {
       client?: import('../../src/speech/openai').SpeechClient;
@@ -172,10 +182,11 @@ export async function fixture(
       storagePolicy: 'test',
       detailsText:
         'Тестовая формулировка\n\n' +
-        speechDisclosure +
+        [speechDisclosure, messagePhotoDisclosure].join('\n\n') +
         (options.choices ? '\n\n' + choiceDisclosure : '') +
         (options.documentFetch ? '\n\n' + messageDocumentDisclosure : '') +
         (options.generateImage ? '\n\n' + imageGenerationDisclosure : '') +
+        (options.weather ? '\n\n' + weatherDisclosure : '') +
         (options.webSearch ? '\n\n' + webSearchDisclosure : ''),
       detailsUrl: 'https://example.test/info',
       ownerContact: 'Тест',
@@ -225,6 +236,7 @@ export async function fixture(
     from_id: number;
     date: number;
     text: string;
+    random_id?: number;
     reply_message?: Message;
     fwd_messages?: readonly unknown[];
     attachments?: readonly unknown[];
@@ -362,7 +374,8 @@ export async function fixture(
             throw Error('Синтетическая потеря ответа после отправки файла');
           return { response: ++serial };
         }
-        if (method === 'messages.setActivity') return { response: 1 };
+        if (method === 'messages.setActivity' || method === 'messages.markAsRead')
+          return { response: 1 };
         if (method !== 'messages.send') throw new Error('Неожиданный метод тестового VK');
         // VK возвращает прежнюю квитанцию при повторе того же random_id в окне дедупликации.
         const previous = sends.find(
@@ -417,7 +430,7 @@ export async function fixture(
           ...(documentReferences.length && { attachments: documentReferences }),
           ...(parent ? { reply_message: parent } : {}),
         };
-        remember(row);
+        remember({ ...row, random_id: Number(args.random_id) });
         sends.push({
           ...row,
           disableMentions: Number(args.disable_mentions),
@@ -495,13 +508,18 @@ export async function fixture(
         },
         ...(options.generateImage && { generateImage: options.generateImage }),
         ...(options.presentationImages && { presentationImages: options.presentationImages }),
+        ...(options.weather && { weather: options.weather }),
         ...(options.webSearch && { webSearch: options.webSearch }),
         ...(options.documentConverter && { documentConverter: options.documentConverter }),
         ...(options.historyEncoder && { historyEncoder: options.historyEncoder }),
         ...(options.voice?.client && { speech: options.voice.client }),
         ...(options.voice?.transcribe && { recognizer: { transcribe: options.voice.transcribe } }),
+        ...(options.delegation && { delegation: options.delegation }),
         ...(options.toolMode && { toolMode: options.toolMode }),
         ...(options.modelClients ?? { client: { complete }, auxiliaryClient: { complete } }),
+        taskChoiceClient: options.taskChoiceClient ?? {
+          complete: async () => ({ ...answer, text: JSON.stringify({ mode: 'direct' }) }),
+        },
         groupReplyClient: options.groupReplyClient ?? { complete: assess },
         onboardingIntervalMs: 5,
         ...(options.stopTimeoutMs === undefined ? {} : { stopTimeoutMs: options.stopTimeoutMs }),

@@ -1,4 +1,7 @@
+import { createRequire } from 'node:module';
+import type { Agent } from 'undici';
 import { llmFailure } from './errors';
+import { hy4Model, hy4Window } from './hy4-input';
 import { llmUserAgent, normalizeResponse, opencodeGoEndpoint } from './opencode';
 import { nonblank, positiveInteger, prepareRequest } from './validation';
 import type { PreparedRequest } from './validation';
@@ -10,6 +13,17 @@ import type {
   LlmRequest,
   LlmResult,
 } from './types';
+
+// Только для запросов, время генерации которых определяет поставщик.
+// Общий диспетчер приложения и срок установления соединения не меняются.
+let providerAgent: Agent | undefined;
+function waitForProvider(url: string, init: RequestInit) {
+  if (!providerAgent) {
+    const { Agent } = createRequire(import.meta.url)('undici') as typeof import('undici');
+    providerAgent = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
+  }
+  return globalThis.fetch(url, Object.assign({}, init, { dispatcher: providerAgent }));
+}
 
 function retryAt(header: string | null, receivedAt: number): number | undefined {
   if (!header) return undefined;
@@ -104,7 +118,7 @@ function httpFailure(status: number, retryHeader: string | null): LlmFailure {
 }
 /** Создание явно и синхронно; конфигурация не читается из окружения. */
 export function createLlmClient(config: LlmConfig, options: LlmClientOptions = {}): LlmClient {
-  let model: string, apiKey: string, timeoutMs: number, maxResponseBytes: number;
+  let model: string, apiKey: string, timeoutMs: number | 'provider', maxResponseBytes: number;
   let transport: NonNullable<LlmClientOptions['fetch']>;
   try {
     if (
@@ -119,16 +133,19 @@ export function createLlmClient(config: LlmConfig, options: LlmClientOptions = {
     model = config.model;
     apiKey = config.apiKey;
     timeoutMs = options.timeoutMs ?? 60_000;
-    maxResponseBytes = options.maxResponseBytes ?? 1_048_576;
+    maxResponseBytes =
+      options.maxResponseBytes ??
+      (options.mainConversation && model === 'deepseek-v4.1-flash' ? 8 * 1_048_576 : 1_048_576);
     // Node.js превращает больший timeout в 1 мс; не допускать неявной подмены.
     if (
-      !positiveInteger(timeoutMs) ||
-      timeoutMs > 2_147_483_647 ||
+      (timeoutMs !== 'provider' && (!positiveInteger(timeoutMs) || timeoutMs > 2_147_483_647)) ||
       !positiveInteger(maxResponseBytes)
     )
       throw Error();
     if (options.fetch !== undefined && typeof options.fetch !== 'function') throw Error();
-    transport = options.fetch ?? ((url, init) => globalThis.fetch(url, init));
+    transport =
+      options.fetch ??
+      (timeoutMs === 'provider' ? waitForProvider : (url, init) => globalThis.fetch(url, init));
   } catch {
     throw new TypeError('Некорректная конфигурация клиента LLM.');
   }
@@ -137,6 +154,8 @@ export function createLlmClient(config: LlmConfig, options: LlmClientOptions = {
     async complete(request: LlmRequest): Promise<LlmResult> {
       let prepared: PreparedRequest;
       try {
+        if (model === hy4Model && request.maxOutputTokens > hy4Window.maxOutput)
+          return llmFailure('invalid_request');
         prepared = prepareRequest(request, model, maxThinking);
       } catch {
         return llmFailure('invalid_request');
@@ -158,7 +177,10 @@ export function createLlmClient(config: LlmConfig, options: LlmClientOptions = {
       };
       const onAbort = () => stop(llmFailure('cancelled'));
       prepared.signal?.addEventListener('abort', onAbort, { once: true });
-      const timer = setTimeout(() => stop(llmFailure('timeout')), timeoutMs);
+      const timer =
+        timeoutMs === 'provider'
+          ? undefined
+          : setTimeout(() => stop(llmFailure('timeout')), timeoutMs);
       try {
         if (prepared.signal?.aborted) onAbort();
         if (stopped) return stopped;
@@ -215,7 +237,7 @@ export function createLlmClient(config: LlmConfig, options: LlmClientOptions = {
               const value: unknown = JSON.parse(
                 new TextDecoder('utf-8', { fatal: true }).decode(bytes),
               );
-              return normalizeResponse(value);
+              return normalizeResponse(value, maxThinking);
             } catch {
               return llmFailure('invalid_response');
             }

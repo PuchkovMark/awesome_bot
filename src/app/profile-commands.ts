@@ -145,13 +145,14 @@ export function createProfileCommands(options: {
           for (const [index, part] of parts.entries()) {
             if (!selected()) return;
             let receipt: string | undefined;
+            const sending = { ...guard(selected), fileCaption: prepared[index]!.fileCaption };
             const result = await endpoint.publish(
               prepared[index]!.text,
               part.sendId,
               (id) => {
                 receipt = id;
               },
-              guard(selected),
+              sending,
             );
             if (result !== 'delivered' || receipt === undefined) {
               if (result === 'failed' && index === 0 && groupOrigin && selected()) await hint();

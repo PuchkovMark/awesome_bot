@@ -172,7 +172,8 @@ test('сверка VK пересекает порог 19 → 20 → 19 с сох
     expect(store.read(next, true, now).people).toBeNull();
 
     expect(store.read(personal, false, now)).toMatchObject({
-      total: { limit: 500000 },
+      total: { limit: 2_500_000 },
+      profileUpdate: { limit: 25_000 },
       initiative: null,
     });
     expect(
@@ -183,7 +184,7 @@ test('сверка VK пересекает порог 19 → 20 → 19 с сох
         now,
       ),
     ).toBe(true);
-    expect(store.read(other, false, now).total.remaining).toBe(500000);
+    expect(store.read(other, false, now).total.remaining).toBe(2_500_000);
   } finally {
     clock.mockRestore();
     await storage.close();

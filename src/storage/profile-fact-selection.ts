@@ -75,7 +75,7 @@ function selectSlots(db: Database, scope: ConnectionScope, query: ProfileQuery, 
       q.question, q.position AS questionPosition, q.attempt AS questionnaireAttempt,
       f.questionnaire_public_attempt AS publicQuestionnaireAttempt,
       (p.status='present') AS authorPresent,
-      CASE WHEN f.source_kind<>'self' OR q.fact_id IS NOT NULL THEN (SELECT m.id FROM personal_visible_messages m
+      CASE WHEN f.source_kind<>'self' OR q.fact_id IS NOT NULL THEN (SELECT m.id FROM context_visible_messages m
         WHERE m.chat_id=f.chat_id AND m.platform_message_id=f.source_message_id
         AND m.id>@clearedThrough AND m.timestamp>@expiredThrough) END AS messageRowId
     FROM profile_facts f JOIN chat_participants p USING(chat_id,user_id)
@@ -87,7 +87,7 @@ function selectSlots(db: Database, scope: ConnectionScope, query: ProfileQuery, 
       AND ${profile ? "p.status IN ('present','unknown')" : "p.status='present'"} AND ${condition}
       AND (f.field_key NOT GLOB '${questionnaireFieldPrefix}*' OR (q.fact_id IS NOT NULL AND f.source_kind='self'))
       AND (f.source_kind='self' OR f.generation IS NULL OR EXISTS (
-        SELECT 1 FROM personal_visible_messages m
+        SELECT 1 FROM context_visible_messages m
         WHERE m.chat_id=f.chat_id AND m.platform_message_id=f.source_message_id
           AND m.id>@clearedThrough AND m.timestamp>@expiredThrough
       ))

@@ -3,11 +3,14 @@ import type { ConnectionScope } from '../../contracts/index';
 import type {
   ChatSummaryStore,
   SummaryEntry,
+  SummaryFact,
   SummaryLevel,
   SummaryPeriod,
 } from '../../storage/chat-summary-store';
 import { compressTexts, summarizeMessages, SummaryFailure, type Compression } from './compress';
 import { localDay } from './calendar';
+import { recapFormat, type AdaptiveRecap } from './context';
+import { incrementalRecap } from './incremental';
 
 export interface SummaryRun {
   readonly scope: ConnectionScope;
@@ -15,6 +18,7 @@ export interface SummaryRun {
   readonly jobId?: number;
   beforeCompute?(): void;
   readonly compression: Compression;
+  readonly adaptive?: AdaptiveRecap;
   current(): boolean;
   canStart?(): boolean;
   checkpoint?(
@@ -28,6 +32,7 @@ export interface SummaryRun {
 export interface SummaryPiece {
   entry: SummaryEntry;
   ids: readonly number[];
+  facts?: readonly SummaryFact[];
 }
 type Work = SummaryRun & { readonly background?: true };
 const backgroundRetryMs = 60 * 60_000;
@@ -53,6 +58,7 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
         Date.now(),
         run.background,
         run.jobId,
+        run.adaptive ? { format: recapFormat, model: run.adaptive.model } : undefined,
       );
     run.beforeCompute?.();
     let claim = acquire();
@@ -100,7 +106,9 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
           notes.length > 1 ? await compressTexts(notes, compression, ids.length) : (notes[0] ?? '');
       }
       if (!current()) throw new SummaryFailure('cancelled');
-      const entry = store.finish(scope, claim.id, claim.token, summary);
+      // День и неделя в этом режиме ссылаются на один уже собранный фрагмент.
+      const facts = run.adaptive ? children[0]?.facts : undefined;
+      const entry = store.finish(scope, claim.id, claim.token, summary, facts);
       if (!entry) throw new SummaryFailure('cancelled');
       return { entry, ids };
     } catch (error) {
@@ -201,11 +209,18 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
     if (postponed) throw postponed;
     return pieces.sort((a, b) => order.get(a.ids[0]!)! - order.get(b.ids[0]!)!);
   }
-  async function day(run: Work, period: SummaryPeriod, closed: boolean) {
-    const ids = store.ids(run.scope, period, run.cutoff);
+  async function day(run: Work, period: SummaryPeriod, closed: boolean, now: number) {
+    const ids = run.adaptive
+      ? store.chronologicalIds(run.scope, period, run.cutoff)
+      : store.ids(run.scope, period, run.cutoff);
     if (!ids.length) return;
-    const cached = ready(run.scope, period, 'day', run.cutoff, ids);
-    if (cached) return cached;
+    const cached = ready(run.scope, period, 'day', run.cutoff, ids, !!run.adaptive);
+    if (cached && (!run.adaptive || cached.entry.text.trim())) return cached;
+    if (run.adaptive) {
+      const part = await incrementalRecap(store, run, period, ids, closed ? undefined : now);
+      if (part && closed) return produce(run, period, 'day', ids, [part]);
+      return;
+    }
     const parts = await fragments(run, period, ids, closed);
     if (closed) return produce(run, period, 'day', ids, parts);
   }
@@ -225,7 +240,7 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
       try {
         const { pending } = store.recoveryCoverage(run.scope, period, run.cutoff);
         if (inWeek && pending) weekComplete = false;
-        const entry = await day(run, period, period.to <= today.from && !pending);
+        const entry = await day(run, period, period.to <= today.from && !pending, now);
         if (entry && inWeek) days.push(entry);
       } catch (error) {
         if (
@@ -238,7 +253,15 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
       await delay(0, undefined, { signal: run.compression.signal });
     }
     if (weekComplete && days.length) {
-      const ids = days.flatMap((piece) => piece.ids).sort((a, b) => a - b);
+      const ids = days.flatMap((piece) => piece.ids);
+      if (run.adaptive) {
+        if (!ready(run.scope, week, 'rolling', run.cutoff, ids, true)) {
+          const part = await incrementalRecap(store, run, week, ids);
+          if (part) await produce(run, week, 'rolling', ids, [part]);
+        }
+        return;
+      }
+      ids.sort((a, b) => a - b);
       if (!ready(run.scope, week, 'rolling', run.cutoff, ids))
         await produce(run, week, 'rolling', ids, days);
     }

@@ -23,6 +23,40 @@ function trackedSignal() {
     remove: vi.spyOn(controller.signal, 'removeEventListener'),
   };
 }
+test('ожидание провайдера не ограничивает задержку заголовков и чтение тела', async () => {
+  vi.useFakeTimers();
+  const headers = deferred<Response>();
+  const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(headers.promise);
+  const client = createLlmClient(llmConfig, { timeoutMs: 'provider' });
+  const pending = client.complete(llmRequest());
+  await vi.advanceTimersByTimeAsync(900_000);
+  const stream = new TransformStream<Uint8Array, Uint8Array>();
+  headers.resolve(new Response(stream.readable));
+  const writer = stream.writable.getWriter();
+  const data = Buffer.from(JSON.stringify(completion('Получилось.')));
+  await writer.write(data.subarray(0, 5));
+  await vi.advanceTimersByTimeAsync(900_000);
+  await writer.write(data.subarray(5));
+  await writer.close();
+  expect(await pending).toMatchObject({ kind: 'complete', text: 'Получилось.' });
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch.mock.calls[0]?.[1]?.dispatcher).toBeDefined();
+});
+
+test('внешняя отмена завершает ожидание провайдера даже без ответа транспорта', async () => {
+  vi.useFakeTimers();
+  const { controller, remove } = trackedSignal();
+  const transport = vi.fn<typeof globalThis.fetch>(() => new Promise(() => {}));
+  const client = createLlmClient(llmConfig, { timeoutMs: 'provider', fetch: transport });
+  const pending = client.complete(llmRequest({ signal: controller.signal }));
+  await vi.advanceTimersByTimeAsync(900_000);
+  controller.abort();
+  expect(await pending).toMatchObject({ code: 'cancelled' });
+  expect(transport.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  expect(remove).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 test('предварительная отмена исключает транспорт и таймер', async () => {
   vi.useFakeTimers();
   const controller = new AbortController();

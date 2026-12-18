@@ -28,14 +28,20 @@ test('подходящий Galaxy A56 виден до первого ответ�
   expect(variations).toHaveLength(24);
   for (const order of [...variations, cards.slice(0, 3)]) {
     const session = webSearch({
-      serper: async () => order,
+      market: async () => order,
       read: async (url) => {
         const card = order.find((c) => c.url === url)!;
         return {
           kind: 'ok',
           url,
           type: 'text/html',
-          body: Buffer.from('<h1>' + card.title + '</h1><p>' + card.excerpt + '</p>'),
+          body: Buffer.from(
+            '<h1>' +
+              card.title +
+              '</h1><p>Продавец: Магазин</p><p>Вариант: стандарт</p><p>Город: Москва</p><p>' +
+              card.excerpt +
+              '</p>',
+          ),
         };
       },
     })(new AbortController().signal, () => true);
@@ -87,12 +93,14 @@ test('отказ одного магазина не стирает подтве�
         : [{ url, title: 'Samsung Galaxy A56 8/256', excerpt: '' }],
   );
   const setup = webSearch({
-    serper: search,
+    market: search,
     read: async () => ({
       kind: 'ok',
       url,
       type: 'text/html',
-      body: Buffer.from('<h1>Samsung Galaxy A56 8/256</h1><p>29 000 ₽</p><p>Город: Тула</p>'),
+      body: Buffer.from(
+        '<h1>Samsung Galaxy A56 8/256</h1><p>Продавец: Магазин</p><p>Вариант: стандарт</p><p>SKU: 42</p><p>Номер предложения: 12</p><p>29 000 ₽</p><p>Город: Тула</p>',
+      ),
     }),
   });
   for (const text of [query, 'Только на Озоне']) {
@@ -106,7 +114,7 @@ test('отказ одного магазина не стирает подтве�
       const out = await f.call('product_compare', { query, city: 'Тула' });
       if (text === query) {
         expect(out.status).toBe('partial');
-        expect(out.missing).toEqual(['ozon:unavailable', 'wildberries:empty']);
+        expect(out.missing).toEqual(['ozon:unavailable', 'wildberries:empty', 'avito:empty']);
         expect(out.results[0].offer).toMatchObject({
           marketplace: 'yandex_market',
           price: 29000,
@@ -147,12 +155,16 @@ test('сравнение по публичному адресу сохраняе
     },
   ]);
   const service = webSearch({
-    serper: search,
+    market: search,
     read: async (url) => ({
       kind: 'ok',
       url,
       type: 'text/html',
-      body: Buffer.from('<h1>' + pages.get(url) + '</h1><p>29 000 ₽</p>'),
+      body: Buffer.from(
+        '<h1>' +
+          pages.get(url) +
+          '</h1><p>Продавец: Магазин</p><p>Вариант: стандарт</p><p>Город: Москва</p><p>29 000 ₽</p>',
+      ),
     }),
   });
   const f = await searchTools({
@@ -165,8 +177,8 @@ test('сравнение по публичному адресу сохраняе
     expect(
       answer.results.map((r: { offer: { marketplace: string } }) => r.offer.marketplace),
     ).toEqual(['ozon', 'wildberries']);
-    expect(answer.missing).toEqual(['yandex_market:empty']);
-    expect(search.mock.calls.map(([q]) => q.query)).toEqual(Array(3).fill(pages.get(original)));
+    expect(answer.missing).toEqual(['yandex_market:no_match', 'avito:empty']);
+    expect(search.mock.calls.map(([q]) => q.query)).toEqual(Array(4).fill(pages.get(original)));
   } finally {
     await f.close();
   }
@@ -177,12 +189,14 @@ test('модель не может ослабить условия карточ�
     text: query,
     current: () => true,
     session: webSearch({
-      serper: search,
+      market: search,
       read: async (url) => ({
         kind: 'ok',
         url,
         type: 'text/html',
-        body: Buffer.from('<h1>Samsung Galaxy A56 8/128</h1><p>17 000 ₽</p>'),
+        body: Buffer.from(
+          '<h1>Samsung Galaxy A56 8/128</h1><p>Продавец: Магазин</p><p>Вариант: стандарт</p><p>Город: Москва</p><p>17 000 ₽</p>',
+        ),
       }),
     })(new AbortController().signal, () => true),
   });
@@ -201,7 +215,7 @@ test('модель не может ослабить условия карточ�
     text: 'А второй?',
     current: () => true,
     previous: () => ({ kind: 'ambiguous' }),
-    session: webSearch({ serper: search, read })(new AbortController().signal, () => true),
+    session: webSearch({ market: search, read })(new AbortController().signal, () => true),
   });
   try {
     for (const position of [1, 2])
@@ -213,14 +227,16 @@ test('модель не может ослабить условия карточ�
 });
 test('недоступная карточка не выдаётся за отсутствие товара', async () => {
   const service = webSearch({
-    serper: async () => cards,
+    market: async () => cards,
     read: async () => ({ kind: 'unavailable' }),
   });
   const result = await service(new AbortController().signal, () => true).search({
     kind: 'product',
     query,
   });
-  expect(result.status).toBe('unavailable');
+  expect(result.status).toBe('partial');
+  expect(result.found).toHaveLength(0);
+  expect(result.round?.product?.failures.has('unavailable')).toBe(true);
 });
 
 test('сравнение по ссылке сверяет отдельные поля варианта и состояния до выбора трёх предложений', async () => {
@@ -235,7 +251,7 @@ test('сравнение по ссылке сверяет отдельные п�
     text: 'Сравни с той же моделью на ВБ ' + original,
     current: () => true,
     session: webSearch({
-      serper: provider,
+      market: provider,
       read: async (url) => {
         const full = url === original || url === rows[3]!.url;
         return {
@@ -243,7 +259,7 @@ test('сравнение по ссылке сверяет отдельные п�
           url,
           type: 'text/html',
           body: Buffer.from(
-            '<h1>Galaxy A56</h1><p>Память: ' +
+            '<h1>Galaxy A56</h1><p>Продавец: Магазин</p><p>Город: Москва</p><p>Память: ' +
               (full ? '8/256' : '8/128') +
               '</p><p>Состояние: новый</p><p>' +
               (full ? '29 990' : '25 000') +
@@ -271,14 +287,20 @@ test.each([...orders(cards), cards.slice(0, 3)].map((candidates) => ({ candidate
     const provider = vi.fn(async () => candidates);
     const app = await fixture({
       webSearch: webSearch({
-        serper: provider,
+        market: provider,
         read: async (url) => {
           const item = candidates.find((card) => card.url === url)!;
           return {
             kind: 'ok',
             url,
             type: 'text/html',
-            body: Buffer.from('<h1>' + item.title + '</h1><p>' + item.excerpt + '</p>'),
+            body: Buffer.from(
+              '<h1>' +
+                item.title +
+                '</h1><p>Продавец: Магазин</p><p>Вариант: стандарт</p><p>Город: Москва</p><p>' +
+                item.excerpt +
+                '</p>',
+            ),
           };
         },
       }),
@@ -299,7 +321,7 @@ test.each([...orders(cards), cards.slice(0, 3)].map((candidates) => ({ candidate
           ? 'Samsung Galaxy A56 8/256 за 29990 ₽ ' + cards[3]!.url
           : 'Подходящую комплектацию подтвердить не удалось.',
       );
-      expect(provider).toHaveBeenCalledTimes(1);
+      expect(provider).toHaveBeenCalledTimes(4);
     } finally {
       await app.close();
     }

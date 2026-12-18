@@ -12,6 +12,7 @@ import {
   actionCatalog,
   actionCapabilities,
   actionVersion,
+  planVersion,
   gatewayPeer,
   routedInput,
   type GatewayPeer,
@@ -44,6 +45,7 @@ export function gatewayClient(options: ClientOptions) {
   const checks = new Map<string, VkRequestGuard>();
   let catalog = actionCatalog(undefined);
   let extensions: readonly ActionCapability[] | undefined;
+  let planEnabled = false;
   let handler: ((event: ChatChoice) => Promise<void>) | undefined;
   const authorizations = new Map<
     string,
@@ -79,7 +81,9 @@ export function gatewayClient(options: ClientOptions) {
         !peer ||
         !extensions ||
         scope.chatId !== `vk:${target}` ||
-        target < 2_000_000_000 ||
+        (action.purpose === 'plan'
+          ? !planEnabled || !extensions.includes('edit')
+          : target < 2_000_000_000) ||
         !(await allowed(guard))
       )
         return reject;
@@ -118,7 +122,7 @@ export function gatewayClient(options: ClientOptions) {
           method,
           parameters,
           verify: guard ? id : null,
-          ...(guard?.ordinaryReply && { ordinaryReply: true }),
+          ...(guard?.ordinaryReply && { ordinaryReply: guard.ordinaryReply }),
           scope: scopeFor(Number(parameters.peer_id ?? parameters.peer_ids ?? parameters.user_id)),
         },
         20000,
@@ -128,14 +132,36 @@ export function gatewayClient(options: ClientOptions) {
       checks.delete(id);
     }
   };
-  async function upload(peer: number, kind: string, bytes: Uint8Array, name?: string) {
-    const result = await remote().call(
-      'upload',
-      { peer, kind, name, scope: scopeFor(peer), base64: Buffer.from(bytes).toString('base64') },
-      30000,
-    );
-    if (typeof result !== 'string' || !result) throw Error('gateway_upload');
-    return result;
+  async function upload(
+    peer: number,
+    kind: string,
+    bytes: Uint8Array,
+    name?: string,
+    guard?: VkRequestGuard,
+  ) {
+    const gateway = remote();
+    if (guard && !(await allowed(guard))) throw new VkRequestCancelled();
+    const verify = randomUUID();
+    if (guard) checks.set(verify, guard);
+    try {
+      const result = await gateway.call(
+        'upload',
+        {
+          peer,
+          kind,
+          name,
+          scope: scopeFor(peer),
+          base64: Buffer.from(bytes).toString('base64'),
+          ...(guard && { verify }),
+        },
+        30000,
+        guard?.signal,
+      );
+      if (typeof result !== 'string' || !result) throw Error('gateway_upload');
+      return result;
+    } finally {
+      checks.delete(verify);
+    }
   }
   const api: VkApi = {
     ...createVkApi(options.community, request),
@@ -145,7 +171,7 @@ export function gatewayClient(options: ClientOptions) {
     },
     uploadReplyPhoto: (peer, file) =>
       upload(peer, file.mediaType, Buffer.from(file.base64, 'base64')),
-    uploadDocument: (peer, file) => upload(peer, 'document', file.bytes, file.name),
+    uploadDocument: (peer, file, guard) => upload(peer, 'document', file.bytes, file.name, guard),
     uploadPrivateDocument: (peer, data) => upload(peer, 'private', data),
   };
   const media: typeof fetch = async (input, init) => {
@@ -171,21 +197,29 @@ export function gatewayClient(options: ClientOptions) {
       await listener.onGap('startup');
       listener.onReady?.();
       let attempt = 0;
+      // Номер разрыва принадлежит потоку VK и переживает замену сокета.
+      let gap: number | undefined;
       while (!signal.aborted) {
-        let gap = -1,
-          online = false;
+        let online = false;
         async function status(value: unknown) {
           const row = vkRecord(value);
-          if (!row || typeof row.connected !== 'boolean' || typeof row.gap !== 'number')
+          if (
+            !row ||
+            typeof row.connected !== 'boolean' ||
+            typeof row.gap !== 'number' ||
+            !Number.isSafeInteger(row.gap) ||
+            row.gap < 0
+          )
             throw Error('gateway_status');
           if (row.gap !== gap) {
-            gap = row.gap;
+            const changed = gap !== undefined;
             // Позиция Long Poll хранится у шлюза. Здесь сохраняется только
             // номер подтверждённого разрыва истории, а не число соединений.
-            const marker = 'gateway-gap:' + gap;
+            const marker = 'gateway-gap:' + row.gap;
             if (checkpoint && checkpoint.position !== marker) checkpoint.recordGap(marker);
-            if (online) await listener.onGap('lost_position');
             online = false;
+            if (changed) await listener.onGap('lost_position');
+            gap = row.gap;
           }
           if (!row.connected && online) await listener.onGap('transport_error');
           if (row.connected && !online) {
@@ -266,6 +300,7 @@ export function gatewayClient(options: ClientOptions) {
               owner: options.owner,
               role: 'penek',
               actions: actionVersion,
+              plan: planVersion,
             },
             3000,
             signal,
@@ -274,6 +309,7 @@ export function gatewayClient(options: ClientOptions) {
           const hello = vkRecord(first);
           extensions =
             hello?.actions === actionVersion ? actionCapabilities(hello.extensions) : undefined;
+          planEnabled = hello?.plan === planVersion;
           catalog = actionCatalog(hello?.catalog);
           current = peer;
           await status(first);
@@ -287,6 +323,7 @@ export function gatewayClient(options: ClientOptions) {
           peer.close();
           current = undefined;
           extensions = undefined;
+          planEnabled = false;
           if (online && !signal.aborted) await listener.onGap('transport_error');
         }
         if (!signal.aborted)
@@ -313,6 +350,9 @@ export function gatewayClient(options: ClientOptions) {
     },
     actionCatalog() {
       return catalog;
+    },
+    supportsPlan(peer: number) {
+      return !!scopeFor(peer)?.allowed && planEnabled && !!extensions?.includes('edit');
     },
     extensions(peer: number) {
       return scopeFor(peer)?.allowed ? (extensions ?? []) : [];

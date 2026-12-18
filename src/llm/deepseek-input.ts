@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { messageImageInputTokens } from '../contracts/message-image';
+import { questionImageTokens } from '../contracts/message-image';
 import { isRecord, prepareRequest } from './validation';
 import type { CounterFactory, InputClass } from '../core/context/request-budget';
 
@@ -136,9 +136,21 @@ export async function loadDeepSeekCounter(
         const known = counts.get(text);
         if (known !== undefined) return known;
         const size = Buffer.byteLength(text);
-        if (size > 1048576 || text.includes('<｜deepseek_image｜>')) throw new TypeError();
-        const n = tokenizer.encode(text, { add_special_tokens: false }).length;
-        if (bytes + size <= 2097152 && counts.size < 1024) {
+        if (size > 12 * 1048576 || text.includes('<｜deepseek_image｜>')) throw new TypeError();
+        // Не разрываем слово, эмодзи или пробельную группу. Перед началом
+        // следующей строки BPE гарантированно начинает новую лексему.
+        let n = 0;
+        for (let at = 0; at < text.length;) {
+          let end = at + 131072;
+          if (end < text.length) {
+            const boundary = /\n(?=[\p{L}\p{N}])/gu;
+            boundary.lastIndex = end;
+            end = boundary.exec(text) ? boundary.lastIndex : text.length;
+          }
+          n += tokenizer.encode(text.slice(at, end), { add_special_tokens: false }).length;
+          at = end;
+        }
+        if (bytes + size <= 8 * 1048576 && counts.size < 1024) {
           counts.set(text, n);
           bytes += size;
         }
@@ -147,8 +159,8 @@ export async function loadDeepSeekCounter(
       return (request) => {
         let media = 0;
         const messages = request.messages.map((m) => {
-          if (m.role !== 'user' || !m.image) return m;
-          media += messageImageInputTokens;
+          if (m.role !== 'user' || !(m.image || m.images)) return m;
+          media += questionImageTokens(m);
           return { role: m.role, text: m.text };
         });
         const wire = JSON.parse(prepareRequest({ ...request, messages }, model, true).body) as Wire;

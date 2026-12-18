@@ -7,7 +7,20 @@ export const llmUserAgent = 'awesome_bot/0.0.0';
 function usageCount(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
-export function normalizeResponse(value: unknown): LlmResult {
+function reasoningCount(usage: Record<string, unknown>, output: number | null) {
+  if (output === null) return;
+  const details = usage.completion_tokens_details;
+  const tokens = isRecord(usage.opencode) ? usage.opencode.tokens : undefined;
+  const standard = isRecord(details) ? details.reasoning_tokens : undefined;
+  const billed = isRecord(tokens) ? tokens.reasoning : undefined;
+  // Не смешиваем несовместимые итоги двух квитанций.
+  if (billed != null && isRecord(tokens) && tokens.output !== undefined && tokens.output !== output)
+    return;
+  if (standard != null && billed != null && standard !== billed) return;
+  const count = usageCount(standard ?? billed);
+  if (count !== null && count <= output) return count;
+}
+export function normalizeResponse(value: unknown, recoverToolLength = false): LlmResult {
   if (!isRecord(value) || !Array.isArray(value.choices) || value.choices.length !== 1)
     return llmFailure('invalid_response');
   const choice: unknown = value.choices[0];
@@ -27,16 +40,25 @@ export function normalizeResponse(value: unknown): LlmResult {
   )
     return llmFailure('invalid_response');
   const reported = isRecord(value.usage) ? value.usage : {};
+  const output = usageCount(reported.completion_tokens);
+  const reasoningTokens = reasoningCount(reported, output);
   const usage: LlmUsage = Object.freeze({
     input: usageCount(reported.prompt_tokens),
-    output: usageCount(reported.completion_tokens),
+    output,
+    ...(reasoningTokens !== undefined && { reasoningTokens }),
   });
   const finish = choice.finish_reason;
   if (!['stop', 'length', 'content_filter', 'tool_calls'].includes(finish as string))
     return llmFailure('unsupported_response');
   const hasCalls = message.tool_calls !== undefined && message.tool_calls !== null;
   if (hasCalls) {
-    if (finish === 'length') return llmFailure('unsupported_response');
+    if (finish === 'length') {
+      // У незавершённого действия нет проверяемых аргументов. Основной цикл
+      // получает только причину остановки и квитанцию, без текста и вызовов.
+      if (recoverToolLength && Array.isArray(message.tool_calls) && !nonblank(message.refusal))
+        return Object.freeze({ kind: 'empty', finishReason: 'length', usage });
+      return llmFailure('unsupported_response');
+    }
     if (finish !== 'tool_calls' || nonblank(message.refusal)) return llmFailure('invalid_response');
     if (!Array.isArray(message.tool_calls)) return llmFailure('invalid_response');
     try {

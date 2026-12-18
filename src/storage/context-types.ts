@@ -3,6 +3,17 @@ import type { ConnectionScope } from '../contracts/lifecycle';
 import type { StoredMessage, HistoryQuery } from './types';
 /** Единственный reader, выдаваемый сборщику контекста и контекстному поиску. */
 export interface ContextMessageReader {
+  conversation?(
+    scope: ConnectionScope,
+    id: number,
+  ):
+    | {
+        through: number;
+        sources: readonly number[];
+        field: string;
+        current(): boolean;
+      }
+    | undefined;
   get(scope: ConnectionScope, id: number): Promise<ContextMessage | null>;
   page(scope: ConnectionScope, query: ContextPageQuery): Promise<readonly ContextRecord[]>;
   reply(

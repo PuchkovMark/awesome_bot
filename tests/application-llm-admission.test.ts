@@ -112,7 +112,7 @@ test.each(destinations)(
       for (let i = 0; i < 2; i++) {
         const text = `Обращение в паузе ${i + 1}`;
         const id = app.submit(directMessage ? text : dialog(text), 41, undefined, destination);
-        const sent = !active && i === 0;
+        const sent = i === 0;
         expect((await app.trace(id, 1_800, destination)).payload).toMatchObject({
           resultKind: 'llm_provider_paused',
           summary: { attempts: 0 },
@@ -120,7 +120,7 @@ test.each(destinations)(
           publication: {
             rowId: 'llm_provider_paused',
             status: sent ? 'delivered' : 'suppressed',
-            reason: active || sent ? 'none' : 'notice_period',
+            reason: sent ? 'none' : 'notice_period',
           },
         });
         expect(
@@ -163,7 +163,7 @@ test.each(destinations)(
       for (let i = 0; i < 2; i++) {
         const text = `Ожидающее обращение ${i + 1}`;
         const id = app.submit(directMessage ? text : dialog(text), 41, undefined, destination);
-        const sent = !active && i === 0;
+        const sent = i === 0;
         expect((await app.trace(id, 1_800, destination)).payload).toMatchObject({
           resultKind: 'llm_wait_timeout',
           summary: { attempts: 0 },
@@ -171,7 +171,7 @@ test.each(destinations)(
           publication: {
             rowId: 'llm_wait_timeout',
             status: sent ? 'delivered' : 'suppressed',
-            reason: active || sent ? 'none' : 'notice_period',
+            reason: sent ? 'none' : 'notice_period',
           },
         });
       }

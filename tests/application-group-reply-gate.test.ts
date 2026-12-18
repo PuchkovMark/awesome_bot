@@ -1,10 +1,9 @@
 import { expect, test } from 'vitest';
 import type { LlmResult } from '../src/llm/types';
-import { activeGroupReplyDisclosure } from '../src/core/chat-onboarding/introduction-text';
 import { chatRequestMetricsStore } from '../src/storage/chat-request-metrics-store';
 import { chatPassportStore } from '../src/storage/chat-passport-store';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
-import { fixture, mention, peer, until } from './helpers/application-response-fixture';
+import { answer, fixture, mention, peer, until } from './helpers/application-response-fixture';
 
 const prompts = [
   'Пенек сделай мне тест на язык любви',
@@ -136,6 +135,145 @@ test('после перезапуска ожидание продолжаетс�
   }
 });
 
+test('просроченное решение об обращении не запускает основную модель', async () => {
+  const f = await fixture({ maintainLease: true });
+  f.assess.mockImplementationOnce(async () => {
+    f.at(120_000);
+    return approve;
+  });
+  try {
+    const id = f.submit(prompts[0]!);
+    await until(() =>
+      expect(evaluation(f, id)).toMatchObject({ state: 'finished', outcome: 'cancelled' }),
+    );
+    expect(f.complete).not.toHaveBeenCalled();
+    expect(f.sends).toHaveLength(0);
+  } finally {
+    await f.close();
+  }
+});
+
+test('самостоятельная реплика после срока оценки по-прежнему не публикуется', async () => {
+  const f = await fixture({ active: true });
+  f.assess.mockImplementationOnce(async () => {
+    f.at(5_000);
+    return approve;
+  });
+  f.complete.mockImplementationOnce(async () => {
+    f.at(120_100);
+    return answer;
+  });
+  try {
+    const id = f.submit(boardGames);
+    expect((await f.trace(id)).payload.publication.status).toBe('suppressed');
+    expect(evaluation(f, id)).toMatchObject({ kind: 'initiative' });
+    expect(f.complete).toHaveBeenCalledOnce();
+    expect(f.sends).toHaveLength(0);
+  } finally {
+    await f.close();
+  }
+});
+
+test.each(['ответ', 'срок цикла', 'отзыв'] as const)(
+  'прямое обращение после окончания срока оценки — %s',
+  async (scenario) => {
+    const f = await fixture({ maintainLease: true });
+    const pending = Promise.withResolvers<LlmResult>();
+    f.assess.mockImplementationOnce(async () => {
+      f.at(5_000);
+      return approve;
+    });
+    f.complete.mockImplementationOnce(() => pending.promise);
+    try {
+      const id = f.submit('Пенёк, напиши памятку ведущему.');
+      await until(() => expect(f.complete).toHaveBeenCalledOnce());
+      expect(evaluation(f, id)).toMatchObject({ state: 'queued', kind: 'name', outcome: 'answer' });
+      f.at(scenario === 'срок цикла' ? 126_000 : 120_100);
+      if (scenario === 'отзыв') await f.storage.chats.update(f.scope, { responseMode: 'silent' });
+      pending.resolve(answer);
+      const { payload } = await f.trace(id);
+      expect(f.complete).toHaveBeenCalledOnce();
+      if (scenario === 'отзыв') {
+        expect(payload.publication.status).toBe('suppressed');
+        expect(f.sends).toHaveLength(0);
+      } else {
+        expect(payload.resultKind).toBe(scenario === 'ответ' ? 'complete' : 'deadline_exceeded');
+        expect(payload.publication.status).toBe('delivered');
+        expect(f.sends).toHaveLength(1);
+        expect(f.sends[0]?.text).toContain(scenario === 'ответ' ? answer.text : 'Не успел');
+      }
+    } finally {
+      pending.resolve(answer);
+      await f.close();
+    }
+  },
+);
+
+test.each(['отзыв', 'остановка'] as const)(
+  'долгое ожидание DeepSeek не блокирует соседнюю беседу, прерывание — %s',
+  async (cause) => {
+    const f = await fixture({
+      model: 'deepseek-v4.1-flash',
+      modelContextTokens: 1_000_000,
+      maintainLease: true,
+    });
+    const pending = Promise.withResolvers<LlmResult>();
+    try {
+      await f.connectGroup(peer + 1);
+      f.assess.mockResolvedValueOnce(approve);
+      f.complete.mockImplementationOnce(() => pending.promise);
+      const id = f.submit(prompts[0]!);
+      await until(() => expect(f.complete).toHaveBeenCalledOnce());
+      const signal = f.complete.mock.calls[0]![0].signal;
+      f.at(900_000);
+      const other = f.submit(mention, 41, undefined, peer + 1);
+      expect((await f.trace(other, 8000, peer + 1)).payload.publication.status).toBe('delivered');
+      expect(signal?.aborted).toBe(false);
+      if (cause === 'отзыв') await f.storage.chats.update(f.scope, { responseMode: 'silent' });
+      else await f.stop();
+      const { payload } = await f.trace(id, 8000);
+      expect(signal?.aborted).toBe(true);
+      expect(payload.publication.status).toBe('suppressed');
+      expect(payload.diagnostics?.modelMs).toBeGreaterThanOrEqual(900_000);
+      expect(payload.diagnostics?.attempts[0]?.durationMs).toBe(payload.diagnostics?.modelMs);
+      pending.resolve(answer);
+      expect(f.complete).toHaveBeenCalledTimes(2);
+      expect(f.sends.filter((row) => row.peer_id === peer)).toHaveLength(0);
+    } finally {
+      pending.resolve(answer);
+      await f.close();
+    }
+  },
+);
+
+test('просьба по имени дожидается долгого ответа в той же беседе', async () => {
+  const f = await fixture({
+    model: 'deepseek-v4.1-flash',
+    modelContextTokens: 1_000_000,
+    maintainLease: true,
+  });
+  const pending = Promise.withResolvers<LlmResult>();
+  try {
+    f.assess.mockResolvedValue(approve);
+    f.complete.mockImplementationOnce(() => pending.promise);
+    const first = f.submit('Пенёк, напиши памятку ведущему.');
+    await until(() => expect(f.complete).toHaveBeenCalledOnce());
+    f.at(37_000);
+    const second = f.submit('Пенёк, составь план вечера.');
+    await until(() => expect(evaluation(f, second)).toMatchObject({ state: 'queued' }));
+    f.at(211_000);
+    expect(f.complete).toHaveBeenCalledOnce();
+    pending.resolve(answer);
+    await f.published(first);
+    await f.published(second);
+    expect(f.complete).toHaveBeenCalledTimes(2);
+    expect(f.sends.map((m) => m.reply_message?.conversation_message_id)).toEqual([first, second]);
+  } finally {
+    pending.resolve(answer);
+    await f.close();
+  }
+});
+
 test('утрата доступа в ожидании отменяет ответ и сохраняет расход выполненной оценки', async () => {
   const f = await fixture();
   const pending = Promise.withResolvers<LlmResult>();
@@ -197,10 +335,11 @@ test('старая доставленная версия допускает им
     await f.storage.chats.update(other, { responseMode: 'active' });
     const marker = 'Данные из первой беседы';
     f.db
-      .prepare(
-        "UPDATE disclosure_publications SET text=replace(text,?,'') WHERE chat_id=? AND state='delivered'",
-      )
-      .run(activeGroupReplyDisclosure, f.scope.chatId);
+      .prepare("UPDATE disclosure_publications SET text=? WHERE chat_id=? AND state='delivered'")
+      .run(
+        'Пенёк подключён к беседе.\nДля ответа в OpenCode Go передаются обращение и последние сообщения этой беседы.',
+        f.scope.chatId,
+      );
     const denied = f.submit(`${boardGames}. ${marker}.`);
     await f.journaled(denied);
     expect(evaluation(f, denied)).toBeUndefined();

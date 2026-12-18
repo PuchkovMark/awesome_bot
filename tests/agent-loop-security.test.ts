@@ -18,8 +18,16 @@ test('ошибка и сводка не сериализуют произвол�
   const result = await sequence([value]).loop.run(
     agentInput({ system: 'PRIVATE_CONTEXT', sessionId: 'PRIVATE_SESSION' }),
   );
+  expect(result.summary).toMatchObject({ errorCode: 'network' });
   expect(JSON.stringify(result)).not.toContain('PRIVATE');
   logs.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+});
+test('клиент не может подставить причину отказа, которую определяет только цикл', async () => {
+  const { loop } = sequence([failure('mixed_tool_calls')]);
+  expect(await loop.run(agentInput())).toMatchObject({
+    code: 'client_failure',
+    summary: { errorCode: 'client_failure' },
+  });
 });
 test('опасные диагностические геттеры и аргументы инструмента не читаются', async () => {
   const getter = vi.fn(() => {

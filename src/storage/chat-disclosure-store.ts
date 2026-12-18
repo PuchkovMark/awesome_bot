@@ -6,6 +6,7 @@ import {
   activeGroupReplyDisclosure,
   choiceDisclosure,
   messagePhotoDisclosure,
+  noticeCovers,
   includesSpeechDisclosure,
   speechDisclosure,
 } from '../core/chat-onboarding/introduction-text';
@@ -74,7 +75,7 @@ function deliveredVersion(db: Database, scope: ConnectionScope) {
   const row = db
     .prepare(
       `SELECT version FROM disclosure_publications WHERE chat_id=? AND generation=?
-    AND kind IN ('introduction','update') AND state='delivered' ORDER BY version DESC LIMIT 1`,
+    AND kind IN ('introduction','update') AND state='delivered' AND receipt IS NOT NULL ORDER BY version DESC LIMIT 1`,
     )
     .get(scope.chatId, scope.generation) as { version: number } | undefined;
   return row ? version(db, row.version) : undefined;
@@ -92,18 +93,25 @@ export function readDisclosureGate(db: Database, scope: ConnectionScope): Disclo
   };
 }
 
+function deliveredNotice(db: Database, scope: ConnectionScope, id: number, fragment: string) {
+  const bound = version(db, id);
+  if (!bound) return false;
+  const publications = db
+    .prepare(
+      `SELECT kind,text FROM disclosure_publications WHERE chat_id=? AND generation=? AND version=?
+     AND kind IN ('introduction','update') AND state='delivered' AND receipt IS NOT NULL`,
+    )
+    .all(scope.chatId, scope.generation, id) as Pick<DisclosurePublication, 'kind' | 'text'>[];
+  return publications.some((row) => noticeCovers(bound, row, fragment));
+}
+
 export function speechDisclosed(db: Database, scope: ConnectionScope, version: number) {
   const gate = readDisclosureGate(db, scope);
   return (
     gate.journal &&
     gate.version === version &&
     includesSpeechDisclosure(latest(db)) &&
-    !!db
-      .prepare(
-        `SELECT 1 FROM disclosure_publications WHERE chat_id=? AND generation=? AND version=?
-      AND kind IN ('introduction','update') AND state='delivered' AND receipt IS NOT NULL AND instr(text,?)>0`,
-      )
-      .get(scope.chatId, scope.generation, version, speechDisclosure)
+    deliveredNotice(db, scope, version, speechDisclosure)
   );
 }
 
@@ -115,17 +123,7 @@ export function groupChoiceDisclosed(db: Database, scope: ConnectionScope) {
 }
 function groupDisclosureDelivered(db: Database, scope: ConnectionScope, notice: string) {
   const { version, journal } = readDisclosureGate(db, scope);
-  return (
-    journal &&
-    version !== null &&
-    !!db
-      .prepare(
-        `
-    SELECT 1 FROM disclosure_publications WHERE chat_id=? AND generation=? AND version=?
-      AND kind IN ('introduction','update') AND state='delivered' AND instr(text,?)>0`,
-      )
-      .get(scope.chatId, scope.generation, version, notice)
-  );
+  return journal && version !== null && deliveredNotice(db, scope, version, notice);
 }
 
 function validateDisclosure(input: DisclosureInput) {
@@ -262,13 +260,7 @@ export function createDisclosureStore(connection: Connection, lifecycle: Lifecyc
           gate.journal &&
           gate.version === version &&
           gate.provider === provider &&
-          !!db
-            .prepare(
-              `SELECT 1 FROM disclosure_publications
-             WHERE chat_id=? AND generation=? AND version=? AND kind IN ('introduction','update')
-             AND state='delivered' AND instr(text,?)>0`,
-            )
-            .get(scope.chatId, scope.generation, version, messagePhotoDisclosure)
+          deliveredNotice(db, scope, version, messagePhotoDisclosure)
         );
       });
     },
@@ -279,12 +271,7 @@ export function createDisclosureStore(connection: Connection, lifecycle: Lifecyc
           gate.journal &&
           gate.version === version &&
           gate.provider === provider &&
-          !!db
-            .prepare(
-              `SELECT 1 FROM disclosure_publications WHERE chat_id=? AND generation=? AND version=?
-              AND kind IN ('introduction','update') AND state='delivered' AND instr(text,?)>0`,
-            )
-            .get(scope.chatId, scope.generation, version, fragment)
+          deliveredNotice(db, scope, version, fragment)
         );
       });
     },

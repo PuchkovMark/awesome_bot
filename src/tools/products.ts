@@ -3,13 +3,14 @@ import type { SearchStatus, VerifiedCandidate, WebSearch } from '../web-search/s
 import {
   priceLimit,
   productLink,
+  productUrl,
   requestedMarket,
-  selectProducts,
   sameProduct,
   productQuery,
 } from '../web-search/products';
 import { marketplaces, type Marketplace, type SearchQuery } from '../web-search/types';
-import { cleanText } from '../web-search/public-page';
+import { reviewSummary } from '../web-search/marketplaces/ozon';
+import { productEvidence, type ProductEvidence } from '../web-search/product-evidence';
 import { unquotedParts } from '../core/author-text';
 import type { RuntimeTool, ToolReply } from './registry';
 
@@ -30,7 +31,18 @@ const properties = {
   marketplace: { type: 'string', enum: marketplaces },
   budget: { type: 'integer', minimum: 1, maximum: 100_000_000 },
   city: { type: 'string', minLength: 1, maxLength: 48 },
-  target: { type: 'string', maxLength: 2048 },
+  target: {
+    type: 'string',
+    maxLength: 2048,
+    description: 'Ссылка или артикул из просьбы, ref результата либо candidate из выдачи',
+  },
+  next: {
+    type: 'string',
+    maxLength: 32,
+    description: 'Продолжить текущий поиск по pages[].next без изменения условий',
+  },
+  allowUsed: { type: 'boolean', description: 'Только если автор прямо просит рассмотреть б/у' },
+  history: { type: 'boolean', description: 'Нужна история цен выбранного артикула WB' },
   position: { type: 'integer', minimum: 1, maximum: 3 },
   previous: { type: 'boolean' },
 };
@@ -42,38 +54,6 @@ const positionWords = [
 function ordinal(text: string) {
   const explicit = positionWords.findIndex((re) => re.test(text));
   return explicit < 0 ? undefined : explicit + 1;
-}
-function reviewSummary(text: string) {
-  const lines = [
-    ...new Set(
-      text
-        .split('\n')
-        .filter((line) => /^отзыв(?:\s*\d+)?\s*[:—-]/iu.test(line))
-        .map((line) => cleanText(line.replace(/^.*?[:—-]\s*/u, ''), 180))
-        .filter(Boolean),
-    ),
-  ];
-  const shipping = /курьер|доставк|упаковк|продавец/iu;
-  const aboutProduct = lines.filter((l) => !shipping.test(l));
-  const terms = new Map<string, number>();
-  for (const review of aboutProduct) {
-    const words = new Set(
-      review
-        .toLowerCase()
-        .replaceAll('ё', 'е')
-        .match(/\p{L}{4,}/gu) ?? [],
-    );
-    for (const word of words) terms.set(word, (terms.get(word) ?? 0) + 1);
-  }
-  return JSON.stringify({
-    reviews: lines.length ? 'partial' : 'unavailable',
-    repeatedTerms: [...terms]
-      .filter(([, n]) => n > 1)
-      .slice(0, 6)
-      .map(([word]) => word),
-    product: aboutProduct.slice(0, 4),
-    delivery: lines.filter((l) => shipping.test(l)).slice(0, 2),
-  });
 }
 export function productTools(options: {
   session: ReturnType<WebSearch>;
@@ -88,6 +68,7 @@ export function productTools(options: {
     status: SearchStatus,
     fits?: (text: string) => boolean,
     missing?: readonly string[],
+    product?: ProductEvidence,
   ) => ToolReply;
 }) {
   const own = unquotedParts(options.text).join(' ');
@@ -98,8 +79,11 @@ export function productTools(options: {
     criteria: Omit<ProductSelection, 'items'>,
   ) => {
     const offers = items.flatMap((item) => (item.offer ? [item.offer] : []));
-    const selection = { ...criteria, items: offers };
-    for (const item of offers) records.set(item.url, selection);
+    const selection = {
+      ...criteria,
+      items: offers.filter((item) => item.price && item.checkedAt && item.available !== false),
+    };
+    for (const item of selection.items) records.set(item.url, selection);
   };
   function receipt(urls: readonly string[]) {
     const items = urls.flatMap((url) => records.get(url)?.items.filter((i) => i.url === url) ?? []);
@@ -112,7 +96,7 @@ export function productTools(options: {
       access: 'read',
       description:
         operations[name] +
-        ' Только публичные карточки. Для предыдущего списка previous=true, нумерация с 1.',
+        ' Сверь вариант, комплект и город по карточке. Продолжай по pages[].next. Кандидат и выдержка не подтверждают цену. Историю цен отличай от текущей.',
       parameters: { type: 'object', additionalProperties: false, properties },
       async execute(args, _context, _call, fits) {
         const fail = (status: 'denied' | 'clarify' | 'unavailable'): ToolReply => ({
@@ -131,24 +115,73 @@ export function productTools(options: {
         if (!options.current()) return fail('denied');
         const priorItem = position ? prior?.selection.items[position - 1] : undefined;
         if (position && !priorItem) return fail('clarify');
-        const target =
-          typeof args.target === 'string' ? options.resolve(args.target) : priorItem?.url;
-        if (args.target && (!target || (priorItem && target !== priorItem.url)))
+        const cursor =
+          typeof args.next === 'string' ? options.session.marketContinuation(args.next) : undefined;
+        if (
+          args.next &&
+          (!cursor || usePrevious || args.target || args.query || name !== 'product_search')
+        )
           return fail('denied');
-        const restricted = explicitMarket ?? (args.marketplace as Marketplace | undefined);
-        if (explicitMarket && args.marketplace && args.marketplace !== explicitMarket)
+        const requestedTarget =
+          typeof args.target === 'string'
+            ? args.target
+            : typeof args.query === 'string' &&
+                (/^[1-9]\d{0,19}$/u.test(args.query) || /^https?:/iu.test(args.query))
+              ? args.query
+              : undefined;
+        const candidate = requestedTarget
+          ? options.session.marketCandidate(requestedTarget)
+          : undefined;
+        const requiredMarket =
+          explicitMarket ??
+          prior?.selection.marketplace ??
+          cursor?.marketplace ??
+          candidate?.query.marketplace;
+        const restricted = requiredMarket ?? (args.marketplace as Marketplace | undefined);
+        if (requiredMarket && args.marketplace && args.marketplace !== requiredMarket)
           return fail('denied');
-        const city = typeof args.city === 'string' ? args.city : prior?.selection.city;
+        if (restricted && !marketplaces.includes(restricted)) return fail('denied');
+        const numeric = requestedTarget && /^[1-9]\d{0,19}$/u.test(requestedTarget);
+        if (numeric && (!restricted || !explicitMarket)) return fail('clarify');
+        if (numeric && !own.match(/\d+/gu)?.includes(requestedTarget)) return fail('denied');
+        const target = requestedTarget
+          ? (candidate?.url ??
+            (numeric && restricted
+              ? productUrl(restricted, requestedTarget)
+              : options.resolve(requestedTarget)))
+          : priorItem?.url;
+        if (requestedTarget && (!target || (priorItem && target !== priorItem.url)))
+          return fail('denied');
+        const city =
+          prior?.selection.city ??
+          priorItem?.city ??
+          cursor?.city ??
+          candidate?.query.city ??
+          (typeof args.city === 'string' ? args.city : undefined);
+        if (city && typeof args.city === 'string' && city.toLowerCase() !== args.city.toLowerCase())
+          return fail('clarify');
         if (city && !/^[\p{L} .-]{1,48}$/u.test(city)) return fail('denied');
+        const allowUsed =
+          cursor?.allowUsed ??
+          candidate?.query.allowUsed ??
+          (args.allowUsed === true &&
+            /(?:^|\s)(?:б\/у|бу|подержан\p{L}*)(?!\p{L})/iu.test(own) &&
+            !/(?:без|кроме|не|исключи)\s+(?:б\/у|бу|подержан)|(?:б\/у|бу|подержан\p{L}*)\s+не/iu.test(
+              own,
+            ));
         const delta = /(?:добав\p{L}*|еще|плюс|\+)\s*(?:еще\s+)?(пять|\d+)\s*(тыс|к)?/iu.exec(own);
-        const priorBudget = prior?.selection.budget;
+        const priorBudget = prior?.selection.budget ?? cursor?.budget ?? candidate?.query.budget;
         const budget =
           priceLimit(own) ??
           (priorBudget && delta
             ? priorBudget + (delta[1] === 'пять' ? 5 : Number(delta[1])) * (delta[2] ? 1000 : 1)
-            : typeof args.budget === 'number'
-              ? args.budget
-              : priorBudget);
+            : (priorBudget ?? (typeof args.budget === 'number' ? args.budget : undefined)));
+        if (
+          (cursor || candidate) &&
+          ((args.budget !== undefined && args.budget !== budget) ||
+            (args.allowUsed !== undefined && args.allowUsed !== allowUsed))
+        )
+          return fail('denied');
         const criteria = {
           ...(budget && { budget }),
           ...(city && { city }),
@@ -162,25 +195,48 @@ export function productTools(options: {
           const link = productLink(target);
           if (
             !link ||
-            (restricted && link.marketplace !== restricted && name !== 'product_compare')
+            (restricted &&
+              link.marketplace !== restricted &&
+              (name !== 'product_compare' ||
+                candidate ||
+                numeric ||
+                priorItem ||
+                /(?:^|\s)только(?=\s|$)/iu.test(own)))
           )
             return fail('denied');
-          const details = await options.session.productPage(target);
+          const details = await options.session.productPage(target, {
+            ...(priorItem && { previousCard: priorItem.url }),
+            history: args.history === true,
+          });
           if (!options.current()) return fail('denied');
           if (!details) return fail('unavailable');
           const { offer, text } = details;
           if (
+            (city && offer.city?.toLowerCase() !== city.toLowerCase()) ||
+            (offer.condition === 'уценка или б/у' &&
+              !allowUsed &&
+              priorItem?.condition !== offer.condition) ||
+            (candidate &&
+              budget !== undefined &&
+              (offer.price === undefined || offer.price > budget))
+          )
+            return fail('unavailable');
+          if (
             priorItem &&
             ((priorItem.seller && priorItem.seller !== offer.seller) ||
+              priorItem.sku !== offer.sku ||
+              priorItem.offerId !== offer.offerId ||
+              (city && offer.city && city.toLowerCase() !== offer.city.toLowerCase()) ||
               !sameProduct(priorItem, offer))
           )
             return fail('unavailable');
-          if (name === 'product_details' || name === 'product_reviews') {
+          if (name !== 'product_compare' || numeric) {
             const result = {
               offer,
               url: offer.url,
               title: offer.title,
-              excerpt: name === 'product_reviews' ? reviewSummary(text) : cleanText(text, 210),
+              excerpt:
+                name === 'product_reviews' ? reviewSummary(details.reviews) : text.slice(0, 210),
             };
             if (!prior) remember([result], { ...criteria, query: offer.title });
             return options.result([result], 'ok', fits);
@@ -197,55 +253,35 @@ export function productTools(options: {
         if (name === 'product_details' || name === 'product_reviews') return fail('clarify');
         const query =
           sameModel ??
+          cursor?.query ??
           prior?.selection.query ??
           (typeof args.query === 'string' ? productQuery(args.query, own) : '');
         if (!query) return fail('clarify');
         if (query.length + (city?.length ?? 0) > 259) return fail('denied');
-        const stores = restricted
-          ? [restricted]
-          : name === 'product_compare'
-            ? marketplaces
-            : [undefined];
-        const pool: VerifiedCandidate[] = [];
-        const missing: string[] = [];
-        let status: SearchStatus = 'empty';
-        for (const store of stores) {
-          if (!options.current()) return fail('denied');
-          const input: SearchQuery = {
-            kind: 'product',
-            query: city ? query + ' ' + city : query,
-            ...(store && { marketplace: store }),
-            ...(city && { city }),
-            ...(budget && { budget }),
-          };
-          const result = await options.session.search(input, undefined, models);
-          if (!options.current()) return fail('denied');
-          if (result.status === 'denied') return fail('denied');
-          const matches = result.found;
-          if (result.status !== 'ok' || !matches.length) {
-            if (store)
-              missing.push(store + ':' + (result.status === 'ok' ? 'no_match' : result.status));
-            if (result.status !== 'empty' && result.status !== 'ok') status = result.status;
-          }
-          pool.push(...matches);
-        }
-        const offers = selectProducts(
+        const input: SearchQuery = {
+          kind: 'product',
           query,
-          pool.flatMap((c) => (c.offer ? [c.offer] : [])),
-          budget,
-        );
-        const chosen = offers.map((offer) => pool.find((c) => c.offer === offer)!);
+          ...(restricted && { marketplace: restricted }),
+          ...(city && { city }),
+          ...(budget && { budget }),
+          ...(allowUsed && { allowUsed }),
+          ...(typeof args.next === 'string' && { continuation: args.next }),
+        };
+        const result = await options.session.search(input, undefined, models);
+        if (!options.current() || result.status === 'denied' || result.status === 'cancelled')
+          return fail('denied');
+        const product = result.round?.product ?? productEvidence();
+        const missing = product.pages
+          .filter((page) => page.state !== 'ok')
+          .map((page) => page.marketplace + ':' + page.state);
+        const chosen = result.found.slice(0, 3);
         remember(chosen, { ...criteria, query });
-        return options.result(
-          chosen,
-          chosen.length ? (missing.length ? 'partial' : 'ok') : status,
-          fits,
-          missing,
-        );
+        return options.result(chosen, result.status, fits, missing, product);
       },
     };
   }
   return {
+    direct: tool('product_details'),
     tools: (Object.keys(operations) as (keyof typeof operations)[]).map(tool),
     remember,
     receipt,

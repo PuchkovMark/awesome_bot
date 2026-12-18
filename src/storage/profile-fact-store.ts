@@ -155,7 +155,7 @@ function origin(
   return db
     .prepare(
       `SELECT platform_message_id AS messageId, user_id AS userId, timestamp AS at, text
-    FROM personal_visible_messages WHERE chat_id=? AND id=? AND id>? AND timestamp>?
+    FROM context_visible_messages WHERE chat_id=? AND id=? AND id>? AND timestamp>?
       AND role='user' AND sender_bot=0 AND (?=0 OR purpose='conversation')`,
     )
     .get(
@@ -409,10 +409,10 @@ export function submittedProfileTarget(
     Boolean(
       db
         .prepare(
-          `SELECT 1 FROM personal_visible_messages
+          `SELECT 1 FROM context_visible_messages
     WHERE chat_id=? AND platform_message_id=? AND user_id=?
       AND role='user' AND sender_bot=0 AND purpose='conversation' AND forwarded_sources IS NULL
-      AND NOT EXISTS (SELECT 1 FROM message_voice_recordings WHERE message_id=personal_visible_messages.id)`,
+      AND NOT EXISTS (SELECT 1 FROM message_voice_recordings WHERE message_id=context_visible_messages.id)`,
         )
         .get(scope.chatId, replyId, author),
     ),

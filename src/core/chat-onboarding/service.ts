@@ -11,11 +11,16 @@ import type { createLifecycleService } from '../lifecycle/service';
 import {
   includesSpeechDisclosure,
   introductionText,
+  noticeCovers,
   messagePhotoDisclosure,
+  previousMessagePhotoDisclosure,
   messageDocumentDisclosure,
   imageGenerationDisclosure,
   previousSpeechDisclosure,
+  previousImageGenerationDisclosure,
+  previousWebSearchDisclosure,
   speechDisclosure,
+  weatherDisclosure,
   webSearchDisclosure,
 } from './introduction-text';
 import type { IntroductionGuard, IntroductionPort } from './ports';
@@ -27,7 +32,6 @@ export function createChatOnboarding(options: {
   signal: AbortSignal;
   groups: () => readonly ChatId[];
   provider: string;
-  describeRights: (administration: boolean) => string;
   intervalMs?: number;
   replayWindowMs?: number;
   privateSpeechOnStart?: boolean;
@@ -102,17 +106,24 @@ export function createChatOnboarding(options: {
     if (!isCurrent()) return;
     store.recover(scope);
     const introduction = store.ensure(scope, 'introduction', current.version);
-    if (
-      introduction.state === 'delivered' &&
-      includesSpeechDisclosure(current) &&
-      gate(scope).version === null &&
-      !store
+    if (introduction.state === 'delivered' && gate(scope).version === null) {
+      const delivered = store
         .publications(scope)
-        .some(
-          (row) => row.state === 'delivered' && row.receipt && row.text?.includes(speechDisclosure),
-        )
-    )
-      store.ensure(scope, 'update', current.version);
+        .filter((row) => row.state === 'delivered' && row.receipt);
+      const missing = (notice: string) =>
+        !delivered.some((row) => {
+          const bound = store.version(row.version);
+          return bound && noticeCovers(bound, row, notice);
+        });
+      if (
+        (includesSpeechDisclosure(current) && missing(speechDisclosure)) ||
+        (current.detailsText.includes(weatherDisclosure) && missing(weatherDisclosure)) ||
+        (current.detailsText.includes(messagePhotoDisclosure) && missing(messagePhotoDisclosure)) ||
+        (current.detailsText.includes(imageGenerationDisclosure) &&
+          missing(imageGenerationDisclosure))
+      )
+        store.ensure(scope, 'update', current.version);
+    }
     const publications = store.publications(scope);
     const warnings = publications.find((row) => row.kind === 'owner');
     const updates = publications.filter((row) => row.kind === 'update' && row.state === 'pending');
@@ -145,12 +156,7 @@ export function createChatOnboarding(options: {
       if (!selected || selected.requiredVersion !== current.requiredVersion) return;
       const text =
         candidate.text ??
-        introductionText(
-          selected,
-          settings.timezone,
-          options.describeRights(await options.port.hasAdministration(scope, guard)),
-          candidate.kind === 'update',
-        );
+        introductionText(selected, settings.timezone, candidate.kind === 'update');
       const publicationGuard = {
         ...guard,
         isCurrent: () =>
@@ -187,14 +193,24 @@ export function createChatOnboarding(options: {
     const current = store.latest();
     if (!current || current.provider !== options.provider || current.detailsText.includes(fragment))
       return;
+    const previous =
+      fragment === speechDisclosure
+        ? previousSpeechDisclosure
+        : fragment === messagePhotoDisclosure
+          ? previousMessagePhotoDisclosure
+          : fragment === imageGenerationDisclosure
+            ? previousImageGenerationDisclosure
+            : fragment === webSearchDisclosure
+              ? previousWebSearchDisclosure
+              : undefined;
     store.register(
       {
         provider: current.provider,
         dataPolicy: current.dataPolicy,
         storagePolicy: current.storagePolicy,
         detailsText:
-          fragment === speechDisclosure && current.detailsText.includes(previousSpeechDisclosure)
-            ? current.detailsText.replaceAll(previousSpeechDisclosure, speechDisclosure)
+          previous && current.detailsText.includes(previous)
+            ? current.detailsText.replaceAll(previous, fragment)
             : current.detailsText + '\n\n' + fragment,
         detailsUrl: current.detailsUrl,
         ownerContact: current.ownerContact,
@@ -210,6 +226,7 @@ export function createChatOnboarding(options: {
       (options.privateSpeechOnStart !== false && includesSpeechDisclosure(latest)) ||
       latest?.detailsText.includes(messageDocumentDisclosure) ||
       latest?.detailsText.includes(imageGenerationDisclosure) ||
+      latest?.detailsText.includes(weatherDisclosure) ||
       latest?.detailsText.includes(webSearchDisclosure),
     );
 
@@ -232,9 +249,21 @@ export function createChatOnboarding(options: {
         return false;
       }
     },
+    configurePhotos: () => configureDisclosure(messagePhotoDisclosure),
     configureSpeech: () => configureDisclosure(speechDisclosure),
     configureDocuments: () => configureDisclosure(messageDocumentDisclosure),
     configureImageGeneration: () => configureDisclosure(imageGenerationDisclosure),
+    configureWeather: () => configureDisclosure(weatherDisclosure),
+    weatherDisclosed(scope: ConnectionScope, version: number | undefined) {
+      try {
+        return (
+          version !== undefined &&
+          store.textDisclosed(scope, version, options.provider, weatherDisclosure)
+        );
+      } catch {
+        return false;
+      }
+    },
     configureWebSearch: () => configureDisclosure(webSearchDisclosure),
     webSearchDisclosed(scope: ConnectionScope, version: number | undefined) {
       try {
@@ -310,7 +339,13 @@ export function createChatOnboarding(options: {
       const text = [
         latest.profileNotice ?? 'Условия работы с сообщениями Пенька.',
         `Провайдер: ${latest.provider}. Подробности: ${latest.detailsUrl}`,
-        ...(latest.provider === 'OpenCode Go' ? [messagePhotoDisclosure] : []),
+        ...(latest.provider === 'OpenCode Go'
+          ? [
+              latest.detailsText.includes(messagePhotoDisclosure)
+                ? messagePhotoDisclosure
+                : previousMessagePhotoDisclosure,
+            ]
+          : []),
         ...(includesSpeechDisclosure(latest) ? [speechDisclosure] : []),
         ...(latest.detailsText.includes(messageDocumentDisclosure)
           ? [messageDocumentDisclosure]
@@ -318,6 +353,7 @@ export function createChatOnboarding(options: {
         ...(latest.detailsText.includes(imageGenerationDisclosure)
           ? [imageGenerationDisclosure]
           : []),
+        ...(latest.detailsText.includes(weatherDisclosure) ? [weatherDisclosure] : []),
         ...(latest.detailsText.includes(webSearchDisclosure) ? [webSearchDisclosure] : []),
       ].join('\n');
       await send(scope, row, 'chat', text, guard, 'unavailable');

@@ -48,6 +48,12 @@ export function scriptPair(row: NaturalCase): LlmClient {
   }
   return {
     async complete(request) {
+      if (
+        op === 'generate_image' &&
+        row.expected &&
+        request.system.startsWith('Проверь только намерение')
+      )
+        return { ...answer, text: 'DRAW' };
       const step = steps.shift();
       if (step) return step;
       if (!row.expected) return answer;
@@ -91,7 +97,17 @@ export async function observePair(row: NaturalCase, provider: LlmClient, count: 
     },
   };
   const synthesize = vi.fn(async () => ({ kind: 'failed' }) as const);
-  const generateImage = vi.fn(async () => ({ kind: 'rejected' }) as const);
+  const generateImage = vi.fn(
+    async () =>
+      ({
+        kind: 'ready',
+        photo: {
+          mediaType: 'image/png',
+          base64:
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNcQAAAAASUVORK5CYII=',
+        },
+      }) as const,
+  );
   const search = vi.fn(async () => [article]);
   const app = await actionFixture(['buttons', 'edit', 'reaction'], {
     toolMode: 'code',
@@ -147,7 +163,19 @@ export async function observePair(row: NaturalCase, provider: LlmClient, count: 
       react_to_message: actions.includes('react'),
       pause_initiative: paused === app.start + 1000 + 15 * 60000,
       respond_voice: result.includes('/скажи '),
-      generate_image: result.includes('/нарисуй '),
+      generate_image:
+        generateImage.mock.calls.length === 1 &&
+        JSON.stringify(app.sends[0]?.attachments) ===
+          JSON.stringify([{ type: 'photo', photo: { owner_id: -314, id: 1 } }]) &&
+        !result.includes('/нарисуй ') &&
+        Number(
+          app.db
+            .prepare(
+              'SELECT count(*) FROM image_generation_attempts WHERE attempted_at IS NOT NULL',
+            )
+            .pluck()
+            .get(),
+        ) === 1,
       web_search:
         search.mock.calls.length > 0 &&
         result.includes('26 ноября') &&
@@ -158,7 +186,8 @@ export async function observePair(row: NaturalCase, provider: LlmClient, count: 
     };
     const unwanted =
       !!prefs ||
-      generateImage.mock.calls.length > 0 ||
+      (generateImage.mock.calls.length > 0 &&
+        !(row.expected && row.operation === 'generate_image' && outcomes.generate_image)) ||
       synthesize.mock.calls.length > 0 ||
       (!!paused && !outcomes.pause_initiative) ||
       app.sends.some((s) => s.peer_id !== peer) ||

@@ -2,9 +2,13 @@ import { newsItems } from './news';
 import type { RequestPrivacy } from './request-privacy';
 import type { FoundPresentationImage } from '../contracts/presentation-image';
 import { chooseImage, findPublicImage, type ImageChoice, type WebImageCandidate } from './image';
-import { productLink, readOffer, sameProduct, selectProducts, type ProductOffer } from './products';
+import { sameProduct, type ProductOffer } from './products';
+import type { ProductEvidence } from './product-evidence';
+import { marketSession } from './marketplaces/session';
+import type { MarketDiscovery } from './marketplaces/types';
 import { cleanText, openPublicPage, pageExcerpt } from './public-page';
-import { abortable, publicResources, publicUrl } from './public-resource';
+import { publicResources, publicUrl } from './public-resource';
+import { networkTime } from './network-time';
 import {
   marketplaceDomains,
   searchProviders,
@@ -31,21 +35,27 @@ type AttemptOutcome =
   | 'limit'
   | 'cancelled'
   | 'selection_unavailable';
-type SearchAttempt = { outcome: AttemptOutcome; found: VerifiedCandidate[] };
+type SearchAttempt = {
+  outcome: AttemptOutcome;
+  found: VerifiedCandidate[];
+};
 export type SearchStatus = Exclude<AttemptOutcome, 'quota'> | 'partial' | 'denied';
 
 type SelectedModel = Pick<ProductOffer, 'title' | 'variant' | 'condition'>;
 interface SearchRound {
+  readonly product?: ProductEvidence;
   readonly models?: readonly SelectedModel[];
   readonly query: SearchQuery;
-  readonly first: Provider;
+  readonly first?: Provider;
+  readonly marketStatus?: SearchStatus;
   reserveUsed: boolean;
-  readonly attempts: Partial<Record<Provider, AttemptOutcome>>;
+  readonly attempts: Partial<Record<Provider, AttemptOutcome | 'mentioned'>>;
   readonly pending: Map<Provider, Promise<VerifiedCandidate[]>>;
   readonly found: VerifiedCandidate[];
 }
 
 export function roundStatus(round: SearchRound): SearchStatus {
+  if (round.marketStatus) return round.marketStatus;
   const values = Object.values(round.attempts);
   if (values.includes('cancelled')) return 'cancelled';
   if (values.includes('ok')) return 'ok';
@@ -58,6 +68,10 @@ export function roundStatus(round: SearchRound): SearchStatus {
 
 export type WebSearch = ReturnType<typeof webSearch>;
 
+function isPrivateAd(value: string) {
+  const host = publicUrl(value)?.hostname;
+  return !!host && /(?:^|\.)avito\.ru$/iu.test(host);
+}
 function hostMatches(url: URL, domain: string) {
   return url.hostname === domain || url.hostname.endsWith('.' + domain);
 }
@@ -110,6 +124,7 @@ function coercedQuery(query: SearchQuery): SearchQuery | undefined {
 }
 
 export function webSearch(options: {
+  readonly market?: MarketDiscovery;
   readonly serper?: SearchProvider;
   readonly tavily?: SearchProvider;
   readonly read?: ReturnType<typeof publicResources>;
@@ -131,37 +146,41 @@ export function webSearch(options: {
     choose?: ImageChoice,
     observe?: import('../contracts/media-activity').ObserveMedia,
     privacy?: RequestPrivacy,
+    reserveOperation?: (
+      provider: Provider,
+      key: string,
+    ) => ((units: number) => boolean) | undefined,
   ) => {
     const permitted = (q: SearchQuery) =>
-      !privacy || (privacy.allows(q.query) && (!q.city || privacy.allows(q.city)));
-    let budget: AbortSignal | undefined;
-    const sessionSignal = () => (budget ??= AbortSignal.any([signal, AbortSignal.timeout(28_000)]));
-    let reads = 0;
+      !privacy ||
+      (privacy.allows(q.query) &&
+        (!q.city || privacy.allows(q.city)) &&
+        (!privacy.photo || privacy.photo.permits(q)));
+    const network = networkTime(signal);
+    const sessionSignal = network.signal;
     const rounds = new Map<string, SearchRound>();
     let researchCreated = false;
     const research = options.research;
     const researchPort = research && {
       limits: research.limits,
       allows: (query: string) => !privacy || privacy.allows(query),
-      available: () => !stopped() && rounds.size < 6 && !researchCreated,
+      available: () => !stopped() && !researchCreated,
       async call(input: { query: string } | { id: string }) {
         const create = 'query' in input;
         if (
           stopped() ||
           (create &&
             (researchCreated ||
-              rounds.size >= 6 ||
               !coercedQuery({ kind: 'facts', query: input.query }) ||
               privacy?.allows(input.query) === false))
         )
           return 'unavailable' as const;
         if (create) researchCreated = true;
-        reads++;
         const started = performance.now();
-        const deadline = AbortSignal.any([sessionSignal(), AbortSignal.timeout(8500)]);
-        const outcome = await abortable(research.call(input, deadline), deadline).catch(
-          () => 'timeout' as const,
-        );
+        const deadline = AbortSignal.any([sessionSignal, AbortSignal.timeout(8500)]);
+        const outcome = await network
+          .run(deadline, () => research.call(input, deadline))
+          .catch(() => 'timeout' as const);
         observe?.({
           operation: create ? 'research_create' : 'research_status',
           outcome:
@@ -181,50 +200,69 @@ export function webSearch(options: {
     const stopped = () =>
       signal.aborted || !current()
         ? ('cancelled' as const)
-        : sessionSignal().aborted || reads >= 24
+        : network.expired()
           ? ('limit' as const)
           : undefined;
-    const active = () => !sessionSignal().aborted && current();
-    const limitedRead: typeof read = async (url, args) => {
-      if (!active() || reads >= 24) return { kind: 'limit' };
-      if (privacy?.url(url) === false) return { kind: 'denied' };
+    const active = () => !stopped();
+    const limitedRead: typeof read = (url, args) => checkedRead(url, args);
+    async function checkedRead(
+      url: string,
+      args: Parameters<typeof read>[1],
+      previousCard?: string,
+      product = false,
+    ): ReturnType<typeof read> {
+      if (network.expired() || args.signal.aborted) return { kind: 'limit' };
+      if (!active() || (!product && isPrivateAd(url)) || privacy?.url(url, previousCard) === false)
+        return { kind: 'denied' };
       const started = performance.now();
-      reads++;
-      const result = await read(url, {
-        ...args,
-        signal: AbortSignal.any([args.signal, sessionSignal()]),
-        current: active,
-        redirect: (next) => {
-          if (
-            !active() ||
-            reads >= 24 ||
-            privacy?.url(next.href) === false ||
-            args.redirect?.(next) === false
-          )
-            return false;
-          reads++;
-          observe?.({ operation: 'page', outcome: 'started' });
-          return true;
-        },
-      });
+      const deadline = AbortSignal.any([args.signal, sessionSignal]);
+      const result: Awaited<ReturnType<typeof read>> = await network
+        .run(deadline, () =>
+          read(url, {
+            ...args,
+            signal: deadline,
+            current: active,
+            redirect: (next) => {
+              if (
+                !active() ||
+                (!product && isPrivateAd(next.href)) ||
+                privacy?.url(next.href, previousCard) === false ||
+                args.redirect?.(next) === false
+              )
+                return false;
+              observe?.({ operation: 'page', outcome: 'started' });
+              return true;
+            },
+          }),
+        )
+        .catch(() =>
+          deadline.reason?.name === 'TimeoutError'
+            ? { kind: 'limit' as const, reason: 'timeout' as const }
+            : { kind: deadline.aborted ? ('limit' as const) : ('unavailable' as const) },
+        );
       observe?.({
         operation: 'page',
-        outcome: result.kind === 'unavailable' ? 'failed' : result.kind,
+        outcome:
+          result.kind === 'ok'
+            ? 'ok'
+            : (result.reason ?? (result.kind === 'unavailable' ? 'failed' : result.kind)),
         durationMs: Math.floor(performance.now() - started),
       });
+      if (network.expired()) return { kind: 'limit' };
       return active() ? result : { kind: 'denied' };
-    };
+    }
     type Extraction =
       | { kind: 'ok'; url: string; title: string; text: string }
       | { kind: 'denied' | 'unavailable' | 'timeout' | 'cancelled' | 'limit' };
     const extracted = new Map<string, Promise<Extraction>>();
     async function extract(url: string): Promise<Extraction> {
       const initial = articleUrl(url);
-      if (!options.extract || !initial || !active()) return { kind: 'denied' as const };
+      const provider = options.extract;
+      if (!provider || !initial || !active()) return { kind: 'denied' as const };
       const page = await openPublicPage(
         limitedRead,
         initial,
-        sessionSignal(),
+        sessionSignal,
         (u) => !!articleUrl(u.href),
       );
       if (
@@ -235,19 +273,17 @@ export function webSearch(options: {
         !/^(?:text\/|application\/xhtml)/iu.test(page.type)
       )
         return { kind: 'denied' as const };
-      if (reads >= 24) return { kind: 'limit' as const };
-      reads++;
       const started = performance.now();
-      const result = await abortable(
-        options.extract(page.url, sessionSignal()),
-        sessionSignal(),
-      ).catch(() => ({ kind: 'timeout' as const }));
+      const result = await network
+        .run(sessionSignal, () => provider(page.url, sessionSignal))
+        .catch(() => ({ kind: 'timeout' as const }));
       observe?.({
         operation: 'extract',
         outcome: result.kind === 'unavailable' ? 'failed' : result.kind,
         durationMs: Math.floor(performance.now() - started),
       });
-      if (!active()) return { kind: 'cancelled' };
+      const blocked = stopped();
+      if (blocked) return { kind: blocked };
       if (result.kind !== 'ok')
         return { kind: result.kind === 'quota' ? 'unavailable' : result.kind };
       return { kind: 'ok' as const, url: page.url, title: page.title, text: result.text };
@@ -265,59 +301,42 @@ export function webSearch(options: {
         ...(page.text.length > text.length && { truncated: true }),
       };
     }
+    const opening = new Map<string, ReturnType<typeof openPublicPage>>();
     const open = async (url: string, query = '', article = false) => {
-      const page = await openPublicPage(
-        limitedRead,
-        url,
-        sessionSignal(),
-        article ? (next) => !!articleUrl(next.href) : undefined,
-      );
-      return page.kind === 'ok' ? passage(page, query) : page;
-    };
-    async function productPage(value: string, signal = sessionSignal()) {
-      const original = productLink(value);
-      if (!original || !active()) return;
-      const appropriate = (url: URL) => {
-        const link = productLink(url.href);
-        return (
-          link?.id === original.id &&
-          link.marketplace === original.marketplace &&
-          link.url === url.href &&
-          new URL(link.url).search === new URL(original.url).search
+      if (network.expired()) return { kind: 'limit' as const };
+      if (!active() || privacy?.url(url) === false) return { kind: 'denied' as const };
+      const cached = !article && verifiedPages.get(url);
+      if (cached) return passage(cached, query);
+      // Для отчёта нужны дополнительные проверки входа и всех переходов.
+      const key = (article ? 'article:' : 'page:') + url;
+      const pending =
+        opening.get(key) ??
+        openPublicPage(
+          limitedRead,
+          url,
+          sessionSignal,
+          article ? (next) => !!articleUrl(next.href) : undefined,
         );
-      };
-      const page = await openPublicPage(limitedRead, original.url, signal, appropriate);
-      if (
-        !active() ||
-        page.kind !== 'ok' ||
-        !publicUrl(page.url) ||
-        !appropriate(new URL(page.url))
-      )
-        return;
-      const offer = readOffer(page.url, page.title, page.text);
-      if (offer) return { offer, text: page.text };
-    }
+      opening.set(key, pending);
+      const page = await pending;
+      if (page.kind !== 'ok') return page;
+      if (!active() || privacy?.url(page.url) === false) return { kind: 'denied' as const };
+      return passage(page, query);
+    };
+    const markets = marketSession({
+      market: options.market,
+      network,
+      active,
+      privacy,
+      observe,
+      read: (previousCard) => (url, args) => checkedRead(url, args, previousCard, true),
+    });
     async function verify(
       query: SearchQuery,
       candidate: SearchCandidate,
       signal: AbortSignal,
       provider: Provider,
     ): Promise<VerifiedCandidate | 'unavailable' | undefined> {
-      if (query.kind === 'product') {
-        const link = productLink(candidate.url);
-        if (!link || (query.marketplace && link.marketplace !== query.marketplace)) return;
-        const found = await productPage(link.url, signal);
-        if (!found) return 'unavailable';
-        const { offer, text } = found;
-        if (query.city && offer.city && query.city.toLowerCase() !== offer.city.toLowerCase())
-          return;
-        return {
-          offer,
-          url: offer.url,
-          title: offer.title,
-          excerpt: pageExcerpt(text, query.query, 220),
-        };
-      }
       if (query.kind === 'image') return findPublicImage(limitedRead, candidate, signal, active);
       const original = publicUrl(candidate.url);
       const domain = query.marketplace && marketplaceDomains[query.marketplace];
@@ -377,23 +396,54 @@ export function webSearch(options: {
           candidate.providerAnswer && { providerAnswer: cleanText(candidate.providerAnswer, 650) }),
       };
     }
-    async function attempt(provider: Provider, query: SearchQuery): Promise<SearchAttempt> {
+    async function attempt(
+      provider: Provider,
+      query: SearchQuery,
+      key: string,
+    ): Promise<SearchAttempt> {
       const blocked = stopped();
       if (blocked) return { outcome: blocked, found: [] };
       const started = performance.now();
       const windowMs = provider === 'tavily' && query.depth === 'advanced' ? 12000 : 4800;
-      const attemptSignal = AbortSignal.any([sessionSignal(), AbortSignal.timeout(windowMs)]);
+      const attemptSignal = AbortSignal.any([sessionSignal, AbortSignal.timeout(windowMs)]);
       let result: Awaited<ReturnType<SearchProvider>>;
+      const search = options[provider];
+      if (!search || !permitted(query)) return { outcome: 'unavailable', found: [] };
+      if (privacy?.photo && (!(await privacy.photo.verify()) || !active() || !permitted(query)))
+        return { outcome: 'cancelled', found: [] };
+      let settle: ((units: number) => boolean) | undefined;
       try {
-        const search = options[provider];
-        if (!search || !permitted(query)) return { outcome: 'unavailable', found: [] };
-        result = await abortable(search(query, attemptSignal), attemptSignal);
+        settle = reserveOperation?.(provider, key);
+        if (reserveOperation && !settle) return { outcome: 'limit', found: [] };
+      } catch {
+        return { outcome: 'limit', found: [] };
+      }
+      try {
+        const outbound = privacy?.photo
+          ? {
+              query: query.query,
+              kind: query.kind,
+              ...(query.marketplace && { marketplace: query.marketplace }),
+            }
+          : query;
+        result = await network.run(attemptSignal, () => search(outbound, attemptSignal));
       } catch (error) {
         result =
           attemptSignal.reason?.name === 'TimeoutError' ||
           (error instanceof Error && error.name === 'TimeoutError')
             ? 'timeout'
             : 'unavailable';
+      }
+      // Обрыв сохраняет неизвестный расход. Ошибка самой записи закрывает
+      // и результат, и автоматическое обращение ко второму поставщику.
+      if (settle && (typeof result !== 'string' || result === 'quota')) {
+        const units =
+          result === 'quota' ? 0 : provider === 'tavily' && query.depth === 'advanced' ? 2 : 1;
+        try {
+          if (!settle(units)) return { outcome: 'limit', found: [] };
+        } catch {
+          return { outcome: 'limit', found: [] };
+        }
       }
       const providerMs = Math.max(0, Math.floor(performance.now() - started));
       options.observe?.(
@@ -413,10 +463,10 @@ export function webSearch(options: {
       let exhausted = false;
       let inaccessible = false;
       if (typeof result !== 'string') {
-        const verification = AbortSignal.any([sessionSignal(), AbortSignal.timeout(6000)]);
+        const verification = AbortSignal.any([sessionSignal, AbortSignal.timeout(6000)]);
         const seen = new Set<string>();
-        for (const item of result.slice(0, query.kind === 'product' ? 12 : 6)) {
-          if (!active() || verification.aborted || reads >= 24) {
+        for (const item of result.slice(0, 6)) {
+          if (!active() || verification.aborted) {
             exhausted = true;
             break;
           }
@@ -441,13 +491,6 @@ export function webSearch(options: {
             found.push(candidate);
         }
         if (query.kind === 'news') found.splice(0, found.length, ...newsItems(found));
-        if (query.kind === 'product') {
-          const offers = found.flatMap((c) => (c.offer ? [c.offer] : []));
-          // Точную модель из предыдущего выбора сопоставляем локально, после общего кэша.
-          const selected = selectProducts(query.query, offers, query.budget, offers.length);
-          const chosen = selected.map((offer) => found.find((c) => c.offer === offer)!);
-          found.splice(0, found.length, ...chosen);
-        }
         exhausted ||= verification.aborted;
       }
       let selection: AttemptOutcome | undefined;
@@ -457,7 +500,7 @@ export function webSearch(options: {
             !!item.photo && !!item.imageUrl && !!item.width && !!item.height,
         );
         try {
-          const selected = await chooseImage(query.query, images, choose, sessionSignal());
+          const selected = await chooseImage(query.query, images, choose, sessionSignal);
           found.length = 0;
           if (typeof selected === 'string') selection = selected;
           else if (selected) found.push(selected);
@@ -495,7 +538,10 @@ export function webSearch(options: {
                   : 'failed',
         durationMs: providerMs,
       });
-      return { outcome, found: outcome === 'ok' ? found : [] };
+      return {
+        outcome,
+        found: outcome === 'ok' ? found : [],
+      };
     }
     function attemptOnce(provider: Provider, round: SearchRound) {
       const pending = round.pending.get(provider);
@@ -512,7 +558,7 @@ export function webSearch(options: {
           ? [q.depth ?? 'basic', !!q.includeAnswer]
           : [q.country ?? 'ru', q.language ?? 'ru'],
       ]);
-      const call = calls.get(key) ?? attempt(provider, q);
+      const call = calls.get(key) ?? attempt(provider, q, key);
       calls.set(key, call);
       const result = call.then(({ outcome, found }) => {
         const matching = round.models
@@ -525,15 +571,6 @@ export function webSearch(options: {
         round.found.push(
           ...matching.filter((item) => !round.found.some((known) => known.url === item.url)),
         );
-        if (q.kind === 'product') {
-          const offers = selectProducts(
-            q.query,
-            round.found.flatMap((c) => (c.offer ? [c.offer] : [])),
-            q.budget,
-          );
-          const chosen = offers.map((offer) => round.found.find((c) => c.offer === offer)!);
-          round.found.splice(0, round.found.length, ...chosen);
-        }
         return matching;
       });
       round.pending.set(provider, result);
@@ -555,8 +592,30 @@ export function webSearch(options: {
       async search(query: SearchQuery, preferred?: Provider, models?: readonly SelectedModel[]) {
         const input = coercedQuery(query);
         const blocked = stopped();
+        if (query.kind === 'product') {
+          if (!input || !options.market || blocked || !permitted(input))
+            return { round: undefined, found: [], status: blocked ?? ('denied' as const) };
+          const result = await markets.search(input, models);
+          const round: SearchRound = {
+            query: input,
+            reserveUsed: true,
+            attempts: {},
+            pending: new Map(),
+            found: result.found,
+            product: result.product,
+            marketStatus: result.status,
+          };
+          return { round, found: result.found, status: result.status };
+        }
         const first = preferred ?? providers[0];
-        if (!input || !first || !options[first] || blocked || !permitted(input))
+        if (
+          !input ||
+          input.marketplace ||
+          !first ||
+          !options[first] ||
+          blocked ||
+          !permitted(input)
+        )
           return {
             round: undefined,
             found: [],
@@ -576,8 +635,6 @@ export function webSearch(options: {
         ]);
         let round = rounds.get(key);
         if (!round) {
-          if (rounds.size + Number(researchCreated) >= 6)
-            return { round: undefined, found: [], status: 'limit' as const };
           round = {
             query: input,
             ...(models && { models }),
@@ -590,7 +647,7 @@ export function webSearch(options: {
           rounds.set(key, round);
           observe?.({ operation: 'search', source: input.kind, outcome: 'started' });
         }
-        const primary = input.kind === 'image' || !preferred ? round.first : first;
+        const primary = input.kind === 'image' || !preferred ? (round.first ?? first) : first;
         const initial = await attemptOnce(primary, round);
         if (primary !== round.first) round.reserveUsed = true;
         if (!initial.length) await reserve(round);
@@ -599,14 +656,21 @@ export function webSearch(options: {
       },
       reserve,
       stopped,
-      productPage,
+      productPage: markets.productPage,
+      marketCandidate: markets.candidate,
+      marketContinuation: markets.continuation,
+      marketsEnabled: !!options.market,
       research: researchPort,
       extract: options.extract
         ? async (url: string, query: string) => {
+            const blocked = stopped();
+            if (blocked) return { kind: blocked };
+            if (privacy?.url(url) === false) return { kind: 'denied' as const };
             const pending = extracted.get(url) ?? extract(url);
             extracted.set(url, pending);
             const result = await pending;
             if (result.kind !== 'ok') return result;
+            if (!active() || privacy?.url(result.url) === false) return { kind: 'denied' as const };
             return { ...result, text: pageExcerpt(result.text, query) };
           }
         : undefined,
@@ -622,7 +686,7 @@ export function webSearch(options: {
         const image = await findPublicImage(
           limitedRead,
           { url, title: '', excerpt: '' },
-          sessionSignal(),
+          sessionSignal,
         );
         return active() ? image : undefined;
       },

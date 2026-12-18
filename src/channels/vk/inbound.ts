@@ -16,6 +16,7 @@ import { createVkSdkApi } from './api';
 import type { VkInboundApi } from './api';
 import type { ReceivedInput } from '../../core/chat-queue/types';
 import { waitForVkRead } from './rate-limit';
+import { vkDeliveryRecovery } from './delivery-recovery';
 import { vkRecapChange } from './recap-recovery';
 import { withVkCommandDelivery } from './command-delivery';
 import { routedMessage } from './gateway-protocol';
@@ -146,6 +147,7 @@ export function createVkInbound(
   }
   const signal = options.signal ?? new AbortController().signal;
   const inputSignal = options.inputSignal ?? signal;
+  const delivery = vkDeliveryRecovery(options, signal);
   const api = dependencies.api ?? createVkSdkApi(groupId, token, inputSignal);
   const transport = dependencies.transport ?? createVkLongPoll({ api });
   const counters = {
@@ -260,6 +262,7 @@ export function createVkInbound(
     let drainFailed = false;
     let available = false;
     let checkpoint: PollCheckpoint | undefined;
+    let resumed = false;
     const retryAt = new Map<ChatId, number>();
     function recoverGroup(expected: RecoveryVersion, current: () => boolean) {
       const chatId = expected.chatId;
@@ -335,8 +338,10 @@ export function createVkInbound(
     ): Promise<boolean> {
       const firstPage = !routed && mode === 'messages' && !available;
       if (!routed && mode === 'messages') {
+        if (delivery.offline() && !resumed) return Promise.resolve(false);
         historyReady = true;
         available = true;
+        if (firstPage) delivery.resume();
         checkpoint?.commands?.beginPage();
       }
       const pageWork: Promise<unknown>[] = [];
@@ -654,6 +659,15 @@ export function createVkInbound(
         const task = batch.tail
           .then(async () => {
             let prior = receivedScope ?? batch.openingScope;
+            if (
+              mode === 'messages' &&
+              prior &&
+              delivery.blocked(chatId) &&
+              !(await delivery.wait(prior, inputSignal))
+            ) {
+              counters.paused++;
+              return;
+            }
             let verifiedAuthor: Awaited<ReturnType<typeof api.enrich>> | undefined;
             if (!prior && recovery && inputCurrent()) {
               if (grouped) prior = await recoverGroup(recovery, inputCurrent);
@@ -764,7 +778,7 @@ export function createVkInbound(
                   for (const update of ownerControls.values())
                     if (!(await onUpdates([update], 'controls')) || signal.aborted) return false;
                   ownerControls.clear();
-                  historyReady = true;
+                  historyReady = !delivery.offline();
                   return true;
                 },
               }
@@ -775,12 +789,20 @@ export function createVkInbound(
             historyReady = true;
             options.onReady?.();
           },
-          ...(options.onDiagnostic ? { onResume: options.onDiagnostic } : {}),
+          onResume(position) {
+            resumed = position === 'previous_position';
+            options.onDiagnostic?.(position);
+          },
           async onGap(reason) {
             gaps[reason]++;
             options.onDiagnostic?.(reason);
             if (!checkpoint && (reason === 'transport_error' || reason === 'invalid_response'))
               return;
+            const retry =
+              (reason === 'transport_error' || reason === 'invalid_response') &&
+              !!checkpoint?.position &&
+              (available || delivery.offline());
+            resumed = false;
             historyReady = false;
             ownerControls.clear();
             lastPause.clear();
@@ -793,6 +815,14 @@ export function createVkInbound(
             tails.clear();
             membershipObservations.clear();
             if (signal.aborted) return;
+            // Потеря связи сама по себе не меняет ревизию. До проверки сохранённой
+            // позиции и права писать оставляем начатый вызов модели в работе.
+            if (retry) {
+              delivery.suspend();
+              observing = true;
+              return;
+            }
+            delivery.cancel();
             const cause = reason === 'startup' ? 'startup' : 'observation_lost';
             await Promise.all(lifecycle.activeChatIds('vk').map((chatId) => pause(chatId, cause)));
             if (subscription === next) observing = true;
@@ -810,6 +840,7 @@ export function createVkInbound(
         throw error;
       graceful = !inputSignal.aborted;
     } finally {
+      delivery.cancel();
       historyReady = false;
       available = false;
       retryGroups = () => {};
@@ -825,6 +856,7 @@ export function createVkInbound(
   return Object.freeze({
     platform: 'vk' as const,
     historyReady: () => historyReady,
+    delivery,
     retryGroups: () => retryGroups(),
     start(handler: EventHandler) {
       return run((message) => handler(message), handler);

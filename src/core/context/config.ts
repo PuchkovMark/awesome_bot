@@ -1,3 +1,6 @@
+// Общий срок подготовки включает получение вложений и чтение истории.
+export const defaultPreparationTimeoutMs = 8_000;
+
 export interface ContextConfig {
   readonly modelContextTokens: number;
   readonly inputBudgetTokens: number;
@@ -23,7 +26,7 @@ export function contextConfig(
     maxScannedMessages: 256,
     historyTextCodePoints: 2048,
     replyTextCodePoints: 1024,
-    preparationTimeoutMs: 2000,
+    preparationTimeoutMs: defaultPreparationTimeoutMs,
     postPreparationMarginMs: 1000,
   };
   if (

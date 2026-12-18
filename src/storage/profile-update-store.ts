@@ -64,7 +64,7 @@ function readySources(db: Database, scope: ConnectionScope, now: number) {
   for (const source of db
     .prepare(
       `SELECT w.message_id AS id,m.user_id AS user,m.text,m.timestamp AS at,w.queued_at AS queuedAt
-    FROM profile_update_waiting w LEFT JOIN personal_visible_messages m
+    FROM profile_update_waiting w JOIN context_visible_messages selected ON selected.id=w.message_id LEFT JOIN personal_visible_messages m
       ON m.id=w.message_id AND m.chat_id=w.chat_id AND m.id>? AND m.timestamp>? AND ${actualMessage}
     WHERE w.chat_id=? AND w.generation=? ORDER BY w.queued_at,w.message_id`,
     )
@@ -97,7 +97,7 @@ function batchStillAdmitted(
   const sources = db
     .prepare(
       `SELECT m.id,m.user_id AS user,m.text,m.timestamp AS at
-      FROM profile_update_waiting w JOIN personal_visible_messages m ON m.id=w.message_id AND m.chat_id=w.chat_id
+      FROM profile_update_waiting w JOIN context_visible_messages m ON m.id=w.message_id AND m.chat_id=w.chat_id
       WHERE w.chat_id=? AND w.generation=? AND m.id>? AND m.timestamp>? AND ${actualMessage}
        AND m.id IN (SELECT value FROM json_each(?))`,
     )
@@ -135,7 +135,7 @@ export function createProfileUpdateStore(connection: Connection, lifecycle: Life
               `SELECT w.chat_id AS chatId,w.generation,
           max(CASE WHEN count(*)>=@size THEN @now ELSE min(w.queued_at)+@wait END,
               coalesce(r.started_at+@interval,0)) AS dueAt
-        FROM profile_update_waiting w JOIN chat_connections c USING(chat_id,generation)
+        FROM profile_update_waiting w JOIN chat_connections c USING(chat_id,generation) JOIN context_visible_messages eligible ON eligible.id=w.message_id
         JOIN chats s USING(chat_id) LEFT JOIN profile_update_runs r USING(chat_id,generation)
         WHERE c.state='active' AND s.enabled=1 GROUP BY w.chat_id,w.generation ORDER BY dueAt,w.chat_id`,
             )

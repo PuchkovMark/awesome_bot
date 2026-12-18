@@ -6,6 +6,7 @@ import type {
   MembershipEvent,
 } from '../../contracts/index';
 import { usableTranscript, type VoiceTranscript } from '../../contracts/voice-message';
+import type { AttachmentDetails } from '../../contracts/events';
 
 const chatPeerStart = 2_000_000_000;
 const attachmentKinds = new Set([
@@ -196,6 +197,86 @@ export function vkVoiceTranscript(audio: Record<string, unknown> | undefined): V
   return state === 'done' ? { state: 'empty' } : { state: 'absent' };
 }
 
+export function vkAttachmentDenied(item: Record<string, unknown>) {
+  return (
+    [
+      'is_deleted',
+      'deleted',
+      'is_private',
+      'is_closed',
+      'is_hidden',
+      'is_expired',
+      'no_access',
+      'friends_only',
+      'access_denied',
+    ].some((key) => item[key] != null && item[key] !== false && item[key] !== 0) ||
+    ['can_view', 'can_see', 'can_access'].some(
+      (key) => item[key] != null && item[key] !== true && item[key] !== 1,
+    )
+  );
+}
+
+// У сообщения и его вложения разные права. Не переходим по ссылкам и не раскрываем
+// вложенные объекты (в том числе владельцев, ключи, копии репостов и адреса файлов).
+function attachmentDetails(kind: string, value: unknown): AttachmentDetails | undefined {
+  if (['photo', 'doc', 'audio_message', 'unknown'].includes(kind)) return;
+  const item = vkRecord(value);
+  if (!item) return;
+  if (vkAttachmentDenied(item)) return { state: 'unavailable' };
+
+  let partial = false;
+  const excerpt = (input: unknown, limit = 160) => {
+    if (typeof input !== 'string') return;
+    const value = input.trim();
+    if (!value) return;
+    const clean = value
+      .slice(0, limit + 64)
+      .replace(
+        /(?:https?:\/\/|www\.|vk\.(?:com|ru)\/|access_(?:key|token)\s*[=:]\s*|\b(?:id|club|public)(?=\d))\S+/giu,
+        '…',
+      )
+      .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
+      .trim();
+    if (clean !== value || clean.length > limit) partial = true;
+    return clean && clean !== '…' ? Array.from(clean).slice(0, limit).join('') : undefined;
+  };
+  const title = ['audio', 'video', 'link', 'market', 'market_album'].includes(kind)
+    ? excerpt(item.title)
+    : undefined;
+  const description = ['link', 'video', 'market'].includes(kind)
+    ? excerpt(item.description, 384)
+    : undefined;
+  const text = ['wall', 'wall_reply'].includes(kind) ? excerpt(item.text, 768) : undefined;
+  const artist = kind === 'audio' ? excerpt(item.artist) : undefined;
+  const question = kind === 'poll' ? excerpt(item.question, 256) : undefined;
+  const answers = kind === 'poll' && Array.isArray(item.answers) ? item.answers : [];
+  const options = answers.slice(0, 10).flatMap((answer) => {
+    const option = excerpt(vkRecord(answer)?.text, 96);
+    return option ? [option] : [];
+  });
+  if (options.length !== answers.length) partial = true;
+  const durationSeconds = ['audio', 'video', 'call'].includes(kind)
+    ? vkCmid(item.duration)
+    : undefined;
+  const round = kind === 'video' && item.type === 'video_message';
+  const preview = kind === 'video' && Array.isArray(item.image) && item.image.length > 0;
+  const readable = text || question || options.length || (kind === 'market' && description);
+  if (!readable && !title && !description && !artist && !durationSeconds && !round && !preview)
+    return;
+  return {
+    state: readable ? (partial ? 'partial' : 'text') : 'metadata',
+    ...(title && { title }),
+    ...(description && { description }),
+    ...(text && { text }),
+    ...(artist && { artist }),
+    ...(question && { question }),
+    ...(options.length && { options }),
+    ...(durationSeconds && { durationSeconds }),
+    ...(round && { round: true }),
+    ...(preview && { preview: true }),
+  };
+}
+
 export function parseVkAttachments(value: unknown): readonly Attachment[] {
   if (!Array.isArray(value)) return [];
   return value.map((attachment) => {
@@ -215,8 +296,11 @@ export function parseVkAttachments(value: unknown): readonly Attachment[] {
           : type === 'video'
             ? attachmentReference(vkRecord(row?.video))
             : attachmentReference(audio);
+    const kind = typeof type === 'string' && attachmentKinds.has(type) ? type : 'unknown';
+    const details = attachmentDetails(kind, row?.[kind]);
     return {
-      kind: typeof type === 'string' && attachmentKinds.has(type) ? type : 'unknown',
+      kind,
+      ...(details && { details }),
       ...(reference === undefined ? {} : { reference }),
       ...(name && { name }),
       ...(type === 'audio_message' ? { voiceTranscript: vkVoiceTranscript(audio) } : {}),
@@ -393,6 +477,7 @@ export function normalizeVkIncoming(
     isAdmin: enrichment.isAdmin ?? 'unknown',
     isBot: enrichment.isBot ?? (message.authorId < 0 ? true : 'unknown'),
     text: message.text,
+    ...(message.ownerRouted && { assistantSelected: true as const }),
     ...(message.literalText === undefined ? {} : { literalText: message.literalText }),
     messageId: String(message.cmid),
     ...(reply

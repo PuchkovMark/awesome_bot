@@ -67,7 +67,7 @@ test('два порядка кандидатов проходят от подм�
       let queries = 0,
         reads = 0;
       const session = webSearch({
-        serper: async (params) => {
+        market: async (params) => {
           queries++;
           return cards
             .filter((c) => c.source === params.marketplace)
@@ -80,7 +80,19 @@ test('два порядка кандидатов проходят от подм�
             c.price + ' ₽' + (c.conditionalPrice ? '; по карте ' + c.conditionalPrice + ' ₽' : '');
           const stock = c.available ? 'В наличии' : 'Нет в наличии';
           const body = Buffer.from(
-            '<h1>' + c.title + '</h1><p>' + prices + '</p><p>' + stock + '</p>',
+            '<h1>' +
+              c.title +
+              '</h1><p>Вариант: стандарт</p><p>SKU: ' +
+              c.sku +
+              '</p><p>Номер предложения: ' +
+              c.sku +
+              '</p><p>Продавец: ' +
+              c.seller +
+              '</p><p>Город: Москва</p><p>' +
+              prices +
+              '</p><p>' +
+              stock +
+              '</p>',
           );
           return { kind: 'ok', url, type: 'text/html', body };
         },
@@ -101,7 +113,7 @@ test('два порядка кандидатов проходят от подм�
         arguments: JSON.stringify(args),
       });
       const entries = JSON.parse(result.text).results;
-      expect([queries, reads]).toEqual([row.calls, offers.length]);
+      expect([queries, reads]).toEqual([row.calls + Number(group === 'three'), offers.length]);
       expect(entries, '№ ' + id).toHaveLength(Number(expected));
       if (!match) continue;
       const item = entries[0];

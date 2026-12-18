@@ -67,6 +67,7 @@ export interface QueueStats {
   readonly interrupted: number;
 }
 export interface QueueWork {
+  readonly longTurn?: number;
   readonly assessmentMs?: number;
   readonly previousTrace?: import('./trace-types').TracePayload;
   readonly id: number;
@@ -98,6 +99,13 @@ export type RouteMetadata =
     };
 
 export interface RoutedQueueDecision {
+  readonly conversation?: import('../core/context/private-conversation').ConversationCommand;
+  readonly privateSource?: {
+    readonly replyAuthor?: import('../contracts').UserId;
+    readonly unavailable?: true;
+    readonly assistantSelected?: true;
+    readonly readReference?: true;
+  };
   readonly checkChoice?: true;
   readonly blockTopicEdit?: true;
   readonly assessment?: GroupReplyCandidate;
@@ -139,6 +147,7 @@ export interface FloodNotice {
   readonly route: RouteMetadata;
 }
 export interface RoutedAdmission {
+  readonly conversationResult?: import('../core/context/private-conversation').ConversationResult;
   readonly admission: QueueAdmission | { readonly status: 'paused' };
   readonly decision: RoutedQueueDecision | null;
   readonly floodNotice?: FloodNotice;

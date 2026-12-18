@@ -343,7 +343,7 @@ test('отсутствующий родитель не подменяется ч
 });
 
 import { mainInputMeter } from '../src/app/main-input-meter';
-test('в трёх окнах история растёт по свободному месту с сохранением явного лимита и лички', async () => {
+test('в трёх окнах история растёт по свободному месту для группы и лички, явный лимит сохраняется', async () => {
   const f = await contextFixture();
   try {
     const meter = (await mainInputMeter('deepseek-v4.1-flash', 128000))!;
@@ -382,8 +382,14 @@ test('в трёх окнах история растёт по свободном
       });
       const r = await builder.prepare(f.work(current.id, explicit));
       if (r.kind !== 'ready') throw Error(r.kind);
-      expect(r.meter).toBeUndefined();
-      expect(r.metadata.estimatedTokens).toBeLessThanOrEqual(16000);
+      if (explicit) {
+        expect(r.meter).toBeUndefined();
+        expect(r.metadata.estimatedTokens).toBeLessThanOrEqual(16000);
+      } else {
+        expect(r.meter).toBeDefined();
+        expect(r.metadata.estimatedTokens).toBeGreaterThan(16000);
+        expect(r.metadata.estimatedTokens + 4096).toBeLessThanOrEqual(128000);
+      }
     }
   } finally {
     await f.storage.close();

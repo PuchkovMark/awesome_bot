@@ -1,4 +1,5 @@
-import { documentMime, type DocumentOutput } from '../../contracts/message-document';
+import { uploadVkDocument, type DocumentUploadFailure } from './document-upload';
+import type { DocumentOutput } from '../../contracts/message-document';
 import { API, APIRequest, Upload } from 'vk-io';
 import type { HumanMember, HumanMembership, KnownBoolean } from '../../contracts/index';
 import { isVkGroupChat, parseVkAttachments, vkId, vkRecord } from './normalize';
@@ -26,6 +27,7 @@ type ApiMethod =
   | 'messages.deleteReaction'
   | 'messages.getMessagesReactions'
   | 'messages.pin'
+  | 'messages.markAsRead'
   | 'messages.setActivity'
   | 'messages.isMessagesFromGroupAllowed';
 
@@ -410,7 +412,11 @@ export type VkApi = ReturnType<typeof createVkApi> & {
     peer: number,
     photo: import('../../contracts/presentation-image').PresentationImage,
   ) => Promise<string>;
-  uploadDocument?: (peer: number, file: DocumentOutput) => Promise<string>;
+  uploadDocument?: (
+    peer: number,
+    file: DocumentOutput,
+    guard?: Pick<VkRequestGuard, 'signal' | 'isCurrent' | 'allow'>,
+  ) => Promise<string>;
   uploadBridgeDocument?: (
     peer: number,
     file: { name: string; bytes: Uint8Array; mediaType: string },
@@ -419,7 +425,12 @@ export type VkApi = ReturnType<typeof createVkApi> & {
 };
 export type VkInboundApi = Pick<VkApi, 'getLongPollServer' | 'enrich'>;
 
-export function createVkSdkApi(groupId: number, token: string, signal?: AbortSignal): VkApi {
+export function createVkSdkApi(
+  groupId: number,
+  token: string,
+  signal?: AbortSignal,
+  onUploadFailure?: (failure: DocumentUploadFailure) => void,
+): VkApi {
   const sdk = new API({ token, apiBaseUrl: 'https://api.vk.ru/method', apiVersion: '5.199' });
   const client = createVkApi(
     groupId,
@@ -448,8 +459,19 @@ export function createVkSdkApi(groupId: number, token: string, signal?: AbortSig
       });
       return results.toString();
     },
-    uploadDocument: (peer, file) =>
-      uploadFile(peer, file.name, file.bytes, documentMime(file.name)),
+    uploadDocument: (peer, file, guard) =>
+      uploadVkDocument(
+        client.request,
+        peer,
+        file,
+        signal && guard?.signal
+          ? AbortSignal.any([signal, guard.signal])
+          : (guard?.signal ?? signal),
+        fetch,
+        onUploadFailure,
+        guard?.isCurrent,
+        guard?.allow,
+      ),
     uploadBridgeDocument: (peer, file) => uploadFile(peer, file.name, file.bytes, file.mediaType),
     async uploadPrivateDocument(peer, data) {
       const doc = await upload.messageDocument({

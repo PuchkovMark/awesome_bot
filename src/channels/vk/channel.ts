@@ -2,6 +2,7 @@ import type { PrivateBridgeStore } from '../../storage/vk-private-bridge';
 import type { QuestionnaireInvitationPort } from '../../core/greetings/invitation';
 import { penekVkApi, vkPrivateMessages } from './private-bridge';
 import { cachedVkChatTitles } from './chat-titles';
+import { conversationActivity } from './conversation-activity';
 import { waitForVkRead } from './rate-limit';
 import type { VkIncoming } from './normalize';
 import type {
@@ -15,7 +16,7 @@ import type {
   SendResult,
   UserId,
 } from '../../contracts/index';
-import { randomInt } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { vkCommandSendId } from './command-delivery';
 import type { PublicationGuard, PublicationPort } from '../../core/index';
 import type { Storage } from '../../storage/index';
@@ -33,14 +34,18 @@ import { createVkAdministrationEvidence } from './administration-evidence';
 import { createVkAdministrationDelivery } from './administration-delivery';
 import { vkVoiceMessage } from './voice-message';
 import { vkMessagePhoto } from './message-photo';
+import { vkAttachmentDetails } from './attachment-details';
 import { vkMessageDocument } from './message-document';
-import { vkMessageLength } from './outbound-text';
+import { vkAnswerFits, vkMessageLength } from './outbound-text';
 import type { waitForVkRetry } from './rate-limit';
 
 export interface VkChannelOptions extends VkInboundOptions {
   readonly chats: Pick<Storage['chats'], 'get'>;
   readonly owner?: UserId;
   readonly gatewayOwner?: number;
+  readonly prepareControlFile?: NonNullable<
+    Parameters<typeof createVkOutbound>[0]['prepareControlFile']
+  >;
   readonly privateLinked?: (id: string) => boolean;
   readonly privateStore?: PrivateBridgeStore;
 }
@@ -48,6 +53,7 @@ export interface VkChannelOptions extends VkInboundOptions {
 interface VkChannelDependencies {
   readonly buttons?: (peer: number, user: number) => Promise<boolean>;
   readonly actionCatalog?: () => import('./gateway-protocol').ActionCatalog;
+  readonly supportsPlan?: (peer: number) => boolean;
   readonly extensions?: (peer: number) => readonly ActionCapability[];
   readonly actions?: NonNullable<ChannelAdapter['actions']>;
   readonly onAction?: NonNullable<ChannelAdapter['onAction']>;
@@ -59,7 +65,10 @@ interface VkChannelDependencies {
   readonly voiceFetch?: typeof globalThis.fetch;
 }
 
-type ControlGuard = PublicationGuard & { readonly receivedId?: (messageId: string) => void };
+type ControlGuard = PublicationGuard & {
+  readonly receivedId?: (messageId: string) => void;
+  readonly fileCaption?: string;
+};
 
 export function createVkChannel(
   options: VkChannelOptions,
@@ -73,6 +82,7 @@ export function createVkChannel(
   const outbound = createVkOutbound({
     groupId: options.groupId,
     api,
+    ...(options.prepareControlFile && { prepareControlFile: options.prepareControlFile }),
     ...(dependencies.wait ? { wait: dependencies.wait } : {}),
     ...(options.privateStore && { privateStore: options.privateStore }),
     ...(options.gatewayOwner && { gatewayOwner: options.gatewayOwner }),
@@ -101,13 +111,19 @@ export function createVkChannel(
       ...(dependencies.transport ? { transport: dependencies.transport } : {}),
     },
   );
-  let typingFailed = 0;
+  const activity = conversationActivity(outbound, guardFor, inbound.delivery.blocked);
   let invitationMentionsOmitted = 0;
 
-  function guardFor(chatId: ChatId): PublicationGuard {
-    const scope = options.lifecycle.admissionScope(chatId);
+  function guardFor(
+    chatId: ChatId,
+    scope = options.lifecycle.admissionScope(chatId),
+  ): PublicationGuard {
     function isCurrent() {
-      return !signal.aborted && options.lifecycle.isAdmissionCurrent(scope);
+      return (
+        !signal.aborted &&
+        !inbound.delivery.blocked(chatId) &&
+        options.lifecycle.isAdmissionCurrent(scope)
+      );
     }
     return {
       signal,
@@ -168,8 +184,10 @@ export function createVkChannel(
   }
 
   const publicationPort: PublicationPort = Object.freeze({
-    canReply(scope, requestSignal, sourceId, guard, author) {
+    async canReply(scope, requestSignal, sourceId, guard, author) {
       const combined = AbortSignal.any([signal, requestSignal]);
+      if (inbound.delivery.blocked(scope.chatId) && !(await inbound.delivery.wait(scope, combined)))
+        return false;
       return outbound.canReply(
         scope.chatId,
         sourceId,
@@ -177,7 +195,9 @@ export function createVkChannel(
           ...guard,
           signal: combined,
           isCurrent: () =>
-            options.lifecycle.isAdmissionCurrent(scope) && (!guard || guard.isCurrent()),
+            !inbound.delivery.blocked(scope.chatId) &&
+            options.lifecycle.isAdmissionCurrent(scope) &&
+            (!guard || guard.isCurrent()),
         },
         author,
       );
@@ -187,6 +207,12 @@ export function createVkChannel(
       return snapshot.complete && snapshot.members.some((m) => m.userId === user);
     },
     async publish(input) {
+      const combined = AbortSignal.any([signal, input.signal]);
+      if (
+        inbound.delivery.blocked(input.scope.chatId) &&
+        !(await inbound.delivery.wait(input.scope, combined))
+      )
+        return { kind: 'failed', confirmedParts: 0 };
       if (
         options.lifecycle.wasRecovered?.(input.scope) &&
         !(await verifyDelivery(input.scope.chatId, input.isCurrent))
@@ -195,15 +221,134 @@ export function createVkChannel(
       return outbound.send({
         ...input,
         chatId: input.scope.chatId,
-        signal: AbortSignal.any([signal, input.signal]),
-        isCurrent: () => options.lifecycle.isAdmissionCurrent(input.scope) && input.isCurrent(),
+        signal: combined,
+        isCurrent: () =>
+          !inbound.delivery.blocked(input.scope.chatId) &&
+          options.lifecycle.isAdmissionCurrent(input.scope) &&
+          input.isCurrent(),
       });
     },
   } satisfies PublicationPort);
 
+  function planCapability(scope: ConnectionScope): 'edit' | 'static' | 'unavailable' {
+    const peer = vkLocalId(scope.chatId);
+    if (!peer || peer <= 0 || signal.aborted || !options.lifecycle.isAdmissionCurrent(scope))
+      return 'unavailable';
+    return dependencies.actions &&
+      (dependencies.supportsPlan?.(peer) ?? dependencies.extensions?.(peer).includes('edit'))
+      ? 'edit'
+      : 'static';
+  }
+  const actions: NonNullable<ChannelAdapter['actions']> = {
+    async perform(scope, action, authorized, abort) {
+      const rejected = { status: 'rejected' } as const;
+      if (
+        inbound.delivery.blocked(scope.chatId) &&
+        !(await inbound.delivery.wait(scope, abort ?? signal))
+      )
+        return rejected;
+      const allow = async () =>
+        !inbound.delivery.blocked(scope.chatId) &&
+        (await authorized()) &&
+        !inbound.delivery.blocked(scope.chatId);
+      if (action.purpose !== 'plan')
+        return dependencies.actions?.perform(scope, action, allow, abort) ?? rejected;
+      const capability = planCapability(scope);
+      if (
+        capability === 'unavailable' ||
+        !action.target ||
+        !action.text?.trim() ||
+        !vkAnswerFits(action.text, outbound.answerPrefix(scope.chatId)) ||
+        abort?.aborted
+      )
+        return rejected;
+      const peer = vkLocalId(scope.chatId)!;
+      if (capability === 'edit') {
+        const result = await dependencies.actions!.perform(scope, action, allow, abort);
+        if (result.status !== 'confirmed' || action.kind !== 'publish' || !isVkGroupChat(peer))
+          return result;
+        // Сверка истории сравнивает точную дату исходного сообщения в VK.
+        // Время прихода квитанции, даже округлённое, может отличаться.
+        const guard = {
+          signal: abort ? AbortSignal.any([signal, abort]) : signal,
+          isCurrent: () => planCapability(scope) === 'edit',
+          allow,
+        };
+        if (!result.messageId || !guard.isCurrent() || !(await allow()))
+          return { status: 'unknown' };
+        const timestamp = await outbound.planTimestamp(
+          scope.chatId,
+          result.messageId,
+          action.text,
+          action.target,
+          guard,
+        );
+        return timestamp && guard.isCurrent() && (await allow())
+          ? { ...result, timestamp }
+          : { status: 'unknown' };
+      }
+      if (
+        action.kind !== 'publish' ||
+        !action.userId ||
+        action.attachments ||
+        action.choice ||
+        !action.id
+      )
+        return rejected;
+      if (!isVkGroupChat(peer) && action.userId !== scope.chatId) return rejected;
+      const guard = {
+        signal: abort ? AbortSignal.any([signal, abort]) : signal,
+        isCurrent: () => planCapability(scope) === 'static',
+        allow,
+      };
+      if (
+        !(await allow()) ||
+        !guard.isCurrent() ||
+        !(await outbound.canReply(scope.chatId, action.target, guard, action.userId))
+      )
+        return rejected;
+      const digest = createHash('sha256')
+        .update(JSON.stringify(['plan', scope.chatId, scope.generation, action.id]))
+        .digest();
+      const sendId = 1 + (digest.readUInt32BE(0) % 0x7fffffff);
+      let receipt: PublishedPart | undefined;
+      const text = action.text;
+      const deliver = (plan: 'publish' | 'reconcile') =>
+        outbound.send({
+          ...guard,
+          chatId: scope.chatId,
+          kind: 'answer',
+          plan,
+          text,
+          replyToMessageId: action.target!,
+          replyAuthor: action.userId!,
+          sendId,
+          confirmPart(part, last) {
+            if (last && part.text === text) receipt = part;
+          },
+        });
+      let result = await deliver(action.reconcileOnly ? 'reconcile' : 'publish');
+      if (
+        result.kind === 'unknown' &&
+        !action.reconcileOnly &&
+        guard.isCurrent() &&
+        (await allow())
+      )
+        result = await deliver('reconcile');
+      if (result.kind === 'delivered' && receipt)
+        return {
+          status: 'confirmed',
+          messageId: receipt.messageId,
+          timestamp: receipt.timestamp,
+          version: 1,
+        };
+      return result.kind === 'failed' ? rejected : { status: 'unknown' };
+    },
+  };
+
   const adapter = {
     platform: 'vk',
-    ...(dependencies.actions && { actions: dependencies.actions }),
+    actions,
     ...(dependencies.onAction && { onAction: dependencies.onAction }),
     messagePhoto: vkMessagePhoto(api, dependencies.photoFetch),
     messageDocument: vkMessageDocument(api, dependencies.documentFetch),
@@ -329,7 +474,7 @@ export function createVkChannel(
       try {
         await outbound.sendTyping(chatId, guardFor(chatId));
       } catch {
-        typingFailed++;
+        activity.failedTyping();
       }
     },
     async humanMembership(scope, requestSignal) {
@@ -348,9 +493,21 @@ export function createVkChannel(
 
   return Object.freeze({
     ...adapter,
+    planCapability,
+    planAuthor: ('vk:-' + options.groupId) as UserId,
+    answerPrefix(
+      scope: ConnectionScope,
+      mention?: import('../../contracts/adapter').ParticipantMention,
+    ) {
+      return outbound.answerPrefix(scope.chatId, mention);
+    },
     privateMessages: (peer: number) =>
       vkPrivateMessages(transportApi, options.groupId, peer, dependencies),
     verifyRecapMessages: vkRecapVerifier(api, options.groupId, signal, verifyDelivery),
+    verifyMemeMessages: vkRecapVerifier(api, options.groupId, signal, verifyDelivery, {
+      owner: options.gatewayOwner ?? options.privateStore?.peer,
+    }),
+    attachmentDetails: vkAttachmentDetails(api),
     administrationEvidence,
     retryGroups: inbound.retryGroups,
     administrationDelivery: options.owner
@@ -533,13 +690,7 @@ export function createVkChannel(
     },
     async deliverQuestionnairePart(scope: ConnectionScope, text: string, guard: ControlGuard) {
       const id = vkLocalId(scope.chatId);
-      if (
-        id === undefined ||
-        id <= 0 ||
-        Buffer.byteLength(text) > vkMessageLength.value ||
-        !guard.isCurrent()
-      )
-        return { kind: 'failed' } as const;
+      if (id === undefined || id <= 0 || !guard.isCurrent()) return { kind: 'failed' } as const;
       if (
         !isVkGroupChat(id) &&
         !(await createVkAdministrationDelivery(
@@ -615,23 +766,11 @@ export function createVkChannel(
       : undefined,
     startRouted: inbound.startRouted,
     historyReady: inbound.historyReady,
-    async sendTypingForWork(
-      scope: ConnectionScope,
-      work: Pick<PublicationGuard, 'signal' | 'isCurrent'>,
-    ) {
-      if (!work.isCurrent() || work.signal.aborted) return;
-      try {
-        const guard = guardFor(scope.chatId);
-        await outbound.sendTyping(scope.chatId, {
-          ...guard,
-          signal: AbortSignal.any([signal, work.signal]),
-          isCurrent: () => guard.isCurrent() && work.isCurrent(),
-        });
-      } catch {
-        typingFailed++;
-      }
-    },
+    waitForDelivery: inbound.delivery.wait,
+    markRead: activity.markRead,
+    showTyping: activity.showTyping,
     publicationPort,
-    stats: () => Object.freeze({ ...inbound.stats(), typingFailed, invitationMentionsOmitted }),
+    stats: () =>
+      Object.freeze({ ...inbound.stats(), ...activity.stats(), invitationMentionsOmitted }),
   });
 }

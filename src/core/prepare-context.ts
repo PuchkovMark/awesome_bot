@@ -3,14 +3,21 @@ import type { Storage } from '../storage/index';
 import { createContextBuilder } from './context/index';
 import type { ContextBuilderOptions } from './context/index';
 import type { PhotoAccessState, PhotoPreparation } from './context/message-photo';
-import type { MessagePhotoPort } from '../contracts/message-image';
+import { maxQuestionPhotos, type MessagePhotoPort } from '../contracts/message-image';
 import type { ConnectionScope } from '../contracts/lifecycle';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import { historySourcesVisible } from '../storage/history-retention-store';
 import { readMessagePhotoMetadata } from '../storage/messages';
+import { documentSources } from '../storage/document-sources';
+import { recordingTranscripts } from '../storage/recording-transcripts';
+import type { AttachmentDetailsLookup } from '../contracts/events';
 /** Инфраструктурная композиция: полный Storage не передаётся сборщику. */
 export function createContextPreparation(
-  options: Omit<ContextBuilderOptions, 'messages' | 'state' | 'preparePhoto'> & {
+  options: Omit<
+    ContextBuilderOptions,
+    'messages' | 'state' | 'preparePhoto' | 'attachmentDetails'
+  > & {
+    readonly attachmentDetails?: AttachmentDetailsLookup;
     readonly storage: Storage;
     readonly logger?: SafeLogger;
     readonly photo?: {
@@ -21,6 +28,30 @@ export function createContextPreparation(
 ) {
   const photo = options.photo;
   const lifecycle = lifecycleBackend(options.storage);
+  const lookup = options.attachmentDetails;
+  const sources = documentSources(options.storage);
+  const speech = recordingTranscripts(options.storage);
+  const attachmentDetails: ContextBuilderOptions['attachmentDetails'] =
+    lookup &&
+    (async (work, question, source, signal) => {
+      const scope = work.scope;
+      // Проверка перед отправкой получает сигнал доставки. Аренда этапа подготовки
+      // к тому времени уже завершена, а проверка подключения и журнала остаётся обязательной.
+      const isCurrent = () =>
+        !signal.aborted &&
+        sources.visible(scope, [question.id, ...(source.id === question.id ? [] : [source.id])]);
+      if (!isCurrent()) return;
+      // Известные материалы имеют собственные проверку доступа, чтение и диагностику.
+      // Для обычного фото или файла не делаем ещё один сетевой запрос.
+      const known =
+        (sources.photo(scope, source.id)?.refs.length ?? 0) +
+        (sources.metadata(scope, source.id)?.refs.length ?? 0) +
+        speech.get(scope, source.id).length;
+      const other = (source.attachmentCount ?? 0) - known;
+      if (other === 0) return [];
+      const details = await lookup(scope.chatId, question, source, { signal, isCurrent });
+      return isCurrent() && details?.length === other ? details : undefined;
+    });
   const preparePhoto: ContextBuilderOptions['preparePhoto'] =
     photo &&
     (async (work, question, reply, signal): Promise<PhotoPreparation> => {
@@ -41,12 +72,16 @@ export function createContextPreparation(
       ];
       for (const { source, metadata, knownPhoto } of candidates) {
         if (!current()) return { kind: 'cancelled' };
-        if (!source || (!metadata?.refs.length && (metadata || source.attachmentCount !== 1))) {
+        if (!source || (!metadata?.refs.length && (metadata || !source.attachmentCount))) {
           if (knownPhoto) return { kind: 'failed', reason: 'photo_unavailable' };
           continue;
         }
-        if ((metadata?.refs.length ?? 0) > 1) return { kind: 'failed', reason: 'photo_multiple' };
-        const expected = metadata?.refs[0];
+        const count = metadata?.refs.length ?? source.attachmentCount ?? 0;
+        if (count > 1 && question.id !== work.messageId)
+          return { kind: 'failed', reason: 'photo_unavailable' };
+        if (metadata && count > maxQuestionPhotos)
+          return { kind: 'failed', reason: 'photo_multiple' };
+        const expected = count > 1 ? (metadata?.refs ?? []) : metadata?.refs[0];
         if (expected === null) return { kind: 'failed', reason: 'photo_unavailable' };
         const disclosed = () => photo.disclosed(scope, disclosureVersion);
         if ((expected || knownPhoto) && !disclosed())
@@ -57,7 +92,7 @@ export function createContextPreparation(
         });
         if (!current() || found.kind === 'question_unavailable') return { kind: 'cancelled' };
         if (found.kind === 'not_photo' && !knownPhoto) continue;
-        if (found.kind !== 'found')
+        if (found.kind !== 'found' && found.kind !== 'album')
           return {
             kind: 'failed',
             reason: found.kind === 'multiple_photos' ? 'photo_multiple' : 'photo_unavailable',
@@ -83,18 +118,30 @@ export function createContextPreparation(
             return 'question_unavailable';
           }
         };
-        const image = status() === 'current' ? await found.download() : null;
+        const single =
+          status() === 'current' && found.kind === 'found' ? await found.download() : null;
+        const album =
+          status() === 'current' && found.kind === 'album' ? await found.download() : null;
         if (!current()) return { kind: 'cancelled' };
         const after = status();
         if (after === 'question_unavailable') return { kind: 'cancelled' };
         if (after !== 'current') return { kind: 'failed', reason: after };
-        if (!image) return { kind: 'failed', reason: 'photo_unavailable' };
-        const reference = found.reference;
+        if (
+          !single &&
+          (!album?.some(Boolean) ||
+            found.kind !== 'album' ||
+            album.length !== found.references.length ||
+            album.length < 2 ||
+            album.length > maxQuestionPhotos)
+        )
+          return { kind: 'failed', reason: 'photo_unavailable' };
+        const reference = found.kind === 'album' ? found.references : found.reference;
         return {
           kind: 'ready',
-          image,
+          ...(single ? { image: single } : { images: album! }),
           access: {
             sourceId: source.id,
+            ...(album && { album: true as const }),
             status,
             async verify(signal, isCurrent) {
               const before = status();
@@ -105,7 +152,11 @@ export function createContextPreparation(
                 isCurrent,
               });
               if (signal.aborted || !isCurrent()) return 'question_unavailable';
-              if (fresh.kind !== 'found')
+              // Один и тот же идентификатор может остаться у уже закрытого вложения.
+              if (
+                fresh.kind !== found.kind ||
+                (fresh.kind === 'album' && album?.some((file, i) => file && !fresh.available[i]))
+              )
                 observed = fresh.kind === 'question_unavailable' ? fresh.kind : 'photo_unavailable';
               return status();
             },
@@ -124,6 +175,7 @@ export function createContextPreparation(
     sessionId: options.sessionId,
     ...(preparePhoto ? { preparePhoto } : {}),
     ...(options.forwardedMedia && { forwardedMedia: options.forwardedMedia }),
+    ...(attachmentDetails && { attachmentDetails }),
     onStats: (stats) => {
       options.logger?.event({ event: 'context_stats', window: 'run', ...stats }, 'info');
       options.onStats?.(stats);

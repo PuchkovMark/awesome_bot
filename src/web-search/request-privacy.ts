@@ -1,5 +1,7 @@
+import type { PhotoProductGate } from './photo-product-query';
 import { domainToUnicode } from 'node:url';
 import { publicUrl } from './public-resource';
+import { productLink } from './products';
 
 const words = (value: string) =>
   value
@@ -18,16 +20,77 @@ function segments(tokens: string[], size: number) {
 }
 
 /** Только на время одного хода. Проверка на границе провайдера повторяется при резерве. */
-export function requestPrivacy() {
+export function requestPrivacy(photo?: PhotoProductGate) {
   const forbidden = new Set<string>();
+  const summaryUrlTerms = new Set<string>();
+  // Сегмент, встречавшийся только внутри публичной ссылки, можно сверить
+  // при повторном чтении ровно этой карточки из квитанции показанной подборки.
+  const linkOnly = new Map<string, string>();
   const protect = (text: string, strict: boolean, current = false) => {
     const tokens = words(text);
     if (!tokens.length) return;
     const width = strict ? 1 : Math.min(current ? 6 : 4, tokens.length);
-    for (const key of segments(tokens, width))
-      if (strict || width > 1 || key.length >= 2) forbidden.add(key);
+    const linked = new Map<string, string>();
+    if (!strict && text.includes('https://')) {
+      const other = text.replace(/https:\/\/[^\s<>"«»]+/gu, (raw) => {
+        const card = productLink(raw.replace(/[.,;!?)\]]+$/u, ''));
+        if (!card) return raw;
+        for (const key of segments(words(card.url), width)) linked.set(key, card.url);
+        return ' ';
+      });
+      if (linked.size) for (const key of segments(words(other), width)) linked.delete(key);
+    }
+    for (const key of segments(tokens, width)) {
+      if (!strict && width === 1 && key.length < 2) continue;
+      const url = linked.get(key);
+      if (url && (!forbidden.has(key) || linkOnly.get(key) === url)) linkOnly.set(key, url);
+      else linkOnly.delete(key);
+      forbidden.add(key);
+    }
   };
-  function collect(value: unknown, strict: boolean, own = false) {
+  function protectPhrase(tokens: string[], width: number) {
+    if (!tokens.length) return;
+    for (const key of segments(tokens, Math.min(width, tokens.length))) {
+      forbidden.add(key);
+      linkOnly.delete(key);
+    }
+  }
+  function summaries(value: unknown) {
+    if (!Array.isArray(value)) return collect(value, true);
+    for (const row of value) {
+      if (!row || typeof row !== 'object' || typeof row.text !== 'string') {
+        collect(row, true);
+        continue;
+      }
+      const { text, from, to, level, timezone, ...extra } = row;
+      collect(extra, true);
+      // Даты границ периода не описывают людей. Для URL оставляем прежнюю
+      // проверку каждого слова, включая служебные поля.
+      for (const field of [from, to, level, timezone]) {
+        if (typeof field === 'string') {
+          for (const term of words(field)) summaryUrlTerms.add(term);
+        } else collect(field, true);
+      }
+      const tokens = words(text);
+      for (const term of tokens) {
+        summaryUrlTerms.add(term);
+        if (/\p{N}/u.test(term) && !/^(?:19|20)\d{2}$/u.test(term)) protect(term, true);
+      }
+      // Для цитаты достаточно пары соседних слов. Короткую цитату или
+      // сводку защищаем целиком, включая название из одного слова.
+      protectPhrase(tokens, 3);
+      const normalized = text.normalize('NFKC');
+      for (const [quote] of normalized.matchAll(/«[^»]+»|“[^”]+”|„[^“]+“|"[^"]+"/gu))
+        protectPhrase(words(quote), 2);
+      for (const [part] of normalized.matchAll(
+        /[\p{L}\p{N}_.+-]{0,64}@[\p{L}\p{N}_.-]+|https?:\/\/\S+|\+?\d[\d ()-]{5,24}\d/giu,
+      )) {
+        protect(part, true);
+        if (/^\+?\d/u.test(part)) protect(part.replace(/\D/gu, ''), true);
+      }
+    }
+  }
+  function collect(value: unknown, strict: boolean, own = false): void {
     if (typeof value === 'string') {
       protect(value, strict, own);
       return;
@@ -39,27 +102,38 @@ export function requestPrivacy() {
     if (!value || typeof value !== 'object') return;
     for (const [key, part] of Object.entries(value)) {
       if (['kind', 'time', 'role', 'ref', 'type', 'status'].includes(key)) continue;
+      if (!strict && key === 'chatSummaries') {
+        summaries(part);
+        continue;
+      }
       const secret = strict || sensitiveFields.test(key);
       collect(part, secret, key === 'current' || (own && key === 'text' && !secret));
     }
   }
   function observe(text: string, strict = false) {
     try {
-      collect(JSON.parse(text), strict);
+      const data = JSON.parse(text);
+      collect(data, strict);
     } catch {
       protect(text, strict);
     }
   }
-  const allows = (text: string) => {
+  const permitted = (text: string, previousCard?: string) => {
     if (identifying.test(text)) return false;
     const terms = words(text);
-    return ![1, 2, 3, 4, 5, 6].some((size) => segments(terms, size).some((s) => forbidden.has(s)));
+    return ![1, 2, 3, 4, 5, 6].some((size) =>
+      segments(terms, size).some(
+        (s) => forbidden.has(s) && (!previousCard || linkOnly.get(s) !== previousCard),
+      ),
+    );
   };
-  const url = (raw: string) => {
+  const url = (raw: string, previousCard?: string) => {
     const u = publicUrl(raw);
     if (
       !u ||
-      /(?:^|\.)(?:vk\.com|vk\.ru|vk\.cc|userapi\.com|t\.me|vkuseraudio\.net)$/iu.test(u.hostname)
+      /(?:^|\.)(?:vk\.com|vk\.ru|vk\.cc|userapi\.com|t\.me|vkuseraudio\.net|vkuserphoto\.ru|vkuser\.net)$/iu.test(
+        u.hostname,
+      )
     )
       return false;
     if (
@@ -76,9 +150,14 @@ export function requestPrivacy() {
         )
       )
         return false;
+      const exact =
+        previousCard && productLink(raw)?.url === previousCard ? previousCard : undefined;
+      const host = domainToUnicode(u.hostname);
+      const resource = path + decodeURIComponent(u.search.replaceAll('+', ' '));
       return (
-        allows(domainToUnicode(u.hostname)) &&
-        allows(path + decodeURIComponent(u.search.replaceAll('+', ' ')))
+        permitted(host) &&
+        permitted(resource, exact) &&
+        ![...words(host), ...words(resource)].some((term) => summaryUrlTerms.has(term))
       );
     } catch {
       return false;
@@ -87,12 +166,18 @@ export function requestPrivacy() {
   function observeEnrichment(text: string) {
     try {
       const data = JSON.parse(text) as Record<string, unknown>;
-      for (const key of ['participantCards', 'chatPassport', 'chatSummaries'])
-        collect(data[key], true);
+      for (const key of ['participantCards', 'chatPassport']) collect(data[key], true);
+      summaries(data.chatSummaries);
     } catch {
       protect(text, true);
     }
   }
-  return { observe, observeEnrichment, allows, url };
+  return {
+    observe,
+    observeEnrichment,
+    allows: (text: string) => permitted(text),
+    url,
+    ...(photo && { photo }),
+  };
 }
 export type RequestPrivacy = ReturnType<typeof requestPrivacy>;

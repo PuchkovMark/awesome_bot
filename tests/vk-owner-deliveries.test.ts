@@ -1,12 +1,13 @@
 import { expect, test } from 'vitest';
 import { ownerFixture } from './helpers/owner-vk-fixture';
+import { penekPrefix } from '../src/channels/vk/outbound-text';
 import { createVkOutbound } from '../src/channels/vk/outbound';
 
-test('Пенёк подписывает все части только в личке привязки. Ответ на любую часть определяет автора', async () => {
+test('Пенёк подписывает единый ответ только в личке привязки, подпись входит в лимит и сохраняет маршрут', async () => {
   const f = await ownerFixture();
   try {
     const outbound = createVkOutbound({ groupId: 314, api: f.api, privateStore: f.store });
-    const text = 'Добрый день! '.repeat(420);
+    const text = 'Я'.repeat(1500 - penekPrefix.length);
     const confirmed: string[] = [];
     const result = await outbound.send({
       chatId: 'vk:73',
@@ -17,14 +18,22 @@ test('Пенёк подписывает все части только в лич
       },
     });
     expect(result.kind).toBe('delivered');
-    expect(f.sent.length).toBeGreaterThan(2);
-    expect(confirmed.join('')).toBe(text);
-    for (const part of [...f.sent]) {
-      expect(part.text.startsWith('[Пенёк] ')).toBe(true);
-      expect(Buffer.byteLength(part.text)).toBeLessThanOrEqual(4000);
-      const { result } = await f.send('файл ещё раз', part);
-      expect(result?.reply?.cmid).toBe(part.conversation_message_id);
-    }
+    expect(f.sent).toHaveLength(1);
+    expect(confirmed).toEqual([text]);
+    const part = f.sent[0]!;
+    expect(part.text).toBe(penekPrefix + text);
+    expect(Buffer.byteLength(part.text)).toBeLessThanOrEqual(4000);
+    const reply = await f.send('файл ещё раз', part);
+    expect(reply.result?.reply?.cmid).toBe(part.conversation_message_id);
+    // У низкоуровневой отправки без подготовленного файла нет разрешения дробить ответ.
+    const oversized = await outbound.send({
+      chatId: 'vk:73',
+      kind: 'answer',
+      text: text + '!',
+      confirmPart() {},
+    });
+    expect(oversized.kind).toBe('failed');
+    expect(f.sent).toHaveLength(1);
     await outbound.send({
       chatId: 'vk:84',
       kind: 'answer',

@@ -155,3 +155,79 @@ test('версии изолированы, диагностика считает
     await storage.close();
   }
 });
+
+test('доступ к функциям краткой публикации переживает перезапуск и закрывается при смене условий', async () => {
+  const {
+    introductionText,
+    speechDisclosure,
+    webSearchDisclosure,
+    messageDocumentDisclosure,
+    messagePhotoDisclosure,
+    weatherDisclosure,
+  } = await import('../src/core/chat-onboarding/introduction-text');
+  const fixture = storageFixture();
+  let storage = await openStorage(fixture.path);
+  const lifecycle = () =>
+    createLifecycleService({
+      storage,
+      ownerId: 'vk:73',
+      source: {
+        async observe() {
+          return { bot: 'present', confidence: 'confirmed' };
+        },
+      },
+    });
+  const chat = 'vk:2000000041';
+  try {
+    const scope = (await lifecycle().verify(chat)).scope!;
+    const store = disclosureStore(storage);
+    const input = {
+      ...initial,
+      profileNotice: 'Прежнее описание',
+      detailsText: [
+        speechDisclosure,
+        webSearchDisclosure,
+        messageDocumentDisclosure,
+        messagePhotoDisclosure,
+      ].join('\n'),
+    };
+    const id = store.register(input, 1);
+    const intro = store.ensure(scope, 'introduction', id);
+    const text = introductionText(store.latest()!, 'Europe/Moscow', false);
+    const sending = store.claim(scope, intro.id, text, 10)!;
+    expect(store.speechDisclosed(scope, id)).toBe(false);
+    store.finish(scope, sending, 'unknown', 11, 'unconfirmed', null);
+    expect(store.photoDisclosed(scope, id, initial.provider)).toBe(false);
+    expect(store.textDisclosed(scope, id, initial.provider, webSearchDisclosure)).toBe(false);
+    expect(store.confirm(scope, intro.id, '7', 12)).toBe(true);
+    await storage.close();
+    storage = await openStorage(fixture.path);
+    const next = lifecycle().current(chat);
+    const reopened = disclosureStore(storage);
+    expect(reopened.publications(next)).toMatchObject([{ text, receipt: '7', version: id }]);
+    expect(reopened.speechDisclosed(next, id)).toBe(true);
+    expect(reopened.photoDisclosed(next, id, initial.provider)).toBe(true);
+    expect(reopened.photoDisclosed(next, id, 'Иной')).toBe(false);
+    for (const part of [webSearchDisclosure, messageDocumentDisclosure])
+      expect(reopened.textDisclosed(next, id, initial.provider, part)).toBe(true);
+    expect(reopened.textDisclosed(next, id, initial.provider, weatherDisclosure)).toBe(false);
+    const other = (await lifecycle().verify('vk:2000000042')).scope!;
+    expect(reopened.speechDisclosed(other, id)).toBe(false);
+    const newer = reopened.register(
+      { ...input, detailsText: input.detailsText + '\n' + weatherDisclosure },
+      13,
+    );
+    expect(reopened.speechDisclosed(next, id)).toBe(false);
+    expect(reopened.speechDisclosed(next, newer)).toBe(false);
+    expect(reopened.textDisclosed(next, newer, initial.provider, weatherDisclosure)).toBe(false);
+    const row = reopened.ensure(next, 'update', newer);
+    const partial = introductionText(reopened.latest()!, 'UTC', true).slice(0, -1);
+    const claim = reopened.claim(next, row.id, partial, 14)!;
+    reopened.finish(next, claim, 'delivered', 15, null, '8');
+    expect(reopened.speechDisclosed(next, newer)).toBe(false);
+    expect(reopened.textDisclosed(next, newer, initial.provider, weatherDisclosure)).toBe(false);
+  } finally {
+    await storage.close();
+    fixture.cleanup();
+  }
+});

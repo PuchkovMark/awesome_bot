@@ -11,6 +11,9 @@ import type { AgentLoopSummary } from '../core/agent-loop/types';
 import { documentSourceVisible, workspaceFor } from './document-workspace';
 import { lifecycleBackend } from './lifecycle-store';
 import { requireInput } from './validation';
+import { reserveDocumentQuota, startDocumentProcessing } from './document-quota-store';
+import type { RouteMetadata } from './queue-types';
+import { historyBounds, historySourcesVisible } from './history-retention-store';
 
 interface DocumentRequestRow {
   source_id: number;
@@ -52,6 +55,39 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
       ? row
       : undefined;
   };
+  // Адресная сверка даёт право на источник только этому пересказу. Обычные
+  // документы, планы и остальные сообщения проверяем по общей истории.
+  function answerSourcesCurrent(db: Database, ids: readonly number[], longTask: boolean) {
+    if (historySourcesVisible(db, scope.chatId, ids)) return true;
+    if (longTask) return false;
+    const bounds = historyBounds(db, scope.chatId);
+    const verified = db
+      .prepare(
+        `SELECT m.id FROM recap_requests q JOIN context_recap_messages m ON m.chat_id=?
+        JOIN recap_recovery_sources r ON r.message_id=m.id AND r.chat_id=m.chat_id AND r.generation=?
+        WHERE q.job_id=? AND q.publishing=1 AND r.outcome='confirmed'
+        AND m.id<q.root_id AND m.timestamp>=q.starts_at AND m.timestamp<q.ends_at
+        AND m.id>? AND m.timestamp>? AND m.id IN (SELECT value FROM json_each(?))`,
+      )
+      .pluck()
+      .all(
+        scope.chatId,
+        scope.generation,
+        jobId,
+        bounds.clearedThrough,
+        bounds.expiredThrough,
+        JSON.stringify(ids),
+      );
+    const recovered = new Set(verified);
+    return (
+      recovered.size > 0 &&
+      historySourcesVisible(
+        db,
+        scope.chatId,
+        ids.filter((id) => !recovered.has(id)),
+      )
+    );
+  }
   function unchanged(previous: DocumentRequestRow) {
     const row = tx(select);
     requireInput(
@@ -123,6 +159,79 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
             'INSERT INTO document_request_notes(job_id,fingerprint,note) VALUES(?,?,?)',
           ).run(jobId, note.key, note.value);
         return true;
+      });
+    },
+    // Обычный ответ окончательно оформляется после завершения генерации, когда уже выбран адресат.
+    beginAnswer(
+      sourceId: number,
+      fingerprint: string,
+      binding: { sourceIds: readonly number[]; longTask: boolean },
+    ) {
+      return tx((db) => {
+        if (!/^answer:[a-f0-9]{64}$/u.test(fingerprint)) return false;
+        const previous = select(db);
+        if (previous)
+          return previous.source_id === sourceId && previous.fingerprint === fingerprint;
+        const row = db
+          .prepare(
+            `INSERT INTO document_requests(job_id,source_id,fingerprint,send_id,expires_at)
+            SELECT j.id,j.message_id,?,?,? FROM queue_jobs j
+            WHERE j.id=? AND j.chat_id=? AND j.generation=? AND j.message_id=?
+            AND j.state='terminal' AND j.outcome='completed' ON CONFLICT DO NOTHING`,
+          )
+          .run(
+            fingerprint,
+            randomInt(1, 0x80000000),
+            Date.now() + 60 * 60_000,
+            jobId,
+            scope.chatId,
+            scope.generation,
+            sourceId,
+          );
+        if (!row.changes || !select(db)) return false;
+        if (binding.longTask) {
+          requireInput(historySourcesVisible(db, scope.chatId, binding.sourceIds));
+          const add = db.prepare(
+            'INSERT OR IGNORE INTO long_task_sources(job_id,message_id) VALUES(?,?)',
+          );
+          for (const id of binding.sourceIds) add.run(jobId, id);
+        }
+        db.prepare(
+          "INSERT INTO document_request_notes(job_id,fingerprint,note) VALUES(?,'prepared-answer',?)",
+        ).run(jobId, JSON.stringify(binding));
+        return true;
+      });
+    },
+    startAnswer(route: RouteMetadata) {
+      return tx((db) => {
+        const now = Date.now();
+        if (!select(db)) return false;
+        const reservation = reserveDocumentQuota(db, { id: jobId, scope, route }, now, 'answer');
+        if (reservation.kind === 'limit') return 'quota_exhausted' as const;
+        if (reservation.kind !== 'ready') return false;
+        startDocumentProcessing(db, { id: jobId }, now);
+        return true;
+      });
+    },
+    answerBinding() {
+      return tx((db) => {
+        if (!select(db)?.fingerprint.startsWith('answer:')) return;
+        const note = db
+          .prepare(
+            "SELECT note FROM document_request_notes WHERE job_id=? AND fingerprint='prepared-answer'",
+          )
+          .pluck()
+          .get(jobId);
+        if (typeof note !== 'string') return;
+        const binding = JSON.parse(note) as { sourceIds: number[]; longTask: boolean };
+        return {
+          ...binding,
+          current: () =>
+            tx(
+              (live) =>
+                !!select(live) && answerSourcesCurrent(live, binding.sourceIds, binding.longTask),
+            ),
+        };
       });
     },
     retryProcessing() {

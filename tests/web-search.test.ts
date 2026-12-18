@@ -119,26 +119,16 @@ test('полезная выдача Serper оставляет резерв дл�
   expect(tavily).toHaveBeenCalledTimes(1);
 });
 
-test('оба адаптера передают только параметры текстового поиска и нормализуют карточки', async () => {
-  const request = vi
-    .fn<typeof fetch>()
-    .mockResolvedValueOnce(
-      Response.json({ organic: [{ title: 'Часы', link: 'https://ozon.ru/product/1' }] }),
-    )
-    .mockResolvedValueOnce(
-      Response.json({ results: [{ title: 'Часы', url: 'https://ozon.ru/product/1' }] }),
-    );
-  const query: SearchQuery = {
+test('оба веб-адаптера отклоняют подбор товаров до передачи запроса', async () => {
+  const request = vi.fn<typeof fetch>();
+  const q: SearchQuery = {
     kind: 'product',
     query: 'квадратные часы с зелёным ремешком',
     marketplace: 'ozon',
   };
-  expect(await serper('synthetic-serper', request)(query, signal)).toEqual(
-    await tavily('synthetic-tavily', request)(query, signal),
-  );
-  const bodies = request.mock.calls.map(([, options]) => JSON.parse(String(options?.body)));
-  expect(bodies[0]).toMatchObject({ q: 'квадратные часы с зелёным ремешком site:ozon.ru' });
-  expect(bodies[1]).toMatchObject({ query: query.query, include_domains: ['ozon.ru'] });
+  for (const provider of [serper('synthetic-serper', request), tavily('synthetic-tavily', request)])
+    expect(await provider(q, signal)).toBe('unavailable');
+  expect(request).not.toHaveBeenCalled();
 });
 
 test.each([
@@ -341,7 +331,7 @@ test.each([true, false])('площадки не подменяют друг др
   ]);
   const tools = await searchTools({
     session: webSearch({
-      serper: search,
+      market: search,
       read: async (url) => ({
         kind: 'ok',
         url,
@@ -372,7 +362,7 @@ test.each([true, false])('площадки не подменяют друг др
   }
 });
 
-test('один раунд, две попытки и чтения без текста запроса, чтения не обходят предел при перенаправлении', async () => {
+test('один раунд и две попытки без текста запроса, 25-я страница проверяет перенаправление', async () => {
   const events: import('../src/contracts/media-activity').MediaActivity[] = [];
   const read = vi.fn(
     async (
@@ -405,9 +395,13 @@ test('один раунд, две попытки и чтения без текс
       .map((e) => e.outcome),
   ).toEqual(['quota', 'ok']);
   expect(JSON.stringify(events)).not.toContain('музея');
-  for (let i = 0; i < 20; i++) await api.open(candidate.url);
-  expect(read).toHaveBeenCalledTimes(12);
-  expect(api.stopped()).toBe('limit');
+  for (let i = 1; i <= 25; i++)
+    expect(await api.open(candidate.url + '/' + i)).toMatchObject({ kind: 'ok' });
+  expect(read).toHaveBeenCalledTimes(26);
+  expect(events.filter((e) => e.operation === 'page' && e.outcome === 'started')).toHaveLength(26);
+  expect(api.stopped()).toBeUndefined();
+  await api.open(candidate.url + '/25', 'Расписание');
+  expect(read).toHaveBeenCalledTimes(26);
 });
 
 test('Extract читает только разрешённую статью и не запрашивает одну страницу дважды', async () => {
@@ -614,4 +608,204 @@ test('модель может дочитать указанное ею мест�
   } finally {
     await tools.close();
   }
+});
+
+test.each([false, true])(
+  'седьмой отдельный поиск и повтор старого запроса в том же сеансе, группа %s',
+  async (group) => {
+    const search = vi.fn(async (input: SearchQuery) => [
+      { ...candidate, url: candidate.url + '/' + input.query.at(-1) },
+    ]);
+    const read = vi.fn(async (url: string) => ({
+      kind: 'ok' as const,
+      url,
+      type: 'text/html',
+      body: Buffer.from('<p>Выставка ' + url.at(-1) + '</p>'),
+    }));
+    const api = webSearch({ serper: search, read })(signal, () => true);
+    const tools = await searchTools({
+      session: api,
+      text: 'Сравни расписания',
+      group,
+      providerTools: group,
+      current: () => true,
+    });
+    try {
+      for (const i of [1, 2, 3, 4, 5, 6, 7, 1]) {
+        const result = await tools.call('web_search', {
+          kind: 'facts',
+          query: 'расписание выставки ' + i,
+        });
+        expect(result.status).toBe('ok');
+        expect(result.results[0].excerpt).toContain('Выставка ' + i);
+      }
+      expect(search).toHaveBeenCalledTimes(7);
+      expect(read).toHaveBeenCalledTimes(7);
+    } finally {
+      await tools.close();
+    }
+  },
+);
+
+test('пауза модели не расходует 28 секунд, каждый новый поиск получает только остаток', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+  try {
+    const search = vi.fn(async (input: SearchQuery, request: AbortSignal) => {
+      if (input.query.endsWith('7')) {
+        await new Promise<void>((resolve) => {
+          request.addEventListener('abort', () => resolve());
+        });
+      } else {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 4000);
+        });
+      }
+      return [];
+    });
+    const reserve = vi.fn(() => () => true);
+    const api = webSearch({ serper: search })(
+      signal,
+      () => true,
+      undefined,
+      undefined,
+      undefined,
+      reserve,
+    );
+    for (let i = 1; i <= 6; i++) {
+      const pending = api.search({ ...query, query: 'экспозиция ' + i });
+      await vi.advanceTimersByTimeAsync(4000);
+      expect((await pending).status).toBe('empty');
+      await vi.advanceTimersByTimeAsync(65_000);
+      expect(api.stopped()).toBeUndefined();
+    }
+    const stalled = api.search({ ...query, query: 'экспозиция 7' });
+    const request = search.mock.calls[6]![1];
+    await vi.advanceTimersByTimeAsync(3999);
+    expect(request.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(request.aborted).toBe(true);
+    expect((await stalled).status).toBe('limit');
+    expect(api.stopped()).toBe('limit');
+    expect((await api.search({ ...query, query: 'выставка' })).status).toBe('limit');
+    expect(search).toHaveBeenCalledTimes(7);
+    expect(reserve).toHaveBeenCalledTimes(7);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('параллельные чтения делят время. Зависший Extract прерывается по общему остатку', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+  try {
+    const read = vi.fn(async (url: string) => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 1000);
+      });
+      return { kind: 'ok' as const, url, type: 'text/html', body: Buffer.from('<p>Сеансы</p>') };
+    });
+    const extract = vi.fn(
+      async (_url: string, _request: AbortSignal) => new Promise<never>(() => {}),
+    );
+    const api = webSearch({ read, extract })(signal, () => true);
+    const pair = Promise.all([api.open(candidate.url), api.open(candidate.url + '/two')]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect((await pair).map((result) => result.kind)).toEqual(['ok', 'ok']);
+    await vi.advanceTimersByTimeAsync(40_000);
+    const stalled = api.extract!(candidate.url, '');
+    await vi.advanceTimersByTimeAsync(1000);
+    const request = extract.mock.calls[0]![1];
+    await vi.advanceTimersByTimeAsync(25_999);
+    expect(request.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(request.aborted).toBe(true);
+    expect((await stalled).kind).toBe('limit');
+    expect((await api.open(candidate.url + '/other')).kind).toBe('limit');
+    expect(read).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('после 24 страниц работают проверка товара, Extract и один разрешённый заказ исследования', async () => {
+  let current = true;
+  const product = 'https://ozon.ru/product/watch-12345/';
+  const read = vi.fn(async (url: string) => ({
+    kind: 'ok' as const,
+    url,
+    type: 'text/html',
+    body: Buffer.from(
+      url === product
+        ? '<h1>Часы</h1><p>Продавец: Магазин</p><p>Вариант: стандарт</p><p>Город: Москва</p><p>2 000 ₽</p>'
+        : '<p>Расписание</p>',
+    ),
+  }));
+  const extract = vi.fn(async () => ({ kind: 'ok' as const, text: 'Вход с 11:00.' }));
+  const order = vi.fn(async () => ({
+    status: 'pending' as const,
+    id: 'ticket',
+    sources: [],
+    report: '',
+  }));
+  const api = webSearch({
+    market: async () => [{ ...candidate, url: product }],
+    serper: async (input) => [{ ...candidate, url: candidate.url + '/' + input.query.at(-1) }],
+    read,
+    extract,
+    research: { limits: { bot: 500, chat: 150 }, call: order },
+  })(signal, () => current);
+  for (let i = 1; i <= 7; i++)
+    expect((await api.search({ ...query, query: 'музей ' + i })).status).toBe('ok');
+  for (let i = 1; i <= 17; i++) await api.open(candidate.url + '/day/' + i);
+  expect(read).toHaveBeenCalledTimes(24);
+  const goods = await api.search({ kind: 'product', query: 'часы', marketplace: 'ozon' });
+  expect(goods.status).toBe('ok');
+  expect(goods.found[0]?.offer?.price).toBe(2000);
+  expect(await api.extract!(candidate.url, 'вход')).toMatchObject({
+    kind: 'ok',
+    text: 'Вход с 11:00.',
+  });
+  expect((await api.extract!(candidate.url, '')).kind).toBe('ok');
+  expect(extract).toHaveBeenCalledOnce();
+  expect(api.research!.available()).toBe(true);
+  expect(await api.research!.call({ query: 'История музея' })).toMatchObject({ status: 'pending' });
+  expect(api.research!.available()).toBe(false);
+  expect(await api.research!.call({ query: 'Ещё один заказ' })).toBe('unavailable');
+  expect(await api.research!.call({ id: 'ticket' })).toMatchObject({ status: 'pending' });
+  expect(order).toHaveBeenCalledTimes(2);
+  current = false;
+  expect((await api.search(query)).status).toBe('cancelled');
+  expect((await api.extract!(candidate.url, '')).kind).toBe('cancelled');
+  expect((await api.open(candidate.url + '/day/1')).kind).toBe('denied');
+  expect(await api.productPage(product)).toBeUndefined();
+  expect(await api.research!.call({ id: 'ticket' })).toBe('unavailable');
+  expect(order).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledTimes(26);
+});
+
+test('бюджет поставщика и неизвестный исход не разрешают повторную оплату и обход через резерв', async () => {
+  const save = vi.fn(() => true);
+  const authorize = vi.fn((_provider: string, _key: string) => save as typeof save | undefined);
+  const primary = vi.fn(async (): Promise<ProviderResult> => {
+    throw Error('Сеть недоступна.');
+  });
+  const backup = vi.fn(async () => []);
+  const api = webSearch({ serper: primary, tavily: backup })(
+    signal,
+    () => true,
+    undefined,
+    undefined,
+    undefined,
+    authorize,
+  );
+  for (let i = 0; i < 2; i++) expect((await api.search(query)).status).toBe('partial');
+  expect(primary).toHaveBeenCalledOnce();
+  expect(backup).toHaveBeenCalledOnce();
+  expect(save).toHaveBeenCalledExactlyOnceWith(1);
+  authorize.mockReturnValue(undefined);
+  for (let i = 0; i < 2; i++)
+    expect((await api.search({ ...query, query: 'другая экспозиция' })).status).toBe('limit');
+  expect(authorize).toHaveBeenCalledTimes(3);
+  expect(primary).toHaveBeenCalledOnce();
+  expect(backup).toHaveBeenCalledOnce();
 });

@@ -1,6 +1,7 @@
+import { privateContextStore } from '../storage/private-context-store';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { ChatId, ConnectionScope, PublishedPart } from '../contracts/index';
+import type { ChatId, ConnectionScope } from '../contracts/index';
 import type { LlmClient, LlmRequest, LlmResult } from '../llm/types';
 import { createLlmSessionId } from '../llm/session';
 import { estimateRequestInput } from '../core/context/budget';
@@ -8,9 +9,9 @@ import { createAttemptSummary } from '../core/agent-loop/summary';
 import type { AgentLoopSummary } from '../core/agent-loop/types';
 import type { RecapFallback } from '../core/chat-queue/agent-loop-adapter';
 import type { QueueCompletion, QueueHandlerInput } from '../core/chat-queue/types';
-import type { PublicationPort } from '../core/message-router/publication-service';
 import type { Storage } from '../storage/index';
-import type { ContextMessage } from '../storage/context-types';
+import type { RecapWindow } from '../core/chat-summaries/context';
+import { recordRecapUsage } from '../storage/recap-usage';
 import { recapRequestStore } from '../storage/recap-request-store';
 import { chatSummaryStore } from '../storage/chat-summary-store';
 import { tokenBudgetStore } from '../storage/token-budget-store';
@@ -43,12 +44,14 @@ function withSummaryOutputLimits(
     request: LlmRequest,
     stepOnSend: () => number,
     current?: () => boolean,
+    metadata?: Parameters<Compression['invoke']>[2],
   ) => Promise<LlmResult>,
 ): Compression['invoke'] {
   let nextStep = 0;
-  return async (request, current) => {
+  return async (request, current, metadata) => {
     let step: number | undefined;
     const stepOnSend = () => (step ??= nextStep++);
+    if (metadata) return invoke(request, stepOnSend, current, metadata);
     const large = estimateRequestInput(request) > shortSummaryInputTokens;
     const firstLimit = Math.min(
       request.maxOutputTokens,
@@ -79,9 +82,9 @@ export function applicationSummaries(options: {
   intervalMs: number;
   fragmentSize: number;
   modelContext: number;
+  recapWindow?: RecapWindow;
   inputBudget: number;
   signal: AbortSignal;
-  port: PublicationPort;
   platform: string;
   group: (id: ChatId) => boolean;
   disclosure: (scope: ConnectionScope) => number | null;
@@ -94,7 +97,10 @@ export function applicationSummaries(options: {
     budgets = tokenBudgetStore(storage);
   const engine = summaryEngine(store, options.fragmentSize);
   const ordinaryEngine = summaryEngine(ordinary, options.fragmentSize);
-  const session = createLlmSessionId('summary:' + options.sessionSecret);
+  const session = createLlmSessionId(
+    'summary:' + options.sessionSecret,
+    privateContextStore(storage).number,
+  );
   const maxSummaryOutputTokens = Math.min(4096, Math.floor(options.modelContext / 2));
   function enabled(scope: ConnectionScope) {
     return life.transaction(
@@ -111,6 +117,7 @@ export function applicationSummaries(options: {
     firstDeadline?: () => number | undefined,
     previousSteps = 0,
     saveUsage?: () => void,
+    recovered = false,
   ): SummaryRun {
     const abort = work?.signal ?? signal;
     const version = work?.disclosureVersion ?? options.disclosure(scope);
@@ -127,7 +134,33 @@ export function applicationSummaries(options: {
         return false;
       }
     };
+    const profile = options.recapWindow;
+    const purpose = work ? ('direct' as const) : ('summary' as const);
+    function remaining() {
+      const balance = budgets.read(scope, options.group(scope.chatId), Date.now(), work?.jobId);
+      const available = (work ? balance.total : (balance.summary ?? balance.total)).remaining;
+      return typeof available === 'bigint' ? Number.MAX_SAFE_INTEGER : available;
+    }
     return {
+      ...(profile && {
+        adaptive: {
+          ...profile,
+          model: options.model,
+          remaining,
+          reused() {
+            if (current())
+              recordRecapUsage(storage, scope, {
+                purpose,
+                model: options.model,
+                phase: 'cached',
+                calls: 0,
+                method: 'none',
+                estimate: 0,
+                started: Date.now(),
+              });
+          },
+        },
+      }),
       scope,
       cutoff,
       current,
@@ -135,18 +168,33 @@ export function applicationSummaries(options: {
       compression: {
         sessionId: session(scope),
         signal: abort,
-        outputLimit: maxSummaryOutputTokens,
-        inputLimit: Math.min(8000, options.modelContext - maxSummaryOutputTokens),
-        invoke: withSummaryOutputLimits(async (request, stepOnSend, sourceCurrent) => {
+        outputLimit: profile?.maxOutput ?? maxSummaryOutputTokens,
+        inputLimit:
+          profile?.maxInput ?? Math.min(8000, options.modelContext - maxSummaryOutputTokens),
+        invoke: withSummaryOutputLimits(async (request, stepOnSend, sourceCurrent, metadata) => {
+          const queuedAt = performance.now();
           const allowed = () =>
             current() &&
             (sourceCurrent?.() ?? true) &&
             (work !== undefined || options.backgroundReady());
           const perform = (send: SendLlmCall) => {
+            const measured = profile?.measure(request) ?? {
+              input: estimateRequestInput(request),
+              method: 'bytes' as const,
+            };
+            if (
+              profile &&
+              (!Number.isSafeInteger(measured.input) ||
+                measured.input <= 0 ||
+                measured.input > profile.maxInput ||
+                request.maxOutputTokens > profile.maxOutput ||
+                measured.input + request.maxOutputTokens > profile.window)
+            )
+              throw new SummaryFailure('context_limit');
             const attempt = {
               key: 'summary:' + randomUUID(),
-              purpose: work ? ('direct' as const) : ('summary' as const),
-              input: estimateRequestInput(request),
+              purpose,
+              input: measured.input,
               output: request.maxOutputTokens,
             };
             const admission = work
@@ -166,11 +214,33 @@ export function applicationSummaries(options: {
                 model: { name: options.model, invoked: 'possible' },
                 summary: usage.snapshot(0),
               });
+              const started = Date.now();
+              const invokeAt = performance.now();
+              const report = (result?: LlmResult) => {
+                if (!current()) return;
+                recordRecapUsage(storage, scope, {
+                  purpose,
+                  model: options.model,
+                  started,
+                  phase: recovered ? 'recovery' : (metadata?.phase ?? (work ? 'recap' : 'prepare')),
+                  retry: metadata?.retry ?? false,
+                  method: measured.method,
+                  estimate: measured.input,
+                  calls: 1,
+                  waitMs: invokeAt - queuedAt,
+                  elapsedMs: performance.now() - invokeAt,
+                  ...(result && 'usage' in result && { usage: result.usage }),
+                });
+              };
               const response = await measureModelCall(
                 meter,
-                () => options.client.complete(request),
+                () => {
+                  metadata?.sent();
+                  return options.client.complete(request);
+                },
                 { executor: 'main', step: previousSteps + step },
               ).catch(() => {
+                report();
                 throw new SummaryFailure(abort.aborted ? 'cancelled' : 'unavailable');
               });
               if ('usage' in response) {
@@ -179,6 +249,7 @@ export function applicationSummaries(options: {
                 else budgets.reconcile(scope, attempt.key, response.usage);
                 if (current()) saveUsage?.();
               }
+              report(response);
               return response;
             }, meter.cancelBeforeSend);
           };
@@ -227,46 +298,8 @@ export function applicationSummaries(options: {
       }
     }
   }
-  async function notify(work: QueueHandlerInput, source: string, current: () => boolean) {
-    const { scope } = work;
-    const guard = { signal: work.signal, isCurrent: current, allow: async () => current() };
-    if (
-      !current() ||
-      !(await options.port.canReply(scope, work.signal, source, guard)) ||
-      !current() ||
-      !store.reserveNotice(scope, work.messageId)
-    )
-      return;
-    const text = 'собираю, минутку';
-    let confirmed = false;
-    const confirmPart = (part: PublishedPart) => {
-      if (confirmed || !current()) return;
-      life.transaction(scope, (db) => {
-        noticeBackend(storage).recordAnswer(scope, part, part.text, source, current);
-        db.prepare(
-          "UPDATE messages SET purpose='service_notice' WHERE chat_id=? AND platform_message_id=? AND role='assistant'",
-        ).run(scope.chatId, part.messageId);
-        store.confirmNotice(scope, work.messageId);
-      });
-      confirmed = true;
-    };
-    const result = await options.port
-      .publish({
-        ...guard,
-        scope,
-        kind: 'notice',
-        text,
-        replyToMessageId: source,
-        beforeSend: current,
-        confirmPart,
-      })
-      .catch(() => null);
-    if (result?.kind === 'delivered' && 'receipt' in result)
-      confirmPart({ ...result.receipt, text, replyToMessageId: source });
-  }
   async function finishRecap(
     work: QueueHandlerInput,
-    source: ContextMessage,
     reply: NonNullable<QueueCompletion['recapReply']>,
     binding: NonNullable<QueueCompletion['recapSources']>,
     action: RecapAction & { readonly known?: RecapBounds },
@@ -275,6 +308,20 @@ export function applicationSummaries(options: {
     const progress = recapRequestStore(storage, work.scope, work.jobId);
     let durable = !!progress.read();
     const previous = decision?.summary ?? (durable ? progress.attempts() : undefined);
+    if (decision && work.isCurrent() && binding.current()) {
+      const { input, output } = decision.summary.usage;
+      recordRecapUsage(storage, work.scope, {
+        purpose: 'direct',
+        model: decision.model,
+        phase: 'period',
+        method: 'none',
+        started: Date.now(),
+        elapsedMs: decision.summary.durationMs,
+        calls: decision.summary.attempts,
+        estimate: 0,
+        usage: { input: input.knownTokens, output: output.knownTokens },
+      });
+    }
     const usage = createAttemptSummary(previous),
       started = Date.now();
     let firstDeadline: number | undefined;
@@ -292,6 +339,7 @@ export function applicationSummaries(options: {
       () => {
         if (durable) progress.saveAttempts(usage.snapshot(Date.now() - started));
       },
+      durable,
     );
     const current = () => run.current() && binding.current();
     let text = '',
@@ -309,7 +357,7 @@ export function applicationSummaries(options: {
     if (action.kind === 'clarify') text = action.question;
     else
       try {
-        let notification: Promise<void> | undefined;
+        let admission: Promise<void> | undefined;
         let calls = 0;
         function begin() {
           if (durable || action.kind !== 'period') return;
@@ -336,7 +384,7 @@ export function applicationSummaries(options: {
                   ]),
                 )
                 .digest('hex');
-              const existing = progress.note(summary, key);
+              const existing = run.adaptive ? undefined : progress.note(summary, key);
               if (existing !== undefined)
                 return { kind: 'complete', text: existing, usage: { input: 0, output: 0 } };
               if (
@@ -349,12 +397,12 @@ export function applicationSummaries(options: {
               calls++;
               const response = await send();
               if (!claimCurrent()) throw new SummaryFailure('cancelled');
-              if (response.kind === 'complete')
+              if (!run.adaptive && response.kind === 'complete')
                 progress.remember(summary, key, response.text, claimCurrent);
               return response;
             },
             beforeRaw: () =>
-              (notification ??= (async () => {
+              (admission ??= (async () => {
                 begin();
                 if (options.llmAdmission) {
                   firstDeadline = options.llmAdmission.waitUntil(work.deadline);
@@ -376,13 +424,6 @@ export function applicationSummaries(options: {
                 const quota = work.checkRequestQuota?.();
                 if (quota === 'quota_exhausted') throw new SummaryFailure('quota');
                 if (quota === false) throw new SummaryFailure('cancelled');
-                const noticeStarted = performance.now();
-                await notify(work, source.messageId, current);
-                if (firstDeadline !== undefined)
-                  firstDeadline = Math.min(
-                    firstDeadline + performance.now() - noticeStarted,
-                    work.deadline ?? Infinity,
-                  );
               })()),
           },
           action.period,
@@ -537,7 +578,7 @@ export function applicationSummaries(options: {
       const saved = recapRequestStore(storage, work.scope, work.jobId).read();
       if (saved) {
         if (reply.root !== saved.root || !binding.current()) return { outcome: 'interrupted' };
-        return finishRecap(work, source, reply, binding, {
+        return finishRecap(work, reply, binding, {
           kind: 'period',
           period: { from: saved.from, to: saved.to, timezone: saved.timezone },
         });
@@ -553,8 +594,7 @@ export function applicationSummaries(options: {
         pending?.known,
         original.timestamp,
       );
-      if (explicit && parsed.kind === 'period')
-        return finishRecap(work, source, reply, binding, parsed);
+      if (explicit && parsed.kind === 'period') return finishRecap(work, reply, binding, parsed);
       const known = parsed.kind === 'clarify' ? parsed.known : {};
       return {
         choice: {
@@ -570,7 +610,6 @@ export function applicationSummaries(options: {
         finish(action, summary, model, current) {
           return finishRecap(
             { ...work, isCurrent: () => work.isCurrent() && current() },
-            source,
             reply,
             binding,
             { ...action, known },

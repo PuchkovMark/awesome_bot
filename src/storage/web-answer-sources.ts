@@ -40,7 +40,7 @@ export function readWebSources(
        JOIN messages q ON q.id=s.question_id
        WHERE s.chat_id=? AND s.generation=? AND a.id<?
        AND ((? IS NOT NULL AND a.platform_message_id=?) OR
-         (? IS NULL AND q.user_id=? AND a.id=(SELECT max(id) FROM personal_visible_messages
+         (? IS NULL AND q.user_id=? AND a.id=(SELECT max(id) FROM context_visible_messages
           WHERE chat_id=? AND role='assistant' AND id<?)))
        ORDER BY s.url LIMIT 6`,
       )
@@ -131,6 +131,9 @@ export function recordProductSelection(
         ...(item.seller && { seller: item.seller }),
         ...(item.variant && { variant: item.variant }),
         ...(item.condition && { condition: item.condition }),
+        ...(item.city && { city: item.city }),
+        ...(item.offerId && { offerId: item.offerId }),
+        ...(item.sku && { sku: item.sku }),
       },
     ];
   });
@@ -210,11 +213,33 @@ export function readProductSelection(
   });
 }
 
+// Берём только подтверждённые доставки, видимые из контекста текущего задания.
+// Очередь записывает шаблон при подготовке, квитанцию — отдельно после отправки.
+export function recentMemeScenes(storage: Storage, scope: ConnectionScope): string[] {
+  return lifecycleBackend(storage).transaction(
+    scope,
+    (db) =>
+      db
+        .prepare(
+          `SELECT p.meme_scene FROM web_photo_publications p
+      JOIN queue_jobs j ON j.id=p.job_id
+      JOIN context_visible_messages a ON a.chat_id=j.chat_id AND a.platform_message_id=p.receipt
+      JOIN context_visible_messages q ON q.id=j.message_id AND q.chat_id=j.chat_id
+      WHERE j.chat_id=? AND j.generation=? AND p.receipt IS NOT NULL AND p.meme_scene IS NOT NULL
+       AND a.role='assistant' AND a.purpose='conversation' AND json_array_length(p.attachments)=1
+      ORDER BY a.id DESC LIMIT 2`,
+        )
+        .pluck()
+        .all(scope.chatId, scope.generation) as string[],
+  );
+}
+
 export function webPhotoPublication(
   storage: Storage,
   scope: ConnectionScope,
   job: number,
   photos: readonly PresentationImage[],
+  memeScene?: string,
 ): FoundPhotoPublication {
   const lifecycle = lifecycleBackend(storage);
   const transact = <T>(fn: (db: Database) => T) => lifecycle.transaction(scope, fn);
@@ -237,10 +262,10 @@ export function webPhotoPublication(
   transact((db) =>
     db
       .prepare(
-        `INSERT OR IGNORE INTO web_photo_publications(job_id,send_id)
-    SELECT id,? FROM queue_jobs WHERE id=? AND chat_id=? AND generation=?`,
+        `INSERT OR IGNORE INTO web_photo_publications(job_id,send_id,meme_scene)
+    SELECT id,?,? FROM queue_jobs WHERE id=? AND chat_id=? AND generation=?`,
       )
-      .run(randomInt(1, 2_147_483_647), job, scope.chatId, scope.generation),
+      .run(randomInt(1, 2_147_483_647), memeScene ?? null, job, scope.chatId, scope.generation),
   );
   const sendId = status()?.send_id;
   if (!sendId) throw new Error('web_photo_publication_unavailable');
@@ -303,7 +328,7 @@ export function pendingPhotoAnswer(storage: Storage, scope: ConnectionScope, job
     const rows = db
       .prepare(
         `SELECT id,platform_message_id AS platformId,user_id AS authorId,role,timestamp,text
-      FROM personal_visible_messages WHERE chat_id=? AND id IN (SELECT value FROM json_each(?)) ORDER BY id`,
+      FROM context_visible_messages WHERE chat_id=? AND id IN (SELECT value FROM json_each(?)) ORDER BY id`,
       )
       .all(
         scope.chatId,

@@ -208,11 +208,13 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
     if (outcome === 'interrupted' || now >= task.deadline) task.controller.abort();
     try {
       if (
-        (completion?.resumeRecap ||
+        (completion?.resumeLongTask ||
+          completion?.resumeRecap ||
           completion?.resumeDocument ||
           outcome === 'deadline_exceeded' ||
           (outcome === 'interrupted' && phase === 'stopping')) &&
-        (backend.resumeImage(token, task.work) ||
+        (backend.resumeLongTask(token, task.work) ||
+          backend.resumeImage(token, task.work) ||
           backend.resumeDocument(token, task.work) ||
           backend.resumeRecap(token, task.work))
       ) {
@@ -362,10 +364,11 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
     const controller = new AbortController();
     const startedAt = performance.now();
     const task: Task = {
-      ...(work.route?.isGroupChat && {
+      ...(work.route && {
         observer: replyObserver(
           Math.max(0, Date.now() - work.receivedAt - (work.assessmentMs ?? 0)),
           work.assessmentMs ?? null,
+          work.route.isGroupChat ? 'group' : 'delegation',
         ),
       }),
       trace: work.previousTrace ?? initialTrace(work.route),
@@ -423,11 +426,54 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
             return;
           }
         }
+        if (work.route && work.route.kind !== 'initiative' && options.onStarted) {
+          // Сигнал задания живёт до завершения публикации, включая подготовку файла.
+          try {
+            options.onStarted({
+              scope: work.scope,
+              signal: controller.signal,
+              isCurrent() {
+                if (!running()) return false;
+                try {
+                  return task.publishing
+                    ? backend.publicationValid(token, work, task.publicationOriginalOnly)
+                    : backend.valid(token, work);
+                } catch {
+                  return false;
+                }
+              },
+            });
+          } catch {
+            /* Внешняя индикация не влияет на обработку. */
+          }
+        }
         const outcome: unknown = await handler(
           Object.freeze({
             jobId: work.id,
+            ...(work.longTurn !== undefined && { longTurn: work.longTurn }),
             ...(task.observer && { observer: task.observer }),
-            deadline: task.deadline,
+            get deadline() {
+              return task.deadline;
+            },
+            pauseForModel() {
+              const start = performance.now();
+              const remaining = task.deadline - start;
+              if (task.done || remaining <= 0 || !Number.isFinite(remaining))
+                throw new QueueError('invalid_input');
+              clearTimeout(task.timer);
+              task.deadline = Infinity;
+              return () => {
+                const end = performance.now();
+                if (!task.done && !controller.signal.aborted) {
+                  task.deadline = end + remaining;
+                  task.timer = setTimeout(
+                    () => finish(task, 'deadline_exceeded'),
+                    Math.ceil(remaining),
+                  );
+                }
+                return end - start;
+              };
+            },
             tagAttempt: (key: string, kind: 'image' | 'web') => {
               if (!task.done) backend.tagAttempt(token, work, key, kind);
             },
@@ -823,6 +869,18 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
         throw safeFailure(error);
       }
     },
+    taskChanged(scope, jobId, cancel) {
+      const task = tasks.get(jobId);
+      if (
+        cancel &&
+        task &&
+        !task.publishing &&
+        task.work.scope.chatId === scope.chatId &&
+        task.work.scope.generation === scope.generation
+      )
+        finish(task, 'interrupted');
+      schedule();
+    },
     stop(inputSignal) {
       if (stopPromise) return stopPromise;
       if (phase === 'failed') return Promise.reject(failure);
@@ -857,6 +915,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
       for (const task of [...tasks.values()]) {
         if (
           task.publishing ||
+          backend.resumeLongTask(token, task.work) ||
           backend.resumeImage(token, task.work) ||
           backend.resumeDocument(token, task.work) ||
           backend.resumeRecap(token, task.work)

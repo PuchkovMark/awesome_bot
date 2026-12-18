@@ -41,7 +41,7 @@ export function sentAttempt(
   job.requests.set(request, { key, branch });
   const topics = new Set(request[requestMedia]);
   for (const message of request.messages) {
-    if (message.role === 'user' && message.image) topics.add('image');
+    if (message.role === 'user' && (message.image || message.images)) topics.add('image');
     if (message.role === 'tool')
       for (const kind of job.results.get(resultId(request.sessionId, branch, message.callId)) ?? [])
         topics.add(kind);

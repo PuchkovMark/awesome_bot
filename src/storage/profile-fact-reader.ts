@@ -39,7 +39,7 @@ function sourceFor(db: Database, scope: ConnectionScope, row: SelectedFact['row'
   return (
     (db
       .prepare(
-        `SELECT id FROM personal_visible_messages
+        `SELECT id FROM context_visible_messages
     WHERE chat_id=? AND platform_message_id=? AND id>? AND timestamp>?`,
       )
       .pluck()

@@ -1,3 +1,4 @@
+import { deepSeekWindow } from '../core/context/model-window';
 import { isAbsolute, resolve } from 'node:path';
 import { contextConfig } from '../core/context/config';
 import { responseRateConfig } from '../core/chat-limits/response-rate-config';
@@ -23,7 +24,13 @@ function databasePath(cwd: string, values: ConfigValues) {
 }
 
 function modelContext(values: ConfigValues) {
-  const modelContextTokens = positiveParameter(values, 'MODEL_CONTEXT_TOKENS');
+  const known = values.LLM_MODEL === 'deepseek-v4.1-flash';
+  const configured = positiveParameter(
+    values,
+    'MODEL_CONTEXT_TOKENS',
+    known ? deepSeekWindow.window : undefined,
+  );
+  const modelContextTokens = known ? Math.min(configured, deepSeekWindow.window) : configured;
   try {
     return contextConfig({ modelContextTokens });
   } catch {
@@ -96,6 +103,20 @@ export function loadApplicationConfig(options?: ConfigOptions) {
   const { cwd, values, redact } = readConfigParameters(options);
   const base = baseConfig(values);
   const ownerId = vkOwner(values);
+  const auxiliaryModel =
+    values.LLM_AUX_MODEL === undefined
+      ? 'claude-haiku-5-5'
+      : requiredParameter(values, 'LLM_AUX_MODEL');
+  function assignedModel(key: 'LLM_RECAP_MODEL' | 'LLM_DELEGATION_MODEL') {
+    const value = values[key];
+    if (value === undefined || value === '') return auxiliaryModel;
+    if (value === 'hy4-flash' || value === 'claude-haiku-5-5' || value === auxiliaryModel)
+      return value;
+    throw new ConfigError('invalid', [key]);
+  }
+  const delegationMode = values.LLM_DELEGATION_MODE ?? 'baseline';
+  if (delegationMode !== 'baseline' && delegationMode !== 'direct' && delegationMode !== 'trial')
+    throw new ConfigError('invalid', ['LLM_DELEGATION_MODE']);
   const documents = values.VK_DOCUMENTS_ENABLED;
   if (documents !== undefined && documents !== '' && documents !== '0' && documents !== '1')
     throw new ConfigError('invalid', ['VK_DOCUMENTS_ENABLED']);
@@ -132,8 +153,6 @@ export function loadApplicationConfig(options?: ConfigOptions) {
           ...(bot && chat ? { research: Object.freeze({ bot, chat }) } : {}),
         })
       : undefined;
-  if (webSearch && !webSearch.serper && !webSearch.tavily)
-    throw new ConfigError('missing', ['SERPER_API_KEY', 'TAVILY_API_KEY']);
   if (webSearch && (webSearch.extract || webSearch.research) && !webSearch.tavily)
     throw new ConfigError('missing', ['TAVILY_API_KEY']);
   const sessionSecret = requiredParameter(values, 'LLM_SESSION_SECRET');
@@ -179,10 +198,10 @@ export function loadApplicationConfig(options?: ConfigOptions) {
       context: modelContext(values),
       llmAdmission: llmAdmission(values),
       llmRecovery: llmRecovery(values),
-      auxiliaryModel:
-        values.LLM_AUX_MODEL === undefined
-          ? 'claude-haiku-5-5'
-          : requiredParameter(values, 'LLM_AUX_MODEL'),
+      delegationMode,
+      auxiliaryModel,
+      delegationModel: assignedModel('LLM_DELEGATION_MODEL'),
+      recapModel: assignedModel('LLM_RECAP_MODEL'),
       summaries: Object.freeze({
         intervalMs,
         fragmentSize: positiveParameter(values, 'SUMMARY_FRAGMENT_SIZE', 250),

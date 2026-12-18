@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import { noticeTemplate } from '../src/storage/notice-types';
 import { openStorage } from '../src/storage/index';
 import {
   createMessageRouter,
@@ -135,25 +136,33 @@ for (const mode of ['normal', 'active'] as const)
       try {
         await q.start();
         await router.receive(scope, message);
-        const sendsReply = mode === 'normal' || kind === 'complete';
+        const text = kind === 'complete' ? 'Ответ' : noticeTemplate(kind);
         await vi.waitFor(async () =>
-          expect((await storage.traces.get(scope, 1))?.payload.publication.status).toBe(
-            sendsReply ? 'delivered' : 'suppressed',
-          ),
+          expect((await storage.traces.get(scope, 1))?.payload.publication).toMatchObject({
+            status: 'delivered',
+            reaction: kind === 'complete' ? 'answer' : 'notice',
+          }),
         );
-        expect(publish).toHaveBeenCalledTimes(sendsReply ? 1 : 0);
-        if (publish.mock.calls.length) {
-          expect(await storage.messages.list(scope, { limit: 5 })).toHaveLength(2);
-          expect(await storage.contextMessages.list(scope, { limit: 5 })).toHaveLength(
-            kind === 'complete' ? 2 : 1,
-          );
-        }
+        expect(publish).toHaveBeenCalledOnce();
+        expect(publish).toHaveBeenCalledWith(
+          expect.objectContaining({
+            kind: kind === 'complete' ? 'answer' : 'notice',
+            text,
+            replyToMessageId: message.messageId,
+          }),
+        );
+        const all = await storage.messages.list(scope, { limit: 5 });
+        expect(all).toHaveLength(2);
+        expect(all.find((row) => row.role === 'assistant')?.text).toBe(text);
+        expect(await storage.contextMessages.list(scope, { limit: 5 })).toHaveLength(
+          kind === 'complete' ? 2 : 1,
+        );
       } finally {
         await q.stop();
         await storage.close();
       }
     });
-test('режим меняется во время проверки reply: уведомление не отправляется', async () => {
+test('переход в молчаливый режим во время проверки reply отменяет уведомление', async () => {
   const storage = await openStorage(':memory:'),
     scope = scopeFor(storage, 'vk:a');
   let release: () => void = () => {};
@@ -184,7 +193,7 @@ test('режим меняется во время проверки reply: уве
     await q.start();
     await createMessageRouter({ storage, queue: q }).receive(scope, message);
     await flushQueue();
-    await storage.chats.update(scope, { responseMode: 'active' });
+    await storage.chats.update(scope, { responseMode: 'silent' });
     release();
     await flushQueue();
     expect(publish).not.toHaveBeenCalled();
@@ -193,7 +202,7 @@ test('режим меняется во время проверки reply: уве
     await storage.close();
   }
 });
-test('server исчерпывает попытки в active без любого сообщения', async () => {
+test('исчерпание попыток в active даёт одно уведомление без повтора при потере квитанции', async () => {
   vi.useFakeTimers();
   const storage = await openStorage(':memory:'),
     scope = scopeFor(storage, 'vk:a');
@@ -206,14 +215,16 @@ test('server исчерпывает попытки в active без любого
       message: 'SECRET',
     })),
   };
+  const canReply = vi.fn(async () => true);
   const publication = createPublicationService({
     storage,
-    port: {
-      async canReply() {
-        return true;
-      },
-      publish,
-    },
+    noticeIntervalMs: 1,
+    port: { canReply, publish },
+  });
+  const repeated = createPublicationService({
+    storage,
+    noticeIntervalMs: 1,
+    port: { canReply, publish },
   });
   const q = createAgentLoopQueue({
     modelName: 'synthetic-model',
@@ -221,7 +232,12 @@ test('server исчерпывает попытки в active без любого
     storage,
     prepare,
     client,
-    onSettled: publication.onSettled,
+    async onSettled(work, completion) {
+      await publication.onSettled(work, completion);
+      // Даже по окончании периода второй экземпляр не повторяет неизвестную доставку.
+      vi.setSystemTime(Date.now() + 10);
+      await repeated.onSettled(work, completion);
+    },
   });
   try {
     await q.start();
@@ -229,7 +245,20 @@ test('server исчерпывает попытки в active без любого
     await flushQueue();
     await vi.advanceTimersByTimeAsync(1000);
     expect(client.complete).toHaveBeenCalledTimes(2);
-    expect(publish).not.toHaveBeenCalled();
+    expect(canReply).toHaveBeenCalledOnce();
+    expect(publish).toHaveBeenCalledOnce();
+    expect(publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'notice',
+        text: noticeTemplate('attempt_limit'),
+        replyToMessageId: message.messageId,
+        replyAuthor: message.userId,
+      }),
+    );
+    expect((await storage.traces.get(scope, 1))?.payload.publication).toMatchObject({
+      reaction: 'notice',
+      status: 'unknown',
+    });
     expect(await storage.queue.get(scope, 1)).toMatchObject({
       state: 'terminal',
       outcome: 'failed',

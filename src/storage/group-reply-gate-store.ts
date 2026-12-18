@@ -195,13 +195,16 @@ export function groupReplyAssessmentCurrent(
     return null;
   const control = readChatControl(db, scope.chatId);
   const disclosure = readDisclosureGate(db, scope);
+  // До запуска прямой ответ ограничен expires_at задания в очереди.
+  // После запуска срок цикла и публикации отсчитывается отдельно от оценки адресата.
+  const admittedName = row.kind === 'name' && row.state === 'queued' && row.outcome === 'answer';
   if (
     !control.enabled ||
     control.mode !== row.mode ||
     control.responseRevision !== row.controlRevision ||
     !disclosure.journal ||
     disclosure.version !== row.disclosureVersion ||
-    row.expiresAt <= now
+    (!admittedName && row.expiresAt <= now)
   )
     return null;
   if (

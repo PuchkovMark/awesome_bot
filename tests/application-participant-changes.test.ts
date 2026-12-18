@@ -1,6 +1,7 @@
 import { test, expect } from 'vitest';
 import { answer, fixture, chat, until } from './helpers/application-response-fixture';
 import { participantRegistryStore } from '../src/storage/participant-registry';
+import { tokenBudgetStore } from '../src/storage/token-budget-store';
 import { personalDataStore } from '../src/storage/personal-data-store';
 import { operationList, operations } from '../src/contracts/reply-diagnostics';
 const question = 'Пенек чекни за сутки из конфы никто не ушёл';
@@ -27,6 +28,23 @@ function seed(app: App, hours: number, departure: boolean) {
       },
       'departure',
     );
+  // Фоновая сверка получает тот же полный состав. Иначе подмена без count
+  // открывает разрыв наблюдения посреди запроса при медленном прогоне.
+  const members = [41, 42, 43];
+  app.setMembers(members);
+  const roster = tokenBudgetStore(app.storage);
+  expect(
+    roster.finishObservation(
+      scope,
+      roster.beginObservation(scope, start),
+      {
+        complete: true,
+        people: members.length,
+        members: members.map((id) => ({ userId: `vk:${id}`, role: 'unknown' })),
+      },
+      start,
+    ),
+  ).toBe(true);
   app.name(51, 'Аня');
 }
 const calls = (name: string, args: object) => ({
@@ -143,28 +161,35 @@ test('схема из каталога, чтение при переполнен
     await app.close();
   }
 }, 12000);
-test.each([0, 1])(
-  'удаление перед частью %i останавливает отправку',
-  async (sent) => {
-    const app = await fixture({ ...options, hold: true });
+test.each(['текст', 'файл'] as const)(
+  'удаление перед отправкой останавливает ответ с данными участника — %s',
+  async (format) => {
+    let uploaded = false;
+    const app = await fixture({
+      ...options,
+      hold: true,
+      documentFetch: async () => Response.error(),
+      documentConverter: async () => ({ kind: 'unavailable' }),
+      uploadDocument: async () => {
+        uploaded = true;
+        return 'doc-314_74';
+      },
+    });
     try {
       seed(app, 24, true);
       app.complete.mockResolvedValueOnce(script(true)).mockResolvedValueOnce({
         ...answer,
-        text: 'Аня вышла сама. ' + 'подробности '.repeat(430),
+        text: 'Аня вышла сама. ' + 'подробности '.repeat(format === 'файл' ? 430 : 3),
       });
       app.submit('Пенёк, кто вышел за сутки?', 43);
       await until(() => expect(app.holds).toHaveLength(1));
-      if (sent) {
-        app.holds[0]!.release();
-        await until(() => expect(app.holds).toHaveLength(2));
-      }
+      expect(uploaded).toBe(format === 'файл');
       const privacy = personalDataStore(app.storage);
       const r = privacy.requestDeletion(app.scope, 'vk:51', 'event', app.start + 1);
       expect(privacy.confirmDeletion(app.scope, 'vk:51', r.code, app.start + 2)).toBe(true);
-      app.holds[sent]!.release();
-      await app.holds[sent]!.finished;
-      expect(app.sends).toHaveLength(sent);
+      app.holds[0]!.release();
+      await app.holds[0]!.finished;
+      expect(app.sends).toHaveLength(0);
     } finally {
       await app.close();
     }

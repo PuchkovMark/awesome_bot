@@ -43,6 +43,25 @@ FROM toolchain AS admin-sandbox
 COPY workers/admin-sandbox/launcher.c .
 RUN gcc -O2 -Wall -Wextra -Werror -o /penek-admin-shell launcher.c && chmod 0555 /penek-admin-shell
 
+# Отдельный процесс с собственными библиотеками. При запуске ничего не устанавливает.
+FROM base AS search-build
+RUN apt-get update && apt-get install -y --no-install-recommends python3-venv ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY workers/searxng/requirements.txt /build/
+RUN python3 -m venv /build/venv && /build/venv/bin/pip install --no-cache-dir --only-binary=:all: --require-hashes \
+    -r /build/requirements.txt --target=/opt/searxng --no-compile
+ADD --checksum=sha256:4f9caa6245f2bf1ec0e19dd29f42b945d1f0047ce4a84248b57e33b95a7da4c3 https://codeload.github.com/searxng/searxng/tar.gz/8394d4f5bd83c6ef9487d03c2eace3f5b71047f7 /build/searx.tar.gz
+RUN tar xzf /build/searx.tar.gz --strip-components=1 -C /opt/searxng \
+    searxng-8394d4f5bd83c6ef9487d03c2eace3f5b71047f7/searx \
+    searxng-8394d4f5bd83c6ef9487d03c2eace3f5b71047f7/LICENSE \
+ && printf '%s\n' 'VERSION_STRING = VERSION_TAG = DOCKER_TAG = "2026.12.16-8394d4f5b"' \
+    'GIT_URL = "https://github.com/searxng/searxng"' 'GIT_BRANCH = "8394d4f5bd83c6ef9487d03c2eace3f5b71047f7"' \
+    >/opt/searxng/searx/version_frozen.py \
+ && chmod -R a+rX /opt/searxng
+
+FROM toolchain AS search-sandbox
+COPY workers/searxng/launcher.c .
+RUN gcc -O2 -Wall -Wextra -Werror -o /penek-search launcher.c && chmod 0555 /penek-search
+
 FROM base AS office
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     libreoffice-writer fonts-liberation2 fonts-dejavu-core python3-lxml python3-uno sqlite3 \
@@ -61,6 +80,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils \
 USER node
 
 FROM documents AS penek-runtime
+COPY --from=search-build /opt/searxng /opt/searxng
+COPY --from=search-sandbox /penek-search /usr/local/bin/penek-search
+COPY --chmod=0444 workers/searxng/settings.yml workers/searxng/server.py /opt/searxng/
 RUN install -d -m 2770 -o root -g 20178 /run/awesome-bot-admin
 COPY --from=backup-sandbox /penek-backup /usr/local/bin/penek-backup
 COPY --from=admin-sandbox /penek-admin-shell /usr/local/bin/penek-admin-shell

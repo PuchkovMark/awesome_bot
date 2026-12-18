@@ -74,6 +74,13 @@ export function createPersonalDataStore(connection: Connection, lifecycle: Lifec
         `INSERT OR IGNORE INTO personal_answer_sources(answer_id,source_id)
         SELECT ?,id FROM messages WHERE chat_id=? AND id IN (SELECT value FROM json_each(?))`,
       ).run(id, scope.chatId, JSON.stringify(sources));
+      db.prepare(
+        `INSERT OR IGNORE INTO personal_answer_sources(answer_id,source_id)
+        SELECT ?,m.id FROM private_context_reads r
+        JOIN json_each(coalesce(json_extract(r.sources,'$.ids'),r.sources)) x ON x.type='integer'
+        JOIN messages m ON m.id=x.value
+        WHERE r.message_id=? AND m.chat_id=?`,
+      ).run(id, sources[0] ?? null, scope.chatId);
       recordProfileAnswer(db, scope, id, subjects, sources);
     },
     profileAllowed(scope: ConnectionScope, userId: UserId, sourceTime: number) {

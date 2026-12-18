@@ -9,7 +9,7 @@ import { historyBounds, historySourcesVisible } from './history-retention-store'
 type Topic = { id: number; revision: number; closed: number; last_input: number; last_at: number };
 const visibleFact = `NOT EXISTS (
   SELECT 1 FROM topic_fact_sources s WHERE s.fact_id=f.id AND NOT EXISTS
-  (SELECT 1 FROM personal_visible_messages m WHERE m.id=s.message_id AND m.chat_id=?
+  (SELECT 1 FROM context_visible_messages m WHERE m.id=s.message_id AND m.chat_id=?
    AND m.id>? AND m.timestamp>? AND m.id<=?))`;
 function bounds(db: Database, scope: ConnectionScope, cutoff: number) {
   const b = historyBounds(db, scope.chatId);
@@ -19,7 +19,9 @@ export function topicAt(db: Database, scope: ConnectionScope, id: number, cutoff
   return db
     .prepare(
       `SELECT id,revision,closed,last_input,last_at FROM conversation_topics
-    WHERE chat_id=? AND generation=? AND id=? AND last_at>? AND last_input<=?`,
+    WHERE chat_id=? AND generation=? AND id=? AND last_at>? AND last_input<=?
+    AND (NOT EXISTS(SELECT 1 FROM private_context_heads h WHERE h.chat_id=conversation_topics.chat_id)
+      OR EXISTS(SELECT 1 FROM topic_messages p JOIN context_visible_messages m ON m.id=p.message_id WHERE p.topic_id=conversation_topics.id))`,
     )
     .get(scope.chatId, scope.generation, id, Date.now() - topicLifetime, cutoff) as
     Topic | undefined;
@@ -85,7 +87,7 @@ export function topicChoices(
     WHERE t.chat_id=? AND t.generation=? AND t.last_at>? AND t.last_input<=?
     AND (t.closed=? OR EXISTS(SELECT 1 FROM topic_messages WHERE topic_id=t.id AND message_id=?))
     ORDER BY linked DESC,
-    EXISTS(SELECT 1 FROM topic_messages l JOIN personal_visible_messages m ON m.id=l.message_id
+    EXISTS(SELECT 1 FROM topic_messages l JOIN context_visible_messages m ON m.id=l.message_id
       WHERE l.topic_id=t.id AND l.contribution=1 AND m.user_id=(SELECT user_id FROM messages WHERE id=?)
       AND m.id>? AND m.timestamp>? AND m.id<=?) DESC,t.last_at DESC,t.id DESC LIMIT 8 OFFSET ?`,
     )
@@ -134,7 +136,7 @@ export function topicDetails(
       : (db
           .prepare(
             `SELECT m.id,substr(m.text,1,240) AS text,length(m.text)>240 AS truncated
-    FROM topic_messages l JOIN personal_visible_messages m ON m.id=l.message_id
+    FROM topic_messages l JOIN context_visible_messages m ON m.id=l.message_id
     WHERE l.topic_id=? AND l.pending=1 AND m.chat_id=? AND m.id>? AND m.timestamp>? AND m.id<? AND m.id>?
     ORDER BY m.id LIMIT 9`,
           )
@@ -158,7 +160,7 @@ export function topicMessageChunk(
   return db
     .prepare(
       `SELECT substr(m.text,?,240) AS text,length(m.text)>? AS more FROM topic_messages l
-    JOIN personal_visible_messages m ON m.id=l.message_id JOIN conversation_topics t ON t.id=l.topic_id
+    JOIN context_visible_messages m ON m.id=l.message_id JOIN conversation_topics t ON t.id=l.topic_id
     WHERE t.closed=0 AND l.topic_id=? AND l.pending=1 AND m.id=? AND m.chat_id=?`,
     )
     .get(start + 1, start + 240, topic, message, scope.chatId) as
@@ -167,8 +169,8 @@ export function topicMessageChunk(
 export function linkTopicReply(db: Database, scope: ConnectionScope, input: number, reply: string) {
   const row = db
     .prepare(
-      `SELECT t.id,m.id AS parent,request.text FROM personal_visible_messages m JOIN topic_messages l ON l.message_id=m.id
-    JOIN personal_visible_messages request ON request.id=? AND request.chat_id=m.chat_id
+      `SELECT t.id,m.id AS parent,request.text FROM context_visible_messages m JOIN topic_messages l ON l.message_id=m.id
+    JOIN context_visible_messages request ON request.id=? AND request.chat_id=m.chat_id
     JOIN conversation_topics t ON t.id=l.topic_id WHERE m.chat_id=? AND m.platform_message_id=? AND t.chat_id=? AND t.generation=?`,
     )
     .get(input, scope.chatId, reply, scope.chatId, scope.generation) as
@@ -229,7 +231,7 @@ export function applyTopicEdit(
 ): TopicReceipt | 'forgotten' | 'denied' | 'conflict' | 'clarify' {
   const m = db
     .prepare(
-      "SELECT timestamp,user_id,text FROM personal_visible_messages WHERE id=? AND chat_id=? AND role='user' AND purpose='conversation'",
+      "SELECT timestamp,user_id,text FROM context_visible_messages WHERE id=? AND chat_id=? AND role='user' AND purpose='conversation'",
     )
     .get(input, scope.chatId) as { timestamp: number; user_id: string; text: string } | undefined;
   const sources = [
@@ -265,7 +267,7 @@ export function applyTopicEdit(
     const b = bounds(db, scope, input);
     const contributor = db
       .prepare(
-        `SELECT 1 FROM topic_messages l JOIN personal_visible_messages m ON m.id=l.message_id
+        `SELECT 1 FROM topic_messages l JOIN context_visible_messages m ON m.id=l.message_id
       WHERE l.topic_id=? AND (l.contribution=1 OR (l.pending=1 AND m.id IN (SELECT value FROM json_each(?)))) AND m.user_id=? AND m.chat_id=? AND m.id>? AND m.timestamp>? AND m.id<? LIMIT 1`,
       )
       .get(t.id, JSON.stringify(edit.evidence), m.user_id, ...b);
@@ -312,7 +314,7 @@ export function applyTopicEdit(
   for (const id of new Set(edit.incoming.flatMap((c) => c.sources))) {
     db.prepare(
       `INSERT INTO topic_messages(message_id,topic_id,contribution)
-       SELECT id,?,1 FROM personal_visible_messages WHERE id=? AND chat_id=? AND role='user' AND purpose='conversation'
+       SELECT id,?,1 FROM context_visible_messages WHERE id=? AND chat_id=? AND role='user' AND purpose='conversation'
        ON CONFLICT(message_id) DO UPDATE SET contribution=1,pending=0
        WHERE topic_messages.topic_id=excluded.topic_id AND topic_messages.pending=1`,
     ).run(topic, id, scope.chatId);
@@ -343,7 +345,7 @@ export function confirmTopicDelivery(
     return;
   const parts = db
     .prepare(
-      `SELECT m.id,m.timestamp FROM personal_visible_messages m
+      `SELECT m.id,m.timestamp FROM context_visible_messages m
     WHERE m.chat_id=? AND m.role='assistant' AND m.platform_message_id IN (SELECT value FROM json_each(?))
     AND NOT EXISTS(SELECT 1 FROM topic_messages l WHERE l.message_id=m.id) ORDER BY m.id`,
     )
@@ -380,7 +382,7 @@ export function topicEvidence(db: Database, scope: ConnectionScope, topic: numbe
       UNION
       SELECT s.message_id FROM topic_facts f JOIN topic_fact_sources s ON s.fact_id=f.id
         WHERE f.topic_id=? AND ${visibleFact})
-    SELECT m.id FROM linked l JOIN personal_visible_messages m ON m.id=l.id
+    SELECT m.id FROM linked l JOIN context_visible_messages m ON m.id=l.id
     WHERE m.chat_id=? AND m.id>? AND m.timestamp>? AND m.id<? AND m.purpose='conversation'
     ORDER BY m.id DESC LIMIT 5`,
     )
@@ -395,7 +397,7 @@ export function meetingEvidence(db: Database, scope: ConnectionScope, cutoff: nu
   // с тем же представлением заставляло SQLite повторять поиск на каждой строке чата.
   const seeds = db
     .prepare(
-      `SELECT m.id FROM messages_fts CROSS JOIN personal_visible_messages m ON m.id=messages_fts.rowid
+      `SELECT m.id FROM messages_fts CROSS JOIN context_visible_messages m ON m.id=messages_fts.rowid
       WHERE messages_fts MATCH 'встреч* OR сбор OR собираемся' AND m.chat_id=? AND m.id>? AND m.timestamp>?
        AND m.id<? AND m.purpose='conversation' ORDER BY messages_fts.rowid DESC LIMIT 5`,
     )

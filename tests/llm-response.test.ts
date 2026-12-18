@@ -50,3 +50,32 @@ test('рассуждения и лишние поля не выдаются на
   ).client.complete(llmRequest());
   expect(JSON.stringify(result)).not.toContain('PRIVATE');
 });
+test.each([
+  [{ completion_tokens_details: { reasoning_tokens: 7 } }, 7],
+  [{ opencode: { tokens: { output: 12, reasoning: 0 } } }, 0],
+  [{ opencode: { tokens: { output: 12, reasoning: 9 } } }, 9],
+  [{ completion_tokens_details: { reasoning_tokens: 13 } }, undefined],
+  [{ completion_tokens_details: { reasoning_tokens: -1 } }, undefined],
+  [{ completion_tokens_details: { reasoning_tokens: '7' } }, undefined],
+  [{ opencode: { tokens: { output: 9, reasoning: 8 } } }, undefined],
+  [
+    {
+      completion_tokens_details: { reasoning_tokens: 4 },
+      opencode: { tokens: { output: 12, reasoning: 6 } },
+    },
+    undefined,
+  ],
+] as const)(
+  'счётчик рассуждений входит в выход только один раз, квитанция %j',
+  async (extra, expected) => {
+    const result = await fakeClient({
+      ...completion('', 'length', { reasoning_content: 'PRIVATE' }),
+      usage: { prompt_tokens: 3, completion_tokens: 12, ...extra },
+    }).client.complete(llmRequest());
+    expect(result).toEqual({
+      kind: 'empty',
+      finishReason: 'length',
+      usage: { input: 3, output: 12, ...(expected !== undefined && { reasoningTokens: expected }) },
+    });
+  },
+);

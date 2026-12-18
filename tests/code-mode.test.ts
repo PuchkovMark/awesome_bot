@@ -1,8 +1,37 @@
 import { expect, test, vi } from 'vitest';
-import { runCode } from '../src/tools/code-mode';
+import { codeModeTools, runCode } from '../src/tools/code-mode';
 import { readingReferences } from '../src/tools/reading-references';
 import { participantTools } from '../src/tools/participants';
 import type { ToolContext, UserId } from '../src/contracts/index';
+
+test('только ограничитель QuickJS подтверждает истечение времени вычисления', async () => {
+  const signal = new AbortController().signal;
+  const read = vi.fn();
+  const [, run] = codeModeTools({
+    initial: [{ name: 'history_read', description: '', parameters: { type: 'object' } }],
+    current: () => true,
+    schemas: async () => [],
+    signal: () => signal,
+    execute: read,
+  });
+  const check = (code: string) =>
+    run!.execute({ code, finish: true }, {} as ToolContext, {
+      id: 'check',
+      name: 'run_code',
+      arguments: '{}',
+    });
+  const invalid = await check('throw Error("compute_limit PRIVATE")');
+  expect(invalid).toEqual({ outcome: 'failed', text: '{"error":"code_failed"}' });
+  const timed = await check('while(true) {}');
+  expect(timed.outcome).toBe('failed');
+  expect(timed.readyForAnswer).toBeUndefined();
+  expect(JSON.parse(timed.text)).toEqual({
+    error: 'code_failed',
+    reason: 'compute_limit',
+    next: expect.stringContaining('проще'),
+  });
+  expect(read).not.toHaveBeenCalled();
+}, 8000);
 
 test('изолированный JavaScript последовательно запрашивает два чтения', async () => {
   const read = vi.fn(async (name: string, args: string) =>

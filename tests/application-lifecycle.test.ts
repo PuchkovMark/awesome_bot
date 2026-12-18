@@ -18,7 +18,10 @@ import { llmFailure } from '../src/llm/errors';
 import type { LogEvent, SafeLogger } from '../src/logger/index';
 import { openStorage } from '../src/storage/index';
 import { openConnection } from '../src/storage/connection';
-import { speechDisclosure } from '../src/core/chat-onboarding/introduction-text';
+import {
+  messagePhotoDisclosure,
+  speechDisclosure,
+} from '../src/core/chat-onboarding/introduction-text';
 import { disclosureStore, type DisclosureInput } from '../src/storage/chat-disclosure-store';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
 import { storageFixture } from './helpers/storage-fixture';
@@ -213,7 +216,7 @@ const testDisclosure = {
   provider: 'OpenCode Go',
   dataPolicy: 'history',
   storagePolicy: 'initial',
-  detailsText: 'Синтетические условия. ' + speechDisclosure,
+  detailsText: ['Синтетические условия.', speechDisclosure, messagePhotoDisclosure].join('\n\n'),
   detailsUrl: 'https://example.test/disclosure/1',
   ownerContact: 'Тестовый владелец',
   change: 'material',

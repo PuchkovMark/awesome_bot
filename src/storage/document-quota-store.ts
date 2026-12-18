@@ -14,8 +14,9 @@ export type DocumentQuotaAdmission =
 
 export function reserveDocumentQuota(
   db: Database,
-  work: QueueWork,
+  work: Pick<QueueWork, 'id' | 'scope' | 'route'>,
   now: number,
+  phase: 'running' | 'answer' = 'running',
 ): DocumentQuotaAdmission {
   timestamp(now);
   const { id, scope, route } = work;
@@ -24,10 +25,11 @@ export function reserveDocumentQuota(
       `SELECT m.user_id AS author,m.id AS request,r.source_id AS source,r.expires_at AS expiry
       FROM document_requests r JOIN queue_jobs q ON q.id=r.job_id
       JOIN messages m ON m.id=q.message_id AND m.chat_id=q.chat_id
-      WHERE q.id=? AND q.chat_id=? AND q.generation=? AND q.state='running'
+      WHERE q.id=? AND q.chat_id=? AND q.generation=? AND ((?='running' AND q.state='running') OR
+      (?='answer' AND q.state='terminal' AND q.outcome='completed' AND r.fingerprint LIKE 'answer:%' AND r.source_id=q.message_id))
         AND m.role='user' AND r.expires_at>?`,
     )
-    .get(id, scope.chatId, scope.generation, now) as
+    .get(id, scope.chatId, scope.generation, phase, phase, now) as
     { author: string; request: number; source: number; expiry: number } | undefined;
   if (
     !route ||
@@ -74,7 +76,7 @@ export function canStartDocumentProcessing(db: Database, work: QueueWork, now: n
     .get(work.id, work.scope.chatId, work.scope.generation, now, now);
 }
 
-export function startDocumentProcessing(db: Database, work: QueueWork, now: number) {
+export function startDocumentProcessing(db: Database, work: Pick<QueueWork, 'id'>, now: number) {
   db.prepare(
     'UPDATE document_processing_quota SET started_at=coalesce(started_at,?) WHERE job_id=?',
   ).run(now, work.id);

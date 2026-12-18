@@ -23,11 +23,14 @@ const instructions = new Map(
 interface Availability {
   readonly web: readonly string[];
   readonly image: boolean;
+  readonly weather?: boolean;
 }
 
 function allowed(name: Skill, access: Availability) {
   const has = (tool: string) => access.web.includes(tool);
   switch (name) {
+    case 'local-plans':
+      return !!access.weather || has('web_search');
     case 'image-generation':
       return access.image;
     case 'product-search':

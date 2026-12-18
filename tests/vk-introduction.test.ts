@@ -34,8 +34,6 @@ test('служебная публикация повторяет сохранё�
           },
         ],
       };
-    if (method === 'messages.getConversationMembers')
-      return { items: [{ member_id: -17, is_admin: false }] };
     if (method === 'messages.send') {
       const id = Number(args.random_id);
       const message = posted.get(id) ?? {
@@ -70,7 +68,6 @@ test('служебная публикация повторяет сохранё�
     outbound: createVkOutbound({ api, groupId: 17, wait: async () => {} }),
   });
   expect(await port.writing(scope, 'chat', guard)).toBe('allowed');
-  expect(await port.hasAdministration(scope, guard)).toBe(false);
   expect(await port.writing(scope, 'owner', guard)).toBe('denied');
   ownerEnabled = true;
   expect(await port.writing(scope, 'owner', guard)).toBe('allowed');
@@ -88,6 +85,17 @@ test('служебная публикация повторяет сохранё�
     receipt: '2',
   });
   expect(posted.get(544)?.peer_id).toBe(73);
+  const disclosure = 'Условия обработки данных. '.repeat(65);
+  expect(disclosure.length).toBeGreaterThan(1500);
+  expect(await port.publish(scope, 'chat', disclosure, 546, guard)).toEqual({
+    kind: 'delivered',
+    receipt: '3',
+  });
+  expect(posted.get(546)?.text).toBe(disclosure);
+  expect(await port.publish(scope, 'chat', 'Ж'.repeat(2001), 547, guard)).toEqual({
+    kind: 'failed',
+  });
+  expect(posted.has(547)).toBe(false);
   expect(
     await port.publish(
       { chatId: 'vk:13', generation: 1 } as unknown as ConnectionScope,

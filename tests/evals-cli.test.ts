@@ -79,11 +79,19 @@ test('собранная команда запускает набор, а чек
       webImageScenarios.length +
       groupReadScenarios.length +
       codeModeHelpScenarios.length +
-      2;
+      2 +
+      3; // поэтапная работа, отбор источников и смена шаблонов мема
     expect(out.stdout).toContain(`Пройдено ${total}`);
     const report = JSON.parse(readFileSync(join(directory, 'results.json'), 'utf8'));
     expect(report).toMatchObject({ kind: 'local', schemaVersion: 1 });
     expect(report.runs).toHaveLength(total);
+    expect(report.runs.map(({ scenarioId }: { scenarioId: string }) => scenarioId)).toEqual(
+      expect.arrayContaining([
+        'long-task-progress',
+        'window-selected-sources',
+        'meme-scene-rotation',
+      ]),
+    );
     expect(report.dialogues).toMatchObject([
       {
         run: 'application-mock',

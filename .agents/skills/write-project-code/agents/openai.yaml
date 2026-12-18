@@ -1,0 +1,4 @@
+interface:
+  display_name: "TypeScript и React"
+  short_description: "SOLID, ООП, паттерны TypeScript и композиция React"
+  default_prompt: "Используй $write-project-code для реализации изменения на TypeScript или React с тестами."

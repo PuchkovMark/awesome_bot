@@ -1,3 +1,4 @@
+import { privateMemory } from './private-context-memory';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope, UserId } from '../contracts/index';
 import { historyBounds } from './history-retention-store';
@@ -135,7 +136,7 @@ function selectHistory(
     // SQLite lower() распознаёт только ASCII. Варианты русской реакции перечислены явно.
     filters.push(searchableHistoryText);
   }
-  const source = `FROM personal_visible_messages m ${authorJoin} WHERE ${filters.join(' AND ')}`;
+  const source = `FROM context_visible_messages m ${authorJoin} WHERE ${filters.join(' AND ')}`;
   function parameters(db: Database) {
     const bounds = historyBounds(db, scope.chatId);
     return [
@@ -188,6 +189,24 @@ export function createContextReader(
 ): ContextMessageReader & ContextSearch {
   const reader = createMessageStore(connection, true);
   return Object.freeze({
+    conversation(scope, id) {
+      const material = lifecycle.transaction(scope, (db) => privateMemory(db, scope, id));
+      return (
+        material && {
+          ...material,
+          current: () => {
+            try {
+              return lifecycle.transaction(
+                scope,
+                (db) => privateMemory(db, scope, id)?.field === material.field,
+              );
+            } catch {
+              return false;
+            }
+          },
+        }
+      );
+    },
     history(scope, selection) {
       return selectHistory(lifecycle, scope, selection);
     },
@@ -203,16 +222,16 @@ export function createContextReader(
         const rows = db
           .prepare(
             `WITH RECURSIVE branch(id, message_id) AS (
-            SELECT m.id,m.platform_message_id FROM personal_visible_messages m
+            SELECT m.id,m.platform_message_id FROM context_visible_messages m
             WHERE ${visibleHistory} AND m.id<=? AND m.id=?
             UNION ALL
             SELECT m.id,m.platform_message_id FROM branch b
-            JOIN personal_visible_messages m ON m.reply_to_message_id=b.message_id AND m.id>b.id
+            JOIN context_visible_messages m ON m.reply_to_message_id=b.message_id AND m.id>b.id
             WHERE ${visibleHistory} AND m.id<=? AND m.id<>?
             ORDER BY 1 LIMIT ?
           )
           SELECT ${projection},a.author_number AS authorNumber FROM branch b
-          JOIN personal_visible_messages m ON m.id=b.id ${authorJoin} ORDER BY m.id`,
+          JOIN context_visible_messages m ON m.id=b.id ${authorJoin} ORDER BY m.id`,
           )
           .all(
             ...visibility,
@@ -227,7 +246,7 @@ export function createContextReader(
         const origin = rows[0];
         if (parents && origin?.replyToMessageId) {
           const parent = db.prepare(`SELECT ${projection},a.author_number AS authorNumber
-            FROM personal_visible_messages m ${authorJoin} WHERE ${visibleHistory}
+            FROM context_visible_messages m ${authorJoin} WHERE ${visibleHistory}
             AND m.id<? AND m.platform_message_id=? LIMIT 1`);
           let child = origin;
           // Через недоступное звено не переходим. Ближайшие родители занимают место первыми.
@@ -262,7 +281,7 @@ export function createContextReader(
             m.forwarded_sources AS forwardedIdsJson,
             (SELECT p.reply_has_photo FROM message_photos p
             WHERE p.message_id=m.id AND p.chat_id=m.chat_id AND p.generation=?) AS replyHasPhoto
-            FROM personal_visible_messages m ${authorJoin} WHERE ${visibleHistory} AND m.id=?`,
+            FROM context_visible_messages m ${authorJoin} WHERE ${visibleHistory} AND m.id=?`,
           )
           .get(
             scope.generation,
@@ -287,7 +306,7 @@ export function createContextReader(
         const bounds = historyBounds(db, scope.chatId);
         const rows = db
           .prepare(
-            `SELECT ${projection},a.author_number AS authorNumber FROM personal_visible_messages m ${authorJoin}
+            `SELECT ${projection},a.author_number AS authorNumber FROM context_visible_messages m ${authorJoin}
             WHERE ${visibleHistory} AND m.id<=? AND m.id<? ORDER BY m.id DESC LIMIT ?`,
           )
           .all(
@@ -312,7 +331,7 @@ export function createContextReader(
         const bounds = historyBounds(db, scope.chatId);
         const row = db
           .prepare(
-            `SELECT ${projection},a.author_number AS authorNumber FROM personal_visible_messages m ${authorJoin}
+            `SELECT ${projection},a.author_number AS authorNumber FROM context_visible_messages m ${authorJoin}
             WHERE ${visibleHistory} AND m.platform_message_id=? AND m.id<=?`,
           )
           .get(
@@ -337,8 +356,8 @@ export function createContextReader(
         const phrase = '"' + query.replaceAll('"', '""') + '"';
         const rows = db
           .prepare(
-            `SELECT ${projection},NULL AS authorNumber FROM personal_visible_messages m WHERE m.id IN (
-     SELECT messages_fts.rowid FROM messages_fts JOIN personal_visible_messages m ON m.id=messages_fts.rowid
+            `SELECT ${projection},NULL AS authorNumber FROM context_visible_messages m WHERE m.id IN (
+     SELECT messages_fts.rowid FROM messages_fts JOIN context_visible_messages m ON m.id=messages_fts.rowid
      WHERE messages_fts MATCH ? AND m.chat_id=? AND m.purpose='conversation' AND m.id>? AND m.timestamp>?
      ORDER BY messages_fts.rowid DESC LIMIT ?
    ) ORDER BY m.id DESC`,
@@ -381,16 +400,16 @@ export function decisionReader(
   const projection = `m.id, m.user_id AS authorId, m.platform_message_id AS localRef, m.reply_to_message_id AS parentRef,
     m.role,substr(m.author_name,1,60) AS author, a.author_number AS number,
     substr(m.text,1,240) AS text, length(m.text)>240 AS truncated`;
-  const select = `SELECT ${projection} FROM personal_visible_messages m ${authorJoin} WHERE ${visible}`;
+  const select = `SELECT ${projection} FROM context_visible_messages m ${authorJoin} WHERE ${visible}`;
   const byId = db.prepare(`${select} AND m.id=?`);
   const byRef = db.prepare(`${select} AND m.id<? AND m.platform_message_id=?`);
   const descendants = db.prepare(`WITH RECURSIVE branch(id, ref) AS (
-    SELECT m.id,m.platform_message_id FROM personal_visible_messages m WHERE ${visible} AND m.id=?
+    SELECT m.id,m.platform_message_id FROM context_visible_messages m WHERE ${visible} AND m.id=?
     UNION ALL
     SELECT m.id,m.platform_message_id FROM branch b
-    JOIN personal_visible_messages m ON m.reply_to_message_id=b.ref AND m.id>b.id
+    JOIN context_visible_messages m ON m.reply_to_message_id=b.ref AND m.id>b.id
     WHERE ${visible} ORDER BY 1 LIMIT 14
-  ) SELECT ${projection} FROM branch b JOIN personal_visible_messages m ON m.id=b.id
+  ) SELECT ${projection} FROM branch b JOIN context_visible_messages m ON m.id=b.id
     ${authorJoin} ORDER BY m.id`);
   const recent = db.prepare(
     `${select} AND m.id>? AND m.reply_to_message_id=? ORDER BY m.id DESC LIMIT 4`,
@@ -446,7 +465,7 @@ export function decisionReader(
       : '"' + words.join(' ') + '"';
     return db
       .prepare(
-        `SELECT m.id FROM messages_fts JOIN personal_visible_messages m ON m.id=messages_fts.rowid
+        `SELECT m.id FROM messages_fts JOIN context_visible_messages m ON m.id=messages_fts.rowid
       WHERE messages_fts MATCH ? AND ${visible} ORDER BY m.id DESC LIMIT 12`,
       )
       .pluck()

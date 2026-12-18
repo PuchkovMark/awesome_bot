@@ -1,3 +1,5 @@
+import { deepSeekWindow, fitModelWindow } from '../context/model-window';
+import { requestMeter } from '../../contracts/request-meter';
 import type { LlmRequest, LlmToolCall, LlmToolDescription } from '../../llm/types';
 import { estimateRequestInput } from '../context/budget';
 import type { AgentLoopOutcome, AgentLoopSummary } from './types';
@@ -70,6 +72,7 @@ export interface RecoveryOptions {
   readonly question: string;
   readonly persona?: unknown;
   readonly inputLimit: number;
+  readonly window?: number;
   readonly outputLimit: number;
   remaining(): number;
   sources?(): Promise<readonly RecoverySource[]>;
@@ -84,10 +87,14 @@ type Next = { request: LlmRequest } | { finish: AgentLoopOutcome } | undefined;
 
 function append(left: string, right: string) {
   if (!left) return right;
-  if (left.endsWith(right)) return left;
-  for (let i = Math.min(left.length, right.length, 2048); i >= 4; i--)
+  if (left.endsWith(right) || left.endsWith(right.trimEnd())) return left;
+  if (right.startsWith(left)) return right;
+  for (let i = Math.min(left.length, right.length, 2048); i > 0; i--) {
+    if (i < 4 && i < left.length && !/\s/u.test(left[left.length - i - 1]!)) continue;
     if (left.endsWith(right.slice(0, i))) return left + right.slice(i);
-  return left + (/\s$/u.test(left) || /^[\s.,?!]/u.test(right) ? '' : ' ') + right;
+  }
+  const joinWord = /[\p{L}\d]$/u.test(left) && /^[\p{Ll}\d]/u.test(right);
+  return left + (joinWord || /\s$/u.test(left) || /^[\s.,?!]/u.test(right) ? '' : ' ') + right;
 }
 
 export function responseRecovery(options: RecoveryOptions | undefined) {
@@ -131,8 +138,32 @@ export function responseRecovery(options: RecoveryOptions | undefined) {
           }
         : {};
     },
+    hasPrefix: () => !!prefix,
+    interrupted() {
+      if (!prefix) return;
+      const result = finishPartial();
+      return result && 'finish' in result ? result.finish : undefined;
+    },
     choosing: () => offered.length > 0,
     reserve(req: LlmRequest): LlmRequest {
+      if (options && req[requestMeter] && options.outputLimit === deepSeekWindow.maxOutput) {
+        const input = estimateRequestInput(req);
+        if (req[requestMeter]?.available?.() !== false) {
+          const maxOutputTokens = fitModelWindow({
+            input,
+            window: Math.min(
+              deepSeekWindow.window,
+              options.window ?? options.inputLimit + req.maxOutputTokens,
+            ),
+            maxOutput: options.outputLimit,
+            requestedOutput: options.outputLimit,
+            remaining: options.remaining(),
+          });
+          // При нулевом остатке обычный допуск вернёт точную причину отказа.
+          if (maxOutputTokens) return { ...req, maxOutputTokens };
+        }
+        return req;
+      }
       if (
         !options ||
         !attempted ||
@@ -172,8 +203,11 @@ export function responseRecovery(options: RecoveryOptions | undefined) {
       } else if (context && !attempted) reason = 'context';
       else if (outcome.kind === 'complete' && attempted) {
         if (prefix || !last?.more) {
-          if (prefix.endsWith(outcome.text)) return finishPartial();
-          return { finish: { kind: 'complete', text: append(prefix, outcome.text) } };
+          const text = append(prefix, outcome.text);
+          // stop без нового текста не превращает прежний обрывок в ответ.
+          if (prefix && text.trimEnd() === prefix.trimEnd())
+            return finishPartial() ?? { finish: { kind: 'incomplete', partialText: prefix } };
+          return { finish: { kind: 'complete', text } };
         }
         facts = (facts + '\n' + outcome.text).slice(-1500);
       } else return;
@@ -186,7 +220,7 @@ export function responseRecovery(options: RecoveryOptions | undefined) {
       let request: LlmRequest;
       if (outcome.kind === 'incomplete') {
         const next = append(prefix, outcome.partialText);
-        if (next === prefix) return finishPartial();
+        if (next.trimEnd() === prefix.trimEnd()) return finishPartial();
         prefix = next;
         const tail = prefix.slice(-1400);
         const end = JSON.stringify({ endOfAnswer: tail });
@@ -207,6 +241,7 @@ export function responseRecovery(options: RecoveryOptions | undefined) {
       } else {
         if (
           first &&
+          options.outputLimit !== deepSeekWindow.maxOutput &&
           !context &&
           canSend &&
           !signal.aborted &&
@@ -282,7 +317,7 @@ export function responseRecovery(options: RecoveryOptions | undefined) {
             ...base,
             system:
               base.system +
-              '\nДай короткий окончательный ответ на тот же вопрос по уже доступным данным. Не повторяй действий. Если сведений мало, уточни, чего не хватает.',
+              '\nДай короткий окончательный ответ на тот же вопрос по уже доступным данным. Не повторяй действий и не заявляй об их выполнении без подтверждения. Если сведений мало, уточни, чего не хватает.',
           };
         }
       }

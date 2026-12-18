@@ -162,8 +162,14 @@ test('изменение раздела, не вместившегося в за
   }
 });
 
-test('после отправки первой части редакция блокирует следующую часть', async () => {
-  const app = await fixture({ hold: true });
+test('обновление паспорта после загрузки файла блокирует публикацию исходного ответа', async () => {
+  const upload = vi.fn(async () => 'doc-314_100');
+  const app = await fixture({
+    hold: true,
+    documentFetch: vi.fn(),
+    documentConverter: async () => ({ kind: 'unavailable' }),
+    uploadDocument: upload,
+  });
   try {
     edit(app, 'rules', rules);
     app.complete.mockResolvedValueOnce({
@@ -172,12 +178,11 @@ test('после отправки первой части редакция бл�
     });
     const id = app.submit(question);
     await until(() => expect(app.holds).toHaveLength(1));
-    app.holds[0]!.release();
-    await until(() => expect(app.holds).toHaveLength(2));
+    expect(upload).toHaveBeenCalledOnce();
     edit(app, 'rules', 'Другая редакция.');
-    app.holds[1]!.release();
-    expect((await app.trace(id)).payload.publication).toMatchObject({ reason: 'partial_delivery' });
-    expect(app.sends).toHaveLength(1);
+    app.holds[0]!.release();
+    expect((await app.trace(id)).payload.publication.status).toBe('suppressed');
+    expect(app.sends).toHaveLength(0);
   } finally {
     await app.close();
   }

@@ -72,17 +72,25 @@ test('нельзя изменить назначение даже при раз�
   expect(transport).not.toHaveBeenCalled();
   for (const location of ['https://inside.example/', 'https://other.example/']) {
     const follow = vi.fn(async () => ({ kind: 'redirect' as const, location }));
-    const session = experiment({
-      ...sample,
-      transport: follow,
-      resolve: async (host) => [
-        { address: host === 'inside.example' ? '10.0.0.1' : '93.184.216.34', family: 4 },
-      ],
-    });
+    const lookup = vi.fn(async (host: string) => [
+      { address: host === 'inside.example' ? '10.0.0.1' : '93.184.216.34', family: 4 },
+    ]);
+    const session = experiment({ ...sample, transport: follow, resolve: lookup });
     const answer = await session.call(request, async (read) => read(address));
-    expect(answer.status).toBe(location.includes('inside') ? 'denied' : 'limit');
+    // Запрет перехода должен сработать ещё до разрешения адреса второго хоста.
+    expect(answer.status).toBe('limit');
+    expect(lookup.mock.calls).toEqual([[new URL(address).hostname]]);
     expect(follow).toHaveBeenCalledTimes(1);
   }
+  const changed = experiment({
+    ...sample,
+    transport,
+    resolve: async () => [{ address: '10.0.0.1', family: 4 }],
+  });
+  await expect(changed.call(request, async (read) => read(address))).resolves.toEqual({
+    status: 'denied',
+  });
+  expect(transport).not.toHaveBeenCalled();
 });
 
 test('один вызов не позволяет сделать больше 24 чтений, общий предел шесть раундов', async () => {

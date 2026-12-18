@@ -68,7 +68,12 @@ export function imageGeneration(
           );
         return result;
       },
-      async generate(ordinal: number, description: string, size: GeneratedImageSize) {
+      async generate(
+        ordinal: number,
+        description: string,
+        size: GeneratedImageSize,
+        source?: import('../contracts/message-image').MessageImage,
+      ) {
         if (!current()) return { kind: 'unavailable' } as const;
         const saved = progress.slot(ordinal);
         if (saved.kind !== 'reserved') return saved;
@@ -78,7 +83,11 @@ export function imageGeneration(
           source: standalone ? 'answer' : 'slide',
           outcome: 'started',
         });
-        const result = await generate(description, size, work.signal).catch(() => ({
+        const result = await (
+          source
+            ? generate(description, size, work.signal, source)
+            : generate(description, size, work.signal)
+        ).catch(() => ({
           kind: 'unknown' as const,
         }));
         // Числовой итог относится к исходной попытке даже при отзыве рабочего материала.

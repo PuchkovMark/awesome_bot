@@ -153,22 +153,26 @@ test('профиль выбранной беседы, пустая личка и
   }
 });
 
-test('для длинной позиции нужны подтверждения всех частей, а данные правки не попадают в журнал и модель', async () => {
-  const app = await fixture({ profileNotice: notice });
+test('длинная позиция требует квитанции файла, данные правки не попадают в журнал и модель', async () => {
+  let body = '';
+  const app = await fixture({
+    profileNotice: notice,
+    uploadDocument: async (_peer, file) => {
+      body = Buffer.from(file.bytes).toString();
+      return 'doc-314_89';
+    },
+  });
   try {
     app.at(2000);
     await seed(app, app.scope, item('city', 'строка\n2. поддельная позиция '.repeat(160).trim()));
-    app.failSend((text) =>
-      text.includes('Позиция 1, продолжение.') ? 'unknownAfterDelivery' : undefined,
-    );
+    app.failSend((text) => (text.startsWith('Профиль в') ? 'unknownAfterDelivery' : undefined));
     app.submit('/профиль');
-    const first = await receivedPart(app);
-    expect(first.text).toContain('/исправить N значение');
-    expect(first.text).not.toMatch(/\n2\. поддельная/u);
-    await until(() =>
-      expect(app.sends.some((row) => row.text.includes('Позиция 1, продолжение.'))).toBe(true),
-    );
-    const unconfirmed = app.sends.find((row) => row.text.includes('Позиция 1, продолжение.'))!;
+    await until(() => expect(profile(app)).toBeDefined());
+    const unconfirmed = profile(app)!;
+    expect(unconfirmed.text).toContain('/исправить N значение');
+    expect(unconfirmed.attachments).toHaveLength(1);
+    expect(body).toContain('строка\\n2. поддельная позиция');
+    expect(body).not.toMatch(/\n2\. поддельная/u);
     expect(
       app.db
         .prepare('SELECT count(*) FROM profile_command_parts WHERE receipt IS NULL')
@@ -177,11 +181,9 @@ test('для длинной позиции нужны подтверждения
     ).toBeGreaterThan(0);
 
     const before = app.sends.length;
-    for (const part of [first, unconfirmed]) {
-      app.submit('/исправить 1 ЧУЖАЯПОПЫТКА', 41, part, 41);
-    }
+    app.submit('/исправить 1 ЧУЖАЯПОПЫТКА', 41, unconfirmed, 41);
     await until(() =>
-      expect(app.sends.slice(before).filter((row) => row.text.startsWith(retry))).toHaveLength(2),
+      expect(app.sends.slice(before).filter((row) => row.text.startsWith(retry))).toHaveLength(1),
     );
     app.failSend(undefined);
     const opened = app.sends.length;
@@ -195,9 +197,10 @@ test('для длинной позиции нужны подтверждения
           .get(),
       ).toBe(0),
     );
-    expect(
-      app.sends.slice(opened).filter((row) => row.text.startsWith('Профиль в')).length,
-    ).toBeGreaterThan(1);
+    expect(app.sends.slice(opened).filter((row) => row.text.startsWith('Профиль в')).length).toBe(
+      1,
+    );
+    expect(current.attachments).toHaveLength(1);
     expect(app.sends.slice(opened).every((row) => Buffer.byteLength(row.text) <= 4000)).toBe(true);
 
     app.submit('/исправить 1 ЛИЧНОЕИСПРАВЛЕНИЕ', 41, current, 41);

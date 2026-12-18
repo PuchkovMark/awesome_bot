@@ -199,7 +199,7 @@ test.each([true, false])('явная передача итога проекта,
 });
 
 test.each(['обычное чтение', 'переполнение выдачи', 'переполнение у модели'])(
-  'последний шаг по журналу получает выдержки без предыдущих скриптов, %s',
+  'после завершения чтения или переполнения остаются выдержки без предыдущих скриптов, %s',
   async (mode) => {
     const f = await fixture({ modelContextTokens: 32768 });
     try {
@@ -213,14 +213,14 @@ test.each(['обычное чтение', 'переполнение выдачи
           break;
         }
         const read = useTool('run_code', {
-          code: code + 'return b.messages.length;',
-          finish: false,
+          code: code.replace('replies:5', 'replies:' + i) + 'return b.messages.length;',
+          finish: i === 5,
         });
         if (i === 5 && mode === 'переполнение выдачи') {
           read.calls = Array.from({ length: 6 }, (_, j) => ({
             id: 'large' + j,
             name: 'run_code',
-            arguments: JSON.stringify({ code: code + 'return "Ж".repeat(3500);' }),
+            arguments: JSON.stringify({ code: code + 'return "Ж".repeat(' + (3500 + j) + ');' }),
           }));
         }
         read.calls[0]!.id = 'read' + i;
@@ -233,7 +233,8 @@ test.each(['обычное чтение', 'переполнение выдачи
       expect(reqs).toHaveLength(6);
       expect(reqs[4]?.tools?.map((t) => t.name)).toContain('run_code');
       const last = reqs.at(-1)!;
-      expect(last.tools ?? []).toEqual([]);
+      if (mode === 'обычное чтение') expect(last.tools ?? []).toEqual([]);
+      else expect(last.tools?.map((t) => t.name)).toContain('run_code');
       expect(last.messages.map((row) => row.role)).toEqual(['user']);
       const evidence = JSON.stringify(JSON.parse(last.messages[0]!.text!).evidence);
       for (const detail of [station.place, station.idea, station.constraint])

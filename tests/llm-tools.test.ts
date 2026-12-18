@@ -85,3 +85,20 @@ test.each(['stop', 'length'])(
     expect(await client.complete(llmRequest())).toMatchObject({ kind: 'error' });
   },
 );
+
+test('основной DeepSeek возвращает квитанцию при оборванном вызове без аргументов и черновика', async () => {
+  const { client } = fakeClient(
+    {
+      ...completion('Не отправлять', 'length', {
+        tool_calls: [toolCall('cut', 'create_file', '{"text":"черновик')],
+      }),
+      usage: { prompt_tokens: 40_000, completion_tokens: 30_000 },
+    },
+    { mainConversation: true },
+  );
+  expect(await client.complete(llmRequest())).toEqual({
+    kind: 'empty',
+    finishReason: 'length',
+    usage: { input: 40_000, output: 30_000 },
+  });
+});

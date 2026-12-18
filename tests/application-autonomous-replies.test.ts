@@ -220,19 +220,19 @@ test.each(['упоминание', 'имя', 'reply'] as const)(
 );
 
 test.each([true, false])(
-  'реакция на любую подтверждённую часть сокращает интервал, подходящая часть=%s',
+  'реакция на подтверждённую инициативу сокращает интервал, адресат совпадает=%s',
   async (react) => {
     const f = await activeFixture();
     try {
-      f.complete.mockResolvedValueOnce({ ...answer, text: '🙂'.repeat(1100) });
+      f.complete.mockResolvedValueOnce({ ...answer, text: '🙂'.repeat(1000) });
       expect((await f.trace(f.submit(help))).payload.publication.status).toBe('delivered');
-      expect(f.sends).toHaveLength(2);
-      const laterPart = f.sends[1]!;
+      expect(f.sends).toHaveLength(1);
+      const initiative = f.sends[0]!;
       f.at(60_000);
       const direct = await f.trace(f.submit('Пенёк, подскажи'));
       expect(direct.payload.publication.status).toBe('delivered');
       f.at(5 * 60_000);
-      const reply = await f.trace(f.submit('Спасибо', 45, react ? laterPart : f.sends[2]!));
+      const reply = await f.trace(f.submit('Спасибо', 45, react ? initiative : f.sends[1]!));
       expect(reply.payload.route?.kind).toBe('reply');
       const reaction = f.db
         .prepare('SELECT reacted_at AS at FROM autonomous_quota_reservations ORDER BY id LIMIT 1')
@@ -286,14 +286,14 @@ test.each(['delivered', 'unknown'] as const)(
   },
 );
 
-test('частично доставленный ответ составляет одну инициативу и одно исходящее место', async () => {
+test('ответ на границе байтов занимает одно исходящее место и учитывается как одна инициатива', async () => {
   const f = await activeFixture();
   try {
-    const long = { ...answer, text: '🙂'.repeat(1100) };
+    const long = { ...answer, text: '🙂'.repeat(1000) };
     f.complete.mockResolvedValueOnce(long);
-    f.failSend((text) => (Buffer.byteLength(text) < 4000 ? 901 : undefined));
     const trace = await f.trace(f.submit(help));
-    expect(trace.payload.publication.reason).toBe('partial_delivery');
+    expect(trace.payload.publication.status).toBe('delivered');
+    expect(f.sends[0]?.text).toBe(long.text);
     expect(f.sends).toHaveLength(1);
     expect(f.slots()).toBe(1);
     expect(f.db.prepare('SELECT outcome FROM autonomous_quota_reservations').all()).toEqual([
@@ -304,3 +304,35 @@ test('частично доставленный ответ составляет 
     await f.close();
   }
 });
+
+test('слишком длинная инициатива не обходит запрет обработки документов и не даёт обрывок ответа', async () => {
+  const f = await activeFixture();
+  try {
+    f.complete.mockResolvedValueOnce({ ...answer, text: '🙂'.repeat(1001) });
+    const trace = await f.trace(f.submit(help));
+    expect(trace.payload.publication.status).toBe('suppressed');
+    expect(f.sends).toEqual([]);
+    expect(f.db.prepare('SELECT count(*) FROM document_processing_quota').pluck().get()).toBe(0);
+    expect(f.db.prepare('SELECT count(*) FROM autonomous_reply_parts').pluck().get()).toBe(0);
+  } finally {
+    await f.close();
+  }
+});
+
+test('сбой самостоятельного вступления не расходует отправку и период уведомлений', async () => {
+  const app = await activeFixture();
+  try {
+    app.complete.mockResolvedValueOnce({ kind: 'refused', usage: answer.usage });
+    const { payload } = await app.trace(app.submit(help), 5000);
+    expect(payload.route?.kind).toBe('initiative');
+    expect(payload.publication).toMatchObject({ status: 'suppressed', reaction: 'silence' });
+    expect(app.complete).toHaveBeenCalledOnce();
+    expect(app.sends).toHaveLength(0);
+    expect(app.notices()).toBe(0);
+    expect(app.slots()).toBe(0);
+    await app.published(app.submit(mention));
+    expect(app.sends.map((s) => s.text)).toEqual([answer.text]);
+  } finally {
+    await app.close();
+  }
+}, 10000);

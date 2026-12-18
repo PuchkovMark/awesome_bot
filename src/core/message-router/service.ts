@@ -1,3 +1,8 @@
+import {
+  unverifiedOriginal,
+  directReference,
+  type ConversationResult,
+} from '../context/private-conversation';
 import { choiceInput } from './followup';
 import { createRouterMetrics } from './metrics';
 import type { SafeLogger } from '../../logger/types';
@@ -44,6 +49,11 @@ export interface RouterOptions {
   readonly storage: Storage;
   readonly queue: ChatQueue;
   readonly chatActions?: import('./choice-actions').ReplyActions;
+  readonly ownTaskReply?: (
+    scope: ConnectionScope,
+    message: IncomingMessage,
+    now: number,
+  ) => boolean;
   readonly groupReplyGate?: (scope: ConnectionScope, id: number, now: number) => boolean;
   readonly authorization?: RouterAuthorization;
   readonly canAnswerQuestionnaire?: (
@@ -65,6 +75,12 @@ export interface RouterOptions {
     user: UserId,
     isCurrent: () => boolean,
   ) => void;
+  readonly onConversation?: (
+    scope: ConnectionScope,
+    message: IncomingMessage,
+    result: ConversationResult,
+    current: () => boolean,
+  ) => void;
   readonly commandInput?: (message: IncomingMessage) => IncomingMessage;
   readonly recognizeCommand?: (
     message: IncomingMessage,
@@ -83,6 +99,7 @@ export interface RouterOptions {
     command?: ServiceCommand,
     isObserving?: () => boolean,
   ) => Promise<void>;
+  readonly onAccepted?: (scope: ConnectionScope, messageId: number) => void;
   readonly onDecision?: (decision: RoutingDecision) => void;
   readonly onFlood?: (
     scope: ConnectionScope,
@@ -198,10 +215,10 @@ export function createMessageRouter(options: RouterOptions) {
         timestamp: message.timestamp,
         ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
       };
-      const admit = async (message: IncomingMessage, voiceId?: number) => {
+      const admit = async (message: IncomingMessage, voiceId?: number, assigned = scope) => {
         let choice = false;
         const result = await options.queue.admitRouted(
-          scope,
+          assigned,
           record,
           (snapshot) => {
             const answerForm =
@@ -240,6 +257,18 @@ export function createMessageRouter(options: RouterOptions) {
             const decision = routeMessage({
               message,
               settings: snapshot.settings,
+              ownTaskReply:
+                !service &&
+                answerForm &&
+                message.isGroupChat &&
+                message.replyAddress === 'other' &&
+                message.replyAuthorId === message.userId &&
+                !!message.replyToMessageId &&
+                !message.hasOtherAddress &&
+                !message.attachments.length &&
+                !!message.text.trim() &&
+                !message.text.trimStart().startsWith('/') &&
+                options.ownTaskReply?.(assigned, message, snapshot.receivedAt) === true,
               considerInitiative: options.queue.autonomousReplies === true,
               ...(passport && {
                 replyGate: {
@@ -278,8 +307,34 @@ export function createMessageRouter(options: RouterOptions) {
                 route: status === 'answer' ? decision.route : null,
               };
             }
+            const personal =
+              !message.isGroupChat && message.chatId === message.userId && message.isBot === false;
+            const ordinary = personal && !service && decision.kind === 'ordinary';
+            const readReference = ordinary && !recording && directReference(message);
             return {
               reason: decision.reason,
+              ...(personal &&
+                decision.kind === 'service' &&
+                command?.action === 'context.self.manage' &&
+                command.conversation && { conversation: command.conversation }),
+              ...(ordinary &&
+                (message.replyToMessageId ||
+                  message.unverifiedReplyToMessageId ||
+                  message.replyAddress ||
+                  readReference) && {
+                  privateSource: {
+                    ...(message.replyAuthorId && { replyAuthor: message.replyAuthorId }),
+                    ...(message.assistantSelected && { assistantSelected: true as const }),
+                    ...((message.hasForwarded ||
+                      message.hasOtherAddress ||
+                      message.replyAddress === 'unknown' ||
+                      message.unverifiedReplyToMessageId ||
+                      (!message.replyToMessageId && message.replyAddress)) && {
+                      unavailable: true as const,
+                    }),
+                    ...(readReference && { readReference: true as const }),
+                  },
+                }),
               ...(options.groupReplyGate &&
                 !service &&
                 choiceInput(message) &&
@@ -337,6 +392,13 @@ export function createMessageRouter(options: RouterOptions) {
             /* Диагностика не меняет решение. */
           }
         }
+        if (result.admission.status === 'queued' && decision?.kind === 'ordinary') {
+          try {
+            options.onAccepted?.(assigned, result.admission.messageId);
+          } catch {
+            /* Не блокируем ответ. */
+          }
+        }
         if (result.floodNotice) {
           const candidate = result.floodNotice;
           options.onFlood?.(scope, candidate, () => {
@@ -381,6 +443,14 @@ export function createMessageRouter(options: RouterOptions) {
             const gate = disclosure?.();
             return !gate || (gate.journal && gate.respond && gate.ordinary !== false);
           });
+        if (result.conversationResult && result.admission.status === 'not_needed') {
+          options.onConversation?.(scope, message, result.conversationResult, () => {
+            if (!options.queue.isRunning() || (isCurrent && !isCurrent())) return false;
+            const gate = disclosure?.();
+            return !gate || (gate.journal && gate.respond);
+          });
+          return { decision, admission: result.admission };
+        }
         const replayOnly = !!(
           command?.replayRequest &&
           service?.allowed &&
@@ -417,10 +487,20 @@ export function createMessageRouter(options: RouterOptions) {
             gate.version,
             gate.ordinary !== false,
             () => (!isCurrent || isCurrent()) && options.queue.isRunning(),
-            async (prepared, id) => {
-              await admit(prepared, id);
+            async (prepared, id, assignment) => {
+              await admit(prepared, id, assignment);
             },
           );
+          if (staged?.status === 'unavailable')
+            options.onConversation?.(
+              scope,
+              message,
+              { kind: 'notice', text: unverifiedOriginal },
+              () =>
+                (!isCurrent || isCurrent()) &&
+                options.queue.isRunning() &&
+                !!disclosure?.().respond,
+            );
           if (staged)
             return {
               decision: null,

@@ -5,6 +5,7 @@ import { removeStaleSocket } from '../app/unix-socket';
 import {
   type ActionCatalog,
   actionVersion,
+  planVersion,
   gatewayPeer,
   type GatewayHandler,
   type GatewayPeer,
@@ -59,6 +60,7 @@ export async function listenBot(options: PeerOptions) {
         return {
           ...options.status(),
           ...(actions && { actions: actionVersion, extensions: actions, catalog: options.catalog }),
+          ...(hello.plan === planVersion && actions?.includes('edit') && { plan: planVersion }),
         };
       }
       if (!operations || peer !== live) throw Error('gateway_peer');

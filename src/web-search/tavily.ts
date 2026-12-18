@@ -1,4 +1,4 @@
-import { marketplaceDomains, providerJson, rows, string, type SearchProvider } from './types';
+import { providerJson, rows, string, type SearchProvider } from './types';
 
 function images(value: unknown) {
   if (!Array.isArray(value)) return [];
@@ -11,6 +11,7 @@ function images(value: unknown) {
 
 export function tavily(key: string, request = fetch): SearchProvider {
   return async ({ query, kind, marketplace, depth, includeAnswer }, signal) => {
+    if (kind === 'product' || marketplace) return 'unavailable';
     const suffix =
       kind === 'video'
         ? 'видео'
@@ -31,7 +32,6 @@ export function tavily(key: string, request = fetch): SearchProvider {
         ...(includeAnswer && { include_answer: true }),
         include_images: kind === 'image',
         ...(kind === 'image' && { include_image_descriptions: true }),
-        ...(marketplace && { include_domains: [marketplaceDomains[marketplace]] }),
       },
       signal,
     );

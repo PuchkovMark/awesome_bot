@@ -2,6 +2,10 @@ import type { JsonValue } from '../contracts/json';
 import { copyMessageImage, maxImageRequestBytes } from './request-image';
 import type { LlmRequest, LlmToolCall } from './types';
 
+// Клиент из dist/llm запускается отдельно. Границы протокола сверяются с контрактом в llm-client.test.ts.
+const maxQuestionPhotos = 9;
+const maxMessageImageBytes = 2 * 1024 * 1024;
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -79,6 +83,10 @@ export function prepareRequest(
   } = request;
   requireInput(typeof system === 'string');
   requireInput(
+    request.reasoningEffort === undefined ||
+      (request.reasoningEffort === 'none' && model === 'hy4-flash' && !maxThinking),
+  );
+  requireInput(
     Array.isArray(inputMessages) && inputMessages.length > 0 && positiveInteger(maxOutputTokens),
   );
   requireInput(typeof sessionId === 'string' && /^[A-Za-z0-9._-]{1,256}$/.test(sessionId));
@@ -86,22 +94,43 @@ export function prepareRequest(
     signal === undefined || (signal instanceof AbortSignal && typeof signal.aborted === 'boolean'),
   );
   const messages: unknown[] = [{ role: 'system', content: system }];
-  let hasImage = false;
+  let imageCount = 0;
   for (const message of inputMessages as readonly unknown[]) {
     requireInput(isRecord(message));
-    const image = message.image;
-    requireInput(image === undefined || (!hasImage && message.role === 'user'));
+    const { image, images } = message;
+    requireInput(
+      (image === undefined && images === undefined) || (!imageCount && message.role === 'user'),
+    );
     if (message.role === 'user') {
       requireInput(typeof message.text === 'string');
       let content: unknown = message.text;
-      if (image !== undefined) {
-        const copy = copyMessageImage(image);
-        requireInput(copy);
-        hasImage = true;
-        content = [
-          { type: 'text', text: message.text },
-          { type: 'image_url', image_url: { url: `data:${copy.mediaType};base64,${copy.base64}` } },
-        ];
+      if (image !== undefined || images !== undefined) {
+        const parts: unknown[] = [{ type: 'text', text: message.text }];
+        if (images !== undefined)
+          requireInput(
+            image === undefined &&
+              Array.isArray(images) &&
+              images.length >= 2 &&
+              images.length <= maxQuestionPhotos,
+          );
+        for (const [index, item] of (images === undefined ? [image] : images).entries()) {
+          if (images !== undefined) {
+            parts.push({
+              type: 'text',
+              text: 'Фото №' + (index + 1) + (item === null ? ' недоступно.' : ''),
+            });
+            if (item === null) continue;
+          }
+          const copy = copyMessageImage(item);
+          requireInput(copy && Buffer.byteLength(copy.base64, 'base64') <= maxMessageImageBytes);
+          imageCount++;
+          parts.push({
+            type: 'image_url',
+            image_url: { url: `data:${copy.mediaType};base64,${copy.base64}` },
+          });
+        }
+        requireInput(imageCount > 0);
+        content = parts;
       }
       messages.push({ role: 'user', content });
     } else if (message.role === 'tool') {
@@ -146,9 +175,14 @@ export function prepareRequest(
     model,
     messages,
     max_tokens: maxOutputTokens,
+    ...(request.reasoningEffort && { reasoning_effort: request.reasoningEffort }),
     ...(maxThinking && { thinking: { type: 'enabled' }, reasoning_effort: 'max' }),
     ...(tools?.length ? { tools } : {}),
   });
-  if (hasImage) requireInput(Buffer.byteLength(body) <= maxImageRequestBytes);
+  if (imageCount)
+    requireInput(
+      Buffer.byteLength(body) <=
+        maxImageRequestBytes + (imageCount - 1) * Math.ceil(maxMessageImageBytes / 3) * 4,
+    );
   return { body, sessionId, signal };
 }

@@ -4,7 +4,17 @@ source "$(dirname "$0")/lab.sh"
 [[ $(docker compose config --networks) == '' ]]
 cp "$root/ops/stack/tests/intent-selection.mjs" "$work/intent.mjs"
 chmod 0444 "$work/intent.mjs"
-node --input-type=module - "$work/intent.mjs" <<'JS'
+# Для проверки локальной сборки копируем только результат компиляции, без ключей и рабочего каталога.
+if [[ ${1:-} == weather || ${1:-} == local || ${1:-} == memes ]]; then
+  [[ -f "$root/dist/weather/open-meteo.js" && -z $(find "$root/dist" -type l -print -quit) ]]
+  cp -R "$root/dist" "$work/dist"
+  chmod -R a+rX "$work/dist"
+fi
+if [[ ${1:-} == weather ]]; then
+  cp "$root/tests/fixtures/weather.ts" "$work/weather.ts"
+  chmod 0444 "$work/weather.ts"
+fi
+node --input-type=module - "$work/intent.mjs" "${1:-}" "$work" <<'JS'
 import {readFileSync,writeFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 const cfg=JSON.parse(readFileSync('compose.yaml'));
@@ -13,13 +23,20 @@ assert.ok(Object.values(cfg.services).every(s=>s.network_mode==='none'));
 assert.equal(Object.values(cfg.services).filter(s=>s.environment.BOT_BACKUP_SCHEDULE==='internal').length,1);
 cfg.services.penek.command=['node','--import=/opt/intent.mjs','dist/app/bot-supervisor.js','start'];
 cfg.services.penek.volumes.push({type:'bind',source:process.argv[2],target:'/opt/intent.mjs',read_only:true});
+const mode=process.argv[3];
+if(mode==='weather'||mode==='local'||mode==='memes')
+  cfg.services.penek.volumes.push({type:'bind',source:process.argv[4]+'/dist',target:'/opt/awesome-bot-app/dist',read_only:true});
+if(mode==='weather'){
+  cfg.services.penek.environment.WEB_SEARCH_ENABLED='1';
+  cfg.services.penek.volumes.push({type:'bind',source:process.argv[4]+'/weather.ts',target:'/opt/weather.ts',read_only:true});
+}
 writeFileSync('compose.yaml',JSON.stringify(cfg));
 JS
 docker compose up -d --wait --wait-timeout 160
 bot=$(docker compose ps -q penek)
 receiver=$(docker compose ps -q gateway)
 ready() { docker exec "$receiver" node dist/gateway/cli.js status | grep -q '"penek":true'; }
-sql() { docker exec "$bot" sh -ec 'sqlite3 -readonly "$DATABASE_PATH" "$1"' sh "$1"; }
+sql() { docker exec "$bot" sh -ec 'sqlite3 -cmd ".timeout 2500" -readonly "$DATABASE_PATH" "$1"' sh "$1"; }
 cli() { docker exec "$bot" node dist/app/cli.js "$@"; }
 send_event() { node "$root/ops/gateway/tests/fixture.mjs" "$work/vk-fixture" 2000000004 "$@"; }
 connected() { [[ -n $(sql 'SELECT state FROM chat_connections') ]]; }
@@ -49,6 +66,63 @@ send_event 1 /status
 stack_wait connected
 if [[ $(sql 'SELECT state FROM chat_connections') != active ]]; then cli resolve-chat vk:2000000004 --new; fi
 sleep 6
+if [[ ${1:-} == weather ]]; then
+  docker compose restart penek
+  stack_wait stack_healthy penek
+  stack_wait ready
+  # После перезапуска нужен входящий сигнал для повторной проверки прав на отправку.
+  send_event 2 /status
+  informed() { grep -q 'Обновились условия работы Пенька' "$work/vk-fixture/answers.jsonl"; }
+  stack_wait informed
+  node --input-type=module - "$work/vk-fixture/answers.jsonl" <<'JS'
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const rows = readFileSync(process.argv[2], 'utf8').trim().split('\n').map(line => JSON.parse(line));
+for (const title of ['Пенёк подключён к беседе.', 'Обновились условия работы Пенька.']) {
+  const sent = rows.filter(row => row.peer_id === 2000000004 && row.text.startsWith(title));
+  assert.equal(sent.length, 1);
+  const [row] = sent;
+  assert.ok(!row.attachment && !row.attachments?.length);
+  assert.ok(row.text.length < 280 && row.text.includes('через внешние сервисы'));
+  assert.doesNotMatch(row.text, /https?:|Open-Meteo|OpenCode|OpenAI|Тестовые подробности/);
+}
+JS
+  docker exec "$bot" touch /tmp/intent-weather
+  weather_answers() { [[ $(grep -Fc 'Ощущается как −13,8' "$work/vk-fixture/answers.jsonl" || :) == "$1" ]]; }
+  docker compose stop cabinet
+  send_event 3 '[club42|Пенёк] Как одеться сегодня в Воронеже?'
+  stack_wait weather_answers 1
+  docker compose stop openclaw
+  send_event 4 '[club42|Пенёк] А что по ощущениям?'
+  stack_wait weather_answers 2
+  [[ $(grep -Fc 'https://open-meteo.com/' "$work/vk-fixture/answers.jsonl") == 2 ]]
+  docker exec "$bot" touch /tmp/intent-outage
+  send_event 5 '[club42|Пенёк] А в Туле?'
+  outage() { grep -q 'Тула. Прогноз недоступен' "$work/vk-fixture/answers.jsonl"; }
+  stack_wait outage
+  docker exec "$bot" rm /tmp/intent-weather /tmp/intent-outage
+  docker compose stop -t 3 gateway
+  docker compose start gateway
+  stack_wait stack_healthy gateway
+  stack_wait ready
+  send_event 5 '[club42|Пенёк] А в Туле?'
+  send_event 6 'За светофор отвечает Журавль-194'
+  stack_wait known
+  # Установление создателя при первой сверке меняет ревизию подключения.
+  # Проверяем запрос после подтверждения прав, не полагаясь на скорость машины.
+  permissions_ready() { [[ $(sql "SELECT count(*) FROM chat_connections WHERE chat_id='vk:2000000004' AND state='active' AND creator_id='vk:73' AND creator_applied=1") == 1 ]]; }
+  stack_wait permissions_ready
+  question 7
+  stack_wait answered 1
+  weather_answers 2
+  [[ $(grep -Fc 'Тула. Прогноз недоступен' "$work/vk-fixture/answers.jsonl") == 1 ]]
+  [[ $(docker exec "$bot" grep -cx get_weather /tmp/intent-check) == 3 ]]
+  [[ $(docker exec "$bot" grep -cx forecast /tmp/intent-check) == 2 ]]
+  [[ $(docker compose ps -q gateway) == "$receiver" ]]
+  if docker exec "$bot" grep -qx unexpected /tmp/intent-check; then exit 1; fi
+  echo 'Три чтения погоды, два запроса с учётом отказа. История после возврата шлюза без дублей.'
+  exit 0
+fi
 if [[ ${1:-} == memes ]]; then
   docker exec "$bot" touch /tmp/intent-meme
   # До отправки наблюдаем только имитатор VK. Проверка БД не должна
@@ -75,6 +149,7 @@ appendFileSync(file, replay + '\n');
 JS
   joke 3
   stack_wait confirmed_meme 2
+  [[ $(sql "SELECT count(DISTINCT meme_scene) FROM web_photo_publications WHERE receipt IS NOT NULL") == 2 ]]
   [[ $(docker exec "$bot" grep -cx make_meme /tmp/intent-check) == 2 ]]
   [[ $(docker compose ps -q gateway) == "$receiver" ]]
   node --input-type=module - "$work/vk-fixture/answers.jsonl" <<'JS'

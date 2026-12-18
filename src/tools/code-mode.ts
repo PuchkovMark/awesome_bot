@@ -61,7 +61,7 @@ export function operationGuide(tools: readonly LlmToolDescription[]) {
     ['Файлы и рисунки', /(?:attachment|document|_file|generate_image|make_meme)/u],
     [
       'Публичные факты, новости, места и фото',
-      /^(?:web_|serper_|tavily_|open_web|search_facts|select_web_evidence)/u,
+      /^(?:web_|serper_|tavily_|open_web|search_facts|get_weather|select_web_evidence)/u,
     ],
     ['Товары', /^product_/u],
     ['Напоминания', /reminder/u],
@@ -96,6 +96,7 @@ function json(text: string): JsonValue {
 
 type GuestEvent =
   | { kind: 'read'; operation: string; json: string }
+  | { kind: 'compute_limit' }
   | { kind: 'failed' }
   | { kind: 'done'; text: string };
 
@@ -104,6 +105,7 @@ export async function runCode(
   signal: AbortSignal,
   read: (operation: string, args: string, current: () => boolean) => Promise<string>,
   duration = 3000,
+  onComputeLimit?: () => void,
 ): Promise<string | undefined> {
   if (signal.aborted || Buffer.byteLength(source) > maxSource) return;
   const suffix = import.meta.url.endsWith('.ts') ? '.ts' : '.js';
@@ -136,6 +138,10 @@ export async function runCode(
         if (event.kind === 'done' && !pending) {
           json(event.text);
           return finish(event.text);
+        }
+        if (event.kind === 'compute_limit') {
+          onComputeLimit?.();
+          return finish();
         }
         if (event.kind !== 'read' || pending || ++reads > maxReads) return finish();
         const args = json(event.json);
@@ -177,6 +183,8 @@ export function codeModeTools(port: {
   const initialHelp = (port.initial ?? []).map((tool) => {
     const { name, parameters } = tool;
     if (name === 'participant_changes') return movementHelp;
+    if (name === 'read_document')
+      return 'read_document(query?:string, start?:integer, limit?:1…8) → parts[].location,text, next';
     const required = Array.isArray(parameters.required) ? parameters.required : [];
     const properties = (parameters.properties ?? {}) as Record<
       string,
@@ -252,7 +260,9 @@ export function codeModeTools(port: {
       description: initialHelp.length
         ? 'Для приветствия, видимой ветки или цитаты ответь сразу. При неясном имени уточни. Иначе return await callTool(name,args). ' +
           initialHelp.join('; ') +
-          '. Человека даже при reply ищи через participant_search, ищи по author=participants[0].ref. Фразы ищи отдельно. history_read — только ref из поиска, не line. Для проекта проверь parents и replies. Верни ref и выдержки. finish=true для ответа.'
+          (issued.has('participant_search')
+            ? '. Человека даже при reply ищи через participant_search, ищи по author=participants[0].ref. Фразы ищи отдельно. history_read — только ref из поиска, не line. Для проекта проверь parents и replies. Верни ref и выдержки. finish=true для ответа.'
+            : '. Остальные чтения открой через find_tools. Верни нужные выдержки через return. finish=true для ответа.')
         : 'Выполни чтения в одной async-функции через await callTool(name,args). Верни нужные выдержки через return. finish=true завершает чтение. Сначала вызови find_tools.',
       access: 'read',
       parameters: {
@@ -268,6 +278,7 @@ export function codeModeTools(port: {
         if (!issued.size) return { text: '{"error":"discover_first"}', outcome: 'denied' };
         let overflow = false;
         let readFailed = false;
+        let computeLimit = false;
         const finishedReads: JsonValue[] = [];
         const movements: JsonValue[] = [];
         const returned = await runCode(
@@ -297,6 +308,9 @@ export function codeModeTools(port: {
             : port.document
               ? 28_000
               : undefined,
+          () => {
+            computeLimit = true;
+          },
         );
         if (!port.current()) return { text: '{"error":"tool_denied"}', outcome: 'denied' };
         const reading =
@@ -316,9 +330,17 @@ export function codeModeTools(port: {
           (text !== undefined && (Buffer.byteLength(text) > maxJsonBytes || (fits && !fits(text))))
         )
           return noRoom;
-        return text === undefined
-          ? { text: '{"error":"code_failed"}', outcome: 'failed' }
-          : { text, ...(args.finish === true && !readFailed && { readyForAnswer: true }) };
+        if (text === undefined) {
+          const failure = computeLimit
+            ? JSON.stringify({
+                error: 'code_failed',
+                reason: 'compute_limit',
+                next: 'Время вычисления истекло. Выбери способ проще, избегай полного перебора.',
+              })
+            : '{"error":"code_failed"}';
+          return fits && !fits(failure) ? noRoom : { text: failure, outcome: 'failed' };
+        }
+        return { text, ...(args.finish === true && !readFailed && { readyForAnswer: true }) };
       },
     },
   ];

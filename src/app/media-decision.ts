@@ -11,8 +11,8 @@ export interface MediaAccess {
   authorized(scope: QueueHandlerInput['scope'], userId: UserId): Promise<boolean>;
 }
 
-export function ownOrder(work: QueueHandlerInput, message: ContextMessage, groupId: number) {
-  if (
+export function ownText(work: QueueHandlerInput, message: ContextMessage) {
+  return !(
     !work.route ||
     work.route.kind === 'initiative' ||
     work.voiceTranscript !== undefined ||
@@ -25,8 +25,11 @@ export function ownOrder(work: QueueHandlerInput, message: ContextMessage, group
     message.forwardedSources?.length ||
     !work.isCurrent() ||
     work.signal.aborted
-  )
-    return;
+  );
+}
+
+export function ownOrder(work: QueueHandlerInput, message: ContextMessage, groupId: number) {
+  if (!ownText(work, message)) return;
   return explicitOrder(vkMentionCommand(message.text, groupId) ?? message.text);
 }
 

@@ -65,7 +65,7 @@ export function hybridHistory(
       base.push('a.author_number=?');
       params.push(q.authorNumber);
     }
-    const tables = ' FROM personal_visible_messages m ' + authorJoin;
+    const tables = ' FROM context_visible_messages m ' + authorJoin;
     const where = ' WHERE ' + base.join(' AND ');
     const from = tables + where;
     const sources = from + ' AND ' + searchableHistoryText;

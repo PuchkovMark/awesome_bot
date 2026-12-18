@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import { maxMessageImageBytes, maxQuestionPhotos } from '../src/contracts/message-image';
 import { createLlmClient } from '../src/llm/index';
 import type { LlmRequest } from '../src/llm/index';
 import { completion, fakeClient, llmConfig, llmRequest } from './helpers/llm-http';
@@ -37,6 +38,25 @@ test('точный Go endpoint, модель, авторизация и букв
     ],
   });
 });
+test('отдельный клиент принимает ровно предельный размер и число фото из контракта', async () => {
+  const { client, fetch } = fakeClient();
+  const send = (count: number, bytes: number) => {
+    const images = Array.from({ length: count }, (_, index) => ({
+      mediaType: 'image/png' as const,
+      base64: Buffer.alloc(index === 0 ? bytes : 1).toString('base64'),
+    }));
+    return client.complete(llmRequest({ messages: [{ role: 'user', text: 'Фото', images }] }));
+  };
+  await expect(send(maxQuestionPhotos, maxMessageImageBytes)).resolves.toMatchObject({
+    kind: 'complete',
+  });
+  await expect(send(maxQuestionPhotos + 1, 1)).resolves.toMatchObject({ code: 'invalid_request' });
+  await expect(send(1, maxMessageImageBytes + 1)).resolves.toMatchObject({
+    code: 'invalid_request',
+  });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
 test('передаёт одно изображение и текст в пользовательском блоке Chat Completions', async () => {
   const { client, fetch } = fakeClient();
   const bytes = Buffer.from([137, 80, 78, 71, 0xff]);
@@ -65,7 +85,40 @@ test('передаёт одно изображение и текст в поль
     ],
   });
 });
-test('не отправляет несколько фото, URL, чужую роль или слишком большое тело запроса', async () => {
+test('передаёт до девяти фото в одном пользовательском блоке, включая номер пропуска', async () => {
+  const { client, fetch } = fakeClient();
+  const one = { mediaType: 'image/png' as const, base64: 'AQID' };
+  const images = [one, null, ...Array.from({ length: 7 }, () => one)];
+  const message = { role: 'user', text: 'Сравни.', images } as const;
+  await expect(client.complete(llmRequest({ messages: [message] }))).resolves.toMatchObject({
+    kind: 'complete',
+  });
+  const wire = JSON.parse(String(fetch.mock.calls[0]![1]!.body)).messages[1].content;
+  expect(wire.slice(0, 5)).toEqual([
+    { type: 'text', text: 'Сравни.' },
+    { type: 'text', text: 'Фото №1' },
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,AQID' } },
+    { type: 'text', text: 'Фото №2 недоступно.' },
+    { type: 'text', text: 'Фото №3' },
+  ]);
+  expect(wire.at(-2)).toEqual({ type: 'text', text: 'Фото №9' });
+  for (const invalid of [
+    { ...message, image: one },
+    { ...message, role: 'assistant' },
+    { ...message, images: [...images, one] },
+    { ...message, images: [null, null] },
+    { ...message, images: [one, { ...one, base64: 'https://private.test/image' }] },
+    {
+      ...message,
+      images: [one, { ...one, base64: Buffer.alloc(2 * 1024 * 1024 + 1).toString('base64') }],
+    },
+  ])
+    expect(
+      await client.complete(llmRequest({ messages: [invalid] as LlmRequest['messages'] })),
+    ).toMatchObject({ kind: 'error', code: 'invalid_request' });
+  expect(fetch).toHaveBeenCalledOnce();
+});
+test('не отправляет несколько блоков фото, URL, чужую роль или слишком большое тело запроса', async () => {
   const { client, fetch } = fakeClient();
   const image = { mediaType: 'image/png', base64: 'AQID' } as const;
   const message = { role: 'user', text: 'Вопрос', image } as const;

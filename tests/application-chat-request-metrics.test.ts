@@ -40,10 +40,10 @@ const tools = (input: number | null, output: number | null, ...calls: LlmToolCal
     calls,
     usage: { input, output },
   }) as const;
-const delegate = (id: string, readers: string[] = []) => ({
+const delegate = (id: string, readers: string[] = [], goal = 'Закрытая цель') => ({
   id,
   name: 'delegate',
-  arguments: JSON.stringify({ goal: 'Закрытая цель', sources: ['current'], tools: readers }),
+  arguments: JSON.stringify({ goal, sources: ['current'], tools: readers }),
 });
 const read = { id: 'закрытый-id', name: 'history_search', arguments: '{"query":"Маяк","limit":1}' };
 const helperAnswer = {
@@ -139,7 +139,9 @@ test('повтор поручения использует готовый рез
   const second = Promise.withResolvers<LlmResult>();
   const main = vi
     .fn<(request: LlmRequest) => Promise<LlmResult>>()
-    .mockResolvedValueOnce(tools(1, 1, delegate('first'), delegate('second')))
+    .mockResolvedValueOnce(
+      tools(1, 1, delegate('first'), delegate('second', [], 'Вторая цель'), delegate('duplicate')),
+    )
     .mockResolvedValueOnce(tools(1, 1, delegate('first')))
     .mockResolvedValueOnce(answer);
   const assistant = vi
@@ -165,6 +167,7 @@ test('повтор поручения использует готовый рез
     first.resolve(helperAnswer);
     await app.published(input);
     expect(main).toHaveBeenCalledTimes(3);
+    expect(main.mock.calls[2]![0].tools).toBeUndefined();
     expect(assistant).toHaveBeenCalledTimes(2);
     expect(totals(app.storage, app.scope, 'main')).toMatchObject({
       steps: 3n,
@@ -335,26 +338,26 @@ test('известная часть остаётся в метриках при 
   }
 });
 
-test('полная, частичная и неизвестная доставка различаются после удаления трассировок и перезапуска', async () => {
+test('полная, отклонённая и неизвестная доставка различаются после удаления трассировок и перезапуска', async () => {
   const app = await fixture();
-  const text = '🙂'.repeat(1100);
+  const text = '🙂'.repeat(1000);
   try {
     tokenBudgetStore(app.storage).update(app.scope, true, { total: 100_000 }, app.start);
     app.complete.mockResolvedValue({ ...answer, text });
     const all = await app.trace(app.submit(mention));
     expect(all.payload.publication.status).toBe('delivered');
-    expect(app.sends).toHaveLength(2);
-    app.failSend((part) => (Buffer.byteLength(part) < 4_000 ? 901 : undefined));
+    expect(app.sends).toHaveLength(1);
+    app.failSend(() => 901);
     const part = await app.trace(app.submit(mention));
-    expect(part.payload.publication.reason).toBe('partial_delivery');
-    expect(app.sends).toHaveLength(3);
+    expect(part.payload.publication.status).toBe('failed');
+    expect(app.sends).toHaveLength(1);
     app.failSend(() => 'unknownAfterDelivery');
     const unknown = await app.trace(app.submit(mention));
     expect(unknown.payload.publication.status).toBe('unknown');
     expect(requests(app.storage, app.scope)).toMatchObject({
       requests: 3n,
       delivered: 1n,
-      partial: 1n,
+      partial: 0n,
       unknown_delivery: 1n,
     });
     app.db.prepare('DELETE FROM response_traces').run();
@@ -362,7 +365,7 @@ test('полная, частичная и неизвестная доставк�
     expect(requests(app.storage, app.scope)).toMatchObject({
       requests: 3n,
       delivered: 1n,
-      partial: 1n,
+      partial: 0n,
       unknown_delivery: 1n,
     });
   } finally {
@@ -424,7 +427,7 @@ test('очередь восстанавливает остановку межд�
 });
 
 test(
-  'два фоновых источника и реплика из двух частей дают отдельные значения при одном обращении',
+  'два фоновых источника и одна инициативная реплика дают отдельные значения при одном обращении',
   { timeout: 12_000 },
   async () => {
     const app = await fixture({
@@ -448,7 +451,7 @@ test(
       expect((await app.trace(app.submit(mention))).payload.publication.status).toBe('delivered');
       app.complete.mockResolvedValueOnce({
         ...answer,
-        text: '🙂'.repeat(1100),
+        text: '🙂'.repeat(1000),
         usage: { input: 6, output: 4 },
       });
       app.at(2_000);
@@ -460,7 +463,7 @@ test(
       const replied = await app.trace(app.submit('Кто-нибудь, помогите разобраться с расписанием'));
       expect(replied.payload.route?.kind).toBe('initiative');
       expect(replied.payload.publication.status).toBe('delivered');
-      expect(app.sends.filter(({ text }) => text.includes('🙂'))).toHaveLength(2);
+      expect(app.sends.filter(({ text }) => text.includes('🙂'))).toHaveLength(1);
       for (let i = 0; i < 10; i++) await app.journaled(app.submit(`Обычная реплика ${i}`));
       await app.storage.messages.append(app.scope, {
         chatId: app.scope.chatId,

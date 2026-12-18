@@ -1,3 +1,6 @@
+import { weatherService } from '../src/weather/session';
+import { parseForecast } from '../src/weather/forecast';
+import { weatherData, weatherNow } from './fixtures/weather';
 import { expect, test, vi } from 'vitest';
 import type { LocalRecognizer } from '../src/contracts/voice-message';
 import { waveFile, type SpeechClient } from '../src/speech/openai';
@@ -601,3 +604,27 @@ test.each(['Озвучиваешь ответы?', '«Озвучь это»', '�
     }
   },
 );
+
+test('из расшифровки VK доступен тот же прогноз без поисковых ключей', async () => {
+  const speech = voice();
+  const read = vi.fn(async () => parseForecast(weatherData(), weatherNow));
+  const app = await fixture({
+    voice: speech,
+    weather: weatherService(read, () => weatherNow),
+    modelContextTokens: 32768,
+  });
+  try {
+    app.complete
+      .mockResolvedValueOnce(toolCall('get_weather', { city: 'Воронеж', view: 'current' }))
+      .mockResolvedValueOnce({ ...answer, text: 'В Воронеже в 16:30 −9,5 °C.' });
+    const id = sendVoice(app, { transcript: 'Пенёк, в Воронеже уже можно без шапки?' });
+    const trace = await app.trace(id, 12000);
+    expect(trace.payload.publication.status).toBe('delivered');
+    expect(app.complete.mock.calls[0]?.[0].tools?.some((t) => t.name === 'get_weather')).toBe(true);
+    expect(read).toHaveBeenCalledOnce();
+    expect(publishedVoices(app)).toHaveLength(1);
+    expect(speech.synthesize.mock.calls[0]?.[0]).toContain('open-meteo.com');
+  } finally {
+    await app.close();
+  }
+}, 20000);

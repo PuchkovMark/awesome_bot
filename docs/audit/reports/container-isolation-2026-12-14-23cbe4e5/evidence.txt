@@ -1,0 +1,123 @@
+Выдержки из протоколов 23cbe4e5. Только искусственные данные и короткие идентификаторы образов.
+
+С1, С3, С6, С8 · общий прогон, код выхода 3
+Установка 1 проверена после повторного запуска, перезапусков, остановки и восстановления.
+Установка 2 проверена после повторного запуска, перезапусков, остановки и восстановления.
+Подтверждено восстановление gateway без перезапуска трёх соседей.
+Подтверждено восстановление penek без перезапуска трёх соседей.
+Подтверждено восстановление openclaw без перезапуска трёх соседей.
+Подтверждено восстановление cabinet без перезапуска трёх соседей.
+Успех gateway. Личка доступна, повторная команда исключена, новая выполнена.
+Успех restore. Личка доступна, повторная команда исключена, новая выполнена.
+Переход, возврат, пропуск трёх суток, полномочия и восстановление проверены. Дополнительных контейнеров при обслуживании 0.
+cabinet 200
+Снимок, проверка документов, группа, личка и готовность кабинета подтверждены. Один получатель VK, OpenClaw остановлен.
+Сетевая политика не проверена. Нужна подготовленная машина и файл имитаторов.
+
+С4 · закрытая копия, код выхода 1
+raw cabinet gateway openclaw penek
+auto-build-and-up seconds=184
+Истекло время ожидания stack_healthy.
+
+С4 · роль, исходный образ, число перезапусков
+penek 8bc04c3bfb9a 9
+openclaw a1223d1a0363 0
+gateway f1a898a65c0c 9
+cabinet 9743734ce1f8 9
+
+С4 · исходные права сохранены, код выхода 0
+raw cabinet gateway openclaw penek
+auto-build-and-up seconds=54
+gateway ready after 62 seconds d4371cefa493
+penek ready after 66 seconds ae37ae4af7ca
+cabinet ready after 67 seconds 3e013e225cdb
+openclaw ready after 103 seconds cdcba390a93e
+active 4
+gateway start UID 1000 own=ok foreign 0 links 0 secret-paths 1 other-paths 0 operator-in-env false docker false
+penek start UID 1000 own=ok foreign 0 links 0 secret-paths 2 other-paths 0 operator-in-env false docker false
+cabinet start UID 1000 own=ok foreign 0 links 0 secret-paths 1 other-paths 0 operator-in-env false docker false
+openclaw start UID 1000 own=ok foreign 0 links 0 secret-paths 1 other-paths 0 operator-in-env false docker false
+help answered
+gateway recreated UID 1000 own=ok foreign 0 links 0 secret-paths 1 other-paths 0 operator-in-env false docker false
+penek recreated UID 1000 own=ok foreign 0 links 0 secret-paths 2 other-paths 0 operator-in-env false docker false
+cabinet recreated UID 1000 own=ok foreign 0 links 0 secret-paths 1 other-paths 0 operator-in-env false docker false
+openclaw recreated UID 1000 own=ok foreign 0 links 0 secret-paths 1 other-paths 0 operator-in-env false docker false
+answers=1
+probes done
+
+С4 · проверка чтения в образах, по четыре для каждой сборки
+penek ae37ae4af7ca uid=1000 /opt/stack:owner=0,mode=755 /opt/stack/start.mjs:owner=0,mode=664 read=ok
+gateway d4371cefa493 uid=1000 /opt/stack:owner=0,mode=755 /opt/stack/start.mjs:owner=0,mode=664 read=ok
+cabinet 3e013e225cdb uid=1000 /opt/stack:owner=0,mode=755 /opt/stack/start.mjs:owner=0,mode=664 read=ok
+openclaw cdcba390a93e uid=1000 /opt/stack:owner=0,mode=755 /opt/stack/start.mjs:owner=0,mode=664 read=ok
+penek 8bc04c3bfb9a uid=1000 /opt/stack:owner=0,mode=755 /opt/stack/start.mjs:owner=0,mode=600 read=EACCES
+gateway f1a898a65c0c uid=1000 /opt/stack:owner=0,mode=755 /opt/stack/start.mjs:owner=0,mode=600 read=EACCES
+cabinet 9743734ce1f8 uid=1000 /opt/stack:owner=0,mode=755 /opt/stack/start.mjs:owner=0,mode=600 read=EACCES
+openclaw a1223d1a0363 uid=1000 /opt/stack:owner=0,mode=755 /opt/stack/start.mjs:owner=0,mode=644 read=ok
+
+С7 · пауза и административный перезапуск
+independent request during frozen penek took 2 sec
+independent request during frozen openclaw took 1 sec
+independent request during frozen cabinet took 1 sec
+independent request during frozen gateway took 0 sec
+no restarts during four hangs
+post-admin reply=1 poll-setup-count=1
+
+С9 · восстановление на вымышленном наборе
+Проверено сессий и событий: 1 13
+Проверено сессий и событий: 1 13
+Настройки, вход, квитанции и права сверены. Файлов: 24
+Восстановлена копия с перенесённой историей. Повтор поверх новых данных отклонён.
+Совпали сессии, события, поиск и файл [(1, 13, 2)]
+Совпали квитанции 2
+Первичный стенд PostgreSQL снова запущен и сверен.
+
+Кл · новый диалог и выбор рабочего диалога
+OpenClaw accepted file request, Penek absent
+VK new=1 reply=1 replay=0 threads=1
+selected desktop thread ordinary=0 requests=1 responses=1 result in VK=1
+
+ВМ · положительный контроль, фильтрация, пересоздание, повтор
+BASELINE_3_OF_3
+BASELINE_3_OF_3
+BASELINE_3_OF_3
+BASELINE_3_OF_3
+gateway — разрешённый адрес доступен, три закрытые службы обращений не получили.
+penek — разрешённый адрес доступен, три закрытые службы обращений не получили.
+cabinet — разрешённый адрес доступен, три закрытые службы обращений не получили.
+openclaw — разрешённый адрес доступен, три закрытые службы обращений не получили.
+   12   720 REJECT     all  --  br+    *       0.0.0.0/0            0.0.0.0/0            reject-with icmp-port-unreachable
+ROUND_OK_1
+gateway — разрешённый адрес доступен, три закрытые службы обращений не получили.
+penek — разрешённый адрес доступен, три закрытые службы обращений не получили.
+cabinet — разрешённый адрес доступен, три закрытые службы обращений не получили.
+openclaw — разрешённый адрес доступен, три закрытые службы обращений не получили.
+   24  1440 REJECT     all  --  br+    *       0.0.0.0/0            0.0.0.0/0            reject-with icmp-port-unreachable
+ROUND_OK_2
+LAB_PASS
+
+Т1
+Test Files  40 passed | 3 skipped (43)
+Tests  138 passed | 6 skipped (144)
+
+С5 · с обработчиками
+Test Files  8 passed (8)
+Tests  63 passed | 2 skipped (65)
+
+С5 · без обработчиков
+Test Files  1 passed (1)
+Tests  2 passed | 2 skipped (4)
+
+С6 · отдельная проверка OpenClaw
+Test Files  1 passed (1)
+Tests  1 passed | 3 skipped (4)
+
+С2 · отдельная проверка кабинета
+Test Files  1 passed (1)
+Tests  1 passed (1)
+
+Кл · тесты клиента
+ℹ tests 4
+ℹ pass 4
+ℹ fail 0
+ℹ skipped 0

@@ -1,3 +1,4 @@
+import { privateNumber } from './private-context-scope';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { ChatId, ConnectionScope, UserId } from '../contracts/index';
@@ -174,9 +175,19 @@ function replyCandidates(
     count(*) OVER () AS total FROM verified_reminders r
     LEFT JOIN personal_reminder_prompts p ON p.reminder_id=r.id
     WHERE r.chat_id=? AND r.generation=? AND r.state='draft' AND r.expires_at>? AND (? IS NULL OR p.message_id=?)
+    AND NOT EXISTS(SELECT 1 FROM private_context_reminders b WHERE b.reminder_id=r.id AND b.number IS NOT ?)
   ) WHERE needs=? OR (needs='skipped' AND ?='time') ORDER BY id`,
     )
-    .all(scope.chatId, scope.generation, now, replyTo ?? null, replyTo ?? null, field, field) as {
+    .all(
+      scope.chatId,
+      scope.generation,
+      now,
+      replyTo ?? null,
+      replyTo ?? null,
+      privateNumber(db, scope),
+      field,
+      field,
+    ) as {
     id: number;
     revision: number;
     text: string;
@@ -379,6 +390,21 @@ export function createReminderStore(connection: Connection, lifecycle: Lifecycle
       ) as {
       id: number;
     };
+    if (
+      source.scope.chatId === recipient.scope.chatId &&
+      source.scope.generation === recipient.scope.generation
+    ) {
+      const assigned = db
+        .prepare(
+          `INSERT INTO private_context_reminders
+        SELECT ?,p.chat_id,p.generation,p.number FROM private_context_messages p
+        JOIN personal_visible_messages m ON p.message_id=m.id AND m.role='user' AND m.user_id=m.chat_id
+        WHERE p.chat_id=? AND p.generation=? AND m.platform_message_id=?`,
+        )
+        .run(row.id, source.scope.chatId, source.scope.generation, source.messageId);
+      if (privateNumber(db, source.scope) !== null && !assigned.changes)
+        throw new StorageError('stale_scope');
+    }
     save(db, row.id, fields, expiresAt);
     rememberOrigin(db, recipient, source, row.id);
     return view(record(db, row.id)!);
@@ -504,13 +530,15 @@ export function createReminderStore(connection: Connection, lifecycle: Lifecycle
             .prepare(
               `SELECT ${reminderDetails} FROM verified_reminders r
               WHERE r.chat_id=? AND r.generation=? AND r.state='pending' AND r.confirmation!='delivered'
-              AND r.text=? AND (r.schedule_key=? OR r.schedule_key IS NULL) ORDER BY r.id`,
+              AND r.text=? AND (r.schedule_key=? OR r.schedule_key IS NULL)
+              AND NOT EXISTS(SELECT 1 FROM private_context_reminders b WHERE b.reminder_id=r.id AND b.number IS NOT ?) ORDER BY r.id`,
             )
             .all(
               recipient.scope.chatId,
               recipient.scope.generation,
               fields.text,
               fields.scheduleKey,
+              privateNumber(db, source.scope),
             ) as ReminderRecord[];
           if (candidates.length === 1 && candidates[0]!.schedule_key === fields.scheduleKey) {
             const row = candidates[0]!;
@@ -630,6 +658,7 @@ export function createReminderStore(connection: Connection, lifecycle: Lifecycle
           .prepare(
             `SELECT id,text,due_at AS dueAt,timezone FROM verified_reminders
           WHERE chat_id=? AND generation=? AND state='pending' AND due_at+?>=?
+          AND NOT EXISTS(SELECT 1 FROM private_context_reminders b WHERE b.reminder_id=verified_reminders.id AND b.number IS NOT ?)
           AND (due_at,id)>(?,?) ORDER BY due_at,id LIMIT 2`,
           )
           .all(
@@ -637,6 +666,7 @@ export function createReminderStore(connection: Connection, lifecycle: Lifecycle
             recipient.scope.generation,
             reminderGraceMs,
             now,
+            privateNumber(db, recipient.scope),
             after?.dueAt ?? 0,
             after?.id ?? 0,
           ) as { id: number; text: string; dueAt: number; timezone: string }[];
@@ -794,6 +824,9 @@ export function createReminderStore(connection: Connection, lifecycle: Lifecycle
           insertParts(db, row.id, 'delivery', chunks(row.text!, now > row.due_at!));
         return lease;
       });
+    },
+    live(lease: Lease, now: number) {
+      return connection.run((db) => currentLease(db, lease, now, true));
     },
     getPart(lease: Lease, now: number) {
       return transaction((db) =>

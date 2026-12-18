@@ -1,4 +1,6 @@
+import { restorePrivateReminders } from './private-context-restore';
 import type { Database } from 'better-sqlite3';
+import { restoreDelegationOperations } from './delegation-operations';
 import { reconcileGroupReplyAssessments } from './group-reply-gate-store';
 import { revokeArchivedActions } from './restore-actions';
 import { matchingColumns } from './database-restore';
@@ -149,6 +151,9 @@ export function reconcileRestoredWork(staged: Database, newer: Database, now: nu
   // Старая копия не доказывает, что за время после неё не ответили на вопрос.
   if (staged.prepare("SELECT 1 FROM sqlite_schema WHERE name='group_choices'").get())
     staged.exec('DELETE FROM group_choices WHERE consumed IS NULL');
+  // Снимок не доказывает актуальность черновиков и квитанций после даты копии.
+  if (staged.prepare("SELECT 1 FROM sqlite_schema WHERE name='long_tasks'").get())
+    staged.exec('DELETE FROM long_tasks');
   revokeArchivedActions(staged, newer);
   const waiting = newer
     .prepare(
@@ -211,7 +216,9 @@ export function reconcileRestoredWork(staged: Database, newer: Database, now: nu
     }
   }
   reconcileReminders(staged, newer);
+  restorePrivateReminders(staged, newer);
   reconcileInvitationAuthors(staged, newer);
   reconcileSearch(staged, newer);
+  restoreDelegationOperations(staged, newer);
   reconcileGroupReplyAssessments(staged, newer);
 }

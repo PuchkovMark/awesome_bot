@@ -11,7 +11,7 @@ export const searchKinds = [
 export const searchProviders = ['serper', 'tavily'] as const;
 export type SearchProviderName = (typeof searchProviders)[number];
 export type SearchKind = (typeof searchKinds)[number];
-export const marketplaces = ['ozon', 'wildberries', 'yandex_market'] as const;
+export const marketplaces = ['ozon', 'wildberries', 'yandex_market', 'avito'] as const;
 export type Marketplace = (typeof marketplaces)[number];
 
 export interface SearchQuery {
@@ -19,6 +19,8 @@ export interface SearchQuery {
   readonly kind: SearchKind;
   readonly marketplace?: Marketplace;
   readonly budget?: number;
+  readonly allowUsed?: boolean;
+  readonly continuation?: string;
   readonly city?: string;
   readonly depth?: 'basic' | 'advanced';
   readonly includeAnswer?: boolean;
@@ -49,6 +51,7 @@ export const marketplaceDomains = {
   ozon: 'ozon.ru',
   wildberries: 'wildberries.ru',
   yandex_market: 'market.yandex.ru',
+  avito: 'avito.ru',
 } as const;
 
 export async function providerJson(

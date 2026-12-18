@@ -24,7 +24,7 @@ export interface ChatAction {
   /** После сбоя разрешена только сверка уже начатой попытки. */
   readonly reconcileOnly?: boolean;
   readonly kind: 'publish' | 'edit' | 'react' | 'sticker' | 'pin' | 'unpin' | 'inspect';
-  readonly purpose: ChatChoice['purpose'] | 'reply';
+  readonly purpose: ChatChoice['purpose'] | 'reply' | 'plan';
   readonly target?: PlatformMessageId;
   /** Ожидаемая редакция исходной публикации, начиная с единицы. */
   readonly version?: number;
@@ -59,6 +59,8 @@ export interface ChatAction {
 export interface ActionResult {
   readonly status: 'confirmed' | 'rejected' | 'unknown';
   readonly messageId?: PlatformMessageId;
+  /** Время исходной публикации по подтверждению канала. */
+  readonly timestamp?: Timestamp;
   readonly version?: number;
   readonly pinned?: PlatformMessageId | null;
   readonly targetHash?: string;

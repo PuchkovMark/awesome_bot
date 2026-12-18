@@ -1,4 +1,5 @@
 import { operationCatalog } from '../contracts/reply-diagnostics';
+import { isAgentErrorCode } from '../core/agent-loop/errors';
 import { mediaOperations, mediaSources, mediaOutcomes } from '../contracts/media-activity';
 import { passportSections } from '../contracts/chat-passport';
 import { requireInput } from './validation';
@@ -6,6 +7,7 @@ import { StorageError } from './errors';
 import type { TracePayload } from './trace-types';
 export const traceRows = [
   'complete',
+  'document_upload_failed',
   'unusable_response',
   'unsuccessful',
   'llm_wait_timeout',
@@ -307,8 +309,10 @@ export function validateTrace(value: unknown): asserts value is TracePayload {
     const s = plain(
       p.summary,
       ['steps', 'attempts', 'attemptsPerStep', 'durationMs', 'usage'],
-      ['responseRecovery'],
+      ['responseRecovery', 'errorCode', 'mixedToolCalls'],
     );
+    if (Object.hasOwn(s, 'errorCode')) requireInput(isAgentErrorCode(s.errorCode));
+    if (Object.hasOwn(s, 'mixedToolCalls')) requireInput(s.mixedToolCalls === true);
     if (s.responseRecovery !== undefined) {
       const r = plain(s.responseRecovery, ['stop', 'outcome', 'pages']);
       one(r.stop, ['length', 'spent', 'stop', 'empty', 'context']);
@@ -358,7 +362,7 @@ function validateDiagnostics(value: unknown) {
       'attempts',
       'calls',
     ],
-    ['review'],
+    ['review', 'delegation'],
   );
   if (d.review !== undefined) one(d.review, ['kept', 'changed', 'clarified', 'held']);
   const count = (x: unknown) =>
@@ -371,12 +375,54 @@ function validateDiagnostics(value: unknown) {
   optional(d.assessmentMs);
   optional(d.preparationMs);
   one(d.topic, ['none', 'pending', 'confirmed', 'unavailable']);
+  if (d.delegation !== undefined)
+    list(d.delegation, 2, (item) => {
+      const r = plain(
+        item,
+        [
+          'state',
+          'attempts',
+          'estimated',
+          'method',
+          'confirmed',
+          'unknown',
+          'citations',
+          'consulted',
+        ],
+        [
+          'model',
+          'compactions',
+          'durationMs',
+          'confirmedOutput',
+          'unknownOutput',
+          'fallbackReason',
+        ],
+      );
+      if (r.model !== undefined) one(r.model, ['hy4-flash']);
+      if (r.compactions !== undefined) count(r.compactions);
+      if (r.durationMs !== undefined) count(r.durationMs);
+      if (r.confirmedOutput !== undefined) count(r.confirmedOutput);
+      if (r.unknownOutput !== undefined) count(r.unknownOutput);
+      if (r.fallbackReason !== undefined)
+        one(r.fallbackReason, ['uncalibrated', 'outside_calibration', 'unsupported']);
+      one(r.state, ['denied', 'limit', 'unavailable', 'cancelled', 'complete', 'incomplete']);
+      one(r.method, ['bytes', 'local', 'mixed']);
+      for (const key of ['attempts', 'estimated', 'confirmed', 'unknown', 'citations'])
+        count(r[key]);
+      requireInput(typeof r.consulted === 'boolean');
+    });
   list(d.attempts, 32, (item) => {
     const r = plain(
       item,
       ['attempt', 'step', 'available', 'issued', 'opened', 'phase', 'retained'],
-      ['memory', 'restricted', 'noRoom'],
+      ['memory', 'restricted', 'noRoom', 'durationMs', 'outputTokens', 'reasoningTokens'],
     );
+    if (r.durationMs !== undefined) count(r.durationMs);
+    if (r.outputTokens !== undefined) count(r.outputTokens);
+    if (r.reasoningTokens !== undefined) {
+      count(r.reasoningTokens);
+      requireInput(Number(r.reasoningTokens) <= Number(r.outputTokens));
+    }
     if (r.memory !== undefined)
       one(r.memory, ['card', 'checked', 'partial', 'checked_card', 'partial_card']);
     for (const key of ['restricted', 'noRoom'])

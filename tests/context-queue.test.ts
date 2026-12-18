@@ -1,3 +1,5 @@
+import { contextConfig } from '../src/core/context/config';
+import { noticeTemplate } from '../src/storage/notice-types';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { createContextBuilder } from '../src/core/context/index';
 import { expect, test, vi } from 'vitest';
@@ -66,37 +68,46 @@ test('выключение между подготовкой и циклом б�
     await f.storage.close();
   }
 });
-test('зависший prepare имеет отдельный срок, просроченное ready не запускает модель', async () => {
-  vi.useFakeTimers();
-  const f = await contextFixture();
-  const complete = vi.fn();
-  let release: (v: never) => void = () => {};
-  const q = createAgentLoopQueue({
-    modelName: 'synthetic-model',
-    tracing: { messageRetentionDays: 30 },
-    storage: f.storage,
-    client: { complete },
-    preparationTimeoutMs: 5,
-    prepare: () =>
-      new Promise((resolve) => {
-        release = resolve;
-      }),
-  });
-  try {
-    await q.start();
-    await q.admit(f.scope, queueMessage(f.scope.chatId, 'a'), () => true);
-    await flushQueue();
-    await vi.advanceTimersByTimeAsync(5);
-    expect(await f.storage.queue.get(f.scope, 1)).toMatchObject({ outcome: 'deadline_exceeded' });
-    release({ kind: 'ready', input: {} } as never);
-    await flushQueue();
-    expect(complete).not.toHaveBeenCalled();
-  } finally {
-    await q.stop();
-    await f.storage.close();
-    vi.useRealTimers();
-  }
-});
+test.each([undefined, 5])(
+  'просроченная подготовка не запускает модель, заданный срок %s',
+  async (timeout) => {
+    vi.useFakeTimers();
+    const f = await contextFixture();
+    const complete = vi.fn();
+    let release: (v: never) => void = () => {};
+    const q = createAgentLoopQueue({
+      modelName: 'synthetic-model',
+      tracing: { messageRetentionDays: 30 },
+      storage: f.storage,
+      client: { complete },
+      ...(timeout !== undefined && { preparationTimeoutMs: timeout }),
+      prepare: () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    });
+    try {
+      await q.start();
+      await q.admit(f.scope, queueMessage(f.scope.chatId, 'a'), () => true);
+      await flushQueue();
+      const expected = timeout ?? 8_000;
+      expect(contextConfig({ modelContextTokens: 16000 }).preparationTimeoutMs).toBe(8_000);
+      await vi.advanceTimersByTimeAsync(expected - 1);
+      expect((await f.storage.queue.get(f.scope, 1))?.state).toBe('running');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(noticeTemplate('deadline_exceeded')).not.toContain('сократить');
+      expect(noticeTemplate('current_message_too_large')).toContain('сократить');
+      expect(await f.storage.queue.get(f.scope, 1)).toMatchObject({ outcome: 'deadline_exceeded' });
+      release({ kind: 'ready', input: {} } as never);
+      await flushQueue();
+      expect(complete).not.toHaveBeenCalled();
+    } finally {
+      await q.stop();
+      await f.storage.close();
+      vi.useRealTimers();
+    }
+  },
+);
 test('реальное переподключение во время подготовки не передаёт старое задание клиенту', async () => {
   const f = await contextFixture();
   const complete = vi.fn();

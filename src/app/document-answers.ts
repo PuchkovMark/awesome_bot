@@ -71,7 +71,6 @@ export function documentAnswers(
     sessionId: (scope: QueueHandlerInput['scope']) => string;
     maxOutputTokens: number;
     inputLimit: number;
-    messageLength: number;
     model: string;
     disclosed: (work: QueueHandlerInput) => boolean;
     admission: LlmAdmission;
@@ -342,10 +341,7 @@ export function documentAnswers(
         .digest('hex');
       const cached = progress.note(key);
       if (cached !== undefined) return cached;
-      if (
-        calls + attempt.helperSummary().length >= 6 ||
-        (calls > 0 && (work.deadline ?? Infinity) - performance.now() < 8000)
-      )
+      if (calls > 0 && (work.deadline ?? Infinity) - performance.now() < 8000)
         throw new DocumentAnswerFailure('resume');
       const step = snapshot().attempts;
       calls++;
@@ -545,7 +541,7 @@ export function documentAnswers(
                   options.maxOutputTokens,
                   async (input) => {
                     const step = calls + attempt.helperSummary().length;
-                    if (step + 1 >= 6 || !webCurrent()) return;
+                    if (!webCurrent()) return;
                     const completion =
                       lastModelRequest ?? request('Заверши ответ по документу.', {});
                     const result = await attempt.helper(
@@ -723,7 +719,7 @@ export function documentAnswers(
               'Собери короткий итог по всем частям в исходном порядке. Отрази контрольные факты из начала, середины и конца. Верни только конспект.',
               notes,
             );
-        delivery = summaryDelivery(text + omission, order.output ?? 'text', options.messageLength);
+        delivery = summaryDelivery(text + omission, order.output ?? 'text');
       }
       if (!current()) throw new DocumentAnswerFailure('cancelled');
       if (delivery.file) progress.result(delivery.text, [delivery.file]);

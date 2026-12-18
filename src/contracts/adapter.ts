@@ -59,6 +59,8 @@ export type HumanMembership =
 export interface ChannelAdapter {
   readonly platform: PlatformId;
   readonly actions?: ActionPort;
+  readonly planAuthor?: UserId;
+  planCapability?(scope: ConnectionScope): 'edit' | 'static' | 'unavailable';
   onAction?(handler: (event: ChatChoice) => Promise<void>): void;
   capabilities(context: CapabilityContext): Promise<CapabilitySnapshot>;
   start(handler: EventHandler): Promise<void>;

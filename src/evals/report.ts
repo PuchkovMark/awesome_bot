@@ -333,3 +333,55 @@ export async function writeLocalJson(path: string, report: unknown) {
     await rm(temporary, { recursive: true, force: true });
   }
 }
+
+export function delegationReport(
+  samples: readonly import('./delegation').DelegationSample[],
+  origin: 'local' | 'model',
+) {
+  const rows = samples.map(({ attempts, ...row }) => {
+    const main = attempts.filter((a) => a.role === 'main');
+    const helper = attempts.filter((a) => a.role === 'helper');
+    const total = (part: typeof attempts, which: 'input' | 'output') =>
+      part.some((a) => a[which] === null) ? null : part.reduce((n, a) => n + a[which]!, 0);
+    const input = total(attempts, 'input'),
+      output = total(attempts, 'output');
+    return {
+      ...row,
+      attempts,
+      mainAttempts: main.length,
+      helperAttempts: helper.length,
+      mainInput: total(main, 'input'),
+      allTokens: input === null || output === null ? null : input + output,
+      checked: row.verified.length,
+      required: row.facts.length,
+      unknown: attempts.filter((a) => a.input === null || a.output === null).length,
+    };
+  });
+  const pairs = Map.groupBy(rows, (r) => r.id);
+  const improvements: string[] = [];
+  for (const [id, group] of pairs) {
+    const direct = group.find((r) => r.mode === 'direct'),
+      trial = group.find((r) => r.mode === 'trial');
+    if (
+      !direct ||
+      !trial ||
+      !trial.passed ||
+      !trial.contributed.length ||
+      direct.allTokens === null ||
+      trial.allTokens === null
+    )
+      continue;
+    if (!direct.passed || trial.allTokens < direct.allTokens || trial.elapsedMs < direct.elapsedMs)
+      improvements.push(id);
+  }
+  // Даже удачный локальный прогон не подтверждает выбор или смысл ответа живой модели.
+  return {
+    origin,
+    rows,
+    improvements,
+    eligibleForReview:
+      origin === 'model' &&
+      improvements.length > 0 &&
+      rows.every((r) => r.mode !== 'trial' || (r.passed && !r.unknown)),
+  };
+}

@@ -29,11 +29,8 @@ export function createNoticeBackend(
       requireInput(
         kind === 'generic' ||
           isResponseNotice(kind) ||
-          kind === 'current_message_too_large' ||
-          kind === 'context_limit' ||
           isPhotoNotice(kind) ||
-          isRateLimitedNotice(kind) ||
-          isLlmAvailabilityNotice(kind),
+          isRateLimitedNotice(kind),
       );
       timestamp(now);
       requireInput(Number.isSafeInteger(interval) && interval > 0);
@@ -45,6 +42,7 @@ export function createNoticeBackend(
         if (
           !settings?.enabled ||
           settings.mode === 'silent' ||
+          route.kind === 'initiative' ||
           !['normal', 'active'].includes(route.mode)
         )
           return null;

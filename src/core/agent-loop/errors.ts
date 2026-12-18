@@ -11,6 +11,7 @@ const messages: Readonly<Record<AgentLoopErrorCode, string>> = Object.freeze({
   network: 'Ошибка соединения с провайдером.',
   timeout: 'Истекло время отдельного обращения к модели.',
   invalid_response: 'Некорректный ответ модели.',
+  mixed_tool_calls: 'Отклонена порция несовместимых вызовов инструментов.',
   unsupported_response: 'Неподдерживаемый ответ модели.',
   response_too_large: 'Ответ модели превышает допустимый размер.',
   http: 'Неожиданный HTTP-статус провайдера.',

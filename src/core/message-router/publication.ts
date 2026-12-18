@@ -1,11 +1,7 @@
 import type { PublicationDecision } from './types';
 import type { RouteMetadata } from '../../storage/queue-types';
 import type { ResponseMode } from '../../storage/index';
-import {
-  isLlmAvailabilityNotice,
-  isPhotoNotice,
-  isResponseNotice,
-} from '../../storage/notice-types';
+import { isResourceNotice, isPhotoNotice, isResponseNotice } from '../../storage/notice-types';
 export { noticeText, noticeTemplate } from '../../storage/notice-types';
 export function publicationDecision(
   route: RouteMetadata | null,
@@ -36,17 +32,21 @@ export function publicationDecision(
   if (kind === 'quota_exhausted') return { kind: 'notice', template: 'quota_exhausted' };
   if (kind === 'token_budget_exhausted')
     return { kind: 'notice', template: 'token_budget_exhausted' };
-  if (isPhotoNotice(kind)) return route.isGroupChat ? silence : { kind: 'notice', template: kind };
+  if (isPhotoNotice(kind))
+    return route.isGroupChat && kind !== 'photo_multiple'
+      ? silence
+      : { kind: 'notice', template: kind };
+  if (
+    kind === 'error' &&
+    Object.getOwnPropertyDescriptor(outcome, 'code')?.value === 'mixed_tool_calls'
+  )
+    return { kind: 'notice', template: 'mixed_tool_calls' };
+  if (isResourceNotice(kind)) return { kind: 'notice', template: kind };
   if (route.mode === 'active' || (route.isGroupChat && current.responseMode === 'active'))
     return silence;
-  if (kind === 'context_limit')
-    return route.isGroupChat ? silence : { kind: 'notice', template: 'context_limit' };
-  if (kind === 'current_message_too_large')
-    return route.isGroupChat ? silence : { kind: 'notice', template: 'current_message_too_large' };
-  if (isLlmAvailabilityNotice(kind) || isResponseNotice(kind))
-    return { kind: 'notice', template: kind };
+  if (isResponseNotice(kind)) return { kind: 'notice', template: kind };
   return typeof kind === 'string' &&
-    ['error', 'failed', 'internal_error', 'trace_write_failed'].includes(kind)
+    ['failed', 'internal_error', 'trace_write_failed'].includes(kind)
     ? { kind: 'notice' }
     : silence;
 }
@@ -67,6 +67,7 @@ export function publicationRow(
   if (
     [
       'complete',
+      'document_upload_failed',
       'queue_full',
       'quota_exhausted',
       'token_budget_exhausted',

@@ -1,0 +1,24 @@
+#!/bin/bash
+source "$PWD/ops/stack/tests/lab.sh"
+[[ $1 == gateway ]]
+install -d -m 700 "$work/only-codex"
+python3 - "$work" <<'PY'
+import json,pathlib,sys
+p=pathlib.Path('compose.yaml')
+cfg=json.loads(p.read_text())
+s=cfg['services']['gateway']
+assert s['network_mode']=='none'
+m=next(m for m in s['volumes'] if m['target']=='/run/awesome-owner-codex')
+m.clear()
+m.update(type='bind',source=sys.argv[1]+'/only-codex',target='/run/awesome-owner-codex')
+p.write_text(json.dumps(cfg))
+PY
+docker compose up -d --wait --wait-timeout 170 gateway openclaw
+[[ -z $(docker compose ps -aq penek) ]]
+fixture=$work/vk-fixture
+source <(sed -n '/^send() /,/^# Передача команды/{ /^# Передача команды/!p; }' "$root/ops/gateway/tests/scenarios.sh")
+bind_owner 10
+check_personal 12 1
+echo 'OpenClaw accepted file request, Penek absent'
+cd "$root"
+PROBE_VK="$fixture" PROBE_SOCKET="$work/only-codex/messages.sock" node --test codex-roundtrip.mjs

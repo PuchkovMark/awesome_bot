@@ -37,6 +37,7 @@ export function knownOperation(name: string): OperationName {
   // Не меняем сохранённую 31-битную маску. Детали внешних запросов фиксирует MediaActivity.
   if (
     [
+      'get_weather',
       'search_facts',
       'product_search',
       'product_compare',
@@ -46,7 +47,11 @@ export function knownOperation(name: string): OperationName {
     ].includes(name)
   )
     return 'web_search';
-  if (['read_selection', 'history_discussion', 'read_web_sources'].includes(name))
+  if (
+    ['read_selection', 'history_discussion', 'read_web_sources', 'read_private_context'].includes(
+      name,
+    )
+  )
     return 'history_read';
   if (name === 'make_meme') return 'generate_image';
   if (name === 'tavily_extract' || name === 'select_web_evidence') return 'open_web_page';
@@ -62,6 +67,10 @@ export function operationList(mask: number) {
   return operationCatalog.filter((_, index) => (mask & (1 << index)) !== 0);
 }
 export interface AttemptDetails {
+  /** Время ожидания ответа модели, включая получение тела, либо время до отмены. */
+  readonly durationMs?: number;
+  readonly outputTokens?: number;
+  readonly reasoningTokens?: number;
   readonly memory?: 'card' | 'checked' | 'partial' | 'checked_card' | 'partial_card';
   readonly restricted?: number;
   readonly noRoom?: number;
@@ -90,7 +99,24 @@ export interface CallDetails {
   readonly returned: number | null;
   readonly repeat: number;
 }
+export interface DelegationDetails {
+  readonly model?: 'hy4-flash';
+  readonly compactions?: number;
+  readonly durationMs?: number;
+  readonly confirmedOutput?: number;
+  readonly unknownOutput?: number;
+  readonly fallbackReason?: 'uncalibrated' | 'outside_calibration' | 'unsupported';
+  readonly state: 'denied' | 'limit' | 'unavailable' | 'cancelled' | 'complete' | 'incomplete';
+  readonly attempts: number;
+  readonly estimated: number;
+  readonly method: 'bytes' | 'local' | 'mixed';
+  readonly confirmed: number;
+  readonly unknown: number;
+  readonly citations: number;
+  readonly consulted: boolean;
+}
 export interface ReplyDiagnostics {
+  readonly delegation?: readonly DelegationDetails[];
   readonly review?: 'kept' | 'changed' | 'clarified' | 'held';
   readonly version: 1;
   readonly waitMs: number;

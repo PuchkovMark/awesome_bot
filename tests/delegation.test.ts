@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { createDelegation, type DelegationHost } from '../src/core/agent-loop/delegation';
 import { delegateFeedback, finalRequestReserve } from '../src/core/chat-queue/delegated-attempts';
-import { estimateRequestInput } from '../src/core/context/budget';
+import { byteRequestInput, estimateRequestInput } from '../src/core/context/budget';
 import type { LlmRequest, LlmResult } from '../src/llm/types';
 
 const prompt = (goal: string, sources: string[] = [], tools: string[] = [], id = goal) => ({
@@ -207,6 +207,129 @@ test('резерв покрывает сериализованный ответ 
       estimateRequestInput({ ...base, messages: [...base.messages, msg] }) + 1024,
     );
   }
+});
+
+function progressing(dataVersion?: () => number) {
+  const f = fixture({
+    unlimited: true,
+    ...(dataVersion && { dataVersion }),
+    profile: {
+      window: 1_000_000,
+      maxOutput: 128_000,
+      fallback: { window: 72_192, maxOutput: 8_192 },
+      measure: (request) => ({ input: byteRequestInput(request), method: 'local' }),
+    },
+  });
+  f.read.mockImplementation(async (call) => ({
+    ref: 'read:' + call.id,
+    text: 'Страница ' + JSON.parse(call.arguments).page,
+    messageIds: [7],
+  }));
+  return f;
+}
+function pages(...calls: [id: string, page: number, reorder?: boolean][]): LlmResult {
+  return {
+    kind: 'tool_calls',
+    text: null,
+    usage: { input: 1, output: 1 },
+    calls: calls.map(([id, page, reorder]) => ({
+      name: 'lookup',
+      id,
+      arguments: JSON.stringify(reorder ? { page, query: 'маяк' } : { query: 'маяк', page }),
+    })),
+  };
+}
+const lookup = prompt('читай', [], ['lookup']);
+
+test.each([32, 33])(
+  'в одной порции помощника %i вызовов. Следующая порция получает собственный допуск',
+  async (size) => {
+    const f = progressing();
+    for (let batch = 0; batch < 5; batch++) {
+      const start = batch * size;
+      f.attempt.mockResolvedValueOnce(
+        pages(
+          ...Array.from({ length: size }, (_, i): [string, number] => [
+            String(start + i),
+            start + i,
+          ]),
+        ),
+      );
+    }
+    f.attempt.mockResolvedValueOnce(done('Прочитано', ['read:159']));
+    const result = await f.execute(lookup);
+    expect(f.read).toHaveBeenCalledTimes(size === 32 ? 160 : 0);
+    expect(f.attempt).toHaveBeenCalledTimes(size === 32 ? 6 : 1);
+    expect(result.status).toBe(size === 32 ? 'complete' : 'incomplete');
+  },
+);
+
+test.each([true, false])(
+  'повтор чтения после двух страниц, новый id %s, оставляет один итог без инструментов',
+  async (newId) => {
+    const f = progressing();
+    f.attempt
+      .mockResolvedValueOnce(pages(['a', 1]))
+      .mockResolvedValueOnce(pages(['b', 2]))
+      .mockResolvedValueOnce(pages([newId ? 'c' : 'a', 1, newId]))
+      .mockResolvedValueOnce(done('Итог', ['read:b']));
+    expect(await f.execute(lookup)).toMatchObject({ status: 'complete', answer: 'Итог' });
+    expect(f.read).toHaveBeenCalledTimes(2);
+    expect(f.attempt).toHaveBeenCalledTimes(4);
+    const final = f.attempt.mock.calls.at(-1)![0];
+    expect(final.tools).toBeUndefined();
+    expect(final.messages).toEqual(f.attempt.mock.calls[2]![0].messages);
+  },
+);
+
+test('смешанная порция использует прежнюю ссылку и читает лишь новую страницу', async () => {
+  const f = progressing();
+  f.attempt
+    .mockResolvedValueOnce(pages(['a', 1]))
+    .mockResolvedValueOnce(pages(['again', 1, true], ['b', 2]))
+    .mockResolvedValueOnce(done('Итог', ['read:a', 'read:b']));
+  expect(await f.execute(lookup)).toMatchObject({ status: 'complete' });
+  expect(f.read.mock.calls.map(([call]) => call.id)).toEqual(['a', 'b']);
+  const repeated = f.attempt.mock.calls[2]![0].messages.at(-2)!;
+  expect(repeated).toMatchObject({ callId: 'again' });
+  expect(JSON.parse(repeated.text!)).toMatchObject({ ref: 'read:a' });
+});
+
+test('сжатие истории не разрешает заново прочитать прежнюю страницу', async () => {
+  const f = progressing();
+  f.read.mockImplementation(async ({ id }) => ({
+    ref: 'read:' + id,
+    text: 'Страница ' + id + ' ' + id.repeat(23500),
+    messageIds: [7],
+  }));
+  f.attempt
+    .mockResolvedValueOnce(pages(['a', 1]))
+    .mockResolvedValueOnce(pages(['b', 2]))
+    .mockResolvedValueOnce(pages(['again', 1]))
+    .mockResolvedValueOnce(done('Итог', ['read:a']));
+  expect(await f.execute(lookup)).toMatchObject({ status: 'complete', citations: ['read:a'] });
+  expect(f.read).toHaveBeenCalledTimes(2);
+  expect(f.attempt.mock.calls[2]![0].messages).toHaveLength(1);
+  const final = f.attempt.mock.calls[3]![0];
+  expect(final.tools).toBeUndefined();
+  expect(final.messages[0]!.text).toContain('read:a');
+});
+
+test('смена версии допускает повторное чтение, без новой версии даже в финале чтений нет', async () => {
+  let version = 1;
+  const f = progressing(() => version);
+  f.attempt
+    .mockResolvedValueOnce(pages(['a', 1]))
+    .mockImplementationOnce(async () => {
+      version++;
+      return pages(['updated', 1]);
+    })
+    .mockResolvedValueOnce(pages(['repeated', 1]))
+    .mockResolvedValueOnce(pages(['despite', 2]));
+  expect(await f.execute(lookup)).toMatchObject({ status: 'unavailable' });
+  expect(f.read.mock.calls.map(([call]) => call.id)).toEqual(['a', 'updated']);
+  expect(f.attempt).toHaveBeenCalledTimes(4);
+  expect(f.attempt.mock.calls.at(-1)![0].tools).toBeUndefined();
 });
 
 test('продолжение получает те же схемы и исходные сообщения, когда карточка перестала помещаться', async () => {

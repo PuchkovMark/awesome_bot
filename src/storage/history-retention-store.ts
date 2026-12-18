@@ -1,3 +1,4 @@
+import { scopedHistory } from './private-context-scope';
 import { topicLifetime } from '../contracts/conversation-topic';
 import { randomBytes } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
@@ -82,7 +83,7 @@ export function historySourcesVisible(
   const { count } = db
     .prepare(
       `WITH requested(id) AS MATERIALIZED (SELECT DISTINCT value FROM json_each(?))
-     SELECT count(*) AS count FROM requested r CROSS JOIN personal_visible_messages m ON m.id=r.id
+     SELECT count(*) AS count FROM requested r CROSS JOIN ${scopedHistory(db, chatId) ? 'context_visible_messages' : 'personal_visible_messages'} m ON m.id=r.id
      WHERE m.chat_id=? AND m.id>? AND m.timestamp>?`,
     )
     .get(JSON.stringify(ids), chatId, boundary.clearedThrough, boundary.expiredThrough) as {

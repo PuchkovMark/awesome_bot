@@ -4,11 +4,11 @@ import {
   operations,
   type AttemptDetails,
   type CallDetails,
+  type DelegationDetails,
   type ReplyDiagnostics,
 } from '../../contracts/reply-diagnostics';
 import type { LlmClient, LlmRequest, LlmToolDescription } from '../../llm/types';
 
-const masks = (schemas: readonly LlmToolDescription[]) => operations(schemas.map((t) => t.name));
 const nonnegative = (n: unknown) =>
   typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null;
 type Receipt = Pick<CallDetails, 'committed' | 'repeatBlocked' | 'confirmation'>;
@@ -74,10 +74,20 @@ function references(text: string, known: Set<string>) {
   return refs;
 }
 
-export function replyObserver(waitMs: number, assessmentMs: number | null) {
+export function replyObserver(
+  waitMs: number,
+  assessmentMs: number | null,
+  scope: 'group' | 'delegation' = 'group',
+) {
+  // В личке наблюдаем только доступ и вызов помощника. Не разбираем историю, запросы и результаты.
+  const privateTurn = scope === 'delegation';
+  const mask = (names: readonly string[]) =>
+    operations(privateTurn ? names.filter((name) => name === 'delegate') : names);
+  const masks = (schemas: readonly LlmToolDescription[]) => mask(schemas.map((t) => t.name));
   const start = performance.now();
   const attempts: AttemptDetails[] = [];
   const calls: CallDetails[] = [];
+  const delegation = new Map<number, DelegationDetails>();
   let available = 0,
     opened = 0,
     ordinal = 0,
@@ -99,15 +109,15 @@ export function replyObserver(waitMs: number, assessmentMs: number | null) {
 
   function input(request: LlmRequest) {
     const retained = new Set<string>();
-    let measurable = true;
-    for (const message of request.messages) {
+    let measurable = !privateTurn;
+    for (const message of privateTurn ? [] : request.messages) {
       if (message.role === 'assistant' || !message.text) continue;
       const refs = references(message.text, seen);
       if (refs) for (const ref of refs) retained.add(ref);
       else if (message.role === 'tool') measurable = false;
     }
     const issued = masks(request.tools ?? []);
-    const memory = memoryState(request);
+    const memory = privateTurn ? undefined : memoryState(request);
     attempts.push({
       attempt: ++attempt,
       step,
@@ -195,27 +205,62 @@ export function replyObserver(waitMs: number, assessmentMs: number | null) {
     }
   }
   return {
+    delegation(branch: number, details: DelegationDetails) {
+      if (branch === 1 || branch === 2) delegation.set(branch, details);
+    },
+    consulted(branch: number) {
+      const detail = delegation.get(branch);
+      if (detail) delegation.set(branch, { ...detail, consulted: true });
+    },
     client(client: LlmClient): LlmClient {
       return {
         async complete(request) {
           const begin = performance.now();
           preparationMs ??= Math.round(begin - start);
+          const index = attempt + 1;
           try {
             input(request);
           } catch {
             dropped++;
           }
+          // Очередь может сохранить итог синхронно при отмене, ещё до finally клиента.
+          let measured = false;
+          let outputTokens: number | null = null;
+          let reasoningTokens: number | null = null;
+          const measure = () => {
+            if (measured) return;
+            measured = true;
+            const durationMs = Math.max(0, Math.round(performance.now() - begin));
+            modelMs += durationMs;
+            const i = attempts.findIndex((item) => item.attempt === index);
+            if (i >= 0)
+              attempts[i] = {
+                ...attempts[i]!,
+                durationMs,
+                ...(outputTokens !== null && { outputTokens }),
+                ...(reasoningTokens !== null &&
+                  outputTokens !== null &&
+                  reasoningTokens <= outputTokens && { reasoningTokens }),
+              };
+          };
+          request.signal?.addEventListener('abort', measure, { once: true });
           try {
-            return await client.complete(request);
+            const result = await client.complete(request);
+            if (result?.kind !== 'error') {
+              outputTokens = nonnegative(result?.usage?.output);
+              reasoningTokens = nonnegative(result?.usage?.reasoningTokens);
+            }
+            return result;
           } finally {
-            modelMs += Math.round(performance.now() - begin);
+            request.signal?.removeEventListener('abort', measure);
+            measure();
           }
         },
       };
     },
     excluded(names: readonly string[], why: 'restricted' | 'noRoom') {
-      if (why === 'restricted') restricted |= operations(names);
-      else noRoom |= operations(names);
+      if (why === 'restricted') restricted |= mask(names);
+      else noRoom |= mask(names);
     },
     catalog(schemas: readonly LlmToolDescription[]) {
       available = masks(schemas);
@@ -238,9 +283,11 @@ export function replyObserver(waitMs: number, assessmentMs: number | null) {
       return index;
     },
     nested(name: string, result: Result, args?: string) {
+      if (privateTurn) return;
       call(name, result, ++ordinal, parent, args);
     },
     end(index: number, name: string, result: Result, args?: string, receipt?: Receipt) {
+      if (privateTurn && name !== 'delegate') return;
       if (name === 'run_code' && result.outcome === 'success') {
         const returned = references(result.text, seen);
         for (const { index, refs } of recent) {
@@ -264,6 +311,9 @@ export function replyObserver(waitMs: number, assessmentMs: number | null) {
     finish(topic: boolean): ReplyDiagnostics {
       return fitDiagnostics({
         version: 1,
+        ...(delegation.size && {
+          delegation: [...delegation].sort(([a], [b]) => a - b).map(([, result]) => result),
+        }),
         waitMs,
         assessmentMs,
         modelMs,
@@ -272,7 +322,7 @@ export function replyObserver(waitMs: number, assessmentMs: number | null) {
         attempts,
         calls,
         parts: 0,
-        topic: topic ? 'pending' : 'none',
+        topic: topic && !privateTurn ? 'pending' : 'none',
       });
     },
   };

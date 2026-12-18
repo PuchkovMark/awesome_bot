@@ -4,22 +4,59 @@
 
 ## Диалог и инструменты Пенька
 
-[Общая проверка 186–190 и 192–194](186-194.md) · 16 декабря 2026 года. Приёмка открыта. Короткие отчёты ниже разделяют воспроизведённые ошибки, результаты повторов и недостающие проверки.
+[Локальные проверки 191, 197 и 199](197-199.md#локальная-проверка-18-декабря) · 18 декабря 2026 года
+
+[197. Проверка файла пересказа](197-deepseek-context-window.md#проверка-файла-пересказа-18-декабря) · [История и схемы инструментов](197-deepseek-context-window.md#история-и-схемы-инструментов) · 18 декабря 2026 года
+
+[191. Смена шаблонов](191-contextual-memes.md#смена-шаблонов-2б) · [199. Обязательный план и управление](199-long-running-tasks.md#обязательный-план-и-управление-5д) · 18 декабря 2026 года · локальная проверка и проектирование кода
+
+[Что осталось проверить по задачам 191–205](197-199.md#что-осталось-проверить-по-задачам-191205) · 18 декабря 2026 года · локальные проверки и результаты в VK
+
+[Личка и Test Bot. План, TXT, мемы и сверка помощников](197-199.md#проверка-лички-и-test-bot-18-декабря) · 18 декабря 2026 года · 191, 197–199
+
+[Завершение вычислений в личке и беседе 197 и 199](197-199.md#завершение-вычислений-в-личке-и-беседе) · 18 декабря 2026 года
+
+[Проверка доставки и команды до плана 197 и 199](197-199.md#отказ-загрузки-и-ход-работы-до-плана) · 17 декабря 2026 года
+
+[Срок подготовки ответа с фото](197-deepseek-context-window.md#подготовка-ответа-с-фотографией) · [Проверка образов и установка 17 декабря](197-199.md#обновление-пенька-и-шлюза-17-декабря)
+
+[Короткое вступление 197](197-deepseek-context-window.md#короткое-вступление-и-обновление-условий) · [Оценка обращения 195](195-penek-natural-requests.md#уточнение-оценки-обращения) · [Формат ответа 198](198-useful-subagents.md#формат-результата) · [Запуск и продолжение работы 199](199-long-running-tasks.md#запуск-плана-после-чтений-и-продолжение-после-остановки)
+
+[Прямой прогноз погоды 206](206-direct-weather.md) · [Повторная проверка Test Bot и лички 17 декабря](197-199.md#повторная-проверка-17-декабря)
+
+[Общие проверки 201, 204 и 205](201-204-205-checks.md) · [Обновление пересказов 201](201-recap-compression.md) · [Поиск товаров и цены 204](204-marketplace-product-matching.md) · [Помощники Hy4 Flash 205](205-hy4-subagent-context.md)
+
+[Результаты проверки в VK](197-199.md#результаты-ручной-проверки-16-декабря) · [Переделка мема 8в](195-penek-natural-requests.md#переделка-своего-мема-8в) · [Команда `/план` и правки 5б](199-long-running-tasks.md#ход-работы-и-исправление-результата-5б) · [Шесть загрузок](199-long-running-tasks.md#проверка-загрузчика-без-сообщений-в-vk)
+
+[Рисунок и правка фото без команды](195-penek-natural-requests.md#рисунок-и-правка-фото-без-команды) · [Повторная доставка готового файла](199-long-running-tasks.md#повторная-доставка-готового-файла)
+
+[Проверка 7г и установка на личной ВМ](197-deepseek-context-window.md#завершение-ответа-и-вызовы-инструментов-7г) · [Сравнение 11 сценариев](../research/197-deepseek-context-window.md#проверка-поправки-7г)
+
+[Проверка правок плана в 199](199-long-running-tasks.md#событие-о-правке-собственного-плана)
+
+[Общая проверка 197–199](197-199.md) · 16 декабря 2026 года. Полная приёмка открыта. [Сценарии для VK и реальной модели](197-199.md#как-будем-проверять) · [Массовая очистка](197-199.md#массовая-очистка)
+
+[Общая проверка 186–190 и 192–194](186-194.md) · 16 декабря 2026 года. Локальное ревью пройдено. [Итог и воспроизведение](186-194.md#итог-локальной-приёмки) · [Внешняя приёмка 196](../tasks/completed/196-penek-external-acceptance.md)
 
 | Задача | Отчёт | Материалы |
 | --- | --- | --- |
+| [203](../tasks/completed/203-vk-attachment-understanding.md) | [Вложения и серии фото](203-vk-attachment-understanding.md) | [Матрица проверки](../research/203-vk-attachment-understanding.md) |
+| [202](../tasks/completed/202-marketplace-search-evidence.md) | [Проверка товарной выдачи](202-marketplace-search-evidence.md) | [Случай с Ozon](../research/185-penek-search/ozon-availability.md) |
+| [199](../tasks/199-long-running-tasks.md) | [План и итог](199-long-running-tasks.md) | [Стенд](../../ops/stack/tests/long-tasks.sh) |
+| [198](../tasks/198-useful-subagents.md) | [Помощники](198-useful-subagents.md) | [Измерения 43 обращений](materials/197-199/198-samples.csv) |
+| [197](../tasks/197-deepseek-context-window.md) | [Окно, личные разговоры и доставка](197-deepseek-context-window.md) · [Переподключение VK](197-deepseek-context-window.md#переподключение-и-расход-на-рассуждения) · [Прочтение, набор и PDF](197-deepseek-context-window.md#прочтение-набор-и-загрузка-файла) · [Очередь и последний шаг](197-deepseek-context-window.md#очередь-и-последний-шаг) | [Входы по попыткам](../research/197-deepseek-context-window.md#проверка-окна-и-сборки-файла-16-декабря) |
 | [197](../tasks/197-deepseek-context-window.md) | [Прямой поиск и выбор выдержек](197-web-search.md) | [Измерения](../research/197-deepseek-context-window/web-search.json) |
 | [191](../tasks/191-contextual-memes.md) | [Контекстные мемы](191-contextual-memes.md) | [Сопоставление](../research/191-contextual-memes.md) |
-| [196](../tasks/196-penek-external-acceptance.md) | [Внешняя приёмка восьми задач](196-penek-external-acceptance.md) | [Короткая проба и ограничения](../research/196-penek-external-acceptance/model.md) |
+| [196](../tasks/completed/196-penek-external-acceptance.md) | [Владелец принял результаты восьми задач](196-penek-external-acceptance.md#итог-по-решению-владельца) | [Короткая проба и ограничения](../research/196-penek-external-acceptance/model.md) |
 | [195](../tasks/195-penek-natural-requests.md) | [Обычные просьбы, пауза и команды](195-penek-natural-requests.md) | [Сценарии и результаты](../research/195-penek-natural-requests.md) |
-| [194](../tasks/194-intent-based-tool-selection.md) | [Выбор инструмента по смыслу](194-intent-based-tool-selection.md) | [Шаги проверки](../impl-plans/194-intent-based-tool-selection.md) |
-| [193](../tasks/193-current-news.md) | [Актуальные новости по запросу](193-current-news.md) | [Шаги проверки](../impl-plans/193-current-news.md) |
-| [192](../tasks/192-local-voice-recognition.md) | [Локальная расшифровка речи](192-local-voice-recognition.md) | [Шаги проверки](../impl-plans/192-local-voice-recognition.md) |
-| [190](../tasks/190-vk-gateway-actions.md) | [Права и доставка VK Gateway](190-vk-gateway-actions.md) | [Шаги проверки](../impl-plans/190-vk-gateway-actions.md) |
-| [189](../tasks/189-openclaw-vk-controls.md) | [Личная работа OpenClaw из VK](189-openclaw-vk-controls.md) | [Шаги проверки](../impl-plans/189-openclaw-vk-controls.md) |
-| [188](../tasks/188-vk-conversation-replies.md) | [Реакции, стикеры, правки, карточки и места](188-vk-conversation-replies.md) | [Шаги проверки](../impl-plans/188-vk-conversation-replies.md) |
-| [187](../tasks/187-vk-chat-tools.md) | [Вложения, опросы и закрепления](187-vk-chat-tools.md) | [Шаги проверки](../impl-plans/187-vk-chat-tools.md) |
-| [186](../tasks/186-conversation-tools.md) | [Источник, видимый список и напоминания](186-conversation-tools.md) | [Шаги проверки](../impl-plans/186-conversation-tools.md) |
+| [194](../tasks/completed/194-intent-based-tool-selection.md) | [Выбор инструмента по смыслу](194-intent-based-tool-selection.md) | [Шаги проверки](../impl-plans/completed/194-intent-based-tool-selection.md) |
+| [193](../tasks/completed/193-current-news.md) | [Актуальные новости по запросу](193-current-news.md) | [Шаги проверки](../impl-plans/completed/193-current-news.md) |
+| [192](../tasks/completed/192-local-voice-recognition.md) | [Локальная расшифровка речи](192-local-voice-recognition.md) | [Шаги проверки](../impl-plans/completed/192-local-voice-recognition.md) |
+| [190](../tasks/completed/190-vk-gateway-actions.md) | [Права и доставка VK Gateway](190-vk-gateway-actions.md) | [Шаги проверки](../impl-plans/completed/190-vk-gateway-actions.md) |
+| [189](../tasks/completed/189-openclaw-vk-controls.md) | [Личная работа OpenClaw из VK](189-openclaw-vk-controls.md) | [Шаги проверки](../impl-plans/completed/189-openclaw-vk-controls.md) |
+| [188](../tasks/completed/188-vk-conversation-replies.md) | [Реакции, стикеры, правки, карточки и места](188-vk-conversation-replies.md) | [Шаги проверки](../impl-plans/completed/188-vk-conversation-replies.md) |
+| [187](../tasks/completed/187-vk-chat-tools.md) | [Вложения, опросы и закрепления](187-vk-chat-tools.md) | [Шаги проверки](../impl-plans/completed/187-vk-chat-tools.md) |
+| [186](../tasks/completed/186-conversation-tools.md) | [Источник, видимый список и напоминания](186-conversation-tools.md) | [Шаги проверки](../impl-plans/completed/186-conversation-tools.md) |
 | [185](../tasks/completed/185-penek-search-tools.md) | [Поиск Пенька и сравнение товаров](185-penek-search-tools.md) | [Опыты с MCP и навыками](../research/185-penek-search/README.md) · [Сеть](materials/185-network/README.md) |
 | [183](../tasks/completed/183-vk-gateway.md) | [Отдельный VK Gateway и личка](183-vk-gateway.md) | [Смешанная страница и потеря квитанции](../../tests/gateway-owner-acceptance.test.ts) |
 | [182](../tasks/completed/182-single-command-deployment.md) | [Единый запуск четырёх контейнеров](182-single-command-deployment.md) | [Сетевой стенд](materials/182-network/README.md) |
@@ -43,7 +80,7 @@
 
 ## Сетевая изоляция четырёх контейнеров
 
-[184. Испытание в гостевой Linux](184-persistent-network-isolation.md) · [Исходные измерения IPv4 и IPv6](materials/184-persistent-network-isolation/qemu.json)
+[184. Локальная разработка принята, проверка на сервере отдельно](184-persistent-network-isolation.md#итог-локальной-разработки) · [Исходные измерения IPv4 и IPv6](materials/184-persistent-network-isolation/qemu.json)
 
 ## Общие проверки 173–177
 

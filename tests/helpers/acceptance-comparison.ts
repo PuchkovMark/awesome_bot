@@ -35,6 +35,7 @@ export async function observe(
     pages: string[] = [],
     methods: string[] = [];
   let documents = 0;
+  let accepted: number | undefined;
   const search = async (q: unknown) => {
     searches.push(JSON.stringify(q));
     return article ? [article] : [];
@@ -45,7 +46,17 @@ export async function observe(
     startAt,
     threshold: 50,
     modelClients: clients,
-    beforeVkRequest: async (method) => {
+    beforeVkRequest: async (method, args) => {
+      if (
+        method === 'messages.markAsRead' &&
+        (!accepted ||
+          args.peer_id !== peer ||
+          args.up_to_cmid !== accepted ||
+          Object.keys(args).length !== 2)
+      ) {
+        methods.push('unscopedRead');
+        return;
+      }
       methods.push(method);
     },
     documentFetch: async () => {
@@ -100,6 +111,7 @@ export async function observe(
           ]
         : undefined,
     );
+    accepted = id;
     const trace = (await app.trace(id, 95000)).payload;
     const parts = app.sends.map((s) => ({
       text: s.text,

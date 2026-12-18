@@ -49,35 +49,32 @@ test.each(['ordinary', 'overflow', 'provider', 'second', 'cached'] as const)(
                 'read',
               ),
         )
-        .mockImplementationOnce(async (request) => ({
-          ...answer,
-          text: request.sessionId.startsWith('vk-feedback-')
-            ? 'Прервался.'
-            : 'Кварц играет электронику.',
-        }));
+        .mockResolvedValueOnce({ ...answer, text: 'Кварц играет электронику.' });
       const id = app.submit('Расскажи про его творчество', 41, poster);
       const { payload } = await app.trace(id, 5000);
       expect(payload.contextRecovery === true).toBe(kind !== 'ordinary');
       expect(payload.contextRecoveryCause).toBe(
         kind === 'ordinary' ? undefined : kind === 'provider' ? 'provider' : 'tool',
       );
-      expect(payload.resultKind).toBe(repeated ? 'context_limit' : 'complete');
+      expect(payload.resultKind).toBe('complete');
+      expect(payload.publication).toMatchObject({ status: 'delivered', reaction: 'answer' });
+      const final = app.complete.mock.lastCall![0];
+      expect(final.sessionId).not.toMatch(/^vk-feedback-/);
       if (kind !== 'provider')
         expect(payload.tools[0]?.outcome).toBe(kind === 'ordinary' ? 'success' : 'failed');
       if (repeated) {
-        expect(payload.tools.filter((t) => t.name === 'find_tools')).toHaveLength(
-          kind === 'cached' ? 1 : 2,
-        );
+        // Повтор каталога с прежним или новым id не даёт новых данных.
+        // Модель может завершить работу по уже доступной ветке без инструментов.
+        expect(final.tools).toBeUndefined();
+        expect(payload.tools.filter((t) => t.name === 'find_tools')).toHaveLength(1);
       } else {
-        const final = app.complete.mock.lastCall![0];
-        expect(final.sessionId).not.toMatch(/^vk-feedback-/);
         expect(final.messages.some((m) => m.role === 'tool' && m.text.includes('Кварц'))).toBe(
           true,
         );
-        expect(JSON.parse(final.messages[0]!.text!).reply.text).toContain('Кварц');
-        expect(app.sends[1]?.reply_message?.conversation_message_id).toBe(id);
-        expect(app.sends[1]?.text).toBe('Кварц играет электронику.');
       }
+      expect(JSON.parse(final.messages[0]!.text!).reply.text).toContain('Кварц');
+      expect(app.sends[1]?.reply_message?.conversation_message_id).toBe(id);
+      expect(app.sends[1]?.text).toBe('Кварц играет электронику.');
       expect(app.complete).toHaveBeenCalledTimes(4);
       expect(app.sends).toHaveLength(2);
     } finally {

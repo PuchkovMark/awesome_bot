@@ -122,6 +122,39 @@ test('ожидание связано с записанной репликой �
   }
 });
 
+test('срок принятого обращения по имени считают от приёма, включая время оценки', async () => {
+  const f = await profileFixture();
+  const now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  try {
+    const scope = await f.chat();
+    f.deliver(scope);
+    const queue = queueBackend(f.storage);
+    queue.acquire(lease, 700_000, 10_000);
+    submit(f.storage, scope, '201');
+    const store = groupReplyGateStore(f.storage);
+    const { messageId, expiresAt } = store.next('vk', now)!;
+    expect(store.reserve(scope, messageId, 'a', [], messageId, now, { input: 10, output: 5 })).toBe(
+      true,
+    );
+    expect(store.sent(scope, messageId, 'a', now)).toBe(true);
+    clock.mockReturnValue(now + 5_000);
+    expect(store.finish(scope, messageId, 'a', 'answer', 5_000, Date.now())).toBe(true);
+    expect(queue.promoteGroupReply(lease, scope, messageId, config)).toBe('queued');
+    expect(queue.depth(lease).depthQueued).toBe(1);
+    clock.mockReturnValue(expiresAt);
+    expect(queue.expire(lease)).toEqual([]);
+    clock.mockReturnValue(now + config.maxQueueAgeMs - 1);
+    expect(queue.expire(lease)).toEqual([]);
+    clock.mockReturnValue(now + config.maxQueueAgeMs);
+    expect(queue.take(lease)).toBeNull();
+    expect(queue.expire(lease)).toEqual([config.maxQueueAgeMs]);
+  } finally {
+    clock.mockRestore();
+    await f.close();
+  }
+});
+
 test('неотправленная оценка восстанавливается, неопределённая закрывается и не занимает очередь ответов', async () => {
   const f = await profileFixture();
   const now = Date.now();

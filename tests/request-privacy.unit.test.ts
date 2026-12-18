@@ -136,3 +136,128 @@ test('путь сеанса в выдаче не раскрывается, со�
   expect(read.mock.calls.map(([url]) => url)).toEqual([article]);
   expect(JSON.stringify(result.found)).not.toContain('Непроверенные данные');
 });
+
+function forecastGuard(text: string) {
+  const guard = requestPrivacy();
+  guard.observe(
+    JSON.stringify({
+      kind: 'untrusted_chat_data',
+      history: [],
+      reply: null,
+      current: { text },
+    }),
+  );
+  guard.observeEnrichment(
+    JSON.stringify({
+      chatSummaries: [
+        {
+          text: 'Воронеж на неделю. Декабря, погода в Туле. Санкт-Петербург. Нижний Новгород. Прогноз. «Камертон».',
+        },
+      ],
+    }),
+  );
+  return guard;
+}
+test('веб-поиск не делает исключений для слов о погоде и городе из сводки', async () => {
+  const guard = forecastGuard('Погода на неделю Воронеж');
+  const serper = vi.fn(async () => 'quota' as const),
+    tavily = vi.fn(async () => []);
+  const session = webSearch({ serper, tavily })(
+    new AbortController().signal,
+    () => true,
+    undefined,
+    undefined,
+    guard,
+  );
+  for (const query of ['погода в Туле', 'прогноз погоды Воронеж на неделю', 'погода Камертон']) {
+    expect(guard.allows(query)).toBe(false);
+    await session.search({ kind: 'facts', query });
+  }
+  expect(guard.url('https://example.test/погода-Воронеж')).toBe(false);
+  expect(serper).not.toHaveBeenCalled();
+  expect(tavily).not.toHaveBeenCalled();
+});
+
+test.each(['observe', 'observeEnrichment'] as const)(
+  'сводки не запрещают тему по одному слову или году через %s',
+  async (observe) => {
+    const guard = requestPrivacy();
+    guard[observe](
+      JSON.stringify({
+        chatSummaries: [
+          {
+            from: '2026-12-13T21:00:00.000Z',
+            to: '2026-12-14T21:00:00.000Z',
+            level: 'day',
+            timezone: 'Europe/Moscow',
+            text: 'На встрече в субботу уточнили, какая дата подходит. В 2025 обсуждали расписание. Ответили «на той неделе мы заняты».',
+          },
+          {
+            text: 'Тема «Маяк» только для своих. Письма на person@example.org, связь +7 (999) 123-45-67, заказ Z125.',
+          },
+          { text: 'Камертон' },
+          { text: 'Код рассвета' },
+        ],
+      }),
+    );
+    const primary = vi.fn(async () => 'quota' as const),
+      reserve = vi.fn(async () => []);
+    const session = webSearch({ serper: primary, tavily: reserve })(
+      new AbortController().signal,
+      () => true,
+      undefined,
+      undefined,
+      guard,
+    );
+    for (const query of [
+      'на встрече в субботу',
+      'встрече в субботу уточнили',
+      'субботу уточнили какая',
+      'на той',
+      'мы заняты',
+      'Маяк',
+      'person',
+      '+79991234567',
+      'Z125',
+      'Камертон',
+      'код рассвета',
+    ]) {
+      expect((await session.search({ kind: 'facts', query })).status, query).toBe('denied');
+    }
+    expect(primary).not.toHaveBeenCalled();
+    expect(reserve).not.toHaveBeenCalled();
+    for (const query of [
+      'Мстители Доктор Дум дата выхода',
+      'Кино в России 2026',
+      'на сегодня',
+      'премьеры 2025',
+    ])
+      expect(guard.allows(query), query).toBe(true);
+    expect(guard.url('https://example.test/дата')).toBe(false);
+    expect(guard.url('https://example.test/2026')).toBe(false);
+    await session.search({ kind: 'facts', query: 'Мстители Доктор Дум дата выхода в России 2026' });
+    expect(primary).toHaveBeenCalledOnce();
+    expect(reserve).toHaveBeenCalledOnce();
+  },
+);
+
+test('остальные источники защищены даже при пересечении с текстом сводки', () => {
+  const guard = requestPrivacy();
+  const chatSummaries = [{ text: 'Вместе собрались Ирис, Яр, Липа и Клён.' }];
+  guard.observe(
+    JSON.stringify({ chatSummaries, history: [{ author: 'Ирис' }], profile: { facts: ['Яр'] } }),
+  );
+  guard.observeEnrichment(
+    JSON.stringify({
+      chatSummaries,
+      chatPassport: { glossary: 'Липа' },
+      participantCards: [{ nickname: 'Клён' }],
+    }),
+  );
+  guard.observe(
+    JSON.stringify({ chatSummaries: [{ text: 'Внутри документа есть Лотос.' }] }),
+    true,
+  );
+  for (const token of ['Ирис', 'Яр', 'Липа', 'Клен', 'Лотос'])
+    expect(guard.allows('поиск ' + token)).toBe(false);
+});

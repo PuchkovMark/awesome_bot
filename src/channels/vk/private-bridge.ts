@@ -118,6 +118,12 @@ export function penekVkApi(api: VkApi, store: PrivateBridgeStore, gateway = fals
         epoch &&
         row.from_id === -store.community &&
         store.owner.author(epoch, id)?.role === 'bot';
+      if (
+        guard?.requirePenekPrefix &&
+        row.from_id === -store.community &&
+        (!signed || typeof row.text !== 'string' || !row.text.startsWith(penekPrefix))
+      )
+        return [];
       return [
         {
           ...row,

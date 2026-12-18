@@ -89,3 +89,17 @@ test('оценка продолжений сравнивает три окна �
       .every((r) => r.decision === 'local'),
   ).toBe(true);
 }, 15000);
+
+test('прямой вопрос боту о действии с отрицанием остаётся решением модели об ответе', () => {
+  const text = 'Пенёк, я не прошу ставить паузу. Объясни, что будет, если попросить тебя помолчать';
+  const [row] = groupReplyRequests(
+    { kind: 'name', otherAddress: 0, forwarded: 0 },
+    { current: source(1, text), nearby: [] },
+    'test',
+    new AbortController().signal,
+  );
+  expect(row?.request.system).toContain('спрашивает самого бота');
+  expect(row?.request.system).toContain('обсуждают бота между собой');
+  expect(row?.request.tools).toBeUndefined();
+  expect(JSON.parse(row!.request.messages[0]!.text!).исходная.текст).toBe(text);
+});

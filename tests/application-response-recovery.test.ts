@@ -3,6 +3,8 @@ import { estimateRequestInput } from '../src/core/context/budget';
 import { responseRecovery } from '../src/core/agent-loop/response-recovery';
 import { noticeTemplate } from '../src/storage/notice-types';
 import { publicationDecision } from '../src/core/message-router/publication';
+import { lifecycleBackend } from '../src/storage/lifecycle-store';
+import { call, calls } from './helpers/delegation-fixture';
 import {
   answer,
   chat,
@@ -21,6 +23,224 @@ const choose = (args: object) => ({
 });
 const period = choose({ source: 'history_period', minutes: 40 });
 const options = { model: 'deepseek-v4.1-flash', modelContextTokens: 32768 };
+test.each([133_352, 900_000])(
+  'ожидание DeepSeek по %i мс в первой попытке и при восстановлении',
+  async (elapsed) => {
+    const f = await fixture({ ...options, modelContextTokens: 1_000_000, maintainLease: true });
+    try {
+      f.complete
+        .mockImplementationOnce(async () => {
+          f.at(elapsed);
+          return {
+            kind: 'empty',
+            finishReason: 'length',
+            usage: { input: 3981, output: 16_384, reasoningTokens: 16_384 },
+          };
+        })
+        .mockImplementationOnce(async () => {
+          f.at(elapsed * 2);
+          return answer;
+        });
+      const { payload } = await f.trace(f.submit('Пенёк, напиши памятку ведущему.'), 10_000);
+      expect(f.complete).toHaveBeenCalledTimes(2);
+      expect(f.complete.mock.calls.map(([request]) => request.maxOutputTokens)).toEqual([
+        384_000, 384_000,
+      ]);
+      expect(f.sends).toHaveLength(1);
+      expect(payload.publication.status).toBe('delivered');
+      expect(payload.resultKind).toBe('complete');
+      expect(f.sends[0]?.text).toContain(answer.text);
+      const times = payload.diagnostics?.attempts.map((a) => a.durationMs);
+      expect(times).toHaveLength(2);
+      expect(times?.[0]).toBeGreaterThanOrEqual(elapsed);
+      expect(times?.[1]).toBeGreaterThanOrEqual(elapsed);
+      expect(payload.diagnostics?.modelMs).toBe(times![0]! + times![1]!);
+      expect(payload.diagnostics?.attempts[0]).toMatchObject({
+        outputTokens: 16_384,
+        reasoningTokens: 16_384,
+      });
+      expect(payload.diagnostics?.attempts[1]?.reasoningTokens).toBeUndefined();
+      // Один выбор режима на всю просьбу и две попытки основной модели.
+      expect(payload.summary?.attempts).toBe(3);
+      expect(payload.summary?.usage.output.knownTokens).toBe(1 + 16_384 + answer.usage.output);
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test.each(['текст', 'повтор', 'отзыв'] as const)(
+  'после восьми вычислений Пенёк может закончить работу — %s',
+  async (mode) => {
+    const text = 'Памятка ведущему. ' + 'Проверьте состав команд. '.repeat(120) + '\nМАЯК-42';
+    const uploads: string[] = [];
+    const f = await fixture({
+      ...options,
+      modelContextTokens: 1_000_000,
+      toolMode: 'code',
+      documentFetch: async () => new Response(''),
+      documentConverter: async () => ({ kind: 'unavailable' }),
+      uploadDocument: async (_destination, file) => {
+        uploads.push(Buffer.from(file.bytes).toString());
+        return 'doc-314_63';
+      },
+    });
+    try {
+      let turn = 0;
+      f.complete.mockImplementation(async () => {
+        turn++;
+        if (turn === 10)
+          return { ...answer, text: mode === 'текст' ? 'МАЯК-42' : 'Посчитал восемь.' };
+        if (turn > 10) throw Error('повтор');
+        if (turn === 9) {
+          if (mode === 'текст')
+            return { kind: 'incomplete', text: text.slice(0, -4), usage: answer.usage };
+          if (mode === 'отзыв') await f.storage.chats.update(f.scope, { responseMode: 'silent' });
+        }
+        return {
+          kind: 'tool_calls',
+          text: null,
+          usage: answer.usage,
+          calls: [
+            {
+              name: 'run_code',
+              id: 'count-' + turn,
+              arguments: JSON.stringify({ code: 'return ' + (turn === 9 ? 1 : turn) }),
+            },
+          ],
+        };
+      });
+      const id = f.submit('Пенёк, напиши памятку ведущему.');
+      const { payload } = await f.trace(id, 12_000);
+      expect(f.complete).toHaveBeenCalledTimes(mode === 'отзыв' ? 9 : 10);
+      const requests = f.complete.mock.calls.map(([request]) => request);
+      expect(requests[0]!.maxOutputTokens).toBe(384_000);
+      expect(requests[5]!.maxOutputTokens).toBe(384_000);
+      expect(requests[8]!.tools?.some((t) => t.name === 'run_code')).toBe(true);
+      expect(requests[5]!.system).not.toContain('Последний шаг');
+      if (mode !== 'отзыв') expect(requests[9]!.tools).toBeUndefined();
+      expect(requests[5]!.system).toContain('сервис сам подготовит вложение');
+      expect(requests[5]!.system).not.toContain('Шаг 3 из 6');
+      expect(uploads).toEqual(mode === 'текст' ? [text] : []);
+      if (mode === 'отзыв') {
+        expect(f.sends).toHaveLength(0);
+        expect(payload.publication.status).toBe('suppressed');
+      } else {
+        expect(payload.tools).toHaveLength(8);
+        expect(payload.resultKind).toBe('complete');
+        expect(payload.publication.status).toBe('delivered');
+        expect(f.sends).toHaveLength(1);
+        expect(f.sends[0]?.text).toContain(
+          mode === 'текст' ? 'Памятка ведущему.' : 'Посчитал восемь.',
+        );
+      }
+    } finally {
+      await f.close();
+    }
+  },
+  18_000,
+);
+
+test.each([41, peer])(
+  'восемь зависимых чтений, затем один итог для %i',
+  async (destination) => {
+    const f = await fixture({ ...options, modelContextTokens: 1_000_000, toolMode: 'code' });
+    try {
+      const group = destination === peer;
+      if (!group) {
+        f.submit('/контексты', 41, undefined, 41);
+        await until(() => expect(f.sends.length).toBe(1));
+      }
+      const before = f.sends.length;
+      const scope = group ? f.scope : lifecycleBackend(f.storage).current('vk:41');
+      for (let i = 0; i < 8; i++)
+        await f.storage.messages.append(scope, {
+          chatId: scope.chatId,
+          userId: 'vk:41',
+          authorName: 'Аня',
+          role: 'user',
+          messageId: 'clue-' + i,
+          timestamp: f.start + 1000,
+          isGroupChat: group,
+          text: 'Ящик' + i + ' ведёт к ' + (i + 1),
+        });
+      f.at(2000);
+      f.complete.mockImplementation(async (request) => {
+        const last = request.messages.at(-1);
+        const total = last?.role === 'tool' ? Number(last.text) : 0;
+        if (total === 8) return { ...answer, text: 'Итого восемь.' };
+        if (!Number.isInteger(total) || total > 8) throw Error('нет результата вычисления');
+        return calls(
+          ...(total === 0 ? [call('find_tools', 'schema', { query: 'history_search' })] : []),
+          call('run_code', 'sum-' + total, {
+            code:
+              'const r=await callTool("history_search",{query:"Ящик' +
+              total +
+              '"}); return Number(r.messages[0].text.split(" ").at(-1));',
+          }),
+        );
+      });
+      const id = f.submit(
+        (group ? mention : '') + ' Пройди по подсказкам с нуля.',
+        41,
+        undefined,
+        destination,
+      );
+      await until(() => expect(f.complete.mock.calls.length).toBeGreaterThan(0));
+      const { payload } = await f.trace(id, 12_000, destination);
+      const sums = f.complete.mock.calls.slice(1).map(([r]) => r.messages.at(-1)?.text);
+      expect(sums).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
+      expect(f.complete).toHaveBeenCalledTimes(9);
+      expect(payload.tools).toHaveLength(17);
+      expect(payload.tools?.filter((t) => t.name === 'history_search')).toHaveLength(8);
+      expect(payload.tools?.filter((t) => t.name === 'run_code')).toHaveLength(8);
+      expect(payload.publication.status).toBe('delivered');
+      expect(f.sends.slice(before).map((m) => m.text)).toEqual(['Итого восемь.']);
+    } finally {
+      await f.close();
+    }
+  },
+  18_000,
+);
+
+test('в личке DeepSeek может отвечать дольше десяти минут, в диагностике только время и признаки', async () => {
+  const f = await fixture({ ...options, maintainLease: true });
+  try {
+    f.complete.mockImplementationOnce(async () => {
+      f.at(900_000);
+      return answer;
+    });
+    const question = 'Личный вопрос о поездке на выходных';
+    const id = f.submit(question, 41, undefined, 41);
+    await until(() => expect(f.complete).toHaveBeenCalledOnce());
+    const { payload } = await f.trace(id, 10_000, 41);
+    expect(payload.publication.status).toBe('delivered');
+    expect(payload.diagnostics?.modelMs).toBeGreaterThanOrEqual(900_000);
+    expect(payload.diagnostics?.attempts[0]?.durationMs).toBe(payload.diagnostics?.modelMs);
+    expect(JSON.stringify(payload.diagnostics)).not.toContain(question);
+  } finally {
+    await f.close();
+  }
+});
+
+test('сетевая ошибка после долгого ожидания учитывается без повторной отправки', async () => {
+  const f = await fixture({ ...options, maintainLease: true });
+  try {
+    f.complete.mockImplementationOnce(async () => {
+      f.at(900_000);
+      return { kind: 'error', code: 'network', message: '' };
+    });
+    const { payload } = await f.trace(f.submit(mention), 10_000);
+    expect(f.complete).toHaveBeenCalledOnce();
+    expect(payload.resultKind).toBe('error');
+    expect(payload.diagnostics?.modelMs).toBeGreaterThanOrEqual(900_000);
+    expect(payload.diagnostics?.attempts[0]?.durationMs).toBe(payload.diagnostics?.modelMs);
+    expect(f.sends).toHaveLength(1);
+  } finally {
+    await f.close();
+  }
+});
+
 test('только обрыв увеличивает резерв в пределах окна и остатка', async () => {
   const f = await fixture(options);
   try {
@@ -57,8 +277,9 @@ test('два обрыва, один ответ, совпадающие част�
     expect(f.sends.map((m) => m.text)).toEqual([
       'Первая часть. Вторая началась. Затем пришла весна.',
     ]);
+    expect(f.complete).toHaveBeenCalledTimes(3);
     expect(tr.payload.summary).toMatchObject({
-      attempts: 3,
+      attempts: 4, // Выбор режима и три фрагмента ответа.
       responseRecovery: { stop: 'length', outcome: 'recovered' },
     });
     for (const [req] of f.complete.mock.calls.slice(1)) expect(req.tools).toBeUndefined();
@@ -175,7 +396,7 @@ test.each([
   'llm_provider_paused',
   'missing_system_prompt',
   'static_budget_too_small',
-] as const)('уведомление %s в личке и группе, молчание при active', (kind) => {
+] as const)('уведомление %s в личке и группе при прямой просьбе', (kind) => {
   for (const group of [true, false]) {
     const route = {
       kind: group ? ('mention' as const) : ('direct_message' as const),
@@ -191,7 +412,11 @@ test.each([
         { enabled: true, responseMode: 'active' },
         { kind },
       ),
-    ).toEqual({ kind: 'silence' });
+    ).toEqual(
+      ['queue_full', 'missing_system_prompt'].includes(kind)
+        ? { kind: 'silence' }
+        : { kind: 'notice', template: kind },
+    );
   }
 });
 

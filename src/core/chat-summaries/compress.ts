@@ -37,7 +37,15 @@ export interface Compression {
   readonly signal: AbortSignal;
   readonly inputLimit: number;
   readonly outputLimit: number;
-  invoke(request: LlmRequest, current?: () => boolean): Promise<LlmResult>;
+  invoke(
+    request: LlmRequest,
+    current?: () => boolean,
+    metadata?: {
+      phase: 'prepare' | 'recap' | 'merge' | 'update';
+      retry: boolean;
+      sent(): void;
+    },
+  ): Promise<LlmResult>;
 }
 export function meaningful(text: string) {
   return !['', '+', '👍', 'ок'].includes(text.trim().toLocaleLowerCase('ru'));

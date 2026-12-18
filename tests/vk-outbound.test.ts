@@ -81,10 +81,10 @@ describe('разбиение текста VK', () => {
 
 describe('отправитель VK', () => {
   it.each([161, 2_000_000_004])(
-    'подтверждает части в пределах peer %s с reply только у первой',
+    'одна подтверждённая публикация ровно на границе 4000 байт в peer %s',
     async (peer) => {
       const f = fixture(peer);
-      const text = '🙂'.repeat(1100);
+      const text = '🙂'.repeat(1000);
       const result = await f.outbound.send({
         chatId: f.chatId,
         kind: 'answer',
@@ -92,16 +92,14 @@ describe('отправитель VK', () => {
         replyToMessageId: sourceId,
         confirmPart: f.keep,
       });
-      expect(result).toEqual({ kind: 'delivered', confirmedParts: 2 });
-      expect(f.sent().map(([, p]) => p.peer_ids)).toEqual([String(peer), String(peer)]);
-      const [first, second] = f.sent().map(([, p]) => p);
+      expect(result).toEqual({ kind: 'delivered', confirmedParts: 1 });
+      expect(f.sent().map(([, p]) => p.peer_ids)).toEqual([String(peer)]);
+      const first = f.sent()[0]![1];
       expect(JSON.parse(String(first?.forward))).toEqual({
         peer_id: peer,
         conversation_message_ids: [7],
         is_reply: true,
       });
-      expect(second?.forward).toBeUndefined();
-      expect(first?.random_id).not.toBe(second?.random_id);
       expect(f.keep.mock.calls.map(([part]) => part.text).join('')).toBe(text);
       expect(f.keep.mock.calls[0]?.[0]).toMatchObject({
         messageId: '8',
@@ -109,7 +107,6 @@ describe('отправитель VK', () => {
         timestamp: (date + 8) * 1000,
         replyToMessageId: '7',
       });
-      expect(f.keep.mock.calls[1]?.[0]).not.toHaveProperty('replyToMessageId');
     },
   );
 
@@ -160,7 +157,7 @@ describe('отправитель VK', () => {
       await f.outbound.send({
         chatId: f.chatId,
         kind: 'answer',
-        text: 'a'.repeat(4100),
+        text: 'a'.repeat(1500),
         confirmPart: f.keep,
       }),
     ).toEqual({ kind: outcome, confirmedParts: 0 });
@@ -176,7 +173,7 @@ describe('отправитель VK', () => {
       await f.outbound.send({
         chatId: f.chatId,
         kind: 'answer',
-        text: 'a'.repeat(4100),
+        text: 'a'.repeat(1500),
         confirmPart: f.keep,
       }),
     ).toEqual({ kind: 'unknown', confirmedParts: 1 });
@@ -186,22 +183,17 @@ describe('отправитель VK', () => {
     );
   });
 
-  it('отклоняет повтор локального ID у разных частей', async () => {
-    const f = fixture(161, {
-      beforeSend: (index) =>
-        index === 2 ? [{ peer_id: 161, conversation_message_id: 8 }] : undefined,
-    });
-    expect(
-      await f.outbound.send({
-        chatId: f.chatId,
-        kind: 'answer',
-        text: 'a'.repeat(8300),
-        confirmPart: f.keep,
-      }),
-    ).toEqual({ kind: 'unknown', confirmedParts: 1 });
-    expect(f.sent()).toHaveLength(2);
-    expect(f.keep).toHaveBeenCalledOnce();
-  });
+  it.each(['a'.repeat(1501), '🙂'.repeat(1001)])(
+    'не начинает разбиение без подготовленного файла',
+    async (text) => {
+      const f = fixture(161);
+      expect(
+        await f.outbound.send({ chatId: f.chatId, kind: 'answer', text, confirmPart: f.keep }),
+      ).toEqual({ kind: 'failed', confirmedParts: 0 });
+      expect(f.sent()).toHaveLength(0);
+      expect(f.keep).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([{ peer_id: 162 }, { from_id: -999 }, { date: undefined }])(
     'останавливается при непроверяемой записи %o',
@@ -250,18 +242,18 @@ describe('отправитель VK', () => {
     ).toEqual({ kind: 'delivered', confirmedParts: 1 });
   });
 
-  it('при отмене в обработчике подтверждения не начинает следующую часть', async () => {
+  it('отмена после подтверждения сохраняет один результат', async () => {
     const f = fixture(161);
     const controller = new AbortController();
     const confirmPart = vi.fn(() => controller.abort());
     const result = await f.outbound.send({
       chatId: f.chatId,
       kind: 'answer',
-      text: 'a'.repeat(4100),
+      text: 'a'.repeat(1500),
       signal: controller.signal,
       confirmPart,
     });
-    expect(result).toEqual({ kind: 'failed', confirmedParts: 1 });
+    expect(result).toEqual({ kind: 'delivered', confirmedParts: 1 });
     expect(confirmPart).toHaveBeenCalledOnce();
     expect(f.sent()).toHaveLength(1);
   });

@@ -5,6 +5,7 @@ import type { QuickJSDeferredPromise } from 'quickjs-emscripten';
 
 const port = parentPort!;
 const { source, duration } = workerData as { source: string; duration: number };
+let interrupted = false;
 
 async function run() {
   const QuickJS = await getQuickJS();
@@ -12,7 +13,10 @@ async function run() {
   let deadline = performance.now() + Math.min(duration, 1500);
   vm.runtime.setMemoryLimit(16 * 1024 * 1024);
   vm.runtime.setMaxStackSize(256 * 1024);
-  vm.runtime.setInterruptHandler(() => performance.now() >= deadline);
+  vm.runtime.setInterruptHandler(() => {
+    interrupted ||= performance.now() >= deadline;
+    return interrupted;
+  });
   const pending: { operation: string; json: string; promise: QuickJSDeferredPromise }[] = [];
   let reads = 0;
   using bridge = vm.newFunction('read', (name, args) => {
@@ -76,5 +80,5 @@ async function run() {
 
 void run().then(
   (text) => port.postMessage({ kind: 'done', text }),
-  () => port.postMessage({ kind: 'failed' }),
+  () => port.postMessage({ kind: interrupted ? 'compute_limit' : 'failed' }),
 );

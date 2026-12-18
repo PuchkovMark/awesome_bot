@@ -1,7 +1,6 @@
 import type { AuthorizationContext, ConnectionScope, IncomingMessage } from '../contracts/index';
 import { isVkGroupChat, vkChatId, type VkIncoming } from '../channels/vk/normalize';
 import type { createVkChannel } from '../channels/vk/channel';
-import { vkMessageLength } from '../channels/vk/outbound-text';
 import type { createAuthorizationService } from '../core/authorization/service';
 import type { createLifecycleService } from '../core/lifecycle/service';
 import { ordinaryGroupRoute } from '../core/message-router/routing';
@@ -103,20 +102,11 @@ function viewHint(section: PassportSection) {
   return `\n\nДля правки отправьте ${sections[section].command} изменить.`;
 }
 
-function fullPassport(entries: readonly PassportEntry[]): readonly string[] {
+function fullPassport(entries: readonly PassportEntry[]) {
   const filled = entries.filter((entry) => entry.text !== null);
-  if (!filled.length) return ['Паспорт беседы пока пуст.'];
-  const parts: string[] = [];
-  let text = 'Паспорт беседы';
-  for (const entry of filled) {
-    const block = view(entry);
-    if (Buffer.byteLength(text + '\n\n' + block) > vkMessageLength.value) {
-      parts.push(text);
-      text = block;
-    } else text += '\n\n' + block;
-  }
-  parts.push(text);
-  return parts;
+  return filled.length
+    ? ['Паспорт беседы', ...filled.map(view)].join('\n\n')
+    : 'Паспорт беседы пока пуст.';
 }
 
 function resultText(result: PassportReplyResult, section: PassportSection) {
@@ -227,8 +217,10 @@ export function createChatPassport(options: {
           return current() && role.allowed && role.value !== 'member';
         },
       });
-      const reply = (text: string) =>
-        options.track(channel.replyGroupControl(scope, text, guard(read.action)));
+      const reply = (text: string, fileCaption?: string) => {
+        const control = { ...guard(read.action), ...(fileCaption && { fileCaption }) };
+        options.track(channel.replyGroupControl(scope, text, control));
+      };
       const referenced = sectionForReply(scope, message);
       if (referenced) {
         if (message.replyAddress !== 'bot' || !message.replyToMessageId) return;
@@ -281,15 +273,7 @@ export function createChatPassport(options: {
       }
       const entries = passport.read(scope);
       if (request.kind === 'all') {
-        const parts = fullPassport(entries);
-        options.track(
-          (async () => {
-            for (const part of parts) {
-              if (!current()) break;
-              await channel.replyGroupControl(scope, part, guard(read.action));
-            }
-          })(),
-        );
+        reply(fullPassport(entries), 'В файле — все заполненные разделы паспорта беседы.');
         return;
       }
       const entry = entries.find(({ section }) => section === request.section)!;
@@ -300,7 +284,10 @@ export function createChatPassport(options: {
         return;
       }
       if (request.kind === 'section') {
-        reply(view(entry) + viewHint(entry.section));
+        reply(
+          view(entry) + viewHint(entry.section),
+          sections[entry.section].title + '\nРаздел в файле.' + viewHint(entry.section),
+        );
         return;
       }
       if (request.kind === 'clear' && entry.text === null) {
@@ -315,6 +302,7 @@ export function createChatPassport(options: {
         prompts.send(scope, context.userId, text, async (receivedId) => {
           const part = await channel.deliverGroupControl(scope, text, {
             ...guard(edit.action),
+            fileCaption: sections[entry.section].title + '\nРаздел в файле.' + editInstruction,
             receivedId,
           });
           if (part && current() && (await guard(edit.action).allow()))

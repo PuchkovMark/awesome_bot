@@ -1,0 +1,53 @@
+#!/bin/bash
+source "$PWD/ops/stack/tests/lab.sh"
+[[ $1 == gateway ]]
+fixture=$work/vk-fixture
+source <(sed -n '/^send() /,/^# Передача команды/{ /^# Передача команды/!p; }' "$root/ops/gateway/tests/scenarios.sh")
+docker compose up -d --wait --wait-timeout 155
+before=$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' $(docker compose ps -q|sort))
+send 2000000004 1 /status
+wait_for caught_up
+bind_owner 10
+check_personal 12 1
+stamp(){ date +%s; }
+paused=
+finish(){
+ if [[ -n $paused ]];then docker compose unpause "$paused" >/dev/null 2>&1 || :;fi
+ cleanup_stack
+}
+trap finish EXIT
+pause(){
+ paused=$1
+ docker compose pause "$1" >/dev/null
+ at=$(stamp)
+}
+unpause(){
+ echo "independent request during frozen $paused took $(( $(stamp)-at )) sec"
+ docker compose unpause "$paused" >/dev/null
+ paused=
+ wait_for caught_up
+}
+pause penek
+check_personal 13 2
+unpause
+pause openclaw
+send 74 14 /помощь
+wait_for expect_count 'Доступные команды' 1
+unpause
+pause cabinet
+send 74 15 /помощь
+wait_for expect_count 'Доступные команды' 2
+unpause
+pause gateway
+docker compose exec -T cabinet node -e 'const r=await fetch("http://127.0.0.1:5174/healthz");if(!r.ok)process.exit(1)' --input-type=module
+docker compose exec -T openclaw curl --noproxy '*' --max-time 8 -fsS --unix-socket /run/awesome-bot-service/service.sock --json '{"operation":"status"}' http://localhost/v1/call |grep -q '"state":"running"'
+unpause
+wait_for ready
+check_personal 16 3
+test "$before" = "$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' $(docker compose ps -q |sort))"
+echo 'no restarts during four hangs'
+wait_for ready
+node "$root/ops/bot/tests/admin.mjs" "$project" "$(docker compose ps -q openclaw)" "$(docker compose ps -q penek)"
+send 74 18 /помощь
+wait_for expect_count 'Доступные команды' 3
+echo "post-admin reply=1 poll-setup-count=$(grep -Fc 'groups.getLongPollServer' "$fixture/calls.jsonl")"

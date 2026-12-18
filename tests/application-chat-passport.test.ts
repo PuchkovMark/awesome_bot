@@ -169,8 +169,14 @@ test('ответ на показ правил открывает редакто�
   }
 });
 
-test('паспорт из пяти разделов, отдельное чтение, буквальная командная строка и длинная выдача', async () => {
-  const app = await fixture();
+test('паспорт из пяти разделов, отдельное чтение, буквальная командная строка и один полный файл', async () => {
+  let body = '';
+  const app = await fixture({
+    uploadDocument: async (_peer, file) => {
+      body = Buffer.from(file.bytes).toString();
+      return 'doc-314_90';
+    },
+  });
   try {
     expect((await delivered(app, member, '/паспорт', 'Паспорт беседы пока пуст.')).text).toBe(
       'Паспорт беседы пока пуст.',
@@ -179,9 +185,9 @@ test('паспорт из пяти разделов, отдельное чтен
     const chapter = [
       ['Тема', '/паспорт тема', 'Обсуждаем лес.'],
       ['Правила', '/правила', literal],
-      ['Традиции', '/традиции', 'Щ'.repeat(1499)],
-      ['Глоссарий', '/паспорт глоссарий', 'Л'.repeat(1499)],
-      ['Важные события', '/события', 'П'.repeat(1499)],
+      ['Традиции', '/традиции', 'Щ'.repeat(1400)],
+      ['Глоссарий', '/паспорт глоссарий', 'Л'.repeat(1400)],
+      ['Важные события', '/события', 'П'.repeat(1400)],
     ] as const;
     for (const [title, command, value] of chapter) {
       const prompt = await delivered(app, owner, command + ' изменить', editor);
@@ -203,11 +209,13 @@ test('паспорт из пяти разделов, отдельное чтен
     const start = app.sends.length;
     app.submit('/паспорт', member);
     await until(() =>
-      expect(app.sends.slice(start).some((row) => row.text.includes('П'.repeat(1499)))).toBe(true),
+      expect(app.sends.slice(start).some((row) => row.attachments?.length)).toBe(true),
     );
     const parts = app.sends.slice(start).filter((row) => row.peer_id === peer);
-    expect(parts).toHaveLength(3);
-    expect(parts.map((row) => row.text).join('\n\n')).toBe(
+    expect(parts).toHaveLength(1);
+    expect(parts[0]!.attachments).toHaveLength(1);
+    expect(parts[0]!.text).toContain('паспорта беседы');
+    expect(body).toBe(
       'Паспорт беседы\n\n' + chapter.map(([title, , value]) => title + '\n' + value).join('\n\n'),
     );
     expect(parts.every((row) => Buffer.byteLength(row.text) <= 4000)).toBe(true);

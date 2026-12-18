@@ -1,0 +1,636 @@
+{
+  "date": "2026-12-17",
+  "source": "https://memebo.at/mcp",
+  "limit": 5,
+  "search_meme_templates": [
+    {
+      "query": "ожидание",
+      "total": 0,
+      "ms": 456,
+      "top": []
+    },
+    {
+      "query": "waiting",
+      "total": 91,
+      "ms": 139,
+      "top": [
+        [
+          "skeleton-at-computer-desk",
+          1
+        ],
+        [
+          "waiting-cat",
+          1
+        ],
+        [
+          "waiting-skeleton-happy-face",
+          2
+        ],
+        [
+          "waiting-kermit",
+          1
+        ],
+        [
+          "128273",
+          2
+        ]
+      ]
+    },
+    {
+      "query": "выбор",
+      "total": 0,
+      "ms": 153,
+      "top": []
+    },
+    {
+      "query": "choice",
+      "total": 85,
+      "ms": 159,
+      "top": [
+        [
+          "choice-button-variant-201245",
+          2
+        ],
+        [
+          "two-buttons",
+          3
+        ],
+        [
+          "illusion-of-free-choice",
+          3
+        ],
+        [
+          "mario-dk-and-bowser",
+          1
+        ],
+        [
+          "drakeposting",
+          2
+        ]
+      ]
+    },
+    {
+      "query": "перенос",
+      "total": 0,
+      "ms": 176,
+      "top": []
+    },
+    {
+      "query": "postpone",
+      "total": 0,
+      "ms": 233,
+      "top": []
+    },
+    {
+      "query": "delay",
+      "total": 2,
+      "ms": 142,
+      "top": [
+        [
+          "row-of-stop-signs-201834",
+          2
+        ],
+        [
+          "bugs-bunny-holding-back-202246",
+          2
+        ]
+      ]
+    },
+    {
+      "query": "skeleton",
+      "total": 137,
+      "ms": 151,
+      "top": [
+        [
+          "ill-just-wait-here",
+          2
+        ],
+        [
+          "man-im-dead",
+          1
+        ],
+        [
+          "skeleton-roller-coaster",
+          2
+        ],
+        [
+          "skeleton-underwater",
+          2
+        ],
+        [
+          "skeleton-under-water",
+          2
+        ]
+      ]
+    },
+    {
+      "query": "expectation",
+      "total": 59,
+      "ms": 165,
+      "top": [
+        [
+          "slogan",
+          2
+        ],
+        [
+          "expectation-vs-reality",
+          2
+        ],
+        [
+          "dreaming-crying-writing-girl",
+          2
+        ],
+        [
+          "expectation-vs-reality-split-68551",
+          2
+        ],
+        [
+          "expectation-vs-reality-grid-69428",
+          2
+        ]
+      ]
+    },
+    {
+      "query": "two buttons",
+      "total": 36,
+      "ms": 135,
+      "top": [
+        [
+          "two-buttons",
+          3
+        ],
+        [
+          "two-buttons-1-blue",
+          3
+        ],
+        [
+          "two-buttons-one-blue-button-redux",
+          2
+        ],
+        [
+          "three-buttons",
+          2
+        ],
+        [
+          "end-world-hunger-end-world-poverty",
+          2
+        ]
+      ]
+    },
+    {
+      "query": "domino",
+      "total": 6,
+      "ms": 153,
+      "top": [
+        [
+          "domino-effect",
+          2
+        ],
+        [
+          "black-domino",
+          2
+        ],
+        [
+          "indominous-rex",
+          2
+        ],
+        [
+          "ironic-dominoes",
+          2
+        ],
+        [
+          "hand-stopping-dominoes-200216",
+          2
+        ]
+      ]
+    },
+    {
+      "query": "expanding brain",
+      "total": 27,
+      "ms": 162,
+      "top": [
+        [
+          "expanding-brain",
+          4
+        ],
+        [
+          "galaxy-expanding-brain",
+          6
+        ],
+        [
+          "expanding-brain-26622",
+          4
+        ],
+        [
+          "galaxy-brain-3-brains",
+          3
+        ],
+        [
+          "expanding-brain-9001",
+          18
+        ]
+      ]
+    },
+    {
+      "query": "exit ramp",
+      "total": 7,
+      "ms": 152,
+      "top": [
+        [
+          "left-exit-12-off-ramp",
+          3
+        ],
+        [
+          "left-exit-12-off-ramp-1",
+          2
+        ],
+        [
+          "left-exit-12-off-ramp-hi-res-noise-reduced",
+          3
+        ],
+        [
+          "exit-12-off-ramp",
+          3
+        ],
+        [
+          "lane-changing-car-79675",
+          2
+        ]
+      ]
+    },
+    {
+      "query": "disaster",
+      "total": 62,
+      "ms": 149,
+      "top": [
+        [
+          "disaster",
+          1
+        ],
+        [
+          "reaction-guys",
+          2
+        ],
+        [
+          "disaster-girl-explosion",
+          2
+        ],
+        [
+          "disaster-overly-attached-girlfriend",
+          1
+        ],
+        [
+          "disaster-girl-memeus-edition",
+          2
+        ]
+      ]
+    },
+    {
+      "query": "trade offer",
+      "total": 13,
+      "ms": 135,
+      "top": [
+        [
+          "trade-offer",
+          3
+        ],
+        [
+          "trade-offer-1",
+          2
+        ],
+        [
+          "trade-offer-2",
+          2
+        ],
+        [
+          "trade-offer-3",
+          2
+        ],
+        [
+          "trade-offer-202228",
+          2
+        ]
+      ]
+    },
+    {
+      "query": "doge",
+      "total": 107,
+      "ms": 139,
+      "top": [
+        [
+          "doge",
+          4
+        ],
+        [
+          "doge-2",
+          2
+        ],
+        [
+          "wow-doge",
+          1
+        ],
+        [
+          "doge-holding-a-gun",
+          2
+        ],
+        [
+          "dust-doge-storms-and-mikey-caught-in-the-middle",
+          2
+        ]
+      ]
+    },
+    {
+      "query": "stonks",
+      "total": 69,
+      "ms": 134,
+      "top": [
+        [
+          "stonks",
+          2
+        ],
+        [
+          "stonks-1",
+          2
+        ],
+        [
+          "stonks-2",
+          2
+        ],
+        [
+          "stonks-84212",
+          2
+        ],
+        [
+          "empty-stonks",
+          2
+        ]
+      ]
+    },
+    {
+      "query": "same picture",
+      "total": 9,
+      "ms": 140,
+      "top": [
+        [
+          "they-are-the-same-picture",
+          2
+        ],
+        [
+          "theyre-the-same-picture",
+          3
+        ],
+        [
+          "tell-me-the-difference",
+          2
+        ],
+        [
+          "theyre-the-same-picture-clean-80319",
+          4
+        ],
+        [
+          "there-the-same-picture-86827",
+          2
+        ]
+      ]
+    },
+    {
+      "query": "clown",
+      "total": 95,
+      "ms": 137,
+      "top": [
+        [
+          "clown-applying-makeup",
+          4
+        ],
+        [
+          "chonk",
+          2
+        ],
+        [
+          "clown-sleeping",
+          2
+        ],
+        [
+          "clown-shoes",
+          1
+        ],
+        [
+          "clown-military-unit",
+          2
+        ]
+      ]
+    },
+    {
+      "query": "gru plan",
+      "total": 21,
+      "ms": 191,
+      "top": [
+        [
+          "gru",
+          4
+        ],
+        [
+          "reversal-gru-plan",
+          4
+        ],
+        [
+          "grus-plan",
+          4
+        ],
+        [
+          "5-panel-gru-meme",
+          5
+        ],
+        [
+          "grus-plan-red-eyes-edition",
+          2
+        ]
+      ]
+    },
+    {
+      "query": "change my mind",
+      "total": 38,
+      "ms": 136,
+      "top": [
+        [
+          "change-my-mind",
+          2
+        ],
+        [
+          "change-my-mind-1",
+          2
+        ],
+        [
+          "change-my-mind-2",
+          2
+        ],
+        [
+          "change-my-mind-crowder",
+          2
+        ],
+        [
+          "luke-skywalker-change-my-mind",
+          1
+        ]
+      ]
+    },
+    {
+      "query": "this is fine",
+      "total": 24,
+      "ms": 440,
+      "top": [
+        [
+          "this-is-fine",
+          2
+        ],
+        [
+          "this-is-fine-1",
+          2
+        ],
+        [
+          "this-is-fine-2",
+          2
+        ],
+        [
+          "this-is-fine-3",
+          2
+        ],
+        [
+          "dog-on-fire",
+          2
+        ]
+      ]
+    }
+  ],
+  "get_meme_template": [
+    {
+      "slug": "waiting-cat",
+      "slots": 1,
+      "width": 1280,
+      "height": 800,
+      "meaning": false,
+      "ms": 369,
+      "origin": false
+    },
+    {
+      "slug": "two-buttons",
+      "slots": 3,
+      "width": 600,
+      "height": 908,
+      "meaning": false,
+      "ms": 139,
+      "origin": true
+    },
+    {
+      "slug": "domino-effect",
+      "slots": 2,
+      "width": 820,
+      "height": 565,
+      "meaning": false,
+      "ms": 141,
+      "origin": false
+    },
+    {
+      "slug": "expectation-vs-reality",
+      "slots": 2,
+      "width": 200,
+      "height": 200,
+      "meaning": false,
+      "ms": 127,
+      "origin": true
+    },
+    {
+      "slug": "left-exit-12-off-ramp",
+      "slots": 3,
+      "width": 804,
+      "height": 767,
+      "meaning": false,
+      "ms": 142,
+      "origin": true
+    },
+    {
+      "slug": "trade-offer",
+      "slots": 3,
+      "width": 607,
+      "height": 794,
+      "meaning": false,
+      "ms": 142,
+      "origin": true
+    },
+    {
+      "slug": "stonks",
+      "slots": 2,
+      "width": 825,
+      "height": 619,
+      "meaning": false,
+      "ms": 143,
+      "origin": true
+    },
+    {
+      "slug": "they-are-the-same-picture",
+      "slots": 2,
+      "width": 875,
+      "height": 980,
+      "meaning": false,
+      "ms": 126,
+      "origin": true
+    },
+    {
+      "slug": "clown-applying-makeup",
+      "slots": 4,
+      "width": 750,
+      "height": 798,
+      "meaning": false,
+      "ms": 131,
+      "origin": false
+    },
+    {
+      "slug": "expanding-brain",
+      "slots": 4,
+      "width": 857,
+      "height": 1202,
+      "meaning": false,
+      "ms": 129,
+      "origin": false
+    },
+    {
+      "slug": "gru",
+      "slots": 4,
+      "width": 1280,
+      "height": 819,
+      "meaning": false,
+      "ms": 144,
+      "origin": false
+    },
+    {
+      "slug": "this-is-fine",
+      "slots": 2,
+      "width": 717,
+      "height": 348,
+      "meaning": false,
+      "ms": 124,
+      "origin": false
+    }
+  ],
+  "imgflip": {
+    "source": "https://api.imgflip.com/get_memes",
+    "box_count": {
+      "2": 67,
+      "3": 22,
+      "4": 9,
+      "5": 2
+    }
+  },
+  "memegen": {
+    "source": "https://api.memegen.link/templates",
+    "lines": {
+      "1": 11,
+      "2": 183,
+      "3": 29,
+      "4": 10,
+      "5": 4,
+      "6": 3,
+      "8": 2
+    }
+  }
+}

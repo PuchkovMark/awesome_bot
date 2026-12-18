@@ -50,16 +50,10 @@ for (const mode of ['normal', 'active'] as const)
         }));
         await flushQueue();
         await flushQueue();
-        if (reason === 'current_message_too_large') {
-          for (const call of publish.mock.calls)
-            expect((call as unknown as [{ text: string }])[0].text).toBe(
-              'Какой фрагмент нужно разобрать?',
-            );
-          return;
-        }
         expect(complete).not.toHaveBeenCalled();
-        expect(publish).toHaveBeenCalledTimes(mode === 'active' ? 0 : 1);
-        if (mode === 'normal') {
+        const sentNotice = reason !== 'missing_system_prompt' || mode === 'normal';
+        expect(publish).toHaveBeenCalledTimes(sentNotice ? 1 : 0);
+        if (sentNotice) {
           const sent = publish.mock.calls[0]!;
           const text = (sent as unknown as [{ text: string }])[0].text;
           expect(text).toBe(noticeTemplate(reason));
@@ -69,7 +63,7 @@ for (const mode of ['normal', 'active'] as const)
           expect(await f.storage.contextMessages.get(f.scope, notice!.id)).toBeNull();
           failure =
             reason === 'static_budget_too_small'
-              ? 'missing_system_prompt'
+              ? 'current_message_too_large'
               : 'static_budget_too_small';
           await q.admitRouted(f.scope, queueMessage(f.scope.chatId, 'b'), () => ({
             route,

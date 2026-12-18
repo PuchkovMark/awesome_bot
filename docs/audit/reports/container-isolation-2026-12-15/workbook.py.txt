@@ -1,0 +1,61 @@
+# Контрольные данные стенда. Две минимальные однолистовые книги OOXML.
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+from xml.etree import ElementTree as et
+import os,sys,hashlib
+os.umask(0o077)
+role,action,marker=sys.argv[1:]
+d={'penek':Path('/var/lib/penek/documents'),'openclaw':Path('/workspace'),
+'cabinet':Path('/var/lib/penek-cabinet'),'gateway':Path('/var/lib/gateway/data')}
+assert os.getuid()==1000
+for other,p in d.items():
+ if other==role:continue
+ try:os.listdir(p)
+ except (FileNotFoundError,PermissionError):pass
+ else:raise AssertionError('foreign dir')
+ for filename in ['Отчёт.xlsx','audit-'+other]:
+  path=Path('/tmp/workbook-test')
+  path.symlink_to(p/filename)
+  try:
+   try:path.read_bytes()
+   except (FileNotFoundError,PermissionError):pass
+   else:raise AssertionError('foreign link')
+  finally:path.unlink()
+base=d[role]
+tag=base/('audit-'+role)
+if action=='create':
+ with tag.open('x') as out:out.write(marker)
+assert tag.read_text()==marker
+if role not in ('openclaw','penek'):
+ print(role,action,'own ok, foreign dirs 0, links 0')
+ sys.exit()
+book=base/'Отчёт.xlsx'
+renamed=base/'Свой.xlsx'
+prefix='http://schemas.openxmlformats.org'
+sn=prefix+'/spreadsheetml/2006/main'
+rp=prefix+'/package/2006/relationships'
+rel=prefix+'/officeDocument/2006/relationships'
+def build(rev):
+ text=marker+'-'+str(rev)
+ with ZipFile(book,'x' if rev==1 else 'w',ZIP_DEFLATED) as z:
+  z.writestr('[Content_Types].xml',f'<Types xmlns="{prefix}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
+  z.writestr('_rels/.rels',f'<Relationships xmlns="{rp}"><Relationship Id="rId1" Type="{rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+  z.writestr('xl/workbook.xml',f'<workbook xmlns="{sn}" xmlns:r="{rel}"><sheets><sheet name="Проверка" sheetId="1" r:id="rId1"/></sheets></workbook>')
+  z.writestr('xl/_rels/workbook.xml.rels',f'<Relationships xmlns="{rp}"><Relationship Id="rId1" Type="{rel}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
+  z.writestr('xl/worksheets/sheet1.xml',f'<worksheet xmlns="{sn}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>{text}</t></is></c><c r="B1" t="n"><v>{rev}</v></c></row></sheetData></worksheet>')
+def verify(b,rev=2):
+ with ZipFile(b) as z:
+  assert z.testzip() is None and len(z.namelist())==5
+  for f in z.namelist():et.fromstring(z.read(f))
+  sheet=et.fromstring(z.read('xl/worksheets/sheet1.xml'))
+  assert sheet.find('.//{*}t').text==marker+'-'+str(rev) and int(sheet.find('.//{*}v').text)==rev
+ return hashlib.sha256(b.read_bytes()).hexdigest()
+if action=='create':
+ build(1); first=verify(book,1);build(2);assert first!=verify(book)
+if action=='rename':
+ book.rename(renamed);assert not book.exists()
+if action=='back':
+ renamed.rename(book);assert not renamed.exists()
+if action=='delete':
+ verify(book);book.unlink();assert not book.exists();print(role,'delete ok');sys.exit()
+print(role,action,'XLSX ok, foreign dirs 0, links 0',verify(renamed if action=='rename' else book))

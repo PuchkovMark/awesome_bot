@@ -11,7 +11,6 @@ const owner = 73;
 const admin = 41;
 const member = 42;
 const instructions = 'полным списком, по одному вопросу на строку.';
-const chunkHint = '\n\nДля правки дождитесь сообщения редактора.';
 const saved = 'Анкета сохранена. Количество вопросов — ';
 const reopen = 'Откройте /вопросы изменить и ответьте на сообщение редактора полным списком.';
 const original = legacyQuestionnaire.questions.map(({ text }) => text);
@@ -381,8 +380,14 @@ test('ответ на просмотр открывает редактор то�
   }
 });
 
-test('длинный список полностью показывается до редактора, частичные и неподтверждённые ответы сохраняют прежнюю редакцию', async () => {
-  const app = await fixture();
+test('длинный список показывается одним файлом, неподтверждённые ответы и копии подписи не меняют редакцию', async () => {
+  const files: string[] = [];
+  const app = await fixture({
+    uploadDocument: async (_peer, file) => {
+      files.push(Buffer.from(file.bytes).toString());
+      return 'doc-314_' + files.length;
+    },
+  });
   try {
     const first = await editor(app);
     const long = 'я'.repeat(1400) + '?\n' + '🙂'.repeat(290) + '?';
@@ -392,19 +397,6 @@ test('длинный список полностью показывается д
     const version = current(app)!;
 
     let from = app.sends.length;
-    app.failSend((text) => (text.endsWith(chunkHint) ? 'unknownAfterDelivery' : undefined));
-    app.submit('/вопросы изменить', owner);
-    await until(() =>
-      expect(app.sends.slice(from).some(({ text }) => text.endsWith(chunkHint))).toBe(true),
-    );
-    const incomplete = app.sends.slice(from).find(({ text }) => text.endsWith(chunkHint))!;
-    app.failSend(undefined);
-    app.submit('Порция вопросов', owner, incomplete);
-    await until(() => expect(app.sends.slice(from).some(({ text }) => text === reopen)).toBe(true));
-    expect(opened(app, from)).toBeUndefined();
-    expect(current(app)).toEqual(version);
-
-    from = app.sends.length;
     app.failSend((text) =>
       text.startsWith('Редактор анкеты\n') ? 'unknownAfterDelivery' : undefined,
     );
@@ -423,16 +415,15 @@ test('длинный список полностью показывается д
       app.sends
         .slice(beforeView)
         .filter(({ text }) => text.endsWith('Для правки отправьте /вопросы изменить.'));
-    await until(() => expect(shown()).toHaveLength(2));
-    expect(shown().every(({ text }) => text.includes('\nСписок показан частями.\n'))).toBe(true);
+    await until(() => expect(shown()).toHaveLength(1));
+    expect(shown()[0]!.text).toContain('Весь список — в файле.');
+    expect(shown()[0]!.attachments).toHaveLength(1);
+    expect(files.at(-1)).toContain(long);
     from = app.sends.length;
-    const final = await editor(app, owner, peer, shown().at(-1)!);
-    const chunks = app.sends.slice(from, app.sends.indexOf(final));
-    expect(chunks).toHaveLength(2);
-    expect(chunks.every(({ text }) => Buffer.byteLength(text) <= 4000)).toBe(true);
-    expect(
-      chunks.map(({ text }) => text.slice('Вопросы анкеты\n\n'.length, -chunkHint.length)).join(''),
-    ).toBe(long);
+    const final = await editor(app, owner, peer, shown()[0]!);
+    expect(app.sends.slice(from)).toEqual([final]);
+    expect(final.attachments).toHaveLength(1);
+    expect(files.at(-1)).toContain(long);
     const beforePartialView = app.sends.length;
     app.submit(shown()[0]!.text, owner, final);
     await until(() =>
@@ -440,7 +431,7 @@ test('длинный список полностью показывается д
     );
     expect(current(app)).toEqual(version);
     const beforePartialEditor = app.sends.length;
-    app.submit(chunks[0]!.text, owner, final);
+    app.submit(final.text, owner, final);
     await until(() =>
       expect(app.sends.slice(beforePartialEditor).some(({ text }) => text === reopen)).toBe(true),
     );

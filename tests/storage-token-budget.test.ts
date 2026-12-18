@@ -341,3 +341,39 @@ test('расширение назначения попыток переноси�
     files.cleanup();
   }
 });
+
+test('полный резерв на генерацию и расход со слов владельца при наличии и потере квитанции', async () => {
+  const db = await openStorage(':memory:');
+  try {
+    const store = tokenBudgetStore(db);
+    const scope = scopeFor(db, 'vk:budget');
+    const read = () => store.read(scope, true, noon).total;
+    const first = { ...attempt, input: 40_256, output: 384_000 };
+    expect(store.reserve(scope, true, first, noon)).toBe(true);
+    expect(read().reserved).toBe(424_256n);
+    expect(store.reconcile(scope, first.key, { input: 40_000, output: 30_000 })).toBe(true);
+    expect(read()).toMatchObject({ reserved: 0n, confirmed: 70_000n, remaining: 2_430_000 });
+    const search = scopeFor(db, 'vk:search');
+    expect(store.reserve(search, true, first, noon)).toBe(true);
+    expect(store.reconcile(search, first.key, { input: 40_000, output: 1_000 })).toBe(true);
+    expect(store.reserve(search, true, { ...first, key: 'second', input: 45_256 }, noon)).toBe(
+      true,
+    );
+    expect(store.reconcile(search, 'second', { input: 45_000, output: 30_000 })).toBe(true);
+    expect(store.read(search, true, noon).total).toMatchObject({
+      reserved: 0n,
+      confirmed: 116_000n,
+      remaining: 2_384_000,
+    });
+    const lost = scopeFor(db, 'vk:lost');
+    expect(store.reserve(lost, true, first, noon)).toBe(true);
+    expect(store.read(lost, true, noon).total).toMatchObject({
+      reserved: 424_256n,
+      confirmed: 0n,
+      remaining: 2_075_744,
+    });
+    expect(store.read(lost, true, noon + tokenBudgetWindowMs).total.remaining).toBe(2_500_000);
+  } finally {
+    await db.close();
+  }
+});

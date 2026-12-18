@@ -32,7 +32,7 @@ export function laterReplies(
     "chat_id=@chatId AND timestamp>@expired AND purpose='conversation' AND role='user'";
   const question = db
     .prepare(
-      `SELECT ${fields} FROM personal_visible_messages WHERE ${visible} AND id=@id AND id>@cleared
+      `SELECT ${fields} FROM context_visible_messages WHERE ${visible} AND id=@id AND id>@cleared
   AND EXISTS(SELECT 1 FROM chat_connections c LEFT JOIN connection_source_boundaries b USING(chat_id,generation)
   WHERE c.chat_id=@chatId AND c.generation=@generation AND c.state='active' AND @id>coalesce(b.message_floor,0))`,
     )
@@ -40,7 +40,7 @@ export function laterReplies(
   if (!question) return null;
   const rows = db
     .prepare(
-      `SELECT ${fields} FROM personal_visible_messages WHERE ${visible} AND sender_bot=0 AND id>@id
+      `SELECT ${fields} FROM context_visible_messages WHERE ${visible} AND sender_bot=0 AND id>@id
     AND (id>@frontier OR reply_to_message_id=@platformId) ORDER BY id LIMIT 33`,
     )
     .all({ ...params, platformId: question.platformId }) as Row[];

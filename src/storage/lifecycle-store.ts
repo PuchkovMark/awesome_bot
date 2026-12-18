@@ -1,3 +1,4 @@
+import { inPrivateScope, installPrivateContextScope } from './private-context-scope';
 import type { Database } from 'better-sqlite3';
 import type {
   ChatId,
@@ -99,6 +100,7 @@ export function removeStoredChat(db: Database, chatId: ChatId): void {
 }
 
 export function createLifecycleBackend(connection: Connection) {
+  connection.run(installPrivateContextScope);
   const scopes = new WeakMap<object, { revision: number | null; sourceRevision: number | null }>();
   const checks = new WeakSet<object>();
   function read(db: Database, chatId: ChatId): State | null {
@@ -441,7 +443,7 @@ export function createLifecycleBackend(connection: Connection) {
         db
           .transaction(() => {
             assertScope(db, scope);
-            const result = fn(db);
+            const result = inPrivateScope(db, scope, () => fn(db));
             assertScope(db, scope);
             return result;
           })

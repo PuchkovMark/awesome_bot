@@ -114,7 +114,7 @@ for (const background of [false, true]) {
               .filter((row) => row.text !== 'собираю, минутку')
               .map((row) => row.text)
               .join('\n');
-            expect(f.sends.map((row) => row.text)).toEqual(['собираю, минутку', text]);
+            expect(f.sends.map((row) => row.text)).toEqual([text]);
           }
           const elapsedMs = Math.round(performance.now() - started);
           const preparationCalls = attempts.length;

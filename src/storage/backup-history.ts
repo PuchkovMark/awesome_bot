@@ -1,3 +1,4 @@
+import { reconcilePrivateContexts } from './private-context-restore';
 import type { Database } from 'better-sqlite3';
 import type { ChatId } from '../contracts/index';
 import { applyHistoryRetention, historyBounds } from './history-retention-store';
@@ -90,6 +91,7 @@ export function reconcileRestore(staged: Database, newer: Database, now: number,
       const result = staged
         .transaction(() => {
           const access = reconcileConnections(staged, newer);
+          reconcilePrivateContexts(staged, newer);
           restoreProfileEdits(staged, newer);
           reconcileHistory(staged, newer, now, duration);
           return access;

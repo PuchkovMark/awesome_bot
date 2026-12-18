@@ -18,7 +18,6 @@ export interface IntroductionPort {
     target: 'chat' | 'owner',
     guard: IntroductionGuard,
   ): Promise<WritePermission>;
-  hasAdministration(scope: ConnectionScope, guard: IntroductionGuard): Promise<boolean>;
   publish(
     scope: ConnectionScope,
     target: 'chat' | 'owner',

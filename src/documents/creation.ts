@@ -42,14 +42,19 @@ function csvCell(cell: TableCell) {
   return /[,"\r\n]/u.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value;
 }
 export function buildCreatedFile(
-  format: Extract<CreatedFormat, 'json' | 'csv'>,
+  format: Extract<CreatedFormat, 'json' | 'csv' | 'txt'>,
   content: string,
 ): CreationResult {
   let data: unknown;
-  try {
-    data = JSON.parse(content);
-  } catch {
-    return { kind: 'invalid' };
+  if (format === 'txt') {
+    if (!content.trim() || !content.isWellFormed() || content.includes('\0'))
+      return { kind: 'invalid' };
+  } else {
+    try {
+      data = JSON.parse(content);
+    } catch {
+      return { kind: 'invalid' };
+    }
   }
   let value = content;
   if (format === 'csv') {

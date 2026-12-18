@@ -17,11 +17,11 @@ import {
   vkRecord,
 } from './normalize';
 import {
-  splitVkText,
-  vkMentionParts,
+  vkAnswerFits,
+  vkMessageLength,
+  vkMentionPrefix,
   groupReminderText,
   penekPrefix,
-  vkMessageLength,
 } from './outbound-text';
 import { VkRequestCancelled, waitForVkRead, waitForVkRetry } from './rate-limit';
 import type { VkRequestGuard } from './rate-limit';
@@ -37,6 +37,7 @@ type SendOutcome =
       readonly kind: 'failed' | 'unknown';
       readonly confirmedParts: number;
       readonly recipientUnavailable?: true;
+      readonly uploadFailed?: true;
     };
 
 export interface VkInlineKeyboard {
@@ -49,12 +50,16 @@ export const vkReplayWindowMs = 14_000;
 
 export interface VkSendRequest extends OutgoingMessage, VkRequestGuard {
   readonly kind: 'answer' | 'notice' | 'service';
+  readonly documentFallback?: true;
   readonly ownerEpoch?: string;
   readonly massReminder?: true;
+  readonly plan?: 'publish' | 'reconcile';
+  readonly disclosure?: true;
   readonly mention?: import('../../contracts/adapter').ParticipantMention;
   readonly replyAuthor?: PublishedPart['userId'];
   readonly replyDigest?: string;
   readonly inlineKeyboard?: VkInlineKeyboard;
+  readonly fileCaption?: string;
   readonly voice?: VoicePublication;
   readonly document?: DocumentPublication;
   readonly generatedPhoto?: GeneratedPhotoPublication;
@@ -138,6 +143,12 @@ export function createVkOutbound(options: {
   readonly wait?: typeof waitForVkRetry;
   readonly privateStore?: PrivateBridgeStore;
   readonly gatewayOwner?: number;
+  readonly prepareControlFile?: (
+    text: string,
+    signal: AbortSignal,
+    caption?: string,
+    prefix?: string,
+  ) => Promise<{ text: string; file?: import('../../contracts/message-document').DocumentOutput }>;
 }) {
   const { groupId } = options;
   const request = options.api.request;
@@ -325,8 +336,8 @@ export function createVkOutbound(options: {
         const response = await request(
           'messages.send',
           wire,
-          input.kind === 'answer' && !params.attachment && !params.keyboard
-            ? { ...guard, ordinaryReply: true }
+          input.kind === 'answer' && !input.plan && !params.attachment && !params.keyboard
+            ? { ...guard, ordinaryReply: input.documentFallback ? 'after_upload_failure' : true }
             : guard,
         );
         const item =
@@ -369,7 +380,7 @@ export function createVkOutbound(options: {
 
   async function sendAttachment(
     peer: number,
-    parent: VkMessage,
+    parent: VkMessage | undefined,
     input: VkSendRequest,
     part: import('../../contracts/index').PublicationPartState,
     caption: string,
@@ -387,27 +398,28 @@ export function createVkOutbound(options: {
       (observed.text === caption ||
         (input.ownerEpoch !== undefined &&
           observed.text === (caption ? penekPrefix + caption : penekPrefix.trim()))) &&
-      observed.reply?.conversation_message_id === parent.cmid &&
-      observed.reply.from_id === parent.author &&
-      observed.reply.date === parent.date;
+      (parent
+        ? observed.reply?.conversation_message_id === parent.cmid &&
+          observed.reply.from_id === parent.author &&
+          observed.reply.date === parent.date
+        : !observed.reply);
 
     async function reconcile(attemptedAt: number) {
-      const known = localMessageId(observedThrough ?? undefined) ?? parent.cmid;
-      const start = Math.max(parent.cmid + 1, known - 10);
+      const known = localMessageId(observedThrough ?? undefined) ?? parent?.cmid ?? 0;
+      const start = Math.max((parent?.cmid ?? 0) + 1, known - 10);
       // Для токена сообщества в беседе доступно чтение по локальным номерам.
       const count = 100;
       try {
         const ids = Array.from({ length: count }, (_, index) => start + index).join(',');
         const response = vkRecord(
           await waitForVkRead(
-            request(
-              'messages.getByConversationMessageId',
-              {
-                peer_id: peer,
-                conversation_message_ids: ids,
-              },
-              input,
-            ),
+            parent
+              ? request(
+                  'messages.getByConversationMessageId',
+                  { peer_id: peer, conversation_message_ids: ids },
+                  input,
+                )
+              : request('messages.getHistory', { peer_id: peer, count }, input),
             input.signal,
           ),
         );
@@ -438,24 +450,34 @@ export function createVkOutbound(options: {
     if (!matches(observed) && part.attemptedAt !== null)
       observed = await reconcile(part.attemptedAt);
     if (part.attemptedAt === null && part.receipt === null) {
-      let attempted = false;
+      let attemptedAt: number | undefined;
       try {
-        const sent = await sendPart(peer, caption, parent, {
-          ...input,
-          sendId: part.sendId,
-          beforeSend() {
-            if (input.beforeSend?.() === false) return false;
-            part.attempted();
-            attempted = true;
-            return true;
+        const sent = await sendPart(
+          peer,
+          caption,
+          parent,
+          {
+            ...input,
+            sendId: part.sendId,
+            beforeSend() {
+              if (input.beforeSend?.() === false) return false;
+              part.attempted();
+              attemptedAt = Date.now();
+              return true;
+            },
           },
-        });
+          undefined,
+          !!input.mention && !/[@*[]/u.test(input.text),
+        );
         part.received(String(sent.cmid));
         observed = await lookupConfirmed(peer, sent.cmid, input);
       } catch (error) {
-        if (!attempted || (error instanceof VkApiError && rejected.has(error.code ?? 0)))
+        if (
+          attemptedAt === undefined ||
+          (error instanceof VkApiError && rejected.has(error.code ?? 0))
+        )
           return failed;
-        observed = await reconcile(part.attemptedAt ?? Date.now());
+        observed = await reconcile(attemptedAt);
       }
     }
     if (!observed || !matches(observed) || input.signal?.aborted || input.isCurrent?.() === false)
@@ -472,9 +494,9 @@ export function createVkOutbound(options: {
         messageId: String(observed.cmid),
         userId: `vk:${observed.author}`,
         authorName: '',
-        text: input.text,
+        text: input.mention ? caption : input.text,
         timestamp: observed.date * 1000,
-        replyToMessageId: String(parent.cmid),
+        ...(parent && { replyToMessageId: String(parent.cmid) }),
         ...(documents && { documents }),
       },
       true,
@@ -535,9 +557,7 @@ export function createVkOutbound(options: {
         isCurrent: () => privateStore!.owner.current(epoch) && prior.isCurrent?.() !== false,
       };
     }
-    const textLimit =
-      vkMessageLength.value -
-      (epoch || options.gatewayOwner === peer ? Buffer.byteLength(penekPrefix) : 0);
+    const prefix = epoch || options.gatewayOwner === peer ? penekPrefix : '';
     const account = input.mention && vkLocalId(input.mention.user);
     if (
       input.mention &&
@@ -560,24 +580,106 @@ export function createVkOutbound(options: {
         [...input.text].length > 500)
     )
       return { kind: 'failed', confirmedParts: 0 };
-    const chunks = input.massReminder
-      ? [groupReminderText(input.text)]
-      : account && input.mention
-        ? vkMentionParts(account, input.mention.name, input.text)
-        : invitation || input.voice
-          ? ['']
-          : splitVkText(input.text, textLimit);
+    const mention = account && input.mention ? vkMentionPrefix(account, input.mention.name) : '';
+    let message = input.massReminder
+      ? groupReminderText(input.text)
+      : invitation || input.voice
+        ? ''
+        : mention + input.text.toWellFormed();
+    const failed = { kind: 'failed', confirmedParts: 0 } as const;
+    if (
+      [
+        input.document,
+        input.voice,
+        input.generatedPhoto,
+        input.foundPhotos,
+        input.mediaReferences,
+      ].filter(Boolean).length > 1
+    )
+      return failed;
+    let controlFile: string | undefined;
+    let controlFailure = false;
+    const longFallback =
+      input.inlineKeyboard && !vkAnswerFits(input.inlineKeyboard.fallbackText, prefix);
+    // Раскрытие условий работы подтверждает показ точного утверждённого текста до начала
+    // диалога. Заменять его подписью с файлом нельзя.
+    if (input.disclosure) {
+      if (input.kind !== 'service' || Buffer.byteLength(prefix + message) > vkMessageLength.value)
+        return failed;
+    } else if (input.documentFallback) {
+      if (
+        input.kind !== 'answer' ||
+        input.document ||
+        input.mediaReferences ||
+        input.inlineKeyboard ||
+        input.generatedPhoto ||
+        input.foundPhotos ||
+        input.voice ||
+        Buffer.byteLength(prefix + message) > vkMessageLength.value
+      )
+        return failed;
+    } else if (!vkAnswerFits(message, prefix) || longFallback) {
+      if (
+        !options.prepareControlFile ||
+        input.document ||
+        input.generatedPhoto ||
+        input.foundPhotos ||
+        input.mediaReferences ||
+        input.recapPart ||
+        input.massReminder ||
+        input.kind === 'notice' ||
+        input.signal?.aborted ||
+        input.isCurrent?.() === false ||
+        (input.allow && !(await input.allow()))
+      )
+        return failed;
+      const prepared = await options.prepareControlFile(
+        longFallback && input.inlineKeyboard ? input.inlineKeyboard.fallbackText : input.text,
+        input.signal ?? new AbortController().signal,
+        input.fileCaption,
+        prefix + mention,
+      );
+      if (
+        input.signal?.aborted ||
+        input.isCurrent?.() === false ||
+        (input.allow && !(await input.allow()))
+      )
+        return failed;
+      const control = { ...input };
+      delete control.inlineKeyboard;
+      input = control;
+      if (prepared.file && options.api.uploadDocument) {
+        try {
+          const attachment = await waitForVkRead(
+            options.api.uploadDocument(peer, prepared.file, input),
+            input.signal,
+          );
+          if (input.signal?.aborted || input.isCurrent?.() === false) return failed;
+          if (/^doc-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(attachment)) {
+            controlFile = attachment.split('_').slice(0, 2).join('_');
+            input = { ...input, mediaReferences: attachment };
+          }
+        } catch {
+          /* Сбой до публикации. Один короткий ответ ниже. */
+        }
+      }
+      controlFailure = !controlFile;
+      message =
+        mention +
+        (controlFile
+          ? prepared.text
+          : prepared.file
+            ? 'Не удалось загрузить файл с полным ответом в VK.'
+            : prepared.text);
+      if (!vkAnswerFits(message, prefix)) return failed;
+    }
     const replyId = localMessageId(input.replyToMessageId);
     if (
-      chunks.length === 0 ||
-      (input.inlineKeyboard &&
-        (chunks.length !== 1 ||
-          splitVkText(input.inlineKeyboard.fallbackText, textLimit).length !== 1)) ||
+      (!message.trim() && !invitation && !input.voice) ||
       (input.replyToMessageId !== undefined && replyId === undefined) ||
-      (input.kind === 'notice' && (chunks.length !== 1 || replyId === undefined)) ||
+      (input.kind === 'notice' && replyId === undefined) ||
       (input.kind === 'service' &&
-        (chunks.length !== 1 ||
-          replyId !== undefined ||
+        (replyId !== undefined ||
           input.sendId === undefined ||
           !Number.isInteger(input.sendId) ||
           input.sendId <= 0 ||
@@ -625,7 +727,7 @@ export function createVkOutbound(options: {
     }
     if (input.generatedPhoto) {
       const failed = { kind: 'failed', confirmedParts: 0 } as const;
-      if (!parent || input.kind !== 'answer' || chunks.length !== 1) return failed;
+      if (!parent || input.kind !== 'answer') return failed;
       const { photo, uploaded, rememberUpload, part } = input.generatedPhoto;
       const reference = await preparePhoto(peer, input, photo, uploaded, rememberUpload);
       if (!reference) return failed;
@@ -647,7 +749,6 @@ export function createVkOutbound(options: {
       if (
         !parent ||
         input.kind !== 'answer' ||
-        chunks.length !== 1 ||
         !publication.photos.length ||
         publication.photos.length > 3
       )
@@ -661,7 +762,7 @@ export function createVkOutbound(options: {
           () => publication.uploaded(index),
           (attachment) => publication.rememberUpload(index, attachment),
         );
-        if (!reference) return failed;
+        if (!reference) return { ...failed, uploadFailed: true };
         attachments.push(reference);
       }
       const references = attachments.join(',');
@@ -683,9 +784,8 @@ export function createVkOutbound(options: {
       const failed = { kind: 'failed', confirmedParts: 0 } as const;
       const { files, replyPhoto, uploadedPhoto, rememberPhoto, part } = input.document;
       if (
-        !parent ||
+        (!parent && isVkGroupChat(peer) && !input.mention) ||
         input.kind !== 'answer' ||
-        chunks.length !== 1 ||
         !files.length ||
         files.length > 2 ||
         !options.api.uploadDocument ||
@@ -701,7 +801,7 @@ export function createVkOutbound(options: {
         if (!reference) {
           try {
             reference = await waitForVkRead(
-              options.api.uploadDocument(peer, entry.file),
+              options.api.uploadDocument(peer, entry.file, input),
               input.signal,
             );
             if (
@@ -712,7 +812,7 @@ export function createVkOutbound(options: {
               return failed;
             entry.rememberUpload(reference);
           } catch {
-            return failed;
+            return { ...failed, uploadFailed: true };
           }
         }
         attachments.push(reference);
@@ -738,7 +838,7 @@ export function createVkOutbound(options: {
         parent,
         { ...input, mediaReferences: attachments.join(',') },
         part,
-        input.text,
+        message,
         confirmedMedia,
         referenceId,
         (observed) => observed.media === referenceId,
@@ -746,102 +846,155 @@ export function createVkOutbound(options: {
         { references, ...(preferred && { preferred }) },
       );
     }
-    const confirmedIds = new Set<number>();
-    for (const [index, chunk] of chunks.entries()) {
-      const confirmedParts = confirmedIds.size;
-      const expectedParent = confirmedParts === 0 ? parent : undefined;
-      let sent: Awaited<ReturnType<typeof sendPart>>;
-      try {
-        const state = input.recapPart?.(index, chunk);
-        if (state?.receipt) {
-          const cmid = localMessageId(state.receipt);
-          if (
-            !cmid ||
-            input.signal?.aborted ||
-            input.isCurrent?.() === false ||
-            input.beforeSend?.() === false
-          )
-            return { kind: 'unknown', confirmedParts };
-          sent = { cmid, text: chunk };
-        } else if (state) {
-          const replayUntil =
-            state.attemptedAt === null ? undefined : state.attemptedAt + vkReplayWindowMs;
-          sent = await sendPart(peer, chunk, expectedParent, {
-            ...input,
-            sendId: state.sendId,
-            ...(replayUntil === undefined ? {} : { replayUntil }),
-            beforeSend() {
-              if (
-                (replayUntil !== undefined && Date.now() >= replayUntil) ||
-                input.beforeSend?.() === false
+    const confirmedParts = 0;
+    const expectedParent = parent;
+    let sent: Awaited<ReturnType<typeof sendPart>>;
+    try {
+      const state = input.recapPart?.(0, message);
+      if (state?.receipt || (state && state.attemptedAt !== null) || input.plan === 'reconcile') {
+        // После потери квитанции разрешено только чтение, даже в окне дедупликации VK.
+        if (
+          input.signal?.aborted ||
+          input.isCurrent?.() === false ||
+          input.beforeSend?.() === false
+        )
+          return { kind: 'unknown', confirmedParts };
+        let cmid = localMessageId(state?.receipt ?? undefined);
+        if (!state?.receipt) {
+          const sendId = state?.sendId ?? input.sendId;
+          const since =
+            state?.attemptedAt != null ? Math.floor(state.attemptedAt / 1000) : parent?.date;
+          if (!sendId || since === undefined) return { kind: 'unknown', confirmedParts };
+          const lookup = parent
+            ? request(
+                'messages.getByConversationMessageId',
+                {
+                  peer_id: peer,
+                  conversation_message_ids: Array.from(
+                    { length: 100 },
+                    (_, offset) => parent.cmid + 1 + offset,
+                  ).join(','),
+                },
+                input,
               )
-                return false;
-              state.attempted();
-              return true;
-            },
-          });
-          state.received(String(sent.cmid));
-        } else
-          sent = await sendPart(
-            peer,
-            chunk,
-            expectedParent,
-            input,
-            invitation,
-            (!!input.mention || !!input.massReminder) && index === 0,
-            index,
-          );
-      } catch (error) {
-        const denied =
-          error instanceof VkRequestCancelled ||
-          (error instanceof VkApiError && error.code !== undefined && rejected.has(error.code));
-        return { kind: denied ? 'failed' : 'unknown', confirmedParts };
-      }
-      const { cmid, text } = sent;
-      if (confirmedIds.has(cmid)) return { kind: 'unknown', confirmedParts };
-      input.receivedId?.(String(cmid));
-      const observed = await lookupConfirmed(peer, cmid, input);
-      if (!observed || observed.author !== -groupId) return { kind: 'unknown', confirmedParts };
-      const linked =
-        expectedParent !== undefined &&
-        observed.reply?.conversation_message_id === expectedParent.cmid &&
-        observed.reply.from_id === expectedParent.author &&
-        observed.reply.date === expectedParent.date;
-      const expectedLink = expectedParent === undefined ? observed.reply === undefined : linked;
-      if (
-        (invitation ||
-          input.recapPart ||
-          input.replyAuthor ||
-          input.mention ||
-          input.massReminder) &&
-        (!text || observed.text !== text || !expectedLink)
-      )
-        return { kind: 'unknown', confirmedParts };
-      if (input.kind === 'notice' && !linked) return { kind: 'unknown', confirmedParts };
-      const part: PublishedPart = {
-        messageId: String(cmid),
-        userId: `vk:${observed.author}`,
-        authorName: '',
-        text: observed.text,
-        timestamp: observed.date * 1000,
-        ...(linked ? { replyToMessageId: String(expectedParent.cmid) } : {}),
-      };
-      const last =
-        input.kind === 'answer' &&
-        index === chunks.length - 1 &&
-        observed.text === text &&
-        expectedLink;
-      if (input.recapPart) await input.confirmPart(part, last ? true : undefined, index);
-      else if (last) await input.confirmPart(part, true);
-      else await input.confirmPart(part);
-      confirmedIds.add(cmid);
-      if (observed.text !== text || !expectedLink)
-        return { kind: 'unknown', confirmedParts: confirmedIds.size };
+            : request('messages.getHistory', { peer_id: peer, count: 100 }, input);
+          const response = vkRecord(await waitForVkRead(lookup, input.signal));
+          const candidates = Array.isArray(response?.items)
+            ? response.items
+                .map(vkRecord)
+                .filter(
+                  (row) =>
+                    row?.peer_id === peer &&
+                    row.from_id === -groupId &&
+                    row.random_id === sendId &&
+                    typeof row.date === 'number' &&
+                    row.date >= since &&
+                    (row.attachments === undefined ||
+                      (Array.isArray(row.attachments) && !row.attachments.length)),
+                )
+            : [];
+          if (candidates.length === 1) cmid = vkCmid(candidates[0]?.conversation_message_id);
+        }
+        if (!cmid) return { kind: 'unknown', confirmedParts };
+        sent = { cmid, text: message };
+        if (state && !state.receipt) state.received(String(cmid));
+      } else if (state) {
+        sent = await sendPart(peer, message, expectedParent, {
+          ...input,
+          sendId: state.sendId,
+          beforeSend() {
+            if (input.beforeSend?.() === false) return false;
+            state.attempted();
+            return true;
+          },
+        });
+        state.received(String(sent.cmid));
+      } else
+        sent = await sendPart(
+          peer,
+          message,
+          expectedParent,
+          input,
+          invitation,
+          (!!input.mention && !/[@*[]/u.test(input.text)) || !!input.massReminder,
+        );
+    } catch (error) {
+      const denied =
+        error instanceof VkRequestCancelled ||
+        (error instanceof VkApiError && error.code !== undefined && rejected.has(error.code));
+      return { kind: denied ? 'failed' : 'unknown', confirmedParts };
     }
-    return { kind: 'delivered', confirmedParts: confirmedIds.size };
+    const { cmid, text } = sent;
+    if (!controlFailure) input.receivedId?.(String(cmid));
+    const observed = await lookupConfirmed(peer, cmid, input);
+    if (
+      !observed ||
+      observed.author !== -groupId ||
+      (controlFile && observed.media !== controlFile)
+    )
+      return { kind: 'unknown', confirmedParts };
+    const replyConfirmed =
+      expectedParent !== undefined &&
+      observed.reply?.conversation_message_id === expectedParent.cmid &&
+      observed.reply.from_id === expectedParent.author &&
+      observed.reply.date === expectedParent.date;
+    const expectedLink =
+      expectedParent === undefined ? observed.reply === undefined : replyConfirmed;
+    if (
+      (controlFile ||
+        invitation ||
+        input.recapPart ||
+        input.replyAuthor ||
+        input.mention ||
+        input.massReminder) &&
+      (!text || observed.text !== text || !expectedLink)
+    )
+      return { kind: 'unknown', confirmedParts };
+    if (input.kind === 'notice' && !replyConfirmed) return { kind: 'unknown', confirmedParts };
+    if (controlFailure) return { kind: 'failed', confirmedParts: 1 };
+    const part: PublishedPart = {
+      ...(controlFile && { documents: { references: [controlFile.slice(3).replace('_', ':')] } }),
+      messageId: String(cmid),
+      userId: `vk:${observed.author}`,
+      authorName: '',
+      text: observed.text,
+      timestamp: observed.date * 1000,
+      ...(replyConfirmed ? { replyToMessageId: String(expectedParent.cmid) } : {}),
+    };
+    const last = input.kind === 'answer' && observed.text === text && expectedLink;
+    if (input.recapPart) await input.confirmPart(part, last ? true : undefined, 0);
+    else if (last) await input.confirmPart(part, true);
+    else await input.confirmPart(part);
+    if (observed.text !== text || !expectedLink) return { kind: 'unknown', confirmedParts: 1 };
+    return { kind: 'delivered', confirmedParts: 1 };
   }
 
   return Object.freeze({
+    answerPrefix(chatId: VkSendRequest['chatId'], mention?: VkSendRequest['mention']) {
+      const peer = vkLocalId(chatId);
+      const owner = peer && (linked(peer) || options.gatewayOwner === peer);
+      const id = mention && vkLocalId(mention.user);
+      return (owner ? penekPrefix : '') + (id && mention ? vkMentionPrefix(id, mention.name) : '');
+    },
+    async planTimestamp(
+      chatId: VkSendRequest['chatId'],
+      receipt: string,
+      text: string,
+      source: string,
+      guard: VkRequestGuard,
+    ) {
+      const peer = vkLocalId(chatId);
+      const cmid = localMessageId(receipt);
+      const parent = localMessageId(source);
+      if (!peer || !isVkGroupChat(peer) || !cmid || !parent) return;
+      const row = await lookupConfirmed(peer, cmid, guard);
+      if (
+        row?.author === -groupId &&
+        row.text === text &&
+        row.reply?.conversation_message_id === parent
+      )
+        return row.date * 1000;
+    },
     async confirmService(
       chatId: OutgoingMessage['chatId'],
       text: string,
@@ -913,6 +1066,17 @@ export function createVkOutbound(options: {
             timestamp: row.date * 1000,
           }
         : null;
+    },
+    async markRead(chatId: VkSendRequest['chatId'], messageId: string, guard: VkRequestGuard) {
+      const peer = vkLocalId(chatId);
+      const cmid = localMessageId(messageId);
+      if (!peer || peer < 0 || !cmid) throw new VkRequestCancelled();
+      const response = await request(
+        'messages.markAsRead',
+        { peer_id: peer, up_to_cmid: cmid },
+        guard,
+      );
+      if (response !== 1) throw new VkApiError(undefined);
     },
     async sendTyping(chatId: VkSendRequest['chatId'], guard: VkRequestGuard): Promise<void> {
       const peer = vkLocalId(chatId);

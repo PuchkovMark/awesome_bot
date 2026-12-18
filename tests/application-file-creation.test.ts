@@ -30,7 +30,10 @@ function fileCall(format: string, data: unknown): LlmResult {
       {
         id: 'file',
         name: 'create_file',
-        arguments: JSON.stringify({ format, content: JSON.stringify(data) }),
+        arguments: JSON.stringify({
+          format,
+          content: format === 'txt' ? data : JSON.stringify(data),
+        }),
       },
     ],
   };
@@ -99,41 +102,165 @@ test.each([41, peer])(
   20_000,
 );
 
+test.each([41, peer])(
+  'TXT и выбор плана для нескольких связанных разделов в чате %i',
+  async (destination) => {
+    const upload = vi.fn(async (_peer: number, _file: DocumentOutput) => 'doc-' + group + '_75');
+    const app = await fixture({
+      documentFetch: vi.fn(),
+      uploadDocument: upload,
+      modelContextTokens: 64000,
+      taskChoiceClient: {
+        complete: async () => ({
+          ...answer,
+          text: JSON.stringify({ mode: 'package', source: 'current', format: 'txt' }),
+        }),
+      },
+      toolMode: 'code',
+    });
+    try {
+      await preparePrivateChat(app, destination);
+      app.sends.length = 0;
+      const text = 'Расписание\n19:00 — начало.\n21:00 — итог «Север».';
+      app.complete.mockClear().mockResolvedValueOnce(fileCall('txt', text));
+      await app.trace(
+        app.submit(
+          '[club314|Пенёк] Сохрани готовое расписание в TXT. ' + text,
+          41,
+          undefined,
+          destination,
+        ),
+        8000,
+        destination,
+      );
+      const req = app.complete.mock.calls[0]![0];
+      const tools = req.tools!.map((t) => t.name);
+      expect(tools).toContain('start_long_task');
+      expect(tools).toContain('create_file');
+      expect(tools.indexOf('start_long_task')).toBeLessThan(tools.indexOf('create_file'));
+      expect(req.system).toContain('сначала покажи план через start_long_task');
+      expect(req.system).not.toContain('При ясной просьбе сразу подготовь содержание');
+      expect(req.tools!.find((t) => t.name === 'create_file')!.description).toContain('TXT');
+      expect(upload).toHaveBeenCalledOnce();
+      expect(upload.mock.calls[0]![1]).toMatchObject({ name: 'document.txt' });
+      expect(Buffer.from(upload.mock.calls[0]![1].bytes).toString()).toBe(text);
+      expect(app.sends).toHaveLength(1);
+      expect(app.sends[0]?.attachments).toHaveLength(1);
+      expect(app.complete).toHaveBeenCalledTimes(destination === peer ? 2 : 1);
+      if (destination === peer)
+        expect(app.complete.mock.calls[1]![0].messages.at(-1)).toMatchObject({
+          role: 'tool',
+          callId: 'file',
+          text: expect.stringContaining('"state":"prepared"'),
+        });
+    } finally {
+      await app.close();
+    }
+  },
+  14000,
+);
+
+test.each([
+  [41, true],
+  [peer, true],
+  [41, false],
+] as const)(
+  'созданный TXT при отказе до отправки в %i помещается целиком — %s',
+  async (destination, fits) => {
+    const upload = vi.fn(async () => {
+      throw Error('upload');
+    });
+    const app = await fixture({
+      documentFetch: vi.fn(),
+      uploadDocument: upload,
+      modelContextTokens: 64000,
+      taskChoiceClient: {
+        complete: async () => ({
+          ...answer,
+          text: JSON.stringify({ mode: 'package', source: 'current', format: 'txt' }),
+        }),
+      },
+    });
+    try {
+      await preparePrivateChat(app, destination);
+      app.sends.length = 0;
+      const text = 'Проверено\n' + 'ё'.repeat(fits ? 1300 : 2100) + '\nГотово.';
+      app.complete.mockClear().mockResolvedValueOnce(fileCall('txt', text));
+      const trace = await app.trace(
+        app.submit('[club314|Пенёк] Сохрани в TXT ' + text, 41, undefined, destination),
+        8000,
+        destination,
+      );
+      expect(upload).toHaveBeenCalledOnce();
+      expect(app.complete).toHaveBeenCalledTimes(destination === peer ? 2 : 1);
+      if (destination === peer)
+        expect(app.complete.mock.calls[1]![0].messages.at(-1)).toMatchObject({
+          role: 'tool',
+          callId: 'file',
+          text: expect.stringContaining('"state":"prepared"'),
+        });
+      expect(app.sends).toHaveLength(1);
+      expect(app.sends[0]!.text).toEqual(
+        fits ? text : expect.stringContaining('Не получилось загрузить файл'),
+      );
+      expect(app.sends[0]!.attachments).toBeUndefined();
+      expect(trace.payload.publication.reaction).toBe(fits ? 'answer' : 'notice');
+      expect(app.db.prepare('SELECT count(*) FROM document_request_files').pluck().get()).toBe(0);
+    } finally {
+      await app.close();
+    }
+  },
+  14000,
+);
+
 test('граница готового файла считается в байтах UTF-8', () => {
+  expect(buildCreatedFile('txt', ' \n')).toEqual({ kind: 'invalid' });
+  expect(buildCreatedFile('txt', 'ё'.repeat(maxDocumentBytes / 2 + 1)).kind).toBe('file_limit');
   const content = JSON.stringify('я'.repeat((maxDocumentBytes - 2) / 2));
   expect(buildCreatedFile('json', content).kind).toBe('ready');
   expect(buildCreatedFile('json', content + ' ')).toEqual({ kind: 'file_limit' });
   expect(buildCreatedFile('csv', '{"headers":["A"],"rows":[[1,2]]}')).toEqual({ kind: 'invalid' });
 });
 
-test('повтор после потери квитанции и перезапуска использует сохранённый файл', async () => {
-  const upload = vi.fn(async () => 'doc-' + group + '_46');
-  const app = await fixture({ documentFetch: vi.fn(), uploadDocument: upload, stopTimeoutMs: 100 });
-  const lookup = app.holdReceipt((text) => text === 'Готов файл JSON.');
-  try {
-    app.complete.mockResolvedValue(fileCall('json', shopping));
-    const id = app.submit('[club314|Пенёк] Запиши список в JSON: чай — 2');
-    await lookup.entered;
-    await app.restart(true, [], { retainReceipt: true });
-    lookup.release();
-    const trace = await app.trace(id, 7000);
-    expect(trace.payload.publication.status).toBe('delivered');
-    app.replay(id);
-    await app.journaled(app.submit('спасибо'));
-    expect(upload).toHaveBeenCalledOnce();
-    expect(app.complete).toHaveBeenCalledTimes(2);
-    expect(app.complete.mock.calls[1]![0].messages.at(-1)).toMatchObject({
-      role: 'tool',
-      callId: 'file',
-      text: expect.stringContaining('prepared'),
+test.each(['json', 'txt'] as const)(
+  'после потери квитанции и перезапуска использует сохранённый %s без запасного текста',
+  async (format) => {
+    const upload = vi.fn(async () => 'doc-' + group + '_46');
+    const app = await fixture({
+      documentFetch: vi.fn(),
+      uploadDocument: upload,
+      stopTimeoutMs: 100,
     });
-    expect(app.sends.filter((s) => s.attachments?.length)).toHaveLength(1);
-    expect(app.db.prepare('SELECT count(*) FROM document_processing_quota').pluck().get()).toBe(1);
-  } finally {
-    lookup.release();
-    await app.close();
-  }
-}, 15_000);
+    const lookup = app.holdReceipt((text) => text === 'Готов файл ' + format.toUpperCase() + '.');
+    try {
+      app.complete.mockResolvedValue(fileCall(format, format === 'json' ? shopping : 'чай — 2'));
+      const id = app.submit('[club314|Пенёк] Запиши список в ' + format + ': чай — 2');
+      await lookup.entered;
+      await app.restart(true, [], { retainReceipt: true });
+      lookup.release();
+      const trace = await app.trace(id, 7000);
+      expect(trace.payload.publication.status).toBe('delivered');
+      app.replay(id);
+      await app.journaled(app.submit('спасибо'));
+      expect(upload).toHaveBeenCalledOnce();
+      expect(app.complete).toHaveBeenCalledTimes(2);
+      expect(app.complete.mock.calls[1]![0].messages.at(-1)).toMatchObject({
+        role: 'tool',
+        callId: 'file',
+        text: expect.stringContaining('prepared'),
+      });
+      expect(app.sends.filter((s) => s.attachments?.length)).toHaveLength(1);
+      expect(app.sends.some((s) => s.text.includes('чай'))).toBe(false);
+      expect(app.db.prepare('SELECT count(*) FROM document_processing_quota').pluck().get()).toBe(
+        1,
+      );
+    } finally {
+      lookup.release();
+      await app.close();
+    }
+  },
+  15_000,
+);
 
 test('уточняет содержание и использует ответ из того же разговора', async () => {
   const upload = vi.fn(async () => 'doc-' + group + '_48');
@@ -305,42 +432,51 @@ test.runIf(process.env.TEST_DOCUMENT_CONVERTER === '1').each([41, peer])(
   25_000,
 );
 
-test('при отзыве источника из истории во время загрузки файл не публикуется', async () => {
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  const app = await fixture({
-    documentFetch: vi.fn(),
-    uploadDocument: async () => {
-      entered.resolve();
-      await release.promise;
-      return 'doc-' + group + '_58';
-    },
-  });
-  try {
-    const source = app.submit('Список: чай, кофе.');
-    await app.journaled(source);
-    app.complete.mockResolvedValue(fileCall('json', ['чай', 'кофе']));
-    app.submit('[club314|Пенёк] Запиши список выше в файл JSON');
-    await entered.promise;
-    app.db
-      .prepare(
-        "INSERT INTO personal_deletions(code,chat_id,generation,user_id,request_event,requested_at) VALUES ('hide-list',?,?,'vk:41','hide',?)",
-      )
-      .run(app.scope.chatId, app.scope.generation, app.start);
-    app.db
-      .prepare(
-        "INSERT INTO personal_hidden_messages SELECT id,'hide-list',0 FROM messages WHERE chat_id=? AND platform_message_id=?",
-      )
-      .run(app.scope.chatId, String(source));
-    release.resolve();
-    await app.journaled(app.submit('Спасибо.'));
-    await app.stop();
-    expect(app.sends.some((row) => row.attachments?.length)).toBe(false);
-  } finally {
-    release.resolve();
-    await app.close();
-  }
-}, 15_000);
+test.each(['json', 'txt'] as const)(
+  'при отзыве источника во время загрузки %s нет файла и запасного текста',
+  async (format) => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const app = await fixture({
+      documentFetch: vi.fn(),
+      uploadDocument: async () => {
+        entered.resolve();
+        await release.promise;
+        if (format === 'txt') throw Error('upload');
+        return 'doc-' + group + '_58';
+      },
+    });
+    try {
+      const source = app.submit('Список: чай, кофе.');
+      await app.journaled(source);
+      app.complete.mockResolvedValue(
+        fileCall(format, format === 'json' ? ['чай', 'кофе'] : 'чай, кофе'),
+      );
+      app.submit('[club314|Пенёк] Запиши список выше в файл ' + format);
+      await entered.promise;
+      app.db
+        .prepare(
+          "INSERT INTO personal_deletions(code,chat_id,generation,user_id,request_event,requested_at) VALUES ('hide-list',?,?,'vk:41','hide',?)",
+        )
+        .run(app.scope.chatId, app.scope.generation, app.start);
+      app.db
+        .prepare(
+          "INSERT INTO personal_hidden_messages SELECT id,'hide-list',0 FROM messages WHERE chat_id=? AND platform_message_id=?",
+        )
+        .run(app.scope.chatId, String(source));
+      release.resolve();
+      await app.journaled(app.submit('Спасибо.'));
+      await app.stop();
+      expect(app.sends.some((row) => row.attachments?.length || row.text.includes('кофе'))).toBe(
+        false,
+      );
+    } finally {
+      release.resolve();
+      await app.close();
+    }
+  },
+  15_000,
+);
 
 test.runIf(process.env.TEST_DOCUMENT_CONVERTER === '1')(
   'ошибка записи Word завершается пояснением без вложения',

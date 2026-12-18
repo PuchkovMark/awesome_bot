@@ -3,8 +3,10 @@ import type { LlmRequest } from '../../src/llm/types';
 import { chatSummaryStore } from '../../src/storage/chat-summary-store';
 import { localDay } from '../../src/core/chat-summaries/calendar';
 import { summaryEngine } from '../../src/core/chat-summaries/worker';
-import { fixture, until, chat, answer } from '../helpers/application-response-fixture';
+import { until, chat, answer } from '../helpers/application-response-fixture';
+import { fixture } from '../helpers/recap-choice';
 import { estimateRequestInput } from '../../src/core/context/budget';
+import { catalogReserve } from '../../src/core/context/history-window';
 import { tokenBudgetStore } from '../../src/storage/token-budget-store';
 import { denseRecapDate, denseRecapFacts, seedDenseRecapDay } from '../helpers/dense-recap-day';
 
@@ -46,7 +48,25 @@ test('пересказ насыщенного дня из 1430 сообщени�
     f.submit('[club314|Пенёк] Что обсуждали вчера?');
     await expect
       .poll(() => f.sends.map((row) => row.text), { timeout: 15000 })
-      .toEqual(['собираю, минутку', facts.join(' ')]);
+      .toEqual([facts.join(' ')]);
+    expect(f.choice).toHaveBeenCalledOnce();
+    const [choice] = f.choice.mock.calls[0]!;
+    // В полном журнале выбор делает основная модель. Сжатие дня не зависит
+    // от числа последних строк, попавших вместе с каталогом в малое окно.
+    expect(choice.tools?.map((t) => t.name)).toEqual(
+      expect.arrayContaining(['find_tools', 'run_code', 'chat_recap']),
+    );
+    const visible = JSON.parse(choice.messages[0]!.text!);
+    expect(visible.earlier?.partial).toBe(true);
+    expect(visible.history.at(-1)?.text).toBe(denseRecapFacts[2]);
+    expect(visible.current.text).toBe('Что обсуждали вчера?');
+    await expect(f.choice.mock.results[0]!.value).resolves.toMatchObject({
+      kind: 'tool_calls',
+      calls: [{ name: 'chat_recap' }],
+    });
+    expect(
+      estimateRequestInput(choice) + choice.maxOutputTokens + catalogReserve,
+    ).toBeLessThanOrEqual(modelContextTokens);
     expect(recovered).toBe(true);
     expect(
       f.db
@@ -131,7 +151,9 @@ test('пересказ 10 000 сообщений сохраняет факты �
       sum(output_tokens) AS output FROM token_budget_attempts WHERE chat_id=? AND generation=?`,
       )
       .get(chat, f.scope.generation);
-    expect(usage).toEqual({ calls, input: calls, output: calls });
+    // Основная модель отдельно выбирает пересказ, затем идут чтения и сжатие.
+    expect(f.choice).toHaveBeenCalledTimes(1);
+    expect(usage).toEqual({ calls: calls + 1, input: calls + 1, output: calls + 1 });
     if (process.env.RECAP_LOAD_REPORT) {
       const { writeFileSync } = await import('node:fs');
       writeFileSync(

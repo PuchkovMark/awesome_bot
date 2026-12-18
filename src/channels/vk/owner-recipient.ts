@@ -67,12 +67,17 @@ export function choice(m: VkIncoming, row: OwnerRoute) {
   if (row.step === 'project' && /^[1-9]\d{0,2}$/u.test(answer)) return Number(answer) - 1;
 }
 
+export function penekText(raw: string) {
+  const body =
+    directName(raw) === 'bot' ? raw.trimStart().replace(/^[\p{L}]+[\s,:.!?–—-]*/u, '') : raw;
+  return body || raw;
+}
+
 export function penekInput(m: VkIncoming, row: OwnerRoute): VkIncoming {
   const allowQuote = row.target === 'bot' && row.reply_author === 'bot';
   // Явное обращение не должно ломать разбор обычных команд.
   const raw = m.literalText ?? m.text;
-  const body =
-    directName(raw) === 'bot' ? raw.trimStart().replace(/^[\p{L}]+[\s,:.!?–—-]*/u, '') : raw;
+  const body = penekText(raw);
   return {
     ...m,
     ownerRouted: true,

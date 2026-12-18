@@ -76,9 +76,9 @@ stack_wait backup_ready
 probe initial
 docker exec -i "$bot" node --input-type=module - < "$root/ops/stack/tests/shown-probe.mjs"
 docker exec "$bot" node --input-type=module -e '
-import { webSearchDisclosure, speechDisclosure } from "./dist/core/chat-onboarding/introduction-text.js";
+import { weatherDisclosure, webSearchDisclosure, speechDisclosure, messagePhotoDisclosure, messageDocumentDisclosure } from "./dist/core/chat-onboarding/introduction-text.js";
 import { writeFileSync } from "node:fs";
-writeFileSync("/tmp/news-disclosure.json",JSON.stringify({provider:"OpenCode Go",dataPolicy:"Только вымышленные сообщения",storagePolicy:"Удаление после проверки",detailsText:[webSearchDisclosure,speechDisclosure].join("\n\n"),detailsUrl:"https://example.test/disclosure/1",ownerContact:"тестовый контакт владельца",change:"material"}),{flag:"wx"});
+writeFileSync("/tmp/news-disclosure.json",JSON.stringify({provider:"OpenCode Go",dataPolicy:"Только вымышленные сообщения",storagePolicy:"Удаление после проверки",detailsText:[weatherDisclosure,webSearchDisclosure,speechDisclosure,messagePhotoDisclosure,messageDocumentDisclosure].join("\n\n"),detailsUrl:"https://example.test/disclosure/1",ownerContact:"тестовый контакт владельца",change:"material"}),{flag:"wx"});
 '
 docker exec "$bot" node dist/app/cli.js set-disclosure /tmp/news-disclosure.json
 docker exec "$bot" touch /var/lib/penek/data/news-193.log
@@ -103,10 +103,13 @@ news_ready
 sleep 2
 news_counts 1
 grep -F 'Ромашка-193' "$work/vk-fixture/answers.jsonl" | grep -Fq 'https://press.example/platform'
+# Здесь проверяем восстановление поиска без смены получателей данных.
+notice=$(sql_news 'SELECT max(version) FROM disclosure_versions')
 docker compose restart penek
 stack_wait stack_healthy penek
 stack_wait receiver_ready
 stack_wait backup_ready
+[[ $(sql_news 'SELECT max(version) FROM disclosure_versions') == "$notice" ]]
 probe restarted
 docker compose up --no-deps -d --wait --wait-timeout 160 openclaw cabinet
 stack_wait receiver_ready

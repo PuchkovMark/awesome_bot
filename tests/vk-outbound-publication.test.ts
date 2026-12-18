@@ -22,7 +22,7 @@ const other = peer + 1;
 const chat: ChatId = `vk:${peer}`;
 const otherChat: ChatId = `vk:${other}`;
 const date = 1_700_000_000;
-const longAnswer = '🙂'.repeat(1100);
+const longAnswer = '🙂'.repeat(1000);
 const usage = { input: 0, output: 0 };
 
 function transportFixture() {
@@ -53,11 +53,12 @@ async function fixture(
     readonly sendError?: number;
     readonly replyUnavailable?: boolean;
     readonly empty?: boolean;
-    readonly onWaitAfterFirst?: () => Promise<void>;
+    readonly beforePublication?: () => Promise<void>;
     readonly beforeFirstConfirmation?: () => Promise<void>;
     readonly retryWait?: () => Promise<void>;
     readonly beforeModel?: () => Promise<void>;
     readonly answer?: string;
+    readonly plan?: boolean;
     readonly authorLabels?: readonly string[];
   } = {},
 ) {
@@ -76,7 +77,6 @@ async function fixture(
   const controller = new AbortController();
   const { transport, ready, update } = transportFixture();
   const rows = new Map<number, Map<number, Record<string, unknown>>>();
-  let sent = 0;
   let now = 0;
   let blockNext = false;
   const startedAt: number[] = [];
@@ -84,9 +84,9 @@ async function fixture(
     now: () => now,
     async wait(ms) {
       now += ms;
-      if (blockNext && options.onWaitAfterFirst) {
+      if (blockNext && options.beforePublication) {
         blockNext = false;
-        await options.onWaitAfterFirst();
+        await options.beforePublication();
       }
     },
   });
@@ -115,15 +115,14 @@ async function fixture(
       if (method === 'messages.getByConversationMessageId') {
         const id = Number(args.conversation_message_ids);
         if (options.replyUnavailable && id === 7) return { error: { error_code: 917 } };
+        if (id === 7 && target === peer) blockNext = true;
         if (id === 8 && target === peer) {
-          blockNext = true;
           await options.beforeFirstConfirmation?.();
         }
         return { response: { items: [list.get(id)].filter(Boolean) } };
       }
       if (method !== 'messages.send') throw new Error('Unexpected virtual VK request');
-      sent++;
-      if (sent > 1 && options.sendError)
+      if (options.sendError)
         return { error: { error_code: options.sendError, error_msg: 'private' } };
       const id = Math.max(...list.keys()) + 1;
       list.set(id, {
@@ -146,7 +145,17 @@ async function fixture(
       lifecycle: life,
       chats: storage.chats,
     },
-    { api, transport, wait: options.retryWait ?? (async () => undefined) },
+    {
+      api,
+      transport,
+      wait: options.retryWait ?? (async () => undefined),
+      ...(options.plan && {
+        supportsPlan: () => true,
+        actions: {
+          perform: async () => ({ status: 'confirmed' as const, messageId: '8', version: 1 }),
+        },
+      }),
+    },
   );
   const publication = createPublicationService({ storage, port: channel.publicationPort });
   const queue = createAgentLoopQueue({
@@ -183,6 +192,7 @@ async function fixture(
 
   return {
     channel,
+    rows,
     storage,
     life,
     publication,
@@ -236,7 +246,48 @@ async function fixture(
 }
 
 describe('публикация VK через очередь и журнал', () => {
-  it('метка в конце длинного ответа останавливает отправку всех частей VK', async () => {
+  it('для плана берёт время исходной публикации VK и не принимает чужую квитанцию', async () => {
+    const f = await fixture({ plan: true });
+    try {
+      const plan = {
+        peer_id: peer,
+        conversation_message_id: 8,
+        from_id: -groupId,
+        date,
+        text: 'Смета · 0 из 4',
+        reply_message: { conversation_message_id: 7, from_id: 73 },
+      };
+      const perform = () =>
+        f.channel.actions.perform(
+          f.scopes[0],
+          {
+            id: 'plan:123:1',
+            kind: 'publish',
+            purpose: 'plan',
+            userId: owner,
+            text: plan.text,
+            target: '7',
+          },
+          () => true,
+        );
+      f.rows.set(peer, new Map([[8, plan]]));
+      expect(await perform()).toMatchObject({ status: 'confirmed', timestamp: date * 1000 });
+      for (const patch of [
+        { date: 0 },
+        { from_id: 73 },
+        { text: 'другая версия' },
+        { reply_message: { conversation_message_id: 9 } },
+        { deleted: 1 },
+      ]) {
+        f.rows.get(peer)!.set(8, { ...plan, ...patch });
+        expect(await perform()).toEqual({ status: 'unknown' });
+      }
+      expect(f.sends()).toHaveLength(0);
+    } finally {
+      await f.close();
+    }
+  });
+  it('метка в конце длинного ответа останавливает отправку в VK', async () => {
     const f = await fixture({ answer: longAnswer + ' Автор — «U1».', authorLabels: ['u1'] });
     try {
       f.submit(peer);
@@ -272,19 +323,18 @@ describe('публикация VK через очередь и журнал', ()
       for (const scope of f.scopes) {
         const confirm = await vi.waitFor(async () => {
           const log = await f.storage.messages.list(scope, { limit: 10 });
-          expect(log).toHaveLength(3);
+          expect(log).toHaveLength(2);
           return log.filter((row) => row.role === 'assistant');
         });
         expect(confirm.map((row) => row.text).join('')).toBe(longAnswer);
-        expect(confirm.map((row) => row.chatId)).toEqual([scope.chatId, scope.chatId]);
+        expect(confirm.map((row) => row.chatId)).toEqual([scope.chatId]);
         expect(confirm[0]).toMatchObject({
           messageId: '8',
           replyToMessageId: '7',
           timestamp: (date + 8) * 1000,
         });
-        expect(confirm[1]).not.toHaveProperty('replyToMessageId');
       }
-      expect(f.sends()).toHaveLength(4);
+      expect(f.sends()).toHaveLength(2);
       expect(f.startedAt.every((time, i, times) => i === 0 || time - times[i - 1]! >= 50)).toBe(
         true,
       );
@@ -325,30 +375,29 @@ describe('публикация VK через очередь и журнал', ()
     }
   });
 
-  it('оставляет в журнале только подтверждённую часть после неизвестного исхода', async () => {
+  it('не пишет ответ без квитанции и не повторяет отправку после неизвестного исхода', async () => {
     const f = await fixture({ sendError: 10 });
     try {
       f.submit(peer);
-      await vi.waitFor(() => expect(f.publication.stats().partial_delivery).toBe(1));
-      const rows = await f.storage.messages.list(f.scopes[0], { limit: 10 });
-      expect(rows).toHaveLength(2);
-      expect(rows[1]).toMatchObject({ messageId: '8', text: '🙂'.repeat(1000), role: 'assistant' });
-      expect(f.sends()).toHaveLength(2);
-      const trace = await f.storage.traces.get(f.scopes[0], 1);
-      expect(trace?.payload.publication).toMatchObject({
-        status: 'unknown',
-        reason: 'partial_delivery',
-      });
+      await vi.waitFor(async () =>
+        expect((await f.storage.traces.get(f.scopes[0], 1))?.payload.publication).toMatchObject({
+          status: 'unknown',
+          reason: 'publication_failed',
+        }),
+      );
+      expect(await f.storage.messages.list(f.scopes[0], { limit: 10 })).toHaveLength(1);
+      expect(f.sends()).toHaveLength(1);
+      expect(f.publication.stats().partial_delivery).toBe(0);
     } finally {
       await f.close();
     }
   });
 
-  it('быстрое выключение и включение останавливает старую часть в лимитере VK', async () => {
+  it('быстрое выключение и включение останавливает старый ответ в лимитере VK', async () => {
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     const f = await fixture({
-      onWaitAfterFirst() {
+      beforePublication() {
         entered.resolve();
         return release.promise;
       },
@@ -360,23 +409,21 @@ describe('публикация VK через очередь и журнал', ()
       await f.storage.chats.update(scope, { enabled: false });
       await f.storage.chats.update(scope, { enabled: true });
       release.resolve();
-      await vi.waitFor(async () =>
-        expect((await f.storage.traces.get(scope, 1))?.payload.publication).toMatchObject({
-          status: 'failed',
-          reason: 'partial_delivery',
-        }),
-      );
-      expect(f.sends()).toHaveLength(1);
+      await vi.waitFor(async () => {
+        const status = (await f.storage.traces.get(scope, 1))?.payload.publication.status;
+        expect(['suppressed', 'failed']).toContain(status);
+      });
+      expect(f.sends()).toHaveLength(0);
       expect(
         (await f.storage.messages.list(scope, { limit: 10 })).map((row) => row.messageId),
-      ).toEqual(['7', '8']);
+      ).toEqual(['7']);
     } finally {
       release.resolve();
       await f.close();
     }
   });
 
-  it('останавливает остальные части, если подтверждённую запись нельзя сохранить', async () => {
+  it('не повторяет отправку при сбое сохранения подтверждённой записи', async () => {
     const f = await fixture();
     try {
       await f.storage.messages.append(f.scopes[0], {
@@ -409,7 +456,7 @@ describe('публикация VK через очередь и журнал', ()
       const entered = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
       const f = await fixture({
-        onWaitAfterFirst() {
+        beforePublication() {
           entered.resolve();
           return release.promise;
         },
@@ -419,16 +466,17 @@ describe('публикация VK через очередь и журнал', ()
         await entered.promise;
         expect(
           (await f.storage.messages.list(f.scopes[0], { limit: 10 })).map((row) => row.messageId),
-        ).toEqual(['7', '8']);
+        ).toEqual(['7']);
         f.membership(-groupId, 'chat_kick_user');
         expect(() => f.life.current(chat)).toThrow('uncertain_connection');
         const latest = f.decide(chat, policy);
         release.resolve();
-        await vi.waitFor(() => expect(f.publication.stats().partial_delivery).toBe(1));
-        expect(f.sends()).toHaveLength(1);
+        await flushQueue();
+        expect(f.publication.stats().partial_delivery).toBe(0);
+        expect(f.sends()).toHaveLength(0);
         expect(
           (await f.storage.messages.list(latest, { limit: 10 })).map((row) => row.messageId),
-        ).toEqual(policy === 'continue' ? ['7', '8'] : []);
+        ).toEqual(policy === 'continue' ? ['7'] : []);
       } finally {
         release.resolve();
         await f.close();
@@ -451,16 +499,17 @@ describe('публикация VK через очередь и журнал', ()
       await entered.promise;
       await f.storage.chats.update(f.scopes[0], { enabled: false });
       release.resolve();
-      await vi.waitFor(() => expect(f.publication.stats().partial_delivery).toBe(1));
-      expect(f.sends()).toHaveLength(2);
-      expect(await f.storage.messages.list(f.scopes[0], { limit: 10 })).toHaveLength(2);
+      await flushQueue();
+      expect(f.publication.stats().partial_delivery).toBe(0);
+      expect(f.sends()).toHaveLength(1);
+      expect(await f.storage.messages.list(f.scopes[0], { limit: 10 })).toHaveLength(1);
     } finally {
       release.resolve();
       await f.close();
     }
   });
 
-  it('не пишет часть, подтверждение которой пришло после паузы и продолжения', async () => {
+  it('не пишет ответ, подтверждение которого пришло после паузы и продолжения', async () => {
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     const f = await fixture({

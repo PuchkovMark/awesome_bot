@@ -1,4 +1,5 @@
-import { fitHistory } from '../context/history-window';
+import { defaultPreparationTimeoutMs } from '../context/config';
+import { catalogEnrichmentLimit, fitHistory } from '../context/history-window';
 import {
   composeSummaries,
   type ContextSummary,
@@ -105,6 +106,7 @@ export type QueuePreparation =
       readonly participantCards?: PreparedCards;
       readonly passport?: PreparedPassport;
       readonly summaries?: PreparedSummaries;
+      readonly conversation?: { readonly sources: readonly number[]; current(): boolean };
       readonly verifyForwarded?: (signal: AbortSignal) => Promise<boolean>;
       readonly photoAccess?: PreparedPhotoAccess;
       readonly photoFailure?: import('../context/message-photo').PhotoPreparationFailure;
@@ -124,7 +126,10 @@ export interface AgentLoopQueueOptions extends Omit<ChatQueueOptions, 'handler' 
   readonly recapAnswer?: (
     work: QueueHandlerInput,
   ) => Promise<QueueCompletion | RecapFallback | null>;
-  readonly imageAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
+  readonly imageAnswer?: (
+    work: QueueHandlerInput,
+    selected?: import('./types').SelectedImageOrder,
+  ) => Promise<QueueCompletion | null>;
   readonly webSourceAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
   readonly documentAnswer?: (
     work: QueueHandlerInput,
@@ -134,12 +139,15 @@ export interface AgentLoopQueueOptions extends Omit<ChatQueueOptions, 'handler' 
     },
   ) => Promise<QueueCompletion | null>;
   readonly questionnaireAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
+  readonly resumePublication?: (work: QueueHandlerInput) => QueueCompletion | undefined;
   readonly prepareVoice?: (
     work: QueueHandlerInput,
   ) => Promise<QueueCompletion | import('./voice').VoiceQuestion | null>;
   readonly modelName: string;
   readonly client: LlmClient;
   readonly llmAdmission?: LlmAdmission;
+  readonly waitForModel?: boolean;
+  readonly waitForDelivery?: (scope: ConnectionScope, signal: AbortSignal) => Promise<boolean>;
   readonly loopOptions?: AgentLoopOptions;
   readonly config?: Omit<Partial<QueueConfig>, 'loopTimeoutMs'>;
   readonly preparationTimeoutMs?: number;
@@ -164,7 +172,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
     throw new TypeError('Tracing: invalid_configuration');
   const modelName = options.modelName,
     client = { complete: options.client.complete.bind(options.client) };
-  const prep = options.preparationTimeoutMs ?? 2000,
+  const prep = options.preparationTimeoutMs ?? defaultPreparationTimeoutMs,
     margin = options.postPreparationMarginMs ?? 1000;
   const config = queueConfig({ ...options.config, loopTimeoutMs: settings.timeoutMs });
   if (
@@ -304,14 +312,20 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
     ...(options.responseRate === undefined ? {} : { responseRate: options.responseRate }),
     ...(options.tokenBudget ? { tokenBudget: true } : {}),
     ...(options.llmRecovery ? { llmRecovery: options.llmRecovery } : {}),
+    ...(options.onStarted && { onStarted: options.onStarted }),
     ...(options.autonomousReplies ? { autonomousReplies: true } : {}),
     ...(options.groupReplyGate ? { groupReplyGate: true } : {}),
     handler: async (queued) => {
+      const saved = options.resumePublication?.(queued);
+      if (saved) return saved;
       const voice = await options.prepareVoice?.(queued);
       if (voice && 'outcome' in voice) return voice;
       const work: QueueHandlerInput = voice
         ? {
             ...queued,
+            get deadline() {
+              return queued.deadline;
+            },
             ...(voice.reply?.kind !== 'draft' && { voiceAnswer: true as const }),
             ...(voice.reply && { voiceReply: voice.reply }),
             ...(voice.transcript === undefined ? {} : { voiceTranscript: voice.transcript }),
@@ -328,26 +342,27 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
         ? AbortSignal.any([work.signal, options.signal])
         : work.signal;
       const questionnaire =
-        work.voiceTranscript === undefined
+        work.longTurn === undefined && work.voiceTranscript === undefined
           ? await options.questionnaireAnswer?.({ ...work, signal: lifetime })
           : undefined;
       if (questionnaire) return voice ? voice.finish(questionnaire) : questionnaire;
       const webSource =
+        work.longTurn === undefined &&
         work.voiceTranscript === undefined &&
         (await options.webSourceAnswer?.({ ...work, signal: lifetime }));
       if (webSource) return webSource;
       const document =
-        work.voiceTranscript === undefined
+        work.longTurn === undefined && work.voiceTranscript === undefined
           ? await options.documentAnswer?.({ ...work, signal: lifetime })
           : undefined;
       if (document) return voice ? voice.finish(document) : document;
       const image =
-        work.voiceTranscript === undefined
+        work.longTurn === undefined && work.voiceTranscript === undefined
           ? await options.imageAnswer?.({ ...work, signal: lifetime })
           : undefined;
       if (image) return voice ? voice.finish(image) : image;
       const recap =
-        work.voiceTranscript === undefined
+        work.longTurn === undefined && work.voiceTranscript === undefined
           ? await options.recapAnswer?.({ ...work, signal: lifetime })
           : undefined;
       if (recap && 'outcome' in recap) return voice ? voice.finish(recap) : recap;
@@ -480,10 +495,12 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           allowed,
           options.llmAdmission,
           photo?.sourceId,
-          false,
-          prepared.input.messages.flatMap((m) =>
-            m.role === 'user' && m.image ? [m.image] : [],
-          )[0],
+          work.longTurn !== undefined,
+          prepared.input.messages
+            .flatMap((m) =>
+              m.role === 'user' ? [m.image ?? m.images?.find((image) => !!image)] : [],
+            )
+            .find((image) => !!image) ?? undefined,
         );
         const session: LoopTools | undefined = work.followupQuestionId
           ? undefined
@@ -496,6 +513,9 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
               settings,
               ...(recap && { recapChoice: recap.choice }),
             });
+        if (work.longTurn !== undefined && !session?.longTask) return 'interrupted';
+        const resumed = await session?.longTask?.prepare();
+        if (resumed) return resumed;
         const guardedSession: LoopTools | undefined =
           session && (cards || passport || summaries)
             ? {
@@ -645,7 +665,17 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                 if (prepared.meter)
                   request = fitHistory(request, limit - (request.tools?.length ? 1536 : 0));
                 request = session?.decorate?.(request, messageIndex) ?? request;
-                const result = compose?.(request);
+                const ceiling =
+                  !prepared.meter && work.route?.isGroupChat && (compose || passport || summaries)
+                    ? catalogEnrichmentLimit(request, limit)
+                    : limit;
+                let result = compose?.(request);
+                if (
+                  ceiling < limit &&
+                  result?.used.length &&
+                  estimateRequestInput(result.request) > ceiling
+                )
+                  result = undefined;
                 candidateCards = result?.used ?? [];
                 const withCards = result?.request ?? request;
                 const currentPassport =
@@ -653,7 +683,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                     ? { ...passport, entries: passport.readEntries() }
                     : passport;
                 candidatePassport = currentPassport
-                  ? composePassport(currentPassport, withCards, options.modelInputLimit)
+                  ? composePassport(currentPassport, withCards, ceiling)
                   : undefined;
                 const withPassport = candidatePassport?.request ?? withCards;
                 const enriched = summaries
@@ -668,7 +698,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                               (withPassport.tools
                                 ? Buffer.byteLength(JSON.stringify(withPassport.tools))
                                 : 0),
-                            options.modelInputLimit ?? Infinity,
+                            ceiling,
                           ),
                     )
                   : undefined;
@@ -693,10 +723,21 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           options.llmAdmission
             ? {
                 admission: options.llmAdmission,
+                ...(options.waitForDelivery && {
+                  afterAttempt: (signal: AbortSignal) =>
+                    options.waitForDelivery!(work.scope, signal),
+                }),
                 ...(work.route && work.route.kind !== 'initiative'
                   ? { jobSignal: work.signal }
                   : {}),
-                ...(work.deadline === undefined ? {} : { deadline: work.deadline }),
+                get deadline() {
+                  return work.deadline;
+                },
+                ...(options.waitForModel &&
+                  work.route?.kind !== 'initiative' &&
+                  work.pauseForModel && {
+                    pauseForModel: work.pauseForModel,
+                  }),
                 current: () => !lifetime.aborted && work.isCurrent(),
               }
             : undefined,
@@ -746,13 +787,17 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
               (!session?.verifySources || (await session.verifySources(signal))),
           }),
           ...(prepared.addressPreference ? { addressPreference: prepared.addressPreference } : {}),
-          ...(session || usedSummaries.size || photo
+          ...(session || usedSummaries.size || photo || prepared.conversation
             ? {
-                toolResultsCurrent: () => (session?.current() ?? true) && summaryCurrent(),
+                toolResultsCurrent: () =>
+                  (session?.current() ?? true) &&
+                  summaryCurrent() &&
+                  (prepared.conversation?.current() ?? true),
                 toolSourceIds: [
                   ...new Set([
                     ...(session?.sourceIds() ?? []),
                     ...[...usedSummaries.values()].flatMap((s) => s.ids),
+                    ...(prepared.conversation?.sources ?? []),
                     ...(photo ? [photo.sourceId] : []),
                   ]),
                 ],
@@ -788,9 +833,32 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           resultKind: result.kind,
           ...(result.contextRecovery && { contextRecovery: true }),
         });
-        const order =
-          result.kind === 'complete' && session?.actionAnswer?.() && session.documentOrder?.();
-        if (order) {
+        if (session?.longTask) {
+          if (
+            work.longTurn !== undefined &&
+            (!allowed() ||
+              !work.isCurrent() ||
+              (guards.verifyToolSources && !(await guards.verifyToolSources(lifetime))))
+          )
+            return 'interrupted';
+          const taskResult = await session.longTask.finish(result, [
+            ...(guards.toolSourceIds ?? []),
+            ...cardSources,
+          ]);
+          if (taskResult)
+            return taskResult.longTaskFinal
+              ? {
+                  ...guards,
+                  ...taskResult,
+                  toolResultsCurrent: () =>
+                    !!taskResult.toolResultsCurrent?.() && (guards.toolResultsCurrent?.() ?? true),
+                }
+              : taskResult;
+        }
+        const selection = result.kind === 'complete' && session?.actionAnswer?.();
+        const order = selection && session?.documentOrder?.();
+        const drawing = selection && session?.imageOrder?.();
+        if (order || drawing) {
           if (
             !allowed() ||
             !session?.current() ||
@@ -799,10 +867,33 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             work.voiceAnswer
           )
             return { outcome: 'interrupted' };
-          const processed = await options.documentAnswer?.(
-            { ...work, signal: lifetime },
-            { order, summary: result.summary },
-          );
+          const last = prepared.input.messages.at(-1);
+          const edit =
+            drawing && drawing.edit && photo && last?.role === 'user' && last.image
+              ? { image: last.image, access: photo }
+              : undefined;
+          if (
+            drawing &&
+            (order ||
+              (drawing.edit && !edit) ||
+              (guards.verifyToolSources && !(await guards.verifyToolSources(lifetime))))
+          )
+            return { outcome: 'interrupted' };
+          const processed = drawing
+            ? await options.imageAnswer?.(
+                { ...work, signal: lifetime },
+                {
+                  description: drawing.description,
+                  original: drawing.original,
+                  ...(edit && { edit }),
+                  summary: result.summary,
+                },
+              )
+            : order &&
+              (await options.documentAnswer?.(
+                { ...work, signal: lifetime },
+                { order, summary: result.summary },
+              ));
           if (!processed) return { outcome: 'failed' };
           const completion: QueueCompletion = {
             ...guards,
@@ -868,7 +959,10 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             !session?.completedAction?.() && { reviewableReply: true }),
           // В личке текст черновика или расшифровки уже есть в ответе. Для операций
           // с проверками и квитанциями сохраняем специальный допуск публикации.
-          ...(actionAnswer?.meme && { localMeme: true as const, foundPhotos: [actionAnswer.meme] }),
+          ...(actionAnswer?.meme && {
+            localMeme: { scene: actionAnswer.meme.scene },
+            foundPhotos: [actionAnswer.meme.photo],
+          }),
           ...(actionAnswer &&
             !actionAnswer.meme &&
             (work.route?.isGroupChat ||

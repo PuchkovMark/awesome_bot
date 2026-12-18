@@ -1,3 +1,4 @@
+import { penekPrefix, vkAnswerFits, vkMessageLength } from '../channels/vk/outbound-text';
 import type { ActionCapability } from '../contracts/actions';
 import { actionHash } from './action-delivery';
 import { canUseButtons } from './choices';
@@ -20,6 +21,7 @@ const operations = {
   'messages.getHistory': ['peer_id', 'count', 'offset'],
   'messages.getByConversationMessageId': ['peer_id', 'conversation_message_ids'],
   'messages.isMessagesFromGroupAllowed': ['user_id', 'group_id'],
+  'messages.markAsRead': ['peer_id', 'up_to_cmid'],
   'messages.setActivity': ['peer_id', 'type', 'group_id'],
   'messages.send': [
     'peer_ids',
@@ -134,6 +136,9 @@ export function botOperations(
     ).run(target, reference, Date.now(), generationFor(target) ?? null, epoch(target), bytes);
     return reference;
   };
+  const received = db
+    .prepare("SELECT 1 FROM gateway_receipts WHERE key=? AND state IN ('issued','accepted')")
+    .pluck();
   const uploaded = db
     .prepare(
       'SELECT bytes FROM gateway_uploads WHERE peer=? AND reference=? AND generation IS ? AND epoch IS ?',
@@ -159,9 +164,34 @@ export function botOperations(
     const scope = generationFor(target);
     let ref;
     if (row.kind === 'private') ref = await api.uploadPrivateDocument?.(target, bytes);
-    else if (row.kind === 'document' && typeof row.name === 'string' && files.has(row.name))
-      ref = await api.uploadDocument?.(target, { name: row.name as DocumentOutput['name'], bytes });
-    else if (row.kind === 'image/jpeg' || row.kind === 'image/png')
+    else if (row.kind === 'document' && typeof row.name === 'string' && files.has(row.name)) {
+      const current = () => {
+        const state = access.check(target);
+        return (
+          !signal.aborted &&
+          valid(target) &&
+          before === epoch(target) &&
+          scope === state?.generation &&
+          (!state || !!(state.verified && state.allowed))
+        );
+      };
+      ensure(current());
+      ref = await api.uploadDocument?.(
+        target,
+        { name: row.name as DocumentOutput['name'], bytes },
+        {
+          signal,
+          isCurrent: current,
+          allow: async () =>
+            current() &&
+            (row.verify === undefined ||
+              (typeof row.verify === 'string' &&
+                (await peer.call('authorize', row.verify, 2000, signal)) === true)) &&
+            current(),
+        },
+      );
+      ensure(current());
+    } else if (row.kind === 'image/jpeg' || row.kind === 'image/png')
       ref = await api.uploadReplyPhoto?.(target, {
         mediaType: row.kind,
         base64: bytes.toString('base64'),
@@ -188,7 +218,18 @@ export function botOperations(
       );
     }
     if (operation === 'action' && extensions)
-      return performAction(db, api, access, peer, extensions, data, signal, request, catalog);
+      return performAction(
+        db,
+        api,
+        access,
+        peer,
+        extensions,
+        data,
+        signal,
+        request,
+        catalog,
+        store,
+      );
     if (operation === 'upload') return upload(data, signal);
     if (operation === 'file') return media.consume(data, signal);
     ensure(operation === 'operation');
@@ -209,6 +250,25 @@ export function botOperations(
       const list = ids(args.peer_id ?? args.peer_ids ?? args.user_id);
       ensure(list.length === 1 || method === 'messages.getConversationsById');
       target = list[0]!;
+      if (method === 'messages.markAsRead') {
+        const cmid = args.up_to_cmid;
+        const scope = vkRecord(vkRecord(data)?.scope);
+        // Не допускаем прочтения всего диалога или чужой части лички владельца.
+        ensure(
+          typeof verify === 'string' &&
+            verify &&
+            args.peer_id === target &&
+            typeof cmid === 'number' &&
+            Number.isSafeInteger(cmid) &&
+            cmid > 0 &&
+            scope?.peer === target &&
+            scope.allowed === true &&
+            canRead(target, cmid) &&
+            received.get('vk:' + target + '/' + cmid) === 1,
+        );
+        const previous = access.check(target);
+        ensure(!previous?.verified || previous.generation === scope.generation);
+      }
       refresh(target, data);
       if (
         method !== 'messages.isMessagesFromGroupAllowed' &&
@@ -222,9 +282,19 @@ export function botOperations(
       ensure(Number(args.count) <= 200 && Number(args.count) > 0);
     if (method === 'docs.getMessagesUploadServer') ensure(args.type === 'audio_message');
     if (method === 'messages.setActivity') ensure(args.type === 'typing');
+    const ordinary = vkRecord(data)?.ordinaryReply;
     if (method === 'messages.send') {
       ensure(
-        Number.isSafeInteger(args.random_id) && args.random_id && typeof args.message === 'string',
+        Number.isSafeInteger(args.random_id) &&
+          args.random_id &&
+          typeof args.message === 'string' &&
+          Buffer.byteLength(args.message) <= vkMessageLength.value &&
+          (ordinary === 'after_upload_failure'
+            ? !args.keyboard &&
+              !args.attachment &&
+              Buffer.byteLength((epoch(target) ? penekPrefix : '') + args.message) <=
+                vkMessageLength.value
+            : ordinary !== true || vkAnswerFits(args.message, epoch(target) ? penekPrefix : '')),
       );
       if (args.keyboard !== undefined) verifyTextKeyboard(args.keyboard);
       if (args.attachment !== undefined) {
@@ -259,6 +329,8 @@ export function botOperations(
       !signal.aborted &&
       epoch(target) === before &&
       (!known || valid(target)) &&
+      (method !== 'messages.markAsRead' ||
+        (!!access.check(target)?.allowed && canRead(target, Number(args.up_to_cmid)))) &&
       generation === generationFor(target);
     const result = await api.request(method, args, {
       signal,
@@ -275,7 +347,7 @@ export function botOperations(
       generation !== undefined &&
       target >= 2_000_000_000 &&
       verify &&
-      vkRecord(data)?.ordinaryReply === true &&
+      (ordinary === true || ordinary === 'after_upload_failure') &&
       !args.keyboard &&
       !args.attachment
     ) {

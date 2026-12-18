@@ -15,7 +15,7 @@ export async function gatewayStand(
     actions?: readonly ActionCapability[];
     request?: VkApiCall;
     media?: typeof fetch;
-    uploads?: Pick<VkApi, 'uploadReplyPhoto' | 'uploadBridgeDocument'>;
+    uploads?: Pick<VkApi, 'uploadReplyPhoto' | 'uploadBridgeDocument' | 'uploadDocument'>;
   } = {},
 ) {
   const files = storageFixture();

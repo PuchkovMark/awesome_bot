@@ -1,0 +1,21 @@
+set -euo pipefail
+[[ $PWD == "$D/network" && "$(docker compose config --format json | jq -r .name)" = "$(cat project)" && $(cat project) == lab182-repeat-* ]]
+declare -A seeds
+roles=(gateway cabinet penek openclaw)
+for role in "${roles[@]}";do seeds[$role]=$(openssl rand -hex 12);done
+one(){ if [[ $1 == cabinet || $1 == gateway ]];then docker compose exec -T "$1" env -u NODE_OPTIONS node --input-type=module - "$1" "$2" "${seeds[$1]}" <look.mjs;else docker compose exec -T "$1" python3 -B - "$1" "$2" "${seeds[$1]}" < workbook.py;fi; }
+all(){ local pid pids=(); for role in "${roles[@]}";do one "$role" "$1" & pids+=($!);done;for pid in "${pids[@]}";do wait "$pid";done; }
+all create
+all read
+one penek rename
+one openclaw after-rename
+one penek back
+docker compose restart penek openclaw
+docker compose up -d --no-build --pull never --wait --wait-timeout 235
+all after-restart
+docker compose up -d --no-build --pull never --force-recreate --wait --wait-timeout 235 penek openclaw
+all after-recreate
+one openclaw delete
+one penek after-delete
+one penek delete
+echo sheets-verified

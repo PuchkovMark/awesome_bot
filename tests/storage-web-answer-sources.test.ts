@@ -139,3 +139,25 @@ test('подборка автора, продолжение и неоднозн�
     await f.close();
   }
 });
+
+test('после смены поколения ответ на старое сообщение не возвращает подборку 202', async () => {
+  const { lifecycleBackend } = await import('../src/storage/lifecycle-store');
+  const f = await searchStorage();
+  try {
+    const question = await f.append('question');
+    await f.append('shown', 'vk:bot', 'question', 'Первый ' + one + '\nВторой ' + two);
+    f.transact((db) => {
+      recordWebSources(db, f.scope, 'shown', question, [one, two]);
+      recordProductSelection(db, f.scope, 'shown', question, selection);
+    });
+    const before = await f.append('before', f.owner, 'shown');
+    expect(readProductSelection(f.storage, f.scope, before, f.owner, 'shown')?.kind).toBe('found');
+    const life = lifecycleBackend(f.storage);
+    const next = life.ownerDecision(life.begin(f.scope.chatId), 'new');
+    expect(next.generation).toBeGreaterThan(f.scope.generation);
+    const after = await f.append('after', f.owner, 'shown', 'Покажи второй', next);
+    expect(readProductSelection(f.storage, next, after, f.owner, 'shown')).toBeUndefined();
+  } finally {
+    await f.close();
+  }
+});

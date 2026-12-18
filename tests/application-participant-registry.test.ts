@@ -1,4 +1,7 @@
-import { speechDisclosure } from '../src/core/chat-onboarding/introduction-text';
+import {
+  messagePhotoDisclosure,
+  speechDisclosure,
+} from '../src/core/chat-onboarding/introduction-text';
 import { trackUpdate } from './helpers/track-update';
 import Database from 'better-sqlite3';
 import { writeFile } from 'node:fs/promises';
@@ -66,7 +69,7 @@ async function fixture() {
       provider: 'OpenCode Go',
       dataPolicy: 'history',
       storagePolicy: 'test',
-      detailsText: speechDisclosure,
+      detailsText: [speechDisclosure, messagePhotoDisclosure].join('\n\n'),
       detailsUrl: 'https://example.test/info',
       ownerContact: 'Тест',
       change: 'material',

@@ -1,6 +1,6 @@
 import { requestMeter } from '../../contracts/request-meter';
 import type { LlmRequest } from '../../llm/types';
-import { messageImageInputTokens } from '../../contracts/message-image';
+import { questionImageTokens } from '../../contracts/message-image';
 import type { AgentLoopMessage } from '../agent-loop/types';
 import type { ContextConfig } from './config';
 import { dataMarkerBytes } from './format';
@@ -33,7 +33,7 @@ export function estimateInput(system: string, messages: readonly AgentLoopMessag
     (cost, message) =>
       cost +
       messageInputCost(Buffer.byteLength(message.text, 'utf8')) +
-      (message.role === 'user' && message.image ? messageImageInputTokens : 0),
+      (message.role === 'user' ? questionImageTokens(message) : 0),
     systemInputCost(system),
   );
 }
@@ -60,7 +60,7 @@ export function byteRequestInput(request: LlmRequest) {
       return (
         cost +
         messageInputCost(Buffer.byteLength(text, 'utf8')) +
-        (message.role === 'user' && message.image ? messageImageInputTokens : 0)
+        (message.role === 'user' ? questionImageTokens(message) : 0)
       );
     }, systemInputCost(request.system)) +
     (request.tools ? Buffer.byteLength(JSON.stringify(request.tools), 'utf8') : 0)

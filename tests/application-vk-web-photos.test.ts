@@ -266,7 +266,9 @@ test.each([0, 2])(
       expect(upload.mock.calls[0]?.[1].base64).toBe(
         (await sharp(venus).jpeg({ quality: 88 }).toBuffer()).toString('base64'),
       );
-      expect(trace.payload.summary?.attempts).toBe(4);
+      // Выбор режима учитывается отдельно от четырёх шагов поиска и сверки фото.
+      expect(app.complete).toHaveBeenCalledTimes(4);
+      expect(trace.payload.summary?.attempts).toBe(5);
     } finally {
       await app.close();
     }

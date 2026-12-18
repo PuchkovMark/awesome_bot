@@ -1,0 +1,51 @@
+#!/bin/bash
+source "$PWD/ops/stack/tests/lab.sh"
+[[ $1 == gateway && "$project" == penek182-* ]]
+python3 - <<'PY'
+import json,pathlib,subprocess as sp
+p=pathlib.Path('compose.yaml')
+j=json.loads(p.read_text())
+for role,d in {'penek':'fd20d74994d8','gateway':'1e029ba2b53a'}.items():
+ s=j['services'][role]
+ assert not s.get('ports') and s['network_mode']=='none' and not s.get('build')
+ s['image']=sp.check_output(['docker','image','inspect','penek-'+role+':latest','--format','{{.Id}}'],text=True).strip()
+ assert s['image'].startswith('sha256:'+d)
+j['services']['penek']['environment']['BOT_BACKUP_SCHEDULE']='external'
+p.write_text(json.dumps(j))
+PY
+docker compose up -d --no-build --pull never --wait --wait-timeout 120 penek gateway
+bot=$(docker compose ps -q penek)
+[[ $bot =~ ^[a-f0-9]{64}$ && $(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$bot") == "$project" ]]
+[[ $(docker compose ps -q|wc -l) == 2 ]]
+source <(sed -n '/^send() /,/^# Передача команды/{ /^# Передача команды/!p; }' "$root/ops/gateway/tests/scenarios.sh")
+fixture="$work/vk-fixture"
+send 74 1 /помощь
+wait_for expect_count "Доступные команды" 1
+wait_for caught_up
+tar -C "$root/tests/fixtures" -cf - documents | docker exec -i "$bot" tar -C /tmp -xf -
+since=$(date -u +%s.%N)
+( for i in {1..550};do [[ -f "$work/done" ]] && break;docker top "$bot" -eo pid,comm |awk '{print $2}'|sort -u; sleep 0.12;done ) >"$work/processes" &
+watcher=$!
+touch "$work/start"
+sed 's@/fixtures/@/tmp/documents/@g' "$root/ops/bot/tests/documents.mjs" |docker exec -i "$bot" node --input-type=module - &
+docjob=$!
+backup create|jq -e '.outcome=="created"' >/dev/null
+wait "$docjob"
+backup verify|jq -e '.outcome=="verified"' >/dev/null
+if backup restore >/dev/null 2>&1;then echo unsafe;exit 1;fi
+echo "restore blocked while writers active"
+backup stop > /dev/null
+backup restore | jq -e .ok >/dev/null
+backup status >/dev/null
+backup start >/dev/null
+send 74 2 /помощь
+wait_for expect_count "Доступные команды" 2
+wait_for caught_up
+touch "$work/done"
+wait "$watcher"
+n=$(docker events --since "$since" --until "$(date -u +%s.%N)" --filter type=container --filter event=create --filter label=com.docker.compose.project="$project" --format '{{.Action}}' |wc -l)
+test "$n" == 0 && [[ $(docker compose ps -q penek) == "$bot" && $(docker compose ps -q|wc -l) == 2 ]]
+echo "new containers $n in project"
+wc -l < "$work/processes"
+sort "$work/processes"|uniq -c
+echo "gateway poll setups $(grep -Fc groups.getLongPollServer "$fixture/calls.jsonl"), commands answered 2, only gateway and penek present"

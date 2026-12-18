@@ -270,6 +270,11 @@ test('имя внутри цитаты не превращает обсужде�
 
 for (const kind of [
   'incomplete',
+  'context_limit',
+  'step_limit',
+  'token_budget_exhausted',
+  'static_budget_too_small',
+  'current_message_too_large',
   'refused',
   'empty',
   'tools_not_supported',
@@ -287,18 +292,18 @@ for (const kind of [
         { enabled: true, responseMode: 'normal' },
         { kind, partialText: 'SECRET', message: 'SECRET' },
       ),
-    ).toEqual(
-      kind === 'error' || kind === 'failed'
-        ? { kind: 'notice' }
-        : { kind: 'notice', template: kind },
-    );
+    ).toEqual(kind === 'failed' ? { kind: 'notice' } : { kind: 'notice', template: kind });
     expect(
       publicationDecision(
         { ...route, mode: 'active' },
         { enabled: true, responseMode: 'active' },
         { kind },
       ),
-    ).toEqual({ kind: 'silence' });
+    ).toEqual(
+      kind === 'queue_full' || kind === 'failed'
+        ? { kind: 'silence' }
+        : { kind: 'notice', template: kind },
+    );
   });
 test.each(['rate_limit', 'llm_wait_timeout', 'llm_provider_paused'] as const)(
   'публикация результата доступности модели %s',
@@ -316,9 +321,29 @@ test.each(['rate_limit', 'llm_wait_timeout', 'llm_provider_paused'] as const)(
         { enabled: true, responseMode: 'active' },
         { kind },
       ),
-    ).toEqual({ kind: 'silence' });
+    ).toEqual({ kind: 'notice', template: kind });
   },
 );
+test.each([
+  'empty',
+  'error',
+  'incomplete',
+  'refused',
+  'rate_limit',
+  'step_limit',
+  'context_limit',
+  'token_budget_exhausted',
+  'initiative_budget_exhausted',
+  'llm_provider_paused',
+])('самостоятельная реплика при %s не порождает объяснение', (kind) => {
+  expect(
+    publicationDecision(
+      { kind: 'initiative', mode: 'active', isGroupChat: true, cause: 'help' },
+      { enabled: true, responseMode: 'active' },
+      { kind, text: 'Черновик', partialText: 'Черновик' },
+    ),
+  ).toEqual({ kind: 'silence' });
+});
 for (const kind of ['cancelled', 'expired', 'interrupted', 'message_missing', 'UNKNOWN'])
   test('молчание ' + kind, () =>
     expect(

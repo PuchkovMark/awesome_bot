@@ -1,7 +1,7 @@
 import type { AuthorizationContext, ConnectionScope, IncomingMessage } from '../contracts/index';
 import type { createVkChannel } from '../channels/vk/channel';
 import { isVkGroupChat, vkChatId, type VkIncoming } from '../channels/vk/normalize';
-import { splitVkText, vkMessageLength } from '../channels/vk/outbound-text';
+import { vkMessageLength } from '../channels/vk/outbound-text';
 import type { createAuthorizationService } from '../core/authorization/service';
 import type { createLifecycleService } from '../core/lifecycle/service';
 import { chatControlStore } from '../storage/chat-control-store';
@@ -67,29 +67,9 @@ function questionView(text: string) {
   const title = [heading, sample].find((part) => normalized.startsWith(part + '\n'));
   if (!title) return undefined;
   const framed = normalized.slice(title.length, -viewInstruction.length);
-  if (framed.startsWith(partMark)) return { kind: 'part' } as const;
+  if (framed.startsWith(partMark) || framed === '\nВесь список — в файле.')
+    return { kind: 'part' } as const;
   if (framed.startsWith('\n\n')) return { kind: 'full', text: framed.slice(2) } as const;
-}
-
-function questionViewParts(title: string, list: readonly string[]) {
-  const body = list.join('\n');
-  const full = title + '\n\n' + body + viewInstruction;
-  if (Buffer.byteLength(full) <= vkMessageLength.value) return [full];
-  const prefix = title + partMark;
-  const limit = vkMessageLength.value - Buffer.byteLength(prefix + viewInstruction);
-  return splitVkText(body, limit).map((part) => prefix + part + viewInstruction);
-}
-
-function preview(title: string, lines: readonly string[]) {
-  const list = lines.join('\n');
-  const prefix = title + '\n\n';
-  if (Buffer.byteLength(prefix + list + instruction) <= vkMessageLength.value)
-    return { display: [], editor: prefix + list + instruction };
-  const limit = vkMessageLength.value - Buffer.byteLength(prefix + continuation);
-  return {
-    display: splitVkText(list, limit).map((part) => prefix + part + continuation),
-    editor: `${editorHeading}\nВопросов в показанном списке — ${lines.length}.` + instruction,
-  };
 }
 
 function replyText(result: QuestionnaireReplyResult) {
@@ -156,7 +136,7 @@ export function createQuestionnaireEditor(options: {
     guard: ReturnType<typeof guardFor>,
     revision: number,
     editor: string,
-    display: readonly string[] = [],
+    fileCaption?: string,
   ) {
     const scope = context.scope;
     const current = () =>
@@ -164,10 +144,9 @@ export function createQuestionnaireEditor(options: {
     const stillShown = { ...guard, isCurrent: current };
     options.track(
       prompts.send(scope, context.userId, editor, async (receivedId) => {
-        for (const chunk of display)
-          if (!(await channel.deliverGroupControl(scope, chunk, stillShown))) return;
         const receipt = await channel.deliverGroupControl(scope, editor, {
           ...stillShown,
+          ...(fileCaption && { fileCaption }),
           receivedId,
         });
         if (receipt && current() && (await guard.allow()) && current())
@@ -245,18 +224,23 @@ export function createQuestionnaireEditor(options: {
       const chosen = questionnaires.current(scope);
       if (!chosen) return;
       const list = chosen.questions.map(({ text }) => text);
+      const full = heading + '\n\n' + list.join('\n');
       if (!editing) {
-        const parts = questionViewParts(heading, list);
         options.track(
-          (async () => {
-            for (const part of parts)
-              if (!(await channel.deliverGroupControl(scope, part, guard))) break;
-          })(),
+          channel.deliverGroupControl(scope, full + viewInstruction, {
+            ...guard,
+            fileCaption: heading + '\nВесь список — в файле.' + viewInstruction,
+          }),
         );
         return;
       }
-      const { display, editor } = preview(heading, list);
-      sendEditor(context, guard, chosen.ref.revision, editor, display);
+      sendEditor(
+        context,
+        guard,
+        chosen.ref.revision,
+        full + instruction,
+        editorHeading + '\nВ файле полный список вопросов (' + list.length + ').' + instruction,
+      );
     },
     async reply(context: AuthorizationContext, message: IncomingMessage, accepted: () => boolean) {
       if (

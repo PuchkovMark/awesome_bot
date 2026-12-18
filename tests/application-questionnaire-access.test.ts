@@ -17,7 +17,13 @@ const hidden = 'Какой факт скрыть?';
 const skipped = 'Что пропустить?';
 
 function setup(hold = false) {
-  return fixture({ profileNotice, active: true, hold, greetings: { members: [41, 42, 43, 73] } });
+  return fixture({
+    profileNotice,
+    active: true,
+    hold,
+    uploadDocument: async () => 'doc-314_58',
+    greetings: { members: [41, 42, 43, 73] },
+  });
 }
 
 async function fill(app: App, { large = false, held = false } = {}) {
@@ -231,7 +237,7 @@ ${hidden}
   }
 });
 
-test('выход автора во время выдачи блокирует вторую часть ответа в той же беседе', async () => {
+test('выход автора во время выдачи не даёт отправить файл ответов в беседу', async () => {
   const app = await setup(true);
   try {
     await fill(app, { large: true, held: true });
@@ -239,17 +245,13 @@ test('выход автора во время выдачи блокирует в
     app.at(3_000);
     app.submit('/анкета показать @id41', 42);
     await until(() => expect(app.holds).toHaveLength(3));
-    app.holds[2]!.release();
-    await until(() => expect(app.holds).toHaveLength(4));
-    expect(
-      app.sends.some(({ text }) => text.startsWith('Анкета\n') && text.includes('Шахматы')),
-    ).toBe(true);
+    const before = app.sends.length;
     app.setMembers([42, 73]);
     app.membership('chat_kick_user', 41, 41);
     await until(() => expect(values(app)).toEqual([]));
-    app.holds[3]!.release();
-    await app.holds[3]!.finished;
-    expect(app.sends.filter(({ text }) => text.includes('Длинный ответ'))).toEqual([]);
+    app.holds[2]!.release();
+    await app.holds[2]!.finished;
+    expect(app.sends.slice(before)).toEqual([]);
   } finally {
     await app.close();
   }

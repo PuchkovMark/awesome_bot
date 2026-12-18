@@ -16,7 +16,7 @@ const absent = () => {
   throw Object.assign(new Error('private path'), { code: 'ENOENT' });
 };
 
-test('включённому поиску достаточно одного настроенного поставщика', () => {
+test('товарный поиск доступен без ключей, расширенные операции требуют Tavily', () => {
   const load = (extra: Record<string, string>) =>
     loadApplicationConfig({
       env: {
@@ -48,7 +48,8 @@ test('включённому поиску достаточно одного на
   expect(() =>
     load({ ...limits, TAVILY_API_KEY: 'b', TAVILY_RESEARCH_CHAT_CREDITS: '-1' }),
   ).toThrow(ConfigError);
-  expect(() => load({})).toThrow(ConfigError);
+  expect(load({})).toEqual({ serper: undefined, tavily: undefined });
+  expect(() => load({ TAVILY_EXTRACT_ENABLED: '1' })).toThrow(ConfigError);
 });
 
 test('кабинет загружается отдельно, защищает происхождение запросов и изолирует файл сессий', () => {

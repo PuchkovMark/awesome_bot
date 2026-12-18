@@ -56,7 +56,7 @@ export function searchAttachments(
       SELECT a.message_id AS id,m.platform_message_id AS messageId,a.position,a.kind,
         a.name,a.reference,substr(m.author_name,1,80) AS author,m.timestamp,
         substr(m.text,1,120) AS caption,count(*) OVER() AS found
-      FROM message_attachments a JOIN personal_visible_messages m
+      FROM message_attachments a JOIN context_visible_messages m
         ON m.chat_id=a.chat_id AND m.id=a.message_id
       WHERE a.chat_id=@chatId AND a.generation=@generation AND m.purpose='conversation'
         AND m.id>@clearedThrough AND m.timestamp>@expiredThrough AND m.id<=@cutoffId

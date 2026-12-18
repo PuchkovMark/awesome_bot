@@ -103,13 +103,21 @@ test('196. В сводке все критерии, без выдачи проб
     expect(valid(changed)).toBe(false);
   }
 });
+test('197. Измеритель с проверкой границы прочтения VK имеет отдельную версию', () => {
+  expect(meterHash()).toBe('c80c42bcd8b76b0ed512be3a48b48fb935ed5af78d78c0742735dd374e4dab01');
+});
+
 test('196. Суммы квитанций, границы, причины прерывания и согласованный измеритель совпадают', () => {
   const report = read('results') as Report;
   const observation = read('pilot');
+  // SHA-256 шести файлов измерителя из 2cd57095, где записаны квитанции пробы.
+  // Следующие версии наблюдателя VK не меняют происхождение этих данных.
+  const pilotMeter = '3b19d65ba5b54f3e5c19a3d4cde1c608dcee5c943e4e606818118440311f6def';
+  expect(readFileSync(directory + 'model.md', 'utf8')).toContain(pilotMeter);
   expect(observation).toMatchObject({
     rev: revisions.after,
     cohortHash,
-    meter: meterHash(),
+    meter: pilotMeter,
     source: 'model',
     delivery: 'mock',
     reason: report.model.reason,

@@ -35,8 +35,10 @@ function respond(method, params) {
       const duplicate = sent.find((m) => m.peer_id === peer && m.random_id === params.random_id);
       if (duplicate) return [duplicate];
       const id = 100000 + sent.length;
-      const replyId = params.forward && JSON.parse(String(params.forward)).conversation_message_ids[0];
-      const parent = replyId && messages(peer).find(row=>row.conversation_message_id===replyId);
+      const replyId =
+        params.forward && JSON.parse(String(params.forward)).conversation_message_ids[0];
+      const parent =
+        replyId && messages(peer).find((row) => row.conversation_message_id === replyId);
       const message = {
         id,
         message_id: id,
@@ -61,7 +63,7 @@ function respond(method, params) {
         ...(params.forward && {
           reply_message: {
             conversation_message_id: replyId,
-            ...(parent && {from_id:parent.from_id,date:parent.date}),
+            ...(parent && { from_id: parent.from_id, date: parent.date }),
           },
         }),
         ...(params.keyboard && { keyboard: params.keyboard }),
@@ -85,6 +87,13 @@ function respond(method, params) {
       }
       return [message];
     }
+    case 'docs.getMessagesUploadServer':
+      if (params.type !== 'doc') throw Error('Expected document');
+      return { upload_url: 'https://pu.vk.ru/fixture' };
+    case 'docs.save':
+      if (params.file !== 'fixture-key') throw Error('Missing upload key');
+      return { type: 'doc', doc: { owner_id: -42, id: 321 } };
+    case 'messages.markAsRead':
     case 'messages.setActivity':
       return 1;
     case 'messages.isMessagesFromGroupAllowed':
@@ -143,6 +152,17 @@ Upload.prototype.messageDocument = async ({ peer_id, title, source }) => {
 Upload.prototype.messagePhoto = async () => 'photo-42_322';
 globalThis.fetch = async (input, init) => {
   const url = new URL(String(input));
+  if (url.href === 'https://pu.vk.ru/fixture') {
+    const request = new Request(input, init);
+    const form = await request.formData();
+    if (
+      request.method !== 'POST' ||
+      form.getAll('file').length !== 1 ||
+      !(form.get('file') instanceof File)
+    )
+      throw Error('Expected multipart document');
+    return Response.json({ file: 'fixture-key' });
+  }
   if (url.href === 'https://docs.userapi.com/test.txt')
     return new Response('document-fixture', { headers: { 'content-type': 'text/plain' } });
   if (url.origin !== 'https://lp.vk.ru' || url.pathname !== '/test')

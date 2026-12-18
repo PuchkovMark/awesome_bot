@@ -1,3 +1,4 @@
+import { noticeTemplate } from '../storage/notice-types';
 import { mainInputMeter } from '../app/main-input-meter';
 import { byteRequestInput, estimateRequestInput } from '../core/context/budget';
 import type { LlmClient, RequestMeter } from '../llm/types';
@@ -115,7 +116,7 @@ export async function runReplyCase(
   const usage = { input: null, output: null };
   const final = 'Кварц соединяет электронику и звуки дождя на мини-альбоме «Поток».';
   const clarify = 'О ком рассказать, о Кварце или Янтаре?';
-  const explanation = 'Про Кварца сейчас не получилось рассказать, ответ прервался.';
+  const explanation = noticeTemplate('context_limit');
   const client: LlmClient = {
     async complete(request) {
       const data = JSON.parse(request.messages[0]!.text!);
@@ -141,7 +142,7 @@ export async function runReplyCase(
       if (feedback)
         return mode === 'cut'
           ? { kind: 'incomplete', text: 'обрыв', usage }
-          : answer(artist ? explanation : 'Повтори имя.');
+          : answer('Лишний вызов модели для объяснения.');
       step++;
       const tool = (name: string, args: object, count = 1) => ({
         kind: 'tool_calls' as const,
@@ -153,6 +154,8 @@ export async function runReplyCase(
           arguments: JSON.stringify(args),
         })),
       });
+      // После переполнения проверяем и повторный отказ, и пустой ответ на сокращённый запрос.
+      if (mode === 'cut' && step === 2) return { kind: 'empty', finishReason: 'stop', usage };
       if (mode === 'ambiguous')
         return answer(data.reply?.text.includes('Кварц и Янтарь') ? clarify : 'Нет данных.');
       if (
@@ -197,9 +200,7 @@ export async function runReplyCase(
         check: ({ route }) =>
           route?.kind === 'reply' &&
           frames.length > 0 &&
-          frames.every(
-            (f) => f.tokens + f.output <= window && (f.feedback || (f.request && f.reply)),
-          ),
+          frames.every((f) => f.tokens + f.output <= window && f.request && f.reply && !f.feedback),
       },
       {
         id: 'source',
@@ -222,8 +223,10 @@ export async function runReplyCase(
           if (failure)
             return (
               trace.resultKind === 'context_limit' &&
-              trace.publication.feedback === (mode === 'cut' ? 'incomplete' : 'complete') &&
-              frames.length === 3
+              trace.publication.feedback === undefined &&
+              trace.publication.reaction === 'notice' &&
+              trace.publication.status === 'delivered' &&
+              frames.length === 2
             );
           if (mode === 'missing')
             return trace.contextRecovery === true && trace.tools.length === 0 && step === 2;
@@ -241,20 +244,20 @@ export async function runReplyCase(
       {
         id: 'delivery',
         description:
-          'Одна запись и доставка по существу автору или оправданное отсутствие отправки.',
+          'Одна запись и один ответ автору, при нехватке места одно готовое уведомление.',
         check: ({ answer }) =>
-          mode === 'cut'
-            ? sends === 0 && !answer && !recorded && trace?.publication.status === 'suppressed'
-            : sends === 1 &&
-              recorded &&
-              answer?.text === expected &&
-              answer.replyToMessageId === base.input.messageId &&
-              !answer.mention,
+          sends === 1 &&
+          recorded &&
+          answer?.kind === (failure ? 'notice' : 'answer') &&
+          answer.text === expected &&
+          answer.replyToMessageId === base.input.messageId &&
+          !answer.mention,
       },
     ],
   };
   const result = await runScenario(scenario, client, {
     timeoutMs: 18000,
+    observeNotices: true,
     modelContextTokens: window,
     ...(meter && { meter }),
     observeDelivery: (payload, saved, count) => {

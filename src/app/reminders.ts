@@ -5,7 +5,6 @@ import type { createLifecycleService } from '../core/index';
 import type { createVkChannel } from '../channels/index';
 import { GroupReminderRateLimit, type ReminderSource } from '../storage/group-reminder-store';
 import { reminderTimeSource } from '../core/reminders/model-intent';
-import { splitVkText } from '../channels/vk/outbound-text';
 import {
   incomingReminderCommand,
   privateReminderReply,
@@ -73,9 +72,9 @@ const confirmationText = {
 
 function confirmationParts(text: string, dueAt: number, timezone: string, copyId?: number) {
   const copy = copyId === undefined ? '' : ` Копия #${copyId}.`;
-  return splitVkText(
+  return [
     `Напомню вам в этой личке ${formatReminderTime(dueAt, timezone)} (${timezone}).${copy}\n${text}`,
-  );
+  ];
 }
 
 // Согласие выдано только для этой просьбы. Принимаем лишь недостающее поле.
@@ -287,6 +286,7 @@ export function createReminderHandlers(options: {
     const isCurrent = () =>
       !signal.aborted &&
       scope.generation === lease.generation &&
+      store.live(lease, Date.now()) &&
       originCurrent() &&
       lifecycle.isAdmissionCurrent(scope);
     for (;;) {
@@ -852,9 +852,9 @@ export function createReminderHandlers(options: {
       }
     },
     async due() {
-      const lease = store.claimDelivery(Date.now(), (text, late) =>
-        splitVkText((late ? 'Напоминание с опозданием.\n' : 'Напоминание.\n') + text),
-      );
+      const lease = store.claimDelivery(Date.now(), (text, late) => [
+        (late ? 'Напоминание с опозданием.\n' : 'Напоминание.\n') + text,
+      ]);
       if (!lease) return false;
       let scope: ConnectionScope;
       try {

@@ -23,6 +23,105 @@ const calls = (...tools: ReturnType<typeof call>[]) => ({
 const output = (request: LlmRequest, id: string) =>
   JSON.parse(request.messages.find((m) => m.role === 'tool' && m.callId === id)?.text ?? 'null');
 
+test('finish после чистого вычисления завершает чтение, после ошибки позволяет поправить код', async () => {
+  const app = await fixture({ modelContextTokens: 64000, toolMode: 'code' });
+  try {
+    app.complete
+      .mockResolvedValueOnce(
+        calls(call('run_code', 'bad', { code: 'throw Error("private")', finish: true })),
+      )
+      .mockResolvedValueOnce(
+        calls(call('run_code', 'ok', { code: 'return {minutes: 2 * 60}', finish: true })),
+      )
+      .mockResolvedValueOnce({ ...answer, text: '120 минут.' });
+    const trace = await app.trace(app.submit(mention + ' Сколько минут в двух часах?'), 9000);
+    const [, retry, final] = app.complete.mock.calls.map(([r]) => r);
+    expect(output(retry!, 'bad')).toMatchObject({ error: 'code_failed' });
+    expect(retry!.tools?.some((t) => t.name === 'run_code')).toBe(true);
+    expect(JSON.parse(final!.messages[0]!.text!).evidence).toContainEqual({ minutes: 120 });
+    expect(final!.tools?.map((t) => t.name) ?? []).not.toContain('run_code');
+    expect(trace.payload.publication.status).toBe('delivered');
+    expect(app.sends).toHaveLength(1);
+    expect(app.sends[0]!.text).toBe('120 минут.');
+  } finally {
+    await app.close();
+  }
+}, 15000);
+
+test.each(['ответ', 'повтор', 'отзыв'])(
+  'после find_tools конфликт действий отклоняется целиком, следующий выбор — %s',
+  async (mode) => {
+    const app = await fixture({ modelContextTokens: 32768 });
+    try {
+      const mixed = calls(
+        call('run_code', 'script', { code: 'return "PRIVATE"' }),
+        call('respond_topic', 'turn', {
+          answer: 'PRIVATE https://example.test/secret',
+          changes: [{ key: 'игра', value: 'шахматы' }],
+          title: 'Шахматы',
+        }),
+      );
+      app.complete
+        .mockResolvedValueOnce(calls(call('find_tools', 'schema', { query: 'history_search' })))
+        .mockResolvedValueOnce(mixed)
+        .mockImplementationOnce(async () => {
+          if (mode === 'отзыв')
+            await app.storage.chats.update(app.scope, { responseMode: 'silent' });
+          return mode === 'повтор'
+            ? mixed
+            : calls(
+                call('respond_topic', 'turn', {
+                  answer: 'Начинаем партию.',
+                  changes: [{ key: 'игра', value: 'шахматы' }],
+                  title: 'Шахматы',
+                }),
+              );
+        });
+      const { payload } = await app.trace(app.submit(mention + ' Продолжи игру.'));
+      expect(app.complete).toHaveBeenCalledTimes(3);
+      const retry = app.complete.mock.calls[2]![0];
+      expect(retry.system).toContain('только один инструмент');
+      expect(retry.messages.at(-1)).toMatchObject({ role: 'tool', callId: 'schema' });
+      expect(JSON.stringify(retry)).not.toContain('PRIVATE');
+      expect(JSON.stringify(payload)).not.toContain('PRIVATE');
+      expect(payload.diagnostics?.attempts.map((a) => a.step)).toEqual([1, 2, 3]);
+      expect(payload.tools.map((t) => t.name)).toEqual(
+        mode === 'ответ' ? ['find_tools', 'respond_topic'] : ['find_tools'],
+      );
+      expect(payload.summary).toMatchObject({
+        steps: 4, // Выбор режима и три шага основной модели.
+        attempts: 4,
+        mixedToolCalls: true,
+        usage: { input: { knownTokens: 94 }, output: { knownTokens: 22 } },
+      });
+      expect(
+        app.db
+          .prepare(
+            "SELECT input_tokens, output_tokens FROM token_budget_attempts WHERE purpose='direct' ORDER BY rowid",
+          )
+          .all(),
+      ).toEqual([
+        { input_tokens: 1, output_tokens: 1 },
+        ...Array(3).fill({ input_tokens: 31, output_tokens: 7 }),
+      ]);
+      if (mode === 'отзыв') {
+        expect(app.sends).toHaveLength(0);
+        expect(payload.publication.status).toBe('suppressed');
+      } else if (mode === 'повтор') {
+        expect(payload.resultKind).toBe('error');
+        expect(payload.summary).toMatchObject({ errorCode: 'mixed_tool_calls' });
+        expect(payload.publication).toMatchObject({ status: 'delivered', reaction: 'notice' });
+        expect(app.sends.map((s) => s.text)).toEqual([noticeTemplate('mixed_tool_calls')]);
+      } else {
+        expect(payload.resultKind).toBe('complete');
+        expect(app.sends.map((s) => s.text)).toEqual(['Начинаем партию.']);
+      }
+    } finally {
+      await app.close();
+    }
+  },
+);
+
 test('модель получает поле с ошибкой и повторяет разрешённый поиск по выданной схеме', async () => {
   const app = await fixture({ modelContextTokens: 32768 });
   try {
@@ -199,7 +298,7 @@ test('справка по профилю и финальный текст пос
 });
 
 test.each([false, true])(
-  'после отзыва факта уведомление проверяет доступность вопроса (удалён=%s)',
+  'отзыв источника отменяет ответ и уведомление независимо от видимости вопроса (удалён=%s)',
   async (deleted) => {
     const app = await fixture();
     try {
@@ -237,11 +336,6 @@ test.each([false, true])(
           app.db.prepare('DELETE FROM messages WHERE id=?').run(source.id);
           if (deleted) app.hideVkMessage(id);
           return { ...answer, text: 'У ворот маяк.' };
-        })
-        .mockImplementationOnce(async (request) => {
-          expect(request.tools).toBeUndefined();
-          expect(JSON.stringify(request)).not.toContain('У ворот маяк.');
-          return { ...answer, text: 'О какой записи речь?' };
         });
       id = app.submit(mention + ' Найди сообщение в истории.');
       const { payload } = await app.trace(id, 5500);
@@ -255,16 +349,15 @@ test.each([false, true])(
         }),
       ).toMatchObject({
         contextRecovery: true,
-        resultKind: 'context_limit',
-        publication: { status: deleted ? 'suppressed' : 'delivered' },
+        resultKind: 'cancelled',
+        publication: { status: 'suppressed' },
       });
       expect(app.sends.filter((send) => send.text === 'У ворот маяк.')).toHaveLength(0);
       expect(
         app.sends.filter((send) => send.text === noticeTemplate('context_limit')),
       ).toHaveLength(0);
-      expect(app.sends.filter((send) => send.text === 'О какой записи речь?')).toHaveLength(
-        deleted ? 0 : 1,
-      );
+      expect(app.sends).toHaveLength(0);
+      expect(app.complete).toHaveBeenCalledTimes(4);
     } finally {
       await app.close();
     }
@@ -434,3 +527,67 @@ test.each([
     await app.close();
   }
 });
+test.each(['ошибка', 'совпадение'] as const)(
+  'серия чистых вычислений в беседе — %s',
+  async (mode) => {
+    const app = await fixture({ modelContextTokens: 64000, toolMode: 'code' });
+    try {
+      for (let i = 0; i < 3; i++) {
+        const code =
+          mode === 'ошибка'
+            ? 'throw Error("PRIVATE ' + i + '")'
+            : 'const n = ' + i + '; return {minutes:120, rounds:3}';
+        app.complete.mockResolvedValueOnce(calls(call('run_code', 'try-' + i, { code })));
+      }
+      app.complete.mockResolvedValueOnce(answer);
+      const id = app.submit(mention + ' Сколько времени есть на три раунда?');
+      const trace = await app.trace(id, 10000);
+      const [, first, warned, final] = app.complete.mock.calls.map(([r]) => r);
+      expect(first!.system).not.toContain('Смени способ');
+      expect(warned!.system).toContain('Смени способ');
+      expect(warned!.tools?.some((t) => t.name === 'run_code')).toBe(true);
+      expect(final!.tools).toBeUndefined();
+      expect(final!.system).toContain('только подтверждённое');
+      const outputs = final!.messages.filter((m) => m.role === 'tool');
+      expect(outputs).toHaveLength(3);
+      expect(outputs.map((m) => JSON.parse(m.text))).toEqual(
+        Array(3).fill(mode === 'ошибка' ? { error: 'code_failed' } : { minutes: 120, rounds: 3 }),
+      );
+      expect(app.complete).toHaveBeenCalledTimes(4);
+      expect(trace.payload.publication.status).toBe('delivered');
+      expect(app.sends).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  },
+  16000,
+);
+
+test('чтение внутри скрипта сбрасывает серию даже при совпадении всех чисел', async () => {
+  const app = await fixture({ modelContextTokens: 64000, toolMode: 'code' });
+  try {
+    for (const [i, code] of [
+      'return 5',
+      'return 3+2',
+      'await callTool("history_search", {query:"площадь"}); return 5',
+      'return 4+1',
+      'return 5+1',
+    ].entries())
+      app.complete.mockResolvedValueOnce(calls(call('run_code', 'r' + i, { code })));
+    app.complete.mockResolvedValueOnce(answer);
+    expect(
+      (await app.trace(app.submit(mention + ' сверь данные и посчитай'), 12000)).payload.publication
+        .status,
+    ).toBe('delivered');
+    const requests = app.complete.mock.calls.map(([r]) => r);
+    expect(requests[2]!.system).toContain('Смени способ');
+    for (const req of requests.slice(3)) {
+      expect(req.system).not.toContain('Смени способ');
+      expect(req.tools?.some((t) => t.name === 'run_code')).toBe(true);
+    }
+    expect(output(requests[3]!, 'r2')).toBe(5);
+    expect(output(requests[5]!, 'r4')).toBe(6);
+  } finally {
+    await app.close();
+  }
+}, 18000);

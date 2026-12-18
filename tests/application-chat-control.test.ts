@@ -1,4 +1,7 @@
-import { speechDisclosure } from '../src/core/chat-onboarding/introduction-text';
+import {
+  messagePhotoDisclosure,
+  speechDisclosure,
+} from '../src/core/chat-onboarding/introduction-text';
 import { trackUpdate } from './helpers/track-update';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -74,7 +77,7 @@ async function setupControlApplication(
       provider: 'OpenCode Go',
       dataPolicy: 'history',
       storagePolicy: 'test',
-      detailsText: speechDisclosure,
+      detailsText: [speechDisclosure, messagePhotoDisclosure].join('\n\n'),
       detailsUrl: 'https://example.test/details',
       ownerContact: 'Тестовый контакт',
       change: 'material',

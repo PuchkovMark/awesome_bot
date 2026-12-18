@@ -67,6 +67,7 @@ import type { LlmClient, LlmRequest, LlmResult } from '../llm/types';
 import { addressPreferenceStore } from '../storage/address-preference-store';
 import { disclosureStore } from '../storage/chat-disclosure-store';
 import { activeGroupReplyDisclosure } from '../core/chat-onboarding/introduction-text';
+import { queueConfig } from '../core/chat-queue/validation';
 import { chatLimits } from '../core/chat-limits/config';
 import { responseRateConfig } from '../core/chat-limits/response-rate-config';
 import { createLlmAdmission } from '../core/llm-admission';
@@ -83,7 +84,7 @@ import type { TraceRecord } from '../storage/trace-types';
 
 const model = 'synthetic-local';
 const loopTimeoutMs = 1_000;
-const handlerMarginMs = 3_000;
+const { handlerMarginMs } = queueConfig();
 
 function classifyFailure(
   completion: QueueCompletion,
@@ -248,6 +249,7 @@ export function runDialogue(scene: DialogueScene, options: DialogueOptions = {})
 }
 
 type ScenarioSettings = {
+  readonly observeNotices?: true;
   readonly meter?: () => import('../llm/types').RequestMeter;
   readonly observeDelivery?: (
     trace: TraceRecord['payload'],
@@ -695,9 +697,10 @@ async function executeScenario(
           return true;
         },
         async publish(message) {
-          if (message.kind === 'answer') answerCount++;
+          const observed = message.kind === 'answer' || settings.observeNotices;
+          if (observed) answerCount++;
           if (web) {
-            if (message.kind === 'answer') answer = message;
+            if (observed) answer = message;
             return web.send(message);
           }
           if (message.beforeSend && !message.beforeSend()) return { kind: 'failed' };
@@ -716,7 +719,7 @@ async function executeScenario(
             playback.state.deliveryMs = Math.round(performance.now() - admittedAt);
             if (playback.unknownReceipt) return { kind: 'unknown' };
           }
-          if (message.kind === 'answer') {
+          if (observed) {
             answer = message;
             if (scenario.documents) {
               documentFormats = (message.document?.files ?? []).flatMap(({ file }) =>
@@ -844,6 +847,7 @@ async function executeScenario(
             actor === stimulus.userId,
           model: settings.modelName ?? model,
           generation: images.generation,
+          prepare: preparation.prepare,
           disclosed: () => true,
         });
       const create: OfficeCreator = async (format, content, controls) => {
@@ -863,7 +867,6 @@ async function executeScenario(
         scenario.recap &&
         applicationSummaries({
           storage,
-          port,
           model: 'synthetic-compression',
           sessionSecret: 'synthetic-recap',
           intervalMs: 300000,
@@ -894,7 +897,7 @@ async function executeScenario(
         tracing: { messageRetentionDays: 30 },
         modelName: settings.modelName ?? model,
         loopOptions: { timeoutMs, maxAttemptsPerStep: 1 },
-        config: { handlerMarginMs, stopTimeoutMs: 1_000 },
+        config: { stopTimeoutMs: 1_000 },
         prepare: preparation.prepare,
         ...(web && { tokenBudget: true, llmAdmission: admission }),
         ...(image && { imageAnswer: image }),
@@ -1096,9 +1099,10 @@ async function executeScenario(
               : (await storage.messages.list(scope, { limit: 4 })).some(
                   (row) =>
                     row.role === 'assistant' &&
-                    row.messageId === '9' &&
+                    row.messageId === (sent?.kind === 'notice' ? '8' : '9') &&
                     row.text === sent?.text &&
-                    row.replyToMessageId === sent.replyToMessageId,
+                    row.replyToMessageId === sent.replyToMessageId &&
+                    (sent.kind !== 'notice' || row.purpose === 'service_notice'),
                 );
           settings.observeDelivery(trace.payload, recorded, answerCount);
         }
@@ -1180,7 +1184,12 @@ function defaultClient(scenario: Scenario): LlmClient {
     };
   if (scenario.media)
     return {
-      async complete() {
+      async complete(request) {
+        if (
+          scenario.media === 'natural-drawing' &&
+          request.system.startsWith('Проверь только намерение')
+        )
+          return { kind: 'complete', text: 'DRAW', usage: { input: 5, output: 1 } };
         return mediaMock(scenario.media!);
       },
     };
@@ -1254,4 +1263,32 @@ export async function runLocalChatSummary(): Promise<EvaluationResult> {
       reason: matches ? 'matched' : 'mismatch',
     })),
   };
+}
+
+/** В каждом варианте тот же набор входов и те же прямые инструменты. */
+export async function runDelegationComparison(
+  run: (
+    scene: (typeof import('./delegation').delegationCases)[number],
+    mode: import('./delegation').DelegationMode,
+  ) => Promise<import('./delegation').DelegationSample>,
+  cases?: readonly string[],
+) {
+  const { delegationCases, delegationModes } = await import('./delegation');
+  const rows: import('./delegation').DelegationSample[] = [];
+  for (const scene of delegationCases) {
+    if (cases && !cases.includes(scene.id)) continue;
+    let direct: string | undefined;
+    for (const mode of delegationModes) {
+      const sample = await run(scene, mode);
+      direct ??= JSON.stringify(sample.directTools);
+      if (
+        sample.id !== scene.id ||
+        sample.mode !== mode ||
+        JSON.stringify(sample.directTools) !== direct
+      )
+        throw Error('Несопоставимые варианты оценки.');
+      rows.push(sample);
+    }
+  }
+  return rows;
 }

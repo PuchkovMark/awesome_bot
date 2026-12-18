@@ -148,3 +148,43 @@ test.each(['размер', 'формат', 'тип ответа', 'статус'
     expect(await found.download()).toBeNull();
   },
 );
+
+test('в серии сверяет весь состав, сохраняет пропуски и один раз получает повторное фото', async () => {
+  const attachments = [
+    photoAttachment(5),
+    photoAttachment(6, 'https://example.test/private'),
+    photoAttachment(5),
+    photoAttachment(7),
+  ];
+  const request = vi.fn(async () => ({ items: [row, { ...parent, attachments }] }));
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => photoResponse());
+  const lookup = vkMessagePhoto({ request }, fetch);
+  const album = { ...source, attachmentCount: attachments.length };
+  const refs = ['42:5', '42:6', '42:5', '42:7'];
+  for (const changed of [refs.slice(1), refs.toReversed(), ['42:5', null, '42:5', '42:7']])
+    expect((await lookup(scope, question, album, changed, guard)).kind).toBe('photo_unavailable');
+  const found = await lookup(scope, question, album, refs, guard);
+  expect(fetch).not.toHaveBeenCalled();
+  if (found.kind !== 'album') throw Error();
+  expect(found.references).toEqual(refs);
+  expect((await found.download()).map((image) => !!image)).toEqual([true, false, true, true]);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test('различает старую запись о серии, девять снимков и превышение до загрузки', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  for (const count of [2, 9, 10]) {
+    const attachments = Array.from({ length: count }, (_, i) => photoAttachment(20 + i));
+    const lookup = vkMessagePhoto(
+      { request: async () => ({ items: [row, { ...parent, attachments }] }) },
+      fetch,
+    );
+    expect(
+      (await lookup(scope, question, { ...source, attachmentCount: count }, [], guard)).kind,
+    ).toBe(count === 10 ? 'multiple_photos' : 'album');
+    expect(
+      (await lookup(scope, question, { ...source, attachmentCount: count + 1 }, [], guard)).kind,
+    ).toBe('photo_unavailable');
+  }
+  expect(fetch).not.toHaveBeenCalled();
+});

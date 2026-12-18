@@ -1,7 +1,6 @@
 import type { createVkChannel } from '../channels/vk/channel';
 import { isVkGroupChat } from '../channels/vk/normalize';
 import { vkLocalId } from '../channels/vk/outbound';
-import { splitVkText, vkMessageLength } from '../channels/vk/outbound-text';
 import type {
   AuthorizationContext,
   ChatId,
@@ -213,11 +212,13 @@ export function createQuestionnaireCommands(options: {
         : 'Анкета\n\nНет публичных ответов';
       if (ownActions && message.isGroupChat) text += '\n\n' + completedQuestionnaireActions;
     }
-    for (const part of splitVkText(text)) {
-      if (!current()) return;
-      const result = await channel.deliverQuestionnairePart(delivery, part, deliveryGuard);
-      if (result.kind !== 'delivered') return;
-    }
+    if (current())
+      await channel.deliverQuestionnairePart(delivery, text, {
+        ...deliveryGuard,
+        fileCaption:
+          'В файле — анкета с доступными ответами.' +
+          (ownActions && message.isGroupChat ? '\n' + completedQuestionnaireActions : ''),
+      });
   }
 
   return {
@@ -315,6 +316,7 @@ export function createQuestionnaireCommands(options: {
                 async (receivedId) => {
                   const sent = await channel.deliverQuestionnairePart(scope, part.text, {
                     ...deliveryGuard,
+                    fileCaption: part.text.split('\n')[0]! + ' Вопросы — в файле.',
                     receivedId,
                   });
                   return (
@@ -398,7 +400,6 @@ export function createQuestionnaireCommands(options: {
       const work = actor.takePresentation(Date.now(), presentation);
       if (!work) return;
       const together = instructions + '\n\n' + work.text;
-      const separate = Buffer.byteLength(together) > vkMessageLength.value;
       const presenting = () =>
         !signal.aborted && current() && actor.presenting(presentation, Date.now());
       const deliveryGuard = {
@@ -413,6 +414,7 @@ export function createQuestionnaireCommands(options: {
       ) {
         const sent = await channel.deliverQuestionnairePart(scope, text, {
           ...deliveryGuard,
+          fileCaption: instructions + ' Вопросы — в файле.',
           ...(receivedId ? { receivedId } : {}),
         });
         if (sent.kind === 'delivered')
@@ -432,18 +434,9 @@ export function createQuestionnaireCommands(options: {
         return false;
       }
       options.track(
-        (async () => {
-          let questions = separate ? work.text : together;
-          if (separate && !work.warningDelivered) {
-            if (!(await deliver('warning', instructions)) || !current()) return;
-            const listing = actor.takePresentation(Date.now(), presentation);
-            if (!listing) return;
-            questions = listing.text;
-          }
-          await questionLists.send(scope, message.userId, questions, (receivedId) =>
-            deliver('questions', questions, receivedId),
-          );
-        })(),
+        questionLists.send(scope, message.userId, together, (receivedId) =>
+          deliver('questions', together, receivedId),
+        ),
       );
     },
   };

@@ -65,7 +65,7 @@ export function publicUrl(value: string) {
 
 export type PublicResource =
   | { readonly kind: 'ok'; readonly url: string; readonly type: string; readonly body: Buffer }
-  | { readonly kind: 'denied' | 'unavailable' | 'limit' };
+  | { readonly kind: 'denied' | 'unavailable' | 'limit'; readonly reason?: 'redirect' | 'timeout' };
 
 interface ReadOptions {
   readonly signal: AbortSignal;
@@ -162,8 +162,13 @@ export function publicResources(
     const signal = AbortSignal.any([options.signal, AbortSignal.timeout(4500)]);
     try {
       let url = publicUrl(value);
+      const visited = new Set<string>();
       for (let hop = 0; url && hop <= 4; hop += 1) {
         signal.throwIfAborted();
+        if (options.current?.() === false) return { kind: 'denied' };
+        if (visited.has(url.href) || (hop && options.redirect?.(url) === false))
+          return { kind: 'limit', reason: 'redirect' };
+        visited.add(url.href);
         const host = url.hostname.replace(/^\[|\]$/gu, '');
         const literal = isIP(host);
         const addresses = literal
@@ -172,7 +177,6 @@ export function publicResources(
         if (!addresses.length || !addresses.every(({ address }) => publicAddress(address)))
           return { kind: 'denied' };
         if (signal.aborted || options.current?.() === false) return { kind: 'denied' };
-        if (hop && options.redirect?.(url) === false) return { kind: 'limit' };
         const result = await abortable(
           transport(url, addresses[0]!, { ...options, signal }),
           signal,
@@ -180,8 +184,9 @@ export function publicResources(
         if (result.kind !== 'redirect') return result;
         url = publicUrl(new URL(result.location, url).href);
       }
-      return { kind: url ? 'limit' : 'denied' };
+      return url ? { kind: 'limit', reason: 'redirect' } : { kind: 'denied' };
     } catch {
+      if (signal.reason?.name === 'TimeoutError') return { kind: 'limit', reason: 'timeout' };
       return { kind: signal.aborted ? 'limit' : 'unavailable' };
     }
   };

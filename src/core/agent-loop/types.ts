@@ -1,10 +1,10 @@
 import type { LlmErrorCode, LlmUsage } from '../../llm/types';
 import type { ModelAttemptMeter } from '../../contracts/chat-metrics';
 import type { RecapAction } from '../chat-summaries/recap-period';
-import type { MessageImage } from '../../contracts/message-image';
+import type { QuestionImages } from '../../contracts/message-image';
 
 export type AgentLoopMessage =
-  | { readonly role: 'user'; readonly text: string; readonly image?: MessageImage }
+  | ({ readonly role: 'user'; readonly text: string } & QuestionImages)
   | { readonly role: 'assistant'; readonly text: string };
 export interface AgentLoopInput {
   readonly system: string;
@@ -27,6 +27,9 @@ export interface TokenCounter {
   readonly overflowed: boolean;
 }
 export interface AgentLoopSummary {
+  readonly errorCode?: AgentLoopErrorCode;
+  /** После отклонения всей порции запрошен повторный выбор. Допуск проверяется отдельно. */
+  readonly mixedToolCalls?: true;
   readonly responseRecovery?: {
     readonly stop: 'length' | 'spent' | 'stop' | 'empty' | 'context';
     readonly outcome: 'recovered' | 'partial' | 'stopped';
@@ -39,7 +42,10 @@ export interface AgentLoopSummary {
   readonly usage: { readonly input: TokenCounter; readonly output: TokenCounter };
 }
 export type AgentLoopErrorCode =
-  Exclude<LlmErrorCode, 'rate_limit' | 'cancelled'> | 'invalid_input' | 'client_failure';
+  | Exclude<LlmErrorCode, 'rate_limit' | 'cancelled'>
+  | 'invalid_input'
+  | 'client_failure'
+  | 'mixed_tool_calls';
 export interface AttemptReservation extends ModelAttemptMeter {
   readonly recordUsage: (usage: LlmUsage) => void;
 }
@@ -91,9 +97,42 @@ export interface AgentLoop {
   run(input: AgentLoopInput): Promise<AgentLoopExecution>;
 }
 
+export interface TaskCompletion {
+  readonly outcome: 'completed' | 'interrupted';
+  readonly result?: AgentLoopResult;
+  readonly resumeLongTask?: true;
+  readonly longTaskFinal?: true;
+  readonly answerCaption?: string;
+  readonly answerFormat?: 'pdf' | 'txt';
+  readonly toolSourceIds?: readonly number[];
+  readonly toolResultsCurrent?: () => boolean;
+}
+
+/** Исход запуска без чтений определяет исполнитель. */
+export interface CalculationResult {
+  readonly kind: 'calculation';
+  readonly outcome: 'success' | 'failed';
+  readonly text: string;
+}
+
 /** Доверенный сеанс инструментов одного задания. Параметры модели не содержат этот порт. */
 export interface LoopTools {
+  readonly initiative?: boolean;
+  onToolChoiceRetry?(steps: number): void;
+  readonly longTask?: {
+    prepare(): Promise<TaskCompletion | undefined>;
+    finish(
+      result: AgentLoopResult,
+      sources: readonly number[],
+    ): Promise<TaskCompletion | undefined>;
+  };
+  optimize?(
+    request: import('../../llm/types').LlmRequest,
+    step: number,
+    canSummarize: boolean,
+  ): Promise<import('../../llm/types').LlmRequest>;
   readonly recovery?: import('./response-recovery').RecoveryOptions;
+  imageOrder?(): { description: string; original: string; edit: boolean } | undefined;
   documentOrder?(): import('../../contracts/document-operation').DocumentOrder | undefined;
   readonly fileCreation?: {
     observe(
@@ -140,6 +179,9 @@ export interface LoopTools {
   ): Promise<import('../../llm/types').LlmRequest | 'context_limit' | undefined>;
   modelFailure?(): 'rate_limit' | 'llm_wait_timeout' | 'llm_provider_paused' | undefined;
   helperSteps(): number;
+  /** Для принятых просьб вместо общего числа шагов проверяем продвижение. */
+  dataVersion?(): string | number;
+  stepLimit?(): number;
   beginBatch(
     request: import('../../llm/types').LlmRequest,
     pending: readonly string[],
@@ -151,9 +193,11 @@ export interface LoopTools {
     issued: readonly import('../../llm/types').LlmToolDescription[],
   ): Promise<
     | string
+    | CalculationResult
     | RecapAction
     | { kind: 'tool_overflow' }
     | { kind: 'reminder_handled' }
+    | { kind: 'task_handled' }
     | { kind: 'file_answer'; text: string }
     | { kind: 'topic_answer'; text: string }
     | { kind: 'action_answer'; text: string }

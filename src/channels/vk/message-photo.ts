@@ -1,14 +1,15 @@
-import { maxMessageImageBytes } from '../../contracts/message-image';
+import { maxMessageImageBytes, maxQuestionPhotos } from '../../contracts/message-image';
 import type { MessageImage, MessagePhotoPort, PhotoMessage } from '../../contracts/message-image';
 import type { VkApi } from './api';
-import { vkCmid, vkPhotoReference, vkRecord } from './normalize';
+import { vkAttachmentDenied, vkCmid, vkPhotoReference, vkRecord } from './normalize';
 import { vkLocalId } from './outbound';
 import { waitForVkRead } from './rate-limit';
 
 const maxSide = 2048;
-const lookupTimeoutMs = 600;
-const downloadTimeoutMs = 1250;
-const firstDownloadTimeoutMs = 800;
+const lookupTimeoutMs = 1_500;
+const downloadTimeoutMs = 4_000;
+// У запасной копии остаётся до 1,5 секунды из общего срока скачивания.
+const firstDownloadTimeoutMs = 2_500;
 
 function withinSize(width: unknown, height: unknown): width is number {
   return (
@@ -221,37 +222,78 @@ export function vkMessagePhoto(
         return { kind: 'photo_unavailable' };
     }
     if (!Array.isArray(parent.attachments)) return { kind: 'photo_unavailable' };
-    if (expected === undefined && source.attachmentCount === 1 && parent.attachments.length !== 1)
+    const expectedAlbum = typeof expected === 'string' ? undefined : expected;
+    if (
+      (expected === undefined || expectedAlbum?.length === 0) &&
+      source.attachmentCount != null &&
+      parent.attachments.length !== source.attachmentCount
+    )
       return { kind: 'photo_unavailable' };
-    const photos = parent.attachments.map(vkRecord).filter((row) => row?.type === 'photo');
-    if (photos.length > 1) return { kind: expected ? 'photo_unavailable' : 'multiple_photos' };
-    if (!photos.length) return { kind: expected ? 'photo_unavailable' : 'not_photo' };
-    const photo = vkRecord(photos[0]?.photo);
-    const reference = vkPhotoReference(photo);
-    if (!photo || !reference || (expected !== undefined && expected !== reference))
+    const photos = parent.attachments
+      .map(vkRecord)
+      .filter((row) => row?.type === 'photo')
+      .map((row) => vkRecord(row?.photo));
+    if (photos.length > maxQuestionPhotos) return { kind: 'multiple_photos' };
+    if (!photos.length)
+      return {
+        kind:
+          typeof expected === 'string' || expectedAlbum?.length ? 'photo_unavailable' : 'not_photo',
+      };
+    if (photos.length > 1 && !expectedAlbum)
+      return { kind: expected ? 'photo_unavailable' : 'multiple_photos' };
+    const references = photos.map((photo) => vkPhotoReference(photo) ?? null);
+    if (
+      expectedAlbum?.length &&
+      (references.length !== expectedAlbum.length ||
+        references.some((ref, index) => ref !== expectedAlbum[index]))
+    )
       return { kind: 'photo_unavailable' };
-    const urls = photoUrls(photo);
-    if (!urls.length) return { kind: 'photo_unavailable' };
-    return {
-      kind: 'found',
-      reference,
-      async download() {
-        if (!current()) return null;
-        const deadline = AbortSignal.any([guard.signal, AbortSignal.timeout(downloadTimeoutMs)]);
-        for (const [index, url] of urls.entries()) {
-          if (deadline.aborted || !current()) break;
-          const signal =
-            index === 0 && urls.length > 1
-              ? AbortSignal.any([deadline, AbortSignal.timeout(firstDownloadTimeoutMs)])
-              : deadline;
-          try {
-            const image = await waitForVkRead(readImage(url, signal, fetch), signal);
-            if (image && current()) return image;
-          } catch {
-            // Следующая копия относится к тому же проверенному фото и делит общий срок.
-          }
+
+    const download = async (urls: readonly URL[]) => {
+      if (!current()) return null;
+      const deadline = AbortSignal.any([guard.signal, AbortSignal.timeout(downloadTimeoutMs)]);
+      for (const [index, url] of urls.entries()) {
+        if (deadline.aborted || !current()) break;
+        const signal =
+          index === 0 && urls.length > 1
+            ? AbortSignal.any([deadline, AbortSignal.timeout(firstDownloadTimeoutMs)])
+            : deadline;
+        try {
+          const image = await waitForVkRead(readImage(url, signal, fetch), signal);
+          if (image && current()) return image;
+        } catch {
+          // Следующая копия относится к тому же проверенному фото и делит общий срок.
         }
-        return null;
+      }
+      return null;
+    };
+    const copies = photos.map((photo) =>
+      photo && !vkAttachmentDenied(photo) ? photoUrls(photo) : [],
+    );
+    if (photos.length === 1) {
+      const reference = references[0];
+      if (
+        !reference ||
+        !copies[0]?.length ||
+        (typeof expected === 'string' && expected !== reference)
+      )
+        return { kind: 'photo_unavailable' };
+      return { kind: 'found', reference, download: () => download(copies[0]!) };
+    }
+    return {
+      kind: 'album',
+      references,
+      available: copies.map((urls) => urls.length > 0),
+      async download() {
+        // Номера сохраняются при повторах и отказах. Сетевые запросы делят срок обращения.
+        const seen = new Map<string, Promise<MessageImage | null>>();
+        return Promise.all(
+          references.map((ref, index) => {
+            if (!ref || !copies[index]?.length || !current()) return Promise.resolve(null);
+            if (!seen.has(ref)) seen.set(ref, download(copies[index]!));
+            return seen.get(ref)!;
+          }),
+        );
       },
     };
   };

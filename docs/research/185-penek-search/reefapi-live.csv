@@ -1,0 +1,7 @@
+source,operation,utc,ms,credits,rows,compact_rows,full_json_tokens,short_json_tokens
+ozon,search,2026-12-16T22:25:50.960Z,2697,2,8,8,4779,611
+ozon,product,2026-12-16T22:25:57.445Z,5802,2,1,1,1539,123
+wildberries,search,2026-12-16T22:26:00.578Z,2509,1,73,73,18974,4655
+wildberries,product/detail,2026-12-16T22:26:09.427Z,8048,1,1,1,3634,93
+yandex-market,search,2026-12-16T22:26:13.579Z,3463,3,8,8,3475,649
+yandex-market,product/detail,2026-12-16T22:26:40.333Z,7898,3,1,1,3616,116

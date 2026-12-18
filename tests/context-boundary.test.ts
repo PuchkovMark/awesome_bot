@@ -39,6 +39,16 @@ for (const target of [
         "export type {StoredMessage} from './types'; export interface ContextMessageReader {}",
       );
       expect(checkContextBoundary(f.directory)).toEqual([]);
+      put(
+        'src/storage/context-types.ts',
+        'export interface ContextMessageReader { conversation(scope:ConnectionScope,id:number):unknown }',
+      );
+      expect(checkContextBoundary(f.directory)).toEqual([]);
+      put(
+        'src/storage/context-types.ts',
+        'export interface ContextMessageReader { conversation(chat:string):unknown }',
+      );
+      expect(checkContextBoundary(f.directory)).toHaveLength(1);
       put('src/storage/context-types.ts', "export * from './messages';");
       expect(checkContextBoundary(f.directory)).toHaveLength(1);
     } finally {

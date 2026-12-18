@@ -44,6 +44,9 @@ export interface ProductPosition {
   readonly variant?: string;
   readonly seller?: string;
   readonly condition?: string;
+  readonly sku?: string;
+  readonly offerId?: string;
+  readonly city?: string;
 }
 
 /** Условия подбора без цен из старой выдачи и временных ссылок модели. */
@@ -52,7 +55,7 @@ export interface ProductSelection {
   readonly query: string;
   readonly city?: string;
   readonly budget?: number;
-  readonly marketplace?: 'ozon' | 'wildberries' | 'yandex_market';
+  readonly marketplace?: 'ozon' | 'wildberries' | 'yandex_market' | 'avito';
   readonly previousAnswer?: number;
 }
 

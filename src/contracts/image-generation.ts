@@ -12,6 +12,7 @@ export type GenerateImage = (
   description: string,
   size: GeneratedImageSize,
   signal: AbortSignal,
+  source?: import('./message-image').MessageImage,
 ) => Promise<
   | {
       readonly kind: 'ready';

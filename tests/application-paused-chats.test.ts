@@ -133,6 +133,7 @@ async function fixture() {
       conversation_message_id: ++sequence,
       date: Math.floor(Date.now() / 1000),
       text,
+      ...(params.attachment && { attachments: [{ type: 'doc', doc: { owner_id: -314, id: 30 } }] }),
       ...(forward
         ? { reply_message: records.get(`${peer}:${forward.conversation_message_ids[0]}`) }
         : {}),
@@ -152,6 +153,7 @@ async function fixture() {
       }),
     ),
   );
+  const filesDelivered: string[] = [];
   const paused = () => life.pausedConnections('vk', ownerId);
 
   async function record(scope: ConnectionScope, messageId: string) {
@@ -186,6 +188,7 @@ async function fixture() {
     life,
     model,
     sends,
+    filesDelivered,
     failed,
     attempt,
     paused,
@@ -232,7 +235,16 @@ async function fixture() {
         },
       };
       const run = runApplication(config, logger, controller.signal, {
-        vk: { api, transport },
+        vk: {
+          api: {
+            ...api,
+            async uploadDocument(_peer, file) {
+              filesDelivered.push(Buffer.from(file.bytes).toString());
+              return 'doc-314_30';
+            },
+          },
+          transport,
+        },
         client: { complete: model },
         onboardingIntervalMs,
       });
@@ -437,31 +449,38 @@ test('карточки владельца продолжают выбранну�
       extra = {},
     ) => f.event(button.action.label, peer, author, { payload: button.action.payload, ...extra });
     f.update(f.event(overview));
-    await vi.waitFor(() => expect(cards()).toHaveLength(2));
-    for (const [index, card] of cards().entries()) {
-      const row = paused[index]!;
-      expect(card.peer).toBe(owner);
+    await vi.waitFor(() => expect(cards()).toHaveLength(1));
+    const card = cards()[0]!;
+    expect(card.peer).toBe(owner);
+    expect(card.text).toContain('Клуб');
+    expect(card.text).toContain('Название VK ' + (firstPeer + 1));
+    expect(card.keyboard?.inline).toBe(true);
+    expect(card.keyboard?.buttons).toHaveLength(2);
+    for (const [index, row] of paused.entries()) {
       expect(card.text).toContain(row.chatId);
-      expect(card.text).not.toContain(`${row.generation}/${row.revision}`);
-      expect(card.keyboard).toMatchObject({
-        inline: true,
-        buttons: [
-          [
-            { action: { type: 'text', label: 'Продолжить' }, color: 'positive' },
-            { action: { type: 'text', label: 'Начать заново' }, color: 'secondary' },
-          ],
-        ],
-      });
-      for (const button of card.keyboard!.buttons[0]!) {
+      expect(card.text).not.toContain(row.generation + '/' + row.revision);
+      const prefix = String(index + 1) + '. ';
+      const buttons = card.keyboard!.buttons[index]!;
+      expect(buttons).toMatchObject([
+        { action: { type: 'text', label: prefix + 'Продолжить' }, color: 'positive' },
+        { action: { type: 'text', label: prefix + 'Начать заново' }, color: 'secondary' },
+      ]);
+      for (const button of buttons) {
         expect(JSON.parse(button.action.payload)).toEqual({
-          pausedChat: `/${button.action.label} ${row.chatId} ${row.generation}/${row.revision}`,
+          pausedChat:
+            '/' +
+            button.action.label.slice(prefix.length) +
+            ' ' +
+            row.chatId +
+            ' ' +
+            row.generation +
+            '/' +
+            row.revision,
         });
       }
     }
-    expect(cards()[0]!.text).toContain('Клуб');
-    expect(cards()[1]!.text).toContain(`Название VK ${firstPeer + 1}`);
-    const resume = cards()[0]!.keyboard!.buttons[0]![0]!;
-    const reset = cards()[1]!.keyboard!.buttons[0]![1]!;
+    const resume = card.keyboard!.buttons[0]![0]!;
+    const reset = card.keyboard!.buttons[1]![1]!;
     f.update(
       click(resume, member),
       click(resume, firstPeer, owner),
@@ -488,9 +507,10 @@ test('карточки владельца продолжают выбранну�
     await f.life.verify(first.chatId, 'observation_lost');
     const current = f.paused();
     f.update(click(resume));
-    await vi.waitFor(() => expect(cards()).toHaveLength(4));
+    await vi.waitFor(() => expect(cards()).toHaveLength(2));
+    expect(cards()[1]!.text).toContain('изменилось.');
     expect(f.paused()).toEqual(current);
-    expect(cards()[2]!.keyboard!.buttons[0]![0]!.action.payload).not.toBe(resume.action.payload);
+    expect(cards()[1]!.keyboard!.buttons[0]![0]!.action.payload).not.toBe(resume.action.payload);
     f.update(click(reset));
     await vi.waitFor(() => expect(f.sends.at(-1)?.text).toContain('/подтвердить-сброс'));
     expect(f.paused()).toEqual(current);
@@ -590,19 +610,15 @@ test('десять строк обзора приводят к независи�
     const pauseSnapshot = f.paused();
     const parts = () => f.sends.filter(({ text }) => text.startsWith('Приостановленные беседы VK'));
     f.update(f.textOverview());
-    await vi.waitFor(() =>
-      expect(parts().flatMap(({ text }) => text.split('\n\n').slice(1))).toHaveLength(10),
-    );
-    expect(parts().length).toBeGreaterThan(1);
-    const blocks = parts().flatMap(({ peer, text }) => {
-      expect(peer).toBe(owner);
-      expect(Buffer.byteLength(text)).toBeLessThanOrEqual(vkMessageLength.value);
-      expect(text).not.toContain('Прежняя синтетическая переписка');
-      return text
-        .split('\n\n')
-        .slice(1)
-        .map((block) => block.split('\n'));
-    });
+    await vi.waitFor(() => expect(parts()).toHaveLength(1));
+    expect(parts()[0]!.peer).toBe(owner);
+    expect(Buffer.byteLength(parts()[0]!.text)).toBeLessThanOrEqual(vkMessageLength.value);
+    expect(f.filesDelivered).toHaveLength(1);
+    expect(f.filesDelivered[0]).not.toContain('Прежняя синтетическая переписка');
+    const blocks = f.filesDelivered[0]!.split('\n\n')
+      .slice(1)
+      .map((block) => block.split('\n'));
+    expect(blocks).toHaveLength(10);
     expect(pauseSnapshot.map(({ chatId }) => chatId)).toEqual(peers.map(chat));
     expect(blocks[1]![0]).toContain('VK сообщил');
     expect(blocks[2]![0]).toContain('Сверка не подтвердила');
@@ -698,13 +714,9 @@ test('десять строк обзора приводят к независи�
 
     const initialPartCount = parts().length;
     f.update(f.textOverview());
-    await vi.waitFor(() =>
-      expect(
-        parts()
-          .slice(initialPartCount)
-          .flatMap(({ text }) => text.split('\n\n').slice(1)),
-      ).toHaveLength(8),
-    );
+    await vi.waitFor(() => expect(parts().slice(initialPartCount)).toHaveLength(1));
+    expect(f.filesDelivered).toHaveLength(2);
+    expect(f.filesDelivered[1]!.split('\n\n').slice(1)).toHaveLength(8);
     expect(f.paused()).toEqual(pauseSnapshot.slice(1, -1));
 
     await f.stop();

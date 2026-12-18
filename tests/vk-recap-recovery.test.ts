@@ -18,6 +18,27 @@ const row = (id: number) => ({
   date: 1,
   text: 'Было',
 });
+test('проверка личного мема видит только свой диалог и учитывает обращение владельца к Пеньку', async () => {
+  const request = vi.fn(async () => ({
+    items: [{ ...row(1), peer_id: 12, text: 'Пенёк, Было' }],
+  }));
+  const signal = new AbortController().signal;
+  const allow = async () => true;
+  const verify = vkRecapVerifier({ request }, 5, signal, allow, { owner: 12 });
+  await expect(
+    vkRecapVerifier({ request }, 5, signal, allow)('vk:12', [source(1)], () => true),
+  ).rejects.toThrow('recap_access_unavailable');
+  await expect(verify('vk:13', [source(1)], () => true)).rejects.toThrow(
+    'recap_access_unavailable',
+  );
+  expect(request).not.toHaveBeenCalled();
+  expect(await verify('vk:12', [source(1)], () => true)).toEqual([
+    { id: 1, outcome: 'confirmed', editedText: null },
+  ]);
+  const other = vkRecapVerifier({ request }, 5, signal, allow, { owner: 13 });
+  expect(await other('vk:12', [source(1)], () => true)).toEqual([{ id: 1, outcome: 'mismatch' }]);
+});
+
 test('сверка возвращает результат для каждого запрошенного номера только в нужной беседе', async () => {
   const request = vi.fn(async () => ({
     items: [
@@ -86,4 +107,30 @@ test('сверка голосового сопоставляет подпись 
     ],
   };
   expect(await read(chat, [replaced], () => true)).toEqual([{ id: 1, outcome: 'mismatch' }]);
+});
+
+test('местная подпись мема заменяет пустую подпись VK только у подтверждённого фото', async () => {
+  const original = { type: 'photo', photo: { id: 18, owner_id: -5 } };
+  const request = vi.fn(async () => ({
+    items: [
+      { attachments: [original] },
+      { attachments: [{ type: 'photo', photo: { id: 19, owner_id: -5 } }] },
+      { attachments: [original], update_time: 2 },
+      { attachments: [] },
+      { attachments: [original, original] },
+      { attachments: [original], text: 'Мем «а / б»' },
+    ].map((item, i) => ({ ...row(i + 1), text: '', from_id: -5, ...item })),
+  }));
+  const read = vkRecapVerifier({ request }, 5, new AbortController().signal, async () => true);
+  const items = [1, 2, 3, 4, 5, 6].map((id) => ({
+    ...source(id),
+    authorId: 'vk:-5',
+    text: 'Мем «а / б»',
+    role: 'assistant' as const,
+    publishedPhoto: 'photo-5_18_key',
+  }));
+  expect((await read(chat, items, () => true)).map((x) => x.outcome)).toEqual([
+    'confirmed',
+    ...Array(5).fill('mismatch'),
+  ]);
 });

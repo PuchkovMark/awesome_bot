@@ -79,3 +79,51 @@ test.runIf(process.env.RUN_OPENAI_IMAGE_GENERATION === '1')(
   },
   80_000,
 );
+
+test('правка отправляет в OpenAI одно выбранное фото и текст, без истории и ссылок VK', async () => {
+  const source = await sharp({
+    create: { width: 32, height: 24, channels: 3, background: '#998210' },
+  })
+    .png()
+    .toBuffer();
+  const jpeg = await sharp(source).resize(1024, 1024).jpeg().toBuffer();
+  const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+    Response.json({
+      data: [{ b64_json: jpeg.toString('base64') }],
+      usage: { input_tokens: 420, output_tokens: 705 },
+    }),
+  );
+  const edit = openAiImageGenerator('synthetic', fetch);
+  const request = 'добавь фотке улетности';
+  const input = { mediaType: 'image/png' as const, base64: source.toString('base64') };
+  const result = await edit(request, '1024x1024', new AbortController().signal, input);
+  expect(result).toMatchObject({ kind: 'ready', inputTokens: 420, outputTokens: 705 });
+  expect(fetch).toHaveBeenCalledOnce();
+  const [url, init] = fetch.mock.calls[0]!;
+  expect(url).toBe('https://api.openai.com/v1/images/edits');
+  expect(new Headers(init?.headers).has('Content-Type')).toBe(false);
+  const data = init!.body as FormData;
+  expect(data).toBeInstanceOf(FormData);
+  const [file] = data.getAll('image[]') as File[];
+  expect(file?.type).toBe('image/png');
+  expect(Buffer.from(await file!.arrayBuffer())).toEqual(source);
+  data.delete('image[]');
+  expect(Object.fromEntries(data.entries())).toEqual({
+    model: 'gpt-image-2.6-flare',
+    n: '1',
+    prompt: request,
+    size: '1024x1024',
+    quality: 'medium',
+    output_format: 'jpeg',
+    output_compression: '88',
+  });
+  expect(
+    (
+      await edit(request, '1024x1024', new AbortController().signal, {
+        ...input,
+        base64: 'bad%data',
+      })
+    ).kind,
+  ).toBe('rejected');
+  expect(fetch).toHaveBeenCalledOnce();
+});

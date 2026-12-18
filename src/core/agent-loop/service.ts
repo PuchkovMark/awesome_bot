@@ -1,5 +1,6 @@
 import { requestMeter } from '../../contracts/request-meter';
 import type { LlmClient, LlmRequest, LlmMessage, LlmToolCall, RequestMeter } from '../../llm/types';
+import { operationKey, toolProgress } from './tool-progress';
 import { responseRecovery } from './response-recovery';
 import { agentError } from './errors';
 import { createAttemptSummary } from './summary';
@@ -9,6 +10,7 @@ import type { LlmAdmission, SendLlmCall } from '../llm-admission';
 import { measureModelCall } from '../model-measurement';
 import type {
   AgentLoop,
+  CalculationResult,
   LoopTools,
   AgentLoopInput,
   AgentLoopOptions,
@@ -18,6 +20,18 @@ import type {
 } from './types';
 
 type Stop = { readonly kind: 'cancelled' | 'deadline_exceeded' };
+
+function stepGuidance(step: number, limit: number, files: boolean) {
+  const finish = !Number.isFinite(limit)
+    ? 'Если данных достаточно, дай итоговый ответ. Иначе получи недостающие сведения. Не повторяй уже выполненные операции.'
+    : step >= limit
+      ? 'Последний шаг. Дай итоговый ответ сейчас или выбери одно доступное завершающее действие. Если данных мало, скажи, чего не хватает. Новых вычислений и чтений уже не будет.'
+      : `Шаг ${step} из ${limit}. Если данных достаточно, отвечай сейчас. Оставь последний шаг для ответа. Объедини необходимые вычисления в один вызов.`;
+  return (
+    '\n' + finish + (files ? ' Длинный текст напиши целиком, сервис сам подготовит вложение.' : '')
+  );
+}
+
 /** Только внедрённый клиент. Фабрика не создаёт инфраструктурные ресурсы. */
 export function createAgentLoop(
   client: LlmClient,
@@ -32,7 +46,9 @@ export function createAgentLoop(
   decorateRequest?: (request: LlmRequest) => LlmRequest,
   scheduling?: {
     readonly admission: LlmAdmission;
-    readonly deadline?: number;
+    readonly deadline?: number | undefined;
+    readonly pauseForModel?: () => () => number;
+    readonly afterAttempt?: (signal: AbortSignal) => Promise<boolean>;
     readonly jobSignal?: AbortSignal;
     readonly current: () => boolean;
   },
@@ -53,20 +69,36 @@ export function createAgentLoop(
       const started = performance.now();
       const summary = createAttemptSummary(tools?.fileCreation?.previous);
       let contextRecovery = false;
+      let retryChoice: 'file' | 'single' | 'used' | undefined;
       const recovery = responseRecovery(tools?.recovery);
       const finish = (
         outcome:
           AgentLoopOutcome | Omit<Extract<AgentLoopExecution, { kind: 'recap_action' }>, 'summary'>,
-      ): AgentLoopExecution =>
-        Object.freeze({
+      ): AgentLoopExecution => {
+        if (
+          outcome.kind !== 'complete' &&
+          outcome.kind !== 'recap_action' &&
+          outcome.kind !== 'cancelled' &&
+          outcome.kind !== 'refused' &&
+          recovery.hasPrefix() &&
+          !prepared.signal?.aborted &&
+          (!tools || tools.current())
+        ) {
+          outcome = recovery.interrupted() ?? outcome;
+        }
+        return Object.freeze({
           ...outcome,
           ...(contextRecovery &&
             outcome.kind !== 'recap_action' && { contextRecovery: true as const }),
           summary: {
             ...summary.snapshot(Math.max(0, performance.now() - started), tools?.helperSummary?.()),
             ...recovery.report(outcome.kind === 'complete'),
+            ...(retryChoice && { mixedToolCalls: true as const }),
+            ...(outcome.kind === 'error' && { errorCode: outcome.code }),
+            ...(outcome.kind === 'attempt_limit' && { errorCode: outcome.lastErrorCode }),
           },
         });
+      };
       let prepared: AgentLoopInput & Pick<LlmRequest, typeof requestMeter>;
       try {
         prepared = { ...prepareLoopInput(input), ...(meter && { [requestMeter]: meter }) };
@@ -75,7 +107,7 @@ export function createAgentLoop(
       }
       if (prepared.signal?.aborted) return finish({ kind: 'cancelled' });
       const controller = new AbortController();
-      const deadline = started + config.timeoutMs;
+      let deadline = started + config.timeoutMs;
       let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
       let pauseTimer: ReturnType<typeof setTimeout> | undefined;
       let stopped: Stop | undefined;
@@ -98,6 +130,17 @@ export function createAgentLoop(
         if (checkStopped()) return;
         deadlineTimer = setTimeout(armDeadline, Math.ceil(deadline - performance.now()));
       };
+      const callModel = async (request: LlmRequest) => {
+        if (!scheduling?.pauseForModel) return invoke(request);
+        const resume = scheduling.pauseForModel();
+        clearTimeout(deadlineTimer);
+        try {
+          return await invoke(request);
+        } finally {
+          deadline += resume();
+          if (!stopped) armDeadline();
+        }
+      };
       try {
         prepared.signal?.addEventListener('abort', onAbort, { once: true });
         if (prepared.signal?.aborted) onAbort();
@@ -110,14 +153,16 @@ export function createAgentLoop(
           string,
           { call: LlmToolCall; text: ReturnType<LoopTools['execute']> }
         >();
+        const progress = toolProgress();
+        const completedReads = new Map<string, ReturnType<LoopTools['execute']>>();
         const safeCurrent = () => !tools || tools.current();
         let compact: LlmRequest | undefined;
         let recoveryTried = false;
         let compactContinues = false;
-        let retryFileAlone = false;
         // До отправки провайдеру шаг ещё не потрачен, после попытки — потрачен.
+        const stepLimit = () => tools?.stepLimit?.() ?? config.maxSteps;
         const lastRequest = (afterAttempt: boolean) =>
-          parentStep + Number(afterAttempt) + (tools?.helperSteps() ?? 0) + 1 >= config.maxSteps;
+          parentStep + Number(afterAttempt) + (tools?.helperSteps() ?? 0) + 1 >= stepLimit();
         async function prepareFinal(
           afterAttempt: boolean,
           recovery = true,
@@ -127,7 +172,7 @@ export function createAgentLoop(
             compact ||
             (recovery && recoveryTried) ||
             !safeCurrent() ||
-            parentStep + Number(afterAttempt) >= config.maxSteps
+            parentStep + Number(afterAttempt) + (tools?.helperSteps() ?? 0) >= stepLimit()
           )
             return false;
           const final = await Promise.race([
@@ -154,42 +199,80 @@ export function createAgentLoop(
           return true;
         }
         continuation: for (;;) {
-          const available = compact
-            ? compact.tools
-            : tools
-              ? await Promise.race([
-                  tools.schemas({ ...prepared, messages: transcript }),
-                  halted.then(() => undefined),
-                ])
-              : undefined;
-          const offered = retryFileAlone
-            ? available?.filter((tool) => tool.name === 'create_file')
-            : !compact && tools?.readyForAnswer && parentStep + 1 >= config.maxSteps
-              ? available?.filter(
-                  (tool) =>
-                    tool.name === 'respond_to' ||
-                    tool.name === 'respond_topic' ||
-                    tool.name === 'create_file' ||
-                    tools.reminderToolNames?.includes(tool.name) ||
-                    tools.recapToolNames?.includes(tool.name),
-                )
-              : available;
+          let system = prepared.system;
+          const advice = compact ? undefined : progress.advice(tools?.dataVersion);
+          if (retryChoice === 'file') {
+            system +=
+              '\nВ предыдущем ходе действия не выполнялись. Для отправки файла вызови только create_file. Для уточнения или отказа ответь текстом.';
+          } else if (retryChoice === 'single') {
+            system +=
+              '\nВызовы последнего шага отклонены целиком. Завершающее действие нельзя совмещать с другими. Вызови только один инструмент или ответь текстом. Не повторяй уже выполненные действия.';
+          } else if (advice) {
+            system += advice.text;
+          } else if (
+            !compact &&
+            tools?.readyForAnswer &&
+            tools.recovery &&
+            transcript.at(-1)?.role === 'tool'
+          ) {
+            system += stepGuidance(
+              parentStep + tools.helperSteps() + 1,
+              stepLimit(),
+              !!tools.fileCreation,
+            );
+          }
+          const available = advice?.final
+            ? undefined
+            : compact
+              ? compact.tools
+              : tools
+                ? await Promise.race([
+                    tools.schemas({ ...prepared, system, messages: transcript }),
+                    halted.then(() => undefined),
+                  ])
+                : undefined;
+          const offered =
+            retryChoice === 'file'
+              ? available?.filter((tool) => tool.name === 'create_file')
+              : !compact && tools?.readyForAnswer && lastRequest(false)
+                ? available?.filter(
+                    (tool) =>
+                      tool.name === 'respond_to' ||
+                      tool.name === 'respond_topic' ||
+                      tool.name === 'create_file' ||
+                      tools.reminderToolNames?.includes(tool.name) ||
+                      tools.recapToolNames?.includes(tool.name),
+                  )
+                : available;
           if (!safeCurrent()) return finish({ kind: 'cancelled' });
           const base: LlmRequest = {
             ...(meter && { [requestMeter]: meter }),
-            system: retryFileAlone
-              ? prepared.system +
-                '\nВ предыдущем ходе действия не выполнялись. Для отправки файла вызови только create_file. Для уточнения или отказа ответь текстом.'
-              : prepared.system,
+            system,
             messages: structuredClone(transcript),
             ...(offered?.length ? { tools: structuredClone(offered) } : {}),
             maxOutputTokens: prepared.maxOutputTokens,
             sessionId: prepared.sessionId,
             signal: controller.signal,
           };
-          const request = recovery.reserve(
-            compact ? { ...compact, signal: controller.signal } : (decorateRequest?.(base) ?? base),
-          );
+          const decorated = compact
+            ? { ...compact, signal: controller.signal }
+            : (decorateRequest?.(base) ?? base);
+          const projected =
+            tools?.optimize && !compact
+              ? await tools.optimize(
+                  decorated,
+                  parentStep + tools.helperSteps(),
+                  !lastRequest(false),
+                )
+              : decorated;
+          if (checkStopped() || !safeCurrent()) return finish(stopped ?? { kind: 'cancelled' });
+          const request = recovery.reserve(projected);
+          // Оставляем результаты всей порции и данные текущего раздела.
+          // Как и при точном повторе, этот ход может завершиться только текстом.
+          if (advice?.final) {
+            compact = request;
+            compactContinues = false;
+          }
           let calls: readonly LlmToolCall[] | undefined;
           let recoveryCalls: readonly LlmToolCall[] | undefined;
           const perform = (
@@ -242,7 +325,7 @@ export function createAgentLoop(
                     () => {
                       attempts++;
                       stepAttempts++;
-                      return invoke(request);
+                      return callModel(request);
                     },
                     { executor: 'main', step: parentStep },
                   );
@@ -332,6 +415,13 @@ export function createAgentLoop(
           const after = checkStopped();
           if (after) return finish(after);
           if (!restored) summary.recordUsage(result.usage);
+          // Квитанция учтена, место у провайдера освобождено. До сверки доступа
+          // нельзя начинать следующий вызов или исполнять действия из ответа.
+          if (scheduling?.afterAttempt) {
+            const ready = await scheduling.afterAttempt(controller.signal);
+            if (checkStopped() || !ready || !scheduling.current())
+              return finish(stopped ?? { kind: 'cancelled' });
+          }
           const outcome = result.outcome;
           if (!calls && tools?.recovery && safeCurrent()) {
             const next = await Promise.race([
@@ -339,7 +429,7 @@ export function createAgentLoop(
                 result,
                 request,
                 controller.signal,
-                parentStep + 1 + tools.helperSteps() < config.maxSteps &&
+                parentStep + 1 + tools.helperSteps() < stepLimit() &&
                   deadline - performance.now() > 500,
                 recoveryCalls,
               ),
@@ -371,43 +461,84 @@ export function createAgentLoop(
               )
             )
               return finish(agentError('invalid_response'));
-            tools.fileCreation?.observe(request, calls);
-            const terminalCall = calls.find(
+            const issued = (call: LlmToolCall) => offered?.some((t) => t.name === call.name);
+            const terminal = calls.find(
               (call) =>
-                (tools.recapToolNames?.includes(call.name) ||
-                  tools.reminderToolNames?.includes(call.name) ||
-                  tools.actionToolNames?.includes(call.name) ||
-                  (tools.fileCreation && call.name === 'create_file') ||
-                  call.name === 'respond_topic' ||
-                  call.name === 'respond_to') &&
-                offered?.some((tool) => tool.name === call.name),
+                tools.recapToolNames?.includes(call.name) ||
+                tools.reminderToolNames?.includes(call.name) ||
+                tools.actionToolNames?.includes(call.name) ||
+                (tools.longTask && ['start_long_task', 'ask_task_author'].includes(call.name)) ||
+                (tools.fileCreation && call.name === 'create_file') ||
+                call.name === 'respond_topic' ||
+                call.name === 'respond_to',
             );
-            const lastStep = parentStep + 1 + tools.helperSteps() >= config.maxSteps;
-            if (terminalCall && calls.length !== 1) {
-              // Файл и отдельная подпись конфликтуют. Повторяем выбор до выполнения обоих действий.
-              if (
-                !retryFileAlone &&
-                !compact &&
-                !lastStep &&
+            const terminalCall = terminal && issued(terminal) ? terminal : undefined;
+            const lastStep = parentStep + 1 + tools.helperSteps() >= stepLimit();
+            if (retryChoice === 'single' || retryChoice === 'file') {
+              if (calls.length !== 1 || !calls.every(issued))
+                return finish(agentError('mixed_tool_calls'));
+              retryChoice = 'used';
+            }
+            if (terminal && calls.length !== 1) {
+              if (retryChoice || compact || lastStep || tools.initiative || !calls.every(issued))
+                return finish(agentError('mixed_tool_calls'));
+              retryChoice =
                 tools.fileCreation &&
                 calls.length === 2 &&
                 calls.some((c) => c.name === 'create_file') &&
-                calls.some((c) => c.name === 'respond_topic' || c.name === 'respond_to') &&
-                calls.every((c) => offered?.some((schema) => schema.name === c.name))
-              ) {
-                retryFileAlone = true;
-                parentStep++;
-                stepAttempts = 0;
-                continue;
-              }
-              return finish(agentError('invalid_response'));
+                calls.some((c) => c.name === 'respond_topic' || c.name === 'respond_to')
+                  ? 'file'
+                  : 'single';
+              // Для восстановления создания файла достаточно воспроизвести форму конфликта.
+              tools.fileCreation?.observe(
+                request,
+                calls.map(({ name }, i) => ({
+                  name,
+                  id: String(i),
+                  arguments: '{}',
+                })),
+              );
+              parentStep++;
+              tools.onToolChoiceRetry?.(parentStep);
+              stepAttempts = 0;
+              continue;
             }
+            // Некоторые действия возвращают квитанцию в историю. Новый id не разрешает
+            // повторить их при исправлении выбора, даже если схема ещё доступна.
+            if (retryChoice && terminalCall) {
+              for (const { call } of executions.values()) {
+                if (
+                  call.name === terminalCall.name &&
+                  operationKey(call) === operationKey(terminalCall)
+                )
+                  return finish(agentError('mixed_tool_calls'));
+              }
+            }
+            tools.fileCreation?.observe(request, calls);
             if (lastStep && !terminalCall) return finish({ kind: 'step_limit' });
+            const track = !Number.isFinite(stepLimit()) && !terminalCall;
+            const version = track ? tools.dataVersion?.() : undefined;
+            if (track && !progress.advance(calls, version)) {
+              // Предыдущий результат уже есть в истории. Никаких новых действий.
+              const finalRequest = {
+                ...request,
+                system:
+                  request.system +
+                  '\nНовых данных нет. Дай итог по уже полученным результатам. Если данных мало, обозначь ограничение.',
+              };
+              delete finalRequest.tools;
+              compact = finalRequest;
+              compactContinues = false;
+              parentStep++;
+              stepAttempts = 0;
+              continue;
+            }
             if (compact && compactContinues) {
               transcript.splice(0, transcript.length, ...compact.messages);
               compact = undefined;
             }
             transcript.push({ role: 'assistant', toolCalls: calls });
+            const calculations: CalculationResult[] = [];
             const pendingIds = calls.map((c) => c.id);
             const batchRequest = () => ({
               ...request,
@@ -426,7 +557,12 @@ export function createAgentLoop(
                   return Promise.resolve('{"error":"tool_denied"}');
                 return cached.text;
               }
-              const text = tools.execute(call, offered ?? []);
+              const key =
+                track && offered?.some((t) => t.name === call.name)
+                  ? operationKey(call, version)
+                  : undefined;
+              const text = (key && completedReads.get(key)) || tools.execute(call, offered ?? []);
+              if (key) completedReads.set(key, text);
               executions.set(call.id, { call, text });
               return text;
             };
@@ -451,10 +587,19 @@ export function createAgentLoop(
                 return finish({ kind: 'context_limit' });
               }
               for (const [index, call] of batch.entries()) {
-                const output = results[index]!;
+                let output = results[index]!;
+                if (typeof output !== 'string' && output.kind === 'calculation') {
+                  calculations.push(output);
+                  output = output.text;
+                }
                 if (typeof output !== 'string') {
                   if (call !== terminalCall || output.kind === 'tool_overflow')
                     return finish(agentError('invalid_response'));
+                  if (output.kind === 'task_handled')
+                    return tools.longTask &&
+                      ['start_long_task', 'ask_task_author'].includes(call.name)
+                      ? finish({ kind: 'complete', text: '' })
+                      : finish(agentError('invalid_response'));
                   if (output.kind === 'action_answer')
                     return tools.actionToolNames?.includes(call.name) &&
                       tools.actionAnswer?.()?.text === output.text
@@ -484,6 +629,7 @@ export function createAgentLoop(
               }
               tools.beginBatch(batchRequest(), pendingIds.slice(i), parentStep + 1, isLoopCurrent);
             }
+            if (track) progress.calculations(calculations, calls.length, version);
             if (tools.readyForAnswer?.(lastRequest(true))) {
               const final = await prepareFinal(true, false);
               if (final === true) continue;

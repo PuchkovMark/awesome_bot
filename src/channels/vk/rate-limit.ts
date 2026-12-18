@@ -6,7 +6,8 @@ export interface VkRequestGuard {
   readonly signal?: AbortSignal;
   readonly isCurrent?: () => boolean;
   readonly allow?: () => boolean | Promise<boolean>;
-  readonly ordinaryReply?: boolean;
+  readonly ordinaryReply?: boolean | 'after_upload_failure';
+  readonly requirePenekPrefix?: boolean;
   readonly beforeSend?: () => boolean;
 }
 

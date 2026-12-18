@@ -1,17 +1,36 @@
 import type { ConnectionScope, UserId } from '../contracts/index';
 import type { RouteMetadata } from './queue-types';
 export const noticeText = 'Сейчас не получилось ответить. Попробуйте позже.';
-const responseTemplates = {
+// У принятой прямой просьбы и после отказа модели остаётся один итог.
+// Его отправка в беседе занимает тот же слот, что и ответ.
+const resourceTemplates = {
+  error: noticeText,
+  document_upload_failed: 'Не получилось загрузить файл в VK. Файл не отправлен.',
+  mixed_tool_calls:
+    'Не удалось выбрать одно действие. Я остановился и не выполнил действия из последнего шага. Уточните, что сделать в первую очередь.',
   empty: 'Ответ пришёл пустым. Попробуйте задать вопрос короче.',
   refused: 'Модель отказалась отвечать на эту просьбу.',
   incomplete: 'Ответ оборвался. Попробуйте разделить вопрос на части.',
-  deadline_exceeded: 'Не успел закончить ответ. Попробуйте сократить запрос.',
-  step_limit: 'Не хватило шагов, чтобы закончить работу. Уточните, что сделать в первую очередь.',
+  deadline_exceeded: 'Не успел обработать просьбу. Попробуйте ещё раз чуть позже.',
+  step_limit:
+    'Я остановился, чтобы не повторять те же действия без новых данных. Уточните, что ещё проверить.',
   attempt_limit: 'Несколько попыток получить ответ не удались. Попробуйте позже.',
-  queue_full: 'Очередь заполнена. Попробуйте чуть позже.',
   tools_not_supported: 'Не удалось выполнить запрошенное действие. Попробуйте уточнить просьбу.',
-  missing_system_prompt: 'Бот ещё не настроен. Обратитесь к администратору.',
   static_budget_too_small: 'Не хватило места для подготовки запроса. Обратитесь к администратору.',
+  current_message_too_large: 'Сообщение слишком большое для ответа. Попробуйте сократить его.',
+  context_limit: 'Для этих материалов не хватило места в контексте. Уточни, какие сообщения найти.',
+  rate_limit: 'Провайдер ограничил частоту запросов. Попробуйте позже.',
+  llm_wait_timeout: 'Не дождался свободного места в очереди модели. Попробуйте позже.',
+  llm_provider_paused: 'Связь с моделью временно приостановлена. Попробуйте позже.',
+};
+type ResourceNotice = keyof typeof resourceTemplates;
+export function isResourceNotice(kind: unknown): kind is ResourceNotice {
+  return typeof kind === 'string' && Object.hasOwn(resourceTemplates, kind);
+}
+const responseTemplates = {
+  ...resourceTemplates,
+  queue_full: 'Очередь заполнена. Попробуйте чуть позже.',
+  missing_system_prompt: 'Бот ещё не настроен. Обратитесь к администратору.',
 };
 export function isResponseNotice(kind: unknown): kind is keyof typeof responseTemplates {
   return typeof kind === 'string' && Object.hasOwn(responseTemplates, kind);
@@ -19,21 +38,18 @@ export function isResponseNotice(kind: unknown): kind is keyof typeof responseTe
 const templates = {
   ...responseTemplates,
   generic: noticeText,
-  current_message_too_large: 'Сообщение слишком большое для ответа. Попробуйте сократить его.',
   photo_unavailable: 'Не удалось открыть эту картинку.',
-  photo_multiple: 'Пришлите одну картинку, чтобы я мог ответить о ней.',
+  photo_multiple:
+    'Могу рассмотреть до 9 фотографий за раз. Выбери от 1 до 9 снимков и пришли их одним сообщением.',
   photo_not_disclosed:
     'Чтобы я мог ответить по фото, нужно уведомление о передаче картинок в OpenCode Go.',
   mention_flood: 'Слишком много обращений подряд. Попробуйте чуть позже.',
   quota_exhausted: 'Сейчас слишком много запросов. Попробуй чуть позже.',
-  context_limit: 'Для этих материалов не хватило места в контексте. Уточни, какие сообщения найти.',
   token_budget_exhausted: 'Бюджет токенов этой беседы исчерпан. Попробуйте позже.',
-  rate_limit: 'Провайдер ограничил частоту запросов. Попробуйте позже.',
-  llm_wait_timeout: 'Не дождался свободного места в очереди модели. Попробуйте позже.',
-  llm_provider_paused: 'Связь с моделью временно приостановлена. Попробуйте позже.',
 };
 export type NoticeKind = keyof typeof templates;
-export type RateLimitedNotice = 'quota_exhausted' | 'mention_flood' | 'token_budget_exhausted';
+export type RateLimitedNotice =
+  ResourceNotice | 'quota_exhausted' | 'mention_flood' | 'token_budget_exhausted';
 
 export function isPhotoNotice(
   kind: unknown,
@@ -51,7 +67,10 @@ export function isLlmAvailabilityNotice(
 
 export function isRateLimitedNotice(kind: NoticeKind | undefined): kind is RateLimitedNotice {
   return (
-    kind === 'quota_exhausted' || kind === 'mention_flood' || kind === 'token_budget_exhausted'
+    isResourceNotice(kind) ||
+    kind === 'quota_exhausted' ||
+    kind === 'mention_flood' ||
+    kind === 'token_budget_exhausted'
   );
 }
 export function noticeTemplate(kind: NoticeKind): string {

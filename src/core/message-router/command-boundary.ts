@@ -17,6 +17,7 @@ export async function commandAccess(
     command.minimumRole === 'member' &&
     [
       'commands.read',
+      'context.self.manage',
       'speech.say',
       'chat.pause',
       'chat.passport.read',
@@ -39,6 +40,7 @@ export async function commandAccess(
   const role = await auth.role(context);
   if (!role.allowed) return denied;
   const decision = [
+    'context.self.manage',
     'profile.self.manage',
     'profile.self.address',
     'onboarding.self.manage',

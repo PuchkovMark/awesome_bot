@@ -162,7 +162,7 @@ export function createTranscription(options: {
       version: number,
       ordinary: boolean,
       current: () => boolean,
-      admit: (message: IncomingMessage, id: number) => Promise<void>,
+      admit: (message: IncomingMessage, id: number, assignment: ConnectionScope) => Promise<void>,
     ) {
       if (!current() || signal.aborted) return;
       const recordings = inputs(incoming.attachments);
@@ -178,9 +178,23 @@ export function createTranscription(options: {
               incoming.isReplyToBot ||
               (!incoming.hasForwarded && directlyAddressesName(incoming.text)))));
 
-      const staged = store.stage(scope, message, recordings, version, previous);
-      if (!staged || staged.status === 'duplicate') return staged;
+      const reply =
+        ordinary &&
+        mode !== 'silent' &&
+        !incoming.isGroupChat &&
+        incoming.userId === scope.chatId &&
+        (incoming.replyToMessageId || incoming.unverifiedReplyToMessageId || incoming.replyAddress)
+          ? !incoming.hasForwarded &&
+            !incoming.hasOtherAddress &&
+            incoming.replyAddress !== 'unknown' &&
+            incoming.replyAuthorId
+            ? { author: incoming.replyAuthorId }
+            : {}
+          : undefined;
+      const staged = store.stage(scope, message, recordings, version, previous, reply);
+      if (!staged || staged.status !== 'inserted') return staged;
       const id = staged.id;
+      const assigned = store.assignment(scope, id);
       const finish = async (rows: readonly RecordingRow[]) => {
         if (!current() || signal.aborted) return;
         const attachments = incoming.attachments.map((item, position) => {
@@ -189,17 +203,17 @@ export function createTranscription(options: {
             ? { ...item, voiceTranscript: { state: 'ready' as const, text: row.text } }
             : item;
         });
-        await admit({ ...incoming, attachments }, id);
+        await admit({ ...incoming, attachments }, id, assigned);
       };
-      const rows = store.get(scope, id);
+      const rows = store.get(assigned, id);
       if (rows.every((row) => row.state === 'confirmed')) {
         // Готовый текст проходит немедленно даже при занятом локальном движке.
         void finish(rows).catch(() => {});
-      } else if (queue.length < 32) enqueue({ scope, id, current, finish });
+      } else if (queue.length < 32) enqueue({ scope: assigned, id, current, finish });
       else {
         for (const row of rows)
-          if (row.state === 'pending') store.save(scope, id, row.position, { source: 'failed' });
-        void finish(store.get(scope, id)).catch(() => {});
+          if (row.state === 'pending') store.save(assigned, id, row.position, { source: 'failed' });
+        void finish(store.get(assigned, id)).catch(() => {});
       }
       return staged;
     },
@@ -220,7 +234,7 @@ export function createTranscription(options: {
               for (const id of store.pending(scope)) {
                 if (queue.length >= 32) break;
                 // После перезапуска результат пополняет историю без запуска ответа или команды.
-                enqueue({ scope, id, current: options.ready });
+                enqueue({ scope: store.assignment(scope, id), id, current: options.ready });
               }
             } catch {
               /* Поколение могло смениться до чтения очереди. */

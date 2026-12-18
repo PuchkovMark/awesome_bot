@@ -1,0 +1,9 @@
+store,type,utc,ms,result,reason,hops,id,observation
+ozon,catalog,2026-12-16T22:33:07.616Z,1444,limit,redirect,4,,no_card
+ozon,product,2026-12-16T22:33:09.063Z,1381,limit,redirect,4,3219774496,no_card
+wildberries,catalog,2026-12-16T22:33:10.446Z,77,unavailable,-,0,,no_card
+wildberries,product,2026-12-16T22:33:10.523Z,53,unavailable,-,0,366125524,no_card
+wildberries,specs,2026-12-16T22:33:10.576Z,264,ok,-,0,366125524,verified_id_color_memory
+yandex,catalog,2026-12-16T22:33:10.841Z,148,ok,-,1,,challenge
+yandex,product,2026-12-16T22:33:10.990Z,62,limit,redirect,1,4442314929,no_card
+avito,catalog,2026-12-16T22:33:11.052Z,279,unavailable,-,0,,no_card

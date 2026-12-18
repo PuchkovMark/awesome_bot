@@ -206,3 +206,20 @@ test('выбор навыка ограничен реальными операц
     }),
   ).toMatchObject({ outcome: 'denied' });
 });
+
+test('новый запуск получает восемь чтений, девятое в этом запуске запрещено', async () => {
+  let count = 0;
+  const port = catalog(['open_web_page'], async () => JSON.stringify({ page: ++count }));
+  await port.search('open_web_page');
+  const read = 'await callTool("open_web_page");';
+  for (let batch = 1; batch <= 3; batch++) {
+    const result = await port.script(read.repeat(8));
+    expect(result.readyForAnswer).toBe(true);
+    expect(JSON.parse(result.text).at(-1)).toEqual({ page: 8 * batch });
+  }
+  expect(JSON.parse((await port.script('return ' + read)).text)).toEqual({ page: 25 });
+  // При остановке скрипта доступны только реально завершившиеся чтения.
+  const limited = await port.script(read.repeat(9));
+  expect(JSON.parse(limited.text)).toHaveLength(8);
+  expect(count).toBe(33);
+}, 15000);

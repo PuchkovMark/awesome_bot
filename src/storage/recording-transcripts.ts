@@ -1,3 +1,5 @@
+import { bindPrivateWork, inPrivateScope } from './private-context-scope';
+import { switchPrivateReply, discardPrivateInput } from './private-contexts';
 import { read, enabled, visible, type RecordingRow } from './voice-decision';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope } from '../contracts/index';
@@ -39,6 +41,13 @@ function materialize(db: Database, scope: ConnectionScope, id: number) {
 
 export function recordingTranscripts(storage: Storage) {
   const lifecycle = lifecycleBackend(storage);
+  function assignment(scope: ConnectionScope, id: number) {
+    return lifecycle.transaction(scope, (db) => {
+      const assigned = lifecycle.restore(scope);
+      bindPrivateWork(db, assigned, id);
+      return assigned;
+    });
+  }
   function save(
     db: Database,
     scope: ConnectionScope,
@@ -94,41 +103,47 @@ export function recordingTranscripts(storage: Storage) {
       )
       .pluck()
       .get(scope.chatId, source.messageId, source.userId, source.timestamp) as number | undefined;
-    if (!id || !historySourcesVisible(db, scope.chatId, [id])) return;
-    const rows = read(db, scope, id);
-    if (
-      !rows.length ||
-      rows.length !== recordings.length ||
-      rows.some(
-        (row) =>
-          !row.version ||
-          row.caption !== source.text ||
-          !row.reference ||
-          !recordings.some((r) => r.position === row.position && r.reference === row.reference),
-      )
-    )
-      return false;
-    for (const recording of recordings) {
-      const row = rows.find((r) => r.position === recording.position);
+    if (!id) return;
+    const selected = assignment(scope, id);
+    return inPrivateScope(db, selected, () => {
+      if (!historySourcesVisible(db, scope.chatId, [id])) return;
+      const rows = read(db, scope, id);
       if (
-        !row ||
-        !row.reference ||
-        row.reference !== recording.reference ||
-        row.caption !== source.text ||
-        recording.transcript.state !== 'ready'
+        !rows.length ||
+        rows.length !== recordings.length ||
+        rows.some(
+          (row) =>
+            !row.version ||
+            row.caption !== source.text ||
+            !row.reference ||
+            !recordings.some((r) => r.position === row.position && r.reference === row.reference),
+        )
       )
-        continue;
-      save(db, scope, id, row.position, { source: 'platform', text: recording.transcript.text });
-    }
-    return true;
+        return false;
+      for (const recording of recordings) {
+        const row = rows.find((r) => r.position === recording.position);
+        if (
+          !row ||
+          !row.reference ||
+          row.reference !== recording.reference ||
+          row.caption !== source.text ||
+          recording.transcript.state !== 'ready'
+        )
+          continue;
+        save(db, scope, id, row.position, { source: 'platform', text: recording.transcript.text });
+      }
+      return true;
+    });
   }
   return {
+    assignment,
     stage(
       scope: ConnectionScope,
       message: MessageInput,
       recordings: readonly InputRecording[],
       version: number,
       previousRequest: boolean,
+      reply?: { author?: import('../contracts').UserId },
     ) {
       return lifecycle.transaction(scope, (db) => {
         if (
@@ -148,6 +163,15 @@ export function recordingTranscripts(storage: Storage) {
         if (appended.status === 'duplicate') {
           late(db, scope, message, recordings);
           return appended;
+        }
+        // Выбор меняется при приёме, до ожидания распознавания. Поздний текст его не меняет.
+        if (
+          reply &&
+          (!message.replyToMessageId ||
+            !switchPrivateReply(db, scope, appended.id, message.replyToMessageId, reply.author))
+        ) {
+          discardPrivateInput(db, appended.id);
+          return { status: 'unavailable' as const, id: appended.id };
         }
         const now = Date.now();
         if (message.isGroupChat)

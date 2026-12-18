@@ -1,0 +1,104 @@
+#!/bin/bash
+source "$PWD/ops/stack/tests/lab.sh"
+[[ $1 == gateway && ( $2 == absent || $2 == restore || $2 == cycle ) ]]
+variant=$2
+trap 'echo test_failure_line=$LINENO' ERR
+install -d -m 700 "$work/only-codex"
+python3 - "$work" <<'PY'
+import json,pathlib,sys,secrets
+work=pathlib.Path(sys.argv[1])
+cfg=json.loads(pathlib.Path('compose.yaml').read_text())
+s=cfg['services']['gateway']
+assert all(e['network_mode']=='none' for e in cfg['services'].values())
+m=next(m for m in s['volumes'] if m['target']=='/run/awesome-owner-codex')
+m.clear()
+m.update(type='bind',source=str(work/'only-codex'),target='/run/awesome-owner-codex')
+pathlib.Path('compose.yaml').write_text(json.dumps(cfg))
+token='aud-'+secrets.token_hex(6)
+(work/'marker').write_text(token)
+p=work/'vk-fixture/vk-provider.mjs'
+p.write_text(p.read_text().replace("return new Response('document-fixture',", "{appendFileSync('/tmp/vk-fixture/fetches','X');return new Response('"+token+"',").replace("'text/plain' } });","'text/plain' } });}"))
+p=work/'provider.mjs'
+text=p.read_text().replace('брусника-179-[a-f0-9]{10}', 'aud-[a-f0-9]{12}').replace("const msg = {",r"""const path=JSON.stringify(data.messages).match(/\/workspace\/\.vk-private\/[a-zA-Z0-9._-]+\/[0-9]+\/1-test\.txt/u)?.[0];
+      if(!match&&!path)console.error('no_attachment_reference');
+      const msg = {""").replace("path: '/workspace/check-115.txt'","path: path ?? '/workspace/missing.txt'")
+assert 'aud-' not in text or token not in text
+p.write_text(text)
+PY
+node --check "$work/vk-fixture/vk-provider.mjs"
+node --check "$work/provider.mjs"
+fixture=$work/vk-fixture
+source <(sed -n '/^send() /,/^# Передача команды/{ /^# Передача команды/!p; }' "$root/ops/gateway/tests/scenarios.sh")
+docker compose up -d --wait --wait-timeout 215 gateway openclaw
+[[ -z $(docker compose ps -aq penek) ]]
+echo "penek containers 0"
+if [[ $variant != absent ]];then
+ docker compose up -d --wait --wait-timeout 160 penek
+ backup create >/dev/null
+ backup verify >/dev/null
+ docker compose pause penek >/dev/null
+fi
+bind_owner 10
+send 73 12 'Прочитай файл test.txt, ответь контрольным словом.' 0 file
+wait_for caught_up
+marker=$(cat "$work/marker")
+wait_for expect_count "$marker" 1
+echo "marker in VK response"
+docker compose exec -T openclaw node --input-type=module -e '
+import {globSync,readFileSync,statSync} from "node:fs";
+import {createHash} from "node:crypto";
+const files=globSync("/workspace/.vk-private/*/12/1-test.txt");
+console.error("files",files.length,"mode",files.length?(statSync(files[0]).mode&511).toString(8):"absent");
+if(files.length!==1|| (statSync(files[0]).mode&511)!==384) process.exit(1);
+console.log(createHash("sha256").update(readFileSync(files[0])).digest("hex"))' >"$work/digest"
+echo "hash length $(wc -c <"$work/digest")"
+test "$(cat "$work/digest")" = "$(sha256sum "$work/marker"|cut -d' ' -f1)"
+grep -F "$marker" "$fixture/answers.jsonl" | grep -Fq 'OpenClaw'
+echo "downloads before duplicate $(wc -c < "$fixture/fetches")"
+node - "$fixture" <<'NODE'
+const fs=require('node:fs'),f=process.argv[2]+'/pages.jsonl',rows=fs.readFileSync(f,'utf8').trim().split('\n');
+fs.appendFileSync(f,rows.at(-1)+'\n');
+NODE
+wait_for caught_up
+echo "answers on replay $(grep -Fc "$marker" "$fixture/answers.jsonl") downloads $(wc -c <"$fixture/fetches")"
+expect_count "$marker" 1
+test -s "$fixture/fetches"
+echo 'OpenClaw received correct file, 0600, read marker, signed answer 1, same VK page twice'
+if [[ $variant == cycle ]];then
+ for j in 1 2 3;do
+   sleep 1
+   send 73 12 'Прочитай файл test.txt, ответь контрольным словом.' 0 file
+   wait_for caught_up
+   echo "changed date $j: answers $(grep -Fc "$marker" "$fixture/answers.jsonl") downloads $(wc -c < "$fixture/fetches")"
+ done
+fi
+if [[ $variant == restore ]];then
+ docker compose unpause penek >/dev/null
+ backup stop >/dev/null
+ echo 'backup writers stopped'
+fi
+before=$(cursor)
+(cd "$root";PROBE_VK="$fixture" PROBE_SOCKET="$work/only-codex/messages.sock" LAB_VARIANT="$variant" LAB_FOLDER="$PWD" LAB_PROJ="$deployment" node --test cycle-client.mjs)
+wait_for caught_up
+wait_for linked
+(( $(cursor) > before ))
+echo "final downloads $(wc -c < "$fixture/fetches") OpenClaw answers $(grep -Fc "$marker" "$fixture/answers.jsonl")"
+expect_count "$marker" 1
+echo "tool messages $(docker compose logs openclaw | grep -Fc actual_read)"
+if [[ $variant == restore ]]; then
+ backup status >/dev/null
+ backup start >/dev/null
+ send 74 110012 /помощь
+ wait_for expect_count 'Доступные команды' 1
+ wait_for caught_up
+ echo 'command answered after restore'
+elif [[ $variant == cycle ]];then
+ docker compose up -d --no-build --wait --wait-timeout 180 penek
+ send 74 110012 /помощь
+ wait_for expect_count 'Доступные команды' 1
+ wait_for caught_up
+ echo 'command answered after restart'
+else
+ [[ -z $(docker compose ps -aq penek) ]]
+fi
+printf 'Long Poll setups %d\n' "$(grep -Fc groups.getLongPollServer "$fixture/calls.jsonl")"

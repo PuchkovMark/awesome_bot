@@ -1,0 +1,741 @@
+[
+  {
+    "fragmentSize": 250,
+    "label": "night",
+    "limit": 8000,
+    "n": 227,
+    "name": "before",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {}
+  },
+  {
+    "fragmentSize": 250,
+    "label": "night",
+    "limit": 8000,
+    "n": 227,
+    "name": "midnight",
+    "requests": 6,
+    "primary": 5,
+    "input": 37367,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 1,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 250,
+    "label": "night",
+    "limit": 8000,
+    "n": 227,
+    "name": "midnight-query",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 1,
+      "rolling": 1
+    },
+    "sources": 227
+  },
+  {
+    "fragmentSize": 250,
+    "label": "night",
+    "limit": 8000,
+    "n": 227,
+    "name": "night-repeat",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 1,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 250,
+    "label": "manual",
+    "limit": 8000,
+    "n": 227,
+    "name": "before",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {}
+  },
+  {
+    "fragmentSize": 250,
+    "label": "manual",
+    "limit": 8000,
+    "n": 227,
+    "name": "immediate",
+    "requests": 6,
+    "primary": 5,
+    "input": 37367,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 1
+    },
+    "sources": 227
+  },
+  {
+    "fragmentSize": 250,
+    "label": "manual",
+    "limit": 8000,
+    "n": 227,
+    "name": "same-partial",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 1
+    },
+    "sources": 227
+  },
+  {
+    "fragmentSize": 250,
+    "label": "manual",
+    "limit": 8000,
+    "n": 227,
+    "name": "midnight",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 1,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 250,
+    "label": "cadence",
+    "limit": 8000,
+    "n": 227,
+    "name": "open-227",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {}
+  },
+  {
+    "fragmentSize": 250,
+    "label": "cadence",
+    "limit": 8000,
+    "n": 249,
+    "name": "open-249",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {}
+  },
+  {
+    "fragmentSize": 250,
+    "label": "cadence",
+    "limit": 8000,
+    "n": 250,
+    "name": "open-250",
+    "requests": 6,
+    "primary": 5,
+    "input": 40670,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "fragment": 1
+    }
+  },
+  {
+    "fragmentSize": 250,
+    "label": "cadence",
+    "limit": 8000,
+    "n": 250,
+    "name": "second-tick",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "fragment": 1
+    }
+  },
+  {
+    "fragmentSize": 250,
+    "label": "cadence",
+    "limit": 8000,
+    "n": 270,
+    "name": "open-270",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "fragment": 1
+    }
+  },
+  {
+    "fragmentSize": 250,
+    "label": "cadence",
+    "limit": 8000,
+    "n": 270,
+    "name": "request-270",
+    "requests": 2,
+    "primary": 1,
+    "input": 4625,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 2
+    },
+    "sources": 270
+  },
+  {
+    "fragmentSize": 250,
+    "label": "cadence",
+    "limit": 8000,
+    "n": 270,
+    "name": "same-270",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 2
+    },
+    "sources": 270
+  },
+  {
+    "fragmentSize": 250,
+    "label": "cadence",
+    "limit": 8000,
+    "n": 271,
+    "name": "request-271",
+    "requests": 2,
+    "primary": 1,
+    "input": 2030,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 2,
+      "fragment": 3
+    },
+    "sources": 271
+  },
+  {
+    "fragmentSize": 250,
+    "label": "cadence",
+    "limit": 8000,
+    "n": 271,
+    "name": "next-day",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 2,
+      "fragment": 3,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 250,
+    "label": "cadence",
+    "limit": 8000,
+    "n": 271,
+    "name": "next-day-again",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 2,
+      "fragment": 3,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 250,
+    "label": "failure",
+    "limit": 8000,
+    "n": 250,
+    "name": "break",
+    "requests": 3,
+    "primary": 3,
+    "input": 23813,
+    "reused": 0,
+    "repeated": 0,
+    "state": {}
+  },
+  {
+    "fragmentSize": 250,
+    "label": "failure",
+    "limit": 8000,
+    "n": 250,
+    "name": "resume",
+    "requests": 6,
+    "primary": 5,
+    "input": 40670,
+    "reused": 0,
+    "repeated": 3,
+    "state": {
+      "fragment": 1
+    }
+  },
+  {
+    "fragmentSize": 250,
+    "label": "failure",
+    "limit": 8000,
+    "n": 250,
+    "name": "verified",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 1
+    },
+    "sources": 250
+  },
+  {
+    "fragmentSize": 250,
+    "label": "cache",
+    "limit": 8000,
+    "n": 250,
+    "name": "break",
+    "requests": 3,
+    "primary": 3,
+    "input": 23813,
+    "reused": 0,
+    "repeated": 0,
+    "state": {}
+  },
+  {
+    "fragmentSize": 250,
+    "label": "cache",
+    "limit": 8000,
+    "n": 250,
+    "name": "resume",
+    "requests": 4,
+    "primary": 3,
+    "input": 24740,
+    "reused": 2,
+    "repeated": 1,
+    "state": {
+      "fragment": 1
+    }
+  },
+  {
+    "fragmentSize": 250,
+    "label": "cache",
+    "limit": 8000,
+    "n": 250,
+    "name": "verified",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 1
+    },
+    "sources": 250
+  },
+  {
+    "fragmentSize": 250,
+    "label": "batch",
+    "limit": 8000,
+    "n": 1500,
+    "name": "closed",
+    "requests": 37,
+    "primary": 30,
+    "input": 246168,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 6,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 250,
+    "label": "batch",
+    "limit": 8000,
+    "n": 1500,
+    "name": "request",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 6,
+      "rolling": 1
+    },
+    "sources": 1500
+  },
+  {
+    "fragmentSize": 250,
+    "label": "batch",
+    "limit": 8000,
+    "n": 1500,
+    "name": "repeat",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 6,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 250,
+    "label": "batch",
+    "limit": 16000,
+    "n": 1500,
+    "name": "closed",
+    "requests": 25,
+    "primary": 18,
+    "input": 235896,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 6,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 250,
+    "label": "batch",
+    "limit": 16000,
+    "n": 1500,
+    "name": "request",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 6,
+      "rolling": 1
+    },
+    "sources": 1500
+  },
+  {
+    "fragmentSize": 250,
+    "label": "batch",
+    "limit": 16000,
+    "n": 1500,
+    "name": "repeat",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 6,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 250,
+    "label": "batch",
+    "limit": 24000,
+    "n": 1500,
+    "name": "closed",
+    "requests": 19,
+    "primary": 12,
+    "input": 230760,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 6,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 250,
+    "label": "batch",
+    "limit": 24000,
+    "n": 1500,
+    "name": "request",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 6,
+      "rolling": 1
+    },
+    "sources": 1500
+  },
+  {
+    "fragmentSize": 250,
+    "label": "batch",
+    "limit": 24000,
+    "n": 1500,
+    "name": "repeat",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 6,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 125,
+    "label": "threshold",
+    "limit": 8000,
+    "n": 1500,
+    "name": "closed",
+    "requests": 49,
+    "primary": 36,
+    "input": 256530,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 12,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 125,
+    "label": "threshold",
+    "limit": 8000,
+    "n": 1500,
+    "name": "request",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 12,
+      "rolling": 1
+    },
+    "sources": 1500
+  },
+  {
+    "fragmentSize": 125,
+    "label": "threshold",
+    "limit": 8000,
+    "n": 1500,
+    "name": "repeat",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 12,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 500,
+    "label": "threshold",
+    "limit": 8000,
+    "n": 1500,
+    "name": "closed",
+    "requests": 34,
+    "primary": 30,
+    "input": 243555,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 3,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 500,
+    "label": "threshold",
+    "limit": 8000,
+    "n": 1500,
+    "name": "request",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 3,
+      "rolling": 1
+    },
+    "sources": 1500
+  },
+  {
+    "fragmentSize": 500,
+    "label": "threshold",
+    "limit": 8000,
+    "n": 1500,
+    "name": "repeat",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 3,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 750,
+    "label": "threshold",
+    "limit": 8000,
+    "n": 1500,
+    "name": "closed",
+    "requests": 33,
+    "primary": 30,
+    "input": 242684,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 2,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 750,
+    "label": "threshold",
+    "limit": 8000,
+    "n": 1500,
+    "name": "request",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 2,
+      "rolling": 1
+    },
+    "sources": 1500
+  },
+  {
+    "fragmentSize": 750,
+    "label": "threshold",
+    "limit": 8000,
+    "n": 1500,
+    "name": "repeat",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 2,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 1500,
+    "label": "threshold",
+    "limit": 8000,
+    "n": 1500,
+    "name": "closed",
+    "requests": 31,
+    "primary": 30,
+    "input": 240871,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 1,
+      "rolling": 1
+    }
+  },
+  {
+    "fragmentSize": 1500,
+    "label": "threshold",
+    "limit": 8000,
+    "n": 1500,
+    "name": "request",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 1,
+      "rolling": 1
+    },
+    "sources": 1500
+  },
+  {
+    "fragmentSize": 1500,
+    "label": "threshold",
+    "limit": 8000,
+    "n": 1500,
+    "name": "repeat",
+    "requests": 0,
+    "primary": 0,
+    "input": 0,
+    "reused": 0,
+    "repeated": 0,
+    "state": {
+      "day": 1,
+      "fragment": 1,
+      "rolling": 1
+    }
+  }
+]

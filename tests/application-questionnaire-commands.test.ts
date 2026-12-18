@@ -234,9 +234,18 @@ test('участник старой беседы читает новые воп�
   }
 });
 
-test('полный список в 4000 байт ждёт квитанцию предупреждения, час начинается от квитанции списка', async () => {
-  const app = await fixture({ profileNotice, hold: true, active: true });
-  const warning = app.holdReceipt((text) => text.startsWith(groupHint));
+test('одна квитанция подтверждает предупреждение и файл вопросов, от неё начинается час', async () => {
+  let body = '';
+  const app = await fixture({
+    profileNotice,
+    hold: true,
+    active: true,
+    uploadDocument: async (_peer, file) => {
+      body = Buffer.from(file.bytes).toString();
+      return 'doc-314_77';
+    },
+  });
+  const confirmation = app.holdReceipt((text) => text.startsWith(groupHint));
   try {
     const list = maxLengthQuestions(app);
     expect(Buffer.byteLength(list)).toBe(vkMessageLength.value);
@@ -244,19 +253,15 @@ test('полный список в 4000 байт ждёт квитанцию п�
     app.submit('/анкета');
     await until(() => expect(app.holds).toHaveLength(1));
     app.holds[0]!.release();
-    await warning.entered;
-    expect(app.sends.map(({ text }) => text)).toEqual([expect.stringContaining(groupHint)]);
-    expect(attempt(app)).toMatchObject({ state: 'dispatching', shownAt: null, warning: 0 });
-
-    warning.release();
-    await until(() => expect(app.holds).toHaveLength(2));
-    const confirmation = app.holdReceipt((text) => text === list);
-    app.at(10_000);
-    app.holds[1]!.release();
     await confirmation.entered;
-    expect(app.sends.map(({ text }) => text)).toEqual([expect.stringContaining(groupHint), list]);
-    expect(app.sends.map(({ disableMentions }) => disableMentions)).toEqual([1, 1]);
-    expect(attempt(app)).toMatchObject({ state: 'dispatching', shownAt: null, warning: 1 });
+    expect(body).toContain(groupHint);
+    expect(body.endsWith(list)).toBe(true);
+    expect(app.sends).toHaveLength(1);
+    expect(app.sends[0]!.text.startsWith(groupHint)).toBe(true);
+    expect(app.sends[0]!.text).toContain('Вопросы — в файле.');
+    expect(app.sends[0]!.attachments).toHaveLength(1);
+    expect(app.sends[0]!.disableMentions).toBe(1);
+    expect(attempt(app)).toMatchObject({ state: 'dispatching', shownAt: null, warning: 0 });
     app.at(60_000);
     confirmation.release();
     await until(() =>
@@ -264,56 +269,53 @@ test('полный список в 4000 байт ждёт квитанцию п�
     );
     expect(app.complete).not.toHaveBeenCalled();
   } finally {
-    warning.release();
+    confirmation.release();
     await app.close();
   }
 });
 
-test.each(['предупреждения', 'списка'] as const)(
-  'потеря квитанции %s сохраняет показ при повторе и перезапуске',
-  async (lost) => {
-    const app = await fixture({ profileNotice, active: true });
-    try {
-      const list = maxLengthQuestions(app);
-      app.at(1000);
-      app.failSend((text) =>
-        (lost === 'списка' ? text === list : text.startsWith(groupHint))
-          ? 'unknownAfterDelivery'
-          : undefined,
-      );
-      const open = app.submit('/анкета');
-      await until(() => expect(app.sends).toHaveLength(lost === 'списка' ? 2 : 1));
-      const before = attempt(app);
-      expect(before).toMatchObject({ state: 'dispatching', shownAt: null });
-      await app.restart(true);
-      app.failSend(undefined);
-      app.at(2000);
-      app.replay(open);
-      app.submit('/анкета');
-      await until(() =>
-        expect(
-          app.sends.some(({ text }) => text.startsWith('Доставка вопросов пока не подтверждена.')),
-        ).toBe(true),
-      );
-      expect(app.sends.filter(({ text }) => text.startsWith(groupHint))).toHaveLength(1);
-      expect(app.sends.filter(({ text }) => text === list)).toHaveLength(lost === 'списка' ? 1 : 0);
-      expect(attempt(app)).toEqual(before);
-      expect(app.complete).not.toHaveBeenCalled();
-    } finally {
-      await app.close();
-    }
-  },
-);
-
-test('после достоверного отказа списка повторная команда отправляет только вопросы', async () => {
-  const app = await fixture({ profileNotice });
+test('потеря квитанции файла сохраняет неподтверждённый показ после перезапуска и повтора', async () => {
+  const app = await fixture({
+    profileNotice,
+    active: true,
+    uploadDocument: async () => 'doc-314_78',
+  });
   try {
-    const list = maxLengthQuestions(app);
+    maxLengthQuestions(app);
     app.at(1000);
-    app.failSend((text) => (text === list ? 901 : undefined));
+    app.failSend((text) => (text.startsWith(groupHint) ? 'unknownAfterDelivery' : undefined));
+    const open = app.submit('/анкета');
+    await until(() => expect(app.sends).toHaveLength(1));
+    expect(app.sends[0]!.attachments).toHaveLength(1);
+    const before = attempt(app);
+    expect(before).toMatchObject({ state: 'dispatching', shownAt: null });
+    await app.restart(true);
+    app.failSend(undefined);
+    app.at(2000);
+    app.replay(open);
     app.submit('/анкета');
     await until(() =>
-      expect(attempt(app)).toMatchObject({ state: 'showing', warning: 1, shownAt: null }),
+      expect(
+        app.sends.some(({ text }) => text.startsWith('Доставка вопросов пока не подтверждена.')),
+      ).toBe(true),
+    );
+    expect(app.sends.filter(({ text }) => text.startsWith(groupHint))).toHaveLength(1);
+    expect(attempt(app)).toEqual(before);
+    expect(app.complete).not.toHaveBeenCalled();
+  } finally {
+    await app.close();
+  }
+});
+
+test('после достоверного отказа повторная команда отправляет предупреждение и вопросы одним файлом', async () => {
+  const app = await fixture({ profileNotice, uploadDocument: async () => 'doc-314_79' });
+  try {
+    maxLengthQuestions(app);
+    app.at(1000);
+    app.failSend((text) => (text.startsWith(groupHint) ? 901 : undefined));
+    app.submit('/анкета');
+    await until(() =>
+      expect(attempt(app)).toMatchObject({ state: 'showing', warning: 0, shownAt: null }),
     );
     app.failSend(undefined);
     app.at(2000);
@@ -321,7 +323,29 @@ test('после достоверного отказа списка повтор
     await until(() =>
       expect(attempt(app)).toMatchObject({ state: 'active', shownAt: app.start + 2000 }),
     );
-    expect(app.sends.map(({ text }) => text)).toEqual([expect.stringContaining(groupHint), list]);
+    expect(app.sends.map(({ text }) => text)).toEqual([expect.stringContaining(groupHint)]);
+    expect(app.sends[0]!.attachments).toHaveLength(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('ошибка загрузки файла не открывает анкету по квитанции объяснения', async () => {
+  const app = await fixture({
+    profileNotice,
+    uploadDocument: async () => {
+      throw new Error('upload');
+    },
+  });
+  try {
+    maxLengthQuestions(app);
+    app.at(1000);
+    app.submit('/анкета');
+    await until(() => expect(app.sends).toHaveLength(1));
+    expect(app.sends[0]!.text).toContain('Не удалось загрузить файл');
+    await until(() =>
+      expect(attempt(app)).toMatchObject({ state: 'showing', warning: 0, shownAt: null }),
+    );
   } finally {
     await app.close();
   }

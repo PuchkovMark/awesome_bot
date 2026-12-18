@@ -260,7 +260,7 @@ export function createParticipantRegistry(connection: Connection, lifecycle: Lif
           .prepare(
             `WITH names AS (
           SELECT id,user_id,author_name,row_number() OVER (PARTITION BY user_id ORDER BY id DESC) AS position
-          FROM personal_visible_messages WHERE chat_id=? AND id>? AND timestamp>? AND id<=? AND role='user'
+          FROM context_visible_messages WHERE chat_id=? AND id>? AND timestamp>? AND id<=? AND role='user'
         ) SELECT p.user_id AS user,p.status,n.author_name AS name,n.id AS nameId,
           coalesce(d.revision,0) AS participationRevision
         FROM chat_participants p

@@ -1,3 +1,4 @@
+import { bindPrivateWork } from '../../storage/private-context-scope';
 import { visibleSelectionLinks } from '../selection';
 import { shortCardReply } from '../../storage/reply-cards';
 import { recordOrdinaryReply } from '../../storage/ordinary-replies';
@@ -70,6 +71,7 @@ export interface PublicationRequest extends PublicationGuard {
   readonly generatedPhoto?: import('../../contracts/image-generation').GeneratedPhotoPublication;
   readonly foundPhotos?: FoundPhotoPublication;
   readonly document?: import('../../contracts/message-document').DocumentPublication;
+  readonly documentFallback?: true;
   readonly voice?: import('../../contracts/voice-message').VoicePublication;
   readonly recapPart?: (
     ordinal: number,
@@ -84,6 +86,7 @@ export type PublicationResult =
       readonly kind: 'failed' | 'unknown';
       readonly confirmedParts?: number;
       readonly recipientUnavailable?: true;
+      readonly uploadFailed?: true;
     };
 export interface PublicationPort {
   canReply(
@@ -121,6 +124,30 @@ async function bounded<T>(signal: AbortSignal, promise: Promise<T>): Promise<T |
 export function createPublicationService(options: {
   readonly storage: Storage;
   readonly port?: PublicationPort;
+  readonly settleLongTask?: (
+    storage: Storage,
+    work: QueueSettlement,
+    outcome: 'sent' | 'failed' | 'unknown' | 'retry',
+  ) => Promise<'exhausted' | undefined>;
+  readonly prepareAnswer?: (
+    work: QueueSettlement,
+    text: string,
+    input: {
+      userId: import('../../contracts/index').UserId;
+      mention?: NonNullable<PublicationRequest['mention']>;
+      caption?: string;
+      format?: 'pdf' | 'txt';
+      createdText?: NonNullable<PublicationRequest['document']>;
+      incompatible: boolean;
+      sourceIds: readonly number[];
+      longTask: boolean;
+    },
+  ) => Promise<{
+    text: string;
+    document?: NonNullable<PublicationRequest['document']>;
+    fallbackText?: string;
+    incomplete?: true;
+  } | null>;
   readonly actions?: ActionSender;
   readonly noticeIntervalMs?: number;
   readonly queueFullTimeoutMs?: number;
@@ -160,6 +187,9 @@ export function createPublicationService(options: {
     outcome: unknown,
     details: {
       readonly requireReply?: boolean;
+      readonly longTaskFinal?: true;
+      readonly answerCaption?: string;
+      readonly answerFormat?: 'pdf' | 'txt';
       readonly reviewableReply?: true;
       readonly actionAnswer?: QueueCompletion['actionAnswer'];
       readonly recipient?: QueueCompletion['recipient'];
@@ -170,7 +200,7 @@ export function createPublicationService(options: {
       readonly documentPrompt?: QueueCompletion['documentPrompt'];
       readonly generatedPhoto?: QueueCompletion['generatedPhoto'];
       readonly foundPhotos?: QueueCompletion['foundPhotos'];
-      readonly localMeme?: true;
+      readonly localMeme?: QueueCompletion['localMeme'];
       readonly webSources?: QueueCompletion['webSources'];
       readonly webSelection?: QueueCompletion['webSelection'];
       readonly webProducts?: QueueCompletion['webProducts'];
@@ -235,6 +265,7 @@ export function createPublicationService(options: {
     let reviewResult: import('../../contracts/reply-diagnostics').ReplyDiagnostics['review'];
     let confirmedParts = 0,
       topicConfirmed = false;
+    let memeAsText = false;
     const save = (pub: TracePublication, mediaFailed = false): boolean => {
       if (addressing) pub = { ...pub, addressing };
       if (withoutJob) return true;
@@ -247,13 +278,14 @@ export function createPublicationService(options: {
           pub.status === 'failed' ||
           pub.status === 'unknown')
       ) {
-        const result = mediaFailed
-          ? 'failed'
-          : pub.status === 'delivered'
-            ? 'ok'
-            : pub.status === 'unknown'
-              ? 'unknown'
-              : 'failed';
+        const result =
+          mediaFailed || memeAsText
+            ? 'failed'
+            : pub.status === 'delivered'
+              ? 'ok'
+              : pub.status === 'unknown'
+                ? 'unknown'
+                : 'failed';
         if (details.generatedPhoto)
           deliveryMedia.push({
             operation: 'delivered_photo',
@@ -316,14 +348,6 @@ export function createPublicationService(options: {
     };
     const suppressed = (reason: TracePublication['reason']) => {
       if (
-        reason === 'tool_source_unavailable' &&
-        details.contextRecovery &&
-        !started &&
-        !measurementStarted &&
-        save({ rowId, tableVersion: 1, reaction: 'silence', status: 'pending_checks', reason })
-      )
-        return 'context_notice_required';
-      if (
         reason === 'guard' &&
         voiceAccess?.status() === 'source_unavailable' &&
         !started &&
@@ -370,9 +394,13 @@ export function createPublicationService(options: {
       budget = route.isGroupChat ? options.responseBudget?.() : undefined;
       if (route.kind === 'initiative' && !budget?.confirmInitiative) return suppressed('guard');
       if (flood && !budget) return suppressed('guard');
-      scope = lifecycle.transaction(work.scope, () => lifecycle.current(work.scope.chatId, true));
+      scope = lifecycle.transaction(work.scope, (db) => {
+        const issued = lifecycle.current(work.scope.chatId, true);
+        if (!route.isGroupChat) bindPrivateWork(db, issued, work.messageId);
+        return issued;
+      });
       const addressCurrent = () => {
-        if (!addressPreference || fixedContextNotice) return true;
+        if (!addressPreference) return true;
         try {
           const current = lifecycle.current(scope.chatId);
           return (
@@ -384,7 +412,6 @@ export function createPublicationService(options: {
         }
       };
       const contextCurrent = () => {
-        if (fixedContextNotice) return true;
         try {
           return (
             (!photoAccess || photoAccess.status() === 'current') &&
@@ -438,24 +465,26 @@ export function createPublicationService(options: {
       if (decision.kind === 'silence')
         return suppressed(fixedContextNotice ? 'response_mode' : 'none');
       if (
-        decision.kind === 'answer' &&
         details.verifyToolSources &&
         !(await details.verifyToolSources(work.signal).catch(() => false))
       ) {
-        if (readyToSend()) return 'document_source_unavailable';
+        if (decision.kind === 'answer' && !details.contextRecovery && readyToSend())
+          return 'document_source_unavailable';
         return suppressed('tool_source_unavailable');
       }
       if (!readyToSend()) return suppressed(guardReason());
+      let preparedCurrent: (() => boolean) | undefined;
       const guard: PublicationGuard = {
         signal: work.signal,
         isCurrent,
         async allow() {
-          if (!isCurrent() || !contextCurrent()) return false;
+          if (!isCurrent() || !contextCurrent() || preparedCurrent?.() === false) return false;
           const latest = await options.storage.chats.get(scope);
           return (
             !!latest &&
             isCurrent() &&
             contextCurrent() &&
+            preparedCurrent?.() !== false &&
             publicationDecision(
               route,
               latest,
@@ -473,7 +502,13 @@ export function createPublicationService(options: {
         return suppressed('author_label_disclosure');
       const reply = await bounded(
         work.signal,
-        options.port.canReply(scope, work.signal, source.messageId, guard),
+        options.port.canReply(
+          scope,
+          work.signal,
+          source.messageId,
+          guard,
+          decision.kind === 'notice' && route.isGroupChat ? source.userId : undefined,
+        ),
       );
       if (!readyToSend()) return suppressed(guardReason());
       const current = await options.storage.chats.get(scope);
@@ -615,10 +650,17 @@ export function createPublicationService(options: {
           targetCurrent = () => selected() === answer;
         }
       }
-      let replyToMessageId = reply === true ? source.messageId : undefined;
+      let replyToMessageId =
+        reply === true && (!details.longTaskFinal || route.isGroupChat)
+          ? source.messageId
+          : undefined;
       const target =
         decision.kind === 'answer' && route.isGroupChat ? details.recipient : undefined;
-      let replyAuthor: import('../../contracts/index').UserId | undefined;
+      // Для служебной реплики повторно проверяем автора при самой отправке.
+      let replyAuthor =
+        route.isGroupChat && (details.longTaskFinal || decision.kind === 'notice')
+          ? source.userId
+          : undefined;
       let mention: PublicationRequest['mention'];
       const selectTarget = async (fallback: boolean) => {
         if (!target) return true;
@@ -682,6 +724,8 @@ export function createPublicationService(options: {
         }
         return readyToSend() && targetCurrent();
       };
+      if (details.longTaskFinal && (target || action || (route.isGroupChat && !replyToMessageId)))
+        return suppressed('no_reply');
       if (!(await selectTarget(false))) return suppressed('no_reply');
       if (
         decision.kind === 'answer' &&
@@ -713,16 +757,79 @@ export function createPublicationService(options: {
           reviewResult = text.endsWith('?') ? 'clarified' : 'changed';
         }
       }
+      let document = decision.kind === 'answer' ? details.document : undefined;
+      let fallbackText: string | undefined;
+      let documentFallback = false;
+      let incomplete = false;
+      const sourceIds = [
+        ...new Set([
+          work.messageId,
+          ...(review?.row ? [review.row.id] : []),
+          ...(target?.kind === 'message' && replyAuthor ? [target.id] : []),
+          ...(jobId === undefined
+            ? []
+            : (traces.get(scope, jobId)?.payload.context?.messageIds ?? [])),
+          ...(details.toolSourceIds ?? []),
+          ...(recapSources?.sourceIds ?? []),
+          ...(participantCards?.sourceIds ?? []),
+        ]),
+      ];
+      const createdText =
+        details.durableDocument &&
+        !details.longTaskFinal &&
+        document?.files.length === 1 &&
+        !document.replyPhoto &&
+        document.files[0]?.file.name === 'document.txt'
+          ? document
+          : undefined;
+      if (
+        decision.kind === 'answer' &&
+        options.prepareAnswer &&
+        !action &&
+        !voice &&
+        (!document || createdText) &&
+        addressing !== 'clarification'
+      ) {
+        const prepared = await options.prepareAnswer(
+          { ...work, scope, isCurrent: () => readyToSend() && targetCurrent() },
+          text,
+          {
+            userId: source.userId,
+            ...(mention && { mention }),
+            ...(details.answerCaption && { caption: details.answerCaption }),
+            ...(details.answerFormat && { format: details.answerFormat }),
+            ...(createdText && { createdText }),
+            incompatible: !!(details.generatedPhoto || details.foundPhotos?.length),
+            sourceIds,
+            longTask: !!details.longTaskFinal,
+          },
+        );
+        if (!prepared || !readyToSend() || !targetCurrent()) return suppressed(guardReason());
+        if (prepared.document && !details.longTaskFinal && !mention && !replyToMessageId)
+          return suppressed('no_reply');
+        text = prepared.text;
+        document = prepared.document;
+        fallbackText = prepared.fallbackText;
+        incomplete = !!prepared.incomplete;
+      }
       const replyFields = () => (replyToMessageId === undefined ? {} : { replyToMessageId });
       const progress =
         decision.kind === 'answer' && details.durableRecap && jobId !== undefined
           ? recapRequestStore(options.storage, scope, jobId)
           : undefined;
       const generatedPhoto = decision.kind === 'answer' ? details.generatedPhoto : undefined;
-      const foundPhotos =
+      let foundPhotos =
         decision.kind === 'answer' && details.foundPhotos?.length && jobId !== undefined
           ? {
-              ...webPhotoPublication(options.storage, scope, jobId, details.foundPhotos),
+              ...webPhotoPublication(
+                options.storage,
+                scope,
+                jobId,
+                details.foundPhotos,
+                details.localMeme && details.localMeme !== true
+                  ? details.localMeme.scene
+                  : undefined,
+              ),
               ...(details.localMeme && { imageOnly: true as const }),
             }
           : undefined;
@@ -756,11 +863,17 @@ export function createPublicationService(options: {
           ? imageGenerationStore(options.storage, scope, jobId)
           : undefined;
       imageProgress?.rememberCaption(text);
-      const document = decision.kind === 'answer' ? details.document : undefined;
       const documentProgress =
-        decision.kind === 'answer' && details.durableDocument && jobId !== undefined
+        decision.kind === 'answer' &&
+        (details.durableDocument || (document && (!details.document || details.longTaskFinal))) &&
+        jobId !== undefined
           ? documentRequestStore(options.storage, scope, jobId)
           : undefined;
+      if (documentProgress && document && !details.document) {
+        const binding = documentProgress.answerBinding();
+        if (!binding || !binding.current()) return suppressed('guard');
+        preparedCurrent = binding.current;
+      }
       const parts = new Set<string>();
       let actionFallback = false;
       let deliveredText = '';
@@ -945,6 +1058,7 @@ export function createPublicationService(options: {
             ...guard,
             ...(voice && { voice: voice.publication }),
             ...(document && { document }),
+            ...(documentFallback && { documentFallback: true }),
             ...(generatedPhoto && { generatedPhoto }),
             ...(foundPhotos && addressing !== 'clarification' && { foundPhotos }),
             ...(target ||
@@ -989,8 +1103,47 @@ export function createPublicationService(options: {
           );
         };
         result = await dispatch();
+        // Только отказ загрузчика до messages.send. Не повторяем запрос к модели,
+        // выполнение действия или отправку с неподтверждённым исходом.
+        const media = document ?? (details.localMeme ? foundPhotos : undefined);
+        if (
+          result?.kind === 'failed' &&
+          result.uploadFailed &&
+          result.confirmedParts === 0 &&
+          !started &&
+          !measurementStarted &&
+          !parts.size &&
+          !details.longTaskFinal &&
+          route.kind !== 'initiative' &&
+          media &&
+          media.part.attemptedAt === null &&
+          !media.part.receipt &&
+          (fallbackText || (details.localMeme && foundPhotos))
+        ) {
+          if (
+            !readyToSend() ||
+            !targetCurrent() ||
+            !(await guard.allow()) ||
+            (details.verifyToolSources &&
+              !(await details.verifyToolSources(work.signal).catch(() => false))) ||
+            !readyToSend() ||
+            !targetCurrent()
+          )
+            return suppressed(guardReason());
+          if (document && fallbackText) {
+            text = fallbackText;
+            document = undefined;
+            documentFallback = true;
+          } else {
+            // Проверенная подпись местного мема уже содержит обе строки шутки.
+            foundPhotos = undefined;
+            memeAsText = true;
+          }
+          result = await dispatch();
+        }
         if (
           target &&
+          !document &&
           result?.kind === 'failed' &&
           !parts.size &&
           result.confirmedParts === 0 &&
@@ -1035,7 +1188,13 @@ export function createPublicationService(options: {
       )
         return suppressed('address_preference_changed');
       if (
-        (foundPhotos || generatedPhoto || (document && !started && !measurementStarted)) &&
+        (foundPhotos ||
+          generatedPhoto ||
+          (document &&
+            !started &&
+            !measurementStarted &&
+            document.part.attemptedAt === null &&
+            !document.part.receipt)) &&
         result?.kind === 'failed' &&
         parts.size === 0 &&
         readyToSend() &&
@@ -1052,6 +1211,9 @@ export function createPublicationService(options: {
       ) {
         deliveryOutcome = 'failed';
         report('publication_failed');
+        if (details.longTaskFinal && document) return 'retry';
+        if (documentProgress) documentProgress.clear();
+        if (progress) progress.clear();
         return foundPhotos
           ? 'found_photo_delivery_failed'
           : generatedPhoto
@@ -1099,7 +1261,7 @@ export function createPublicationService(options: {
           status: 'delivered',
           reason: 'none',
         });
-      return 'delivered';
+      return details.longTaskFinal && incomplete ? 'failed' : 'delivered';
     } catch {
       report('publication_failed');
       return 'failed';
@@ -1197,62 +1359,45 @@ export function createPublicationService(options: {
             );
         }
       };
-      if (work.route?.isGroupChat && completion.photoRevoked)
+      if (work.route?.isGroupChat && work.route.kind !== 'initiative' && completion.photoRevoked)
         return explain(
           'Доступ к выбранному фото потерян до публикации. Старое описание использовать нельзя.',
         );
-      if (
-        work.route?.isGroupChat &&
+      // При исчерпании ресурсов не просим модель ещё раз объяснить свой сбой.
+      // Вызовы инструментов и незаконченный текст не могут стать ответом.
+      const empty =
         completion.result?.kind === 'complete' &&
         !completion.result.text.trim() &&
+        !completion.actionAnswer &&
         !completion.document &&
         !completion.generatedPhoto &&
-        !completion.foundPhotos?.length
+        !completion.foundPhotos?.length;
+      // Успешный обычный ответ иногда целиком состоит из неподтверждённых
+      // ссылок. После их удаления сохраняем прежний путь для ответа по фактам.
+      if (
+        empty &&
+        completion.reviewableReply &&
+        work.route?.isGroupChat &&
+        work.route.kind !== 'initiative' &&
+        !completion.result?.contextRecovery &&
+        !completion.result?.summary.responseRecovery &&
+        !completion.preparationFailure
       )
         return explain(
           'В предыдущей реплике не осталось текста или вложения для отправки. Ответь на исходную просьбу по доступным фактам. Если материал не подтверждён, скажи об этом в манере персонажа.',
         );
-      if (
-        work.route?.isGroupChat &&
-        (completion.result?.kind === 'context_limit' ||
-          completion.preparationFailure === 'current_message_too_large')
-      )
-        return explain(
-          'Ответ прервался по технической причине. Коротко объясни это с учётом известного предмета просьбы. Не проси повторить доступные сведения или прислать фото. Уточни только при действительной неоднозначности. Не описывай внутреннее устройство.',
-        );
-      if (
-        work.route?.isGroupChat &&
-        work.jobId !== undefined &&
-        completion.result &&
-        [
-          'error',
-          'attempt_limit',
-          'step_limit',
-          'tools_not_supported',
-          'empty',
-          'incomplete',
-          'refused',
-          'llm_wait_timeout',
-          'llm_provider_paused',
-        ].includes(completion.result.kind)
-      ) {
-        const actions = traces.get(work.scope, work.jobId)?.payload.tools;
-        if (actions?.length) {
-          const observations = actions.slice(-8).map(({ name, outcome }) => ({ name, outcome }));
-          return explain(
-            'После работы с инструментами итоговый ответ не был получен. Результаты вызовов: ' +
-              JSON.stringify(observations) +
-              '. Объясни только подтверждённую часть. Успешный вызов сам по себе не подтверждает доставку. Не называй технические идентификаторы.',
-          );
-        }
-      }
       const result = await publish(
         work,
         completion.preparationFailure
           ? { kind: completion.preparationFailure }
-          : (completion.result ?? { kind: completion.outcome }),
+          : empty
+            ? { kind: 'empty' }
+            : (completion.result ?? { kind: completion.outcome }),
         {
           ...(completion.recipient && { recipient: completion.recipient }),
+          ...(completion.longTaskFinal && { longTaskFinal: true }),
+          ...(completion.answerCaption && { answerCaption: completion.answerCaption }),
+          ...(completion.answerFormat && { answerFormat: completion.answerFormat }),
           ...(completion.actionAnswer && { actionAnswer: completion.actionAnswer }),
           ...(completion.reviewableReply && { reviewableReply: true }),
           ...(completion.topicReceipt && { topicReceipt: completion.topicReceipt }),
@@ -1262,7 +1407,7 @@ export function createPublicationService(options: {
           ...(completion.documentPrompt && { documentPrompt: completion.documentPrompt }),
           ...(completion.generatedPhoto && { generatedPhoto: completion.generatedPhoto }),
           ...(completion.foundPhotos && { foundPhotos: completion.foundPhotos }),
-          ...(completion.localMeme && { localMeme: true }),
+          ...(completion.localMeme && { localMeme: completion.localMeme }),
           ...(completion.webSources && { webSources: completion.webSources }),
           ...(completion.webSelection && { webSelection: completion.webSelection }),
           ...(completion.webProducts && { webProducts: completion.webProducts }),
@@ -1286,6 +1431,40 @@ export function createPublicationService(options: {
           ...(completion.voiceAccess && { voiceAccess: completion.voiceAccess }),
         },
       );
+      if (completion.longTaskFinal) {
+        const delivery = await options.settleLongTask?.(
+          options.storage,
+          work,
+          result === 'delivered'
+            ? 'sent'
+            : result === 'retry'
+              ? 'retry'
+              : result === 'unknown' || result === 'journal_failed' || work.signal.aborted
+                ? 'unknown'
+                : 'failed',
+        );
+        if (delivery === 'exhausted') {
+          try {
+            await publish(
+              work,
+              {
+                kind: 'complete',
+                text: 'Все этапы выполнены, но загрузить файл в VK за несколько попыток не удалось.',
+              },
+              {
+                longTaskFinal: true,
+                toolSourceIds: completion.toolSourceIds ?? [],
+                ...(completion.toolResultsCurrent && {
+                  toolResultsCurrent: completion.toolResultsCurrent,
+                }),
+              },
+            );
+          } finally {
+            await options.settleLongTask?.(options.storage, work, 'failed');
+          }
+        }
+        return;
+      }
       if (
         completion.foundPhotos &&
         work.jobId !== undefined &&
@@ -1306,11 +1485,12 @@ export function createPublicationService(options: {
         else await publish(work, { kind: result });
       }
       if (result === 'document_source_unavailable' || result === 'document_upload_failed') {
-        const text =
-          result === 'document_source_unavailable'
-            ? 'Выбранный источник больше недоступен. Пришли его вместе с просьбой.'
-            : 'Не получилось загрузить файл в VK. Попробуй повторить просьбу.';
-        await publish(work, { kind: 'complete', text });
+        if (result === 'document_upload_failed') await publish(work, { kind: result });
+        else
+          await publish(work, {
+            kind: 'complete',
+            text: 'Выбранный источник больше недоступен. Пришли его вместе с просьбой.',
+          });
         if (completion.durableDocument && work.jobId !== undefined)
           documentRequestStore(options.storage, work.scope, work.jobId).clear();
       }
@@ -1335,13 +1515,6 @@ export function createPublicationService(options: {
             kind: 'complete',
             text: 'Не получилось отправить найденные фото в VK.',
           });
-      }
-      if (result === 'context_notice_required') {
-        if (work.route?.isGroupChat)
-          await explain(
-            'Источник для прежнего ответа теперь недоступен. При необходимости попроси указать нужное сообщение.',
-          );
-        else await publish(work, { kind: 'context_limit' });
       }
     },
     async flood(

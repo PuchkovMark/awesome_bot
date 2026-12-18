@@ -10,6 +10,7 @@ import { platformOf, validId } from './validation';
 
 const minimum: Record<AuthorizationAction, BotRole> = {
   'commands.read': 'member',
+  'context.self.manage': 'member',
   'speech.say': 'member',
   'chat.configure': 'admin',
   'chat.enable': 'owner',
@@ -40,6 +41,7 @@ const minimum: Record<AuthorizationAction, BotRole> = {
   'onboarding.self.manage': 'member',
 };
 const ownActions = new Set<AuthorizationAction>([
+  'context.self.manage',
   'profile.self.manage',
   'profile.self.address',
   'persona.self.select',
@@ -102,6 +104,11 @@ export function evaluatePolicy(input: PolicyInput): AuthorizationDecision {
   if (context.kind === 'owner' && role !== 'owner') return { allowed: false, code: 'forbidden' };
   if (!input.enabled && role !== 'owner') return { allowed: false, code: 'disabled' };
   if (ownerScope.has(selected) && context.kind !== 'owner')
+    return { allowed: false, code: 'wrong_scope' };
+  if (
+    selected === 'context.self.manage' &&
+    (context.kind !== 'chat' || context.chatId !== context.userId || !input.enabled)
+  )
     return { allowed: false, code: 'wrong_scope' };
   if (ownActions.has(selected) && subjectId !== context.userId)
     return { allowed: false, code: 'wrong_scope' };

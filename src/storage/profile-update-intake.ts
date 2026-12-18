@@ -35,7 +35,7 @@ export function rememberProfileUpdate(
   const bounds = historyBounds(db, scope.chatId, now);
   const source = db
     .prepare(
-      `SELECT id,user_id AS user,text,timestamp AS at FROM personal_visible_messages m
+      `SELECT id,user_id AS user,text,timestamp AS at FROM context_visible_messages m
     WHERE m.chat_id=? AND m.id=? AND m.id>? AND m.timestamp>? AND ${actualMessage}`,
     )
     .get(scope.chatId, messageId, bounds.clearedThrough, bounds.expiredThrough) as

@@ -1,6 +1,6 @@
 # Как каталог помогает выбрать источник
 
-Проверка 15 декабря 2026 года по [задаче 194](../../tasks/194-intent-based-tool-selection.md) и [критерию 1 задачи 186](../../tasks/186-conversation-tools.md). [Контрольная сотня](../../../tests/fixtures/intent-selection.ts) одинакова для обеих версий. Материалы вымышленные.
+Проверка 15 декабря 2026 года по [задаче 194](../../tasks/completed/194-intent-based-tool-selection.md) и [критерию 1 задачи 186](../../tasks/completed/186-conversation-tools.md). [Контрольная сотня](../../../tests/fixtures/intent-selection.ts) одинакова для обеих версий. Материалы вымышленные.
 
 ## Что изменилось
 

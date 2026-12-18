@@ -1,8 +1,12 @@
 import { expect, test, vi } from 'vitest';
+import {
+  messagePhotoDisclosure,
+  previousImageGenerationDisclosure,
+} from '../src/core/chat-onboarding/introduction-text';
 import type { GenerateImage } from '../src/contracts/image-generation';
 import type { LlmResult } from '../src/llm/types';
 import { answer, fixture, group, peer, until } from './helpers/application-response-fixture';
-import { photoResponse } from './helpers/vk-photos';
+import { photoAttachment, photoResponse, testPhotoBytes } from './helpers/vk-photos';
 
 const image =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNcQAAAAASUVORK5CYII=';
@@ -15,10 +19,11 @@ function draw(description: string): LlmResult {
     usage: { input: 10, output: 7 },
   };
 }
+const confirmed = { ...answer, text: 'DRAW' };
 const call = draw('Красная лодка ночью');
 const photo = [{ type: 'photo', photo: { owner_id: -group, id: 45 } }];
 
-test('в группе модель готовит описание, после подтверждения потеря квитанции и повтор не создают дубль', async () => {
+test('прямой заказ без слеша даёт одно фото, потеря квитанции и повтор не создают дубль', async () => {
   const generateImage = vi.fn<GenerateImage>().mockResolvedValue(ready);
   const uploadReplyPhoto = vi.fn(async () => 'photo-' + group + '_45');
   const app = await fixture({ generateImage, uploadReplyPhoto });
@@ -33,16 +38,20 @@ test('в группе модель готовит описание, после �
       expect(request.tools?.map(({ name }) => name)).not.toContain('install_tool');
       return call;
     });
-    const draft = app.submit('Пенёк, нарисуй красную лодку ночью');
-    await app.trace(draft, 8000);
-    expect(app.sends.at(-1)?.text).toContain('/нарисуй Красная лодка ночью');
-    expect(generateImage).not.toHaveBeenCalled();
-    expect(app.db.prepare('SELECT count(*) FROM image_generation_attempts').pluck().get()).toBe(0);
+    app.complete.mockResolvedValueOnce(confirmed);
     app.failSend((caption) => (caption === 'Готов рисунок.' ? 'unknownAfterDelivery' : undefined));
-    const requested = app.submit('Пенёк, /нарисуй Красная лодка ночью');
+    const requested = app.submit('Пенёк, нарисуй красную лодку ночью');
     expect((await app.trace(requested, 8000)).payload.publication.status).toBe('delivered');
     const sent = app.sends.find((row) => row.reply_message?.conversation_message_id === requested);
     expect(sent?.attachments).toEqual(photo);
+    expect(app.complete).toHaveBeenCalledTimes(2);
+    const check = app.complete.mock.calls[1]![0];
+    expect(check.tools).toBeUndefined();
+    expect(check.messages).toEqual([
+      { role: 'user', text: JSON.stringify({ text: 'Пенёк, нарисуй красную лодку ночью' }) },
+    ]);
+    expect(check.maxOutputTokens).toBe(512);
+    expect(app.sends.some((row) => row.text.includes('/нарисуй'))).toBe(false);
     expect(generateImage).toHaveBeenCalledWith(
       'Красная лодка ночью',
       '1024x1024',
@@ -88,23 +97,21 @@ test.each([
       app.complete.mockImplementation(async (request) =>
         request.tools?.some(({ name }) => name === 'generate_image')
           ? draw('Скульптура Венеры')
-          : answer,
+          : request.system.startsWith('Проверь только намерение')
+            ? confirmed
+            : answer,
       );
       const id = app.submit(requestText, 41, parent);
       const trace = await app.trace(id, 8000);
       expect(trace.payload.route?.kind).toBe('reply');
-      expect(generateImage).not.toHaveBeenCalled();
-      expect(app.sends.at(-1)?.text).toContain('/нарисуй Скульптура Венеры');
-      const confirmation = app.submit('/нарисуй Скульптура Венеры', 41, app.sends.at(-1)!);
-      await app.trace(confirmation, 8000);
       expect(generateImage).toHaveBeenCalledExactlyOnceWith(
         'Скульптура Венеры',
         '1024x1024',
         expect.any(AbortSignal),
       );
-      expect(
-        app.sends.filter((row) => row.reply_message?.conversation_message_id === confirmation),
-      ).toEqual([expect.objectContaining({ attachments: photo })]);
+      expect(app.sends.filter((row) => row.reply_message?.conversation_message_id === id)).toEqual([
+        expect.objectContaining({ attachments: photo }),
+      ]);
     } finally {
       await app.close();
     }
@@ -175,7 +182,7 @@ test('отказ VK при загрузке рисунка до отправки
 }, 12_000);
 
 test.runIf(process.env.RUN_IMAGE_ROUTE_MODEL === '1')(
-  'DeepSeek готовит подтверждения прямого заказа и вежливого продолжения в VK',
+  'DeepSeek распознаёт прямой заказ и вежливое продолжение в VK',
   async () => {
     const { createLlmClient } = await import('../src/llm/index');
     const { readFile } = await import('node:fs/promises');
@@ -213,10 +220,6 @@ test.runIf(process.env.RUN_IMAGE_ROUTE_MODEL === '1')(
           publication: firstTrace.publication,
         }),
       ).toBe('delivered');
-      const first = app.sends.at(-1)!;
-      expect(first.text).toContain('/нарисуй ');
-      expect(generateImage).not.toHaveBeenCalled();
-      await app.trace(app.submit(first.text.slice(first.text.indexOf('/нарисуй ')), 41, first));
       expect(app.sends.at(-1)?.attachments).toEqual(photo);
       expect(generateImage).toHaveBeenCalledOnce();
       const [description] = generateImage.mock.calls[0]!;
@@ -241,13 +244,7 @@ test.runIf(process.env.RUN_IMAGE_ROUTE_MODEL === '1')(
       const sent = app.sends.filter(
         (row) => row.reply_message?.conversation_message_id === followup,
       );
-      expect(sent).toEqual([
-        expect.objectContaining({ text: expect.stringContaining('/нарисуй ') }),
-      ]);
-      expect(generateImage).toHaveBeenCalledOnce();
-      const second = sent[0]!;
-      await app.trace(app.submit(second.text.slice(second.text.indexOf('/нарисуй ')), 41, second));
-      expect(app.sends.at(-1)?.attachments).toEqual(photo);
+      expect(sent).toEqual([expect.objectContaining({ attachments: photo })]);
       expect(generateImage).toHaveBeenCalledTimes(2);
       const [sculpture] = generateImage.mock.calls[1]!;
       expect(sculpture).toMatch(/скульптур|стату|изваян|sculpture|statue/iu);
@@ -260,6 +257,7 @@ test.runIf(process.env.RUN_IMAGE_ROUTE_MODEL === '1')(
 );
 
 test.each([
+  'Не рисуй матриархат.',
   'Он сказал «/нарисуй маяк»',
   'Сгенерируй текст приглашения',
   'А можешь теперь создать текст приглашения?',
@@ -274,7 +272,7 @@ test.each([
     uploadReplyPhoto: async () => 'photo-' + group + '_45',
   });
   try {
-    app.complete.mockResolvedValueOnce(call);
+    app.complete.mockResolvedValueOnce(call).mockResolvedValueOnce({ ...answer, text: 'NO' });
     const id = app.submit('[club314|Пенёк] ' + text);
     expect((await app.trace(id, 6500)).payload.publication.status).toBe('delivered');
     expect(generateImage).not.toHaveBeenCalled();
@@ -390,4 +388,179 @@ test.each([41, peer])(
     }
   },
   16000,
+);
+
+test.each([peer, 41])(
+  'одно слово «матриархат» достаточно для темы без команды, диалог %i',
+  async (destination) => {
+    const generateImage = vi.fn<GenerateImage>().mockResolvedValue(ready);
+    const app = await fixture({ generateImage, uploadReplyPhoto: async () => 'photo-314_45' });
+    try {
+      if (destination === 41) {
+        const first = app.submit('Привет', 41, undefined, 41);
+        await until(() => expect(app.sends.some((m) => m.peer_id === 41)).toBe(true));
+        await app.trace(first, 6000, 41);
+      }
+      const before = app.sends.length;
+      app.complete
+        .mockResolvedValueOnce(draw('Матриархат. Зал совета.'))
+        .mockResolvedValueOnce(confirmed);
+      const id = app.submit(
+        destination === peer ? 'Пенёк, нарисуй матриархат' : 'Нарисуй матриархат',
+        41,
+        undefined,
+        destination,
+      );
+      const trace = await app.trace(id, 8000, destination);
+      expect(trace.payload.publication.status).toBe('delivered');
+      expect(app.sends.slice(before)).toEqual([
+        expect.objectContaining({ peer_id: destination, attachments: photo }),
+      ]);
+      expect(generateImage).toHaveBeenCalledExactlyOnceWith(
+        'Матриархат. Зал совета.',
+        '1024x1024',
+        expect.any(AbortSignal),
+      );
+      expect(trace.payload.summary?.attempts).toBe(2);
+      expect(trace.payload.summary?.usage.input).toMatchObject({ knownTokens: 11 });
+    } finally {
+      await app.close();
+    }
+  },
+  15000,
+);
+
+test('Test Bot, ответ на фото Пенька правит выбранный снимок без старого сюжета и второй оплаты', async () => {
+  const generateImage = vi.fn<GenerateImage>().mockResolvedValue(ready);
+  const uploadReplyPhoto = vi.fn(async () => 'photo-314_45');
+  const app = await fixture({
+    model: 'deepseek-v4.1-flash',
+    modelContextTokens: 1_000_000,
+    threshold: 50,
+    toolMode: 'code',
+    generateImage,
+    uploadReplyPhoto,
+    stopTimeoutMs: 100,
+    photoFetch: async (url) => photoResponse(String(url).includes('/45.png') ? 1 : 0),
+  });
+  const held = app.holdReceipt((text) => text === 'Готово, фото отредактировано.');
+  try {
+    await app.trace(app.submit('[club314|Пенёк] /нарисуй старый сюжет'), 8000);
+    const parent = app.message(app.sends.at(-1)!.conversation_message_id);
+    // При чтении из VK у уже отправленного вложения есть также размеры.
+    const original = photoAttachment(45);
+    original.photo.owner_id = -group;
+    Object.assign(parent, { attachments: [original] });
+    await app.journaled(
+      app.submit('потом другой снимок', 42, undefined, peer, false, undefined, [
+        photoAttachment(6),
+      ]),
+    );
+    app.at(12000);
+    generateImage.mockClear();
+    uploadReplyPhoto.mockClear();
+    app.complete
+      .mockResolvedValueOnce(draw('Старый сюжет про матриархат, неоновая комната'))
+      .mockResolvedValueOnce({ ...answer, text: 'EDIT' });
+    const text = 'добавь фотке улетности';
+    const id = app.submit(text, 41, parent);
+    await vi.waitFor(() => expect(generateImage).toHaveBeenCalledOnce(), { timeout: 6500 });
+    expect(generateImage).toHaveBeenCalledExactlyOnceWith(
+      text,
+      '1024x1024',
+      expect.any(AbortSignal),
+      { mediaType: 'image/png', base64: testPhotoBytes[1] },
+    );
+    const request = app.complete.mock.calls.at(-1)![0];
+    expect(request.messages).toEqual([{ role: 'user', text: JSON.stringify({ text }) }]);
+    expect(request.tools).toBeUndefined();
+    await held.entered;
+    await app.restart(true, [], { retainReceipt: true });
+    held.release();
+    expect((await app.trace(id, 9500)).payload.publication.status).toBe('delivered');
+    app.replay(id);
+    await app.journaled(app.submit('спасибо'));
+    expect(generateImage).toHaveBeenCalledOnce();
+    expect(uploadReplyPhoto).toHaveBeenCalledOnce();
+    expect(app.sends.filter((m) => m.reply_message?.conversation_message_id === id)).toEqual([
+      expect.objectContaining({ attachments: photo }),
+    ]);
+  } finally {
+    held.release();
+    await app.close();
+  }
+}, 25000);
+
+test.each(['attached', 'two', 'repeat', 'lost', 'withdrawn', 'uncertain', 'ask', 'denied'])(
+  'прямой запрос на правку, источник %s',
+  async (situation) => {
+    const generateImage = vi.fn<GenerateImage>().mockResolvedValue(ready);
+    const app = await fixture({
+      model: 'deepseek-v4.1-flash',
+      threshold: 50,
+      generateImage,
+      uploadReplyPhoto: async () => 'photo-314_45',
+      photoFetch: async () => photoResponse(),
+    });
+    try {
+      if (situation === 'denied')
+        app.db
+          .prepare(
+            "UPDATE disclosure_publications SET text=? WHERE chat_id=? AND state='delivered'",
+          )
+          .run(
+            [messagePhotoDisclosure, previousImageGenerationDisclosure].join('\n'),
+            app.scope.chatId,
+          );
+      const text = 'сделай на этом фото небо ярче';
+      let id = 0;
+      app.complete
+        .mockResolvedValueOnce(draw('Чужой сюжет'))
+        .mockImplementationOnce(async () => {
+          if (situation === 'withdrawn') app.hideVkMessage(id);
+          return {
+            ...answer,
+            text: situation === 'uncertain' ? 'Не уверен' : situation === 'ask' ? 'ASK' : 'EDIT',
+          };
+        })
+        .mockResolvedValue(answer);
+      id = app.submit(
+        '[club314|Пенёк] ' + text,
+        41,
+        undefined,
+        peer,
+        false,
+        undefined,
+        situation === 'two' || situation === 'repeat'
+          ? [photoAttachment(7), photoAttachment(situation === 'repeat' ? 7 : 5)]
+          : situation === 'lost'
+            ? []
+            : [photoAttachment(7)],
+      );
+      await app.trace(id, 8000);
+      if (situation === 'attached') {
+        expect(generateImage).toHaveBeenCalledExactlyOnceWith(
+          text,
+          '1024x1024',
+          expect.any(AbortSignal),
+          { mediaType: 'image/png', base64: testPhotoBytes[0] },
+        );
+        expect(app.sends.at(-1)?.attachments).toEqual(photo);
+      } else {
+        expect(generateImage).not.toHaveBeenCalled();
+        expect(app.db.prepare('SELECT count(*) FROM image_generation_attempts').pluck().get()).toBe(
+          0,
+        );
+        expect(app.sends.some((m) => m.attachments?.length || m.text.includes('/нарисуй '))).toBe(
+          false,
+        );
+        if (situation === 'ask') expect(app.sends.at(-1)?.text).toBe('Что именно нарисовать?');
+        if (['two', 'repeat', 'lost'].includes(situation))
+          expect(app.sends.at(-1)?.text).toContain('одно фото');
+      }
+    } finally {
+      await app.close();
+    }
+  },
+  12500,
 );

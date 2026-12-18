@@ -1,4 +1,3 @@
-import { splitVkText, vkMessageLength } from '../channels/vk/outbound-text';
 import type { QuestionnaireRevision } from '../contracts/questionnaire';
 
 const header =
@@ -11,18 +10,12 @@ export function isQuestionnaireManagementPrompt(text: string | undefined) {
 }
 
 export function questionnaireEditorParts(questions: QuestionnaireRevision['questions']) {
-  const parts: { text: string; first: number; last: number }[] = [];
-  for (const { position, text } of questions) {
-    const label = `${position}. `;
-    const available = vkMessageLength.value - Buffer.byteLength(header + '\n\n' + label);
-    for (const fragment of splitVkText(text, available)) {
-      const line = label + fragment;
-      const previous = parts.at(-1);
-      if (previous && Buffer.byteLength(previous.text + '\n' + line) <= vkMessageLength.value) {
-        previous.text += '\n' + line;
-        previous.last = position;
-      } else parts.push({ text: header + '\n\n' + line, first: position, last: position });
-    }
-  }
-  return parts;
+  if (!questions.length) return [];
+  return [
+    {
+      text: header + '\n\n' + questions.map((q) => q.position + '. ' + q.text).join('\n'),
+      first: questions[0]!.position,
+      last: questions.at(-1)!.position,
+    },
+  ];
 }

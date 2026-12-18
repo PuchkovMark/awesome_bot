@@ -1,3 +1,9 @@
+import { memeScenes } from './119-meme-scenes';
+import { taskChoice } from './118-task-choice';
+import { recapCheckpoints } from './117-recap-checkpoints';
+import { longTasks } from './116-long-tasks';
+import { delegationOperations } from './115-delegation-operations';
+import { privateContexts } from './114-private-contexts';
 import { reminderDestination } from './112-reminder-destination';
 import { shownSelections } from './107-shown-selections';
 import { replyCards } from './111-reply-cards';
@@ -231,4 +237,10 @@ export const migrations: readonly Migration[] = [
   replyCards,
   reminderDestination,
   recordingTranscripts,
+  privateContexts,
+  delegationOperations,
+  longTasks,
+  recapCheckpoints,
+  taskChoice,
+  memeScenes,
 ];

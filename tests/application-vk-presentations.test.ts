@@ -284,6 +284,7 @@ test('веб-поиск находит один исходник для слай
           credit,
       );
       await app.trace(id);
+      expect(uploadDocument).toHaveBeenCalledTimes(credit ? 2 : 1);
       const file = uploadDocument.mock.calls.at(-1)?.[1];
       expect(file?.replyPhoto?.base64).toBeTruthy();
       expect(Buffer.from(file!.bytes).includes(Buffer.from(url))).toBe(Boolean(credit));

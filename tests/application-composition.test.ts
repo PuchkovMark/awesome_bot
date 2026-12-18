@@ -103,6 +103,8 @@ test.each([true, false])(
         configureDocuments: vi.fn(),
         configureImageGeneration: vi.fn(),
         configureWebSearch: vi.fn(),
+        configureWeather: vi.fn(),
+        weatherDisclosed: vi.fn(),
         imageGenerationDisclosed: disclosed,
         documentDisclosed: disclosed,
         webSearchDisclosed: disclosed,
@@ -136,16 +138,18 @@ test.each([true, false])(
       const help = on.describeMedia({ scope, disclosureVersion: 2 }, caps);
       expect(help).toContain('Самостоятельный рисунок');
       expect(help.includes('на беседу')).toBe(group);
-      expect(help).not.toContain('create_file');
-      expect(
-        on.describeMedia(
-          { scope, disclosureVersion: 2 },
-          {
-            ...caps,
-            support: { ...caps.support, uploadPhoto: 'unsupported', uploadDocument: 'supported' },
-          },
-        ),
-      ).toContain('create_file');
+      expect(help).toContain('Отправка документов в этом чате недоступна');
+      expect(help).not.toContain('Word (DOCX)');
+      const files = on.describeMedia(
+        { scope, disclosureVersion: 2 },
+        {
+          ...caps,
+          support: { ...caps.support, uploadPhoto: 'unsupported', uploadDocument: 'supported' },
+        },
+      );
+      expect(files).toContain('Word (DOCX)');
+      expect(files).toContain('TXT');
+      expect(files).toContain('Генерация рисунков в этом чате недоступна');
       expect(capabilities).not.toHaveBeenCalled();
       expect(generateImage).not.toHaveBeenCalled();
     } finally {
@@ -153,3 +157,35 @@ test.each([true, false])(
     }
   },
 );
+
+test('при нехватке места прогноз остаётся в каталоге и доступен следующим прямым вызовом', () => {
+  const initial = schemas('find_tools', 'run_code');
+  const available = schemas('get_weather');
+  const input = {
+    request,
+    limit: 8000,
+    groupCatalog: true,
+    reserve: 3000,
+    initial,
+    available,
+    native: [],
+    discoveredWrites: new Set<string>(),
+    offerSkill: false,
+    creationSchema: undefined,
+    topicReading: false,
+  };
+  const wide = codeSchemas(input);
+  expect(names(wide.offered)).toContain('get_weather');
+  const limit = estimateRequestInput({ ...request, tools: wide.offered }) + input.reserve - 1;
+  const narrow = codeSchemas({ ...input, limit });
+  expect(names(narrow.offered)).toEqual(['find_tools', 'run_code']);
+  expect(narrow.offered[0]?.description).toContain('get_weather');
+  expect(
+    names(codeSchemas({ ...input, limit, discoveredWrites: new Set(['get_weather']) }).offered),
+  ).toContain('get_weather');
+  expect(
+    names(
+      codeSchemas({ ...input, available: [], discoveredWrites: new Set(['get_weather']) }).offered,
+    ),
+  ).not.toContain('get_weather');
+});

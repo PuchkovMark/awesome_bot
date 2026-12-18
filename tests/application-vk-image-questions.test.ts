@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test, vi } from 'vitest';
 import { messagePhotoDisclosure } from '../src/core/chat-onboarding/introduction-text';
 import type { LlmRequest, LlmResult } from '../src/llm/types';
@@ -43,6 +44,43 @@ function replies(app: App, id: number, destination = peer) {
       message.peer_id === destination && message.reply_message?.conversation_message_id === id,
   );
 }
+
+test('медленное чтение и загрузка фото из ответа укладываются в общий срок подготовки', async () => {
+  let waited = false;
+  const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+    await delay(2_100, undefined, { signal: init?.signal ?? undefined });
+    return photoResponse();
+  });
+  const app = await fixture({
+    ...config,
+    photoFetch: fetch,
+    async beforeVkRequest(method, params) {
+      if (
+        !waited &&
+        method === 'messages.getByConversationMessageId' &&
+        String(params.conversation_message_ids).includes(',')
+      ) {
+        waited = true;
+        await delay(750);
+      }
+    },
+  });
+  try {
+    const source = submitPhoto(app, '', 5);
+    await app.journaled(source);
+    const id = app.submit(question('Посмотри картинку и найди все слова'), 41, app.message(source));
+    const result = await app.trace(id, 10_000);
+    expect(waited).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(app.complete).toHaveBeenCalledTimes(1);
+    expect(imageOf(app.complete.mock.calls[0]![0])?.base64).toBe(testPhotoBytes[0]);
+    expect(result.payload.publication.status).toBe('delivered');
+    expect(replies(app, id)).toHaveLength(1);
+    expect(replies(app, id)[0]?.text).toBe(answer.text);
+  } finally {
+    await app.close();
+  }
+}, 15_000);
 
 test('передаёт выбранное фото при обращении по имени и упоминанию и предпочитает фото самого вопроса', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>(async (url) =>
@@ -421,23 +459,158 @@ test('исчезновение источника во время загрузк
   }
 });
 
-test('несколько фото в выбранном сообщении приводят к просьбе прислать одно', async () => {
+function albumOf(request: LlmRequest) {
+  return request.messages.flatMap((message) =>
+    message.role === 'user' && message.images ? [message.images] : [],
+  )[0];
+}
+
+test.each([2, 9])(
+  'передаёт %i фото одним вопросом, сохраняет пропуски, порядок и повтор',
+  async (count) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+      const id = Number(new URL(String(input)).pathname.slice(1, -4));
+      return id === 3 ? new Response('недоступно', { status: 403 }) : photoResponse(id % 2);
+    });
+    const app = await fixture({ ...config, modelContextTokens: 64000, photoFetch: fetch });
+    try {
+      const source = Array.from({ length: count }, (_, index) => (index === 6 ? 2 : index + 1));
+      const id = app.submit(
+        question('Сопоставь ракурсы, где читается маркировка?'),
+        41,
+        undefined,
+        peer,
+        false,
+        undefined,
+        source.map((id) => photoAttachment(id)),
+      );
+      const trace = await app.trace(id, 8000);
+      const request = app.complete.mock.calls[0]![0];
+      expect(request.system).toContain('номера фото');
+      expect(albumOf(request)?.map((image) => image?.base64)).toEqual(
+        source.map((id) => (id === 3 ? undefined : testPhotoBytes[id % 2])),
+      );
+      expect(imageOf(request)).toBeUndefined();
+      expect(JSON.stringify(request)).not.toContain('private-photo-key');
+      expect(fetch).toHaveBeenCalledTimes(new Set(source).size);
+      expect(trace.payload.publication.status).toBe('delivered');
+      expect(replies(app, id)).toHaveLength(1);
+      expect(JSON.stringify(trace.payload)).not.toContain(testPhotoBytes[0]);
+      app.replay(id);
+      await app.emptyPoll();
+      expect(replies(app, id)).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  },
+);
+
+test.each([peer, 51])(
+  'ответ на серию доступен только после новых условий, чат %i',
+  async (destination) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => photoResponse());
+    const app = await fixture({
+      ...config,
+      photoFetch: fetch,
+      modelContextTokens: 64000,
+      profileNotice: 'Тестовая версия уведомления.',
+    });
+    try {
+      if (destination !== peer) {
+        const greeting = app.submit('Привет', destination, undefined, destination);
+        await until(() =>
+          expect(
+            app.sends.some(
+              (row) => row.peer_id === destination && row.text.includes(messagePhotoDisclosure),
+            ),
+          ).toBe(true),
+        );
+        await app.trace(greeting, 8000, destination);
+      }
+      const author = destination === peer ? 42 : destination;
+      const query = destination === peer ? question('Что на фото 2?') : 'Что на фото 2?';
+      const original = app.submit(query, author, undefined, destination, false, undefined, [
+        photoAttachment(1),
+        photoAttachment(2),
+      ]);
+      await app.trace(original, 8000, destination);
+      const id = app.submit(query, author, app.message(original, destination), destination);
+      await app.trace(id, 8000, destination);
+      expect(app.complete.mock.calls.filter(([req]) => albumOf(req))).toHaveLength(2);
+      expect(fetch).toHaveBeenCalledTimes(4);
+      app.db
+        .prepare("UPDATE disclosure_publications SET text='Прежнее уведомление об одном снимке'")
+        .run();
+      const blocked = app.submit(query, author, app.message(original, destination), destination);
+      await app.trace(blocked, 8000, destination);
+      expect(fetch).toHaveBeenCalledTimes(4);
+      expect(app.complete.mock.calls.filter(([req]) => albumOf(req))).toHaveLength(2);
+    } finally {
+      await app.close();
+    }
+  },
+);
+
+test('до загрузки десяти фото просит выбрать до девяти без передачи части серии', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>();
   const app = await fixture({ ...config, photoFetch: fetch });
-  unavailablePhoto(app);
   try {
-    const id = app.submit(question('Что здесь?'), 41, undefined, peer, false, undefined, [
-      photoAttachment(5),
-      photoAttachment(6),
-    ]);
-    await app.trace(id);
-    expect(app.complete).toHaveBeenCalledOnce();
+    const id = app.submit(
+      question('Сравни все фото.'),
+      41,
+      undefined,
+      peer,
+      false,
+      undefined,
+      Array.from({ length: 10 }, (_, index) => photoAttachment(index + 1)),
+    );
+    await app.trace(id, 8000);
     expect(fetch).not.toHaveBeenCalled();
-    expect(replies(app, id).map(({ text }) => text)).toEqual([missingPhotoReply]);
+    expect(app.complete.mock.calls.some(([req]) => albumOf(req) || imageOf(req))).toBe(false);
+    expect(
+      replies(app, id)
+        .map((row) => row.text)
+        .join(' '),
+    ).toContain('до 9');
   } finally {
     await app.close();
   }
 });
+
+test.each(['источник удалён', 'фото №2 закрыто', 'нет копий фото №2'])(
+  'старое описание серии не уходит в чат, когда %s',
+  async (mode) => {
+    const app = await fixture({
+      ...config,
+      modelContextTokens: 64000,
+      photoFetch: async (input) => photoResponse(String(input).includes('/6.png') ? 1 : 0),
+    });
+    const result = Promise.withResolvers<LlmResult>();
+    try {
+      const second = photoAttachment(6);
+      const source = app.submit('', 42, undefined, peer, false, undefined, [
+        photoAttachment(5),
+        second,
+      ]);
+      await app.journaled(source);
+      app.complete.mockImplementationOnce(() => result.promise);
+      const id = app.submit(question('Что на втором снимке?'), 42, app.message(source));
+      await until(() => expect(app.complete).toHaveBeenCalledOnce());
+      expect(albumOf(app.complete.mock.calls[0]![0])?.map((image) => image?.base64)).toEqual(
+        testPhotoBytes,
+      );
+      if (mode === 'фото №2 закрыто') Object.assign(second.photo, { can_view: 0 });
+      else if (mode === 'нет копий фото №2') second.photo.sizes.length = 0;
+      else app.hideVkMessage(source);
+      result.resolve({ ...answer, text: 'Скрытая маркировка.' });
+      await app.trace(id, 8000);
+      expect(JSON.stringify(replies(app, id))).not.toContain('Скрытая маркировка.');
+    } finally {
+      result.resolve(answer);
+      await app.close();
+    }
+  },
+);
 
 test('после отзыва самого вопроса ни описание, ни ошибка не публикуются', async () => {
   const app = await fixture({ ...config, photoFetch: async () => photoResponse() });

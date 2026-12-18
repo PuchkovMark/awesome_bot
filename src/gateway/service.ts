@@ -38,7 +38,13 @@ export async function runGateway(options: GatewayOptions, signal: AbortSignal) {
   const controller = new AbortController();
   const stop = AbortSignal.any([signal, controller.signal]);
   try {
-    const api = options.api ?? createVkSdkApi(community, options.token!, stop);
+    const api =
+      options.api ??
+      createVkSdkApi(community, options.token!, stop, ({ stage, reason, httpStatus }) => {
+        console.error(
+          JSON.stringify({ event: 'vk_document_upload_failed', stage, reason, httpStatus }),
+        );
+      });
     const access = chatAccess(store.db);
     const transport = options.transport ?? createVkLongPoll({ api });
     let connected = false;

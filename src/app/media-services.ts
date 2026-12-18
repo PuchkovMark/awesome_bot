@@ -4,7 +4,9 @@ import { imageGeneration } from './image-generation';
 import { openAiImageGenerator } from '../images/openai';
 import { readDocument } from '../documents/reader';
 import { createDocumentConverter, type DocumentConverter } from '../documents/converter';
+import { weatherService } from '../weather/session';
 import { webSearch, type WebSearch } from '../web-search/search';
+import { searxng } from '../web-search/marketplaces/searxng';
 import { serper } from '../web-search/serper';
 import { tavily, tavilyExtract, tavilyResearch } from '../web-search/tavily';
 import { documentAccess } from './document-tools';
@@ -16,6 +18,7 @@ import type { ApplicationConfig } from '../config/application';
 
 export interface MediaDependencies {
   readonly generateImage?: import('../contracts/image-generation').GenerateImage;
+  readonly weather?: ReturnType<typeof weatherService>;
   readonly webSearch?: WebSearch;
   readonly documentConverter?: DocumentConverter;
 }
@@ -24,6 +27,8 @@ type Disclosure = Pick<
   ReturnType<typeof createChatOnboarding>,
   | 'configureDocuments'
   | 'configureImageGeneration'
+  | 'configureWeather'
+  | 'weatherDisclosed'
   | 'configureWebSearch'
   | 'imageGenerationDisclosed'
   | 'webSearchDisclosed'
@@ -57,10 +62,20 @@ export function createMediaServices({
   const imageDisclosed = (work: { scope: ConnectionScope; disclosureVersion?: number }) =>
     onboarding.imageGenerationDisclosed(work.scope, work.disclosureVersion);
   const imageService = generateImage && imageGeneration(storage, generateImage, imageDisclosed);
+  const createWeather = dependencies.weather ?? (config.webSearch && weatherService());
+  if (createWeather) onboarding.configureWeather();
+  const weather = createWeather && {
+    create: createWeather,
+    disclosed: (work: QueueHandlerInput) =>
+      onboarding.weatherDisclosed(work.scope, work.disclosureVersion),
+    observe: (outcome: import('../tools/weather').WeatherOutcome, durationMs: number) =>
+      logger.event({ event: 'get_weather', outcome, durationMs }, 'info'),
+  };
   const searchService =
     dependencies.webSearch ??
     (config.webSearch &&
       webSearch({
+        market: searxng(),
         ...(config.webSearch.serper && { serper: serper(config.webSearch.serper) }),
         ...(config.webSearch.tavily && { tavily: tavily(config.webSearch.tavily) }),
         ...(config.webSearch.tavily &&
@@ -111,6 +126,7 @@ export function createMediaServices({
   return {
     imageService,
     imageDisclosed,
+    weather,
     searchService,
     searchDisclosed,
     documents,

@@ -3,6 +3,7 @@ import type { ChatSummaryStore, SummaryPeriod } from '../../storage/chat-summary
 import { localDay } from './calendar';
 import type { SummaryEngine, SummaryPiece, SummaryRun } from './worker';
 import { SummaryFailure } from './compress';
+import { incrementalRecap } from './incremental';
 
 export async function recap(
   engine: SummaryEngine,
@@ -18,8 +19,15 @@ export async function recap(
     const bounds = store.bounds(run.scope, run.cutoff);
     const all = store.chronologicalIds(run.scope, period, run.cutoff);
     const cached = engine.ready(run.scope, period, 'rolling', run.cutoff, all, true);
-    if (cached) complete.push(cached);
-    else if (bounds.first !== null && bounds.last !== null) {
+    if (cached && (!run.adaptive || cached.entry.text.trim())) {
+      complete.push(cached);
+      run.adaptive?.reused?.();
+    } else if (run.adaptive) {
+      const result = await incrementalRecap(store, run, period, all, undefined, (pieces) => {
+        complete.splice(0, complete.length, ...pieces);
+      });
+      if (result) complete.splice(0, complete.length, result);
+    } else if (bounds.first !== null && bounds.last !== null) {
       for (
         let day = localDay(Math.max(period.from, bounds.first), period.timezone);
         day.from < period.to && day.from <= bounds.last;
@@ -50,7 +58,7 @@ export async function recap(
         }
       }
     }
-    if (complete.length > 1) {
+    if (!run.adaptive && complete.length > 1) {
       const ids = complete.flatMap((p) => p.ids);
       const result = await engine.produce(run, period, 'rolling', ids, complete);
       complete.splice(0, complete.length, result);
@@ -58,8 +66,22 @@ export async function recap(
   } catch (error) {
     if (
       !(error instanceof SummaryFailure) ||
-      error.reason !== 'limit' ||
-      !complete.some((p) => p.entry.text)
+      (error.reason !== 'limit' &&
+        (!run.adaptive ||
+          ![
+            'quota',
+            'output_exhausted',
+            'context_limit',
+            'unavailable',
+            'rate_limit',
+            'deferred',
+          ].includes(error.reason))) ||
+      !complete.some((p) => p.entry.text) ||
+      !run.current() ||
+      !store.current(
+        run.scope,
+        complete.map((piece) => piece.entry.id),
+      )
     )
       throw error;
     partial = true;

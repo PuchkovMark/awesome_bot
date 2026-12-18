@@ -6,6 +6,7 @@ import { openOwnerRouting } from '../src/gateway/routing';
 import { test, expect } from 'vitest';
 import { ownerFixture } from './helpers/owner-vk-fixture';
 import { randomBytes } from 'node:crypto';
+import { vkRecapVerifier } from '../src/channels/vk/recap-recovery';
 
 test('получатель каждой из 24 комбинаций, вложения до решения и после ответа', async () => {
   const f = await ownerFixture();
@@ -141,6 +142,69 @@ test('Исходящие части Пенька подписаны шлюзом
     await expect(
       gateway.botApi.request('messages.send', { ...args, message: 'подмена' }, {}),
     ).rejects.toThrow();
+  } finally {
+    await close();
+  }
+});
+
+test('Личный мем сверяется через шлюз с подписью Пенька, соседние сообщения остаются скрыты', async () => {
+  const { f, gateway, close } = await linkedGateway();
+  try {
+    const other = f.incoming('Кодекс, проверь проект');
+    await gateway.route(other);
+    const incoming = f.incoming('Пенёк, сделай мем про отпуск');
+    const target = await gateway.route(incoming);
+    expect(target?.text).toBe('сделай мем про отпуск');
+    await gateway.botApi.request(
+      'messages.send',
+      {
+        peer_ids: '73',
+        random_id: 318,
+        message: '',
+        attachment: 'photo-314_9',
+      },
+      {},
+    );
+    const sent = f.sent.at(-1)!;
+    expect(sent.text).toBe('[Пенёк]');
+    sent.attachments = [{ type: 'photo', photo: { owner_id: -314, id: 9 } }];
+    const verify = vkRecapVerifier(
+      gateway.botApi,
+      314,
+      new AbortController().signal,
+      async () => true,
+      { owner: 73 },
+    );
+    const request = {
+      id: 1,
+      platformId: String(incoming.cmid),
+      authorId: 'vk:73',
+      role: 'user',
+      timestamp: f.rows.get(incoming.cmid)!.date * 1000,
+      text: target!.text,
+    } as const;
+    const photo = {
+      id: 2,
+      platformId: String(sent.conversation_message_id),
+      authorId: 'vk:-314',
+      role: 'assistant',
+      timestamp: sent.date * 1000,
+      text: 'Мем «Лето / Отпуск»',
+      publishedPhoto: 'photo-314_9',
+    } as const;
+    expect(
+      await verify(
+        'vk:73',
+        [request, photo, { ...request, id: 3, platformId: String(other.cmid) }],
+        () => true,
+      ),
+    ).toEqual([
+      { id: 1, outcome: 'confirmed', editedText: null },
+      { id: 2, outcome: 'confirmed', editedText: null },
+      { id: 3, outcome: 'missing' },
+    ]);
+    sent.attachments = [{ type: 'photo', photo: { owner_id: -314, id: 10 } }];
+    expect(await verify('vk:73', [photo], () => true)).toEqual([{ id: 2, outcome: 'mismatch' }]);
   } finally {
     await close();
   }

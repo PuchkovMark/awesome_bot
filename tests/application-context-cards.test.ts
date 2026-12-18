@@ -231,8 +231,14 @@ test.each(['генерация', 'ожидание VK'] as const)(
   },
 );
 
-test('после скрытия между частями уже доставленная часть связана с использованным источником', async () => {
-  const app = await fixture({ profileNotice: notice, hold: true });
+test('после скрытия карточки подтверждённый ответ с файлом остаётся связан с использованным источником', async () => {
+  const app = await fixture({
+    profileNotice: notice,
+    hold: true,
+    documentFetch: vi.fn(),
+    documentConverter: async () => ({ kind: 'unavailable' }),
+    uploadDocument: async () => 'doc-314_75',
+  });
   try {
     app.at(2000);
     const origin = await profile(app, app.scope, alice, 'visible', visible);
@@ -240,12 +246,10 @@ test('после скрытия между частями уже доставл�
     const event = app.submit(mention);
     await until(() => expect(app.holds).toHaveLength(1));
     app.holds[0]!.release();
-    await until(() => expect(app.holds).toHaveLength(2));
+    expect((await app.trace(event)).payload.publication.status).toBe('delivered');
     expect(app.sends).toHaveLength(1);
+    expect(app.sends[0]!.attachments).toHaveLength(1);
     await hide(app, app.scope, alice, origin, 'visible');
-    app.holds[1]!.release();
-    await app.trace(event);
-    expect(app.sends).toHaveLength(1);
     expect(
       app.db
         .prepare('SELECT source_id FROM personal_answer_sources WHERE source_id=?')

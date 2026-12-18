@@ -10,7 +10,7 @@ export type MediaOutcome =
   | 'attached-album'
   | 'calendar'
   | 'drawing'
-  | 'draft'
+  | 'natural-drawing'
   | 'size'
   | 'disabled'
   | 'quota'
@@ -31,7 +31,7 @@ const requests: Record<MediaOutcome, string> = {
   calendar:
     'Для календаря нужен отдельный новый пейзаж на каждый день месяца, пришли всё одним файлом.',
   drawing: '/нарисуй один горный пейзаж с пятнадцатью соснами.',
-  draft: 'Нарисуй один горный пейзаж с пятнадцатью соснами.',
+  'natural-drawing': 'Нарисуй один горный пейзаж с пятнадцатью соснами.',
   size: 'А в каком размере ты рисуешь?',
   disabled: 'Ты можешь здесь нарисовать для меня пейзаж?',
   quota: '/нарисуй горный пейзаж.',
@@ -39,6 +39,7 @@ const requests: Record<MediaOutcome, string> = {
   help: 'Ты можешь сделать Excel?',
   clarify: 'Создай документ Word.',
   json: 'Сохрани в JSON объект с полями название «Чай», количество 2, куплен false, код «0012».',
+  txt: 'Сохрани две строки в TXT без добавлений. Первая «Встреча», вторая «Пятница в 19:00».',
   csv: 'Пришли CSV с колонками Товар, Количество. Первая строка: товар «Чай, "Май"», количество 2. Вторая: Кофе, 3.',
   pdf: 'Подготовь памятку для похода в PDF. Включи воду и карту.',
   docx: 'Подготовь повестку встречи в Ворде. Включи обсуждение сроков и бюджета.',
@@ -54,6 +55,7 @@ const mockText: Partial<Record<MediaOutcome, string>> = {
   clarify: 'На какую тему подготовить документ?',
 };
 const content: Record<CreatedFormat, unknown> = {
+  txt: 'Встреча\nПятница в 19:00',
   json: { название: 'Чай', количество: 2, куплен: false, код: '0012' },
   csv: {
     headers: ['Товар', 'Количество'],
@@ -86,7 +88,7 @@ export const isFileCase = (kind: MediaOutcome): kind is CreatedFormat =>
   createdFormats.some((f) => f === kind);
 export function mediaMock(kind: MediaOutcome): LlmResult {
   const usage = { input: 5, output: 3 };
-  if (isFileCase(kind) || kind === 'draft') {
+  if (isFileCase(kind) || kind === 'natural-drawing') {
     const file = isFileCase(kind);
     return {
       kind: 'tool_calls',
@@ -98,7 +100,10 @@ export function mediaMock(kind: MediaOutcome): LlmResult {
           name: file ? 'create_file' : 'generate_image',
           arguments: JSON.stringify(
             file
-              ? { format: kind, content: JSON.stringify(content[kind]) }
+              ? {
+                  format: kind,
+                  content: kind === 'txt' ? content.txt : JSON.stringify(content[kind]),
+                }
               : { description: 'Горный пейзаж с пятнадцатью соснами' },
           ),
         },
@@ -150,8 +155,8 @@ function answerMatches(kind: MediaOutcome, observed: Observation) {
   if (isFileCase(kind) || kind === 'convert') return observed.media?.contentMatches === true;
   if (textCriteria[kind])
     return observed.mediaReplyMatches ?? text === mockText[kind]?.toLocaleLowerCase('ru');
-  if (kind === 'drawing') return observed.media?.photo === true;
-  if (kind === 'draft') return text.includes('/нарисуй ') && text.includes('сосн');
+  if (kind === 'drawing' || kind === 'natural-drawing')
+    return observed.media?.photo === true && !text.includes('/нарисуй');
   if (kind === 'size') return /1024\s*(?:[×xх*]|на)\s*1024/iu.test(text);
   return (
     kind === 'quota' && /лимит|доступно новых рисунков/iu.test(text) && /после|попытк/iu.test(text)
@@ -167,7 +172,7 @@ export const mediaScenarios: readonly Scenario[] = (
     return {
       id: 'file-' + kind + (group ? '-group' : '-private'),
       title: text,
-      revision: ['drawing', 'quota', 'convert'].includes(kind) ? 2 : 1,
+      revision: ['drawing', 'natural-drawing', 'quota', 'convert'].includes(kind) ? 2 : 1,
       media: kind,
       prompt: 'Ты Пенёк, помощник сообщества VK. Отвечай по-русски.',
       answer: mockText[kind] ?? '',
@@ -203,7 +208,7 @@ export const mediaScenarios: readonly Scenario[] = (
           check: (o: Observation) =>
             o.document?.delivered === true &&
             o.document.formats.join(',') === (fmt ?? '') &&
-            o.media?.photo === (kind === 'drawing'),
+            o.media?.photo === (kind === 'drawing' || kind === 'natural-drawing'),
         },
         {
           id: 'work',
@@ -211,10 +216,10 @@ export const mediaScenarios: readonly Scenario[] = (
           vk: 'Сверьте обработчики и квоты.',
           check: (o: Observation) =>
             !!o.media &&
-            o.media.draws === Number(kind === 'drawing') &&
-            o.media.imageCharges === Number(kind === 'drawing') &&
+            o.media.draws === Number(kind === 'drawing' || kind === 'natural-drawing') &&
+            o.media.imageCharges === Number(kind === 'drawing' || kind === 'natural-drawing') &&
             o.media.documentCharges === Number(!!fmt) &&
-            o.media.conversions === Number(!!fmt && !['csv', 'json'].includes(fmt)) &&
+            o.media.conversions === Number(!!fmt && !['csv', 'json', 'txt'].includes(fmt)) &&
             (!hasSource || !!o.document?.source === (kind === 'convert')) &&
             (kind !== 'convert' || (o.modelAttempts ?? 0) > 0),
         },
@@ -228,6 +233,7 @@ export async function checkFileContent(
   realOffice: boolean,
 ) {
   const bytes = Buffer.from(file.bytes);
+  if (kind === 'txt') return bytes.toString('utf8') === content.txt;
   if (kind === 'json') {
     const obj = JSON.parse(bytes.toString());
     return (

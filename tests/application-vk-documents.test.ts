@@ -24,6 +24,64 @@ function call(name: string, id: string, args: unknown): LlmResult {
   };
 }
 
+test.each([
+  ['файл в просьбе', peer, false],
+  ['ответ на файл', peer, true],
+  ['файл в личке', 41, false],
+] as const)(
+  'первое чтение сметы без поиска схемы — %s',
+  async (_, destination, reply) => {
+    const fetch = vi.fn(
+      async () =>
+        new Response('Зал на три часа. Аренда 3500 рублей в час. Ужин 850 рублей. Участников 12.'),
+    );
+    const app = await fixture({ documentFetch: fetch, toolMode: 'code', delegation: 'trial' });
+    try {
+      if (destination !== peer) {
+        app.submit('Привет', 41, undefined, destination);
+        await vi.waitFor(
+          () => expect(app.sends.some((m) => m.peer_id === destination)).toBe(true),
+          { timeout: 4000 },
+        );
+      }
+      const doc = testDocument(71);
+      doc.doc.title = 'mayak.txt';
+      const parent = reply
+        ? app.submit('Смета', 41, undefined, peer, false, undefined, [doc])
+        : undefined;
+      if (parent) await app.journaled(parent);
+      app.complete
+        .mockResolvedValueOnce(
+          call('run_code', 'read', { code: 'return await callTool("read_document", {});' }),
+        )
+        .mockImplementationOnce(async (r) => {
+          const messages = r.messages.map((m) => m.text).join('\n');
+          expect(messages).toContain('Аренда 3500');
+          expect(messages).toContain('14 человек');
+          return { ...answer, text: 'С учётом поправки на 14 человек ужин стоит 11 900 ₽.' };
+        });
+      const id = app.submit(
+        (destination === peer ? mention + ' ' : '') + 'Проверь смету. Будет 14 человек.',
+        41,
+        parent ? app.message(parent) : undefined,
+        destination,
+        false,
+        undefined,
+        reply ? [] : [doc],
+      );
+      const trace = await app.trace(id, 9000, destination);
+      expect(trace.payload.tools).toContainEqual(
+        expect.objectContaining({ name: 'read_document', outcome: 'success' }),
+      );
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(app.sends.at(-1)?.text).toContain('11 900');
+    } finally {
+      await app.close();
+    }
+  },
+  16000,
+);
+
 test('выбранный моделью экспорт проходит через локальный допуск и доставляет Word при сбое PDF', async () => {
   const converter = vi.fn<DocumentConverter>(async (file, request, controls) => {
     expect(file.name).toBe('Лекция.txt');

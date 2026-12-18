@@ -43,6 +43,52 @@ allowed = false;
 assert.equal((await session.search(query)).status, 'cancelled');
 assert.deepEqual(attempts, ['serper', 'tavily']);
 
+// На каждом этапе отказ соседей и перезапуск не должны менять адресата.
+const { searxng } = await fromImage('./dist/web-search/marketplaces/searxng.js');
+const markets = {
+  ozon: ['ozon.ru', 'https://www.ozon.ru/product/item-3505990037/'],
+  wildberries: ['wildberries.ru', 'https://www.wildberries.ru/catalog/366125524/detail.aspx'],
+  yandex_market: ['market.yandex.ru', 'https://market.yandex.ru/card/model/4442314929'],
+  avito: ['avito.ru', 'https://www.avito.ru/123456'],
+};
+for (const [marketplace, [domain, address]] of Object.entries(markets)) {
+  const calls = [];
+  const api = webSearch({
+    market: searxng(async (endpoint, init) => {
+      calls.push([String(endpoint), new URLSearchParams(init.body).get('q')]);
+      return Response.json({
+        results: [
+          { url: address, title: 'Galaxy A56 8/256', content: 'Цена 1 ₽' },
+          { url: 'https://wrong.example/123456', title: 'Другая площадка' },
+        ],
+        unresponsive_engines: [['bing', 'timeout']],
+      });
+    }),
+    read: async (link) => {
+      calls.push(link);
+      const body =
+        marketplace === 'avito'
+          ? '<p>Модель: Galaxy A56</p><p>Состояние: новый</p><p>Статус: активно</p><p>Цена 24 000 ₽</p>'
+          : '<p>Продавец: Магазин</p><p>Вариант: 8/256</p><p>В наличии</p><p>24 000 ₽</p>';
+      return {
+        kind: 'ok',
+        url: link,
+        type: 'text/html',
+        body: Buffer.from('<h1>Galaxy A56 8/256</h1><p>Город: Москва</p>' + body),
+      };
+    },
+  })(new AbortController().signal, () => true);
+  const checked = await api.search({ kind: 'product', query: 'Galaxy A56', marketplace });
+  assert.deepEqual(calls, [
+    ['http://127.0.0.1:8888/search', 'site:' + domain + ' Galaxy A56'],
+    address,
+  ]);
+  assert.equal(checked.found.length, 1, marketplace);
+  assert.equal(checked.found[0].offer.url, address);
+  // У Маркета нет SKU и идентификатора предложения. Сумма из выдачи недостоверна.
+  assert.equal(checked.found[0].offer.price, marketplace === 'yandex_market' ? undefined : 24000);
+}
+
 // Подтверждение принадлежности периоду проверяем по собранному коду, отдельно от текста модели.
 const { newsWindow, newsEvidence } = await fromImage('./dist/web-search/news.js');
 const since = newsWindow(Date.UTC(2026, 11, 15, 21, 5), 'Europe/Moscow', 'today');

@@ -262,7 +262,7 @@ test.each([
       photoFetch: async () => photoResponse(),
       webSearch: webSearch({
         serper: search,
-        tavily: backup,
+        market: backup,
         read: async () => ({
           kind: 'ok',
           url,
@@ -329,15 +329,16 @@ test.each([
           .all(app.scope.chatId),
       ).toEqual(tags);
       const diagnostic = JSON.stringify((await app.trace(id)).payload.media);
-      expect(diagnostic).toContain('"operation":"serper"');
-      expect(diagnostic).toContain('"operation":"tavily"');
+      expect(diagnostic).toContain('"operation":"product_check"');
+      expect(diagnostic).not.toMatch(/"operation":"(serper|tavily)"/);
       expect(diagnostic).not.toContain(url);
       const input = {
         kind: 'product',
         marketplace,
+        page: 1,
         query: 'квадратные часы с зелёным ремешком',
       };
-      expect(search).toHaveBeenCalledWith(input, expect.any(AbortSignal));
+      expect(search).not.toHaveBeenCalled();
       expect(backup).toHaveBeenCalledWith(input, expect.any(AbortSignal));
       expect(app.sends.at(-1)?.text).toContain(url);
     } finally {

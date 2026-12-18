@@ -47,6 +47,7 @@ export const createdFileTypes = {
   },
   json: { name: 'document.json', mime: 'application/json' },
   csv: { name: 'document.csv', mime: 'text/csv; charset=utf-8' },
+  txt: { name: 'document.txt', mime: 'text/plain; charset=utf-8' },
 } as const;
 export type CreatedFormat = keyof typeof createdFileTypes;
 export const createdFormats = Object.keys(createdFileTypes) as CreatedFormat[];

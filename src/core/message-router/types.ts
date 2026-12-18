@@ -5,6 +5,7 @@ import type { InitiativeCause } from './autonomous-rules';
 import type { glossaryBotNames } from './name-address';
 import type { ReminderReply } from '../reminders/commands';
 export interface ServiceCommand {
+  readonly conversation?: import('../context/private-conversation').ConversationCommand;
   readonly reminderReply?: ReminderReply;
   readonly saveProfile?: true;
   readonly action: AuthorizationAction;
@@ -17,6 +18,7 @@ export interface RoutingInput {
   readonly settings: Pick<ChatSettings, 'enabled' | 'responseMode'>;
   readonly considerInitiative?: boolean;
   readonly questionnaireName?: boolean;
+  readonly ownTaskReply?: boolean;
   readonly replyGate?: {
     readonly allowInitiative: boolean;
     readonly glossary?: ReturnType<typeof glossaryBotNames>;

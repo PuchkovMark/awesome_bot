@@ -236,11 +236,22 @@ test('поиск, чтение периода и поиск по показан�
   }
 });
 
-test.each(['модель', 'первая часть', 'вторая часть', 'только счётчик', 'чужая строка'] as const)(
+test.each(['модель', 'отправка', 'вложение', 'только счётчик', 'чужая строка'] as const)(
   'актуальность выборки — %s',
   async (stage) => {
-    const hold = stage === 'первая часть' || stage === 'вторая часть';
-    const app = await fixture({ hold });
+    const hold = stage === 'отправка' || stage === 'вложение';
+    let uploaded = false;
+    const app = await fixture({
+      hold,
+      ...(stage === 'вложение' && {
+        documentFetch: async () => Response.error(),
+        documentConverter: async () => ({ kind: 'unavailable' as const }),
+        uploadDocument: async () => {
+          uploaded = true;
+          return 'doc-314_63';
+        },
+      }),
+    });
     const pending = Promise.withResolvers<void>();
     try {
       const { first, last } = await seed(app);
@@ -259,7 +270,7 @@ test.each(['модель', 'первая часть', 'вторая часть',
           })
         ).id;
       }
-      const text = stage === 'вторая часть' ? 'Длинная реплика. '.repeat(400) : answer.text;
+      const text = stage === 'вложение' ? 'Длинная реплика. '.repeat(400) : answer.text;
       app.complete.mockResolvedValueOnce(calls(lookup)).mockImplementationOnce(async (req) => {
         expect(JSON.parse(req.messages.filter((m) => m.role === 'tool')[0]!.text).found).toBe(2);
         await pending.promise;
@@ -270,10 +281,7 @@ test.each(['модель', 'первая часть', 'вторая часть',
       if (hold) {
         pending.resolve();
         await until(() => expect(app.holds).toHaveLength(1));
-        if (stage === 'вторая часть') {
-          app.holds[0]!.release();
-          await until(() => expect(app.holds).toHaveLength(2));
-        }
+        if (stage === 'вложение') expect(uploaded).toBe(true);
       }
       if (stage === 'чужая строка')
         expect(app.db.prepare('DELETE FROM messages WHERE id=?').run(unrelatedId).changes).toBe(1);
@@ -290,7 +298,7 @@ test.each(['модель', 'первая часть', 'вторая часть',
       } else if (stage === 'чужая строка') await app.published(id);
       else await app.interrupted(id);
       expect(app.sends.filter((row) => row.peer_id === peer)).toHaveLength(
-        stage === 'вторая часть' || stage === 'чужая строка' ? 1 : 0,
+        stage === 'чужая строка' ? 1 : 0,
       );
     } finally {
       pending.resolve();
@@ -381,7 +389,7 @@ test('личный диалог видит только свой журнал', 
   }
 });
 
-test('переполнение после чтения истории с доступным бюджетом объясняет модель', async () => {
+test('переполнение после чтения истории не требует вызова модели ради объяснения', async () => {
   const f = await fixture();
   try {
     await seed(f);
@@ -389,12 +397,8 @@ test('переполнение после чтения истории с дос�
       from: new Date(f.start - 10000).toISOString(),
       to: new Date(f.start).toISOString(),
     };
-    f.complete.mockImplementation(async (request) =>
-      request.system.includes('Факт от харнеса')
-        ? { ...answer, text: 'За какой день собрать сообщения?' }
-        : calls(
-            ...Array.from({ length: 32 }, (_, i) => call('history_period', 'period-' + i, range)),
-          ),
+    f.complete.mockResolvedValue(
+      calls(...Array.from({ length: 32 }, (_, i) => call('history_period', 'period-' + i, range))),
     );
     const id = f.submit(mention);
     const trace = await f.trace(id);
@@ -402,7 +406,10 @@ test('переполнение после чтения истории с дос�
       resultKind: 'context_limit',
       publication: { status: 'delivered' },
     });
-    expect(f.sends.at(-1)?.text).toBe('За какой день собрать сообщения?');
+    expect(f.sends.map(({ text }) => text)).toEqual([noticeTemplate('context_limit')]);
+    expect(
+      f.complete.mock.calls.some(([request]) => request.sessionId.startsWith('vk-feedback-')),
+    ).toBe(false);
     expect(
       tokenBudgetStore(f.storage).read(f.scope, true, f.start).total.remaining,
     ).toBeGreaterThan(100000);

@@ -4,9 +4,38 @@ import type { VoiceTranscript } from './voice-message';
 export type KnownBoolean = boolean | 'unknown';
 export type NeutralText = string;
 
+/** Сведения события. Сами по себе не означают, что открыли страницу или файл. */
+export interface AttachmentDetails {
+  readonly state: 'metadata' | 'text' | 'partial' | 'unavailable' | 'unsupported';
+  readonly title?: string;
+  readonly description?: string;
+  readonly text?: string;
+  readonly artist?: string;
+  readonly question?: string;
+  readonly options?: readonly string[];
+  readonly durationSeconds?: number;
+  readonly round?: true;
+  readonly preview?: true;
+}
+
+export type AttachmentObservation = AttachmentDetails & {
+  readonly position: number;
+  readonly kind: string;
+};
+type AttachmentSource = Pick<IncomingMessage, 'messageId' | 'timestamp' | 'userId'> & {
+  readonly attachmentCount?: number | null;
+};
+export type AttachmentDetailsLookup = (
+  chat: ChatId,
+  question: AttachmentSource,
+  source: AttachmentSource,
+  guard: { readonly signal: AbortSignal; isCurrent(): boolean },
+) => Promise<readonly AttachmentObservation[] | undefined>;
+
 /** Непрозрачная ссылка адаптера; без raw payload, токенов или обработки медиа. */
 export interface Attachment {
   readonly kind: string;
+  readonly details?: AttachmentDetails;
   readonly reference?: string;
   /** Только отображаемое имя, без пути или адреса загрузки. */
   readonly name?: string;
@@ -25,6 +54,8 @@ export interface IncomingMessage {
   readonly text: NeutralText;
   /** Исходный текст для служебной обработки, если адаптер снял адресацию. */
   readonly literalText?: NeutralText;
+  /** Шлюз уже проверил выбор помощника в общей личке владельца. */
+  readonly assistantSelected?: true;
   readonly messageId: PlatformMessageId;
   readonly replyToMessageId?: PlatformMessageId;
   /** Автор проверенного сообщения, на которое пришёл прямой ответ. */

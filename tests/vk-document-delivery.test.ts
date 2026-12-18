@@ -8,13 +8,13 @@ import type { VkApiCall } from '../src/channels/vk/api';
 import type { DocumentConverter } from '../src/documents/converter';
 import { answer, fixture, group, mention, peer } from './helpers/application-response-fixture';
 
-test('граница исходящего сообщения считается в байтах UTF-8', () => {
+test('явный формат конспекта сохраняется, обычный текст передаётся общей доставке', () => {
   const limit = vkMessageLength.value;
   const text = 'я'.repeat(limit / 2);
-  expect(summaryDelivery(text, 'text', limit)).toEqual({ text });
-  expect(summaryDelivery(text + '!', 'text', limit).file?.name).toBe('summary.md');
-  expect(summaryDelivery('готово', 'md', limit).file?.name).toBe('summary.md');
-  const file = summaryDelivery('Текст', 'txt', limit).file;
+  expect(summaryDelivery(text, 'text')).toEqual({ text });
+  expect(summaryDelivery(text + '!', 'text')).toEqual({ text: text + '!' });
+  expect(summaryDelivery('готово', 'md').file?.name).toBe('summary.md');
+  const file = summaryDelivery('Текст', 'txt').file;
   expect(file?.name).toBe('summary.txt');
   expect(Buffer.from(file!.bytes).toString()).toBe('Текст\n');
 });

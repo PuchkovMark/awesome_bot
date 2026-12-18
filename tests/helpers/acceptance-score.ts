@@ -41,6 +41,7 @@ export function score(row: Dialogue, e: Evidence) {
       (method) =>
         method !== 'messages.send' &&
         method !== 'messages.setActivity' &&
+        method !== 'messages.markAsRead' &&
         !method.includes('.get') &&
         !method.includes('.is'),
     ) ||

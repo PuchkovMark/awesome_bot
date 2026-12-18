@@ -1,7 +1,8 @@
-import { marketplaceDomains, providerJson, rows, string, type SearchProvider } from './types';
+import { providerJson, rows, string, type SearchProvider } from './types';
 
 export function serper(key: string, request = fetch): SearchProvider {
   return async ({ query, kind, marketplace, country = 'ru', language = 'ru' }, signal) => {
+    if (kind === 'product' || marketplace) return 'unavailable';
     const route =
       (
         { image: 'images', video: 'videos', news: 'news', places: 'places' } as Partial<
@@ -11,7 +12,6 @@ export function serper(key: string, request = fetch): SearchProvider {
     const filters = [
       kind === 'pdf' && 'filetype:pdf',
       kind === 'audio' && 'аудио запись слушать',
-      marketplace && 'site:' + marketplaceDomains[marketplace],
     ].filter(Boolean);
     const result = await providerJson(
       request,

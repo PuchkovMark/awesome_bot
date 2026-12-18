@@ -21,6 +21,7 @@ export function fileCreationSession(
   sources: () => readonly number[],
   current: () => boolean,
   create: OfficeCreator,
+  permitted?: (format: unknown, content: unknown) => boolean,
 ) {
   const progress = documentRequestStore(storage, work.scope, work.jobId);
   const saved = progress.note(stepsKey);
@@ -42,7 +43,7 @@ export function fileCreationSession(
   const tool: RuntimeTool = {
     name: 'create_file',
     description:
-      'Создай один новый файл по явной просьбе, сразу с полным содержанием. Вызови create_file отдельно и заверши ход: харнес сам отправит файл с подписью. content — строка JSON: для json любые заказанные данные без обёртки; для csv и xlsx объект {"headers":["Имя"],"rows":[["чай"]]}. Для docx и pdf объект {"blocks":[{"kind":"heading","text":"Название"},{"kind":"paragraph","text":"Текст"}]}. Сохрани исходные типы и значения.',
+      'Упакуй уже готовое содержание в один файл по явной просьбе. Вызови отдельно. Для TXT передай в content сам текст с переносами строк без JSON-обёртки. Для остальных форматов передай строку JSON. Для json сохрани исходные данные, для csv и xlsx нужен объект {"headers":["Имя"],"rows":[["чай"]]}, для docx и pdf объект {"blocks":[{"kind":"heading","text":"Название"},{"kind":"paragraph","text":"Текст"}]}. Сохрани типы и значения.',
     access: 'write',
     requiredCapabilities: ['uploadDocument'],
     parameters: {
@@ -60,6 +61,7 @@ export function fileCreationSession(
       const requester = await storage.contextMessages.get(work.scope, work.messageId);
       if (
         !current() ||
+        (permitted && !permitted(format, args.content)) ||
         !steps.length ||
         !work.documentQuota ||
         !work.route ||
@@ -123,7 +125,7 @@ export function fileCreationSession(
         let result;
         try {
           result =
-            format === 'json' || format === 'csv'
+            format === 'json' || format === 'csv' || format === 'txt'
               ? start() === true
                 ? buildCreatedFile(format, content)
                 : { kind: 'cancelled' as const }

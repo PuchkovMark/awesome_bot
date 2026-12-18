@@ -1,20 +1,13 @@
-import { splitVkText } from '../src/channels/vk/outbound-text';
-import * as outboundText from '../src/channels/vk/outbound-text';
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { mention, peer, remindersFixture, until } from './helpers/application-reminders-fixture';
 
 const direct = '[club314|Пенёк] ';
 const minute = 60_000;
-function shortParts() {
-  const split = outboundText.splitVkText;
-  return vi.spyOn(outboundText, 'splitVkText').mockImplementation((text) => split(text, 640));
-}
 const future = Date.UTC(2026, 10, 24, 15);
 const recoveryHint = 'Проверить напоминание можно в личке по команде «/Мои напоминания».';
 
-test('после отказа повтор по номеру отправляет только оставшуюся часть с прежним ключом', async () => {
+test('после отказа повтор по номеру отправляет одно подтверждение с прежним ключом', async () => {
   const f = await remindersFixture();
-  const split = shortParts();
   const ending = 'уникальная концовка подтверждения';
   const text = 'а'.repeat(450) + ' ' + ending;
   try {
@@ -29,10 +22,7 @@ test('после отказа повтор по номеру отправляе�
       )
       .all(item.id) as { sendId: number; state: string; failed: number }[];
     const failed = parts.at(-1)!;
-    expect(parts.length).toBeGreaterThan(1);
-    expect(
-      parts.slice(0, -1).every(({ state, failed }) => state === 'confirmed' && failed === 0),
-    ).toBe(true);
+    expect(parts).toHaveLength(1);
     expect(failed).toMatchObject({ state: 'ready', failed: 1 });
     const requests = () =>
       f.attempt.mock.calls
@@ -75,7 +65,6 @@ test('после отказа повтор по номеру отправляе�
     expect(f.pending()).toEqual([item]);
     expect(f.complete).not.toHaveBeenCalled();
   } finally {
-    split.mockRestore();
     await f.close();
   }
 });
@@ -148,10 +137,9 @@ test.each(['скрытая квитанция', 'потеря ответа'] as 
   },
 );
 
-test('при сверке первой части подтверждения готовая вторая часть остаётся без отправки', async () => {
+test('сверка длинного подтверждения находит квитанцию и не дублирует отправку', async () => {
   const f = await remindersFixture();
-  const split = shortParts();
-  const ending = 'конец второго фрагмента';
+  const ending = 'конец полного текста';
   try {
     f.hide('Напомню вам');
     f.send(direct + '/Напомни мне через 1 минуту ' + 'а'.repeat(450) + ' ' + ending, 41, peer);
@@ -159,20 +147,20 @@ test('при сверке первой части подтверждения г�
     const id = f.pending()[0]!.id;
     f.reveal();
     f.send(`/Проверь напоминание #${id}`);
-    await until(() => expect(f.sends.at(-1)?.text).toContain('Доставка подтверждения неизвестна.'));
-    expect(f.sends.some(({ text }) => text.includes(ending))).toBe(false);
+    await until(() => expect(f.sends.at(-1)?.text).toContain('Подтверждение доставлено.'));
+    expect(f.sends.filter(({ text }) => text.includes(ending))).toHaveLength(1);
     const states = f.db
       .prepare(
         "SELECT state FROM personal_reminder_parts WHERE reminder_id=? AND stage='confirmation' ORDER BY part",
       )
       .pluck()
       .all(id);
-    expect(states.length).toBeGreaterThan(1);
-    expect(states[0]).toBe('confirmed');
-    expect(states.slice(1).every((state) => state === 'ready')).toBe(true);
+    expect(states).toEqual([]);
+    expect(
+      f.db.prepare('SELECT confirmation FROM personal_reminders WHERE id=?').pluck().get(id),
+    ).toBe('delivered');
     expect(f.complete).not.toHaveBeenCalled();
   } finally {
-    split.mockRestore();
     await f.close();
   }
 });
@@ -1203,11 +1191,9 @@ test('потерянный ответ VK блокирует повтор пос�
   }
 });
 
-test('отдельные части подтверждения и доставки имеют свои ключи, квитанция сверяется без повтора', async () => {
+test('подтверждение и доставка имеют свои ключи, квитанция сверяется без повтора', async () => {
   const f = await remindersFixture();
-  const split = shortParts();
   const long = 'а'.repeat(450) + ' конец';
-  const chunks = splitVkText('Напоминание.\n' + long);
   try {
     f.send('/Напомни мне через 20 минут ' + long);
     await until(() =>
@@ -1216,17 +1202,17 @@ test('отдельные части подтверждения и доставк
       ),
     );
     const acknowledgements = f.sends.length;
-    expect(acknowledgements).toBeGreaterThan(1);
+    expect(acknowledgements).toBe(1);
     f.hide('конец');
     f.at(f.origin + 20 * minute);
-    await until(() => expect(f.sends).toHaveLength(acknowledgements + chunks.length));
+    await until(() => expect(f.sends).toHaveLength(acknowledgements + 1));
     await until(() =>
       expect(
         f.db
           .prepare("SELECT state FROM personal_reminder_parts WHERE stage='delivery' ORDER BY part")
           .pluck()
           .all(),
-      ).toEqual([...chunks.slice(1).map(() => 'confirmed'), 'unknown']),
+      ).toEqual(['unknown']),
     );
     f.reveal();
     await f.halt();
@@ -1234,7 +1220,7 @@ test('отдельные части подтверждения и доставк
     await f.launch();
     await f.resolve('vk:41');
     await until(() => expect(f.pending()[0]).toMatchObject({ state: 'delivered', text: null }));
-    expect(f.sends).toHaveLength(acknowledgements + chunks.length);
+    expect(f.sends).toHaveLength(acknowledgements + 1);
     expect(new Set(f.sends.map(({ random_id }) => random_id)).size).toBe(f.sends.length);
     expect(f.sends.every(({ peer_id }) => peer_id === 41)).toBe(true);
     expect(
@@ -1244,7 +1230,6 @@ test('отдельные части подтверждения и доставк
         .join(''),
     ).toBe('Напоминание.\n' + long);
   } finally {
-    split.mockRestore();
     await f.close();
   }
 });

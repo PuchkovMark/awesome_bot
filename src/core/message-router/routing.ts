@@ -115,7 +115,18 @@ export function routeMessage(input: RoutingInput): RoutingDecision {
         },
       };
     }
+    if (
+      action === 'context.self.manage' &&
+      (message.isGroupChat ||
+        message.chatId !== message.userId ||
+        message.hasForwarded ||
+        message.hasOtherAddress ||
+        message.attachments.length ||
+        message.replyAddress === 'unknown')
+    )
+      return silent('forbidden');
     const privatePreference = [
+      'context.self.manage',
       'reminder.manage',
       'profile.self.address',
       'onboarding.self.manage',
@@ -198,6 +209,21 @@ export function routeMessage(input: RoutingInput): RoutingDecision {
       route: { kind: 'name', mode: settings.responseMode, isGroupChat: true },
     };
   }
+  if (
+    input.ownTaskReply &&
+    message.isGroupChat &&
+    message.replyAddress === 'other' &&
+    message.replyAuthorId === message.userId &&
+    message.replyToMessageId &&
+    !message.hasForwarded &&
+    !message.hasOtherAddress &&
+    !message.attachments.length
+  )
+    return {
+      kind: 'ordinary',
+      reason: 'reply',
+      route: { kind: 'reply', mode: settings.responseMode, isGroupChat: true },
+    };
   const gate = message.isGroupChat ? input.replyGate : undefined;
   const photoName =
     gate &&

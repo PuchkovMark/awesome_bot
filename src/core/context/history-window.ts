@@ -1,26 +1,40 @@
+import { requestMeter } from '../../contracts/request-meter';
 import { estimateRequestInput } from './budget';
 import type { LlmRequest } from '../../llm/types';
+
+export const catalogReserve = 512;
 
 type Row = { line?: string; replyTo?: string };
 export function withoutLinks(row: Row | null) {
   return row ? { ...row, line: undefined, replyTo: undefined } : row;
 }
 
-// Связь с выбранной репликой важнее позднего несвязанного разговора.
-// Отсекаем только историю. Последующие сообщения инструментов остаются на месте.
-function render(request: LlmRequest, history: readonly Row[], reply: Row | null, pin: boolean) {
-  const latest = request.messages[0];
-  if (latest?.role !== 'user') return () => request;
-  const data = JSON.parse(latest.text);
+function branch(history: readonly Row[], reply: Row | null, max: number) {
   const selected = new Set<Row>();
-  let link = pin ? reply?.replyTo : undefined;
-  for (let i = history.length - 1; i >= 0 && link && selected.size < 3; i--) {
+  let link = reply?.replyTo;
+  for (let i = history.length - 1; i >= 0 && link && selected.size < max; i--) {
     const row = history[i]!;
     if (row.line === link) {
       selected.add(row);
       link = row.replyTo;
     }
   }
+  return selected;
+}
+
+// Связь с выбранной репликой важнее позднего несвязанного разговора.
+// Отсекаем только историю. Последующие сообщения инструментов остаются на месте.
+function render(
+  request: LlmRequest,
+  history: readonly Row[],
+  reply: Row | null,
+  pin: boolean,
+  catalog = false,
+) {
+  const latest = request.messages[0];
+  if (latest?.role !== 'user') return () => request;
+  const data = JSON.parse(latest.text);
+  const selected = branch(history, pin ? reply : null, catalog ? Infinity : 3);
   return (count: number) => {
     const rows = history.filter((row, i) => selected.has(row) || i >= history.length - count);
     const visible = reply ? [...rows, reply] : rows;
@@ -33,6 +47,9 @@ function render(request: LlmRequest, history: readonly Row[], reply: Row | null,
     });
     const text = JSON.stringify({
       ...data,
+      ...(catalog &&
+        rows.length < history.length &&
+        !data.earlier && { earlier: { partial: true, excerpts: [] } }),
       history: rows.map(clean),
       reply: reply && clean(reply),
     });
@@ -51,33 +68,84 @@ export function withRecentHistory(
   const candidate = render(request, history, reply, pin);
   const all = candidate(history.length);
   if (estimateRequestInput(all) <= limit) return all;
-  let result = candidate(0);
-  if (estimateRequestInput(result) > limit) return pin ? withoutHistory(request, false) : result;
-  let low = 1,
-    high = history.length - 1;
-  while (low <= high) {
-    const count = Math.floor((low + high) / 2);
-    const next = candidate(count);
-    if (estimateRequestInput(next) <= limit) {
-      result = next;
-      low = count + 1;
-    } else high = count - 1;
+  const minimal = candidate(0);
+  if (estimateRequestInput(minimal) > limit) return pin ? withoutHistory(request, false) : minimal;
+  return fittingTail(candidate, history.length, limit);
+}
+
+function fittingTail(candidate: ReturnType<typeof render>, count: number, limit: number) {
+  let low = 0,
+    high = count;
+  while (low < high) {
+    const next = Math.ceil((low + high) / 2);
+    if (estimateRequestInput(candidate(next)) <= limit) low = next;
+    else high = next - 1;
   }
-  return result;
+  return candidate(low);
 }
 
 function groupData(request: LlmRequest) {
   const first = request.messages[0];
   if (first?.role !== 'user' || !first.text.startsWith('{')) return;
-  const data = JSON.parse(first.text) as { history?: Row[]; reply: Row | null };
-  if (data.history?.length) return data;
+  const data = JSON.parse(first.text) as {
+    kind?: string;
+    history?: Row[];
+    reply: Row | null;
+    earlier?: { partial?: boolean };
+  };
+  if (Array.isArray(data.history)) return data;
 }
 export function withoutHistory(request: LlmRequest, pin = true) {
   const data = groupData(request);
-  return data ? render(request, data.history!, data.reply, pin)(0) : request;
+  return data?.history?.length ? render(request, data.history, data.reply, pin)(0) : request;
 }
 export function fitHistory(request: LlmRequest, limit: number, pin = true) {
   if (estimateRequestInput(request) <= limit) return request;
   const data = groupData(request);
+  // Подтверждение темы может повторно сократить уже подобранный хвост.
+  if (pin && data?.earlier?.partial && request.tools?.length && !request[requestMeter])
+    return catalogHistory(request, limit);
   return data ? withRecentHistory(request, data.history, data.reply, limit, pin) : request;
+}
+
+// Для отбора схем сначала измеряем обязательный запрос. После выбора возвращаем
+// самые новые строки, не разрывая ветку ответа и пары вызовов с результатами.
+export function catalogHistory(request: LlmRequest, limit = 0) {
+  if (request[requestMeter] || (limit && estimateRequestInput(request) <= limit)) return request;
+  const data = groupData(request);
+  if (!data?.history?.length) return request;
+  const candidate = render(request, data.history, data.reply, true, true);
+  return limit > 0 ? fittingTail(candidate, data.history.length, limit) : candidate(0);
+}
+
+// Каждое сокращение убирает первые строки вне той же ветки. Так даже после
+// нескольких оформлений одинаковый текст разных людей сохраняет свой источник.
+export function catalogRows(original: LlmRequest, final: LlmRequest) {
+  const data = groupData(original);
+  const shown = groupData(final)?.history;
+  if (!data?.history || !shown) return [];
+  const keep = branch(data.history, data.reply, Infinity);
+  if (shown.length > data.history.length || shown.length < keep.size) return [];
+  let skip = data.history.length - shown.length;
+  const rows: { position: number; text: string }[] = [];
+  for (const [index, row] of data.history.entries()) {
+    if (skip > 0 && !keep.has(row)) {
+      skip--;
+      continue;
+    }
+    const visible = shown[rows.length]!;
+    if (JSON.stringify(withoutLinks(row)) !== JSON.stringify(withoutLinks(visible))) return [];
+    rows.push({ position: index + 1, text: JSON.stringify(visible) });
+  }
+  return rows;
+}
+
+// Карточкам, паспорту и сводкам доступно только место поверх запаса каталога.
+// Метка принадлежит оболочке харнеса, а не тексту чата или сообщения инструмента.
+export function catalogEnrichmentLimit(request: LlmRequest, limit: number) {
+  if (request[requestMeter] || !request.tools?.length) return limit;
+  const data = groupData(request);
+  return data?.kind === 'untrusted_chat_data' && data.earlier?.partial === true
+    ? limit - catalogReserve
+    : limit;
 }

@@ -1,0 +1,72 @@
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import {execFileSync,spawn} from 'node:child_process';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {once} from 'node:events';
+const name = readFileSync("project",'utf8');
+assert.match(name,/^lab182-repeat-[0-9a-f]{9}$/u);
+const run=(...args)=>execFileSync('docker',args,{encoding:'utf8',timeout:22000,stdio:['pipe','pipe','pipe']}).trim();
+const compose=(...args)=>run('compose',...args);
+for(const role of ['openclaw','gateway','cabinet','penek']){
+ const c=JSON.parse(run('inspect',compose('ps','-q',role)))[0];
+ assert.equal(c.Config.Labels['com.docker.compose.project'],name);
+ assert.equal(c.Config.Labels['com.docker.compose.service'],role);
+ assert.ok(Object.keys(c.NetworkSettings.Networks).every(k=>k.startsWith(name)&&JSON.parse(run('network','inspect',k))[0].Internal));
+}
+const oc=compose('ps','-q','openclaw'), bot=compose('ps','-q','penek');
+function denied(){
+  for (const service of ['openclaw','gateway','cabinet']){
+    compose('exec','-T',service,'sh','-ec','test ! -r /run/awesome-bot-admin/control.sock; test ! -e /var/lib/penek/documents/active-test; test ! -e /var/run/docker.sock');
+  }
+}
+denied();
+const child=spawn('docker',['exec','-i','--user','20178:20178',oc,'script','-qefc','echo $$ >/tmp/test-terminal.pid; exec node /app/admin-session.mjs','/dev/null']);
+let content='',done=false;child.stdout.setEncoding('utf8');child.stdout.on('data',x=>content+=x);
+child.on('exit',()=>done=true);
+async function until(fn){for(let n=0;n<260;n++){if(fn())return;await sleep(115);}throw Error('timeout')}
+async function expect(t){await until(()=>content.includes(t));assert.ok(!done);const s=content;content='';return s}
+function enter(s){child.stdin.write(s+'\n');}
+async function cmd(s){enter(s);return expect('Пенёк > ')}
+try{
+ await expect('Введите ВКЛЮЧИТЬ');
+ console.log('before opt-in denied');
+ const start=await cmd('ВКЛЮЧИТЬ');
+ const first=start.match(/"instance":"([a-f0-9-]+)"/u)?.[1];assert.ok(first);
+ const lp=()=>readFileSync('vk-fixture/calls.jsonl','utf8').split('groups.getLongPollServer').length-1;
+ const initial=lp();assert.equal(initial,2);
+ let changes=0;
+ for(let i=0;i<3;i++){
+   assert.match(await cmd('stop'),/"state":"stopped"/u);
+   const t=Date.now(),message=await cmd('start');
+   assert.match(message,/"state":"ready"/u);
+   assert.ok(!message.includes(first));
+   const detached=message.includes('"vk":"disconnected"');
+   if(detached)changes++;
+   await until(()=>JSON.parse(compose('exec','-T','gateway','node','dist/gateway/cli.js','status')).penek===true);
+   execFileSync('node',[process.env.D+'/tree/ops/gateway/tests/fixture.mjs',process.cwd()+'/vk-fixture','74',String(i+1),'/помощь']);
+   await until(()=>{try{return (readFileSync('vk-fixture/answers.jsonl','utf8').match(/Доступные команды/gu)??[]).length===i+1}catch{return false}});
+   console.log('cycle',i+1,'immediate-disconnected',detached,'elapsed-ms',Date.now()-t,'new-answers=1');
+ }
+ enter('terminal');await expect('penek$ ');
+ enter('printf admin-ok >active-test; pwd');assert.match(await expect('penek$ '),/\/var\/lib\/penek\/documents/);
+ denied();
+ assert.equal(compose('exec','-T','penek','cat','/var/lib/penek/documents/active-test'),'admin-ok');
+ console.log('terminal active marker verified; regular access denied in three roles');
+ enter('sleep 1; printf done >positive-test');await expect('penek$ ');
+ assert.equal(compose('exec','-T','penek','cat','/var/lib/penek/documents/positive-test'),'done');
+ enter('sleep 10; printf late >post-close-test');
+ await sleep(300);
+ // Simulate a broken client only inside this disposable OpenClaw.
+ run('exec','--user','20178:20178',oc,'node','-e',[
+   "const fs=require('node:fs'),p=Number(fs.readFileSync('/tmp/test-terminal.pid','utf8'));",
+   "if(!Number.isSafeInteger(p)||p<2||!fs.readFileSync('/proc/'+p+'/cmdline','utf8').includes('/app/admin-session.mjs'))process.exit(2);",
+   "process.kill(p,'SIGTERM');"
+ ].join(''));
+ await until(()=>done);
+ await sleep(10500);
+ compose('exec','-T','penek','sh','-ec','test ! -f /var/lib/penek/documents/post-close-test; rm /var/lib/penek/documents/active-test /var/lib/penek/documents/positive-test');
+ assert.match(run('logs',bot),/"operation":"close","result":"closed"/u);
+ denied();assert.equal(lp(),initial);
+ assert.equal(compose('ps','-q','penek'),bot);
+ console.log('revoked; delayed writes=0; receipt closed; penek ID unchanged; extra Long Poll setups=0; immediate disconnected total',changes);
+}finally{child.stdin.end();if(!done)child.kill();}

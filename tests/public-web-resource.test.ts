@@ -67,3 +67,52 @@ test('отмена прерывает ожидание DNS и передача �
   pending.resolve([{ address: '93.184.216.34', family: 4 }]);
   expect(transport).not.toHaveBeenCalled();
 });
+
+test('служебный переход Ozon сохраняет тот же артикул и sku, неизвестные параметры прерывают чтение', async () => {
+  const { webSearch } = await import('../src/web-search/search');
+  const url = 'https://www.ozon.ru/product/watch-42/?sku=2';
+  for (const location of [
+    url + '&__rr=1',
+    url,
+    url.replace('42', '43'),
+    url.replace('sku=2', 'sku=3'),
+    url.replace('?sku=2', ''),
+    url.replace('www.ozon.ru', 'ozon.ru'),
+    'https://market.yandex.ru/card/watch/42?sku=2',
+    url + '&sku=3',
+    url + '&next=foo',
+    url + '&__rr=1&__rr=2',
+    url + '&__rr=any',
+    'https://127.0.0.1/product/watch-42/?sku=2',
+  ]) {
+    const transport = vi.fn(async (u: URL) =>
+      u.href === url
+        ? { kind: 'redirect' as const, location }
+        : {
+            kind: 'ok' as const,
+            url: u.href,
+            type: 'text/html',
+            body: Buffer.from(
+              '<h1>Часы</h1><p>Продавец: Магазин</p><p>Вариант: стандарт</p><p>Город: Москва</p><p>SKU: 2</p><p>100 ₽</p>',
+            ),
+          },
+    );
+    const resolve = vi.fn(async () => [{ address: '93.184.216.34', family: 4 }]);
+    const session = webSearch({
+      market: async () => [{ url, title: 'Часы', excerpt: '' }],
+      read: publicResources(resolve, transport),
+    })(new AbortController().signal, () => true);
+    const result = await session.search({ kind: 'product', marketplace: 'ozon', query: 'часы' });
+    if (location === url + '&__rr=1') {
+      expect(transport).toHaveBeenCalledTimes(2);
+      expect(result.found[0]?.offer).toMatchObject({ url, price: 100 });
+    } else {
+      expect(transport).toHaveBeenCalledTimes(1);
+      expect(resolve).toHaveBeenCalledTimes(1);
+      expect(result.found).toEqual([]);
+      expect(
+        result.round?.product?.failures.has(location.includes('127.0.0.1') ? 'denied' : 'redirect'),
+      ).toBe(true);
+    }
+  }
+});

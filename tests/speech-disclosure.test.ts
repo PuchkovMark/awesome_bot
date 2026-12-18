@@ -50,9 +50,8 @@ test.each(['vk:41', 'vk:2000000041'] as const)(
         lifecycle,
         groups: () => [chat],
         provider: 'OpenCode Go',
-        describeRights: () => '',
         signal: new AbortController().signal,
-        port: { writing: vi.fn(), publish: vi.fn(), confirm: vi.fn(), hasAdministration: vi.fn() },
+        port: { writing: vi.fn(), publish: vi.fn(), confirm: vi.fn() },
       });
       const before = onboarding.capture(scope);
       onboarding.configureSpeech();

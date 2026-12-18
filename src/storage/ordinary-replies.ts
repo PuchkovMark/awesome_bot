@@ -58,7 +58,7 @@ export function announcementCandidates(db: Database, scope: ConnectionScope, tar
       `SELECT m.id,m.user_id AS userId,substr(m.text,1,1025) AS text,
     m.reply_to_message_id AS parent,
     EXISTS(SELECT 1 FROM personal_answer_sources s WHERE s.answer_id=? AND s.source_id=m.id) AS linked
-    FROM personal_visible_messages m WHERE m.chat_id=? AND m.id>? AND m.timestamp>?
+    FROM context_visible_messages m WHERE m.chat_id=? AND m.id>? AND m.timestamp>?
     AND m.role='user' AND m.purpose='conversation' AND m.sender_bot=0
     AND m.forwarded_sources IS NULL AND instr(m.text,':')>0
     ORDER BY m.id DESC LIMIT 100`,

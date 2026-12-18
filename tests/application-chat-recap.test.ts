@@ -9,6 +9,7 @@ import { isRecapRequest } from './helpers/scripted-recap';
 import { until, chat, peer, answer } from './helpers/application-response-fixture';
 import { pollMessage, vkPollPages } from './helpers/vk-poll-pages';
 import { recoveryStatus } from '../src/storage/recap-recovery-store';
+import { documentRequestStore } from '../src/storage/document-request-store';
 const question = '[club314|Пенёк] Что было вчера?';
 const recapAt = Date.UTC(2026, 10, 25, 12);
 const yesterdayFrom = Date.UTC(2026, 10, 23, 21);
@@ -144,7 +145,6 @@ test('основная модель выбирает последние два �
     const raw = JSON.stringify(f.complete.mock.calls[0]![0].messages);
     expect(raw).not.toMatch(/Старая запись|Поздняя запись/u);
     expect(f.sends.map((row) => row.text)).toEqual([
-      'собираю, минутку',
       'В начале решили встретиться, В середине назначили место',
     ]);
     const second = f.submit('Пенёк, что было за последние 2 часа?');
@@ -202,7 +202,7 @@ test.each(['empty', 'incomplete'] as const)(
         [first!.maxOutputTokens, first!.maxOutputTokens],
         [retry!.maxOutputTokens, 1],
       ]);
-      expect(f.sends.map((row) => row.text)).toEqual(['собираю, минутку', 'Встречаемся в зале Б.']);
+      expect(f.sends.map((row) => row.text)).toEqual(['Встречаемся в зале Б.']);
       expect(f.db.prepare("SELECT text FROM chat_summaries WHERE level='day'").pluck().get()).toBe(
         'Встречаемся в зале Б.',
       );
@@ -234,7 +234,7 @@ test.each([false, true])(
   },
 );
 
-test('сначала служебный reply, затем сводка Haiku; повторный вопрос использует готовый день', async () => {
+test('одна сводка без предварительной отправки, повторный вопрос использует готовый день', async () => {
   const f = await fixture({ startAt: recapAt, summaryIntervalMs: 999999999 });
   try {
     const budget = tokenBudgetStore(f.storage);
@@ -248,7 +248,7 @@ test('сначала служебный reply, затем сводка Haiku; п
     expect(budget.reconcile(f.scope, summary.key, { input: 1_500_000, output: 0 })).toBe(true);
     await seedYesterday(f);
     f.complete.mockImplementation(async () => {
-      expect(f.sends.some((row) => row.text === 'собираю, минутку')).toBe(true);
+      expect(f.sends.some((row) => row.text === 'собираю, минутку')).toBe(false);
       return { ...answer, text: 'Встречаемся у дуба.' };
     });
     for (const text of ['«Пенёк, что было вчера?»', 'Он спросил: Пенёк, что было вчера?'])
@@ -269,7 +269,7 @@ test('сначала служебный reply, затем сводка Haiku; п
     expect(count).toBe(1);
     expect(
       f.db.prepare("SELECT purpose FROM messages WHERE text='собираю, минутку'").pluck().get(),
-    ).toBe('service_notice');
+    ).toBeUndefined();
     for (const text of [question, 'Пенёк, дай сводку за вчера. В чате это назвали «репетицией».']) {
       const assessments = f.assess.mock.calls.length;
       const next = f.submit(text);
@@ -299,7 +299,7 @@ test('сначала служебный reply, затем сводка Haiku; п
         .all(chat, f.scope.generation),
     ).toEqual(['summary', 'direct', 'direct', 'direct', 'direct']);
     expect(f.choice).toHaveBeenCalledTimes(3);
-    expect(f.sends.filter((row) => row.text === 'собираю, минутку')).toHaveLength(1);
+    expect(f.sends.filter((row) => row.text === 'собираю, минутку')).toHaveLength(0);
     expect(
       f.db
         .prepare(
@@ -584,13 +584,12 @@ test.each([false, true])(
   },
 );
 
-test('точный интервал и неизвестная доставка промежуточного reply сохраняют один полезный результат', async () => {
+test('точный интервал сохраняет один полезный результат', async () => {
   const f = await fixture();
   try {
     await appendSource(f, 'За пределами', -1);
     await appendSource(f, 'Нужное решение', 0);
     await appendSource(f, 'Верхняя граница', 1);
-    f.failSend((text) => (text === 'собираю, минутку' ? 'unknownAfterDelivery' : undefined));
     f.complete.mockImplementation(async (request) => {
       expect(request.messages[0]!.text).toContain('Нужное решение');
       expect(request.messages[0]!.text).not.toMatch(/За пределами|Верхняя граница/u);
@@ -605,19 +604,19 @@ test('точный интервал и неизвестная доставка �
         ),
       ).toBe(true),
     );
-    expect(f.sends.filter((row) => row.text === 'собираю, минутку')).toHaveLength(1);
-    expect(f.db.prepare('SELECT delivered FROM chat_summary_notices').pluck().get()).toBe(0);
+    expect(f.sends.filter((row) => row.text === 'собираю, минутку')).toHaveLength(0);
+    expect(f.sends).toHaveLength(1);
   } finally {
     await f.close();
   }
 });
 
-test('удаление источника после промежуточного reply удерживает текст пересказа', async () => {
+test('удаление источника во время генерации удерживает текст пересказа', async () => {
   const f = await fixture();
   try {
     const source = await appendSource(f, 'Личное сообщение', 0);
     f.complete.mockImplementation(async () => {
-      expect(f.sends.some((row) => row.text === 'собираю, минутку')).toBe(true);
+      expect(f.sends.some((row) => row.text === 'собираю, минутку')).toBe(false);
       f.db.prepare('DELETE FROM messages WHERE id=?').run(source.id);
       return { ...answer, text: 'Закрытый текст' };
     });
@@ -695,99 +694,72 @@ test('при нехватке токенов пересказ сообщает �
   }
 });
 
-test.each(['receipt', 'unknown'])(
-  'штатный порт с исходом %s ведёт служебный журнал по квитанции и сохраняет финальный пересказ',
-  async (delivery) => {
-    const f = await fixture();
-    try {
-      await appendSource(f, 'Подтверждённое решение', 0);
-      const source = await f.storage.messages.append(f.scope, {
-        chatId: chat,
-        userId: 'vk:41',
-        authorName: 'Ира',
-        text: question,
-        role: 'user',
-        messageId: 'synthetic-question',
-        timestamp: f.start,
-      });
-      const job = f.db
-        .prepare(
-          "INSERT INTO queue_jobs(chat_id,generation,message_id,received_at,expires_at,state,owner) VALUES(?,?,?,?,?,'running','fixture')",
-        )
-        .run(chat, f.scope.generation, source.id, f.start, f.start + 60_000);
-      const signal = new AbortController().signal;
-      const service = applicationSummaries({
-        storage: f.storage,
-        model: 'synthetic',
-        client: {
-          async complete() {
-            return { ...answer, text: 'Подтверждённое решение' };
-          },
+test('пересказ готовится без промежуточной отправки и служебной записи', async () => {
+  const f = await fixture();
+  try {
+    await appendSource(f, 'Подтверждённое решение', 0);
+    const source = await f.storage.messages.append(f.scope, {
+      chatId: chat,
+      userId: 'vk:41',
+      authorName: 'Ира',
+      text: question,
+      role: 'user',
+      messageId: 'synthetic-question',
+      timestamp: f.start,
+    });
+    const job = f.db
+      .prepare(
+        "INSERT INTO queue_jobs(chat_id,generation,message_id,received_at,expires_at,state,owner) VALUES(?,?,?,?,?,'running','fixture')",
+      )
+      .run(chat, f.scope.generation, source.id, f.start, f.start + 60_000);
+    const signal = new AbortController().signal;
+    const service = applicationSummaries({
+      storage: f.storage,
+      model: 'synthetic',
+      client: {
+        async complete() {
+          return { ...answer, text: 'Подтверждённое решение' };
         },
-        sessionSecret: 'synthetic',
-        intervalMs: 300000,
-        fragmentSize: 250,
-        modelContext: 16000,
-        inputBudget: 8000,
-        signal,
-        platform: 'vk',
-        group: () => true,
-        disclosure: () => 1,
-        backgroundReady: () => true,
-        port: {
-          async canReply() {
-            return true;
-          },
-          async publish() {
-            if (delivery === 'unknown') throw Error('Квитанция недоступна');
-            return {
-              kind: 'delivered',
-              receipt: {
-                messageId: 'synthetic-status',
-                userId: 'vk:314',
-                authorName: 'Бот',
-                timestamp: f.start,
-              },
-            };
-          },
-        },
-      });
-      const selection = await service.answer({
-        scope: f.scope,
-        messageId: source.id,
-        signal,
-        route: { kind: 'mention', isGroupChat: true, mode: 'normal' },
-        isCurrent: () => true,
-        jobId: Number(job.lastInsertRowid),
-        recordTrace() {},
-        admitModelAttempt: () => true,
-      });
-      if (!selection || !('choice' in selection) || !selection.choice.requestedPeriod)
-        throw Error('Нет периода для пересказа');
-      const result = await selection.finish(
-        { kind: 'period', period: selection.choice.requestedPeriod },
-        createAttemptSummary().snapshot(0),
-        'synthetic',
-        () => true,
-      );
-      expect(result && 'result' in result && result.result).toMatchObject({
-        kind: 'complete',
-        text: 'Подтверждённое решение',
-      });
-      expect(f.db.prepare('SELECT delivered FROM chat_summary_notices').pluck().get()).toBe(
-        delivery === 'receipt' ? 1 : 0,
-      );
-      expect(
-        f.db
-          .prepare("SELECT purpose FROM messages WHERE platform_message_id='synthetic-status'")
-          .pluck()
-          .get(),
-      ).toBe(delivery === 'receipt' ? 'service_notice' : undefined);
-    } finally {
-      await f.close();
-    }
-  },
-);
+      },
+      sessionSecret: 'synthetic',
+      intervalMs: 300000,
+      fragmentSize: 250,
+      modelContext: 16000,
+      inputBudget: 8000,
+      signal,
+      platform: 'vk',
+      group: () => true,
+      disclosure: () => 1,
+      backgroundReady: () => true,
+    });
+    const selection = await service.answer({
+      scope: f.scope,
+      messageId: source.id,
+      signal,
+      route: { kind: 'mention', isGroupChat: true, mode: 'normal' },
+      isCurrent: () => true,
+      jobId: Number(job.lastInsertRowid),
+      recordTrace() {},
+      admitModelAttempt: () => true,
+    });
+    if (!selection || !('choice' in selection) || !selection.choice.requestedPeriod)
+      throw Error('Нет периода для пересказа');
+    const result = await selection.finish(
+      { kind: 'period', period: selection.choice.requestedPeriod },
+      createAttemptSummary().snapshot(0),
+      'synthetic',
+      () => true,
+    );
+    expect(result && 'result' in result && result.result).toMatchObject({
+      kind: 'complete',
+      text: 'Подтверждённое решение',
+    });
+    expect(f.db.prepare('SELECT count(*) FROM chat_summary_notices').pluck().get()).toBe(0);
+    expect(f.sends).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
 
 test(
   'период из прямого ответа даёт те же источники, что и период в полной просьбе',
@@ -1129,10 +1101,11 @@ test('прямой запрос дожидается готового фрагм
     await appendSource(f, 'Обещание Иры', 0);
     await until(() => expect(f.complete).toHaveBeenCalledOnce());
     const id = f.submit(question);
-    await until(() => expect(f.sends.map((row) => row.text)).toEqual(['собираю, минутку']));
+    await f.journaled(id);
+    expect(f.sends).toHaveLength(0);
     gate.resolve();
     expect((await f.trace(id)).payload.resultKind).toBe('complete');
-    expect(f.sends.map((row) => row.text)).toEqual(['собираю, минутку', 'Ира принесёт ключ.']);
+    expect(f.sends.map((row) => row.text)).toEqual(['Ира принесёт ключ.']);
     expect(f.complete).toHaveBeenCalledOnce();
     expect(
       f.db.prepare("SELECT count(text) FROM chat_summaries WHERE level='day'").pluck().get(),
@@ -1242,8 +1215,14 @@ test('адресованный пересказ читает подтвержд�
   }
 });
 
-test('отзыв подтверждённой реплики между частями пересказа останавливает отправку', async () => {
-  const f = await fixture({ startAt: recapAt, summaryIntervalMs: 999999999 });
+test('отзыв подтверждённой реплики при сверке пересказа не запускает вторую отправку', async () => {
+  const f = await fixture({
+    startAt: recapAt,
+    summaryIntervalMs: 999999999,
+    documentFetch: vi.fn(),
+    documentConverter: async () => ({ kind: 'unavailable' }),
+    uploadDocument: async () => 'doc-314_88',
+  });
   const receipt = f.holdReceipt((text) => text.startsWith('Начали обсуждение.'));
   try {
     await f.storage.chats.update(f.scope, { timezone: 'Europe/Moscow' });
@@ -1257,12 +1236,28 @@ test('отзыв подтверждённой реплики между част
     const body = 'Начали обсуждение. ' + 'Уточнили дату встречи. '.repeat(150) + 'Закончили.';
     f.complete.mockResolvedValue({ ...answer, text: body });
     const id = f.submit(question);
+    // При отказе до отправки не оставляем открытые часы и БД следующим проверкам.
+    await vi.waitFor(
+      () => expect(f.sends.some((s) => s.text.startsWith('Начали обсуждение.'))).toBe(true),
+      { timeout: 3500 },
+    );
     await receipt.entered;
+    const current = lifecycleBackend(f.storage).current(chat);
+    const job = f.db
+      .prepare('SELECT job_id FROM recap_requests WHERE publishing=1')
+      .pluck()
+      .get() as number;
+    const binding = documentRequestStore(f.storage, current, job).answerBinding()!;
+    expect(binding.current()).toBe(true);
+    f.db.prepare('UPDATE recap_requests SET publishing=0 WHERE job_id=?').run(job);
+    expect(binding.current()).toBe(false);
+    f.db.prepare('UPDATE recap_requests SET publishing=1 WHERE job_id=?').run(job);
+    expect(binding.current()).toBe(true);
     f.db
       .prepare("UPDATE recap_recovery_sources SET outcome='deleted' WHERE message_id=?")
       .run(source.id);
+    expect(binding.current()).toBe(false);
     receipt.release();
-    const current = lifecycleBackend(f.storage).current(chat);
     await until(async () => {
       const trace = await f.storage.traces.last(current);
       expect(trace?.payload.publication.status).toMatch(/^(failed|unknown|suppressed)$/u);

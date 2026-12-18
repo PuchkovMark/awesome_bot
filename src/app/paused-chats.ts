@@ -3,7 +3,6 @@ import { Keyboard } from 'vk-io';
 import type { createVkChannel } from '../channels/vk/channel';
 import { isVkGroupChat, vkChatId, vkRecord, type VkIncoming } from '../channels/vk/normalize';
 import { vkLocalId } from '../channels/vk/outbound';
-import { vkMessageLength } from '../channels/vk/outbound-text';
 import type { ConnectionVersion, PausedConnection, UserId } from '../contracts/index';
 import type { createLifecycleService, PublicationGuard } from '../core/index';
 import { StorageError } from '../storage/errors';
@@ -60,7 +59,7 @@ function parseButton(message: VkIncoming): Command | undefined {
     typeof payload.pausedChat === 'string' ? parseCommand(payload.pausedChat) : undefined;
   return command &&
     (command.kind === 'continue' || command.kind === 'new') &&
-    message.text === buttonLabels[command.kind]
+    message.text.replace(/^[1-4]\. /u, '') === buttonLabels[command.kind]
     ? command
     : { kind: 'invalid' };
 }
@@ -94,20 +93,9 @@ function textRow(row: PausedConnection) {
   ].join('\n');
 }
 
-function formatOverview(overview: readonly PausedConnection[]): readonly string[] {
-  if (overview.length === 0) return ['Приостановленных бесед нет.'];
-  const parts: string[] = [];
-  let part = overviewTitle;
-  for (const row of overview) {
-    const next = `\n\n${textRow(row)}`;
-    if (Buffer.byteLength(part + next) > vkMessageLength.value) {
-      parts.push(part);
-      part = overviewTitle;
-    }
-    part += next;
-  }
-  parts.push(part);
-  return parts;
+function formatOverview(overview: readonly PausedConnection[]) {
+  if (!overview.length) return 'Приостановленных бесед нет.';
+  return [overviewTitle + ' · ' + overview.length, ...overview.map(textRow)].join('\n\n');
 }
 
 export function createPausedChatCommands(options: {
@@ -135,44 +123,54 @@ export function createPausedChatCommands(options: {
     return displayTitle(row.title) || displayTitle(await channel.groupTitle(row.chatId, guard));
   }
 
-  async function showOverview(sender: UserId, inline: boolean, guard: PublicationGuard) {
+  async function showOverview(
+    sender: UserId,
+    inline: boolean,
+    guard: PublicationGuard,
+    notice = '',
+  ) {
     if (!guard.isCurrent()) return;
     const overview = lifecycle.pausedConnections('vk', sender);
-    if (!overview.length || !inline) {
-      for (const part of formatOverview(overview)) {
-        if (!guard.isCurrent()) return;
-        await channel.replyPrivateControl(sender, part, guard);
-      }
+    const title = overviewTitle + ' · ' + overview.length;
+    const sending = { ...guard, fileCaption: notice + title + '. Список и команды — в файле.' };
+    // В одной клавиатуре VK помещаются две команды для каждой из четырёх бесед.
+    if (!overview.length || overview.length > 4 || !inline) {
+      await channel.replyPrivateControl(sender, notice + formatOverview(overview), sending);
       return;
     }
+    const rows: PausedConnection[] = [];
+    const cards: string[] = [];
+    const keyboard = Keyboard.builder();
     for (const [index, row] of overview.entries()) {
       if (!guard.isCurrent()) return;
-      const title = await titleFor(row, guard);
+      const name = await titleFor(row, guard);
       if (!guard.isCurrent()) return;
-      const heading = title ? `«${title}» · ${row.chatId}` : `Беседа ${row.chatId}`;
-      const header = index === 0 ? `${overviewTitle} · ${overview.length}\n\n` : '';
-      const keyboard = Keyboard.builder()
+      rows.push({ ...row, title: name });
+      const prefix = overview.length > 1 ? String(index + 1) + '. ' : '';
+      if (index) keyboard.row();
+      keyboard
         .textButton({
-          label: buttonLabels.continue,
+          label: prefix + buttonLabels.continue,
           payload: { pausedChat: buttonCommand(row, 'continue') },
           color: Keyboard.POSITIVE_COLOR,
         })
         .textButton({
-          label: buttonLabels.new,
+          label: prefix + buttonLabels.new,
           payload: { pausedChat: buttonCommand(row, 'new') },
           color: Keyboard.SECONDARY_COLOR,
-        })
-        .inline();
-      const text = [
-        header + heading,
-        pauseReason(row),
-        'При продолжении история сохранится. Сброс удалит прежние данные после подтверждения.',
-      ].join('\n');
-      await channel.replyPrivateControl(sender, text, guard, {
-        json: keyboard.toString(),
-        fallbackText: header + textRow({ ...row, title }),
-      });
+        });
+      const heading = name ? '«' + name + '» · ' + row.chatId : 'Беседа ' + row.chatId;
+      cards.push(prefix + heading + '\n' + pauseReason(row));
     }
+    const text = [
+      notice + title,
+      ...cards,
+      'При продолжении история сохранится. Сброс удалит прежние данные после подтверждения.',
+    ].join('\n\n');
+    await channel.replyPrivateControl(sender, text, sending, {
+      json: keyboard.inline().toString(),
+      fallbackText: notice + formatOverview(rows),
+    });
   }
 
   async function handle(
@@ -248,12 +246,12 @@ export function createPausedChatCommands(options: {
     } catch (error) {
       if (!(error instanceof StorageError && error.code === 'stale_scope')) throw error;
       if (fromButton && 'selected' in command) {
-        await channel.replyPrivateControl(
+        return showOverview(
           sender,
-          `Состояние беседы ${command.selected.chatId} изменилось.`,
+          inline,
           guard,
+          'Состояние беседы ' + command.selected.chatId + ' изменилось.\n\n',
         );
-        return showOverview(sender, inline, guard);
       }
       outcome =
         'selected' in command
@@ -264,6 +262,7 @@ export function createPausedChatCommands(options: {
   }
 
   return (message: VkIncoming, isCurrent: () => boolean): Promise<void> | undefined => {
+    if (!message.payload && message.text.trim().toLowerCase() === '/продолжить') return;
     const button = parseButton(message);
     const command = button ?? parseCommand(message.text);
     if (!command) return undefined;

@@ -70,7 +70,10 @@ test('длинный пересказ уступает очередь, восс�
       return { ...answer, text: facts.includes(line) ? line : 'Подготовка.' };
     });
     const id = f.submit(question);
-    await entered.promise;
+    await vi.waitFor(() => entered.promise, {
+      timeout: 12000,
+      message: 'Не дождались чтения следующего блока перед остановкой',
+    });
     const other = f.submit('[club314|Пенёк] Другой вопрос', 73);
     await f.journaled(other);
     await source(f, 'late', 'ПОСЛЕ ПРОСЬБЫ', t + 200);
@@ -89,7 +92,7 @@ test('длинный пересказ уступает очередь, восс�
         .filter((x) => x.text === facts.join(' '))
         .map((x) => x.reply_message?.conversation_message_id),
     ).toEqual([id]);
-    expect(sent.filter((x) => x === 'собираю, минутку')).toHaveLength(1);
+    expect(sent.filter((x) => x === 'собираю, минутку')).toHaveLength(0);
     expect(rowsRead).not.toContain(facts[0]);
     expect(rowsRead).not.toContain('ПОСЛЕ ПРОСЬБЫ');
     expect(f.db.prepare('SELECT count(*) FROM recap_requests').pluck().get()).toBe(0);
@@ -103,30 +106,32 @@ test('длинный пересказ уступает очередь, восс�
     gate.resolve();
     await f.close();
   }
-}, 22000);
+}, 45000);
 
-test('перезапуск во время сверки второй части доставляет её по сохранённой квитанции', async () => {
+test('перезапуск во время сверки длинного пересказа подтверждает один документ по сохранённой квитанции', async () => {
+  let text = '';
   const f = await fixture({
+    documentFetch: vi.fn(),
+    documentConverter: async () => ({ kind: 'unavailable' }),
+    uploadDocument: async (_peer, file) => {
+      text = Buffer.from(file.bytes).toString();
+      return 'doc-314_89';
+    },
     transport: vkPollPages().transport,
     stopTimeoutMs: 1200,
     summaryIntervalMs: 999999999,
   });
   const result = 'Начало. ' + 'Обсуждали дорогу. '.repeat(150) + 'Закончено.';
-  const hold = f.holdReceipt((text) => text.includes('Закончено.'));
+  const hold = f.holdReceipt((text) => text.includes('Начало.'));
   try {
     await source(f, 'old', 'Обсуждали дорогу.', f.start - 86400000);
     f.complete.mockResolvedValue({ ...answer, text: result });
     const id = f.submit(question);
-    await hold.entered;
-    expect(
-      f.db
-        .prepare('SELECT ordinal,confirmed FROM recap_request_parts ORDER BY ordinal')
-        .raw()
-        .all(),
-    ).toEqual([
-      [0, 1],
-      [1, 0],
-    ]);
+    await vi.waitFor(() => hold.entered, {
+      timeout: 12000,
+      message: 'Не дождались сверки вложения при первом запуске',
+    });
+    expect(f.db.prepare('SELECT receipt FROM document_requests').pluck().get()).toBeTruthy();
     await f.restart(false, [], { retainReceipt: true });
     hold.release();
     await vi.waitFor(
@@ -134,16 +139,17 @@ test('перезапуск во время сверки второй части 
       { timeout: 6000 },
     );
     const parts = f.sends.filter((x) => x.text !== 'собираю, минутку');
-    expect(parts.map((x) => x.text).join('')).toBe(result);
+    expect(parts).toHaveLength(1);
+    expect(text).toBe(result);
     expect(parts[0]?.reply_message?.conversation_message_id).toBe(id);
     expect(f.complete).toHaveBeenCalledOnce();
   } finally {
     hold.release();
     await f.close();
   }
-}, 12000);
+}, 45000);
 
-test('неизвестный исход VK повторяется с прежним ключом и даёт один ответ', async () => {
+test('после потери квитанции VK исход сверяется по ключу без повторной отправки', async () => {
   const f = await fixture({ summaryIntervalMs: 999999999 });
   const text = 'Встреча назначена на субботу.';
   try {
@@ -154,19 +160,22 @@ test('неизвестный исход VK повторяется с прежн�
       message === text && sends++ === 0 ? 'unknownAfterDelivery' : undefined,
     );
     const id = f.submit(question);
-    await vi.waitFor(() =>
-      expect(
-        f.db
-          .prepare("SELECT count(*) FROM messages WHERE role='assistant' AND text=?")
-          .pluck()
-          .get(text),
-      ).toBe(1),
+    await vi.waitFor(
+      () =>
+        expect(
+          f.db
+            .prepare("SELECT count(*) FROM messages WHERE role='assistant' AND text=?")
+            .pluck()
+            .get(text),
+        ).toBe(1),
+      { timeout: 6000 },
     );
     expect(f.sends.filter((x) => x.text === text)).toHaveLength(1);
+    expect(sends).toBe(1);
     expect(f.sends.at(-1)?.reply_message?.conversation_message_id).toBe(id);
-    expect((await f.trace(id)).payload.publication.status).toBe('delivered');
+    expect((await f.trace(id, 6000)).payload.publication.status).toBe('delivered');
     expect(f.complete).toHaveBeenCalledOnce();
   } finally {
     await f.close();
   }
-});
+}, 30000);

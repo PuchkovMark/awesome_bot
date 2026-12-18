@@ -6,7 +6,8 @@ import {
   publication,
 } from './action-delivery';
 import { canUseButtons } from './choices';
-import { vkMessageLength } from '../channels/vk/outbound-text';
+import { penekPrefix, vkAnswerFits } from '../channels/vk/outbound-text';
+import type { PrivateBridgeStore } from '../storage/vk-private-bridge';
 import { sourceReferences } from './attachments';
 import type { ActionCapability, ActionResult, ChatAction } from '../contracts/actions';
 import { VkApiError } from '../channels/vk/api';
@@ -233,6 +234,7 @@ export async function performAction(
   signal: AbortSignal,
   media?: typeof fetch,
   catalog?: ActionCatalog,
+  owner?: PrivateBridgeStore,
 ): Promise<ActionResult> {
   const request = vkRecord(data);
   exact(request, ['target', 'generation', 'verify', 'action']);
@@ -240,7 +242,7 @@ export async function performAction(
   check(
     typeof target === 'number' &&
       vkCmid(target) &&
-      isVkGroupChat(target) &&
+      (isVkGroupChat(target) || vkRecord(request.action)?.purpose === 'plan') &&
       typeof generation === 'number' &&
       Number.isSafeInteger(generation) &&
       typeof verify === 'string' &&
@@ -252,7 +254,7 @@ export async function performAction(
       typeof raw.id === 'string' &&
       raw.id.length > 0 &&
       raw.id.length <= 200 &&
-      ['poll', 'card', 'pin', 'reply'].includes(String(raw.purpose)),
+      ['poll', 'card', 'pin', 'reply', 'plan'].includes(String(raw.purpose)),
   );
   check(
     typeof raw.purpose === 'string' &&
@@ -261,13 +263,71 @@ export async function performAction(
   const reconcile = raw.reconcileOnly === true;
   delete raw.reconcileOnly;
   const action = raw as unknown as ChatAction;
+  const plan = action.purpose === 'plan';
+  const ownerPeer = owner?.peer === target;
+  const currentEpoch = () => (ownerPeer ? (owner?.link()?.epoch ?? '') : '');
+  const epoch = currentEpoch();
+  if (plan) {
+    check(extensions.includes('edit') && (action.kind === 'publish' || action.kind === 'edit'));
+    exact(raw, [
+      'id',
+      'kind',
+      'purpose',
+      'target',
+      'text',
+      action.kind === 'edit' ? 'version' : 'userId',
+    ]);
+    check(
+      cmid(action.target) &&
+        typeof action.text === 'string' &&
+        action.text.trim() &&
+        vkAnswerFits(action.text, epoch ? penekPrefix : ''),
+    );
+    const operation = /^plan:([1-9]\d*):([1-9]\d*)$/u.exec(action.id);
+    check(
+      operation &&
+        Number.isSafeInteger(Number(operation[1])) &&
+        Number.isSafeInteger(Number(operation[2])),
+    );
+    if (action.kind === 'publish') {
+      check(operation[2] === '1');
+      const user = actor(action.userId);
+      check(isVkGroupChat(target) || target === user);
+      if (epoch)
+        check(
+          owner?.owner.get(Number(action.target))?.step === 'bot' &&
+            owner.visible(Number(action.target)),
+        );
+    } else {
+      // Версии двух работ в одной беседе могут совпасть. Цель определяет квитанция
+      // первой публикации именно этой работы, включая поколение и привязку.
+      const publicationKey = hash(
+        JSON.stringify(['bot', target, generation, epoch, 'plan:' + operation[1] + ':1']),
+      );
+      check(
+        Number(operation[2]) > 1 &&
+          db
+            .prepare(
+              `SELECT 1 FROM gateway_actions WHERE key=? AND cmid=? AND role='bot' AND purpose='plan'
+        AND kind='publish' AND state='confirmed'`,
+            )
+            .get(publicationKey, Number(action.target)),
+      );
+      if (epoch) check(owner?.owner.author(epoch, Number(action.target))?.role === 'bot');
+    }
+  }
   const isCurrent = () => {
     const scope = access.check(target);
     return (
-      !signal.aborted && scope?.generation === generation && !!scope?.verified && !!scope.allowed
+      !signal.aborted &&
+      epoch === currentEpoch() &&
+      scope?.generation === generation &&
+      !!scope?.verified &&
+      !!scope.allowed
     );
   };
   const guard = {
+    ...(epoch && plan && { requirePenekPrefix: true }),
     signal,
     isCurrent,
     allow: async () =>
@@ -369,7 +429,7 @@ export async function performAction(
       check(
         typeof action.text === 'string' &&
           (!!action.text.trim() || action.attachments?.length) &&
-          Buffer.byteLength(action.text) <= vkMessageLength.value,
+          vkAnswerFits(action.text, epoch ? penekPrefix : ''),
       );
     if (action.latitude !== undefined || action.longitude !== undefined)
       check(
@@ -400,11 +460,12 @@ export async function performAction(
     const choiceActor =
       action.choice?.userId !== undefined ? actor(action.choice.userId) : undefined;
     const previous = edit
-      ? publication(db, target, generation, '', Number(action.target))
+      ? publication(db, target, generation, epoch, Number(action.target))
       : undefined;
-    const key = hash(JSON.stringify(['bot', target, generation, '', action.id]));
+    const key = hash(JSON.stringify(['bot', target, generation, epoch, action.id]));
     const existing = db.prepare('SELECT 1 FROM gateway_actions WHERE key=?').get(key);
     let refs: string[] | undefined;
+    const digest = owner && epoch ? (value: string) => owner.owner.digest(epoch, value) : undefined;
     if (!existing) {
       check(!reconcile);
       if (edit)
@@ -417,8 +478,27 @@ export async function performAction(
             previous.attachments === hash(''),
         );
       const source = action.target && (await message(api, target, action.target, guard));
-      if (previous) check(source && matchesPublication(source, previous, community));
-      if (edit && action.purpose === 'reply') {
+      if (plan && !edit) check(source && source.from_id === actor(action.userId));
+      if (previous) check(source && matchesPublication(source, previous, community, digest));
+      if (plan && edit && !isVkGroupChat(target)) {
+        const result = vkRecord(
+          await api.request('messages.getConversationsById', { peer_ids: String(target) }, guard),
+        );
+        const row =
+          Array.isArray(result?.items) && result.items.length === 1
+            ? vkRecord(result.items[0])
+            : undefined;
+        const settings = vkRecord(row?.chat_settings);
+        check(
+          vkRecord(row?.peer)?.id === target &&
+            vkRecord(row?.can_write)?.allowed === true &&
+            !vkRecord(row?.pinned_message) &&
+            !vkRecord(settings?.pinned_message) &&
+            !!source &&
+            !source.is_pinned,
+        );
+      }
+      if (edit && (action.purpose === 'reply' || (plan && isVkGroupChat(target)))) {
         const { pinned } = await inspect(
           api,
           target,
@@ -455,6 +535,8 @@ export async function performAction(
       peer: target,
       generation,
       community,
+      epoch,
+      ...(digest && { digest }),
       action,
       guard,
       ...(previous && { prior: previous }),

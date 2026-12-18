@@ -82,18 +82,18 @@ export function createVkAdministrationDelivery(
       replayUntil?: number,
     ) {
       if (chatId === undefined || !(await canWrite(guard))) return 'failed' as const;
-      return (
-        await outbound.send({
-          ...guard,
-          chatId,
-          text,
-          kind: 'service',
-          sendId,
-          ...(replayUntil === undefined ? {} : { replayUntil }),
-          receivedId,
-          confirmPart() {},
-        })
-      ).kind;
+      const result = await outbound.send({
+        ...guard,
+        chatId,
+        text,
+        kind: 'service',
+        sendId,
+        ...(replayUntil === undefined ? {} : { replayUntil }),
+        receivedId,
+        confirmPart() {},
+      });
+      // При ошибке создания файла пользователь уже получил объяснение, не отправляем подсказку повторно.
+      return result.kind === 'failed' && result.confirmedParts ? ('unknown' as const) : result.kind;
     },
     async confirm(text: string, receipt: string, since: number, guard: VkRequestGuard) {
       return (

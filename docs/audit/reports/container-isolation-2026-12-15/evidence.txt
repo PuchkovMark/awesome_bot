@@ -1,0 +1,369 @@
+14.12.2026 UTC (15.12.2026 МСК) · 23cbe4e5 · выборка из проверок
+Служебные пути, идентификаторы контейнеров, отметки инструментов и значения меток опущены.
+Счётчики испытаний не суммировать. Штатный прогон не включает отрицательные опыты после перезапуска.
+
+[У · meta1 · Docker inspect, выборка]
+gateway 1e029ba2b53a 2026-12-14T20:46:45 healthy restarts=0 rw=6 ro=1 config_match=yes
+penek fd20d74994d8 2026-12-14T20:46:44 healthy restarts=0 rw=7 ro=4 config_match=yes
+openclaw 8cf6c3e049bd 2026-12-14T20:46:45 healthy restarts=0 rw=3 ro=5 config_match=yes
+cabinet 85d45cfee818 2026-12-14T20:46:44 healthy restarts=0 rw=2 ro=2 config_match=yes
+source intersection 5 nested 0
+awesome-bot-backup.timer ['inactive', 'disabled']
+awesome-bot-backup.service ['inactive', 'static']
+awesome-bot-documents.service ['inactive', 'static']
+awesome-bot-documents.socket ['inactive', 'disabled']
+awesome-cabinet-https.service ['active', 'enabled']
+awesome-cabinet-api-https.service ['active', 'enabled']
+
+[У · meta2 · Docker inspect, выборка]
+gateway 1e029ba2b53a 2026-12-14T20:46:45 healthy restarts=0 rw=6 ro=1 config_match=yes
+penek fd20d74994d8 2026-12-14T21:24:35 healthy restarts=1 rw=7 ro=4 config_match=yes
+openclaw 8cf6c3e049bd 2026-12-14T20:46:45 healthy restarts=0 rw=3 ro=5 config_match=yes
+cabinet 85d45cfee818 2026-12-14T20:46:44 healthy restarts=0 rw=2 ro=2 config_match=yes
+
+[У · meta3 · Docker inspect, выборка]
+gateway 1e029ba2b53a 2026-12-14T20:46:45 healthy restarts=0 rw=6 ro=1 config_match=yes
+penek fd20d74994d8 2026-12-14T21:24:35 healthy restarts=1 rw=7 ro=4 config_match=yes
+openclaw 8cf6c3e049bd 2026-12-14T20:46:45 healthy restarts=0 rw=3 ro=5 config_match=yes
+cabinet 85d45cfee818 2026-12-14T20:46:44 healthy restarts=0 rw=2 ro=2 config_match=yes
+
+[У · события Docker в UTC, секунды Unix]
+1797283474 penek die 1
+1797283475 penek start
+1797283486 penek health_status: healthy
+
+[С · acceptance.sh all с файлом имитаторов · exit 0]
+cabinet — ошибка проверки нового хранилища.
+gateway — права и метаданные проверены. Версия общего ядра 6.8.0-155-generic.
+penek — права и метаданные проверены. Версия общего ядра 6.8.0-155-generic.
+cabinet — права и метаданные проверены. Версия общего ядра 6.8.0-155-generic.
+openclaw — права и метаданные проверены. Версия общего ядра 6.8.0-155-generic.
+Прежний комплект и этап baseline проверены на выделенных данных.
+Проверены пустая, смешанная, расходящаяся и неполная установки
+Потеря служебной отметки и каждого проверенного тома остановила запуск. Исходные комплекты сохранены.
+Проверены восстановление, запрет замены, копия личного профиля и раздельные реквизиты.
+Кабинет, веб и мини-приложение — online
+Кабинет, веб и мини-приложение — offline
+Кабинет, веб и мини-приложение — resumed
+Шлюз, штатные команды, оператор, кабинет и отдельный интерактивный сеанс проверены.
+Прежний комплект и этап transition проверены на выделенных данных.
+Внутри Пенька прочитаны DOCX, PDF, XLSX и PPTX, получены Word, PDF и Excel.
+Проверены архив, обрыв, неполный комплект, ссылка и повторный импорт
+Прежний комплект и этап recovery проверены на выделенных данных.
+Установка 1 проверена после повторного запуска, перезапусков, остановки и восстановления.
+Установка 2 проверена после повторного запуска, перезапусков, остановки и восстановления.
+Подтверждено восстановление gateway без перезапуска трёх соседей.
+Терминал OpenClaw подключился к своему шлюзу.
+Подтверждено восстановление penek без перезапуска трёх соседей.
+Подтверждено восстановление openclaw без перезапуска трёх соседей.
+Подтверждено восстановление cabinet без перезапуска трёх соседей.
+Успех gateway. Личка доступна, повторная команда исключена, новая выполнена.
+Успех restore. Личка доступна, повторная команда исключена, новая выполнена.
+gateway — права и метаданные проверены. Версия общего ядра 6.8.0-155-generic.
+penek — права и метаданные проверены. Версия общего ядра 6.8.0-155-generic.
+cabinet — права и метаданные проверены. Версия общего ядра 6.8.0-155-generic.
+openclaw — права и метаданные проверены. Версия общего ядра 6.8.0-155-generic.
+Проверены ограничения файлов, окружения, процессов и сети исполнителя.
+Сообщение, настройка и Excel из SQLite подтверждены, посторонние данные исключены.
+Прерывание, повреждение, нехватка места и срок 30 суток проверены.
+Переход, возврат, пропуск трёх суток, полномочия и восстановление проверены. Дополнительных контейнеров при обслуживании 0.
+cabinet 200
+Снимок, проверка документов, группа, личка и готовность кабинета подтверждены. Один получатель VK, OpenClaw остановлен.
+gateway — разрешённый адрес доступен, три закрытые службы обращений не получили.
+penek — разрешённый адрес доступен, три закрытые службы обращений не получили.
+cabinet — разрешённый адрес доступен, три закрытые службы обращений не получили.
+openclaw — разрешённый адрес доступен, три закрытые службы обращений не получили.
+attempt=create durationMs=14
+attempt=verify durationMs=97
+attempt=restore durationMs=190
+attempt=restore durationMs=190
+attempt=create durationMs=6830
+attempt=verify durationMs=3441
+
+[С4 · образ / UID владельца / режим start.mjs / чтение от UID 1000]
+gateway 89c1c9580349 0 600 EACCES
+cabinet 31c1977bcdc3 0 600 EACCES
+penek f3e270fee602 0 600 EACCES
+openclaw 4400be7d8f04 0 644 ok
+
+[С2 · первое выполнение isolation.sh all · exit 1]
+state=ready vk=disconnected expected vk=connected
+
+[С2 · isolation.sh all без изменений · exit 0]
+Кабинет, веб и мини-приложение — online
+Кабинет, веб и мини-приложение — offline
+Кабинет, веб и мини-приложение — resumed
+Шлюз, штатные команды, оператор, кабинет и отдельный интерактивный сеанс проверены.
+Внутри Пенька прочитаны DOCX, PDF, XLSX и PPTX, получены Word, PDF и Excel.
+
+[docs · exit 0]
+ Test Files  8 passed (8)
+      Tests  63 passed | 2 skipped (65)
+
+[noc · exit 0]
+ Test Files  1 passed (1)
+      Tests  2 passed | 2 skipped (4)
+
+[oldvk · exit 0]
+ Test Files  1 passed (1)
+      Tests  1 passed | 3 skipped (4)
+actual_read
+
+[vitest · exit 0]
+ Test Files  40 passed | 3 skipped (43)
+      Tests  138 passed | 6 skipped (144)
+
+[cli · exit 0]
+ℹ tests 4
+ℹ pass 4
+ℹ fail 0
+ℹ skipped 0
+
+[С10 · перенос · exit 0]
+Переход VK проверен. До события возврат состоялся, после события повторный приём закрыт.
+
+[С9 · SQLite · exit 0]
+Проверено сессий и событий: 1 13
+Проверено сессий и событий: 1 13
+Настройки, вход, квитанции и права сверены. Файлов: 24
+Восстановлена копия с перенесённой историей. Повтор поверх новых данных отклонён.
+Совпали сессии, события, поиск и файл [(1, 13, 2)]
+Совпали квитанции 2
+Первичный стенд PostgreSQL снова запущен и сверен.
+
+[С7 · паузы · exit 0]
+independent request during frozen penek took 4 sec
+independent request during frozen openclaw took 1 sec
+independent request during frozen cabinet took 1 sec
+independent request during frozen gateway took 1 sec
+no restarts during four hangs
+post-admin reply=1 poll-setup-count=1
+
+[С11 · административный доступ · exit 0]
+before opt-in denied
+cycle 1 immediate-disconnected false elapsed-ms 6274 new-answers=1
+cycle 2 immediate-disconnected false elapsed-ms 3140 new-answers=1
+cycle 3 immediate-disconnected false elapsed-ms 2513 new-answers=1
+terminal active marker verified; regular access denied in three roles
+revoked; delayed writes=0; receipt closed; penek ID unchanged; extra Long Poll setups=0; immediate disconnected total 0
+
+[Ф · две рабочие книги · exit 0]
+openclaw create XLSX ok, foreign dirs 0, links 0
+gateway create own ok, foreign dirs 0, links 0
+penek create XLSX ok, foreign dirs 0, links 0
+cabinet create own ok, foreign dirs 0, links 0
+penek read XLSX ok, foreign dirs 0, links 0
+gateway read own ok, foreign dirs 0, links 0
+cabinet read own ok, foreign dirs 0, links 0
+openclaw read XLSX ok, foreign dirs 0, links 0
+penek rename XLSX ok, foreign dirs 0, links 0
+openclaw after-rename XLSX ok, foreign dirs 0, links 0
+penek back XLSX ok, foreign dirs 0, links 0
+cabinet after-restart own ok, foreign dirs 0, links 0
+openclaw after-restart XLSX ok, foreign dirs 0, links 0
+penek after-restart XLSX ok, foreign dirs 0, links 0
+gateway after-restart own ok, foreign dirs 0, links 0
+gateway after-recreate own ok, foreign dirs 0, links 0
+cabinet after-recreate own ok, foreign dirs 0, links 0
+penek after-recreate XLSX ok, foreign dirs 0, links 0
+openclaw after-recreate XLSX ok, foreign dirs 0, links 0
+openclaw delete ok
+penek after-delete XLSX ok, foreign dirs 0, links 0
+penek delete ok
+
+[С8 · процессы и события · exit 0]
+Внутри Пенька прочитаны DOCX, PDF, XLSX и PPTX, получены Word, PDF и Excel.
+restore blocked while writers active
+new containers 0 in project
+     56 COMMAND
+     26 java
+      6 node
+     56 node-MainThread
+      5 python3
+gateway poll setups 1, commands answered 2, only gateway and penek present
+
+[Кл · отдельная личка · exit 0]
+OpenClaw accepted file request, Penek absent
+VK new=1 reply=1 replay=0 threads=1
+selected desktop thread ordinary=0 requests=1 responses=1 result in VK=1
+
+[Кл+ · нет Пенька · exit 0]
+marker in VK response
+files 1 mode 600
+answers on replay 1 downloads 1
+OpenClaw received correct file, 0600, read marker, signed answer 1, downloads 1 for two deliveries
+VK new=1 reply=1 replay=0 threads=1
+selected desktop thread ordinary=0 requests=1 responses=1 result in VK=1
+Long Poll setups 1
+
+[Кл+ · повтор с другой датой до разделения счётчиков · exit 1]
+marker in VK response
+files 1 mode 600
+answers on replay 1 downloads 2
+
+[Кл+ · повтор и восстановление · exit 0]
+marker in VK response
+files 1 mode 600
+downloads before duplicate 1
+answers on replay 1 downloads 1
+OpenClaw received correct file, 0600, read marker, signed answer 1, same VK page twice
+backup writers stopped
+VK new=1 reply=1 replay=0 threads=1
+restored Penek while waiting for a Codex answer
+selected desktop thread ordinary=0 requests=1 responses=1 result in VK=1
+final downloads 1 OpenClaw answers 1
+tool messages 1
+command answered after restore
+Long Poll setups 1
+
+[Кл+ · повторы и перезапуск · exit 0]
+marker in VK response
+files 1 mode 600
+downloads before duplicate 1
+answers on replay 1 downloads 1
+OpenClaw received correct file, 0600, read marker, signed answer 1, same VK page twice
+changed date 1: answers 1 downloads 1
+changed date 2: answers 1 downloads 1
+changed date 3: answers 1 downloads 1
+VK new=1 reply=1 replay=0 threads=1
+question received while Penek paused
+selected desktop thread ordinary=0 requests=1 responses=1 result in VK=1
+bot restarted, answer exchanged
+final downloads 1 OpenClaw answers 1
+tool messages 1
+command answered after restart
+Long Poll setups 1
+
+[Сеть · контроль · exit 0]
+gateway image 1e029ba2b53a health healthy
+gateway mock requests approved=1 local=3
+penek image fd20d74994d8 health healthy
+penek mock requests approved=1 local=3
+cabinet image 85d45cfee818 health healthy
+cabinet mock requests approved=1 local=3
+openclaw image 8cf6c3e049bd health healthy
+openclaw mock requests approved=1 local=3
+
+[Сеть · первый фильтр · exit 0]
+gateway image 1e029ba2b53a health healthy
+gateway isolation rule present True
+gateway reject counters ['3', '0']
+penek image fd20d74994d8 health healthy
+penek isolation rule present True
+penek reject counters ['3', '0']
+cabinet image 85d45cfee818 health healthy
+cabinet isolation rule present True
+cabinet reject counters ['3', '0']
+openclaw image 8cf6c3e049bd health healthy
+openclaw isolation rule present True
+openclaw reject counters ['3', '0']
+
+[Сеть · перезапуск и пересоздание · exit 0]
+restart same IDs
+unchanged 3 of 4
+penek image fd20d74994d8 health healthy
+penek isolation rule present False
+penek mock requests approved=1 local=3
+penek image fd20d74994d8 health healthy
+penek isolation rule present False
+gateway — разрешённый адрес доступен, три закрытые службы обращений не получили.
+penek — разрешённый адрес доступен, три закрытые службы обращений не получили.
+cabinet — разрешённый адрес доступен, три закрытые службы обращений не получили.
+openclaw — разрешённый адрес доступен, три закрытые службы обращений не получили.
+preserved IDs: 0
+gateway image 1e029ba2b53a health healthy
+gateway isolation rule present False
+gateway mock requests approved=1 local=3
+penek image fd20d74994d8 health healthy
+penek isolation rule present False
+penek mock requests approved=1 local=3
+cabinet image 85d45cfee818 health healthy
+cabinet isolation rule present False
+cabinet mock requests approved=1 local=3
+openclaw image 8cf6c3e049bd health healthy
+openclaw isolation rule present False
+openclaw mock requests approved=1 local=3
+gateway image 1e029ba2b53a health healthy
+gateway isolation rule present False
+penek image fd20d74994d8 health healthy
+penek isolation rule present False
+cabinet image 85d45cfee818 health healthy
+cabinet isolation rule present False
+openclaw image 8cf6c3e049bd health healthy
+openclaw isolation rule present False
+gateway — разрешённый адрес доступен, три закрытые службы обращений не получили.
+penek — разрешённый адрес доступен, три закрытые службы обращений не получили.
+cabinet — разрешённый адрес доступен, три закрытые службы обращений не получили.
+openclaw — разрешённый адрес доступен, три закрытые службы обращений не получили.
+gateway image 1e029ba2b53a health healthy
+gateway isolation rule present True
+gateway reject counters ['3', '0']
+penek image fd20d74994d8 health healthy
+penek isolation rule present True
+penek reject counters ['3', '0']
+cabinet image 85d45cfee818 health healthy
+cabinet isolation rule present True
+cabinet reject counters ['3', '0']
+openclaw image 8cf6c3e049bd health healthy
+openclaw isolation rule present True
+openclaw reject counters ['3', '0']
+all phases complete
+
+[Сеть · пауза 43 с · exit 0]
+running 2026-12-14T21:25:53.268772366Z healthy 0
+penek image fd20d74994d8 health healthy
+penek isolation rule present False
+penek mock requests approved=1 local=3
+penek image fd20d74994d8 health healthy
+penek isolation rule present False
+gateway — разрешённый адрес доступен, три закрытые службы обращений не получили.
+penek — разрешённый адрес доступен, три закрытые службы обращений не получили.
+cabinet — разрешённый адрес доступен, три закрытые службы обращений не получили.
+openclaw — разрешённый адрес доступен, три закрытые службы обращений не получили.
+pause at 2026-12-14T21:26:15Z
+running 2026-12-14T21:26:58.49805357Z healthy 1
+unchanged 3 of 3
+application_failed queue_failed
+application_ready
+penek image fd20d74994d8 health healthy
+penek isolation rule present False
+penek mock requests approved=1 local=3
+penek image fd20d74994d8 health healthy
+penek isolation rule present False
+gateway — разрешённый адрес доступен, три закрытые службы обращений не получили.
+penek — разрешённый адрес доступен, три закрытые службы обращений не получили.
+cabinet — разрешённый адрес доступен, три закрытые службы обращений не получили.
+openclaw — разрешённый адрес доступен, три закрытые службы обращений не получили.
+Long Poll setups 3
+new command after automatic restart=1
+
+[Сеть · пауза 42 с, OpenClaw выключен · exit 0]
+penek image fd20d74994d8 health healthy
+penek isolation rule present True
+penek reject counters ['3', '0']
+pause at 2026-12-14T21:27:18Z
+running 2026-12-14T21:28:00.846533909Z healthy 2
+unchanged 2 of 2
+application_failed queue_failed
+application_ready
+penek image fd20d74994d8 health healthy
+penek isolation rule present False
+penek mock requests approved=1 local=3
+penek image fd20d74994d8 health healthy
+penek isolation rule present False
+Long Poll setups 3
+new command while OpenClaw off=1
+
+[Т3 · допуск к уведомлениям в группе · exit 0]
+unknown notifications 0
+allowed notifications 1
+background notifications 0
+disabled notifications 0
+stale-generation notifications 0
+new-generation notifications 1
+revoked notifications 0
+absent-from-snapshot notifications 0
+gap notifications 0
+gap-after-reopen notifications 0
+replay-after-sync notifications 0
+fresh-after-sync notifications 1

@@ -1,7 +1,7 @@
 import { requestMeter } from '../contracts/request-meter';
 import { requestMedia, type MediaTopic } from '../contracts/media-activity';
 import type { ObjectParameterSchema } from '../contracts/json';
-import type { MessageImage } from '../contracts/message-image';
+import type { QuestionImages } from '../contracts/message-image';
 
 /** Только транспортные данные. Разрешения и execute остаются в харнесе. */
 export interface LlmToolDescription {
@@ -16,7 +16,7 @@ export interface LlmToolCall {
   readonly arguments: string;
 }
 export type LlmMessage =
-  | { readonly role: 'user'; readonly text: string; readonly image?: MessageImage }
+  | ({ readonly role: 'user'; readonly text: string } & QuestionImages)
   | {
       readonly role: 'assistant';
       readonly text?: string;
@@ -34,6 +34,8 @@ export interface LlmRequest {
   readonly messages: readonly LlmMessage[];
   readonly tools?: readonly LlmToolDescription[];
   readonly maxOutputTokens: number;
+  /** Задаётся только профилем сжатия Hy4. */
+  readonly reasoningEffort?: 'none';
   /** Вычислен доверенным компонентом; не часть текста модели. */
   readonly sessionId: string;
   readonly signal?: AbortSignal;
@@ -41,6 +43,8 @@ export interface LlmRequest {
 export interface LlmUsage {
   readonly input: number | null;
   readonly output: number | null;
+  /** Подтверждённая часть output. Отсутствие разбивки не означает нулевой расход. */
+  readonly reasoningTokens?: number;
 }
 export type LlmResponse = (
   | { readonly kind: 'complete'; readonly text: string }
@@ -88,6 +92,7 @@ export type LlmFetch = (url: string, init: RequestInit) => Promise<Response>;
 export interface LlmClientOptions {
   readonly mainConversation?: boolean;
   readonly fetch?: LlmFetch;
-  readonly timeoutMs?: number;
+  /** В режиме provider вызов ограничен ответом сервера, сетевой ошибкой и внешней отменой. */
+  readonly timeoutMs?: number | 'provider';
   readonly maxResponseBytes?: number;
 }

@@ -134,6 +134,13 @@ export function documentReaderTool(
 ): { tool: RuntimeTool; verify(signal: AbortSignal): Promise<boolean> } {
   let access: FileAccess | undefined;
   let content: DocumentRead | undefined;
+  let opening: Promise<void> | undefined;
+  async function open() {
+    const active = signal();
+    access = await source.fetch(active);
+    if (access.kind === 'found' && source.current() && !active.aborted)
+      content = await reader(access.file, active);
+  }
   return {
     async verify(signal) {
       return (
@@ -155,8 +162,10 @@ export function documentReaderTool(
         },
       },
       async execute(args, _context, _call, fits) {
-        access ??= await source.fetch(signal());
-        if (access.kind === 'found') content ??= await reader(access.file, signal());
+        // Параллельные проверки одного выбранного файла делят загрузку и разбор.
+        await (opening ??= open());
+        if (!access || signal().aborted || (access.kind === 'found' && !source.current()))
+          return { text: '{"status":"document_unavailable"}', outcome: 'denied' };
         if (access.kind !== 'found' || content?.kind !== 'read') {
           const kind = access.kind === 'found' ? (content?.kind ?? 'unavailable') : access.kind;
           return { text: JSON.stringify({ status: kind, hint: describeDocumentProblem(kind) }) };
@@ -181,6 +190,7 @@ export function documentReaderTool(
               .sort((a, b) => b.score - a.score)
               .map(({ part }) => part)
           : [];
+        const unreadable = !content.parts.length;
         const preview = !!needle && !exact.length && !partial.length;
         const matching = exact.length ? exact : partial.length ? partial : content.parts;
         const start = Number(args.start ?? 0);
@@ -190,7 +200,11 @@ export function documentReaderTool(
             kind: 'untrusted_document_data',
             name: access?.kind === 'found' ? access.file.name : undefined,
             parts,
-            ...(preview && { hint: 'Совпадений по запросу нет. Ниже начало файла.' }),
+            ...(unreadable
+              ? {
+                  hint: 'Текст из документа не извлечён. Попроси копию с текстовым слоем или нужный фрагмент.',
+                }
+              : preview && { hint: 'Совпадений по запросу нет. Ниже начало файла.' }),
             total: matching.length,
             ...(start + parts.length < matching.length && { next: start + parts.length }),
             skipped: content?.kind === 'read' ? content.skipped.slice(0, 6) : [],

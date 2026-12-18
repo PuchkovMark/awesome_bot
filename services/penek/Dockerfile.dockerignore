@@ -28,3 +28,8 @@
 !ops/stack/runtime/*.mjs
 !workers/speech/
 !workers/speech/*.c
+!workers/searxng/
+!workers/searxng/requirements.txt
+!workers/searxng/launcher.c
+!workers/searxng/settings.yml
+!workers/searxng/server.py

@@ -1,0 +1,249 @@
+{
+  "date": "2026-12-16",
+  "scope": "local",
+  "fullRun": {
+    "revision": "23a62d0b759cc97364947e18dc381028106a94ff",
+    "commands": [
+      "npm run build",
+      "npm run eval:local",
+      "npm test -- --maxWorkers=2 --testTimeout=60000"
+    ],
+    "eval": {
+      "passed": 241
+    },
+    "files": 427,
+    "tests": {
+      "numPassedTests": 3343,
+      "numFailedTests": 0,
+      "numPendingTests": 56,
+      "numTotalTests": 3399
+    },
+    "skipsByFile": {
+      "tests/application-file-creation.test.ts": 7,
+      "tests/application-group-tool-eval.test.ts": 7,
+      "tests/application-intent-selection-model.test.ts": 1,
+      "tests/application-vk-documents.test.ts": 2,
+      "tests/application-vk-image-generation.test.ts": 1,
+      "tests/application-vk-presentations.test.ts": 2,
+      "tests/cabinet-container.test.ts": 1,
+      "tests/chat-summary-go.test.ts": 3,
+      "tests/delegation-go-comparison.test.ts": 1,
+      "tests/document-converter.test.ts": 8,
+      "tests/document-editing.test.ts": 2,
+      "tests/document-reader.test.ts": 9,
+      "tests/document-worker-isolation.test.ts": 2,
+      "tests/history-embeddings.test.ts": 2,
+      "tests/intent-contract-comparison.test.ts": 1,
+      "tests/openai-image-generation.test.ts": 1,
+      "tests/owner-gateway-acceptance.test.ts": 1,
+      "tests/semantic-history-quality.test.ts": 1,
+      "tests/vk-private-gateway-acceptance.test.ts": 4
+    },
+    "selectedFiles": {
+      "tests/application-attachment-search.test.ts": {
+        "passed": 2
+      },
+      "tests/application-chat-action-tools.test.ts": {
+        "passed": 3
+      },
+      "tests/application-chat-pins.test.ts": {
+        "passed": 11
+      },
+      "tests/application-chat-polls.test.ts": {
+        "passed": 17
+      },
+      "tests/application-intent-selection-model.test.ts": {
+        "skipped": 1
+      },
+      "tests/application-intent-selection.test.ts": {
+        "passed": 10
+      },
+      "tests/application-mixed-attachments.test.ts": {
+        "passed": 11
+      },
+      "tests/application-reminder-destination.test.ts": {
+        "passed": 22
+      },
+      "tests/application-reply-cards.test.ts": {
+        "passed": 17
+      },
+      "tests/application-reply-edit.test.ts": {
+        "passed": 15
+      },
+      "tests/application-reply-forms.test.ts": {
+        "passed": 11
+      },
+      "tests/application-reply-reactions.test.ts": {
+        "passed": 8
+      },
+      "tests/application-search-privacy.test.ts": {
+        "passed": 4
+      },
+      "tests/application-vk-voice.test.ts": {
+        "passed": 14
+      },
+      "tests/chat-transcription.test.ts": {
+        "passed": 10
+      },
+      "tests/conversation-sources.test.ts": {
+        "passed": 11
+      },
+      "tests/gateway-actions.test.ts": {
+        "passed": 12
+      },
+      "tests/gateway-attachment-privacy.test.ts": {
+        "passed": 2
+      },
+      "tests/gateway-delivery.test.ts": {
+        "passed": 7
+      },
+      "tests/gateway-downtime.test.ts": {
+        "passed": 4
+      },
+      "tests/gateway-inbound.test.ts": {
+        "passed": 1
+      },
+      "tests/gateway-migration.test.ts": {
+        "passed": 3
+      },
+      "tests/gateway-operations.test.ts": {
+        "passed": 3
+      },
+      "tests/gateway-owner-acceptance.test.ts": {
+        "passed": 1
+      },
+      "tests/gateway-owner-routing.test.ts": {
+        "passed": 4
+      },
+      "tests/gateway-peers.test.ts": {
+        "passed": 2
+      },
+      "tests/gateway-protocol.test.ts": {
+        "passed": 6
+      },
+      "tests/gateway-receipts.test.ts": {
+        "passed": 1
+      },
+      "tests/gateway-storage.test.ts": {
+        "passed": 2
+      },
+      "tests/intent-contract-comparison.test.ts": {
+        "skipped": 1
+      },
+      "tests/intent-selection.unit.test.ts": {
+        "passed": 2
+      },
+      "tests/local-speech.test.ts": {
+        "passed": 5
+      },
+      "tests/news-evidence.test.ts": {
+        "passed": 3
+      },
+      "tests/news-feeds.test.ts": {
+        "passed": 13
+      },
+      "tests/openai-speech.test.ts": {
+        "passed": 4
+      },
+      "tests/owner-gateway-acceptance.test.ts": {
+        "skipped": 1
+      },
+      "tests/recap-intent.unit.test.ts": {
+        "passed": 16
+      },
+      "tests/request-privacy.unit.test.ts": {
+        "passed": 4
+      },
+      "tests/search-mcp.test.ts": {
+        "passed": 5
+      },
+      "tests/selection.unit.test.ts": {
+        "passed": 2
+      },
+      "tests/shown-selections.test.ts": {
+        "passed": 25
+      },
+      "tests/speech-accounting.test.ts": {
+        "passed": 1
+      },
+      "tests/speech-benchmark.test.ts": {
+        "passed": 1
+      },
+      "tests/speech-disclosure.test.ts": {
+        "passed": 2
+      },
+      "tests/storage-chat-action-cleanup.test.ts": {
+        "passed": 3
+      },
+      "tests/storage-chat-polls.test.ts": {
+        "passed": 3
+      },
+      "tests/storage-recording-transcripts.test.ts": {
+        "passed": 8
+      },
+      "tests/topic-forget-intent.unit.test.ts": {
+        "passed": 27
+      },
+      "tests/vk-private-bridge.test.ts": {
+        "passed": 4
+      },
+      "tests/vk-private-controls.test.ts": {
+        "passed": 8
+      },
+      "tests/vk-private-gateway-acceptance.test.ts": {
+        "skipped": 4
+      },
+      "tests/vk-private-jobs.test.ts": {
+        "passed": 4
+      },
+      "tests/vk-private-materials.test.ts": {
+        "passed": 6
+      },
+      "tests/vk-private-stalled-turn.test.ts": {
+        "passed": 5
+      },
+      "tests/vk-private-turn.test.ts": {
+        "passed": 5
+      },
+      "tests/vk-voice-circles.test.ts": {
+        "passed": 7
+      }
+    }
+  },
+  "followUp": {
+    "revision": "5723f0c61cc5210d4cba99c50338c6b77e5a2f3d",
+    "commands": [
+      "npm run build",
+      "npm test -- --maxWorkers=1 --testTimeout=60000 tests/{request-privacy.unit,application-chat-polls,application-search-privacy,news-evidence}.test.ts"
+    ],
+    "buildWithoutDist": "passed",
+    "voiceLatencySmoke": "passed (stub process, no speech quality measurement)",
+    "targetedPassed": 30,
+    "docker": {
+      "network": "none",
+      "chat-actions.sh": {
+        "sequential": 2,
+        "concurrentWithSearch": 1
+      },
+      "search.sh": {
+        "concurrentWithChatActions": 1
+      }
+    },
+    "controls": {
+      "events": {
+        "rows": 30,
+        "articlePages": 10,
+        "sourceInMessage": 10,
+        "deliveredOnce": 30,
+        "authorAndTimeNoSearch": 10
+      },
+      "session": {
+        "rows": 30,
+        "articlePages": 0,
+        "sourceInMessage": 0,
+        "deliveredOnce": 30,
+        "authorAndTimeNoSearch": 10
+      }
+    }
+  }
+}

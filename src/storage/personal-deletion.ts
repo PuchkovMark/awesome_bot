@@ -84,6 +84,19 @@ export function confirmDeletion(
     )
     .run(now, chat, chat, scope.generation, user, code, Number(origin === 'tui'), now, now);
   if (!changed.changes) return false;
+  if (chat === user) {
+    db.prepare('DELETE FROM private_context_confirmations WHERE chat_id=? AND generation=?').run(
+      chat,
+      scope.generation,
+    );
+    db.prepare('DELETE FROM private_context_notes WHERE chat_id=? AND generation=?').run(
+      chat,
+      scope.generation,
+    );
+    db.prepare(
+      "UPDATE private_contexts SET title='Разговор №'||number,revision=revision+1 WHERE chat_id=? AND generation=?",
+    ).run(chat, scope.generation);
+  }
   eraseParticipantActivity(db, scope, user);
   db.prepare('DELETE FROM pin_requests WHERE chat_id=? AND generation=? AND actor=?').run(
     chat,

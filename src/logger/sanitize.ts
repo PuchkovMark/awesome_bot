@@ -16,6 +16,23 @@ export function ownData(object: unknown, key: string): unknown {
 
 export function safeEvent(input: unknown): LogEvent | undefined {
   const event = ownData(input, 'event');
+  if (event === 'get_weather') {
+    const outcome = ownData(input, 'outcome'),
+      durationMs = ownData(input, 'durationMs');
+    if (
+      (outcome === 'loaded' ||
+        outcome === 'cached' ||
+        outcome === 'shared' ||
+        outcome === 'denied' ||
+        outcome === 'unavailable' ||
+        outcome === 'limit') &&
+      typeof durationMs === 'number' &&
+      Number.isSafeInteger(durationMs) &&
+      durationMs >= 0
+    )
+      return { event, outcome, durationMs };
+    return;
+  }
   if (event === 'web_search') {
     const provider = ownData(input, 'provider');
     const outcome = ownData(input, 'outcome');

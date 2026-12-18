@@ -29,10 +29,13 @@ export type {
   QueueStats,
 } from '../../storage/queue-types';
 export interface QueueHandlerInput {
+  readonly longTurn?: number;
   readonly observer?: import('../response-tracing/reply-observer').ReplyObserver;
   readonly jobId: number;
-  /** Монотонный срок задания, включая подготовку. */
-  readonly deadline?: number;
+  /** Монотонный срок задания. После ожидания модели читать заново. */
+  readonly deadline?: number | undefined;
+  /** Приостановить отсчёт на вызов модели. Возобновление возвращает длительность ожидания. */
+  readonly pauseForModel?: () => () => number;
   readonly voiceTranscript?: string;
   readonly voiceAnswer?: true;
   readonly voiceReply?: import('./voice').VoiceReply;
@@ -79,7 +82,20 @@ export interface QueueHandlerInput {
   ) => AttemptAdmission;
 }
 export type QueueHandler = (input: QueueHandlerInput) => Promise<QueueOutcome | QueueCompletion>;
+export interface SelectedImageOrder {
+  readonly original: string;
+  readonly description: string;
+  readonly summary: import('../agent-loop/types').AgentLoopSummary;
+  readonly edit?: {
+    readonly image: import('../../contracts/message-image').MessageImage;
+    readonly access: import('../context/message-photo').PreparedPhotoAccess;
+  };
+}
+
 export interface QueueCompletion {
+  readonly longTaskFinal?: true;
+  readonly answerCaption?: string;
+  readonly answerFormat?: 'pdf' | 'txt';
   readonly feedbackContext?: { readonly data: unknown; readonly ids: readonly number[] };
   readonly reviewableReply?: true;
   readonly actionAnswer?: import('../message-router/action-answer').ActionPublication;
@@ -88,7 +104,8 @@ export interface QueueCompletion {
   readonly webSelection?: readonly import('../../contracts/shown-item').ShownItem[];
   readonly webProducts?: import('../../contracts/presentation-image').ProductSelection;
   readonly researchPending?: true;
-  readonly localMeme?: true;
+  /** Старая отложенная публикация может не знать шаблона. */
+  readonly localMeme?: true | { readonly scene: string };
   readonly foundPhotos?: readonly import('../../contracts/presentation-image').PresentationImage[];
   readonly generatedPhoto?: import('../../contracts/image-generation').GeneratedPhotoPublication;
   readonly verifyToolSources?: (signal: AbortSignal) => Promise<boolean>;
@@ -100,6 +117,7 @@ export interface QueueCompletion {
   readonly durableDocument?: true;
   readonly documentPrompt?: import('../../storage/document-sources').DocumentPrompt;
   readonly resumeDocument?: true;
+  readonly resumeLongTask?: true;
   readonly recipient?: import('../../contracts/adapter').ReplyRecipient;
   readonly topicReceipt?: import('../../contracts/conversation-topic').TopicReceipt;
   readonly recapSources?: {
@@ -145,6 +163,7 @@ export interface QueueSettlement extends Omit<
 export interface ChatQueueOptions {
   readonly tracing: Pick<import('../response-tracing/config').TraceConfig, 'messageRetentionDays'> &
     Partial<import('../response-tracing/config').TraceConfig>;
+  readonly onStarted?: (work: Pick<QueueHandlerInput, 'scope' | 'signal' | 'isCurrent'>) => void;
   readonly onSettled?: (work: QueueSettlement, completion: QueueCompletion) => Promise<void>;
   readonly storage: Storage;
   readonly handler: QueueHandler;
@@ -174,6 +193,7 @@ export interface ChatQueue {
   promoteGroupReply?(scope: ConnectionScope, messageId: number): 'queued' | 'full' | 'closed';
   readonly responseBudget?: import('../../storage/queue-types').ResponsePublicationBudget;
   wakeHistoryMaintenance?(): void;
+  taskChanged?(scope: ConnectionScope, jobId: number, cancel: boolean): void;
   start(): Promise<void>;
   registerInput(
     chatId: ChatId,

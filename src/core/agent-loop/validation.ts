@@ -1,3 +1,4 @@
+import { maxQuestionPhotos, type MessageImage } from '../../contracts/message-image';
 import { agentError, isAgentErrorCode } from './errors';
 import { usageCount } from './summary';
 import type { AgentLoopInput, AgentLoopMessage, AgentLoopOptions, AgentLoopOutcome } from './types';
@@ -65,11 +66,11 @@ export function prepareLoopInput(input: AgentLoopInput): AgentLoopInput {
   let hasImage = false;
   const snapshot: AgentLoopMessage[] = Array.from(messages, (message: unknown) => {
     requireInput(record(message));
-    onlyKeys(message, ['role', 'text', 'image']);
-    const { role, text, image } = message;
+    onlyKeys(message, ['role', 'text', 'image', 'images']);
+    const { role, text, image, images } = message;
     requireInput((role === 'user' || role === 'assistant') && typeof text === 'string');
-    if (image !== undefined) {
-      requireInput(!hasImage && role === 'user' && record(image));
+    const snapshotImage = (image: unknown): MessageImage => {
+      requireInput(record(image));
       onlyKeys(image, ['mediaType', 'base64']);
       const { mediaType, base64 } = image;
       requireInput(
@@ -77,8 +78,26 @@ export function prepareLoopInput(input: AgentLoopInput): AgentLoopInput {
           typeof base64 === 'string' &&
           base64.length > 0,
       );
+      return Object.freeze({ mediaType, base64 });
+    };
+    if (image !== undefined || images !== undefined) {
+      requireInput(!hasImage && role === 'user');
       hasImage = true;
-      return Object.freeze({ role, text, image: Object.freeze({ mediaType, base64 }) });
+      if (images === undefined) return Object.freeze({ role, text, image: snapshotImage(image) });
+      requireInput(
+        image === undefined &&
+          Array.isArray(images) &&
+          images.length >= 2 &&
+          images.length <= maxQuestionPhotos &&
+          images.some(Boolean),
+      );
+      return Object.freeze({
+        role,
+        text,
+        images: Object.freeze(
+          Array.from(images, (item) => (item === null ? null : snapshotImage(item))),
+        ),
+      });
     }
     return Object.freeze({ role, text });
   });
@@ -105,7 +124,12 @@ export function parseAttempt(value: unknown): ParsedAttempt {
       const code = value.code;
       if (code === 'rate_limit' || code === 'cancelled')
         return { outcome: { kind: code }, usage: unknownUsage };
-      if (!isAgentErrorCode(code) || code === 'invalid_input' || code === 'client_failure')
+      if (
+        !isAgentErrorCode(code) ||
+        code === 'invalid_input' ||
+        code === 'client_failure' ||
+        code === 'mixed_tool_calls'
+      )
         throw Error();
       return { outcome: agentError(code), usage: unknownUsage };
     }

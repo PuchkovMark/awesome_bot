@@ -54,6 +54,17 @@ test('эталоны DeepSeek V4.1 с reasoning_effort=max и Python tokenizers 
     messages: [{ ...user, image: { mediaType: 'image/png' as const, base64: 'x'.repeat(400000) } }],
   };
   expect(count(photo)).toMatchObject({ text: 42, media: 1024 });
+  const image = photo.messages[0]!.image;
+  for (const n of [2, 9]) {
+    const images = Array.from({ length: n }, () => image);
+    expect(count({ ...input, messages: [{ ...user, images }] })).toMatchObject({
+      text: 42,
+      media: (1024 + 64) * n,
+    });
+    expect(
+      count({ ...input, messages: [{ ...user, images: [null, ...images.slice(1)] }] }),
+    ).toMatchObject({ text: 42, media: 1024 * (n - 1) + 64 * n });
+  }
   expect(requestBudget(count, { plain: 100 })(photo).mode).toBe('bytes');
   expect(requestBudget(count)(input).mode).toBe('bytes');
   expect(requestBudget(count, { plain: 100 })(input).input).toBe(142);

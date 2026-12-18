@@ -4,6 +4,24 @@ import { openStorage } from '../src/storage/index';
 import { scopeFor } from './helpers/connection-scope';
 import { storageFixture } from './helpers/storage-fixture';
 import { initialTrace, traceBackend } from '../src/storage/trace-store';
+import { encodeTrace } from '../src/storage/trace-validation';
+
+test('сводка допускает только известный код ошибки и отметку повторного выбора', () => {
+  const original = initialTrace();
+  const saved = (extra: Record<string, unknown>) =>
+    encodeTrace({ ...original, summary: { ...original.summary, ...extra } }, 16384);
+  expect(JSON.parse(saved({}))).toEqual(original);
+  expect(
+    JSON.parse(saved({ errorCode: 'mixed_tool_calls', mixedToolCalls: true })).summary,
+  ).toMatchObject({ errorCode: 'mixed_tool_calls', mixedToolCalls: true });
+  for (const extra of [
+    { errorCode: 'https://example.test/secret' },
+    { errorCode: 'constructor' },
+    { mixedToolCalls: '{}' },
+    { errorMessage: 'PRIVATE' },
+  ])
+    expect(() => saved(extra)).toThrow();
+});
 test('чтение scoped, заморожено и отфильтровано по сроку; удаление источника каскадное', async () => {
   const f = storageFixture();
   const s = await openStorage(f.path);
@@ -67,7 +85,6 @@ test('подробности ограничены справочником и 4 
   const { fitDiagnostics, operations, operationList } =
     await import('../src/contracts/reply-diagnostics');
   const { minimalTrace } = await import('../src/storage/trace-store');
-  const { encodeTrace } = await import('../src/storage/trace-validation');
   const legacy = initialTrace();
   expect(JSON.parse(encodeTrace(legacy, 16384))).toEqual(legacy);
   const call = {
@@ -94,6 +111,23 @@ test('подробности ограничены справочником и 4 
     calls: Array(90).fill(call),
   });
   const value = { ...legacy, diagnostics };
+  const attempt = {
+    attempt: 1,
+    step: 1,
+    available: 0,
+    issued: 0,
+    opened: 0,
+    phase: 'ordinary',
+    retained: null,
+  } as const;
+  for (const row of [
+    attempt,
+    { ...attempt, durationMs: 900_000 },
+    { ...attempt, outputTokens: 32, reasoningTokens: 0 },
+  ]) {
+    const payload = { ...legacy, diagnostics: { ...diagnostics, calls: [], attempts: [row] } };
+    expect(JSON.parse(encodeTrace(payload, 65536)).diagnostics.attempts).toEqual([row]);
+  }
   const length = Buffer.byteLength(JSON.stringify(value));
   expect(encodeTrace(value, length)).not.toContain('SECRET');
   expect(() => encodeTrace(value, length - 1)).toThrow();
@@ -107,6 +141,10 @@ test('подробности ограничены справочником и 4 
     { text: 'SECRET' },
     { calls: [{ ...call, name: 'SECRET' }] },
     { modelMs: NaN },
+    { calls: [], attempts: [{ ...attempt, durationMs: -1 }] },
+    { calls: [], attempts: [{ ...attempt, reasoningTokens: 2 }] },
+    { calls: [], attempts: [{ ...attempt, outputTokens: 4, reasoningTokens: 5 }] },
+    { calls: [], attempts: [{ ...attempt, outputTokens: 4, reasoningTokens: 'private' }] },
     {
       calls: Array(32).fill({
         ...call,

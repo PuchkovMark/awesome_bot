@@ -134,10 +134,10 @@ test.each(['есть', 'вышел', 'исчезла реплика'] as const)(
         expect(f.sends.at(-1)?.reply_message?.conversation_message_id).toBe(id);
         expect(f.sends.at(-1)?.text).toMatch(/подтвердить адресата/);
       } else {
-        const notified = f.sends.filter((s) => s.disableMentions === 0);
-        expect(notified).toHaveLength(1);
-        expect(notified[0]?.text).toMatch(/^\[id42\|[^\]]+\]$/u);
-        expect(f.sends.at(-1)).toMatchObject({ text: body, disableMentions: 1 });
+        expect(f.sends).toHaveLength(1);
+        expect(f.sends[0]?.disableMentions).toBe(1);
+        expect(f.sends[0]?.text).toMatch(/^\[id42\|[^\]]+\], /u);
+        expect(f.sends[0]?.text.endsWith(body)).toBe(true);
       }
     } finally {
       await f.close();
@@ -276,6 +276,28 @@ test('связь реплик не становится целью respond_to н
     const evidence = JSON.parse(f.complete.mock.lastCall![0].messages[0]!.text!).evidence;
     expect(evidence[0]).toMatchObject({ text: 'Встреча в парке.', ref: expect.any(String) });
     expect(evidence[0]).not.toHaveProperty('replyTo');
+  } finally {
+    await f.close();
+  }
+});
+
+test('проверенное упоминание и ссылка уходят одним сообщением с уведомлением адресата', async () => {
+  const f = await fixture({ greetings: { members: [41, 42] } });
+  try {
+    await f.journaled(f.submit('Где встреча?', 42));
+    const body = 'Парк у фонтана. https://example.org/park';
+    f.complete.mockResolvedValueOnce(
+      calls(call('respond_to', { kind: 'participant', ref: 'mention1', text: body })),
+    );
+    const id = f.submit(mention + ' Передай [id42|Максим] адрес. ' + body);
+    expect((await f.trace(id, 5500)).payload.publication).toMatchObject({
+      status: 'delivered',
+      addressing: 'mention',
+    });
+    expect(f.sends).toHaveLength(1);
+    expect(f.sends[0]?.disableMentions).toBe(0);
+    expect(f.sends[0]?.text).toMatch(/^\[id42\|[^\]]+\], /u);
+    expect(f.sends[0]?.text.endsWith(body)).toBe(true);
   } finally {
     await f.close();
   }

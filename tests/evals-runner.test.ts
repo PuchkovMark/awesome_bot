@@ -361,7 +361,8 @@ test.each(['history_search', 'history_period'])(
     const period = { from: '2026-11-22T21:00:00Z', to: '2026-11-23T21:00:00Z' };
     const complete = vi.fn(async (request: LlmRequest) => {
       const results = request.messages.filter((message) => message.role === 'tool');
-      if (results.length !== 1) return historySearchClient.complete(request);
+      if (results.length !== 1 || !request.tools?.length)
+        return historySearchClient.complete(request);
       expect(JSON.parse(results[0]!.text)).toEqual({ error: 'tool_failed' });
       return {
         kind: 'tool_calls' as const,
@@ -380,13 +381,12 @@ test.each(['history_search', 'history_period'])(
     });
     const result = await runScenario(scenario, { complete });
     expect(complete).toHaveBeenCalledTimes(3);
-    const retries = complete.mock.calls[2]![0].messages.filter(
-      (message) => message.role === 'tool',
-    );
-    expect(retries.map(({ callId, text }) => [callId, JSON.parse(text)])).toEqual([
-      ['meeting-search', { error: 'tool_failed' }],
-      ['retry-history', { error: 'tool_failed' }],
-    ]);
+    const final = complete.mock.calls[2]![0];
+    const retries = final.messages.filter((message) => message.role === 'tool');
+    const expected = [['meeting-search', { error: 'tool_failed' }]];
+    if (name === 'history_search') expect(final.tools).toBeUndefined();
+    else expected.push(['retry-history', { error: 'tool_failed' }]);
+    expect(retries.map(({ callId, text }) => [callId, JSON.parse(text)])).toEqual(expected);
     expect(result).toMatchObject({ outcome: 'passed', reason: null });
   },
 );

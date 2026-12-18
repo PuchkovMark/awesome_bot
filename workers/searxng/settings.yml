@@ -1,0 +1,24 @@
+# Локальный поиск ссылок. Не публикует интерфейс и не ведёт статистику запросов.
+use_default_settings:
+  engines:
+    keep_only: [bing, yandex]
+general:
+  enable_metrics: false
+server:
+  bind_address: 127.0.0.1
+  port: 8888
+  limiter: false
+  public_instance: false
+search:
+  formats: [json]
+  autocomplete: ""
+  default_lang: ru-RU
+outgoing:
+  request_timeout: 3.0
+  max_request_timeout: 5.0
+  pool_connections: 24
+engines:
+  - name: bing
+    disabled: false
+  - name: yandex
+    disabled: false

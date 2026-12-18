@@ -68,7 +68,7 @@ export function speechStore(storage: Storage) {
               SELECT 1 FROM queue_jobs j WHERE j.message_id=m.id AND j.chat_id=v.chat_id AND j.generation=v.generation
               AND j.state='terminal' AND j.outcome='completed'
             )) AS estimatedReplacedMs
-          FROM message_voice_recordings v JOIN personal_visible_messages m ON m.id=v.message_id AND m.chat_id=v.chat_id
+          FROM message_voice_recordings v JOIN context_visible_messages m ON m.id=v.message_id AND m.chat_id=v.chat_id
           WHERE v.chat_id=? AND v.generation=? AND v.state IN ('pending','confirmed','failed')
             AND m.id>? AND m.timestamp>? AND m.timestamp>=? AND m.timestamp<?`,
           )

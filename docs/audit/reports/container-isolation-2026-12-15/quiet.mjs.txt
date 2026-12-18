@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {openGatewayStore} from './dist/gateway/storage.js';
+import {gatewayInbound} from './dist/gateway/inbound.js';
+import {chatAccess} from './dist/gateway/availability.js';
+const dir=mkdtempSync(join(tmpdir(),'quiet-demo-'));
+const peer=2000000019;
+const calls=[];
+let store;
+try{
+ const setup=()=>{
+  store=openGatewayStore(join(dir,'trial.sqlite'),42);
+  const access=chatAccess(store.db);
+  const flow=gatewayInbound({store,access,community:42,peers:{pulse:async()=>{}},owner:{store:{peer:73}},
+   signal:new AbortController().signal,api:{request:async(method,params,options)=>{
+   assert.equal(method,'messages.send');assert.equal(params.message,'Пенёк недоступен');
+   assert.equal(options.isCurrent(),true);calls.push(method);
+   return [{peer_id:peer,conversation_message_id:1000+calls.length}];
+  }}});
+  return {access,flow};
+ };
+ let {access,flow}=setup();
+ const status=(generation,allowed)=>access.update([{peer,generation,allowed}]);
+ let index=0;
+ async function trial(label,want,cmid=++index,text='Пенёк, ты тут?'){
+  const n=calls.length;
+  const event={type:'message_new',group_id:42,object:{message:{
+   peer_id:peer,from_id:74,out:0,id:cmid,conversation_message_id:cmid,text,date:Math.floor(Date.now()/1000)
+  }}};
+  assert.equal(await flow.onUpdates([event]),true);
+  assert.equal(calls.length-n,want,label);
+  console.log(label,'notifications',want);
+  return cmid;
+ }
+ await trial('unknown',0);
+ status(1,true);
+ await trial('allowed',1);
+ await trial('background',0,undefined,'Пойдём пообедаем?');
+ status(2,false);
+ await trial('disabled',0);
+ status(1,true);
+ await trial('stale-generation',0);
+ status(3,true);
+ await trial('new-generation',1);
+ access.invalidate(peer);
+ await trial('revoked',0);
+ status(4,true);
+ access.update([]);
+ await trial('absent-from-snapshot',0);
+ status(5,true);
+ store.checkpoint.recordGap('8');
+ const old=await trial('gap',0);
+ store.close();({access,flow}=setup());
+ await trial('gap-after-reopen',0);
+ status(5,true);
+ await trial('replay-after-sync',0,old);
+ await trial('fresh-after-sync',1);
+ assert.equal(calls.length,3);
+}finally{store?.close();rmSync(dir,{force:true,recursive:true})}

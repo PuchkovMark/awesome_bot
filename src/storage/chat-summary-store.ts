@@ -20,15 +20,35 @@ export interface SummaryEntry {
   readonly lastId: number;
   readonly count: number;
 }
+export interface RecapRevision {
+  readonly format: number;
+  readonly model: string;
+}
+export type SummaryFact = readonly [string, ...number[]];
+export interface RecapContinuation {
+  consumed: number;
+  draft: { text: string; facts: readonly SummaryFact[] };
+}
 export interface SummaryMessage {
   readonly id: number;
   readonly timestamp: number;
   readonly author: string;
   readonly text: string;
+  readonly reply?: number | null;
 }
 const fields =
   's.id,s.level,s.text,s.starts_at AS "from",s.ends_at AS "to",s.last_id AS lastId,s.source_count AS count';
 const visible = "m.chat_id=? AND m.purpose='conversation' AND m.id>? AND m.timestamp>?";
+
+// В формате 1 модель могла стереть прежние факты. Пересчитываем только
+// запрошенные части, включая старые дневные и недельные обёртки таких фрагментов.
+const compatibleRecap = `s.recap_format<>1 AND (s.recap_format<>0 OR NOT EXISTS (
+  WITH RECURSIVE tree(id) AS (
+    SELECT child FROM chat_summary_parts WHERE parent=s.id
+    UNION SELECT p.child FROM tree JOIN chat_summary_parts p ON p.parent=tree.id
+  )
+  SELECT 1 FROM tree JOIN chat_summaries old ON old.id=tree.id WHERE old.recap_format=1
+))`;
 
 function parameters(db: Database, scope: ConnectionScope) {
   const bounds = historyBounds(db, scope.chatId);
@@ -42,13 +62,16 @@ function sourceIds(db: Database, id: number): number[] {
 }
 export function chatSummaryStore(storage: object, access: 'ordinary' | 'recap' = 'ordinary') {
   const life = lifecycleBackend(storage);
-  const sourceView = access === 'recap' ? 'recap_visible_messages' : 'personal_visible_messages';
+  const sourceView = access === 'recap' ? 'context_recap_messages' : 'context_visible_messages';
+  // Чужая сводка не должна оказаться в выдаче даже как признак наличия памяти.
+  const selected = `(NOT EXISTS(SELECT 1 FROM private_context_heads h WHERE h.chat_id=s.chat_id)
+    OR (s.source_count>0 AND s.source_count=(SELECT count(*) FROM chat_summary_sources x JOIN ${sourceView} v ON v.id=x.message_id AND v.chat_id=s.chat_id WHERE x.summary_id=s.id)))`;
   function sourcesCurrent(db: Database, scope: ConnectionScope, ids: readonly number[]) {
     if (access === 'ordinary') return historySourcesVisible(db, scope.chatId, ids);
     return (
       db
         .prepare(
-          `SELECT count(*) FROM recap_visible_messages m WHERE ${visible} AND m.id IN (SELECT value FROM json_each(?))`,
+          `SELECT count(*) FROM context_recap_messages m WHERE ${visible} AND m.id IN (SELECT value FROM json_each(?))`,
         )
         .pluck()
         .get(...parameters(db, scope), JSON.stringify(ids)) === ids.length
@@ -73,7 +96,7 @@ export function chatSummaryStore(storage: object, access: 'ordinary' | 'recap' =
         (db) =>
           !!db
             .prepare(
-              "SELECT 1 FROM chat_summaries WHERE chat_id=? AND generation=? AND level IN ('day','rolling') AND text IS NOT NULL LIMIT 1",
+              `SELECT 1 FROM chat_summaries s WHERE chat_id=? AND generation=? AND level IN ('day','rolling') AND text IS NOT NULL AND ${selected} LIMIT 1`,
             )
             .get(scope.chatId, scope.generation),
       );
@@ -180,28 +203,132 @@ export function chatSummaryStore(storage: object, access: 'ordinary' | 'recap' =
         }
       });
     },
-    messages(scope: ConnectionScope, ids: readonly number[]) {
+    /** Только связи внутри проверенной выборки. Тексты для пересказа читаются
+     * отдельно, после отбора пар из разных частей. */
+    replyLinks(scope: ConnectionScope, ids: readonly number[]) {
+      return life.transaction(scope, (db) => {
+        if (!sourcesCurrent(db, scope, ids)) return null;
+        return db
+          .prepare(
+            `WITH selected(id) AS MATERIALIZED (SELECT value FROM json_each(?))
+            SELECT m.id, p.id AS reply FROM selected s
+            JOIN messages m ON m.id=s.id
+            JOIN messages p ON p.chat_id=m.chat_id AND p.platform_message_id=m.reply_to_message_id
+            WHERE m.chat_id=? AND p.id IN (SELECT id FROM selected)`,
+          )
+          .all(JSON.stringify(ids), scope.chatId) as { id: number; reply: number }[];
+      });
+    },
+    messages(
+      scope: ConnectionScope,
+      ids: readonly number[],
+      permittedReplies: readonly number[] = ids,
+    ) {
       return life.transaction(
         scope,
         (db) =>
           db
             .prepare(
-              `SELECT m.id,m.timestamp,m.author_name AS author,m.text FROM ${sourceView} m WHERE ${visible} AND m.id IN (SELECT value FROM json_each(?)) ORDER BY m.timestamp,m.id`,
+              `SELECT m.id,m.timestamp,m.author_name AS author,m.text,
+                  (SELECT p.id FROM messages original JOIN messages p ON p.chat_id=original.chat_id
+                    AND p.platform_message_id=original.reply_to_message_id
+                    WHERE original.id=m.id AND p.id IN (SELECT value FROM json_each(?))) AS reply
+                  FROM ${sourceView} m WHERE ${visible} AND m.id IN (SELECT value FROM json_each(?)) ORDER BY m.timestamp,m.id`,
             )
-            .all(...parameters(db, scope), JSON.stringify(ids)) as SummaryMessage[],
+            .all(
+              JSON.stringify(permittedReplies),
+              ...parameters(db, scope),
+              JSON.stringify(ids),
+            ) as SummaryMessage[],
+      );
+    },
+    /** Поиск по редакциям ограничен точным списком доступных источников.
+     * Сохранённый диапазон может быть шире лишь у старых фрагментов дневной разбивки. */
+    coverage(
+      scope: ConnectionScope,
+      period: SummaryPeriod,
+      cutoff: number,
+      ids: readonly number[],
+      format: number,
+    ) {
+      return life.transaction(scope, (db) => {
+        const order = new Map(ids.map((id, i) => [id, i]));
+        const used = new Set<number>();
+        const result: { entry: SummaryEntry; ids: number[]; facts: SummaryFact[] }[] = [];
+        const candidates = db
+          .prepare(
+            `SELECT ${fields},s.recap_facts AS facts,s.recap_format AS format
+          FROM chat_summaries s WHERE s.chat_id=? AND s.generation=? AND s.timezone=? AND s.last_id<=?
+            AND s.ends_at>? AND s.starts_at<? AND s.text IS NOT NULL AND s.text<>''
+            AND (s.recap_format=? OR s.recap_format=0) AND ${compatibleRecap}
+            ORDER BY s.recap_format DESC,s.source_count DESC,s.id DESC`,
+          )
+          .all(
+            scope.chatId,
+            scope.generation,
+            period.timezone,
+            cutoff,
+            period.from,
+            period.to,
+            format,
+          ) as (SummaryEntry & { facts: string | null; format: number })[];
+        for (const row of candidates) {
+          if (used.size === ids.length) break;
+          if (row.count > ids.length - used.size || used.has(row.lastId) || !order.has(row.lastId))
+            continue;
+          const covered = sourceIds(db, row.id);
+          if (covered.length !== row.count || covered.some((id) => used.has(id) || !order.has(id)))
+            continue;
+          covered.sort((a, b) => order.get(a)! - order.get(b)!);
+          if (
+            order.get(covered.at(-1)!)! - order.get(covered[0]!)! + 1 !== covered.length ||
+            !sourcesCurrent(db, scope, covered)
+          )
+            continue;
+          if (!row.format && !this.chronologicalCoverage(scope, row.id, covered)) continue;
+          const { facts, ...entry } = row;
+          result.push({
+            entry,
+            ids: covered,
+            facts: facts ? (JSON.parse(facts) as SummaryFact[]) : [],
+          });
+          for (const id of covered) used.add(id);
+        }
+        return result.sort((a, b) => order.get(a.ids[0]!)! - order.get(b.ids[0]!)!);
+      });
+    },
+    interval(scope: ConnectionScope, ids: readonly number[]) {
+      return life.transaction(
+        scope,
+        (db) =>
+          db
+            .prepare(
+              `SELECT min(m.timestamp) AS first,max(m.timestamp) AS last,count(*) AS n FROM ${sourceView} m
+          WHERE ${visible} AND m.id IN (SELECT value FROM json_each(?))`,
+            )
+            .get(...parameters(db, scope), JSON.stringify(ids)) as {
+            first: number | null;
+            last: number | null;
+            n: number;
+          },
       );
     },
     entries(scope: ConnectionScope, period: SummaryPeriod, level: SummaryLevel, cutoff: number) {
       return life.transaction(scope, (db) => {
         const rows = db
           .prepare(
-            `SELECT ${fields} FROM chat_summaries s WHERE chat_id=? AND generation=? AND level=? AND timezone=? AND starts_at=? AND ends_at=? AND last_id<=? AND text IS NOT NULL ORDER BY id DESC`,
+            `SELECT ${fields} FROM chat_summaries s WHERE chat_id=? AND generation=? AND level=? AND timezone=? AND
+            ((starts_at=? AND ends_at=?) OR (level='fragment' AND recap_format>0 AND starts_at>=? AND ends_at<=?))
+            AND ${compatibleRecap}
+            AND last_id<=? AND text IS NOT NULL AND ${selected} ORDER BY id DESC`,
           )
           .all(
             scope.chatId,
             scope.generation,
             level,
             period.timezone,
+            period.from,
+            period.to,
             period.from,
             period.to,
             cutoff,
@@ -242,6 +369,7 @@ export function chatSummaryStore(storage: object, access: 'ordinary' | 'recap' =
       now: number,
       background = false,
       jobId?: number,
+      revision?: RecapRevision,
     ) {
       return life.transaction(scope, (db) => {
         if (
@@ -251,7 +379,7 @@ export function chatSummaryStore(storage: object, access: 'ordinary' | 'recap' =
         )
           return null;
         const fingerprint = createHash('sha256')
-          .update(JSON.stringify([ids, parts]))
+          .update(JSON.stringify(revision ? [ids, parts, revision.format] : [ids, parts]))
           .digest('hex');
         const key = [
           scope.chatId,
@@ -262,6 +390,24 @@ export function chatSummaryStore(storage: object, access: 'ordinary' | 'recap' =
           period.to,
           fingerprint,
         ];
+        if (revision) {
+          const conflict = db
+            .prepare(
+              `SELECT s.recap_pending AS pending,s.claimed_until AS until
+            FROM chat_summaries s JOIN chat_summary_sources x ON x.summary_id=s.id
+            WHERE s.chat_id=? AND s.generation=? AND s.text IS NULL
+              AND (s.claimed_until>? OR s.recap_pending>?)
+              AND x.message_id IN (SELECT value FROM json_each(?)) LIMIT 1`,
+            )
+            .get(
+              scope.chatId,
+              scope.generation,
+              now,
+              Math.max(0, now - 86_400_000),
+              JSON.stringify(ids),
+            ) as { pending: number; until: number } | undefined;
+          if (conflict) return conflict.until > now ? null : { kind: 'deferred' as const };
+        }
         const inserted = db
           .prepare(
             'INSERT OR IGNORE INTO chat_summaries(chat_id,generation,level,timezone,starts_at,ends_at,fingerprint,last_id,source_count) VALUES(?,?,?,?,?,?,?,?,?)',
@@ -291,11 +437,86 @@ export function chatSummaryStore(storage: object, access: 'ordinary' | 'recap' =
         const token = randomUUID();
         const changed = db
           .prepare(
-            'UPDATE chat_summaries SET claim=?,claimed_until=?,recap_job_id=? WHERE id=? AND (claim IS NULL OR claimed_until<=?)',
+            'UPDATE chat_summaries SET claim=?,claimed_until=?,recap_job_id=?,recap_format=?,recap_model=?,recap_pending=0 WHERE id=? AND (claim IS NULL OR claimed_until<=?)',
           )
-          .run(token, now + 120_000, jobId ?? null, row.id, now);
+          .run(
+            token,
+            now + 120_000,
+            jobId ?? null,
+            revision?.format ?? 0,
+            revision?.model ?? null,
+            row.id,
+            now,
+          );
         return changed.changes ? { kind: 'owned' as const, id: row.id, token } : null;
       });
+    },
+    continuation(
+      scope: ConnectionScope,
+      period: SummaryPeriod,
+      ids: readonly number[],
+      format: number,
+    ) {
+      if (!ids.length) return;
+      return life.transaction(scope, (db) => {
+        const row = db
+          .prepare(
+            `SELECT s.id AS summary,x.message_id AS id,c.consumed,c.draft
+          FROM recap_continuations c JOIN chat_summaries s ON s.id=c.summary_id
+          JOIN chat_summary_sources x ON x.summary_id=s.id
+          WHERE s.chat_id=? AND s.generation=? AND s.recap_format=? AND s.source_count=1
+            AND s.timezone=? AND s.starts_at>=? AND s.ends_at<=? AND s.text IS NULL
+            AND x.message_id IN (SELECT value FROM json_each(?)) ORDER BY s.starts_at,x.message_id LIMIT 1`,
+          )
+          .get(
+            scope.chatId,
+            scope.generation,
+            format,
+            period.timezone,
+            period.from,
+            period.to,
+            JSON.stringify(ids),
+          ) as { id: number; summary: number; consumed: number; draft: string } | undefined;
+        if (!row || !valid(db, scope, row.summary)) return;
+        return {
+          id: row.id,
+          consumed: row.consumed,
+          draft: JSON.parse(row.draft) as RecapContinuation['draft'],
+        };
+      });
+    },
+    advance(scope: ConnectionScope, id: number, token: string, part: RecapContinuation) {
+      return life.transaction(scope, (db) => {
+        if (
+          !valid(db, scope, id) ||
+          !db
+            .prepare(
+              'UPDATE chat_summaries SET recap_pending=0 WHERE id=? AND claim=? AND text IS NULL AND source_count=1',
+            )
+            .run(id, token).changes
+        )
+          return false;
+        return (
+          db
+            .prepare(
+              `INSERT INTO recap_continuations(summary_id,consumed,draft) VALUES(?,?,?)
+          ON CONFLICT(summary_id) DO UPDATE SET consumed=excluded.consumed,draft=excluded.draft
+          WHERE excluded.consumed>consumed`,
+            )
+            .run(id, part.consumed, JSON.stringify(part.draft)).changes === 1
+        );
+      });
+    },
+    pending(scope: ConnectionScope, id: number, token: string, at: number) {
+      return life.transaction(
+        scope,
+        (db) =>
+          db
+            .prepare(
+              'UPDATE chat_summaries SET recap_pending=? WHERE id=? AND claim=? AND chat_id=? AND generation=?',
+            )
+            .run(at, id, token, scope.chatId, scope.generation).changes === 1,
+      );
     },
     hold(scope: ConnectionScope, id: number, token: string) {
       return life.transaction(
@@ -316,14 +537,20 @@ export function chatSummaryStore(storage: object, access: 'ordinary' | 'recap' =
           .run(retryAfter ?? null, id, token, scope.chatId, scope.generation),
       );
     },
-    finish(scope: ConnectionScope, id: number, token: string, text: string | null) {
+    finish(
+      scope: ConnectionScope,
+      id: number,
+      token: string,
+      text: string | null,
+      facts?: readonly SummaryFact[],
+    ) {
       return life.transaction(scope, (db) => {
         if (!valid(db, scope, id)) return null;
         const row = db
           .prepare(
-            `UPDATE chat_summaries SET text=?,claim=NULL,claimed_until=0,recap_job_id=NULL,retry_after=0 WHERE id=? AND claim=? RETURNING id,level,text,starts_at AS "from",ends_at AS "to",last_id AS lastId,source_count AS count`,
+            `UPDATE chat_summaries SET text=?,recap_facts=?,recap_pending=0,claim=NULL,claimed_until=0,recap_job_id=NULL,retry_after=0 WHERE id=? AND claim=? RETURNING id,level,text,starts_at AS "from",ends_at AS "to",last_id AS lastId,source_count AS count`,
           )
-          .get(text, id, token) as SummaryEntry | undefined;
+          .get(text, facts ? JSON.stringify(facts) : null, id, token) as SummaryEntry | undefined;
         return text !== null && row ? row : null;
       });
     },

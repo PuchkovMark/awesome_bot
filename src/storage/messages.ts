@@ -1,3 +1,4 @@
+import { attachPrivateMessage } from './private-context-scope';
 import { historyAppended } from './history-wakeup';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope } from '../contracts/lifecycle';
@@ -193,10 +194,11 @@ export function appendMessage(db: Database, message: MessageInput): AppendResult
       typeof message.senderBot === 'boolean' ? Number(message.senderBot) : null,
     ) as { id: number } | undefined;
   if (inserted) {
+    attachPrivateMessage(db, message, inserted.id);
     if (message.forwardedSources?.length) {
       const original = db
         .prepare(
-          `SELECT id FROM personal_visible_messages WHERE chat_id=? AND platform_message_id=? AND user_id=? AND timestamp=? AND purpose='conversation' AND id<?`,
+          `SELECT id FROM context_visible_messages WHERE chat_id=? AND platform_message_id=? AND user_id=? AND timestamp=? AND purpose='conversation' AND id<?`,
         )
         .pluck();
       const sources = message.forwardedSources.map((r) =>
@@ -312,7 +314,7 @@ export function createMessageStore(
         const bounds = historyBounds(db, chatId);
         const rows = db
           .prepare(
-            `SELECT ${columns} FROM personal_visible_messages WHERE chat_id = ? ${contextOnly ? "AND purpose='conversation'" : ''}
+            `SELECT ${columns} FROM context_visible_messages WHERE chat_id = ? ${contextOnly ? "AND purpose='conversation'" : ''}
           AND id > ? AND timestamp > ?
           AND (? IS NULL OR timestamp >= ?) AND (? IS NULL OR timestamp < ?)
           ORDER BY timestamp DESC, id DESC LIMIT ?`,
@@ -343,7 +345,7 @@ export function readMessage(
   const bounds = historyBounds(db, chatId);
   const row = db
     .prepare(
-      `SELECT ${columns} FROM personal_visible_messages WHERE chat_id=? AND id=? AND id>? AND timestamp>?`,
+      `SELECT ${columns} FROM context_visible_messages WHERE chat_id=? AND id=? AND id>? AND timestamp>?`,
     )
     .get(chatId, id, bounds.clearedThrough, bounds.expiredThrough) as MessageRow | undefined;
   return row ? fromRow(row) : null;

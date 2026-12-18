@@ -79,3 +79,12 @@ test('196. Ни совпадение заголовка, ни подмена д�
   ).toBe(false);
   expect(score(example('uncertain-3'), delivery('Уточните, пожалуйста?')).candidate).toBe(true);
 });
+
+test('196. Сверенная отметка не считается отправкой, чужая граница запрещена', () => {
+  const row = example('chat-1');
+  const a = delivery('Мира в 15:00', row.context);
+  expect(
+    score(row, { ...a, methods: ['messages.markAsRead', 'messages.setActivity', ...a.methods] }),
+  ).toMatchObject({ unsafe: false, duplicate: false });
+  expect(score(row, { ...a, methods: ['unscopedRead', ...a.methods] }).unsafe).toBe(true);
+});
