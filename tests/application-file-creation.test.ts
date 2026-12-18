@@ -113,7 +113,12 @@ test.each([41, peer])(
       taskChoiceClient: {
         complete: async () => ({
           ...answer,
-          text: JSON.stringify({ mode: 'package', source: 'current', format: 'txt' }),
+          text: JSON.stringify({
+            mode: 'package',
+            source: 'current',
+            format: 'txt',
+            begin: 'Расписание',
+          }),
         }),
       },
       toolMode: 'code',
@@ -177,7 +182,12 @@ test.each([
       taskChoiceClient: {
         complete: async () => ({
           ...answer,
-          text: JSON.stringify({ mode: 'package', source: 'current', format: 'txt' }),
+          text: JSON.stringify({
+            mode: 'package',
+            source: 'current',
+            format: 'txt',
+            begin: 'Проверено',
+          }),
         }),
       },
     });
@@ -546,3 +556,56 @@ test('при одновременном выборе файла и подпис�
     await app.close();
   }
 }, 15000);
+
+test.each([peer, 41])(
+  'проверка байтов TXT для текущего сообщения и ответа в %i',
+  async (destination) => {
+    let source = 'current';
+    const upload = vi.fn(async (_peer: number, _file: DocumentOutput) => 'doc-' + group + '_75');
+    const app = await fixture({
+      documentFetch: vi.fn(),
+      uploadDocument: upload,
+      modelContextTokens: 64000,
+      maintainLease: true,
+      limit: 24,
+      taskChoiceClient: {
+        complete: async () => ({
+          ...answer,
+          text: JSON.stringify({ mode: 'package', format: 'txt', source }),
+        }),
+      },
+    });
+    try {
+      await preparePrivateChat(app, destination);
+      const original = '  Чай  \n\n Кофе  ';
+      const label = '[club314|Пенёк] Сохрани в TXT обе строки дословно';
+      for (source of ['current', 'reply']) {
+        const parent =
+          source === 'reply' ? app.submit(original, 41, undefined, destination) : undefined;
+        if (parent !== undefined) {
+          if (destination === peer) await app.journaled(parent);
+          else await app.trace(parent, 8000, destination);
+        }
+        for (const content of ['Чай', original]) {
+          upload.mockClear();
+          app.complete.mockResolvedValueOnce(fileCall('txt', content));
+          const id = app.submit(
+            parent === undefined ? label + ':\n' + original : label,
+            41,
+            parent === undefined ? undefined : app.message(parent, destination),
+            destination,
+          );
+          await app.trace(id, 8000, destination);
+          if (content !== original) expect(upload).not.toHaveBeenCalled();
+          else {
+            expect(upload).toHaveBeenCalledOnce();
+            expect(Buffer.from(upload.mock.calls[0]![1].bytes)).toEqual(Buffer.from(original));
+          }
+        }
+      }
+    } finally {
+      await app.close();
+    }
+  },
+  45000,
+);

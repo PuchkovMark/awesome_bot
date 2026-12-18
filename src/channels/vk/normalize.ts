@@ -450,7 +450,12 @@ export function parseVkIncoming(update: unknown, groupId: number): ParseResult {
       ...(row.reply_message !== undefined ? { hasReply: true } : {}),
       ...(hasForwarded ? { hasForwarded: true } : {}),
       ...(forwardedSources && { forwardedSources }),
-      text: isMentioned ? withoutMention.trim() : row.text,
+      // За первой строкой может идти дословный блок для файла.
+      text: isMentioned
+        ? withoutMention.includes('\n')
+          ? withoutMention.trimStart()
+          : withoutMention.trim()
+        : row.text,
       ...(isMentioned ? { literalText: row.text } : {}),
       attachments: parseVkAttachments(row.attachments),
       reply: reply && reply.cmid < cmid ? reply : undefined,

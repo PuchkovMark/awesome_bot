@@ -41,6 +41,23 @@ const reads = new Set([
   'read_delegation',
   'read_material',
 ]);
+export function taskPolicy(input: {
+  initiative: boolean;
+  recap: boolean;
+  voice: boolean;
+  continued: boolean;
+  inputLimit: number | undefined;
+  selector: boolean;
+}) {
+  const text = !input.initiative && !input.recap && !input.voice;
+  const eligible = text && !!input.inputLimit && (input.continued || input.inputLimit >= 24_576);
+  return {
+    eligible,
+    select: eligible && !input.continued && input.selector,
+    create: text && !input.continued,
+  };
+}
+
 export function taskSession(options: {
   storage: Storage;
   adapter: ChannelAdapter;
@@ -55,7 +72,7 @@ export function taskSession(options: {
   maxSteps: number;
   perMinute: number;
   select?: (active?: LongPlan) => Promise<TaskRoute | undefined>;
-  accept?: (route: TaskRoute) => void;
+  accept?: (route: TaskRoute) => boolean;
   canCreate?: (format: unknown, content: unknown) => boolean;
 }): LoopTools {
   const { work, storage, adapter, session } = options;
@@ -182,8 +199,9 @@ export function taskSession(options: {
       if (call.name === 'create_file' && options.canCreate) {
         try {
           const { format, content } = JSON.parse(call.arguments);
-          if (!issuedHere || !allowFile() || !options.canCreate(format, content))
-            return '{"error":"plan_required"}';
+          if (!issuedHere || !allowFile()) return '{"error":"plan_required"}';
+          if (!options.canCreate(format, content))
+            return '{"error":"source_mismatch","instruction":"Текст не совпадает со всем выбранным фрагментом. Файл не создан. Уточни границы у автора."}';
         } catch {
           return '{"error":"tool_denied"}';
         }
@@ -261,7 +279,8 @@ export function taskSession(options: {
           if (selected.mode === 'plan') return begin(selected.plan, options.initialSources, 1, 1);
           if (selected.mode !== 'direct' && selected.mode !== 'package') return interrupted;
           if (!routing.read() && !routing.remember(selected, start)) return interrupted;
-          options.accept?.(selected);
+          if (options.accept && !options.accept(selected))
+            return notice('Уточни, какой текст сохранить. Ответь на исходное сообщение с текстом.');
           return;
         }
         if (!task || !current()) return interrupted;

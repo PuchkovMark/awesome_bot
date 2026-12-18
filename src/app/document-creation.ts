@@ -113,6 +113,10 @@ export function fileCreationSession(
           bytes: Buffer.from(String(args.content)),
         });
         const content = Buffer.from(input.bytes).toString('utf8');
+        if (permitted && !permitted(format, content)) {
+          progress.clear();
+          return { text: 'Выбранный текст изменился.', outcome: 'denied' };
+        }
         let startedAt: number | undefined;
         const start = () => {
           if (!current() || !progress.remainingLocalTime(conversionTimeoutMs)) return false;

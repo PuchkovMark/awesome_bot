@@ -36,17 +36,24 @@ export function longTaskChecks() {
     sections: [],
   };
   const stages = ['Начало 271.', 'Поправка 209 вместо 212.', 'Итого 480.', 'Конец.'];
-  const route = (value: unknown) =>
-    parseTaskRoute({
-      kind: 'complete',
-      text: JSON.stringify(value),
-      usage: { input: 1, output: 1 },
-    });
+  const route = (value: unknown, current = '') =>
+    parseTaskRoute(
+      {
+        kind: 'complete',
+        text: JSON.stringify(value),
+        usage: { input: 1, output: 1 },
+      },
+      undefined,
+      { current },
+    );
   const planned = route({
     mode: 'plan',
     plan: { title: 'Турнир', stages: ['Расписание', 'Рассадка', 'Сверка'], format: 'txt' },
   });
-  const packaged = route({ mode: 'package', source: 'current', format: 'txt' });
+  const packaged = route(
+    { mode: 'package', source: 'current', format: 'txt' },
+    'Две строки\nпроверка\nМАЯК-42',
+  );
   const rounds = [
     [
       [1, 2, 3, 4],
@@ -97,7 +104,8 @@ export function longTaskChecks() {
         ) && new Set(rounds.flat().map((t) => t.join(','))).size === 9,
       package:
         readyContent(packaged, 'Две строки\nпроверка\nМАЯК-42', 'txt', 'проверка\nМАЯК-42') &&
-        !readyContent(packaged, 'проверка', 'txt', 'замена'),
+        !readyContent(packaged, 'Две строки\nпроверка\nМАЯК-42', 'txt', 'проверка') &&
+        !readyContent(packaged, 'Две строки\nпроверка\nМАЯК-42', 'txt', 'замена'),
       rejectedChoice:
         !route({ mode: 'plan', plan: { title: 'Нет этапов', stages: [] } }) &&
         !route({ mode: 'direct', tools: ['create_file'] }),

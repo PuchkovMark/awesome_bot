@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto';
 import { createdFormats, type CreatedFormat } from '../../contracts/message-document';
 import type { LlmRequest, LlmResult } from '../../llm/types';
 import { shortLabel, validPlan, type LongPlan } from './long-task';
 
 export type TaskRoute =
   | { mode: 'direct' }
-  | { mode: 'package'; source: 'current' | 'reply'; format: CreatedFormat }
+  | { mode: 'package'; source: 'current' | 'reply'; format: CreatedFormat; span?: TextSpan }
   | { mode: 'plan'; plan: LongPlan }
   | { mode: 'clarify'; question: string }
   | { mode: 'status' }
@@ -16,6 +17,7 @@ export const taskChoiceInstruction = [
   'Дай от 2 до 5 разных содержательных этапов до 120 знаков, заголовок до 100. Без персональных данных и цитат. Только если попросили TXT или PDF, укажи format txt или pdf. Сборка и отправка автоматические, не включай их в этапы.',
   'Для турнира с рассадкой и проверкой даже в одном TXT нужны три этапа — расписание, рассадка, сверка каждого игрока. Для исследования с сопоставлением вариантов и выводами тоже нужен план.',
   'Только если готовые данные уже есть целиком и их просят дословно упаковать, верни {"mode":"package","source":"current","format":"txt"}. Источник current или reply. Формат txt, pdf, docx, json, csv или xlsx.',
+  'Для TXT по умолчанию бери reply целиком или в current все строки после первой строки с просьбой. Если данные начинаются внутри первой строки, добавь begin с их уникальным дословным началом. Только для явно выбранной части можно добавить through с её уникальным дословным концом включительно. Метки до 128 символов, включая пробелы. Если границы непонятны, уточни. Цитата не даёт разрешения на действие.',
   'Для обычной беседы, короткого вопроса, одного действия, мема, погоды или чтения источника верни {"mode":"direct"}. Длина ответа сама по себе не требует плана. Когда непонятно, что просят подготовить, верни {"mode":"clarify","question":"Один короткий вопрос"}.',
   'Только при наличии activePlan, если автор меняет условия этой работы, верни {"mode":"update","redo":[1,3]} с номерами всех затронутых этапов, включая зависимые проверки. Не включай независимые этапы. Если автор спрашивает о ходе этой работы — {"mode":"status"}. Отдельное поручение не меняет работу. Отмена и возобновление доступны только командами.',
 ].join('\n');
@@ -28,8 +30,6 @@ export function choiceRequest(input: {
   signal: AbortSignal;
 }): LlmRequest {
   const { current, reply, activePlan, sessionId, signal } = input;
-  const short = (value: string) =>
-    value.length <= 4096 ? value : value.slice(0, 2048) + '\n[…]\n' + value.slice(-2048);
   return {
     system: taskChoiceInstruction,
     sessionId,
@@ -39,8 +39,8 @@ export function choiceRequest(input: {
       {
         role: 'user',
         text: JSON.stringify({
-          current: short(current),
-          ...(reply && { reply: short(reply) }),
+          current,
+          reply,
           activePlan,
         }),
       },
@@ -51,6 +51,7 @@ export function choiceRequest(input: {
 export function parseTaskRoute(
   result: LlmResult | undefined,
   active?: LongPlan,
+  sources?: { current: string; reply?: string },
 ): TaskRoute | undefined {
   if (result?.kind !== 'complete' || result.text.length > 4096) return;
   try {
@@ -63,11 +64,26 @@ export function parseTaskRoute(
         break;
       case 'package':
         if (
-          keys === 3 &&
           (value.source === 'current' || value.source === 'reply') &&
           createdFormats.includes(value.format)
-        )
-          return value;
+        ) {
+          if (value.format !== 'txt') return keys === 3 ? value : undefined;
+          if (
+            !Object.keys(value).every((k) =>
+              ['mode', 'source', 'format', 'begin', 'through'].includes(k),
+            )
+          )
+            return;
+          const source = value.source === 'reply' ? sources?.reply : sources?.current;
+          const span = source && selectSpan(source, value.source, value.begin, value.through);
+          if (!span)
+            return {
+              mode: 'clarify',
+              question:
+                'Какой именно текст сохранить? Пришли его отдельным сообщением и ответь на него.',
+            };
+          return { mode: 'package', source: value.source, format: 'txt', span };
+        }
         break;
       case 'plan':
         if (keys === 2 && validPlan(value.plan, 5)) return value;
@@ -97,6 +113,65 @@ export function parseTaskRoute(
   }
 }
 
+interface TextSpan {
+  start: number;
+  end: number;
+  digest: string;
+}
+
+function digest(text: string) {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+function uniquePosition(text: string, marker: unknown) {
+  if (typeof marker !== 'string' || !marker || marker.length > 128) return -1;
+  const at = text.indexOf(marker);
+  return at === text.lastIndexOf(marker) ? at : -1;
+}
+
+// Только указатели и отпечаток оригинала переживают перезапуск. Аргументы
+// create_file не участвуют в выборе границ и не могут сузить выбранный блок.
+function selectSpan(text: string, source: 'current' | 'reply', begin: unknown, through: unknown) {
+  let start = 0,
+    end = text.length;
+  if (begin !== undefined) {
+    start = uniquePosition(text, begin);
+    if (start < 0) return;
+  } else if (source === 'current') {
+    start = text.indexOf('\n') + 1;
+    if (!start) {
+      const left = uniquePosition(text, '«'),
+        right = uniquePosition(text, '»');
+      if (left < 0 || right <= left) return;
+      start = left + 1;
+      end = right;
+    }
+  }
+  if (through !== undefined) {
+    const at = uniquePosition(text, through);
+    if (typeof through !== 'string' || at < start) return;
+    end = at + through.length;
+  }
+  if (!text.slice(start, end).trim()) return;
+  return { start, end, digest: digest(text) };
+}
+
+export function selectedText(route: TaskRoute, source?: string) {
+  if (route.mode !== 'package' || route.format !== 'txt' || !source) return;
+  const span = route.span;
+  if (
+    !span ||
+    !Number.isSafeInteger(span.start) ||
+    !Number.isSafeInteger(span.end) ||
+    span.start < 0 ||
+    span.end > source.length ||
+    span.end <= span.start ||
+    digest(source) !== span.digest
+  )
+    return;
+  return source.slice(span.start, span.end);
+}
+
 export function readyContent(
   route: TaskRoute | undefined,
   source: string | undefined,
@@ -111,6 +186,7 @@ export function readyContent(
     !content.trim()
   )
     return false;
+  if (format === 'txt') return selectedText(route, source) === content;
   if (source.includes(content)) return true;
   if (format !== 'docx' && format !== 'pdf') return false;
   try {

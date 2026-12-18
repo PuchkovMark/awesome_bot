@@ -2,13 +2,14 @@ import {
   choiceRequest,
   parseTaskRoute,
   readyContent,
+  selectedText,
   type TaskRoute,
 } from '../core/agent-loop/task-choice';
 import { privateContextTool } from './model-tools/private-context';
 import { workingSet, readMaterial } from '../core/context/working-set';
 import { historyCompactor } from '../core/context/compact-working-set';
 import { deepSeekWindow } from '../core/context/model-window';
-import { taskSession } from './long-task-runner';
+import { taskPolicy, taskSession } from './long-task-runner';
 import { longTaskStore } from '../storage/long-task-store';
 import { memeTool, publishedMeme } from './meme-tool';
 import { vkMentionCommand } from '../channels/vk/normalize';
@@ -788,39 +789,26 @@ export function applicationTools(
     const fileVisible = () =>
       !!documents?.disclosed(work) && members.sourcesVisible(scope, fileSources());
     const fileCurrent = () => work.isCurrent() && !work.signal.aborted && valid() && fileVisible();
-    const routingEnabled = !!(
-      options.taskChoiceClient &&
-      work.longTurn === undefined &&
-      modelInputLimit &&
-      modelInputLimit >= 24576 &&
-      !initiative &&
-      !recapChoice?.explicit &&
-      work.voiceTranscript === undefined &&
-      !work.voiceAnswer
-    );
+    const policy = taskPolicy({
+      selector: !!options.taskChoiceClient,
+      continued: work.longTurn !== undefined,
+      inputLimit: modelInputLimit,
+      initiative,
+      recap: !!recapChoice?.explicit,
+      voice: work.voiceTranscript !== undefined || !!work.voiceAnswer,
+    });
+    const quoted =
+      reply && reply.messageId === current.replyToMessageId && replyId !== undefined
+        ? reply
+        : undefined;
+    const sources = { current: current.text, ...(quoted && { reply: quoted.text }) };
     let chosen: TaskRoute | undefined;
     const canCreate = (format: unknown, content: unknown) =>
-      readyContent(
-        chosen,
-        chosen?.mode === 'package' && chosen.source === 'reply' ? reply?.text : current.text,
-        format,
-        content,
-      );
+      !policy.select ||
+      (chosen?.mode === 'package' && readyContent(chosen, sources[chosen.source], format, content));
     const creation =
-      documents &&
-      work.voiceTranscript === undefined &&
-      !initiative &&
-      !work.voiceAnswer &&
-      !recapChoice?.explicit &&
-      fileCurrent()
-        ? fileCreationSession(
-            storage,
-            work,
-            fileSources,
-            fileCurrent,
-            documents.create,
-            (format, content) => !routingEnabled || canCreate(format, content),
-          )
+      documents && policy.create && fileCurrent()
+        ? fileCreationSession(storage, work, fileSources, fileCurrent, documents.create, canCreate)
         : undefined;
     const materials = creation ? documentOperation(work, fileCurrent) : undefined;
     const image =
@@ -1963,16 +1951,12 @@ export function applicationTools(
       return (offered = selected.offered);
     }
     if (
-      initiative ||
-      recapChoice?.explicit ||
-      work.voiceTranscript !== undefined ||
-      work.voiceAnswer ||
-      (!routingEnabled &&
+      !policy.eligible ||
+      !modelInputLimit ||
+      (!policy.select &&
         (!adapter.actions ||
           !adapter.planCapability ||
-          adapter.planCapability(scope) === 'unavailable')) ||
-      !modelInputLimit ||
-      (work.longTurn === undefined && modelInputLimit < 24576)
+          adapter.planCapability(scope) === 'unavailable'))
     )
       return session;
     return taskSession({
@@ -1981,21 +1965,21 @@ export function applicationTools(
       session,
       work,
       author: current.userId,
-      ...(routingEnabled &&
+      ...(policy.select &&
         options.taskChoiceClient && {
           select: async (activePlan?: import('../core/agent-loop/long-task').LongPlan) => {
-            const quoted =
-              reply && reply.messageId === current.replyToMessageId && replyId !== undefined
-                ? reply
-                : undefined;
             const request = choiceRequest({
-              current: current.text,
-              ...(quoted && { reply: quoted.text }),
+              ...sources,
               ...(activePlan && { activePlan }),
               sessionId: prepared.input.sessionId,
               signal: work.signal,
             });
-            if (estimateRequestInput(request) > modelInputLimit) return;
+            if (estimateRequestInput(request) > modelInputLimit)
+              return {
+                mode: 'clarify' as const,
+                question:
+                  'Просьба с исходным сообщением не помещается целиком. Пришли только нужный фрагмент.',
+              };
             const sourceIds =
               quoted && replyId !== undefined ? [work.messageId, replyId] : [work.messageId];
             const live = () =>
@@ -2013,12 +1997,19 @@ export function applicationTools(
               },
             );
             if (!live()) return;
-            const route = parseTaskRoute(result, activePlan);
+            const route = parseTaskRoute(result, activePlan, sources);
             if (route?.mode === 'package' && route.source === 'reply' && !quoted) return;
             return route;
           },
           accept: (route: TaskRoute) => {
+            if (route.mode === 'package') {
+              if (route.source === 'reply' && (!quoted || replyId === undefined)) return false;
+              if (route.format === 'txt' && !selectedText(route, sources[route.source]))
+                return false;
+              if (route.source === 'reply' && replyId !== undefined) ids.add(replyId);
+            }
             chosen = route;
+            return true;
           },
           canCreate,
         }),
