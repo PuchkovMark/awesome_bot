@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from 'vitest';
-import { loadCabinetSite } from '../src/web/site';
+import { loadCabinetSite } from '../backend/src/site';
 import { webFixture } from './helpers/web-cabinet';
 
 test('один сервер отдаёт страницы входа, файлы их сборки и отдельные ответы API', async () => {
@@ -54,7 +54,7 @@ test('контейнерный запуск проверяет путь к ба�
     const authPath = join(dir, 'outside.sqlite');
     const run = promisify(execFile)(
       process.execPath,
-      [resolve('dist/web/cli.js'), '--serve-site'],
+      [resolve('backend/dist/cli.js'), '--serve-site'],
       {
         cwd: dir,
         env: {

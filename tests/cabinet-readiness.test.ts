@@ -3,7 +3,7 @@ import { mkdir, unlink, writeFile, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test, expect, vi } from 'vitest';
-import { cabinetBotClient } from '../src/web/cabinet-bot';
+import { cabinetBotClient } from '../backend/src/cabinet-bot';
 import { startCabinetSocket, maintainCabinetSocket } from '../src/app/cabinet-bot';
 import { webFixture } from './helpers/web-cabinet';
 import { storageFixture } from './helpers/storage-fixture';

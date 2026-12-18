@@ -8,8 +8,8 @@ import { isVkGroupChatId } from '../src/channels/vk/normalize';
 import { createAuthorizationService } from '../src/core/authorization/service';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { markMediaRequest } from '../src/storage/chat-request-metrics-store';
-import { cabinetBotClient } from '../src/web/cabinet-bot';
-import { issueSession, sessionCookie } from '../src/web/session';
+import { cabinetBotClient } from '../backend/src/cabinet-bot';
+import { issueSession, sessionCookie } from '../backend/src/session';
 import { openStorage, scopeFor } from './helpers/connection-scope';
 import { webFixture } from './helpers/web-cabinet';
 

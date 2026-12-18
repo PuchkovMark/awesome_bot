@@ -18,7 +18,7 @@ const promise = createRequire(import.meta.url)('eslint-plugin-promise');
 const platformPackages = ['vk-io', '@vkontakte/vkui', '@vkontakte/vk-bridge'];
 
 export default tseslint.config(
-  { ignores: ['node_modules/**', 'dist/**', 'web/dist/**', 'coverage/**'] },
+  { ignores: ['node_modules/**', 'dist/**', 'backend/dist/**', 'web/dist/**', 'coverage/**'] },
   eslint.configs.recommended,
   {
     files: ['**/*.{ts,tsx,mts,cts}'],
@@ -38,7 +38,7 @@ export default tseslint.config(
   {
     files: [
       '**/*.{js,mjs,cjs}',
-      'src/**/*.ts',
+      '{src,backend}/**/*.ts',
       'tests/**/*.ts',
       '*.config.ts',
       'web/vite.config.ts',
@@ -96,7 +96,7 @@ export default tseslint.config(
   ...['tsconfig.json', 'web/tsconfig.json'].map((project) => ({
     files:
       project === 'tsconfig.json'
-        ? ['{src,tests,docs}/**/*.ts', '*.config.ts']
+        ? ['{src,backend,tests,docs}/**/*.ts', '*.config.ts']
         : ['web/**/*.{ts,tsx}'],
     settings: {
       'import-x/resolver-next': [createTypeScriptImportResolver({ project }), createNodeResolver()],
@@ -108,7 +108,7 @@ export default tseslint.config(
     rules: { 'vitest/no-focused-tests': 'error' },
   },
   {
-    files: ['{src,tests}/**/*.ts', '*.config.ts', 'web/**/*.{ts,tsx}'],
+    files: ['{src,backend,tests}/**/*.ts', '*.config.ts', 'web/**/*.{ts,tsx}'],
     languageOptions: {
       parserOptions: {
         project: ['./tsconfig.json', './web/tsconfig.json'],
@@ -123,11 +123,11 @@ export default tseslint.config(
     },
   },
   {
-    files: ['**/*.{js,mjs,cjs}', '{src,tests}/**/*.ts', '*.config.ts', 'web/**/*.{ts,tsx}'],
+    files: ['**/*.{js,mjs,cjs}', '{src,backend,tests}/**/*.ts', '*.config.ts', 'web/**/*.{ts,tsx}'],
     rules: { 'no-async-promise-executor': 'error', 'no-promise-executor-return': 'error' },
   },
   {
-    files: ['{src,tests}/**/*.ts', '*.config.ts', 'web/**/*.{ts,tsx}', '**/*.{mjs,cjs,js}'],
+    files: ['{src,backend,tests}/**/*.ts', '*.config.ts', 'web/**/*.{ts,tsx}', '**/*.{mjs,cjs,js}'],
     plugins: { sonarjs, unicorn, promise },
     rules: {
       'sonarjs/no-all-duplicated-branches': 'error',

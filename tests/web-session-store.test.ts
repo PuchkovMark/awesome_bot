@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
-import { openWebAuthStore } from '../src/storage/web-auth-store';
-import { digest, issueSession, sessionLifetime } from '../src/web/session';
+import { openWebAuthStore } from '../backend/src/web-auth-store';
+import { digest, issueSession, sessionLifetime } from '../backend/src/session';
 
 test('сессии, погашение попыток и отзыв сохраняются атомарно после перезапуска', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'web-sessions-'));

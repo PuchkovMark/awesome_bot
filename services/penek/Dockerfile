@@ -19,7 +19,7 @@ COPY tsconfig.json tsconfig.build.json ./
 COPY scripts/build-esm.mjs scripts/
 COPY src/ src/
 RUN node scripts/build-esm.mjs \
- && find dist/web dist/gateway -type f ! -name http.js ! -name delivery.js ! -name migrations.js ! -name transfer.js -delete \
+ && find dist/gateway -type f ! -name delivery.js ! -name migrations.js ! -name transfer.js -delete \
  && chmod -R a+rX dist
 
 FROM maven:3.9-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584 AS reader

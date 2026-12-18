@@ -32,7 +32,7 @@ import type { UserId, ChatId } from '../contracts/identifiers';
 import type { createAuthorizationService } from '../core/authorization/service';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import type { Storage } from '../storage/types';
-import { readBody } from '../web/http';
+import { readBody } from '../http/json-body';
 import { removeStaleSocket } from './unix-socket';
 
 export function cabinetOperations(options: {

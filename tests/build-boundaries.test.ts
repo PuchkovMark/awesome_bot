@@ -34,6 +34,11 @@ function build() {
 test(
   'корректный проект собирается без сетевой установки',
   () => {
+    mkdirSync(join(fixture.directory, 'dist/web'), { recursive: true });
+    mkdirSync(join(fixture.directory, 'dist/storage'), { recursive: true });
+    writeFileSync(join(fixture.directory, 'dist/web/cli.js'), 'throw Error("old API");');
+    writeFileSync(join(fixture.directory, 'dist/storage/web-auth-store.js'), 'export {};');
+    writeFileSync(join(fixture.directory, 'dist/storage/keep.txt'), 'keep');
     writeFileSync(
       join(fixture.directory, 'src/esm-probe.ts'),
       [
@@ -51,6 +56,11 @@ test(
     expect(result.output).not.toContain('boundaries/platform-imports');
     expect(result.status, result.output).toBe(0);
     expect(existsSync(join(fixture.directory, 'dist/core/index.js'))).toBe(true);
+    expect(existsSync(join(fixture.directory, 'backend/dist/cli.js'))).toBe(true);
+    expect(existsSync(join(fixture.directory, 'web/dist/index.html'))).toBe(true);
+    expect(existsSync(join(fixture.directory, 'dist/web'))).toBe(false);
+    expect(existsSync(join(fixture.directory, 'dist/storage/web-auth-store.js'))).toBe(false);
+    expect(existsSync(join(fixture.directory, 'dist/storage/keep.txt'))).toBe(true);
 
     const output = spawnSync(
       process.execPath,

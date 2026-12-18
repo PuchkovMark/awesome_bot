@@ -1,16 +1,16 @@
-import { requestListener } from '../http/request-listener';
+import { requestListener } from '../../src/http/request-listener';
 import {
   cabinetQuery,
   type CabinetReadiness,
   type CabinetCall,
   type CabinetValue,
-} from '../contracts/cabinet-bot';
-import type { UserId } from '../contracts/identifiers';
+} from '../../src/contracts/cabinet-bot';
+import type { UserId } from '../../src/contracts/identifiers';
 import { createServer } from 'node:http';
-import type { WebConfig } from '../config/application';
-import { isInstallationOwner } from '../core/authorization/policy';
-import type { SafeLogger, LogEvent, WebFailureReason } from '../logger/types';
-import type { WebAuthStore } from '../storage/web-auth-store';
+import type { WebConfig } from './config';
+import { isInstallationOwner } from '../../src/core/authorization/policy';
+import type { SafeLogger, LogEvent, WebFailureReason } from '../../src/logger/types';
+import type { WebAuthStore } from './web-auth-store';
 import {
   credential,
   digest,
@@ -21,7 +21,7 @@ import {
   sessionLifetime,
   setCookie,
 } from './session';
-import { readBody, WebError } from './http';
+import { readBody, WebError } from '../../src/http/json-body';
 import { beginVkId, finishVkId } from './vk-id';
 import { miniSession } from './vk-mini-app';
 import type { CabinetSite } from './site';

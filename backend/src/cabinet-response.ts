@@ -3,7 +3,7 @@ import {
   vkId,
   type CabinetResult,
   type CabinetQuery,
-} from '../contracts/cabinet-bot';
+} from '../../src/contracts/cabinet-bot';
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

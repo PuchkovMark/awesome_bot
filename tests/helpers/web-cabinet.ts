@@ -5,9 +5,9 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stringify } from 'node:querystring';
-import { loadWebConfig } from '../../src/config/application';
-import { openWebAuthStore } from '../../src/storage/web-auth-store';
-import { createWebServer } from '../../src/web/server';
+import { loadWebConfig } from '../../backend/src/config';
+import { openWebAuthStore } from '../../backend/src/web-auth-store';
+import { createWebServer } from '../../backend/src/server';
 
 export function signedTestLaunch(now: number, overrides: Record<string, string> = {}) {
   const values: Record<string, string> = {

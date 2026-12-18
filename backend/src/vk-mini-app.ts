@@ -1,11 +1,11 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { WebConfig } from '../config/application';
-import type { UserId } from '../contracts/identifiers';
-import { isInstallationOwner } from '../core/authorization/policy';
-import type { WebAuthStore } from '../storage/web-auth-store';
-import type { WebFailureReason } from '../logger/types';
-import { WebError } from './http';
+import type { WebConfig } from './config';
+import type { UserId } from '../../src/contracts/identifiers';
+import { isInstallationOwner } from '../../src/core/authorization/policy';
+import type { WebAuthStore } from './web-auth-store';
+import type { WebFailureReason } from '../../src/logger/types';
+import { WebError } from '../../src/http/json-body';
 import { digest, issueSession, loginLifetime } from './session';
 
 const maxLaunchWaitMs = 10_000;

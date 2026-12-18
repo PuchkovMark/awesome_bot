@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import type { UserId } from '../contracts/identifiers';
-import type { WebSessionKind } from '../storage/web-auth-store';
+import type { UserId } from '../../src/contracts/identifiers';
+import type { WebSessionKind } from './web-auth-store';
 
 export const sessionCookie = '__Host-awesome-owner';
 export const flowCookie = '__Host-awesome-vkid';

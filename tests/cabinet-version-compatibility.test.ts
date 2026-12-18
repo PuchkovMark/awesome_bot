@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { join } from 'node:path';
 import { test, expect, vi } from 'vitest';
-import { cabinetBotClient } from '../src/web/cabinet-bot';
+import { cabinetBotClient } from '../backend/src/cabinet-bot';
 import { cabinetQuery } from '../src/contracts/cabinet-bot';
 import { fixture } from './helpers/application-response-fixture';
 import { storageFixture } from './helpers/storage-fixture';

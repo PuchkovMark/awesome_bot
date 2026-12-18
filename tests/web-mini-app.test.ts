@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 import { createLogger } from '../src/logger/index';
 import { signedTestLaunch, webFixture } from './helpers/web-cabinet';
-import { issueSession, loginLifetime, sessionCookie } from '../src/web/session';
-import { miniSession } from '../src/web/vk-mini-app';
+import { issueSession, loginLifetime, sessionCookie } from '../backend/src/session';
+import { miniSession } from '../backend/src/vk-mini-app';
 
 const now = 1_800_000_000_000;
 type Fixture = Awaited<ReturnType<typeof webFixture>>;

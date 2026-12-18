@@ -4,7 +4,7 @@ import { cabinetQuery } from '../src/contracts/cabinet-bot';
 import type { CabinetLiveSnapshot, CabinetWatch } from '../src/contracts/cabinet-live';
 import { createAuthorizationService } from '../src/core/authorization/service';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
-import { issueSession } from '../src/web/session';
+import { issueSession } from '../backend/src/session';
 import { openStorage, scopeFor } from './helpers/connection-scope';
 import { webFixture } from './helpers/web-cabinet';
 

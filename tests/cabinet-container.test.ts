@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { fixture, mention } from './helpers/application-response-fixture';
-import { issueSession, sessionCookie } from '../src/web/session';
-import { openWebAuthStore } from '../src/storage/web-auth-store';
+import { issueSession, sessionCookie } from '../backend/src/session';
+import { openWebAuthStore } from '../backend/src/web-auth-store';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import type {
   CabinetQuery,

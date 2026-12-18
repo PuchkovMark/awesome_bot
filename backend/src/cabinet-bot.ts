@@ -6,7 +6,7 @@ import {
   cabinetReadinessPath,
   type CabinetReadiness,
   type CabinetCall,
-} from '../contracts/cabinet-bot';
+} from '../../src/contracts/cabinet-bot';
 
 async function identity(path: string) {
   try {

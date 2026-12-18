@@ -1,6 +1,28 @@
 import { dirname, relative, sep } from 'node:path';
-import { cpSync } from 'node:fs';
+import { cpSync, lstatSync, readdirSync, rmdirSync, rmSync } from 'node:fs';
 import ts from 'typescript';
+
+// До разделения кабинета TypeScript оставлял эти модули рядом с ботом.
+// Не очищаем весь dist при обновлении уже собранного проекта.
+function removeLegacyCabinetModules() {
+  if (lstatSync('dist/web', { throwIfNoEntry: false })?.isDirectory()) {
+    const legacy = [
+      'cabinet-bot',
+      'cabinet-response',
+      'cli',
+      'http',
+      'mini-transport',
+      'server',
+      'session',
+      'site',
+      'vk-id',
+      'vk-mini-app',
+    ];
+    for (const name of legacy) rmSync('dist/web/' + name + '.js', { force: true });
+    if (!readdirSync('dist/web').length) rmdirSync('dist/web');
+  }
+  rmSync('dist/storage/web-auth-store.js', { force: true });
+}
 
 /** @param {readonly ts.Diagnostic[]} diagnostics */
 function printDiagnostics(diagnostics) {
@@ -101,5 +123,6 @@ if (!config || config.errors.length > 0) {
   else {
     cpSync('src/group-skills', 'dist/group-skills', { recursive: true });
     cpSync('src/llm/tokenizers', 'dist/llm/tokenizers', { recursive: true });
+    removeLegacyCabinetModules();
   }
 }

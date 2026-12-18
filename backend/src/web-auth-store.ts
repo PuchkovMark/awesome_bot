@@ -1,7 +1,7 @@
 import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import type { UserId } from '../contracts/identifiers';
-import { openConnection } from './connection';
+import type { UserId } from '../../src/contracts/identifiers';
+import { openConnection } from '../../src/storage/connection';
 
 export type WebSessionKind = 'browser' | 'mini';
 export interface WebSession {

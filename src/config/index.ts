@@ -89,6 +89,15 @@ export function ownerParameter(values: ConfigValues): UserId {
   return owner as UserId;
 }
 
+export function vkOwner(values: ConfigValues) {
+  const id = ownerParameter(values);
+  const number = Number(id.slice(3));
+  if (!Number.isSafeInteger(number) || number <= 0 || id !== `vk:${number}`) {
+    throw new ConfigError('invalid', ['BOT_OWNER_ID']);
+  }
+  return id;
+}
+
 export function versionParameters(values: ConfigValues) {
   return Object.freeze({
     textMaxLength: positiveParameter(

@@ -1,10 +1,10 @@
 import { cabinetBotClient } from './cabinet-bot';
 import { resolve, sep } from 'node:path';
-import { loadWebConfig } from '../config/application';
-import { ConfigError } from '../config/errors';
-import { createLogger, reportConfigError } from '../logger/index';
+import { loadWebConfig } from './config';
+import { ConfigError } from '../../src/config/errors';
+import { createLogger, reportConfigError } from '../../src/logger/index';
 import { createWebServer } from './server';
-import { openWebAuthStore } from '../storage/web-auth-store';
+import { openWebAuthStore } from './web-auth-store';
 import { loadCabinetSite } from './site';
 
 if (import.meta.main) {

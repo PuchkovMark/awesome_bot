@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { webFixture } from './helpers/web-cabinet';
-import { digest } from '../src/web/session';
+import { digest } from '../backend/src/session';
 
 test('VK ID связывает браузер, код и реальный профиль текущего пользователя VK API', async () => {
   let profile: number | null = 17;

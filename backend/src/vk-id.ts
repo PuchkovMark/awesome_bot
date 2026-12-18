@@ -1,8 +1,8 @@
-import type { WebConfig } from '../config/application';
-import type { UserId } from '../contracts/identifiers';
-import { isInstallationOwner } from '../core/authorization/policy';
-import type { WebAuthStore } from '../storage/web-auth-store';
-import { WebError } from './http';
+import type { WebConfig } from './config';
+import type { UserId } from '../../src/contracts/identifiers';
+import { isInstallationOwner } from '../../src/core/authorization/policy';
+import type { WebAuthStore } from './web-auth-store';
+import { WebError } from '../../src/http/json-body';
 import { digest, issueSession, loginLifetime, randomToken } from './session';
 
 const issuer = 'https://id.vk.ru';

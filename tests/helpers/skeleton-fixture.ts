@@ -17,6 +17,8 @@ export function createSkeletonFixture(): { directory: string; cleanup: () => voi
       'src',
       'scripts',
       'tests',
+      'backend/src',
+      'backend/vite.config.ts',
       'web/index.html',
       'web/src',
       'web/tests',

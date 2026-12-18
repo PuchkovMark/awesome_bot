@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { ConfigError, loadConfig } from '../src/config/index';
 import { createRedactor } from '../src/config/secrets';
-import { loadApplicationConfig, loadWebConfig } from '../src/config/application';
+import { loadWebConfig } from '../backend/src/config';
+import { loadApplicationConfig } from '../src/config/application';
 
 const valid = {
   BOT_OWNER_ID: 'vk:owner',
@@ -71,7 +72,13 @@ test('кабинет загружается отдельно, защищает �
   ]) {
     expect(() => load({ WEB_ORIGIN: origin })).toThrow('WEB_ORIGIN');
   }
-  for (const path of ['web/auth.sqlite', 'dist/auth.sqlite', 'backups/web.sqlite', 'bot.sqlite']) {
+  for (const path of [
+    'web/auth.sqlite',
+    'backend/dist/auth.sqlite',
+    'dist/auth.sqlite',
+    'backups/web.sqlite',
+    'bot.sqlite',
+  ]) {
     expect(() => load({ WEB_AUTH_DATABASE_PATH: path, DATABASE_PATH: 'bot.sqlite' })).toThrow(
       'WEB_AUTH_DATABASE_PATH',
     );

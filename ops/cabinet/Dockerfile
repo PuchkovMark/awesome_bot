@@ -12,8 +12,9 @@ RUN npm ci --no-fund --no-audit
 FROM dependencies AS build
 COPY tsconfig.json ./
 COPY src/ src/
+COPY backend/ backend/
 COPY web/ web/
-RUN npm run web:build && ./node_modules/.bin/vite build --ssr src/web/cli.ts --outDir cabinet-api
+RUN npm run web:build && npm run backend:build
 
 FROM dependencies AS runtime-dependencies
 # Веб-клиент собран в статику. Сервер использует две зависимости из общего lock-файла.
@@ -33,7 +34,7 @@ RUN npm prune --omit=dev --offline --ignore-scripts --no-fund --no-audit
 FROM base
 ENV NODE_ENV=production TZ=UTC
 COPY --from=runtime-dependencies /opt/awesome-bot-app/package.json ./
-COPY --from=build /opt/awesome-bot-app/cabinet-api ./cabinet-api
+COPY --from=build /opt/awesome-bot-app/backend/dist ./cabinet-api
 COPY --from=build /opt/awesome-bot-app/web/dist ./web/dist
 COPY --from=build /opt/awesome-bot-app/web/src/fonts/OFL.txt ./licenses/Roboto-OFL.txt
 COPY --from=runtime-dependencies /opt/awesome-bot-app/node_modules ./node_modules

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { fixture } from './helpers/application-response-fixture';
-import { cabinetBotClient } from '../src/web/cabinet-bot';
+import { cabinetBotClient } from '../backend/src/cabinet-bot';
 
 test('настройки из кабинета и бота совпадают, повтор старого действия не перезаписывает новое', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'web-control-'));

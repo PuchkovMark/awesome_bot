@@ -9,7 +9,7 @@ import { scopeFor } from './helpers/connection-scope';
 import { createLogger } from '../src/logger/index';
 import { openStorage } from '../src/storage/index';
 import { signedTestLaunch, webFixture } from './helpers/web-cabinet';
-import { issueSession, sessionCookie } from '../src/web/session';
+import { issueSession, sessionCookie } from '../backend/src/session';
 
 test('прямой запрос закрыт, доступ и выход проверяются сервером', async () => {
   const f = await webFixture();
@@ -41,12 +41,12 @@ test('прямой запрос закрыт, доступ и выход про�
 });
 
 test('собранный API отзывает оба входа после восстановления БД бота и перезапуска, журнал содержит только исходы', async () => {
-  const compiled = (file: string) => pathToFileURL(resolve('dist', file)).href;
-  const { createWebServer }: typeof import('../src/web/server') = await import(
-    compiled('web/server.js')
+  const compiled = (file: string) => pathToFileURL(resolve('backend/dist', file)).href;
+  const { createWebServer }: typeof import('../backend/src/server') = await import(
+    compiled('server.js')
   );
-  const { openWebAuthStore }: typeof import('../src/storage/web-auth-store') = await import(
-    compiled('storage/web-auth-store.js')
+  const { openWebAuthStore }: typeof import('../backend/src/web-auth-store') = await import(
+    compiled('web-auth-store.js')
   );
   const now = Date.UTC(2026, 10, 26, 12);
   const clock = () => now;

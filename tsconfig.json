@@ -16,6 +16,6 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts", "scripts/**/*.mjs", "*.config.mjs", "vitest*.config.ts"],
+  "include": ["src/**/*.ts", "backend/**/*.ts", "tests/**/*.ts", "scripts/**/*.mjs", "*.config.mjs", "vitest*.config.ts"],
   "exclude": ["node_modules", "dist", "coverage"]
 }
