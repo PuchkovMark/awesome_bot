@@ -86,6 +86,7 @@ test('300000 сообщений с FTS, профилями и заданиями
       'queue_jobs',
       'queue_turns',
       'messages',
+      'message_references',
       'chat_participants',
       'participant_profiles',
       'profile_facts',
@@ -108,6 +109,9 @@ test('300000 сообщений с FTS, профилями и заданиями
       db.prepare("SELECT rowid FROM messages_fts WHERE messages_fts MATCH 'служебныйслед'").all(),
     ).toEqual([]);
     expect(await storage.messages.list(other, { limit: 1 })).toHaveLength(1);
+    expect(
+      db.prepare("SELECT rowid FROM messages_fts WHERE messages_fts MATCH 'сохранённыйкот'").all(),
+    ).toHaveLength(1);
     expect(db.pragma('foreign_key_check')).toEqual([]);
     backend.release('owner');
     await recordQueueLoad({

@@ -1,3 +1,4 @@
+import { messageReferences } from './120-message-references';
 import { memeScenes } from './119-meme-scenes';
 import { taskChoice } from './118-task-choice';
 import { recapCheckpoints } from './117-recap-checkpoints';
@@ -243,4 +244,5 @@ export const migrations: readonly Migration[] = [
   recapCheckpoints,
   taskChoice,
   memeScenes,
+  messageReferences,
 ];

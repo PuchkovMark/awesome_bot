@@ -1,3 +1,6 @@
+import Database from 'better-sqlite3';
+import { removeStoredChat } from '../src/storage/lifecycle-store';
+import { migrate } from '../src/storage/migrate';
 import { expect, test } from 'vitest';
 import { openStorage } from '../src/storage/index';
 import { openConnection } from '../src/storage/connection';
@@ -236,5 +239,32 @@ test('решение владельца new сбрасывает uncertain; по
     expect(() => life.decide(old, 'continue')).toThrow('stale_scope');
   } finally {
     await storage.close();
+  }
+});
+
+test('смена владельца в ходе очистки откатывает журнал, индекс и зависимые данные', () => {
+  const db = new Database(':memory:');
+  try {
+    migrate(db);
+    db.exec(`
+      INSERT INTO chat_connections(chat_id,generation,revision,state) VALUES ('vk:1',1,0,'active');
+      INSERT INTO messages(chat_id,platform_message_id,user_id,author_name,role,text,timestamp)
+      VALUES ('vk:1','1','vk:2','','user','привет',1);
+      INSERT INTO message_photos VALUES(1,'vk:1',1,'[]',1);
+      UPDATE queue_lease SET token='owner',expires_at=9007199254740991,safety_ms=10000;
+      CREATE TRIGGER simulate_loss AFTER DELETE ON messages BEGIN
+        UPDATE queue_lease SET token='new';
+      END;`);
+    expect(() => db.transaction(() => removeStoredChat(db, 'vk:1')).immediate()).toThrow(
+      'queue_lost_ownership',
+    );
+    expect(
+      db.prepare("SELECT rowid FROM messages_fts WHERE messages_fts MATCH 'привет'").pluck().all(),
+    ).toEqual([1]);
+    for (const table of ['messages', 'message_photos', 'message_references', 'chat_connections'])
+      expect(db.prepare(`SELECT count(*) FROM ${table}`).pluck().get()).toBe(1);
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+  } finally {
+    db.close();
   }
 });

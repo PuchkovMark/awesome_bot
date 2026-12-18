@@ -529,3 +529,66 @@ test('переход с 070 сохраняет готовый итог и дос
     db.close();
   }
 });
+
+test('120 переносит ссылки без повторной обработки, проверяет чат, изменение и каскад', () => {
+  const db = new Database(':memory:');
+  try {
+    db.pragma('foreign_keys=ON');
+    migrate(db, migrations.slice(0, 119));
+    db.exec(`
+      INSERT INTO chat_connections(chat_id,generation,revision,state) VALUES ('vk:1',1,0,'active'),('vk:2',2,0,'active');
+      INSERT INTO messages(chat_id,platform_message_id,user_id,author_name,role,text,timestamp) VALUES
+        ('vk:1','1','vk:2','','user','чай',1),('vk:1','2','vk:2','','user','кофе',2),('vk:2','3','vk:3','','user','вода',3),('vk:1','4','vk:2','','user','сок',4);
+      INSERT INTO message_photos VALUES(1,'vk:1',1,'[]',1);
+      INSERT INTO personal_answer_sources(answer_id,source_id) VALUES(2,1);`);
+    const schema = () =>
+      db
+        .prepare(
+          "SELECT name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND type IN('table','trigger','index') ORDER BY name",
+        )
+        .all() as { name: string; sql: string }[];
+    const before = schema();
+    expect(() =>
+      migrate(db, [
+        ...migrations.slice(0, 120),
+        { version: 121, name: 'failure', sql: 'SELECT * FROM missing_table' },
+      ]),
+    ).toThrow('migration_failed');
+    expect(schema()).toEqual(before);
+    expect(db.prepare('SELECT * FROM personal_answer_sources').get()).toEqual({
+      answer_id: 2,
+      source_id: 1,
+    });
+    migrate(db);
+    const after = new Map(schema().map((r) => [r.name, r.sql]));
+    for (const { name, sql } of before)
+      expect(
+        after
+          .get(name)
+          ?.replaceAll('REFERENCES message_references(', 'REFERENCES messages(')
+          .replace(/\s+/g, ' '),
+        name,
+      ).toEqual(sql.replace(/\s+/g, ' '));
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+    expect(db.prepare('SELECT id FROM message_references ORDER BY id').pluck().all()).toEqual([
+      1, 2,
+    ]);
+    expect(db.prepare('SELECT * FROM message_photos').raw().all()).toEqual([
+      [1, 'vk:1', 1, '[]', 1],
+    ]);
+    expect(() => db.exec("INSERT INTO message_photos VALUES(3,'vk:1',1,'[]',0)")).toThrow(
+      'FOREIGN KEY',
+    );
+    expect(() => db.exec('UPDATE personal_answer_sources SET source_id=999')).toThrow(
+      'FOREIGN KEY',
+    );
+    db.exec('UPDATE personal_answer_sources SET source_id=4;DELETE FROM messages WHERE id=1');
+    expect(db.prepare('SELECT count(*) FROM message_photos').pluck().get()).toBe(0);
+    expect(db.prepare('SELECT source_id FROM personal_answer_sources').pluck().get()).toBe(4);
+    db.exec('DELETE FROM messages WHERE id=4');
+    expect(db.prepare('SELECT * FROM personal_answer_sources').all()).toEqual([]);
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+  } finally {
+    db.close();
+  }
+});

@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { migrate } from '../src/storage/migrate';
 const tables = [
+  'message_references',
   'private_context_heads',
   'private_contexts',
   'private_context_messages',
@@ -202,6 +203,30 @@ const tables = [
   'sqlite_sequence',
 ];
 const others = [
+  'queue_initiative_reference',
+  ...[
+    'pin_requests',
+    'reply_actions',
+    'document_prompts',
+    'recap_clarifications',
+    'questionnaire_editor_prompts',
+    'chat_poll_votes',
+    'private_note_sources',
+    'reply_cards',
+    'ordinary_replies',
+    'web_answer_sources',
+    'tool_answer_subjects',
+    'personal_answer_sources',
+    'chat_passport_prompts',
+    'questionnaire_invitation_parts',
+    'chat_summary_notices',
+    'autonomous_questions',
+    'autonomous_reply_parts',
+    'questionnaire_inputs',
+    'departed_profile_answers',
+    'message_photos',
+    'message_documents',
+  ].flatMap((table) => ['link_' + table + '_insert', 'link_' + table + '_update']),
   'context_visible_messages',
   'context_recap_messages',
   'private_context_journal',

@@ -95,7 +95,13 @@ export function removeStoredChat(db: Database, chatId: ChatId): void {
   ]) {
     db.prepare(`DELETE FROM ${table} WHERE chat_id=?`).run(chatId);
   }
-  if (guarded && lease.expires <= Date.now()) throw new StorageError('queue_lost_ownership');
+  if (
+    guarded &&
+    !db
+      .prepare('SELECT 1 FROM queue_lease WHERE singleton=1 AND token=? AND expires_at>?')
+      .get(lease.token, Date.now())
+  )
+    throw new StorageError('queue_lost_ownership');
   advanceClock(db);
 }
 
