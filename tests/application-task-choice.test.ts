@@ -83,6 +83,12 @@ test.each([
         ...(retry ? [{ event: 'task_choice', attempt: 1, outcome: 'length' }] : []),
         { event: 'task_choice', attempt: retry ? 2 : 1, outcome: 'accepted' },
       ]);
+      for (const [request] of f.complete.mock.calls) {
+        expect(request.system).toContain('единого файла TXT');
+        expect(request.system).toContain('создавать файл вручную');
+        expect(request.system).toContain('Не дублируй');
+        expect(request.tools?.some((t) => t.name === 'create_file')).toBeFalsy();
+      }
       expect(f.sends).toHaveLength(2);
       expect(upload).toHaveBeenCalledOnce();
       expect(
