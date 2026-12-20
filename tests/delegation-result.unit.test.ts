@@ -9,6 +9,28 @@ import { finalRequestReserve } from '../src/core/chat-queue/delegated-attempts';
 import { estimateRequestInput } from '../src/core/context/budget';
 
 const ref = 'read:увага';
+test('точная цитата берётся из одного поля расчёта с указанным источником', () => {
+  const source = { value: '24100.00', unit: 'рублей' };
+  const check = (quote: string, data: typeof source & { quote?: string }, citation = ref) =>
+    checkedResult(
+      JSON.stringify({
+        answer: 'Смета проверена',
+        citations: [ref],
+        evidence: [{ ref: citation, quote }],
+        gaps: [],
+      }),
+      new Map([[ref, { ref, text: JSON.stringify(data), messageIds: [] }]]),
+      [],
+      true,
+    ).status;
+  expect(check('24100.00', source)).toBe('complete');
+  expect(check('24100.00 рублей', source)).toBe('incomplete');
+  const result = { ...source, quote: '24100.00 рублей' };
+  expect(check(result.quote, result)).toBe('complete');
+  expect(check('24 100 рублей', result)).toBe('incomplete');
+  expect(check(result.quote, result, 'другой')).toBe('incomplete');
+});
+
 const originals = new Map([
   [ref, { ref, text: 'Площадка открывается в 19:45.', messageIds: [42] }],
 ]);

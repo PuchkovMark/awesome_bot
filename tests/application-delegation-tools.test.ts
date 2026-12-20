@@ -30,6 +30,7 @@ test.each(['code', 'standard'] as const)(
       expect(app.main.mock.calls[0]![0].system).not.toContain('Неполных проверок помощников');
       expect(app.main.mock.calls[1]![0].system).toContain('Неполных проверок помощников: 2');
       expect(app.main.mock.calls[1]![0].system).toContain('Не утверждай, что все помощники');
+      expect(app.main.mock.calls[1]![0].system).toContain('только status=complete');
     } finally {
       await app.close();
     }
@@ -279,12 +280,15 @@ test('два помощника независимо сверяют смету �
           }),
         );
       }
-      return result(data.at(-1).data.quote, ['read:total']);
+      const total = data.at(-1);
+      return result(total.data.quote, [total.ref], {
+        evidence: [{ ref: total.ref, quote: total.data.quote }],
+      });
     });
     const trace = await app.trace(
       app.submit(
         mention +
-          ' Зал на 3 часа по 3 500 ₽. Ужин для 16 человек по 850 ₽. Дважды проверь всю смету.',
+          ' Зал на 3 часа по 3 500 ₽. Ужин для 16 человек по 850 ₽. Дважды проверь всю смету и подготовь TXT.',
       ),
       15000,
     );
@@ -296,6 +300,19 @@ test('два помощника независимо сверяют смету �
       '24100.00 ₽',
       '24100.00 ₽',
     ]);
+    for (const [request] of app.helper.mock.calls) {
+      expect(request.system).toContain('только поручение goal');
+      expect(request.system).toContain('current');
+      expect(request.system).toContain('gaps: []');
+      expect(request.system).toContain('одного поля');
+      expect(request.system).toContain('ref включи в citations');
+      expect(request.system).toContain('calculate копируй quote');
+      const guidance = request.tools?.find((t) => t.name === 'calculate')?.description;
+      expect(guidance).toContain('цена за единицу');
+      expect(guidance).toContain('unit=""');
+      expect(guidance).toContain('дословная');
+      expect(guidance).toContain('quote');
+    }
     expect(app.helper).toHaveBeenCalledTimes(6);
     expect(app.sends).toHaveLength(1);
   } finally {

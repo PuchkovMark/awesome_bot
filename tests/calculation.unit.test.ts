@@ -103,3 +103,28 @@ test('два промежуточных результата в рублях с�
   });
   expect(calculate({ operation: 'add', left: a, right: { ...b, unit: '$' } }, m)).toBeUndefined();
 });
+
+test('цена за единицу и число оплаченных единиц дают совместимые суммы без подмены цитат', () => {
+  const text = 'Аренда на 3 часа по 3500 рублей, ужин на 16 человек по 850 рублей.';
+  const m = new Map([['current', source('current', text)]]);
+  const line = (ref: string, price: string, count: string, unit: string) => {
+    const left = { ref: 'current', quote: price + ' рублей', unit: 'рублей', value: price };
+    const right = { ref: 'current', quote: count + ' ' + unit, value: count, unit: '' };
+    const part = calculate({ operation: 'multiply', left, right }, m)!;
+    expect(part.right.quote).toBe(count + ' ' + unit);
+    expect(part.unit).toBe('рублей');
+    expect(
+      calculate({ operation: 'multiply', left, right: { ...right, value: '99' } }, m),
+    ).toBeUndefined();
+    m.set(ref, source(ref, JSON.stringify(part)));
+    return { ref, quote: part.quote, value: part.value, unit: part.unit };
+  };
+  const rent = line('rent', '3500', '3', 'часа');
+  const meal = line('meal', '850', '16', 'человек');
+  for (const [left, right] of [
+    [rent, meal],
+    [meal, rent],
+  ] as const) {
+    expect(calculate({ operation: 'add', left, right }, m)?.quote).toBe('24100.00 рублей');
+  }
+});
