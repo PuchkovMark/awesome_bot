@@ -104,7 +104,9 @@ export function taskSession(options: {
       outcome: 'completed',
       longTaskFinal: true,
       toolSourceIds: row.sources,
-      answerCaption: taskCaption(row.plan.title, last),
+      answerCaption: row.plan.finalOnly
+        ? 'В файле — итоговый отчёт «' + row.plan.title + '».'
+        : taskCaption(row.plan.title, last),
       ...(row.plan.format && { answerFormat: row.plan.format }),
       result: { kind: 'complete', text, summary },
       toolResultsCurrent: () => store.read()?.revision === row.revision,

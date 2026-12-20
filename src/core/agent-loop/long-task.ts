@@ -3,6 +3,7 @@ export type LongPlan = {
   title: string;
   stages: string[];
   format?: 'txt' | 'pdf';
+  finalOnly?: boolean;
   standalone?: boolean;
 };
 export type TaskState = 'active' | 'quota' | 'input' | 'ready' | 'unknown' | 'blocked';
@@ -32,9 +33,13 @@ export function shortLabel(value: unknown, length: number): value is string {
 }
 export function validPlan(input: unknown, room: number): input is LongPlan {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
-  const { title, stages, format } = input as LongPlan;
+  const { title, stages, format, finalOnly } = input as LongPlan;
   return (
-    Object.keys(input).every((k) => ['title', 'stages', 'format', 'standalone'].includes(k)) &&
+    Object.keys(input).every((k) =>
+      ['title', 'stages', 'format', 'standalone', 'finalOnly'].includes(k),
+    ) &&
+    (!Object.hasOwn(input, 'finalOnly') ||
+      (typeof finalOnly === 'boolean' && Object.hasOwn(input, 'format'))) &&
     (!Object.hasOwn(input, 'standalone') || typeof (input as LongPlan).standalone === 'boolean') &&
     shortLabel(title, 100) &&
     Array.isArray(stages) &&
@@ -83,6 +88,7 @@ export function assembleTask(task: TaskSnapshot) {
     task.sections.some((s) => !s.trim())
   )
     return;
+  if (task.plan.finalOnly) return task.sections.at(-1);
   return [
     task.plan.title,
     ...task.sections.map((s, i) => {

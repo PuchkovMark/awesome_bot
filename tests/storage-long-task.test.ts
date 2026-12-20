@@ -670,3 +670,50 @@ test('предыдущий раздел доступен лишь при зам�
     await f.close();
   }
 });
+
+test.each(['correct', 'switch'] as const)(
+  'finalOnly и изменение расчёта исключают устаревший итог — %s',
+  async (mode) => {
+    const f = await setup();
+    try {
+      const initial = { ...plan, format: 'txt' as const, finalOnly: true };
+      f.tx((db) =>
+        db
+          .prepare('UPDATE long_tasks SET managed=1,plan=? WHERE job_id=?')
+          .run(JSON.stringify(initial), f.id),
+      );
+      const first = f.store.save(f.shown.revision, 'Черновик', [f.source], 1, now)!;
+      expect(assembleTask(first)).toBeUndefined();
+      const ready = f.store.save(first.revision, 'Старый итог', [f.source], 1, now)!;
+      expect(assembleTask(ready)).toBe('Старый итог');
+      const reply = f.add(f.message('11', 'vk:25', f.scope.chatId, '888'));
+      f.tx((db) => linkTaskReply(db, f.scope, reply, now));
+      const routing = taskRouting(f.storage, f.scope, reply);
+      const change = mode === 'switch';
+      expect(
+        routing.resolve(
+          f.id,
+          ready.revision,
+          {
+            mode: 'update',
+            plan: change ? { ...initial, finalOnly: false } : plan,
+            redo: [change ? 2 : 1],
+          },
+          now,
+        ),
+      ).toBe(true);
+      const editing = longTaskStore(f.storage, f.scope, f.id).read(now)!;
+      expect(editing.completed).toBe(0);
+      expect(editing.plan.finalOnly).toBe(!change);
+      expect(assembleTask(editing)).toBeUndefined();
+      const next = f.store.save(editing.revision, 'Уточнённая сумма', [f.source], 1, now)!;
+      expect(assembleTask(next)).toBeUndefined();
+      const done = f.store.save(next.revision, 'Новый итог', [f.source], 1, now)!;
+      expect(assembleTask(done)).toBe(
+        change ? 'Стоимость\n\nПеречень\nУточнённая сумма\n\nИтог\nНовый итог' : 'Новый итог',
+      );
+    } finally {
+      await f.close();
+    }
+  },
+);

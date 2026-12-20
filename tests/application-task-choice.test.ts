@@ -533,3 +533,69 @@ test('исправление формы не выходит за доступн�
     await f.close();
   }
 }, 15000);
+
+test.each([peer, 41])(
+  'finalOnly в чате %i публикует только полный итог, рабочая запись доступна последнему этапу',
+  async (destination) => {
+    const choice = vi.fn(async () =>
+      route({
+        mode: 'plan',
+        plan: {
+          title: 'Смета',
+          stages: ['Проверка расчётов', 'Сравнение итогов'],
+          format: 'txt',
+          finalOnly: true,
+        },
+      }),
+    );
+    const upload = vi.fn(async (_peer: number, _file: { bytes: Uint8Array }) => 'doc-314_75');
+    const f = await fixture({
+      modelContextTokens: 64000,
+      taskChoiceClient: { complete: choice },
+      documentFetch: vi.fn(),
+      uploadDocument: upload,
+      maintainLease: true,
+    });
+    try {
+      if (destination === 41) {
+        choice.mockResolvedValueOnce(route({ mode: 'direct' }));
+        const warmup = f.submit('Привет', 41, undefined, 41);
+        await vi.waitFor(() => expect(f.sends.length).toBeGreaterThan(0));
+        await f.trace(warmup, 6500, 41);
+        f.complete.mockClear();
+        choice.mockClear();
+        f.sends.length = 0;
+      }
+      const draft = 'РАБОЧАЯ ЗАПИСЬ. Итог 24 100 ₽. Один помощник не завершил сверку.';
+      const final = 'Аренда 10 500 ₽, ужин 13 600 ₽, всего 24 100 ₽. Одна проверка не завершена.';
+      f.complete
+        .mockResolvedValueOnce({ ...answer, text: draft })
+        .mockResolvedValueOnce({ ...answer, text: final });
+      const id = f.submit(
+        mention + ' Сверь смету и подготовь короткий отчёт в TXT.',
+        41,
+        undefined,
+        destination,
+      );
+      await vi.waitFor(() => expect(f.sends.length).toBeGreaterThan(0), { timeout: 10000 });
+      await f.trace(id, 16000, destination);
+      expect(choice).toHaveBeenCalledOnce();
+      expect(f.complete).toHaveBeenCalledTimes(2);
+      const [first, last] = f.complete.mock.calls.map(([request]) => request);
+      expect(first!.system).toContain('рабочую запись');
+      expect(last!.system).toContain('полный итоговый документ');
+      expect(last!.system).toContain('неполные проверки');
+      expect(last!.system).toContain('включи в итог все запрошенные строки');
+      expect(last!.system).not.toContain('со ссылкой на раздел');
+      expect(last!.system).not.toContain('Не переписывай строки');
+      expect(JSON.parse(last!.messages.at(-1)!.text!).taskData.completed[0].excerpt).toBe(draft);
+      expect(upload).toHaveBeenCalledOnce();
+      expect(Buffer.from(upload.mock.calls[0]![1].bytes).toString()).toBe(final);
+      expect(f.sends).toHaveLength(2);
+      expect(JSON.stringify(f.sends)).not.toContain('РАБОЧАЯ ЗАПИСЬ');
+    } finally {
+      await f.close();
+    }
+  },
+  25000,
+);

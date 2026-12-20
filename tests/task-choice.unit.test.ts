@@ -156,3 +156,24 @@ test('причины отказа при выборе режима отделе�
   expect(check('{"mode":"package","source":"reply","format":"pdf"}')).toBe('missing_source');
   expect(check('{"mode":"clarify","question":"Когда?"}')).toBe('accepted');
 });
+
+test.each(['txt', 'pdf'])('finalOnly допустим только в плане с файлом %s', (format) => {
+  const plan = { title: 'Проверка', stages: ['Расчёт', 'Сверка'] };
+  const choice = (extra: object) =>
+    parseTaskRoute({
+      kind: 'complete',
+      text: JSON.stringify({ mode: 'plan', plan: { ...plan, ...extra } }),
+      usage: { input: 1, output: 1 },
+    });
+  expect(choice({ format, finalOnly: true })).toMatchObject({
+    mode: 'plan',
+    plan: { format, finalOnly: true },
+  });
+  expect(choice({ format, finalOnly: false })).toMatchObject({
+    mode: 'plan',
+    plan: { format, finalOnly: false },
+  });
+  expect(choice({ finalOnly: true })).toBeUndefined();
+  expect(choice({ format, finalOnly: 'да' })).toBeUndefined();
+  expect(choice({ format, finalOnly: true, unknown: true })).toBeUndefined();
+});

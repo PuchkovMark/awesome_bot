@@ -70,14 +70,23 @@ export function taskRouting(storage: object, scope: ConnectionScope, jobId: numb
           .get(...key, row.author, row.source, row.message) as number | undefined;
         if (!messageId || !historySourcesVisible(db, scope.chatId, [messageId], now)) return false;
         if (route?.mode === 'update') {
-          const plan = { ...row.plan, title: route.plan.title, stages: route.plan.stages };
+          const plan = {
+            ...row.plan,
+            title: route.plan.title,
+            stages: route.plan.stages,
+            ...(route.plan.finalOnly !== undefined && { finalOnly: route.plan.finalOnly }),
+          };
           if (
             !validPlan(plan, row.plan.stages.length) ||
             plan.stages.length !== row.plan.stages.length
           )
             return false;
+          // При смене режима рабочие записи нельзя опубликовать под видом готовых разделов.
+          const changedMode = Boolean(plan.finalOnly) !== Boolean(row.plan.finalOnly);
+          const redo = new Set(changedMode ? plan.stages.map((_, i) => i + 1) : route.redo);
+          if (plan.finalOnly) redo.add(plan.stages.length);
           // Нулевая версия хранит только заготовку для пересчёта. В выдачу она не входит.
-          for (const n of route.redo)
+          for (const n of redo)
             db.prepare('UPDATE long_task_sections SET revision=0 WHERE job_id=? AND ordinal=?').run(
               id,
               n - 1,
