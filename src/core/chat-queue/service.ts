@@ -1,4 +1,5 @@
 import { replyObserver, type ReplyObserver } from '../response-tracing/reply-observer';
+import { taskSummary } from '../agent-loop/summary';
 import type { TokenReservation } from '../../storage/token-budget-store';
 import { publicationRow } from '../message-router/publication';
 import { initialTrace } from '../../storage/trace-store';
@@ -49,6 +50,9 @@ interface Task {
 }
 function disclosureVersion(work: QueueWork) {
   return work.disclosureVersion === undefined ? {} : { disclosureVersion: work.disclosureVersion };
+}
+function previousTaskTrace(work: QueueWork) {
+  return work.longTurn === undefined ? undefined : work.previousTrace;
 }
 function safeFailure(error: unknown): QueueError {
   // Не читать произвольные свойства ошибок внедрённого обработчика.
@@ -188,6 +192,16 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
     if (phase === 'stopping') completeStop();
     else schedule();
   }
+  function resumeLongTask(task: Task) {
+    return backend.resumeLongTask(
+      token,
+      task.work,
+      task.observer && {
+        ...task.trace,
+        diagnostics: task.observer.finish(false),
+      },
+    );
+  }
   function finish(task: Task, outcome: QueueOutcome, completion?: QueueCompletion) {
     if (task.done) return;
     if (task.publishing) {
@@ -213,7 +227,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           completion?.resumeDocument ||
           outcome === 'deadline_exceeded' ||
           (outcome === 'interrupted' && phase === 'stopping')) &&
-        (backend.resumeLongTask(token, task.work) ||
+        (resumeLongTask(task) ||
           backend.resumeImage(token, task.work) ||
           backend.resumeDocument(token, task.work) ||
           backend.resumeRecap(token, task.work))
@@ -261,7 +275,9 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           ...(task.observer && { diagnostics: task.observer.finish(!!completion?.topicReceipt) }),
           preparationFailure: completion?.preparationFailure ?? task.trace.preparationFailure,
           resultKind: completion?.result?.kind ?? task.trace.resultKind,
-          summary: completion?.result?.summary ?? task.trace.summary,
+          summary: completion?.result?.summary
+            ? taskSummary(previousTaskTrace(task.work)?.summary, completion.result.summary)
+            : task.trace.summary,
           ...(completion?.result?.contextRecovery && { contextRecovery: true }),
         },
         {
@@ -369,6 +385,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           Math.max(0, Date.now() - work.receivedAt - (work.assessmentMs ?? 0)),
           work.assessmentMs ?? null,
           work.route.isGroupChat ? 'group' : 'delegation',
+          previousTaskTrace(work)?.diagnostics,
         ),
       }),
       trace: work.previousTrace ?? initialTrace(work.route),
@@ -489,7 +506,13 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
             },
             recordTrace: (update: Partial<TracePayload>) => {
               if (task.done || !backend.valid(token, work)) return;
-              const next = { ...task.trace, ...update };
+              const next = {
+                ...task.trace,
+                ...update,
+                ...(update.summary && {
+                  summary: taskSummary(previousTaskTrace(work)?.summary, update.summary),
+                }),
+              };
               if (backend.progress(token, work, next)) task.trace = next;
             },
             scope: work.scope,
@@ -915,7 +938,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
       for (const task of [...tasks.values()]) {
         if (
           task.publishing ||
-          backend.resumeLongTask(token, task.work) ||
+          resumeLongTask(task) ||
           backend.resumeImage(token, task.work) ||
           backend.resumeDocument(token, task.work) ||
           backend.resumeRecap(token, task.work)

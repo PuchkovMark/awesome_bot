@@ -179,7 +179,13 @@ test('после первого отказа загрузка повторяет
     );
     expect(app.sends).toHaveLength(1);
     app.at(5500);
-    expect((await app.trace(request, 8000)).payload.publication.status).toBe('delivered');
+    const { payload } = await app.trace(request, 8000);
+    expect(payload.publication.status).toBe('delivered');
+    // Выбор режима, вызов start_long_task и четыре раздела. Повтор доставки бесплатен.
+    expect(payload.summary?.attempts).toBe(6);
+    expect(payload.summary?.usage.input.knownTokens).toBe(6);
+    expect(payload.diagnostics?.attempts.map((a) => a.attempt)).toEqual([1, 2, 3, 4, 5]);
+    expect(payload.diagnostics?.waitMs).toBeLessThan(5500);
     expect(app.sends).toHaveLength(2);
     expect(app.complete).toHaveBeenCalledTimes(5);
     expect(upload).toHaveBeenCalledTimes(2);

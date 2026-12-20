@@ -48,7 +48,7 @@ export function delegationDescription(
   return {
     ...delegateDescription,
     description:
-      'Отдельная проверка источников, расчёт или сверка вывода. До двух помощников. sources: ' +
+      'До двух помощников. Для двух независимых сверок выдай каждому все исходные данные и поручение целиком, с разным порядком проверки. Сравни оба итога, укажи пробелы. sources: ' +
       sources.join(', ') +
       ', delegate:<id> для перепроверки. tools: ' +
       names.join(', ') +

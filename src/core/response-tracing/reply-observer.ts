@@ -78,6 +78,7 @@ export function replyObserver(
   waitMs: number,
   assessmentMs: number | null,
   scope: 'group' | 'delegation' = 'group',
+  previous?: ReplyDiagnostics,
 ) {
   // В личке наблюдаем только доступ и вызов помощника. Не разбираем историю, запросы и результаты.
   const privateTurn = scope === 'delegation';
@@ -85,22 +86,24 @@ export function replyObserver(
     operations(privateTurn ? names.filter((name) => name === 'delegate') : names);
   const masks = (schemas: readonly LlmToolDescription[]) => mask(schemas.map((t) => t.name));
   const start = performance.now();
-  const attempts: AttemptDetails[] = [];
-  const calls: CallDetails[] = [];
+  const attempts: AttemptDetails[] = [...(previous?.attempts ?? [])];
+  const calls: CallDetails[] = [...(previous?.calls ?? [])];
   const delegation = new Map<number, DelegationDetails>();
+  previous?.delegation?.forEach((detail, i) => delegation.set(i + 1, detail));
+  const completedSteps = attempts.at(-1)?.step ?? 0;
   let available = 0,
     opened = 0,
-    ordinal = 0,
-    attempt = 0,
-    step = 1,
+    ordinal = calls.at(-1)?.ordinal ?? 0,
+    attempt = Math.max(attempts.at(-1)?.attempt ?? 0, calls.at(-1)?.attempt ?? 0),
+    step = completedSteps + 1,
     parent: number | null = null;
   let phase: AttemptDetails['phase'] = 'ordinary',
-    modelMs = 0,
-    preparationMs: number | null = null;
+    modelMs = previous?.modelMs ?? 0,
+    preparationMs: number | null = previous?.preparationMs ?? null;
   const repeated = new Map<string, number>();
   const seen = new Set<string>();
   let recent: { index: number; refs: string[] }[] = [];
-  let dropped = 0,
+  let dropped = previous?.dropped ?? 0,
     restricted = 0,
     noRoom = 0;
   // Живут только в пределах обращения. Снимок хранит равенство, без ключей поиска.
@@ -272,7 +275,7 @@ export function replyObserver(
       phase = recovery ? 'overflow' : 'finish';
     },
     batch(steps: number) {
-      step = steps + 1;
+      step = completedSteps + steps + 1;
     },
     begin(name: string) {
       const index = ++ordinal;
@@ -314,8 +317,8 @@ export function replyObserver(
         ...(delegation.size && {
           delegation: [...delegation].sort(([a], [b]) => a - b).map(([, result]) => result),
         }),
-        waitMs,
-        assessmentMs,
+        waitMs: previous?.waitMs ?? waitMs,
+        assessmentMs: previous ? previous.assessmentMs : assessmentMs,
         modelMs,
         preparationMs,
         dropped,

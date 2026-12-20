@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { createAttemptSummary } from '../src/core/agent-loop/summary';
+import { createAttemptSummary, taskSummary } from '../src/core/agent-loop/summary';
 import { loopOptions } from '../src/core/agent-loop/validation';
 
 test('шаги и попытки различаются, известный ноль отличается от неизвестного расхода', () => {
@@ -28,6 +28,27 @@ test('шаги и попытки различаются, известный но
   expect(result.attempts).toBe(2);
   expect(Object.isFrozen(result.attemptsPerStep)).toBe(true);
 });
+test('по этапам сохраняются пропуски и переполнение, доставка не прибавляет токенов', () => {
+  const stage = createAttemptSummary();
+  stage.beginAttempt();
+  stage.recordUsage({ input: Number.MAX_SAFE_INTEGER, output: null });
+  const next = createAttemptSummary();
+  next.beginAttempt();
+  next.recordUsage({ input: 1, output: 17 });
+  const total = taskSummary(stage.snapshot(20), next.snapshot(15));
+  expect(total).toMatchObject({
+    attempts: 2,
+    steps: 2,
+    durationMs: 35,
+    attemptsPerStep: [1, 1],
+    usage: {
+      input: { knownTokens: null, overflowed: true, unknownAttempts: 0 },
+      output: { knownTokens: 17, overflowed: false, unknownAttempts: 1 },
+    },
+  });
+  expect(taskSummary(total, createAttemptSummary().snapshot(0))).toEqual(total);
+});
+
 test.each([-1, 1.5, Infinity, NaN, '3', undefined])(
   'некорректный usage %s остаётся неизвестным',
   (value) => {

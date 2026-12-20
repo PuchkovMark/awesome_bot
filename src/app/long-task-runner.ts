@@ -251,6 +251,8 @@ export function taskSession(options: {
           const start = Date.now();
           selected = routing.read() ?? (await options.select(edit?.row.plan));
           if (!current() || work.signal.aborted) return interrupted;
+          // Составление плана и разбор поправки могут завершить ход до основного цикла.
+          work.recordTrace({ summary: summary() });
           if (edit) {
             if (!routing.resolve(edit.id, edit.row.revision, selected))
               return notice('Эта работа уже изменилась. Проверь её состояние через /план.');

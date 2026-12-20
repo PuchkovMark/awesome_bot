@@ -1404,7 +1404,7 @@ export function createQueueBackend(
         return true;
       });
     },
-    resumeLongTask(token: string, work: QueueWork) {
+    resumeLongTask(token: string, work: QueueWork, trace?: TracePayload) {
       return transaction(token, (db) => {
         if (!running(db, token, work)) return false;
         const changed = db
@@ -1416,6 +1416,8 @@ export function createQueueBackend(
           )
           .run(work.id, Date.now());
         if (!changed.changes) return false;
+        // Итог этапа и возврат в очередь переживают перезапуск вместе.
+        if (trace) this.progress(token, work, trace);
         db.prepare("UPDATE queue_jobs SET state='queued',owner=NULL WHERE id=?").run(work.id);
         turn(db, work.scope);
         return true;

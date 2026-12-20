@@ -300,8 +300,24 @@ test('два помощника на всю работу, учитывается
     app.helper
       .mockResolvedValueOnce(result('Первый вариант'))
       .mockResolvedValueOnce(result('Второй вариант'));
-    await app.trace(app.submit(mention + ' сравни варианты и приведи проверенную сумму'), 15000);
+    const { payload } = await app.trace(
+      app.submit(mention + ' сравни варианты и приведи проверенную сумму'),
+      15000,
+    );
     expect(app.helper).toHaveBeenCalledTimes(2);
+    expect(payload.diagnostics?.delegation?.map((branch) => branch.state)).toEqual([
+      'complete',
+      'complete',
+    ]);
+    expect(payload.diagnostics?.calls.filter((c) => c.name === 'delegate')).toHaveLength(2);
+    expect(payload.diagnostics?.attempts.map((a) => a.attempt)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    // Выбор режима, семь основных вызовов, по одному у каждого помощника.
+    expect(payload.summary?.attempts).toBe(10);
+    expect(payload.summary?.usage).toMatchObject({
+      input: { knownTokens: 67 },
+      output: { knownTokens: 22 },
+    });
+    expect(JSON.stringify(payload.diagnostics)).not.toContain('Первый вариант');
     expect(seen).toHaveLength(4);
     expect(seen[0]).toMatchObject([{ mask: 1, allowed: 6, steps: 2 }, expect.any(Boolean)]);
     expect(seen[1]).toMatchObject([{ mask: 3, allowed: 6, steps: 5 }, expect.any(Boolean)]);

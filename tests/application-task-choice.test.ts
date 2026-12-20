@@ -49,7 +49,9 @@ test.each([peer, 41])(
       } finally {
         first.resolve({ ...answer, text: 'Начало в 19 часов' });
       }
-      await f.trace(id, 12000, destination);
+      const { payload } = await f.trace(id, 12000, destination);
+      expect(payload.summary?.attempts).toBe(4);
+      expect(payload.summary?.usage.input.knownTokens).toBe(4);
       expect(choice).toHaveBeenCalledOnce();
       expect(choice.mock.calls[0]![0].tools).toBeUndefined();
       expect(f.sends).toHaveLength(2);
