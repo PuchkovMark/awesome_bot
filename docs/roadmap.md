@@ -50,6 +50,8 @@
 
 ## Инструменты Пенька для бесед
 
+[Выпуск Пенька на личной ВМ от 20 декабря](reviews/197-199.md#выпуск-пенька-20-декабря) · [Готовность задач 191–208](reviews/191-208-acceptance.md) · [Проверки в Test Bot и личке](reviews/191-208-acceptance.md#что-проверить-в-vk)
+
 [206. Узнавать погоду напрямую по свободной просьбе](tasks/completed/206-direct-weather.md) — выполнено 17 декабря 2026 года. [План фичи](plans/completed/206-direct-weather.md) · [Шаги реализации](impl-plans/completed/206-direct-weather.md) · [Локальная приёмка](reviews/206-direct-weather.md). Проверен отдельный инструмент Open-Meteo без словаря фраз. Установка на ВМ и проверка выбора на реальной модели в эту приёмку не входят.
 
 [203. Понимать вложения VK и искать по серии фотографий](tasks/completed/203-vk-attachment-understanding.md) — выполнено 2026-12-16. Утверждены [план](plans/completed/203-vk-attachment-understanding.md) и [шаги](impl-plans/completed/203-vk-attachment-understanding.md). Пенёк различает прочитанное содержание и сведения о вложении, сообщает о пропусках. По просьбе рассматривает до девяти снимков одного сообщения. Для поиска товаров передаёт только обезличенное описание. [Ревью](reviews/203-vk-attachment-understanding.md)
@@ -137,7 +139,7 @@
 | 125 | Редактирование Word и экспорт в PDF в VK | выполнено | [Задача](tasks/completed/125-vk-word-editing-and-pdf-export.md) · [План фичи](plans/completed/125-vk-word-editing-and-pdf-export.md) · [План реализации и приёмка](impl-plans/completed/125-vk-word-editing-and-pdf-export.md#результаты-приёмки) |
 | 126 | Личные напоминания и напоминания всей беседе VK | выполнено | [Задача](tasks/completed/126-reminders-via-model-tool.md) · [План фичи](plans/completed/126-reminders-via-model-tool.md) · [План реализации и приёмка](impl-plans/completed/126-reminders-via-model-tool.md#результаты-приёмки) |
 | 127 | Создание файлов по запросу и отказ на чрезмерный заказ | выполнено | [Задача](tasks/completed/127-bot-capability-limits.md) · [План фичи](plans/completed/127-bot-capability-limits.md) · [План реализации и приёмка](impl-plans/completed/127-bot-capability-limits.md#результаты-приёмки) |
-| 208 | Исправить замечания ревью Пенька и кабинета | утверждено | [Задача](tasks/208-penek-cabinet-review-fixes.md) · [План фичи](plans/208-penek-cabinet-review-fixes.md) · [Шаги](impl-plans/208-penek-cabinet-review-fixes.md) · [Три отчёта](reviews/README.md#ревью-приложений-18-декабря) |
+| 208 | Исправить замечания ревью Пенька и кабинета | выполнено | [Задача](tasks/completed/208-penek-cabinet-review-fixes.md) · [План фичи](plans/completed/208-penek-cabinet-review-fixes.md) · [Шаги](impl-plans/completed/208-penek-cabinet-review-fixes.md) · [Три отчёта](reviews/README.md#ревью-приложений-18-декабря) · [Приёмка 20 декабря](reviews/208-penek-cabinet-review-fixes.md) |
 
 ## Задачи по итогам исследования Пенька
 
