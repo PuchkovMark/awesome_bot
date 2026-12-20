@@ -316,6 +316,8 @@ export function createJobDelegation(options: {
         }),
         ...detail,
         state: !started && result.status === 'unavailable' ? 'denied' : result.status,
+        ...(result.status === 'incomplete' &&
+          result.incompleteReason && { incompleteReason: result.incompleteReason }),
         citations: result.citations.length,
       });
     },

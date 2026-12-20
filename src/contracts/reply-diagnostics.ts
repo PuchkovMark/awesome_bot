@@ -99,7 +99,20 @@ export interface CallDetails {
   readonly returned: number | null;
   readonly repeat: number;
 }
+export const delegationIncompleteReasons = [
+  'invalid_format',
+  'invalid_source',
+  'invalid_quote',
+  'reported_gap',
+  'missing_material',
+  'unverified_values',
+  'interrupted',
+  'no_result',
+  'provider',
+] as const;
+export type DelegationIncompleteReason = (typeof delegationIncompleteReasons)[number];
 export interface DelegationDetails {
+  readonly incompleteReason?: DelegationIncompleteReason;
   readonly model?: 'hy4-flash';
   readonly compactions?: number;
   readonly durationMs?: number;

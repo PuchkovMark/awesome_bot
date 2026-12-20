@@ -127,3 +127,17 @@ test('весь ответ помощника в одном блоке JSON пр�
     expect(validate(text)).toMatchObject({ status: 'incomplete', answer: '', citations: [] });
   }
 });
+
+test('неполные проверки различаются без записи текста модели в диагностику', () => {
+  const details = { answer: 'итог', citations: [ref], gaps: [] };
+  const check = (data: object) =>
+    checkedResult(JSON.stringify({ ...details, ...data }), originals, [42], true);
+  expect(check({}).incompleteReason).toBeUndefined();
+  expect(check({ incompleteReason: 'private' }).incompleteReason).toBeUndefined();
+  expect(check({ answer: '' }).incompleteReason).toBe('invalid_format');
+  expect(check({ gaps: ['скрыто'] }).incompleteReason).toBe('reported_gap');
+  expect(check({ citations: ['другой'] }).incompleteReason).toBe('invalid_source');
+  const mismatch = check({ evidence: [{ ref, quote: 'другая цитата' }] });
+  expect(mismatch.incompleteReason).toBe('invalid_quote');
+  expect(JSON.parse(delegateFeedback('x', mismatch).text)).not.toHaveProperty('incompleteReason');
+});

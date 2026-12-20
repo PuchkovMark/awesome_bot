@@ -220,7 +220,10 @@ export function createDelegation(host: DelegationHost) {
         if (result.code === 'cancelled') return fail('cancelled');
         if (result.code !== 'server' || !host.retry.retryServerErrors) {
           if (hy4 && context.selected.length)
-            return fail('incomplete', 'Провайдер не завершил проверку.');
+            return {
+              ...fail('incomplete', 'Провайдер не завершил проверку.'),
+              incompleteReason: 'provider' as const,
+            };
           return fail('unavailable');
         }
         if (attempt >= host.retry.maxAttemptsPerStep)
@@ -235,8 +238,10 @@ export function createDelegation(host: DelegationHost) {
 
     let recovering = false;
     let correction: 'unused' | 'pending' | 'used' = 'unused';
-    const unverified = () =>
-      fail('incomplete', 'Не удалось подтвердить значения или единицы расчёта по источникам.');
+    const unverified = (): DelegateResult => ({
+      ...fail('incomplete', 'Не удалось подтвердить значения или единицы расчёта по источникам.'),
+      incompleteReason: 'unverified_values',
+    });
     for (;;) {
       const result = await ask(request);
       if ('status' in result) return result;
@@ -277,6 +282,7 @@ export function createDelegation(host: DelegationHost) {
           return {
             ...out,
             status: 'incomplete',
+            incompleteReason: 'missing_material',
             gaps: [...out.gaps, 'Часть материалов не поместилась.'],
           };
         if (out.status === 'complete') {
@@ -311,10 +317,17 @@ export function createDelegation(host: DelegationHost) {
         result.calls.length > 32 ||
         new Set(result.calls.map((c) => c.id)).size !== result.calls.length
       )
-        return fail(
-          'incomplete',
-          result.kind === 'incomplete' ? 'Ответ помощника оборвался.' : 'Нет полного ответа.',
-        );
+        return {
+          ...fail(
+            'incomplete',
+            result.kind === 'incomplete' ? 'Ответ помощника оборвался.' : 'Нет полного ответа.',
+          ),
+          incompleteReason:
+            result.kind === 'incomplete' ||
+            (result.kind === 'empty' && result.finishReason === 'length')
+              ? 'interrupted'
+              : 'no_result',
+        };
       const version = progress && host.dataVersion?.();
       if (progress) {
         // Проверяем всю порцию до первого чтения, в том числе при смене версии.

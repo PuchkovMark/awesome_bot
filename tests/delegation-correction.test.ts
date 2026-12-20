@@ -45,6 +45,7 @@ test.each([
       .mockResolvedValueOnce(calls(calculate('d')));
     const report = await f.execute(task('total', ['calculate']));
     expect(report.status).toBe(status);
+    if (status === 'incomplete') expect(report.incompleteReason).toBe('unverified_values');
     expect(report.citations).toEqual([]);
     expect(f.attempt).toHaveBeenCalledTimes(attempts);
     if (scenario === 'change_tool') expect(f.tool).toHaveBeenCalledOnce();

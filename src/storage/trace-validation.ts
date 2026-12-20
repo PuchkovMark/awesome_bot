@@ -1,4 +1,4 @@
-import { operationCatalog } from '../contracts/reply-diagnostics';
+import { delegationIncompleteReasons, operationCatalog } from '../contracts/reply-diagnostics';
 import { isAgentErrorCode } from '../core/agent-loop/errors';
 import { mediaOperations, mediaSources, mediaOutcomes } from '../contracts/media-activity';
 import { passportSections } from '../contracts/chat-passport';
@@ -390,6 +390,7 @@ function validateDiagnostics(value: unknown) {
           'consulted',
         ],
         [
+          'incompleteReason',
           'model',
           'compactions',
           'durationMs',
@@ -406,6 +407,10 @@ function validateDiagnostics(value: unknown) {
       if (r.fallbackReason !== undefined)
         one(r.fallbackReason, ['uncalibrated', 'outside_calibration', 'unsupported']);
       one(r.state, ['denied', 'limit', 'unavailable', 'cancelled', 'complete', 'incomplete']);
+      if (r.incompleteReason !== undefined) {
+        requireInput(r.state === 'incomplete');
+        one(r.incompleteReason, delegationIncompleteReasons);
+      }
       one(r.method, ['bytes', 'local', 'mixed']);
       for (const key of ['attempts', 'estimated', 'confirmed', 'unknown', 'citations'])
         count(r[key]);

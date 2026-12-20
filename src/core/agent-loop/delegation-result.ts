@@ -1,3 +1,4 @@
+import type { DelegationIncompleteReason } from '../../contracts/reply-diagnostics';
 import { containsQuote } from '../context/working-set';
 export { containsQuote };
 import type { LlmToolDescription } from '../../llm/types';
@@ -13,6 +14,7 @@ export interface Evidence {
   readonly quote: string;
 }
 export interface DelegateResult {
+  readonly incompleteReason?: DelegationIncompleteReason;
   readonly status: 'complete' | 'incomplete' | 'unavailable' | 'cancelled' | 'limit';
   readonly answer: string;
   readonly citations: readonly string[];
@@ -42,7 +44,10 @@ export function checkedResult(
   ids: readonly number[],
   expanded: boolean,
 ): DelegateResult {
-  const invalid = (gap: string) => empty('incomplete', ids, gap);
+  const invalid = (incompleteReason: DelegationIncompleteReason, gap: string): DelegateResult => ({
+    ...empty('incomplete', ids, gap),
+    incompleteReason,
+  });
   try {
     // Допустима только одна замкнутая обёртка вокруг всего результата.
     // Не извлекаем фрагменты из прозы и не достраиваем оборванный ответ.
@@ -61,21 +66,21 @@ export function checkedResult(
       !strings(value.gaps) ||
       (value.corrections !== undefined && !strings(value.corrections))
     )
-      return invalid('Нет пригодного вывода.');
+      return invalid('invalid_format', 'Нет пригодного вывода.');
     const citations = [...new Set<string>(value.citations)];
     if (
       citations.some((ref) => !originals.has(ref)) ||
       (expanded && originals.size && !citations.length)
     )
-      return invalid('Не подтверждена ссылка на источник.');
+      return invalid('invalid_source', 'Не подтверждена ссылка на источник.');
     if (expanded) {
       for (const match of value.answer.matchAll(/\[\[(?:link|source|material):([^\]]+)\]\]/gu)) {
         if (!citations.some((ref) => containsQuote(originals.get(ref)!.text, match[1])))
-          return invalid('Метка не выдана в указанном источнике.');
+          return invalid('invalid_source', 'Метка не выдана в указанном источнике.');
       }
     }
     if (value.evidence !== undefined && !Array.isArray(value.evidence))
-      return invalid('Нет точной выдержки.');
+      return invalid('invalid_quote', 'Нет точной выдержки.');
     const evidence: Evidence[] = [];
     for (const item of value.evidence ?? []) {
       if (
@@ -84,11 +89,12 @@ export function checkedResult(
         !citations.includes(item.ref) ||
         !containsQuote(originals.get(item.ref)!.text, item.quote)
       )
-        return invalid('Цитата расходится с оригиналом.');
+        return invalid('invalid_quote', 'Цитата расходится с оригиналом.');
       evidence.push({ ref: item.ref, quote: item.quote });
     }
     return {
       status: expanded && value.gaps.length ? 'incomplete' : 'complete',
+      ...(expanded && value.gaps.length > 0 && { incompleteReason: 'reported_gap' as const }),
       answer: value.answer,
       citations,
       gaps: value.gaps,
@@ -98,7 +104,7 @@ export function checkedResult(
       ...(value.corrections?.length && { corrections: value.corrections }),
     };
   } catch {
-    return invalid('Ответ оборвался или не соответствует формату.');
+    return invalid('invalid_format', 'Ответ оборвался или не соответствует формату.');
   }
 }
 

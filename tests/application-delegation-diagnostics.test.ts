@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { encodeTrace } from '../src/storage/trace-validation';
 import { operationList } from '../src/contracts/reply-diagnostics';
 import { mention, until } from './helpers/application-response-fixture';
 import { call, calls, result, task, trial } from './helpers/delegation-fixture';
@@ -28,9 +29,35 @@ test('отказ по правам, фактическая попытка, пу�
     const trace = await app.trace(app.submit(mention + ' скрытый вопрос'));
     expect(trace.payload.diagnostics?.delegation).toMatchObject([
       { state: 'denied', attempts: 0 },
-      { state: 'incomplete', attempts: 1, method: 'bytes', confirmed: 1 },
+      {
+        state: 'incomplete',
+        incompleteReason: 'invalid_format',
+        attempts: 1,
+        method: 'bytes',
+        confirmed: 1,
+      },
     ]);
     expect(JSON.stringify(trace.payload.diagnostics)).not.toMatch(/скрыт|первый|второй/u);
+    const incomplete = trace.payload.diagnostics!.delegation![1]!;
+    const encode = (extra: object) =>
+      encodeTrace(
+        {
+          ...trace.payload,
+          diagnostics: { ...trace.payload.diagnostics, delegation: [{ ...incomplete, ...extra }] },
+        },
+        65536,
+      );
+    expect(() => encode({})).not.toThrow();
+    expect(() => encode({ incompleteReason: 'секретная строка' })).toThrow();
+    expect(() => encode({ state: 'complete' })).toThrow();
+    const legacy = { ...incomplete };
+    Reflect.deleteProperty(legacy, 'incompleteReason');
+    expect(() =>
+      encodeTrace(
+        { ...trace.payload, diagnostics: { ...trace.payload.diagnostics, delegation: [legacy] } },
+        65536,
+      ),
+    ).not.toThrow();
     expect(app.helper).toHaveBeenCalledOnce();
   } finally {
     await app.close();
