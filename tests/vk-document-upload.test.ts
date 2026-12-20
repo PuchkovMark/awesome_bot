@@ -261,10 +261,10 @@ test.each([file, { name: 'document.txt', bytes: Buffer.from('Проверка с
   },
 );
 
-test.each([502, 503, 504])(
+test.each([404, 500, 502, 503, 504])(
   'HTTP %i со страницей ошибки до ключа допускает вторую передачу и одно сохранение',
   async (status) => {
-    const call = setup();
+    const call = setup().mockResolvedValueOnce({ upload_url: 'https://first.vk.ru/before' });
     const post = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(new Response('<!DOCTYPE html><html>Ошибка шлюза</html>', { status }))
@@ -274,13 +274,17 @@ test.each([502, 503, 504])(
       await uploadVkDocument(call, target, file, undefined, post, undefined, undefined, allow),
     ).toBe('doc-42_77_abc');
     expect(allow).toHaveBeenCalledOnce();
+    expect(post.mock.calls.map(([url]) => String(url))).toEqual([
+      'https://first.vk.ru/before',
+      'https://pu.vk.ru/fixture?_sig=test',
+    ]);
     expect(post).toHaveBeenCalledTimes(2);
     expect(post.mock.calls[0]![1]!.body).toBe(post.mock.calls[1]![1]!.body);
     expect(call.mock.calls.filter(([method]) => method === 'docs.save')).toHaveLength(1);
   },
 );
 
-test.each([502, 503])(
+test.each([404, 500, 502, 503])(
   'пустой HTTP %i допускает ровно один повтор, диагностика содержит окончательный код',
   async (status) => {
     const call = setup(),
@@ -302,20 +306,23 @@ test.each([502, 503])(
   },
 );
 
-test.each([502, 503, 504])('спорный ключ и HTTP %i не дают повторить загрузку', async (status) => {
-  const call = setup(),
-    report = vi.fn();
-  const post = vi.fn<typeof fetch>(
-    async () => new Response('<html>{"\\u0066ile":"secret"}</html>', { status }),
-  );
-  await expect(uploadVkDocument(call, target, file, undefined, post, report)).rejects.toThrow(
-    /^vk_document_upload$/,
-  );
-  expect(post).toHaveBeenCalledOnce();
-  expect(report.mock.calls).toEqual([
-    [{ stage: 'transfer', reason: 'ambiguous_key', httpStatus: status }],
-  ]);
-});
+test.each([404, 500, 502, 503, 504])(
+  'спорный ключ и HTTP %i не дают повторить загрузку',
+  async (status) => {
+    const call = setup(),
+      report = vi.fn();
+    const post = vi.fn<typeof fetch>(
+      async () => new Response('<html>{"\\u0066ile":"secret"}</html>', { status }),
+    );
+    await expect(uploadVkDocument(call, target, file, undefined, post, report)).rejects.toThrow(
+      /^vk_document_upload$/,
+    );
+    expect(post).toHaveBeenCalledOnce();
+    expect(report.mock.calls).toEqual([
+      [{ stage: 'transfer', reason: 'ambiguous_key', httpStatus: status }],
+    ]);
+  },
+);
 
 test.each([
   ['gateway_timeout', 'gateway_timeout'],
@@ -445,6 +452,31 @@ test.each(['отмена', 'доступ', 'срок', 'отзыв после в
       expect(timer.mock.calls).toEqual([[25000]]);
     } finally {
       timer.mockRestore();
+    }
+  },
+);
+
+test.each([404, 500])(
+  'HTTP %i не разрешает повтор при отзыве доступа или неясной квитанции',
+  async (status) => {
+    for (const body of [
+      null,
+      '{"file":"secret"}',
+      '{"file":"incomplete',
+      '<html>{"file":"secret"}</html>',
+      'not html',
+    ]) {
+      const call = setup();
+      const report = vi.fn();
+      const allow = vi.fn(async () => false);
+      const post = vi.fn<typeof fetch>(async () => new Response(body, { status }));
+      await expect(
+        uploadVkDocument(call, target, file, undefined, post, report, undefined, allow),
+      ).rejects.toThrow();
+      expect(allow).toHaveBeenCalledTimes(body === null ? 1 : 0);
+      expect(post).toHaveBeenCalledOnce();
+      expect(call).toHaveBeenCalledOnce();
+      expect(report.mock.calls[0]![0].reason).toBe(body === null ? 'access' : 'ambiguous_key');
     }
   },
 );

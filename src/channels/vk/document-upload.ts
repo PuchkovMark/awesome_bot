@@ -72,7 +72,7 @@ async function uploadKey(response: Response): Promise<Transfer> {
   const gatewayFailure =
     response.status === 504
       ? 'gateway_timeout'
-      : response.status === 502 || response.status === 503
+      : [404, 500, 502, 503].includes(response.status)
         ? 'gateway_unavailable'
         : undefined;
   if (
