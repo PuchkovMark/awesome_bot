@@ -68,6 +68,7 @@ export interface QueueStats {
 }
 export interface QueueWork {
   readonly longTurn?: number;
+  readonly standaloneTask?: true;
   readonly assessmentMs?: number;
   readonly previousTrace?: import('./trace-types').TracePayload;
   readonly id: number;

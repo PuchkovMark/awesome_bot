@@ -588,13 +588,17 @@ test('автор может уточнить два условия, а вопр�
     expect(owner.held()).toBe(false);
     expect(f.store.read(now)?.revision).toBe(started.revision);
     const first = reply('13', 'vk:25', 'В среду', '1');
-    expect(first.resolve(f.id, started.revision, { mode: 'update', redo: [2] }, now)).toBe(true);
-    const second = reply('14', 'vk:25', 'В городе');
-    expect(second.resolve(f.id, started.revision, { mode: 'update', redo: [1] }, now)).toBe(false);
-    expect(owner.held()).toBe(true);
-    expect(second.resolve(f.id, started.revision + 1, { mode: 'update', redo: [2] }, now)).toBe(
+    expect(first.resolve(f.id, started.revision, { mode: 'update', plan, redo: [2] }, now)).toBe(
       true,
     );
+    const second = reply('14', 'vk:25', 'В городе');
+    expect(second.resolve(f.id, started.revision, { mode: 'update', plan, redo: [1] }, now)).toBe(
+      false,
+    );
+    expect(owner.held()).toBe(true);
+    expect(
+      second.resolve(f.id, started.revision + 1, { mode: 'update', plan, redo: [2] }, now),
+    ).toBe(true);
     expect(f.store.read(now)).toMatchObject({
       sections: ['Независимый список'],
       clarification: 'В среду\nВ городе',
@@ -602,6 +606,66 @@ test('автор может уточнить два условия, а вопр�
     });
     expect(f.store.save(started.revision, 'Устаревший итог', [f.source], 1, now)).toBeUndefined();
     expect(owner.held()).toBe(false);
+  } finally {
+    await f.close();
+  }
+});
+
+test('предыдущий раздел доступен лишь при замене, включая длинный хвост, и не считается готовым', async () => {
+  const f = await setup();
+  try {
+    const { readTaskSection, stageInstruction, correctTaskSection } =
+      await import('../src/app/long-task-tools');
+    f.tx((db) => db.prepare('UPDATE long_tasks SET managed=1 WHERE job_id=?').run(f.id));
+    const old = 'А'.repeat(4096) + 'Старый итог';
+    const first = f.store.save(f.shown.revision, old, [f.source], 1, now)!;
+    const ready = f.store.save(first.revision, 'Прежняя сверка', [f.source], 1, now)!;
+    const reply = f.add(f.message('11', 'vk:25', f.scope.chatId, '888'));
+    f.tx((db) => linkTaskReply(db, f.scope, reply, now));
+    const routing = taskRouting(f.storage, f.scope, reply);
+    const replacement = { title: 'Новая смета', stages: ['Заказы', 'Сверка'] };
+    expect(
+      routing.resolve(
+        f.id,
+        ready.revision,
+        { mode: 'update', plan: replacement, redo: [1, 2] },
+        now,
+      ),
+    ).toBe(true);
+    const editing = longTaskStore(f.storage, f.scope, f.id).read(now)!;
+    expect(editing).toMatchObject({
+      completed: 0,
+      sections: [],
+      state: 'active',
+      previousSection: old,
+      plan: replacement,
+    });
+    expect(assembleTask(editing)).toBeUndefined();
+    expect(planText(editing)).not.toContain('✅');
+    expect(stageInstruction(editing, 64000).data.previous).toMatchObject({
+      number: 1,
+      partial: true,
+    });
+    expect(JSON.parse(readTaskSection(editing, '{"number":1,"offset":4096}')!)).toMatchObject({
+      excerpt: 'Старый итог',
+      previous: true,
+    });
+    expect(readTaskSection(editing, '{"number":2}')).toBeUndefined();
+    expect(
+      correctTaskSection(editing, '{"number":2,"before":"Прежняя","after":"Новая"}'),
+    ).toBeUndefined();
+    expect(f.store.save(ready.revision, 'Опоздавший ответ', [f.source], 1, now)).toBeUndefined();
+    const next = f.store.save(editing.revision, 'Три заказа', [f.source], 1, now)!;
+    expect(next.previousSection).toBe('Прежняя сверка');
+    expect(next.sections).toEqual(['Три заказа']);
+    const final = f.store.save(next.revision, 'Ровно три', [f.source], 1, now)!;
+    expect(final.previousSection).toBeUndefined();
+    expect(assembleTask(final)).toBe('Новая смета\n\nЗаказы\nТри заказа\n\nСверка\nРовно три');
+    expect(
+      f.tx((db) =>
+        db.prepare('SELECT count(*) FROM long_task_sections WHERE revision=0').pluck().get(),
+      ),
+    ).toBe(0);
   } finally {
     await f.close();
   }

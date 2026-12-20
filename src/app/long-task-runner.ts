@@ -184,7 +184,8 @@ export function taskSession(options: {
         if (!task) return [];
         return [
           ...base.filter((s) => reads.has(s.name)),
-          ...(task.completed ? [readStage, correctStage] : []),
+          ...(task.completed || task.previousSection ? [readStage] : []),
+          ...(task.completed ? [correctStage] : []),
           ...(task.fixed ? [] : [askAuthor]),
         ];
       }

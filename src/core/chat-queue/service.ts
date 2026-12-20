@@ -468,6 +468,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           Object.freeze({
             jobId: work.id,
             ...(work.longTurn !== undefined && { longTurn: work.longTurn }),
+            ...(work.standaloneTask && { standaloneTask: work.standaloneTask }),
             ...(task.observer && { observer: task.observer }),
             get deadline() {
               return task.deadline;

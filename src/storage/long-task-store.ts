@@ -190,7 +190,9 @@ export function longTaskStore(storage: object, scope: ConnectionScope, jobId: nu
     if (!sources.includes(row.sourceId) || !historySourcesVisible(db, scope.chatId, sources, now))
       return;
     const parts = db
-      .prepare('SELECT ordinal,body FROM long_task_sections WHERE job_id=? ORDER BY ordinal')
+      .prepare(
+        'SELECT ordinal,body FROM long_task_sections WHERE job_id=? AND revision>0 ORDER BY ordinal',
+      )
       .all(jobId) as { ordinal: number; body: string }[];
     const sections: string[] = [];
     for (const part of parts) {
@@ -217,7 +219,24 @@ export function longTaskStore(storage: object, scope: ConnectionScope, jobId: nu
             .all(jobId, scope.chatId, row.author)
             .join('\n')
         : row.clarification;
-    return { ...row, clarification, plan: JSON.parse(row.plan), sources, sections };
+    const previousSection =
+      row.clarification === null
+        ? undefined
+        : (db
+            .prepare(
+              'SELECT body FROM long_task_sections WHERE job_id=? AND ordinal=? AND revision=0',
+            )
+            .pluck()
+            .get(jobId, nextTaskSection({ sections, completed: row.completed })) as
+            string | undefined);
+    return {
+      ...row,
+      clarification,
+      plan: JSON.parse(row.plan),
+      sources,
+      sections,
+      ...(previousSection && { previousSection }),
+    };
   }
   function link(db: Database, ids: readonly number[]) {
     const add = db.prepare(
@@ -324,12 +343,11 @@ export function longTaskStore(storage: object, scope: ConnectionScope, jobId: nu
           ).run(changed, revision + 1, jobId, index);
         }
         link(db, sources);
-        db.prepare('INSERT INTO long_task_sections VALUES(?,?,?,?)').run(
-          jobId,
-          nextTaskSection(row),
-          body,
-          revision + 1,
-        );
+        db.prepare(
+          `INSERT INTO long_task_sections VALUES(?,?,?,?)
+          ON CONFLICT(job_id,ordinal) DO UPDATE SET body=excluded.body,revision=excluded.revision
+          WHERE long_task_sections.revision=0`,
+        ).run(jobId, nextTaskSection(row), body, revision + 1);
         const ready = row.completed + 1 === row.plan.stages.length;
         db.prepare(
           `UPDATE long_tasks SET completed=completed+1,revision=revision+1,steps=steps+?,

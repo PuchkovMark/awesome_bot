@@ -50,6 +50,7 @@ import { createContextMetrics } from './metrics';
 const unavailableReplyJson = JSON.stringify({ unavailable: true });
 
 export interface ContextWork {
+  readonly standaloneTask?: true;
   readonly scope: ConnectionScope;
   readonly messageId: number;
   readonly route: ContextRoute | null;
@@ -154,6 +155,13 @@ export function createContextBuilder(options: ContextBuilderOptions) {
     if (!journaled || journaled.role !== 'user') return { kind: 'unavailable' };
     const currentMessage =
       work.voiceTranscript === undefined ? journaled : { ...journaled, text: work.voiceTranscript };
+    // При явной ссылке или уточнении сохраняем исходную нить даже при ошибке выбора модели.
+    const standalone =
+      work.standaloneTask &&
+      !currentMessage.replyToMessageId &&
+      !work.followupQuestionId &&
+      !currentMessage.attachmentCount &&
+      !currentMessage.forwardedIds?.length;
     const currentJournalId = currentMessage.id;
     const currentUser = currentMessage.userId;
     const { isGroupChat } = route;
@@ -164,9 +172,10 @@ export function createContextBuilder(options: ContextBuilderOptions) {
 
     const persona = await options.state.persona(scope);
     if (!isWorkCurrent()) return { kind: 'cancelled' };
-    const conversation = !isGroupChat
-      ? options.messages.conversation?.(scope, currentJournalId)
-      : undefined;
+    const conversation =
+      !standalone && !isGroupChat
+        ? options.messages.conversation?.(scope, currentJournalId)
+        : undefined;
     const personaField = persona ? serializePersonaField(persona) : '';
     const personaBytes = Buffer.byteLength(personaField, 'utf8');
     const privateFields = personaField + (conversation?.field ?? '');
@@ -514,8 +523,8 @@ export function createContextBuilder(options: ContextBuilderOptions) {
 
     let beforeJournalId = currentJournalId;
     let scannedMessages = 0;
-    let historyTruncated = replyCount === config.maxHistoryMessages;
-    let stopReadingHistory = false;
+    let historyTruncated = !!standalone || replyCount === config.maxHistoryMessages;
+    let stopReadingHistory = !!standalone;
     while (
       !stopReadingHistory &&
       scannedMessages < config.maxScannedMessages &&
@@ -661,7 +670,7 @@ export function createContextBuilder(options: ContextBuilderOptions) {
       return { kind: 'failed', reason: 'internal_error' };
     }
     const participantCards: PreparedCards | undefined =
-      cardReader && (initiatingAuthor || candidates.size)
+      !standalone && cardReader && (initiatingAuthor || candidates.size)
         ? {
             candidates: Object.freeze([
               ...(initiatingAuthor ? [initiatingAuthor] : []),
@@ -675,12 +684,13 @@ export function createContextBuilder(options: ContextBuilderOptions) {
           }
         : undefined;
     const passport =
-      options.passport && isGroupChat && route.kind !== 'initiative'
+      !standalone && options.passport && isGroupChat && route.kind !== 'initiative'
         ? preparePassport(options.passport, scope, currentMessage.text, messages.length - 1, config)
         : undefined;
-    const summaries = conversation?.through
-      ? undefined
-      : options.summaries?.(scope, currentJournalId, settings.timezone, currentMessage.timestamp);
+    const summaries =
+      standalone || conversation?.through
+        ? undefined
+        : options.summaries?.(scope, currentJournalId, settings.timezone, currentMessage.timestamp);
     const metadata = Object.freeze({
       version: Object.freeze({ ...systemPrompt.ref }),
       cutoffId: currentJournalId,

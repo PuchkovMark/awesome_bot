@@ -109,15 +109,28 @@ test.each([peer, 41])(
   22000,
 );
 
-test.each([true, false])(
-  'поправка во время проверки меняет только затронутые разделы, ответ на план — %s',
-  async (onPlan) => {
+test.each([
+  [peer, true],
+  [41, false],
+] as const)(
+  'поправка во время проверки меняет только затронутые разделы в чате %i, ответ на план — %s',
+  async (destination, onPlan) => {
     const choice = vi.fn(async (req: LlmRequest) =>
       JSON.parse(req.messages[0]!.text!).activePlan
-        ? route({ mode: 'update', redo: [1, 3] })
-        : route({ mode: 'plan', plan: { title: plan.title, stages: plan.stages } }),
+        ? route({ mode: 'update', redo: [1, 3], plan: { title: plan.title, stages: plan.stages } })
+        : route({
+            mode: 'plan',
+            plan: {
+              title: 'Турнир 19:00–21:00',
+              stages: ['Старт в 19:00', ...plan.stages.slice(1)],
+              format: 'txt',
+            },
+          }),
     );
+    const upload = vi.fn(async (_peer: number, _file: { bytes: Uint8Array }) => 'doc-314_75');
     const f = await fixture({
+      documentFetch: vi.fn(),
+      uploadDocument: upload,
       modelContextTokens: 64000,
       taskChoiceClient: { complete: choice },
       limit: 20,
@@ -126,33 +139,49 @@ test.each([true, false])(
     const check = Promise.withResolvers<LlmResult>();
     try {
       f.complete
-        .mockResolvedValueOnce({ ...answer, text: 'Начало в 18 часов.' })
+        .mockResolvedValueOnce({ ...answer, text: 'Игры 19:00–20:55. Награждение 20:55–21:00.' })
         .mockResolvedValueOnce({ ...answer, text: 'Сохранённая рассадка.' })
         .mockImplementationOnce(() => check.promise)
-        .mockResolvedValueOnce({ ...answer, text: 'Начало в 19 часов.' })
+        .mockResolvedValueOnce({ ...answer, text: 'Игры 19:30–21:25. Награждение 21:25–21:30.' })
         .mockResolvedValueOnce({ ...answer, text: 'Сверено время старта.' });
-      const id = f.submit(mention + ' ' + tournament);
+      const id = f.submit(mention + ' ' + tournament, 41, undefined, destination);
       await vi.waitFor(() => expect(f.complete).toHaveBeenCalledTimes(3), { timeout: 8000 });
       const first = f.sends.at(-1)!;
       f.submit(
-        'Начнём на час позже, в 19.',
+        'Начнём на полчаса позже, в 19:30.',
         41,
-        f.message(onPlan ? first.conversation_message_id : id, peer),
-        peer,
+        f.message(onPlan ? first.conversation_message_id : id, destination),
+        destination,
       );
       await vi.waitFor(
         () => expect(f.db.prepare('SELECT count(*) FROM long_task_edits').pluck().get()).toBe(1),
         { timeout: 3000 },
       );
       check.resolve({ ...answer, text: 'Старая сверка.' });
-      await f.trace(id, 12000);
-      const output = f.sends.at(-1)!.text;
-      expect(output).toContain('Начало в 19 часов.');
+      await f.trace(id, 12000, destination);
+      expect(upload).toHaveBeenCalledOnce();
+      const output = Buffer.from(upload.mock.calls[0]![1].bytes).toString();
+      expect(output).toContain('Награждение 21:25–21:30.');
       expect(output).toContain('Сохранённая рассадка.');
-      expect(output).not.toContain('Старая сверка');
-      expect(f.sends.some((m) => m.text?.includes('Начало в 18 часов.'))).toBe(false);
+      expect(output).not.toMatch(/Старая сверка|19:00|21:00/);
+      expect(f.sends.at(-1)?.text).not.toContain('19:00');
       expect(f.complete).toHaveBeenCalledTimes(5);
-      expect(f.complete.mock.calls[3]![0].messages.at(-1)?.text).toContain('на час позже');
+      const getData = (i: number) =>
+        JSON.parse(f.complete.mock.calls[i]![0].messages.at(-1)!.text!).taskData;
+      expect(getData(3)).toMatchObject({
+        title: plan.title,
+        stages: plan.stages,
+        currentStage: 1,
+        clarification: expect.stringContaining('на полчаса позже'),
+        previous: {
+          number: 1,
+          excerpt: expect.stringContaining('Награждение 20:55–21:00.'),
+          partial: false,
+        },
+        completed: [{ number: 2, excerpt: 'Сохранённая рассадка.' }],
+      });
+      expect(JSON.stringify(getData(4))).not.toContain('19:00');
+      expect(f.db.prepare('SELECT count(*) FROM long_task_sections').pluck().get()).toBe(0);
     } finally {
       check.resolve(answer);
       await f.close();
@@ -321,4 +350,68 @@ test.each([
     }
   },
   20000,
+);
+
+test.each([peer, 41])(
+  'самодостаточный план в чате %i обходится без истории, а ответ её сохраняет',
+  async (destination) => {
+    const { mainInputMeter } = await import('../src/app/main-input-meter');
+    const meter = (await mainInputMeter('deepseek-v4.1-flash', 64000))!();
+    const sizes: number[] = [];
+    for (const mode of ['ordinary', 'standalone', 'reply'] as const) {
+      const choice = vi.fn(async (_req: LlmRequest) =>
+        route({
+          mode: 'plan',
+          plan: {
+            title: 'Турнир',
+            stages: plan.stages,
+            ...(mode !== 'ordinary' && { standalone: true }),
+          },
+        }),
+      );
+      choice.mockResolvedValueOnce(route({ mode: 'direct' }));
+      const f = await fixture({
+        modelContextTokens: 64000,
+        taskChoiceClient: { complete: choice },
+        limit: 20,
+        maintainLease: true,
+      });
+      try {
+        const marker = 'Старый разговор';
+        const warmup = f.submit(
+          mention + ' ' + marker + '. ' + 'Список книг про путешествия. '.repeat(75),
+          41,
+          undefined,
+          destination,
+        );
+        await vi.waitFor(() => expect(f.sends.length).toBeGreaterThan(0), { timeout: 7000 });
+        await f.trace(warmup, 7000, destination);
+        f.complete.mockClear();
+        for (const text of ['Игры с перерывом', 'Рассадка по трём столам', 'Составы проверены'])
+          f.complete.mockResolvedValueOnce({ ...answer, text });
+        const id = f.submit(
+          mention + ' ' + tournament,
+          41,
+          mode === 'reply' ? f.message(warmup, destination) : undefined,
+          destination,
+        );
+        await f.trace(id, 14000, destination);
+        const requests = f.complete.mock.calls.map(([request]) => request);
+        expect(requests).toHaveLength(3);
+        for (const request of requests) {
+          const data = JSON.stringify(request.messages);
+          expect(data).toContain(tournament);
+          expect(data.includes(marker)).toBe(mode !== 'standalone');
+          expect(data).toContain('taskData');
+        }
+        sizes.push(requests.reduce((n, request) => n + meter(request), 0));
+        expect(meter.available?.()).toBe(true);
+      } finally {
+        await f.close();
+      }
+    }
+    expect(sizes[1]).toBeLessThan(sizes[0]!);
+    if (process.env.PENEK_MEASURE === '1') console.info({ destination, sizes });
+  },
+  65000,
 );

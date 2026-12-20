@@ -1260,6 +1260,7 @@ export function createQueueBackend(
           .prepare(
             `SELECT j.id,j.chat_id AS chatId,j.generation,j.message_id AS messageId,j.received_at AS receivedAt,j.route_kind AS routeKind,j.route_mode AS routeMode,j.route_group AS routeGroup,j.disclosure_version AS disclosureVersion,j.control_revision AS controlRevision,
           j.initiative_cause AS initiativeCause,j.initiative_evidence AS evidenceId,coalesce(lt.expires_at,j.expires_at) AS expiresAt,lt.turns AS longTurn,
+          (lt.clarification_id IS NULL AND json_extract(lt.plan,'$.standalone')=1) AS standaloneTask,
           j.group_reply_assessment AS assessment,j.voice_command AS voiceCommand
           FROM queue_jobs j JOIN chat_connections c ON c.chat_id=j.chat_id AND c.generation=j.generation
           LEFT JOIN chats s ON s.chat_id=j.chat_id LEFT JOIN queue_turns t ON t.chat_id=j.chat_id
@@ -1278,6 +1279,7 @@ export function createQueueBackend(
           .get(now, now, now, now, now, prefix, prefix, prefix, JSON.stringify(excluded)) as
           | {
               longTurn: number | null;
+              standaloneTask: number | null;
               routeKind: DirectRoute['kind'] | null;
               routeMode: RouteMetadata['mode'] | null;
               routeGroup: number | null;
@@ -1315,6 +1317,7 @@ export function createQueueBackend(
           }),
           id: row.id,
           ...(row.longTurn != null && { longTurn: row.longTurn }),
+          ...(row.standaloneTask === 1 && { standaloneTask: true as const }),
           scope,
           messageId: row.messageId,
           receivedAt: row.receivedAt,

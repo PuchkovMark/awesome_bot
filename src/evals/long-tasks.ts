@@ -50,6 +50,22 @@ export function longTaskChecks() {
     mode: 'plan',
     plan: { title: 'Турнир', stages: ['Расписание', 'Рассадка', 'Сверка'], format: 'txt' },
   });
+  const amendment = parseTaskRoute(
+    {
+      kind: 'complete',
+      text: JSON.stringify({
+        mode: 'update',
+        redo: [1, 3],
+        plan: { title: 'Турнир', stages: ['Расписание', 'Рассадка', 'Сверка'] },
+      }),
+      usage: { input: 1, output: 1 },
+    },
+    {
+      title: 'Турнир 19:00–21:00',
+      stages: ['Начало в 19:00', 'Рассадка', 'Сверка'],
+      format: 'txt',
+    },
+  );
   const packaged = route(
     { mode: 'package', source: 'current', format: 'txt' },
     'Две строки\nпроверка\nМАЯК-42',
@@ -110,6 +126,15 @@ export function longTaskChecks() {
         !route({ mode: 'plan', plan: { title: 'Нет этапов', stages: [] } }) &&
         !route({ mode: 'direct', tools: ['create_file'] }),
       correction:
+        amendment?.mode === 'update' &&
+        amendment.redo.join(',') === '1,3' &&
+        !planText({
+          ...task,
+          plan: amendment.plan,
+          sections: ['', 'Столы'],
+          completed: 1,
+          previousSection: '19:00–21:00',
+        }).includes('19:00') &&
         planText({
           ...task,
           completed: 1,
@@ -145,6 +170,15 @@ export function longTaskChecks() {
           remaining: 5100,
         }) === 100,
       correction:
+        amendment?.mode === 'update' &&
+        amendment.redo.join(',') === '1,3' &&
+        !planText({
+          ...task,
+          plan: amendment.plan,
+          sections: ['', 'Столы'],
+          completed: 1,
+          previousSection: '19:00–21:00',
+        }).includes('19:00') &&
         !!excerpts &&
         stages.every((s) => projection.includes(s)) &&
         !projection.includes('строка журнала'),

@@ -110,3 +110,30 @@ test('одинаковые условия для выбора режима и в
       create: false,
     });
 });
+
+test('при поправке нужны свежие заголовки в прежнем порядке и тот же формат', () => {
+  const active = {
+    title: 'Турнир в 19:00',
+    stages: ['Старт в 19:00', 'Проверка'],
+    format: 'txt' as const,
+  };
+  const plan = { title: 'Турнир', stages: ['Расписание', 'Проверка'] };
+  const parse = (replacement?: unknown) =>
+    parseTaskRoute(
+      {
+        kind: 'complete',
+        text: JSON.stringify({ mode: 'update', redo: [1, 2], plan: replacement }),
+        usage: { input: 1, output: 1 },
+      },
+      active,
+    );
+  expect(parse(plan)).toMatchObject({ mode: 'update', plan });
+  for (const other of [
+    undefined,
+    { ...plan, format: 'pdf' },
+    { ...plan, stages: [...plan.stages, 'Доставка'] },
+    { ...plan, stages: ['А', 'А'] },
+    { ...plan, standalone: 'да' },
+  ])
+    expect(parse(other)).toBeUndefined();
+});

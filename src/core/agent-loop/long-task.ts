@@ -3,6 +3,7 @@ export type LongPlan = {
   title: string;
   stages: string[];
   format?: 'txt' | 'pdf';
+  standalone?: boolean;
 };
 export type TaskState = 'active' | 'quota' | 'input' | 'ready' | 'unknown' | 'blocked';
 export interface TaskSnapshot {
@@ -19,6 +20,7 @@ export interface TaskSnapshot {
   expires: number;
   sources: number[];
   sections: string[];
+  previousSection?: string;
 }
 export function shortLabel(value: unknown, length: number): value is string {
   return (
@@ -32,7 +34,8 @@ export function validPlan(input: unknown, room: number): input is LongPlan {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
   const { title, stages, format } = input as LongPlan;
   return (
-    Object.keys(input).every((k) => ['title', 'stages', 'format'].includes(k)) &&
+    Object.keys(input).every((k) => ['title', 'stages', 'format', 'standalone'].includes(k)) &&
+    (!Object.hasOwn(input, 'standalone') || typeof (input as LongPlan).standalone === 'boolean') &&
     shortLabel(title, 100) &&
     Array.isArray(stages) &&
     stages.length >= 2 &&
@@ -42,7 +45,7 @@ export function validPlan(input: unknown, room: number): input is LongPlan {
     (!Object.hasOwn(input, 'format') || format === 'txt' || format === 'pdf')
   );
 }
-export function nextTaskSection(task: TaskSnapshot) {
+export function nextTaskSection(task: Pick<TaskSnapshot, 'sections' | 'completed'>) {
   const gap = task.sections.indexOf('');
   return gap < 0 ? task.completed : gap;
 }

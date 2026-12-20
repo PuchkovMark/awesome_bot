@@ -30,6 +30,7 @@ export type {
 } from '../../storage/queue-types';
 export interface QueueHandlerInput {
   readonly longTurn?: number;
+  readonly standaloneTask?: true;
   readonly observer?: import('../response-tracing/reply-observer').ReplyObserver;
   readonly jobId: number;
   /** Монотонный срок задания. После ожидания модели читать заново. */

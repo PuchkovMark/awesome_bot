@@ -1,7 +1,7 @@
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope } from '../contracts';
 import type { TaskRoute } from '../core/agent-loop/task-choice';
-import { lifetimeMs } from '../core/agent-loop/long-task';
+import { lifetimeMs, validPlan } from '../core/agent-loop/long-task';
 import { lifecycleBackend } from './lifecycle-store';
 import { longTaskStore } from './long-task-store';
 import { historySourcesVisible } from './history-retention-store';
@@ -70,15 +70,22 @@ export function taskRouting(storage: object, scope: ConnectionScope, jobId: numb
           .get(...key, row.author, row.source, row.message) as number | undefined;
         if (!messageId || !historySourcesVisible(db, scope.chatId, [messageId], now)) return false;
         if (route?.mode === 'update') {
+          const plan = { ...row.plan, title: route.plan.title, stages: route.plan.stages };
+          if (
+            !validPlan(plan, row.plan.stages.length) ||
+            plan.stages.length !== row.plan.stages.length
+          )
+            return false;
+          // Нулевая версия хранит только заготовку для пересчёта. В выдачу она не входит.
           for (const n of route.redo)
-            db.prepare('DELETE FROM long_task_sections WHERE job_id=? AND ordinal=?').run(
+            db.prepare('UPDATE long_task_sections SET revision=0 WHERE job_id=? AND ordinal=?').run(
               id,
               n - 1,
             );
           db.prepare(
-            `UPDATE long_tasks SET clarification_id=?,state='active',completed=(SELECT count(*) FROM long_task_sections WHERE job_id=?),
+            `UPDATE long_tasks SET plan=?,clarification_id=?,state='active',completed=(SELECT count(*) FROM long_task_sections WHERE job_id=? AND revision>0),
           revision=revision+1, paused_at=NULL,wake_at=0,question=NULL,expires_at=?,stage_started=? WHERE job_id=?`,
-          ).run(messageId, id, now + lifetimeMs, now, id);
+          ).run(JSON.stringify(plan), messageId, id, now + lifetimeMs, now, id);
           db.prepare(
             `INSERT INTO long_task_sources(job_id,message_id,amendment) VALUES(?,?,1)
             ON CONFLICT(job_id,message_id) DO UPDATE SET amendment=1`,
