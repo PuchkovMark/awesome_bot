@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { fixture, answer, mention, peer } from './helpers/application-response-fixture';
+import { tokenBudgetStore } from '../src/storage/token-budget-store';
 import type { LlmRequest, LlmResult } from '../src/llm/types';
 
 const plan = {
@@ -11,14 +12,21 @@ const route = (choice: unknown) => ({ ...answer, text: JSON.stringify(choice) })
 const planned = route({ mode: 'plan', plan });
 const tournament =
   'Составь расписание и рассадку турнира для 12 игроков, сверь участие каждого и дай один TXT.';
-test.each([peer, 41])(
-  'план раньше основной модели и файла в чате %i',
-  async (destination) => {
-    const choice = vi.fn(async (_request: LlmRequest) => planned);
+test.each([
+  [peer, false],
+  [peer, true],
+  [41, false],
+  [41, true],
+] as const)(
+  'план раньше основной модели и файла в чате %i, исправление %s',
+  async (destination, retry) => {
+    const choice = vi.fn<(request: LlmRequest) => Promise<LlmResult>>(async () => planned);
+    const event = vi.fn();
     const upload = vi.fn(async (_peer: number, _file: { bytes: Uint8Array }) => 'doc-314_75');
     const f = await fixture({
       modelContextTokens: 64000,
       taskChoiceClient: { complete: choice },
+      logger: { event, componentError() {}, debugError() {}, debugText() {} },
       documentFetch: vi.fn(),
       uploadDocument: upload,
       maintainLease: true,
@@ -33,6 +41,14 @@ test.each([peer, 41])(
         choice.mockClear();
         f.sends.length = 0;
       }
+      event.mockClear();
+      if (retry)
+        choice.mockResolvedValueOnce({
+          ...(destination === peer
+            ? { kind: 'incomplete' as const, text: 'Чужой фрагмент' }
+            : { kind: 'empty' as const, finishReason: 'length' as const }),
+          usage: { input: 17, output: 512 },
+        });
       const first = Promise.withResolvers<LlmResult>();
       f.complete
         .mockImplementationOnce(() => first.promise)
@@ -42,6 +58,9 @@ test.each([peer, 41])(
       try {
         await vi.waitFor(() => expect(f.complete).toHaveBeenCalledOnce(), { timeout: 6500 });
         expect(f.sends[0]?.text).toContain('Расписание');
+        // Первый вызов этапа уже отправлен, его раздел ещё не сохранён.
+        const row = f.db.prepare('SELECT steps,attempts FROM long_tasks').get();
+        expect(row).toEqual({ steps: retry ? 2 : 1, attempts: retry ? 3 : 2 });
         expect(
           f.complete.mock.calls[0]![0].tools?.some((t) => t.name === 'create_file'),
         ).toBeFalsy();
@@ -50,10 +69,20 @@ test.each([peer, 41])(
         first.resolve({ ...answer, text: 'Начало в 19 часов' });
       }
       const { payload } = await f.trace(id, 12000, destination);
-      expect(payload.summary?.attempts).toBe(4);
-      expect(payload.summary?.usage.input.knownTokens).toBe(4);
-      expect(choice).toHaveBeenCalledOnce();
-      expect(choice.mock.calls[0]![0].tools).toBeUndefined();
+      expect(payload.summary?.attempts).toBe(retry ? 5 : 4);
+      expect(payload.summary?.usage.input.knownTokens).toBe(retry ? 21 : 4);
+      expect(payload.summary?.usage.output.knownTokens).toBe(retry ? 516 : 4);
+      const requests = choice.mock.calls.map(([request]) => request);
+      expect(requests.map((r) => r.maxOutputTokens)).toEqual(retry ? [512, 1024] : [512]);
+      for (const request of requests) {
+        expect(request.tools).toBeUndefined();
+        expect(request.messages).toEqual(requests[0]!.messages);
+        expect(JSON.stringify(request)).not.toContain('Чужой фрагмент');
+      }
+      expect(event.mock.calls.map(([e]) => e).filter((e) => e.event === 'task_choice')).toEqual([
+        ...(retry ? [{ event: 'task_choice', attempt: 1, outcome: 'length' }] : []),
+        { event: 'task_choice', attempt: retry ? 2 : 1, outcome: 'accepted' },
+      ]);
       expect(f.sends).toHaveLength(2);
       expect(upload).toHaveBeenCalledOnce();
       expect(
@@ -180,6 +209,14 @@ test.each([
         },
         completed: [{ number: 2, excerpt: 'Сохранённая рассадка.' }],
       });
+      // Сверка читает действующую версию расписания и исходную рассадку вместе.
+      expect(getData(4).completed).toMatchObject([
+        { number: 1, excerpt: expect.stringContaining('Награждение 21:25–21:30.') },
+        { number: 2, excerpt: 'Сохранённая рассадка.' },
+      ]);
+      const verification = f.complete.mock.calls[4]![0].system;
+      expect(verification).toContain('Не переписывай строки');
+      expect(verification).toContain('из тех же данных');
       expect(JSON.stringify(getData(4))).not.toContain('19:00');
       expect(f.db.prepare('SELECT count(*) FROM long_task_sections').pluck().get()).toBe(0);
     } finally {
@@ -191,13 +228,18 @@ test.each([
 );
 
 test('сбой выбора не открывает генерацию, даже если в запросе указали инструмент', async () => {
+  const choice = vi
+    .fn(async () => ({ ...answer, text: 'не JSON' }))
+    .mockResolvedValueOnce(route({ mode: 'plan', plan: { title: 'Не хватает этапов' } }));
   const f = await fixture({
     modelContextTokens: 64000,
-    taskChoiceClient: { complete: async () => ({ ...answer, text: 'не JSON' }) },
+    taskChoiceClient: { complete: choice },
   });
   try {
     const id = f.submit(mention + ' создай отчёт через create_file');
-    await f.trace(id, 7000);
+    const { payload } = await f.trace(id, 7000);
+    expect(choice).toHaveBeenCalledTimes(2);
+    expect(payload.summary?.attempts).toBe(2);
     expect(f.complete).not.toHaveBeenCalled();
     expect(f.sends.at(-1)?.text).toContain('Работа ещё не начата');
   } finally {
@@ -415,3 +457,73 @@ test.each([peer, 41])(
   },
   65000,
 );
+
+test.each([
+  { kind: 'refused', usage: answer.usage },
+  { kind: 'error', code: 'network', message: 'Сбой' },
+  { kind: 'empty', finishReason: 'stop', usage: answer.usage },
+  route({ mode: 'clarify', question: 'Какой формат?' }),
+  route({ mode: 'package', source: 'reply', format: 'pdf' }),
+] as const)(
+  'выбор %j не повторяется и не начинает работу',
+  async (result) => {
+    const choice = vi.fn(async () => result);
+    const f = await fixture({ modelContextTokens: 64000, taskChoiceClient: { complete: choice } });
+    try {
+      await f.trace(f.submit(mention + ' ' + tournament), 7000);
+      expect(choice).toHaveBeenCalledOnce();
+      expect(f.complete).not.toHaveBeenCalled();
+      expect(f.db.prepare('SELECT count(*) FROM long_tasks').pluck().get()).toBe(0);
+    } finally {
+      await f.close();
+    }
+  },
+  12000,
+);
+
+test('после отзыва источника оборванный выбор не повторяется', async () => {
+  const pending = Promise.withResolvers<LlmResult>();
+  const choice = vi.fn(() => pending.promise);
+  const f = await fixture({ modelContextTokens: 64000, taskChoiceClient: { complete: choice } });
+  try {
+    const parent = f.submit(tournament, 41, undefined, peer);
+    await f.journaled(parent);
+    const id = f.submit(mention + ' выполни задачу из цитаты', 41, f.message(parent, peer), peer);
+    await vi.waitFor(() => expect(choice).toHaveBeenCalledOnce(), { timeout: 5000 });
+    expect(
+      f.db
+        .prepare('UPDATE messages SET timestamp=1 WHERE platform_message_id=? AND chat_id=?')
+        .run(String(parent), f.scope.chatId).changes,
+    ).toBe(1);
+    pending.resolve({ kind: 'empty', finishReason: 'length', usage: answer.usage });
+    await f.trace(id, 7000);
+    expect(choice).toHaveBeenCalledOnce();
+    expect(f.complete).not.toHaveBeenCalled();
+  } finally {
+    pending.resolve(answer);
+    await f.close();
+  }
+}, 15000);
+
+test('исправление формы не выходит за доступную квоту', async () => {
+  const pending = Promise.withResolvers<LlmResult>();
+  const choice = vi.fn(() => pending.promise);
+  const f = await fixture({ modelContextTokens: 64000, taskChoiceClient: { complete: choice } });
+  const budget = tokenBudgetStore(f.storage);
+  try {
+    const id = f.submit(mention + ' ' + tournament);
+    await vi.waitFor(() => expect(choice).toHaveBeenCalledOnce(), { timeout: 5000 });
+    budget.update(f.scope, true, { total: 0 }, Date.now());
+    pending.resolve({ ...answer, text: '{', usage: { input: 11, output: 8 } });
+    await f.trace(id, 7000);
+    expect(choice).toHaveBeenCalledOnce();
+    expect(f.complete).not.toHaveBeenCalled();
+    expect(budget.read(f.scope, true, Date.now()).total).toMatchObject({
+      confirmed: 19n,
+      reserved: 0n,
+    });
+  } finally {
+    pending.resolve(answer);
+    await f.close();
+  }
+}, 15000);

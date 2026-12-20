@@ -253,7 +253,8 @@ export function taskSession(options: {
           selected = routing.read() ?? (await options.select(edit?.row.plan));
           if (!current() || work.signal.aborted) return interrupted;
           // Составление плана и разбор поправки могут завершить ход до основного цикла.
-          work.recordTrace({ summary: summary() });
+          const choiceSummary = summary();
+          work.recordTrace({ summary: choiceSummary });
           if (edit) {
             if (!routing.resolve(edit.id, edit.row.revision, selected))
               return notice('Эта работа уже изменилась. Проверь её состояние через /план.');
@@ -279,7 +280,13 @@ export function taskSession(options: {
           if (!selected)
             return notice('Не смог определить, как выполнить просьбу. Работа ещё не начата.');
           if (selected.mode === 'clarify') return notice(selected.question);
-          if (selected.mode === 'plan') return begin(selected.plan, options.initialSources, 1, 1);
+          if (selected.mode === 'plan')
+            return begin(
+              selected.plan,
+              options.initialSources,
+              choiceSummary.steps,
+              choiceSummary.attempts,
+            );
           if (selected.mode !== 'direct' && selected.mode !== 'package') return interrupted;
           if (!routing.read() && !routing.remember(selected, start)) return interrupted;
           if (options.accept && !options.accept(selected))

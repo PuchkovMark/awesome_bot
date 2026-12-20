@@ -1,6 +1,7 @@
 import {
   choiceRequest,
-  parseTaskRoute,
+  inspectTaskChoice,
+  type TaskChoiceOutcome,
   readyContent,
   selectedText,
   type TaskRoute,
@@ -173,6 +174,7 @@ export function applicationTools(
       ReturnType<typeof import('./media-services').createMediaServices>['weather']
     >;
     delegation?: import('./auxiliary-input-meter').DelegationPolicy;
+    observeTaskChoice?: (attempt: 1 | 2, outcome: TaskChoiceOutcome) => void;
     taskChoiceClient?: LlmClient;
     delegationClient?: LlmClient;
     responsesPerMinute?: number;
@@ -1968,38 +1970,50 @@ export function applicationTools(
       ...(policy.select &&
         options.taskChoiceClient && {
           select: async (activePlan?: import('../core/agent-loop/long-task').LongPlan) => {
-            const request = choiceRequest({
-              ...sources,
-              ...(activePlan && { activePlan }),
-              sessionId: prepared.input.sessionId,
-              signal: work.signal,
-            });
-            if (estimateRequestInput(request) > modelInputLimit)
-              return {
-                mode: 'clarify' as const,
-                question:
-                  'Просьба с исходным сообщением не помещается целиком. Пришли только нужный фрагмент.',
-              };
             const sourceIds =
               quoted && replyId !== undefined ? [work.messageId, replyId] : [work.messageId];
             const live = () =>
-              work.isCurrent() && valid() && members.sourcesVisible(scope, sourceIds);
-            if (!live()) return;
-            const result = await attempts.helper(
-              options.taskChoiceClient!,
-              request,
-              sourceIds,
-              0,
-              live,
-              { executor: 'main', step: 0 },
-              () => {
-                additionalModelSteps++;
-              },
-            );
-            if (!live()) return;
-            const route = parseTaskRoute(result, activePlan, sources);
-            if (route?.mode === 'package' && route.source === 'reply' && !quoted) return;
-            return route;
+              !work.signal.aborted &&
+              work.isCurrent() &&
+              valid() &&
+              members.sourcesVisible(scope, sourceIds);
+            for (const attempt of [1, 2] as const) {
+              if (!live()) return;
+              const request = choiceRequest(
+                {
+                  ...sources,
+                  ...(activePlan && { activePlan }),
+                  sessionId: prepared.input.sessionId,
+                  signal: work.signal,
+                },
+                attempt,
+              );
+              if (estimateRequestInput(request) > modelInputLimit)
+                return {
+                  mode: 'clarify' as const,
+                  question:
+                    'Просьба с исходным сообщением не помещается целиком. Пришли только нужный фрагмент.',
+                };
+              const result = await attempts.helper(
+                options.taskChoiceClient!,
+                request,
+                sourceIds,
+                0,
+                live,
+                { executor: 'main', step: additionalModelSteps },
+                () => {
+                  additionalModelSteps++;
+                },
+              );
+              if (!live()) {
+                options.observeTaskChoice?.(attempt, 'invalidated');
+                return;
+              }
+              const { outcome, route } = inspectTaskChoice(result, activePlan, sources);
+              options.observeTaskChoice?.(attempt, outcome);
+              if (outcome !== 'length' && outcome !== 'invalid_json' && outcome !== 'invalid_shape')
+                return route;
+            }
           },
           accept: (route: TaskRoute) => {
             if (route.mode === 'package') {

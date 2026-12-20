@@ -147,6 +147,25 @@ export function safeEvent(input: unknown): LogEvent | undefined {
     if (Number.isSafeInteger(n) && (n as number) >= 0)
       return { event, window: 'run', senderUnknown: n as number };
   }
+  if (event === 'task_choice') {
+    const attempt = ownData(input, 'attempt');
+    const outcome = ownData(input, 'outcome');
+    if (
+      (attempt === 1 || attempt === 2) &&
+      (outcome === 'accepted' ||
+        outcome === 'length' ||
+        outcome === 'invalid_json' ||
+        outcome === 'invalid_shape' ||
+        outcome === 'empty' ||
+        outcome === 'refused' ||
+        outcome === 'tool_calls' ||
+        outcome === 'error' ||
+        outcome === 'missing_source' ||
+        outcome === 'unavailable' ||
+        outcome === 'invalidated')
+    )
+      return { event, attempt, outcome };
+  }
   if (event === 'llm_admission') {
     const outcome = ownData(input, 'outcome');
     if (

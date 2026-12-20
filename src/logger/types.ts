@@ -97,6 +97,11 @@ export type LogEvent =
       outcome: 'ok' | 'empty' | 'quota' | 'unavailable';
       durationMs: number;
     }
+  | {
+      event: 'task_choice';
+      attempt: 1 | 2;
+      outcome: import('../core/agent-loop/task-choice').TaskChoiceOutcome;
+    }
   | { event: 'llm_admission'; outcome: import('../core/llm-admission').LlmAdmissionEvent }
   | {
       event: 'router_silence';

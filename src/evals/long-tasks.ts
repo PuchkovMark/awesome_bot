@@ -19,6 +19,36 @@ function localCheck(scenarioId: string, checks: Record<string, boolean>): Evalua
     })),
   };
 }
+// В проверочном турнире 12 игроков, 3 раунда и 3 стола по 4 места.
+// Личные строки, если присутствуют, заданы по игрокам и раундам с номерами от 1.
+export function checkSeating(
+  rounds: readonly (readonly (readonly number[])[])[],
+  seats?: readonly (readonly number[])[],
+) {
+  if (
+    rounds.length !== 3 ||
+    (seats && (seats.length !== 12 || seats.some((row) => row.length !== 3)))
+  )
+    return false;
+  const groups = new Set<string>();
+  return rounds.every((round, i) => {
+    if (round.length !== 3) return false;
+    const seen = new Set<number>();
+    return round.every((table, j) => {
+      if (table.length !== 4) return false;
+      const key = table.toSorted((a, b) => a - b).join(',');
+      if (groups.has(key)) return false;
+      groups.add(key);
+      return table.every((player) => {
+        if (!Number.isInteger(player) || player < 1 || player > 12 || seen.has(player))
+          return false;
+        seen.add(player);
+        return !seats || seats[player - 1]?.[i] === j + 1;
+      });
+    });
+  });
+}
+
 export function longTaskChecks() {
   const plan = { title: 'Отчёт', stages: ['Сбор', 'Проверка', 'Подсчёт', 'Вывод'] };
   const task: TaskSnapshot = {
@@ -77,15 +107,29 @@ export function longTaskChecks() {
       [9, 10, 11, 12],
     ],
     [
-      [4, 8, 9, 10],
-      [1, 2, 7, 11],
-      [3, 5, 6, 12],
+      [1, 2, 5, 9],
+      [3, 6, 7, 10],
+      [4, 8, 11, 12],
     ],
     [
-      [1, 3, 5, 9],
-      [4, 8, 11, 12],
-      [2, 6, 7, 10],
+      [1, 3, 6, 11],
+      [2, 7, 8, 9],
+      [4, 5, 10, 12],
     ],
+  ];
+  const seats = [
+    [1, 1, 1],
+    [1, 1, 2],
+    [1, 2, 1],
+    [1, 3, 3],
+    [2, 1, 3],
+    [2, 2, 1],
+    [2, 2, 2],
+    [2, 3, 2],
+    [3, 1, 2],
+    [3, 2, 3],
+    [3, 3, 1],
+    [3, 3, 3],
   ];
   const versions = [planText(task)];
   const partial = [];
@@ -112,12 +156,9 @@ export function longTaskChecks() {
         planned.plan.format === 'txt' &&
         !readyContent(planned, 'Расписание', 'txt', 'Расписание'),
       seating:
-        rounds.every(
-          (r) =>
-            r.flat().length === 12 &&
-            new Set(r.flat()).size === 12 &&
-            r.flat().every((n) => n >= 1 && n <= 12),
-        ) && new Set(rounds.flat().map((t) => t.join(','))).size === 9,
+        checkSeating(rounds) &&
+        checkSeating(rounds, seats) &&
+        !checkSeating(rounds, seats.with(8, [3, 1, 1])),
       package:
         readyContent(packaged, 'Две строки\nпроверка\nМАЯК-42', 'txt', 'проверка\nМАЯК-42') &&
         !readyContent(packaged, 'Две строки\nпроверка\nМАЯК-42', 'txt', 'проверка') &&

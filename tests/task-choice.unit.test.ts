@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   choiceRequest,
+  inspectTaskChoice,
   parseTaskRoute,
   readyContent,
   selectedText,
@@ -136,4 +137,22 @@ test('при поправке нужны свежие заголовки в пр
     { ...plan, standalone: 'да' },
   ])
     expect(parse(other)).toBeUndefined();
+});
+
+test('причины отказа при выборе режима отделены от уточнения и решения', () => {
+  const usage = { input: 1, output: 1 };
+  expect(inspectTaskChoice(undefined).outcome).toBe('unavailable');
+  expect(inspectTaskChoice({ kind: 'empty', finishReason: 'length', usage }).outcome).toBe(
+    'length',
+  );
+  expect(inspectTaskChoice({ kind: 'empty', finishReason: 'stop', usage }).outcome).toBe('empty');
+  expect(inspectTaskChoice({ kind: 'tool_calls', calls: [], text: null, usage }).outcome).toBe(
+    'tool_calls',
+  );
+  const check = (text: string) => inspectTaskChoice({ kind: 'complete', text, usage }).outcome;
+  expect(check('{')).toBe('invalid_json');
+  expect(check('{"mode":"plan"}')).toBe('invalid_shape');
+  expect(check('{"mode":"direct","extra":1}')).toBe('invalid_shape');
+  expect(check('{"mode":"package","source":"reply","format":"pdf"}')).toBe('missing_source');
+  expect(check('{"mode":"clarify","question":"Когда?"}')).toBe('accepted');
 });

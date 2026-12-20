@@ -1099,6 +1099,8 @@ export async function runApplication(
           {
             ...(weather && { weather }),
             responsesPerMinute: config.responseRate.responsesPerMinute,
+            observeTaskChoice: (attempt, outcome) =>
+              logger.event({ event: 'task_choice', attempt, outcome }, 'info'),
             taskChoiceClient: dependencies.taskChoiceClient ?? auxiliaryClient,
             delegationClient: dependencies.delegationClient ?? clientFor(config.delegationModel),
             delegation: delegationPolicy(

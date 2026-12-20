@@ -160,3 +160,26 @@ test('диагностика вызовов модели сохраняет то
   expect(output.text()).not.toContain(humanText);
   expect(output.text()).not.toContain(secret);
 });
+
+test('выбор режима сохраняет только номер попытки и категорию', () => {
+  const output = captureLogs();
+  const log = createLogger({ level: 'info', destination: output.destination });
+  for (const [attempt, outcome] of [
+    [1, 'invalid_json'],
+    [2, 'accepted'],
+    [3, 'length'],
+    [1, secret],
+  ]) {
+    log.event({
+      event: 'task_choice',
+      attempt,
+      outcome,
+      chatId: 123,
+      text: humanText,
+    } as unknown as LogEvent);
+  }
+  expect(output.records().map(({ level: _level, time: _time, ...fields }) => fields)).toEqual([
+    { event: 'task_choice', attempt: 1, outcome: 'invalid_json' },
+    { event: 'task_choice', attempt: 2, outcome: 'accepted' },
+  ]);
+});
