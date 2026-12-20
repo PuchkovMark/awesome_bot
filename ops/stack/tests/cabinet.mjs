@@ -103,6 +103,14 @@ if (available) {
 } else {
   for (const auth of [cookie, bearer]) {
     assert.deepEqual(await request(auth, chats, 503), { error: 'unavailable' });
+    const change = {
+      operation: 'set_chat_mode',
+      chatId: 'vk:2000000004',
+      generation: 1,
+      mode: 'silent',
+      requestId: 'offline-mode',
+    };
+    assert.deepEqual(await request(auth, change, 503), { error: 'not_sent' });
   }
 }
 for (const auth of [cookie, bearer, outsider]) {

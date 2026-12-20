@@ -288,3 +288,35 @@ test('прямой вопрос о ходе видит очередь мема �
     await f.close();
   }
 }, 54000);
+
+test.each([
+  [peer, 24575],
+  [peer, 24576],
+  [41, 24575],
+  [41, 24576],
+] as const)(
+  'в чате %i выбор режима учитывает входной предел %i после резерва генерации',
+  async (destination, limit) => {
+    const choice = vi.fn(async (_request: LlmRequest) => route({ mode: 'direct' }));
+    const app = await fixture({
+      modelContextTokens: limit + 4096,
+      taskChoiceClient: { complete: choice },
+      documentFetch: vi.fn(),
+    });
+    try {
+      const id = app.submit(mention + ' Где собираемся?', 41, undefined, destination);
+      // В личке подключение создаётся при первом событии. trace читает его синхронно.
+      await vi.waitFor(
+        () => expect(app.sends.some((row) => row.peer_id === destination)).toBe(true),
+        { timeout: 10000 },
+      );
+      await app.trace(id, 12000, destination);
+      expect(choice).toHaveBeenCalledTimes(limit === 24576 ? 1 : 0);
+      expect(app.complete).toHaveBeenCalledOnce();
+      expect(app.complete.mock.calls[0]![0].maxOutputTokens).toBe(4096);
+    } finally {
+      await app.close();
+    }
+  },
+  20000,
+);
