@@ -128,6 +128,7 @@ test.each(['test-a', 'test-b'] as const)(
       for (const args of ['bad', '{"query":2}', '{}']) {
         expect(await call('common', args)).toEqual({
           outcome: 'denied',
+          rejection: 'invalid_arguments',
           text: JSON.stringify(shape),
         });
       }

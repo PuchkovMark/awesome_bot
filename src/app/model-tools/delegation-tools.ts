@@ -201,6 +201,12 @@ export function delegationReaders(port: HelperReaders) {
         if (signal.aborted || !port.current()) return;
         port.complete(call, result, Math.floor(performance.now() - started));
         if (result.budgetExhausted) return 'limit';
+        if (
+          call.name === 'calculate' &&
+          result.outcome === 'denied' &&
+          (result.rejection === 'unverified_values' || result.rejection === 'invalid_arguments')
+        )
+          return 'unverified_values';
         if (result.outcome !== 'success') return;
         return { ref: 'read:' + call.id, text: result.text, messageIds: result.sourceIds ?? [] };
       },

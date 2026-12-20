@@ -186,3 +186,119 @@ test('долгое ожидание между поручениями не за�
     await app.close();
   }
 }, 18000);
+
+test.each(['corrected', 'wrong', 'malformed', 'repeated', 'no-calculation'] as const)(
+  'проверка сметы и один ход для исправления — %s',
+  async (mode) => {
+    const app = await trial();
+    const multiply = (id: string, value: string) =>
+      calls(
+        call('calculate', id, {
+          operation: 'multiply',
+          left: { ref: 'current', quote: '3 500 ₽', unit: '₽', value },
+          right: { ref: 'current', quote: '3 часа', unit: '', value: '3' },
+        }),
+      );
+    try {
+      app.main.mockResolvedValueOnce(calls(task('money', ['calculate'])));
+      app.helper
+        .mockResolvedValueOnce(multiply('first', '500'))
+        .mockResolvedValueOnce(
+          mode === 'malformed'
+            ? calls(call('calculate', 'second', {}))
+            : mode === 'no-calculation'
+              ? result('Нет оснований')
+              : multiply('second', mode === 'corrected' ? '3500' : mode === 'wrong' ? '55' : '500'),
+        );
+      app.helper.mockResolvedValueOnce(result('10500.00 ₽', ['read:second']));
+      const trace = await app.trace(
+        app.submit(mention + ' Зал на 3 часа по 3 500 ₽. Проверь стоимость.'),
+        12000,
+      );
+      expect(app.helper.mock.calls[1]![0].tools?.map((t) => t.name)).toEqual(['calculate']);
+      expect(feedback(app.helper.mock.calls[1]![0])[0]).toMatchObject({
+        error: 'unverified_values',
+      });
+      const success = mode === 'corrected';
+      const status = success ? 'complete' : 'incomplete';
+      expect(trace.payload.diagnostics?.delegation?.[0]).toMatchObject({
+        state: status,
+        attempts: success ? 3 : 2,
+      });
+      const report = feedback(app.main.mock.calls[1]![0])[0];
+      expect(report.status).toBe(status);
+      expect(report.citations).toEqual(success ? ['read:second'] : []);
+      if (success) expect(read(app.helper.mock.calls[2]![0]).at(-1).data.quote).toBe('10500.00 ₽');
+      else expect(report.gaps[0]).toContain('значения');
+      expect(app.sends).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  },
+  25000,
+);
+
+test('два помощника независимо сверяют смету из сумм с пробелом и промежуточных результатов', async () => {
+  const app = await trial();
+  const operand = (quote: string, value: string, unit = '', ref = 'current') => ({
+    ref,
+    quote,
+    value,
+    unit,
+  });
+  try {
+    app.main.mockResolvedValueOnce(
+      calls(task('direct', ['calculate']), task('reverse', ['calculate'])),
+    );
+    app.helper.mockImplementation(async (request) => {
+      const data = read(request);
+      const reverse =
+        request.messages[0]?.role === 'user' &&
+        JSON.parse(request.messages[0].text).goal === 'reverse';
+      if (!data.length) {
+        const rent = call('calculate', 'room', {
+          operation: 'multiply',
+          left: operand('3 500 ₽', '3500', '₽'),
+          right: operand('3 часа', '3'),
+        });
+        const food = call('calculate', 'meal', {
+          operation: 'multiply',
+          left: operand('850 ₽', '850', '₽'),
+          right: operand('16 человек', '16'),
+        });
+        return reverse ? calls(food, rent) : calls(rent, food);
+      }
+      if (data.length === 2) {
+        const fromResult = (i: number) =>
+          operand(data[i].data.quote, data[i].data.value, data[i].data.unit, data[i].ref);
+        return calls(
+          call('calculate', 'total', {
+            operation: 'add',
+            left: fromResult(0),
+            right: fromResult(1),
+          }),
+        );
+      }
+      return result(data.at(-1).data.quote, ['read:total']);
+    });
+    const trace = await app.trace(
+      app.submit(
+        mention +
+          ' Зал на 3 часа по 3 500 ₽. Ужин для 16 человек по 850 ₽. Дважды проверь всю смету.',
+      ),
+      15000,
+    );
+    expect(trace.payload.diagnostics?.delegation?.map((d) => d.state)).toEqual([
+      'complete',
+      'complete',
+    ]);
+    expect(feedback(app.main.mock.calls[1]![0]).map((r) => r.answer)).toEqual([
+      '24100.00 ₽',
+      '24100.00 ₽',
+    ]);
+    expect(app.helper).toHaveBeenCalledTimes(6);
+    expect(app.sends).toHaveLength(1);
+  } finally {
+    await app.close();
+  }
+}, 25000);

@@ -20,6 +20,7 @@ export interface ToolReply {
   readonly authorLabels?: readonly string[];
   readonly subjectIds?: readonly import('../contracts/index').UserId[];
   readonly sourceIds?: readonly number[];
+  readonly rejection?: 'invalid_arguments' | 'unverified_values';
   readonly outcome?: 'success' | 'failed' | 'denied';
   readonly current?: () => boolean;
 }
@@ -125,6 +126,7 @@ function invalidArguments(tool: RuntimeTool, args?: unknown): ToolExecution {
       : Array.isArray(required) && required.includes(name),
   );
   return {
+    rejection: 'invalid_arguments',
     text: JSON.stringify({ error: 'invalid_arguments', operation: tool.name, fields, allowed }),
     outcome: 'denied',
   };

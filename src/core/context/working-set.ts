@@ -119,16 +119,24 @@ function parse(text: string): unknown {
 }
 
 /** Проверяем в отдельном поле оригинала. Склейка двух страниц не образует цитату. */
-export function containsQuote(text: string, quote: string): boolean {
+export function containsQuote(
+  text: string,
+  quote: string,
+  check?: (field: string, index: number) => boolean,
+): boolean {
   if (!quote.trim()) return false;
   function contains(value: unknown): boolean {
-    return typeof value === 'string'
-      ? value.includes(quote)
-      : value !== null && typeof value === 'object' && Object.values(value).some(contains);
+    if (typeof value !== 'string')
+      return value !== null && typeof value === 'object' && Object.values(value).some(contains);
+    if (!check) return value.includes(quote);
+    for (let i = value.indexOf(quote); i >= 0; i = value.indexOf(quote, i + 1)) {
+      if (check(value, i)) return true;
+    }
+    return false;
   }
   try {
     return contains(JSON.parse(text));
   } catch {
-    return text.includes(quote);
+    return contains(text);
   }
 }

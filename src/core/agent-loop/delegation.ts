@@ -15,7 +15,7 @@ import { contextOperations, delegationContext, type HelperWindow } from './deleg
 import { operationKey, toolProgress } from './tool-progress';
 
 export type { DelegateResult, Material } from './delegation-result';
-type Read = Material | 'limit' | undefined;
+type Read = Material | 'limit' | 'unverified_values' | undefined;
 export interface BranchTools {
   readonly allowedTools: () => readonly (LlmToolDescription & { access: ToolAccess })[];
   readonly read: (
@@ -234,9 +234,22 @@ export function createDelegation(host: DelegationHost) {
     }
 
     let recovering = false;
+    let correction: 'unused' | 'pending' | 'used' = 'unused';
+    const unverified = () =>
+      fail('incomplete', 'Не удалось подтвердить значения или единицы расчёта по источникам.');
     for (;;) {
       const result = await ask(request);
       if ('status' in result) return result;
+      const correcting: boolean = correction === 'pending';
+      if (correcting) {
+        if (
+          result.kind !== 'tool_calls' ||
+          !result.calls.length ||
+          result.calls.some((c) => c.name !== 'calculate')
+        )
+          return unverified();
+        correction = 'used';
+      }
       if (
         hy4 &&
         !recovering &&
@@ -317,6 +330,7 @@ export function createDelegation(host: DelegationHost) {
               : call,
           );
         if (!progress.advance(fresh, version)) {
+          if (correcting) return unverified();
           // Не добавляем в историю вызовы без ответов. Для единственного итога
           // остаются уже проверенные материалы и обычный допуск с резервом.
           const final = { ...request };
@@ -361,7 +375,22 @@ export function createDelegation(host: DelegationHost) {
         if (!cached) reads.set(call.id, { call, result: read });
         if (stopped()) return fail('cancelled');
         if (read === 'limit') return fail('limit');
-        if (!read || !host.visible(read.messageIds)) return fail('unavailable');
+        if (read === 'unverified_values' && call.name === 'calculate') {
+          if (correction === 'used') return unverified();
+          correction = 'pending';
+          messages.push({
+            role: 'tool',
+            callId: call.id,
+            text: JSON.stringify({
+              error: 'unverified_values',
+              instruction:
+                'Один раз исправь расчёт. Сверь ref, точную цитату с числом, единицы и операцию. Для промежуточного результата используй его quote. Не используй неподтверждённое число.',
+            }),
+          });
+          continue;
+        }
+        if (!read || read === 'unverified_values' || !host.visible(read.messageIds))
+          return fail('unavailable');
         const reply = {
           role: 'tool' as const,
           callId: call.id,
@@ -380,7 +409,10 @@ export function createDelegation(host: DelegationHost) {
         }
         messages.push(reply);
       }
-      const tools = context.schemas(schemas());
+      const tools =
+        correction === 'pending'
+          ? schemas().filter((t) => t.name === 'calculate')
+          : context.schemas(schemas());
       const next = { ...request, messages, tools };
       request = await context.reduce(next, tools, async (note) => {
         const summary = await ask(note, true);

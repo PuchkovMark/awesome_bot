@@ -37,7 +37,14 @@ const operand = {
   },
 } as const;
 
+function normalized(value: string) {
+  const number = value.replace(',', '.');
+  return /^-?\d{1,3}(?:[ \u00a0\u202f]\d{3}){1,4}(?:\.\d{1,8})?$/u.test(number)
+    ? number.replace(/[ \u00a0\u202f]/gu, '')
+    : number;
+}
 function decimal(value: string) {
+  value = normalized(value);
   if (!/^-?\d{1,15}(?:[.,]\d{1,8})?$/u.test(value)) return;
   const [integer, fraction = ''] = value.split(/[.,]/u);
   return { numerator: BigInt(integer! + fraction), denominator: 10n ** BigInt(fraction.length) };
@@ -61,25 +68,38 @@ function rounded(n: bigint, d: bigint, precision: number) {
   const decimal = precision ? '.' + String(absolute % digits).padStart(precision, '0') : '';
   return (negative && absolute ? '-' : '') + String(absolute / digits) + decimal;
 }
-function present(operand: Operand, materials: ReadonlyMap<string, Material>) {
+function present(operand: Operand, materials: ReadonlyMap<string, Material>, date: boolean) {
   const material = materials.get(operand.ref);
-  if (!material || !operand.value || !containsQuote(material.text, operand.quote)) return false;
-  const quote = operand.quote.replaceAll(',', '.');
-  const value = operand.value.replaceAll(',', '.');
-  const index = quote.indexOf(value);
-  if (
-    index < 0 ||
-    /[\d.,+-]/u.test(quote[index - 1] ?? '') ||
-    /^\d|^[.,]\d/u.test(quote.slice(index + value.length))
-  )
-    return false;
-  return (
-    !operand.unit ||
-    quote
-      .slice(index + value.length)
-      .trimStart()
-      .startsWith(operand.unit)
-  );
+  const { value, quote, unit } = operand;
+  if (!material || !value || !quote.trim()) return false;
+  const expected = normalized(value);
+  // Ищем границы и в исходном поле. Цитата «500 ₽» внутри «3 500 ₽»
+  // не подтверждает ни 500, ни отдельно первую цифру суммы.
+  const candidates = date
+    ? [{ index: quote.indexOf(value), raw: value }]
+    : Array.from(
+        quote.matchAll(/-?\d{1,3}(?:[ \u00a0\u202f]\d{3}){1,4}(?:[.,]\d+)?|-?\d+(?:[.,]\d+)?/gu),
+        (m) => ({ index: m.index, raw: m[0] }),
+      );
+  for (const { index, raw } of candidates) {
+    if (index < 0 || normalized(raw) !== expected) continue;
+    const end = index + raw.length;
+    if (unit && !quote.slice(end).trimStart().startsWith(unit)) continue;
+    if (
+      containsQuote(material.text, quote, (field, start) => {
+        const prefix = field.slice(Math.max(0, start + index - 2), start + index);
+        const suffix = field.slice(start + end, start + end + 5);
+        return (
+          !/[\d+-]$|\d[.,]$/u.test(prefix) &&
+          !/^\d|^[.,]\d/u.test(suffix) &&
+          (date ||
+            (!/\d[ \u00a0\u202f]$/u.test(prefix) && !/^[ \u00a0\u202f]\d{3}(?!\d)/u.test(suffix)))
+        );
+      })
+    )
+      return true;
+  }
+  return false;
 }
 
 /** Рациональные операции до единственного округления. Произвольных выражений нет. */
@@ -89,18 +109,19 @@ export function calculate(
   timezone = 'UTC',
 ) {
   const { operation, left, right, precision = 2 } = input;
+  const dates = operation === 'hours_between' || operation === 'days_between';
   if (
     !Number.isSafeInteger(precision) ||
     precision < 0 ||
     precision > 8 ||
-    !present(left, materials) ||
-    !present(right, materials)
+    !present(left, materials, dates) ||
+    !present(right, materials, dates)
   )
     return;
   let n: bigint,
     d: bigint,
     unit = left.unit;
-  if (operation === 'hours_between' || operation === 'days_between') {
+  if (dates) {
     if (left.unit || right.unit) return;
     try {
       const start = instant(left.value, timezone),
@@ -151,13 +172,15 @@ export function calculate(
         return;
     }
   }
+  const value = rounded(n, d, precision);
   return {
     operation,
     left,
     right,
     precision,
     rounding: 'half_away_from_zero',
-    value: rounded(n, d, precision),
+    value,
+    quote: unit ? value + ' ' + unit : value,
     unit,
     ...(operation.endsWith('_between') && { timezone }),
   };
@@ -172,7 +195,7 @@ export function calculationTool(
     name: 'calculate',
     access: 'read',
     description:
-      'Вычислить по двум точным выдержкам из ref. value — строка, unit — единица из цитаты или пустая строка. Для дат ISO с зоной или в местном времени. precision — знаки после запятой.',
+      'Вычислить по двум точным выдержкам из ref. quote — дословная строка с числом и единицей. В value можно убрать пробелы тысяч. unit копируй из источника, для множителя без единицы укажи пустую строку. В следующем действии возьми ref результата и его quote, value и unit. Даты ISO. precision — знаки после запятой.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -186,11 +209,15 @@ export function calculationTool(
     },
     async execute(args, context) {
       const auth = toolAuthorization(context);
-      const result =
-        auth.allowed &&
-        auth.value === principal &&
-        calculate(args as unknown as Calculation, materials, timezone);
-      if (!result) return { text: '{"status":"unverified_values"}', outcome: 'denied' };
+      if (!auth.allowed || auth.value !== principal)
+        return { text: '{"error":"tool_denied"}', outcome: 'denied' };
+      const result = calculate(args as unknown as Calculation, materials, timezone);
+      if (!result)
+        return {
+          text: '{"status":"unverified_values"}',
+          outcome: 'denied',
+          rejection: 'unverified_values',
+        };
       return {
         text: JSON.stringify(result),
         sourceIds: [

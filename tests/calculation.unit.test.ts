@@ -49,3 +49,57 @@ test('календарные сутки и разница моментов с м
     calculate({ ...times, operation: 'days_between' }, materials, 'Europe/Moscow')?.value,
   ).toBe('1');
 });
+
+test.each([' ', '\u00a0', '\u202f'])(
+  'сумма с разделителем %j, включая проверку границ цитаты',
+  (space) => {
+    const amount = '3' + space + '500';
+    const price = amount + ' ₽';
+    const m = new Map([
+      [
+        'current',
+        source('current', JSON.stringify({ text: 'Аренда ' + price + ' в час. Всего 3 часа.' })),
+      ],
+    ]);
+    const total = (value: string, quote = price) =>
+      calculate(
+        {
+          operation: 'multiply',
+          left: { ref: 'current', quote, value, unit: '₽' },
+          right: { ref: 'current', quote: '3 часа', value: '3', unit: '' },
+        },
+        m,
+      );
+    expect(total('3500')).toMatchObject({ value: '10500.00', quote: '10500.00 ₽' });
+    expect(total(amount)?.value).toBe('10500.00');
+    expect(total('500')).toBeUndefined();
+    expect(total('500', '500 ₽')).toBeUndefined();
+    expect(total('3500', '3500 ₽')).toBeUndefined();
+  },
+);
+
+test('два промежуточных результата в рублях складываются с сохранением единиц', () => {
+  const m = new Map([
+    ['current', source('current', 'Зал 3 500 ₽ на 3 часа, 16 человек по 850 ₽.')],
+  ]);
+  const num = (quote: string, value: string, unit: string) => ({
+    ref: 'current',
+    quote,
+    value,
+    unit,
+  });
+  const part = (ref: string, price: string, count: string, quote: string) => {
+    const result = calculate(
+      { operation: 'multiply', left: num(quote, price, '₽'), right: num(count, count, '') },
+      m,
+    )!;
+    m.set(ref, source(ref, JSON.stringify(result)));
+    return { ref, quote: result.quote, unit: result.unit, value: result.value };
+  };
+  const a = part('hall', '3500', '3', '3 500 ₽'),
+    b = part('meal', '850', '16', '850 ₽');
+  expect(calculate({ operation: 'add', left: a, right: b }, m)).toMatchObject({
+    quote: '24100.00 ₽',
+  });
+  expect(calculate({ operation: 'add', left: a, right: { ...b, unit: '$' } }, m)).toBeUndefined();
+});
