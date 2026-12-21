@@ -1,3 +1,4 @@
+import { ReadWarning } from '../shared/ui/ReadWarning';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
@@ -10,6 +11,8 @@ import { LiveStatus } from '../shared/live/LiveStatus';
 import { useCabinetWatch } from '../shared/live/useCabinetWatch';
 import { useLiveRead } from '../shared/live/useLiveRead';
 import { CabinetError } from '../shared/api';
+import { SectionErrorBoundary } from '../shared/ui/SectionErrorBoundary';
+import { CabinetErrorPage } from '../shared/ui/CabinetErrorPage';
 import { ChatDetails } from './ChatDetails';
 import { LiveValue } from '../shared/ui/LiveValue';
 import { CoverageNotice } from '../shared/ui/CoverageNotice';
@@ -108,14 +111,13 @@ export function ChatList({
             Обновить
           </Button>
         </div>
+        <ReadWarning read={read} section="список диалогов" />
         {result === 'loading' ? (
           <Alert severity="info" role="status">
             Загружаем диалоги…
           </Alert>
         ) : result === 'failed' ? (
-          <Alert severity="info" role="status">
-            Данные бота временно недоступны
-          </Alert>
+          <CabinetErrorPage section="список диалогов" retry={refresh} />
         ) : result.chats.length === 0 ? (
           <Alert severity="info" role="status">
             Подключённых диалогов пока нет.
@@ -227,16 +229,22 @@ export function ChatList({
               ))}
             </List>
             {selected && (
-              <ChatDetails
-                key={selected.chatId + '@' + selected.generation}
-                chat={selected}
-                tab={tab}
-                setTab={setTab}
-                client={client}
-                liveStatus={watch.status}
-                refresh={refresh}
-                back={() => setSelected(null)}
-              />
+              <SectionErrorBoundary
+                section="карточку диалога"
+                key={selected.chatId}
+                resetKey={selected.generation + '/' + tab}
+                navigation={<Button onClick={() => setSelected(null)}>К списку диалогов</Button>}
+              >
+                <ChatDetails
+                  chat={selected}
+                  tab={tab}
+                  setTab={setTab}
+                  client={client}
+                  liveStatus={watch.status}
+                  refresh={refresh}
+                  back={() => setSelected(null)}
+                />
+              </SectionErrorBoundary>
             )}
           </div>
         )}

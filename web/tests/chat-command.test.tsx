@@ -8,6 +8,7 @@ import type {
   CabinetChat,
   CabinetChange,
   CommandProgress,
+  CommandWrite,
   CabinetDiagnostics,
 } from '../../src/contracts/cabinet-bot';
 
@@ -77,7 +78,7 @@ async function mount(first: 'done' | 'working' | 'timeout' | 'restored') {
       generation: 1,
       chatId: chat.chatId,
     });
-  expectTypeOf(write).returns.toEqualTypeOf<Promise<CommandProgress>>();
+  expectTypeOf(write).returns.toEqualTypeOf<Promise<CommandWrite>>();
   expectTypeOf(status).returns.toEqualTypeOf<Promise<CommandProgress>>();
   expectTypeOf(status).returns.not.toEqualTypeOf<Promise<CabinetDiagnostics>>();
   function Host() {
@@ -107,7 +108,7 @@ test.each(['working', 'timeout', 'restored'] as const)(
       expect(f.el.textContent).not.toContain('сохранено');
       await f.click();
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(9100);
+        await vi.advanceTimersByTimeAsync(45000);
       });
       expect(f.reads).toHaveLength(1);
       await act(async () => f.reads[0]!.finish('working'));
@@ -156,4 +157,72 @@ test('отсутствующий результат не запускает за
   expect(f.refresh).not.toHaveBeenCalled();
   expect(f.changes).toHaveLength(0);
   expect(JSON.parse(sessionStorage.getItem(slot)!)).toEqual(saved);
+});
+
+test('повтор предела 77 требует актуального разрешения и отправляет старый ключ один раз', async () => {
+  const value = { ...saved, operation: 'set_budget', field: 'total', value: 77 };
+  const original = {
+    operation: value.operation,
+    field: value.field,
+    value: 77,
+    chatId: chat.chatId,
+    generation: 1,
+    requestId: 'original',
+  };
+  const key = slot.replace('/mode/', '/budget/');
+  sessionStorage.setItem(key, JSON.stringify(original));
+  const replies = [
+    Response.json({ state: 'interrupted' }),
+    Response.json({ error: 'unavailable' }, { status: 503 }),
+    Response.json({ state: 'interrupted' }),
+  ];
+  const writes: unknown[] = [];
+  const refresh = vi.fn();
+  const client = createCabinetClient(
+    new URL('https://example.org'),
+    vi.fn(),
+    vi.fn(),
+    async (_, init) => {
+      const query = JSON.parse(String(init?.body));
+      if (query.operation === 'command_status') return replies.shift()!;
+      writes.push(query);
+      return Response.json({ state: 'done' });
+    },
+  );
+  function Budget() {
+    const cmd = useChatCommand(client, chat, refresh, 'budget');
+    return (
+      <button
+        disabled={!cmd.retry}
+        onClick={() => cmd.send({ operation: 'set_budget', field: 'initiative', value: 0 })}
+      >
+        {cmd.message}
+      </button>
+    );
+  }
+  const el = document.createElement('main'),
+    root = createRoot(el);
+  try {
+    await act(async () => root.render(<Budget />));
+    const button = el.querySelector('button')!;
+    expect(button.textContent).toContain('не применено');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4500);
+    });
+    expect(button.disabled).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4500);
+    });
+    expect(button.disabled).toBe(false);
+    expect(writes).toHaveLength(0);
+    await act(async () => {
+      button.click();
+      button.click();
+    });
+    expect(writes).toEqual([original]);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(sessionStorage.getItem(key)).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+  }
 });

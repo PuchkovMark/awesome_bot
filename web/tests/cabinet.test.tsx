@@ -463,7 +463,7 @@ test('список отличает недоступный источник, ч�
   const root = createRoot(element);
   try {
     await act(async () => root.render(<Cabinet client={client} />));
-    expect(element.textContent).toContain('Данные бота временно недоступны');
+    expect(element.textContent).toContain('Не удалось загрузить список диалогов');
     available = true;
     await act(async () =>
       Array.from(element.querySelectorAll('button'))
@@ -537,7 +537,7 @@ test('счётчик открывает активность за сегодня
       if (outage) return Response.json({ error: 'unavailable' }, { status: 503 });
       return Response.json({
         period: q.period,
-        granularity: 'hour',
+        granularity: q.period === 'today' ? 'hour' : q.period === 'year' ? 'month' : 'day',
         from: base,
         through: base + 60000,
         startedAt: base,
@@ -595,14 +595,21 @@ test('счётчик открывает активность за сегодня
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.textContent).toContain('не записан расход входных или выходных токенов');
     expect(element.querySelector('button[aria-pressed=true]')?.textContent).toBeTruthy();
-    const generator = Array.from(element.querySelectorAll('tr')).find((tr) =>
-      tr.textContent?.includes('Генератор · отдельно'),
-    );
-    expect(generator?.textContent).toMatch(/8Нет данных/);
+    const generator = element.querySelector('table[aria-label="Попытки внешнего генератора"]')!;
+    expect([...generator.querySelectorAll('th')].map((cell) => cell.textContent)).toEqual([
+      'Попытки',
+      'Вход',
+      'Выход',
+    ]);
+    expect([...generator.querySelectorAll('td')].map((cell) => cell.textContent)).toEqual([
+      '1',
+      '8',
+      'Нет данных',
+    ]);
     expect(element.textContent).toContain('110');
     outage = true;
     await click('Год');
-    expect(element.textContent).toContain('временно недоступны');
+    expect(element.textContent).toContain('Не удалось загрузить отчёт о расходе токенов');
     outage = false;
     await click('Повторить');
     expect(element.textContent).toContain('Внешний генератор');

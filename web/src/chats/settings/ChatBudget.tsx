@@ -1,3 +1,4 @@
+import { ReadWarning } from '../../shared/ui/ReadWarning';
 import { useLiveRead } from '../../shared/live/useLiveRead';
 import { useLiveStamp } from '../../shared/live/LiveChanges';
 import Alert from '@mui/material/Alert';
@@ -5,29 +6,27 @@ import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { useCallback, useState } from 'react';
 import type { CabinetChat, CabinetBalance } from '../../../../src/contracts/cabinet-bot';
 import type { CabinetClient } from '../../shared/api';
-import { useChatCommand } from './useChatCommand';
+import type { useChatCommand } from './useChatCommand';
 import { LiveValue } from '../../shared/ui/LiveValue';
 import { CoverageNotice } from '../../shared/ui/CoverageNotice';
 const liveCount = (n: string | number) => <LiveValue>{BigInt(n).toLocaleString('ru')}</LiveValue>;
 export function ChatBudget({
   client,
+  cmd,
   chat,
   reload,
 }: {
   client: CabinetClient;
+  cmd: ReturnType<typeof useChatCommand>;
   chat: CabinetChat;
   reload: number;
 }) {
-  const [version, setVersion] = useState(0);
-  const refresh = useCallback(() => setVersion((v) => v + 1), []);
-  const cmd = useChatCommand(client, chat, refresh, 'budget');
   const stamp = useLiveStamp('budget');
   const read = useLiveRead(
     'budget/' + chat.chatId + '/' + chat.generation,
-    stamp === undefined ? undefined : stamp + '/' + reload + '/' + version,
+    stamp === undefined ? undefined : stamp + '/' + reload,
     (_, signal) =>
       client.detail(
         { operation: 'budget', chatId: chat.chatId, generation: chat.generation },
@@ -88,6 +87,7 @@ export function ChatBudget({
       <Typography component="h2" variant="h6">
         Бюджет за последние 24 часа
       </Typography>
+      <ReadWarning read={read} section="остаток" />
       {budget ? (
         <>
           <CoverageNotice

@@ -1,3 +1,4 @@
+import { ReadWarning } from '../shared/ui/ReadWarning';
 import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
 import Tab from '@mui/material/Tab';
@@ -7,6 +8,8 @@ import { ChatParticipants } from '../reports/participants/ChatParticipants';
 import { ChatReports } from '../reports/ChatReports';
 import type { CabinetPeriod } from '../../../src/contracts/cabinet-reports';
 import { mediaLabels } from '../shared/media-labels';
+import { useResetReceipt } from './settings/useResetReceipt';
+import { useChatCommand } from './settings/useChatCommand';
 import { ChatBudget } from './settings/ChatBudget';
 import { ChatReconnection, ResetReceipt } from './settings/ChatReconnection';
 import { ChatSettings } from './settings/ChatSettings';
@@ -136,18 +139,18 @@ export function ChatDetails({
           />
         ) : (
           <>
-            {chat.state === 'uncertain' && (
-              <ChatReconnection chat={chat} client={client} refresh={refresh} />
-            )}
-            {chat.state === 'active' && <ResetReceipt client={client} chat={chat} />}
-            {chat.state === 'active' && (
-              <ChatSettings client={client} chat={chat} changed={refresh} reload={reload} />
-            )}
-            {chat.state === 'active' && <ChatBudget chat={chat} client={client} reload={reload} />}
+            <ChatControls
+              key={chat.chatId}
+              client={client}
+              chat={chat}
+              refresh={refresh}
+              reload={reload}
+            />
             <Paper component="section" variant="outlined" className="content-card">
               <Typography component="h2" variant="h6">
                 Последний подтверждённый ответ
               </Typography>
+              <ReadWarning read={diagnostic} section="диагностику" />
               {typeof diagnostics === 'string' ? (
                 <p role="status">{diagnostics}</p>
               ) : (
@@ -167,5 +170,62 @@ export function ChatDetails({
         )}
       </div>
     </section>
+  );
+}
+
+interface ControlsProps {
+  client: CabinetClient;
+  chat: CabinetChat;
+  refresh: () => void;
+  reload: number;
+}
+function ChatControls(props: ControlsProps) {
+  // Квитанция описывает решение по прежнему поколению даже после создания нового.
+  const receipt = useResetReceipt(props.client, props.chat);
+  return <GenerationControls key={props.chat.generation} {...props} receipt={receipt} />;
+}
+function GenerationControls({
+  client,
+  chat,
+  refresh,
+  reload,
+  receipt,
+}: ControlsProps & { receipt: ReturnType<typeof useResetReceipt> }) {
+  // Смена состояния подключения меняет набор форм, но сверка прежней команды продолжается.
+  const [settingsVersion, updateSettings] = useState(0);
+  const [budgetVersion, updateBudget] = useState(0);
+  const mode = useChatCommand(
+    client,
+    chat,
+    () => {
+      updateSettings((v) => v + 1);
+      refresh();
+    },
+    'mode',
+  );
+  const budget = useChatCommand(client, chat, () => updateBudget((v) => v + 1), 'budget');
+  const resume = useChatCommand(client, chat, refresh, 'continue');
+  if (chat.state === 'uncertain')
+    return (
+      <>
+        <ChatReconnection
+          key={chat.revision}
+          chat={chat}
+          client={client}
+          refresh={refresh}
+          command={resume}
+          receipt={receipt}
+        />
+        {mode.message && <p role="status">{mode.message}</p>}
+        {budget.message && <p role="status">{budget.message}</p>}
+      </>
+    );
+  return (
+    <>
+      {resume.message && <p role="status">{resume.message}</p>}
+      <ResetReceipt receipt={receipt} />
+      <ChatSettings client={client} chat={chat} cmd={mode} reload={reload + settingsVersion} />
+      <ChatBudget chat={chat} client={client} cmd={budget} reload={reload + budgetVersion} />
+    </>
   );
 }

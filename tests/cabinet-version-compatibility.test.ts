@@ -290,3 +290,184 @@ test('разрыв после соединения и отказ до отпра
     files.cleanup();
   }
 });
+
+test('прерывание разрешено только в ответе на проверку команды', async () => {
+  const files = storageFixture(),
+    path = join(files.directory, 'ipc');
+  const target = { chatId: 'vk:2000000001', generation: 1, requestId: 'request-1' } as const;
+  const changes: CabinetQuery[] = [
+    { ...target, operation: 'continue_chat', revision: 1 },
+    { ...target, operation: 'set_chat_enabled', enabled: false },
+    { ...target, operation: 'set_chat_mode', mode: 'active' },
+    { ...target, operation: 'set_budget', field: 'total', value: 77 },
+  ];
+  let state = 'working';
+  const server = createServer((req, res) => {
+    req.resume();
+    res.end(
+      JSON.stringify(
+        req.method === 'GET' ? { ready: true, protocol: 1 } : { ok: true, value: { state } },
+      ),
+    );
+  });
+  server.listen(path);
+  await once(server, 'listening');
+  const call = cabinetBotClient(path);
+  try {
+    for (state of ['working', 'done', 'interrupted', 'absent', 'unexpected']) {
+      const success = { ok: true, value: { state } };
+      expect(await call('vk:73', { ...target, operation: 'command_status' })).toEqual(
+        state === 'unexpected' ? { ok: false, error: 'unavailable' } : success,
+      );
+      for (const change of changes)
+        expect(await call('vk:73', change)).toEqual(
+          ['working', 'done'].includes(state) ? success : { ok: false, error: 'outcome_unknown' },
+        );
+    }
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    files.cleanup();
+  }
+});
+
+test('неверный локальный счётчик отзывает совместимость и не попадает в HTTP', async () => {
+  const f = storageFixture(),
+    path = join(f.directory, 'ipc');
+  const row = { chatId: 'vk:2000000001', title: 'Скрытая', role: 'admin', generation: 1 };
+  let value: unknown;
+  const server = createServer((req, res) => {
+    req.resume();
+    res.end(
+      JSON.stringify(
+        req.method === 'GET' ? { ok: false, error: 'invalid_request' } : { ok: true, value },
+      ),
+    );
+  });
+  server.listen(path);
+  await once(server, 'listening');
+  const client = cabinetBotClient(path);
+  const app = await webFixture({ cabinet: client });
+  const token = issueSession('vk:23', 'mini', Date.now());
+  app.store.finishMini('synthetic', Date.now() + 60000, token.record);
+  const request = (body: object) =>
+    fetch(app.base + '/api/cabinet', {
+      method: 'POST',
+      headers: {
+        origin: app.config.origin,
+        authorization: 'Bearer ' + token.token,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+  const list = { operation: 'member_chats' };
+  try {
+    for (const todayMessages of [null, '1', -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+      value = {
+        chats: [row, { ...row, chatId: 'vk:2000000002', todayMessages: 0, extension: true }],
+        next: null,
+      };
+      expect((await request(list)).status).toBe(200);
+      expect(await client.readiness()).toBe('compatible');
+      value = { chats: [row, { ...row, chatId: 'vk:2000000002', todayMessages }], next: null };
+      const res = await request(list);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: 'unavailable' });
+      expect(await client.readiness()).toBe('unknown');
+      expect(
+        await client('vk:17', {
+          operation: 'set_chat_enabled',
+          chatId: 'vk:2000000001',
+          generation: 1,
+          enabled: true,
+          requestId: 'no-send',
+        }),
+      ).toEqual({ ok: false, error: 'not_sent' });
+    }
+  } finally {
+    await app.close();
+    server.close();
+    server.closeAllConnections();
+    f.cleanup();
+  }
+});
+
+test('локальная проекция токенов проверяется полностью до отправки HTTP 200', async () => {
+  const files = storageFixture(),
+    path = join(files.directory, 'ipc');
+  const amounts = { input: '8', output: '4', unknownInput: '0', unknownOutput: '0', attempts: '1' };
+  const split = { startedAt: 0, image: amounts, web: amounts, both: amounts, generator: amounts };
+  const total = {
+    tokens: amounts,
+    main: { tokens: amounts },
+    subagents: { tokens: amounts },
+    background: amounts,
+    initiative: amounts,
+    initiativeDelivered: '0',
+  };
+  const valid = {
+    period: 'today',
+    from: 0,
+    through: 1,
+    granularity: 'hour',
+    startedAt: 0,
+    points: [{ at: 0, tokens: '12', incomplete: false }],
+    split,
+    total,
+    extension: 'marker',
+  };
+  let report: unknown = valid;
+  const server = createServer((req, res) => {
+    req.resume();
+    res.end(JSON.stringify({ ok: true, value: { section: 'tokens', report } }));
+  });
+  server.listen(path);
+  await once(server, 'listening');
+  const app = await webFixture({ cabinet: cabinetBotClient(path) });
+  const token = issueSession('vk:23', 'mini', Date.now());
+  app.store.finishMini('synthetic', Date.now() + 60000, token.record);
+  const request = () =>
+    fetch(app.base + '/api/cabinet', {
+      method: 'POST',
+      headers: {
+        origin: app.config.origin,
+        authorization: 'Bearer ' + token.token,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        operation: 'local_report',
+        section: 'tokens',
+        period: 'today',
+        chatId: 'vk:2000000001',
+        generation: 1,
+      }),
+    });
+  try {
+    expect((await request()).status).toBe(200);
+    for (const patch of [
+      { split: undefined },
+      { split: { ...split, web: null } },
+      { split: { ...split, startedAt: '0' } },
+      ...[null, 1, '1.5', '-1', '1e3'].map((attempts) => ({
+        split: { ...split, generator: { ...amounts, attempts } },
+      })),
+      { total: { ...total, main: { tokens: { ...amounts, unknownOutput: null } } } },
+      { total: { ...total, initiative: undefined } },
+      { points: [{ at: 0, tokens: 0, incomplete: false }] },
+      { period: 'month' },
+      { through: -1 },
+    ]) {
+      report = { ...valid, ...patch };
+      const res = await request();
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: 'unavailable' });
+    }
+    report = { ...valid, total: null };
+    expect((await request()).status).toBe(200);
+  } finally {
+    await app.close();
+    server.close();
+    server.closeAllConnections();
+    files.cleanup();
+  }
+});

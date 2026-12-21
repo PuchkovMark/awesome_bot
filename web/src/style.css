@@ -961,3 +961,14 @@
 .live-status > [data-live='true'] {
   background: var(--mui-palette-success-main, #528e68);
 }
+
+.cabinet-error {
+  max-width: 42rem;
+  margin: 2rem auto;
+  overflow-wrap: anywhere;
+}
+.cabinet-error .control-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}

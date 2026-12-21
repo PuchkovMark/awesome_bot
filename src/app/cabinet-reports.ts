@@ -31,6 +31,8 @@ function totals(t: Total): NonNullable<CabinetReport['total']> {
     flood: String(t.floodDenied),
     expired: String(t.expired),
     interrupted: String(t.interrupted),
+    waitingCount: String(t.waiting.count),
+    processingCount: String(t.processing.count),
     waitingMs: t.waiting.averageMs,
     processingMs: t.processing.averageMs,
     delivered: String(t.delivery.delivered),

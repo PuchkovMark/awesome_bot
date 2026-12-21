@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
+import { ownerCommandsStore } from '../src/storage/owner-command-store';
 import { fixture } from './helpers/application-response-fixture';
 import { cabinetBotClient } from '../backend/src/cabinet-bot';
 
@@ -19,6 +20,11 @@ test('настройки из кабинета и бота совпадают, �
       mode: 'silent',
       requestId: 'mode-1',
     } as const;
+    const store = ownerCommandsStore(app.storage);
+    store.claim('vk:73', { ...change, requestId: 'web-' + change.requestId });
+    expect(
+      await call('vk:73', { operation: 'command_status', ...target, requestId: change.requestId }),
+    ).toMatchObject({ value: { state: 'interrupted' } });
     expect(await call('vk:73', change)).toMatchObject({ ok: true, value: { state: 'done' } });
     expect((await app.storage.chats.get(app.scope))?.responseMode).toBe('silent');
     expect(
@@ -61,6 +67,16 @@ test('настройки из кабинета и бота совпадают, �
       value: { total: restored.value.total },
     });
     for (const enabled of [false, true]) {
+      const requestId = 'on-' + enabled;
+      store.claim('vk:73', {
+        operation: 'set_chat_enabled',
+        ...target,
+        enabled,
+        requestId: 'web-' + requestId,
+      });
+      expect(
+        await call('vk:73', { operation: 'command_status', ...target, requestId }),
+      ).toMatchObject({ value: { state: 'interrupted' } });
       expect(
         await call('vk:73', {
           operation: 'set_chat_enabled',
@@ -129,6 +145,29 @@ test('сброс из кабинета связан с сессией, реви�
       ok: true,
       value: { state: 'confirmed' },
     });
+    expect(life.current(chatId).generation).toBe(next);
+    life.apply(life.begin(chatId), { confidence: 'uncertain', bot: 'unknown' }, 'first_seen');
+    const paused = life.pausedConnections('vk').find((r) => r.chatId === chatId)!;
+    const resume = {
+      operation: 'continue_chat',
+      chatId,
+      generation: next,
+      revision: paused.revision,
+      requestId: 'again-1',
+    } as const;
+    const status = {
+      operation: 'command_status',
+      chatId,
+      generation: next,
+      requestId: resume.requestId,
+    } as const;
+    ownerCommandsStore(app.storage).claim('vk:73', {
+      ...resume,
+      requestId: 'web-' + resume.requestId,
+    });
+    expect(await call('vk:73', status)).toMatchObject({ value: { state: 'interrupted' } });
+    expect(await call('vk:73', resume)).toMatchObject({ value: { state: 'done' } });
+    expect(await call('vk:73', status)).toMatchObject({ value: { state: 'done' } });
     expect(life.current(chatId).generation).toBe(next);
   } finally {
     await app.close();

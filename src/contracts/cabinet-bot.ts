@@ -56,8 +56,11 @@ export interface CabinetSettings {
   enabled: boolean;
   mode: CabinetChat['mode'];
 }
+export interface CommandWrite {
+  state: 'working' | 'done';
+}
 export interface CommandProgress {
-  state: 'absent' | 'working' | 'done';
+  state: CommandWrite['state'] | 'absent' | 'interrupted';
 }
 export interface CabinetBalance {
   limit: string | number;
@@ -101,6 +104,25 @@ export interface ResetCard {
   ticket: string;
   state: 'prepared' | 'shown' | 'confirmed' | 'cancelled';
   expiresAt: number;
+}
+export function validResetCard(query: ResetQuery, value: unknown): value is ResetCard {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('ticket' in value) ||
+    typeof value.ticket !== 'string' ||
+    ('ticket' in query && query.ticket !== value.ticket) ||
+    !('expiresAt' in value) ||
+    !Number.isSafeInteger(value.expiresAt) ||
+    !('state' in value)
+  )
+    return false;
+  return (
+    value.state === 'prepared' ||
+    value.state === 'shown' ||
+    value.state === 'confirmed' ||
+    value.state === 'cancelled'
+  );
 }
 export type CabinetValue =
   | CabinetSectionResult

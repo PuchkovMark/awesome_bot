@@ -43,6 +43,7 @@ export function cabinetOperations(options: {
   chatTitles?: (ids: readonly ChatId[]) => Promise<ReadonlyMap<ChatId, string>>;
   memberNames?: (ids: readonly UserId[]) => Promise<ReadonlyMap<UserId, string>>;
   lifecycle?: ReturnType<typeof import('../core/lifecycle/service').createLifecycleService>;
+  execution?: import('./cabinet-command-execution').CommandExecution;
   commands?: ReturnType<typeof import('./owner-commands').createOwnerCommands>;
   clock?: () => number;
 }): CabinetCall {
@@ -186,6 +187,7 @@ export function cabinetOperations(options: {
             actor,
             query,
             options.group(query.chatId),
+            options.execution,
             options.commands,
           );
         const scope = lifecycleBackend(options.storage).current(query.chatId);
@@ -196,6 +198,11 @@ export function cabinetOperations(options: {
           ? { ok: true, value: result.value }
           : { ok: false, error: 'forbidden' };
       } catch (error) {
+        if (error instanceof StorageError && error.code === 'queue_lost_ownership')
+          return {
+            ok: false,
+            error: query.operation === 'command_status' ? 'unavailable' : 'outcome_unknown',
+          };
         if (
           error instanceof StorageError &&
           (error.code === 'stale_scope' || error.code === 'uncertain_connection')

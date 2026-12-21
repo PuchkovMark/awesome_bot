@@ -25,6 +25,10 @@ export interface CabinetModelTotals {
   tools: string;
   tokens: TokenAmounts;
 }
+// Оба поля отсутствуют только у прежнего протокола.
+type SampleCounts =
+  | { waitingCount: string; processingCount: string }
+  | { waitingCount?: never; processingCount?: never };
 export interface CabinetReport {
   split: CabinetTokenBreakdown;
   period: CabinetPeriod;
@@ -48,29 +52,31 @@ export interface CabinetReport {
     tokens: string | null;
     incomplete: boolean;
   }[];
-  total: {
-    requests: string;
-    images: string;
-    web: string;
-    quota: string;
-    queueFull: string;
-    flood: string;
-    expired: string;
-    interrupted: string;
-    waitingMs: number | null;
-    processingMs: number | null;
-    delivered: string;
-    partial: string;
-    unknown: string;
-    failed: string;
-    main: CabinetModelTotals;
-    subagents: CabinetModelTotals;
-    started: string;
-    finished: string;
-    tokens: TokenAmounts;
-    background: TokenAmounts;
-    initiative: TokenAmounts;
-    initiativeDelivered: string;
-  } | null;
+  total:
+    | (SampleCounts & {
+        requests: string;
+        images: string;
+        web: string;
+        quota: string;
+        queueFull: string;
+        flood: string;
+        expired: string;
+        interrupted: string;
+        waitingMs: number | null;
+        processingMs: number | null;
+        delivered: string;
+        partial: string;
+        unknown: string;
+        failed: string;
+        main: CabinetModelTotals;
+        subagents: CabinetModelTotals;
+        started: string;
+        finished: string;
+        tokens: TokenAmounts;
+        background: TokenAmounts;
+        initiative: TokenAmounts;
+        initiativeDelivered: string;
+      })
+    | null;
   operations: (MediaActivity & { count: number; meanMs: number | null })[];
 }

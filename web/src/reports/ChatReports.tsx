@@ -1,4 +1,5 @@
-import Button from '@mui/material/Button';
+import { ReadWarning } from '../shared/ui/ReadWarning';
+import { CabinetErrorPage } from '../shared/ui/CabinetErrorPage';
 
 import Paper from '@mui/material/Paper';
 
@@ -93,7 +94,10 @@ export function ChatReports({
       );
     },
   );
-  const state = read?.data ?? read?.error?.message ?? 'Загружаем отчёт…';
+  const state = read?.data;
+  const denied =
+    read?.error instanceof CabinetError &&
+    ['forbidden', 'stale_request', 'sign_in_required'].includes(read.error.reason);
   const revoked = useEffectEvent((error: CabinetError) => onDenied?.(error));
   useEffect(() => {
     if (
@@ -108,15 +112,19 @@ export function ChatReports({
         {kind === 'tokens' ? 'Расход токенов' : 'Активность беседы'}
       </Typography>
       <PeriodButtons period={period} change={setPeriod} label="Период UTC" today="Сегодня" />
-      {typeof state === 'string' ? (
-        <p role="status">
-          {state}{' '}
-          {state !== 'Загружаем отчёт…' && (
-            <Button onClick={() => setRetry((v) => v + 1)}>Повторить</Button>
-          )}
-        </p>
+      {!state && read?.error && !denied ? (
+        <CabinetErrorPage
+          section={kind === 'tokens' ? 'отчёт о расходе токенов' : 'отчёт об активности'}
+          retry={() => setRetry((v) => v + 1)}
+        />
+      ) : !state ? (
+        <p role="status">{denied ? 'Доступ к этим данным закрыт.' : 'Загружаем отчёт…'}</p>
       ) : (
         <>
+          <ReadWarning
+            read={read}
+            section={kind === 'tokens' ? 'отчёт о расходе токенов' : 'отчёт об активности'}
+          />
           <ReportCoverage result={state} />
           <p>
             {utc(state.report.from, { day: 'numeric', month: 'long', year: 'numeric' })} —{' '}

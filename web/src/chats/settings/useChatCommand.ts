@@ -10,17 +10,18 @@ type ChangeInput<T> = T extends CabinetChange
   ? Omit<T, 'requestId' | 'chatId' | 'generation'>
   : never;
 
-function restore(slot: string, chat: CabinetChat): CabinetChange | null {
+type Section = 'mode' | 'budget' | 'continue';
+function restore(slot: string, chat: CabinetChat, section: Section): CabinetChange | null {
   try {
     const saved = sessionStorage.getItem(slot);
     if (!saved) return null;
     const query = cabinetQuery(JSON.parse(saved));
     if (
       query &&
-      (query.operation === 'set_budget' ||
-        query.operation === 'continue_chat' ||
-        query.operation === 'set_chat_enabled' ||
-        query.operation === 'set_chat_mode') &&
+      ((section === 'budget' && query.operation === 'set_budget') ||
+        (section === 'continue' && query.operation === 'continue_chat') ||
+        (section === 'mode' &&
+          (query.operation === 'set_chat_enabled' || query.operation === 'set_chat_mode'))) &&
       query.chatId === chat.chatId &&
       query.generation === chat.generation
     )
@@ -36,16 +37,26 @@ export function useChatCommand(
   client: CabinetClient,
   chat: CabinetChat,
   refresh: () => void,
-  section: string,
+  section: Section,
 ) {
   const slot = 'cabinet-command/' + section + '/' + chat.chatId + '/' + chat.generation;
-  const [pending, setPending] = useState<CabinetChange | null>(() => restore(slot, chat));
+  const [pending, setPending] = useState<CabinetChange | null>(() => restore(slot, chat, section));
   const [message, setMessage] = useState(pending ? waiting : '');
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(false);
+  const allowed =
+    !pending ||
+    (pending.chatId === chat.chatId &&
+      pending.generation === chat.generation &&
+      (pending.operation === 'continue_chat'
+        ? chat.state === 'uncertain' && pending.revision === chat.revision
+        : chat.state === 'active'));
   const writing = useRef(false);
   const version = useRef(0);
   const refreshAfterRead = useEffectEvent(refresh);
+  const obsoleteContinuation = useEffectEvent(
+    () => pending?.operation === 'continue_chat' && !allowed,
+  );
   useEffect(
     () => () => {
       version.current++;
@@ -94,22 +105,36 @@ export function useChatCommand(
           refreshAfterRead();
           return;
         }
-        setRetry(result.state === 'absent');
+        if (
+          (result.state === 'absent' || result.state === 'interrupted') &&
+          obsoleteContinuation()
+        ) {
+          forget('Подключение изменилось. Повтор прежнего продолжения недоступен.');
+          return;
+        }
+        setRetry(result.state === 'absent' || result.state === 'interrupted');
         setMessage(
           result.state === 'working'
             ? waiting
-            : 'Результат требует проверки. Можно повторить ту же команду.',
+            : result.state === 'interrupted'
+              ? 'Изменение не применено. Можно повторить ту же команду.'
+              : result.state === 'absent'
+                ? 'Результат требует проверки. Можно повторить ту же команду.'
+                : 'Результат требует проверки.',
         );
       } catch (error) {
         if (signal.aborted || writing.current) return;
         if (
           error instanceof CabinetError &&
-          ['stale_request', 'forbidden', 'invalid_request'].includes(error.reason)
+          ['stale_request', 'forbidden', 'invalid_request', 'sign_in_required'].includes(
+            error.reason,
+          )
         ) {
           forget(error.message);
           refreshAfterRead();
           return;
         }
+        setRetry(false);
         setMessage('Результат требует проверки. Ждём связи с ботом.');
       }
       timer = setTimeout(poll, 4500);
@@ -129,7 +154,7 @@ export function useChatCommand(
     submit(change).catch(() => setMessage('Результат требует проверки.'));
   }
   async function submit(change: ChangeInput<CabinetChange>) {
-    if (writing.current || (pending && !retry)) return;
+    if (writing.current || !allowed || (pending && !retry)) return;
     const current = ++version.current;
     writing.current = true;
     try {
@@ -155,7 +180,10 @@ export function useChatCommand(
         if (version.current !== current) return;
         if (
           error instanceof CabinetError &&
-          ['not_sent', 'stale_request', 'forbidden', 'invalid_request'].includes(error.reason)
+          ((!pending && error.reason === 'not_sent') ||
+            ['stale_request', 'forbidden', 'invalid_request', 'sign_in_required'].includes(
+              error.reason,
+            ))
         )
           forget(error.message);
         else setMessage('Результат требует проверки.');
@@ -170,5 +198,14 @@ export function useChatCommand(
       }
     }
   }
-  return { send, pending, busy, message, retry };
+  return {
+    send,
+    pending,
+    busy,
+    message:
+      retry && !allowed
+        ? 'Изменение не применено. Для текущего состояния беседы повтор недоступен.'
+        : message,
+    retry: retry && allowed,
+  };
 }

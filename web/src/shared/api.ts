@@ -1,14 +1,18 @@
+import { validReportReply } from '../../../src/contracts/cabinet-report-response';
+import { validListReply } from '../../../src/contracts/cabinet-list-response';
 import { localRoute, localHash, invalidLocalRoute } from './local-route';
-import type {
-  CabinetChats,
-  CabinetQuery,
-  CabinetDiagnostics,
-  CabinetSettings,
-  CabinetBudget,
-  CabinetChange,
-  ResetQuery,
-  ResetCard,
-  CommandProgress,
+import {
+  validResetCard,
+  type CabinetChats,
+  type CabinetQuery,
+  type CabinetDiagnostics,
+  type CabinetSettings,
+  type CabinetBudget,
+  type CabinetChange,
+  type ResetQuery,
+  type ResetCard,
+  type CommandProgress,
+  type CommandWrite,
 } from '../../../src/contracts/cabinet-bot';
 import type {
   MemberChat,
@@ -20,8 +24,9 @@ import type { CabinetReport } from '../../../src/contracts/cabinet-reports';
 import type { CabinetSectionResult } from '../../../src/contracts/cabinet-report-section';
 
 type DetailQuery = Exclude<CabinetQuery, { operation: 'chats' }>;
-type Details = Record<CabinetChange['operation'] | 'command_status', CommandProgress> &
-  Record<ResetQuery['operation'], ResetCard> & {
+type Details = Record<CabinetChange['operation'], CommandWrite> & {
+  command_status: CommandProgress;
+} & Record<ResetQuery['operation'], ResetCard> & {
     settings: CabinetSettings;
     diagnostics: CabinetDiagnostics;
     budget: CabinetBudget;
@@ -171,7 +176,14 @@ export function createCabinetClient(
     ): Promise<Details[Q['operation']]> {
       const response = await post('/api/cabinet', query, signal);
       if (!response.ok) {
-        const reason = (await response.json().catch(() => ({}))).error ?? 'unavailable';
+        const reason =
+          response.status === 401
+            ? 'sign_in_required'
+            : response.status === 403
+              ? 'forbidden'
+              : response.status === 409
+                ? 'stale_request'
+                : ((await response.json().catch(() => ({}))).error ?? 'unavailable');
         const message =
           response.status === 409
             ? 'Подключение изменилось. Обновите список.'
@@ -184,7 +196,24 @@ export function createCabinetClient(
                   : 'Данные бота временно недоступны';
         throw new CabinetError(reason, message);
       }
-      return (await response.json()) as Details[Q['operation']];
+      const value: unknown = await response.json();
+      if (
+        (query.operation === 'member_chats' || query.operation === 'local_chat') &&
+        !validListReply(query, value)
+      )
+        throw new CabinetError('unavailable', 'Данные бота временно недоступны');
+      if (
+        (query.operation === 'report' || query.operation === 'local_report') &&
+        !validReportReply(query, value)
+      )
+        throw new CabinetError('unavailable', 'Данные бота временно недоступны');
+      if (
+        'revision' in query &&
+        query.operation !== 'continue_chat' &&
+        !validResetCard(query, value)
+      )
+        throw new CabinetError('unavailable', 'Данные бота временно недоступны');
+      return value as Details[Q['operation']];
     },
     async chats(
       after: CabinetChats['next'],
@@ -199,7 +228,7 @@ export function createCabinetClient(
       if (response.status === 403) return 'denied';
       if (!response.ok) return 'error';
       const page = await response.json();
-      return Array.isArray(page.chats) ? page : 'error';
+      return validListReply({ operation: 'chats' }, page) ? page : 'error';
     },
     initialRoute: route,
     invalidRoute: invalidLocalRoute(address.hash),

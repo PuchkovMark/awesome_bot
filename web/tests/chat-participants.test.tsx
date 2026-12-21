@@ -29,11 +29,31 @@ test('закладка расхода за пределами страницы �
         return Response.json({ chat: { ...chat, role: 'creator', title: 'Дальняя группа' } });
       if (q.operation === 'watch')
         return Response.json({ cursor: 'first', changes: { reports: 'r', settings: 's' } });
-      if (q.operation === 'local_report')
+      if (q.operation === 'local_report') {
+        const group = {
+          attempts: '0',
+          input: '0',
+          output: '0',
+          unknownInput: '0',
+          unknownOutput: '0',
+        };
+        const extra =
+          q.section === 'tokens'
+            ? {
+                split: { startedAt: null, image: group, web: group, both: group, generator: group },
+              }
+            : { operations: [], operationsStartedAt: null, requestsStartedAt: null };
         return Response.json({
           section: q.section,
-          report: { ...metricsWindow(q.period, through), startedAt: null, points: [], total: null },
+          report: {
+            ...metricsWindow(q.period, through),
+            startedAt: null,
+            points: [],
+            total: null,
+            ...extra,
+          },
         });
+      }
       throw Error('Неожиданная операция ' + q.operation);
     },
   );
@@ -593,5 +613,148 @@ test('новое сообщение обновляет видимые числа
   } finally {
     await act(async () => root.unmount());
     el.remove();
+  }
+});
+
+test.each([
+  ['tokens', false, 51],
+  ['tokens', true, 51],
+  ['activity', false, 51],
+  ['members', true, 1],
+] as const)(
+  'закладка %s при отказе watch, Mini Apps %s, группа %i',
+  async (section, mini, index) => {
+    const rows = Array.from({ length: 51 }, (_, i) => ({
+      chatId: 'vk:' + (2000000001 + i),
+      generation: 1,
+      role: mini ? 'creator' : 'admin',
+      title: 'Беседа ' + (i + 1),
+    }));
+    const target = rows[index - 1]!;
+    const seen: CabinetQuery[] = [];
+    let live = false;
+    const address = mini ? 'http://localhost/mini?sign=fake' : 'http://localhost/';
+    const client = createCabinetClient(
+      new URL(address + '#chat=' + target.chatId + '&generation=1&section=' + section),
+      vi.fn(),
+      vi.fn(),
+      async (path, init) => {
+        if (path === '/api/access') return Response.json({ role: mini ? 'owner' : 'local' });
+        if (path === '/api/auth/mini') return Response.json({ token: 'ticket' });
+        const q: CabinetQuery = JSON.parse(String(init?.body));
+        seen.push(q);
+        if (q.operation === 'watch')
+          return live
+            ? Response.json({
+                cursor: '1',
+                changes: { reports: 'live', settings: 'live', list: 'live' },
+              })
+            : Response.json({ error: 'unavailable' }, { status: 503 });
+        if (q.operation === 'member_chats')
+          return Response.json({ chats: rows.slice(0, 50), next: rows[49]!.chatId });
+        if (q.operation === 'local_chat') return Response.json({ chat: target });
+        if (q.operation === 'members') return Response.json(report(q));
+        if (q.operation === 'local_report') {
+          const amount = {
+            attempts: '0',
+            input: '0',
+            output: '0',
+            unknownInput: '0',
+            unknownOutput: '0',
+          };
+          return Response.json({
+            section: q.section,
+            report: {
+              ...metricsWindow(q.period, through),
+              startedAt: null,
+              total: null,
+              points: [],
+              ...(q.section === 'activity'
+                ? { operationsStartedAt: null, requestsStartedAt: null, operations: [] }
+                : {
+                    split: {
+                      image: amount,
+                      web: amount,
+                      both: amount,
+                      generator: amount,
+                      startedAt: null,
+                    },
+                  }),
+            },
+          });
+        }
+        throw Error('Лишняя операция');
+      },
+    );
+    const el = document.body.appendChild(document.createElement('div')),
+      root = createRoot(el);
+    try {
+      await act(async () => root.render(<Cabinet client={client} />));
+      expect(el.querySelector('h1')?.textContent).toBe(target.title);
+      expect(seen.filter((q) => q.operation === 'local_chat')).toHaveLength(index === 1 ? 0 : 1);
+      expect(seen.filter((q) => q.operation === 'member_chats')).toEqual([
+        { operation: 'member_chats' },
+      ]);
+      if (section !== 'members') {
+        expect(seen).toContainEqual({
+          operation: 'local_report',
+          chatId: target.chatId,
+          generation: 1,
+          period: 'today',
+          section,
+        });
+        expect(el.textContent).not.toContain('Произошла ошибка');
+        live = true;
+        await act(async () => {
+          window.dispatchEvent(new Event('online'));
+        });
+        expect(seen.filter((q) => q.operation === 'local_report')).toHaveLength(2);
+      } else expect(seen.some((q) => q.operation === 'members')).toBe(true);
+      await act(async () =>
+        [...el.querySelectorAll('button')]
+          .find((b) => b.textContent === 'К списку моих бесед')!
+          .click(),
+      );
+      expect(el.querySelector('h1')?.textContent).toBe('Мои беседы');
+    } finally {
+      await act(async () => root.unmount());
+      el.remove();
+      window.history.replaceState(null, '', '/');
+    }
+  },
+);
+
+test('недоступны список и карточка, повтор проверяет права и возвращает к разрешённому списку', async () => {
+  let denied = false;
+  const calls: string[] = [];
+  const client = createCabinetClient(
+    new URL('http://localhost/#chat=vk:2000000001&generation=1&section=tokens'),
+    vi.fn(),
+    vi.fn(),
+    async (path, init) => {
+      if (path === '/api/access') return Response.json({ role: 'local' });
+      const q: CabinetQuery = JSON.parse(String(init?.body));
+      calls.push(q.operation);
+      if (denied && q.operation === 'local_chat')
+        return Response.json({ error: 'forbidden' }, { status: 403 });
+      if (denied && q.operation === 'member_chats') return Response.json({ chats: [], next: null });
+      return Response.json({ error: 'unavailable' }, { status: 503 });
+    },
+  );
+  const el = document.body.appendChild(document.createElement('div')),
+    root = createRoot(el);
+  try {
+    await act(async () => root.render(<Cabinet client={client} />));
+    expect(el.textContent).toContain('Не удалось загрузить карточку беседы');
+    denied = true;
+    await act(async () =>
+      [...el.querySelectorAll('button')].find((b) => b.textContent === 'Повторить')!.click(),
+    );
+    expect(el.textContent).toContain('Доступ к этой беседе закрыт');
+    expect(calls).not.toContain('local_report');
+  } finally {
+    await act(async () => root.unmount());
+    el.remove();
+    window.history.replaceState(null, '', '/');
   }
 });

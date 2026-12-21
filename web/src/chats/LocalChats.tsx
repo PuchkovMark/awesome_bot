@@ -1,8 +1,11 @@
+import { ReadWarning } from '../shared/ui/ReadWarning';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import Tabs from '@mui/material/Tabs';
 import Tab from '@mui/material/Tab';
+import { SectionErrorBoundary } from '../shared/ui/SectionErrorBoundary';
+import { CabinetErrorPage } from '../shared/ui/CabinetErrorPage';
 import { ChatReports } from '../reports/ChatReports';
 import type { LocalRoute } from '../shared/local-route';
 import List from '@mui/material/List';
@@ -10,7 +13,7 @@ import ListItemButton from '@mui/material/ListItemButton';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { LiveChanges } from '../shared/live/LiveChanges';
 import { LiveStatus } from '../shared/live/LiveStatus';
 import { useCabinetWatch } from '../shared/live/useCabinetWatch';
@@ -67,18 +70,28 @@ export function LocalChats({
     listStamp,
     (_, signal) => client.detail({ operation: 'member_chats', ...(after && { after }) }, signal),
   );
-  const data = read?.data ?? read?.error?.message;
-  const known =
-    read?.data?.chats.find(
-      (row) => row.chatId === selected?.chatId && row.generation === selected?.generation,
-    ) ??
-    (picked?.chatId === selected?.chatId && picked?.generation === selected?.generation
-      ? picked
-      : undefined);
+  const data = read?.data;
+  const accessError =
+    read?.error instanceof CabinetError &&
+    ['sign_in_required', 'forbidden', 'stale_request'].includes(read.error.reason);
+  useLayoutEffect(() => {
+    if (accessError && read?.error instanceof CabinetError)
+      access?.(
+        read.error.reason === 'sign_in_required' ? (client.mini ? 'reopen' : 'signin') : 'denied',
+      );
+  }, [accessError, read?.error, access, client.mini]);
+  const known = data?.chats.find(
+    (row) => row.chatId === selected?.chatId && row.generation === selected?.generation,
+  );
+  const [retryCard, setRetryCard] = useState(0);
+  // Сначала используем текущую страницу. При отказе watch достаточно обычного чтения.
+  const needsCard = selected && !known && !accessError && (data || read?.error);
   const targetKey = selected ? selected.chatId + '/' + selected.generation : '';
   const address = useLiveRead(
     'local-card/' + targetKey + '/' + Boolean(known),
-    watch.changes?.settings,
+    needsCard && watch.changes !== null
+      ? (watch.changes.settings ?? '') + '/' + retryCard
+      : undefined,
     async (_, signal) =>
       selected && !known
         ? (
@@ -93,7 +106,15 @@ export function LocalChats({
           ).chat
         : undefined,
   );
-  const current = known ?? address?.data;
+  const denyCard = useEffectEvent(denied);
+  const cardError = address?.error;
+  const rejected =
+    cardError instanceof CabinetError &&
+    ['forbidden', 'stale_request', 'sign_in_required'].includes(cardError.reason);
+  useLayoutEffect(() => {
+    if (rejected && cardError instanceof CabinetError) denyCard(cardError);
+  }, [rejected, cardError]);
+  const current = accessError ? undefined : (known ?? address?.data);
   function back() {
     setSelected(undefined);
     navigate?.(undefined, true);
@@ -105,7 +126,7 @@ export function LocalChats({
   const list = useRef<HTMLUListElement>(null);
   useLayoutEffect(() => {
     if (selected) return;
-    if (openedId.current && data && typeof data !== 'string') {
+    if (openedId.current && data) {
       const button = [...(list.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
         (node) => node.value === openedId.current,
       );
@@ -120,9 +141,13 @@ export function LocalChats({
     return (
       <Paper component="section" className="content-card">
         <Button onClick={back}>К списку моих бесед</Button>
-        <Alert severity={address?.error ? 'warning' : 'info'}>
-          {address?.error?.message ?? 'Открываем беседу…'}
-        </Alert>
+        {cardError && !rejected ? (
+          <CabinetErrorPage section="карточку беседы" retry={() => setRetryCard((v) => v + 1)} />
+        ) : (
+          <Alert severity="info">
+            {rejected ? 'Доступ к этой беседе закрыт.' : 'Открываем беседу…'}
+          </Alert>
+        )}
       </Paper>
     );
   if (selected && current)
@@ -139,6 +164,8 @@ export function LocalChats({
             <Chip size="small" variant="outlined" color="primary" label={roleNames[current.role]} />
           </div>
           <LiveStatus status={watch.status} />
+          <ReadWarning read={read} section="список бесед" />
+          <ReadWarning read={address} section="карточку беседы" />
           <Tabs
             aria-label="Раздел беседы"
             value={section}
@@ -170,19 +197,30 @@ export function LocalChats({
             ))}
           </Tabs>
           <div role="tabpanel" id="local-tab-panel" aria-labelledby={'local-tab-' + section}>
-            {section === 'members' ? (
-              <ChatParticipants key={targetKey} client={client} chat={selected} view="local" />
-            ) : (
-              <ChatReports
-                view="local"
-                onDenied={denied}
-                chat={selected}
-                client={client}
-                kind={section}
-                period={period}
-                setPeriod={setPeriod}
-              />
-            )}
+            <SectionErrorBoundary
+              key={targetKey + '/' + section}
+              section={
+                section === 'members'
+                  ? 'список участников'
+                  : section === 'tokens'
+                    ? 'отчёт о расходе токенов'
+                    : 'отчёт об активности'
+              }
+            >
+              {section === 'members' ? (
+                <ChatParticipants key={targetKey} client={client} chat={selected} view="local" />
+              ) : (
+                <ChatReports
+                  view="local"
+                  onDenied={denied}
+                  chat={selected}
+                  client={client}
+                  kind={section}
+                  period={period}
+                  setPeriod={setPeriod}
+                />
+              )}
+            </SectionErrorBoundary>
           </div>
         </section>
       </LiveChanges.Provider>
@@ -201,9 +239,12 @@ export function LocalChats({
           Обновить
         </Button>
       </div>
-      {!data || typeof data === 'string' ? (
-        <Alert severity={typeof data === 'string' ? 'warning' : 'info'} role="status">
-          {data ?? 'Загружаем беседы…'}
+      <ReadWarning read={read} section="список бесед" />
+      {!data && read?.error && !accessError ? (
+        <CabinetErrorPage section="список бесед" retry={() => setReload((n) => n + 1)} />
+      ) : !data ? (
+        <Alert severity="info" role="status">
+          {accessError ? 'Доступ к этим данным закрыт.' : 'Загружаем беседы…'}
         </Alert>
       ) : (
         <>

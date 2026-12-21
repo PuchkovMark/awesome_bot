@@ -14,6 +14,7 @@ import { clearTransferredRoutes, privateBridgeStore } from '../storage/vk-privat
 import { ownerCommandsStore } from '../storage/owner-command-store';
 import { createOwnerOperator } from './owner-operator';
 import { isOperatorRequest } from '../contracts/owner-operator';
+import { commandExecution } from './cabinet-command-execution';
 import { createOwnerCommands } from './owner-commands';
 import { isOwnerCommand } from '../contracts/owner-commands';
 import { topicForgetIntent } from '../core/context/topic-forget-intent';
@@ -1290,7 +1291,10 @@ export async function runApplication(
         signal,
         track: trackPublication,
       });
+      const ownsQueue = queue.isRunning;
+      const execution = commandExecution(storage, () => !signal.aborted && ownsQueue());
       const ownerOptions = {
+        execution,
         wakeHistory: queue.wakeHistoryMaintenance ?? (() => {}),
         admin: botAdministrators,
         recovery: administration,
@@ -1313,6 +1317,7 @@ export async function runApplication(
           chatTitles: channel.chatTitles,
           memberNames: channel.memberNames,
           commands: ownerCommands,
+          execution,
           lifecycle,
         });
         closeCabinet = await maintainCabinetSocket(

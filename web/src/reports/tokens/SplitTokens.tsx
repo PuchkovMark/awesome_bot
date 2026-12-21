@@ -61,18 +61,19 @@ export function SplitTokens({ data }: { data: CabinetSectionData<'tokens'> }) {
           <Typography component="h3" variant="h6">
             Внешний генератор изображений
           </Typography>
+          <p>Расход генератора учитывается отдельно от модели.</p>
           <TableContainer className="report-table-frame">
-            <Table size="small" className="report-table">
+            <Table size="small" className="report-table" aria-label="Попытки внешнего генератора">
               <TableHead>
                 <TableRow>
-                  <TableCell component="th">Источник расхода</TableCell>
+                  <TableCell component="th">Попытки</TableCell>
                   <TableCell component="th">Вход</TableCell>
                   <TableCell component="th">Выход</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 <TableRow>
-                  <TableCell component="th">Генератор · отдельно от модели</TableCell>
+                  <TableCell>{liveCount(split.generator.attempts)}</TableCell>
                   {cell(split.generator, 'input')}
                   {cell(split.generator, 'output')}
                 </TableRow>

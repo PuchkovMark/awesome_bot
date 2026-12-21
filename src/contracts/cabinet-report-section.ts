@@ -58,6 +58,10 @@ export function cabinetReportSection(data: CabinetReport, section: ReportSection
         flood: total.flood,
         expired: total.expired,
         interrupted: total.interrupted,
+        ...(total.waitingCount !== undefined && {
+          waitingCount: total.waitingCount,
+          processingCount: total.processingCount,
+        }),
         waitingMs: total.waitingMs,
         processingMs: total.processingMs,
         delivered: total.delivered,

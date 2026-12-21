@@ -11,6 +11,7 @@ export function cabinetBudgets(options: {
   storage: Storage;
   authorization: Awaited<ReturnType<typeof createAuthorizationService>>;
   group: (chatId: ConnectionScope['chatId']) => boolean;
+  execution?: import('./cabinet-command-execution').CommandExecution;
   clock?: () => number;
 }) {
   const budget = createTokenBudgetAdministration({
@@ -50,25 +51,30 @@ export function cabinetBudgets(options: {
       };
     }
     if (query.field === 'initiative' && !group) return { ok: false, error: 'invalid_request' };
+    const { execution } = options;
+    if (!execution) return { ok: false, error: 'not_sent' };
     const key = 'web-' + query.requestId;
     const row = store.claim(owner, { ...query, requestId: key });
     if (!row) return { ok: false, error: 'invalid_request' };
-    if (row.state === 'working') {
-      const result = await budget.update(
-        ctx,
-        { [query.field]: query.value },
-        () => store.get(owner, key)?.state === 'working',
-        () => {
-          store.finish(row, { ok: true, value: { state: 'done' } });
-        },
-      );
-      if (!result.allowed && store.get(owner, key)?.state === 'working')
-        store.finish(row, {
-          ok: false,
-          error: result.code === 'conflict' ? 'stale_request' : 'forbidden',
-        });
-    }
-    const result = ownerOutcome(store.get(owner, key)!);
+    const result =
+      row.state !== 'working'
+        ? ownerOutcome(row)
+        : await execution.run(row, async () => {
+            const result = await budget.update(
+              ctx,
+              { [query.field]: query.value },
+              () => store.get(owner, key)?.state === 'working',
+              () => {
+                execution.finish(row, { ok: true, value: { state: 'done' } });
+              },
+            );
+            if (!result.allowed && store.get(owner, key)?.state === 'working')
+              execution.finish(row, {
+                ok: false,
+                error: result.code === 'conflict' ? 'stale_request' : 'forbidden',
+              });
+            return ownerOutcome(store.get(owner, key)!);
+          });
     return result.ok
       ? { ok: true, value: { state: 'done' } }
       : { ok: false, error: result.error === 'forbidden' ? 'forbidden' : 'stale_request' };

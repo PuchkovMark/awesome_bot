@@ -15,6 +15,7 @@ import {
 } from '../storage/owner-command-store';
 
 export interface OwnerOptions {
+  execution: import('./cabinet-command-execution').CommandExecution;
   wakeHistory: () => void;
   admin: ReturnType<typeof import('./bot-admin-commands').createBotAdminCommands>;
   recovery: ReturnType<typeof import('../core/admin-recovery/service').createAdminRecoveryService>;
@@ -83,7 +84,7 @@ function control(
 export function createOwnerCommands(options: OwnerOptions) {
   const { storage, ownerId, lifecycle, authorization, signal } = options;
   const store = ownerCommandsStore(storage);
-  const running = new Map<number, Promise<ServiceReply>>();
+  const { execution } = options;
   async function execute(request: OwnerCommand, row?: OwnerRequestRow): Promise<ServiceReply> {
     if (isPrivacyCommand(request)) return handleOwnerPrivacy(options, request, row);
     if (isAdminCommand(request)) return handleOwnerAdmin(options, request, row);
@@ -114,7 +115,7 @@ export function createOwnerCommands(options: OwnerOptions) {
       const reply = success({
         text: `Беседа ${request.chatId} продолжена. История и настройки сохранены.`,
       });
-      lifecycle.decidePaused(request, ownerId, 'continue', () => store.finish(row, reply));
+      lifecycle.decidePaused(request, ownerId, 'continue', () => execution.finish(row, reply));
       return reply;
     }
     if (request.operation === 'continue_chat') return stale;
@@ -133,7 +134,7 @@ export function createOwnerCommands(options: OwnerOptions) {
         const enabled = lifecycle.setPausedEnabled(request, ownerId, request.enabled, event);
         return enabled === undefined
           ? undefined
-          : store.finish(row, success({ text: enabled ? 'Бот включён.' : 'Бот выключен.' }));
+          : execution.finish(row, success({ text: enabled ? 'Бот включён.' : 'Бот выключен.' }));
       });
       if (paused) return paused;
     }
@@ -149,7 +150,7 @@ export function createOwnerCommands(options: OwnerOptions) {
       command,
       current,
       event,
-      row ? (r) => store.finish(row, formatted(r)) : undefined,
+      row ? (r) => execution.finish(row, formatted(r)) : undefined,
     );
     if (!result.allowed) return { ok: false, error: 'forbidden' };
     return row ? ownerOutcome(store.get(ownerId, row.request_key)!) : formatted(result.value);
@@ -158,7 +159,7 @@ export function createOwnerCommands(options: OwnerOptions) {
     try {
       const result = await execute(request, row);
       if (row && !result.ok && store.get(ownerId, row.request_key)?.state === 'working')
-        return store.finish(row, result);
+        return execution.finish(row, result);
       return result;
     } catch (error) {
       if (
@@ -166,7 +167,7 @@ export function createOwnerCommands(options: OwnerOptions) {
         ['stale_scope', 'uncertain_connection'].includes(error.code)
       ) {
         if (row && store.get(ownerId, row.request_key)?.state === 'working')
-          return store.finish(row, stale);
+          return execution.finish(row, stale);
         return stale;
       }
       throw error;
@@ -179,10 +180,6 @@ export function createOwnerCommands(options: OwnerOptions) {
     const row = store.claim(ownerId, request);
     if (!row) return { ok: false, error: 'invalid_request' };
     if (row.state !== 'working') return ownerOutcome(row);
-    const prior = running.get(row.id);
-    if (prior) return prior;
-    const work = checked(request, row).finally(() => running.delete(row.id));
-    running.set(row.id, work);
-    return work;
+    return execution.run(row, () => checked(request, row));
   };
 }

@@ -1,3 +1,4 @@
+import { ReadWarning } from '../../shared/ui/ReadWarning';
 import { useLiveRead } from '../../shared/live/useLiveRead';
 import { useLiveStamp } from '../../shared/live/LiveChanges';
 import Alert from '@mui/material/Alert';
@@ -10,23 +11,22 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Paper from '@mui/material/Paper';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { useCallback, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { CabinetChat } from '../../../../src/contracts/cabinet-bot';
 import { type CabinetClient } from '../../shared/api';
-import { useChatCommand } from './useChatCommand';
+import type { useChatCommand } from './useChatCommand';
 
 export function ChatSettings({
   client,
+  cmd,
   chat,
-  changed,
   reload,
 }: {
   client: CabinetClient;
+  cmd: ReturnType<typeof useChatCommand>;
   chat: CabinetChat;
-  changed: () => void;
   reload: number;
 }) {
-  const [version, setVersion] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const confirming = useRef(false);
   function closeConfirmation() {
@@ -34,15 +34,10 @@ export function ChatSettings({
     setConfirmOpen(false);
   }
   const titleId = useId();
-  const refresh = useCallback(() => {
-    setVersion((v) => v + 1);
-    changed();
-  }, [changed]);
-  const cmd = useChatCommand(client, chat, refresh, 'mode');
   const stamp = useLiveStamp('settings');
   const read = useLiveRead(
     'settings/' + chat.chatId + '/' + chat.generation,
-    stamp === undefined ? undefined : stamp + '/' + reload + '/' + version,
+    stamp === undefined ? undefined : stamp + '/' + reload,
     (_, signal) =>
       client.detail(
         { operation: 'settings', chatId: chat.chatId, generation: chat.generation },
@@ -56,6 +51,7 @@ export function ChatSettings({
       <Typography component="h2" variant="h6">
         Работа бота
       </Typography>
+      <ReadWarning read={read} section="настройки" />
       {data ? (
         <div className="control-fields">
           {data.mode !== null && (

@@ -1,6 +1,8 @@
+import { validReportReply } from '../../src/contracts/cabinet-report-response';
+import { mode, validListReply } from '../../src/contracts/cabinet-list-response';
 import {
   cabinetProtocol,
-  vkId,
+  validResetCard,
   type CabinetResult,
   type CabinetQuery,
 } from '../../src/contracts/cabinet-bot';
@@ -10,58 +12,12 @@ function object(value: unknown): value is Record<string, unknown> {
 function named(value: unknown, keys: string[]) {
   return object(value) && keys.every((k) => Object.hasOwn(value, k));
 }
-function count(value: unknown) {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-}
-function mode(value: unknown) {
-  return value === null || value === 'normal' || value === 'active' || value === 'silent';
-}
-function target(value: unknown, local: boolean) {
-  if (
-    !object(value) ||
-    !vkId(value.chatId) ||
-    !count(value.generation) ||
-    !(value.title === null || typeof value.title === 'string')
-  )
-    return false;
-  if (local) return value.role === 'admin' || value.role === 'creator';
-  return (
-    value.platform === 'vk' &&
-    (value.kind === 'private' || value.kind === 'group') &&
-    count(value.revision) &&
-    (value.state === 'active' || value.state === 'uncertain') &&
-    typeof value.enabled === 'boolean' &&
-    mode(value.mode) &&
-    (value.startedAt === null || count(value.startedAt)) &&
-    (value.reason === null ||
-      value.reason === 'startup' ||
-      value.reason === 'observation_lost' ||
-      value.reason === 'first_seen' ||
-      value.reason === 'membership_signal' ||
-      value.reason === 'verification_uncertain') &&
-    count(value.images) &&
-    count(value.web) &&
-    (!('todayMessages' in value) || count(value.todayMessages))
-  );
-}
 function shape(query: CabinetQuery, v: Record<string, unknown>) {
   switch (query.operation) {
     case 'member_chats':
     case 'chats':
-      return (
-        Array.isArray(v.chats) &&
-        v.chats.every((row) => target(row, query.operation === 'member_chats')) &&
-        (v.next === null || vkId(v.next)) &&
-        (query.operation === 'member_chats' ||
-          (Number.isSafeInteger(v.day) && Number.isSafeInteger(v.through)))
-      );
     case 'local_chat':
-      return (
-        object(v.chat) &&
-        target(v.chat, true) &&
-        v.chat.chatId === query.chatId &&
-        v.chat.generation === query.generation
-      );
+      return validListReply(query, v);
     case 'watch':
       return typeof v.cursor === 'string' && object(v.changes);
     case 'members':
@@ -88,28 +44,8 @@ function shape(query: CabinetQuery, v: Record<string, unknown>) {
         (trace) => trace === null || named(trace, ['at', 'delivery', 'reason', 'cause', 'media']),
       );
     case 'report':
-      return (
-        v.period === query.period &&
-        Array.isArray(v.points) &&
-        named(v, [
-          'from',
-          'through',
-          'split',
-          'total',
-          'granularity',
-          'startedAt',
-          'requestsStartedAt',
-          'operationsStartedAt',
-        ])
-      );
     case 'local_report':
-      return (
-        v.section === query.section &&
-        object(v.report) &&
-        v.report.period === query.period &&
-        Array.isArray(v.report.points) &&
-        named(v.report, ['from', 'through', 'total', 'granularity', 'startedAt'])
-      );
+      return validReportReply(query, v);
     case 'settings':
       return typeof v.enabled === 'boolean' && mode(v.mode);
     case 'budget':
@@ -124,17 +60,14 @@ function shape(query: CabinetQuery, v: Record<string, unknown>) {
     case 'confirm_reset':
     case 'reset_status':
     case 'cancel_reset':
-      return (
-        typeof v.ticket === 'string' &&
-        (!('ticket' in query) || v.ticket === query.ticket) &&
-        Number.isSafeInteger(v.expiresAt) &&
-        (v.state === 'prepared' ||
-          v.state === 'shown' ||
-          v.state === 'confirmed' ||
-          v.state === 'cancelled')
-      );
+      return validResetCard(query, v);
     case 'command_status':
-      return v.state === 'absent' || v.state === 'done' || v.state === 'working';
+      return (
+        v.state === 'interrupted' ||
+        v.state === 'absent' ||
+        v.state === 'done' ||
+        v.state === 'working'
+      );
     case 'continue_chat':
     case 'set_budget':
     case 'set_chat_mode':

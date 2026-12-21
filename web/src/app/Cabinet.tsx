@@ -1,3 +1,4 @@
+import { SectionErrorBoundary } from '../shared/ui/SectionErrorBoundary';
 import { LocalChats } from '../chats/LocalChats';
 import { ChatList } from '../chats/ChatList';
 import { localRoute, localHash, invalidLocalRoute, type LocalRoute } from '../shared/local-route';
@@ -62,6 +63,7 @@ export function Cabinet({ client }: { client: CabinetClient }) {
     };
   }, []);
   const signedIn = screen === 'owner' || screen === 'local';
+  const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [logoutError, setLogoutError] = useState(false);
   const version = useRef(0);
@@ -71,16 +73,25 @@ export function Cabinet({ client }: { client: CabinetClient }) {
       const read = ++version.current;
       request.then(
         (value) => {
-          if (version.current === read) setScreen(value);
+          if (version.current === read) {
+            setChecking(false);
+            setScreen(value);
+          }
         },
         () => {
-          if (version.current === read) setScreen('error');
+          if (version.current === read) {
+            setChecking(false);
+            setScreen('error');
+          }
         },
       );
     }
     update(client.load());
     const restored = (event: PageTransitionEvent) => {
-      if (event.persisted && !changing.current) update(client.read());
+      if (event.persisted && !changing.current) {
+        setChecking(true);
+        update(client.read());
+      }
     };
     window.addEventListener('pageshow', restored);
     return () => {
@@ -113,6 +124,7 @@ export function Cabinet({ client }: { client: CabinetClient }) {
     } finally {
       if (version.current === change) {
         changing.current = false;
+        setChecking(false);
         setBusy(false);
       }
     }
@@ -174,10 +186,23 @@ export function Cabinet({ client }: { client: CabinetClient }) {
         {logoutError && (
           <Alert severity="error">Не удалось завершить сессию. Повторите выход.</Alert>
         )}
-        {screen === 'local' || (screen === 'owner' && (localView || route)) ? (
-          <LocalChats client={client} access={setScreen} route={route} navigate={goLocal} />
+        {checking ? (
+          <LinearProgress aria-label="Проверка входа" />
+        ) : screen === 'local' || (screen === 'owner' && (localView || route)) ? (
+          <SectionErrorBoundary
+            key={screen + '-local'}
+            resetKey={localHash(route)}
+            section="раздел бесед"
+            navigation={
+              route && <Button onClick={() => goLocal(undefined, true)}>К списку моих бесед</Button>
+            }
+          >
+            <LocalChats client={client} access={setScreen} route={route} navigate={goLocal} />
+          </SectionErrorBoundary>
         ) : screen === 'owner' ? (
-          <ChatList client={client} access={setScreen} />
+          <SectionErrorBoundary key="owner" section="список диалогов">
+            <ChatList client={client} access={setScreen} />
+          </SectionErrorBoundary>
         ) : (
           <Paper
             component="section"

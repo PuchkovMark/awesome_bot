@@ -232,3 +232,79 @@ test('три попытки F4.6, поздняя сверка, расход ге
     clock.mockRestore();
   }
 });
+
+test('владелец и обе локальные роли видят разное число измерений одинаковых средних', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 21, 12));
+  const storage = await openStorage(':memory:');
+  const ownerId = 'vk:17';
+  const authorization = await createAuthorizationService({
+    store: storage.authorization,
+    config: { ownerId, reasonMaxLength: 100, reasonRetentionDays: 5 },
+  });
+  const call = cabinetOperations({ storage, ownerId, authorization, group: () => true });
+  try {
+    for (const [id, waiting, processing] of [
+      [1, 1, 1],
+      [2, 2, 2],
+      [3, 2, 1],
+      [4, 0, 1],
+    ] as const) {
+      const scope = scopeFor(storage, 'vk:' + (2000000000 + id));
+      await storage.chats.create(scope, {
+        responseMode: 'normal',
+        enabled: true,
+        createdAt: Date.now(),
+      });
+      lifecycleBackend(storage).transaction(scope, (db) => {
+        expect(
+          addChatMetrics(db, scope, Date.now(), 'requests', {
+            requests: 2,
+            wait_ms: 100 * waiting,
+            wait_count: waiting,
+            process_ms: id === 4 ? 0 : 250 * processing,
+            process_count: processing,
+          }),
+        ).toBe(true);
+        for (const [user, basis] of [
+          ['vk:27', 'creator'],
+          ['vk:28', 'explicit'],
+        ])
+          db.prepare(
+            'INSERT INTO bot_admin_grants(chat_id,user_id,basis,granted_at) VALUES(?,?,?,?)',
+          ).run(scope.chatId, user, basis, Date.now());
+      });
+      for (const period of ['today', 'week', 'month', 'year'] as const) {
+        const target = { chatId: scope.chatId, generation: scope.generation, period };
+        const total = {
+          requests: '2',
+          waitingMs: waiting === 0 ? null : 100,
+          waitingCount: String(waiting),
+          processingMs: id === 4 ? 0 : 250,
+          processingCount: String(processing),
+        };
+        expect(await call(ownerId, { operation: 'report', ...target })).toMatchObject({
+          ok: true,
+          value: { total },
+        });
+        for (const actor of ['vk:27', 'vk:28'] as const) {
+          const local = await call(actor, {
+            operation: 'local_report',
+            ...target,
+            section: 'activity',
+          });
+          expect(local).toMatchObject({ ok: true, value: { report: { total } } });
+          expect(local).not.toHaveProperty('value.report.split');
+          const tokens = await call(actor, {
+            operation: 'local_report',
+            ...target,
+            section: 'tokens',
+          });
+          expect(tokens).not.toHaveProperty('value.report.total.waitingCount');
+        }
+      }
+    }
+  } finally {
+    clock.mockRestore();
+    await storage.close();
+  }
+});

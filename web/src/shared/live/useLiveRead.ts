@@ -51,7 +51,9 @@ export function useLiveRead<T>(
         } catch (reason) {
           if (active) {
             const error =
-              reason instanceof Error ? reason : new Error('Данные бота временно недоступны');
+              reason instanceof CabinetError
+                ? reason
+                : new Error('Данные бота временно недоступны');
             const denied =
               error instanceof CabinetError &&
               [
@@ -68,6 +70,7 @@ export function useLiveRead<T>(
               if (loaded) return { ...previous, identity, error };
               return { identity, scope, error, previous: previous.data ?? previous.previous };
             });
+            if (denied) loaded = false;
             failed = !denied;
             if (failed && !pending) {
               retry = setTimeout(resume, backoff);
