@@ -5,7 +5,7 @@
 - Статус: выполнено
 - Дата: 2026-12-14
 - Дата завершения: 2026-12-14
-- Связанные документы: [Утверждённая задача 182](../../tasks/completed/182-single-command-deployment.md) · [Решение владельца](../../decisions.md#2026-12-14--один-рабочий-composeyaml-для-четырёх-сервисов) · [Утверждение задач](../../decisions.md#2026-12-14--утверждение-задач-181183) · [Существующая установка](../../../README.md#полный-состав-установки-и-администрирование) · [Копирование 181](../../tasks/completed/181-bot-internal-backup.md) · [VK Gateway 183](../../tasks/completed/183-vk-gateway.md) · [Изоляция](../../specs/security.md#изоляция-личного-харнеса) · [План реализации](../../impl-plans/completed/182-single-command-deployment.md) · [Архитектура проекта](../../architecture.md#состав-и-связи)
+- Связанные документы: [Утверждённая задача 182](../../tasks/completed/182-single-command-deployment.md) · [Решение владельца](../../decisions.md#2026-12-14--один-рабочий-composeyaml-для-четырёх-сервисов) · [Утверждение задач](../../decisions.md#2026-12-14--утверждение-задач-181183) · [Существующая установка](../../guide/openclaw.md#полный-состав-установки-и-администрирование) · [Копирование 181](../../tasks/completed/181-bot-internal-backup.md) · [VK Gateway 183](../../tasks/completed/183-vk-gateway.md) · [Изоляция](../../specs/security.md#изоляция-личного-харнеса) · [План реализации](../../impl-plans/completed/182-single-command-deployment.md) · [Архитектура проекта](../../architecture.md#состав-и-связи)
 
 ## Подход и ключевые решения
 

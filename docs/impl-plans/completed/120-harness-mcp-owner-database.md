@@ -39,4 +39,4 @@
 | Копия | Создан общий архив со штатным экспортом Gateway, дампом рабочей БД и действующей конфигурацией. На том же Postgres обе базы восстановлены в отдельные пустые БД. Штатный CLI также восстановил рабочую папку. Выполнялся один Gateway. |
 | Сборка | `npm run build` прошёл. В общем `npm test` прошли 2320 тестов, 22 пропущены. Интеграционные проверки PostgreSQL, MCP, копии и SSH-терминала запущены отдельно. |
 
-Проверка установлена в `ops/openclaw/tests/owner-work.sh`, `ops/openclaw/tests/owner-tui.py` и `ops/openclaw/tests/restore-owner-work.sh`. [Эксплуатация](../../../README.md#рабочая-база-владельца-и-дополнительные-mcp)
+Проверка установлена в `ops/openclaw/tests/owner-work.sh`, `ops/openclaw/tests/owner-tui.py` и `ops/openclaw/tests/restore-owner-work.sh`. [Эксплуатация](../../guide/openclaw.md#рабочая-база-владельца-и-дополнительные-mcp)

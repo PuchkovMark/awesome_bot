@@ -36,7 +36,7 @@ docker --context "${context:?}" container stats --no-stream \
 
 ## Diagnose the symptom
 
-**The site opens, but bot data is missing.** The cabinet's Compose health check uses `/healthz`. Check existing sanitized [cabinet readiness evidence](../../../../backend/src/server.ts) for `/readyz` or `cabinet_readiness`. A working page and HTTP 503 on the readiness check can coexist. Trace the [cabinet-to-bot connection](../../../../README.md#кабинет-владельца-в-docker) through the `penek-cabinet` socket volume and shared group 20182 in the base model. Compare both services, the bot supervisor and any existing compatibility status. Consult gateway evidence separately if VK delivery is affected. Do not send a fresh probe in a metadata-only audit.
+**The site opens, but bot data is missing.** The cabinet's Compose health check uses `/healthz`. Check existing sanitized [cabinet readiness evidence](../../../../backend/src/server.ts) for `/readyz` or `cabinet_readiness`. A working page and HTTP 503 on the readiness check can coexist. Trace the [cabinet-to-bot connection](../../../../docs/guide/cabinet.md#кабинет-владельца-в-docker) through the `penek-cabinet` socket volume and shared group 20182 in the base model. Compare both services, the bot supervisor and any existing compatibility status. Consult gateway evidence separately if VK delivery is affected. Do not send a fresh probe in a metadata-only audit.
 
 | Symptom | Reasoning and next evidence |
 | --- | --- |

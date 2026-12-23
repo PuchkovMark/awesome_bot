@@ -6,7 +6,7 @@
 - Дата: 2026-11-26
 - Дата завершения: 2026-11-26
 - Утверждение: 2026-11-26 владелец подтвердил план фичи. [Запись решения](../../decisions.md#2026-11-26--утверждён-план-фичи-100)
-- Связанные документы: [Утверждённая задача 100](../../tasks/completed/100-public-chat-questionnaire.md) · [Утверждённый план реализации](../../impl-plans/completed/100-public-chat-questionnaire.md) · [Правила знакомства](../../specs/onboarding.md) · [Редактор вопросов 097](../../tasks/completed/097-vk-reminders-recap-and-editors.md) · [Лист первого запуска 071](../../../README.md#личная-проверка-в-vk)
+- Связанные документы: [Утверждённая задача 100](../../tasks/completed/100-public-chat-questionnaire.md) · [Утверждённый план реализации](../../impl-plans/completed/100-public-chat-questionnaire.md) · [Правила знакомства](../../specs/onboarding.md) · [Редактор вопросов 097](../../tasks/completed/097-vk-reminders-recap-and-editors.md) · [Лист первого запуска 071](../../guide/archive/first-launch.md#личная-проверка-в-vk)
 
 ## Подход и ключевые решения
 
