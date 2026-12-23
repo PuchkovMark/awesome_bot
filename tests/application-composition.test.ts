@@ -44,6 +44,28 @@ test('открытие схем и ограничения места не доб
   });
   expect(input.initial[0]?.description).toBe('find_tools');
 });
+test('в тесном окне пересказ доступен вместе с файлом в пределах резерва', () => {
+  const creationSchema = schemas('create_file')[0]!;
+  const native = schemas('chat_recap', 'clarify_recap');
+  const limit = estimateRequestInput({ ...request, tools: [creationSchema, ...native] }) + 1200;
+  const input = {
+    request,
+    limit,
+    groupCatalog: true,
+    reserve: 3100,
+    initial: [],
+    available: [creationSchema],
+    native,
+    discoveredWrites: new Set<string>(),
+    offerSkill: false,
+    creationSchema,
+    topicReading: false,
+  };
+  expect(codeSchemas(input).offered).toEqual([creationSchema, ...native]);
+  const less = codeSchemas({ ...input, limit: limit - 1 });
+  expect(names(less.offered)).toEqual(['create_file', 'chat_recap']);
+  expect(less.noRoom).toEqual(['clarify_recap']);
+});
 test('нативные схемы первого запроса, явного поиска и тесного окна', () => {
   const input = {
     request,
@@ -91,6 +113,41 @@ test('в тесном окне справка сокращается с сохр
   expect(tight.offered.map((t) => t.parameters)).toEqual(initial.map((t) => t.parameters));
   expect(estimateRequestInput({ ...request, tools: tight.offered })).toBeLessThan(cost);
   expect(nativeSchemas({ ...input, modelInputLimit: cost + 1536 }).offered).toEqual(initial);
+});
+test('журнал в тесном окне сохраняет имена, валидацию и полную справку следующего запроса', () => {
+  const fields = {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      from: { type: 'string', maxLength: 40, description: 'Дата ISO со смещением.' },
+      view: { type: 'string', enum: ['summary', 'events', 'limits'] },
+    },
+  } as const;
+  const initial = [
+    { name: 'chat_activity', description: 'Действия и лимиты', parameters: fields },
+    ...schemas('delegate'),
+  ];
+  const input = {
+    request,
+    initial,
+    histories: initial.slice(0, 1),
+    topics: [],
+    recap: [],
+    explicit: false,
+    focused: false,
+    firstPrivate: false,
+    hasTopics: false,
+  };
+  const limit = estimateRequestInput({ ...request, tools: initial });
+  const tight = nativeSchemas({ ...input, modelInputLimit: limit + 1399 });
+  expect(names(tight.offered)).toEqual(['chat_activity', 'delegate']);
+  expect(tight.offered[0]!.parameters).toEqual({
+    ...fields,
+    properties: { from: { type: 'string', maxLength: 40 }, view: fields.properties.view },
+  });
+  const next = nativeSchemas({ ...input, modelInputLimit: limit + 4096, focused: true });
+  expect(next.offered).toEqual([initial[0]]);
+  expect(fields.properties.from.description).toBe('Дата ISO со смещением.');
 });
 test.each([true, false])(
   'подключение медиа и текущая версия уведомления, группа %s',

@@ -2,6 +2,35 @@ import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { migrate } from '../src/storage/migrate';
 const tables = [
+  'questionnaire_show_receipts',
+  'questionnaire_answer_evidence',
+  'submitted_questionnaire_fields',
+  'member_events',
+  'member_events_start',
+  'author_work_pauses',
+  'author_work_links',
+  'author_work_checks',
+  'participant_history_rechecks',
+  'participant_history_missing',
+  'drawing_archive_gaps',
+  'drawing_archive',
+  'drawing_publications',
+  'questionnaire_pictures',
+  'questionnaire_picture_choices',
+  'model_cost_details',
+  'token_work_reports',
+  'token_work_intervals',
+  'summary_wait',
+  'document_quota_exceptions',
+  'cabinet_control_requests',
+  'cabinet_control_versions',
+  'cabinet_pins',
+  'cabinet_polls',
+  'cabinet_topic_targets',
+  'chat_restrictions',
+  'mute_warnings',
+  'moderation_confirmations',
+  'restriction_attempts',
   'message_references',
   'private_context_heads',
   'private_contexts',
@@ -45,6 +74,8 @@ const tables = [
   'reminder_destinations',
   'shown_selections',
   'web_product_lists',
+  'product_conditions',
+  'persona_wordings',
   'search_research_requests',
   // После удаления чата остаётся обезличенный учёт расхода и расхождений при восстановлении.
   'search_research_charges',
@@ -171,6 +202,8 @@ const tables = [
   'disclosure_publications',
   'connection_membership_signals',
   'response_traces',
+  'tool_activity',
+  'tool_activity_start',
   'notice_periods',
   'queue_jobs',
   'queue_turns',
@@ -203,6 +236,61 @@ const tables = [
   'sqlite_sequence',
 ];
 const others = [
+  'submitted_questionnaire_source',
+  'member_events_user',
+  'member_events_expiry',
+  'member_event_poll',
+  'member_event_erased',
+  'member_event_purge',
+  'member_event_tool_INSERT',
+  'member_event_tool_UPDATE',
+  'member_event_reminder_INSERT',
+  'member_event_reminder_UPDATE',
+  ...[
+    'questionnaire_progress',
+    'profile_facts',
+    'questionnaire_pictures',
+    'member_events',
+    'drawing_archive',
+    'personal_profile_choices',
+    'disclosure_publications',
+    'participant_departures',
+  ].flatMap((table) =>
+    ['insert', 'update', 'delete'].map((event) => 'member_event_live_' + table + '_' + event),
+  ),
+  'author_pause_expiry',
+  'author_links_task',
+  'author_checks_task',
+  'author_work_done',
+  'author_work_drop',
+  'participant_missing_scope',
+  'participant_missing_added',
+  'participant_missing_removed',
+  'participant_recheck_source',
+  'participant_recheck_exclusion',
+  'participant_recheck_boundary',
+  'participant_recheck_cleared',
+  'drawing_archive_time',
+  'drawing_archive_expiry',
+  'drawing_archive_source',
+  'drawing_archive_request',
+  'drawing_publications_work',
+  'drawing_answer_removed',
+  'drawing_author_removed',
+  'drawing_author_purged',
+  'drawing_hidden',
+  'drawing_hidden_update',
+  'drawing_removed',
+  'drawing_removed_update',
+  'questionnaire_picture_expiry',
+  'questionnaire_picture_off',
+  'questionnaire_picture_delete',
+  'questionnaire_picture_purge',
+  'model_cost_job',
+  'model_cost_time',
+  'token_work_period',
+  'token_work_expiry',
+  'token_work_interval_job',
   'queue_initiative_reference',
   ...[
     'pin_requests',
@@ -266,6 +354,29 @@ const others = [
   'participant_history_chat',
   'participant_history_identity',
   'cabinet_live_connection',
+  'cabinet_control_by_chat',
+  'control_limit_insert',
+  'control_limit_outcome',
+  'control_limit_delete',
+  'restriction_expiry',
+  'mute_warnings_revision',
+  'tool_activity_job',
+  'tool_activity_time',
+  'tool_delivery',
+  'cabinet_poll_privacy',
+  ...['group_reminders', 'chat_polls', 'pin_requests'].flatMap((table) =>
+    ['insert', 'update', 'delete'].map((action) => 'cabinet_activity_' + table + '_' + action),
+  ),
+  ...[
+    'chats',
+    'chat_controls',
+    'chat_content_selections',
+    'questionnaire_revisions',
+    'chat_passport_sections',
+    'bot_admin_grants',
+  ].flatMap((table) =>
+    ['insert', 'update', 'delete'].map((action) => 'cabinet_revision_' + table + '_' + action),
+  ),
   ...'messages participant_history_receipts recap_recovery_sources recap_source_exclusions connection_source_boundaries history_retention_boundaries personal_hidden_messages personal_deletions participant_departures participant_activity_collection participant_activity_gaps participant_movements participant_sync chat_participants participant_requests chat_metrics_attempts chat_generator_tokens chat_metrics_buckets chat_operation_buckets chat_media_requests chat_media_assets response_traces chat_token_budgets token_budget_attempts image_generation_attempts chat_image_limit_notices'
     .split(' ')
     .flatMap((table) =>
@@ -303,6 +414,11 @@ const others = [
   'shown_changed',
   'shown_dependent',
   'web_product_lists_chat',
+  'product_conditions_prior',
+  'persona_wordings_expiry',
+  'product_conditions_done',
+  'product_conditions_amend',
+  'product_conditions_revoke',
   'web_product_continuation',
   'web_product_source_delete',
   'search_research_quota',
@@ -552,6 +668,52 @@ test('все таблицы, FTS, индексы и триггеры класс�
     expect(unknownObjects(db)).toEqual([]);
     db.exec('CREATE TABLE new_chat_data(chat_id TEXT,value TEXT)');
     expect(unknownObjects(db)).toEqual([{ name: 'new_chat_data', type: 'table' }]);
+  } finally {
+    db.close();
+  }
+});
+
+test('уведомления и события следуют за источниками, от начала учёта остаётся только дата', () => {
+  const db = new Database(':memory:');
+  try {
+    migrate(db);
+    const parents = db.prepare(
+      'SELECT "table", on_delete FROM pragma_foreign_key_list(?) ORDER BY 1',
+    );
+    for (const [table, parent] of [
+      ['member_events', 'chat_connections'],
+      ['submitted_questionnaire_fields', 'profile_facts'],
+      ['questionnaire_show_receipts', 'chat_connections'],
+      ['questionnaire_answer_evidence', 'questionnaire_inputs'],
+      ['author_work_pauses', 'queue_jobs'],
+      ['author_work_links', 'queue_jobs'],
+      ['author_work_links', 'messages'],
+      ['author_work_checks', 'queue_jobs'],
+      ['participant_history_rechecks', 'participant_activity_collection'],
+      ['participant_history_missing', 'messages'],
+      ['drawing_archive_gaps', 'chat_connections'],
+      ['drawing_archive', 'messages'],
+      ['drawing_publications', 'drawing_archive'],
+      ['questionnaire_pictures', 'questionnaire_progress'],
+      ['questionnaire_pictures', 'submitted_questionnaire_fields'],
+      ['questionnaire_picture_choices', 'submitted_questionnaire_fields'],
+      ['questionnaire_picture_choices', 'drawing_archive'],
+      ['model_cost_details', 'chat_metrics_attempts'],
+      ['token_work_reports', 'chat_connections'],
+      ['token_work_intervals', 'token_work_reports'],
+      ['summary_wait', 'chat_connections'],
+    ] as const)
+      expect(parents.all(table), table).toContainEqual({ table: parent, on_delete: 'CASCADE' });
+    expect(parents.all('mute_warnings')).toEqual([
+      { table: 'chat_restrictions', on_delete: 'CASCADE' },
+      { table: 'message_references', on_delete: 'CASCADE' },
+    ]);
+    expect(parents.all('tool_activity')).toEqual([
+      { table: 'response_traces', on_delete: 'CASCADE' },
+    ]);
+    expect(
+      db.prepare('SELECT name FROM pragma_table_info(?)').pluck().all('tool_activity_start'),
+    ).toEqual(['singleton', 'started_at']);
   } finally {
     db.close();
   }

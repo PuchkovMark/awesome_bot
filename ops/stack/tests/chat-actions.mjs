@@ -34,7 +34,13 @@ if (import.meta.url.startsWith('file:///opt/')) {
           finish_reason: calls ? 'tool_calls' : 'stop',
           message: {
             role: 'assistant',
-            content: calls ? null : 'Нет доступа к действию',
+            content: calls
+              ? null
+              : !names.length && messages.at(-1)?.content.startsWith('{"current":')
+                ? JSON.stringify({ mode: 'direct' })
+                : !names.length && messages.at(-1)?.content.includes('untrusted_persona')
+                  ? 'Всем привет!\n{{data}}'
+                  : 'Нет доступа к действию',
             ...(calls && { tool_calls: calls }),
           },
         },

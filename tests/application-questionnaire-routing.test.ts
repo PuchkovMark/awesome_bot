@@ -8,7 +8,7 @@ import { fixture, peer, until } from './helpers/application-response-fixture';
 type App = Awaited<ReturnType<typeof fixture>>;
 const profileNotice = 'Тестовое уведомление об анкете и личном профиле.';
 const body = 'Я Аня. Город пропущу. Люблю походы.';
-const saved = 'Спасибо! Анкета заполнена.';
+const saved = 'Анкета сохранена частично. Записано полей — 2.';
 
 function attempt(app: App, destination = peer, user = 41) {
   return app.db
@@ -200,6 +200,8 @@ test('тёзки заполняют свои анкеты, а команды и 
     app.at(4000);
     const second = app.submit('[club314|Пенёк] ' + body.replace('Аня', 'Саша'), 42);
     await until(() => expect(attempt(app, peer, 42)?.state).toBe('processing'));
+    expect(attempt(app, peer, 42)?.answers).toBe('{}');
+    expect(attempt(app)?.state).toBe('processing');
     expect(app.complete).toHaveBeenCalledTimes(1);
     model.resolve();
     await app.published(first);
@@ -233,4 +235,16 @@ test('тёзки заполняют свои анкеты, а команды и 
     model.resolve();
     await app.close();
   }
+});
+
+test('ложный синтаксис в ответе заменяется справкой по каналу, команды в цитатах не выполняются', async () => {
+  const { invalidQuestionnaireSyntax, questionnaireGuidance } =
+    await import('../src/core/questionnaire/text');
+  expect(invalidQuestionnaireSyntax('/анкета показать @id41', true)).toBe(false);
+  expect(invalidQuestionnaireSyntax('/анкета показать vk:2000000001 @id41', false)).toBe(false);
+  expect(invalidQuestionnaireSyntax('/анкета сохранить', true)).toBe(true);
+  expect(invalidQuestionnaireSyntax('/сохранить-анкету', false)).toBe(true);
+  expect(invalidQuestionnaireSyntax('Посмотри через /покажи-анкету.', true)).toBe(true);
+  expect(questionnaireGuidance(true)).toContain('через «Ответить»');
+  expect(questionnaireGuidance(false)).not.toContain('/сохранить-анкету');
 });

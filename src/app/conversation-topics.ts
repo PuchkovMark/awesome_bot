@@ -243,7 +243,7 @@ export function conversationTopicSession(
         action === 'answer' ||
         (action === 'create' && (!Array.isArray(a.changes) || !a.changes.length))
       )
-        return { text: '{}', topicAnswer: { kind: 'topic_answer', text: answer } };
+        return { text: '{}', topicAnswer: { kind: 'topic_answer', text: answer, fromModel: true } };
       handled = true;
       const quote = typeof a.quote === 'string' ? a.quote.trim() : '';
       if (action === 'forget') {
@@ -278,7 +278,11 @@ export function conversationTopicSession(
               (sentence) =>
                 !sentence.trimEnd().endsWith('?') && sentence.trimStart().startsWith(quote),
             );
-        if (!declared) return { text: '{}', topicAnswer: { kind: 'topic_answer', text: answer } };
+        if (!declared)
+          return {
+            text: '{}',
+            topicAnswer: { kind: 'topic_answer', text: answer, fromModel: true },
+          };
       }
       const edit: TopicEdit = {
         action: (closingMove ? 'update' : action) as TopicEdit['action'],
@@ -362,7 +366,7 @@ export function conversationTopicSession(
       }
       receipt = closingMove && edit.summary ? { ...result, summary: edit.summary } : result;
       seen.set(result.topic, result.revision);
-      return { text: '{}', topicAnswer: { kind: 'topic_answer', text: answer } };
+      return { text: '{}', topicAnswer: { kind: 'topic_answer', text: answer, fromModel: true } };
     },
   };
   // В пустой беседе модели нужен только компактный контракт открытия темы.

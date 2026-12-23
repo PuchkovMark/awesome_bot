@@ -178,6 +178,7 @@ export async function writeLocalReport(
       outcome,
       reason,
       criteria,
+      questionnaire,
       extraction,
       groupReply,
       recap,
@@ -213,6 +214,17 @@ export async function writeLocalReport(
                 version: persona.version,
               },
             }),
+        ...(questionnaire && {
+          questionnaire: {
+            authors: questionnaire.authors,
+            calls: questionnaire.calls,
+            elapsedMs: questionnaire.elapsedMs,
+            inputTokens: questionnaire.inputTokens,
+            outputTokens: questionnaire.outputTokens,
+            fields: questionnaire.fields,
+            completed: questionnaire.completed,
+          },
+        }),
         ...(extraction
           ? {
               extraction: {

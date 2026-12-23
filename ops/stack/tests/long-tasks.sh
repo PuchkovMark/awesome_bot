@@ -104,17 +104,17 @@ await_state "SELECT count(*) FROM chat_connections WHERE chat_id='vk:2000000004'
 docker compose stop cabinet
 send_event 2000000004 2 '[club42|Пенёк] Подготовь смету'
 await_state "SELECT count(*) FROM messages WHERE chat_id='vk:2000000004' AND text LIKE '%Раздел стенда 4 проверен.%'" 1
-await_state "SELECT count(*) FROM messages WHERE chat_id='vk:2000000004' AND role='assistant' AND text LIKE 'Смета стенда · 4 из 4%' AND timestamp%1000=0" 1
+await_state "SELECT count(*) FROM messages WHERE chat_id='vk:2000000004' AND role='assistant' AND text LIKE '%Смета стенда · 4 из 4%' AND timestamp%1000=0" 1
 # Опоздавшее событие после завершения не даёт права на новую публикацию.
 node --input-type=module - "$fixture" <<'JS'
 import {appendFileSync,readFileSync} from 'node:fs';
 const dir=process.argv[2];
 const plan=readFileSync(dir+'/answers.jsonl','utf8').trim().split('\n').map(JSON.parse)
-  .find(m=>m.peer_id===2000000004 && m.text.startsWith('Смета стенда · '));
+  .find(m=>m.peer_id===2000000004 && m.text.includes('Смета стенда · '));
 const object={peer_id:plan.peer_id,conversation_message_id:plan.conversation_message_id};
 appendFileSync(dir+'/pages.jsonl',JSON.stringify([{type:'message_edit',group_id:42,object}])+'\n');
 JS
-await_state "SELECT count(*) FROM recap_recovery_sources r JOIN messages m ON m.id=r.message_id WHERE m.chat_id='vk:2000000004' AND m.role='assistant' AND m.text LIKE 'Смета стенда · %' AND r.outcome='mismatch'" 1
+await_state "SELECT count(*) FROM recap_recovery_sources r JOIN messages m ON m.id=r.message_id WHERE m.chat_id='vk:2000000004' AND m.role='assistant' AND m.text LIKE '%Смета стенда · %' AND r.outcome='mismatch'" 1
 docker compose start cabinet
 stack_wait stack_healthy cabinet
 docker compose stop openclaw
@@ -148,11 +148,12 @@ send_event 2000000004 3 '[club42|Пенёк] Смета в TXT'
 await_state "SELECT count(*) FROM long_tasks WHERE retry=2 AND state='ready' AND shown_revision=revision AND static=0" 1
 await_state "SELECT count(*) FROM document_request_files WHERE attachment IS NULL" 1
 await_state "SELECT count(*) FROM messages WHERE role='assistant' AND text LIKE '%VK пока не принял файл%'" 1
-await_state 'SELECT count(*) FROM long_task_sections' 0
+await_state 'SELECT count(*) FROM long_task_sections' 4
 docker compose restart gateway
 stack_wait ready
 await_state 'SELECT count(*) FROM long_tasks' 0 85
 await_state 'SELECT count(*) FROM document_request_files' 0
+await_state 'SELECT count(*) FROM long_task_sections' 0
 for i in 2 3 4 5 6; do cmp "$fixture/attempt-1" "$fixture/attempt-$i"; done
 for i in 1 2 3 4; do grep -Fq "Раздел стенда $i проверен." "$fixture/attempt-6"; done
 test "$(docker exec "$bot" sh -c 'wc -l </tmp/long-test')" -eq 15
@@ -171,3 +172,42 @@ assert.equal(plan.text,edits[5].message);
 assert.equal(rows('calls.jsonl').filter(e=>e.method==='docs.save').length,1);
 JS
 echo '197 и 199. Пять отказов передачи, перезапуск шлюза, один TXT. План обновлён, повторной генерации нет.'
+
+# До обновления образов этот сценарий требует собранный локальный код.
+if [[ ${1:-} == local ]]; then
+  for peer in 74 2000000004; do
+    prefix=''
+    if [[ $peer == 2000000004 ]]; then prefix='[club42|Пенёк] '; fi
+    docker exec "$bot" sh -ec 'rm -f /tmp/author-work-started /tmp/author-work-release'
+    send_event "$peer" 11 "${prefix}Смета с задержкой"
+    held_stage() { docker exec "$bot" test -f /tmp/author-work-started; }
+    stack_wait held_stage
+    send_event "$peer" 12 "${prefix}Давай пока притормозим"
+    await_state 'SELECT count(*) FROM author_work_pauses p JOIN long_tasks t USING(job_id) WHERE t.completed=1' 1 20
+    await_state "SELECT count(*) FROM messages WHERE chat_id='vk:$peer' AND role='assistant' AND text LIKE '%Поставил работу на паузу%'" 1 20
+    docker exec "$bot" touch /tmp/author-work-release
+    await_state 'SELECT count(*) FROM long_tasks WHERE pending_calls=0 AND completed=1' 1
+    await_state 'SELECT count(*) FROM long_task_sections' 1
+    send_event "$peer" 13 "${prefix}Погнали дальше"
+    await_state "SELECT count(*) FROM messages WHERE chat_id='vk:$peer' AND role='assistant' AND text LIKE '%Проверенный результат 1.%Проверенный результат 2.%Проверенный результат 4.%'" 1
+    await_state 'SELECT count(*) FROM long_tasks' 0
+    await_state 'SELECT count(*) FROM author_work_pauses' 0
+    await_state "SELECT count(*) FROM messages WHERE text LIKE '%Опоздавшая версия этапа%'" 0
+  done
+  echo '241. В личке и группе подтверждена пауза до возврата модели, по одному результату после продолжения.'
+
+  # Отказ самого Пенька не переводит управление заданием в соседний сервис.
+  docker compose start cabinet openclaw
+  stack_wait stack_healthy cabinet
+  stack_wait stack_healthy openclaw
+  docker compose stop penek
+  docker compose exec -T cabinet node --input-type=module - offline < "$root/ops/stack/tests/cabinet.mjs"
+  stack_service gateway '{"operation":"operator_link_status"}' | grep -q '"linked":false'
+  docker compose exec -T openclaw curl --noproxy '*' --max-time 7 -fsS -o /dev/null http://127.0.0.1:18789/readyz
+  docker compose start penek
+  stack_wait stack_healthy penek
+  stack_wait ready
+  await_state 'SELECT count(*) FROM long_tasks' 0
+  await_state "SELECT count(*) FROM messages WHERE role='assistant' AND text LIKE '%Проверенный результат 4.%'" 2
+  echo '241. Шлюз и OpenClaw доступны при остановке Пенька, кабинет не принял изменение. После запуска дублей нет.'
+fi

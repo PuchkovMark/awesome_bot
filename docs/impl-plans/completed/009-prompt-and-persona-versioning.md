@@ -117,4 +117,4 @@
 
 ## Выполнение и ревью — 2026-11-21
 
-[Отчёт о ревью и проверках](../../reviews/009-prompt-and-persona-versioning.md)
+[Отчёт о ревью и проверках](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/009-prompt-and-persona-versioning.md)

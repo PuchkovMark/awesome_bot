@@ -203,6 +203,33 @@ function reconcileSnapshot(staged: Database, newer: Database, now: number) {
       }
       reconcileStagedDepartures(staged, newer, now);
       reconcileStagedQuestionnaires(staged, newer);
+      reconcileStagedDrawings(staged, newer, now);
+      // Восстановление снимка не возобновляет выбор и не возвращает снятое изображение.
+      staged.prepare('DELETE FROM questionnaire_picture_choices').run();
+      const livePictures = newer
+        .prepare("SELECT 1 FROM sqlite_schema WHERE name='questionnaire_pictures'")
+        .get()
+        ? newer.prepare(
+            'SELECT 1 FROM questionnaire_pictures WHERE chat_id=? AND generation=? AND user_id=? AND attempt IS ? AND revision=? AND image IS NOT NULL',
+          )
+        : undefined;
+      const discard = staged.prepare(
+        'DELETE FROM questionnaire_pictures WHERE chat_id=? AND generation=? AND user_id=?',
+      );
+      for (const row of staged
+        .prepare(
+          'SELECT chat_id,generation,user_id,attempt,revision FROM questionnaire_pictures WHERE image IS NOT NULL',
+        )
+        .all() as {
+        chat_id: string;
+        generation: number;
+        user_id: string;
+        attempt: string | null;
+        revision: string;
+      }[]) {
+        const key = [row.chat_id, row.generation, row.user_id];
+        if (!livePictures?.get(...key, row.attempt, row.revision)) discard.run(...key);
+      }
       reconcileStagedProfileUpdates(staged, newer, now);
       for (const operation of admitted) {
         requireInput(
@@ -216,4 +243,37 @@ function reconcileSnapshot(staged: Database, newer: Database, now: number) {
       }
     })
     .immediate();
+}
+
+// Снимок не должен возвращать удалённые работы и привязки к отозванным сообщениям.
+function reconcileStagedDrawings(staged: Database, newer: Database, now: number) {
+  staged.prepare('DELETE FROM drawing_archive WHERE expires_at<=?').run(now);
+  staged.prepare('DELETE FROM drawing_archive_gaps WHERE created_at<=?').run(now - 30 * 86400000);
+  if (!newer.prepare("SELECT 1 FROM sqlite_schema WHERE name='drawing_archive'").get()) {
+    staged.prepare('DELETE FROM drawing_archive').run();
+    return;
+  }
+  const current = newer.prepare(
+    'SELECT 1 FROM drawing_archive WHERE id=@id AND chat_id=@chat_id AND generation=@generation AND user_id=@user_id AND request_id=@request_id AND created_at=@created_at AND delivery=@delivery AND expires_at>@now',
+  );
+  const remove = staged.prepare('DELETE FROM drawing_archive WHERE id=?');
+  for (const row of staged
+    .prepare(
+      'SELECT id,chat_id,generation,user_id,request_id,created_at,delivery FROM drawing_archive',
+    )
+    .all() as { id: number }[]) {
+    if (!current.get({ ...row, now })) remove.run(row.id);
+  }
+  const published = newer.prepare(
+    'SELECT 1 FROM drawing_publications WHERE drawing_id=? AND answer_id=? AND position=?',
+  );
+  const forget = staged.prepare(
+    'DELETE FROM drawing_publications WHERE drawing_id=? AND answer_id=?',
+  );
+  for (const row of staged
+    .prepare('SELECT drawing_id,answer_id,position FROM drawing_publications')
+    .all() as { drawing_id: number; answer_id: number; position: number }[]) {
+    if (!published.get(row.drawing_id, row.answer_id, row.position))
+      forget.run(row.drawing_id, row.answer_id);
+  }
 }

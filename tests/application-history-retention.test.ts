@@ -1,3 +1,4 @@
+import { existingWording } from './helpers/persona-replies';
 import {
   messagePhotoDisclosure,
   speechDisclosure,
@@ -180,6 +181,7 @@ async function retentionApp(client: LlmClient, beforeSend?: (text: string) => vo
     };
     controller = new AbortController();
     run = runApplication(config(days), logger, controller.signal, {
+      personaReplies: existingWording,
       vk: { api, transport },
       client,
       onboardingIntervalMs: 5,

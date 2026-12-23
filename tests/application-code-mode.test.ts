@@ -244,58 +244,64 @@ test.each(['Рассуди слова Артёма', 'Что писал Артё
   },
 );
 
-test('справка по профилю и финальный текст после переполнения выдачи', async () => {
-  const app = await fixture();
-  try {
-    await app.storage.versions.select(app.scope, 'persona', chipsik, null);
-    app.complete
-      .mockImplementationOnce(async () => {
-        await app.storage.versions.select(
-          app.scope,
-          'persona',
-          { ...chipsik, key: 'max' },
-          chipsik,
-        );
-        return calls(call('find_tools', 'catalog', { query: 'command_help' }));
-      })
-      .mockResolvedValueOnce(
-        calls(
-          ...Array.from({ length: 6 }, (_, index) =>
-            call('run_code', 'large-' + index, {
-              code: 'const guide = await callTool("command_help", {topic:"профиль"}); return {guide, filler:"Ж".repeat(3000)};',
-            }),
+test.each([false, true])(
+  'справка по профилю и финальный текст после переполнения выдачи, смена роли=%s',
+  async (changed) => {
+    const app = await fixture();
+    try {
+      await app.storage.versions.select(app.scope, 'persona', chipsik, null);
+      app.complete
+        .mockImplementationOnce(async () => {
+          if (changed)
+            await app.storage.versions.select(
+              app.scope,
+              'persona',
+              { ...chipsik, key: 'max' },
+              chipsik,
+            );
+          return calls(call('find_tools', 'catalog', { query: 'command_help' }));
+        })
+        .mockResolvedValueOnce(
+          calls(
+            ...Array.from({ length: 6 }, (_, index) =>
+              call('run_code', 'large-' + index, {
+                code: 'const guide = await callTool("command_help", {topic:"профиль"}); return {guide, filler:"Ж".repeat(3000)};',
+              }),
+            ),
           ),
-        ),
-      )
-      .mockImplementationOnce(async (request) => {
-        expect(request.tools).toBeUndefined();
-        expect(request.messages).toHaveLength(1);
-        expect(persona(request)).toEqual(persona(app.complete.mock.calls[0]![0]));
-        expect(persona(request).name).toBe('Чипсик');
-        expect(request.messages[0]?.text).toContain('получить в личке');
-        return { ...answer, text: 'Введи /профиль, список придёт в личку.' };
+        )
+        .mockImplementationOnce(async (request) => {
+          expect(request.tools).toBeUndefined();
+          expect(request.messages).toHaveLength(1);
+          expect(persona(request)).toEqual(persona(app.complete.mock.calls[0]![0]));
+          expect(persona(request).name).toBe('Чипсик');
+          expect(request.messages[0]?.text).toContain('получить в личке');
+          return { ...answer, text: 'Введи /профиль, список придёт в личку.' };
+        });
+      const id = app.submit(mention + ' Хочу посмотреть, что ты обо мне записал.');
+      const trace = await app.trace(id, 4500);
+      expect(
+        trace.payload,
+        JSON.stringify({
+          tools: trace.payload.tools,
+          responses: app.complete.mock.calls.map(([r]) =>
+            r.messages.filter((m) => m.role === 'tool').map((m) => m.text.slice(0, 280)),
+          ),
+        }),
+      ).toMatchObject({
+        resultKind: 'complete',
+        contextRecovery: true,
+        publication: { rowId: 'complete', status: changed ? 'suppressed' : 'delivered' },
       });
-    const id = app.submit(mention + ' Хочу посмотреть, что ты обо мне записал.');
-    const trace = await app.trace(id, 4500);
-    expect(
-      trace.payload,
-      JSON.stringify({
-        tools: trace.payload.tools,
-        responses: app.complete.mock.calls.map(([r]) =>
-          r.messages.filter((m) => m.role === 'tool').map((m) => m.text.slice(0, 280)),
-        ),
-      }),
-    ).toMatchObject({
-      resultKind: 'complete',
-      contextRecovery: true,
-      publication: { rowId: 'complete', status: 'delivered' },
-    });
-    expect(app.sends.at(-1)?.text).toBe('Введи /профиль, список придёт в личку.');
-    expect(app.sends.some((send) => send.text === noticeTemplate('context_limit'))).toBe(false);
-  } finally {
-    await app.close();
-  }
-});
+      expect(app.complete).toHaveBeenCalledTimes(3);
+      if (changed) expect(app.sends).toHaveLength(0);
+      else expect(app.sends.at(-1)?.text).toBe('Введи /профиль, список придёт в личку.');
+      expect(app.sends.some((send) => send.text === noticeTemplate('context_limit'))).toBe(false);
+    } finally {
+      await app.close();
+    }
+  },
+);
 
 test.each([false, true])(
   'отзыв источника отменяет ответ и уведомление независимо от видимости вопроса (удалён=%s)',

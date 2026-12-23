@@ -20,6 +20,7 @@ export interface MemberPage {
   offset: number;
   limit: 10 | 25 | 50;
   asOf?: number;
+  directory?: MemberDirectory;
 }
 export type MemberSection =
   { section: 'movements' | 'messages' } | ({ section: 'activity' } & MemberPage);
@@ -53,6 +54,7 @@ export interface MemberMovement {
   net: number;
 }
 export interface MemberActivity {
+  form?: Exclude<FormFilter, 'all'>;
   user: UserId;
   name: string | null;
   messages: number | null;
@@ -60,6 +62,13 @@ export interface MemberActivity {
   requests: number | null;
   model: SplitAmounts | null;
   generator: SplitAmounts | null;
+}
+export interface MessageChecks {
+  confirmed: number | null;
+  pending: number;
+  unavailable: number;
+  excluded: number;
+  expired: boolean;
 }
 export interface MemberReport {
   period: CabinetPeriod;
@@ -77,6 +86,66 @@ export interface MemberReport {
   members: MemberActivity[];
   next: UserId | null;
   totalMembers?: number;
+  forms?: Record<FormFilter, number>;
+  missingNames?: boolean;
   earliestKnownMovement?: number | null;
+  messageChecks?: MessageChecks;
   messageTimeline?: MessageTimeline;
+}
+
+export interface MemberStatistics {
+  timeline: MessageTimeline;
+  lastMessage: number | null;
+  movements: {
+    change: 'joined' | 'removed' | 'left' | 'absent';
+    earliest: number;
+    latest: number;
+    exact: number;
+  }[];
+  changes: number;
+  startedAt: number;
+  actions: { operation: string; outcome: string; amount: number }[];
+  tokens: (SplitAmounts & { purpose: string; media: number; errors: number; retries: number })[];
+  orderKinds: { image: number; web: number; both: number };
+}
+
+export type FormFilter = 'all' | 'filled' | 'empty' | 'unknown';
+export interface MemberDirectory {
+  search: string;
+  form: FormFilter;
+}
+export type MemberSelection = Omit<MemberTarget, 'operation'> & { user: UserId };
+export type MemberRead =
+  | (MemberSelection & { operation: 'member_card'; offset: number })
+  | (MemberSelection & { operation: 'member_image'; key: string; preview: boolean });
+export interface MemberGallery {
+  count: number;
+  edits: number;
+  partial: boolean;
+  available: number | null;
+  items: { id: number; kind: 'drawing' | 'edit'; created: number; expires: number }[];
+  next: number | null;
+}
+export interface MemberCardData extends MemberSelection {
+  from: number;
+  through: number;
+  role: 'admin' | 'member' | 'unknown';
+  activity: MemberActivity;
+  coverage: MemberReport['coverage'];
+  starts: MemberReport['starts'];
+  profile: {
+    status: Exclude<FormFilter, 'all'>;
+    pairs: { question: string; answer: string }[];
+    picture: string | null;
+    restricted: boolean;
+  };
+  stats: MemberStatistics;
+  gallery: MemberGallery;
+  offset: number;
+}
+export interface MemberImageData extends MemberSelection {
+  key: string;
+  preview: boolean;
+  mediaType: 'image/jpeg' | 'image/png';
+  base64: string;
 }

@@ -1,3 +1,4 @@
+import type { PollMaintenance } from '../chat-queue/maintenance';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import type { ChatId, ConnectionScope } from '../../contracts/index';
@@ -90,12 +91,44 @@ export function groupReplyRequests(
   return candidates;
 }
 
-export function groupReplyDecision(result: LlmResult | null): GateOutcome {
-  if (result?.kind !== 'complete') return 'failed';
-  const text = result.text.trim();
+export type AddressOutcome =
+  | 'answer'
+  | 'silence'
+  | 'incomplete'
+  | 'invalid_format'
+  | 'provider_error'
+  | 'timeout'
+  | 'cancelled';
+
+export function addressOutcome(result: LlmResult | null, mode: 'name' | 'strict'): AddressOutcome {
+  if (!result) return 'cancelled';
+  if (result.kind === 'error') {
+    if (result.code === 'timeout' || result.code === 'cancelled') return result.code;
+    return 'provider_error';
+  }
+  if (result.kind === 'incomplete' || (result.kind === 'empty' && result.finishReason === 'length'))
+    return 'incomplete';
+  if (result.kind !== 'complete') return 'invalid_format';
+  // Только одно слово в ответе проверяющей модели. Текст участника здесь не разбирается.
+  let text = result.text.trim();
+  if (mode === 'name') {
+    text = text.toLowerCase();
+    if (text.endsWith('.')) text = text.slice(0, -1);
+  }
   if (text === 'ответить') return 'answer';
   if (text === 'промолчать') return 'silence';
-  return 'failed';
+  return 'invalid_format';
+}
+
+function gateDecision(outcome: AddressOutcome): GateOutcome {
+  return outcome === 'answer' || outcome === 'silence' ? outcome : 'failed';
+}
+
+export function groupReplyDecision(
+  result: LlmResult | null,
+  mode: 'name' | 'strict' = 'strict',
+): GateOutcome {
+  return gateDecision(addressOutcome(result, mode));
 }
 
 const connectionChanged = (error: unknown) =>
@@ -128,6 +161,7 @@ export function createGroupReplyGate(options: {
     kind: 'name' | 'initiative',
   ) => 'queued' | 'full' | 'closed';
   readonly signal: AbortSignal;
+  readonly observeAddress?: (outcome: AddressOutcome) => void;
 }) {
   const { signal } = options;
   const store = groupReplyGateStore(options.storage);
@@ -140,6 +174,7 @@ export function createGroupReplyGate(options: {
     const callSignal = AbortSignal.any([signal, AbortSignal.timeout(limit)]);
     const key = `group-reply:${row.messageId}:${randomUUID()}`;
     const startedAt = performance.now();
+    let named = row.kind === 'name' && row.followupQuestionId === null;
     const scheduled = await scheduleLlmCall(
       options.admission,
       {
@@ -168,7 +203,10 @@ export function createGroupReplyGate(options: {
         let candidate = reserve(row);
         if (!candidate && row.kind === 'initiative' && row.matchedName === 1) {
           const renamed = store.useName(scope, row.messageId, at);
-          if (renamed) candidate = reserve(renamed);
+          if (renamed) {
+            named = renamed.followupQuestionId === null;
+            candidate = reserve(renamed);
+          }
         }
         if (!candidate) {
           store.cancel(scope, row.messageId);
@@ -197,7 +235,7 @@ export function createGroupReplyGate(options: {
           try {
             if ('usage' in result) store.reconcile(scope, key, result.usage);
             if (
-              groupReplyDecision(result) === 'failed' &&
+              groupReplyDecision(result, named ? 'name' : 'strict') === 'failed' &&
               !(result.kind === 'error' && result.code === 'cancelled')
             )
               store.failed(scope, key);
@@ -212,11 +250,17 @@ export function createGroupReplyGate(options: {
     );
     if (scheduled.kind !== 'ready' || !scheduled.value) return;
     const result = await untilStopped(scheduled.value.pending, callSignal);
+    const outcome = callSignal.aborted
+      ? signal.aborted
+        ? 'cancelled'
+        : 'timeout'
+      : addressOutcome(result, named ? 'name' : 'strict');
+    if (named) options.observeAddress?.(outcome);
     store.finish(
       scope,
       row.messageId,
       key,
-      callSignal.aborted ? 'uncertain' : groupReplyDecision(result),
+      callSignal.aborted ? 'uncertain' : gateDecision(outcome),
       Math.round(performance.now() - startedAt),
       Date.now(),
       () => options.promote(scope, row.messageId, row.kind),
@@ -227,15 +271,23 @@ export function createGroupReplyGate(options: {
     wake,
     allowInitiative: (scope: ConnectionScope, id: number, now: number) =>
       store.allowInitiative(scope, id, now, options.policy),
-    async run() {
-      if (!options.current()) return;
-      store.recover(options.platform);
+    async run(poll: PollMaintenance = (select) => select()) {
+      let recovered = false;
       const unsubscribe = options.admission.onRelease(wake);
       try {
-        while (!signal.aborted && options.current()) {
+        // Недоступность очереди на одном такте не завершает обработку обращений по имени.
+        while (!signal.aborted) {
           const tried: number[] = [];
-          while (!signal.aborted) {
-            const row = store.next(options.platform, Date.now(), tried);
+          while (!signal.aborted && options.current()) {
+            if (!recovered) {
+              recovered =
+                poll(() => {
+                  store.recover(options.platform);
+                  return true;
+                }) === true;
+              if (!recovered) break;
+            }
+            const row = poll(() => store.next(options.platform, Date.now(), tried));
             if (!row) break;
             tried.push(row.messageId);
             try {

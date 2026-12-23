@@ -1,3 +1,4 @@
+import { existingWording } from './helpers/persona-replies';
 import { expect, test } from 'vitest';
 import Database from 'better-sqlite3';
 import { openStorage } from '../src/storage/index';
@@ -21,6 +22,7 @@ for (const mode of ['normal', 'active'] as const)
           `CREATE TRIGGER fail_publication BEFORE UPDATE ON response_traces WHEN ${failure === 'receipt' ? "json_extract(NEW.payload,'$.publication.status')='delivered'" : failure === 'both' ? "json_extract(NEW.payload,'$.publication.status')='allowed'" : "json_extract(NEW.payload,'$.publication.status')='allowed' AND json_extract(NEW.payload,'$.degraded')=0"} BEGIN SELECT RAISE(ABORT,'SECRET_ERROR'); END;`,
         );
       const pub = createPublicationService({
+        personaReplies: existingWording,
         storage: s,
         port: {
           canReply: async () => true,

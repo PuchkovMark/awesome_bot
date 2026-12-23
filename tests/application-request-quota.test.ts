@@ -1,3 +1,4 @@
+import { existingWording } from './helpers/persona-replies';
 import {
   messagePhotoDisclosure,
   speechDisclosure,
@@ -162,6 +163,7 @@ test('активная беседа получает один reply при се�
   );
   const stop = new AbortController();
   const running = runApplication(config, logger, stop.signal, {
+    personaReplies: existingWording,
     vk: { api, transport },
     client: { complete },
     onboardingIntervalMs: 5,

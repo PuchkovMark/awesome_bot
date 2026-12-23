@@ -50,7 +50,6 @@ test('строка не управляет доменом, движком, но�
     '&engines=google',
     '!!google',
     'https://foo.example/',
-    'дом Иванова, 5 +79992345678',
     'A56 OR site:example.com',
     'A56#х',
     'A56\u0000',
@@ -89,5 +88,15 @@ test.each(marketplaces)(
     expect((await search([{ url: 'https://elsewhere.example/page' }])).status).toBe('unavailable');
     expect((await search([])).status).toBe('empty');
     expect(read).not.toHaveBeenCalled();
+  },
+);
+
+test.each(['товар 3505990037', 'дом Иванова, 5 +79992345678', 'представитель sales@example.org'])(
+  'фиксируем площадку независимо от контакта или артикула %s',
+  async (query) => {
+    const mock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ results: [] }));
+    await searxng(mock)({ ...base, query, page: 1 }, control);
+    const outgoing = new URLSearchParams(String(mock.mock.calls[0]?.[1]?.body));
+    expect(outgoing.get('q')).toBe('site:ozon.ru ' + query);
   },
 );

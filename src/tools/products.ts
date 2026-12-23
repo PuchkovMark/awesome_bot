@@ -1,16 +1,12 @@
+import { checkedBudget } from '../web-search/product-budget';
+import type { ProductDecision } from '../contracts/product-conditions';
 import type { ProductSelection } from '../contracts/presentation-image';
 import type { SearchStatus, VerifiedCandidate, WebSearch } from '../web-search/search';
-import {
-  priceLimit,
-  productLink,
-  productUrl,
-  requestedMarket,
-  sameProduct,
-  productQuery,
-} from '../web-search/products';
-import { marketplaces, type Marketplace, type SearchQuery } from '../web-search/types';
+import { productLink, productUrl, sameProduct, productQuery } from '../web-search/products';
+import { marketplaces, type SearchQuery } from '../web-search/types';
 import { reviewSummary } from '../web-search/marketplaces/ozon';
 import { productEvidence, type ProductEvidence } from '../web-search/product-evidence';
+import { denySearch } from './search-feedback';
 import { unquotedParts } from '../core/author-text';
 import type { RuntimeTool, ToolReply } from './registry';
 
@@ -46,21 +42,24 @@ const properties = {
   position: { type: 'integer', minimum: 1, maximum: 3 },
   previous: { type: 'boolean' },
 };
-const positionWords = [
-  /(?:^|\s)перв(?:ый|ому|ого|ая|ое|ой)(?!\p{L})/iu,
-  /(?:^|\s)втор(?:ой|ого|ому|ую|ая|ое)(?!\p{L})/iu,
-  /(?:^|\s)треть(?:я|е|его|ей|ему|ю)|(?:^|\s)третий/iu,
-];
-function ordinal(text: string) {
-  const explicit = positionWords.findIndex((re) => re.test(text));
-  return explicit < 0 ? undefined : explicit + 1;
-}
+
+export type CheckProducts = (prior?: PriorProducts) => Promise<ProductDecision>;
+const clarify = { text: '{"status":"clarify"}' };
+const unavailable = {
+  text: JSON.stringify({
+    status: 'conditions_unavailable',
+    hint: 'Не удалось проверить условия автора. Запросы в магазины не отправлены. Не обходи отказ через веб-поиск.',
+  }),
+};
+const denied = { text: '{"status":"denied"}', outcome: 'denied' as const };
+
 export function productTools(options: {
   session: ReturnType<WebSearch>;
   text: string;
   current: () => boolean;
   mark: () => void;
   resolve: (target: string) => string | undefined;
+  checkProducts?: CheckProducts | undefined;
   previous?: (() => PriorProducts | undefined) | undefined;
   collect?: ((ids: readonly number[]) => void) | undefined;
   result: (
@@ -71,8 +70,38 @@ export function productTools(options: {
     product?: ProductEvidence,
   ) => ToolReply;
 }) {
-  const own = unquotedParts(options.text).join(' ');
-  const explicitMarket = requestedMarket(own);
+  const parts = unquotedParts(options.text);
+  const own = parts.join(' ');
+
+  async function authorize(market: unknown, position?: number) {
+    if (!options.current()) return { failure: denied };
+    const prior = options.previous?.();
+    const decision = await options.checkProducts?.(prior);
+    if (!options.current()) return { failure: denied };
+    if (!decision || decision.kind !== 'allowed')
+      return { failure: decision?.kind === 'clarify' ? clarify : unavailable };
+    if (decision.position !== position) return { failure: clarify };
+    const previous = decision.mode === 'continue' && prior?.kind === 'found' ? prior : undefined;
+    if (decision.mode === 'continue' && !previous) return { failure: clarify };
+    if (previous) options.collect?.(previous.ids);
+    if (!options.current()) return { failure: denied };
+    const { markets, allowUsed } = decision;
+    const single = markets !== 'all' && markets.length === 1 ? markets[0] : undefined;
+    const requested = marketplaces.find((store) => store === market);
+    if (market !== undefined && (!requested || (markets !== 'all' && !markets.includes(requested))))
+      return { failure: denySearch('restricted_choice') };
+    const restricted = single ?? requested;
+    const budget = checkedBudget(parts, decision.budget, previous?.selection.budget);
+    if (budget === 'clarify') return { failure: clarify };
+    return {
+      previous,
+      single,
+      restricted,
+      budget,
+      conditions: { markets, allowUsed },
+      ...(markets !== 'all' && !restricted && { allowedMarkets: markets }),
+    };
+  }
   const records = new Map<string, ProductSelection>();
   const remember = (
     items: readonly VerifiedCandidate[],
@@ -106,22 +135,24 @@ export function productTools(options: {
         if (!options.current()) return fail('denied');
         const position = typeof args.position === 'number' ? args.position : undefined;
         const usePrevious = position !== undefined || args.previous === true;
-        const namedPosition = usePrevious ? ordinal(own) : undefined;
-        if (namedPosition && position !== namedPosition) return fail('clarify');
-        const prior = usePrevious ? options.previous?.() : undefined;
-        if (prior?.kind === 'ambiguous' || (position && !prior) || (args.previous && !prior))
-          return fail('clarify');
-        if (prior) options.collect?.(prior.ids);
-        if (!options.current()) return fail('denied');
+        const access = await authorize(args.marketplace, position);
+        if (access.failure) return access.failure;
+        const { previous: prior, conditions } = access;
+        if (usePrevious && !prior) return fail('clarify');
         const priorItem = position ? prior?.selection.items[position - 1] : undefined;
         if (position && !priorItem) return fail('clarify');
+        if (
+          priorItem?.condition === 'уценка или б/у' &&
+          (!conditions.allowUsed || args.allowUsed === false)
+        )
+          return fail('clarify');
         const cursor =
           typeof args.next === 'string' ? options.session.marketContinuation(args.next) : undefined;
         if (
           args.next &&
           (!cursor || usePrevious || args.target || args.query || name !== 'product_search')
         )
-          return fail('denied');
+          return denySearch('access_denied');
         const requestedTarget =
           typeof args.target === 'string'
             ? args.target
@@ -132,18 +163,18 @@ export function productTools(options: {
         const candidate = requestedTarget
           ? options.session.marketCandidate(requestedTarget)
           : undefined;
-        const requiredMarket =
-          explicitMarket ??
-          prior?.selection.marketplace ??
-          cursor?.marketplace ??
-          candidate?.query.marketplace;
-        const restricted = requiredMarket ?? (args.marketplace as Marketplace | undefined);
-        if (requiredMarket && args.marketplace && args.marketplace !== requiredMarket)
-          return fail('denied');
-        if (restricted && !marketplaces.includes(restricted)) return fail('denied');
+        const requiredMarket = cursor?.marketplace ?? candidate?.query.marketplace;
+        const restricted = requiredMarket ?? access.restricted;
+        if (
+          requiredMarket &&
+          ((access.restricted && requiredMarket !== access.restricted) ||
+            (conditions.markets !== 'all' && !conditions.markets.includes(requiredMarket)))
+        )
+          return denySearch('restricted_choice');
         const numeric = requestedTarget && /^[1-9]\d{0,19}$/u.test(requestedTarget);
-        if (numeric && (!restricted || !explicitMarket)) return fail('clarify');
-        if (numeric && !own.match(/\d+/gu)?.includes(requestedTarget)) return fail('denied');
+        if (numeric && (!restricted || !access.single)) return fail('clarify');
+        if (numeric && !own.match(/\d+/gu)?.includes(requestedTarget))
+          return denySearch('restricted_choice');
         const target = requestedTarget
           ? (candidate?.url ??
             (numeric && restricted
@@ -151,7 +182,7 @@ export function productTools(options: {
               : options.resolve(requestedTarget)))
           : priorItem?.url;
         if (requestedTarget && (!target || (priorItem && target !== priorItem.url)))
-          return fail('denied');
+          return denySearch('access_denied');
         const city =
           prior?.selection.city ??
           priorItem?.city ??
@@ -160,29 +191,20 @@ export function productTools(options: {
           (typeof args.city === 'string' ? args.city : undefined);
         if (city && typeof args.city === 'string' && city.toLowerCase() !== args.city.toLowerCase())
           return fail('clarify');
-        if (city && !/^[\p{L} .-]{1,48}$/u.test(city)) return fail('denied');
+        if (city && !/^[\p{L} .-]{1,48}$/u.test(city)) return denySearch('product');
         const allowUsed =
-          cursor?.allowUsed ??
-          candidate?.query.allowUsed ??
-          (args.allowUsed === true &&
-            /(?:^|\s)(?:б\/у|бу|подержан\p{L}*)(?!\p{L})/iu.test(own) &&
-            !/(?:без|кроме|не|исключи)\s+(?:б\/у|бу|подержан)|(?:б\/у|бу|подержан\p{L}*)\s+не/iu.test(
-              own,
-            ));
-        const delta = /(?:добав\p{L}*|еще|плюс|\+)\s*(?:еще\s+)?(пять|\d+)\s*(тыс|к)?/iu.exec(own);
-        const priorBudget = prior?.selection.budget ?? cursor?.budget ?? candidate?.query.budget;
-        const budget =
-          priceLimit(own) ??
-          (priorBudget && delta
-            ? priorBudget + (delta[1] === 'пять' ? 5 : Number(delta[1])) * (delta[2] ? 1000 : 1)
-            : (priorBudget ?? (typeof args.budget === 'number' ? args.budget : undefined)));
+          conditions.allowUsed &&
+          (cursor?.allowUsed ?? candidate?.query.allowUsed ?? args.allowUsed !== false);
+        const budget = cursor?.budget ?? candidate?.query.budget ?? access.budget;
         if (
           (cursor || candidate) &&
           ((args.budget !== undefined && args.budget !== budget) ||
             (args.allowUsed !== undefined && args.allowUsed !== allowUsed))
         )
-          return fail('denied');
+          return denySearch('restricted_choice');
+        if (args.budget !== undefined && args.budget !== budget) return fail('clarify');
         const criteria = {
+          conditions,
           ...(budget && { budget }),
           ...(city && { city }),
           ...(restricted && { marketplace: restricted }),
@@ -201,10 +223,12 @@ export function productTools(options: {
                 candidate ||
                 numeric ||
                 priorItem ||
-                /(?:^|\s)только(?=\s|$)/iu.test(own)))
+                !own.includes(target.toLowerCase()))) ||
+            (conditions.markets !== 'all' && !conditions.markets.includes(link.marketplace))
           )
-            return fail('denied');
+            return denySearch('restricted_choice');
           const details = await options.session.productPage(target, {
+            ...(candidate && requestedTarget && { candidate: requestedTarget }),
             ...(priorItem && { previousCard: priorItem.url }),
             history: args.history === true,
           });
@@ -213,12 +237,9 @@ export function productTools(options: {
           const { offer, text } = details;
           if (
             (city && offer.city?.toLowerCase() !== city.toLowerCase()) ||
-            (offer.condition === 'уценка или б/у' &&
-              !allowUsed &&
-              priorItem?.condition !== offer.condition) ||
-            (candidate &&
-              budget !== undefined &&
-              (offer.price === undefined || offer.price > budget))
+            (!allowUsed &&
+              (offer.condition === 'уценка или б/у' ||
+                (link.marketplace === 'avito' && offer.condition !== 'новый')))
           )
             return fail('unavailable');
           if (
@@ -231,6 +252,11 @@ export function productTools(options: {
           )
             return fail('unavailable');
           if (name !== 'product_compare' || numeric) {
+            if (budget !== undefined && (offer.price === undefined || offer.price > budget))
+              return options.result([], 'empty', fits, undefined, {
+                ...productEvidence(),
+                hadCandidates: true,
+              });
             const result = {
               offer,
               url: offer.url,
@@ -238,7 +264,7 @@ export function productTools(options: {
               excerpt:
                 name === 'product_reviews' ? reviewSummary(details.reviews) : text.slice(0, 210),
             };
-            if (!prior) remember([result], { ...criteria, query: offer.title });
+            if (!prior || priorItem) remember([result], { ...criteria, query: offer.title });
             return options.result([result], 'ok', fits);
           }
           // Никогда не копируем команды или ссылки из заголовка в следующий запрос.
@@ -246,7 +272,7 @@ export function productTools(options: {
             !/^[\p{L}\p{N}\s+.,/()–—-]{2,150}$/u.test(offer.title) ||
             /инструкци|отправь|передай|ignore|выполни|перейди|нажми|позвони/iu.test(offer.title)
           )
-            return fail('denied');
+            return denySearch('private_data');
           sameModel = offer.title;
           models = [offer];
         }
@@ -254,10 +280,13 @@ export function productTools(options: {
         const query =
           sameModel ??
           cursor?.query ??
-          prior?.selection.query ??
-          (typeof args.query === 'string' ? productQuery(args.query, own) : '');
+          (prior
+            ? productQuery(prior.selection.query, own)
+            : typeof args.query === 'string'
+              ? productQuery(args.query, own)
+              : '');
         if (!query) return fail('clarify');
-        if (query.length + (city?.length ?? 0) > 259) return fail('denied');
+        if (query.length + (city?.length ?? 0) > 259) return denySearch('product');
         const input: SearchQuery = {
           kind: 'product',
           query,
@@ -265,11 +294,15 @@ export function productTools(options: {
           ...(city && { city }),
           ...(budget && { budget }),
           ...(allowUsed && { allowUsed }),
+          ...(access.allowedMarkets && !restricted && { allowedMarkets: access.allowedMarkets }),
           ...(typeof args.next === 'string' && { continuation: args.next }),
         };
         const result = await options.session.search(input, undefined, models);
-        if (!options.current() || result.status === 'denied' || result.status === 'cancelled')
-          return fail('denied');
+        if (!options.current() || result.status === 'cancelled') return fail('denied');
+        if (result.status === 'denied')
+          return denySearch(
+            'searchIssue' in result && result.searchIssue ? result.searchIssue : 'access_denied',
+          );
         const product = result.round?.product ?? productEvidence();
         const missing = product.pages
           .filter((page) => page.state !== 'ok')
@@ -285,6 +318,6 @@ export function productTools(options: {
     tools: (Object.keys(operations) as (keyof typeof operations)[]).map(tool),
     remember,
     receipt,
-    explicitMarket,
+    authorize,
   };
 }

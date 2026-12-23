@@ -33,6 +33,13 @@ test('сайт и Mini Apps видят две паузы и одни счётч�
       body: JSON.stringify(body),
     });
   try {
+    expect(
+      await call(
+        'vk:14',
+        { operation: 'owner_controls', chatId: 'vk:2000000008', generation: 1 },
+        'x'.repeat(43),
+      ),
+    ).toEqual({ ok: false, error: 'forbidden' });
     const session = issueSession(ownerId, 'browser', Date.now());
     app.store.begin('state', 'binding', 'proof', Date.now() + 60_000);
     app.store.finishBrowser('state', 'binding', session.record);

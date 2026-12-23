@@ -1,100 +1,11 @@
-import type { Database } from 'better-sqlite3';
-import type {
-  ActionResult,
-  ChannelAdapter,
-  ChatAction,
-  ChatChoice,
-  ConnectionScope,
-  IncomingMessage,
-  UserId,
-} from '../../contracts/index';
-import type { Storage } from '../../storage/index';
+import type { ChatChoice, ConnectionScope, IncomingMessage } from '../../contracts/index';
 import { lifecycleBackend } from '../../storage/lifecycle-store';
-import { noticeBackend } from '../../storage/notice-store';
-import { personalDataStore } from '../../storage/personal-data-store';
-import { chatControlStore } from '../../storage/chat-control-store';
-import type { ResponsePublication, ResponsePublicationBudget } from '../../storage/queue-types';
 import { actionsAllowed } from '../../storage/action-guards';
+import type { ActionRuntime } from './choice-publication';
 import { createPinController } from './chat-pins';
 import { chooseReplyCard } from './reply-cards';
 import { createReplyController } from './reply-actions';
 import { createPollController } from './chat-polls';
-
-export interface ActionRuntime {
-  storage: Storage;
-  adapter: ChannelAdapter;
-  author: UserId;
-  current: (scope: ConnectionScope) => boolean;
-  budget: () => ResponsePublicationBudget | undefined;
-  admin: (scope: ConnectionScope, id: UserId) => Promise<boolean>;
-  signal: AbortSignal;
-}
-
-export function recordActionMessage(
-  db: Database,
-  runtime: ActionRuntime,
-  scope: ConnectionScope,
-  request: ChatAction,
-  messageId: string,
-  sources: readonly number[],
-) {
-  noticeBackend(runtime.storage).recordAnswer(
-    scope,
-    { messageId, userId: runtime.author, authorName: '', timestamp: Date.now() },
-    request.text!,
-    request.target,
-    () => runtime.current(scope),
-    request.attachments?.length ?? (request.kind === 'sticker' ? 1 : undefined),
-  );
-  personalDataStore(runtime.storage).recordAnswerSources(db, scope, messageId, sources);
-}
-
-export async function performBackgroundAction(
-  runtime: ActionRuntime,
-  scope: ConnectionScope,
-  source: number,
-  request: ChatAction,
-  current: () => boolean,
-): Promise<ActionResult> {
-  const { storage, adapter, signal } = runtime;
-  const allowed = () =>
-    !signal.aborted &&
-    runtime.current(scope) &&
-    actionsAllowed(storage, scope, [source]) &&
-    current();
-  const port = adapter.actions;
-  if (!port || !allowed()) return { status: 'rejected' };
-  const budget = runtime.budget();
-  let meter: ResponsePublication | undefined;
-  if (request.kind === 'publish' && !request.reconcileOnly) {
-    const state = chatControlStore(storage).read(scope);
-    if (!budget || state.mode === 'silent') return { status: 'rejected' };
-    meter = {
-      scope,
-      messageId: source,
-      key: 'action:' + request.id,
-      route: { kind: 'reply', isGroupChat: true, mode: state.mode },
-    };
-    if (!budget.start(meter, allowed).allowed) return { status: 'rejected' };
-  }
-  let outcome: ActionResult = { status: 'unknown' };
-  try {
-    outcome = await port.perform(scope, request, allowed, signal);
-    return outcome;
-  } catch {
-    return outcome;
-  } finally {
-    if (meter)
-      budget!.finish(
-        meter,
-        outcome.status === 'confirmed'
-          ? 'delivered'
-          : outcome.status === 'rejected'
-            ? 'failed'
-            : 'unknown',
-      );
-  }
-}
 
 export interface ReplyActions {
   recognizes(scope: ConnectionScope, message: IncomingMessage): boolean;

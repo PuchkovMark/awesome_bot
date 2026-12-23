@@ -1,4 +1,4 @@
-import IconButton from '@mui/material/IconButton';
+export { RefreshButton as RefreshReport } from '../shared/ui/RefreshButton';
 import Accordion from '@mui/material/Accordion';
 import AccordionDetails from '@mui/material/AccordionDetails';
 import AccordionSummary from '@mui/material/AccordionSummary';
@@ -39,16 +39,6 @@ export function PeriodButtons({
         </ToggleButton>
       ))}
     </ToggleButtonGroup>
-  );
-}
-
-export function RefreshReport({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <IconButton aria-label={label} title={label} onClick={onClick} color="primary" size="medium">
-      <SvgIcon fontSize="small">
-        <path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.93 9h-2.02A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z" />
-      </SvgIcon>
-    </IconButton>
   );
 }
 

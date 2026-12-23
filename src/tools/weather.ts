@@ -8,6 +8,29 @@ import type { WeatherSession } from '../weather/session';
 
 export type WeatherOutcome = Awaited<ReturnType<WeatherSession>>['kind'];
 
+// Старая подпись могла попасть в историю как адрес, ссылка Markdown или текст в скобках.
+// Очистка касается только двух адресов в отдельном прогнозе. Веб-источники остаются целыми.
+const weatherUrl =
+  /https?:\/\/(?:www\.)?(?:open-meteo\.com(?:\/[\w/-]*)?|creativecommons\.org\/licenses\/by\/4\.0\/?(?:deed\.[a-z-]+)?)(?=$|\s|[>)\]]|[.,!?](?:\s|$))/giu;
+function withoutWeatherLinks(text: string) {
+  return text
+    .split('\n')
+    .map((line) => {
+      const cleaned = line.replace(weatherUrl, '');
+      if (cleaned === line) return line;
+      return cleaned
+        .replace(/\[[^\]\n]{1,80}\]\(\)|\(\s*\)|<>/gu, '')
+        .trim()
+        .replace(/^[·|]+|[·|]+$/gu, '')
+        .trim()
+        .replace(/[ \t]{2,}/gu, ' ')
+        .replace(/^[-.,:–—]$/u, '');
+    })
+    .join('\n')
+    .replace(/\n{3,}/gu, '\n\n')
+    .trim();
+}
+
 export function weatherTool(
   principal: AuthorizationContext,
   read: WeatherSession,
@@ -15,16 +38,17 @@ export function weatherTool(
   observe: (outcome: WeatherOutcome, durationMs: number) => void,
 ) {
   let used = false;
+  let includeLink = false;
   const denied = { text: '{"status":"denied"}', outcome: 'denied' } as const;
   const tool: RuntimeTool = {
     name: 'get_weather',
     access: 'read',
     description:
-      'Погода в городах России напрямую. Город бери из вопроса или контекста, при неоднозначности уточни. Сообщи местное время, город и только подтверждённые значения. Источник добавится автоматически. При сбое не повторяй и не ищи прогноз в вебе.',
+      'Погода в городах России. При продолжении про те же дни сохрани город из ответа или недавней просьбы. Тёзок уточни. Следующая календарная неделя — next_week без дат, ближайшие 7 дней — daily count=7. Начни с температуры, время местное. Только погода. Не копируй подписи и ссылки из истории. По просьбе об источнике view=source без города. Адрес вручную не пиши. При сбое без повтора и веб-поиска.',
     parameters: {
       type: 'object',
       additionalProperties: false,
-      required: ['city', 'view'],
+      required: ['view'],
       properties: {
         city: {
           type: 'string',
@@ -38,7 +62,12 @@ export function weatherTool(
           maxLength: 100,
           description: 'Для тёзок, как в списке уточнения',
         },
-        view: { type: 'string', enum: ['current', 'hourly', 'daily'] },
+        view: { type: 'string', enum: ['current', 'hourly', 'daily', 'next_week', 'source'] },
+        link: {
+          type: 'boolean',
+          description:
+            'true только по явной просьбе дать ссылку на сервис. Она добавится автоматически.',
+        },
         day: {
           type: 'integer',
           minimum: 0,
@@ -67,7 +96,18 @@ export function weatherTool(
         !authorized()
       )
         return denied;
-      const period = weatherPeriod(args);
+      const { link = false, ...forecast } = args;
+      if (typeof link !== 'boolean') return denied;
+      if (forecast.view === 'source') {
+        if (Object.keys(forecast).length !== 1) return denied;
+        used = true;
+        includeLink ||= link;
+        return {
+          text: JSON.stringify({ status: 'ok', source: 'Open-Meteo' }),
+          current: authorized,
+        };
+      }
+      const period = weatherPeriod(forecast);
       if (!period)
         return {
           text: '{"status":"invalid_period","hint":"Доступны семь местных дат с сегодняшнего дня."}',
@@ -86,8 +126,9 @@ export function weatherTool(
           }),
         };
       const slice = forecastSlice(resolved.place, result.data, period);
-      if (slice.status === 'unavailable') return { text: JSON.stringify(slice) };
       used = true;
+      includeLink ||= link;
+      if (!('rows' in slice)) return { text: JSON.stringify(slice), current: authorized };
       // Полные ключи на каждую из 24 строк не помещаются в бюджет результата.
       const columns = Object.keys(slice.rows[0]!);
       const text = JSON.stringify({
@@ -103,9 +144,17 @@ export function weatherTool(
     finish(answer: WebAnswer): WebAnswer {
       if (!used || !answer.text) return answer;
       if (!authorized()) return { text: '', sources: [], photos: [] };
-      const credit =
-        'Данные погоды по времени города — https://open-meteo.com/ (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/).';
-      return { ...answer, text: answer.text.trimEnd() + '\n' + credit };
+      // В смешанном ответе веб-поиск уже проверил адреса и добавил
+      // сведения о правах на фотографии. Не меняем эти источники.
+      const url = 'https://open-meteo.com/';
+      const text =
+        answer.sources.length || answer.photos.length
+          ? answer.text
+          : withoutWeatherLinks(answer.text);
+      return {
+        ...answer,
+        text: includeLink && !text.includes(url) ? text.trimEnd() + '\n' + url : text,
+      };
     },
   };
 }

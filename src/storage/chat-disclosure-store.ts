@@ -6,6 +6,7 @@ import {
   activeGroupReplyDisclosure,
   choiceDisclosure,
   messagePhotoDisclosure,
+  memberCardDisclosure,
   noticeCovers,
   includesSpeechDisclosure,
   speechDisclosure,
@@ -47,6 +48,8 @@ export interface DisclosurePublication {
   readonly replayed: number;
   readonly attemptedAt: number | null;
   readonly receipt: string | null;
+  readonly wordingPrefix: string | null;
+  readonly wordingFailedAt: number | null;
 }
 
 export interface DisclosureGate {
@@ -58,7 +61,7 @@ export interface DisclosureGate {
 const versionColumns =
   'profile_notice AS profileNotice, version, required_version AS requiredVersion, provider, data_policy AS dataPolicy, storage_policy AS storagePolicy, details_text AS detailsText, details_url AS detailsUrl, owner_contact AS ownerContact';
 const publicationColumns =
-  'id, version, kind, state, reason, text, send_id AS sendId, attempt, replayed, attempted_at AS attemptedAt, receipt';
+  'id, version, kind, state, reason, text, send_id AS sendId, attempt, replayed, attempted_at AS attemptedAt, receipt, wording_prefix AS wordingPrefix, wording_failed_at AS wordingFailedAt';
 
 function latest(db: Database) {
   return db
@@ -98,10 +101,13 @@ function deliveredNotice(db: Database, scope: ConnectionScope, id: number, fragm
   if (!bound) return false;
   const publications = db
     .prepare(
-      `SELECT kind,text FROM disclosure_publications WHERE chat_id=? AND generation=? AND version=?
+      `SELECT kind,text,wording_prefix AS wordingPrefix FROM disclosure_publications WHERE chat_id=? AND generation=? AND version=?
      AND kind IN ('introduction','update') AND state='delivered' AND receipt IS NOT NULL`,
     )
-    .all(scope.chatId, scope.generation, id) as Pick<DisclosurePublication, 'kind' | 'text'>[];
+    .all(scope.chatId, scope.generation, id) as Pick<
+    DisclosurePublication,
+    'kind' | 'text' | 'wordingPrefix'
+  >[];
   return publications.some((row) => noticeCovers(bound, row, fragment));
 }
 
@@ -118,6 +124,22 @@ export function speechDisclosed(db: Database, scope: ConnectionScope, version: n
 export function groupInitiativeDisclosed(db: Database, scope: ConnectionScope) {
   return groupDisclosureDelivered(db, scope, activeGroupReplyDisclosure);
 }
+export function cabinetAudienceSince(db: Database, scope: ConnectionScope) {
+  const { version, journal } = readDisclosureGate(db, scope);
+  if (!journal || version === null || !latest(db)?.detailsText.includes(memberCardDisclosure))
+    return null;
+  const at = db
+    .prepare(
+      `SELECT min(p.delivered_at) FROM disclosure_publications p JOIN disclosure_versions v USING(version)
+    WHERE p.chat_id=? AND p.generation=? AND p.version=? AND p.state='delivered'
+    AND p.kind IN ('introduction','update') AND p.receipt IS NOT NULL
+    AND instr(v.details_text,?)>0 AND instr(substr(p.text,length(coalesce(p.wording_prefix,''))+1),?)>0`,
+    )
+    .pluck()
+    .get(scope.chatId, scope.generation, version, memberCardDisclosure, memberCardDisclosure);
+  return typeof at === 'number' ? at : null;
+}
+
 export function groupChoiceDisclosed(db: Database, scope: ConnectionScope) {
   return groupDisclosureDelivered(db, scope, choiceDisclosure);
 }
@@ -335,10 +357,34 @@ export function createDisclosureStore(connection: Connection, lifecycle: Lifecyc
           .run(reason, scope.chatId, scope.generation, id),
       );
     },
-    claim(scope: ConnectionScope, id: number, text: string, now: number, replayWindowMs = 0) {
+    // Технический ответ не является отправкой условий и не может открыть доступ.
+    // Сначала отмечаем единственную попытку, в том числе на случай потери квитанции.
+    wordingFailure(scope: ConnectionScope, id: number, now: number) {
+      timestamp(now);
+      return lifecycle.transaction(scope, (db) => {
+        const row = readPublication(db, scope, id);
+        if (row?.state !== 'pending') return false;
+        db.prepare(
+          "UPDATE disclosure_publications SET wording_failed_at=?,reason='unavailable' WHERE id=?",
+        ).run(now, id);
+        return row.wordingFailedAt === null;
+      });
+    },
+    claim(
+      scope: ConnectionScope,
+      id: number,
+      text: string,
+      now: number,
+      replayWindowMs = 0,
+      wordingPrefix: string | null = null,
+    ) {
       timestamp(now);
       timestamp(replayWindowMs);
       requireInput(typeof text === 'string' && text.trim().length > 0);
+      requireInput(
+        wordingPrefix === null ||
+          (text.startsWith(wordingPrefix) && text.length > wordingPrefix.length),
+      );
       return lifecycle.transaction(scope, (db) => {
         const row = readPublication(db, scope, id);
         if (!row) return null;
@@ -351,9 +397,9 @@ export function createDisclosureStore(connection: Connection, lifecycle: Lifecyc
           now - row.attemptedAt < replayWindowMs;
         if (row.state !== 'pending' && !replay) return null;
         db.prepare(
-          `UPDATE disclosure_publications SET state='sending',reason=NULL,text=coalesce(text,?),
+          `UPDATE disclosure_publications SET state='sending',reason=NULL,wording_prefix=CASE WHEN text IS NULL THEN ? ELSE wording_prefix END,text=coalesce(text,?),
           send_id=coalesce(send_id,?),attempt=attempt+1,attempted_at=coalesce(attempted_at,?),replayed=? WHERE id=?`,
-        ).run(text, randomInt(1, 0x80000000), now, Number(replay), id);
+        ).run(wordingPrefix, text, randomInt(1, 0x80000000), now, Number(replay), id);
         const replayUntil = replay ? row.attemptedAt! + replayWindowMs : undefined;
         return { ...readPublication(db, scope, id)!, replay, replayUntil };
       });
@@ -375,6 +421,7 @@ export function createDisclosureStore(connection: Connection, lifecycle: Lifecyc
         db.prepare(
           `UPDATE disclosure_publications SET state=?, reason=?, receipt=?, delivered_at=?,
           text=CASE WHEN ?='pending' THEN NULL ELSE text END, send_id=CASE WHEN ?='pending' THEN NULL ELSE send_id END,
+          wording_prefix=CASE WHEN ?='pending' THEN NULL ELSE wording_prefix END,
           attempted_at=CASE WHEN ?='pending' THEN NULL ELSE attempted_at END
           WHERE id=?`,
         ).run(
@@ -382,6 +429,7 @@ export function createDisclosureStore(connection: Connection, lifecycle: Lifecyc
           reason,
           receipt,
           state === 'delivered' ? now : null,
+          state,
           state,
           state,
           state,

@@ -228,7 +228,8 @@ test.each(['анкета', 'пересказ'] as const)(
           destination,
         );
       app.at(2_000);
-      app.complete.mockResolvedValueOnce(rateLimit);
+      const model = firstPath === 'анкета' ? app.questionnaireIntent : app.complete;
+      model.mockResolvedValueOnce(rateLimit);
       const first = input(peer);
       expect((await app.trace(first)).payload).toMatchObject({
         resultKind: 'rate_limit',
@@ -244,7 +245,10 @@ test.each(['анкета', 'пересказ'] as const)(
       expect(
         app.sends.filter(({ text }) => text === 'собираю, минутку').map(({ peer_id }) => peer_id),
       ).toEqual([]);
-      expect(app.complete).toHaveBeenCalledOnce();
+      expect(model).toHaveBeenCalledOnce();
+      expect(
+        firstPath === 'анкета' ? app.complete : app.questionnaireIntent,
+      ).not.toHaveBeenCalled();
       expect(diagnostics.outcomes()).toEqual(['rate_limit', 'llm_provider_paused']);
       expect(spending(app, peer)).toEqual({
         requests: 1,

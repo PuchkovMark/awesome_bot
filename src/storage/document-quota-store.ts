@@ -3,11 +3,18 @@ import {
   documentChatLimit as groupLimit,
 } from '../contracts/message-document';
 import type { Database } from 'better-sqlite3';
+import type { ConnectionScope } from '../contracts';
 import type { QueueWork } from './queue-types';
 import { historySourcesVisible } from './history-retention-store';
 import { timestamp } from './validation';
 
 const dayMs = 24 * 60 * 60 * 1000;
+
+export function exemptFromDocumentQuota(db: Database, scope: ConnectionScope) {
+  return !!db
+    .prepare('SELECT 1 FROM document_quota_exceptions WHERE chat_id=? AND generation=?')
+    .get(scope.chatId, scope.generation);
+}
 
 export type DocumentQuotaAdmission =
   { readonly kind: 'ready' | 'unavailable' } | { readonly kind: 'limit'; readonly retryAt: number };
@@ -41,7 +48,20 @@ export function reserveDocumentQuota(
   if (db.prepare('SELECT 1 FROM document_processing_quota WHERE job_id=?').get(id))
     return { kind: 'ready' };
 
-  const usage = db
+  // Даже без суточного предела строка нужна для допуска к запуску и защиты от повторов.
+  if (!exemptFromDocumentQuota(db, scope)) {
+    const retryAt = documentRetryAt(db, scope, original.author, route.isGroupChat, now);
+    if (retryAt > now) return { kind: 'limit', retryAt };
+  }
+  db.prepare(
+    `INSERT INTO document_processing_quota(job_id,chat_id,generation,user_id,held_until)
+    VALUES(?,?,?,?,?)`,
+  ).run(id, scope.chatId, scope.generation, original.author, original.expiry);
+  return { kind: 'ready' };
+}
+
+export function documentUsage(db: Database, scope: ConnectionScope, now: number) {
+  return db
     .prepare(
       `SELECT user_id AS author,coalesce(started_at+@day,held_until) AS ends
       FROM document_processing_quota
@@ -53,17 +73,21 @@ export function reserveDocumentQuota(
     author: string;
     ends: number;
   }[];
-  const byAuthor = usage.filter(({ author }) => author === original.author);
-  const retryAt = Math.max(
+}
+
+function documentRetryAt(
+  db: Database,
+  scope: ConnectionScope,
+  user: string,
+  group: boolean,
+  now: number,
+) {
+  const usage = documentUsage(db, scope, now);
+  const byAuthor = usage.filter(({ author }) => author === user);
+  return Math.max(
     byAuthor[byAuthor.length - authorLimit]?.ends ?? now,
-    (route.isGroupChat ? usage[usage.length - groupLimit]?.ends : undefined) ?? now,
+    (group ? usage[usage.length - groupLimit]?.ends : undefined) ?? now,
   );
-  if (retryAt > now) return { kind: 'limit', retryAt };
-  db.prepare(
-    `INSERT INTO document_processing_quota(job_id,chat_id,generation,user_id,held_until)
-    VALUES(?,?,?,?,?)`,
-  ).run(id, scope.chatId, scope.generation, original.author, original.expiry);
-  return { kind: 'ready' };
 }
 
 export function canStartDocumentProcessing(db: Database, work: QueueWork, now: number) {

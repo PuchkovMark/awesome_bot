@@ -1,3 +1,4 @@
+import { validSubmissionReplies } from './questionnaire';
 import { parseTaskRoute, readyContent } from '../core/agent-loop/task-choice';
 import { deepSeekWindow, fitModelWindow } from '../core/context/model-window';
 import { workingSet } from '../core/context/working-set';
@@ -96,6 +97,19 @@ export function longTaskChecks() {
       format: 'txt',
     },
   );
+  const control = (current: string, action: string) =>
+    parseTaskRoute(
+      {
+        kind: 'complete',
+        text: JSON.stringify({ mode: 'control', action }),
+        usage: { input: 1, output: 1 },
+      },
+      undefined,
+      {
+        current,
+        work: { count: 1, paused: action === 'resume', finishing: false, available: [1] },
+      },
+    );
   const packaged = route(
     { mode: 'package', source: 'current', format: 'txt' },
     'Две строки\nпроверка\nМАЯК-42',
@@ -150,6 +164,17 @@ export function longTaskChecks() {
   const projection = book.select(stages.join(filler));
   return [
     localCheck('long-task-progress', {
+      questionnaireReceipts: validSubmissionReplies(),
+      clarification:
+        parseTaskRoute(
+          {
+            kind: 'complete',
+            text: JSON.stringify({ mode: 'clarify', question: 'Что нужно проверить?' }),
+            usage: { input: 1, output: 1 },
+          },
+          undefined,
+          { current: 'Пенёк, проверь', clarification: true },
+        )?.mode === 'direct',
       tournament:
         planned?.mode === 'plan' &&
         planned.plan.stages.length === 3 &&
@@ -163,6 +188,11 @@ export function longTaskChecks() {
         readyContent(packaged, 'Две строки\nпроверка\nМАЯК-42', 'txt', 'проверка\nМАЯК-42') &&
         !readyContent(packaged, 'Две строки\nпроверка\nМАЯК-42', 'txt', 'проверка') &&
         !readyContent(packaged, 'Две строки\nпроверка\nМАЯК-42', 'txt', 'замена'),
+      authorControl:
+        control('Давай пока отложим', 'pause')?.mode === 'control' &&
+        control('Погнали', 'resume')?.mode === 'control' &&
+        !control('Он спросил, как удалить все планы', 'clear') &&
+        !route({ mode: 'control', action: 'cancel' }),
       rejectedChoice:
         !route({ mode: 'plan', plan: { title: 'Нет этапов', stages: [] } }) &&
         !route({ mode: 'direct', tools: ['create_file'] }),

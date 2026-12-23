@@ -1,0 +1,185 @@
+import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
+import { useEffect, useRef, useState } from 'react';
+import type {
+  MemberCardData,
+  MemberSelection,
+} from '../../../../src/contracts/cabinet-participants';
+import type { CabinetClient } from '../../shared/api';
+import { useOverlayBack } from '../../shared/useOverlayBack';
+
+type PictureProps = {
+  client: CabinetClient;
+  target: MemberSelection;
+  imageKey: string;
+  title: string;
+};
+function Picture({
+  client,
+  target,
+  imageKey,
+  title,
+  preview,
+}: { preview: boolean } & PictureProps) {
+  const { chatId, generation, user, period, view } = target;
+  const [src, setSrc] = useState<string>();
+  const [attempt, retry] = useState(0);
+  const host = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const load = () => {
+      void client
+        .detail(
+          {
+            operation: 'member_image',
+            chatId,
+            generation,
+            period,
+            view,
+            user,
+            key: imageKey,
+            preview,
+          },
+          signal,
+        )
+        .then((r) => {
+          if (!signal.aborted) setSrc('data:' + r.mediaType + ';base64,' + r.base64);
+        })
+        .catch(() => {
+          if (!signal.aborted) setSrc('');
+        });
+    };
+    if (preview && host.current && typeof IntersectionObserver !== 'undefined') {
+      const observer = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          load();
+        }
+      });
+      observer.observe(host.current);
+      return () => {
+        observer.disconnect();
+        controller.abort();
+      };
+    }
+    load();
+    return () => controller.abort();
+  }, [client, chatId, generation, user, period, view, imageKey, preview, attempt]);
+  return (
+    <span ref={host} className={preview ? 'person-preview' : 'person-original'}>
+      {src ? (
+        <img src={src} alt={title} />
+      ) : src === undefined ? (
+        <span role="status">Загрузка…</span>
+      ) : preview ? (
+        'Нет миниатюры'
+      ) : (
+        <span role="status">
+          Изображение недоступно.{' '}
+          <Button
+            onClick={() => {
+              setSrc(undefined);
+              retry((n) => n + 1);
+            }}
+          >
+            Повторить
+          </Button>
+        </span>
+      )}
+    </span>
+  );
+}
+export function MemberPicture(props: PictureProps) {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  useOverlayBack(open, close);
+  const { target: t, title, imageKey } = props;
+  const identity = [t.chatId, t.generation, t.view, t.user, t.period, imageKey].join('/');
+  return (
+    <>
+      <button
+        className="person-tile"
+        aria-label={'Открыть · ' + title}
+        onClick={() => setOpen(true)}
+      >
+        <Picture key={identity} {...props} preview />
+        <span>{title}</span>
+      </button>
+      <Dialog
+        className="participant-dialog"
+        open={open}
+        onClose={close}
+        maxWidth="md"
+        aria-label={title}
+      >
+        {open && (
+          <>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogContent>
+              <Picture key={identity} {...props} preview={false} />
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={close}>Закрыть</Button>
+            </DialogActions>
+          </>
+        )}
+      </Dialog>
+    </>
+  );
+}
+const date = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'UTC',
+});
+export function MemberGallery({
+  data,
+  client,
+  change,
+}: {
+  data: MemberCardData;
+  client: CabinetClient;
+  change: (offset: number) => void;
+}) {
+  const { gallery, offset } = data;
+  const { items, edits, available, next } = gallery;
+  return (
+    <section className="person-gallery" aria-label="Рисунки участника">
+      <h3>Рисунки за период · {gallery.count}</h3>
+      <p className="member-note">
+        Из них правок · {edits}. {gallery.partial && 'За часть периода учёт неполный.'}
+      </p>
+      {available === null ? (
+        <p>Просмотр работ недоступен.</p>
+      ) : (
+        <>
+          <p>В архиве за последние 30 суток · {available}</p>
+          {items.length > 0 && (
+            <div className="person-tiles">
+              {items.map((item) => (
+                <MemberPicture
+                  key={item.id}
+                  target={data}
+                  client={client}
+                  imageKey={'drawing-' + item.id}
+                  title={
+                    (item.kind === 'edit' ? 'Правка' : 'Рисунок') +
+                    ' · ' +
+                    date.format(item.created) +
+                    ' UTC'
+                  }
+                />
+              ))}
+            </div>
+          )}
+          {offset > 0 && (
+            <Button onClick={() => change(Math.max(0, offset - 12))}>Предыдущие работы</Button>
+          )}
+          {next !== null && <Button onClick={() => change(next)}>Следующие работы</Button>}
+        </>
+      )}
+    </section>
+  );
+}

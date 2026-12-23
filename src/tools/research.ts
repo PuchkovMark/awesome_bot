@@ -1,3 +1,4 @@
+import { researchReserve } from '../contracts/tool-activity';
 import {
   articleUrl,
   safeSearchText,
@@ -69,7 +70,7 @@ export function researchTool(options: {
         return note('denied');
       if (!service.available()) return note('limit');
       // Максимальная стоимость mini по тарифу Tavily на 15.12.2026. До сверки сохраняем весь резерв.
-      const reserve = account.reserve({ ...service.limits, max: 110 });
+      const reserve = account.reserve({ ...service.limits, max: researchReserve });
       if (reserve !== 'reserved') return note(reserve === 'duplicate' ? 'unconfirmed' : reserve);
       result = await service.call({ query });
       if (typeof result === 'string' || !account.confirm(result.id)) return note('unconfirmed');

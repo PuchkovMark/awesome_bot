@@ -30,6 +30,7 @@ export function fileCreationSession(
   const steps: SavedStep[] = [];
   let next = 0;
   let publication: DocumentPublication | undefined;
+  let quotaNotice: string | undefined;
   function digest(request: LlmRequest) {
     // Время подачи запроса меняется после перезапуска. Все фактически показанные модели данные сверяются заново.
     const system = request.system.replace(
@@ -57,7 +58,11 @@ export function fileCreationSession(
     },
     async execute(args, context) {
       const format = args.format as CreatedFormat;
-      const terminal = (text: string) => ({ text, fileAnswer: true as const });
+      const terminal = (text: string, outcome: 'success' | 'denied' | 'failed') => ({
+        text,
+        outcome,
+        fileAnswer: true as const,
+      });
       const requester = await storage.contextMessages.get(work.scope, work.messageId);
       if (
         !current() ||
@@ -82,7 +87,7 @@ export function fileCreationSession(
       const stored = progress.read()?.result_text;
       if (stored) {
         publication = progress.publication();
-        return terminal(stored);
+        return terminal(stored, 'success');
       }
       const quota = work.documentQuota;
       const reserve = quota.reserve();
@@ -91,20 +96,15 @@ export function fileCreationSession(
         const timezone = (await storage.chats.get(work.scope))?.timezone ?? 'UTC';
         const retry = new Intl.DateTimeFormat('ru-RU', {
           dateStyle: 'short',
-          timeStyle: 'short',
+          timeStyle: 'medium',
           timeZone: timezone,
-        }).format(reserve.retryAt);
-        return terminal(
-          'Лимит обработки документов исчерпан. Следующая попытка доступна ' +
-            retry +
-            ' (' +
-            timezone +
-            ').',
-        );
+        }).format(Math.ceil(reserve.retryAt / 1000) * 1000);
+        quotaNotice = `Лимит обработки документов исчерпан. Следующая попытка доступна ${retry} (${timezone}).`;
+        return terminal(quotaNotice, 'denied');
       }
       if (reserve.kind !== 'ready') {
         progress.clear();
-        return terminal('Обработка файла сейчас недоступна.');
+        return terminal('Обработка файла сейчас недоступна.', 'failed');
       }
       try {
         if (!current()) return { text: 'Источник недоступен.', outcome: 'denied' };
@@ -149,12 +149,13 @@ export function fileCreationSession(
             result.kind === 'file_limit'
               ? 'Готовый файл превышает 8 МиБ.'
               : 'Не удалось подготовить файл ' + format.toUpperCase() + '.',
+            'failed',
           );
         }
         const caption = 'Готов файл ' + format.toUpperCase() + '.';
         progress.result(caption, [result.file]);
         publication = progress.publication();
-        return terminal(caption);
+        return terminal(caption, 'success');
       } finally {
         quota.release();
       }
@@ -163,6 +164,7 @@ export function fileCreationSession(
   return {
     tool,
     bound: () => !!replay || !!publication,
+    quotaNotice: () => quotaNotice,
     observe(request: LlmRequest, calls: readonly LlmToolCall[]) {
       steps.push({ digest: digest(request), calls });
     },

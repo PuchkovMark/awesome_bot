@@ -1,7 +1,8 @@
+import { toolBatch } from '../../contracts/tool-activity';
 import { requestMeter } from '../../contracts/request-meter';
 import type { LlmClient, LlmRequest, LlmMessage, LlmToolCall, RequestMeter } from '../../llm/types';
 import { operationKey, toolProgress } from './tool-progress';
-import { responseRecovery } from './response-recovery';
+import { responseRecovery, type ReplyBudget } from './response-recovery';
 import { agentError } from './errors';
 import { createAttemptSummary } from './summary';
 import { loopOptions, parseAttempt, prepareLoopInput } from './validation';
@@ -53,8 +54,9 @@ export function createAgentLoop(
     readonly current: () => boolean;
   },
   verifyInput?: (signal: AbortSignal) => Promise<boolean>,
-  meter?: RequestMeter,
+  budget?: { readonly meter?: RequestMeter; readonly reply?: ReplyBudget },
 ): AgentLoop {
+  const meter = budget?.meter;
   const config = loopOptions(options);
   let invoke: LlmClient['complete'];
   try {
@@ -70,7 +72,7 @@ export function createAgentLoop(
       const summary = createAttemptSummary(tools?.fileCreation?.previous);
       let contextRecovery = false;
       let retryChoice: 'file' | 'single' | 'used' | undefined;
-      const recovery = responseRecovery(tools?.recovery);
+      const recovery = responseRecovery(tools?.recovery, budget?.reply);
       const finish = (
         outcome:
           AgentLoopOutcome | Omit<Extract<AgentLoopExecution, { kind: 'recap_action' }>, 'summary'>,
@@ -99,6 +101,8 @@ export function createAgentLoop(
           },
         });
       };
+      const finishAnswer = ({ text, fromModel }: { text: string; fromModel?: true }) =>
+        finish({ kind: 'complete', text, ...(fromModel && { fromModel }) });
       let prepared: AgentLoopInput & Pick<LlmRequest, typeof requestMeter>;
       try {
         prepared = { ...prepareLoopInput(input), ...(meter && { [requestMeter]: meter }) };
@@ -154,9 +158,11 @@ export function createAgentLoop(
           { call: LlmToolCall; text: ReturnType<LoopTools['execute']> }
         >();
         const progress = toolProgress();
+        let catalogRetry: 'offered' | 'used' | undefined;
         const completedReads = new Map<string, ReturnType<LoopTools['execute']>>();
         const safeCurrent = () => !tools || tools.current();
         let compact: LlmRequest | undefined;
+        let repairingSection = false;
         let recoveryTried = false;
         let compactContinues = false;
         // До отправки провайдеру шаг ещё не потрачен, после попытки — потрачен.
@@ -361,7 +367,7 @@ export function createAgentLoop(
             if (!pending) return checkStopped() ?? agentError('client_failure');
             return { kind: 'started', pending };
           };
-          const restored = tools?.fileCreation?.restore?.(request);
+          const restored = repairingSection ? undefined : tools?.fileCreation?.restore?.(request);
           if (restored === 'stale') return finish({ kind: 'cancelled' });
           if (restored) {
             if (
@@ -423,6 +429,35 @@ export function createAgentLoop(
               return finish(stopped ?? { kind: 'cancelled' });
           }
           const outcome = result.outcome;
+          if (repairingSection) {
+            // Это единственная попытка. Даже серверный сбой или новый
+            // вызов инструмента нельзя превращать в очередной запрос.
+            if (!safeCurrent()) return finish({ kind: 'cancelled' });
+            if (outcome.kind !== 'complete') return finish(outcome);
+            return tools?.longTask?.needsSectionText?.(outcome.text)
+              ? finish(agentError('invalid_response'))
+              : finish({ ...outcome, fromModel: true });
+          }
+          if (outcome.kind === 'complete' && tools?.longTask?.needsSectionText?.(outcome.text)) {
+            if (!safeCurrent()) return finish({ kind: 'cancelled' });
+            if (parentStep + 1 + tools.helperSteps() >= stepLimit())
+              return finish({ kind: 'step_limit' });
+            // Повторяем только формулировку. Сохраняем доверенный снимок
+            // этапа и уже полученные результаты, не копируем ошибочный ответ.
+            const retry = {
+              ...request,
+              system:
+                request.system +
+                '\nВ ответе есть служебная разметка или ссылка на отсутствующую часть документа. Инструменты отключены. Верни только текст по исходным данным и уже полученным результатам. В едином итоговом документе раскрой все результаты целиком, включая расписание по интервалам и таблицы, вместо ссылок на рабочие разделы. Не пиши вызовы и не имитируй действия.',
+            };
+            delete retry.tools;
+            compact = retry;
+            compactContinues = false;
+            repairingSection = true;
+            parentStep++;
+            stepAttempts = 0;
+            continue;
+          }
           if (!calls && tools?.recovery && safeCurrent()) {
             const next = await Promise.race([
               recovery.next(
@@ -454,7 +489,7 @@ export function createAgentLoop(
           if (tools && calls) {
             if (
               !calls.length ||
-              calls.length > 64 ||
+              calls.length > toolBatch.main ||
               new Set(calls.map((c) => c.id)).size !== calls.length ||
               calls.some(
                 (c) => !c.id || typeof c.name !== 'string' || typeof c.arguments !== 'string',
@@ -518,7 +553,33 @@ export function createAgentLoop(
             if (lastStep && !terminalCall) return finish({ kind: 'step_limit' });
             const track = !Number.isFinite(stepLimit()) && !terminalCall;
             const version = track ? tools.dataVersion?.() : undefined;
-            if (track && !progress.advance(calls, version)) {
+            const invalidRetry =
+              catalogRetry === 'offered' &&
+              (calls.length !== 1 || calls[0]?.name !== 'run_code' || !calls.every(issued));
+            if (catalogRetry === 'offered') catalogRetry = 'used';
+            if (invalidRetry || (track && !progress.advance(calls, version))) {
+              // Повтор каталога не выполняем. Единственный дополнительный ход
+              // использует выданное чтение и обычную проверку квоты и доступа.
+              if (
+                !catalogRetry &&
+                !compact &&
+                !tools.initiative &&
+                !lastStep &&
+                calls.length === 1 &&
+                calls.every(issued)
+              ) {
+                const hint = tools.catalogRetry?.(calls[0]!);
+                const reads = request.tools?.filter((t) => t.name === 'run_code');
+                if (hint && reads?.length && offered?.some((t) => t.name === 'run_code')) {
+                  catalogRetry = 'offered';
+                  compact = { ...request, system: request.system + hint, tools: reads };
+                  compactContinues = true;
+                  parentStep++;
+                  tools.onToolChoiceRetry?.(parentStep);
+                  stepAttempts = 0;
+                  continue;
+                }
+              }
               // Предыдущий результат уже есть в истории. Никаких новых действий.
               const finalRequest = {
                 ...request,
@@ -537,12 +598,15 @@ export function createAgentLoop(
               transcript.splice(0, transcript.length, ...compact.messages);
               compact = undefined;
             }
+            // Сжатая личная история может занимать меньше сообщений, чем исходная.
+            // Добавляем к показанному запросу только новую порцию.
+            const batchStart = transcript.length;
             transcript.push({ role: 'assistant', toolCalls: calls });
             const calculations: CalculationResult[] = [];
             const pendingIds = calls.map((c) => c.id);
             const batchRequest = () => ({
               ...request,
-              messages: [...request.messages, ...transcript.slice(request.messages.length)],
+              messages: [...request.messages, ...transcript.slice(batchStart)],
             });
             const isLoopCurrent = () => !checkStopped();
             tools.beginBatch(batchRequest(), pendingIds, parentStep + 1, isLoopCurrent);
@@ -603,11 +667,11 @@ export function createAgentLoop(
                   if (output.kind === 'action_answer')
                     return tools.actionToolNames?.includes(call.name) &&
                       tools.actionAnswer?.()?.text === output.text
-                      ? finish({ kind: 'complete', text: output.text })
+                      ? finishAnswer(output)
                       : finish(agentError('invalid_response'));
                   if (output.kind === 'file_answer')
                     return call.name === 'create_file' && tools.fileCreation
-                      ? finish({ kind: 'complete', text: output.text })
+                      ? finishAnswer(output)
                       : finish(agentError('invalid_response'));
                   if (output.kind === 'reminder_handled')
                     return tools.reminderToolNames?.includes(call.name)
@@ -615,11 +679,16 @@ export function createAgentLoop(
                       : finish(agentError('invalid_response'));
                   if (output.kind === 'addressed_answer')
                     return call.name === 'respond_to'
-                      ? finish({ kind: 'complete', text: output.text, recipient: output.target })
+                      ? finish({
+                          kind: 'complete',
+                          text: output.text,
+                          recipient: output.target,
+                          fromModel: true,
+                        })
                       : finish(agentError('invalid_response'));
                   if (output.kind === 'topic_answer')
                     return call.name === 'respond_topic'
-                      ? finish({ kind: 'complete', text: output.text })
+                      ? finishAnswer(output)
                       : finish(agentError('invalid_response'));
                   return finish({ kind: 'recap_action', action: output });
                 }
@@ -654,9 +723,8 @@ export function createAgentLoop(
             }
             continue;
           }
-          return finish(
-            contextRecovery && outcome.kind !== 'complete' ? { kind: 'context_limit' } : outcome,
-          );
+          if (outcome.kind === 'complete') return finish({ ...outcome, fromModel: true });
+          return finish(contextRecovery ? { kind: 'context_limit' } : outcome);
         }
       } catch {
         return finish(stopped ?? agentError('client_failure'));

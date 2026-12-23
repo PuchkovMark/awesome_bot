@@ -178,6 +178,12 @@ async function compactContext(
         const send = () =>
           compression.invoke(request, current, {
             phase: batch.phase,
+            level:
+              period.to - period.from > 2 * 86400000
+                ? 'rolling'
+                : batch.phase === 'merge'
+                  ? 'day'
+                  : 'fragment',
             retry,
             sent() {
               if (!current() || !store.pending(scope, claim.id, claim.token, Date.now()))

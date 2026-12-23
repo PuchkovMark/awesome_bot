@@ -1,7 +1,8 @@
+import { CabinetSession } from '../../app/CabinetNavigation';
 import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
 import Skeleton from '@mui/material/Skeleton';
-import { useId, useRef, useState } from 'react';
+import { useContext, useId, useRef, useState } from 'react';
 import ButtonBase from '@mui/material/ButtonBase';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
@@ -17,7 +18,8 @@ import type {
   MemberPage,
   MemberSort,
 } from '../../../../src/contracts/cabinet-participants';
-import type { SplitAmounts } from '../../../../src/contracts/cabinet-reports';
+import { Tokens } from './MemberTokens';
+import { MemberAccessButton } from './MemberAccess';
 import { LiveValue } from '../../shared/ui/LiveValue';
 
 const day = new Intl.DateTimeFormat('ru-RU', {
@@ -33,27 +35,6 @@ const time = new Intl.DateTimeFormat('ru-RU', {
 });
 const number = new Intl.NumberFormat('ru-RU');
 
-function Tokens({ amount }: { amount: SplitAmounts | null }) {
-  if (!amount) return <span className="member-muted">Нет данных</span>;
-  const measured = (count: string, missing: string) =>
-    missing !== '0' && missing === amount.attempts ? 'Нет данных' : number.format(BigInt(count));
-  return (
-    <div className="member-tokens">
-      <span>
-        <small>Вход</small> <LiveValue>{measured(amount.input, amount.unknownInput)}</LiveValue>
-      </span>
-      <span>
-        <small>Выход</small> <LiveValue>{measured(amount.output, amount.unknownOutput)}</LiveValue>
-      </span>
-      {(amount.unknownInput !== '0' || amount.unknownOutput !== '0') && (
-        <small>
-          Без замера входа <LiveValue>{amount.unknownInput}</LiveValue>, выхода{' '}
-          <LiveValue>{amount.unknownOutput}</LiveValue>
-        </small>
-      )}
-    </div>
-  );
-}
 function LastMessage({ at }: { at: number | null }) {
   return at === null ? (
     <span className="member-muted">Нет данных</span>
@@ -68,6 +49,7 @@ function LastMessage({ at }: { at: number | null }) {
 }
 
 function MemberRow({ person }: { person: MemberActivity }) {
+  const session = useContext(CabinetSession);
   const [open, setOpen] = useState(false);
   const id = useId();
   const name = person.name ?? person.user;
@@ -78,17 +60,43 @@ function MemberRow({ person }: { person: MemberActivity }) {
     <>
       <TableRow>
         <TableCell component="th" scope="row" className="member-name">
-          <span className="member-wide">{name}</span>
-          <ButtonBase
-            className="member-toggle"
-            aria-label={'Подробности об участнике ' + name}
-            aria-expanded={open}
-            aria-controls={open ? id : undefined}
-            onClick={() => setOpen(!open)}
-          >
-            <i aria-hidden="true" />
-            {name}
-          </ButtonBase>
+          {person.form && session?.openMember ? (
+            <>
+              <button
+                className="participant-link"
+                aria-label={person.name ? person.name + ' · ' + person.user : person.user}
+                data-user={person.user}
+                onClick={() => session.openMember?.(person.user)}
+              >
+                {name}
+              </button>
+              {person.name && <small className="participant-id">{person.user}</small>}
+              <small className={'form-state ' + person.form}>
+                {person.form === 'filled'
+                  ? 'Анкета заполнена'
+                  : person.form === 'empty'
+                    ? 'Без анкеты'
+                    : 'Нет данных об анкете'}
+              </small>
+            </>
+          ) : (
+            <>
+              <span className="member-wide">{name}</span>
+              <ButtonBase
+                className="member-toggle"
+                aria-label={'Подробности об участнике ' + name}
+                aria-expanded={open}
+                aria-controls={open ? id : undefined}
+                onClick={() => setOpen(!open)}
+              >
+                <i aria-hidden="true" />
+                {name}
+              </ButtonBase>
+            </>
+          )}
+          <span className={person.form ? 'directory-rights' : undefined}>
+            <MemberAccessButton name={name} user={person.user} />
+          </span>
         </TableCell>
         <TableCell align="right">
           <LiveValue>
@@ -255,7 +263,13 @@ export default function MemberActivityTable({
             ) : error || !rows.length ? (
               <TableRow>
                 <TableCell colSpan={6}>
-                  <span role="status">{error ?? 'Участников для показа пока нет.'}</span>
+                  <span role="status">
+                    {error ??
+                      (page.directory?.search ||
+                      (page.directory?.form && page.directory.form !== 'all')
+                        ? 'По этим условиям участников нет.'
+                        : 'Участников для показа пока нет.')}
+                  </span>
                   {!error && current > 0 && (
                     <Button onClick={() => onPage(0)}>К первой странице</Button>
                   )}

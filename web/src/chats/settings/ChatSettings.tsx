@@ -9,7 +9,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import Paper from '@mui/material/Paper';
-import TextField from '@mui/material/TextField';
+import { useOverlayBack } from '../../shared/useOverlayBack';
 import Typography from '@mui/material/Typography';
 import { useId, useRef, useState } from 'react';
 import type { CabinetChat } from '../../../../src/contracts/cabinet-bot';
@@ -21,7 +21,9 @@ export function ChatSettings({
   cmd,
   chat,
   reload,
+  behavior,
 }: {
+  behavior: () => void;
   client: CabinetClient;
   cmd: ReturnType<typeof useChatCommand>;
   chat: CabinetChat;
@@ -33,6 +35,7 @@ export function ChatSettings({
     confirming.current = false;
     setConfirmOpen(false);
   }
+  useOverlayBack(confirmOpen, closeConfirmation);
   const titleId = useId();
   const stamp = useLiveStamp('settings');
   const read = useLiveRead(
@@ -55,24 +58,19 @@ export function ChatSettings({
       {data ? (
         <div className="control-fields">
           {data.mode !== null && (
-            <TextField
-              select
-              size="small"
-              label="Режим беседы"
-              slotProps={{ select: { native: true } }}
-              value={data.mode}
-              disabled={!data.enabled || cmd.busy || !!cmd.pending}
-              onChange={(e) =>
-                cmd.send({
-                  operation: 'set_chat_mode',
-                  mode: e.target.value as NonNullable<CabinetChat['mode']>,
-                })
-              }
-            >
-              <option value="silent">Молчаливый</option>
-              <option value="normal">Нормальный</option>
-              <option value="active">Активный</option>
-            </TextField>
+            <div>
+              <p>
+                Режим беседы ·{' '}
+                {{ silent: 'Молчаливый', normal: 'Нормальный', active: 'Активный' }[data.mode]}
+              </p>
+              {data.enabled ? (
+                <Button variant="outlined" onClick={behavior}>
+                  Поведение Пенька
+                </Button>
+              ) : (
+                <p>Чтобы изменить режим, включите бота.</p>
+              )}
+            </div>
           )}
           <Button
             type="button"

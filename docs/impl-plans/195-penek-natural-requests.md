@@ -124,3 +124,26 @@
 - **Модули и файлы.** Новый отчёт `docs/reviews/195-penek-natural-requests.md`, `docs/reviews/README.md`, `README.md`, `docs/specs/commands-and-limits.md`, `docs/specs/tools.md`, `docs/specs/agent-loop.md`, `docs/specs/chat-etiquette.md`, `docs/specs/channels.md`, `docs/specs/context.md`, `docs/specs/chat-knowledge.md`, `docs/specs/onboarding.md`, `docs/specs/security.md`, `docs/specs/privacy.md`, `docs/specs/storage.md`, `docs/specs/evals.md`, `docs/roadmap.md`, `docs/decisions.md`. Сверить схемы и аудит с неизменными границами. Разрешить с владельцем расхождения вне плана.
 - **Тесты.** Выполнить `npm run build`, полный `npm test -- --maxWorkers=2 --testTimeout=60000` из-за изменения общего допуска и выдачи операций, локальную оценку, проверки шагов 9 и 10 и `git diff --check`. Сопоставить справку со всеми явными командами и прежними примерами. Проверить входящие и относительные ссылки, включая якоря и материалы до переезда.
 - **Готово, когда** сборка и тесты проходят, все критерии подтверждены, ревью без открытых замечаний, спецификации согласованы. После проверки отсутствия конфликтов записать дату и статус «выполнено» в дорожной карте и документах. Перенести их вместе в `docs/tasks/completed/195-penek-natural-requests.md`, `docs/plans/completed/195-penek-natural-requests.md`, `docs/impl-plans/completed/195-penek-natural-requests.md`. Обновить все ссылки и проверить их повторно по [правилам хранения](../project.md#хранение-активных-и-выполненных-задач).
+
+## Смысл ограничений товарного поиска
+
+Проверка от 20 декабря 2026 года по [ревью, пункты 4 и 6](../reviews/191-209-penek-code.md#замечания). Применяется к критериям 1, 5 и 8 и шагам 3 и 10.
+
+Сравнить обращения до и после на входах `src/tools/products.ts` и `src/tools/web-search.ts`. Проверить `npm test -- tests/{direct-market-flow,application-products,application-market-discovery}.test.ts`. Связанная [задача 210](../tasks/210-marketplace-request-constraints.md) отделяет выбор смысла от проверки реальных адресатов и не разрешает новые платные вызовы.
+
+Для завершения нужны успешная сборка, проверки выше и повторное ревью по последнему шагу. Реальные запросы и выкладка в эту проверку не входят.
+
+## Сверка денежного ограничения
+
+Владелец 21 декабря 2026 года утвердил [поправку 7](../tasks/195-penek-natural-requests.md#проверки-после-полного-ревью) и [оба плана](../plans/195-penek-natural-requests.md#денежное-ограничение-в-свободной-просьбе) в её пределах.
+
+1. В `src/{contracts,core/agent-loop,app,storage}/product-conditions.ts` сверить структурированный предел при той же проверке условий. Проверить прежнюю сумму, поправку словами, изменение срока, цитату и конфликт. Запустить `node_modules/.bin/vitest run --maxWorkers=1 tests/{product-conditions.unit,application-product-conditions,storage-product-conditions}.test.ts`. Условие готовности — сборка и проверки проходят без дополнительного расхода.
+2. Входы инструментов и продолжение проверить по [204](204-marketplace-product-matching.md#проверка-полной-цены-и-условий). Оценить на подменах, провести повторное ревью и синхронизацию требований к инструментам и оценкам. Самостоятельный выбор настоящей модели остаётся отдельным испытанием. Остальные условия завершения 195 сохраняются.
+
+## Подсказки по анкетам
+
+**Владелец утвердил дополнение 22 декабря 2026 года.** [Карточка](../tasks/195-penek-natural-requests.md#подсказки-по-анкетам) · [утверждённый подход](../plans/195-penek-natural-requests.md#подсказки-по-анкетам) · [проверка записи по №236](completed/236-questionnaire-save-receipt.md). Каждый шаг завершается успешной `npm run build` и соответствующими тестами с подменами.
+
+1. В `src/app/{command-help,questionnaire-commands,model-tools}.ts` и `src/core/questionnaire/text.ts` сопоставить доступные действия и фактический синтаксис своей и чужой анкеты, разбора и записи. В `tests/application-questionnaire-commands.test.ts` и `tests/application-questionnaire-routing.test.ts` проверить обе роли, одноимённых участников, отсутствие анкеты, просьбу показать пример, цитату, отрицание и недоступную команду. Проверка `npm test -- application-questionnaire-commands application-questionnaire-routing` подтверждает корректную подсказку и отсутствие изменений.
+2. В `src/app/{submitted-questionnaire,persona-reply}.ts`, `src/evals/questionnaire.ts` и `tests/application-group-profile.test.ts` сверить основание любой реплики об успехе по №236. Проверки `npm test -- application-group-profile application-questionnaire-access gateway-owner-routing` и `npm run eval:local` охватывают перефразировки, отдельный фоновый факт, явную запись, повтор и ошибку. Без результата операции сообщение об успешной записи исключено.
+3. На стенде [№236](completed/236-questionnaire-save-receipt.md#4-отказы-границы-доступа-и-восстановление) проверить отзыв прав, утрату источника, остановку сервисов и отсутствие дублей. Выполнить `review`, устранить замечания и повторить проверки. Обновить отчёт №195. После приёмки всех частей №195 провести `sync-specs` по шагу 11, включая команды и оценки, даты, перемещение трёх документов вместе и проверку ссылок.

@@ -1,3 +1,4 @@
+import type { PollMaintenance } from './maintenance';
 import type {
   AddressPreferenceReference,
   ChatId,
@@ -29,6 +30,8 @@ export type {
   QueueStats,
 } from '../../storage/queue-types';
 export interface QueueHandlerInput {
+  readonly authorCheck?: true;
+  readonly resumedRequest?: true;
   readonly longTurn?: number;
   readonly standaloneTask?: true;
   readonly observer?: import('../response-tracing/reply-observer').ReplyObserver;
@@ -72,6 +75,12 @@ export interface QueueHandlerInput {
     release(): void;
   };
   readonly tagAttempt?: (key: string, kind: 'image' | 'web') => void;
+  readonly toolActivity?: Readonly<
+    Record<
+      import('../../contracts/tool-activity').ToolActor,
+      import('../../contracts/tool-activity').BeginTool
+    >
+  >;
   readonly observeMedia?: import('../../contracts/media-activity').ObserveMedia;
   readonly recordMedia?: (kind: 'image' | 'web') => void;
   readonly recordMetric?: (event: JobMetricEvent, ordinal: number) => void;
@@ -94,6 +103,12 @@ export interface SelectedImageOrder {
 }
 
 export interface QueueCompletion {
+  readonly drawingWording?: 'drawingIssue' | 'imageCaption' | 'editCaption';
+  readonly authored?: {
+    readonly text: string;
+    readonly version: import('../../contracts/versioning').VersionRef | null;
+    readonly technical?: boolean;
+  };
   readonly longTaskFinal?: true;
   readonly answerCaption?: string;
   readonly answerFormat?: 'pdf' | 'txt';
@@ -106,6 +121,7 @@ export interface QueueCompletion {
   readonly webProducts?: import('../../contracts/presentation-image').ProductSelection;
   readonly researchPending?: true;
   /** Старая отложенная публикация может не знать шаблона. */
+  readonly archivedIds?: readonly number[];
   readonly localMeme?: true | { readonly scene: string };
   readonly foundPhotos?: readonly import('../../contracts/presentation-image').PresentationImage[];
   readonly generatedPhoto?: import('../../contracts/image-generation').GeneratedPhotoPublication;
@@ -174,6 +190,7 @@ export interface ChatQueueOptions {
   readonly responseRate?: import('../chat-limits/response-rate-config').ResponseRateConfig;
   readonly tokenBudget?: boolean;
   readonly llmRecovery?: LlmRecoverySettings;
+  readonly authorWorkControl?: boolean;
   readonly autonomousReplies?: boolean;
   readonly groupReplyGate?: boolean;
   /** У привязанного к платформе воркера проверка непрерывности предшествует выдаче работы. */
@@ -194,6 +211,7 @@ export interface ChatQueue {
   promoteGroupReply?(scope: ConnectionScope, messageId: number): 'queued' | 'full' | 'closed';
   readonly responseBudget?: import('../../storage/queue-types').ResponsePublicationBudget;
   wakeHistoryMaintenance?(): void;
+  readonly pollMaintenance: PollMaintenance;
   taskChanged?(scope: ConnectionScope, jobId: number, cancel: boolean): void;
   start(): Promise<void>;
   registerInput(

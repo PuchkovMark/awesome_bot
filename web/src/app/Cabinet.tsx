@@ -1,8 +1,11 @@
+import { MyReminders } from '../chats/MyReminders';
+import { CabinetSession } from './CabinetNavigation';
 import { SectionErrorBoundary } from '../shared/ui/SectionErrorBoundary';
 import { LocalChats } from '../chats/LocalChats';
 import { ChatList } from '../chats/ChatList';
-import { localRoute, localHash, invalidLocalRoute, type LocalRoute } from '../shared/local-route';
-import { useEffect, useRef, useState } from 'react';
+import { localRoute, localHash, invalidLocalRoute, type Location } from '../shared/local-route';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { canLeaveControls, hasControlDraft } from '../chats/controls/navigation';
 import Alert from '@mui/material/Alert';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
@@ -33,31 +36,43 @@ const messages: Record<Screen, string> = {
 };
 
 export function Cabinet({ client }: { client: CabinetClient }) {
+  const sidebar = useState(false);
   const [screen, setScreen] = useState<Screen>('loading');
-  const [localView, setLocalView] = useState(client.invalidRoute);
   const [badRoute, setBadRoute] = useState(client.invalidRoute);
   const [route, setRoute] = useState(client.initialRoute);
-  function goLocal(next?: LocalRoute, replace = false) {
+  const localView =
+    screen === 'local' || (!!route && (!('view' in route) || route.view === 'local')) || badRoute;
+  const view = localView ? 'local' : 'owner';
+  function goLocal(next?: Location, replace = false) {
     setBadRoute(false);
     const path = window.location.pathname + localHash(next);
     if (window.location.hash !== localHash(next)) {
-      if (replace) window.history.replaceState(null, '', path);
+      if (replace || window.history.state?.cabinetDrawer)
+        window.history.replaceState(null, '', path);
       else window.history.pushState(null, '', path);
     }
     setRoute(next);
-    setLocalView(true);
   }
+  const restoreRoute = useEffectEvent(() => {
+    if (window.location.hash !== localHash(route) && !canLeaveControls()) {
+      window.history.replaceState(null, '', window.location.pathname + localHash(route));
+      return;
+    }
+    const next = localRoute(window.location.hash);
+    setRoute(next);
+    const invalid = invalidLocalRoute(window.location.hash);
+    setBadRoute(invalid);
+  });
   useEffect(() => {
-    const restore = () => {
-      const next = localRoute(window.location.hash);
-      setRoute(next);
-      const invalid = invalidLocalRoute(window.location.hash);
-      setBadRoute(invalid);
-      if (next || invalid) setLocalView(true);
+    const restore = () => restoreRoute();
+    const beforeUnload = (e: BeforeUnloadEvent) => {
+      if (hasControlDraft()) e.preventDefault();
     };
+    window.addEventListener('beforeunload', beforeUnload);
     window.addEventListener('hashchange', restore);
     window.addEventListener('popstate', restore);
     return () => {
+      window.removeEventListener('beforeunload', beforeUnload);
       window.removeEventListener('hashchange', restore);
       window.removeEventListener('popstate', restore);
     };
@@ -101,6 +116,7 @@ export function Cabinet({ client }: { client: CabinetClient }) {
     };
   }, [client]);
   function click() {
+    if (signedIn && !canLeaveControls()) return;
     changeSession().catch(() => setScreen('error'));
   }
   async function changeSession() {
@@ -115,7 +131,6 @@ export function Cabinet({ client }: { client: CabinetClient }) {
       setScreen(next);
       if (signedIn) {
         goLocal(undefined, true);
-        setLocalView(false);
       }
     } catch {
       if (version.current !== change) return;
@@ -135,96 +150,156 @@ export function Cabinet({ client }: { client: CabinetClient }) {
       : messages[screen];
   return (
     <Box className="cabinet">
-      <AppBar
-        component="header"
-        position="static"
-        color="transparent"
-        elevation={0}
-        className="app-header"
-      >
-        <Container maxWidth="lg">
-          <Toolbar disableGutters className="app-toolbar">
-            <Typography component="div" variant="h6" className="brand">
-              <span className="tree-mark" aria-hidden="true" /> Пенёк
-            </Typography>
-            <div className="session-bar">
-              <ThemeToggle />
-              {signedIn && (
-                <>
-                  {screen === 'owner' && !localView && !route && (
-                    <Typography variant="caption" color="text.secondary" className="session-role">
-                      {messages.owner}
-                    </Typography>
-                  )}
-                  {screen === 'owner' && (
-                    <Button
-                      size="small"
-                      onClick={() => {
-                        const next = !localView && !route;
-                        goLocal(undefined, true);
-                        setLocalView(next);
-                      }}
-                    >
-                      {localView || route ? 'Общий кабинет' : 'Мои локальные права'}
-                    </Button>
-                  )}
-                  <Button size="small" color="secondary" disabled={busy} onClick={click}>
-                    Выйти
-                  </Button>
-                </>
-              )}
-            </div>
-          </Toolbar>
-        </Container>
-      </AppBar>
-      <Container component="main" maxWidth="lg" className="cabinet-content">
-        {signedIn && badRoute && (
-          <Alert severity="info">
-            Ссылка на раздел беседы неполная или устарела. Выберите беседу из списка.
-          </Alert>
-        )}
-        {logoutError && (
-          <Alert severity="error">Не удалось завершить сессию. Повторите выход.</Alert>
-        )}
-        {checking ? (
-          <LinearProgress aria-label="Проверка входа" />
-        ) : screen === 'local' || (screen === 'owner' && (localView || route)) ? (
-          <SectionErrorBoundary
-            key={screen + '-local'}
-            resetKey={localHash(route)}
-            section="раздел бесед"
-            navigation={
-              route && <Button onClick={() => goLocal(undefined, true)}>К списку моих бесед</Button>
+      {!signedIn && (
+        <AppBar
+          component="header"
+          position="static"
+          color="transparent"
+          elevation={0}
+          className="app-header"
+        >
+          <Container maxWidth="lg">
+            <Toolbar disableGutters className="app-toolbar">
+              <Typography component="div" variant="h6" className="brand">
+                <span className="tree-mark" aria-hidden="true" /> Пенёк
+              </Typography>
+              <div className="session-bar">
+                <ThemeToggle />
+              </div>
+            </Toolbar>
+          </Container>
+        </AppBar>
+      )}
+      <CabinetSession.Provider
+        value={{
+          sidebar,
+          member: route?.section === 'members' ? route.member : undefined,
+          openMember: (user) => {
+            if (!route || !('chatId' in route)) return;
+            if (route.section !== 'members') {
+              if (user && canLeaveControls())
+                goLocal({ ...route, section: 'members', member: user });
+              return;
             }
-          >
-            <LocalChats client={client} access={setScreen} route={route} navigate={goLocal} />
-          </SectionErrorBoundary>
-        ) : screen === 'owner' ? (
-          <SectionErrorBoundary key="owner" section="список диалогов">
-            <ChatList client={client} access={setScreen} />
-          </SectionErrorBoundary>
-        ) : (
-          <Paper
-            component="section"
-            variant="outlined"
-            className="signin-panel"
-            aria-labelledby="cabinet-title"
-          >
-            <Typography component="h1" variant="h4" id="cabinet-title">
-              Кабинет бесед
-            </Typography>
-            <Typography role="status" color="text.secondary">
-              {message}
-            </Typography>
-            {screen === 'loading' && <LinearProgress aria-label="Проверка входа" />}
-            {screen !== 'loading' && !client.mini && (
-              <Button variant="contained" loading={busy} disabled={busy} onClick={click}>
-                Войти через VK ID
-              </Button>
-            )}
-          </Paper>
-        )}
-      </Container>
+            if (user) {
+              goLocal({ ...route, member: user });
+              history.replaceState(
+                { ...history.state, memberFromList: true, memberScroll: window.scrollY },
+                '',
+              );
+            } else if (history.state?.memberFromList) history.back();
+            else {
+              const next = { ...route };
+              delete next.member;
+              goLocal(next, true);
+            }
+          },
+          owner: screen === 'owner',
+          view,
+          logout: click,
+          busy,
+          changeView: () => goLocal({ view: localView ? 'owner' : 'local', section: 'list' }),
+          list: () => goLocal({ view, section: 'list' }),
+          mine: () => goLocal({ view, section: 'mine' }),
+        }}
+      >
+        <Container
+          component="main"
+          disableGutters={signedIn}
+          maxWidth={signedIn ? false : 'lg'}
+          className={signedIn ? 'signed-workspace' : 'cabinet-content'}
+        >
+          {signedIn && badRoute && (
+            <Alert severity="info">
+              Ссылка на раздел беседы неполная или устарела. Выберите беседу из списка.
+            </Alert>
+          )}
+          {logoutError && (
+            <Alert severity="error">Не удалось завершить сессию. Повторите выход.</Alert>
+          )}
+          {checking ? (
+            <>
+              <LinearProgress aria-label="Проверка входа" />
+              {signedIn && (
+                <Button disabled={busy} onClick={click}>
+                  Выйти
+                </Button>
+              )}
+            </>
+          ) : signedIn && route?.section === 'mine' ? (
+            <SectionErrorBoundary
+              key={view + '-mine'}
+              section="мои напоминания"
+              navigation={
+                <Button onClick={() => goLocal({ view, section: 'list' })}>К списку</Button>
+              }
+            >
+              <MyReminders
+                client={client}
+                view={view}
+                denied={(error) => {
+                  if (error.reason === 'sign_in_required')
+                    setScreen(client.mini ? 'reopen' : 'signin');
+                  else goLocal({ view, section: 'list' }, true);
+                }}
+              />
+            </SectionErrorBoundary>
+          ) : signedIn && localView ? (
+            <SectionErrorBoundary
+              key={screen + '-local'}
+              resetKey={localHash(route)}
+              section="раздел бесед"
+              navigation={
+                route && (
+                  <Button onClick={() => goLocal({ view: 'local', section: 'list' }, true)}>
+                    К списку моих бесед
+                  </Button>
+                )
+              }
+            >
+              <LocalChats
+                client={client}
+                access={setScreen}
+                route={route && 'chatId' in route && !('view' in route) ? route : undefined}
+                navigate={(next, replace) =>
+                  goLocal(next ?? { view: 'local', section: 'list' }, replace)
+                }
+              />
+            </SectionErrorBoundary>
+          ) : screen === 'owner' ? (
+            <SectionErrorBoundary key="owner" section="список диалогов">
+              <ChatList
+                client={client}
+                access={setScreen}
+                route={route && 'chatId' in route && 'view' in route ? route : undefined}
+                navigate={(next, replace) =>
+                  goLocal(next ?? { view: 'owner', section: 'list' }, replace)
+                }
+              />
+            </SectionErrorBoundary>
+          ) : (
+            <Paper
+              component="section"
+              variant="outlined"
+              className="signin-panel"
+              aria-labelledby="cabinet-title"
+            >
+              <Typography component="h1" variant="h4" id="cabinet-title">
+                Кабинет бесед
+              </Typography>
+              <Typography role="status" color="text.secondary">
+                {message}
+              </Typography>
+              {screen === 'loading' && <LinearProgress aria-label="Проверка входа" />}
+              {screen !== 'loading' && !client.mini && (
+                <Button variant="contained" loading={busy} disabled={busy} onClick={click}>
+                  Войти через VK ID
+                </Button>
+              )}
+            </Paper>
+          )}
+        </Container>
+      </CabinetSession.Provider>
     </Box>
   );
 }

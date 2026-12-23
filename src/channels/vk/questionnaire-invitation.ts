@@ -9,7 +9,7 @@ const fallback = 'новичок';
 export function formatQuestionnaireInvitation(
   invitation: Pick<
     QuestionnaireInvitationDispatch,
-    'questions' | 'recipients' | 'warningDelivered'
+    'questions' | 'recipients' | 'warningDelivered' | 'opening'
   >,
   limit: number = vkMessageLength.value,
 ) {
@@ -18,6 +18,19 @@ export function formatQuestionnaireInvitation(
     return null;
   if (invitation.warningDelivered)
     return { stage: 'questions' as const, text: questions, notify: false, omitted: 0 };
+  // У двухчастного приглашения вступление относится к первой части:
+  // под вторую остаётся весь лимит для неизменного списка вопросов.
+  const opening = invitation.opening ? invitation.opening + '\n' : '';
+  const budget = limit - Buffer.byteLength(opening);
+  const content = formatInvitationBody(invitation, budget);
+  return content && { ...content, text: opening + content.text };
+}
+
+function formatInvitationBody(
+  invitation: Pick<QuestionnaireInvitationDispatch, 'questions' | 'recipients'>,
+  limit: number,
+) {
+  const { questions } = invitation;
   const mentions = new Map<number, { name: string; confirmedAt: number }>();
   for (const { user, name, confirmedAt } of invitation.recipients) {
     const id = vkId(Number(user.slice(3)));

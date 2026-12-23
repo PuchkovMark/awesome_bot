@@ -29,6 +29,15 @@ test('300000 сообщений с FTS, профилями и заданиями
       timestamp: 0,
     });
     seedLargeQueueChat(db, scope.generation, 300000);
+    const put = db.prepare(
+      'INSERT INTO persona_wordings(chat_id,generation,delivery,expires_at,wording) VALUES(?,?,?,?,?)',
+    );
+    db.transaction(() => {
+      const expires = Date.now() + 86400000;
+      for (let i = 0; i < 1000; i++)
+        put.run(scope.chatId, scope.generation, String(i), expires, 'Проверка {{data}}');
+      put.run(other.chatId, other.generation, '0', expires, 'Соседняя беседа {{data}}');
+    })();
     const backend = queueBackend(storage);
     backend.acquire('owner', 30000, 10000);
     // Другой процесс ждёт SQLite и проверяет действующего владельца на собственном соединении.
@@ -87,6 +96,7 @@ test('300000 сообщений с FTS, профилями и заданиями
       'queue_turns',
       'messages',
       'message_references',
+      'persona_wordings',
       'chat_participants',
       'participant_profiles',
       'profile_facts',
@@ -112,11 +122,15 @@ test('300000 сообщений с FTS, профилями и заданиями
     expect(
       db.prepare("SELECT rowid FROM messages_fts WHERE messages_fts MATCH 'сохранённыйкот'").all(),
     ).toHaveLength(1);
+    expect(
+      db.prepare('SELECT wording FROM persona_wordings WHERE chat_id=?').pluck().all(other.chatId),
+    ).toEqual(['Соседняя беседа {{data}}']);
     expect(db.pragma('foreign_key_check')).toEqual([]);
     backend.release('owner');
     await recordQueueLoad({
       fixtureMessages: 300000,
       fixtureNotices: 1000,
+      fixtureWordings: 1000,
       fixtureJobs: 300000,
       fixtureProfiles: 2000,
       cleanupMs,

@@ -19,10 +19,7 @@ const link = {
 };
 
 function table(file: string) {
-  return readFileSync(
-    new URL('../../../docs/research/185-penek-search/' + file + '.csv', import.meta.url),
-    'utf8',
-  )
+  return readFileSync(new URL(`./${file}.csv`, import.meta.url), 'utf8')
     .trim()
     .split('\n')
     .slice(1)

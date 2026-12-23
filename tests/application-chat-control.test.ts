@@ -1,3 +1,4 @@
+import { existingWording } from './helpers/persona-replies';
 import {
   messagePhotoDisclosure,
   speechDisclosure,
@@ -198,6 +199,7 @@ async function setupControlApplication(
   const sent = () =>
     attempt.mock.calls.filter(([method]) => method === 'messages.send').map(([, args]) => args);
   const run = runApplication(config, logger, stop.signal, {
+    personaReplies: existingWording,
     vk: { api, transport },
     client: { complete: model },
     groupReplyClient: {

@@ -265,3 +265,76 @@ test('на приветствие прямой поиск доступен бе�
     await app.close();
   }
 }, 30000);
+
+test.each([true, false])(
+  'после усечённого search_facts можно дочитать страницу, группа %s',
+  async (group) => {
+    const search = vi.fn(async () => [
+      { url: 'https://cinema.example/film', title: 'Спутник 2026', excerpt: '2026' },
+    ]);
+    const read = vi.fn(async (url: string) => ({
+      kind: 'ok' as const,
+      url,
+      type: 'text/html',
+      body: Buffer.from(
+        '<h1>Кино Спутник 2026</h1><p>Описание картины</p>' +
+          '<p>Длинный текст.</p>'.repeat(120) +
+          '<p>Премьера</p><p>18 декабря (Мир)</p><p>Сеансы в России не опубликованы.</p>',
+      ),
+    }));
+    const f = await fixture({
+      model,
+      modelContextTokens: 128000,
+      webSearch: webSearch({ serper: search, read }),
+    });
+    try {
+      if (!group) {
+        f.submit('Привет', 41, undefined, 41);
+        await until(() => expect(f.sends.some((row) => row.peer_id === 41)).toBe(true));
+        f.complete.mockClear();
+      }
+      let ref = '';
+      f.complete
+        .mockResolvedValueOnce(call('search_facts', { query: 'кино Спутник 2026' }))
+        .mockImplementationOnce(async (r) => {
+          const card = JSON.parse(r.messages.at(-1)!.text!).results[0];
+          ref = card.ref;
+          return call('find_tools', { query: 'open_web_page' });
+        })
+        .mockImplementationOnce(async () =>
+          call('run_code', {
+            code:
+              'return await callTool("open_web_page",' +
+              JSON.stringify({ target: ref, query: 'Премьера' }) +
+              ');',
+            finish: true,
+          }),
+        )
+        .mockImplementationOnce(async () => ({
+          ...answer,
+          text: 'Мировая премьера 18 декабря [[source:' + ref + ']]. Даты для России пока нет.',
+        }));
+      const peer = group ? 2000000041 : 41;
+      await f.trace(
+        f.submit(
+          (group ? mention : '') + ' Когда премьера фильма Спутник в мире и в России?',
+          41,
+          undefined,
+          peer,
+        ),
+        30000,
+        peer,
+      );
+      const requests = f.complete.mock.calls.map(([r]) => r);
+      expect(requests[1]?.tools?.map((t) => t.name)).toContain('find_tools');
+      expect(JSON.stringify(requests[1]?.messages)).not.toContain('18 декабря');
+      expect(JSON.stringify(requests[3]?.messages)).toContain('18 декабря (Мир)');
+      expect(f.sends.at(-1)?.text).toBe('Мировая премьера 18 декабря. Даты для России пока нет.');
+      expect(search).toHaveBeenCalledOnce();
+      expect(read).toHaveBeenCalledOnce();
+    } finally {
+      await f.close();
+    }
+  },
+  45000,
+);

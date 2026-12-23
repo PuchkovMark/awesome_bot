@@ -11,12 +11,16 @@ export type StorageErrorCode =
   | 'operation_failed'
   | 'closed';
 
+export type StorageFailure = 'busy' | 'locked' | 'corrupt' | 'io';
+
 export class StorageError extends Error {
   readonly code: StorageErrorCode;
-  constructor(code: StorageErrorCode) {
+  readonly failure?: StorageFailure;
+  constructor(code: StorageErrorCode, failure?: StorageFailure) {
     super(`Storage: ${code}`);
     this.name = 'StorageError';
     this.code = code;
+    if (failure) this.failure = failure;
   }
 }
 

@@ -3,7 +3,12 @@ import { placeReply } from '../../tools/reply-cards';
 import { lifecycleBackend } from '../../storage/lifecycle-store';
 import { readReplyCard } from '../../storage/reply-cards';
 import { startReplyAction, finishReplyAction, type ReplyAction } from '../../storage/reply-actions';
-import { performBackgroundAction, recordActionMessage, type ActionRuntime } from './choice-actions';
+import {
+  performBackgroundAction,
+  recordActionMessage,
+  writeActionText,
+  type ActionRuntime,
+} from './choice-publication';
 
 export async function chooseReplyCard(
   runtime: ActionRuntime,
@@ -31,22 +36,6 @@ export async function chooseReplyCard(
   const map = event.index % 2 === 0 && caps.support.map === 'supported';
   const { text, point } = placeReply(initial.items, item, map);
   const { id, receipt, ids } = initial;
-  const action: ReplyAction = {
-    operation: 'choice',
-    question: id,
-    target: id,
-    text,
-    ids,
-    request: {
-      id: 'card-choice-' + scope.generation + '-' + id,
-      kind: 'publish',
-      purpose: 'reply',
-      target: receipt,
-      userId: event.userId,
-      text,
-      ...point,
-    },
-  };
   const same = (claimed: boolean) => {
     const current = read();
     return (
@@ -57,15 +46,44 @@ export async function chooseReplyCard(
       JSON.stringify(current.items) === JSON.stringify(initial.items)
     );
   };
-  const claimed = lifecycle.transaction(scope, (db) => {
-    if (!same(false) || !startReplyAction(db, scope, action)) return false;
+  let claimed = false;
+  const prepared = await writeActionText(
+    runtime,
+    scope,
+    {
+      id: 'card-choice-' + scope.generation + '-' + id,
+      kind: 'publish',
+      purpose: 'reply',
+      target: receipt,
+      userId: event.userId,
+      text,
+      ...point,
+    },
+    [id, ...ids],
+    () => same(claimed),
+  );
+  if (!prepared) return;
+  const action: ReplyAction = {
+    operation: 'choice',
+    question: id,
+    target: id,
+    text: prepared.request.text,
+    ids,
+    request: prepared.request,
+  };
+  claimed = lifecycle.transaction(scope, (db) => {
+    if (!prepared.current() || !startReplyAction(db, scope, action)) return false;
     db.prepare('UPDATE reply_cards SET used=1 WHERE answer_id=? AND used=0').run(id);
     db.prepare('DELETE FROM group_choices WHERE question=? AND consumed IS NULL').run(id);
     return true;
   });
   if (!claimed) return;
-  const result = await performBackgroundAction(runtime, scope, id, action.request, () =>
-    same(true),
+  const result = await performBackgroundAction(
+    runtime,
+    scope,
+    id,
+    action.request,
+    prepared.current,
   );
   if (!runtime.current(scope)) return;
   lifecycle.transaction(scope, (db) => {

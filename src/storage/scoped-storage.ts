@@ -17,6 +17,7 @@ import type {
 } from './scoped-types';
 import { readMessage, createMessageStore } from './messages';
 import { createChatStore } from './chats';
+import { personalGreetingKey } from '../core/greetings/text';
 import { createAuthorizationStore } from './authorization-store';
 import { requireInput } from './validation';
 export function createScopedStorage(
@@ -109,6 +110,43 @@ export function createScopedStorage(
             callback(
               Object.freeze<ScopedAuthorizationTransaction>({
                 ...tx,
+                greetingTemplate() {
+                  tx.revision();
+                  return versions.selected(scope, 'greeting_template');
+                },
+                saveGreeting(text, createdAt) {
+                  tx.revision();
+                  const kind = 'greeting_template';
+                  const previous = versions.selected(scope, kind)?.ref ?? null;
+                  if (text === null)
+                    return versions.select(scope, kind, null, previous).status === 'selected';
+                  const expectedHead = db
+                    .prepare(
+                      'SELECT max(version) FROM local_content_versions WHERE chat_id=? AND generation=? AND kind=? AND entity_key=?',
+                    )
+                    .pluck()
+                    .get(scope.chatId, scope.generation, kind, personalGreetingKey) as
+                    number | null;
+                  const added = versions.appendLocal(scope, {
+                    kind,
+                    key: personalGreetingKey,
+                    text,
+                    expectedHead,
+                    createdAt,
+                  });
+                  return (
+                    added.status === 'created' &&
+                    versions.select(scope, kind, added.value.ref, previous).status === 'selected'
+                  );
+                },
+                controlPersona() {
+                  tx.revision();
+                  return versions.persona(db, scope)?.starterId ?? null;
+                },
+                setControlPersona(id) {
+                  tx.revision();
+                  return versions.selectStarterPersona(db, scope, id);
+                },
                 selectStarterPersona(actorId, personaId, event) {
                   tx.revision();
                   if (!tx.claimControlMessage(actorId, event)) return { status: 'duplicate' };

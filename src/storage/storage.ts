@@ -1,3 +1,4 @@
+import { registerParticipantRecheck } from './participant-recheck';
 import { registerDocumentBackend } from './document-workspace';
 import { registerCabinetParticipants } from './cabinet-participants';
 import { registerCabinetResets } from './cabinet-resets';
@@ -115,6 +116,7 @@ export async function openStorage(
     registerOwnerCommands(storage, connection);
     registerCabinetResets(storage, connection);
     registerCabinetParticipants(storage, connection);
+    registerParticipantRecheck(storage, connection);
     registerDocumentBackend(storage, connection);
     registerVkPrivateBridge(storage, connection);
     registerProfileInference(storage, profileFacts);

@@ -449,3 +449,72 @@ test('сбой записи сигнала откатывает паузу и з
     fixture.cleanup();
   }
 });
+
+test('повторная сверка после разрыва и перезапуска сохраняет отзыв только в исходной беседе', async () => {
+  const files = storageFixture();
+  let storage = await openStorage(files.path);
+  const start = () =>
+    createLifecycleService({
+      storage,
+      ownerId: 'vk:owner',
+      source: {
+        async observe(): Promise<LifecycleObservation> {
+          return { ...observed('vk:a'), inviterId: 'vk:b' };
+        },
+      },
+    });
+  const first = 'vk:2000000041';
+  const second = 'vk:2000000042';
+  let life = start();
+  const grants = (chatId: typeof first | typeof second) =>
+    storage.authorization.transaction(life.current(chatId), (tx) => ({
+      creator: tx.bases('vk:a'),
+      inviter: tx.bases('vk:b'),
+    }));
+  const initial = { creator: ['creator'], inviter: ['inviter'] };
+  try {
+    for (const chatId of [first, second] as const) {
+      const scope = (await life.verify(chatId)).scope!;
+      await storage.chats.create(scope, {
+        title: chatId,
+        responseMode: 'normal',
+        enabled: true,
+        createdAt: 0,
+      });
+      expect(await grants(chatId)).toEqual(initial);
+    }
+    await storage.authorization.transaction(life.current(first), (tx) =>
+      tx.revoke({
+        userId: 'vk:b',
+        revokedBy: 'vk:owner',
+        revokedAt: 1,
+        reason: 'отзыв',
+        bases: tx.bases('vk:b'),
+      }),
+    );
+    await life.verify(first, 'observation_lost');
+    const candidate = life.recoveryCandidate(first)!;
+    const recover = () =>
+      life.recover(
+        candidate,
+        true,
+        async () => true,
+        () => true,
+      );
+    expect(await recover()).toBeDefined();
+    expect(await grants(first)).toEqual({ creator: [], inviter: [] });
+    await life.verify(first);
+    expect(await grants(first)).toEqual({ creator: ['creator'], inviter: [] });
+    await storage.close();
+    storage = await openStorage(files.path);
+    life = start();
+    await life.verify(first);
+    await life.verify(first);
+    expect(await grants(first)).toEqual({ creator: ['creator'], inviter: [] });
+    expect(await grants(second)).toEqual(initial);
+    expect((await storage.chats.get(life.current(second)))?.title).toBe(second);
+  } finally {
+    await storage.close();
+    files.cleanup();
+  }
+});

@@ -1,4 +1,4 @@
-import type { ConnectionScope } from '../../contracts/index';
+import type { ChatId, ConnectionScope } from '../../contracts/index';
 
 export interface IntroductionGuard {
   readonly replyToInput?: boolean;
@@ -13,6 +13,7 @@ export type ServiceDelivery =
   | { readonly kind: 'failed' | 'unknown' };
 
 export interface IntroductionPort {
+  address?(scope: ConnectionScope, target: 'chat' | 'owner'): ChatId | undefined;
   writing(
     scope: ConnectionScope,
     target: 'chat' | 'owner',

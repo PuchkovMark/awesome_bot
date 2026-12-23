@@ -6,7 +6,7 @@
 - Утверждение: 2026-12-14 владелец заранее подтвердил задачу и оба плана в её границах. [Решение](../../decisions.md#2026-12-14--утверждение-задачи-171-и-обоих-планов)
 - Дата: 2026-12-14
 - Дата завершения: 2026-12-14
-- Приёмка: [Отчёт и ревью](../../reviews/penek-participant-changes-171-2026-12-14.md) · [Архив проверок](../../reviews/materials/penek-participant-changes-171-2026-12-14.zip)
+- Приёмка: [Отчёт и ревью](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/penek-participant-changes-171-2026-12-14.md) · [Архив проверок](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/materials/penek-participant-changes-171-2026-12-14.zip)
 - Связанные документы: [Задача](../../tasks/completed/171-chat-membership-answers.md) · [План реализации](../../impl-plans/completed/171-chat-membership-answers.md) · [Границы аналитики](../../decisions.md#2026-12-14--вопросы-пеньку-о-составе-беседы) · [Имя бота](../../decisions.md#2026-12-14--имя-пенька-в-задаче-171) · [Бэклог](../../roadmap.md#бэклог)
 
 ## Подход и ключевые решения

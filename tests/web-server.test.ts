@@ -249,6 +249,19 @@ test('локальная роль в VK ID и Mini Apps выдаёт тольк�
       expect((await fetch(f.base + '/api/owner', { headers })).status).toBe(403);
       expect((await post('/api/cabinet', { operation: 'chats' }, headers)).status).toBe(403);
       expect((await report(adminChat, headers, 'owner')).status).toBe(403);
+      const controls = {
+        operation: 'owner_controls',
+        chatId: adminChat.chatId,
+        generation: adminChat.generation,
+      };
+      expect((await post('/api/cabinet', controls, headers)).status).toBe(403);
+      expect((await post('/api/cabinet', { ...controls, actor: ownerId }, headers)).status).toBe(
+        400,
+      );
+      expect((await post('/api/cabinet', { ...controls, view: 'owner' }, headers)).status).toBe(
+        400,
+      );
+      expect((await post('/api/cabinet', controls)).status).toBe(401);
       expect((await report(otherChat, headers)).status).toBe(403);
       for (const section of ['activity', 'tokens']) {
         const local = {

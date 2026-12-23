@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ReadWarning } from '../../shared/ui/ReadWarning';
 import { useLiveRead } from '../../shared/live/useLiveRead';
 import { useLiveStamp } from '../../shared/live/LiveChanges';
@@ -35,53 +36,6 @@ export function ChatBudget({
   );
   const budget = read?.data,
     error = read?.error?.message;
-  const row = (title: string, field: 'total' | 'initiative', v: CabinetBalance) => (
-    <form
-      key={field + v.limit}
-      className="budget-row"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const n = Number(new FormData(e.currentTarget).get('limit'));
-        if (Number.isSafeInteger(n) && n >= 0)
-          cmd.send({ operation: 'set_budget', field, value: n });
-      }}
-    >
-      <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>
-        {title}
-      </Typography>
-      <p>
-        Расход {liveCount(v.confirmed)} · Резерв {liveCount(v.reserved)} · Остаток{' '}
-        {liveCount(v.remaining)}
-      </p>
-      {v.incompleteAttempts > 0 && (
-        <p>
-          Попыток без замера токенов · <LiveValue>{v.incompleteAttempts}</LiveValue>
-        </p>
-      )}
-      <div className="control-fields">
-        <TextField
-          label="Предел токенов"
-          name="limit"
-          type="number"
-          size="small"
-          required
-          defaultValue={String(v.limit)}
-          slotProps={{ htmlInput: { min: 0, max: Number.MAX_SAFE_INTEGER, step: 1 } }}
-        />
-        <Button variant="contained" type="submit" disabled={cmd.busy || !!cmd.pending}>
-          Сохранить предел
-        </Button>
-        <Button
-          variant="outlined"
-          disabled={cmd.busy || !!cmd.pending}
-          type="button"
-          onClick={() => cmd.send({ operation: 'set_budget', field, value: null })}
-        >
-          Вернуть штатное значение
-        </Button>
-      </div>
-    </form>
-  );
   return (
     <Paper component="section" variant="outlined" className="content-card">
       <Typography component="h2" variant="h6">
@@ -96,8 +50,22 @@ export function ChatBudget({
               (budget.initiative?.incompleteAttempts ?? 0) > 0
             }
           />
-          {row(chat.kind === 'group' ? 'Общение' : 'Личный диалог', 'total', budget.total)}
-          {budget.initiative && row('Самостоятельные реплики', 'initiative', budget.initiative)}
+          <BudgetLimit
+            title={chat.kind === 'group' ? 'Общение' : 'Личный диалог'}
+            field="total"
+            balance={budget.total}
+            cmd={cmd}
+            stale={!!error}
+          />
+          {budget.initiative && (
+            <BudgetLimit
+              title="Самостоятельные реплики"
+              field="initiative"
+              balance={budget.initiative}
+              cmd={cmd}
+              stale={!!error}
+            />
+          )}
           <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>
             Новые рисунки
           </Typography>
@@ -131,5 +99,127 @@ export function ChatBudget({
         </Button>
       )}
     </Paper>
+  );
+}
+
+function BudgetLimit({
+  title,
+  field,
+  balance,
+  cmd,
+  stale,
+}: {
+  title: string;
+  field: 'total' | 'initiative';
+  balance: CabinetBalance;
+  cmd: ReturnType<typeof useChatCommand>;
+  stale: boolean;
+}) {
+  const [edit, setEdit] = useState<{ raw: string; base: string } | null>(null);
+  const current = String(balance.limit);
+  const raw = edit?.raw ?? current;
+  const n = Number(raw);
+  const valid = /^\d+$/.test(raw) && Number.isSafeInteger(n);
+  const changed = !valid || BigInt(n) !== BigInt(current);
+  if (edit && !changed) setEdit(null);
+  const conflict = edit !== null && edit.base !== current;
+  const blocked = cmd.busy || !!cmd.pending || stale;
+  const standard = balance.defaultLimit;
+  return (
+    <form
+      className="budget-row"
+      data-unsaved={changed}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid && !blocked && !conflict && changed)
+          cmd.send({ operation: 'set_budget', field, value: n });
+      }}
+    >
+      <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>
+        {title}
+      </Typography>
+      <p>
+        Расход {liveCount(balance.confirmed)} · Резерв {liveCount(balance.reserved)} · Остаток{' '}
+        {liveCount(balance.remaining)}
+      </p>
+      {balance.incompleteAttempts > 0 && (
+        <p>
+          Попыток без замера токенов · <LiveValue>{balance.incompleteAttempts}</LiveValue>
+        </p>
+      )}
+      <p>
+        Сейчас {liveCount(balance.limit)} · Штатный{' '}
+        {standard === undefined ? 'неизвестен' : liveCount(standard)}
+      </p>
+      <div className="control-fields">
+        <TextField
+          label="Предел токенов"
+          name="limit"
+          size="small"
+          required
+          value={raw}
+          disabled={cmd.busy || !!cmd.pending}
+          error={!valid}
+          helperText={
+            !valid
+              ? 'Введите целое число от 0 до 9 007 199 254 740 991'
+              : changed
+                ? 'После сохранения · ' + n.toLocaleString('ru')
+                : undefined
+          }
+          onChange={(e) => setEdit({ base: edit?.base ?? current, raw: e.target.value })}
+          slotProps={{
+            htmlInput: { inputMode: 'numeric', 'aria-label': 'Предел токенов · ' + title },
+          }}
+        />
+        <Button
+          variant="contained"
+          type="submit"
+          disabled={blocked || conflict || !changed || !valid}
+        >
+          Сохранить предел
+        </Button>
+        {changed && (
+          <Button type="button" disabled={cmd.busy || !!cmd.pending} onClick={() => setEdit(null)}>
+            Сбросить ввод
+          </Button>
+        )}
+        <Button
+          variant="outlined"
+          type="button"
+          disabled={blocked || standard === undefined || conflict}
+          onClick={() => {
+            if (
+              standard !== undefined &&
+              window.confirm(
+                `Вернуть штатный предел для «${title}» — ${BigInt(standard).toLocaleString('ru')} токенов?${changed ? ' Ввод будет сброшен.' : ''}`,
+              )
+            ) {
+              setEdit(null);
+              cmd.send({ operation: 'set_budget', field, value: null });
+            }
+          }}
+        >
+          Вернуть штатное значение
+        </Button>
+      </div>
+      {valid && n === 0 && (
+        <p role="status">
+          {field === 'total'
+            ? 'При нуле Пенёк не сможет расходовать токены этого диалога.'
+            : 'При нуле Пенёк не сможет начинать разговор самостоятельно.'}
+        </p>
+      )}
+      {conflict && (
+        <Alert
+          severity="warning"
+          action={
+            <Button onClick={() => setEdit({ raw, base: current })}>Оставить мой ввод</Button>
+          }
+        >
+          Предел изменился. Проверьте новое значение перед сохранением.
+        </Alert>
+      )}
+    </form>
   );
 }

@@ -208,6 +208,13 @@ export function replyObserver(
     }
   }
   return {
+    previousChecks(mask: number) {
+      // В записи сохранён порядок выдачи номеров. При неполной записи сопоставлять по позиции нельзя.
+      const checks = previous?.delegation;
+      if (!checks?.length || (mask !== 1 && mask !== 3) || checks.length !== (mask === 3 ? 2 : 1))
+        return;
+      return checks.map(({ state }, index) => ({ branch: index + 1, status: state }));
+    },
     delegation(branch: number, details: DelegationDetails) {
       if (branch === 1 || branch === 2) delegation.set(branch, details);
     },

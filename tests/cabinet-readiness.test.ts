@@ -69,6 +69,27 @@ test('старый бот подтверждается чтением, отка�
       value: { chats: [] },
     });
     expect(await client.readiness()).toBe('compatible');
+    result = { ready: true, protocol: 1 };
+    const control = {
+      operation: 'local_change',
+      chatId: 'vk:2000000001',
+      generation: 1,
+      requestId: 'a'.repeat(32),
+      expected: 'b'.repeat(43),
+      ticket: null,
+      action: { kind: 'greeting', enabled: true },
+    } as const;
+    expect(await client('vk:73', control)).toEqual({ ok: false, error: 'not_sent' });
+    result = { ready: true, protocol: 1, controls: 1 };
+    for (const operation of ['owner_prepare', 'owner_change'] as const) {
+      expect(await client('vk:73', { ...control, operation })).toEqual({
+        ok: false,
+        error: 'not_sent',
+      });
+    }
+    expect(
+      await client('vk:73', { operation: 'owner_controls', chatId: control.chatId, generation: 1 }),
+    ).toEqual({ ok: false, error: 'unavailable' });
     result = { ready: true, protocol: 2 };
     expect(await client.readiness()).toBe('incompatible');
     result = null;

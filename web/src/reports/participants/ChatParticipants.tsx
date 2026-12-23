@@ -1,10 +1,24 @@
-import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
+import './member-card.css';
+import { CabinetSession } from '../../app/CabinetNavigation';
+import { MemberCard } from './MemberCard';
+import { MemberDirectory } from './MemberDirectory';
+import Alert from '@mui/material/Alert';
 
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import { PeriodButtons, RefreshReport, ReportDisclosure } from '../ReportControls';
-import { lazy, memo, Suspense, useId, useMemo, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useContext,
+  lazy,
+  memo,
+  Suspense,
+  useId,
+  useMemo,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { type CabinetClient } from '../../shared/api';
 import type {
@@ -23,6 +37,7 @@ import {
   type CoverageSource,
 } from '../../shared/ui/CoverageNotice';
 
+import { MemberAccess } from './MemberAccess';
 import { useReport } from './useReport';
 
 const MemberActivityTable = lazy(() => import('./MemberActivityTable'));
@@ -41,6 +56,27 @@ const dateTime = new Intl.DateTimeFormat('ru-RU', {
   minute: '2-digit',
 });
 const fmt = (at: number) => dateTime.format(at) + ' UTC';
+
+function MessageCheckNotice({ report }: { report: MemberReport }) {
+  const checks = report.messageChecks;
+  if (!checks) return null;
+  const { confirmed, pending, unavailable, excluded, expired } = checks;
+  if (!pending && !unavailable && !excluded && !expired) return null;
+  const parts = [
+    confirmed === null
+      ? 'Пока нет подтверждённого итога'
+      : 'Подтверждено ' + confirmed.toLocaleString('ru-RU'),
+    pending > 0 && 'ждут сверки с VK ' + pending.toLocaleString('ru-RU'),
+    unavailable > 0 && 'VK не вернул ' + unavailable.toLocaleString('ru-RU'),
+    excluded > 0 && 'исключено после проверки ' + excluded.toLocaleString('ru-RU'),
+  ];
+  return (
+    <p className="member-note" role="status">
+      {parts.filter(Boolean).join(', ')}.
+      {expired && ' Для части периода истёк срок хранения сообщений.'}
+    </p>
+  );
+}
 
 function Movements({ data }: { data: MemberReport }) {
   const n = data.total;
@@ -115,7 +151,11 @@ function Movements({ data }: { data: MemberReport }) {
   );
 }
 
-type ReportProps = { client: CabinetClient; chat: CabinetTarget; view: 'local' | 'owner' };
+type ReportProps = {
+  client: CabinetClient;
+  chat: CabinetTarget & { title?: string | null };
+  view: 'local' | 'owner';
+};
 type SectionProps = ReportProps & { denied: (message: string) => void };
 const periodNames = {
   today: 'сегодня',
@@ -197,6 +237,7 @@ const ChartSection = memo(function ChartSection({
           <Typography variant="body2" color="text.secondary">
             Сообщения участников за {dateTime.formatRange(data.from, data.through)} UTC
           </Typography>
+          <MessageCheckNotice report={data} />
           {data.messageTimeline ? (
             <Suspense fallback={<p role="status">Открываем график…</p>}>
               <MessageHistoryChart key={period} data={data} timeline={data.messageTimeline} />
@@ -225,6 +266,7 @@ const ChartSection = memo(function ChartSection({
 function useActivityReport({ client, chat, view, denied }: SectionProps) {
   const [period, setPeriod] = useState<CabinetPeriod>('today');
   const [page, setPage] = useState<MemberPage>({
+    directory: { form: 'all', search: '' },
     sort: 'messages',
     direction: 'desc',
     limit: 10,
@@ -266,12 +308,19 @@ const ActivitySection = memo(function ActivitySection({
   page,
   setPage,
   titleId,
-}: ReturnType<typeof useActivityReport> & { titleId: string }) {
+  jump,
+}: ReturnType<typeof useActivityReport> & { titleId: string; jump?: () => void }) {
   const snapshot = report ? { asOf: report.through } : {};
   function changePeriod(p: CabinetPeriod) {
     if (period === p) return;
     setPeriod(p);
-    setPage(({ sort, direction, limit }) => ({ sort, direction, limit, offset: 0 }));
+    setPage(({ sort, direction, limit, directory }) => ({
+      sort,
+      direction,
+      limit,
+      ...(directory && { directory }),
+      offset: 0,
+    }));
   }
   function sortBy(sort: MemberSort) {
     setPage((prev) => ({
@@ -283,7 +332,13 @@ const ActivitySection = memo(function ActivitySection({
     }));
   }
   function refreshTable() {
-    setPage(({ sort, direction, limit }) => ({ sort, direction, limit, offset: 0 }));
+    setPage(({ sort, direction, limit, directory }) => ({
+      sort,
+      direction,
+      limit,
+      ...(directory && { directory }),
+      offset: 0,
+    }));
     refresh();
   }
   return (
@@ -293,9 +348,17 @@ const ActivitySection = memo(function ActivitySection({
       className="member-report-block"
       aria-labelledby={titleId}
     >
-      <Typography component="h3" variant="h6" id={titleId} tabIndex={-1}>
-        Активность участников
-      </Typography>
+      <div className="directory-title">
+        <Typography component="h3" variant="h6" id={titleId} tabIndex={-1}>
+          {report?.forms ? 'Анкеты' : 'Активность участников'}
+        </Typography>
+        {report?.forms && (
+          <Button size="small" onClick={jump}>
+            Динамика беседы ↓
+          </Button>
+        )}
+      </div>
+      <MemberDirectory page={page} change={setPage} report={report} />
       <div className="member-toolbar">
         <PeriodButtons period={period} change={changePeriod} label="Период таблицы" />
         <RefreshReport onClick={refreshTable} label="Обновить таблицу" />
@@ -303,22 +366,10 @@ const ActivitySection = memo(function ActivitySection({
       {report && (
         <>
           <p className="member-period-note">
-            Сообщения, обращения и токены {periodNames[period]}{' '}
+            {!report.forms && <>Сообщения, обращения и токены {periodNames[period]} </>}
             <strong>{dateTime.formatRange(report.from, report.through)} UTC</strong>
           </p>
-          <p className="member-note">
-            Последнее сообщение указано за всю доступную историю беседы.
-          </p>
-          <ReportDisclosure title="Начало сбора по показателям">
-            <dl className="report-list">
-              {(['messages', 'requests', 'tokens'] as const).map((k) => (
-                <div key={k}>
-                  <dt>{categories[k]}</dt>
-                  <dd>{report.starts[k] === null ? 'Нет данных' : fmt(report.starts[k])}</dd>
-                </div>
-              ))}
-            </dl>
-          </ReportDisclosure>
+          <MessageCheckNotice report={report} />
         </>
       )}
       <Suspense fallback={<p role="status">Загружаем таблицу…</p>}>
@@ -334,6 +385,23 @@ const ActivitySection = memo(function ActivitySection({
           onSize={(limit) => setPage((prev) => ({ ...prev, limit, offset: 0, ...snapshot }))}
         />
       </Suspense>
+      {report && (
+        <>
+          <p className="member-note">
+            Последнее сообщение указано за всю доступную историю беседы.
+          </p>
+          <ReportDisclosure title="Начало сбора по показателям">
+            <dl className="report-list">
+              {(['messages', 'requests', 'tokens'] as const).map((k) => (
+                <div key={k}>
+                  <dt>{categories[k]}</dt>
+                  <dd>{report.starts[k] === null ? 'Нет данных' : fmt(report.starts[k])}</dd>
+                </div>
+              ))}
+            </dl>
+          </ReportDisclosure>
+        </>
+      )}
     </Paper>
   );
 });
@@ -371,36 +439,89 @@ function ParticipantReports(props: SectionProps) {
     activity.report?.members.some(
       (row) => missingTokenMeasurement(row.model) || missingTokenMeasurement(row.generator),
     ) ?? false;
+  const session = useContext(CabinetSession);
+  const selected = session?.member;
+  const last = useRef<{ user: string; y: number; index: number } | null>(null);
+  const notice = useRef<HTMLParagraphElement>(null);
+  const dynamics = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (selected) {
+      if (notice.current) notice.current.textContent = '';
+      const index = activity.report?.members.findIndex((row) => row.user === selected) ?? -1;
+      last.current = { user: selected, y: history.state?.memberScroll ?? window.scrollY, index };
+      window.scrollTo?.(0, 0);
+    } else if (last.current) {
+      const { user, y, index } = last.current;
+      last.current = null;
+      const links = document.querySelectorAll<HTMLButtonElement>('.participant-link');
+      const original = Array.from(links).find((link) => link.dataset.user === user);
+      const nearest = links[Math.min(index, links.length - 1)];
+      if (notice.current && index >= 0 && !original)
+        notice.current.textContent = 'Список обновился. Участника больше нет на этой странице.';
+      (original ?? nearest ?? document.getElementById(activityTitle))?.focus({
+        preventScroll: true,
+      });
+      window.scrollTo?.(0, y);
+    }
+  }, [selected]);
+  const table = (
+    <ActivitySection
+      {...activity}
+      titleId={activityTitle}
+      jump={() => {
+        dynamics.current?.scrollIntoView({ block: 'start' });
+        dynamics.current?.focus({ preventScroll: true });
+      }}
+    />
+  );
+  const directory = !!activity.report?.forms || !!session;
   return (
     <>
-      <div className="report-heading">
-        <Typography component="h2" variant="h5">
-          Участники
-        </Typography>
-        <Button
-          size="small"
-          href={'#' + activityTitle}
-          onClick={(event) => {
-            event.preventDefault();
-            const heading = document.getElementById(activityTitle);
-            heading?.scrollIntoView({ block: 'start' });
-            heading?.focus({ preventScroll: true });
-          }}
-        >
-          К таблице участников ↓
-        </Button>
+      {selected && (
+        <MemberCard
+          key={selected}
+          client={props.client}
+          chat={props.chat}
+          view={props.view}
+          user={selected}
+          initialPeriod={activity.period}
+          back={() => session.openMember?.()}
+        />
+      )}
+      <div hidden={!!selected}>
+        <p ref={notice} role="status" className="person-return" />
+        {directory ? (
+          table
+        ) : (
+          <div className="report-heading">
+            <Button
+              size="small"
+              href={'#' + activityTitle}
+              onClick={(event) => {
+                event.preventDefault();
+                const heading = document.getElementById(activityTitle);
+                heading?.scrollIntoView({ block: 'start' });
+                heading?.focus({ preventScroll: true });
+              }}
+            >
+              К таблице участников ↓
+            </Button>
+          </div>
+        )}
+        <div ref={dynamics} tabIndex={-1}>
+          <CoverageNotice
+            sources={[
+              ...memberSources(messages.data, ['messages']),
+              ...memberSources(activity.report, ['messages', 'requests', 'tokens']),
+              ...memberSources(movements.data, ['movements']),
+            ]}
+            missingTokens={missingTokens}
+          />
+          <ChartSection {...messages} />
+          <ChartSection {...movements} />
+        </div>
+        {!directory && table}
       </div>
-      <CoverageNotice
-        sources={[
-          ...memberSources(messages.data, ['messages']),
-          ...memberSources(activity.report, ['messages', 'requests', 'tokens']),
-          ...memberSources(movements.data, ['movements']),
-        ]}
-        missingTokens={missingTokens}
-      />
-      <ChartSection {...messages} />
-      <ChartSection {...movements} />
-      <ActivitySection {...activity} titleId={activityTitle} />
     </>
   );
 }
@@ -411,7 +532,9 @@ export function ChatParticipants(props: ReportProps) {
       {failure ? (
         <Alert severity="error">{failure}</Alert>
       ) : (
-        <ParticipantReports {...props} denied={deny} />
+        <MemberAccess {...props} deny={deny}>
+          <ParticipantReports {...props} denied={deny} />
+        </MemberAccess>
       )}
     </section>
   );

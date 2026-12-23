@@ -177,3 +177,93 @@ test.each(['txt', 'pdf'])('finalOnly допустим только в плане
   expect(choice({ format, finalOnly: 'да' })).toBeUndefined();
   expect(choice({ format, finalOnly: true, unknown: true })).toBeUndefined();
 });
+
+test('один связный текст с заданным объёмом можно написать за один ход', () => {
+  const input = choiceRequest({
+    current: 'Напиши памятку ведущему на несколько тысяч знаков с контрольным словом в конце.',
+    sessionId: 'choice',
+    signal: new AbortController().signal,
+  });
+  expect(input.system).toContain('один связный текст');
+  expect(input.system).toContain('без отдельного файла');
+  expect(input.system).toContain('Несколько связанных результатов');
+});
+
+test('Сведения об опубликованной работе разрешают статус без права на изменение', () => {
+  const source = { current: 'Где TXT?', published: true };
+  const answer = {
+    kind: 'complete' as const,
+    text: '{"mode":"status"}',
+    usage: { input: 1, output: 1 },
+  };
+  expect(parseTaskRoute(answer, undefined, source)).toEqual({ mode: 'status' });
+  expect(parseTaskRoute(answer, undefined, { current: source.current })).toBeUndefined();
+  expect(
+    choiceRequest({ ...source, sessionId: 's', signal: new AbortController().signal }).system,
+  ).toContain('{"mode":"status"}');
+  expect(
+    parseTaskRoute(
+      {
+        ...answer,
+        text: '{"mode":"update","redo":[1],"plan":{"title":"Смета","stages":["Раз","Два"]}}',
+      },
+      undefined,
+      source,
+    ),
+  ).toBeUndefined();
+});
+
+test('ссылка на ответ Пенька доступна основному циклу, цитата участника не отменяет уточнение', () => {
+  const result = {
+    kind: 'complete' as const,
+    text: JSON.stringify({ mode: 'clarify', question: 'Что уточнить?' }),
+    usage: { input: 1, output: 1 },
+  };
+  const sources = {
+    current: 'А на следующей календарной неделе? Дай ссылку на источник.',
+    reply: 'Завтра в Самаре ожидается снег.',
+  };
+  expect(parseTaskRoute(result, undefined, { ...sources, assistantReply: true })).toEqual({
+    mode: 'direct',
+  });
+  expect(parseTaskRoute(result, undefined, sources)?.mode).toBe('clarify');
+  expect(
+    parseTaskRoute(
+      result,
+      { title: 'Матч', stages: ['Время', 'Места'] },
+      { ...sources, assistantReply: true },
+    )?.mode,
+  ).toBe('clarify');
+  const req = choiceRequest({
+    current: 'По приложенной смете посчитай расходы',
+    documentAvailable: false,
+    sessionId: 'test',
+    signal: new AbortController().signal,
+  });
+  expect(JSON.parse(req.messages[0]!.text!)).toMatchObject({ documentAvailable: false });
+  expect(req.system).toContain('попроси приложить');
+});
+
+test('предмет прошлого вопроса не даёт права упаковать его или изменить план', () => {
+  const clarification = { subject: 'Вот анкета. Имя: Лиза', question: 'Что с ней сделать?' };
+  const current = 'Пенёк, проверь';
+  const input = choiceRequest({
+    current,
+    clarification,
+    sessionId: 'test',
+    signal: new AbortController().signal,
+  });
+  expect(JSON.parse(input.messages[0]!.text!)).toMatchObject({ current, clarification });
+  expect(input.system).not.toContain('Лиза');
+  const choose = (value: unknown, known: boolean) =>
+    parseTaskRoute(
+      { kind: 'complete', usage: { input: 1, output: 1 }, text: JSON.stringify(value) },
+      undefined,
+      { current, clarification: known },
+    );
+  const repeat = { mode: 'clarify', question: 'Что проверить?' };
+  expect(choose(repeat, true)).toEqual({ mode: 'direct' });
+  expect(choose(repeat, false)).toEqual(repeat);
+  expect(choose({ mode: 'package', source: 'reply', format: 'txt' }, true)).toBeUndefined();
+  expect(choose({ mode: 'update', redo: [1] }, true)).toBeUndefined();
+});

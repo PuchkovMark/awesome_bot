@@ -10,6 +10,7 @@ import { requireInput } from './validation';
 
 interface SpeechJob {
   readonly text: string | null;
+  readonly wordingVersion: string | null;
   readonly selectedId: number | null;
   readonly context: string;
   readonly attachment: string | null;
@@ -33,7 +34,7 @@ export function speechStore(storage: Storage) {
         db
           .prepare(
             `
-      SELECT v.text,v.source_ids AS context,v.selected_id AS selectedId,v.attachment,v.send_id AS sendId,
+      SELECT v.text,v.wording_version AS wordingVersion,v.source_ids AS context,v.selected_id AS selectedId,v.attachment,v.send_id AS sendId,
       v.attempted_at AS attemptedAt,v.observed_through AS observedThrough,v.receipt,v.confirmed
       FROM speech_jobs v JOIN queue_jobs q ON q.id=v.job_id WHERE q.chat_id=? AND q.generation=? AND q.id=?`,
           )
@@ -122,16 +123,17 @@ export function speechStore(storage: Storage) {
       text: string | null,
       sourceIds: readonly number[],
       selectedId: number | null,
+      wordingVersion: string | null,
     ) {
       return lifecycle.transaction(scope, (db) => {
         if (!job(scope, jobId) || !historySourcesVisible(db, scope.chatId, sourceIds)) return false;
         return (
           db
             .prepare(
-              `UPDATE speech_jobs SET text=?,source_ids=?,selected_id=?
+              `UPDATE speech_jobs SET text=?,source_ids=?,selected_id=?,wording_version=?
           WHERE job_id=? AND source_ids='[]' AND attempted_at IS NULL AND confirmed=0`,
             )
-            .run(text, JSON.stringify(sourceIds), selectedId, jobId).changes === 1
+            .run(text, JSON.stringify(sourceIds), selectedId, wordingVersion, jobId).changes === 1
         );
       });
     },
@@ -213,7 +215,7 @@ export function speechStore(storage: Storage) {
           !!job(scope, jobId) &&
             db
               .prepare(
-                'UPDATE speech_jobs SET confirmed=1,text=NULL,attachment=NULL WHERE job_id=? AND receipt=? AND confirmed=0',
+                'UPDATE speech_jobs SET confirmed=1,text=NULL,wording_version=NULL,attachment=NULL WHERE job_id=? AND receipt=? AND confirmed=0',
               )
               .run(jobId, messageId).changes === 1,
         ),

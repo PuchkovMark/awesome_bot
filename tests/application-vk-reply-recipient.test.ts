@@ -197,7 +197,7 @@ test('исчезновение цели во время второй прове�
 });
 
 test('при тёзках поиск не разрешает упоминание по первой строке', async () => {
-  const f = await fixture({ greetings: { members: [41, 42, 73] } });
+  const f = await fixture({ modelContextTokens: 32768, greetings: { members: [41, 42, 73] } });
   try {
     for (const user of [42, 73]) {
       f.name(user, 'Максим', 'Иванов');

@@ -1,3 +1,4 @@
+import { productClient } from './helpers/product-check';
 import { expect, test, vi } from 'vitest';
 import { webSearch } from '../src/web-search/search';
 import { searxng } from '../src/web-search/marketplaces/searxng';
@@ -70,7 +71,10 @@ test('подбор по названию на Ozon с отказом одног�
       '<p>По карте 1 508 ₽</p>',
     ),
   );
-  const app = await fixture({ webSearch: webSearch({ market: searxng(request), read }) });
+  const app = await fixture({
+    taskChoiceClient: productClient({ markets: ['ozon'] }),
+    webSearch: webSearch({ market: searxng(request), read }),
+  });
   try {
     const turn = await searchTurn(
       app,

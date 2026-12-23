@@ -19,6 +19,24 @@ const phone = {
   specification: '128 ГБ',
   scope: 'web',
 };
+test.each([
+  'круглые часы с зелёным тканевым ремешком',
+  'смарт-часы в тёмном корпусе',
+  'круглые часы в тёмном корпусе',
+])('при подборе по двум ракурсам доступны только общие детали — %s', (category) => {
+  const description = 'Оба ракурса показывают ' + category + '. На обороте частная гравировка.';
+  const gate = photoProductGate(async () => true, description);
+  const privacy = requestPrivacy(gate);
+  privacy.observe(JSON.stringify({ reply: { text: description } }));
+  const query = { kind: 'product' as const, marketplace: 'ozon' as const, query: category };
+  expect(gate.issue({ category, scope: 'ozon' })).toEqual(query);
+  expect(privacy.allows(category, true)).toBe(true);
+  expect(gate.permits(query)).toBe(true);
+  for (const suffix of [' Елена', ' 84561', ' SN-377', ' частная гравировка']) {
+    expect(gate.issue({ category: category + suffix, scope: 'ozon' })).toBeUndefined();
+    expect(gate.permits({ ...query, query: category + suffix })).toBe(false);
+  }
+});
 test('за пределы Пенька передаются только проверенные общие характеристики товара', () => {
   expect(photoProductQuery(pump)).toEqual({
     kind: 'product',
@@ -102,3 +120,21 @@ test.each([true, false])(
     }
   },
 );
+
+test('Родовые признаки из ответа Пенька можно повторить, но частные сведения и чужие поля защищены', () => {
+  const category = 'квадратные часы с зелёным ремешком';
+  const description = category + ' марки неизвестной. Телефон +7 999 123 45 67.';
+  const ordinary = requestPrivacy(photoProductGate(async () => true));
+  ordinary.observe(description);
+  expect(ordinary.allows(category, true)).toBe(false);
+  const gate = photoProductGate(async () => true, description);
+  const privacy = requestPrivacy(gate);
+  privacy.observe(JSON.stringify({ reply: { text: description } }));
+  const query = gate.issue({ category, scope: 'ozon' })!;
+  expect(privacy.allows(query.query, true)).toBe(true);
+  expect(gate.issue({ category: description, scope: 'ozon' })).toBeUndefined();
+  expect(privacy.allows('Телефон +7 999 123 45 67', true)).toBe(false);
+  expect(gate.permits({ ...query, query: 'контакт Елена' })).toBe(false);
+  privacy.observe(JSON.stringify({ profile: { name: 'часы' } }));
+  expect(privacy.allows(query.query, true)).toBe(false);
+});

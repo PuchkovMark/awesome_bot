@@ -11,6 +11,7 @@ import {
   closePoll,
   pollByMessage,
   pollSources,
+  preparePollText,
   readPoll,
   settlePoll,
   stagePollUpdate,
@@ -20,7 +21,12 @@ import {
 import { lifecycleBackend } from '../../storage/lifecycle-store';
 import { actionsAllowed } from '../../storage/action-guards';
 import { chatControlStore } from '../../storage/chat-control-store';
-import { recordActionMessage, type ActionRuntime, performBackgroundAction } from './choice-actions';
+import {
+  recordActionMessage,
+  type ActionRuntime,
+  performBackgroundAction,
+  writeActionText,
+} from './choice-publication';
 
 export function pollText(
   input: PollDefinition,
@@ -150,16 +156,56 @@ export function createPollController(runtime: ActionRuntime) {
           return { poll, request, recovery: false };
         });
         if (!delivery) return;
-        const { poll, request, recovery } = delivery;
-        const current = () =>
+        const { poll, recovery } = delivery;
+        let request = delivery.request;
+        const current = (beforeSend = false) =>
           ready(scope) &&
-          lifecycle.transaction(scope, (db) => readPoll(db, scope, id)?.pending?.id === request.id);
+          lifecycle.transaction(scope, (db) => {
+            const latest = readPoll(db, scope, id);
+            if (latest?.pending?.id !== request.id) return false;
+            // Проверяем голоса и срок до отправки. Полученную квитанцию
+            // учитываем и при новом голосе, уже ожидающем следующей правки.
+            return (
+              !beforeSend ||
+              (latest.revision === poll.revision &&
+                controls.read(scope).responseRevision === poll.control &&
+                (poll.state === 'closed' || poll.deadline === null || poll.deadline > Date.now()))
+            );
+          });
+        let allow = current;
+        if (!recovery) {
+          // Отказ канала править закрытый опрос разрешает опубликовать тот же итог.
+          const key = poll.backup
+            ? updateRequest(scope, { ...poll, backup: false }).id
+            : request.id;
+          const prepared = await writeActionText(
+            runtime,
+            scope,
+            request,
+            pollSources(poll),
+            () => current(true),
+            key,
+          );
+          if (!current()) return;
+          const saved = lifecycle.transaction(scope, (db) =>
+            preparePollText(
+              db,
+              scope,
+              poll,
+              request,
+              prepared?.current() ? prepared.request.text : undefined,
+            ),
+          );
+          if (!saved || !prepared) continue;
+          request = prepared.request;
+          allow = prepared.current;
+        }
         const result = await performBackgroundAction(
           runtime,
           scope,
           poll.consentId ?? poll.id,
           recovery ? { ...request, reconcileOnly: true } : request,
-          current,
+          allow,
         );
         if (!current() || result.status === 'unknown') return;
         const settled = lifecycle.transaction(scope, (db) => {

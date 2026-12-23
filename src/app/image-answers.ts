@@ -1,3 +1,4 @@
+import { canCaptionImage } from './persona-reply';
 import { vkAddressedText } from '../channels/vk/normalize';
 import { duringTool } from '../core/chat-queue/attempt-topics';
 import type { ChannelAdapter } from '../contracts/index';
@@ -95,6 +96,13 @@ export function imageAnswers(
       return {
         outcome: 'completed',
         result: { ...result, summary },
+        ...(result.kind === 'complete' && {
+          drawingWording: generatedPhoto
+            ? access
+              ? 'editCaption'
+              : 'imageCaption'
+            : 'drawingIssue',
+        }),
         ...(generatedPhoto && {
           generatedPhoto,
           toolResultsCurrent: progress.visible,
@@ -125,7 +133,7 @@ export function imageAnswers(
           access = prepared.photoAccess;
         }
         return text(
-          existing?.caption ?? 'Готов рисунок.',
+          access ? 'Готово, фото отредактировано.' : 'Готов рисунок.',
           progress.progress.publication(stored.photo),
         );
       }
@@ -149,6 +157,15 @@ export function imageAnswers(
     const quota = work.checkRequestQuota?.();
     if (quota === 'quota_exhausted') return finish({ kind: quota });
     if (quota === false) return { outcome: 'interrupted' };
+    if (
+      !canCaptionImage(
+        options.storage,
+        work.scope,
+        work.route.isGroupChat,
+        edit ? 'editCaption' : 'imageCaption',
+      )
+    )
+      return finish({ kind: 'token_budget_exhausted' });
     let photo: GeneratedPhotoPublication | undefined;
     const generate = imageGenerationTool(async (description) => {
       if (
@@ -165,7 +182,6 @@ export function imageAnswers(
         return describeImageLimit(reserve, timezone);
       }
       const caption = edit ? 'Готово, фото отредактировано.' : 'Готов рисунок.';
-      progress.progress.rememberCaption(caption);
       const result = await progress.generate(0, description, standaloneImageSize, edit?.image);
       if (result.kind === 'ready') {
         photo = progress.progress.publication(result.photo);
@@ -201,6 +217,7 @@ export function imageAnswers(
         false,
         undefined,
         selected ? undefined : () => work.recordMetric?.('main_tool', 1),
+        selected ? undefined : work.toolActivity?.main,
       ),
     );
     if (!selected)

@@ -145,7 +145,7 @@ test('Различает вопрос, короткие ответы и реак
     f.append(1, () => '+', '1');
     f.append(1, () => 'ок', '1');
     f.append(1, () => '👍');
-    await f.direct();
+    await deliver(f, 'Ира придёт.', [['Ира придёт', 1, 3]]);
     const input = body(f.sent[1]!);
     expect(input.rows.map((row) => [row[3], row[4]])).toEqual([
       ['+', 1],
@@ -552,22 +552,25 @@ test('При отсутствии словаря длинная свежая п�
 });
 
 type RecapFixture = Awaited<ReturnType<typeof setup>>;
-function deliver(f: RecapFixture, text: string, facts: unknown[], changes?: unknown) {
-  return f.direct({
-    compression: {
-      ...f.run().compression,
-      async invoke(request, current, meta) {
-        if (!current?.()) throw new SummaryFailure('cancelled');
-        meta?.sent();
-        f.sent.push(request);
-        return {
-          kind: 'complete',
-          text: JSON.stringify({ text, facts, changes }),
-          usage: { input: 12, output: 3 },
-        };
+function deliver(f: RecapFixture, text: string, facts: unknown[], changes?: unknown, period = day) {
+  return f.direct(
+    {
+      compression: {
+        ...f.run().compression,
+        async invoke(request, current, meta) {
+          if (!current?.()) throw new SummaryFailure('cancelled');
+          meta?.sent();
+          f.sent.push(request);
+          return {
+            kind: 'complete',
+            text: JSON.stringify({ text, facts, changes }),
+            usage: { input: 12, output: 3 },
+          };
+        },
       },
     },
-  });
+    period,
+  );
 }
 
 test('Сводка помнит время, место и оплату после двух пропусков, закрытия дня и перезапуска', async () => {
@@ -703,6 +706,7 @@ test('Вложенные основания проверяются так же �
   const ids = [11, 13, 21, 25];
   const sources = {
     prior: [{ fact: ['Игры', 11] as const, through: 2 }],
+    texts: new Map([[21, 'Время поменялось.']]),
     fresh: new Map([
       [21, 11],
       [25, 13],
@@ -743,6 +747,11 @@ test('Вложенные основания проверяются так же �
 test('Для поправки не нужен номер строки в списке новых фактов и повтор полного текста', () => {
   const ids = [12, 220, 251, 256];
   const previous = {
+    texts: new Map([
+      [220, 'Кто принесёт проектор? Поставьте плюс.'],
+      [251, '+'],
+      [256, 'Я заберу ключ днём.'],
+    ]),
     prior: [
       { fact: ['Ира принесёт ключ', 12] as const, through: 2 },
       { fact: ['Нет ответа о проекторе', 220] as const, through: 2 },
@@ -927,3 +936,195 @@ test.each([
     }
   },
 );
+
+test.each(['Начало игры в 20:00.', 'Игра отменена.'])(
+  'уточнение в конце той же реплики заменяет раннюю версию и при разбиении — %s',
+  async (decision) => {
+    const original =
+      'Ира принесёт ключ. Начало игры в 18:00. ' + 'подробности '.repeat(180) + decision;
+    const key = 'Ира принесёт ключ.';
+    for (const maxInput of [24000, 3300]) {
+      const f = await setup();
+      try {
+        f.append(1, () => original);
+        f.profile.maxInput = maxInput;
+        const { compression } = f.run();
+        const result = await f.direct({
+          compression: {
+            ...compression,
+            async invoke(...args) {
+              const response = await compression.invoke(...args);
+              const { rows, previous } = body(args[0]);
+              const last =
+                rows[0]![3].endsWith(decision) ||
+                rows[0]![3].endsWith('20:00.') ||
+                rows[0]![3].endsWith('отменена.');
+              const facts = [
+                [key, 1],
+                [last ? decision : 'Начало игры в 18:00.', 1],
+              ];
+              if (previous) expect(previous.facts[0]).toEqual([key, 1]);
+              return {
+                ...response,
+                kind: 'complete',
+                text: JSON.stringify({ facts }),
+                usage: { input: 12, output: 3 },
+              };
+            },
+          },
+        });
+        const before = f.sent.length;
+        if (maxInput === 3300) expect(before).toBeGreaterThan(1);
+        else expect(before).toBe(1);
+        expect(f.sent.map((request) => body(request).rows[0]![3]).join('')).toBe(original);
+        expect(result.text).toBe(key + ' ' + decision);
+        expect((await f.direct()).text).toBe(result.text);
+        expect(f.sent).toHaveLength(before);
+      } finally {
+        await f.close();
+      }
+    }
+  },
+);
+
+const meeting = 'Сбор в 18:30';
+const promise = 'Ира берёт проектор';
+const projector = 'Встречаемся в 18:30. Кто берёт проектор? Поставьте плюс';
+
+function askProjector(f: RecapFixture) {
+  f.append(1, () => projector);
+  f.life.transaction(f.scope, (sql) =>
+    sql.prepare("UPDATE messages SET user_id='vk:2', author_name='Аня' WHERE id=1").run(),
+  );
+}
+
+test.each(['целиком', 'обе ссылки', 'только ответ', 'замена', 'после полуночи'])(
+  'Вопрос и время в одной реплике, обещание и отмена — %s',
+  async (mode) => {
+    const f = await setup();
+    try {
+      askProjector(f);
+      if (mode !== 'целиком') await deliver(f, meeting, [[meeting, 1]]);
+      f.append(1, () => '+', '1');
+      let period = day;
+      if (mode === 'после полуночи') {
+        const tomorrow = localDay(day.to, zone);
+        f.life.transaction(f.scope, (sql) =>
+          sql.prepare('UPDATE messages SET timestamp=? WHERE id=2').run(day.to),
+        );
+        await deliver(f, 'Реакция.', [], undefined, tomorrow);
+        period = { ...day, to: tomorrow.to };
+      }
+      const facts = mode === 'целиком' ? [[meeting, 1]] : [];
+      if (mode !== 'замена') facts.push([promise, ...(mode === 'только ответ' ? [2] : [1, 2])]);
+      const changes =
+        mode === 'замена' ? [{ id: 1, row: 2, quote: '+', text: meeting + '. ' + promise }] : [];
+      const next = await deliver(f, 'Обновление.', facts, changes, period);
+      expect(next.text).toBe(meeting + '. ' + promise + '.');
+      expect(next.ids).toEqual([1, 2]);
+      const saved = f.store.coverage(f.scope, period, 2, next.ids, recapFormat)[0]!;
+      expect(saved.facts).toEqual([
+        [meeting, 1],
+        [promise, 1, 2],
+      ]);
+      const count = f.sent.length;
+      expect(await f.direct({}, period)).toEqual(next);
+      expect(f.sent).toHaveLength(count);
+      f.append(1, () => 'Не смогу принести проектор', '2');
+      if (mode === 'после полуночи') {
+        f.life.transaction(f.scope, (sql) =>
+          sql.prepare('UPDATE messages SET timestamp=? WHERE id=3').run(day.to + 1),
+        );
+      }
+      const cancelled = await deliver(
+        f,
+        'Отмена.',
+        [],
+        [{ id: 2, row: 3, quote: 'Не смогу принести проектор', text: 'Ира не принесёт проектор' }],
+        period,
+      );
+      expect(cancelled.text).toBe(meeting + '. Ира не принесёт проектор.');
+      expect(cancelled.ids).toEqual([1, 2, 3]);
+      expect(await f.direct({}, period)).toEqual(cancelled);
+      expect(f.sent).toHaveLength(count + 1);
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test('Два вопроса. Непроверенное обещание не продвигает границу, после перезапуска дочитывается ответ', async () => {
+  const files = storageFixture();
+  let f = await setup(files.path);
+  try {
+    askProjector(f);
+    f.append(1, () => 'Кто принесёт ключи? Ответьте плюсом.');
+    const old = await deliver(f, meeting, [[meeting, 1]]);
+    f.append(1, () => '+', '1');
+    for (const facts of [[[promise, 1]], [[promise, 2, 3]], []]) {
+      const partial = await deliver(f, meeting + '. ' + promise + '.', facts);
+      expect(partial.ids).toEqual(old.ids);
+      expect(partial.text).toBe('Удалось собрать только часть переписки. ' + meeting);
+    }
+    await f.close();
+    f = await setup(files.path);
+    const fixed = await deliver(f, 'Обновление.', [
+      [promise, 1, 3],
+      [promise, 3],
+    ]);
+    expect(body(f.sent[0]!).questions?.map(([id]) => id)).toEqual([1]);
+    expect(body(f.sent[0]!).rows.map(([id]) => id)).toEqual([3]);
+    expect(fixed.text).toBe(meeting + '. ' + promise + '.');
+    expect(await f.direct()).toEqual(fixed);
+    expect(f.sent).toHaveLength(1);
+  } finally {
+    await f.close();
+    files.cleanup();
+  }
+});
+
+test.each([
+  'без просьбы',
+  'запрет',
+  'другая просьба',
+  'без ответа',
+  'чужая беседа',
+  'за границей периода',
+])('Отдельный плюс не доказывает обещание — %s', async (mode) => {
+  const f = await setup();
+  try {
+    const question =
+      mode === 'запрет'
+        ? 'Не ставьте плюс.'
+        : mode === 'другая просьба'
+          ? 'Поставьте стол. На улице плюс 20.'
+          : '';
+    f.append(1, () => 'Встречаемся в 18:30. ' + question);
+    await deliver(f, meeting, [[meeting, 1]]);
+    if (mode === 'за границей периода') {
+      f.append(1, () => projector);
+      f.life.transaction(f.scope, (sql) =>
+        sql.prepare('UPDATE messages SET timestamp=? WHERE id=2').run(day.from - 1),
+      );
+    }
+    const target = mode === 'чужая беседа' ? '99' : mode === 'за границей периода' ? '2' : '1';
+    f.append(1, () => '+', mode === 'без ответа' ? undefined : target);
+    if (mode === 'чужая беседа') {
+      f.life.transaction(f.scope, (sql) => {
+        sql
+          .prepare(
+            `INSERT INTO messages(chat_id,platform_message_id,user_id,author_name,role,text,timestamp)
+            VALUES('vk:202','99','vk:2','Аня','user',?,?)`,
+          )
+          .run(projector, day.from);
+      });
+    }
+    const update = await deliver(f, meeting + '. ' + promise, [[promise, 2]]);
+    expect(update.ids).toEqual([1]);
+    expect(update.text).toContain('только часть');
+    expect(update.text).not.toContain(promise);
+    expect(f.sent.at(-1)?.messages[0]?.text).not.toContain(projector);
+  } finally {
+    await f.close();
+  }
+});

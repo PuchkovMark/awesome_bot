@@ -10,7 +10,17 @@ const baseGroupTokenLimit = 2_500_000n;
 const groupSummaryTokenLimit = 1_500_000n;
 const peoplePerStep = 20n;
 const tokensPerStep = 300_000n;
+export function tokenBudgetDefaults(group: boolean, people: number | null) {
+  return {
+    total: group
+      ? baseGroupTokenLimit + (BigInt(people ?? 0) / peoplePerStep) * tokensPerStep
+      : privateTokenLimit,
+    initiative: 10_000n,
+  };
+}
+
 export interface TokenReservation {
+  readonly detail?: import('../contracts/token-breakdown').AttemptDetail;
   readonly key: string;
   readonly purpose:
     'direct' | 'initiative' | 'profile_update' | 'summary' | 'gate_name' | 'gate_initiative';
@@ -113,10 +123,8 @@ export function readBudget(
     if (hold.initiative === 1) initiative.reserved += BigInt(hold.final_budget);
   }
   const people = group ? settings.people : null;
-  const defaultTotalLimit = group
-    ? baseGroupTokenLimit + (BigInt(people ?? 0) / peoplePerStep) * tokensPerStep
-    : privateTokenLimit;
-  const totalLimit = settings.total === null ? defaultTotalLimit : BigInt(settings.total);
+  const defaults = tokenBudgetDefaults(group, people);
+  const totalLimit = settings.total === null ? defaults.total : BigInt(settings.total);
   return {
     period: { from: now - tokenBudgetWindowMs, through: now },
     people,
@@ -126,6 +134,8 @@ export function readBudget(
       !group && settings.total === null ? 25_000n : totalLimit / 20n,
       profileUpdate,
     ),
-    initiative: group ? balance(BigInt(settings.initiative ?? 10_000), initiative) : null,
+    initiative: group
+      ? balance(BigInt(settings.initiative ?? defaults.initiative), initiative)
+      : null,
   };
 }

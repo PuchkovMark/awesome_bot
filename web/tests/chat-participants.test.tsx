@@ -63,10 +63,8 @@ test('закладка расхода за пределами страницы �
     [...element.querySelectorAll('button')].find((b) => b.textContent === label)!;
   try {
     await act(async () => root.render(<Cabinet client={client} />));
-    expect(element.querySelector('h1')?.textContent).toBe('Дальняя группа');
-    expect(element.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe(
-      'Расход токенов',
-    );
+    expect(element.querySelector('.cabinet-identity strong')?.textContent).toBe('Дальняя группа');
+    expect(element.querySelector('nav [aria-current=page]')?.textContent).toBe('Расход токенов');
     await act(async () => button('Месяц').click());
     await act(async () => button('Активность').click());
     expect(seen).toContainEqual({
@@ -526,8 +524,8 @@ test.each([
       expect(entry().textContent).toContain(label);
       await act(async () => entry().click());
       await act(() => vi.dynamicImportSettled());
-      expect(element.querySelector('.local-title')?.textContent).toContain(label);
-      expect(document.activeElement?.textContent).toBe('Весна');
+      expect(element.querySelector('.cabinet-identity')?.textContent).toContain(label);
+      expect(document.activeElement?.textContent).toBe('Участники');
       expect(seen.filter((q) => q.operation === 'members').map((q) => [q.section, q.view])).toEqual(
         [
           ['messages', 'local'],
@@ -541,7 +539,7 @@ test.each([
       await act(async () => jump.click());
       expect(document.activeElement).toBe(heading);
       const back = [...element.querySelectorAll('button')].find(
-        (b) => b.textContent === 'К списку моих бесед',
+        (b) => b.textContent === 'Мои беседы',
       )!;
       await act(async () => back.click());
       expect(document.activeElement).toBe(entry());
@@ -690,7 +688,7 @@ test.each([
       root = createRoot(el);
     try {
       await act(async () => root.render(<Cabinet client={client} />));
-      expect(el.querySelector('h1')?.textContent).toBe(target.title);
+      expect(el.querySelector('.cabinet-identity strong')?.textContent).toBe(target.title);
       expect(seen.filter((q) => q.operation === 'local_chat')).toHaveLength(index === 1 ? 0 : 1);
       expect(seen.filter((q) => q.operation === 'member_chats')).toEqual([
         { operation: 'member_chats' },
@@ -711,9 +709,7 @@ test.each([
         expect(seen.filter((q) => q.operation === 'local_report')).toHaveLength(2);
       } else expect(seen.some((q) => q.operation === 'members')).toBe(true);
       await act(async () =>
-        [...el.querySelectorAll('button')]
-          .find((b) => b.textContent === 'К списку моих бесед')!
-          .click(),
+        [...el.querySelectorAll('button')].find((b) => b.textContent === 'Мои беседы')!.click(),
       );
       expect(el.querySelector('h1')?.textContent).toBe('Мои беседы');
     } finally {

@@ -3,7 +3,7 @@ import { webSearch } from '../src/web-search/search';
 import * as searchTools from '../src/tools/web-search';
 import { recordShownSelection, type ShownItem } from '../src/storage/shown-selections';
 import type { ChatChoice } from '../src/contracts/index';
-import { actionFixture, toolCall } from './helpers/application-chat-actions';
+import { actionFixture, actionWording, toolCall } from './helpers/application-chat-actions';
 import { mention, answer } from './helpers/application-response-fixture';
 
 type Fixture = Awaited<ReturnType<typeof actionFixture>>;
@@ -65,6 +65,47 @@ const choice = (f: Fixture, index = 4, user = 41, messageId = '901'): ChatChoice
   messageId,
 });
 
+test('Карточки и ответ по кнопке получают персонажа один раз, точка и адрес сохраняются', async () => {
+  const personaReplies = actionWording();
+  const f = await actionFixture(['buttons', 'map'], { choices: true, personaReplies });
+  try {
+    await show(f);
+    expect(f.requests[0]?.text).toContain('Сверимся!\n');
+    await f.choose(choice(f));
+    await f.choose(choice(f));
+    expect(f.requests).toHaveLength(2);
+    const point = f.requests[1]!;
+    expect(point.text).toContain('Сверимся!\n');
+    expect(point).toMatchObject({ target: '901', latitude: 48.2, longitude: 52.2 });
+    expect(
+      f.db.prepare("SELECT text FROM messages WHERE platform_message_id='902'").pluck().get(),
+    ).toBe(point.text);
+    expect(personaReplies.mock.calls.at(-1)?.[0]).toMatchObject({ kind: 'action', key: point.id });
+  } finally {
+    await f.close();
+  }
+});
+
+test.each([true, false])(
+  'Список с персонажем сохраняет текст без кнопок, отказ кнопок %s',
+  async (fallback) => {
+    const personaReplies = actionWording();
+    const f = await actionFixture(fallback ? ['buttons'] : [], { choices: true, personaReplies });
+    try {
+      if (fallback) f.answers.push({ status: 'rejected' });
+      await show(f);
+      const text = f.sends.at(-1)!.text;
+      expect(text).toContain('Сверимся!\n');
+      expect(f.db.prepare('SELECT buttons FROM reply_cards').pluck().get()).toBe(0);
+      expect(personaReplies.mock.calls.filter(([input]) => input.kind === 'action')).toHaveLength(
+        1,
+      );
+      if (fallback) expect(text).toBe(f.requests[0]?.text);
+    } finally {
+      await f.close();
+    }
+  },
+);
 test('одноимённые филиалы и две параллельные подборки. Проверяем автора, позицию и повтор', async () => {
   const f = await actionFixture(['buttons', 'map'], { choices: true });
   try {

@@ -127,3 +127,155 @@ test('правка отправляет в OpenAI одно выбранное ф
   ).toBe('rejected');
   expect(fetch).toHaveBeenCalledOnce();
 });
+
+test.each([false, true])(
+  'безопасная причина вместо тела ответа, правка снимка %s',
+  async (edit) => {
+    const sample = { mediaType: 'image/jpeg' as const, base64: 'dGVzdA==' };
+    const run = (fetch: typeof globalThis.fetch, signal = new AbortController().signal) =>
+      openAiImageGenerator('synthetic', fetch)(
+        'Частный запрос',
+        '1024x1024',
+        signal,
+        edit ? sample : undefined,
+      );
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    expect(await run(fetch, AbortSignal.abort())).toEqual({
+      kind: 'rejected',
+      imageIssue: 'cancelled',
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockRejectedValueOnce(new Error('секрет провайдера'));
+    expect(await run(fetch)).toEqual({ kind: 'unknown', imageIssue: 'network' });
+    for (const status of [403, 429, 500, 502]) {
+      const refusal = status < 500;
+      fetch.mockResolvedValueOnce(new Response('секрет провайдера', { status }));
+      expect(await run(fetch)).toEqual({
+        kind: refusal ? 'rejected' : 'unknown',
+        imageIssue: refusal ? 'rejected' : 'http',
+        httpStatus: status,
+      });
+    }
+    for (const [response, imageIssue] of [
+      [new Response('x', { headers: { 'Content-Length': '4000000' } }), 'response'],
+      [new Response(new Uint8Array(3 * 1024 * 1024 + 1)), 'response'],
+      [new Response('не JSON'), 'response'],
+      [Response.json({ data: [] }), 'response'],
+      [Response.json({ data: [{ b64_json: 'bm90LWltYWdl' }] }), 'image'],
+      [
+        Response.json({
+          data: [
+            {
+              b64_json: (
+                await sharp({ create: { width: 8, height: 8, channels: 3, background: '#000' } })
+                  .jpeg()
+                  .toBuffer()
+              ).toString('base64'),
+            },
+          ],
+        }),
+        'image',
+      ],
+      [
+        new Response(
+          new ReadableStream({
+            start(c) {
+              c.error(new Error('не записывать'));
+            },
+          }),
+        ),
+        'network',
+      ],
+    ] as const) {
+      fetch.mockResolvedValueOnce(response);
+      expect(await run(fetch)).toEqual({ kind: 'unknown', imageIssue, httpStatus: 200 });
+    }
+    const abort = new AbortController();
+    expect(
+      await run(async () => {
+        abort.abort();
+        throw Error();
+      }, abort.signal),
+    ).toEqual({ kind: 'unknown', imageIssue: 'cancelled' });
+    const clock = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValue(AbortSignal.abort(new DOMException('', 'TimeoutError')));
+    try {
+      expect(
+        await run(async () => {
+          throw Error();
+        }),
+      ).toEqual({ kind: 'unknown', imageIssue: 'timeout' });
+    } finally {
+      clock.mockRestore();
+    }
+  },
+);
+
+const mib = 1024 * 1024;
+const generate = (response: Response) =>
+  openAiImageGenerator('test', async () => response)(
+    'Тест',
+    '1024x1024',
+    new AbortController().signal,
+  );
+const one = (encoded: string) => JSON.stringify({ data: [{ b64_json: encoded }] });
+
+test('объявленный и фактический объёмы ответа ограничены независимо от старого порога', async () => {
+  const encoded = (
+    await sharp({ create: { width: 1024, height: 1024, channels: 3, background: 'red' } })
+      .jpeg()
+      .toBuffer()
+  ).toString('base64');
+  const body = one(encoded);
+  for (const bytes of [3 * mib, 3 * mib + 1, 7 * mib]) {
+    const result = await generate(
+      new Response(body.padEnd(bytes), { headers: { 'Content-Length': String(bytes) } }),
+    );
+    expect(result.kind).toBe('ready');
+  }
+  for (const stage of ['declared', 'stream']) {
+    const bytes = 7 * mib + 1;
+    const data = stage === 'declared' ? body : body.padEnd(bytes);
+    const result = await generate(
+      new Response(data, {
+        headers: { 'Content-Length': stage === 'declared' ? String(bytes) : '10' },
+      }),
+    );
+    expect(result).toEqual({
+      kind: 'unknown',
+      httpStatus: 200,
+      imageIssue: 'size',
+      imageSize: { stage, limit: 7 * mib, bytes },
+    });
+  }
+  expect(await generate(new Response(one('!'.repeat(128))))).toMatchObject({
+    kind: 'unknown',
+    imageIssue: 'image',
+  });
+  expect(await generate(new Response('{"stage":"secret","data":[]}'))).toEqual({
+    kind: 'unknown',
+    imageIssue: 'response',
+    httpStatus: 200,
+  });
+}, 60000);
+
+test('закодированное поле и JPEG имеют разные пределы, данные не попадают в диагностику', async () => {
+  const max = 5 * mib;
+  const chars = Math.ceil(max / 3) * 4;
+  expect(await generate(new Response(one('a'.repeat(chars + 1))))).toMatchObject({
+    kind: 'unknown',
+    imageIssue: 'size',
+    imageSize: { stage: 'base64', bytes: chars + 1, limit: chars },
+  });
+  const bytes = Buffer.alloc(max + 1, 42);
+  expect(await generate(new Response(one(bytes.toString('base64'))))).toMatchObject({
+    kind: 'unknown',
+    imageIssue: 'size',
+    imageSize: { stage: 'jpeg', bytes: max + 1, limit: max },
+  });
+  expect(await generate(new Response(one(bytes.subarray(1).toString('base64'))))).toMatchObject({
+    kind: 'unknown',
+    imageIssue: 'image',
+  });
+}, 60000);

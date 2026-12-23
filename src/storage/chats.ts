@@ -1,4 +1,4 @@
-import { installAuthorities } from './lifecycle-store';
+import { installAuthorities } from './chat-authorities';
 import type { SyncStore, ChatInput, ChatPatch, ChatSettings, ChatStore } from './legacy-types';
 import type { ChatId } from '../contracts/index';
 import type { Connection } from './connection';

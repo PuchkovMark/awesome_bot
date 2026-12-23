@@ -12,6 +12,8 @@ All paths are repository-root-relative. Read `AGENTS.md`, `docs/project.md`, `do
 ## Procedure
 
 1. Identify the input idea or roadmap item and its scope. Separate stated requirements from unanswered questions.
+   For bot flows and delivery, use [develop-bots](../develop-bots/SKILL.md) to specify the actor, destination, visible response or silence and behavior on denial or replay. For durable state or database changes, use [review-sqlite](../review-sqlite/SKILL.md) to specify what survives, changes or must disappear across upgrade, failure and restart. Include both where applicable. Keep these as observable requirements.
+   For container or deployment changes, use [review-docker](../review-docker/SKILL.md) to define affected services, expected availability, isolation and data preservation during restart, upgrade or failure.
 2. Ask the user about unclear requirements rather than guessing. Record unresolved questions; do not claim readiness while blocking questions remain.
    For work affecting services, storage, privileges, deployment, backups or VK, check the [agreed service boundaries](../../../docs/architecture.md) and applicable [owner DM rules](../../../docs/architecture.md#личка-владельца-в-vk). Distinguish the current release from approved changes in 181–183. Add observable criteria for affected permissions, denied access and independent operation during failure. Surface any requested departure as a decision for the owner.
 3. Allocate the next free number above the highest active or completed task or plan number, starting at 001. Never reuse completed numbers. Create the draft in the active directory using at least three digits: `docs/tasks/NNN-short-name.md`.

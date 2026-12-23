@@ -15,7 +15,26 @@ const client = createCabinetClient(
   bridge.isEmbedded(),
   apiOrigin,
 );
-if (client.mini) void bridge.send('VKWebAppInit').catch(() => {});
+if (client.mini) {
+  const platform = address.searchParams.get('vk_platform');
+  const android = platform?.startsWith('mobile_android');
+  if (android || platform?.startsWith('mobile_ip') || bridge.isWebView()) {
+    // Меню открывается в портале вне корня React. Первые размеры могут прийти уже при Init.
+    const root = document.documentElement;
+    root.dataset.vkMobile = android ? 'android' : 'ios';
+    bridge.subscribe(({ detail }) => {
+      if (detail?.type !== 'VKWebAppUpdateConfig' && detail?.type !== 'VKWebAppUpdateInsets')
+        return;
+      const { data } = detail;
+      if (!data || typeof data !== 'object' || !('insets' in data)) return;
+      const top = data.insets?.top;
+      if (typeof top === 'number' && Number.isFinite(top) && top >= 0) {
+        root.style.setProperty('--vk-inset-top', `${top}px`);
+      }
+    });
+  }
+  void bridge.send('VKWebAppInit').catch(() => {});
+}
 
 void import('./main')
   .then(({ renderCabinet }) => renderCabinet(client))

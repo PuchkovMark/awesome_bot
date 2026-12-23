@@ -5,7 +5,7 @@
 - Статус: выполнено
 - Дата: 2026-12-15
 - Дата завершения: 2026-12-16
-- Связанные документы: [утверждённая задача](../../tasks/completed/190-vk-gateway-actions.md) · [решение владельца](../../decisions.md#2026-12-15--утверждение-задач-186190-192-и-193) · [дорожная карта](../../roadmap.md#личный-openclaw-и-общие-возможности-vk) · [границы сервисов](../../architecture.md#границы-доступа) · [протокол VK Gateway](../../specs/channels.md#протокол-vk-gateway) · [личка владельца](../../architecture.md#личка-владельца-в-vk) · [проверки возможностей](../../research/penyok-vk-tools.md#checks) · [план реализации](../../impl-plans/completed/190-vk-gateway-actions.md)
+- Связанные документы: [утверждённая задача](../../tasks/completed/190-vk-gateway-actions.md) · [решение владельца](../../decisions.md#2026-12-15--утверждение-задач-186190-192-и-193) · [дорожная карта](../../roadmap.md#личный-openclaw-и-общие-возможности-vk) · [границы сервисов](../../architecture.md#границы-доступа) · [протокол VK Gateway](../../specs/channels.md#протокол-vk-gateway) · [личка владельца](../../architecture.md#личка-владельца-в-vk) · [проверки возможностей](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/research/penyok-vk-tools.md#checks) · [план реализации](../../impl-plans/completed/190-vk-gateway-actions.md)
 
 **Область завершения.** Принята локальная реализация. По [решению владельца](../../decisions.md#2026-12-16--разделение-локальной-и-внешней-приёмки) внешние проверки из исходных критериев и шагов перенесены в задачу [196](../../tasks/completed/196-penek-external-acceptance.md). [Результаты локальной проверки](../../reviews/186-194.md#итог-локальной-приёмки).
 

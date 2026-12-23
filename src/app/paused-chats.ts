@@ -32,6 +32,7 @@ function parseCommand(text: string): Command | undefined {
   if (!verb) return undefined;
   const tail = clean.slice(verb.length);
   const targetText = tail.trim();
+  if (verb === '/продолжить' && !targetText) return;
   if (targetText && !/^(?:[a-z][a-z0-9_-]*:|vk(?:\s|$)|-?\d)/u.test(targetText)) return undefined;
   const target = /^[ \t]+(vk:-?[1-9]\d*)[ \t]+([1-9]\d*)\/(0|[1-9]\d*)$/u.exec(tail);
   if (!target) return { kind: 'invalid' };
@@ -262,7 +263,6 @@ export function createPausedChatCommands(options: {
   }
 
   return (message: VkIncoming, isCurrent: () => boolean): Promise<void> | undefined => {
-    if (!message.payload && message.text.trim().toLowerCase() === '/продолжить') return;
     const button = parseButton(message);
     const command = button ?? parseCommand(message.text);
     if (!command) return undefined;

@@ -147,6 +147,17 @@ test('сверка истории восстанавливает только с
     const report = () =>
       memberReport(storage, owner, scope, false, metricsWindow('today', at + 1))!;
     expect(report().members[0]?.messages).toBe(1);
+    const graph = () =>
+      memberReport(storage, owner, scope, false, metricsWindow('today', at + 1), '', {
+        section: 'messages',
+      })!;
+    expect(report().messageChecks).toMatchObject({
+      confirmed: 1,
+      pending: 2,
+      excluded: 0,
+      unavailable: 0,
+    });
+    expect(graph().messageChecks).toEqual(report().messageChecks);
     expect(await importParticipantActivity(db, { request }, chat, at)).toMatchObject({
       checked: 2,
       verified: 1,
@@ -167,6 +178,14 @@ test('сверка истории восстанавливает только с
       model: { input: '6241', output: '613', attempts: '1' },
       generator: { input: '2', unknownOutput: '1' },
     });
+    expect(report().messageChecks).toMatchObject({
+      confirmed: 2,
+      pending: 0,
+      excluded: 1,
+      unavailable: 0,
+    });
+    expect(graph().messageChecks).toEqual(report().messageChecks);
+    expect(graph().messageTimeline?.total).toEqual({ count: 2, coverage: 'partial' });
     expect(report().coverage).toMatchObject({ requests: 'partial', tokens: 'partial' });
     expect(report().starts).toMatchObject({ requests: at, tokens: at });
     expect(
@@ -181,6 +200,7 @@ test('сверка истории восстанавливает только с
     expect(report().members[0]?.requests).toBe(1);
     db.prepare('UPDATE connection_source_boundaries SET revision=2 WHERE chat_id=?').run(chat);
     expect(report().members[0]).toMatchObject({ messages: 1, requests: null, model: null });
+    expect(report().messageChecks).toMatchObject({ confirmed: 1, pending: 2, excluded: 0 });
     await importParticipantActivity(db, { request }, chat, at);
     const { code } = deletionRequest(db, scope, anna, 'erase-history', at + 2);
     db.prepare(

@@ -25,6 +25,7 @@ interface AnswerOptions {
   prefix?: string;
 }
 const sentences = new Intl.Segmenter('ru', { granularity: 'sentence' });
+const captionMarkup = /\*\*|__|`|^#{1,6}\s|\]\(/mu;
 const unavailable = 'Не удалось подготовить файл с полным ответом.';
 const quotaNotice = 'Лимит обработки документов исчерпан. Полный ответ не удалось приложить.';
 
@@ -33,7 +34,7 @@ function firstConclusion(text: string) {
   const fragment = text.slice(0, 4096).replace(/([.!?…][»”)]?)\s+(?=https?:\/\/)/giu, '$1\n');
   for (const { segment } of sentences.segment(fragment)) {
     const line = segment.trim();
-    if (/^\d+[.)]$/u.test(line)) continue;
+    if (/^\d+[.)]$/u.test(line) || captionMarkup.test(line)) continue;
     if (line.length > 400 || !/[.!?…][»”)]?$/u.test(line) || /^https?:\/\//iu.test(line)) continue;
     return line;
   }
@@ -41,7 +42,8 @@ function firstConclusion(text: string) {
 
 export function taskCaption(title: string, conclusion: string) {
   const result = conclusion.trim();
-  const summary = result.length <= 400 ? result : firstConclusion(result);
+  const summary =
+    result.length <= 400 && !captionMarkup.test(result) ? result : firstConclusion(result);
   const inside = 'В файле — «' + title + '», все разделы и выводы.';
   return summary ? summary + '\n' + inside : inside;
 }
@@ -50,7 +52,10 @@ export function answerCaption(text: string, caption?: string) {
   if (caption?.trim() && caption.length <= 600 && vkAnswerFits(caption))
     return caption.trim().toWellFormed();
   const first = text.slice(0, 4096).split(/\r?\n/u, 1)[0]!.trim();
-  const topic = first.length <= 120 && first && !/[.!?…]$/u.test(first) ? first : undefined;
+  const topic =
+    first.length <= 120 && first && !/[.!?…]$/u.test(first) && !captionMarkup.test(first)
+      ? first
+      : undefined;
   const inside = topic
     ? 'В файле — ' + topic + '.'
     : /https?:\/\//iu.test(text)
@@ -131,6 +136,7 @@ export function prepareAnswer(options: {
     text: string;
     document?: DocumentPublication;
     fallbackText?: string;
+    fallbackLimit?: number;
     incomplete?: true;
   } | null> => {
     const prefix = options.channel.answerPrefix(work.scope, input.mention);
@@ -139,12 +145,15 @@ export function prepareAnswer(options: {
       // берём из готовых байтов, а не из подписи об успешном создании.
       const document = input.createdText;
       const file = document.files[0]!.file;
+      const fallbackLimit = vkMessageLength.value - Buffer.byteLength(prefix);
+      if (file.bytes.byteLength > fallbackLimit) return { text, document };
+      const copy = Buffer.from(file.bytes).toString('utf8');
+      const explained = 'Не получилось загрузить файл. Полный текст ниже.\n' + copy;
       return {
         text,
         document,
-        ...(Buffer.byteLength(prefix) + file.bytes.byteLength <= vkMessageLength.value && {
-          fallbackText: Buffer.from(file.bytes).toString('utf8'),
-        }),
+        fallbackText: Buffer.byteLength(explained) <= fallbackLimit ? explained : copy,
+        fallbackLimit,
       };
     }
     if (!input.format && vkAnswerFits(text, prefix)) return { text };
@@ -178,6 +187,7 @@ export function prepareAnswer(options: {
       ...(!input.longTask &&
         Buffer.byteLength(prefix + text) <= vkMessageLength.value && {
           fallbackText: text.toWellFormed(),
+          fallbackLimit: vkMessageLength.value - Buffer.byteLength(prefix),
         }),
     });
     const digest =
@@ -243,7 +253,7 @@ export function recoverPreparedAnswer(
       !row?.result_text ||
       !binding.current() ||
       !current() ||
-      (task ? work.longTurn === undefined : row.attempted_at === null)
+      (task ? work.longTurn === undefined : row.attempted_at === null && !binding.heldForAuthor)
     )
       return { outcome: 'interrupted' };
     return {

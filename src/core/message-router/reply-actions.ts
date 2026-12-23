@@ -5,7 +5,7 @@ import { confirmCorrection } from '../../storage/ordinary-replies';
 import { recordPinRequest } from '../../storage/pin-requests';
 import { recordReplyCard } from '../../storage/reply-cards';
 import { checkReplyAction, finishReplyAction, replySourceIds } from '../../storage/reply-actions';
-import { recordActionMessage, type ActionRuntime } from './choice-actions';
+import { recordActionMessage, type ActionRuntime } from './choice-publication';
 
 export function createReplyController(runtime: ActionRuntime) {
   const { storage, adapter, signal } = runtime;

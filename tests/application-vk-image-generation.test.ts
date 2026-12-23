@@ -1,10 +1,12 @@
+import { tokenBudgetStore } from '../src/storage/token-budget-store';
 import { expect, test, vi } from 'vitest';
 import {
   messagePhotoDisclosure,
   previousImageGenerationDisclosure,
 } from '../src/core/chat-onboarding/introduction-text';
 import type { GenerateImage } from '../src/contracts/image-generation';
-import type { LlmResult } from '../src/llm/types';
+import type { LlmClient, LlmResult } from '../src/llm/types';
+import { existingWording } from './helpers/persona-replies';
 import { answer, fixture, group, peer, until } from './helpers/application-response-fixture';
 import { photoAttachment, photoResponse, testPhotoBytes } from './helpers/vk-photos';
 
@@ -143,6 +145,19 @@ test('личка доставляет рисунок после уведомле
     expect(app.db.prepare('SELECT count(*) FROM image_generation_attempts').pluck().get()).toBe(0);
     const delivered = app.submit('/нарисуй красную лодку ночью', 41, undefined, 41);
     expect((await app.trace(delivered, 7000, 41)).payload.publication.status).toBe('delivered');
+    expect(
+      app.db
+        .prepare(
+          "SELECT operation,outcome FROM tool_activity WHERE operation IN ('image_attempt','image_result','delivered_photo') ORDER BY id",
+        )
+        .all(),
+    ).toEqual([
+      { operation: 'image_attempt', outcome: 'started' },
+      { operation: 'image_result', outcome: 'failed' },
+      { operation: 'image_attempt', outcome: 'started' },
+      { operation: 'image_result', outcome: 'ready' },
+      { operation: 'delivered_photo', outcome: 'ok' },
+    ]);
     expect(app.sends.at(-1)).toMatchObject({ peer_id: 41, attachments: photo });
   } finally {
     await app.close();
@@ -150,8 +165,11 @@ test('личка доставляет рисунок после уведомле
 }, 15_000);
 
 test('отказ VK при загрузке рисунка до отправки даёт объяснение', async () => {
-  const generateImage = vi.fn<GenerateImage>().mockResolvedValue(ready);
+  const generateImage = vi.fn<GenerateImage>().mockResolvedValue({ ...ready, httpStatus: 200 });
+  let feedback = 0;
   const app = await fixture({
+    model: 'deepseek-v4.1-flash',
+    modelContextTokens: 1_000_000,
     generateImage,
     uploadReplyPhoto: async () => {
       throw new Error('Сбой VK');
@@ -162,20 +180,42 @@ test('отказ VK при загрузке рисунка до отправки
       if (request.system.includes('Факт от харнеса')) {
         expect(request.system).toMatch(/рисунок|рисования/iu);
         expect(request.tools).toBeUndefined();
-        return { ...answer, text: 'Лодку нарисовал, а сюда рисунок прикрепить не вышло.' };
+        expect(request.maxOutputTokens).toBe(384_000);
+        if (++feedback === 1)
+          return {
+            kind: 'incomplete',
+            text: 'Лодку нарисовал, ',
+            usage: { input: 1200, output: 384_000 },
+          };
+        expect(request.messages.at(-1)?.text).toContain('Лодку нарисовал');
+        return { ...answer, text: 'а сюда рисунок прикрепить не вышло.' };
       }
       return request.messages.some((m) => m.role === 'tool' && m.callId === 'paint')
         ? { ...answer, text: 'Вот лодка.' }
         : call;
     });
     const id = app.submit('[club314|Пенёк] /нарисуй красную лодку');
-    expect((await app.trace(id, 7000)).payload.publication.status).toBe('delivered');
+    const { payload } = await app.trace(id, 11000);
+    expect(payload.publication.status).toBe('delivered');
+    expect(payload.media).toContainEqual({
+      operation: 'image_result',
+      source: 'answer',
+      outcome: 'ready',
+      httpStatus: 200,
+    });
+    expect(payload.media).toContainEqual({
+      operation: 'delivered_photo',
+      source: 'generated',
+      outcome: 'failed',
+    });
+    expect(JSON.stringify(payload)).not.toContain('Сбой VK');
     expect(app.sends.at(-1)).toMatchObject({
       peer_id: peer,
       text: 'Лодку нарисовал, а сюда рисунок прикрепить не вышло.',
     });
     expect(app.sends.at(-1)?.attachments).toBeUndefined();
     expect(generateImage).toHaveBeenCalledOnce();
+    expect(feedback).toBe(2);
   } finally {
     await app.close();
   }
@@ -495,8 +535,20 @@ test.each(['attached', 'two', 'repeat', 'lost', 'withdrawn', 'uncertain', 'ask',
   'прямой запрос на правку, источник %s',
   async (situation) => {
     const generateImage = vi.fn<GenerateImage>().mockResolvedValue(ready);
+    const ask = 'Что изобразить на рисунке?';
+    const photoQuestion = 'Выберешь одно фото для правки?';
     const app = await fixture({
+      async personaReplies(input) {
+        const text =
+          input.kind === 'drawingAsk'
+            ? ask
+            : input.kind === 'drawingPhoto'
+              ? photoQuestion
+              : input.text;
+        return existingWording({ ...input, text });
+      },
       model: 'deepseek-v4.1-flash',
+      modelContextTokens: 1_000_000,
       threshold: 50,
       generateImage,
       uploadReplyPhoto: async () => 'photo-314_45',
@@ -537,7 +589,7 @@ test.each(['attached', 'two', 'repeat', 'lost', 'withdrawn', 'uncertain', 'ask',
             ? []
             : [photoAttachment(7)],
       );
-      await app.trace(id, 8000);
+      const trace = await app.trace(id, 8000);
       if (situation === 'attached') {
         expect(generateImage).toHaveBeenCalledExactlyOnceWith(
           text,
@@ -554,13 +606,134 @@ test.each(['attached', 'two', 'repeat', 'lost', 'withdrawn', 'uncertain', 'ask',
         expect(app.sends.some((m) => m.attachments?.length || m.text.includes('/нарисуй '))).toBe(
           false,
         );
-        if (situation === 'ask') expect(app.sends.at(-1)?.text).toBe('Что именно нарисовать?');
+        if (situation === 'ask') {
+          expect(trace.payload.tools).toContainEqual(
+            expect.objectContaining({ name: 'generate_image', outcome: 'success' }),
+          );
+          expect(app.sends.at(-1)?.text).toBe(ask);
+        }
         if (['two', 'repeat', 'lost'].includes(situation))
-          expect(app.sends.at(-1)?.text).toContain('одно фото');
+          expect(app.sends.at(-1)?.text).toBe(photoQuestion);
       }
     } finally {
       await app.close();
     }
   },
   12500,
+);
+
+test('до нового рисунка проверяется квота на подпись, успешный результат получает одну реплику модели', async () => {
+  const generateImage = vi.fn<GenerateImage>().mockResolvedValue(ready);
+  const complete = vi.fn<LlmClient['complete']>(async () => ({
+    ...answer,
+    text: 'На связи Макс!\n{{data}}',
+  }));
+  const app = await fixture({
+    generateImage,
+    personaClient: { complete },
+    uploadReplyPhoto: async () => 'photo-' + group + '_45',
+  });
+  try {
+    complete.mockClear();
+    const budgets = tokenBudgetStore(app.storage);
+    budgets.update(app.scope, true, { total: 1 }, Date.now());
+    const rejected = app.submit('[club314|Пенёк] /нарисуй реку');
+    await app.trace(rejected, 12000);
+    expect(generateImage).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+    expect(app.sends.at(-1)?.text).toContain('Бюджет токенов');
+    budgets.update(app.scope, true, { total: null }, Date.now());
+    complete.mockResolvedValueOnce({ ...answer, text: 'Лови мой рисунок!' });
+    const accepted = app.submit('[club314|Пенёк] /нарисуй лодку');
+    await app.trace(accepted, 12000);
+    expect(generateImage).toHaveBeenCalledOnce();
+    expect(complete).toHaveBeenCalledOnce();
+    expect(complete.mock.calls[0]![0].messages[0]!.text).toContain('Макс');
+    expect(app.sends.at(-1)).toMatchObject({ text: 'Лови мой рисунок!', attachments: photo });
+  } finally {
+    await app.close();
+  }
+}, 30000);
+
+test.each([
+  [peer, false],
+  [41, false],
+  [peer, true],
+  [41, true],
+] as const)(
+  'один готовый рисунок без подмены ошибкой подписи, диалог %i, правка %s',
+  async (destination, edit) => {
+    const generateImage = vi.fn<GenerateImage>().mockResolvedValue(ready);
+    const uploadReplyPhoto = vi.fn(async () => 'photo-' + group + '_45');
+    const complete = vi.fn<LlmClient['complete']>(async () => ({
+      ...answer,
+      text: 'Сверимся!\n{{data}}',
+    }));
+    const app = await fixture({
+      generateImage,
+      uploadReplyPhoto,
+      personaClient: { complete },
+      maintainLease: true,
+      model: 'deepseek-v4.1-flash',
+      modelContextTokens: 1000000,
+      threshold: 50,
+      photoFetch: async () => photoResponse(),
+    });
+    try {
+      if (destination === 41) {
+        const hello = app.submit('Привет', 41, undefined, destination);
+        await until(() => expect(app.sends.some((s) => s.peer_id === 41)).toBe(true));
+        await app.trace(hello, 15000, destination);
+      }
+      complete.mockClear();
+      const answers: LlmResult[] = [
+        { ...answer, text: '' },
+        { ...answer, text: 'Сейчас не могу нарисовать.' },
+        { ...answer, text: 'Лови! {{data}}' },
+        { kind: 'error', code: 'server', message: 'test' },
+        { ...answer, text: 'Взгляни на картинку!' },
+      ];
+      for (const [index, reply] of answers.entries()) {
+        app.at(65000 * index);
+        complete.mockResolvedValueOnce(reply);
+        if (edit)
+          app.complete
+            .mockResolvedValueOnce(draw('Пробная правка'))
+            .mockResolvedValueOnce({ ...answer, text: 'EDIT' });
+        const before = app.sends.length;
+        const id = app.submit(
+          (destination === peer ? '[club314|Пенёк] ' : '') +
+            (edit ? 'сделай на этом фото небо ярче ' : '/нарисуй маяк ') +
+            index,
+          41,
+          undefined,
+          destination,
+          false,
+          undefined,
+          edit ? [photoAttachment(7 + index)] : [],
+        );
+        const trace = await app.trace(id, 20000, destination);
+        const valid = index === answers.length - 1;
+        expect(trace.payload.media).toContainEqual({
+          operation: 'image_caption',
+          source: 'generated',
+          outcome: valid ? 'ok' : 'empty',
+        });
+        expect(trace.payload.publication.status).toBe('delivered');
+        expect(app.sends.slice(before)).toEqual([
+          expect.objectContaining({
+            peer_id: destination,
+            attachments: photo,
+            text: valid ? 'Взгляни на картинку!' : '',
+          }),
+        ]);
+        expect(complete).toHaveBeenCalledTimes(index + 1);
+        expect(generateImage).toHaveBeenCalledTimes(index + 1);
+        expect(uploadReplyPhoto).toHaveBeenCalledTimes(index + 1);
+      }
+    } finally {
+      await app.close();
+    }
+  },
+  90000,
 );

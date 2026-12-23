@@ -1,0 +1,501 @@
+import { participantRegistryStore } from '../src/storage/participant-registry';
+import {
+  recordSentModelAttempt,
+  addChatMetrics,
+  markMediaRequest,
+  chatRequestMetricsStore,
+} from '../src/storage/chat-request-metrics-store';
+import { recordParticipantRequest } from '../src/storage/participant-activity-store';
+import { tokenBudgetStore } from '../src/storage/token-budget-store';
+import { startGeneratorUsage, finishGeneratorUsage } from '../src/storage/media-token-store';
+import { test, expect } from 'vitest';
+import {
+  standardFixture,
+  until,
+  mention,
+  answer,
+  peer,
+} from './helpers/application-response-fixture';
+import { saveSubmittedQuestionnaire } from '../src/core/questionnaire/text';
+import { readMemberCard } from '../src/app/cabinet-member-card';
+import { memberReport } from '../src/storage/cabinet-participants';
+import { metricsWindow } from '../src/core/chat-request-metrics';
+import { validMemberResponse } from '../src/contracts/member-response';
+import {
+  profileFixture,
+  alice,
+  twin,
+  admin,
+  group,
+  neighbor,
+} from './helpers/profile-fact-fixture';
+import { lifecycleBackend } from '../src/storage/lifecycle-store';
+import { photoAttachment, photoResponse } from './helpers/vk-photos';
+import { actionFixture, toolCall } from './helpers/application-chat-actions';
+import {
+  remindersFixture,
+  peer as reminderPeer,
+  until as waitForReminder,
+} from './helpers/application-reminders-fixture';
+
+test('варианты подтверждения у одного человека, повтор команды и закрытые поля', async () => {
+  const app = await standardFixture({
+    profileNotice: 'Участники видят открытые ответы.',
+    greetings: { members: [41, 42] },
+    threshold: 25,
+    limit: 25,
+    modelContextTokens: 32768,
+  });
+  try {
+    const q = {
+      operation: 'member_card',
+      user: 'vk:41',
+      view: 'owner',
+      chatId: app.scope.chatId,
+      generation: app.scope.generation,
+      period: 'year',
+      offset: 0,
+    } as const;
+    const read = () => readMemberCard(app.storage, 'vk:41', q, true, Date.now());
+    const list = () =>
+      memberReport(
+        app.storage,
+        'vk:41',
+        app.scope,
+        false,
+        metricsWindow('year', Date.now()),
+        '',
+        {
+          section: 'activity',
+          limit: 10,
+          offset: 0,
+          direction: 'desc',
+          sort: 'messages',
+          directory: { search: '', form: 'filled' },
+        },
+        Date.now(),
+      );
+    app.at(1000);
+    app.submit('/анкета', 41);
+    await until(() =>
+      expect(
+        app.db
+          .prepare("SELECT state FROM questionnaire_progress WHERE user_id='vk:41'")
+          .pluck()
+          .get(),
+      ).toBe('active'),
+    );
+    app.complete.mockImplementation(async (request) => {
+      const { questions } = JSON.parse(request.messages[0]!.text!);
+      return {
+        ...answer,
+        text: JSON.stringify(
+          Object.fromEntries(
+            questions.map((item: { position: number }) => [
+              item.position,
+              item.position === 2 ? 'Аня' : item.position === 9 ? 'походы' : null,
+            ]),
+          ),
+        ),
+      };
+    });
+    app.at(2000);
+    await app.published(app.submit('Пенёк, Я Аня. Город пропущу. Люблю походы.', 41));
+    expect(read()?.profile.status).toBe('filled');
+    expect(list()?.forms?.filled).toBe(1);
+    app.complete.mockResolvedValue(answer);
+    app.at(3000);
+    const id = app.submit('Имя: Анна\nГород (только боту): Киров', 41);
+    await app.journaled(id);
+    app.at(4000);
+    await app.trace(app.submit(saveSubmittedQuestionnaire, 42, app.message(id)), 15000);
+    const before = read();
+    expect(validMemberResponse(q, before)).toBe(true);
+    expect(before?.profile.pairs.some((p) => p.answer === 'Анна')).toBe(true);
+    expect(JSON.stringify(before?.profile)).not.toContain('Киров');
+    expect(list()?.forms?.filled).toBe(1);
+    app.at(5000);
+    await app.trace(app.submit(saveSubmittedQuestionnaire, 42, app.message(id)), 15000);
+    expect(read()?.profile).toEqual(before?.profile);
+    expect(list()?.forms?.filled).toBe(1);
+  } finally {
+    await app.close();
+  }
+}, 60000);
+
+test('сквозное обращение автора и чужая реплика не меняют чужую карточку', async () => {
+  const app = await standardFixture({
+    profileNotice: 'Профиль беседы.',
+    greetings: { members: [41, 42] },
+    threshold: 25,
+    limit: 25,
+    modelContextTokens: 32768,
+  });
+  try {
+    app.at(1000);
+    await app.journaled(app.submit('Чужая реплика', 42));
+    app.at(2000);
+    await app.published(app.submit(mention, 41));
+    app.at(3000);
+    for (const user of ['vk:41', 'vk:42'] as const) {
+      const q = {
+        operation: 'member_card',
+        user,
+        view: 'owner',
+        chatId: app.scope.chatId,
+        generation: app.scope.generation,
+        period: 'today',
+        offset: 0,
+      } as const;
+      const card = readMemberCard(app.storage, 'vk:41', q, true, Date.now());
+      expect(validMemberResponse(q, card)).toBe(true);
+      expect(card?.activity.messages).toBe(1);
+      expect(card?.activity.requests).toBe(user === 'vk:41' ? 1 : 0);
+      expect(card?.stats.actions.some((a) => a.operation === 'delivered')).toBe(user === 'vk:41');
+      expect(card?.stats.tokens.reduce((n, t) => n + Number(t.attempts), 0)).toBe(
+        Number(card?.activity.model?.attempts ?? 0),
+      );
+      if (user === 'vk:42') expect(card?.stats.tokens.length).toBe(0);
+    }
+  } finally {
+    await app.close();
+  }
+}, 60000);
+
+test('групповые права не переходят по ссылке в другой чат и отзываются сразу', async () => {
+  const f = await profileFixture();
+  try {
+    const a = await f.chat();
+    const b = await f.chat(neighbor);
+    f.deliver(a);
+    f.deliver(b);
+    const q = {
+      operation: 'member_card',
+      user: twin,
+      view: 'local',
+      chatId: group,
+      generation: a.generation,
+      period: 'month',
+      offset: 0,
+    } as const;
+    const read = (actor: typeof alice | typeof admin) =>
+      readMemberCard(f.storage, actor, q, false, Date.now());
+    const life = lifecycleBackend(f.storage);
+    life.transaction(a, (db) => {
+      db.prepare("UPDATE chat_participants SET role='admin' WHERE chat_id=? AND user_id=?").run(
+        group,
+        admin,
+      );
+      db.prepare(
+        "INSERT INTO bot_admin_grants(chat_id,user_id,basis,granted_at) VALUES(?,?,'creator',1)",
+      ).run(group, alice);
+    });
+    expect(read(admin)).toBeNull();
+    expect(validMemberResponse(q, read(alice))).toBe(true);
+    life.transaction(a, (db) =>
+      db
+        .prepare(
+          "INSERT INTO bot_admin_grants(chat_id,user_id,basis,granted_at) VALUES(?,?,'explicit',2)",
+        )
+        .run(group, admin),
+    );
+    expect(validMemberResponse(q, read(admin))).toBe(true);
+    expect(
+      readMemberCard(
+        f.storage,
+        admin,
+        { ...q, chatId: neighbor, generation: b.generation },
+        false,
+        Date.now(),
+      ),
+    ).toBeNull();
+    life.transaction(a, (db) =>
+      db.prepare('DELETE FROM bot_admin_grants WHERE chat_id=? AND user_id=?').run(group, admin),
+    );
+    expect(read(admin)).toBeNull();
+    expect(read(alice)?.user).toBe(twin);
+  } finally {
+    await f.close();
+  }
+}, 30000);
+
+test('анкета с фото другого участника, повтор команды не добавляет поля и не назначает исходник фото профиля', async () => {
+  const f = await standardFixture({
+    profileNotice: 'Публичные поля.',
+    greetings: { members: [41, 42] },
+    model: 'deepseek-v4.1-flash',
+    threshold: 50,
+    limit: 25,
+    modelContextTokens: 32768,
+    photoFetch: async () => photoResponse(),
+  });
+  try {
+    const q = {
+      operation: 'member_card',
+      user: twin,
+      view: 'owner',
+      chatId: f.scope.chatId,
+      generation: f.scope.generation,
+      period: 'year',
+      offset: 0,
+    } as const;
+    let transcriptions = 0;
+    f.complete.mockImplementation(async (request) => {
+      if (request.messages.some((m) => m.role === 'user' && m.image)) {
+        transcriptions++;
+        return { ...answer, text: 'Имя: Нина\nГород (только боту): Иваново' };
+      }
+      return answer;
+    });
+    f.at(1000);
+    const id = f.submit('', 42, undefined, peer, false, undefined, [photoAttachment(5)]);
+    await f.journaled(id);
+    const read = () => readMemberCard(f.storage, alice, q, true, Date.now());
+    expect(read()?.profile.status).toBe('empty');
+    for (const t of [2000, 4000]) {
+      f.at(t);
+      await f.trace(f.submit(saveSubmittedQuestionnaire, 41, f.message(id)), 15000);
+      expect(transcriptions).toBe(1);
+      const c = read();
+      expect(validMemberResponse(q, c)).toBe(true);
+      expect(c?.profile).toMatchObject({
+        status: 'filled',
+        picture: null,
+        pairs: [{ question: 'Имя', answer: 'Нина' }],
+      });
+      expect(JSON.stringify(c)).not.toContain('Иваново');
+      expect(
+        readMemberCard(f.storage, alice, { ...q, user: alice }, true, Date.now())?.profile.status,
+      ).toBe('empty');
+    }
+  } finally {
+    await f.close();
+  }
+}, 60000);
+test('опрос в карточке инициатора без содержания и голоса', async () => {
+  const f = await actionFixture(['buttons', 'edit'], {
+    greetings: { members: [41, 42] },
+    profileNotice: 'Публичные поля.',
+  });
+  try {
+    const title = 'Когда собираемся?';
+    const options = ['в пятницу', 'в субботу', 'в воскресенье'];
+    f.complete.mockResolvedValueOnce(toolCall('open_poll', { title, options }));
+    const id = f.submit(mention + ' Создай опрос, когда собираемся — ' + options.join(', '));
+    expect((await f.trace(id, 15000)).payload.publication.status).toBe('delivered');
+    await f.choose({
+      ...f.scope,
+      userId: twin,
+      messageId: '901',
+      purpose: 'poll',
+      version: 1,
+      index: 1,
+      eventId: 'reply',
+      sequence: 1,
+    });
+    for (const user of [alice, twin] as const) {
+      const q = {
+        operation: 'member_card',
+        user,
+        view: 'owner',
+        chatId: f.scope.chatId,
+        generation: f.scope.generation,
+        period: 'today',
+        offset: 0,
+      } as const;
+      const card = readMemberCard(f.storage, alice, q, true, Date.now());
+      expect(validMemberResponse(q, card)).toBe(true);
+      expect(card?.stats.actions.filter((a) => a.operation === 'poll')).toEqual(
+        user === alice ? [{ operation: 'poll', outcome: 'created', amount: 1 }] : [],
+      );
+      expect(JSON.stringify(card)).not.toMatch(/пятницу|собираемся|vote/);
+    }
+  } finally {
+    await f.close();
+  }
+}, 60000);
+test('число групповых напоминаний без текста', async () => {
+  const f = await remindersFixture();
+  try {
+    f.massAllowed(true);
+    f.privateAccess(73, false);
+    f.complete
+      .mockResolvedValueOnce(toolCall('find_tools', { query: 'create_group_reminder' }))
+      .mockResolvedValueOnce(toolCall('create_group_reminder', { text: 'созвон @online' }));
+    f.send(
+      '[club314|Пенёк] Напомни всем здесь через 20 минут про созвон @online',
+      73,
+      reminderPeer,
+    );
+    await waitForReminder(() =>
+      expect(f.db.prepare('SELECT state FROM group_reminders').pluck().get()).toBe('pending'),
+    );
+    const chatId = ('vk:' + reminderPeer) as `vk:${number}`;
+    const scope = lifecycleBackend(f.storage).current(chatId);
+    const q = {
+      operation: 'member_card',
+      user: 'vk:73',
+      view: 'owner',
+      chatId,
+      generation: scope.generation,
+      period: 'today',
+      offset: 0,
+    } as const;
+    expect(readMemberCard(f.storage, 'vk:73', q, true, Date.now())).toBeNull();
+    participantRegistryStore(f.storage).observe(scope, {
+      kind: 'membership',
+      chatId,
+      change: 'joined',
+      subjectId: q.user,
+      actorId: q.user,
+      eventId: 'confirmed-73',
+      timestamp: Date.now(),
+    });
+    const card = readMemberCard(f.storage, 'vk:73', q, true, Date.now());
+    expect(validMemberResponse(q, card)).toBe(true);
+    expect(card?.stats.actions.filter((a) => a.operation === 'reminder')).toEqual([
+      { operation: 'reminder', outcome: 'created', amount: 1 },
+    ]);
+    expect(JSON.stringify(card)).not.toMatch(/созвон|@online/);
+  } finally {
+    await f.close();
+  }
+}, 60000);
+test('два автора и фоновая работа, сверка с дневными итогами беседы', async () => {
+  const f = await profileFixture();
+  try {
+    const scope = await f.chat(group, [alice, twin]);
+    f.deliver(scope);
+    const life = lifecycleBackend(f.storage);
+    const budget = tokenBudgetStore(f.storage);
+    const at = Date.now() + 100;
+    const one = await f.message(scope, alice, '211', at);
+    await f.storage.messages.append(scope, {
+      chatId: group,
+      userId: alice,
+      messageId: '212',
+      authorName: 'Анна',
+      role: 'user',
+      senderBot: false,
+      text: '',
+      timestamp: at + 1,
+      attachmentCount: 3,
+    });
+    await f.message(scope, alice, '213', at + 2);
+    const two = await f.message(scope, twin, '214', at + 3);
+    const job = life.transaction(scope, (db) => {
+      for (const id of [one, two]) {
+        recordParticipantRequest(db, scope, id, at + 5);
+        expect(
+          addChatMetrics(
+            db,
+            scope,
+            at + 5,
+            'requests',
+            { requests: 1, ...(id === two && { quota_denied: 1 }) },
+            at + 5,
+            id,
+          ),
+        ).toBe(true);
+      }
+      const route = { kind: 'mention', mode: 'normal', isGroupChat: true } as const;
+      for (const kind of ['web', 'image', 'image'] as const)
+        markMediaRequest(db, { scope, id: 1, messageId: one, receivedAt: at, route }, kind, at + 5);
+      return Number(
+        db
+          .prepare(
+            "INSERT INTO queue_jobs(chat_id,generation,message_id,received_at,expires_at,state) VALUES(?,?,?,?,?,'queued')",
+          )
+          .run(group, scope.generation, one, at, at + 90000).lastInsertRowid,
+      );
+    });
+    for (const [key, executor, input, output] of [
+      ['one', 'main', 80, 20],
+      ['two', 'subagent', 20, 5],
+      ['other', 'summary', 60, 10],
+    ] as const) {
+      budget.reserve(
+        scope,
+        true,
+        { key, purpose: executor === 'summary' ? 'summary' : 'direct', input: 100, output: 100 },
+        at + 10,
+      );
+      life.transaction(scope, (db) =>
+        recordSentModelAttempt(
+          db,
+          scope,
+          key,
+          executor === 'summary'
+            ? undefined
+            : {
+                id: job,
+                step:
+                  executor === 'main' ? { executor, step: 1 } : { executor, step: 1, branch: 1 },
+              },
+          at + 11,
+        ),
+      );
+      budget.reconcile(scope, key, { input, output });
+    }
+    life.transaction(scope, (db) => {
+      startGeneratorUsage(db, scope, job, 0, at + 20);
+      for (let i = 0; i < 2; i++) finishGeneratorUsage(db, scope, job, 0, 2, 3);
+    });
+    const now = at + 40;
+    const sum = chatRequestMetricsStore(f.storage).cabinetSnapshot(
+      scope,
+      'day',
+      metricsWindow('today', now).from,
+      now,
+    ).base;
+    const totals = (name: string) => sum.buckets.find((b) => b.series === name)?.totals;
+    expect(totals('summary')?.input_tokens).toBe(60n);
+    expect(totals('requests')).toMatchObject({
+      requests: 2n,
+      image_requests: 1n,
+      web_requests: 1n,
+      quota_denied: 1n,
+    });
+    const get = (user: typeof alice | typeof twin) => {
+      const query = {
+        operation: 'member_card',
+        user,
+        view: 'owner',
+        chatId: group,
+        generation: scope.generation,
+        period: 'today',
+        offset: 0,
+      } as const;
+      const card = readMemberCard(f.storage, admin, query, true, now);
+      expect(validMemberResponse(query, card)).toBe(true);
+      return card!;
+    };
+    const a = get(alice);
+    const b = get(twin);
+    expect(a.activity).toMatchObject({
+      messages: 3,
+      requests: 1,
+      model: { attempts: '2', input: '100', output: '25' },
+      generator: { input: '2', output: '3' },
+    });
+    expect(a.stats.orderKinds).toEqual({ image: 1, web: 1, both: 1 });
+    expect(a.stats.tokens.reduce((v, t) => v + BigInt(t.input), 0n)).toBe(
+      totals('main')!.input_tokens + totals('subagent')!.input_tokens,
+    );
+    expect(a.stats.actions.some((e) => e.operation === 'quota_denied')).toBe(false);
+    expect(b.activity).toMatchObject({
+      messages: 1,
+      requests: 1,
+      model: { attempts: '0', input: '0', output: '0' },
+    });
+    expect(b.stats.orderKinds).toEqual({ image: 0, web: 0, both: 0 });
+    expect(b.stats.actions).toContainEqual({
+      operation: 'quota_denied',
+      outcome: 'count',
+      amount: 1,
+    });
+    expect(b.stats.tokens).toHaveLength(0);
+  } finally {
+    await f.close();
+  }
+}, 30000);

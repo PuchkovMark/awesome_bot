@@ -4,7 +4,7 @@ import { lifecycleBackend } from './lifecycle-store';
 import { readDeparture } from './participant-departures';
 import { isQuestionnaireMember } from './questionnaire-input';
 import { profileAdmitted } from './personal-data-store';
-import { publiclyVisibleFact, selectCurrentFacts } from './profile-fact-selection';
+import { questionnaireFields } from './questionnaire-fields';
 import type { Storage } from './types';
 
 export function questionnaireViewStore(storage: Storage) {
@@ -32,45 +32,50 @@ export function questionnaireViewStore(storage: Storage) {
         !isQuestionnaireMember(db, scope, requester)
       )
         return null;
-      const questionnaire = db
-        .prepare(
-          "SELECT attempt FROM questionnaire_progress WHERE (chat_id,generation,user_id)=(?,?,?) AND state='completed'",
-        )
-        .get(scope.chatId, scope.generation, author) as { attempt: string } | undefined;
-      if (!questionnaire) return { attempt: null, pairs: [], signature: 'unfilled' };
-
-      const facts = selectCurrentFacts(db, scope, { kind: 'profile', subjectId: author }, now);
-      const selected = facts
-        .flatMap((fact) => {
-          const { row } = fact;
-          return row.questionnaireAttempt === questionnaire.attempt &&
-            row.question !== null &&
-            row.questionPosition !== null &&
-            publiclyVisibleFact(fact)
-            ? [
-                {
-                  position: row.questionPosition,
-                  question: row.question,
-                  answer: row.value,
-                  id: row.id,
-                  restriction: fact.restrictionId,
-                },
-              ]
-            : [];
-        })
-        .sort((a, b) => a.position - b.position);
+      const { attempt, picture, filled, pairs, revisions } = questionnaireFields(
+        db,
+        scope,
+        author,
+        now,
+        0,
+      );
       return {
-        attempt: questionnaire.attempt,
-        pairs: selected.map(({ question, answer }) => ({ question, answer })),
+        attempt,
+        picture,
+        filled,
+        pairs,
         signature: JSON.stringify([
-          questionnaire.attempt,
+          attempt,
+          filled,
+          picture,
           readDisclosureGate(db, scope).version,
           readDeparture(db, scope, author)?.revision ?? 0,
           readDeparture(db, scope, requester)?.revision ?? 0,
-          selected.map(({ id, restriction }) => [id, restriction]),
+          revisions,
         ]),
       };
     });
   }
-  return { read };
+  function load(
+    scope: ConnectionScope,
+    delivery: ConnectionScope,
+    requester: UserId,
+    author: UserId,
+    signature: string,
+    now: number,
+  ) {
+    return lifecycle.transaction(scope, (db) => {
+      const view = read(scope, delivery, requester, author, now);
+      if (!view || view.signature !== signature || !view.filled || !view.picture) return;
+      const bytes = db
+        .prepare(
+          'SELECT image FROM questionnaire_pictures WHERE chat_id=? AND generation=? AND user_id=? AND revision=?',
+        )
+        .pluck()
+        .get(scope.chatId, scope.generation, author, view.picture);
+      if (Buffer.isBuffer(bytes))
+        return { mediaType: 'image/jpeg' as const, base64: bytes.toString('base64') };
+    });
+  }
+  return { read, load };
 }

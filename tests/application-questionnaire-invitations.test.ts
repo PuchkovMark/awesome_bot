@@ -1,7 +1,8 @@
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { legacyQuestionnaire } from '../src/core/questionnaires/legacy-template';
 import { privateQuestionnaireHint } from '../src/core/questionnaire/text';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import type { LlmClient } from '../src/llm/types';
 import {
   answer,
   chat,
@@ -21,13 +22,14 @@ import { vkMessageLength } from '../src/channels/vk/outbound-text';
 import { questionnaireHour } from '../src/storage/questionnaire-input';
 
 type App = Awaited<ReturnType<typeof fixture>>;
-const hello = 'Рады видеть в лесу! [id999|чужой]';
+const greetingTemplate = 'Рады видеть в лесу! [id999|чужой]';
+const hello = 'Привет! Добро пожаловать в беседу!\n' + greetingTemplate;
 const action = '/анкета';
 const instruction = 'Ваши ответы увидят все участники этой беседы.';
 const defaultList = legacyQuestionnaire.questions.map(({ text }) => text).join('\n');
 const invitations = (app: App) => app.sends.filter(({ text }) => text.includes(instruction));
 const welcomes = (app: App) =>
-  app.sends.filter(({ text }) => text === hello || text.includes(instruction));
+  app.sends.filter(({ text }) => text.endsWith(greetingTemplate) || text.includes(instruction));
 const states = (app: App) =>
   app.db
     .prepare('SELECT state,invitation_state AS invitation FROM greeting_windows ORDER BY id')
@@ -92,7 +94,7 @@ async function configure(app: App, greet: boolean, invite: boolean) {
     const added = await app.storage.versions.append(app.scope, {
       kind: 'greeting_template',
       key: 'welcome',
-      text: hello + '\n{анкета}',
+      text: greetingTemplate + '\n{анкета}',
       createdAt: app.start,
       expectedHead: null,
     });
@@ -115,6 +117,78 @@ function enter(app: App, user = 101, members = [73, user], offset = 1000) {
   app.setMembers(members);
   return app.membership('chat_invite_user_by_link', user);
 }
+
+test('модель приветствует и приглашает, а харнес подставляет адресатов и неизменные вопросы', async () => {
+  const { source } = engine();
+  const complete = vi.fn<LlmClient['complete']>(async () => ({
+    kind: 'complete',
+    text: 'Заглядывайте на огонёк!\n{{data}}',
+    usage: { input: 10, output: 8 },
+  }));
+  const app = await fixture({
+    personaClient: { complete },
+    greetings: { members: [73], questionnaire: source },
+  });
+  try {
+    await configure(app, true, true);
+    complete.mockClear();
+    app.name(101, 'Саша', 'Иванов');
+    enter(app);
+    await open(app);
+    app.at(31000);
+    await until(() =>
+      expect(states(app)).toEqual([{ state: 'delivered', invitation: 'delivered' }]),
+    );
+    expect(complete).toHaveBeenCalledTimes(2);
+    for (const [request] of complete.mock.calls) {
+      const prompt = JSON.stringify(request.messages);
+      for (const item of [
+        'Саша',
+        'Иванов',
+        '[id101|',
+        greetingTemplate,
+        legacyQuestionnaire.questions[0]!.text,
+      ])
+        expect(prompt).not.toContain(item);
+    }
+    expect(
+      app.sends.some(({ text }) => text === 'Заглядывайте на огонёк!\n' + greetingTemplate),
+    ).toBe(true);
+    const invite = invitations(app);
+    expect(invite).toHaveLength(1);
+    expect(invite[0]!.text).toContain('Заглядывайте на огонёк!\n[id101|Саша Иванов]');
+    expect(invite[0]!.text.endsWith(defaultList)).toBe(true);
+    expect(invite[0]!.disableMentions).toBe(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('отказ модели не выдаёт анкету и не подменяет инициативное приветствие шаблоном', async () => {
+  const { source } = engine();
+  const complete = vi.fn<LlmClient['complete']>(async () => ({
+    kind: 'complete',
+    text: 'Заглядывайте!\n{{data}}',
+    usage: { input: 10, output: 8 },
+  }));
+  const app = await fixture({
+    personaClient: { complete },
+    greetings: { members: [73], questionnaire: source },
+  });
+  try {
+    await configure(app, true, true);
+    complete.mockResolvedValue({ kind: 'error', code: 'network', message: 'нет соединения' });
+    const before = app.sends.length;
+    enter(app);
+    await open(app);
+    app.at(31000);
+    await until(() => expect(states(app)).toEqual([{ state: 'skipped', invitation: 'skipped' }]));
+    expect(app.sends.slice(before)).toEqual([]);
+    expect(form(app)).toBeUndefined();
+  } finally {
+    await app.close();
+  }
+});
 
 test.each([
   [false, false],
@@ -192,7 +266,9 @@ test('приглашение ждёт квитанции и пересчитыв
     await until(() =>
       expect(app.db.prepare('SELECT count(*) FROM greeting_members').pluck().get()).toBe(4),
     );
-    const receipt = app.holdReceipt((text) => text === hello);
+    const receipt = app.holdReceipt(
+      (text) => text === 'Всем привет! Добро пожаловать в беседу!\n' + greetingTemplate,
+    );
     app.at(31000);
     await until(() => expect(app.holds).toHaveLength(1));
     app.holds[0]!.release();
@@ -455,7 +531,11 @@ test.each([false, true])(
       app.at(33_000);
       const answerId = app.submit('Я Аня. Остальное пропущу.', 101, invite);
       await until(() =>
-        expect(app.sends.some((s) => s.text.startsWith('Спасибо! Анкета заполнена.'))).toBe(true),
+        expect(
+          app.sends.some((s) =>
+            s.text.startsWith('Анкета сохранена частично. Записано полей — 1.'),
+          ),
+        ).toBe(true),
       );
       expect(progress()).toEqual({ state: 'completed' });
       expect(

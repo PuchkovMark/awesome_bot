@@ -28,6 +28,10 @@ import type {
 } from './participant-types';
 
 export interface ScopedAuthorizationTransaction extends AuthorizationTransaction {
+  greetingTemplate(): import('../contracts/versioning').ContentVersion | null;
+  saveGreeting(text: string | null, at: number): boolean;
+  controlPersona(): string | null;
+  setControlPersona(id: string): SelectionResult;
   selectStarterPersona(
     actorId: UserId,
     personaId: string,

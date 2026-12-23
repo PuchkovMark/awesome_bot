@@ -1,3 +1,8 @@
+import { readMemberImage } from './cabinet-member-image';
+import { readMemberCard } from './cabinet-member-card';
+import { cabinetReminders } from './cabinet-reminders';
+import { isControlsQuery } from '../contracts/cabinet-controls';
+import { cabinetControls } from './cabinet-controls';
 import { requestListener } from '../http/request-listener';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
@@ -24,6 +29,9 @@ import { createServer } from 'node:http';
 import type { CabinetCall, CabinetResult } from '../contracts/cabinet-bot';
 import {
   cabinetProtocol,
+  cabinetRemindersProtocol,
+  cabinetControlsProtocol,
+  cabinetOwnerControlsProtocol,
   cabinetReadinessPath,
   cabinetQuery,
   vkId,
@@ -40,6 +48,14 @@ export function cabinetOperations(options: {
   authorization: Awaited<ReturnType<typeof createAuthorizationService>>;
   ownerId: UserId;
   group: (id: ChatId) => boolean;
+  moderate?: import('../contracts/moderation').Moderate | undefined;
+  controlMembers?: NonNullable<import('../contracts/adapter').ChannelAdapter['humanMembership']>;
+  massMention?: (chat: ChatId, signal: AbortSignal, current: () => boolean) => Promise<boolean>;
+  responseLimit?: number;
+  adapter?: Pick<
+    import('../contracts/adapter').ChannelAdapter,
+    'actions' | 'capabilities' | 'planAuthor' | 'onAction'
+  >;
   chatTitles?: (ids: readonly ChatId[]) => Promise<ReadonlyMap<ChatId, string>>;
   memberNames?: (ids: readonly UserId[]) => Promise<ReadonlyMap<UserId, string>>;
   lifecycle?: ReturnType<typeof import('../core/lifecycle/service').createLifecycleService>;
@@ -91,6 +107,16 @@ export function cabinetOperations(options: {
       for (const row of page.chats) row.todayMessages = messagesToday(options.storage, row, now);
       return { ok: true, value: page };
     }
+    if (query.operation === 'my_reminders' || query.operation === 'group_reminders')
+      return cabinetReminders(options, actor, query, signal);
+    if (isControlsQuery(query)) {
+      return cabinetControls(options, actor, query, binding, signal, async (scope) => {
+        const info = await diagnostics.explain(
+          options.authorization.context({ scope, userId: actor, kind: 'chat' }),
+        );
+        return info.allowed ? (info.value?.text ?? null) : null;
+      });
+    }
     if (query.operation === 'local_chat' || query.operation === 'local_report') {
       if (!options.group(query.chatId)) return { ok: false, error: 'forbidden' };
       const allowed = () => localChat(options.storage, actor, query);
@@ -111,6 +137,39 @@ export function cabinetOperations(options: {
         ? { ok: true, value: cabinetReportSection(report, query.section) }
         : { ok: false, error: 'unavailable' };
     }
+    if (query.operation === 'member_image') {
+      if (!options.group(query.chatId)) return { ok: false, error: 'forbidden' };
+      const value = await readMemberImage(
+        options.storage,
+        actor,
+        query,
+        () =>
+          actor === options.ownerId &&
+          options.authorization.checkInstallationOwner(actor, 'service.chats.read').allowed,
+        options.clock ?? Date.now,
+        signal,
+      );
+      return value ? { ok: true, value } : { ok: false, error: 'forbidden' };
+    }
+    if (query.operation === 'member_card') {
+      if (!options.group(query.chatId)) return { ok: false, error: 'forbidden' };
+      const read = () =>
+        readMemberCard(
+          options.storage,
+          actor,
+          query,
+          actor === options.ownerId &&
+            options.authorization.checkInstallationOwner(actor, 'service.chats.read').allowed,
+          (options.clock ?? Date.now)(),
+        );
+      let card = read();
+      if (card && !card.activity.name && options.memberNames) {
+        const names = await options.memberNames([query.user]).catch(() => undefined);
+        card = read();
+        if (card) card.activity.name ??= names?.get(query.user) ?? null;
+      }
+      return card ? { ok: true, value: card } : { ok: false, error: 'forbidden' };
+    }
     if (query.operation === 'members') {
       if (
         !options.group(query.chatId) ||
@@ -128,7 +187,8 @@ export function cabinetOperations(options: {
           ? Math.min(now, query.asOf)
           : now,
       );
-      const read = () =>
+      const missing: UserId[] = [];
+      const read = (names?: ReadonlyMap<UserId, string>) =>
         memberReport(
           options.storage,
           actor,
@@ -138,14 +198,23 @@ export function cabinetOperations(options: {
           query.section ? undefined : query.after,
           query.section ? query : undefined,
           now,
+          names ? { names } : { missing },
         );
       let report = read();
       if (!report)
         return { ok: false, error: query.view === 'owner' ? 'stale_request' : 'forbidden' };
-      const ids = report.members.filter((row) => !row.name).map((row) => row.user);
+      const ids = missing.length
+        ? missing
+        : report.members.filter((row) => !row.name).map((row) => row.user);
       if (ids.length && options.memberNames) {
         const names = await options.memberNames(ids).catch(() => undefined);
-        report = read();
+        if (
+          signal?.aborted ||
+          (query.view === 'owner' &&
+            !options.authorization.checkInstallationOwner(actor, 'service.chats.read').allowed)
+        )
+          return { ok: false, error: 'forbidden' };
+        report = read(names);
         if (!report)
           return { ok: false, error: query.view === 'owner' ? 'stale_request' : 'forbidden' };
         for (const row of report.members) row.name ??= names?.get(row.user) ?? null;
@@ -250,7 +319,15 @@ export async function startCabinetSocket(path: string, call: CabinetCall) {
     requestListener(async (req, res) => {
       if (req.method === 'GET' && req.url === cabinetReadinessPath) {
         res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-        res.end(JSON.stringify({ ready: true, protocol: cabinetProtocol }));
+        res.end(
+          JSON.stringify({
+            ready: true,
+            protocol: cabinetProtocol,
+            controls: cabinetControlsProtocol,
+            ownerControls: cabinetOwnerControlsProtocol,
+            reminders: cabinetRemindersProtocol,
+          }),
+        );
         return;
       }
       let result: CabinetResult = { ok: false, error: 'invalid_request' };

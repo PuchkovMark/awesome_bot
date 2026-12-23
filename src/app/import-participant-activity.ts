@@ -1,7 +1,7 @@
 import type { Database } from 'better-sqlite3';
 import type { ChatId } from '../contracts/identifiers';
 import type { VkApi } from '../channels/vk/api';
-import { verifyVkActivity, type KnownActivityMessage } from '../channels/vk/activity-history';
+import { verifyActivityBatch, type KnownActivityMessage } from '../channels/vk/activity-history';
 import { historyBounds } from '../storage/history-retention-store';
 import { historicalParticipants } from '../storage/participant-history';
 
@@ -12,12 +12,13 @@ export async function importParticipantActivity(
   now = Date.now(),
 ) {
   const active =
-    db.prepare(`SELECT c.generation,b.revision,b.message_floor AS floor,a.journal_cleared_at AS clearedAt
+    db.prepare(`SELECT c.generation,c.revision AS connectionRevision,b.revision,b.message_floor AS floor,a.journal_cleared_at AS clearedAt
     FROM chat_connections c JOIN chats s USING(chat_id) JOIN participant_activity_collection a USING(chat_id,generation)
     LEFT JOIN connection_source_boundaries b USING(chat_id,generation) WHERE c.chat_id=? AND c.state='active' AND s.enabled=1`);
   const scope = active.get(chatId) as
     | {
         generation: number;
+        connectionRevision: number;
         revision: number | null;
         floor: number | null;
         clearedAt: number | null;
@@ -30,6 +31,7 @@ export async function importParticipantActivity(
     return (
       next?.generation === generation &&
       next.revision === revision &&
+      next.connectionRevision === scope.connectionRevision &&
       next.floor === scope.floor &&
       next.clearedAt === scope.clearedAt
     );
@@ -42,20 +44,37 @@ export async function importParticipantActivity(
     return query.all({ chatId, generation, cleared, expired }) as KnownActivityMessage[];
   };
   const before = candidates();
-  const confirmed = await verifyVkActivity(api, Number(chatId.slice(3)), before, current);
+  const { confirmed, excluded } = await verifyActivityBatch(
+    api,
+    Number(chatId.slice(3)),
+    before,
+    current,
+  );
   return db
     .transaction(() => {
       if (!current()) throw Error('Подключение изменилось во время чтения VK.');
       const live = new Map(candidates().map((row) => [row.id, row]));
-      const verified = before
+      const checked = before
         .filter((p) => {
           const row = live.get(p.id);
-          return (
-            confirmed.has(p.id) && row?.cmid === p.cmid && row.user === p.user && row.at === p.at
-          );
+          return row?.cmid === p.cmid && row.user === p.user && row.at === p.at;
         })
         .map((row) => row.id);
-      const args = { chatId, generation, revision, ids: JSON.stringify(verified) };
+      const verified = checked.filter((id) => confirmed.has(id));
+      const remove = db.prepare('DELETE FROM participant_history_missing WHERE message_id=?');
+      const save = db.prepare('INSERT INTO participant_history_missing VALUES(?,?,?,?,?)');
+      for (const id of checked) {
+        remove.run(id);
+        if (!confirmed.has(id))
+          save.run(
+            id,
+            chatId,
+            generation,
+            revision ?? 0,
+            excluded.has(id) ? 'excluded' : 'unavailable',
+          );
+      }
+      const args = { chatId, generation, revision: revision ?? 0, ids: JSON.stringify(verified) };
       const removed = db
         .prepare(
           `DELETE FROM participant_history_receipts WHERE chat_id=@chatId AND generation=@generation

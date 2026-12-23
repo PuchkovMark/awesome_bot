@@ -13,7 +13,8 @@ import {
 } from './questionnaire-input';
 import { requireInput } from './validation';
 
-export type InvitationReplyStatus = 'answer' | 'restart' | 'warning' | 'pending' | 'ignore';
+export type InvitationReplyStatus =
+  'answer' | 'restart' | 'warning' | 'pending' | 'ignore' | 'guidance';
 
 interface Invitation {
   readonly windowId: number;
@@ -69,12 +70,12 @@ function inspect(
     return legacy ? { status: 'ignore' } : undefined;
   }
   if (
-    invitation.invited !== 1 ||
     invitation.disclosure !== readDisclosureGate(db, scope).version ||
     !isQuestionnaireMember(db, scope, user) ||
     !profileAdmitted(db, scope, user, now, 'write')
   )
     return { status: 'ignore' };
+  if (invitation.invited !== 1) return { status: 'guidance' };
   if (invitation.stage === 'warning') return { status: 'warning' };
   const departure = readDeparture(db, scope, user);
   if (
@@ -101,8 +102,7 @@ function inspect(
     (existing && (existing.template !== invitation.template || existing.state === 'paused'))
   )
     return { status: 'restart' };
-  if (existing && (existing.state === 'processing' || existing.state === 'completed'))
-    return { status: 'ignore' };
+  if (existing && existing.state === 'completed') return { status: 'ignore' };
   return { status: 'answer', invitation, ...(existing ? { existing } : {}) };
 }
 
@@ -114,7 +114,23 @@ export function questionnaireInvitationReply(
   messageId: number,
   now: number,
 ) {
-  return inspect(db, scope, user, receipt, messageId, now)?.status;
+  const invitation = inspect(db, scope, user, receipt, messageId, now)?.status;
+  if (invitation) return invitation;
+  const prior = db
+    .prepare(
+      `SELECT r.stage, q.state, q.user_id AS author, q.shown_message_id AS shown
+   FROM questionnaire_show_receipts r LEFT JOIN questionnaire_progress q
+   ON q.chat_id=r.chat_id AND q.generation=r.generation AND q.presentation=r.presentation
+   WHERE r.chat_id=? AND r.generation=? AND r.receipt=?`,
+    )
+    .get(scope.chatId, scope.generation, receipt) as
+    | { stage: string; state: string | null; author: string | null; shown: number | null }
+    | undefined;
+  if (!prior) return;
+  if (prior.author !== user) return 'guidance';
+  if (prior.stage === 'warning') return 'warning';
+  if (prior.shown !== Number(receipt) || !['active', 'processing'].includes(prior.state ?? ''))
+    return 'guidance';
 }
 
 export function acceptInvitationInput(
@@ -137,7 +153,7 @@ export function acceptInvitationInput(
       (chat_id,generation,user_id,attempt,presentation,template,state,shown_at,shown_message_id)
       VALUES(?,?,?,?,?,?,'active',?,?)`,
     ).run(...key, attempt, randomUUID(), invitation.template, invitation.shownAt, Number(receipt));
-  } else if (existing.state !== 'active') {
+  } else if (existing.state !== 'active' && existing.state !== 'processing') {
     db.prepare(
       `UPDATE questionnaire_progress SET shown_at=?,shown_message_id=? WHERE ${subject}`,
     ).run(invitation.shownAt, Number(receipt), ...key);
@@ -145,5 +161,8 @@ export function acceptInvitationInput(
   db.prepare(
     'UPDATE greeting_members SET invitation_attempt=? WHERE window_id=? AND user_id=?',
   ).run(attempt, invitation.windowId, user);
-  return markQuestionnaireInput(db, scope, user, attempt, messageId);
+  return markQuestionnaireInput(db, scope, user, attempt, messageId, {
+    receipt: Number(receipt),
+    opened: !existing,
+  });
 }

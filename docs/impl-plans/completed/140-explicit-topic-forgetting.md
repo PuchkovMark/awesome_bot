@@ -44,4 +44,4 @@
 
 ## Результаты проверки
 
-[Отчёт о ревью и проверках](../../reviews/140-explicit-topic-forgetting.md)
+[Отчёт о ревью и проверках](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/140-explicit-topic-forgetting.md)

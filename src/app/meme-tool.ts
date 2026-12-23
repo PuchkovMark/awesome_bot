@@ -8,7 +8,7 @@ import { laterReplies } from '../storage/reply-freshness';
 import type { Storage } from '../storage/types';
 import { recentMemeScenes } from '../storage/web-answer-sources';
 import { renderMeme } from '../tools/meme-render';
-import { sceneOptions, scenes } from '../tools/meme-scenes';
+import { sceneOptions, scenes, storedScene, readScene } from '../tools/meme-scenes';
 import type { RuntimeTool, ToolReply } from '../tools/registry';
 
 const denied = { text: '{"status":"denied"}', outcome: 'denied' } as const;
@@ -40,7 +40,7 @@ export function publishedMeme(
       )
       .get(scope.chatId, scope.generation, message.id, message.messageId) as
       { photo: string; scene: string | null } | undefined;
-    return row?.photo ? row : undefined;
+    return row?.photo ? { ...row, scene: row.scene ? readScene(row.scene) : null } : undefined;
   });
 }
 
@@ -80,7 +80,8 @@ export function memeTool(
   original?: ReturnType<typeof publishedMeme>,
 ): RuntimeTool {
   const initiative = work.route?.kind === 'initiative';
-  const available = () => sceneOptions(recentMemeScenes(storage, work.scope), original?.scene);
+  const available = () =>
+    sceneOptions(recentMemeScenes(storage, work.scope).map(readScene), original?.scene);
   const choices = available();
   const guide = choices
     .map((scene) =>
@@ -107,7 +108,7 @@ export function memeTool(
       : (original
           ? 'Автор отвечает на твой мем. Если просит переделать шутку, сделай другой мем на местном шаблоне с новой подписью и source=reply. '
           : '') +
-        'Одна картинка вместо реплики. Для просьбы о меме или общей шутки при разрешённой инициативе. Не для объяснения, вопроса об умении или помощи. Шути о ситуации без имён, личных деталей и выдуманных цитат. Дословные строки сохрани. Свои подписи делай короткими, до 40 знаков каждая. При неясности уточни. source — current, reply или historyN от старых. Выбери приём под развязку шутки. Имя бота в обращении не задаёт героя. ' +
+        'Одна картинка вместо реплики. Для просьбы о меме или общей шутки при разрешённой инициативе. Не для объяснения, вопроса об умении или помощи. Шути о ситуации без имён и личных деталей, цитируй точно. Дословные строки сохрани. Свои подписи делай короткими, до 40 знаков каждая. При неясности уточни. source — current, reply или historyN от старых. Выбери приём под развязку шутки. Имя бота в обращении не задаёт героя. ' +
         guide,
     parameters: {
       type: 'object',
@@ -228,13 +229,14 @@ export function memeTool(
           return decline(unavailable);
         // Повторная неудача вёрстки. Публикуем только проверенную шутку,
         // без вложения и без отметки об отправленном фото.
-        if (photo === 'shorten') return { text, sourceIds: ids, current, actionAnswer: { text } };
+        if (photo === 'shorten')
+          return { text, sourceIds: ids, current, modelWording: true, actionAnswer: { text } };
         const caption = 'Мем «' + top + ' / ' + bottom + '»';
         return {
           text: caption,
           sourceIds: ids,
           current,
-          actionAnswer: { text: caption, meme: { photo, scene } },
+          actionAnswer: { text: caption, meme: { photo, scene: storedScene(scene) } },
         };
       } catch {
         return decline('Не получилось подготовить мем. Могу пошутить текстом.');

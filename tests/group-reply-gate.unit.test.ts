@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { createGroupReplyClient } from '../src/app/group-reply-client';
 import {
+  addressOutcome,
   groupReplyDecision,
   groupReplyInstructionVersion,
   groupReplyRequests,
@@ -102,4 +103,31 @@ test('прямой вопрос боту о действии с отрицани
   expect(row?.request.system).toContain('обсуждают бота между собой');
   expect(row?.request.tools).toBeUndefined();
   expect(JSON.parse(row!.request.messages[0]!.text!).исходная.текст).toBe(text);
+});
+
+test.each([
+  ['Ответить', 'answer'],
+  ['  ОТВЕТИТЬ.\n', 'answer'],
+  ['Промолчать.', 'silence'],
+  ['ответить или промолчать', 'failed'],
+  ['ответить..', 'failed'],
+  ['«ответить»', 'failed'],
+  ['ответить .', 'failed'],
+  ['ответить\nпромолчать', 'failed'],
+] as const)('только оформление однозначного решения об имени %#', (text, expected) => {
+  const result = { kind: 'complete', text, usage } as const;
+  expect(groupReplyDecision(result, 'name')).toBe(expected);
+  expect(groupReplyDecision(result, 'strict')).toBe('failed');
+});
+
+test.each<[LlmResult, string]>([
+  [{ kind: 'empty', usage }, 'invalid_format'],
+  [{ kind: 'empty', finishReason: 'length', usage }, 'incomplete'],
+  [{ kind: 'incomplete', text: 'Ответить.', usage }, 'incomplete'],
+  [{ kind: 'error', code: 'timeout', message: 'x' }, 'timeout'],
+  [{ kind: 'error', code: 'network', message: 'x' }, 'provider_error'],
+  [{ kind: 'error', code: 'cancelled', message: 'x' }, 'cancelled'],
+])('категория отказа не разрешает публикацию %#', (result, outcome) => {
+  expect(addressOutcome(result, 'name')).toBe(outcome);
+  expect(groupReplyDecision(result, 'name')).toBe('failed');
 });

@@ -14,9 +14,14 @@ export const messageDocumentDisclosure =
 
 export const previousImageGenerationDisclosure =
   'По просьбе нарисовать картинку OpenAI получает описание рисунка. Это также касается новых рисунков для презентаций.';
-export const imageGenerationDisclosure =
+export const memberCardDisclosure =
+  'Публичные ответы и выбранную картинку анкеты видят участники беседы, её администраторы Пенька и владелец Пенька, даже если он не входит в беседу. Этой же аудитории доступны доставленные рисунки и правки за 30 суток.';
+export const drawingArchiveDisclosure =
+  'Готовые рисунки и правки хранятся 30 дней. В беседе их могут найти участники этой беседы, в личке доступны только свои. Работы без подтверждения доставки видны только заказчику.';
+export const imageEditDisclosure =
   previousImageGenerationDisclosure +
   ' При просьбе изменить фотографию OpenAI получит выбранное фото и текст просьбы.';
+export const imageGenerationDisclosure = imageEditDisclosure + ' ' + drawingArchiveDisclosure;
 export const weatherDisclosure =
   'Для прогноза Open-Meteo получает координаты центра города и параметры погоды. Личное местоположение и переписка не передаются.';
 export const previousWebSearchDisclosure =
@@ -51,6 +56,8 @@ export function introductionText(
   const facts = version.profileNotice ? 'запоминать отдельные факты о вас и ' : '';
   return [
     `${title} Я могу ${facts}обрабатывать сообщения и вложения через внешние сервисы.`,
+    ...(version.detailsText.includes(drawingArchiveDisclosure) ? [drawingArchiveDisclosure] : []),
+    ...(version.detailsText.includes(memberCardDisclosure) ? [memberCardDisclosure] : []),
     ...(version.profileNotice ? ['Отключить профиль — /отключить-профиль.'] : []),
     `${zoneLabel}${timezone}${zoneEnd} Список команд — /помощь`,
   ].join('\n');
@@ -70,11 +77,15 @@ const groupFeatures = new Set([
 // с её собственной версией и поясом на момент отправки, даже если позже пояс менялся.
 export function noticeCovers(
   version: DisclosureVersion,
-  row: Pick<DisclosurePublication, 'kind' | 'text'>,
+  row: Pick<DisclosurePublication, 'kind' | 'text'> & { readonly wordingPrefix?: string | null },
   fragment: string,
 ): boolean {
-  const { text, kind } = row;
-  if (!text || kind === 'owner' || !fragment) return false;
+  const { kind } = row;
+  // Префикс получен из подтверждённой публикации. Нельзя произвольно
+  // отбросить первую строку или принять фразу модели за обязательные сведения.
+  const prefix = row.wordingPrefix ?? '';
+  if (!row.text?.startsWith(prefix) || kind === 'owner' || !fragment) return false;
+  const text = row.text.slice(prefix.length);
   if (text.includes(fragment)) return true;
   const start = text.lastIndexOf(zoneLabel);
   if (start < 0) return false;

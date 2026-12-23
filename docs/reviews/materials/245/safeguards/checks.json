@@ -1,0 +1,427 @@
+{
+  "source": "64ea035f8471d81b",
+  "node": "26.13.1",
+  "sqlite": "3.54.1",
+  "build": "passed",
+  "tests": [
+    {
+      "file": "tests/application-questionnaire-access.test.ts",
+      "passed": 6
+    },
+    {
+      "file": "tests/application-questionnaire-clarification.test.ts",
+      "passed": 2
+    },
+    {
+      "file": "tests/application-questionnaire-correction.test.ts",
+      "passed": 3
+    },
+    {
+      "file": "tests/application-questionnaire-picture.test.ts",
+      "passed": 3
+    },
+    {
+      "file": "tests/application-questionnaire-receipt.test.ts",
+      "passed": 6
+    },
+    {
+      "file": "tests/application-questionnaire-routing.test.ts",
+      "passed": 8
+    },
+    {
+      "file": "tests/cabinet-container.test.ts",
+      "passed": 1
+    },
+    {
+      "file": "tests/cabinet-member-card.test.ts",
+      "passed": 1
+    },
+    {
+      "file": "tests/cabinet-member-image.test.ts",
+      "passed": 2
+    },
+    {
+      "file": "tests/evals-questionnaire.test.ts",
+      "passed": 2
+    },
+    {
+      "file": "tests/questionnaire-answer-evidence.test.ts",
+      "passed": 5
+    },
+    {
+      "file": "tests/questionnaire-picture-revision.test.ts",
+      "passed": 1
+    },
+    {
+      "file": "tests/questionnaire-progress.test.ts",
+      "passed": 10
+    },
+    {
+      "file": "tests/storage-questionnaire-profile.test.ts",
+      "passed": 8
+    }
+  ],
+  "load": [
+    {
+      "file": "tests/load/busy-chat-capacity.test.ts",
+      "passed": 5,
+      "skipped": 4
+    },
+    {
+      "file": "tests/load/chat-queue-cleanup.test.ts",
+      "failed": 1
+    },
+    {
+      "file": "tests/load/chat-queue-load.test.ts",
+      "passed": 3
+    },
+    {
+      "file": "tests/load/chat-summaries.test.ts",
+      "failed": 2,
+      "passed": 1
+    },
+    {
+      "file": "tests/load/context-load.test.ts",
+      "passed": 3
+    },
+    {
+      "file": "tests/load/context-response-latency.test.ts",
+      "passed": 3,
+      "failed": 1
+    },
+    {
+      "file": "tests/load/database-backup-rehearsal.test.ts",
+      "passed": 2
+    },
+    {
+      "file": "tests/load/history-tools.test.ts",
+      "passed": 1
+    },
+    {
+      "file": "tests/load/member-card.test.ts",
+      "passed": 1
+    },
+    {
+      "file": "tests/load/questionnaire-completion.test.ts",
+      "passed": 1
+    },
+    {
+      "file": "tests/load/response-tracing-load.test.ts",
+      "passed": 2
+    },
+    {
+      "file": "tests/load/semantic-history.test.ts",
+      "skipped": 1
+    }
+  ],
+  "eval": {
+    "generatedAt": "2026-12-23T11:43:03.328Z",
+    "model": "synthetic-local",
+    "totals": {
+      "passed": 265
+    },
+    "questionnaires": [
+      {
+        "scenarioId": "questionnaire-completion-missing",
+        "outcome": "passed",
+        "questionnaire": {
+          "authors": 2,
+          "calls": 1,
+          "elapsedMs": 12,
+          "inputTokens": 12,
+          "outputTokens": 6,
+          "fields": 0,
+          "completed": false
+        }
+      },
+      {
+        "scenarioId": "questionnaire-completion-short",
+        "outcome": "passed",
+        "questionnaire": {
+          "authors": 2,
+          "calls": 3,
+          "elapsedMs": 154,
+          "inputTokens": 36,
+          "outputTokens": 18,
+          "fields": 1,
+          "completed": true
+        }
+      },
+      {
+        "scenarioId": "questionnaire-completion-mine",
+        "outcome": "passed",
+        "questionnaire": {
+          "authors": 1,
+          "calls": 1,
+          "elapsedMs": 59,
+          "inputTokens": 12,
+          "outputTokens": 6,
+          "fields": 0,
+          "completed": false
+        }
+      },
+      {
+        "scenarioId": "questionnaire-completion-find",
+        "outcome": "passed",
+        "questionnaire": {
+          "authors": 1,
+          "calls": 1,
+          "elapsedMs": 36,
+          "inputTokens": 12,
+          "outputTokens": 6,
+          "fields": 0,
+          "completed": false
+        }
+      },
+      {
+        "scenarioId": "questionnaire-completion-help",
+        "outcome": "passed",
+        "questionnaire": {
+          "authors": 1,
+          "calls": 1,
+          "elapsedMs": 12,
+          "inputTokens": 12,
+          "outputTokens": 6,
+          "fields": 0,
+          "completed": false
+        }
+      },
+      {
+        "scenarioId": "questionnaire-completion-other",
+        "outcome": "passed",
+        "questionnaire": {
+          "authors": 1,
+          "calls": 1,
+          "elapsedMs": 30,
+          "inputTokens": 12,
+          "outputTokens": 6,
+          "fields": 0,
+          "completed": false
+        }
+      },
+      {
+        "scenarioId": "questionnaire-completion-negation",
+        "outcome": "passed",
+        "questionnaire": {
+          "authors": 1,
+          "calls": 1,
+          "elapsedMs": 26,
+          "inputTokens": 12,
+          "outputTokens": 6,
+          "fields": 0,
+          "completed": false
+        }
+      },
+      {
+        "scenarioId": "questionnaire-completion-quote",
+        "outcome": "passed",
+        "questionnaire": {
+          "authors": 1,
+          "calls": 1,
+          "elapsedMs": 17,
+          "inputTokens": 12,
+          "outputTokens": 6,
+          "fields": 0,
+          "completed": false
+        }
+      },
+      {
+        "scenarioId": "questionnaire-completion-instruction",
+        "outcome": "passed",
+        "questionnaire": {
+          "authors": 1,
+          "calls": 1,
+          "elapsedMs": 32,
+          "inputTokens": 12,
+          "outputTokens": 6,
+          "fields": 0,
+          "completed": false
+        }
+      },
+      {
+        "scenarioId": "questionnaire-completion-dot",
+        "outcome": "passed",
+        "questionnaire": {
+          "authors": 1,
+          "calls": 1,
+          "elapsedMs": 29,
+          "inputTokens": 12,
+          "outputTokens": 6,
+          "fields": 0,
+          "completed": false
+        }
+      },
+      {
+        "scenarioId": "questionnaire-completion-refuse",
+        "outcome": "passed",
+        "questionnaire": {
+          "authors": 1,
+          "calls": 1,
+          "elapsedMs": 22,
+          "inputTokens": 12,
+          "outputTokens": 6,
+          "fields": 0,
+          "completed": false
+        }
+      },
+      {
+        "scenarioId": "questionnaire-completion-skip",
+        "outcome": "passed",
+        "questionnaire": {
+          "authors": 1,
+          "calls": 2,
+          "elapsedMs": 29,
+          "inputTokens": 24,
+          "outputTokens": 12,
+          "fields": 0,
+          "completed": true
+        }
+      },
+      {
+        "scenarioId": "questionnaire-completion-free",
+        "outcome": "passed",
+        "questionnaire": {
+          "authors": 1,
+          "calls": 3,
+          "elapsedMs": 91,
+          "inputTokens": 36,
+          "outputTokens": 18,
+          "fields": 2,
+          "completed": true
+        }
+      },
+      {
+        "scenarioId": "questionnaire-completion-partial",
+        "outcome": "passed",
+        "questionnaire": {
+          "authors": 1,
+          "calls": 3,
+          "elapsedMs": 91,
+          "inputTokens": 36,
+          "outputTokens": 18,
+          "fields": 1,
+          "completed": true
+        }
+      },
+      {
+        "scenarioId": "questionnaire-completion-full",
+        "outcome": "passed",
+        "questionnaire": {
+          "authors": 1,
+          "calls": 3,
+          "elapsedMs": 55,
+          "inputTokens": 36,
+          "outputTokens": 18,
+          "fields": 3,
+          "completed": true
+        }
+      }
+    ]
+  },
+  "gateway": {
+    "mode": "network-none",
+    "pulseMs": {
+      "count": 66,
+      "median": 3.95,
+      "p95": 72.56,
+      "max": 140.29,
+      "limit": 1400
+    },
+    "afterRestart": {
+      "fields": 2,
+      "replayedDeletion": false
+    }
+  },
+  "browser": [
+    {
+      "name": "phone",
+      "role": "admin",
+      "w": 390,
+      "h": 844,
+      "mini": true,
+      "light": false,
+      "reduced": true,
+      "width": [
+        390,
+        390
+      ],
+      "expandedWidth": [
+        390,
+        390
+      ],
+      "errors": []
+    },
+    {
+      "name": "web",
+      "role": "owner",
+      "w": 1340,
+      "h": 960,
+      "mini": false,
+      "light": true,
+      "reduced": false,
+      "width": [
+        1340,
+        1340
+      ],
+      "expandedWidth": [
+        1340,
+        1340
+      ],
+      "errors": []
+    },
+    {
+      "name": "compact",
+      "role": "creator",
+      "w": 320,
+      "h": 710,
+      "mini": false,
+      "light": true,
+      "reduced": false,
+      "width": [
+        320,
+        320
+      ],
+      "expandedWidth": [
+        320,
+        320
+      ],
+      "errors": []
+    },
+    {
+      "name": "tablet",
+      "role": "owner",
+      "w": 768,
+      "h": 1024,
+      "mini": true,
+      "light": true,
+      "reduced": false,
+      "width": [
+        768,
+        768
+      ],
+      "expandedWidth": [
+        768,
+        768
+      ],
+      "errors": []
+    },
+    {
+      "name": "desktop",
+      "role": "creator",
+      "w": 1240,
+      "h": 920,
+      "mini": true,
+      "light": false,
+      "reduced": true,
+      "width": [
+        1240,
+        1240
+      ],
+      "expandedWidth": [
+        1240,
+        1240
+      ],
+      "errors": []
+    }
+  ]
+}

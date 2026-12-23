@@ -1,3 +1,5 @@
+import { discoveredProduct, unverifiedOzon } from '../ozon-card';
+import { marketList } from '../../contracts/product-conditions';
 import { randomBytes } from 'node:crypto';
 import type { ObserveMedia } from '../../contracts/media-activity';
 import type { networkTime } from '../network-time';
@@ -32,7 +34,7 @@ type SessionOptions = {
   market: MarketDiscovery | undefined;
   network: ReturnType<typeof networkTime>;
   active: () => boolean;
-  read: (previousCard?: string) => MarketReader;
+  read: (previousCard?: string, discoveredOzon?: string) => MarketReader;
   privacy: RequestPrivacy | undefined;
   observe: ObserveMedia | undefined;
 };
@@ -44,6 +46,7 @@ export function marketSession({ market, network, active, read, privacy, observe 
   const candidates = new Map<string, { url: string; query: MarketQuery }>();
   const pages = new Map<string, Promise<Batch>>();
   const cards = new Map<string, Promise<CardResult>>();
+  const denied = new Set<string>();
   const history = new Map<string, ReturnType<typeof wbHistory>>();
   const canRead = async () =>
     active() && (!privacy?.photo || (await privacy.photo.verify())) && active();
@@ -54,17 +57,25 @@ export function marketSession({ market, network, active, read, privacy, observe 
   });
   async function productPage(
     value: string,
-    options: { previousCard?: string; evidence?: ProductEvidence; history?: boolean } = {},
+    options: {
+      previousCard?: string;
+      evidence?: ProductEvidence;
+      history?: boolean;
+      candidate?: string;
+    } = {},
   ) {
     const original = productLink(value);
+    const source = options.candidate && candidates.get(options.candidate);
+    const discoveredOzon =
+      source && source.url === value && original?.marketplace === 'ozon' ? value : undefined;
     if (
       !original ||
       !market ||
       !(await canRead()) ||
-      privacy?.url(original.url, options.previousCard) === false
+      privacy?.url(original.url, options.previousCard, discoveredOzon) === false
     )
       return;
-    const reader = read(options.previousCard);
+    const reader = read(options.previousCard, discoveredOzon);
     let pending = cards.get(original.url);
     if (!pending) {
       pending = loadMarketCard(original, reader, signal).catch(() => ({
@@ -73,8 +84,13 @@ export function marketSession({ market, network, active, read, privacy, observe 
       cards.set(original.url, pending);
     }
     const data = await pending;
-    if (!(await canRead()) || privacy?.url(original.url, options.previousCard) === false) return;
+    if (
+      !(await canRead()) ||
+      privacy?.url(original.url, options.previousCard, discoveredOzon) === false
+    )
+      return;
     if ('failure' in data) {
+      if (data.failure === 'denied') denied.add(original.url);
       options.evidence?.failures.add(data.failure);
       observe?.({
         operation: 'product_check',
@@ -126,11 +142,12 @@ export function marketSession({ market, network, active, read, privacy, observe 
     if (typeof response === 'string')
       return finish(response === 'timeout' ? 'timeout' : 'unavailable');
     const items = 'items' in response ? response.items : response;
+    if (items.length) product.hadCandidates = true;
     if ('items' in response) enginesUnavailable = response.enginesUnavailable;
     const seen = new Set(prior);
     const choices = [];
     for (const item of items.slice(0, 12)) {
-      const link = productLink(item.url);
+      const link = discoveredProduct(item.url);
       if (!link) {
         const mention = productMention(query, item);
         if (
@@ -144,18 +161,28 @@ export function marketSession({ market, network, active, read, privacy, observe 
         } else observe?.({ operation: 'product_check', outcome: 'filtered' });
         continue;
       }
-      if (link.marketplace !== store || privacy?.url(link.url) === false) continue;
+      if (link.marketplace !== store) continue;
+      if (privacy?.url(link.url, undefined, store === 'ozon' ? link.url : undefined) === false) {
+        product.failures.add('denied');
+        observe?.({ operation: 'product_check', outcome: 'denied' });
+        continue;
+      }
       const key = link.id + new URL(link.url).search;
       if (seen.has(key)) continue;
       seen.add(key);
       const candidate = handle();
       candidates.set(candidate, { url: link.url, query });
       const title = store === 'avito' ? '' : indexedTitle(item.title);
-      choices.push({ candidate, link, title });
+      const mention = store === 'ozon' ? unverifiedOzon(query, link, item.title) : undefined;
+      choices.push({ candidate, link, title, mention });
     }
     // Модель может открыть оставшиеся позиции отдельно. Не читаем весь каталог.
     const checked = await Promise.all(
-      choices.slice(0, 4).map((entry) => productPage(entry.link.url, { evidence: product })),
+      choices
+        .slice(0, 4)
+        .map((entry) =>
+          productPage(entry.link.url, { evidence: product, candidate: entry.candidate }),
+        ),
     );
     if (!(await canRead())) return blocked();
     const usable = checked.flatMap((data) =>
@@ -179,7 +206,16 @@ export function marketSession({ market, network, active, read, privacy, observe 
         title: offer.title,
         excerpt: offer.facts?.join('; ') ?? '',
       });
-    for (const [i, { candidate, link, title }] of choices.entries()) {
+    for (const [i, { candidate, link, title, mention }] of choices.entries()) {
+      if (
+        store === 'ozon' &&
+        (privacy?.url(link.url, undefined, link.url) === false ||
+          (i < checked.length && !checked[i] && denied.has(link.url)))
+      ) {
+        candidates.delete(candidate);
+        product.failures.add('denied');
+        continue;
+      }
       const data = checked[i];
       const state =
         i >= checked.length
@@ -191,17 +227,19 @@ export function marketSession({ market, network, active, read, privacy, observe 
               : 'excluded';
       if (
         !data &&
-        title &&
+        (store === 'ozon' ? mention && i < checked.length : title) &&
         !models &&
         product.mentions.length < 3 &&
         !product.mentions.some((m) => m.url === link.url)
       ) {
-        product.mentions.push({
-          source: 'index',
-          url: link.url,
-          marketplace: store,
-          excerpt: title,
-        });
+        product.mentions.push(
+          mention ?? {
+            source: 'index',
+            url: link.url,
+            marketplace: store,
+            excerpt: title,
+          },
+        );
       }
       if (state !== 'excluded')
         product.candidates.push({
@@ -226,7 +264,9 @@ export function marketSession({ market, network, active, read, privacy, observe 
       return finish(
         found.length || product.mentions.length || product.candidates.length
           ? 'partial'
-          : 'unavailable',
+          : product.failures.has('denied')
+            ? 'partial'
+            : 'unavailable',
         next,
       );
     return finish(
@@ -261,11 +301,18 @@ export function marketSession({ market, network, active, read, privacy, observe 
     )
       return blocked();
     if (cursor) models = cursor.models;
-    const stores = input.marketplace ? [input.marketplace] : marketplaces;
+    const { allowedMarkets, ...request } = input;
+    if (
+      allowedMarkets !== undefined &&
+      (!marketList(allowedMarkets) ||
+        (input.marketplace && !allowedMarkets.includes(input.marketplace)))
+    )
+      return blocked();
+    const stores = input.marketplace ? [input.marketplace] : (allowedMarkets ?? marketplaces);
     const batches = await Promise.all(
       stores.map((store) => {
         const query: MarketQuery = cursor?.query ?? {
-          ...input,
+          ...request,
           kind: 'product',
           marketplace: store,
           page: 1,

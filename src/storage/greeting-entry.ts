@@ -1,3 +1,4 @@
+import { restriction } from './chat-restrictions';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope, HumanMember, UserId } from '../contracts/index';
 import { inQuietHours, readChatControl, type ChatControlState } from './chat-control-store';
@@ -54,6 +55,7 @@ export function rememberGreetingCandidate(
   now: number,
   sequence?: number,
 ) {
+  if (restriction(db, scope, user, 'ban', now)) return;
   const { greet, invitation } = admittedEntry(db, scope, sourceAt, now, sequence);
   if (!greet && !invitation) return;
   db.prepare(
@@ -78,6 +80,7 @@ export function recordGreetingEntry(
   candidate?: Entry,
 ) {
   db.prepare(removeCandidate).run(scope.chatId, scope.generation, user);
+  if (restriction(db, scope, user, 'ban', now)) return;
   const allowed = admittedEntry(db, scope, sourceAt, now, sequence);
   const greet = candidate ? Number(!!(candidate.greet && allowed.greet)) : allowed.greet;
   const invitation = !candidate

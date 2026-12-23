@@ -1,6 +1,11 @@
-import { delegationIncompleteReasons, operationCatalog } from '../contracts/reply-diagnostics';
+import {
+  delegationIncompleteReasons,
+  operationCatalog,
+  searchDenials,
+} from '../contracts/reply-diagnostics';
 import { isAgentErrorCode } from '../core/agent-loop/errors';
 import { mediaOperations, mediaSources, mediaOutcomes } from '../contracts/media-activity';
+import { imageIssues, imageSizeStages } from '../contracts/image-generation';
 import { passportSections } from '../contracts/chat-passport';
 import { requireInput } from './validation';
 import { StorageError } from './errors';
@@ -95,11 +100,40 @@ export function validateTrace(value: unknown): asserts value is TracePayload {
   if (p.diagnostics !== undefined) validateDiagnostics(p.diagnostics);
   if (p.media !== undefined)
     list(p.media, 96, (value) => {
-      const event = plain(value, ['operation', 'outcome'], ['source', 'durationMs']);
+      const event = plain(
+        value,
+        ['operation', 'outcome'],
+        ['source', 'durationMs', 'imageIssue', 'httpStatus', 'imageSize'],
+      );
       one(event.operation, mediaOperations);
       one(event.outcome, mediaOutcomes);
       if (event.source !== undefined) one(event.source, mediaSources);
       if (event.durationMs !== undefined) num(event.durationMs);
+      if (event.imageSize !== undefined) {
+        requireInput(event.operation === 'image_result' && event.imageIssue === 'size');
+        const size = plain(event.imageSize, ['stage', 'limit'], ['bytes']);
+        one(size.stage, imageSizeStages);
+        requireInput(
+          typeof size.limit === 'number' && Number.isSafeInteger(size.limit) && size.limit > 0,
+        );
+        if (size.bytes !== undefined)
+          requireInput(
+            typeof size.bytes === 'number' &&
+              Number.isSafeInteger(size.bytes) &&
+              size.bytes > size.limit,
+          );
+      }
+      if (event.imageIssue !== undefined || event.httpStatus !== undefined) {
+        requireInput(event.operation === 'image_result');
+        if (event.imageIssue !== undefined) one(event.imageIssue, imageIssues);
+        if (event.httpStatus !== undefined)
+          requireInput(
+            typeof event.httpStatus === 'number' &&
+              Number.isInteger(event.httpStatus) &&
+              event.httpStatus >= 100 &&
+              event.httpStatus <= 599,
+          );
+      }
     });
   if (Object.hasOwn(p, 'contextRecoveryCause'))
     one(p.contextRecoveryCause, ['provider', 'tool', 'admission']);
@@ -332,7 +366,12 @@ export function validateTrace(value: unknown): asserts value is TracePayload {
     }
   }
   list(p.tools, 1024, (x) => {
-    const t = plain(x, ['name', 'outcome', 'bytes', 'durationMs']);
+    const t = plain(x, ['name', 'outcome', 'bytes', 'durationMs'], ['searchDenial']);
+    if (Object.hasOwn(t, 'searchDenial')) {
+      one(t.name, ['web_search', 'serper_search', 'tavily_search']);
+      requireInput(t.outcome === 'denied');
+      one(t.searchDenial, searchDenials);
+    }
     text(t.name, 128);
     requireInput(/^[a-zA-Z0-9_.-]+$/.test(t.name as string));
     one(t.outcome, ['success', 'failed', 'denied']);
@@ -362,11 +401,13 @@ function validateDiagnostics(value: unknown) {
       'attempts',
       'calls',
     ],
-    ['review', 'delegation'],
+    ['review', 'delegation', 'wordingMs', 'deliveryMs'],
   );
   if (d.review !== undefined) one(d.review, ['kept', 'changed', 'clarified', 'held']);
   const count = (x: unknown) =>
     requireInput(typeof x === 'number' && Number.isSafeInteger(x) && x >= 0);
+  if (d.wordingMs !== undefined) count(d.wordingMs);
+  if (d.deliveryMs !== undefined) count(d.deliveryMs);
   const optional = (x: unknown) => {
     if (x !== null) count(x);
   };

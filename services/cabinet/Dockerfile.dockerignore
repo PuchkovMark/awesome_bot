@@ -5,6 +5,7 @@
 !src/config/*.ts
 src/config/application.ts
 !src/contracts/*.ts
+!src/core/greetings/text.ts
 !src/core/authorization/policy.ts
 !src/core/authorization/validation.ts
 !src/http/*.ts

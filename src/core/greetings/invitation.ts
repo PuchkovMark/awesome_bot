@@ -1,4 +1,6 @@
 import type { ConnectionScope, PublishedPart, UserId } from '../../contracts/index';
+import type { PersonaReplies } from '../../contracts/persona-reply';
+import { welcomeOpening } from './opening';
 import type { QuestionnaireRevision } from '../../contracts/questionnaire';
 import type { greetingStore } from '../../storage/greeting-store';
 import type { InvitationStage } from '../../storage/questionnaire-invitation-deliveries';
@@ -11,6 +13,7 @@ export interface QuestionnaireInvitationSource {
 }
 
 export interface QuestionnaireInvitationDispatch {
+  readonly opening?: string;
   readonly questions: string;
   readonly warningDelivered: boolean;
   readonly recipients: readonly {
@@ -40,6 +43,7 @@ export interface QuestionnaireInvitationPort {
 }
 
 export function createQuestionnaireInvitation(options: {
+  readonly personaReplies: PersonaReplies;
   readonly store: ReturnType<typeof greetingStore>;
   readonly questionnaire?: QuestionnaireInvitationSource;
   readonly port: QuestionnaireInvitationPort;
@@ -98,14 +102,26 @@ export function createQuestionnaireInvitation(options: {
           }),
         ),
       );
+      if (!available()) return;
+      const wording = await welcomeOpening(
+        options.personaReplies,
+        'invitation',
+        scope,
+        id,
+        signal,
+        active,
+      );
+      if (!wording) return;
+      const authorized = () => active() && wording.current();
       outcome = await port.sendInvitation(
         scope,
         sendId,
-        guard,
+        { signal, isCurrent: authorized },
         () => {
           const latest = available();
-          if (!latest || latest.disclosure !== initial.disclosure) return null;
+          if (!latest || latest.disclosure !== initial.disclosure || !authorized()) return null;
           return {
+            opening: wording.opening,
             questions: latest.revision.questions.map(({ text }) => text).join('\n'),
             warningDelivered: latest.warningDelivered,
             recipients: latest.recipients.map((recipient) => ({
@@ -115,7 +131,7 @@ export function createQuestionnaireInvitation(options: {
             reserve(stage, text) {
               if (reserved) return false;
               const current = () =>
-                active() && JSON.stringify(available()) === JSON.stringify(latest);
+                authorized() && JSON.stringify(available()) === JSON.stringify(latest);
               reserved = deliveries.reserve(
                 scope,
                 id,

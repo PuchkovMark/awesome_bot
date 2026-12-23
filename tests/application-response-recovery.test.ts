@@ -14,7 +14,8 @@ import {
   until,
 } from './helpers/application-response-fixture';
 const usage = { input: 100, output: 4096 };
-const spent = { kind: 'empty', usage } as const;
+const spent = async ({ maxOutputTokens }: { maxOutputTokens: number }) =>
+  ({ kind: 'empty', usage: { ...usage, output: maxOutputTokens } }) as const;
 const choose = (args: object) => ({
   kind: 'tool_calls' as const,
   calls: [{ id: 'recovery', name: 'read_recovery', arguments: JSON.stringify(args) }],
@@ -235,33 +236,38 @@ test('сетевая ошибка после долгого ожидания у�
     expect(payload.resultKind).toBe('error');
     expect(payload.diagnostics?.modelMs).toBeGreaterThanOrEqual(900_000);
     expect(payload.diagnostics?.attempts[0]?.durationMs).toBe(payload.diagnostics?.modelMs);
-    expect(f.sends).toHaveLength(1);
+    expect(f.sends.map((s) => s.text)).toEqual([
+      'Не удалось получить ответ модели. Попробуйте позже.',
+    ]);
   } finally {
     await f.close();
   }
 });
 
-test('только обрыв увеличивает резерв в пределах окна и остатка', async () => {
+test('малое окно доступно сразу, остаток квоты проверяется и после обрыва', async () => {
   const f = await fixture(options);
   try {
     await f.trace(f.submit(mention + ' напиши подробный рассказ про май', 41), 10000);
     const req = f.complete.mock.calls[0]![0];
-    expect(req.maxOutputTokens).toBe(4096);
-    expect(estimateRequestInput(req) + req.maxOutputTokens).toBeLessThanOrEqual(32768);
+    expect(req.maxOutputTokens).toBeGreaterThan(4096);
+    expect(estimateRequestInput(req) + req.maxOutputTokens).toBe(32768);
+    let remaining = 4321 + estimateRequestInput(req);
     const policy = responseRecovery({
       question: 'подробно',
-      remaining: () => 4321 + estimateRequestInput(req),
-      outputLimit: 8192,
+      remaining: () => remaining,
+      outputLimit: 384000,
       inputLimit: 30000,
+      window: 32768,
     });
-    expect(policy.reserve(req).maxOutputTokens).toBe(4096);
+    expect(policy.reserve(req).maxOutputTokens).toBe(4321);
+    remaining -= 100;
     await policy.next(
       { outcome: { kind: 'incomplete', partialText: 'Начали.' }, usage },
       req,
       new AbortController().signal,
       true,
     );
-    expect(policy.reserve(req).maxOutputTokens).toBe(4321);
+    expect(policy.reserve(req).maxOutputTokens).toBe(4221);
   } finally {
     await f.close();
   }
@@ -300,7 +306,9 @@ test.each(['length', 'spent'] as const)(
       for (let i = 0; i < 62; i++)
         insert.run(chat, 'x' + i, 'Разговор о шашках. '.repeat(24), f.start - 1000);
       f.complete
-        .mockResolvedValueOnce({ ...spent, ...(stop === 'length' && { finishReason: 'length' }) })
+        .mockImplementationOnce(async (request) =>
+          stop === 'length' ? { kind: 'empty', usage, finishReason: 'length' } : spent(request),
+        )
         .mockResolvedValueOnce(period)
         .mockImplementation(async (req) => {
           const material = req.messages.at(-1)!.text!;
@@ -336,7 +344,7 @@ test('при поиске в документе последняя строка 
   });
   try {
     f.complete
-      .mockResolvedValueOnce(spent)
+      .mockImplementationOnce(spent)
       .mockResolvedValueOnce(choose({ source: 'read_document' }))
       .mockImplementation(async (req) => ({
         ...answer,
@@ -477,7 +485,7 @@ test('источник отозван в ходе второго вызова, �
     const a = f.submit('Играли в Тайное созвездие', 42);
     await f.journaled(a);
     f.complete
-      .mockResolvedValueOnce(spent)
+      .mockImplementationOnce(spent)
       .mockResolvedValueOnce(period)
       .mockImplementationOnce(async () => {
         f.db
@@ -508,7 +516,7 @@ test('после пустого выхода без подтверждения �
         true,
       ),
     );
-    f.complete.mockResolvedValueOnce(spent);
+    f.complete.mockImplementationOnce(spent);
     await f.trace(f.submit('Сколько пирогов?', 41, undefined, 41), 10000, 41);
     expect(f.complete).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(f.complete.mock.calls[1]![0].messages)).toContain('Сколько пирогов?');
@@ -521,14 +529,16 @@ test('после пустого выхода без подтверждения �
 test('срок в вопросе и даже слово «подробно» не открывают историю при обрыве', async () => {
   const f = await fixture(options);
   try {
-    f.complete.mockResolvedValueOnce(spent).mockResolvedValueOnce(answer);
+    f.complete.mockImplementationOnce(spent).mockResolvedValueOnce(answer);
     const tr = await f.trace(
       f.submit(mention + ' Объясни подробно, как приготовить ужин за последние 40 минут?', 41),
       12000,
     );
     expect(tr.payload.tools.some((t) => t.name === 'history_period')).toBe(false);
-    expect(f.complete.mock.calls[0]![0].maxOutputTokens).toBe(4096);
-    expect(f.complete.mock.calls[1]![0].maxOutputTokens).toBeGreaterThan(4096);
+    expect(f.complete).toHaveBeenCalledTimes(2);
+    for (const [request] of f.complete.mock.calls) {
+      expect(estimateRequestInput(request) + request.maxOutputTokens).toBe(32768);
+    }
     expect(f.sends.at(-1)?.text).toBe(answer.text);
   } finally {
     await f.close();
@@ -542,7 +552,7 @@ test.each([
 ])('восстановление отклоняет чужую схему или параметры %o', async (args) => {
   const f = await fixture(options);
   try {
-    f.complete.mockResolvedValueOnce(spent).mockResolvedValueOnce(choose(args));
+    f.complete.mockImplementationOnce(spent).mockResolvedValueOnce(choose(args));
     const tr = await f.trace(f.submit(mention + ' А что было?', 41), 10000);
     expect(
       tr.payload.tools.some((t) => t.name === 'history_period' || t.name === 'read_document'),

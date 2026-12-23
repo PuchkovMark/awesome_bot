@@ -292,6 +292,13 @@ export function createPersonalDataStore(connection: Connection, lifecycle: Lifec
         return (
           progress +
           overdue +
+          (db
+            .prepare(
+              'SELECT 1 FROM chat_restrictions WHERE chat_id=? AND generation=? AND user_id=? AND (expires_at IS NULL OR expires_at>?)',
+            )
+            .get(scope.chatId, scope.generation, user, now)
+            ? ' Для исполнения действующего ограничения до снятия или окончания срока сохраняются связь с беседой, вид, срок и технические отметки.'
+            : '') +
           (protectedRole
             ? ' Для сохранения защищённых прав оставлены технический идентификатор и основание.'
             : '') +

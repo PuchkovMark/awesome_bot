@@ -53,17 +53,61 @@ test('погода проверяет выдачу, чат, поля и отзы
     for (const arg of [
       { ...args, url: 'https://example.com' },
       { ...args, lat: 1 },
+      { city: 'Воронеж', view: 'next_week', count: 7 },
+      { city: 'Воронеж', view: 'next_week', day: 1 },
+      { ...args, link: 'true' },
+      { view: 'source', city: 'Воронеж' },
+      { view: 'hourly' },
       { ...args, city: 'Воронеж, улица 1' },
       { ...args, city: 'Киров' },
     ])
       await reg.execute(call(arg), issued);
     expect(read).not.toHaveBeenCalled();
+    const week = await reg.execute(call({ view: 'next_week', city: 'Воронеж' }), issued);
+    expect(JSON.parse(week.text)).toMatchObject({
+      status: 'partial',
+      from: '2026-12-21',
+      through: '2026-12-27',
+      availableThrough: '2026-12-23',
+    });
+    expect(JSON.parse(week.text).rows).toHaveLength(3);
     const result = await reg.execute(call(args), issued, true);
     expect(result.outcome).toBe('success');
     expect(JSON.parse(result.text).rows).toHaveLength(24);
     expect(fitsToolEnvelope('w', result.text)).toBe(true);
     expect(read).toHaveBeenCalledTimes(1);
+    const reply = { text: 'В городе −5 °C. https://open-meteo.com/', sources: [], photos: [] };
+    expect(session.finish(reply).text).toBe('В городе −5 °C.');
+    const license = 'https://creativecommons.org/licenses/by/4.0/';
+    for (const tail of [
+      '[CC BY 4.0](' + license + ')',
+      'https://open-meteo.com/en/docs\n\n' + license + 'deed.ru',
+      '(' + license + ')',
+      'https://open-meteo.com/ · ' + license,
+      '<' + license + '>',
+    ]) {
+      expect(session.finish({ ...reply, text: 'В городе −5 °C.\n\n' + tail }).text).toBe(
+        'В городе −5 °C.',
+      );
+    }
+    expect(
+      session.finish({ ...reply, text: '−5 °C. https://open-meteo.com.example.org/' }).text,
+    ).toBe('−5 °C. https://open-meteo.com.example.org/');
+    const mixed = {
+      text: 'В городе −5 °C. Лицензия фотографии ' + license,
+      sources: [license],
+      photos: [],
+    };
+    expect(session.finish(mixed)).toEqual(mixed);
+    expect((await reg.execute(call({ view: 'source' }), issued)).text).toContain('Open-Meteo');
+    expect(session.finish(reply).text).toBe('В городе −5 °C.');
+    expect((await reg.execute(call({ view: 'source', link: true }), issued)).outcome).toBe(
+      'success',
+    );
+    expect(session.finish(reply).text).toBe('В городе −5 °C.\nhttps://open-meteo.com/');
+    expect(read).toHaveBeenCalledTimes(1);
     allowed = false;
+    expect((await reg.execute(call({ view: 'source' }), issued)).outcome).toBe('denied');
     expect(result.current?.()).toBe(false);
     expect((await reg.execute(call(args), issued)).outcome).toBe('denied');
     expect(session.finish({ text: 'Вчера', sources: [], photos: [] }).text).toBe('');

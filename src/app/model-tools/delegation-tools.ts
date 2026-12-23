@@ -70,6 +70,7 @@ export function delegationDescription(
 
 const denied = { outcome: 'denied' as const, text: '{"error":"tool_denied"}' };
 interface HelperReaders {
+  readonly activity?: import('../../contracts/tool-activity').BeginTool;
   readonly context: ToolContext;
   readonly principal: AuthorizationContext;
   readonly timezone: string;
@@ -196,7 +197,7 @@ export function delegationReaders(port: HelperReaders) {
         if (signal.aborted || !port.current()) return;
         const started = performance.now();
         const result = await port.execute(call, () =>
-          registry.execute(call, allowedTools(), true, fits),
+          registry.execute(call, allowedTools(), true, fits, undefined, port.activity),
         );
         if (signal.aborted || !port.current()) return;
         port.complete(call, result, Math.floor(performance.now() - started));

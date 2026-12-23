@@ -17,7 +17,8 @@ type HistoryLine = { text?: string; line?: string; replyTo?: string };
 type Reduce = (request: LlmRequest, protect: number) => Promise<string | undefined>;
 /** Сжатие только законченной части. Вызовы инструментов и результаты остаются парами. */
 export function historyCompactor() {
-  let tried = false;
+  let source: string | undefined;
+  let triedThrough = 0;
   let prior: { size: number; facts: unknown[] } | undefined;
   return async (request: LlmRequest, limit: number, reduce?: Reduce): Promise<LlmRequest> => {
     const input = estimateRequestInput(request);
@@ -55,21 +56,33 @@ export function historyCompactor() {
           ],
         };
       };
-      if (prior && prior.size < rows.length) return rebuild(prior.size, prior.facts);
-      if (tried) return request;
-      tried = true;
-      let lo = 1,
+      // Состав истории мог измениться при подборе схем. Цитаты действуют
+      // только для исходных строк и того же вопроса.
+      const key = JSON.stringify([data.current, data.reply, rows]);
+      if (key !== source) {
+        source = key;
+        prior = undefined;
+        triedThrough = 0;
+      }
+      const kept = prior?.facts ?? [];
+      const start = prior?.size ?? 0;
+      const current = start ? rebuild(start, kept) : request;
+      const cost = start ? estimateRequestInput(current) : input;
+      const level = compactionLevel(cost, limit);
+      if ((level !== 'summarize' && level !== 'rebuild') || start >= rows.length - 2)
+        return current;
+      let lo = start + 1,
         hi = rows.length - 2;
       const target = Math.floor(limit * 0.55);
       while (lo < hi) {
         const mid = Math.floor((lo + hi) / 2);
-        if (estimateRequestInput(rebuild(mid, [])) <= target) hi = mid;
+        if (estimateRequestInput(rebuild(mid, kept)) <= target) hi = mid;
         else lo = mid + 1;
       }
-      const short = rebuild(lo, []);
+      const short = rebuild(lo, kept);
       const remaining = estimateRequestInput(short);
-      if (remaining >= input || (!reduce && pressure !== 'rebuild')) return request;
-      const earlier = rows.slice(0, lo);
+      if (remaining >= cost || (!reduce && level !== 'rebuild')) return current;
+      const earlier = rows.slice(start, lo);
       const candidate: LlmRequest = {
         [requestMeter]: request[requestMeter],
         sessionId: request.sessionId,
@@ -84,13 +97,19 @@ export function historyCompactor() {
           },
         ],
       };
-      const facts: unknown[] = [];
-      if (reduce && estimateRequestInput(candidate) + candidate.maxOutputTokens <= limit) {
-        const response = await reduce(candidate, remaining + request.maxOutputTokens);
-        if (response) {
-          const choices = JSON.parse(response).facts;
+      const facts = [...kept];
+      if (
+        reduce &&
+        lo > triedThrough &&
+        facts.length < 12 &&
+        estimateRequestInput(candidate) + candidate.maxOutputTokens <= limit
+      ) {
+        triedThrough = lo;
+        try {
+          const response = await reduce(candidate, remaining + request.maxOutputTokens);
+          const choices = response && JSON.parse(response).facts;
           if (Array.isArray(choices))
-            for (const item of choices.slice(0, 12)) {
+            for (const item of choices.slice(0, 12 - facts.length)) {
               const index = item?.source;
               const original = earlier[index - 1];
               if (
@@ -104,14 +123,19 @@ export function historyCompactor() {
                 continue;
               const meta = { ...original };
               delete meta.text;
-              facts.push({ ...meta, source: index, quote: item.quote });
+              facts.push({ ...meta, source: start + index, quote: item.quote });
             }
+        } catch {
+          // При критическом заполнении остаётся пересборка без новых цитат.
         }
       }
-      if (!facts.length && pressure !== 'rebuild') return request;
-      const reduced = rebuild(lo, facts);
-      if (estimateRequestInput(reduced) >= input) return request;
-      prior = { size: lo, facts };
+      if (facts.length === kept.length && level !== 'rebuild') return current;
+      let reduced = rebuild(lo, facts);
+      if (estimateRequestInput(reduced) >= cost) {
+        if (level !== 'rebuild') return current;
+        reduced = short;
+      }
+      prior = { size: lo, facts: reduced === short ? kept : facts };
       return reduced;
     } catch {
       return request;

@@ -38,10 +38,15 @@ export function laterReplies(
     )
     .get(params) as Row | undefined;
   if (!question) return null;
+  // Уточнение хода по явной ссылке на своё задание не меняет его содержание.
+  // Прочие реплики и самостоятельные ответы проверяются по прежним правилам.
   const rows = db
     .prepare(
       `SELECT ${fields} FROM context_visible_messages WHERE ${visible} AND sender_bot=0 AND id>@id
-    AND (id>@frontier OR reply_to_message_id=@platformId) ORDER BY id LIMIT 33`,
+    AND (id>@frontier OR reply_to_message_id=@platformId)
+    AND NOT EXISTS (SELECT 1 FROM author_work_links link JOIN queue_jobs j ON j.id=link.job_id
+      WHERE link.message_id=context_visible_messages.id AND j.message_id=@id AND j.chat_id=@chatId AND j.generation=@generation)
+    ORDER BY id LIMIT 33`,
     )
     .all({ ...params, platformId: question.platformId }) as Row[];
   if (rows.length > 32) return null;

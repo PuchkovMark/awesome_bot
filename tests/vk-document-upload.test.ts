@@ -154,6 +154,7 @@ test('не повторять сохранение при потере отве�
 
 test.each([
   [file, { error: 'no_file' }],
+  [{ name: 'document.txt', bytes: Buffer.from('Чай и кофе\nМАЯК-42') }, { error: 'no_file' }],
   [
     { name: 'document.txt', bytes: Buffer.from('Файл') },
     { response: { error: 'no_file_no_tmp_dir', error_descr: 'пусто' } },
@@ -173,6 +174,7 @@ test.each([
     'https://second.vk.ru/2',
   ]);
   expect(post.mock.calls[0]![1]!.body).toEqual(post.mock.calls[1]![1]!.body);
+  expect(new Headers(post.mock.calls[0]![1]!.headers).get('connection')).toBe('close');
   expect(post.mock.calls[0]![1]!.signal).toBe(post.mock.calls[1]![1]!.signal);
   expect(call.mock.calls.map(([method, args]) => [method, args])).toEqual([
     ['docs.getMessagesUploadServer', { type: 'doc', peer_id: target }],

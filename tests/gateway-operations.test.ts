@@ -262,3 +262,30 @@ test.each(['повтор', 'отзыв прав', 'поколение', 'отм�
     }
   },
 );
+
+test('набор в личке адресован проверенному пользователю, в беседе сохранён peer_id', async () => {
+  const s = await gatewayStand({ request: async () => 1 });
+  try {
+    const { api } = await s.startBot();
+    const type = (params: Record<string, string | number>, allowed = true) =>
+      api.request(
+        'messages.setActivity',
+        { ...params, group_id: 314, type: 'typing' },
+        { allow: () => allowed },
+      );
+    await expect(type({ peer_id: 73, user_id: 100 })).rejects.toThrow();
+    await expect(type({ peer_id: 100 })).rejects.toThrow();
+    await expect(type({ peer_id: 73 }, false)).rejects.toThrow();
+    await expect(type({ peer_id: 73 })).resolves.toBe(1);
+    await expect(type({ peer_id: s.group })).resolves.toBe(1);
+    expect(s.sent).toEqual([
+      { method: 'messages.setActivity', params: { user_id: 73, group_id: 314, type: 'typing' } },
+      {
+        method: 'messages.setActivity',
+        params: { peer_id: s.group, group_id: 314, type: 'typing' },
+      },
+    ]);
+  } finally {
+    await s.close();
+  }
+});

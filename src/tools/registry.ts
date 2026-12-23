@@ -1,3 +1,4 @@
+import type { BeginTool } from '../contracts/tool-activity';
 import type { ToolContext, ToolDefinition } from '../contracts/tool';
 import type { JsonValue } from '../contracts/json';
 import type { LlmToolCall, LlmToolDescription } from '../llm/types';
@@ -12,14 +13,16 @@ export interface ToolReply {
   };
   readonly reminderHandled?: true;
   readonly fileAnswer?: true;
+  readonly modelWording?: true;
   readonly actionAnswer?: import('../core/message-router/action-answer').ActionPublication;
-  readonly topicAnswer?: { kind: 'topic_answer'; text: string };
+  readonly topicAnswer?: { kind: 'topic_answer'; text: string; fromModel?: true };
   readonly recapAction?: import('../core/chat-summaries/recap-period').RecapAction;
   readonly budgetExhausted?: boolean;
   readonly readyForAnswer?: true;
   readonly authorLabels?: readonly string[];
   readonly subjectIds?: readonly import('../contracts/index').UserId[];
   readonly sourceIds?: readonly number[];
+  readonly searchIssue?: import('./search-feedback').SearchIssue;
   readonly rejection?: 'invalid_arguments' | 'unverified_values';
   readonly outcome?: 'success' | 'failed' | 'denied';
   readonly current?: () => boolean;
@@ -178,7 +181,10 @@ export function createToolRegistry(
       readOnly = false,
       fits?: (text: string, ceiling?: number) => boolean,
       onExecute?: () => void,
+      begin?: BeginTool,
     ): Promise<ToolExecution> {
+      let finish: ReturnType<BeginTool>;
+      let outcome: ToolExecution['outcome'] = 'failed';
       try {
         if (!issued.some((t) => t.name === call.name)) return denied;
         const def = definitions.get(call.name);
@@ -195,11 +201,18 @@ export function createToolRegistry(
           return denied;
         if (!object(args) || !matches(def.parameters, args)) return invalidArguments(def, args);
         onExecute?.();
+        finish = begin?.(def.name);
         const reply = await def.execute(args, context, call, fits);
-        if (!current() || (reply.current && !reply.current())) return denied;
-        return { ...reply, outcome: reply.outcome ?? 'success' };
+        if (!current() || (reply.current && !reply.current())) {
+          outcome = 'denied';
+          return denied;
+        }
+        outcome = reply.outcome ?? 'success';
+        return { ...reply, outcome };
       } catch {
         return { text: '{"error":"tool_failed"}', outcome: 'failed' };
+      } finally {
+        finish?.(outcome);
       }
     },
   };

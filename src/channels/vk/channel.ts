@@ -1,3 +1,4 @@
+import { verifyActivityBatch, type KnownActivityMessage } from './activity-history';
 import type { PrivateBridgeStore } from '../../storage/vk-private-bridge';
 import type { QuestionnaireInvitationPort } from '../../core/greetings/invitation';
 import { penekVkApi, vkPrivateMessages } from './private-bridge';
@@ -40,6 +41,7 @@ import { vkAnswerFits, vkMessageLength } from './outbound-text';
 import type { waitForVkRetry } from './rate-limit';
 
 export interface VkChannelOptions extends VkInboundOptions {
+  readonly personaReplies?: import('../../contracts/persona-reply').PersonaReplies;
   readonly chats: Pick<Storage['chats'], 'get'>;
   readonly owner?: UserId;
   readonly gatewayOwner?: number;
@@ -51,6 +53,7 @@ export interface VkChannelOptions extends VkInboundOptions {
 }
 
 interface VkChannelDependencies {
+  readonly moderate?: import('../../contracts/moderation').Moderate;
   readonly buttons?: (peer: number, user: number) => Promise<boolean>;
   readonly actionCatalog?: () => import('./gateway-protocol').ActionCatalog;
   readonly supportsPlan?: (peer: number) => boolean;
@@ -66,6 +69,7 @@ interface VkChannelDependencies {
 }
 
 type ControlGuard = PublicationGuard & {
+  readonly questionnairePhoto?: import('../../contracts/presentation-image').PresentationImage;
   readonly receivedId?: (messageId: string) => void;
   readonly fileCaption?: string;
 };
@@ -80,6 +84,7 @@ export function createVkChannel(
     createVkSdkApi(options.groupId, options.token, options.inputSignal ?? signal);
   const api = options.privateStore ? penekVkApi(transportApi, options.privateStore) : transportApi;
   const outbound = createVkOutbound({
+    ...(options.personaReplies && { personaReplies: options.personaReplies }),
     groupId: options.groupId,
     api,
     ...(options.prepareControlFile && { prepareControlFile: options.prepareControlFile }),
@@ -139,6 +144,7 @@ export function createVkChannel(
   async function massMentionsAllowed(
     chatId: ChatId,
     guard: Pick<PublicationGuard, 'signal' | 'isCurrent'>,
+    reportFailure = false,
   ) {
     const peer = vkLocalId(chatId);
     if (!peer || !isVkGroupChat(peer) || !guard.isCurrent()) return false;
@@ -151,6 +157,8 @@ export function createVkChannel(
           ? vkRecord(response.items[0])
           : undefined;
       const chat = vkRecord(row?.chat_settings);
+      if (reportFailure && (!row || !chat || vkRecord(row.peer)?.id !== peer))
+        throw Error('Не удалось проверить права в беседе');
       return (
         guard.isCurrent() &&
         vkRecord(row?.peer)?.id === peer &&
@@ -158,7 +166,8 @@ export function createVkChannel(
         chat?.state === 'in' &&
         vkRecord(chat.acl)?.can_use_mass_mentions === true
       );
-    } catch {
+    } catch (error) {
+      if (reportFailure) throw error;
       return false;
     }
   }
@@ -318,6 +327,7 @@ export function createVkChannel(
           ...guard,
           chatId: scope.chatId,
           kind: 'answer',
+          authored: true,
           plan,
           text,
           replyToMessageId: action.target!,
@@ -347,6 +357,7 @@ export function createVkChannel(
   };
 
   const adapter = {
+    ...(options.personaReplies && { personaReplies: options.personaReplies }),
     platform: 'vk',
     actions,
     ...(dependencies.onAction && { onAction: dependencies.onAction }),
@@ -503,12 +514,29 @@ export function createVkChannel(
     },
     privateMessages: (peer: number) =>
       vkPrivateMessages(transportApi, options.groupId, peer, dependencies),
+    verifyParticipantActivity(peer: number, rows: KnownActivityMessage[], current: () => boolean) {
+      return verifyActivityBatch(api, peer, rows, current, signal);
+    },
     verifyRecapMessages: vkRecapVerifier(api, options.groupId, signal, verifyDelivery),
     verifyMemeMessages: vkRecapVerifier(api, options.groupId, signal, verifyDelivery, {
       owner: options.gatewayOwner ?? options.privateStore?.peer,
     }),
     attachmentDetails: vkAttachmentDetails(api),
     administrationEvidence,
+    moderate: dependencies.moderate,
+    async controlMembers(scope: ConnectionScope, requestSignal: AbortSignal) {
+      const peer = vkLocalId(scope.chatId);
+      if (peer === undefined) return { complete: false } as const;
+      return readVkHumanMembership(
+        api.request,
+        peer,
+        {
+          signal: AbortSignal.any([signal, requestSignal]),
+          isCurrent: () => options.lifecycle.isAdmissionCurrent(scope),
+        },
+        true,
+      );
+    },
     retryGroups: inbound.retryGroups,
     administrationDelivery: options.owner
       ? createVkAdministrationDelivery(api, outbound, options.owner, options.groupId)
@@ -588,24 +616,23 @@ export function createVkChannel(
         }))
       )
         return 'failed' as const;
-      return (
-        await outbound.send({
-          ...guard,
-          chatId: scope.chatId,
-          kind: personal ? 'answer' : 'service',
-          text,
-          ...(personal
-            ? {
-                replyAuthor: personal.author,
-                replyToMessageId: personal.messageId,
-                replyDigest: personal.digest,
-              }
-            : { massReminder: true as const }),
-          sendId,
-          receivedId,
-          confirmPart() {},
-        })
-      ).kind;
+      const outcome = await outbound.send({
+        ...guard,
+        chatId: scope.chatId,
+        kind: personal ? 'answer' : 'service',
+        text,
+        ...(personal
+          ? {
+              replyAuthor: personal.author,
+              replyToMessageId: personal.messageId,
+              replyDigest: personal.digest,
+            }
+          : { massReminder: true as const }),
+        sendId,
+        receivedId,
+        confirmPart() {},
+      });
+      return outcome.kind === 'failed' ? (outcome.wordingFailure ?? outcome.kind) : outcome.kind;
     },
     confirmGroupReminder: outbound.confirmService,
     reminderDelivery(recipient: UserId) {
@@ -727,6 +754,7 @@ export function createVkChannel(
         ...guard,
         chatId: scope.chatId,
         kind: 'service',
+        authored: true,
         text,
         sendId,
         confirmPart,

@@ -1,3 +1,4 @@
+import { changeQuestionnairePicture, pictureCommand } from './questionnaire-picture';
 import type { createVkChannel } from '../channels/vk/channel';
 import { isVkGroupChat } from '../channels/vk/normalize';
 import { vkLocalId } from '../channels/vk/outbound';
@@ -31,6 +32,7 @@ import {
   privateQuestionnaireHint,
   privateQuestionnaireViewHint,
   questionnaireListText,
+  questionnairePhotoHint,
   questionnairePresentationQuestion,
 } from '../core/questionnaire/text';
 
@@ -78,7 +80,8 @@ const readQuestions = {
 const questionList = { questions: true } as const;
 
 const instructions =
-  'Ваш ответ увидят участники этой беседы. Ответьте одним сообщением, любые вопросы можно пропустить. Обратитесь к боту по имени, упомяните его или ответьте на его сообщение.';
+  'Ваш ответ увидят участники этой беседы. Ответьте одним сообщением, любые вопросы можно пропустить. Обратитесь к боту по имени, упомяните его или ответьте на его сообщение. ' +
+  questionnairePhotoHint;
 const showingAnswer = { showingAnswer: true } as const;
 const status = {
   active: 'Анкета открыта. Пришлите ответы одним сообщением.',
@@ -102,6 +105,7 @@ export function createQuestionnaireCommands(options: {
   readonly lifecycle: Pick<ReturnType<typeof createLifecycleService>, 'current' | 'admissionScope'>;
   readonly channel: Pick<
     ReturnType<typeof createVkChannel>,
+    | 'messagePhoto'
     | 'deliverQuestionnairePart'
     | 'replyGroupControl'
     | 'replyPrivateControl'
@@ -121,6 +125,8 @@ export function createQuestionnaireCommands(options: {
   function commandOf(scope: ConnectionScope, message: IncomingMessage) {
     if (message.isBot !== false || (!message.isGroupChat && message.chatId !== message.userId))
       return null;
+    const picture = message.isGroupChat && pictureCommand(message.text);
+    if (picture) return picture;
     const receipt = message.replyToMessageId ?? message.unverifiedReplyToMessageId;
     if (message.isGroupChat && receipt && prompts.has(scope, message))
       return { managementReply: receipt };
@@ -206,18 +212,30 @@ export function createQuestionnaireCommands(options: {
       allow: async () => current() && (await guard.allow()) && current(),
     };
     let text = 'Анкета не заполнена';
-    if (view.attempt !== null) {
+    const actions =
+      message.isGroupChat && requester === subject
+        ? ownActions && view.attempt
+          ? completedQuestionnaireActions
+          : questionnairePhotoHint
+        : '';
+    if (view.filled) {
       text = view.pairs.length
         ? questionnaireListText(view.pairs, 'Анкета')
         : 'Анкета\n\nНет публичных ответов';
-      if (ownActions && message.isGroupChat) text += '\n\n' + completedQuestionnaireActions;
+      if (actions) text += '\n\n' + actions;
+    }
+    if (current() && subject && view.filled && view.picture) {
+      const picture = views.load(scope, delivery, requester, subject, view.signature, Date.now());
+      if (picture && current())
+        await channel.deliverQuestionnairePart(delivery, 'Картинка анкеты.', {
+          ...deliveryGuard,
+          questionnairePhoto: picture,
+        });
     }
     if (current())
       await channel.deliverQuestionnairePart(delivery, text, {
         ...deliveryGuard,
-        fileCaption:
-          'В файле — анкета с доступными ответами.' +
-          (ownActions && message.isGroupChat ? '\n' + completedQuestionnaireActions : ''),
+        fileCaption: 'В файле — анкета с доступными ответами.' + (actions ? '\n' + actions : ''),
       });
   }
 
@@ -238,7 +256,7 @@ export function createQuestionnaireCommands(options: {
       if (
         !command ||
         message.hasForwarded ||
-        message.attachments.length ||
+        (message.attachments.length && (typeof command === 'string' || !('picture' in command))) ||
         context.userId !== message.userId ||
         scope.chatId !== message.chatId ||
         sequence === null
@@ -257,6 +275,19 @@ export function createQuestionnaireCommands(options: {
       if (!(await allowed())) return;
 
       const guard = { signal, isCurrent: current, allow: allowed };
+      if (typeof command !== 'string' && 'picture' in command) {
+        options.track(
+          changeQuestionnairePicture(
+            options.storage,
+            channel,
+            scope,
+            message,
+            command.picture,
+            guard,
+          ),
+        );
+        return;
+      }
       if (viewingQuestions) {
         const list = templates.current(scope);
         if (list)
@@ -288,8 +319,20 @@ export function createQuestionnaireCommands(options: {
         if (form === null)
           options.track(channel.replyGroupControl(scope, 'Анкета не заполнена', guard));
         if (!form) return;
+        if (form === 'submitted') {
+          options.track(
+            channel.replyGroupControl(
+              scope,
+              'У вас сохранена готовая анкета. Эта команда действует только на ответы по списку вопросов. Снять картинку можно командой /анкета фото снять.',
+              guard,
+            ),
+          );
+          return;
+        }
+        const revision = command.manage === 'delete' ? form.revision : undefined;
         const currentForm = () =>
-          current() && management.current(scope, message.userId, form.attempt, Date.now());
+          current() &&
+          management.current(scope, message.userId, form.attempt, Date.now(), revision);
         const deliveryGuard = {
           ...guard,
           isCurrent: currentForm,
@@ -300,7 +343,7 @@ export function createQuestionnaireCommands(options: {
             ? questionnaireEditorParts(form.template.questions)
             : [
                 {
-                  text: questionnaireDeletionPrompt,
+                  text: questionnaireDeletionPrompt(form),
                   first: 0,
                   last: 0,
                 },
@@ -331,6 +374,7 @@ export function createQuestionnaireCommands(options: {
                       part.last,
                       Date.now(),
                       command.manage,
+                      revision,
                     )
                   );
                 },

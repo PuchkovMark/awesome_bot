@@ -4,7 +4,7 @@ export const noticeText = 'Сейчас не получилось ответит
 // У принятой прямой просьбы и после отказа модели остаётся один итог.
 // Его отправка в беседе занимает тот же слот, что и ответ.
 const resourceTemplates = {
-  error: noticeText,
+  error: 'Не удалось получить ответ модели. Попробуйте позже.',
   document_upload_failed: 'Не получилось загрузить файл в VK. Файл не отправлен.',
   mixed_tool_calls:
     'Не удалось выбрать одно действие. Я остановился и не выполнил действия из последнего шага. Уточните, что сделать в первую очередь.',
@@ -111,6 +111,7 @@ export interface NoticeBackend {
     replyToMessageId?: string,
     isCurrent?: () => boolean,
     attachmentCount?: number,
+    purpose?: 'conversation' | 'service_notice',
   ): void;
   retarget(permit: NoticePermit): void;
   discard(permit: NoticePermit): void;

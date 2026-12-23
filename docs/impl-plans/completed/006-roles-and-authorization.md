@@ -125,4 +125,4 @@
 
 ## Результаты выполнения и ревью
 
-[Отчёт о ревью и проверках](../../reviews/006-roles-and-authorization.md)
+[Отчёт о ревью и проверках](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/006-roles-and-authorization.md)

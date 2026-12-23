@@ -1,0 +1,75 @@
+Пункт	Контур	Опыт	Вывод на вымышленных данных
+1	рабочая папка	remind	"ok {""state"":""delivered"",""chars"":null,""attempt"":1} attempts 1 sent 1"
+1	рабочая папка	remind	"empty {""state"":""cancelled"",""chars"":null,""attempt"":0} attempts 1 sent 0"
+1	рабочая папка	remind	"offline {""state"":""cancelled"",""chars"":null,""attempt"":0} attempts 1 sent 0"
+1	6025155b607b	remind	"ok {""state"":""delivered"",""chars"":null,""attempt"":1} attempts 1 sent 1"
+1	6025155b607b	remind	"empty {""state"":""cancelled"",""chars"":null,""attempt"":0} attempts 1 sent 0"
+1	6025155b607b	remind	"offline {""state"":""cancelled"",""chars"":null,""attempt"":0} attempts 1 sent 0"
+2	рабочая папка	question	"ok {""state"":""input"",""asked"":true,""edits"":1,""displayed"":2,""revision"":2,""questionInStatus"":false,""status"":""Готово этапов — 0 из 2. Жду уточнения. Ответь на вопрос в плане."",""end"":{""outcome"":""completed"",""resumeLongTask"":true}}"
+2	рабочая папка	question	"invalid {""state"":""input"",""asked"":false,""edits"":0,""displayed"":1,""revision"":2,""questionInStatus"":false,""status"":""Готово этапов — 0 из 2. Жду уточнения. Ответь на вопрос в плане."",""end"":{""outcome"":""completed"",""resumeLongTask"":true}}"
+2	рабочая папка	question	"quota {""state"":""input"",""asked"":false,""edits"":0,""displayed"":1,""revision"":2,""questionInStatus"":false,""status"":""Готово этапов — 0 из 2. Жду уточнения. Ответь на вопрос в плане."",""end"":{""outcome"":""completed"",""resumeLongTask"":true}}"
+2	рабочая папка	question	"reject {""state"":""input"",""asked"":false,""edits"":1,""displayed"":1,""revision"":2,""questionInStatus"":false,""status"":""Готово этапов — 0 из 2. Жду уточнения. Ответь на вопрос в плане."",""end"":{""outcome"":""completed"",""resumeLongTask"":true}}"
+2	6025155b607b	question	"ok {""state"":""input"",""asked"":true,""edits"":1,""displayed"":2,""revision"":2,""questionInStatus"":false,""status"":""Готово этапов — 0 из 2. Жду уточнения. Ответь на вопрос в плане."",""end"":{""outcome"":""completed"",""resumeLongTask"":true}}"
+2	6025155b607b	question	"invalid {""state"":""input"",""asked"":false,""edits"":0,""displayed"":1,""revision"":2,""questionInStatus"":false,""status"":""Готово этапов — 0 из 2. Жду уточнения. Ответь на вопрос в плане."",""end"":{""outcome"":""completed"",""resumeLongTask"":true}}"
+2	6025155b607b	question	"quota {""state"":""input"",""asked"":false,""edits"":0,""displayed"":1,""revision"":2,""questionInStatus"":false,""status"":""Готово этапов — 0 из 2. Жду уточнения. Ответь на вопрос в плане."",""end"":{""outcome"":""completed"",""resumeLongTask"":true}}"
+2	6025155b607b	question	"reject {""state"":""input"",""asked"":false,""edits"":1,""displayed"":1,""revision"":2,""questionInStatus"":false,""status"":""Готово этапов — 0 из 2. Жду уточнения. Ответь на вопрос в плане."",""end"":{""outcome"":""completed"",""resumeLongTask"":true}}"
+3	рабочая папка	hold	blocked update blocked => blocked shift 0 sec
+3	рабочая папка	hold	blocked clarify input => active shift 3600 sec
+3	рабочая папка	hold	blocked undecided input => active shift 3600 sec
+3	рабочая папка	hold	quota update quota => quota shift 0 sec
+3	рабочая папка	hold	quota clarify input => active shift 3600 sec
+3	рабочая папка	hold	quota undecided input => active shift 3600 sec
+3	6025155b607b	hold	blocked update blocked => blocked shift 0 sec
+3	6025155b607b	hold	blocked clarify input => active shift 3600 sec
+3	6025155b607b	hold	blocked undecided input => active shift 3600 sec
+3	6025155b607b	hold	quota update quota => quota shift 0 sec
+3	6025155b607b	hold	quota clarify input => active shift 3600 sec
+3	6025155b607b	hold	quota undecided input => active shift 3600 sec
+4	рабочая папка	persona	"Уточним, нужен ли сейчас рисунок? {""status"":""delivered"",""images"":0,""wordings"":1,""out"":""Уточним, нужен ли сейчас рисунок?""}"
+4	рабочая папка	persona	"Готово, отправил! {""status"":""delivered"",""images"":0,""wordings"":1,""out"":""Модель не вернула допустимый ответ.""}"
+4	рабочая папка	persona	"Я уже создал рисунок, показать? {""status"":""delivered"",""images"":0,""wordings"":1,""out"":""Я уже создал рисунок, показать?""}"
+4	рабочая папка	persona	"Как тебе получившийся рисунок? {""status"":""delivered"",""images"":0,""wordings"":1,""out"":""Как тебе получившийся рисунок?""}"
+4	6025155b607b	persona	"Уточним, нужен ли сейчас рисунок? {""status"":""delivered"",""images"":0,""wordings"":1,""out"":""Уточним, нужен ли сейчас рисунок?""}"
+4	6025155b607b	persona	"Готово, отправил! {""status"":""delivered"",""images"":0,""wordings"":1,""out"":""Модель не вернула допустимый ответ.""}"
+4	6025155b607b	persona	"Я уже создал рисунок, показать? {""status"":""delivered"",""images"":0,""wordings"":1,""out"":""Я уже создал рисунок, показать?""}"
+4	6025155b607b	persona	"Как тебе получившийся рисунок? {""status"":""delivered"",""images"":0,""wordings"":1,""out"":""Как тебе получившийся рисунок?""}"
+5–7	рабочая папка	raw	"Цена: 29 000 ₽ {""price"":29000,""matches"":1}"
+5–7	рабочая папка	raw	"По карте 29 000 ₽ {""conditional"":29000,""matches"":0}"
+5–7	рабочая папка	raw	"Цена: 29 000 ₽, по карте Ozon {""price"":29000,""matches"":1}"
+5–7	рабочая папка	raw	"Цена: 29 000 ₽/По карте Ozon {""price"":29000,""matches"":1}"
+5–7	рабочая папка	raw	"Цена: 29 990,99 ₽ {""price"":99,""matches"":1}"
+5–7	рабочая папка	raw	"Цена: от 29 000 ₽ {""matches"":0}"
+5–7	рабочая папка	raw	computedLimit 250
+5–7	рабочая папка	raw	computedLimit 20
+5–7	6025155b607b	raw	"Цена: 29 000 ₽ {""price"":29000,""matches"":1}"
+5–7	6025155b607b	raw	"По карте 29 000 ₽ {""conditional"":29000,""matches"":0}"
+5–7	6025155b607b	raw	"Цена: 29 000 ₽, по карте Ozon {""price"":29000,""matches"":1}"
+5–7	6025155b607b	raw	"Цена: 29 000 ₽/По карте Ozon {""price"":29000,""matches"":1}"
+5–7	6025155b607b	raw	"Цена: 29 990,99 ₽ {""price"":99,""matches"":1}"
+5–7	6025155b607b	raw	"Цена: от 29 000 ₽ {""matches"":0}"
+5–7	6025155b607b	raw	computedLimit 250
+5–7	6025155b607b	raw	computedLimit 20
+5–7	рабочая папка	prices	normal 30000 ok [29000]
+5–7	рабочая папка	prices	decimal 30000 empty []
+5–7	рабочая папка	prices	before 30000 empty []
+5–7	рабочая папка	prices	after 30000 empty []
+5–7	рабочая папка	prices	card-only 30000 ok [29000]
+5–7	рабочая папка	prices	weight 250 empty []
+5–7	рабочая папка	prices	time 20 empty []
+5–7	рабочая папка	prices	year 2027 empty []
+5–7	рабочая папка	prices	label 30000 ok [29000]
+5–7	рабочая папка	prices	availability 30000 empty []
+8	рабочая папка	recap	"both {""text"":""Сбор в 18:30."",""ids"":[1,2],""again"":""Сбор в 18:30."",""n"":2,""rows"":[[2,""00:00:00.002"",""Ира"",""+"",1]]}"
+8	рабочая папка	recap	"single {""text"":""Сбор в 18:30. Ира берёт проектор."",""ids"":[1,2],""again"":""Сбор в 18:30. Ира берёт проектор."",""n"":2,""rows"":[[2,""00:00:00.002"",""Ира"",""+"",1]]}"
+8	рабочая папка	recap	"change {""text"":""Сбор в 18:30. Ира берёт проектор."",""ids"":[1,2],""again"":""Сбор в 18:30. Ира берёт проектор."",""n"":2,""rows"":[[2,""00:00:00.002"",""Ира"",""+"",1]]}"
+8	рабочая папка	recap	"unlinked {""text"":""Сбор в 18:30."",""ids"":[1,2],""again"":""Сбор в 18:30."",""n"":2,""rows"":[[2,""00:00:00.002"",""Ира"",""+"",1]]}"
+9	рабочая папка	turns	1 blocked 1 0 Продолжаю с сохранённого этапа.
+9	рабочая папка	turns	30 blocked 30 0 Продолжаю с сохранённого этапа.
+9	рабочая папка	turns	31 blocked 31 0 Продолжаю с сохранённого этапа.
+9	рабочая папка	turns	32 blocked 32 0 Сначала нужно подтвердить завершение предыдущего действия.
+9	6025155b607b	turns	1 blocked 1 0 Продолжаю с сохранённого этапа.
+9	6025155b607b	turns	30 blocked 30 0 Продолжаю с сохранённого этапа.
+9	6025155b607b	turns	31 blocked 31 0 Продолжаю с сохранённого этапа.
+9	6025155b607b	turns	32 blocked 32 0 Сначала нужно подтвердить завершение предыдущего действия.
+10	рабочая папка	expiry	"expire {""job"":""terminal"",""result"":""interrupted"",""work"":0,""closed"":null,""trace"":null}"
+10	6025155b607b	expiry	"expire {""job"":""terminal"",""result"":""interrupted"",""work"":0,""closed"":null,""trace"":null}"

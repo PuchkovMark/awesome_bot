@@ -6,7 +6,7 @@
 - Утверждение: 2026-12-14 [владелец утвердил задачи 173–177 с критериями приёмки](../../decisions.md#2026-12-14--утверждение-задач-173177).
 - Дата: 2026-12-14
 - Дата завершения: 2026-12-14
-- Связанные документы: [План фичи](../../plans/completed/177-choice-after-aside.md) · [План реализации](../../impl-plans/completed/177-choice-after-aside.md) · [Дорожная карта](../../roadmap.md#как-пеньку-удерживать-нить-беседы) · [Короткий выбор, 144](144-implicit-group-followup.md) · [Вводное слово, 163](163-choice-with-preamble.md) · [Опыт 165](../../reviews/158-170-checks-2026-12-14.md#165-шутка-между-вопросом-и-выбором) · [Исходная серия 144](../../reviews/143-154-penek-results.md#144-тогда-второй) · [Этикет](../../specs/chat-etiquette.md#короткий-выбор) · [Ревью](../../reviews/177-choice-after-aside.md)
+- Связанные документы: [План фичи](../../plans/completed/177-choice-after-aside.md) · [План реализации](../../impl-plans/completed/177-choice-after-aside.md) · [Дорожная карта](../../roadmap.md#как-пеньку-удерживать-нить-беседы) · [Короткий выбор, 144](144-implicit-group-followup.md) · [Вводное слово, 163](163-choice-with-preamble.md) · [Опыт 165](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/158-170-checks-2026-12-14.md#165-шутка-между-вопросом-и-выбором) · [Исходная серия 144](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/143-154-penek-results.md#144-тогда-второй) · [Этикет](../../specs/chat-etiquette.md#короткий-выбор) · [Ревью](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/177-choice-after-aside.md)
 
 ## Проблема или цель
 

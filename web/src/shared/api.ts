@@ -1,8 +1,11 @@
+import { validMemberResponse } from '../../../src/contracts/member-response';
+import { validSchedule, type CabinetSchedule } from '../../../src/contracts/cabinet-reminders';
 import { validReportReply } from '../../../src/contracts/cabinet-report-response';
 import { validListReply } from '../../../src/contracts/cabinet-list-response';
 import { localRoute, localHash, invalidLocalRoute } from './local-route';
 import {
   validResetCard,
+  validBudget,
   type CabinetChats,
   type CabinetQuery,
   type CabinetDiagnostics,
@@ -23,6 +26,15 @@ import type { CabinetLiveSnapshot } from '../../../src/contracts/cabinet-live';
 import type { CabinetReport } from '../../../src/contracts/cabinet-reports';
 import type { CabinetSectionResult } from '../../../src/contracts/cabinet-report-section';
 
+import {
+  validOutcome,
+  controlWrite,
+  controlReceipt,
+  controlRead,
+  type ControlOutcome,
+  validControls,
+  type ControlState,
+} from '../../../src/contracts/cabinet-controls';
 type DetailQuery = Exclude<CabinetQuery, { operation: 'chats' }>;
 type Details = Record<CabinetChange['operation'], CommandWrite> & {
   command_status: CommandProgress;
@@ -30,9 +42,21 @@ type Details = Record<CabinetChange['operation'], CommandWrite> & {
     settings: CabinetSettings;
     diagnostics: CabinetDiagnostics;
     budget: CabinetBudget;
+    my_reminders: CabinetSchedule;
+    group_reminders: CabinetSchedule;
+    owner_controls: ControlState;
+    owner_change: ControlOutcome;
+    owner_prepare: ControlOutcome;
+    owner_receipt: ControlOutcome;
+    local_change: ControlOutcome;
+    local_prepare: ControlOutcome;
+    local_receipt: ControlOutcome;
+    local_controls: ControlState;
     local_chat: { chat: MemberChat };
     member_chats: MemberChatList;
     members: MemberReport;
+    member_card: import('../../../src/contracts/cabinet-participants').MemberCardData;
+    member_image: import('../../../src/contracts/cabinet-participants').MemberImageData;
     watch: CabinetLiveSnapshot;
     report: CabinetReport;
     local_report: CabinetSectionResult;
@@ -197,6 +221,25 @@ export function createCabinetClient(
         throw new CabinetError(reason, message);
       }
       const value: unknown = await response.json();
+      if (
+        (query.operation === 'member_card' || query.operation === 'member_image') &&
+        !validMemberResponse(query, value)
+      )
+        throw new CabinetError('unavailable', 'Не удалось проверить данные участника.');
+      if (
+        (controlWrite(query.operation) || controlReceipt(query.operation)) &&
+        !validOutcome(value)
+      )
+        throw new CabinetError('unavailable', 'Результат неизвестен');
+      if (
+        (query.operation === 'my_reminders' || query.operation === 'group_reminders') &&
+        !validSchedule(query, value)
+      )
+        throw new CabinetError('unavailable', 'Не удалось проверить расписание.');
+      if (query.operation === 'budget' && !validBudget(value))
+        throw new CabinetError('unavailable', 'Не удалось проверить остаток токенов.');
+      if (controlRead(query.operation) && !validControls(value))
+        throw new CabinetError('unavailable', 'Настройки временно недоступны');
       if (
         (query.operation === 'member_chats' || query.operation === 'local_chat') &&
         !validListReply(query, value)

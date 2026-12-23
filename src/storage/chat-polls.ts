@@ -43,19 +43,19 @@ type StoredPoll = Omit<ChatPoll, 'counts' | 'buttons' | 'options' | 'pending' | 
   backup: number;
 };
 export function pollSources(poll: ChatPoll) {
-  return [poll.id, poll.promptId, poll.consentId, poll.answerId].filter(
+  return [...new Set([poll.id, poll.promptId, poll.consentId, poll.answerId])].filter(
     (id): id is number => id !== null,
   );
 }
 export function readPoll(db: Database, scope: ConnectionScope, id: number): ChatPoll | undefined {
   const row = db
     .prepare(
-      `SELECT p.question_id AS id,q.user_id AS author,q.platform_message_id AS question,p.state,
+      `SELECT p.question_id AS id,coalesce(c.author_id,q.user_id) AS author,q.platform_message_id AS question,p.state,
     p.title,p.options,p.buttons,p.deadline,p.pending_deadline AS pendingDeadline,p.revision,p.displayed,p.remote_version AS remoteVersion,
     p.failed_revision AS failed,p.control_revision AS control,p.backup,p.pending,p.next_check AS nextCheck,
     a.platform_message_id AS messageId,r.platform_message_id AS prompt,p.prompt_id AS promptId,
     p.consent_id AS consentId,p.consent_until AS consentUntil,p.answer_id AS answerId
-    FROM chat_polls p JOIN messages q ON q.id=p.question_id LEFT JOIN messages a ON a.id=p.answer_id
+    FROM chat_polls p JOIN messages q ON q.id=p.question_id LEFT JOIN cabinet_polls c ON c.publication=p.question_id LEFT JOIN messages a ON a.id=p.answer_id
     LEFT JOIN messages r ON r.id=p.prompt_id
     WHERE p.chat_id=? AND p.generation=? AND p.question_id=?`,
     )
@@ -340,6 +340,34 @@ export function stagePollUpdate(
         poll.revision,
       ).changes === 1
   );
+}
+
+/** Новые голоса могут прийти, пока модель оформляет счёт. Если ревизия
+ * сменилась, снимаем только прежнюю попытку до обращения к каналу. */
+export function preparePollText(
+  db: Database,
+  scope: ConnectionScope,
+  poll: ChatPoll,
+  request: ChatAction,
+  text: string | undefined,
+) {
+  const match = [poll.id, scope.chatId, scope.generation, JSON.stringify(request)] as const;
+  if (
+    text &&
+    db
+      .prepare(
+        `UPDATE chat_polls SET pending=?,next_check=?
+      WHERE question_id=? AND chat_id=? AND generation=? AND pending=? AND revision=attempt_revision`,
+      )
+      .run(JSON.stringify({ ...request, text }), Date.now() + 30_000, ...match).changes === 1
+  )
+    return true;
+  db.prepare(
+    `UPDATE chat_polls SET pending=NULL,next_check=NULL,failed_revision=attempt_revision,
+      state=CASE WHEN state='opening' THEN 'cancelled' ELSE state END
+      WHERE question_id=? AND chat_id=? AND generation=? AND pending=?`,
+  ).run(...match);
+  return false;
 }
 
 /** Успех можно применить только к конкретной ожидаемой попытке. */

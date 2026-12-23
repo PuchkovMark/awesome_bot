@@ -185,7 +185,11 @@ async function waitForSettlement(
   }
 }
 
-function enableSyntheticProfiles(storage: Storage, scope: ConnectionScope, group = false): boolean {
+export function enableSyntheticProfiles(
+  storage: Storage,
+  scope: ConnectionScope,
+  group = false,
+): boolean {
   const disclosure = disclosureStore(storage);
   const notice = 'Обращение можно выбрать и скрыть.';
   const version = disclosure.register(
@@ -765,6 +769,15 @@ async function executeScenario(
         },
       };
       const publication = createPublicationService({
+        // Этот стенд сравнивает факты до оформления и не публикует в канале.
+        // Сам автор проверяется отдельно на тех же контрактах в application-persona-replies.
+        personaReplies: async (input) => ({
+          text: input.text,
+          origin: 'model',
+          version: null,
+          chatId: input.chatId,
+          current: () => !input.signal?.aborted && input.current?.() !== false,
+        }),
         storage,
         ...(addressPreferences ? { addressCurrent: addressPreferences.current } : {}),
         ...(gateSettings ? { responseBudget: () => queue.responseBudget } : {}),

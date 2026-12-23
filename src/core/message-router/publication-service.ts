@@ -1,3 +1,7 @@
+import { beginDispatch, beginTransmission, workInterval } from '../../storage/token-work';
+import { confirmDrawing, recordDrawingRepeat } from '../../storage/drawing-archive';
+import { publicationWording, technicalNotice } from './publication-wording';
+import type { PersonaReplies } from '../../contracts/persona-reply';
 import { bindPrivateWork } from '../../storage/private-context-scope';
 import { visibleSelectionLinks } from '../selection';
 import { shortCardReply } from '../../storage/reply-cards';
@@ -61,6 +65,7 @@ export interface PublicationGuard {
   readonly allow: () => Promise<boolean>;
 }
 export interface PublicationRequest extends PublicationGuard {
+  readonly authored?: true;
   readonly scope: ConnectionScope;
   readonly kind: 'answer' | 'notice';
   readonly text: string;
@@ -122,6 +127,7 @@ async function bounded<T>(signal: AbortSignal, promise: Promise<T>): Promise<T |
   }
 }
 export function createPublicationService(options: {
+  readonly personaReplies: PersonaReplies;
   readonly storage: Storage;
   readonly port?: PublicationPort;
   readonly settleLongTask?: (
@@ -146,6 +152,7 @@ export function createPublicationService(options: {
     text: string;
     document?: NonNullable<PublicationRequest['document']>;
     fallbackText?: string;
+    fallbackLimit?: number;
     incomplete?: true;
   } | null>;
   readonly actions?: ActionSender;
@@ -187,6 +194,7 @@ export function createPublicationService(options: {
     outcome: unknown,
     details: {
       readonly requireReply?: boolean;
+      readonly authored?: QueueCompletion['authored'];
       readonly longTaskFinal?: true;
       readonly answerCaption?: string;
       readonly answerFormat?: 'pdf' | 'txt';
@@ -199,7 +207,9 @@ export function createPublicationService(options: {
       readonly document?: QueueCompletion['document'];
       readonly documentPrompt?: QueueCompletion['documentPrompt'];
       readonly generatedPhoto?: QueueCompletion['generatedPhoto'];
+      readonly drawingWording?: QueueCompletion['drawingWording'];
       readonly foundPhotos?: QueueCompletion['foundPhotos'];
+      readonly archivedIds?: QueueCompletion['archivedIds'];
       readonly localMeme?: QueueCompletion['localMeme'];
       readonly webSources?: QueueCompletion['webSources'];
       readonly webSelection?: QueueCompletion['webSelection'];
@@ -263,9 +273,14 @@ export function createPublicationService(options: {
     const rowId = publicationRow(work.route, outcome);
     const fixedContextNotice = rowId === 'context_limit' && !photoAccess && !voiceAccess;
     let reviewResult: import('../../contracts/reply-diagnostics').ReplyDiagnostics['review'];
+    let author: ReturnType<typeof publicationWording> | undefined;
+    let deliveryMs = 0;
     let confirmedParts = 0,
       topicConfirmed = false;
     let memeAsText = false;
+    let imageCaption: 'ok' | 'empty' | undefined;
+    let documentAttempted = false,
+      documentFallback = false;
     const save = (pub: TracePublication, mediaFailed = false): boolean => {
       if (addressing) pub = { ...pub, addressing };
       if (withoutJob) return true;
@@ -286,6 +301,12 @@ export function createPublicationService(options: {
               : pub.status === 'unknown'
                 ? 'unknown'
                 : 'failed';
+        if (details.generatedPhoto && imageCaption)
+          deliveryMedia.push({
+            operation: 'image_caption',
+            source: 'generated',
+            outcome: imageCaption,
+          });
         if (details.generatedPhoto)
           deliveryMedia.push({
             operation: 'delivered_photo',
@@ -295,7 +316,11 @@ export function createPublicationService(options: {
         if (details.foundPhotos?.length || details.document?.replyPhoto)
           deliveryMedia.push({
             operation: 'delivered_photo',
-            source: details.localMeme ? 'generated' : 'internet',
+            source: details.archivedIds
+              ? 'attachment'
+              : details.localMeme
+                ? 'generated'
+                : 'internet',
             outcome: result,
           });
         if (details.document?.files.some((item) => item.file.name === 'presentation.pptx')) {
@@ -322,6 +347,20 @@ export function createPublicationService(options: {
         if (
           traces.publication(traceScope, jobId, pub, false, deliveryMedia, {
             parts: confirmedParts,
+            ...(details.localMeme && { localMeme: true }),
+            ...(documentAttempted &&
+              (mediaFailed || ['delivered', 'failed', 'unknown'].includes(pub.status)) && {
+                fileOutcome:
+                  documentFallback || mediaFailed || pub.status === 'failed'
+                    ? 'failed'
+                    : pub.status === 'delivered'
+                      ? 'ok'
+                      : 'unknown',
+              }),
+            ...(pub.status !== 'allowed' && {
+              wordingMs: Math.round(author?.duration() ?? 0),
+              deliveryMs: Math.round(deliveryMs),
+            }),
             topicConfirmed,
             ...(reviewResult && { review: reviewResult }),
           })
@@ -435,6 +474,7 @@ export function createPublicationService(options: {
         if (closed || work.signal.aborted || !work.isCurrent()) return false;
         try {
           lifecycle.revision(scope);
+          if (author && !author.current()) return false;
           return (
             ((!withoutJob && !fixedContextNotice && !details.recipient) ||
               notices.sourceVisible(scope, work.messageId)) &&
@@ -448,7 +488,7 @@ export function createPublicationService(options: {
       const settings = await options.storage.chats.get(scope);
       if (!settings || !readyToSend()) return suppressed(guardReason());
       let decision = publicationDecision(route, settings, outcome);
-      const action = decision.kind === 'answer' ? details.actionAnswer : undefined;
+      let action = decision.kind === 'answer' ? details.actionAnswer : undefined;
       if (
         action &&
         (decision.kind !== 'answer' ||
@@ -620,8 +660,12 @@ export function createPublicationService(options: {
           permit = admission.permit;
           started = true;
         }
-        if (measuredJob !== undefined && !measurementStarted)
-          lifecycle.transaction(scope, measureStart);
+        const id = measuredJob;
+        if (id !== undefined && !measurementStarted)
+          lifecycle.transaction(scope, (db) => {
+            measureStart(db);
+            beginTransmission(db, scope, id, Date.now());
+          });
         return true;
       };
       const voice = decision.kind === 'answer' ? voiceAccess : undefined;
@@ -759,7 +803,8 @@ export function createPublicationService(options: {
       }
       let document = decision.kind === 'answer' ? details.document : undefined;
       let fallbackText: string | undefined;
-      let documentFallback = false;
+      let fallbackLimit: number | undefined;
+
       let incomplete = false;
       const sourceIds = [
         ...new Set([
@@ -810,7 +855,52 @@ export function createPublicationService(options: {
         text = prepared.text;
         document = prepared.document;
         fallbackText = prepared.fallbackText;
+        fallbackLimit = prepared.fallbackLimit;
         incomplete = !!prepared.incomplete;
+      }
+      author = publicationWording(
+        options.storage,
+        options.personaReplies,
+        work,
+        scope,
+        details.authored,
+      );
+      const wording = author.write;
+      const technical = decision.kind === 'notice' && technicalNotice(decision.template);
+      const textless = action?.request && !action.request.text;
+      if (!technical && !textless && !voice && !details.localMeme) {
+        const purpose =
+          decision.kind === 'notice'
+            ? 'notice'
+            : (details.drawingWording ??
+              (details.generatedPhoto
+                ? 'imageCaption'
+                : document || details.foundPhotos
+                  ? 'caption'
+                  : details.durableRecap || details.recapReply
+                    ? 'recap'
+                    : 'action'));
+        const written = await wording(
+          text,
+          purpose,
+          action?.request?.id,
+          decision.kind === 'notice' ? decision.template : undefined,
+        );
+        if (written === undefined || !readyToSend() || !targetCurrent())
+          return suppressed(guardReason());
+        // У проверенного документа есть собственная подпись. Ошибка вступления
+        // не означает, что не удалось подготовить или доставить сам документ.
+        if (details.generatedPhoto && (purpose === 'imageCaption' || purpose === 'editCaption')) {
+          text = author.technical() ? '' : written.trim();
+          imageCaption = text ? 'ok' : 'empty';
+        } else if (!(document && purpose === 'caption' && author.technical())) text = written;
+        if (author.technical()) action = undefined;
+        if (action)
+          action = action.withWording?.(text) ?? {
+            ...action,
+            text,
+            ...(action.request?.text && { request: { ...action.request, text } }),
+          };
       }
       const replyFields = () => (replyToMessageId === undefined ? {} : { replyToMessageId });
       const progress =
@@ -835,6 +925,7 @@ export function createPublicationService(options: {
           : undefined;
       if (
         foundPhotos &&
+        !details.archivedIds &&
         jobId !== undefined &&
         !details.recipient &&
         !details.photoAccess &&
@@ -946,6 +1037,10 @@ export function createPublicationService(options: {
               if (effects.choice && !action)
                 confirmChoice(db, scope, work.messageId, messageId, Date.now());
               voice?.confirm(messageId);
+              if (details.archivedIds && foundPhotos && last)
+                recordDrawingRepeat(db, scope, details.archivedIds, messageId, Date.now());
+              if (generatedPhoto && last)
+                confirmDrawing(db, scope, work.messageId, messageId, Date.now());
               if (jobId !== undefined && effects.assets)
                 confirmMediaAssets(db, scope, jobId, Date.now(), {
                   generated: !!generatedPhoto,
@@ -1011,7 +1106,7 @@ export function createPublicationService(options: {
               part.text === action.fallback &&
               part.replyToMessageId === replyToMessageId
             )
-              action.fallbackConfirmed(db, messageId);
+              action.fallbackConfirmed(db, messageId, part.text);
             if (effects.web && effects.freshLast && details.webProducts)
               recordProductSelection(db, scope, messageId, work.messageId, details.webProducts);
             if (effects.web && effects.freshLast && details.researchPending)
@@ -1026,7 +1121,9 @@ export function createPublicationService(options: {
             )
               confirmRecapReply(db, scope, work.messageId, messageId, details.recapReply);
             if (last && progress) progress.clear();
-            if (last && documentProgress) documentProgress.clear();
+            // У плана квитанция закрывает приём поправок до удаления самой
+            // работы. long_drop очистит и файл, и квитанцию в той же транзакции.
+            if (last && documentProgress && !details.longTaskFinal) documentProgress.clear();
             if (last && imageProgress) imageProgress.clear();
             const measured = receiptMeasurement(newlyConfirmed, effects.freshLast);
             if (measured !== 'skip' && measuredJob !== undefined) {
@@ -1047,8 +1144,20 @@ export function createPublicationService(options: {
       try {
         const port = options.port;
         const kind = decision.kind;
-        const dispatch = () => {
+        const onUpload = (from: number, through: number) => {
+          const id = measuredJob;
+          if (id === undefined) return;
+          try {
+            lifecycle.transaction(scope, (db) =>
+              workInterval(db, scope, id, 'upload', from, through),
+            );
+          } catch {
+            /* Закрытие подключения не меняет исход загрузки. */
+          }
+        };
+        const send = () => {
           const request: PublicationRequest = {
+            authored: true,
             scope,
             kind,
             text,
@@ -1057,7 +1166,7 @@ export function createPublicationService(options: {
             ...(mention && { mention }),
             ...guard,
             ...(voice && { voice: voice.publication }),
-            ...(document && { document }),
+            ...(document && { document: { ...document, onUpload } }),
             ...(documentFallback && { documentFallback: true }),
             ...(generatedPhoto && { generatedPhoto }),
             ...(foundPhotos && addressing !== 'clarification' && { foundPhotos }),
@@ -1085,7 +1194,7 @@ export function createPublicationService(options: {
               (fn) => lifecycle.transaction(scope, fn),
               (messageId, version) => {
                 lifecycle.transaction(scope, (db) => {
-                  action.confirmed?.(db, messageId, version);
+                  action?.confirmed?.(db, messageId, version);
                   if (measuredJob !== undefined) {
                     measureStart(db);
                     confirmMeasuredPart(db, scope, measuredJob, true);
@@ -1096,12 +1205,34 @@ export function createPublicationService(options: {
               },
               async (fallback) => {
                 actionFallback = true;
-                text = fallback;
+                const written =
+                  fallback === action?.text ? text : await wording(fallback, 'notice');
+                if (!written || !readyToSend()) return { kind: 'failed', confirmedParts: 0 };
+                text = written;
+                if (action) action = { ...action, fallback: text };
                 return port.publish({ ...request, text });
               },
             ),
           );
         };
+        const dispatch = async () => {
+          const sendingAt = Date.now();
+          const id = measuredJob;
+          if (id !== undefined)
+            lifecycle.transaction(scope, (db) => beginDispatch(db, scope, id, sendingAt));
+          const start = performance.now(),
+            before = author?.duration() ?? 0;
+          try {
+            return await send();
+          } finally {
+            // Оформление после отказа действия уже учтено отдельно.
+            deliveryMs += Math.max(
+              0,
+              performance.now() - start - ((author?.duration() ?? 0) - before),
+            );
+          }
+        };
+        documentAttempted = !!document;
         result = await dispatch();
         // Только отказ загрузчика до messages.send. Не повторяем запрос к модели,
         // выполнение действия или отправку с неподтверждённым исходом.
@@ -1131,11 +1262,19 @@ export function createPublicationService(options: {
           )
             return suppressed(guardReason());
           if (document && fallbackText) {
-            text = fallbackText;
+            const written = await wording(fallbackText, 'documentFallback');
+            if (!written || !readyToSend()) return suppressed(guardReason());
+            text =
+              fallbackLimit !== undefined && Buffer.byteLength(written) > fallbackLimit
+                ? fallbackText
+                : written;
             document = undefined;
             documentFallback = true;
           } else {
-            // Проверенная подпись местного мема уже содержит обе строки шутки.
+            // Обе строки остаются в том же порядке при переходе от картинки к тексту.
+            const written = await wording(text, 'action');
+            if (!written || !readyToSend()) return suppressed(guardReason());
+            text = written;
             foundPhotos = undefined;
             memeAsText = true;
           }
@@ -1162,6 +1301,9 @@ export function createPublicationService(options: {
             !(await guard.allow())
           )
             return suppressed('no_reply');
+          const written = await wording(text, 'action');
+          if (!written || !readyToSend()) return suppressed(guardReason());
+          text = written;
           result = await dispatch();
         }
         if (result?.kind === 'delivered' && 'receipt' in result) {
@@ -1209,9 +1351,11 @@ export function createPublicationService(options: {
           true,
         )
       ) {
-        deliveryOutcome = 'failed';
         report('publication_failed');
+        // До отправки сообщения результат долгой работы остаётся в очереди.
+        // Завершать измерение можно только при окончательном исходе.
         if (details.longTaskFinal && document) return 'retry';
+        deliveryOutcome = 'failed';
         if (documentProgress) documentProgress.clear();
         if (progress) progress.clear();
         return foundPhotos
@@ -1329,6 +1473,7 @@ export function createPublicationService(options: {
             ),
           )) === true;
         let feedback: NonNullable<TracePublication['feedback']> = 'guard';
+        const persona = await options.storage.contextState.persona(work.scope);
         const text = (await visible())
           ? await work.explainFailure?.(fact, (value) => {
               feedback = value;
@@ -1346,7 +1491,11 @@ export function createPublicationService(options: {
           await publish(
             work,
             { kind: 'complete', text },
-            { authorLabels: completion.authorLabels ?? [], requireReply: true },
+            {
+              authored: { text, version: persona?.ref ?? null },
+              authorLabels: completion.authorLabels ?? [],
+              requireReply: true,
+            },
           );
         } else if (work.jobId !== undefined) {
           const previous = traces.get(work.scope, work.jobId)?.payload.publication;
@@ -1394,6 +1543,7 @@ export function createPublicationService(options: {
             ? { kind: 'empty' }
             : (completion.result ?? { kind: completion.outcome }),
         {
+          ...(completion.authored && { authored: completion.authored }),
           ...(completion.recipient && { recipient: completion.recipient }),
           ...(completion.longTaskFinal && { longTaskFinal: true }),
           ...(completion.answerCaption && { answerCaption: completion.answerCaption }),
@@ -1406,8 +1556,10 @@ export function createPublicationService(options: {
           ...(completion.document && { document: completion.document }),
           ...(completion.documentPrompt && { documentPrompt: completion.documentPrompt }),
           ...(completion.generatedPhoto && { generatedPhoto: completion.generatedPhoto }),
+          ...(completion.drawingWording && { drawingWording: completion.drawingWording }),
           ...(completion.foundPhotos && { foundPhotos: completion.foundPhotos }),
           ...(completion.localMeme && { localMeme: completion.localMeme }),
+          ...(completion.archivedIds && { archivedIds: completion.archivedIds }),
           ...(completion.webSources && { webSources: completion.webSources }),
           ...(completion.webSelection && { webSelection: completion.webSelection }),
           ...(completion.webProducts && { webProducts: completion.webProducts }),
@@ -1495,6 +1647,8 @@ export function createPublicationService(options: {
           documentRequestStore(options.storage, work.scope, work.jobId).clear();
       }
       if (result === 'generated_photo_delivery_failed') {
+        if (work.jobId !== undefined)
+          imageGenerationStore(options.storage, work.scope, work.jobId).failedDelivery();
         if (work.route?.isGroupChat)
           await explain('Рисунок готов. Отправка рисунка в эту беседу не удалась.');
         else

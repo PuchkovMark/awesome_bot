@@ -6,7 +6,7 @@
 - Утверждение: владелец утвердил задачу, план и шаги 17 декабря 2026 года.
 - Дата: 2026-12-17
 - Дата завершения: 2026-12-17
-- Связанные документы: [дорожная карта](../../roadmap.md#инструменты-пенька-для-бесед) · [свободные просьбы](../195-penek-natural-requests.md) · [проверка 195](../../reviews/195-penek-natural-requests.md#проверка-прогноза-по-городу) · [опыт с Open-Meteo](../../research/186-conversation-tools.md) · [границы приложений](../../architecture.md)
+- Связанные документы: [дорожная карта](../../roadmap.md#инструменты-пенька-для-бесед) · [свободные просьбы](../195-penek-natural-requests.md) · [проверка 195](../../reviews/195-penek-natural-requests.md#проверка-прогноза-по-городу) · [опыт с Open-Meteo](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/research/186-conversation-tools.md) · [границы приложений](../../architecture.md)
 
 [План фичи](../../plans/completed/206-direct-weather.md) · [Шаги реализации](../../impl-plans/completed/206-direct-weather.md)
 

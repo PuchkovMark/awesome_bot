@@ -5,7 +5,7 @@
 - Статус: выполнено
 - Дата: 2026-11-22
 - Дата завершения: 2026-11-22
-- Связанные документы: [утверждённая задача 025](../../tasks/completed/025-vk-bot-onboarding.md), [утверждённый план фичи](../../plans/completed/025-vk-bot-onboarding.md), [добавление бота](../../specs/onboarding.md#добавление-бота-и-первичная-настройка), [раскрытие](../../specs/privacy.md#согласие-и-внешний-провайдер), [исследование отправки VK](../../research/vk-outbound-capabilities.md#уведомление-владельца-для-f36).
+- Связанные документы: [утверждённая задача 025](../../tasks/completed/025-vk-bot-onboarding.md), [утверждённый план фичи](../../plans/completed/025-vk-bot-onboarding.md), [добавление бота](../../specs/onboarding.md#добавление-бота-и-первичная-настройка), [раскрытие](../../specs/privacy.md#согласие-и-внешний-провайдер), [исследование отправки VK](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/research/vk-outbound-capabilities.md#уведомление-владельца-для-f36).
 
 ## Упорядоченные шаги
 
@@ -62,4 +62,4 @@
 
 ## Итоги приёмки и ревью
 
-[Отчёт о ревью и проверках](../../reviews/025-vk-bot-onboarding.md)
+[Отчёт о ревью и проверках](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/025-vk-bot-onboarding.md)

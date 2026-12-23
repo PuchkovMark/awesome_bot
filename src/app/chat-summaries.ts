@@ -45,10 +45,12 @@ function withSummaryOutputLimits(
     stepOnSend: () => number,
     current?: () => boolean,
     metadata?: Parameters<Compression['invoke']>[2],
+    level?: Parameters<Compression['invoke']>[3],
+    retry?: boolean,
   ) => Promise<LlmResult>,
 ): Compression['invoke'] {
   let nextStep = 0;
-  return async (request, current, metadata) => {
+  return async (request, current, metadata, level) => {
     let step: number | undefined;
     const stepOnSend = () => (step ??= nextStep++);
     if (metadata) return invoke(request, stepOnSend, current, metadata);
@@ -58,7 +60,14 @@ function withSummaryOutputLimits(
       large ? largeSummaryOutputTokens : shortSummaryOutputTokens,
     );
     const send = (maxOutputTokens: number) =>
-      invoke({ ...request, maxOutputTokens }, stepOnSend, current);
+      invoke(
+        { ...request, maxOutputTokens },
+        stepOnSend,
+        current,
+        undefined,
+        level,
+        maxOutputTokens !== firstLimit,
+      );
     const response = await send(firstLimit);
     // Провайдер может израсходовать весь выход до первого символа видимого ответа.
     if (!exhausted(response, firstLimit)) return response;
@@ -171,105 +180,120 @@ export function applicationSummaries(options: {
         outputLimit: profile?.maxOutput ?? maxSummaryOutputTokens,
         inputLimit:
           profile?.maxInput ?? Math.min(8000, options.modelContext - maxSummaryOutputTokens),
-        invoke: withSummaryOutputLimits(async (request, stepOnSend, sourceCurrent, metadata) => {
-          const queuedAt = performance.now();
-          const allowed = () =>
-            current() &&
-            (sourceCurrent?.() ?? true) &&
-            (work !== undefined || options.backgroundReady());
-          const perform = (send: SendLlmCall) => {
-            const measured = profile?.measure(request) ?? {
-              input: estimateRequestInput(request),
-              method: 'bytes' as const,
-            };
-            if (
-              profile &&
-              (!Number.isSafeInteger(measured.input) ||
-                measured.input <= 0 ||
-                measured.input > profile.maxInput ||
-                request.maxOutputTokens > profile.maxOutput ||
-                measured.input + request.maxOutputTokens > profile.window)
-            )
-              throw new SummaryFailure('context_limit');
-            const attempt = {
-              key: 'summary:' + randomUUID(),
-              purpose,
-              input: measured.input,
-              output: request.maxOutputTokens,
-            };
-            const admission = work
-              ? work.admitModelAttempt?.(allowed, [], attempt)
-              : budgets.reserve(scope, options.group(scope.chatId), attempt, Date.now());
-            if (admission === 'quota_exhausted') throw new SummaryFailure('quota');
-            if (!admission || admission === 'context_stale') throw new SummaryFailure('cancelled');
-            if (admission === 'token_budget_exhausted') throw new SummaryFailure('limit');
-            if (typeof admission === 'string') throw new SummaryFailure('context_limit');
-            const meter =
-              typeof admission === 'object' ? admission : budgets.meter(scope, attempt.key);
-            return send(async () => {
-              const step = stepOnSend();
-              usage.beginAttempt(step);
-              saveUsage?.();
-              work?.recordTrace({
-                model: { name: options.model, invoked: 'possible' },
-                summary: usage.snapshot(0),
-              });
-              const started = Date.now();
-              const invokeAt = performance.now();
-              const report = (result?: LlmResult) => {
-                if (!current()) return;
-                recordRecapUsage(storage, scope, {
-                  purpose,
-                  model: options.model,
-                  started,
-                  phase: recovered ? 'recovery' : (metadata?.phase ?? (work ? 'recap' : 'prepare')),
-                  retry: metadata?.retry ?? false,
-                  method: measured.method,
-                  estimate: measured.input,
-                  calls: 1,
-                  waitMs: invokeAt - queuedAt,
-                  elapsedMs: performance.now() - invokeAt,
-                  ...(result && 'usage' in result && { usage: result.usage }),
-                });
+        invoke: withSummaryOutputLimits(
+          async (request, stepOnSend, sourceCurrent, metadata, level, retry) => {
+            const queuedAt = performance.now();
+            const allowed = () =>
+              current() &&
+              (sourceCurrent?.() ?? true) &&
+              (work !== undefined || options.backgroundReady());
+            const perform = (send: SendLlmCall) => {
+              const measured = profile?.measure(request) ?? {
+                input: estimateRequestInput(request),
+                method: 'bytes' as const,
               };
-              const response = await measureModelCall(
-                meter,
-                () => {
-                  metadata?.sent();
-                  return options.client.complete(request);
+              if (
+                profile &&
+                (!Number.isSafeInteger(measured.input) ||
+                  measured.input <= 0 ||
+                  measured.input > profile.maxInput ||
+                  request.maxOutputTokens > profile.maxOutput ||
+                  measured.input + request.maxOutputTokens > profile.window)
+              )
+                throw new SummaryFailure('context_limit');
+              const attempt = {
+                key: 'summary:' + randomUUID(),
+                detail: {
+                  use: work
+                    ? ('recap' as const)
+                    : (metadata?.level ?? level ?? ('fragment' as const)),
+                  retry: metadata?.retry ?? retry ?? false,
                 },
-                { executor: 'main', step: previousSteps + step },
-              ).catch(() => {
-                report();
-                throw new SummaryFailure(abort.aborted ? 'cancelled' : 'unavailable');
-              });
-              if ('usage' in response) {
-                usage.recordUsage(response.usage);
-                if (typeof admission === 'object') admission.recordUsage(response.usage);
-                else budgets.reconcile(scope, attempt.key, response.usage);
-                if (current()) saveUsage?.();
-              }
-              report(response);
-              return response;
-            }, meter.cancelBeforeSend);
-          };
-          const deadline = work?.deadline;
-          const waitDeadline = firstDeadline?.();
-          const scheduled = await scheduleLlmCall(
-            options.llmAdmission,
-            {
-              signal: abort,
-              current: allowed,
-              ...(deadline === undefined ? {} : { deadline }),
-              ...(waitDeadline === undefined ? {} : { waitDeadline }),
-              ...(work ? { jobSignal: work.signal } : {}),
-            },
-            perform,
-            work ? 'direct' : 'background',
-          );
-          if (scheduled.kind === 'ready') return scheduled.value;
-          throw new SummaryFailure(scheduled.kind === 'background_busy' ? 'busy' : scheduled.kind);
-        }),
+                purpose,
+                input: measured.input,
+                output: request.maxOutputTokens,
+              };
+              const admission = work
+                ? work.admitModelAttempt?.(allowed, [], attempt)
+                : budgets.reserve(scope, options.group(scope.chatId), attempt, Date.now());
+              if (admission === 'quota_exhausted') throw new SummaryFailure('quota');
+              if (!admission || admission === 'context_stale')
+                throw new SummaryFailure('cancelled');
+              if (admission === 'token_budget_exhausted') throw new SummaryFailure('limit');
+              if (typeof admission === 'string') throw new SummaryFailure('context_limit');
+              const meter =
+                typeof admission === 'object'
+                  ? admission
+                  : budgets.meter(scope, attempt.key, attempt.detail);
+              return send(async () => {
+                const step = stepOnSend();
+                usage.beginAttempt(step);
+                saveUsage?.();
+                work?.recordTrace({
+                  model: { name: options.model, invoked: 'possible' },
+                  summary: usage.snapshot(0),
+                });
+                const started = Date.now();
+                const invokeAt = performance.now();
+                const report = (result?: LlmResult) => {
+                  if (!current()) return;
+                  recordRecapUsage(storage, scope, {
+                    purpose,
+                    model: options.model,
+                    started,
+                    phase: recovered
+                      ? 'recovery'
+                      : (metadata?.phase ?? (work ? 'recap' : 'prepare')),
+                    retry: metadata?.retry ?? false,
+                    method: measured.method,
+                    estimate: measured.input,
+                    calls: 1,
+                    waitMs: invokeAt - queuedAt,
+                    elapsedMs: performance.now() - invokeAt,
+                    ...(result && 'usage' in result && { usage: result.usage }),
+                  });
+                };
+                const response = await measureModelCall(
+                  meter,
+                  () => {
+                    metadata?.sent();
+                    return options.client.complete(request);
+                  },
+                  { executor: 'main', step: previousSteps + step },
+                ).catch(() => {
+                  report();
+                  throw new SummaryFailure(abort.aborted ? 'cancelled' : 'unavailable');
+                });
+                if ('usage' in response) {
+                  usage.recordUsage(response.usage);
+                  if (typeof admission === 'object') admission.recordUsage(response.usage);
+                  else budgets.reconcile(scope, attempt.key, response.usage);
+                  if (current()) saveUsage?.();
+                }
+                report(response);
+                return response;
+              }, meter.cancelBeforeSend);
+            };
+            const deadline = work?.deadline;
+            const waitDeadline = firstDeadline?.();
+            const scheduled = await scheduleLlmCall(
+              options.llmAdmission,
+              {
+                signal: abort,
+                current: allowed,
+                ...(deadline === undefined ? {} : { deadline }),
+                ...(waitDeadline === undefined ? {} : { waitDeadline }),
+                ...(work ? { jobSignal: work.signal } : {}),
+              },
+              perform,
+              work ? 'direct' : 'background',
+            );
+            if (scheduled.kind === 'ready') return scheduled.value;
+            throw new SummaryFailure(
+              scheduled.kind === 'background_busy' ? 'busy' : scheduled.kind,
+            );
+          },
+        ),
       },
     };
   }
@@ -281,13 +305,45 @@ export function applicationSummaries(options: {
         if (!enabled(scope) || options.disclosure(scope) === null) continue;
         const settings = await storage.contextState.settings(scope);
         const bounds = store.bounds(scope);
-        if (settings && bounds.first !== null && bounds.cutoff !== null)
-          await engine.maintain(
-            buildRun(scope, bounds.cutoff),
-            bounds.first,
-            Date.now(),
-            settings.timezone,
-          );
+        if (settings && bounds.first !== null && bounds.cutoff !== null) {
+          try {
+            await engine.maintain(
+              buildRun(scope, bounds.cutoff),
+              bounds.first,
+              Date.now(),
+              settings.timezone,
+            );
+            life.transaction(scope, (db) =>
+              db
+                .prepare('INSERT OR REPLACE INTO summary_wait VALUES(?,?,?,?)')
+                .run(scope.chatId, scope.generation, 'batch', Date.now()),
+            );
+          } catch (error) {
+            if (error instanceof SummaryFailure && error.reason !== 'cancelled') {
+              const reasons: Partial<Record<SummaryFailure['reason'], string>> = {
+                output_exhausted: 'output',
+                limit: 'quota',
+                quota: 'quota',
+                llm_wait_timeout: 'time',
+                busy: 'busy',
+                deferred: 'busy',
+                rate_limit: 'busy',
+                unavailable: 'access',
+              };
+              life.transaction(scope, (db) =>
+                db
+                  .prepare('INSERT OR REPLACE INTO summary_wait VALUES(?,?,?,?)')
+                  .run(
+                    scope.chatId,
+                    scope.generation,
+                    reasons[error.reason] ?? 'unknown',
+                    Date.now(),
+                  ),
+              );
+            }
+            throw error;
+          }
+        }
       } catch (error) {
         if (signal.aborted) return;
         if (

@@ -102,7 +102,8 @@ export function correctionTools(ctx: ActionContext): RuntimeTool[] {
           allow: () => ctx.isAdmin(source.userId),
           fallback:
             'Не удалось изменить исходный ответ. По объявлению верное время — ' + after + '.',
-          confirm: (db, _id, version) => confirmCorrection(db, scope, action, version),
+          confirm: (db, _id, version, published) =>
+            confirmCorrection(db, scope, published, version),
         });
       },
     },

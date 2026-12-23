@@ -23,6 +23,7 @@ interface FactVersion {
 }
 
 export function reconcileStagedQuestionnaires(staged: Database, newer: Database) {
+  reconcileSubmissions(staged, newer);
   if (
     !newer
       .prepare(
@@ -170,4 +171,49 @@ export function reconcileStagedQuestionnaires(staged: Database, newer: Database)
   if (newer.prepare("SELECT 1 FROM sqlite_schema WHERE name='questionnaire_presentations'").get())
     ignoreReceipts(presentationReceipts);
   staged.exec('DELETE FROM questionnaire_presentations');
+}
+
+// Старую копию нельзя использовать, чтобы вернуть удалённое поле либо отменить скрытие.
+function reconcileSubmissions(staged: Database, newer: Database) {
+  if (
+    !staged.prepare("SELECT 1 FROM sqlite_schema WHERE name='submitted_questionnaire_fields'").get()
+  )
+    return;
+  if (
+    !newer.prepare("SELECT 1 FROM sqlite_schema WHERE name='submitted_questionnaire_fields'").get()
+  ) {
+    staged.exec('DELETE FROM submitted_questionnaire_fields');
+    return;
+  }
+  const entries = staged
+    .prepare(
+      `SELECT f.id, f.user_id, f.chat_id, f.generation, f.source_message_id, f.field_key, f.value FROM submitted_questionnaire_fields b JOIN profile_facts f ON b.fact_id=f.id`,
+    )
+    .all() as { id: number }[];
+  const present =
+    newer.prepare(`SELECT 1 FROM profile_facts f JOIN submitted_questionnaire_fields b ON b.fact_id=f.id
+ WHERE f.id=@id AND f.user_id=@user_id AND f.chat_id=@chat_id AND f.generation=@generation
+ AND f.source_message_id=@source_message_id AND f.field_key=@field_key AND f.value=@value
+ AND NOT EXISTS(SELECT 1 FROM profile_facts e WHERE e.chat_id=f.chat_id AND e.generation=f.generation AND e.user_id=f.user_id AND e.field_key=f.field_key AND e.interest_key=f.interest_key AND e.id>f.id AND e.change_kind<>'visibility')`);
+  // Сверяем действующее ограничение в том же порядке, что и в карточке.
+  // Если оно уже применено в копии, сохраняем связь скрытого поля с анкетой.
+  function restriction(db: Database) {
+    const read = db.prepare(`SELECT e.id,e.visibility FROM profile_facts f JOIN profile_facts e
+      ON e.chat_id=f.chat_id AND e.generation=f.generation AND e.user_id=f.user_id
+        AND e.field_key=f.field_key AND e.interest_key=f.interest_key
+      WHERE f.id=? AND e.change_kind='visibility'
+      ORDER BY e.source_at DESC,e.event_key COLLATE BINARY DESC,e.id LIMIT 1`);
+    return (id: number) => read.get(id) as { id: number; visibility: string } | undefined;
+  }
+  const current = restriction(newer);
+  const snapshot = restriction(staged);
+  const remove = staged.prepare('DELETE FROM submitted_questionnaire_fields WHERE fact_id=@id');
+  for (const entry of entries) {
+    const rule = current(entry.id);
+    if (!present.get(entry)) remove.run(entry);
+    else if (rule && rule.visibility !== 'chat') {
+      const previous = snapshot(entry.id);
+      if (previous?.id !== rule.id || previous.visibility !== rule.visibility) remove.run(entry);
+    }
+  }
 }

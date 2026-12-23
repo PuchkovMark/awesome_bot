@@ -269,7 +269,16 @@ function writeProfileEdit(
       write('withdraw', fact.interest, '', fact.visibility);
       write('visibility', nextInterest, '', visibility);
     }
-    write('set', nextInterest, change.value, publicAttempt ? 'chat' : fact.visibility);
+    const update = write(
+      'set',
+      nextInterest,
+      change.value,
+      publicAttempt ? 'chat' : fact.visibility,
+    );
+    // Исправление продолжает уже подтверждённое поле той же готовой анкеты.
+    db.prepare(
+      'INSERT INTO submitted_questionnaire_fields SELECT ? FROM submitted_questionnaire_fields WHERE fact_id=?',
+    ).run(update.lastInsertRowid, fact.factId);
   }
   db.prepare(
     'UPDATE participant_profiles SET updated_at=max(updated_at,?) WHERE chat_id=? AND user_id=?',
@@ -453,20 +462,32 @@ export function submittedProfile(
       )
       .pluck()
       .get(scope.chatId, scope.generation, form.userId, form.messageId) as number;
-    return { ...form, ...target, existing };
+    return { ...form, ...target, existing, actor: request.userId, command: request.messageId };
+  }
+  type Submission = NonNullable<ReturnType<typeof source>>;
+  function matched(db: Database, expected: Submission) {
+    const form = source(db);
+    if (
+      form &&
+      form.actor === expected.actor &&
+      form.command === expected.command &&
+      form.messageId === expected.messageId &&
+      form.at === expected.at &&
+      form.attachmentCount === expected.attachmentCount &&
+      form.sourceId === expected.sourceId &&
+      form.userId === expected.userId &&
+      form.text === expected.text
+    )
+      return form;
   }
   return {
     read: () => life.transaction(scope, source),
-    save(expected: Origin & { sourceId: number }, fields: readonly SubmittedField[]) {
+    current: (expected: Submission, count: number) =>
+      life.transaction(scope, (db) => matched(db, expected)?.existing === count),
+    save(expected: Submission, fields: readonly SubmittedField[]) {
       return life.transaction(scope, (db) => {
-        const form = source(db);
-        if (
-          !form ||
-          form.sourceId !== expected.sourceId ||
-          form.userId !== expected.userId ||
-          form.text !== expected.text
-        )
-          return;
+        const form = matched(db, expected);
+        if (!form) return;
         if (form.existing) return { recorded: 0, duplicate: form.existing };
         const { sourceId } = form;
         let recorded = 0;
@@ -484,7 +505,7 @@ export function submittedProfile(
           });
           if (result === 'blocked') throw new Error('profile_source_unavailable');
           if (item.private) {
-            records.record(scope, form.userId, 'self', {
+            const visibility = records.record(scope, form.userId, 'self', {
               subjectId: form.userId,
               messageId: sourceId,
               change: {
@@ -494,10 +515,21 @@ export function submittedProfile(
                 ...(item.field === 'interest' && { interest: item.value }),
               },
             });
+            if (visibility !== 'recorded') throw new Error('profile_visibility_unavailable');
           }
           if (result === 'recorded') recorded++;
           if (result === 'duplicate') duplicate++;
         }
+        // Учитываем только собственные изменения этой анкеты. Фоновые факты не подтверждают команду.
+        if (source(db)?.existing !== recorded) throw new Error('profile_write_unconfirmed');
+        const linked = db
+          .prepare(
+            `INSERT INTO submitted_questionnaire_fields
+          SELECT id FROM profile_facts WHERE chat_id=? AND generation=? AND user_id=?
+          AND source_message_id=? AND source_kind='self' AND change_kind='set'`,
+          )
+          .run(scope.chatId, scope.generation, form.userId, form.messageId);
+        if (linked.changes !== recorded) throw new Error('profile_write_unconfirmed');
         return { recorded, duplicate };
       });
     },

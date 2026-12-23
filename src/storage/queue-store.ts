@@ -1,5 +1,18 @@
+import { enterWork, exitWork } from './token-work';
+import type { ToolActor, ToolOutcome } from '../contracts/tool-activity';
+import {
+  pruneActivity,
+  beginToolActivity,
+  finishToolActivity,
+  mediaActivity,
+} from './tool-activity';
 import { acknowledgeReference, previousReadCurrent } from './private-context-read';
-import { consumeLongClarification, linkTaskReply, maintainLongTasks } from './long-task-queue';
+import {
+  consumeLongClarification,
+  holdAuthorWork,
+  linkTaskReply,
+  maintainLongTasks,
+} from './long-task-queue';
 import {
   applyConversationCommand,
   discardPrivateInput,
@@ -20,6 +33,7 @@ import { claimRecapInput } from './recap-clarifications';
 import { openPollCheckpoint } from './poll-checkpoint';
 import { acceptQuestionnaireInput, answerableAttempt } from './questionnaire-input';
 import { acceptInvitationInput } from './questionnaire-invitation-input';
+import { isSaveSubmittedQuestionnaire } from '../core/questionnaire/text';
 import {
   groupReplyAssessmentCurrent,
   groupInitiativeDenial,
@@ -138,6 +152,11 @@ export function createQueueBackend(
   traces: TraceBackend,
   messageRetentionDays?: number,
 ) {
+  connection.run((db) =>
+    db.function('is_questionnaire_save', { deterministic: true }, (text) =>
+      Number(typeof text === 'string' && isSaveSubmittedQuestionnaire(text)),
+    ),
+  );
   const retentionMs =
     messageRetentionDays === undefined ? undefined : messageRetentionDays * 86_400_000;
   const sources = new WeakMap<QueueWork, readonly number[]>();
@@ -161,6 +180,7 @@ export function createQueueBackend(
       .get() as { token: string | null; expires: number };
     if (row.token !== token || row.expires <= Date.now())
       throw new StorageError('queue_lost_ownership');
+    return row.expires;
   }
   function transaction<T>(token: string, operation: (db: Database) => T): T {
     return connection.run((db) =>
@@ -209,7 +229,7 @@ export function createQueueBackend(
     const { total, local } = db
       .prepare(
         `SELECT count(*) AS total,count(CASE WHEN chat_id=? THEN 1 END) AS local
-      FROM queue_jobs WHERE state='queued' AND id NOT IN (SELECT job_id FROM long_tasks WHERE state NOT IN ('active','ready') OR wake_at>?) AND (expires_at>? OR id IN (
+      FROM queue_jobs WHERE state='queued' AND id NOT IN (SELECT job_id FROM author_work_pauses) AND id NOT IN (SELECT job_id FROM long_tasks WHERE state NOT IN ('active','ready') OR wake_at>?) AND (expires_at>? OR id IN (
         SELECT job_id FROM long_tasks WHERE state IN ('active','ready') AND expires_at>?
         UNION ALL SELECT job_id FROM recap_requests UNION ALL SELECT job_id FROM document_requests WHERE expires_at>?
         UNION ALL SELECT job_id FROM image_generation_requests WHERE standalone=1 AND expires_at>?
@@ -312,10 +332,10 @@ export function createQueueBackend(
           `SELECT j.id FROM queue_jobs j
       JOIN chat_connections c ON c.chat_id=j.chat_id AND c.generation=j.generation
       LEFT JOIN chats s ON s.chat_id=j.chat_id
-      WHERE j.id=? AND j.owner=? AND j.state='running' AND c.state='active'
+      WHERE j.id=? AND j.owner=? AND j.state='running' AND j.author_revision=? AND c.state='active'
         AND coalesce(s.enabled,1)=1 AND (j.route_kind IS NULL OR s.response_mode!='silent')`,
         )
-        .get(work.id, token)
+        .get(work.id, token, work.authorRevision ?? 0)
     );
   }
   const messages = createMessageStore(connection);
@@ -592,7 +612,15 @@ export function createQueueBackend(
                     };
                   }
                   chosen = { reason: 'mention_flood', route: null };
-                  addChatMetrics(db, scope, now, 'requests', { flood_denied: 1 });
+                  addChatMetrics(
+                    db,
+                    scope,
+                    now,
+                    'requests',
+                    { flood_denied: 1 },
+                    now,
+                    snapshot.message.id,
+                  );
                   return false;
                 }
               }
@@ -657,7 +685,15 @@ export function createQueueBackend(
           const routed = chosen as import('./queue-types').RoutedQueueDecision | null;
           const route = routed?.route;
           if (admission.status === 'queue_full' && route) {
-            addChatMetrics(db, scope, receivedAt, 'requests', { queue_full: 1 });
+            addChatMetrics(
+              db,
+              scope,
+              receivedAt,
+              'requests',
+              { queue_full: 1 },
+              Date.now(),
+              admission.messageId,
+            );
             if (routed?.questionnaireInvitation?.status === 'answer')
               db.prepare("UPDATE messages SET purpose='service_notice' WHERE id=?").run(
                 admission.messageId,
@@ -707,13 +743,21 @@ export function createQueueBackend(
               route.voiceCommand === 'unavailable_reply' ? 2 : route.voiceCommand ? 1 : 0,
               admission.jobId,
             );
+            const questionnaireSave = isSaveSubmittedQuestionnaire(message.text);
             if (
+              !questionnaireSave &&
               message.replyToMessageId &&
               !message.forwardedSources?.length &&
               !message.attachmentCount &&
               message.senderBot === false
             )
               linkTaskReply(db, scope, admission.jobId, Date.now());
+            if (
+              !questionnaireSave &&
+              message.senderBot === false &&
+              !message.forwardedSources?.length
+            )
+              holdAuthorWork(db, scope, admission.jobId, Date.now());
           }
           if (autonomous && admission.status === 'queued' && routed?.initiative) {
             db.prepare(
@@ -809,8 +853,36 @@ export function createQueueBackend(
           )
             return { status: 'not_needed', messageId: appended.id };
           if (!result) return { status: 'not_needed', messageId: appended.id };
-          if (!canQueue(db, scope.chatId, config, now))
-            return { status: 'queue_full', messageId: appended.id };
+          if (!canQueue(db, scope.chatId, config, now)) {
+            // Два соседних обращения автора (пауза и поправка) должны
+            // поместиться даже при занятой обычной очереди.
+            const reserve =
+              snapshotMessage.senderBot === false &&
+              !snapshotMessage.forwardedSources?.length &&
+              db
+                .prepare(
+                  `SELECT 1 FROM queue_jobs j JOIN context_visible_messages m ON m.id=j.message_id
+                LEFT JOIN long_tasks t ON t.job_id=j.id
+                WHERE j.chat_id=? AND j.generation=? AND m.user_id=? AND j.route_kind IS NOT NULL
+                AND (j.state='running' OR (j.state='queued' AND t.expires_at>?))
+                AND NOT EXISTS(SELECT 1 FROM author_work_checks WHERE reply_job=j.id)`,
+                )
+                .get(scope.chatId, scope.generation, snapshotMessage.userId, now);
+            if (
+              !reserve ||
+              !canQueue(
+                db,
+                scope.chatId,
+                {
+                  ...config,
+                  maxQueuedTotal: config.maxQueuedTotal + 2,
+                  maxQueuedPerChat: config.maxQueuedPerChat + 2,
+                },
+                now,
+              )
+            )
+              return { status: 'queue_full', messageId: appended.id };
+          }
           initializeTurn(db, scope);
           const inserted = db
             .prepare(
@@ -866,6 +938,12 @@ export function createQueueBackend(
                 (SELECT job_id FROM long_tasks JOIN queue_jobs ON id=job_id WHERE queue_jobs.state='queued')`);
             restoreAutonomousQuota(db, prefix);
             recoverResponseRate(db, prefix);
+            db.prepare(
+              "UPDATE cabinet_control_requests SET outcome='unknown' WHERE outcome='working' AND (? IS NULL OR substr(chat_id,1,length(?))=?)",
+            ).run(prefix, prefix, prefix);
+            db.prepare(
+              "UPDATE chat_restrictions SET outcome='unknown' WHERE outcome='pending' AND (? IS NULL OR substr(chat_id,1,length(?))=?)",
+            ).run(prefix, prefix, prefix);
             recoverMeasuredPublications(db, now);
             if (pausePlatform !== undefined)
               lifecycle.pauseActivePlatform(db, pausePlatform, 'startup');
@@ -941,7 +1019,15 @@ export function createQueueBackend(
             }[];
             for (const row of running) {
               if (row.routeKind)
-                addChatMetrics(db, row, row.receivedAt, 'requests', { interrupted: 1 }, now);
+                addChatMetrics(
+                  db,
+                  row,
+                  row.receivedAt,
+                  'requests',
+                  { interrupted: 1 },
+                  now,
+                  row.messageId,
+                );
               const exists = db
                 .prepare('SELECT payload FROM response_traces WHERE job_id=?')
                 .get(row.id) as { payload: string } | undefined;
@@ -970,6 +1056,7 @@ export function createQueueBackend(
             const open = db
               .prepare(
                 `SELECT job_id,payload FROM response_traces WHERE finished_at IS NULL
+                 AND job_id NOT IN (SELECT job_id FROM long_tasks JOIN queue_jobs ON id=job_id WHERE queue_jobs.state='queued')
                  AND job_id NOT IN (SELECT job_id FROM recap_requests)
                  AND job_id NOT IN (SELECT job_id FROM speech_jobs JOIN queue_jobs ON id=job_id WHERE state='queued')
                  AND job_id NOT IN (SELECT job_id FROM document_requests JOIN queue_jobs ON id=job_id WHERE state='queued')
@@ -1000,7 +1087,10 @@ export function createQueueBackend(
                 row.job_id,
               );
             }
-            if (retentionMs === undefined) pruneRouting(db, now);
+            if (retentionMs === undefined) {
+              pruneRouting(db, now);
+              pruneActivity(db, now);
+            }
             if (retentionMs === undefined)
               db.prepare(
                 'DELETE FROM response_traces WHERE job_id IN (SELECT job_id FROM response_traces WHERE expires_at<=? AND finished_at IS NOT NULL LIMIT 100)',
@@ -1022,6 +1112,7 @@ export function createQueueBackend(
     pruneHistory(token: string) {
       if (retentionMs === undefined) return false;
       const now = Date.now();
+      const activityDeleted = transaction(token, (db) => pruneActivity(db, now));
       const reasonsDeleted = transaction(token, (db) => pruneRouting(db, now));
       const tracesDeleted = transaction(
         token,
@@ -1035,6 +1126,7 @@ export function createQueueBackend(
       );
       return (
         transaction(token, (db) => pruneHistoryMessages(db, retentionMs, now)) ||
+        activityDeleted === 100 ||
         reasonsDeleted === 100 ||
         tracesDeleted === 100
       );
@@ -1044,6 +1136,7 @@ export function createQueueBackend(
         const expires = Date.now() + leaseMs;
         timestamp(expires);
         db.prepare('UPDATE queue_lease SET expires_at=? WHERE singleton=1').run(expires);
+        return expires;
       });
     },
     release(token: string) {
@@ -1059,7 +1152,7 @@ export function createQueueBackend(
       );
     },
     check(token: string) {
-      connection.run((db) => owned(db, token));
+      return connection.run((db) => owned(db, token));
     },
     llmRecovery(token: string, settings: LlmRecoverySettings) {
       return createLlmRecoveryStore((fn) => transaction(token, fn), token, settings);
@@ -1069,7 +1162,7 @@ export function createQueueBackend(
         depthQueued: (
           db
             .prepare(
-              "SELECT count(*) AS n FROM queue_jobs WHERE state='queued' AND id NOT IN (SELECT job_id FROM long_tasks WHERE state NOT IN ('active','ready') OR wake_at>?)",
+              "SELECT count(*) AS n FROM queue_jobs WHERE state='queued' AND id NOT IN (SELECT job_id FROM author_work_pauses) AND id NOT IN (SELECT job_id FROM long_tasks WHERE state NOT IN ('active','ready') OR wake_at>?)",
             )
             .get(Date.now()) as {
             n: number;
@@ -1090,6 +1183,11 @@ export function createQueueBackend(
         db.prepare('DELETE FROM pending_web_photos WHERE expires_at<=?').run(now);
         pruneDocumentQuota(db, now);
         const imageCutoff = now - imageBudgetWindowMs;
+        db.prepare('DELETE FROM questionnaire_picture_choices WHERE expires_at<=?').run(now);
+        db.prepare('DELETE FROM drawing_archive_gaps WHERE created_at<=?').run(now - 2592000000);
+        db.prepare(
+          'DELETE FROM drawing_archive WHERE id IN (SELECT id FROM drawing_archive WHERE expires_at<=? ORDER BY expires_at LIMIT 16)',
+        ).run(now);
         db.prepare('DELETE FROM image_generation_requests WHERE expires_at<=?').run(now);
         db.prepare(
           `DELETE FROM image_generation_attempts WHERE id IN (SELECT id
@@ -1098,10 +1196,11 @@ export function createQueueBackend(
         const rows = db
           .prepare(
             `UPDATE queue_jobs SET state='terminal',outcome='expired' WHERE state='queued' AND expires_at<=? AND id NOT IN (SELECT job_id FROM long_tasks UNION ALL SELECT job_id FROM recap_requests UNION ALL SELECT job_id FROM document_requests UNION ALL SELECT job_id FROM image_generation_requests WHERE standalone=1)
-             RETURNING chat_id AS chatId,generation,route_kind AS routeKind,
+             RETURNING message_id AS messageId,chat_id AS chatId,generation,route_kind AS routeKind,
              received_at AS receivedAt,expires_at AS expiresAt`,
           )
           .all(now) as (import('../contracts/chat-metrics').MetricsScope & {
+          messageId: number;
           routeKind: DirectRoute['kind'] | null;
           receivedAt: number;
           expiresAt: number;
@@ -1119,6 +1218,7 @@ export function createQueueBackend(
                 wait_ms: row.expiresAt - row.receivedAt,
               },
               now,
+              row.messageId,
             );
         return rows.map((row) => Math.max(0, now - row.receivedAt));
       });
@@ -1224,42 +1324,71 @@ export function createQueueBackend(
         }
         if (!canQueue(db, scope.chatId, config, now)) return 'full';
         initializeTurn(db, scope);
-        db.prepare(
-          `INSERT INTO queue_jobs(chat_id,generation,message_id,received_at,expires_at,state,
+        const queued = db
+          .prepare(
+            `INSERT INTO queue_jobs(chat_id,generation,message_id,received_at,expires_at,state,
           route_kind,route_mode,route_group,disclosure_version,control_revision,initiative_revision,group_reply_assessment)
           VALUES(?,?,?,?,?,'queued',?,?,1,?,?,?,?)`,
-        ).run(
-          scope.chatId,
-          scope.generation,
-          messageId,
-          row.receivedAt,
-          expiresAt,
-          initiative ? null : 'name',
-          row.mode,
-          row.disclosureVersion,
-          row.controlRevision,
-          initiative ? current.revision : null,
-          row.kind,
-        );
+          )
+          .run(
+            scope.chatId,
+            scope.generation,
+            messageId,
+            row.receivedAt,
+            expiresAt,
+            initiative ? null : 'name',
+            row.mode,
+            row.disclosureVersion,
+            row.controlRevision,
+            initiative ? current.revision : null,
+            row.kind,
+          );
         db.prepare(
           `UPDATE group_reply_assessments SET state='queued',revision=?,resume_allowed=0
           WHERE message_id=? AND state='approved'`,
         ).run(current.revision, messageId);
         if (!initiative) {
+          holdAuthorWork(db, scope, Number(queued.lastInsertRowid), now);
           recordParticipantRequest(db, scope, messageId, row.receivedAt);
           addChatMetrics(db, scope, row.receivedAt, 'requests', { requests: 1 }, now);
         }
         return 'queued';
       });
     },
-    take(token: string, excluded: readonly string[] = [], platform?: string): QueueWork | null {
+    awaitingAuthor(token: string, work: QueueWork) {
+      return transaction(
+        token,
+        (db) => !!db.prepare('SELECT 1 FROM author_work_checks WHERE job_id=?').get(work.id),
+      );
+    },
+    take(
+      token: string,
+      excluded: readonly string[] = [],
+      platform?: string,
+      priorityOnly = false,
+      allowProbe = false,
+    ): QueueWork | null {
       return transaction(token, (db) => {
+        if (
+          priorityOnly &&
+          !allowProbe &&
+          !db.prepare('SELECT 1 FROM author_work_checks LIMIT 1').get()
+        )
+          return null;
         const now = Date.now();
         const prefix = platform === undefined ? null : platform + ':';
         const row = db
           .prepare(
-            `SELECT j.id,j.chat_id AS chatId,j.generation,j.message_id AS messageId,j.received_at AS receivedAt,j.route_kind AS routeKind,j.route_mode AS routeMode,j.route_group AS routeGroup,j.disclosure_version AS disclosureVersion,j.control_revision AS controlRevision,
+            `SELECT j.id,j.chat_id AS chatId,j.generation,j.message_id AS messageId,j.received_at AS receivedAt,j.route_kind AS routeKind,j.route_mode AS routeMode,j.route_group AS routeGroup,j.disclosure_version AS disclosureVersion,j.control_revision AS controlRevision,j.author_revision AS authorRevision,
           j.initiative_cause AS initiativeCause,j.initiative_evidence AS evidenceId,coalesce(lt.expires_at,j.expires_at) AS expiresAt,lt.turns AS longTurn,
+          (EXISTS(SELECT 1 FROM author_work_checks WHERE reply_job=j.id)
+           OR (?=1 AND lt.job_id IS NULL AND j.route_kind IS NOT NULL AND j.route_kind<>'initiative'
+             AND ir.job_id IS NULL AND dr.job_id IS NULL AND rr.job_id IS NULL
+             AND NOT EXISTS(SELECT 1 FROM questionnaire_inputs WHERE message_id=j.message_id)
+             AND NOT EXISTS(SELECT 1 FROM messages WHERE id=j.message_id AND is_questionnaire_save(text))
+             AND NOT EXISTS(SELECT 1 FROM task_choices WHERE job_id=j.id)
+             AND EXISTS(SELECT 1 FROM queue_jobs busy WHERE busy.state='running' AND busy.chat_id=j.chat_id
+               AND busy.generation=j.generation AND busy.id<j.id))) AS authorCheck,
           (lt.clarification_id IS NULL AND json_extract(lt.plan,'$.standalone')=1) AS standaloneTask,
           j.group_reply_assessment AS assessment,j.voice_command AS voiceCommand
           FROM queue_jobs j JOIN chat_connections c ON c.chat_id=j.chat_id AND c.generation=j.generation
@@ -1268,16 +1397,35 @@ export function createQueueBackend(
           LEFT JOIN long_tasks lt ON lt.job_id=j.id
           LEFT JOIN document_requests dr ON dr.job_id=j.id AND dr.expires_at>?
           LEFT JOIN image_generation_requests ir ON ir.job_id=j.id AND ir.standalone=1 AND ir.expires_at>?
-          WHERE j.state='queued' AND (lt.job_id IS NULL OR
+          WHERE j.state='queued' AND NOT EXISTS(SELECT 1 FROM author_work_pauses WHERE job_id=j.id) AND (lt.job_id IS NULL OR
             (lt.state IN ('active','ready') AND lt.wake_at<=? AND lt.expires_at>? AND lt.pending_calls=0 AND NOT EXISTS(SELECT 1 FROM long_task_edits WHERE job_id=j.id)))
             AND (lt.job_id IS NOT NULL OR j.expires_at>? OR rr.job_id IS NOT NULL OR dr.job_id IS NOT NULL OR ir.job_id IS NOT NULL) AND c.state='active' AND coalesce(s.enabled,1)=1
           AND (? IS NULL OR substr(j.chat_id,1,length(?))=?)
-          AND NOT EXISTS(SELECT 1 FROM queue_jobs r WHERE r.chat_id=j.chat_id AND r.state='running')
-          AND j.chat_id NOT IN (SELECT value FROM json_each(?))
+          AND NOT EXISTS(SELECT 1 FROM author_work_checks WHERE job_id=j.id)
+          AND ((?=1 AND authorCheck AND NOT EXISTS (
+            SELECT 1 FROM author_work_checks x JOIN queue_jobs r ON r.id=x.reply_job
+            WHERE r.chat_id=j.chat_id AND r.id<j.id AND r.state IN ('running','queued')))
+          OR (?=0 AND NOT EXISTS(SELECT 1 FROM queue_jobs r WHERE r.chat_id=j.chat_id AND r.state='running')
+          AND j.chat_id NOT IN (SELECT value FROM json_each(?))))
           ORDER BY coalesce(t.served,0),coalesce(nullif(rr.turn_after,0),nullif(dr.turn_after,0),nullif(lt.turn_after,0),j.id),j.id LIMIT 1`,
           )
-          .get(now, now, now, now, now, prefix, prefix, prefix, JSON.stringify(excluded)) as
+          .get(
+            Number(priorityOnly && allowProbe),
+            now,
+            now,
+            now,
+            now,
+            now,
+            prefix,
+            prefix,
+            prefix,
+            Number(priorityOnly),
+            Number(priorityOnly),
+            JSON.stringify(excluded),
+          ) as
           | {
+              authorCheck: number;
+              authorRevision: number;
               longTurn: number | null;
               standaloneTask: number | null;
               routeKind: DirectRoute['kind'] | null;
@@ -1301,6 +1449,7 @@ export function createQueueBackend(
         const scope = lifecycle.restore(row);
         bindPrivateWork(db, scope, row.messageId);
         db.prepare("UPDATE queue_jobs SET state='running',owner=? WHERE id=?").run(token, row.id);
+        enterWork(db, row.id, now);
         const existingTrace = db
           .prepare('SELECT payload FROM response_traces WHERE job_id=?')
           .pluck()
@@ -1316,6 +1465,9 @@ export function createQueueBackend(
             previousTrace: JSON.parse(existingTrace) as TracePayload,
           }),
           id: row.id,
+          ...(row.authorRevision && { authorRevision: row.authorRevision }),
+          ...(row.authorCheck && { authorCheck: true as const }),
+          ...(existingTrace && row.longTurn == null ? { resumedRequest: true as const } : {}),
           ...(row.longTurn != null && { longTurn: row.longTurn }),
           ...(row.standaloneTask === 1 && { standaloneTask: true as const }),
           scope,
@@ -1357,6 +1509,7 @@ export function createQueueBackend(
               wait_ms: Math.max(0, now - work.receivedAt),
             },
             now,
+            work.messageId,
           );
         if (!existingTrace) startTrace(db, work, traces.config());
         return work;
@@ -1413,7 +1566,7 @@ export function createQueueBackend(
         const changed = db
           .prepare(
             `UPDATE long_tasks SET turns=turns+1,
-          state=CASE WHEN pending_calls>0 OR turns>=32 THEN 'blocked' ELSE state END,
+          state=CASE WHEN pending_calls>0 THEN 'blocked' ELSE state END,
           turn_after=max((SELECT max(id) FROM queue_jobs),(SELECT max(turn_after) FROM long_tasks))+1
           WHERE job_id=? AND expires_at>?`,
           )
@@ -1444,6 +1597,17 @@ export function createQueueBackend(
     },
     continueDocumentPublication(token: string, work: QueueWork) {
       return transaction(token, (db) => {
+        // Потерявший допуск загрузчик не удаляет файл из уже возвращённого задания.
+        if (
+          db
+            .prepare(
+              `SELECT 1 FROM queue_jobs q JOIN document_requests d ON d.job_id=q.id
+          WHERE q.id=? AND q.chat_id=? AND q.generation=? AND q.state='queued'
+           AND d.fingerprint LIKE 'answer:%' AND d.attempted_at IS NULL AND d.receipt IS NULL`,
+            )
+            .get(work.id, work.scope.chatId, work.scope.generation)
+        )
+          return true;
         const changed =
           this.publicationValid(token, work) &&
           db
@@ -1532,7 +1696,25 @@ export function createQueueBackend(
         if (running(db, token, work)) tagModelAttempt(db, work.scope, key, kind);
       });
     },
-    recordMediaActivity(token: string, work: QueueWork, event: MediaActivity, stableKey?: string) {
+    beginTool(token: string, work: QueueWork, actor: ToolActor, name: string) {
+      return transaction(token, (db) =>
+        running(db, token, work)
+          ? beginToolActivity(db, work.id, actor, name, Date.now())
+          : undefined,
+      );
+    },
+    finishTool(token: string, work: QueueWork, id: number, outcome: ToolOutcome) {
+      transaction(token, (db) => {
+        if (running(db, token, work)) finishToolActivity(db, work.id, id, outcome);
+      });
+    },
+    recordMediaActivity(
+      token: string,
+      work: QueueWork,
+      event: MediaActivity,
+      stableKey?: string,
+      edit = false,
+    ) {
       return transaction(token, (db) => {
         if (!running(db, token, work)) return false;
         const now = Date.now();
@@ -1544,6 +1726,7 @@ export function createQueueBackend(
               : 'generated';
           if (!rememberMediaAsset(db, work.scope, work.id, stableKey, source, 1, now)) return false;
         }
+        mediaActivity(db, work.id, event, now, edit);
         if (event.operation !== 'image_result' && event.operation !== 'image_attempt')
           writeMediaBucket(db, work.scope, now, event);
         return true;
@@ -1702,7 +1885,14 @@ export function createQueueBackend(
                   .run(mask, work.id, now()).changes
               )
                 throw new StorageError('stale_scope');
-              recordSentModelAttempt(database, work.scope, key, { id: work.id, step });
+              recordSentModelAttempt(
+                database,
+                work.scope,
+                key,
+                { id: work.id, step },
+                now(),
+                reservation.detail,
+              );
             });
             if (work.longTurn !== undefined && !publicationFeedback) {
               if (step?.executor === 'main') call.mainStep = step.step;
@@ -1741,9 +1931,10 @@ export function createQueueBackend(
                   if (finished.length)
                     database
                       .prepare(
-                        'UPDATE long_tasks SET pending_calls=pending_calls-? WHERE job_id=? AND pending_calls>=?',
+                        `UPDATE long_tasks SET pending_calls=pending_calls-? WHERE job_id=? AND pending_calls>=?
+                         AND EXISTS(SELECT 1 FROM queue_jobs j WHERE j.id=long_tasks.job_id AND j.author_revision=?)`,
                       )
-                      .run(finished.length, work.id, finished.length);
+                      .run(finished.length, work.id, finished.length, work.authorRevision ?? 0);
                 })
                 .immediate(),
             );
@@ -1981,9 +2172,9 @@ export function createQueueBackend(
           workSourcesVisible(db, work, originalOnly) &&
           !!db
             .prepare(
-              "SELECT j.id FROM queue_jobs j JOIN chats s ON s.chat_id=j.chat_id WHERE j.id=? AND j.chat_id=? AND j.generation=? AND j.state='terminal' AND s.enabled=1 AND (j.route_kind IS NULL OR s.response_mode<>'silent')",
+              "SELECT j.id FROM queue_jobs j JOIN chats s ON s.chat_id=j.chat_id WHERE j.id=? AND j.chat_id=? AND j.generation=? AND j.author_revision=? AND j.state='terminal' AND s.enabled=1 AND (j.route_kind IS NULL OR s.response_mode<>'silent')",
             )
-            .get(work.id, work.scope.chatId, work.scope.generation)
+            .get(work.id, work.scope.chatId, work.scope.generation, work.authorRevision ?? 0)
         );
       });
     },
@@ -2036,12 +2227,26 @@ export function createQueueBackend(
             .prepare('SELECT state FROM chat_connections WHERE chat_id=? AND generation=?')
             .get(work.scope.chatId, work.scope.generation) as { state: string } | undefined;
           const final = state?.state === 'active' ? outcome : 'interrupted';
+          // Ответ мог попасть в очередь после последнего чтения этапа и до
+          // фиксации итога. Не открываем допуск к публикации при таком ответе.
+          if (
+            final === 'completed' &&
+            work.longTurn !== undefined &&
+            db
+              .prepare(
+                'SELECT 1 FROM long_task_edits WHERE job_id=? UNION ALL SELECT 1 FROM author_work_checks WHERE job_id=?',
+              )
+              .get(work.id, work.id) &&
+            this.resumeLongTask(token, work, payload)
+          )
+            return null;
           const result = db
             .prepare(
-              "UPDATE queue_jobs SET state='terminal',outcome=?,owner=NULL WHERE id=? AND owner=? AND state='running'",
+              "UPDATE queue_jobs SET state='terminal',outcome=?,owner=NULL WHERE id=? AND owner=? AND state='running' AND author_revision=?",
             )
-            .run(final, work.id, token);
+            .run(final, work.id, token, work.authorRevision ?? 0);
           if (result.changes !== 1) return null;
+          exitWork(db, work.id, final, Date.now());
           if (final !== 'completed')
             db.prepare('DELETE FROM long_tasks WHERE job_id=?').run(work.id);
           if (final === 'completed')
@@ -2050,11 +2255,19 @@ export function createQueueBackend(
             ).run(work.id);
           db.prepare('DELETE FROM chat_metrics_job_events WHERE job_id=?').run(work.id);
           if (work.route && work.route.kind !== 'initiative')
-            addChatMetrics(db, work.scope, work.receivedAt, 'requests', {
-              ...(measurement ? { process_ms: measurement.processingMs, process_count: 1 } : {}),
-              ...(measurement?.quotaDenied ? { quota_denied: 1 } : {}),
-              ...(final === 'interrupted' ? { interrupted: 1 } : {}),
-            });
+            addChatMetrics(
+              db,
+              work.scope,
+              work.receivedAt,
+              'requests',
+              {
+                ...(measurement ? { process_ms: measurement.processingMs, process_count: 1 } : {}),
+                ...(measurement?.quotaDenied ? { quota_denied: 1 } : {}),
+                ...(final === 'interrupted' ? { interrupted: 1 } : {}),
+              },
+              Date.now(),
+              work.messageId,
+            );
           const row = db
             .prepare('SELECT payload FROM response_traces WHERE job_id=?')
             .get(work.id) as { payload: string } | undefined;
@@ -2094,7 +2307,11 @@ export function createQueueBackend(
       try {
         return commit(false);
       } catch (error) {
-        if (error instanceof StorageError && error.code === 'queue_lost_ownership') throw error;
+        if (
+          error instanceof StorageError &&
+          (error.code === 'queue_lost_ownership' || error.failure)
+        )
+          throw error;
         traces.report(
           error instanceof StorageError && error.code === 'limit_exceeded'
             ? 'size_exceeded'
@@ -2109,7 +2326,12 @@ export function createQueueBackend(
           );
           traces.report('minimal_saved');
           return result;
-        } catch {
+        } catch (failure) {
+          if (
+            failure instanceof StorageError &&
+            (failure.code === 'queue_lost_ownership' || failure.failure)
+          )
+            throw failure;
           traces.report('trace_write_failed');
           throw new StorageError('operation_failed');
         }

@@ -16,6 +16,7 @@ export function cabinetReportSection(data: CabinetReport, section: ReportSection
       report: {
         ...calendar,
         split: data.split,
+        ...(data.purposes && { purposes: data.purposes }),
         points: data.points.map(({ at, tokens, incomplete }) => ({ at, tokens, incomplete })),
         total: total && {
           tokens: total.tokens,

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Пенёк · Проверка управления работой</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f4ed;color:#162e28;font:16px/1.55 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:32px 16px 50px}
+h1,h2,p{margin:0}h1{font:700 clamp(31px,6vw,50px)/1.1 Georgia,serif;letter-spacing:-.035em;margin:12px 0 16px}
+h2{font-size:21px;line-height:1.25;letter-spacing:-.025em}
+small,.num{color:#146356;font-weight:700}small{letter-spacing:.045em;text-transform:uppercase;font-size:12px}
+p{margin:14px 0}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+nav a{background:#e0e9df;border-radius:50%;line-height:44px;width:44px;text-align:center;font-weight:650;color:#174b41;text-decoration:none}nav a.done{color:white;background:#166657}
+article,section{background:#fff;border:1px solid #dce1d9;border-radius:18px;padding:clamp(15px,4vw,29px);margin:0 0 18px;scroll-margin:12px}
+header{display:flex;gap:14px;align-items:center;margin-bottom:20px}
+.num{font-size:24px;font-variant-numeric:tabular-nums;border-right:1px solid #d3ded6;padding-right:14px}
+.request{background:#eff5f1;border-radius:12px;padding:15px 16px;display:grid;gap:14px;overflow-wrap:anywhere}
+.speech,output{display:block;white-space:pre-wrap;user-select:all}
+button,a.down{min-height:44px;max-width:100%;border:0;cursor:pointer;display:block;text-decoration:none;font:600 15px/1.3 system-ui;padding:12px 17px;width:fit-content;border-radius:9px;background:#105548;color:white}
+button:hover,a.down:hover{background:#073d34}
+a.down{background:#ffe1ad;color:#422b0a;margin:0 0 15px}a.down:hover{background:#fdd08b}
+fieldset{border:1px solid #c6d7cb;margin:0;padding:10px;border-radius:12px;min-width:0}
+label{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;font-size:15px;font-weight:600;padding:6px 0}
+select{max-width:100%;min-height:44px;padding:9px;border-radius:8px;font:inherit;font-weight:400;background:white;color:#152a27;border:1px solid #74897e}
+.checks{border-top:1px solid #dce1d9;margin-top:16px;padding-top:8px}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:.93em}
+td,th{padding:7px;border-bottom:1px solid #dce1d9}output{margin:12px 0}
+aside{font-size:14px;color:#455b55}
+@media print{nav,button,.checks,fieldset,section{display:none}article{break-inside:avoid}}
+fieldset + fieldset{margin-top:12px}legend{color:#146356;font-weight:700}textarea{width:100%;border:1px solid #74897e;border-radius:8px;padding:11px;font:inherit;resize:vertical}
+.request+ .request{margin-top:8px}output,textarea{overflow-wrap:anywhere}
+:focus-visible{outline:3px solid #814012;outline-offset:3px}
+.note{background:#fff1d1;padding:14px 16px;border-radius:10px}
+</style>
+
+<main>
+<small>Пенёк · VK · Задача 241</small>
+<h1>Пауза и продолжение</h1>
+<p class="note"><strong>Выпуск от 23 декабря.</strong> Начните с новой просьбы. Поставьте работу на паузу своими словами и дождитесь ответа. При нескольких планах ответьте на тот, который сейчас проверяете.</p>
+<p>Запускайте по одному примеру. Пока Пенёк работает, ответьте на план. Если плана ещё нет, ответьте на свою просьбу. Если отправка уже началась, отметьте это отдельно. Формулировки можно менять.</p>
+<aside>Материалы встроены. Страница не подключается к VK и не отправляет ответы. Перед закрытием скопируйте сводку.</aside>
+<nav aria-label="Перейти к проверке"><a href="#test-3" aria-label="Проверка 3">3</a><a href="#test-6" aria-label="Проверка 6">6</a><a href="#test-7" aria-label="Проверка 7">7</a></nav><article data-test="3" id="test-3"><header><span class="num">03</span><div><small>Личка</small><h2>Остановка и отмена PDF</h2></div></header><div class="request"><div class="speech">Пенёк, подготовь памятку на 5000 знаков для ведущего вечера настольных игр. Пришли одним PDF. Последней строкой напиши ИГРА-73.</div><button type="button" data-copy>Скопировать</button></div><p>Попросите остановиться, пока Пенёк готовит памятку.</p><div class="request"><div class="speech">Пенёк, давай пока отложим.</div><button type="button" data-copy>Скопировать</button></div><p>Дождитесь ответа. Не меняйте условий. Примерно через минуту спросите о работе своими словами. После подтверждения паузы файл приходить не должен. Затем отмените только эту работу.</p><div class="request"><div class="speech">Пенёк, отмени эту памятку, она больше не нужна.</div><button type="button" data-copy>Скопировать</button></div><p>Ответьте на сообщение об отмене и попросите продолжить. Отменённая работа не должна запуститься снова.</p><div class="checks"><fieldset><legend>Личка</legend><label>После остановки<select aria-label="Личка · После остановки"><option>Не проверял</option><option>Пауза подтверждена</option><option>Нет ответа</option><option>Уже отправлял</option><option>Ответил иначе</option></select></label><label>Файл во время паузы<select aria-label="Личка · Файл во время паузы"><option>Не проверял</option><option>Не пришёл</option><option>Пришёл до ответа</option><option>Пришёл после ответа</option></select></label><label>После отмены<select aria-label="Личка · После отмены"><option>Не проверял</option><option>Не возобновил</option><option>Снова запустил</option><option>Пришёл файл</option><option>Другое</option></select></label></fieldset></div><p><label>Когда и что произошло<textarea rows="2" maxlength="600" placeholder="Время по Москве, ответ Пенька, когда пришёл файл"></textarea></label></p></article><article data-test="6" id="test-6"><header><span class="num">06</span><div><small>Test Bot и личка</small><h2>Смета и продолжение</h2></div></header><p>Скачайте смету и прикрепите к первому сообщению как документ.</p><a class="down" download="mayak.txt" href="data:text/plain;charset=utf-8;base64,0JzQsNGP0LoK0KfQtdGA0L3QvtCy0LjQuiDQstGB0YLRgNC10YfQuCDQutC70YPQsdCwINC90LDRgdGC0L7Qu9GM0L3Ri9GFINC40LPRgAoKIyDQo9GH0LDRgdGC0L3QuNC60Lgg0Lgg0LLRgNC10LzRjwrQndCwINCy0YHRgtGA0LXRh9GDINC30LDQv9C40YHQsNC70LjRgdGMIDEyINGH0LXQu9C+0LLQtdC6LiDQndCw0YfQsNC70L4g0LIgMTg6MDAuCtCX0LDQuyDQsdGA0L7QvdC40YDRg9C10YLRgdGPINGA0L7QstC90L4g0L3QsCDRgtGA0Lgg0YfQsNGB0LAuCgojINCg0LDRgdGF0L7QtNGLCtCQ0YDQtdC90LTQsCDQt9Cw0LvQsCDigJQgMyA1MDAg4oK9INCyINGH0LDRgSDQt9CwINCy0YHRjiDQs9GA0YPQv9C/0YMuCtCj0LbQuNC9IOKAlCA4NTAg4oK9INGBINGH0LXQu9C+0LLQtdC60LAuCtCQ0LLRgtC+0LHRg9GBINGA0LDRgdGB0YfQuNGC0LDQvSDQvdCwIDE4INC/0LDRgdGB0LDQttC40YDQvtCyLiDQl9Cw0LrQsNC30LDQvdC+INC00LLQsCDRgNC10LnRgdCwLCDRgtGD0LTQsCDQuCDQvtCx0YDQsNGC0L3Qvi4K0JrQsNC20LTRi9C5INGA0LXQudGBINGB0YLQvtC40YIgNCA2MDAg4oK9INC30LAg0LLRgdGOINCz0YDRg9C/0L/Rgy4K0JjQs9GA0L7QstGL0LUg0LzQsNGC0LXRgNC40LDQu9GLIOKAlCAyNDAg4oK9INC90LAg0LrQsNC20LTQvtCz0L4g0YPRh9Cw0YHRgtC90LjQutCwLgoKIyDQkdGO0LTQttC10YIK0JrQu9GD0LEg0LLRi9C00LXQu9C40Lsg0L3QsCDQstGB0Y4g0LLRgdGC0YDQtdGH0YMgNDAgMDAwIOKCvS4K0JLRgdC1INGB0YPQvNC80Ysg0YPQutCw0LfQsNC90Ysg0LIg0YDRg9Cx0LvRj9GFLiDQlNC+0L/QvtC70L3QuNGC0LXQu9GM0L3Ri9GFINGB0LHQvtGA0L7QsiDQvdC10YIuCg==">Скачать mayak.txt ↓</a><div class="request"><div class="speech">Пенёк, по приложенной смете будет 16 участников, начало в 18:45. Поручи одному помощнику проверить время и вместимость, второму — расходы. Сверь выводы и пришли один PDF.</div><button type="button" data-copy>Скопировать</button></div><p>Ответьте на план. Дождитесь подтверждения паузы и убедитесь, что файл не приходит.</p><div class="request"><div class="speech">Пенёк, подожди пока.</div><button type="button" data-copy>Скопировать</button></div><p>Теперь ответьте именно на сообщение Пенька о паузе.</p><div class="request"><div class="speech">Погнали, доделай.</div><button type="button" data-copy>Скопировать</button></div><p>Ожидается один PDF. На каждом рейсе два свободных места. Встреча с 18:45 до 21:45. Потрачено 37 140 ₽, осталось 2 860 ₽. Работу помощников проверим по журналу.</p><p>Посмотрите, все ли этапы отмечены в исходном плане. Если отметки перестали меняться, запишите, сколько этапов было видно к моменту получения PDF.</p><div class="checks"><fieldset><legend>Test Bot</legend><label>После остановки<select aria-label="Test Bot · После остановки"><option>Не проверял</option><option>Пауза подтверждена</option><option>Нет ответа</option><option>Уже отправлял</option><option>Ответил иначе</option></select></label><label>Файл во время паузы<select aria-label="Test Bot · Файл во время паузы"><option>Не проверял</option><option>Не пришёл</option><option>Пришёл до ответа</option><option>Пришёл после ответа</option></select></label><label>После продолжения<select aria-label="Test Bot · После продолжения"><option>Не проверял</option><option>Один PDF</option><option>Нет PDF</option><option>Несколько файлов</option><option>Потерял работу</option></select></label><label>План после продолжения<select aria-label="Test Bot · План после продолжения"><option>Не проверял</option><option>Все этапы отмечены</option><option>Обновления прервались</option><option>Появился второй план</option><option>Плана не было</option></select></label><label>Смета<select aria-label="Test Bot · Смета"><option>Не проверял</option><option>Итоги верны</option><option>Есть ошибка</option></select></label></fieldset><fieldset><legend>Личка</legend><label>После остановки<select aria-label="Личка · После остановки"><option>Не проверял</option><option>Пауза подтверждена</option><option>Нет ответа</option><option>Уже отправлял</option><option>Ответил иначе</option></select></label><label>Файл во время паузы<select aria-label="Личка · Файл во время паузы"><option>Не проверял</option><option>Не пришёл</option><option>Пришёл до ответа</option><option>Пришёл после ответа</option></select></label><label>После продолжения<select aria-label="Личка · После продолжения"><option>Не проверял</option><option>Один PDF</option><option>Нет PDF</option><option>Несколько файлов</option><option>Потерял работу</option></select></label><label>План после продолжения<select aria-label="Личка · План после продолжения"><option>Не проверял</option><option>Все этапы отмечены</option><option>Обновления прервались</option><option>Появился второй план</option><option>Плана не было</option></select></label><label>Смета<select aria-label="Личка · Смета"><option>Не проверял</option><option>Итоги верны</option><option>Есть ошибка</option></select></label></fieldset></div><p><label>Когда и что произошло<textarea rows="2" maxlength="600" placeholder="Время по Москве, ответ Пенька, когда пришёл файл"></textarea></label></p></article><article data-test="7" id="test-7"><header><span class="num">07</span><div><small>Test Bot и личка</small><h2>Поправка снимает паузу</h2></div></header><div class="request"><div class="speech">Пенёк, составь турнир на 12 игроков с номерами 1–12. Три стола по четыре места, три раунда по 30 минут, между ними по 10 минут перерыва, в конце награждение 10 минут. Старт в 19:00. Каждый играет в каждом раунде, четвёрки не повторяются. Сделай расписание по интервалам, рассадку по раундам и таблицу для игроков. Пришли всё одним TXT.</div><button type="button" data-copy>Скопировать</button></div><p>Ответьте на план. Затем пришлите вторую реплику на тот же план. Можно отправить её сразу после первой.</p><div class="request"><div class="speech">Пенёк, постой.</div><button type="button" data-copy>Скопировать</button></div><div class="request"><div class="speech">Перенеси начало на 19:30, оставь ту же рассадку и обнови все интервалы.</div><button type="button" data-copy>Скопировать</button></div><p>Отдельно просить продолжить не нужно. Ждём один исправленный TXT с интервалами от 19:30 до 21:30. Если рассадка уже была готова, она сохраняется. В примере допустим другой набор четвёрок.</p><a class="down" href="data:text/plain;charset=utf-8;base64,0KLRg9GA0L3QuNGACgrQoNCw0YHQv9C40YHQsNC90LjQtSDQuNC90YLQtdGA0LLQsNC70L7QsgrQotGD0YDQvdC40YAg0L3QsCAxMiDQuNCz0YDQvtC60L7QsiAo0L3QvtC80LXRgNCwIDHigJMxMiksINGC0YDQuCDRgdGC0L7Qu9CwINC/0L4gNCDQvNC10YHRgtCwLCDRgtGA0Lgg0YDQsNGD0L3QtNCwINC/0L4gMzAg0LzQuNC90YPRgi4g0KHRgtCw0YDRgiDQsiAxOTozMC4KCjE5OjMw4oCTMjA6MDAg4oCUINGA0LDRg9C90LQgMSAo0YHRgtC+0LvRiyAx4oCTMykKMjA6MDDigJMyMDoxMCDigJQg0L/QtdGA0LXRgNGL0LIgKDEwINC80LjQvSkKMjA6MTDigJMyMDo0MCDigJQg0YDQsNGD0L3QtCAyICjRgdGC0L7Qu9GLIDHigJMzKQoyMDo0MOKAkzIwOjUwIOKAlCDQv9C10YDQtdGA0YvQsiAoMTAg0LzQuNC9KQoyMDo1MOKAkzIxOjIwIOKAlCDRgNCw0YPQvdC0IDMgKNGB0YLQvtC70YsgMeKAkzMpCjIxOjIw4oCTMjE6MzAg4oCUINC90LDQs9GA0LDQttC00LXQvdC40LUgKDEwINC80LjQvSkKCtCe0LHRidCw0Y8g0LTQu9C40YLQtdC70YzQvdC+0YHRgtGMIOKAlCAyINGH0LDRgdCwLCDRhNC40L3QuNGIINCyIDIxOjMwLiDQn9C10YDQtdGA0YvQstGLINGC0L7Qu9GM0LrQviDQvNC10LbQtNGDINGA0LDRg9C90LTQsNC80LguINCf0L7RgdC70LUg0YLRgNC10YLRjNC10LPQviDRgNCw0YPQvdC00LAg0L3QsNCz0YDQsNC20LTQtdC90LjQtSDQvdCw0YfQuNC90LDQtdGC0YHRjyDRgdGA0LDQt9GDLCDQvtGC0LTQtdC70YzQvdC+0LPQviDQv9C10YDQtdGA0YvQstCwINC/0LXRgNC10LQg0L3QuNC8INC90LXRgi4KCtCg0LDRgdGB0LDQtNC60LAg0LjQs9GA0L7QutC+0LIg0L/QviDRgNCw0YPQvdC00LDQvArQoNCw0YPQvdC0IDEK0KHRgtC+0LsgMTogMSwgMiwgMywgNArQodGC0L7QuyAyOiA1LCA2LCA3LCA4CtCh0YLQvtC7IDM6IDksIDEwLCAxMSwgMTIKCtCg0LDRg9C90LQgMgrQodGC0L7QuyAxOiAxLCA0LCA3LCAxMArQodGC0L7QuyAyOiAyLCA1LCA4LCAxMQrQodGC0L7QuyAzOiAzLCA2LCA5LCAxMgoK0KDQsNGD0L3QtCAzCtCh0YLQvtC7IDE6IDEsIDYsIDgsIDEwCtCh0YLQvtC7IDI6IDIsIDQsIDksIDExCtCh0YLQvtC7IDM6IDMsIDUsIDcsIDEyCgrQkiDQutCw0LbQtNC+0Lwg0YDQsNGD0L3QtNC1INC60LDQttC00YvQuSDQuNCz0YDQvtC6INC30LDQvdC40LzQsNC10YIg0L7QtNC90L4g0LzQtdGB0YLQvi4g0JLRgdC1INC00LXQstGP0YLRjCDRh9C10YLQstGR0YDQvtC6INGA0LDQt9C90YvQtS4KCtCi0LDQsdC70LjRhtCwINC00LvRjyDQuNCz0YDQvtC60L7QsgrQmNCz0YDQvtC6IHwg0KDQsNGD0L3QtCAxLCAxOTozMOKAkzIwOjAwIHwg0KDQsNGD0L3QtCAyLCAyMDoxMOKAkzIwOjQwIHwg0KDQsNGD0L3QtCAzLCAyMDo1MOKAkzIxOjIwIHwg0JjRgtC+0LMKMSB8INGB0YLQvtC7IDEsINC80LXRgdGC0L4gX19fIHwg0YHRgtC+0LsgMSwg0LzQtdGB0YLQviBfX18gfCDRgdGC0L7QuyAxLCDQvNC10YHRgtC+IF9fXyB8IF9fXwoyIHwg0YHRgtC+0LsgMSwg0LzQtdGB0YLQviBfX18gfCDRgdGC0L7QuyAyLCDQvNC10YHRgtC+IF9fXyB8INGB0YLQvtC7IDIsINC80LXRgdGC0L4gX19fIHwgX19fCjMgfCDRgdGC0L7QuyAxLCDQvNC10YHRgtC+IF9fXyB8INGB0YLQvtC7IDMsINC80LXRgdGC0L4gX19fIHwg0YHRgtC+0LsgMywg0LzQtdGB0YLQviBfX18gfCBfX18KNCB8INGB0YLQvtC7IDEsINC80LXRgdGC0L4gX19fIHwg0YHRgtC+0LsgMSwg0LzQtdGB0YLQviBfX18gfCDRgdGC0L7QuyAyLCDQvNC10YHRgtC+IF9fXyB8IF9fXwo1IHwg0YHRgtC+0LsgMiwg0LzQtdGB0YLQviBfX18gfCDRgdGC0L7QuyAyLCDQvNC10YHRgtC+IF9fXyB8INGB0YLQvtC7IDMsINC80LXRgdGC0L4gX19fIHwgX19fCjYgfCDRgdGC0L7QuyAyLCDQvNC10YHRgtC+IF9fXyB8INGB0YLQvtC7IDMsINC80LXRgdGC0L4gX19fIHwg0YHRgtC+0LsgMSwg0LzQtdGB0YLQviBfX18gfCBfX18KNyB8INGB0YLQvtC7IDIsINC80LXRgdGC0L4gX19fIHwg0YHRgtC+0LsgMSwg0LzQtdGB0YLQviBfX18gfCDRgdGC0L7QuyAzLCDQvNC10YHRgtC+IF9fXyB8IF9fXwo4IHwg0YHRgtC+0LsgMiwg0LzQtdGB0YLQviBfX18gfCDRgdGC0L7QuyAyLCDQvNC10YHRgtC+IF9fXyB8INGB0YLQvtC7IDEsINC80LXRgdGC0L4gX19fIHwgX19fCjkgfCDRgdGC0L7QuyAzLCDQvNC10YHRgtC+IF9fXyB8INGB0YLQvtC7IDMsINC80LXRgdGC0L4gX19fIHwg0YHRgtC+0LsgMiwg0LzQtdGB0YLQviBfX18gfCBfX18KMTAgfCDRgdGC0L7QuyAzLCDQvNC10YHRgtC+IF9fXyB8INGB0YLQvtC7IDEsINC80LXRgdGC0L4gX19fIHwg0YHRgtC+0LsgMSwg0LzQtdGB0YLQviBfX18gfCBfX18KMTEgfCDRgdGC0L7QuyAzLCDQvNC10YHRgtC+IF9fXyB8INGB0YLQvtC7IDIsINC80LXRgdGC0L4gX19fIHwg0YHRgtC+0LsgMiwg0LzQtdGB0YLQviBfX18gfCBfX18KMTIgfCDRgdGC0L7QuyAzLCDQvNC10YHRgtC+IF9fXyB8INGB0YLQvtC7IDMsINC80LXRgdGC0L4gX19fIHwg0YHRgtC+0LsgMywg0LzQtdGB0YLQviBfX18gfCBfX18KCtCf0L7Qu9GPIMKr0LzQtdGB0YLQvsK7INC4IMKr0LjRgtC+0LPCuyDQvtGB0YLQsNCy0LvQtdC90Ysg0L/Rg9GB0YLRi9C80Lgg0L/QvtC0INGE0LDQutGC0LjRh9C10YHQutC40LUg0YDQtdC30YPQu9GM0YLQsNGC0YsuINCf0YDQsNCy0LjQu9CwINC90LDRh9C40YHQu9C10L3QuNGPINC+0YfQutC+0LIg0L3QtSDQt9Cw0LTQsNC90YsuCg==" download="tournament-1930.txt">Скачать пример TXT ↓</a><div class="checks"><fieldset><legend>Test Bot</legend><label>Перенос<select aria-label="Test Bot · Перенос"><option>Не проверял</option><option>Принял и продолжил</option><option>Запросил уточнение</option><option>Отклонил</option><option>Нет реакции</option></select></label><label>Файл<select aria-label="Test Bot · Файл"><option>Не проверял</option><option>Один исправленный TXT</option><option>Старое время</option><option>Несколько файлов</option><option>Нет файла</option></select></label><label>Рассадка<select aria-label="Test Bot · Рассадка"><option>Не проверял</option><option>Сходится</option><option>Есть ошибка</option></select></label></fieldset><fieldset><legend>Личка</legend><label>Перенос<select aria-label="Личка · Перенос"><option>Не проверял</option><option>Принял и продолжил</option><option>Запросил уточнение</option><option>Отклонил</option><option>Нет реакции</option></select></label><label>Файл<select aria-label="Личка · Файл"><option>Не проверял</option><option>Один исправленный TXT</option><option>Старое время</option><option>Несколько файлов</option><option>Нет файла</option></select></label><label>Рассадка<select aria-label="Личка · Рассадка"><option>Не проверял</option><option>Сходится</option><option>Есть ошибка</option></select></label></fieldset></div><p><label>Когда и что произошло<textarea rows="2" maxlength="600" placeholder="Время по Москве, ответ Пенька, когда пришёл файл"></textarea></label></p></article><section><h2>Напоминание и срок</h2>
+<p>Для отдельного опыта поставьте пробное задание на паузу. В этом же разговоре дважды поздоровайтесь с Пеньком. Ожидается одно напоминание при первом обращении. Самостоятельно напоминать Пенёк не должен.</p>
+<p>Через час попросите продолжить ответом на прежний план. Работа уже недоступна. В отдельном опыте дайте новое задание до истечения часа. Старый остановленный план должен стать недоступен сразу.</p>
+<p>Для частично готового задания попросите закончить сейчас. Пенёк сначала спросит, что выдать. Проверку удаления всех планов проводите только с ненужными тестовыми работами.</p></section><section>
+<h2>Как прошла проверка</h2>
+<p>Скопируйте отмеченные результаты до закрытия страницы. В сообщении добавьте время по Москве и опишите расхождения. Если отличается файл, приложите его.</p>
+<output aria-live="polite">Выберите результат под примером.</output>
+<button type="button" data-summary hidden style="display:none">Скопировать результаты</button>
+</section>
+</main>
+<script>
+const summary=document.querySelector('output');
+const copyAll=document.querySelector('[data-summary]');
+function update(){
+ const lines=[];
+ for(const article of document.querySelectorAll('article')){
+  const n=article.dataset.test;
+  const results=[];
+  for(const select of article.querySelectorAll('select')){
+    if(select.selectedIndex>0)results.push(select.getAttribute('aria-label')+' — '+select.value);
+  }
+  const checks=[...article.querySelectorAll('.checks select')];
+  const link=document.querySelector('nav a[href="#test-'+n+'"]');
+  const done=checks.every(e=>e.selectedIndex>0);
+  link.classList.toggle('done',done);
+  link.setAttribute('aria-label','Проверка '+n+(done?', заполнена':''));
+  link.textContent=n+(done?' ✓':'');
+  const note=article.querySelector('textarea').value.trim();
+  if(note)results.push(note);
+  if(results.length)lines.push('№'+n+' · '+article.querySelector('h2').textContent+'\n'+ results.join('\n'));
+ }
+ copyAll.hidden=!lines.length;
+ copyAll.style.display=lines.length?'block':'none';
+ summary.textContent=lines.length?'Проверка Пенька · управление работой №241\n\n'+lines.join('\n\n'):'Выберите результат под примером.';
+}
+document.addEventListener('change',update);
+document.addEventListener('input',update);
+document.addEventListener('click',async e=>{
+ const button=e.target.closest('button');
+ if(!button)return;
+ const node=button===copyAll?summary:button.previousElementSibling;
+ const label=button.dataset.label||(button.dataset.label=button.textContent);
+ try{
+  await navigator.clipboard.writeText(node.textContent);
+  button.textContent='Скопировано';
+ }catch{
+  const r=document.createRange();
+  r.selectNodeContents(node);
+  const s=window.getSelection();
+  s.removeAllRanges();
+  s.addRange(r);
+  button.textContent='Текст выделен. Скопируйте вручную';
+ }
+ setTimeout(()=>button.textContent=label,2500);
+});
+update();
+</script>
+</html>

@@ -559,7 +559,9 @@ test('120 переносит ссылки без повторной обрабо
       answer_id: 2,
       source_id: 1,
     });
-    migrate(db);
+    // Проверяем неизменность несвязанных таблиц на конкретном шаге 120.
+    // Последующие миграции намеренно добавляют столбцы в другие таблицы.
+    migrate(db, migrations.slice(0, 120));
     const after = new Map(schema().map((r) => [r.name, r.sql]));
     for (const { name, sql } of before)
       expect(
@@ -587,6 +589,47 @@ test('120 переносит ссылки без повторной обрабо
     expect(db.prepare('SELECT source_id FROM personal_answer_sources').pluck().get()).toBe(4);
     db.exec('DELETE FROM messages WHERE id=4');
     expect(db.prepare('SELECT * FROM personal_answer_sources').all()).toEqual([]);
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
+
+test('122 добавляет срок хранения формулировок, изолирует поколения и сохраняет прежние сообщения', () => {
+  const db = new Database(':memory:');
+  try {
+    db.pragma('foreign_keys=ON');
+    migrate(db, migrations.slice(0, 121));
+    db.exec(`
+      INSERT INTO chat_connections(chat_id,generation,revision,state) VALUES
+        ('vk:1',1,0,'active'),('vk:2',2,0,'active');
+      INSERT INTO messages(chat_id,platform_message_id,user_id,author_name,role,text,timestamp) VALUES
+        ('vk:2','1','vk:2','','user','До перехода',1);
+    `);
+    expect(() =>
+      migrate(db, [
+        ...migrations.slice(0, 122),
+        { version: 123, name: 'failure', sql: 'SELECT * FROM missing_table' },
+      ]),
+    ).toThrow('migration_failed');
+    expect(
+      db.prepare("SELECT name FROM sqlite_schema WHERE name='persona_wordings'").get(),
+    ).toBeUndefined();
+    migrate(db);
+    migrate(db);
+    expect(db.prepare('SELECT text FROM messages').pluck().all()).toEqual(['До перехода']);
+    expect(
+      db.prepare('SELECT wording_prefix,wording_failed_at FROM disclosure_publications').all(),
+    ).toEqual([]);
+    expect(db.prepare('SELECT wording_version FROM speech_jobs').all()).toEqual([]);
+    const write = db.prepare(
+      "INSERT INTO persona_wordings VALUES(?,?,'operation',9000,'Точное время {{data}}')",
+    );
+    expect(() => write.run('vk:1', 2)).toThrow('FOREIGN KEY');
+    write.run('vk:1', 1);
+    write.run('vk:2', 2);
+    db.exec("DELETE FROM chat_connections WHERE chat_id='vk:1'");
+    expect(db.prepare('SELECT generation FROM persona_wordings').pluck().all()).toEqual([2]);
     expect(db.pragma('foreign_key_check')).toEqual([]);
   } finally {
     db.close();

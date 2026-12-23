@@ -25,6 +25,43 @@ export function recordWebSources(
     insert.run(question, scope.chatId, scope.generation, url, scope.chatId, answer);
 }
 
+// Повторное обращение к опубликованному описанию не требует загрузки снимков.
+// undefined — обычная реплика, null — исходная ветка больше недоступна.
+export function describedPhotos(storage: Storage, scope: ConnectionScope, answer: number) {
+  return lifecycleBackend(storage).transaction(scope, (db) => {
+    const row = db
+      .prepare(
+        `SELECT q.id AS question, p.reply_has_photo AS quoted,
+       json_array_length(p.photo_references) AS count, parent.id AS original
+       FROM context_visible_messages a
+       LEFT JOIN context_visible_messages q ON q.chat_id=a.chat_id AND q.id<a.id
+         AND q.platform_message_id=a.reply_to_message_id AND q.role='user' AND q.purpose='conversation'
+       LEFT JOIN message_photos p ON p.chat_id=a.chat_id AND p.generation=? AND p.message_id=q.id
+       LEFT JOIN context_visible_messages parent ON parent.chat_id=q.chat_id AND parent.id<q.id
+         AND parent.platform_message_id=q.reply_to_message_id AND p.reply_has_photo=1
+       WHERE a.chat_id=? AND a.id=? AND a.role='assistant' AND a.purpose='conversation'
+         AND a.reply_to_message_id IS NOT NULL`,
+      )
+      .get(scope.generation, scope.chatId, answer) as
+      | {
+          question: number | null;
+          quoted: number | null;
+          count: number | null;
+          original: number | null;
+        }
+      | undefined;
+    if (!row) return;
+    if (!row.question) return null;
+    const sources = [answer, row.question];
+    if (!row.count && row.quoted) {
+      if (!row.original) return null;
+      sources.push(row.original);
+    }
+    if (!historySourcesVisible(db, scope.chatId, sources)) return null;
+    if (row.count || row.quoted) return sources;
+  });
+}
+
 export function readWebSources(
   storage: Storage,
   scope: ConnectionScope,
@@ -138,7 +175,7 @@ export function recordProductSelection(
     ];
   });
   if (!items.length || items.length > 3 || !selection.query.trim()) return;
-  const { query, city, budget, marketplace, previousAnswer } = selection;
+  const { query, city, budget, marketplace, previousAnswer, conditions } = selection;
   if (
     previousAnswer !== undefined &&
     !db
@@ -157,7 +194,14 @@ export function recordProductSelection(
     scope.chatId,
     scope.generation,
     previousAnswer ?? null,
-    JSON.stringify({ items, query, city, budget, marketplace }),
+    JSON.stringify({
+      items,
+      query,
+      city,
+      budget,
+      marketplace,
+      conditions: conditions && { markets: conditions.markets, allowUsed: conditions.allowUsed },
+    }),
   );
 }
 
@@ -175,14 +219,14 @@ export function readProductSelection(
       .prepare(
         `SELECT p.answer_id,p.question_id,p.selection
       FROM web_product_lists p
-      JOIN messages q ON q.id=p.question_id
-      JOIN messages m ON m.id=@current AND m.role='user' AND m.chat_id=p.chat_id AND m.user_id=@author
-      WHERE p.chat_id=@chat AND p.generation=@generation AND p.answer_id<@current
+      JOIN context_visible_messages q ON q.id=p.question_id
+      JOIN context_visible_messages m ON m.id=@current AND m.role='user' AND m.chat_id=p.chat_id AND m.user_id=@author
+      WHERE p.chat_id=@chat AND p.generation=@generation AND p.answer_id<@current AND q.user_id=@author
       AND ((@reply IS NOT NULL AND m.reply_to_message_id=@reply AND EXISTS (
-        SELECT 1 FROM web_answer_sources w JOIN messages a ON a.id=w.answer_id
+        SELECT 1 FROM web_answer_sources w JOIN context_visible_messages a ON a.id=w.answer_id
         WHERE w.question_id=p.question_id AND a.platform_message_id=@reply))
-      OR (@reply IS NULL AND m.reply_to_message_id IS NULL AND q.user_id=@author AND NOT EXISTS (
-        SELECT 1 FROM web_product_lists n JOIN messages u ON u.id=n.question_id
+      OR (@reply IS NULL AND m.reply_to_message_id IS NULL AND NOT EXISTS (
+        SELECT 1 FROM web_product_lists n JOIN context_visible_messages u ON u.id=n.question_id
         WHERE n.previous_answer=p.answer_id AND n.answer_id<@current AND u.user_id=@author)))
       ORDER BY p.answer_id DESC LIMIT 2`,
       )

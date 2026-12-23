@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { actionFixture, toolCall } from './helpers/application-chat-actions';
+import { actionFixture, actionWording, toolCall } from './helpers/application-chat-actions';
 import { answer, mention, group } from './helpers/application-response-fixture';
 import { messageHash } from '../src/storage/pin-requests';
 
@@ -22,6 +22,26 @@ async function seed(f: Fixture, organizer = 73, declaration = announcement) {
   ]);
   return { parent, source };
 }
+test('Подтверждённая правка хранит время и текст выбранного персонажа вместе с его хешем', async () => {
+  const f = await actionFixture(['edit'], { personaReplies: actionWording() });
+  try {
+    const { parent } = await seed(f);
+    f.complete.mockResolvedValueOnce(correct);
+    await f.trace(f.submit(challenge, 42, parent));
+    const text = 'Сверимся!\n' + fresh;
+    expect(f.requests[0]?.text).toBe(text);
+    expect(
+      f.db
+        .prepare(
+          'SELECT m.text,o.digest FROM messages m JOIN ordinary_replies o ON o.response_id=m.id',
+        )
+        .get(),
+    ).toEqual({ text, digest: messageHash(text) });
+  } finally {
+    await f.close();
+  }
+});
+
 test.each([challenge, 'На часах должно стоять 19:30, обнови'])(
   'поправка проверяется по объявлению, меняется только время и индекс — %s',
   async (request) => {

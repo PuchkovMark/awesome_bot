@@ -75,6 +75,13 @@ test.each(['code', 'standard'] as const)(
         ),
         6000,
       );
+      expect(app.db.prepare('SELECT actor,operation FROM tool_activity ORDER BY id').all()).toEqual(
+        [
+          { actor: 'main', operation: 'delegate' },
+          { actor: 'helper', operation: 'read_document' },
+          { actor: 'helper', operation: 'calculate' },
+        ],
+      );
       expect(app.helper.mock.calls[0]?.[0].tools?.map((t) => t.name)).toEqual([
         'read_document',
         'calculate',
@@ -188,39 +195,50 @@ test('долгое ожидание между поручениями не за�
   }
 }, 18000);
 
-test.each(['corrected', 'wrong', 'malformed', 'repeated', 'no-calculation'] as const)(
+test.each(['corrected', 'negative', 'wrong', 'malformed', 'repeated', 'no-calculation'] as const)(
   'проверка сметы и один ход для исправления — %s',
   async (mode) => {
     const app = await trial();
+    const price = mode === 'negative' ? '−3 500 ₽' : '3 500 ₽';
+    const expected = mode === 'negative' ? '-10500.00 ₽' : '10500.00 ₽';
     const multiply = (id: string, value: string) =>
       calls(
         call('calculate', id, {
           operation: 'multiply',
-          left: { ref: 'current', quote: '3 500 ₽', unit: '₽', value },
+          left: { ref: 'current', quote: price, unit: '₽', value },
           right: { ref: 'current', quote: '3 часа', unit: '', value: '3' },
         }),
       );
     try {
       app.main.mockResolvedValueOnce(calls(task('money', ['calculate'])));
       app.helper
-        .mockResolvedValueOnce(multiply('first', '500'))
+        .mockResolvedValueOnce(multiply('first', mode === 'negative' ? '3500' : '500'))
         .mockResolvedValueOnce(
           mode === 'malformed'
             ? calls(call('calculate', 'second', {}))
             : mode === 'no-calculation'
               ? result('Нет оснований')
-              : multiply('second', mode === 'corrected' ? '3500' : mode === 'wrong' ? '55' : '500'),
+              : multiply(
+                  'second',
+                  mode === 'negative'
+                    ? '-3500'
+                    : mode === 'corrected'
+                      ? '3500'
+                      : mode === 'wrong'
+                        ? '55'
+                        : '500',
+                ),
         );
-      app.helper.mockResolvedValueOnce(result('10500.00 ₽', ['read:second']));
+      app.helper.mockResolvedValueOnce(result(expected, ['read:second']));
       const trace = await app.trace(
-        app.submit(mention + ' Зал на 3 часа по 3 500 ₽. Проверь стоимость.'),
+        app.submit(mention + ' Зал на 3 часа по ' + price + '. Проверь стоимость.'),
         12000,
       );
       expect(app.helper.mock.calls[1]![0].tools?.map((t) => t.name)).toEqual(['calculate']);
       expect(feedback(app.helper.mock.calls[1]![0])[0]).toMatchObject({
         error: 'unverified_values',
       });
-      const success = mode === 'corrected';
+      const success = mode === 'corrected' || mode === 'negative';
       const status = success ? 'complete' : 'incomplete';
       expect(trace.payload.diagnostics?.delegation?.[0]).toMatchObject({
         state: status,
@@ -229,7 +247,7 @@ test.each(['corrected', 'wrong', 'malformed', 'repeated', 'no-calculation'] as c
       const report = feedback(app.main.mock.calls[1]![0])[0];
       expect(report.status).toBe(status);
       expect(report.citations).toEqual(success ? ['read:second'] : []);
-      if (success) expect(read(app.helper.mock.calls[2]![0]).at(-1).data.quote).toBe('10500.00 ₽');
+      if (success) expect(read(app.helper.mock.calls[2]![0]).at(-1).data.quote).toBe(expected);
       else expect(report.gaps[0]).toContain('значения');
       expect(app.sends).toHaveLength(1);
     } finally {
@@ -308,6 +326,8 @@ test('два помощника независимо сверяют смету �
       expect(request.system).toContain('ref включи в citations');
       expect(request.system).toContain('calculate копируй quote');
       const guidance = request.tools?.find((t) => t.name === 'calculate')?.description;
+      expect(request.system).toContain('вместимости назови объект');
+      expect(guidance).toContain('количество дано словами');
       expect(guidance).toContain('цена за единицу');
       expect(guidance).toContain('unit=""');
       expect(guidance).toContain('дословная');
@@ -319,3 +339,77 @@ test('два помощника независимо сверяют смету �
     await app.close();
   }
 }, 25000);
+
+test.each([peer, 41])(
+  '«Маяк» в чате %i. Разные поручения сохраняют исходные слова и поправки автора',
+  async (destination) => {
+    const schedule = 'Время и вместимость автобуса';
+    const costs = 'Расходы и остаток';
+    const document = [
+      'На встречу записались 12 человек. Начало в 18:00.',
+      'Зал бронируется ровно на три часа.',
+      'Аренда зала — 3 500 ₽ в час за всю группу.',
+      'Ужин — 850 ₽ с человека.',
+      'Автобус рассчитан на 18 пассажиров. Заказано два рейса, туда и обратно.',
+      'Каждый рейс стоит 4 600 ₽ за всю группу.',
+      'Игровые материалы — 240 ₽ на каждого участника.',
+      'Клуб выделил на всю встречу 40 000 ₽.',
+    ].join('\n');
+    const app = await trial({ documentFetch: async () => new Response(document) });
+    const correction = '16 участников, начало в 18:45';
+    try {
+      const assign = (id: string, goal: string) =>
+        task(id, ['read_document', 'calculate'], ['current', 'document'], goal);
+      app.main.mockResolvedValueOnce(calls(assign('schedule', schedule), assign('costs', costs)));
+      app.helper.mockImplementation(async (request) => {
+        const messages = read(request);
+        const first = request.messages[0]!;
+        const route = first.role === 'user' && JSON.parse(first.text).goal === schedule;
+        if (!messages.length) return calls(call('read_document', 'source', { start: 0, limit: 8 }));
+        const quotes = route
+          ? ['три часа', '18 пассажиров']
+          : ['три часа', '3 500 ₽', '850 ₽', 'два рейса', '4 600 ₽', '240 ₽', '40 000 ₽'];
+        return result(
+          route
+            ? '18:45 + 3 ч = 21:45. В автобусе 18 − 16 = 2 свободных места на каждом рейсе.'
+            : '3 × 3500 + 16 × 850 + 2 × 4600 + 16 × 240 = 37140 ₽. Остаток 40000 − 37140 = 2860 ₽.',
+          ['current', messages[0].ref],
+          {
+            evidence: [
+              { ref: 'current', quote: correction },
+              ...quotes.map((quote) => ({ ref: messages[0].ref, quote })),
+            ],
+            corrections: [correction],
+          },
+        );
+      });
+      const id = app.submit(
+        mention +
+          ' По смете будет ' +
+          correction +
+          '. Поручи одному помощнику проверить время и вместимость, второму — расходы.',
+        41,
+        undefined,
+        destination,
+        false,
+        undefined,
+        [testDocument],
+      );
+      await vi.waitFor(() => expect(app.main).toHaveBeenCalled(), { timeout: 8000 });
+      const trace = await app.trace(id, 15000, destination);
+      expect(trace.payload.diagnostics?.delegation?.map((d) => d.state)).toEqual([
+        'complete',
+        'complete',
+      ]);
+      const reports = feedback(app.main.mock.calls[1]![0]);
+      expect(reports.map((r) => r.answer)).toEqual([
+        expect.stringContaining('21:45'),
+        expect.stringContaining('2860 ₽'),
+      ]);
+      expect(app.helper).toHaveBeenCalledTimes(4);
+    } finally {
+      await app.close();
+    }
+  },
+  24000,
+);

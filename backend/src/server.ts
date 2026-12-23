@@ -1,3 +1,4 @@
+import { controlWrite } from '../../src/contracts/cabinet-controls';
 import { requestListener } from '../../src/http/request-listener';
 import {
   cabinetQuery,
@@ -58,6 +59,11 @@ export function createWebServer(
   } = {},
 ) {
   let last: CabinetReadiness | undefined;
+  const pending = new Map<string, Set<AbortController>>();
+  function withdraw(hash: string) {
+    for (const request of pending.get(hash) ?? []) request.abort();
+    pending.delete(hash);
+  }
   const clock = options.clock ?? Date.now;
   async function allowLocal(user: UserId) {
     if (!options.cabinet) return false;
@@ -124,6 +130,7 @@ export function createWebServer(
       function endBrowser() {
         const token = readCookie(request, sessionCookie);
         const binding = readCookie(request, flowCookie);
+        if (token) withdraw(digest(token));
         if (token || binding)
           store.endBrowser(token ? digest(token) : null, binding ? digest(binding) : null);
       }
@@ -218,10 +225,19 @@ export function createWebServer(
             if (
               !owner &&
               query.operation !== 'member_chats' &&
+              query.operation !== 'local_prepare' &&
+              query.operation !== 'local_change' &&
+              query.operation !== 'local_receipt' &&
+              query.operation !== 'local_controls' &&
               query.operation !== 'local_chat' &&
               query.operation !== 'local_report' &&
               !(
-                (query.operation === 'members' || query.operation === 'watch') &&
+                (query.operation === 'members' ||
+                  query.operation === 'member_card' ||
+                  query.operation === 'member_image' ||
+                  query.operation === 'watch' ||
+                  query.operation === 'my_reminders' ||
+                  query.operation === 'group_reminders') &&
                 query.view === 'local'
               )
             )
@@ -234,13 +250,37 @@ export function createWebServer(
               return reply(401, { error: 'sign_in_required' });
             const disconnect = new AbortController();
             const abort = () => disconnect.abort();
-            if (query.operation === 'watch') {
+            const control = controlWrite(query.operation);
+            const personal =
+              query.operation === 'member_card' || query.operation === 'member_image';
+            if (query.operation === 'watch' || control || personal) {
               response.once('close', abort);
               if (response.destroyed) abort();
             }
+            const requests = pending.get(auth.hash) ?? new Set<AbortController>();
+            if (control || personal) {
+              requests.add(disconnect);
+              pending.set(auth.hash, requests);
+            }
+            const sessionCheck =
+              control || personal
+                ? setInterval(() => {
+                    try {
+                      if (store.owner(auth.hash, auth.kind) !== user) abort();
+                    } catch {
+                      abort();
+                    }
+                  }, 200)
+                : undefined;
             const result = await options
               .cabinet(user, query, digest('cabinet-session:' + auth.hash), disconnect.signal)
-              .finally(() => response.off('close', abort));
+              .finally(() => {
+                clearInterval(sessionCheck);
+                requests.delete(disconnect);
+                if (!requests.size && pending.get(auth.hash) === requests)
+                  pending.delete(auth.hash);
+                response.off('close', abort);
+              });
             if (response.destroyed) return;
             if (store.owner(auth.hash, auth.kind) !== user)
               return reply(401, { error: 'sign_in_required' });
@@ -269,7 +309,10 @@ export function createWebServer(
               setCookie(sessionCookie, '', 0),
               setCookie(flowCookie, '', 0),
             ]);
-          } else if (auth) store.revoke(auth.hash, auth.kind);
+          } else if (auth) {
+            withdraw(auth.hash);
+            store.revoke(auth.hash, auth.kind);
+          }
           return reply(204);
         }
         reply(404, { error: 'not_found' });

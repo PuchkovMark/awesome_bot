@@ -17,6 +17,7 @@ import { actionsAllowed } from '../storage/action-guards';
 import { actionReply, noArguments, type ActionContext } from './chat-action';
 import type { RuntimeTool } from '../tools/registry';
 import type { ChatAction } from '../contracts/index';
+import type { ActionPublication } from '../core/message-router/action-answer';
 
 const duration = {
   type: 'string',
@@ -26,8 +27,18 @@ const duration = {
     'Только для таймера опроса скопируй из просьбы длительность без предлога, например «час» или «10 минут». Не бери время события или варианта. Если срок неясен, уточни до вызова.',
 } as const;
 
-function hooks(ctx: ActionContext, id: number, request: ChatAction) {
+function pollPublication(
+  ctx: ActionContext,
+  id: number,
+  request: ChatAction,
+  prepare: (request: ChatAction) => Pick<ActionPublication, 'attempted' | 'allow' | 'fallback'>,
+): ActionPublication {
   return {
+    text: request.text!,
+    request,
+    ...prepare(request),
+    // При сверке и подтверждении нужен ровно тот же текст, что видел участник.
+    withWording: (text) => pollPublication(ctx, id, { ...request, text }, prepare),
     failed(db: import('better-sqlite3').Database, status: 'rejected' | 'unknown') {
       settlePoll(db, ctx.scope, id, request, { status });
     },
@@ -118,15 +129,14 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
           question.messageId,
           definition,
         );
-        return actionReply({
-          text: request.text!,
-          request,
-          ...hooks(ctx, question.id, request),
-          allow: () =>
-            actionsAllowed(storage, scope, [question.id]) && (at === null || Date.now() < at),
-          attempted: (db) => reservePoll(db, scope, question.id, definition, { request }),
-          fallback: 'Опрос открыть не получилось. Отправка отклонена.',
-        });
+        return actionReply(
+          pollPublication(ctx, question.id, request, (request) => ({
+            allow: () =>
+              actionsAllowed(storage, scope, [question.id]) && (at === null || Date.now() < at),
+            attempted: (db) => reservePoll(db, scope, question.id, definition, { request }),
+            fallback: 'Опрос открыть не получилось. Отправка отклонена.',
+          })),
+        );
       },
     },
     {
@@ -194,10 +204,7 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
         revision: poll.revision + 1,
       });
       return actionReply(
-        {
-          text: request.text!,
-          request,
-          ...hooks(ctx, poll.id, request),
+        pollPublication(ctx, poll.id, request, (request) => ({
           ...(at !== null && {
             fallback: 'Срок установить не удалось. Голосование остаётся без таймера.',
           }),
@@ -231,7 +238,7 @@ export function pollTools(ctx: ActionContext): RuntimeTool[] {
             changing = poll.id;
             return true;
           },
-        },
+        })),
         pollSources(poll),
       );
     },

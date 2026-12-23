@@ -1,3 +1,8 @@
+import { recordMemberMetrics } from './member-metrics';
+import { readTokenBreakdown } from './token-breakdown';
+import { receiptWork } from './token-work';
+import { recordCost, endCost } from './token-cost';
+import type { AttemptDetail } from '../contracts/token-breakdown';
 import { participantForJob } from './participant-activity-store';
 import { readMediaBuckets } from './media-activity-store';
 import { readMediaTokens } from './media-token-store';
@@ -46,6 +51,7 @@ export function addChatMetrics(
   series: MetricsSeries,
   delta: MetricDelta,
   now = Date.now(),
+  message?: number,
 ): boolean {
   requireInput(db.inTransaction);
   timestamp(at);
@@ -70,6 +76,7 @@ export function addChatMetrics(
     if (correction) write.run(...values, ...id);
     else write.run(...id, ...values);
   };
+  if (message !== undefined) recordMemberMetrics(db, scope, at, { message }, delta);
   const day = floor(at, dayMs);
   apply('day', day);
   if (day === floor(now, dayMs)) apply('hour', floor(at, hourMs));
@@ -126,6 +133,8 @@ export function recordChatMetric(
        ON CONFLICT DO NOTHING`,
     )
     .run(key, jobId, scope.chatId, scope.generation).changes;
+  if (inserted && (series === 'main' || series === 'subagent' || series === 'requests'))
+    recordMemberMetrics(db, scope, at, { job: jobId, key }, delta);
   return inserted === 1 && addChatMetrics(db, scope, at, series, delta, now);
 }
 
@@ -138,6 +147,7 @@ export function recordSentModelAttempt(
   key: string,
   job?: { readonly id: number; readonly step: ModelStep | undefined },
   now = Date.now(),
+  detail?: AttemptDetail,
 ): void {
   requireInput(db.inTransaction);
   const reservation = db
@@ -171,6 +181,7 @@ export function recordSentModelAttempt(
       purpose === 'direct' && job ? participantForJob(db, scope, job.id) : null,
     ).changes;
   if (!inserted) return;
+  recordCost(db, scope, key, series, now, job, detail);
   addChatMetrics(db, scope, at, series, { attempts: 1, unknown_input: 1, unknown_output: 1 }, now);
   if (job && step) {
     const branch = step.executor === 'subagent' ? step.branch : 0;
@@ -195,6 +206,7 @@ export function recordFailedModelAttempt(db: Database, scope: MetricsScope, key:
      RETURNING admitted_at AS at,series`,
     )
     .get(scope.chatId, scope.generation, key) as AttemptFact | undefined;
+  if (attempt) endCost(db, scope, key, Date.now());
   if (attempt) addChatMetrics(db, scope, attempt.at, attempt.series, { errors: 1 });
 }
 
@@ -205,6 +217,7 @@ export function reconcileModelMetrics(
   usage: LlmUsage,
 ) {
   requireInput(db.inTransaction);
+  endCost(db, scope, key, Date.now(), usage);
   if (usage.input === null && usage.output === null) return false;
   const attempt = db
     .prepare(
@@ -229,6 +242,7 @@ export function reconcileModelMetrics(
 
 export type DeliveryOutcome = 'delivered' | 'unknown' | 'failed';
 type DeliveryFact = MetricsScope & {
+  job: number;
   readonly at: number;
   readonly series: 'requests' | 'initiative_main';
   readonly confirmed: 0 | 1;
@@ -257,6 +271,8 @@ function countDelivery(db: Database, fact: DeliveryFact, outcome: DeliveryOutcom
     : outcome === 'failed'
       ? 'delivery_failed'
       : 'unknown_delivery';
+  if (fact.series === 'requests')
+    recordMemberMetrics(db, fact, fact.at, { job: fact.job, key: 'publication' }, { [counter]: 1 });
   addChatMetrics(db, fact, fact.at, fact.series, { [counter]: 1 }, now);
 }
 
@@ -271,10 +287,13 @@ export function finishMeasuredPublication(
     .prepare(
       `UPDATE chat_metrics_publications SET finished=1
      WHERE job_id=? AND chat_id=? AND generation=? AND finished=0
-     RETURNING chat_id AS chatId,generation,received_at AS at,series,confirmed`,
+     RETURNING job_id AS job,chat_id AS chatId,generation,received_at AS at,series,confirmed`,
     )
     .get(jobId, scope.chatId, scope.generation) as DeliveryFact | undefined;
-  if (fact) countDelivery(db, fact, outcome, Date.now());
+  if (fact) {
+    receiptWork(db, scope, jobId, outcome, Date.now());
+    countDelivery(db, fact, outcome, Date.now());
+  }
 }
 
 export function confirmMeasuredPart(
@@ -297,7 +316,7 @@ export function recoverMeasuredPublications(db: Database, now: number) {
       `UPDATE chat_metrics_publications SET finished=1 WHERE finished=0 AND job_id NOT IN (SELECT job_id FROM recap_requests WHERE publishing=1
        UNION ALL SELECT job_id FROM document_requests WHERE result_text IS NOT NULL AND expires_at>?
        UNION ALL SELECT job_id FROM image_generation_requests WHERE standalone=1 AND publishing=1 AND expires_at>?)
-     RETURNING chat_id AS chatId,generation,received_at AS at,series,confirmed`,
+     RETURNING job_id AS job,chat_id AS chatId,generation,received_at AS at,series,confirmed`,
     )
     .all(now, now) as DeliveryFact[];
   for (const fact of unfinished) countDelivery(db, fact, 'unknown', now);
@@ -307,6 +326,9 @@ export function pruneChatMetrics(db: Database, now: number): void {
   requireInput(db.inTransaction);
   const { hour, day } = metricsRetention(now);
   db.prepare(
+    'DELETE FROM member_events WHERE rowid IN (SELECT rowid FROM member_events WHERE at<? LIMIT ?)',
+  ).run(day, batchSize);
+  db.prepare(
     'DELETE FROM participant_requests WHERE rowid IN (SELECT rowid FROM participant_requests WHERE at<? LIMIT ?)',
   ).run(day, batchSize);
   db.prepare(
@@ -315,6 +337,10 @@ export function pruneChatMetrics(db: Database, now: number): void {
   db.prepare(
     'DELETE FROM participant_activity_gaps WHERE rowid IN (SELECT rowid FROM participant_activity_gaps WHERE ended_at<? LIMIT ?)',
   ).run(day, batchSize);
+  db.prepare(
+    'DELETE FROM token_work_reports WHERE job_id IN (SELECT job_id FROM token_work_reports WHERE received_at<? ORDER BY received_at LIMIT ?)',
+  ).run(day, batchSize);
+  db.prepare('DELETE FROM summary_wait WHERE at<?').run(day);
   const bucket = db.prepare(
     `DELETE FROM chat_metrics_buckets WHERE rowid IN (
        SELECT rowid FROM chat_metrics_buckets WHERE grain=? AND bucket_at<?
@@ -397,6 +423,7 @@ export function createChatRequestMetricsStore(
               base: readBuckets(db, scope, grain, from, through),
               media: readMediaBuckets(db, scope, grain, from, through),
               split: readMediaTokens(db, scope, from, through),
+              purposes: readTokenBreakdown(db, scope, from, through),
             };
           })
           .deferred(),

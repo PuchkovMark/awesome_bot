@@ -1,3 +1,4 @@
+import { existingWording } from '../helpers/persona-replies';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test } from 'vitest';
@@ -77,6 +78,7 @@ async function measureTrial(profile: Profile) {
     sessionId: (scope) => Buffer.from(scope.chatId).toString('hex'),
   });
   const publication = createPublicationService({
+    personaReplies: existingWording,
     storage,
     responseBudget: () => queue.responseBudget,
     port: {

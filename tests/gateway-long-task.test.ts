@@ -121,11 +121,17 @@ test.each([41, 2000000041])(
       expect((await f.perform({ ...f.update(1), target: '10' })).status).toBe('rejected');
       f.lose();
       for (let i = 1; i <= 4; i++) {
-        expect(await f.perform(f.update(i))).toEqual({
+        const check = { ...f.update(i), reconcileOnly: true };
+        expect((await f.perform(check)).status).toBe('rejected');
+        const receipt = await f.perform(f.update(i));
+        expect(receipt).toEqual({
           status: 'confirmed',
           messageId: '11',
           version: i + 1,
         });
+        // После потери ответа шлюза Пенёк сверяет только ту же самую правку.
+        expect(await f.perform(check)).toEqual(receipt);
+        expect((await f.perform({ ...check, text: 'Другой вопрос' })).status).toBe('rejected');
         expect((await f.perform({ ...f.update(i), id: 'plan:100:' + (100 + i) })).status).toBe(
           'rejected',
         );

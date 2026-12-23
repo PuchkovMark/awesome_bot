@@ -8,6 +8,17 @@ import type {
   ChatChoice,
 } from '../../src/contracts/index';
 import { fixture } from './application-response-fixture';
+import type { PersonaReplies } from '../../src/contracts/persona-reply';
+import { existingWording } from './persona-replies';
+
+export function actionWording() {
+  return vi.fn<PersonaReplies>(async (input) =>
+    existingWording({
+      ...input,
+      text: (input.kind === 'action' ? 'Сверимся!\n' : '') + input.text,
+    }),
+  );
+}
 
 export const toolCall = (name: string, params: unknown = {}, id = name) => ({
   kind: 'tool_calls' as const,

@@ -49,6 +49,9 @@ export type ReplyRecipient =
   | { readonly kind: 'participant'; readonly user: UserId };
 
 export interface HumanMember {
+  readonly creator?: boolean;
+  readonly kickable?: boolean;
+  readonly joinedAt?: number;
   readonly userId: UserId;
   readonly role: 'member' | 'admin' | 'unknown';
 }
@@ -57,6 +60,7 @@ export type HumanMembership =
   | { readonly complete: false };
 
 export interface ChannelAdapter {
+  readonly personaReplies?: import('./persona-reply').PersonaReplies;
   readonly platform: PlatformId;
   readonly actions?: ActionPort;
   readonly planAuthor?: UserId;

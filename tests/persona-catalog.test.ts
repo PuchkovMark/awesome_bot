@@ -18,7 +18,14 @@ const checksums = {
   chipsik: '84302dd6c96ce458a9a54f6d9ed2378286dcd5d1e63c6e2953f86fb050f4b9e6',
 };
 
-test('полный каталог совпадает с зафиксированным исходником bbc6b69', () => {
+test('каталог сохраняет bbc6b69 с двумя правками формулировок из задачи 197', () => {
+  const revisions = {
+    max: ['Не выдумывай факты ради шутки.', 'Сохраняй точность и в шутках.'],
+    nikon: [
+      'Не выдумывай цитаты из Писания и не приписывай Богу или Церкви собственные слова.',
+      'Цитируй Писание точно, отделяй собственные слова от слов Бога или Церкви.',
+    ],
+  } as const;
   expect(defaultPersonaId).toBe('max');
   expect(starterPersonas.map(({ id }) => id)).toEqual(Object.keys(checksums));
   expect(starterPersonas.map(({ name }) => name)).toEqual([
@@ -29,10 +36,18 @@ test('полный каталог совпадает с зафиксирован
     'Никон',
     'Чипсик',
   ]);
-  for (const card of starterPersonas)
-    expect(createHash('sha256').update(JSON.stringify(card)).digest('hex')).toBe(
+  for (const card of starterPersonas) {
+    let systemPrompt = card.systemPrompt;
+    if (card.id === 'max' || card.id === 'nikon') {
+      const [original, current] = revisions[card.id];
+      expect(systemPrompt).toContain(current);
+      systemPrompt = systemPrompt.replace(current, original);
+    }
+    const source = JSON.stringify({ ...card, systemPrompt });
+    expect(createHash('sha256').update(source).digest('hex')).toBe(
       checksums[card.id as keyof typeof checksums],
     );
+  }
 });
 
 function installed(db: Database.Database) {

@@ -34,6 +34,7 @@ export function createVkIntroduction(options: {
   }
 
   return Object.freeze({
+    address,
     async writing(
       scope: ConnectionScope,
       target: 'chat' | 'owner',
@@ -101,6 +102,7 @@ export function createVkIntroduction(options: {
         isCurrent: () =>
           guard.isCurrent() && (guard.replyToInput === true || !options.privateLinked?.(chatId)),
         kind: 'service',
+        authored: true,
         disclosure: true,
         chatId,
         text,

@@ -1,13 +1,13 @@
 import { ReadWarning } from '../shared/ui/ReadWarning';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
-import Tabs from '@mui/material/Tabs';
-import Tab from '@mui/material/Tab';
+import { CabinetNavigation } from '../app/CabinetNavigation';
+import { isEditor, type LocalRoute } from '../shared/local-route';
+import TextField from '@mui/material/TextField';
 import { SectionErrorBoundary } from '../shared/ui/SectionErrorBoundary';
 import { CabinetErrorPage } from '../shared/ui/CabinetErrorPage';
 import { ChatReports } from '../reports/ChatReports';
-import type { LocalRoute } from '../shared/local-route';
+
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
 import Paper from '@mui/material/Paper';
@@ -29,6 +29,9 @@ import { LiveValue } from '../shared/ui/LiveValue';
 
 import { ChatParticipants } from '../reports/participants/ChatParticipants';
 
+import { ControlPanel } from './ControlPanel';
+import { canLeaveControls } from './controls/navigation';
+
 const roleNames = { creator: 'Создатель беседы', admin: 'Администратор бота' };
 export function LocalChats({
   client,
@@ -47,6 +50,7 @@ export function LocalChats({
   const selected = navigate ? route : picked;
   const section = route?.section ?? tab;
   const [notice, setNotice] = useState('');
+  const [search, find] = useState('');
   const [cursors, setCursors] = useState<ChatId[]>([]);
   const after = cursors.at(-1);
   const [reload, setReload] = useState(0);
@@ -66,9 +70,24 @@ export function LocalChats({
       ? undefined
       : ((selected ? watch.changes.settings : watch.changes.list) ?? '') + '/' + reload;
   const read = useLiveRead(
-    'local-chats/' + rightsRevision + '/' + (after ?? ''),
+    'local-chats/' + rightsRevision + '/' + (after ?? '') + '/' + !!search.trim(),
     listStamp,
-    (_, signal) => client.detail({ operation: 'member_chats', ...(after && { after }) }, signal),
+    async (_, signal) => {
+      const first = await client.detail(
+        { operation: 'member_chats', ...(after && { after }) },
+        signal,
+      );
+      if (!search.trim()) return first;
+      const chats = [...first.chats];
+      let cursor = first.next;
+      while (cursor && !signal.aborted) {
+        const next = await client.detail({ operation: 'member_chats', after: cursor }, signal);
+        if (next.next && next.next <= cursor) throw Error('Повтор страницы');
+        chats.push(...next.chats);
+        cursor = next.next;
+      }
+      return { ...first, chats, next: null };
+    },
   );
   const data = read?.data;
   const accessError =
@@ -117,11 +136,16 @@ export function LocalChats({
   const current = accessError ? undefined : (known ?? address?.data);
   function back() {
     setSelected(undefined);
-    navigate?.(undefined, true);
+    navigate?.();
     setNotice('');
     setReload((n) => n + 1);
   }
-  const title = useRef<HTMLHeadingElement>(null);
+  const matches =
+    data?.chats.filter((c) =>
+      (c.chatId + ' ' + (c.title ?? ''))
+        .toLocaleLowerCase('ru')
+        .includes(search.trim().toLocaleLowerCase('ru')),
+    ) ?? [];
   const openedId = useRef<ChatId | null>(null);
   const list = useRef<HTMLUListElement>(null);
   useLayoutEffect(() => {
@@ -134,193 +158,204 @@ export function LocalChats({
       if (button) openedId.current = null;
     }
   }, [selected, data]);
-  useLayoutEffect(() => {
-    if (current) title.current?.focus();
-  }, [targetKey, current?.chatId]);
+
   if (selected && !current)
     return (
-      <Paper component="section" className="content-card">
-        <Button onClick={back}>К списку моих бесед</Button>
-        {cardError && !rejected ? (
-          <CabinetErrorPage section="карточку беседы" retry={() => setRetryCard((v) => v + 1)} />
-        ) : (
-          <Alert severity="info">
-            {rejected ? 'Доступ к этой беседе закрыт.' : 'Открываем беседу…'}
-          </Alert>
-        )}
-      </Paper>
+      <CabinetNavigation view="local" status={<LiveStatus status={watch.status} />}>
+        <Paper component="section" className="content-card">
+          <Button
+            onClick={() => {
+              if (canLeaveControls()) back();
+            }}
+          >
+            К списку моих бесед
+          </Button>
+          {cardError && !rejected ? (
+            <CabinetErrorPage section="карточку беседы" retry={() => setRetryCard((v) => v + 1)} />
+          ) : (
+            <Alert severity="info">
+              {rejected ? 'Доступ к этой беседе закрыт.' : 'Открываем беседу…'}
+            </Alert>
+          )}
+        </Paper>
+      </CabinetNavigation>
     );
   if (selected && current)
     return (
       <LiveChanges.Provider value={watch.changes}>
-        <section className="workspace local-participant-panel" aria-labelledby="local-chat-title">
-          <Button size="small" onClick={back}>
-            К списку моих бесед
-          </Button>
-          <div className="local-title">
-            <Typography component="h1" variant="h4" ref={title} tabIndex={-1} id="local-chat-title">
-              {current.title ?? current.chatId}
-            </Typography>
-            <Chip size="small" variant="outlined" color="primary" label={roleNames[current.role]} />
-          </div>
-          <LiveStatus status={watch.status} />
+        <CabinetNavigation
+          view="local"
+          place={{
+            view: 'local',
+            title: current.title ?? current.chatId,
+            role: roleNames[current.role],
+            back,
+            section,
+            choose: (value) => {
+              setTab(value);
+              navigate?.({
+                chatId: selected.chatId,
+                generation: selected.generation,
+                section: value,
+              });
+            },
+          }}
+          status={<LiveStatus status={watch.status} />}
+        >
           <ReadWarning read={read} section="список бесед" />
           <ReadWarning read={address} section="карточку беседы" />
-          <Tabs
-            aria-label="Раздел беседы"
-            value={section}
-            variant="scrollable"
-            scrollButtons="auto"
-            allowScrollButtonsMobile
-            onChange={(_, value: LocalRoute['section']) => {
-              setTab(value);
-              navigate?.(
-                { chatId: selected.chatId, generation: selected.generation, section: value },
-                true,
-              );
-            }}
-          >
-            {(
-              [
-                ['members', 'Участники'],
-                ['activity', 'Активность'],
-                ['tokens', 'Расход токенов'],
-              ] as const
-            ).map(([id, label]) => (
-              <Tab
-                key={id}
-                id={'local-tab-' + id}
-                aria-controls="local-tab-panel"
-                value={id}
-                label={label}
-              />
-            ))}
-          </Tabs>
-          <div role="tabpanel" id="local-tab-panel" aria-labelledby={'local-tab-' + section}>
-            <SectionErrorBoundary
-              key={targetKey + '/' + section}
-              section={
-                section === 'members'
+          <SectionErrorBoundary
+            key={targetKey + '/' + section}
+            section={
+              isEditor(section) || section === 'controls'
+                ? 'управление беседой'
+                : section === 'members'
                   ? 'список участников'
                   : section === 'tokens'
                     ? 'отчёт о расходе токенов'
                     : 'отчёт об активности'
-              }
-            >
-              {section === 'members' ? (
-                <ChatParticipants key={targetKey} client={client} chat={selected} view="local" />
-              ) : (
-                <ChatReports
-                  view="local"
-                  onDenied={denied}
-                  chat={selected}
-                  client={client}
-                  kind={section}
-                  period={period}
-                  setPeriod={setPeriod}
-                />
-              )}
-            </SectionErrorBoundary>
-          </div>
-        </section>
+            }
+          >
+            {isEditor(section) || section === 'controls' ? (
+              <ControlPanel
+                section={section === 'controls' ? 'welcome' : section}
+                view="local"
+                chat={current}
+                client={client}
+                denied={denied}
+                stamp={watch.changes?.settings ?? ''}
+              />
+            ) : section === 'members' ? (
+              <ChatParticipants key={targetKey} client={client} chat={current} view="local" />
+            ) : (
+              <ChatReports
+                view="local"
+                onDenied={denied}
+                chat={selected}
+                client={client}
+                kind={section}
+                period={period}
+                setPeriod={setPeriod}
+              />
+            )}
+          </SectionErrorBoundary>
+        </CabinetNavigation>
       </LiveChanges.Provider>
     );
   return (
-    <section className="workspace local-list" aria-labelledby="local-list-title">
-      {notice && <Alert severity="warning">{notice}</Alert>}
-      <div className="workspace-heading">
-        <div>
-          <Typography component="h1" variant="h4" id="local-list-title">
-            Мои беседы
-          </Typography>
-          <LiveStatus status={watch.status} />
-        </div>
-        <Button variant="outlined" onClick={() => setReload((n) => n + 1)}>
-          Обновить
-        </Button>
-      </div>
-      <ReadWarning read={read} section="список бесед" />
-      {!data && read?.error && !accessError ? (
-        <CabinetErrorPage section="список бесед" retry={() => setReload((n) => n + 1)} />
-      ) : !data ? (
-        <Alert severity="info" role="status">
-          {accessError ? 'Доступ к этим данным закрыт.' : 'Загружаем беседы…'}
-        </Alert>
-      ) : (
-        <>
-          {data.chats.length ? (
-            <Paper variant="outlined" className="local-list-surface">
-              <List ref={list} disablePadding aria-label="Доступные беседы">
-                {data.chats.map((c) => (
-                  <li key={c.chatId + '/' + c.generation}>
-                    <ListItemButton
-                      component="button"
-                      value={c.chatId}
-                      className="local-group"
-                      aria-label={c.title ?? c.chatId}
-                      aria-describedby={'role-' + c.chatId}
-                      onClick={() => {
-                        openedId.current = c.chatId;
-                        setNotice('');
-                        setTab('members');
-                        setPeriod('today');
-                        setSelected(c);
-                        navigate?.({
-                          chatId: c.chatId,
-                          generation: c.generation,
-                          section: 'members',
-                        });
-                      }}
-                    >
-                      <span className="chat-row-identity">
-                        <Typography variant="subtitle1" component="strong" sx={{ fontWeight: 600 }}>
-                          {c.title ?? c.chatId}
-                        </Typography>
-                        <Typography
-                          variant="body2"
-                          component="span"
-                          color="text.secondary"
-                          id={'role-' + c.chatId}
-                        >
-                          {roleNames[c.role]}
-                          {c.todayMessages !== undefined && (
-                            <>
-                              {' '}
-                              · Сообщений в журнале сегодня (UTC){' '}
-                              <b>
-                                <LiveValue>{c.todayMessages.toLocaleString('ru-RU')}</LiveValue>
-                              </b>
-                            </>
-                          )}
-                        </Typography>
-                      </span>
-                      <span className="open-arrow" aria-hidden="true">
-                        ›
-                      </span>
-                    </ListItemButton>
-                  </li>
-                ))}
-              </List>
-            </Paper>
-          ) : (
-            <Alert role="status" severity="info">
-              Нет бесед с действующими локальными правами.
-            </Alert>
-          )}
-          <div className="local-pager">
-            {after && (
-              <Button variant="outlined" onClick={() => setCursors((c) => c.slice(0, -1))}>
-                Назад
-              </Button>
-            )}
-            {data.next && (
-              <Button variant="outlined" onClick={() => setCursors((c) => [...c, data.next!])}>
-                Следующая страница
-              </Button>
-            )}
+    <CabinetNavigation view="local">
+      <section className="workspace local-list" aria-labelledby="local-list-title">
+        {notice && <Alert severity="warning">{notice}</Alert>}
+        <div className="workspace-heading">
+          <div>
+            <Typography component="h1" variant="h4" id="local-list-title">
+              Мои беседы
+            </Typography>
+            <LiveStatus status={watch.status} />
           </div>
-        </>
-      )}
-    </section>
+          <Button variant="outlined" onClick={() => setReload((n) => n + 1)}>
+            Обновить
+          </Button>
+        </div>
+        <TextField
+          label="Поиск по названию или ID"
+          type="search"
+          size="small"
+          value={search}
+          onChange={(e) => {
+            find(e.target.value);
+            setCursors([]);
+          }}
+        />
+        <ReadWarning read={read} section="список бесед" />
+        {!data && read?.error && !accessError ? (
+          <CabinetErrorPage section="список бесед" retry={() => setReload((n) => n + 1)} />
+        ) : !data ? (
+          <Alert severity="info" role="status">
+            {accessError ? 'Доступ к этим данным закрыт.' : 'Загружаем беседы…'}
+          </Alert>
+        ) : (
+          <>
+            {matches.length ? (
+              <Paper variant="outlined" className="local-list-surface">
+                <List ref={list} disablePadding aria-label="Доступные беседы">
+                  {matches.map((c) => (
+                    <li key={c.chatId + '/' + c.generation}>
+                      <ListItemButton
+                        component="button"
+                        value={c.chatId}
+                        className="local-group"
+                        aria-label={c.title ?? c.chatId}
+                        aria-describedby={'role-' + c.chatId}
+                        onClick={() => {
+                          openedId.current = c.chatId;
+                          setNotice('');
+                          setTab('members');
+                          setPeriod('today');
+                          setSelected(c);
+                          navigate?.({
+                            chatId: c.chatId,
+                            generation: c.generation,
+                            section: 'members',
+                          });
+                        }}
+                      >
+                        <span className="chat-row-identity">
+                          <Typography
+                            variant="subtitle1"
+                            component="strong"
+                            sx={{ fontWeight: 600 }}
+                          >
+                            {c.title ?? c.chatId}
+                          </Typography>
+                          <Typography
+                            variant="body2"
+                            component="span"
+                            color="text.secondary"
+                            id={'role-' + c.chatId}
+                          >
+                            {roleNames[c.role]}
+                            {c.todayMessages !== undefined && (
+                              <>
+                                {' '}
+                                · Сообщений в журнале сегодня (UTC){' '}
+                                <b>
+                                  <LiveValue>{c.todayMessages.toLocaleString('ru-RU')}</LiveValue>
+                                </b>
+                              </>
+                            )}
+                          </Typography>
+                        </span>
+                        <span className="open-arrow" aria-hidden="true">
+                          ›
+                        </span>
+                      </ListItemButton>
+                    </li>
+                  ))}
+                </List>
+              </Paper>
+            ) : (
+              <Alert role="status" severity="info">
+                {search.trim()
+                  ? 'Бесед с таким названием или ID нет.'
+                  : 'Нет бесед с действующими локальными правами.'}
+              </Alert>
+            )}
+            <div className="local-pager">
+              {after && (
+                <Button variant="outlined" onClick={() => setCursors((c) => c.slice(0, -1))}>
+                  Назад
+                </Button>
+              )}
+              {data.next && (
+                <Button variant="outlined" onClick={() => setCursors((c) => [...c, data.next!])}>
+                  Следующая страница
+                </Button>
+              )}
+            </div>
+          </>
+        )}
+      </section>
+    </CabinetNavigation>
   );
 }

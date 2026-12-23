@@ -11,6 +11,7 @@ export function controlTask(
   reply: PlatformMessageId | undefined,
   stop: boolean,
   now = Date.now(),
+  replyJob?: number,
 ): TaskControlResult {
   return lifecycleBackend(storage).transaction(scope, (db) => {
     let jobId = 0;
@@ -20,7 +21,7 @@ export function controlTask(
     if (!state || !jobId) return { text: 'В этом разговоре нет подходящей работы.' };
     if (state === 'multiple')
       return {
-        text: 'У тебя несколько работ. Отправь команду ответом на нужный план или свою исходную просьбу.',
+        text: 'У тебя несколько работ. Ответь на нужный план или свою исходную просьбу.',
       };
     const job = db
       .prepare(
@@ -63,10 +64,17 @@ export function controlTask(
     }
     if (!task || task.state === 'active')
       return { text: 'Работа уже выполняется или ждёт очереди.' };
-    if (task.state === 'input') return { text: 'Сначала ответь на уточнение в плане.' };
+    if (task.state === 'input' || task.question)
+      return { text: 'Сначала ответь на уточнение. Спроси, какие данные нужны.' };
     if (task.state === 'ready')
       return { text: 'Результат готов. Его отправкой уже занимается очередь.' };
-    if (task.pendingCalls || job.state !== 'queued' || task.turns >= 32)
+    if (
+      db
+        .prepare('SELECT 1 FROM long_task_edits WHERE job_id=? AND reply_job IS NOT ?')
+        .get(jobId, replyJob ?? null)
+    )
+      return { text: 'Сначала проверю твой ответ на план.' };
+    if (task.pendingCalls || job.state !== 'queued')
       return { text: 'Сначала нужно подтвердить завершение предыдущего действия.' };
     if (readBudget(db, scope, !!job.inGroup, now).total.remaining < job.needed)
       return { text: 'Квоты пока недостаточно. Срок паузы остался прежним.' };

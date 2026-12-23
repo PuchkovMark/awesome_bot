@@ -1,3 +1,11 @@
+export const searchDenials = [
+  'invalid_arguments',
+  'restricted_choice',
+  'private_data',
+  'access_denied',
+] as const;
+export type SearchDenial = (typeof searchDenials)[number];
+
 // Стабильный порядок разрядов для версии 1. Имена из ответа провайдера не попадают в запись.
 export const operationCatalog = [
   'find_tools',
@@ -53,6 +61,9 @@ export function knownOperation(name: string): OperationName {
     )
   )
     return 'history_read';
+  if (name === 'drawing_archive') return 'history_read';
+  if (name === 'chat_activity') return 'read_action_status';
+  if (name === 'participant_mutes') return 'participant_list';
   if (name === 'make_meme') return 'generate_image';
   if (name === 'tavily_extract' || name === 'select_web_evidence') return 'open_web_page';
   return operationCatalog.find((key) => key === name) ?? 'unknown';
@@ -136,6 +147,9 @@ export interface ReplyDiagnostics {
   readonly assessmentMs: number | null;
   readonly preparationMs: number | null;
   readonly modelMs: number;
+  /** Оформление на выходе и вызов адаптера, миллисекунды. Старые записи без разбивки. */
+  readonly wordingMs?: number;
+  readonly deliveryMs?: number;
   readonly dropped: number;
   readonly parts: number;
   readonly topic: 'none' | 'pending' | 'confirmed' | 'unavailable';

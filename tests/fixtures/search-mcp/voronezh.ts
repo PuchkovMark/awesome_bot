@@ -1,4 +1,5 @@
-// Снимки 15.12.2026. Источники, условия использования и выбор полей в docs/research/186-conversation-tools.md.
+// Снимки 15.12.2026. Источники, условия использования и выбор полей
+// https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/research/186-conversation-tools.md
 // Прогноз Open-Meteo, CC BY 4.0, https://open-meteo.com/. Сохранены только числовые поля и время.
 export const forecast = {
   timezone: 'Europe/Moscow',

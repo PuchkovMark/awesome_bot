@@ -89,7 +89,7 @@ export function summaryEngine(store: ChatSummaryStore, fragmentSize: number) {
         retainCompleteNotes: !!run.beforeRaw,
         invoke(request) {
           if (!current()) throw new SummaryFailure('cancelled');
-          const send = () => run.compression.invoke(request, current);
+          const send = () => run.compression.invoke(request, current, undefined, level);
           return run.checkpoint ? run.checkpoint(owned.id, request, current, send) : send();
         },
       };

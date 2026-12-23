@@ -1,0 +1,57 @@
+.token-purposes {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  margin: 1rem 0 1.5rem;
+}
+.token-purposes h4,
+.token-purposes h5 {
+  font-size: 1rem;
+  margin: 1.1rem 0 0.4rem;
+}
+.token-purposes p {
+  font-size: 0.9rem;
+  line-height: 1.45;
+  margin: 0.5rem 0 0.8rem;
+}
+.token-purposes summary {
+  cursor: pointer;
+  padding: 0.8rem 0.3rem;
+}
+.token-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) repeat(2, minmax(0, 1fr));
+  text-align: right;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  padding: 0.6rem 0.3rem;
+}
+.token-line > :first-child {
+  text-align: left;
+}
+.token-line small {
+  display: block;
+  font-weight: 400;
+}
+.token-line > span:first-child::before {
+  content: '▸ ';
+  opacity: 0.75;
+}
+.token-costs > details[open] > .token-line > span:first-child::before {
+  content: '▾ ';
+}
+.token-work > summary,
+.token-costs > details[open] > .token-line {
+  font-weight: 600;
+}
+.token-work {
+  border-block-start: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+@media (max-width: 460px) {
+  .token-line {
+    gap: 0.25rem;
+    font-size: 0.82rem;
+    grid-template-columns: 1.5fr 1fr 1fr;
+  }
+}

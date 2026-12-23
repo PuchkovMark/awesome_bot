@@ -304,10 +304,17 @@ export function createContextReader(
         positive(q.textLimit, 16384);
         if (q.beforeId !== undefined) positive(q.beforeId);
         const bounds = historyBounds(db, scope.chatId);
+        // Правки текущих планов не должны отменять соседние задания, которые
+        // прочитали недавнюю историю. Явную цитату по-прежнему читает reply.
         const rows = db
           .prepare(
             `SELECT ${projection},a.author_number AS authorNumber FROM context_visible_messages m ${authorJoin}
-            WHERE ${visibleHistory} AND m.id<=? AND m.id<? ORDER BY m.id DESC LIMIT ?`,
+            WHERE ${visibleHistory} AND m.id<=? AND m.id<?
+              AND (m.role<>'assistant' OR NOT EXISTS (
+                SELECT 1 FROM long_tasks t WHERE t.chat_id=m.chat_id AND t.generation=?
+                  AND t.plan_message=m.platform_message_id AND t.static=0
+              ))
+            ORDER BY m.id DESC LIMIT ?`,
           )
           .all(
             q.textLimit * 4,
@@ -318,6 +325,7 @@ export function createContextReader(
             bounds.expiredThrough,
             q.cutoffId,
             q.beforeId ?? Number.MAX_SAFE_INTEGER,
+            scope.generation,
             q.limit,
           ) as HistoryRow[];
         return rows.map((r) => historyRecord(r, q.textLimit));

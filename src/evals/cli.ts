@@ -1,3 +1,6 @@
+import { runQuestionnaireCompletion } from './questionnaire-model';
+import { checkQuestionnaireLists } from './questionnaire-status';
+import { productConditionCheck } from './product-conditions';
 import { membershipEvaluation } from './participant-changes';
 import { localReplyRecovery } from './reply-recovery';
 import { discussionScenarios } from './discussion-threads';
@@ -100,6 +103,7 @@ async function main(args: readonly string[]): Promise<number> {
   const pairs = args[0] === '--group-dialogue-pairs';
   const mock = pairs && args[1] === '--mock';
   const includeApplication = pairs && args[mock ? 2 : 1] === '--with-application';
+  const questionnaireModel = args[0] === '--questionnaire-model';
   const profileModel = args[0] === '--profile-model';
   const historyModel = args[0] === '--history-model';
   const groupReplyRun = args[0] === '--group-reply-gate-model';
@@ -111,6 +115,7 @@ async function main(args: readonly string[]): Promise<number> {
   const reminderRun = args[0] === '--reminder-model';
   const modelRun =
     (pairs && !mock) ||
+    questionnaireModel ||
     reminderRun ||
     topicRun ||
     profileModel ||
@@ -128,7 +133,7 @@ async function main(args: readonly string[]): Promise<number> {
       : args;
   if (extra.length || flag !== '--out' || !output?.trim() || output.startsWith('--')) {
     process.stderr.write(
-      'Укажите --out <новый файл JSON>, --profile-model [--case <сценарий>] --out <новый файл JSON>, --history-model --out <новый файл JSON>, --recap-model --out <новый файл JSON>, --group-reply-gate-model --out <новый файл JSON>, --topic-model --out <новый файл JSON>, --code-mode-model --out <новый файл JSON>, --reminder-model --out <новый файл JSON>, --document-model --out <новый файл JSON> или --group-dialogue-pairs [--mock] [--with-application] --out <новый файл JSON> или --checklist.\n',
+      'Укажите --out <новый файл JSON>, --questionnaire-model --out <новый файл JSON>, --profile-model [--case <сценарий>] --out <новый файл JSON>, --history-model --out <новый файл JSON>, --recap-model --out <новый файл JSON>, --group-reply-gate-model --out <новый файл JSON>, --topic-model --out <новый файл JSON>, --code-mode-model --out <новый файл JSON>, --reminder-model --out <новый файл JSON>, --document-model --out <новый файл JSON> или --group-dialogue-pairs [--mock] [--with-application] --out <новый файл JSON> или --checklist.\n',
     );
     return 1;
   }
@@ -179,7 +184,8 @@ async function main(args: readonly string[]): Promise<number> {
         { provider: 'opencode', apiKey, model },
         { mainConversation: !profileModel },
       );
-      if (profileModel) results = await runProfileUpdateModel(client, model, caseId);
+      if (questionnaireModel) results = await runQuestionnaireCompletion({ client, model });
+      else if (profileModel) results = await runProfileUpdateModel(client, model, caseId);
       else if (reminderRun) {
         for (const scenario of reminderScenarios)
           results.push(
@@ -288,10 +294,13 @@ async function main(args: readonly string[]): Promise<number> {
     for (const sample of questionnaireCases)
       results.push(assessQuestionnaire(sample, sample.mockOutput));
     results.push(
+      ...(await runQuestionnaireCompletion()),
       ...runProfileUpdateMocks(),
+      checkQuestionnaireLists(),
       await runLocalChatSummary(),
       ...longTaskChecks(),
       memeSceneCheck(),
+      await productConditionCheck(),
     );
   }
   try {

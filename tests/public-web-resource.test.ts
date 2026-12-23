@@ -70,7 +70,7 @@ test('отмена прерывает ожидание DNS и передача �
 
 test('служебный переход Ozon сохраняет тот же артикул и sku, неизвестные параметры прерывают чтение', async () => {
   const { webSearch } = await import('../src/web-search/search');
-  const url = 'https://www.ozon.ru/product/watch-42/?sku=2';
+  const url = 'https://www.ozon.ru/product/42/?sku=2';
   for (const location of [
     url + '&__rr=1',
     url,

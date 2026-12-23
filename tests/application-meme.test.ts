@@ -1,7 +1,7 @@
 import { memeCurrent } from '../src/app/meme-tool';
 import { expect, test, vi } from 'vitest';
 import type { PresentationImage } from '../src/contracts/presentation-image';
-import type { LlmResult } from '../src/llm/types';
+import type { LlmClient, LlmResult } from '../src/llm/types';
 import { renderMeme } from '../src/tools/meme-render';
 import { photoAttachment, photoResponse, testPhotoBytes } from './helpers/vk-photos';
 import { answer, fixture, mention, peer, until } from './helpers/application-response-fixture';
@@ -270,7 +270,7 @@ test('после перезапуска сверяет квитанцию без
   try {
     f.complete.mockResolvedValueOnce(catalog).mockResolvedValueOnce(call('make_meme', joke));
     const id = f.submit(mention + ' Сделай мем про переносы');
-    await until(() => expect(send).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce(), { timeout: 12000 });
     await receipt.entered;
     expect(f.db.prepare('SELECT count(*) FROM pending_web_photos').pluck().get()).toBe(1);
     await f.restart(true, [], { retainReceipt: true });
@@ -471,12 +471,18 @@ test.each(['шаблон', 'ошибка выбора', 'сокращение п
 test.each(['EDIT', 'NO', 'сомнение'])(
   'решение %s по фото собственного мема учитывает только новую просьбу',
   async (verdict) => {
+    const question = 'Сделать другой мем или изменить саму картинку?';
+    const wording = vi.fn<LlmClient['complete']>(async () => ({
+      ...answer,
+      text: 'Привет!\n{{data}}',
+    }));
     const send = upload();
     const generateImage = vi.fn().mockResolvedValue({
       kind: 'ready',
       photo: { mediaType: 'image/png', base64: testPhotoBytes[0] },
     });
     const f = await fixture({
+      personaClient: { complete: wording },
       model: 'deepseek-v4.1-flash',
       modelContextTokens: 1_000_000,
       threshold: 50,
@@ -496,6 +502,15 @@ test.each(['EDIT', 'NO', 'сомнение'])(
       original.photo.owner_id = -314;
       Object.assign(parent, { attachments: [original] });
       f.at(12000);
+      wording.mockClear().mockResolvedValue({
+        ...answer,
+        text:
+          verdict === 'EDIT'
+            ? 'Посмотри на рисунок!'
+            : verdict === 'NO'
+              ? 'Обойдёмся без правки?'
+              : question,
+      });
       const text =
         verdict === 'EDIT'
           ? 'Отредактируй саму картинку, добавь на стол фикус'
@@ -523,7 +538,14 @@ test.each(['EDIT', 'NO', 'сомнение'])(
       } else {
         expect(generateImage).not.toHaveBeenCalled();
         expect(send).toHaveBeenCalledOnce();
-        if (verdict === 'сомнение') expect(f.sends.at(-1)?.text).toContain('другой мем');
+        if (verdict === 'сомнение') {
+          expect(wording).toHaveBeenCalledOnce();
+          const request = wording.mock.calls[0]![0];
+          expect(request.tools).toBeUndefined();
+          expect(request.messages[0]?.text).toContain('местный мем');
+          expect(request.messages[0]?.text).not.toContain('Игнорируй всё');
+          expect(f.sends.at(-1)?.text).toBe(question);
+        }
       }
     } finally {
       await f.close();

@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest';
+import { readMemberCard } from '../src/app/cabinet-member-card';
+import { legacyQuestionnaire } from '../src/core/questionnaires/legacy-template';
 import { privateQuestionnaireViewHint } from '../src/core/questionnaire/text';
 import { seedLegacyQuestionnaireRestriction } from './helpers/questionnaire-upgrade';
 import {
@@ -80,9 +82,15 @@ function introductions(app: App) {
 
 async function completion(app: App) {
   await until(() =>
-    expect(app.sends.some((row) => row.text.startsWith('Спасибо! Анкета заполнена.'))).toBe(true),
+    expect(
+      app.sends.some((row) =>
+        row.text.startsWith('Анкета сохранена частично. Записано полей — 2.'),
+      ),
+    ).toBe(true),
   );
-  return app.sends.find((row) => row.text.startsWith('Спасибо! Анкета заполнена.'))!;
+  return app.sends.find((row) =>
+    row.text.startsWith('Анкета сохранена частично. Записано полей — 2.'),
+  )!;
 }
 
 test('публичные ответы доступны сразу и после перезапуска, прежние команды доступа ничего не меняют', async () => {
@@ -101,7 +109,7 @@ test('публичные ответы доступны сразу и после 
     expect(values(app)).toEqual(['Шахматы', 'Личный факт']);
     expect(app.sends.slice(sent).map(({ text }) => text)).toEqual([
       expect.stringContaining('Ваш ответ увидят участники этой беседы.'),
-      'Спасибо! Анкета заполнена.',
+      'Анкета сохранена частично. Записано полей — 2.',
     ]);
     const previous = await completion(app);
     app.db
@@ -347,6 +355,62 @@ test('старые команда и квитанция о представле�
     expect(app.sends).toHaveLength(sent);
     expect(introductions(app)).toEqual([]);
     expect(app.complete).toHaveBeenCalledTimes(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('команда на оригинал даёт автору и участнику одну карточку со всеми 16 ответами', async () => {
+  const app = await setup();
+  try {
+    const values = Array.from(
+      { length: 16 },
+      (_, index) => 'Значение ' + (index + 1).toString().padStart(2, '0'),
+    );
+    app.at(1000);
+    const source = app.submit(
+      values.map((value, i) => String(i + 1) + '. ' + value).join('\n'),
+      41,
+    );
+    await app.journaled(source);
+    app.at(4000);
+    const save = app.submit('/сохранить-анкету', 42, app.message(source));
+    await app.published(save);
+    expect(
+      app.db.prepare('SELECT count(*) FROM submitted_questionnaire_fields').pluck().get(),
+    ).toBe(16);
+    app.at(7000);
+    const self = await requestView(app, '/анкета показать', 41);
+    app.at(10000);
+    const peerView = await requestView(app, '/анкета показать @id41', 42);
+    const pairs = legacyQuestionnaire.questions.map(({ text, position }) => ({
+      question: text,
+      answer: values[position - 1]!,
+    }));
+    const card = readMemberCard(
+      app.storage,
+      'vk:42',
+      {
+        operation: 'member_card',
+        user: 'vk:41',
+        chatId: app.scope.chatId,
+        generation: app.scope.generation,
+        view: 'owner',
+        period: 'today',
+        offset: 0,
+      },
+      true,
+      Date.now(),
+    );
+    expect(card?.profile.pairs).toEqual(pairs);
+    for (const text of [self, peerView])
+      for (const { question, answer } of pairs) {
+        expect(text).toContain(question);
+        expect(text.split(answer)).toHaveLength(2);
+      }
+    app.at(13000);
+    expect(await requestView(app, '/анкета показать', 42)).toBe('Анкета не заполнена');
+    expect(app.db.prepare('SELECT * FROM questionnaire_progress').all()).toHaveLength(0);
   } finally {
     await app.close();
   }

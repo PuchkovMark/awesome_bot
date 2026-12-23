@@ -483,3 +483,39 @@ test('группа видит пустой результат для непод�
     await app.close();
   }
 });
+
+test('пустое, повторное и скрытое поле не завышают число записей', () => {
+  const parsed = submittedFields(
+    'Имя: Мира\nГород:\nИмя (только боту): Мира\n2.\n3. Город:',
+    [],
+    [],
+  );
+  expect(parsed.fields).toEqual([{ field: 'name', value: 'Мира', private: true }]);
+  expect(parsed.skipped).toBe(3);
+});
+
+test('частичная запись и откат сверяются с полями именно этого источника', async () => {
+  const app = await fixture(groupProfile);
+  try {
+    app.at(1000);
+    const source = app.submit('Имя: Алёна\nГород:\nХобби: —', 42);
+    await app.journaled(source);
+    const command = app.submit(save, 41, app.message(source));
+    await app.trace(command, 8000);
+    expect(app.sends.at(-1)?.text).toContain('частично');
+    expect(app.sends.at(-1)?.text).toContain('Записано полей — 1');
+    expect(count(app)).toBe(1);
+    app.at(22000);
+    const second = app.submit('Имя: Алёна\nГород: Самара', 41);
+    await app.journaled(second);
+    app.db.exec(`CREATE TRIGGER fail_second BEFORE INSERT ON profile_facts WHEN NEW.field_key='city'
+      BEGIN SELECT RAISE(ABORT,'test'); END`);
+    const failed = app.submit(save, 41, app.message(second));
+    await app.trace(failed, 8000);
+    expect(app.sends.at(-1)?.text).toContain('подтвердить не удалось');
+    expect(count(app)).toBe(1);
+    expect(app.storage.profileFacts.read(app.scope, 'vk:41').facts).toEqual([]);
+  } finally {
+    await app.close();
+  }
+}, 20000);

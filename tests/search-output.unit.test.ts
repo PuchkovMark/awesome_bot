@@ -3,15 +3,15 @@ import { searchOutput } from '../src/tools/search-output';
 
 test.each([
   '<｜DSML｜ calls>\n<｜DSML｜ invoke name="web_search">поиск</｜DSML｜ invoke>\n</｜DSML｜ calls>',
+  '<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name="run_code">',
+  'Текст перед оборванным вызовом </||DSML|| parameter>',
   'Уже нашёл! <|DSML| function_calls><|DSML| invoke name="run_code"',
   '<dsml:invoke name="web_search">',
   '<｜DSML',
   '</｜DSML｜ parameter>',
 ])('блок заменяется безопасным результатом без исполнения, пример %#', (text) => {
   expect(searchOutput(text, 'Поищи на Озоне', () => 'Результаты')).toBe('Результаты');
-  expect(searchOutput(text, 'Поищи на Озоне', () => undefined)).toBe(
-    'Не удалось выполнить поиск. Попробуй ещё раз.',
-  );
+  expect(searchOutput(text, 'Поищи на Озоне', () => undefined)).toBeUndefined();
 });
 
 test('объяснение литерала не вызывает поиск или подстановку результата', () => {

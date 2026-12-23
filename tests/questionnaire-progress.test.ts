@@ -1,4 +1,5 @@
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
+import { StorageError } from '../src/storage/errors';
 import { createAgentLoopQueue } from '../src/core/index';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
 import { expect, test, vi } from 'vitest';
@@ -246,6 +247,11 @@ test('разбор на границе очереди, отказ квоты, п
     const client = vi
       .fn<LlmClient['complete']>()
       .mockResolvedValueOnce({ kind: 'error', code: 'network', message: 'offline' })
+      .mockResolvedValueOnce({
+        kind: 'complete',
+        text: '{"intent":"answers"}',
+        usage: { input: 4, output: 2 },
+      })
       .mockResolvedValue({ kind: 'complete', text: output, usage: { input: 10, output: 4 } });
     const run = questionnaireAnswerHandler({
       store,
@@ -260,13 +266,19 @@ test('разбор на границе очереди, отказ квоты, п
     expect(client).not.toHaveBeenCalled();
     quota = true;
     expect(await run(work)).toMatchObject({ outcome: 'failed' });
+    const finish = store.finish;
+    const recording = vi.spyOn(store, 'finish').mockImplementationOnce((...args) => {
+      if (!finish(...args)) return false;
+      throw new StorageError('operation_failed');
+    });
     expect(await run(work)).toMatchObject({
       outcome: 'completed',
-      result: { text: 'Спасибо! Анкета заполнена.' },
+      result: { text: 'Анкета сохранена частично. Записано полей — 2.' },
     });
-    expect(recordUsage).toHaveBeenCalledTimes(1);
+    expect(recordUsage).toHaveBeenCalledTimes(2);
+    expect(recording).toHaveBeenCalledOnce();
     expect(await run(work)).toMatchObject({ outcome: 'interrupted' });
-    expect(client).toHaveBeenCalledTimes(2);
+    expect(client).toHaveBeenCalledTimes(3);
     const request = client.mock.calls[0]![0];
     expect(request.tools).toBeUndefined();
     expect(request.messages).toHaveLength(1);
@@ -334,6 +346,11 @@ test('обычная очередь закрепляет вход вместе �
   const now = Date.now();
   const client = vi
     .fn<LlmClient['complete']>()
+    .mockResolvedValueOnce({
+      kind: 'complete',
+      text: '{"intent":"answers"}',
+      usage: { input: 4, output: 2 },
+    })
     .mockResolvedValue({ kind: 'complete', text: output, usage: { input: 18, output: 12 } });
   const budget = tokenBudgetStore(f.storage);
   const run = questionnaireAnswerHandler({
@@ -393,9 +410,9 @@ test('обычная очередь закрепляет вход вместе �
       expect((await f.storage.queue.get(scope, second.jobId))?.outcome).toBe('completed'),
     );
     expect(actor.current(Date.now())?.state).toBe('completed');
-    expect(client).toHaveBeenCalledTimes(1);
+    expect(client).toHaveBeenCalledTimes(2);
     expect((await submit('101')).status).toBe('duplicate');
-    expect(budget.read(scope, true, Date.now()).total.confirmed).toBe(30n);
+    expect(budget.read(scope, true, Date.now()).total.confirmed).toBe(36n);
   } finally {
     await queue.stop();
     await f.close();

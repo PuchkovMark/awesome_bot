@@ -1,8 +1,14 @@
-import { controlTask } from '../storage/task-control';
+import { authorWork } from '../storage/author-work-control';
+import { participantActivityRecheck } from './participant-activity-recheck';
+import { recordWarning } from '../storage/mute-status';
+import { createPersonaReplies } from './persona-reply';
+import type { PersonaReplies } from '../contracts/persona-reply';
 import { privateContextStore } from '../storage/private-context-store';
 import { conversationCommand } from '../core/context/private-conversation';
 import { answerConversation } from './private-context-commands';
 import { deepSeekWindow } from '../core/context/model-window';
+import { tokenBudgetStore } from '../storage/token-budget-store';
+import { replyAllowance } from '../core/agent-loop/short-reply';
 import { memeCurrent } from './meme-tool';
 import { mainInputMeter } from './main-input-meter';
 import { openPrivateBridge } from './private-bridge';
@@ -26,7 +32,6 @@ import {
   commandHelp,
   commandInput,
   isCommandHelp,
-  isPlanCommand,
   helpAction,
   unknownHint,
 } from './command-help';
@@ -56,9 +61,8 @@ import { applicationSemanticHistory } from './semantic-history';
 import { localHistoryEncoder, type HistoryEncoder } from '../embeddings/e5';
 import { applicationSummaries } from './chat-summaries';
 import { documentAnswers } from './document-answers';
-import { settleLongTask, showCancellation } from './long-task-progress';
-import { progressText } from './long-task-tools';
-import { taskProgress, reserveProgressReply } from '../storage/long-task-store';
+import { settleLongTask } from './long-task-progress';
+import { taskProgress } from '../storage/long-task-store';
 import {
   prepareAnswer,
   recoverPreparedAnswer,
@@ -114,6 +118,8 @@ import { createChatPassport } from './chat-passport';
 import { chatPassportStore } from '../storage/chat-passport-store';
 import { createHistoryHandlers } from './history-retention';
 import { chatLimits, type ChatLimits } from '../core/chat-limits/config';
+import { activeBans, enforceBans, type Enforcement } from '../core/moderation/ban';
+import { muteHandler, restricted } from '../core/moderation/mute';
 import { createTokenBudgetMembership } from '../core/chat-limits/token-budget-membership';
 import { createUsageCommand, isUsageCommand } from './token-budget';
 import { installedRecognizer } from '../speech/local';
@@ -141,6 +147,8 @@ import { createServiceReads } from './bot-service';
 import type { ApplicationStatus, ServiceHandler, VkServiceState } from '../contracts/bot-service';
 
 interface ApplicationDependencies extends MediaDependencies {
+  readonly personaReplies?: PersonaReplies;
+  readonly personaClient?: LlmClient;
   readonly restartPreparationMs?: number;
   readonly privateBridgeSocket?: string;
   readonly codexSocket?: string;
@@ -194,6 +202,7 @@ export async function runApplication(
   let administrationWork: Promise<void> | undefined;
   let membershipWork: Promise<void> | undefined;
   let greetingWork: Promise<void> | undefined;
+  let recheckWork: Promise<void> | undefined;
   let reminderWork: Promise<void> | undefined;
   let recapRecoveryWork: Promise<void> | undefined;
   let semanticWork: Promise<void> | undefined;
@@ -240,6 +249,7 @@ export async function runApplication(
         ? serviceReads(request)
         : { ok: false, error: 'unavailable' };
     const stats = queue?.stats();
+    if (ready && !signal.aborted && !queue?.isRunning()) return { ok: false, error: 'busy' };
     const value: ApplicationStatus = {
       state: signal.aborted ? 'stopping' : ready ? 'running' : 'starting',
       vk: vkStatus,
@@ -315,9 +325,49 @@ export async function runApplication(
       if (externalGateway) clearTransferredRoutes(storage, config.vk.groupId, bridgePeer);
       const bridgeStore = privateBridgeStore(storage, config.vk.groupId, bridgePeer);
       let bridge: Awaited<ReturnType<typeof openPrivateBridge>> | undefined;
+      const group = (chatId: ConnectionScope['chatId']) => {
+        const local = vkLocalId(chatId);
+        return local !== undefined && isVkGroupChat(local);
+      };
+      const llmAdmission = createLlmAdmission(
+        config.llmAdmission,
+        undefined,
+        () => queue?.llmRecovery,
+        (outcome) => logger.event({ event: 'llm_admission', outcome }, 'info'),
+      );
+      const waitForModel = config.llm.model === 'deepseek-v4.1-flash';
+      const meter = await mainInputMeter(config.llm.model, config.context.modelContextTokens);
+      const replyBudget = tokenBudgetStore(storage);
+      const replyWindow = {
+        window: config.context.modelContextTokens,
+        maxOutput: waitForModel ? deepSeekWindow.maxOutput : config.context.maxOutputTokens,
+        ...(meter && { meter }),
+      };
+      const replyClient =
+        dependencies.client ??
+        createLlmClient(config.llm, {
+          mainConversation: true,
+          ...(waitForModel && { timeoutMs: 'provider' as const }),
+        });
+      const personaReplies =
+        dependencies.personaReplies ??
+        createPersonaReplies({
+          storage,
+          group,
+          signal,
+          admission: llmAdmission,
+          disclosed: (scope): boolean =>
+            (!group(scope.chatId) && !onboarding.configuredForPrivate()) ||
+            onboarding.gate(scope).version !== null,
+          client: dependencies.personaClient ?? replyClient,
+          replyWindow,
+          sessionId: createLlmSessionId('persona:' + config.sessionSecret),
+          measure: (value) => logger.event({ event: 'persona_reply', ...value }, 'info'),
+        });
       const channel: ReturnType<typeof createVkChannel> = createBotChannel(
         {
           ...config.vk,
+          personaReplies,
           prepareControlFile: (text, signal, caption, prefix) =>
             prepareControlFile(text, {
               signal,
@@ -461,12 +511,30 @@ export async function runApplication(
             membershipWork = membership.run().catch(() => stop('storage_failed'));
             administrationWork = checkAdministration().catch(() => stop('vk_failed'));
             greetingWork = deliverGreetings().catch(() => stop('storage_failed'));
+            if (externalGateway) {
+              recheckWork = participantActivityRecheck({
+                storage: connectedStorage,
+                signal,
+                poll: pollMaintenance,
+                idle: () => vkStatus === 'connected' && queue?.isDrained() === true,
+                verify: (batch, current) =>
+                  channel.verifyParticipantActivity(
+                    Number(batch.chatId.slice(3)),
+                    batch.rows,
+                    current,
+                  ),
+              })
+                .run()
+                .catch(() => stop('storage_failed'));
+            }
             reminderWork = deliverReminders().catch(() => stop('storage_failed'));
             recapRecoveryWork = recapRecovery.run().catch(() => stop('storage_failed'));
             semanticWork = semantic?.run().catch(() => stop('storage_failed'));
             summaryWork = summaries.run().catch(() => stop('storage_failed'));
             profileUpdateWork = profileUpdates.run().catch(() => stop('storage_failed'));
-            groupReplyWork = groupReplyGate.run().catch(() => stop('storage_failed'));
+            groupReplyWork = groupReplyGate
+              .run(pollMaintenance)
+              .catch(() => stop('storage_failed'));
           },
         },
         dependencies.vk,
@@ -536,10 +604,11 @@ export async function runApplication(
           (await authorization.check(authorization.context({ scope, userId }), 'reminder.group'))
             .allowed,
       });
+      const pollMaintenance = <T>(select: () => T) => queue?.pollMaintenance(select);
       async function deliverReminders() {
         while (!signal.aborted) {
-          const personalDue = await reminders.due();
-          if ((await groupReminders.due()) || personalDue) continue;
+          const personalDue = await reminders.due(pollMaintenance);
+          if ((await groupReminders.due(pollMaintenance)) || personalDue) continue;
           try {
             await delay(dependencies.reminderIntervalMs ?? 1_000, undefined, { signal });
           } catch {
@@ -547,20 +616,40 @@ export async function runApplication(
           }
         }
       }
-      const group = (chatId: ConnectionScope['chatId']) => {
-        const local = vkLocalId(chatId);
-        return local !== undefined && isVkGroupChat(local);
-      };
       const conversations = privateContextStore(storage);
       const historyRevision = (scope: ConnectionScope) =>
         group(scope.chatId) ? lifecycle.sourceRevision(scope) : conversations.number(scope);
+      const enforcement: Enforcement = {
+        storage,
+        moderate: channel.moderate,
+        limit: config.responseRate.responsesPerMinute,
+        clock: Date.now,
+        current: (scope) =>
+          !!queue?.isRunning() && !signal.aborted && lifecycle.isAdmissionCurrent(scope),
+        publish: async (scope, text, current, abort, muteRevision) => {
+          const receipt = await channel.deliverGroupControl(scope, text, {
+            signal: abort,
+            isCurrent: current,
+            allow: async () => current(),
+          });
+          if (!receipt) return false;
+          recordWarning(enforcement.storage, scope, receipt, text, muteRevision);
+          return true;
+        },
+      };
       const membership = createParticipantSync({
         signal,
         activeGroups: () => lifecycle.activeChatIds('vk').filter(group),
         scopeFor: lifecycle.admissionScope,
         confirmed: wakeGreeting,
         isCurrent: lifecycle.isAdmissionCurrent,
-        refresh: createTokenBudgetMembership(storage, channel.humanMembership),
+        refresh: createTokenBudgetMembership(storage, async (scope, abort) => {
+          if (!activeBans(enforcement, scope)) return channel.humanMembership(scope, abort);
+          const page = await channel.controlMembers(scope, abort);
+          if (await enforceBans(enforcement, scope, page, abort))
+            return channel.humanMembership(scope, abort);
+          return page;
+        }),
         scanMs: dependencies.membershipScanMs ?? dependencies.administrationIntervalMs ?? 1_000,
         staggerMs: dependencies.membershipStaggerMs ?? 5 * 60_000,
       });
@@ -604,6 +693,7 @@ export async function runApplication(
         }
       }
       const onboarding = createChatOnboarding({
+        personaReplies,
         storage,
         lifecycle,
         port: channel.introduction!,
@@ -649,8 +739,13 @@ export async function runApplication(
         return { version, allowed: version !== null && current.version === version };
       }
       const addressPreferences = addressPreferenceStore(storage);
+      const windows = greetingStore(storage);
       const greetings = createGreetingService({
-        store: greetingStore(storage),
+        personaReplies,
+        store: {
+          ...windows,
+          due: (now) => pollMaintenance(() => windows.due(now)) ?? null,
+        },
         profiles: storage.profileFacts,
         address: addressPreferences,
         scope: (window) => {
@@ -712,12 +807,6 @@ export async function runApplication(
         }
       };
       const passport = chatPassportStore(storage);
-      const llmAdmission = createLlmAdmission(
-        config.llmAdmission,
-        undefined,
-        () => queue?.llmRecovery,
-        (outcome) => logger.event({ event: 'llm_admission', outcome }, 'info'),
-      );
       const auxiliaryClient =
         dependencies.auxiliaryClient ??
         createLlmClient({ ...config.llm, model: config.auxiliaryModel });
@@ -767,7 +856,6 @@ export async function runApplication(
           queue.stats().depthQueued === 0 &&
           queue.stats().depthRunning === 0,
       });
-      const meter = await mainInputMeter(config.llm.model, config.context.modelContextTokens);
       const { inputBudgetTokens, ...defaults } = config.context;
       const preparation = createContextPreparation({
         ...(meter && { meter }),
@@ -809,6 +897,7 @@ export async function runApplication(
       startupFailure = 'queue_failed';
       const actionAdapter: import('../contracts/index').ChannelAdapter = channel;
       const publication = createPublicationService({
+        personaReplies,
         ...(actionAdapter.actions && {
           actions: { port: actionAdapter.actions, author: `vk:-${config.vk.groupId}` as const },
         }),
@@ -886,6 +975,7 @@ export async function runApplication(
           disclosed: imageDisclosed,
         });
       const answerQuestionnaire = questionnaireAnswerHandler({
+        personaReplies,
         llmAdmission,
         store: questionnaireAttempts,
         client: modelClient,
@@ -897,6 +987,7 @@ export async function runApplication(
       });
       const answerSubmitted = submittedQuestionnaireHandler({
         storage,
+        personaReplies,
         authorized: async (scope, userId) => {
           if (!authorization) return false;
           const actor = authorization.context({ scope, userId });
@@ -912,10 +1003,10 @@ export async function runApplication(
         inputLimit: config.context.modelContextTokens - preparation.config.maxOutputTokens,
         modelName: config.llm.model,
       });
-      const waitForModel = config.llm.model === 'deepseek-v4.1-flash';
       queue = createAgentLoopQueue({
         resumePublication: recoverPreparedAnswer(storage, documents?.disclosed),
         prepareVoice: createVoiceWork({
+          personaReplies,
           storage,
           ...(speech && { speech }),
           port: channel.voiceMessage,
@@ -1098,6 +1189,7 @@ export async function runApplication(
               : preparation.config.maxOutputTokens,
           channel.verifyMemeMessages,
           {
+            personaReplies,
             ...(weather && { weather }),
             responsesPerMinute: config.responseRate.responsesPerMinute,
             observeTaskChoice: (attempt, outcome) =>
@@ -1114,15 +1206,24 @@ export async function runApplication(
         tracing: config.tracing,
         limits: dependencies.chatLimits ?? {},
         tokenBudget: true,
+        authorWorkControl: true,
         autonomousReplies: true,
         groupReplyGate: true,
         responseRate: config.responseRate,
         waitForModel,
         waitForDelivery: channel.waitForDelivery,
-        client:
-          !dependencies.client && waitForModel
-            ? createLlmClient(config.llm, { mainConversation: true, timeoutMs: 'provider' })
-            : mainClient,
+        client: replyClient,
+        replyWindow,
+        replyRemaining: (work) =>
+          replyAllowance(
+            replyBudget.read(
+              work.scope,
+              work.route?.isGroupChat ?? group(work.scope.chatId),
+              Date.now(),
+              work.jobId,
+            ),
+            work.route?.kind === 'initiative',
+          ),
         disclosure: checkDisclosure,
         addressCurrent,
         platform: channel.platform,
@@ -1152,6 +1253,7 @@ export async function runApplication(
         );
       };
       const groupReplyGate = createGroupReplyGate({
+        observeAddress: (outcome) => logger.event({ event: 'group_address', outcome }, 'info'),
         storage,
         client:
           dependencies.groupReplyClient ??
@@ -1316,6 +1418,12 @@ export async function runApplication(
           group,
           chatTitles: channel.chatTitles,
           memberNames: channel.memberNames,
+          adapter: actionAdapter,
+          moderate: channel.moderate,
+          controlMembers: channel.controlMembers,
+          massMention: (chat, requestSignal, current) =>
+            channel.massMentionsAllowed(chat, { signal: requestSignal, isCurrent: current }, true),
+          responseLimit: config.responseRate.responsesPerMinute,
           commands: ownerCommands,
           execution,
           lifecycle,
@@ -1415,6 +1523,8 @@ export async function runApplication(
           })
         : undefined;
       const router = createMessageRouter({
+        mute: muteHandler(enforcement, signal),
+        trackModeration: trackPublication,
         ...(chatActions && { chatActions }),
         transcription,
         storage,
@@ -1422,6 +1532,11 @@ export async function runApplication(
         logger,
         ownTaskReply: (scope, message, now) => {
           if (!message.replyToMessageId) return false;
+          if (
+            authorWork(connectedStorage, scope, message.userId).list(message.replyToMessageId, now)
+              .length === 1
+          )
+            return true;
           const state = taskProgress(
             connectedStorage,
             scope,
@@ -1448,8 +1563,10 @@ export async function runApplication(
             questionnaireAttempts.participating(scope, user) &&
             privacy.profileAllowed(scope, user, Date.now());
           const text = {
+            guidance:
+              'Чтобы посмотреть свою анкету, отправьте /анкета показать. Для чужой — /анкета показать @участник с упоминанием. Ответы отправьте на свой список вопросов.',
             restart:
-              'Список больше не принимает ответы. Чтобы заполнить анкету, отправьте /анкета.',
+              'Список больше не принимает ответы. Просмотр — /анкета показать. Для продолжения отправьте /анкета.',
             warning: 'Ответьте на сообщение с вопросами или отправьте /анкета.',
             pending:
               'Показ вопросов пока не подтверждён. Ответьте на список чуть позже или отправьте /анкета.',
@@ -1504,14 +1621,6 @@ export async function runApplication(
           );
         },
         recognizeCommand: (message, replyToOther, scope) => {
-          if (isPlanCommand(message))
-            return {
-              ...helpAction,
-              journalLabel:
-                message.text.trim().toLowerCase() === '/план'
-                  ? 'Проверка хода работы'
-                  : 'Управление своей работой',
-            };
           const conversation = conversationCommand(message);
           if (conversation)
             return {
@@ -1578,48 +1687,10 @@ export async function runApplication(
             const role = await commandAuthorization.role(context);
             if (!role.allowed || !isCurrent()) return;
             const state = controls.read(context.scope);
-            const operation = isPlanCommand(message)
-              ? message.text.trim().toLowerCase()
-              : undefined;
-            if (operation && (!state.enabled || state.mode === 'silent')) return;
-            const checkedAt = Date.now();
-            const progress =
-              operation === '/план'
-                ? () => {
-                    let elapsed = '';
-                    const task = taskProgress(
-                      connectedStorage,
-                      context.scope,
-                      message.userId,
-                      message.replyToMessageId,
-                      checkedAt,
-                      'command',
-                      (_id, received, stage) => {
-                        const time = (start: number) => {
-                          const seconds = Math.max(0, Math.floor((checkedAt - start) / 1000));
-                          return Math.floor(seconds / 60) + ' мин ' + (seconds % 60) + ' с.';
-                        };
-                        elapsed =
-                          ' Прошло ' +
-                          time(received) +
-                          (stage ? ' На текущем этапе ' + time(stage) : '');
-                      },
-                    );
-                    return (
-                      progressText(task, message.replyToMessageId !== undefined) +
-                      (task && task !== 'multiple' ? elapsed : '')
-                    );
-                  }
-                : undefined;
-            let status = progress?.();
             const current = () => {
               if (!isCurrent()) return false;
               const latest = controls.read(context.scope);
-              return (
-                latest.enabled === state.enabled &&
-                latest.mode === state.mode &&
-                (!progress || progress() === status)
-              );
+              return latest.enabled === state.enabled && latest.mode === state.mode;
             };
             const currentLocalRole = () =>
               message.isGroupChat &&
@@ -1653,68 +1724,29 @@ export async function runApplication(
               },
             };
             const input = message.text.trim();
-            if (
-              operation &&
-              !reserveProgressReply(
-                connectedStorage,
-                context.scope,
-                message.messageId,
-                config.responseRate.responsesPerMinute,
-              )
-            )
-              return;
-            if (operation && operation !== '/план') {
-              if (!(await guard.allow())) return;
-              const stop = operation === '/стоп';
-              const result = controlTask(
-                connectedStorage,
-                context.scope,
-                message.userId,
-                message.replyToMessageId,
-                stop,
-              );
-              status = result.text;
-              if (result.jobId) {
-                queue?.taskChanged?.(context.scope, result.jobId, stop);
-                if (result.cancelled)
-                  trackPublication(
-                    showCancellation(
-                      connectedStorage,
-                      channel,
-                      context.scope,
-                      result.jobId,
-                      result.cancelled,
-                      signal,
-                      current,
-                    ),
-                  );
-              }
-            }
-            const text =
-              status ??
-              (isSaveSubmittedQuestionnaire(message.text)
-                ? submittedQuestionnaireHint
-                : unsafeOrder(message, config.vk.groupId)
-                  ? 'Пришли команду отдельно, без пересылки или обращения к другому человеку.'
-                  : isCommandHelp(input)
-                    ? commandHelp(
-                        role.value,
-                        message.isGroupChat ? context.scope : undefined,
-                        state.enabled,
-                        state.mode,
-                        message.userId,
-                        input,
-                        false,
-                        cabinet,
-                        message.assistantSelected,
-                      )
-                    : unknownHint(
-                        input,
-                        message.isGroupChat &&
-                          questionnaireProgress
-                            .participant(context.scope, message.userId)
-                            .current(Date.now())?.state === 'active',
-                      ));
+            const text = isSaveSubmittedQuestionnaire(message.text)
+              ? submittedQuestionnaireHint
+              : unsafeOrder(message, config.vk.groupId)
+                ? 'Пришли команду отдельно, без пересылки или обращения к другому человеку.'
+                : isCommandHelp(input)
+                  ? commandHelp(
+                      role.value,
+                      message.isGroupChat ? context.scope : undefined,
+                      state.enabled,
+                      state.mode,
+                      message.userId,
+                      input,
+                      false,
+                      cabinet,
+                      message.assistantSelected,
+                    )
+                  : unknownHint(
+                      input,
+                      message.isGroupChat &&
+                        questionnaireProgress
+                          .participant(context.scope, message.userId)
+                          .current(Date.now())?.state === 'active',
+                    );
             trackPublication(
               message.isGroupChat
                 ? channel.replyGroupControl(context.scope, text, guard)
@@ -1800,6 +1832,29 @@ export async function runApplication(
           lifecycle.observeAdminMembership(scope, userId, present, messageId, at);
         },
         command(message, isCurrent) {
+          if (isVkGroupChat(message.peerId) && message.authorId > 0) {
+            try {
+              const scope = lifecycle.admissionScope(vkChatId(message.peerId));
+              if (
+                restricted(
+                  enforcement.storage,
+                  scope,
+                  vkChatId(message.authorId),
+                  'mute',
+                  message.timestamp,
+                )
+              )
+                return undefined;
+            } catch (error) {
+              // До первого подтверждения беседы или во время сверки действующей области приёма ещё нет.
+              if (
+                !(error instanceof StorageError) ||
+                !['stale_scope', 'uncertain_connection'].includes(error.code)
+              )
+                throw error;
+            }
+          }
+
           const administratorCommand = botAdministrators.privateCommand(message, isCurrent);
           if (administratorCommand) return administratorCommand;
           if (
@@ -1875,6 +1930,7 @@ export async function runApplication(
       administrationWork,
       membershipWork,
       reminderWork,
+      recheckWork,
       greetingWork,
       profileUpdateWork,
       groupReplyWork,

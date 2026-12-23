@@ -1,3 +1,4 @@
+import { toolBatch } from '../../contracts/tool-activity';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AgentLoopOptions } from './types';
 import type { LlmRequest, LlmResult, LlmToolCall, LlmToolDescription } from '../../llm/types';
@@ -27,6 +28,7 @@ export interface BranchTools {
 
 /** Все операции порта привязаны харнесом к исходному заданию, пользователю и поколению. */
 export interface DelegationHost extends BranchTools {
+  readonly activity?: import('../../contracts/tool-activity').BeginTool;
   readonly previousBranches?: number;
   readonly unlimited?: boolean;
   readonly dataVersion?: () => string | number;
@@ -314,7 +316,7 @@ export function createDelegation(host: DelegationHost) {
         result.kind !== 'tool_calls' ||
         recovering ||
         !result.calls.length ||
-        result.calls.length > 32 ||
+        result.calls.length > toolBatch.helper ||
         new Set(result.calls.map((c) => c.id)).size !== result.calls.length
       )
         return {
@@ -380,7 +382,9 @@ export function createDelegation(host: DelegationHost) {
         let read = cached?.result ?? (key ? completed.get(key) : undefined);
         if (!read) {
           if (local) {
+            const finish = host.activity?.(call.name);
             const text = context.internal(call, request);
+            finish?.(text ? 'success' : 'denied');
             read = text ? { ref: 'read:' + call.id, text, messageIds: [] } : undefined;
           } else read = await readers.read(call, signal, fits);
           if (key) completed.set(key, read);

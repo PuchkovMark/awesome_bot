@@ -1,3 +1,4 @@
+import type { PollMaintenance } from '../core/chat-queue/maintenance';
 import type { ConnectionScope, IncomingMessage, UserId } from '../contracts/index';
 import type { createLifecycleService } from '../core/lifecycle/service';
 import type { createVkChannel } from '../channels/index';
@@ -126,9 +127,9 @@ export function createGroupReminderHandlers(options: {
         else throw error;
       }
     },
-    async due() {
+    async due(poll: PollMaintenance = (select) => select()) {
       const now = Date.now();
-      const row = store.next(now);
+      const row = poll(() => store.next(now));
       if (!row) return false;
       let scope: ConnectionScope;
       try {
@@ -162,6 +163,8 @@ export function createGroupReminderHandlers(options: {
             row.attempted_at!,
             { signal, isCurrent },
             personal,
+            row.send_id,
+            !personal ? row.text : undefined,
           ));
         store.finish(row, confirmed ? 'delivered' : 'unknown', now, 'sending');
         return true;
@@ -185,6 +188,9 @@ export function createGroupReminderHandlers(options: {
       }
       let started = false;
       let receipt = false;
+      const attempt = personal ? row : store.claimWording(scope, row, Date.now(), options.limit);
+      if (!attempt) return true;
+      const deadline = row.due_at! + reminderGraceMs;
       const outcome = await channel.sendGroupReminder(
         scope,
         text,
@@ -195,17 +201,28 @@ export function createGroupReminderHandlers(options: {
         },
         {
           ...guard,
+          isCurrent: () => isCurrent() && (started || !!personal || Date.now() <= deadline),
           beforeSend: () => {
             if (started || !isCurrent()) return false;
-            started = store.start(scope, row.id, Date.now(), options.limit);
+            started = store.start(scope, attempt, Date.now(), options.limit);
             return started;
           },
         },
         personal,
       );
-      if (!started) store.finish(row, 'cancelled', Date.now(), 'pending');
-      else if (outcome === 'delivered' || !receipt)
-        store.finish(row, outcome === 'delivered' ? 'delivered' : 'unknown', Date.now(), 'sending');
+      if (!started) {
+        const finished = Date.now();
+        if (!personal && outcome === 'retry' && store.retryWording(attempt, finished)) return true;
+        const missed =
+          !personal && (outcome === 'missed' || outcome === 'retry' || finished > deadline);
+        store.finish(attempt, missed ? 'missed' : 'cancelled', finished, 'pending');
+      } else if (outcome === 'delivered' || !receipt)
+        store.finish(
+          attempt,
+          outcome === 'delivered' ? 'delivered' : 'unknown',
+          Date.now(),
+          'sending',
+        );
       return true;
     },
   };

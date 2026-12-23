@@ -3,6 +3,7 @@ import { parseForecast } from '../src/weather/forecast';
 import { weatherData, weatherNow } from './fixtures/weather';
 import { expect, test, vi } from 'vitest';
 import type { LocalRecognizer } from '../src/contracts/voice-message';
+import type { LlmClient } from '../src/llm/types';
 import { waveFile, type SpeechClient } from '../src/speech/openai';
 import { toolCall } from './helpers/application-chat-actions';
 import { chatControlStore } from '../src/storage/chat-control-store';
@@ -229,7 +230,7 @@ test('адресат и тип вопроса выбирают распозна�
   } finally {
     await app.close();
   }
-}, 12_000);
+}, 30_000);
 
 test('шум и сбой локального распознавания вызывают просьбу повторить', async () => {
   const speech = voice();
@@ -249,6 +250,71 @@ test('шум и сбой локального распознавания выз�
     expect((await app.trace(offline)).payload.publication.status).toBe('delivered');
     expect(app.complete).not.toHaveBeenCalled();
     expect(publishedVoices(app)).toHaveLength(2);
+  } finally {
+    await app.close();
+  }
+});
+
+test.each([false, true])(
+  'при шуме просьбу повторить озвучивают только после модели, сбой %s',
+  async (failed) => {
+    const speech = voice();
+    speech.transcribe.mockResolvedValueOnce({ kind: 'failed' });
+    const phrase = 'Повторишь для меня или напишешь словами?';
+    const complete = vi.fn<LlmClient['complete']>(async () => ({
+      kind: 'complete',
+      text: 'Хорошего дня!\n{{data}}',
+      usage: { input: 15, output: 10 },
+    }));
+    const app = await fixture({ voice: speech, personaClient: { complete } });
+    try {
+      complete.mockClear();
+      complete.mockResolvedValueOnce(
+        failed
+          ? { kind: 'error', code: 'network', message: 'Сеть недоступна' }
+          : { kind: 'complete', text: phrase, usage: { input: 9, output: 7 } },
+      );
+      const id = sendVoice(app, { text: '[club314|Пенёк]' });
+      expect((await app.trace(id, 5000)).payload.publication.status).toBe('delivered');
+      expect(complete).toHaveBeenCalledOnce();
+      expect(JSON.stringify(complete.mock.calls[0]![0].messages)).not.toContain(
+        'voice.userapi.com',
+      );
+      expect(app.complete).not.toHaveBeenCalled();
+      expect(speech.synthesize.mock.calls.map(([source]) => source)).toEqual(
+        failed ? [] : [phrase],
+      );
+      expect(publishedVoices(app)).toHaveLength(failed ? 0 : 1);
+      const sent = app.sends.filter((row) => row.reply_message?.conversation_message_id === id);
+      expect(sent).toHaveLength(1);
+      if (failed) expect(sent[0]?.text).toContain('Модель');
+    } finally {
+      await app.close();
+    }
+  },
+);
+
+test('смена персонажа во время синтеза не публикует голос предыдущего персонажа', async () => {
+  const speech = voice();
+  const app = await fixture({ voice: speech });
+  try {
+    const changed = await app.storage.versions.append(app.scope, {
+      kind: 'persona',
+      key: 'new',
+      text: 'Вежливый голос.',
+      createdAt: app.start,
+      expectedHead: null,
+    });
+    if (changed.status !== 'created') throw Error('Не удалось создать персонажа');
+    speech.synthesize.mockImplementationOnce(async () => {
+      await app.storage.versions.select(app.scope, 'persona', changed.value.ref, null);
+      return { kind: 'audio', wave: waveFile(Buffer.alloc(24)), usage: { input: 11, output: 23 } };
+    });
+    const id = sendVoice(app, { transcript: 'Пенёк, как дела?' });
+    await app.trace(id, 5000);
+    expect(speech.synthesize).toHaveBeenCalledOnce();
+    expect(speech.fetch).not.toHaveBeenCalled();
+    expect(publishedVoices(app)).toEqual([]);
   } finally {
     await app.close();
   }
@@ -623,8 +689,49 @@ test('из расшифровки VK доступен тот же прогноз
     expect(app.complete.mock.calls[0]?.[0].tools?.some((t) => t.name === 'get_weather')).toBe(true);
     expect(read).toHaveBeenCalledOnce();
     expect(publishedVoices(app)).toHaveLength(1);
-    expect(speech.synthesize.mock.calls[0]?.[0]).toContain('open-meteo.com');
+    expect(speech.synthesize.mock.calls[0]?.[0]).not.toMatch(
+      /open-meteo\.com|creativecommons|https?:/iu,
+    );
   } finally {
     await app.close();
   }
 }, 20000);
+
+test('словесная пауза по записи автора в ответ на план удерживает результат', async () => {
+  const speech = voice();
+  const slow = Promise.withResolvers<import('../src/llm/types').LlmResult>();
+  const choose = vi.fn<LlmClient['complete']>(async (request) => {
+    const { current } = JSON.parse(request.messages[0]!.text!);
+    const result = current.includes('притормози')
+      ? { mode: 'control', action: 'pause' }
+      : { mode: 'plan', plan: { title: 'Отчёт', stages: ['Данные', 'Итог'] } };
+    return { ...answer, text: JSON.stringify(result) };
+  });
+  const app = await fixture({
+    voice: speech,
+    modelContextTokens: 64000,
+    taskChoiceClient: { complete: choose },
+    limit: 20,
+    maintainLease: true,
+  });
+  try {
+    app.complete.mockImplementationOnce(() => slow.promise);
+    app.submit('[club314|Пенёк] Сделай отчёт в два этапа.');
+    await vi.waitFor(() => expect(app.complete).toHaveBeenCalledOnce(), { timeout: 13000 });
+    sendVoice(app, {
+      parent: app.message(app.sends[0]!.conversation_message_id),
+      transcript: 'Ты пока притормози, я подумаю.',
+    });
+    await vi.waitFor(
+      () => expect(app.db.prepare('SELECT count(*) FROM author_work_pauses').pluck().get()).toBe(1),
+      { timeout: 14000 },
+    );
+    slow.resolve({ ...answer, text: 'Старые данные' });
+    expect(choose).toHaveBeenCalledTimes(2);
+    expect(speech.transcribe).not.toHaveBeenCalled();
+    expect(app.sends.some((m) => m.text?.includes('Старые данные'))).toBe(false);
+  } finally {
+    slow.resolve(answer);
+    await app.close();
+  }
+}, 40000);

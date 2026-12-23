@@ -160,10 +160,14 @@ export function createTokenAttemptMeter(
   scope: ConnectionScope,
   key: string,
   cancelBeforeSend: () => void,
+  detail?: import('../contracts/token-breakdown').AttemptDetail,
 ): ModelAttemptMeter {
   return {
     cancelBeforeSend,
-    sent: () => lifecycle.transaction(scope, (db) => recordSentModelAttempt(db, scope, key)),
+    sent: () =>
+      lifecycle.transaction(scope, (db) =>
+        recordSentModelAttempt(db, scope, key, undefined, Date.now(), detail),
+      ),
     failed: () =>
       connection.run((db) =>
         db.transaction(() => recordFailedModelAttempt(db, scope, key)).immediate(),
@@ -173,6 +177,7 @@ export function createTokenAttemptMeter(
 
 export function pruneTokenBudget(db: Database, now: number) {
   timestamp(now);
+  db.prepare('DELETE FROM persona_wordings WHERE expires_at<=?').run(now);
   return db
     .prepare(
       'DELETE FROM token_budget_attempts WHERE rowid IN (SELECT rowid FROM token_budget_attempts WHERE admitted_at<=? ORDER BY admitted_at LIMIT 1000)',
@@ -334,10 +339,21 @@ export function createTokenBudgetStore(connection: Connection, lifecycle: Lifecy
         return true;
       });
     },
-    meter(scope: ConnectionScope, key: string) {
-      return createTokenAttemptMeter(connection, lifecycle, scope, key, () => {
-        connection.run((db) => deleteUnsentTokenReservation(db, scope, key));
-      });
+    meter(
+      scope: ConnectionScope,
+      key: string,
+      detail?: import('../contracts/token-breakdown').AttemptDetail,
+    ) {
+      return createTokenAttemptMeter(
+        connection,
+        lifecycle,
+        scope,
+        key,
+        () => {
+          connection.run((db) => deleteUnsentTokenReservation(db, scope, key));
+        },
+        detail,
+      );
     },
     reconcile(scope: ConnectionScope, key: string, usage: LlmUsage) {
       return lifecycle.transaction(scope, (db) => reconcileTokenReservation(db, scope, key, usage));

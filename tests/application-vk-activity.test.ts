@@ -159,3 +159,29 @@ test('решение промолчать не даёт статусов, нед
     await app.close();
   }
 });
+
+test('зависший вызов набора ограничен одной попыткой, следующая обновляет индикатор', async () => {
+  vi.useFakeTimers();
+  const a = activity();
+  const limit = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(limit.signal);
+  const held = Promise.withResolvers<void>();
+  a.sendTyping.mockReturnValueOnce(held.promise);
+  try {
+    const done = a.work();
+    expect(timeout).toHaveBeenCalledWith(4000);
+    limit.abort();
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(a.sendTyping).toHaveBeenCalledOnce();
+    expect(a.service.stats().typingFailed).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(a.sendTyping).toHaveBeenCalledTimes(2);
+    a.stop.abort();
+    await done;
+  } finally {
+    a.stop.abort();
+    held.resolve();
+    timeout.mockRestore();
+    vi.useRealTimers();
+  }
+});

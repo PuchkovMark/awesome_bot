@@ -13,6 +13,7 @@ import {
   actionCapabilities,
   actionVersion,
   planVersion,
+  moderationVersion,
   gatewayPeer,
   routedInput,
   type GatewayPeer,
@@ -46,6 +47,7 @@ export function gatewayClient(options: ClientOptions) {
   let catalog = actionCatalog(undefined);
   let extensions: readonly ActionCapability[] | undefined;
   let planEnabled = false;
+  let moderation = false;
   let handler: ((event: ChatChoice) => Promise<void>) | undefined;
   const authorizations = new Map<
     string,
@@ -107,6 +109,47 @@ export function gatewayClient(options: ClientOptions) {
         authorizations.delete(verify);
       }
     },
+  };
+  const moderate: import('../../contracts/moderation').Moderate = async (
+    scope,
+    action,
+    allow,
+    signal,
+  ) => {
+    const target = Number(scope.chatId.slice(3)),
+      peer = current;
+    const generation = scope.generation;
+    const guard = {
+      signal,
+      allow,
+      isCurrent: () => {
+        const row = scopeFor(target);
+        return (
+          moderation &&
+          peer === current &&
+          options.snapshot().ready &&
+          !!row?.allowed &&
+          row.generation === generation
+        );
+      },
+    };
+    if (!peer || scope.chatId !== `vk:${target}` || target <= 2000000000 || !(await allowed(guard)))
+      return 'rejected';
+    const verify = randomUUID();
+    authorizations.set(verify, { target, generation, guard });
+    try {
+      const status = await peer.call(
+        'moderate',
+        { target, generation, verify, action },
+        15000,
+        signal,
+      );
+      return status === 'confirmed' || status === 'rejected' ? status : 'unknown';
+    } catch {
+      return 'unknown';
+    } finally {
+      authorizations.delete(verify);
+    }
   };
   const request: VkApiCall = async (method, parameters, guard) => {
     const peer = remote();
@@ -301,6 +344,7 @@ export function gatewayClient(options: ClientOptions) {
               role: 'penek',
               actions: actionVersion,
               plan: planVersion,
+              moderation: moderationVersion,
             },
             3000,
             signal,
@@ -310,6 +354,7 @@ export function gatewayClient(options: ClientOptions) {
           extensions =
             hello?.actions === actionVersion ? actionCapabilities(hello.extensions) : undefined;
           planEnabled = hello?.plan === planVersion;
+          moderation = hello?.moderation === moderationVersion;
           catalog = actionCatalog(hello?.catalog);
           current = peer;
           await status(first);
@@ -324,6 +369,7 @@ export function gatewayClient(options: ClientOptions) {
           current = undefined;
           extensions = undefined;
           planEnabled = false;
+          moderation = false;
           if (online && !signal.aborted) await listener.onGap('transport_error');
         }
         if (!signal.aborted)
@@ -337,6 +383,7 @@ export function gatewayClient(options: ClientOptions) {
     api,
     transport,
     actions,
+    moderate,
     onAction(receive: (event: ChatChoice) => Promise<void>) {
       handler = receive;
     },

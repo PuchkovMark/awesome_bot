@@ -1,17 +1,25 @@
+import {
+  filterSearchPersonalData,
+  hasPathSecret,
+  hasSearchContact,
+  hasSearchSecret,
+} from './search-policy';
 import { newsItems } from './news';
 import type { RequestPrivacy } from './request-privacy';
 import type { FoundPresentationImage } from '../contracts/presentation-image';
 import { chooseImage, findPublicImage, type ImageChoice, type WebImageCandidate } from './image';
-import { sameProduct, type ProductOffer } from './products';
+import { productLink, sameProduct, type ProductOffer } from './products';
 import type { ProductEvidence } from './product-evidence';
 import { marketSession } from './marketplaces/session';
 import type { MarketDiscovery } from './marketplaces/types';
 import { cleanText, openPublicPage, pageExcerpt } from './public-page';
-import { publicResources, publicUrl } from './public-resource';
+import { abortable, publicResources, publicUrl } from './public-resource';
 import { networkTime } from './network-time';
 import {
   marketplaceDomains,
+  marketplaces,
   searchProviders,
+  type Marketplace,
   type SearchCandidate,
   type SearchProvider,
   type SearchProviderName as Provider,
@@ -68,12 +76,18 @@ export function roundStatus(round: SearchRound): SearchStatus {
 
 export type WebSearch = ReturnType<typeof webSearch>;
 
-function isPrivateAd(value: string) {
-  const host = publicUrl(value)?.hostname;
-  return !!host && /(?:^|\.)avito\.ru$/iu.test(host);
+export function marketplaceAt(value: string) {
+  const url = publicUrl(value);
+  return url && marketplaces.find((store) => hostMatches(url, marketplaceDomains[store]));
 }
 function hostMatches(url: URL, domain: string) {
   return url.hostname === domain || url.hostname.endsWith('.' + domain);
+}
+
+// Карточки проходят отдельную проверку товара. Перенаправление не даёт права сменить магазин.
+function pageAllowed(value: string, approved?: Marketplace) {
+  const store = marketplaceAt(value);
+  return store === approved && (!store || (store !== 'avito' && !productLink(value)));
 }
 
 /** Внешнему сервису нельзя отдавать личные и подписанные ссылки даже после перехода. */
@@ -88,8 +102,9 @@ export function articleUrl(value: string) {
     return;
   try {
     const path = decodeURIComponent(url.pathname);
+    if (hasPathSecret(path) || (filterSearchPersonalData && /\d{10}/u.test(path))) return;
     if (
-      /[?@#=]|(?:^|\/)(?:login|auth|private|account|token|invite|oauth|reset|session)(?:$|\/)|[a-z0-9_-]{48,}|\d{10}/iu.test(
+      /[?@#=]|(?:^|\/)(?:login|auth|private|account|token|invite|oauth|reset|session)(?:$|\/)|[a-z0-9_-]{48,}/iu.test(
         path,
       )
     )
@@ -101,23 +116,25 @@ export function articleUrl(value: string) {
 }
 
 export function safeSearchText(text: string) {
-  return !/https?:|www\.|data:|ref_|photo-?\d+_|(?:vk\.(?:com|ru|cc)|userapi\.com|t\.me)\/|[\w.+-]+@[\w.-]+\.\w{2,}|(?:\+?\d[\s().-]*){10,}|\[(?:id|club)\d+\||(?:^|\s)(?:vk:|id\d{5,}|sk[-_]|tvly-|bearer\s)|(?:token|password|secret|ключ|пароль|токен)\s*[:=]|[A-Za-z0-9_=-]{36,}|(?:улица|ул\.|дом)\s+[^,]{1,40},?\s+(?:д\.\s*)?\d/iu.test(
-    text,
+  return (
+    !hasSearchSecret(text) &&
+    (!filterSearchPersonalData || !hasSearchContact(text)) &&
+    !/https?:|www\.|data:|(?:vk\.(?:com|ru|cc)|userapi\.com|t\.me)\//iu.test(text)
   );
+}
+
+function unsafeQuery(query: SearchQuery) {
+  return !safeSearchText(query.query) || (query.city !== undefined && !safeSearchText(query.city));
 }
 
 function coercedQuery(query: SearchQuery): SearchQuery | undefined {
   const brief = cleanText(query.query, 260);
   if (
+    !brief ||
     [query.country, query.language].some(
       (value) => value !== undefined && !/^[a-z]{2}$/u.test(value),
-    )
-  )
-    return;
-  if (
-    !brief ||
-    !safeSearchText(query.query) ||
-    (query.city !== undefined && !safeSearchText(query.city))
+    ) ||
+    unsafeQuery(query)
   )
     return;
   return { ...query, query: brief };
@@ -153,7 +170,7 @@ export function webSearch(options: {
   ) => {
     const permitted = (q: SearchQuery) =>
       !privacy ||
-      (privacy.allows(q.query) &&
+      (privacy.allows(q.query, q.kind === 'product') &&
         (!q.city || privacy.allows(q.city)) &&
         (!privacy.photo || privacy.photo.permits(q)));
     const network = networkTime(signal);
@@ -208,11 +225,16 @@ export function webSearch(options: {
     async function checkedRead(
       url: string,
       args: Parameters<typeof read>[1],
+      route?: 'product' | Marketplace,
       previousCard?: string,
-      product = false,
+      discoveredOzon?: string,
     ): ReturnType<typeof read> {
       if (network.expired() || args.signal.aborted) return { kind: 'limit' };
-      if (!active() || (!product && isPrivateAd(url)) || privacy?.url(url, previousCard) === false)
+      if (
+        !active() ||
+        (route !== 'product' && !pageAllowed(url, route)) ||
+        privacy?.url(url, previousCard, discoveredOzon) === false
+      )
         return { kind: 'denied' };
       const started = performance.now();
       const deadline = AbortSignal.any([args.signal, sessionSignal]);
@@ -225,8 +247,8 @@ export function webSearch(options: {
             redirect: (next) => {
               if (
                 !active() ||
-                (!product && isPrivateAd(next.href)) ||
-                privacy?.url(next.href, previousCard) === false ||
+                (route !== 'product' && !pageAllowed(next.href, route)) ||
+                privacy?.url(next.href, previousCard, discoveredOzon) === false ||
                 args.redirect?.(next) === false
               )
                 return false;
@@ -249,7 +271,15 @@ export function webSearch(options: {
         durationMs: Math.floor(performance.now() - started),
       });
       if (network.expired()) return { kind: 'limit' };
-      return active() ? result : { kind: 'denied' };
+      if (
+        !active() ||
+        (discoveredOzon &&
+          (privacy?.url(url, undefined, discoveredOzon) === false ||
+            (result.kind === 'ok' &&
+              privacy?.url(result.url, undefined, discoveredOzon) === false)))
+      )
+        return { kind: 'denied' };
+      return result;
     }
     type Extraction =
       | { kind: 'ok'; url: string; title: string; text: string }
@@ -302,9 +332,10 @@ export function webSearch(options: {
       };
     }
     const opening = new Map<string, ReturnType<typeof openPublicPage>>();
-    const open = async (url: string, query = '', article = false) => {
+    const open = async (url: string, query = '', article = false, approved?: Marketplace) => {
       if (network.expired()) return { kind: 'limit' as const };
-      if (!active() || privacy?.url(url) === false) return { kind: 'denied' as const };
+      if (!active() || !pageAllowed(url, approved) || privacy?.url(url) === false)
+        return { kind: 'denied' as const };
       const cached = !article && verifiedPages.get(url);
       if (cached) return passage(cached, query);
       // Для отчёта нужны дополнительные проверки входа и всех переходов.
@@ -312,7 +343,7 @@ export function webSearch(options: {
       const pending =
         opening.get(key) ??
         openPublicPage(
-          limitedRead,
+          (target, args) => checkedRead(target, args, approved),
           url,
           sessionSignal,
           article ? (next) => !!articleUrl(next.href) : undefined,
@@ -329,7 +360,8 @@ export function webSearch(options: {
       active,
       privacy,
       observe,
-      read: (previousCard) => (url, args) => checkedRead(url, args, previousCard, true),
+      read: (previousCard, discoveredOzon) => (url, args) =>
+        checkedRead(url, args, 'product', previousCard, discoveredOzon),
     });
     async function verify(
       query: SearchQuery,
@@ -404,8 +436,6 @@ export function webSearch(options: {
       const blocked = stopped();
       if (blocked) return { outcome: blocked, found: [] };
       const started = performance.now();
-      const windowMs = provider === 'tavily' && query.depth === 'advanced' ? 12000 : 4800;
-      const attemptSignal = AbortSignal.any([sessionSignal, AbortSignal.timeout(windowMs)]);
       let result: Awaited<ReturnType<SearchProvider>>;
       const search = options[provider];
       if (!search || !permitted(query)) return { outcome: 'unavailable', found: [] };
@@ -426,10 +456,12 @@ export function webSearch(options: {
               ...(query.marketplace && { marketplace: query.marketplace }),
             }
           : query;
-        result = await network.run(attemptSignal, () => search(outbound, attemptSignal));
+        // Ожидание поисковика не расходует время проверки найденных страниц.
+        sessionSignal.throwIfAborted();
+        result = await abortable(search(outbound, sessionSignal), sessionSignal);
       } catch (error) {
         result =
-          attemptSignal.reason?.name === 'TimeoutError' ||
+          sessionSignal.reason?.name === 'TimeoutError' ||
           (error instanceof Error && error.name === 'TimeoutError')
             ? 'timeout'
             : 'unavailable';
@@ -589,12 +621,23 @@ export function webSearch(options: {
     }
     return {
       providers,
+      canShowOzon: (url: string) =>
+        current() && !signal.aborted && privacy?.url(url, undefined, url) !== false,
       async search(query: SearchQuery, preferred?: Provider, models?: readonly SelectedModel[]) {
-        const input = coercedQuery(query);
         const blocked = stopped();
+        if (blocked) return { round: undefined, found: [], status: blocked };
+        const input = coercedQuery(query);
+        if (!input || !permitted(input)) {
+          const sensitive = input !== undefined || unsafeQuery(query);
+          return {
+            round: undefined,
+            found: [],
+            status: 'denied' as const,
+            searchIssue: sensitive ? ('private_data' as const) : ('schema' as const),
+          };
+        }
         if (query.kind === 'product') {
-          if (!input || !options.market || blocked || !permitted(input))
-            return { round: undefined, found: [], status: blocked ?? ('denied' as const) };
+          if (!options.market) return { round: undefined, found: [], status: 'denied' as const };
           const result = await markets.search(input, models);
           const round: SearchRound = {
             query: input,
@@ -608,18 +651,11 @@ export function webSearch(options: {
           return { round, found: result.found, status: result.status };
         }
         const first = preferred ?? providers[0];
-        if (
-          !input ||
-          input.marketplace ||
-          !first ||
-          !options[first] ||
-          blocked ||
-          !permitted(input)
-        )
+        if (input.marketplace || !first || !options[first])
           return {
             round: undefined,
             found: [],
-            status: blocked ?? ('denied' as const),
+            status: 'denied' as const,
           };
         const key = JSON.stringify([
           input.query.toLowerCase(),

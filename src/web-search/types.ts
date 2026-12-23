@@ -11,13 +11,14 @@ export const searchKinds = [
 export const searchProviders = ['serper', 'tavily'] as const;
 export type SearchProviderName = (typeof searchProviders)[number];
 export type SearchKind = (typeof searchKinds)[number];
-export const marketplaces = ['ozon', 'wildberries', 'yandex_market', 'avito'] as const;
-export type Marketplace = (typeof marketplaces)[number];
+import type { Marketplace } from '../contracts/product-conditions';
+export { marketplaces, type Marketplace } from '../contracts/product-conditions';
 
 export interface SearchQuery {
   readonly query: string;
   readonly kind: SearchKind;
   readonly marketplace?: Marketplace;
+  readonly allowedMarkets?: readonly Marketplace[];
   readonly budget?: number;
   readonly allowUsed?: boolean;
   readonly continuation?: string;

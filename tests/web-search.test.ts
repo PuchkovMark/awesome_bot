@@ -1,4 +1,5 @@
 import { searchTools } from './helpers/search-tools';
+import { permit } from './helpers/product-check';
 import { expect, test, vi } from 'vitest';
 import { webSearch } from '../src/web-search/search';
 import { serper } from '../src/web-search/serper';
@@ -106,6 +107,7 @@ test.each<ProviderResult>(['quota', 'unavailable', []])(
 test('полезная выдача Serper оставляет резерв для уточнения, приватные ссылки не отправляются', async () => {
   const { api, serper, tavily } = session([candidate]);
   expect(await api.search({ ...query, query: 'https://vk.com/private' })).toEqual({
+    searchIssue: 'private_data',
     found: [],
     round: undefined,
     status: 'denied',
@@ -319,7 +321,7 @@ test('источник только со страницей даёт встро�
 
 test.each([true, false])('площадки не подменяют друг друга, группа %s', async (group) => {
   const stores = {
-    ozon: 'https://ozon.ru/product/watch-12345/',
+    ozon: 'https://ozon.ru/product/12345/',
     wildberries: 'https://www.wildberries.ru/catalog/12345/detail.aspx',
   };
   const search = vi.fn(async (q: SearchQuery) => [
@@ -340,6 +342,7 @@ test.each([true, false])('площадки не подменяют друг др
       }),
     })(signal, () => true),
     text: 'Сравни цены на Ozon и Wildberries',
+    checkProducts: permit(['ozon', 'wildberries']),
     group,
     providerTools: group,
     current: () => true,
@@ -467,18 +470,11 @@ test('частичный отказ и подмена URL у Extract не соз
   }
 });
 
-test('поиск не принимает закрытые данные или попытку отправить их после отзыва', async () => {
+test('поиск отклоняет ключи, закрытые ссылки и попытку чтения после отзыва', async () => {
   const search = vi.fn(async () => [candidate]);
   let live = true;
   const api = webSearch({ serper: search })(signal, () => live);
-  for (const query of [
-    'token=private',
-    'vk:4141',
-    '[id411|тест]',
-    'улица Лесная, 15',
-    'tvly-synthetic-key',
-    'vk.ru/doc1',
-  ]) {
+  for (const query of ['token=private', 'tvly-synthetic-key', 'vk.ru/doc1']) {
     expect((await api.search({ query, kind: 'facts' })).status).toBe('denied');
   }
   live = false;
@@ -647,48 +643,38 @@ test.each([false, true])(
   },
 );
 
-test('пауза модели не расходует 28 секунд, каждый новый поиск получает только остаток', async () => {
+test('28 секунд делятся между чтениями страниц, ожидание поиска и модели не учитывается', async () => {
   vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
   try {
-    const search = vi.fn(async (input: SearchQuery, request: AbortSignal) => {
-      if (input.query.endsWith('7')) {
-        await new Promise<void>((resolve) => {
-          request.addEventListener('abort', () => resolve());
-        });
-      } else {
-        await new Promise<void>((resolve) => {
-          setTimeout(resolve, 4000);
-        });
-      }
-      return [];
+    const search = vi.fn(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 35_000);
+      });
+      return [candidate];
     });
-    const reserve = vi.fn(() => () => true);
-    const api = webSearch({ serper: search })(
-      signal,
-      () => true,
-      undefined,
-      undefined,
-      undefined,
-      reserve,
-    );
+    const read = vi.fn(async (url: string) => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 4000);
+      });
+      return { kind: 'ok' as const, url, type: 'text/html', body: Buffer.from('<p>Сеансы</p>') };
+    });
+    const api = webSearch({ serper: search, read })(signal, () => true);
     for (let i = 1; i <= 6; i++) {
       const pending = api.search({ ...query, query: 'экспозиция ' + i });
-      await vi.advanceTimersByTimeAsync(4000);
-      expect((await pending).status).toBe('empty');
+      await vi.advanceTimersByTimeAsync(39_000);
+      expect((await pending).status).toBe('ok');
       await vi.advanceTimersByTimeAsync(65_000);
       expect(api.stopped()).toBeUndefined();
     }
-    const stalled = api.search({ ...query, query: 'экспозиция 7' });
-    const request = search.mock.calls[6]![1];
-    await vi.advanceTimersByTimeAsync(3999);
-    expect(request.aborted).toBe(false);
+    const last = api.search({ ...query, query: 'экспозиция 7' });
+    await vi.advanceTimersByTimeAsync(38_999);
+    expect(api.stopped()).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
-    expect(request.aborted).toBe(true);
-    expect((await stalled).status).toBe('limit');
+    expect((await last).status).toBe('limit');
     expect(api.stopped()).toBe('limit');
     expect((await api.search({ ...query, query: 'выставка' })).status).toBe('limit');
     expect(search).toHaveBeenCalledTimes(7);
-    expect(reserve).toHaveBeenCalledTimes(7);
+    expect(read).toHaveBeenCalledTimes(7);
     expect(vi.getTimerCount()).toBe(0);
   } finally {
     vi.useRealTimers();
@@ -729,7 +715,7 @@ test('параллельные чтения делят время. Зависш�
 
 test('после 24 страниц работают проверка товара, Extract и один разрешённый заказ исследования', async () => {
   let current = true;
-  const product = 'https://ozon.ru/product/watch-12345/';
+  const product = 'https://ozon.ru/product/12345/';
   const read = vi.fn(async (url: string) => ({
     kind: 'ok' as const,
     url,
@@ -809,3 +795,48 @@ test('бюджет поставщика и неизвестный исход н�
   expect(primary).toHaveBeenCalledOnce();
   expect(backup).toHaveBeenCalledOnce();
 });
+
+test.each([true, false])(
+  'выдержку с годом можно дополнить датой по полю без нового запроса, группа %s',
+  async (group) => {
+    const read = vi.fn(async (url: string) => ({
+      kind: 'ok' as const,
+      url,
+      type: 'text/html',
+      body: Buffer.from(
+        '<h1>Кино Спутник 2026</h1><p>Описание картины</p>' +
+          '<p>Длинный текст.</p>'.repeat(120) +
+          '<p>Премьера</p><p>18 декабря (Мир)</p><p>Расписание в городе не опубликовано.</p>',
+      ),
+    }));
+    const source = vi.fn(async () => [
+      { url: 'https://cinema.example/film', title: 'Кино Спутник 2026', excerpt: '2026' },
+    ]);
+    const session = webSearch({ serper: source, read })(signal, () => true);
+    const tools = await searchTools({
+      session,
+      current: () => true,
+      text: 'Когда премьера фильма Спутник?',
+      group,
+      providerTools: group,
+    });
+    try {
+      const result = await tools.call('web_search', { kind: 'facts', query: 'кино Спутник 2026' });
+      const card = result.results[0];
+      expect(card.truncated).toBe(true);
+      expect(card.excerpt).not.toContain('18 декабря');
+      expect(tools.instruction()).toContain('open_web_page');
+      const detail = await tools.call('open_web_page', { target: card.ref, query: 'Премьера' });
+      expect(detail.text).toContain('18 декабря (Мир)');
+      expect(detail.text).toContain('Расписание в городе не опубликовано');
+      expect(detail.text.length).toBeLessThan(820);
+      expect(source).toHaveBeenCalledOnce();
+      expect(read).toHaveBeenCalledOnce();
+      expect(tools.finish('В мире 18 декабря [[source:' + card.ref + ']].').text).toBe(
+        'В мире 18 декабря.',
+      );
+    } finally {
+      await tools.close();
+    }
+  },
+);

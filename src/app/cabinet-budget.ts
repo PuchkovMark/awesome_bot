@@ -2,6 +2,7 @@ import type { CabinetBalance, CabinetQuery, CabinetResult } from '../contracts/c
 import type { UserId, ConnectionScope } from '../contracts/index';
 import { createTokenBudgetAdministration } from '../core/chat-limits/token-budget-administration';
 import type { createAuthorizationService } from '../core/authorization/service';
+import { tokenBudgetDefaults } from '../storage/token-budget-read';
 import { imageQuotaOverview } from '../storage/image-generation-store';
 import { ownerCommandsStore, ownerOutcome } from '../storage/owner-command-store';
 import type { Storage } from '../storage/types';
@@ -33,7 +34,9 @@ export function cabinetBudgets(options: {
       const data = await budget.read(ctx);
       if (!data.allowed) return { ok: false, error: 'forbidden' };
       const { period, total, initiative } = data.value;
-      const convert = (v: typeof total): CabinetBalance => ({
+      const defaults = tokenBudgetDefaults(group, data.value.people);
+      const convert = (v: typeof total, defaultLimit: bigint): CabinetBalance => ({
+        defaultLimit: String(defaultLimit),
         limit: String(v.limit),
         remaining: String(v.remaining),
         confirmed: String(v.confirmed),
@@ -44,8 +47,8 @@ export function cabinetBudgets(options: {
         ok: true,
         value: {
           period,
-          total: convert(total),
-          initiative: initiative ? convert(initiative) : null,
+          total: convert(total, defaults.total),
+          initiative: initiative ? convert(initiative, defaults.initiative) : null,
           images: imageQuotaOverview(options.storage, scope, group, period.through),
         },
       };

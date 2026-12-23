@@ -3,6 +3,13 @@ import { formats } from './meme-formats';
 // Собственные иллюстрации. В SVG попадают только заранее заданные фигуры.
 export const scenes = {
   postpone: {
+    hint: 'Два кадра с часами и исчезающим годом — перенос встречи на неопределённый срок',
+    sky: '',
+    art: '',
+  },
+  hall: { hint: 'Одинокий ведущий и пустые стулья — несостоявшаяся встреча', sky: '', art: '' },
+  reaction: { hint: 'Крупный план усталого кота — опять перенесли', sky: '', art: '' },
+  calendar: {
     hint: 'Пенёк с календарём — переносы',
     sky: '#ffd566',
     art: `<path fill="#f7a44c" stroke="none" d="M0 714 Q324 664 556 698 T1080 683V860H0Z"/>
@@ -132,7 +139,14 @@ export const scenes = {
   ...formats,
 };
 export type MemeScene = keyof typeof scenes;
-export const memeScenes = Object.keys(scenes) as MemeScene[];
+// Существующие подписи к прежним календарям сохраняют исходную иллюстрацию.
+export const memeScenes = (Object.keys(scenes) as MemeScene[]).filter((s) => s !== 'calendar');
+export function storedScene(scene: string) {
+  return scene === 'postpone' ? 'meeting_clock' : scene === 'calendar' ? 'postpone' : scene;
+}
+export function readScene(scene: string) {
+  return scene === 'meeting_clock' ? 'postpone' : scene === 'postpone' ? 'calendar' : scene;
+}
 
 export function illustration(scene: MemeScene) {
   const { sky, art } = scenes[scene];

@@ -1,6 +1,15 @@
 import type { Database } from 'better-sqlite3';
-import { safeError, StorageError } from './errors';
+import { safeError, StorageError, type StorageFailure } from './errors';
 import { databasePath } from './validation';
+
+function sqliteFailure(code: unknown, inTransaction: boolean): StorageFailure | undefined {
+  if (typeof code !== 'string') return;
+  if (code === 'SQLITE_BUSY' || code === 'SQLITE_BUSY_TIMEOUT')
+    return inTransaction ? 'locked' : 'busy';
+  if (code.startsWith('SQLITE_LOCKED') || code.startsWith('SQLITE_BUSY_')) return 'locked';
+  if (code.startsWith('SQLITE_CORRUPT') || code === 'SQLITE_NOTADB') return 'corrupt';
+  if (code.startsWith('SQLITE_IOERR')) return 'io';
+}
 
 /** Внутренний доступ; наружу через index.ts не экспортируется. */
 export interface Connection {
@@ -27,6 +36,16 @@ export async function openConnection(
         try {
           return operation(opened);
         } catch (error) {
+          // better-sqlite3 откатывает внешнюю транзакцию при ошибке COMMIT.
+          // Занятость внутри незакрытой транзакции не допускает нового запуска.
+          if (error instanceof Driver.SqliteError && opened.open)
+            throw new StorageError(
+              'operation_failed',
+              sqliteFailure(
+                Object.getOwnPropertyDescriptor(error, 'code')?.value,
+                opened.inTransaction,
+              ),
+            );
           throw safeError(error, 'operation_failed');
         }
       },

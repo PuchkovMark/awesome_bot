@@ -301,6 +301,7 @@ export function confirmDeletion(
       `SELECT 1 FROM chat_participants WHERE chat_id=@chat AND user_id=@user
     UNION ALL SELECT 1 FROM chat_poll_votes v JOIN chat_polls p ON p.question_id=v.poll WHERE p.chat_id=@chat AND v.voter=@user
     UNION ALL SELECT 1 FROM pin_requests WHERE chat_id=@chat AND actor=@user
+    UNION ALL SELECT 1 FROM member_events WHERE chat_id=@chat AND user_id=@user
     UNION ALL SELECT 1 FROM participant_requests WHERE chat_id=@chat AND user_id=@user
     UNION ALL SELECT 1 FROM participant_movements WHERE chat_id=@chat AND user_id=@user
     UNION ALL SELECT 1 FROM chat_metrics_attempts WHERE chat_id=@chat AND participant_id=@user

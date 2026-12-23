@@ -128,3 +128,54 @@ test('цена за единицу и число оплаченных едини
     expect(calculate({ operation: 'add', left, right }, m)?.quote).toBe('24100.00 рублей');
   }
 });
+
+test.each(['−', '-', '−  ', '−\u202f'])('знак %s сверяется и в цитате, и в полном поле', (sign) => {
+  const quote = sign + '500 ₽';
+  const m = new Map([['amount', source('amount', JSON.stringify({ text: quote + ' и 200 ₽' }))]]);
+  const sum = (value: string, excerpt = quote) =>
+    calculate(
+      {
+        operation: 'add',
+        left: { ref: 'amount', quote: excerpt, value, unit: '₽' },
+        right: { ref: 'amount', quote: '200 ₽', value: '200', unit: '₽' },
+      },
+      m,
+    );
+  expect(sum('500')).toBeUndefined();
+  expect(sum('500', '500 ₽')).toBeUndefined();
+  expect(sum('-500')).toMatchObject({ quote: '-300.00 ₽', left: { quote } });
+  expect(sum(sign + '500')?.value).toBe('-300.00');
+});
+
+test.each(['мм', 'м²', 'м/с'])('единица м не подменяет %s даже на границе цитаты', (unit) => {
+  const m = new Map([['measure', source('measure', '30 ' + unit + ' и 1 м.')]]);
+  const operand = (value: string, quote: string) => ({ ref: 'measure', value, quote, unit: 'м' });
+  for (const quote of ['30 м', '30 ' + unit]) {
+    expect(
+      calculate({ operation: 'add', left: operand('30', quote), right: operand('1', '1 м') }, m),
+    ).toBeUndefined();
+  }
+});
+
+test('Маяк. В смете слова остаются в цитатах, цифры подставлять вместо них нельзя', () => {
+  const text =
+    'Аренда зала — 3 500 ₽ в час за всю группу. Зал бронируется ровно на три часа. Заказано два рейса, туда и обратно. Каждый рейс стоит 4 600 ₽ за всю группу. Ужин — 850 ₽ с человека. Игровые материалы — 240 ₽ на каждого участника.';
+  const values = new Map([
+    ['doc', source('doc', text)],
+    ['current', source('current', 'Будет 16 участников, начало в 18:45.')],
+  ]);
+  const charge = (price: string, quote: string, value: string, ref = 'doc') =>
+    calculate(
+      {
+        operation: 'multiply',
+        left: { ref: 'doc', value: price.replace(' ', ''), quote: price + ' ₽', unit: '₽' },
+        right: { ref, value, quote, unit: '' },
+      },
+      values,
+    );
+  expect(charge('3 500', 'три часа', '3')).toBeUndefined();
+  expect(charge('4 600', 'два рейса', '2')).toBeUndefined();
+  expect(charge('4 600', '2 рейса', '2')).toBeUndefined();
+  expect(charge('850', '16 участников', '16', 'current')?.quote).toBe('13600.00 ₽');
+  expect(charge('240', '16 участников', '16', 'current')?.quote).toBe('3840.00 ₽');
+});

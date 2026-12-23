@@ -72,6 +72,8 @@ test.each(['local', 'owner'] as const)(
       act(async () =>
         [...host.querySelectorAll('button')].find((b) => b.textContent === text)!.click(),
       );
+    // Проверяем ручные действия до очередного фонового запроса.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       await act(async () => root.render(<Cabinet client={client} />));
       expect(host.textContent).toContain('Произошла ошибка');
@@ -88,9 +90,10 @@ test.each(['local', 'owner'] as const)(
       expect(host.textContent).toContain('Внешний генератор');
       await click('Неделя');
       expect(host.textContent).toContain('Произошла ошибка');
-      await click('К списку моих бесед');
+      await click('Мои беседы');
       expect(host.textContent).toContain('Мои беседы');
     } finally {
+      vi.useRealTimers();
       await act(async () => root.unmount());
       host.remove();
     }

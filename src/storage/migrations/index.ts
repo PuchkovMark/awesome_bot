@@ -1,3 +1,26 @@
+import { questionnaireDeletionRevision } from './143-questionnaire-deletion-revision';
+import { submittedQuestionnairePicture } from './142-submitted-questionnaire-picture';
+import { questionnaireCompletionEvidence } from './141-questionnaire-completion-evidence';
+import { memberEvents } from './140-member-events';
+import { submittedQuestionnaires } from './139-submitted-questionnaires';
+import { cabinetReminderPrivacy } from './138-cabinet-reminder-privacy';
+import { cabinetOperationResults } from './137-cabinet-operation-results';
+import { authorWorkControl } from './136-author-work-control';
+import { taskUploadDeadline } from './135-task-upload-deadline';
+import { tokenBreakdown } from './134-token-breakdown';
+import { questionnairePicture } from './133-questionnaire-picture';
+import { drawingArchive } from './132-drawing-archive';
+import { participantRecheck } from './131-participant-recheck';
+import { toolActivity } from './130-tool-activity';
+import { muteWarnings } from './129-mute-warnings';
+import { groupReminderWording } from './128-group-reminder-wording';
+import { chatRestrictions } from './127-chat-restrictions';
+import { cabinetPins } from './126-cabinet-pin-requests';
+import { cabinetPolls } from './125-cabinet-polls';
+import { cabinetControlRequests } from './124-cabinet-control-requests';
+import { productConditions } from './121-product-conditions';
+import { personaWordings } from './122-persona-wordings';
+import { documentQuotaExceptions } from './123-document-quota-exceptions';
 import { messageReferences } from './120-message-references';
 import { memeScenes } from './119-meme-scenes';
 import { taskChoice } from './118-task-choice';
@@ -245,4 +268,27 @@ export const migrations: readonly Migration[] = [
   taskChoice,
   memeScenes,
   messageReferences,
+  productConditions,
+  personaWordings,
+  documentQuotaExceptions,
+  cabinetControlRequests,
+  cabinetPolls,
+  cabinetPins,
+  chatRestrictions,
+  groupReminderWording,
+  muteWarnings,
+  toolActivity,
+  participantRecheck,
+  drawingArchive,
+  questionnairePicture,
+  tokenBreakdown,
+  taskUploadDeadline,
+  authorWorkControl,
+  cabinetOperationResults,
+  cabinetReminderPrivacy,
+  submittedQuestionnaires,
+  memberEvents,
+  questionnaireCompletionEvidence,
+  submittedQuestionnairePicture,
+  questionnaireDeletionRevision,
 ];

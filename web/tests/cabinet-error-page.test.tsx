@@ -58,6 +58,8 @@ test.each(['http://localhost/', 'http://localhost/mini?vk_app_id=42&sign=secret'
       if (n === 4) return Response.json({ chats: [], next: null });
       return Response.json({ error: 'forbidden' }, { status: 403 });
     });
+    // Проверяем ручные действия до очередного фонового запроса.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       await act(async () => f.root.render(<Cabinet client={client} />));
       expect(document.activeElement?.textContent).toBe('Произошла ошибка');
@@ -73,6 +75,7 @@ test.each(['http://localhost/', 'http://localhost/mini?vk_app_id=42&sign=secret'
       expect(f.el.textContent).not.toMatch(/Закрытая группа|Произошла ошибка/);
       expect(f.el.textContent).toContain('нет доступных бесед');
     } finally {
+      vi.useRealTimers();
       await f.close();
     }
   },
@@ -154,6 +157,7 @@ test('ошибка карточки не скрывает выход, повто
   try {
     await act(async () => f.root.render(<Cabinet client={client} />));
     await act(async () => f.el.querySelector<HTMLButtonElement>('.chat-row')!.click());
+    await f.click('Диагностика');
     expect(f.el.textContent).toContain('Произошла ошибка');
     expect(f.el.textContent).not.toContain('secret');
     expect(f.el.textContent).toContain('Выйти');
@@ -170,6 +174,8 @@ test('ошибка карточки не скрывает выход, повто
       }),
     );
     await f.click('Повторить');
+    expect(f.el.textContent).toContain('Последний подтверждённый ответ');
+    await f.click('Подключение');
     expect(f.el.textContent).toContain('Изменение сохранено.');
     expect(calls.filter((op) => op === 'command_status')).toHaveLength(1);
     expect(

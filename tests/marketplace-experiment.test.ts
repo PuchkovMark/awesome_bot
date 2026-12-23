@@ -1,3 +1,4 @@
+import { permit } from './helpers/product-check';
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import type { ToolContext } from '../src/contracts/index';
@@ -58,6 +59,9 @@ test('36 запросов, замороженный поиск, новый от�
 });
 
 test('два порядка кандидатов проходят от подменённой страницы до ссылки в ответе', async () => {
+  // В архиве сохранены ссылки с заголовком. Для чтения Ozon теперь достаточно артикула.
+  const target = (offer: { source: string; sku: string; url: string }) =>
+    offer.source === 'ozon' ? 'https://www.ozon.ru/product/' + offer.sku + '/' : offer.url;
   const archive = replay();
   for (const { sample, group, expected } of questions()) {
     const { offers, id, query, budget } = sample;
@@ -75,7 +79,7 @@ test('два порядка кандидатов проходят от подм�
         },
         read: async (url) => {
           reads++;
-          const c = offers.find((o) => o.url === url)!;
+          const c = offers.find((o) => target(o) === url)!;
           const prices =
             c.price + ' ₽' + (c.conditionalPrice ? '; по карте ' + c.conditionalPrice + ' ₽' : '');
           const stock = c.available ? 'В наличии' : 'Нет в наличии';
@@ -98,6 +102,7 @@ test('два порядка кандидатов проходят от подм�
         },
       })(new AbortController().signal, () => true);
       const web = webTools({
+        checkProducts: permit(),
         session,
         providerTools: true,
         group: true,
@@ -123,8 +128,8 @@ test('два порядка кандидатов проходят от подм�
         available: true,
       });
       const answer = web.finish('Цена ' + item.offer.price + ' ₽ [[material:' + item.ref + ']]');
-      expect(answer.text).toBe('Цена ' + match.price + ' ₽ ' + match.url);
-      expect(answer.products?.items[0]?.url).toBe(match.url);
+      expect(answer.text).toBe('Цена ' + match.price + ' ₽ ' + target(match));
+      expect(answer.products?.items[0]?.url).toBe(target(match));
     }
   }
 });

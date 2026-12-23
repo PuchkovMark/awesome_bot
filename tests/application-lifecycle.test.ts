@@ -1,3 +1,11 @@
+import * as reminders from '../src/storage/reminder-store';
+import { groupReplyGateStore } from '../src/storage/group-reply-gate-store';
+import { greetingStore } from '../src/storage/greeting-store';
+import * as databaseAccess from '../src/app/database-access';
+import { queueBackend } from '../src/storage/queue-registry';
+import { StorageError } from '../src/storage/errors';
+import type { ServiceHandler } from '../src/contracts/bot-service';
+import { existingWording } from './helpers/persona-replies';
 import { trackUpdate } from './helpers/track-update';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -249,6 +257,7 @@ test('граница публикации закрывает ранний вхо
   await f.init();
   const version = store.register(testDisclosure, Date.now());
   const run = runApplication(f.config, logger, stop.signal, {
+    personaReplies: existingWording,
     vk: { api: vk.api, transport: transport.transport },
     client: { complete: model },
     onboardingIntervalMs: 5,
@@ -329,6 +338,7 @@ test('смена версии перед повтором закрывает в�
     return testResponse;
   });
   const run = runApplication(f.config, logger, stop.signal, {
+    personaReplies: existingWording,
     vk: { api: vk.api, transport: transport.transport },
     client: { complete: model },
     onboardingIntervalMs: 5,
@@ -417,6 +427,7 @@ test('штатная композиция ждёт допуска, публик�
           logger,
           stop.signal,
           {
+            personaReplies: existingWording,
             vk: { api: vk.api, transport: transport.transport },
             client: {
               async complete(request) {
@@ -499,6 +510,7 @@ test('остановка отменяет активный запрос моде
   const pending = Promise.withResolvers<LlmResult>();
   await f.init();
   const run = runApplication(f.config, loggerFixture().logger, stop.signal, {
+    personaReplies: existingWording,
     vk: { api: vk.api, transport: transport.transport },
     client: {
       complete(request) {
@@ -548,6 +560,7 @@ test('поздняя квитанция отправки не обращаетс
   const stop = new AbortController();
   await f.init();
   const run = runApplication(f.config, loggerFixture().logger, stop.signal, {
+    personaReplies: existingWording,
     vk: { api: vk.api, transport: transport.transport },
     client: {
       async complete() {
@@ -590,6 +603,7 @@ test('закрывает частичный старт и ограничивае
     await f.init();
     expect(
       await runApplication(f.config, logger, stop.signal, {
+        personaReplies: existingWording,
         vk: {
           transport: {
             async run() {
@@ -602,6 +616,7 @@ test('закрывает частичный старт и ограничивае
     expect(events.some((event) => event.event === 'application_ready')).toBe(false);
     expect(
       await runApplication(f.config, logger, stop.signal, {
+        personaReplies: existingWording,
         readyTimeoutMs: 25,
         vk: {
           transport: {
@@ -617,6 +632,7 @@ test('закрывает частичный старт и ограничивае
 
     const transport = transportFixture(release.promise);
     const run = runApplication(f.config, logger, stop.signal, {
+      personaReplies: existingWording,
       vk: { transport: transport.transport },
       stopTimeoutMs: 35,
     });
@@ -631,3 +647,84 @@ test('закрывает частичный старт и ограничивае
     f.files.cleanup();
   }
 });
+
+test.each(['expire', 'greeting', 'reminder', 'groupReminder', 'gate', 'stats'] as const)(
+  'во время паузы очереди статус сообщает о занятости, затем о готовности без перезапуска, %s',
+  async (stage) => {
+    const f = await fixture();
+    const { logger, events } = loggerFixture();
+    const stop = new AbortController();
+    const vk = vkFixture();
+    const transport = transportFixture();
+    await f.init();
+    const opened = vi.spyOn(databaseAccess, 'openApplicationStorage');
+    // Объект личных напоминаний заморожен. Подменяем только выбор на входе.
+    const original = reminders.reminderStore;
+    const beforeClaim = vi.fn<() => void>();
+    const polling =
+      stage === 'reminder'
+        ? vi.spyOn(reminders, 'reminderStore').mockImplementation((storage) => {
+            const store = original(storage);
+            return {
+              ...store,
+              claimDelivery(...args) {
+                beforeClaim();
+                return store.claimDelivery(...args);
+              },
+            };
+          })
+        : undefined;
+    let handle: ServiceHandler = () => ({ ok: false, error: 'unavailable' });
+    const run = runApplication(f.config, logger, stop.signal, {
+      personaReplies: existingWording,
+      vk: { api: vk.api, transport: transport.transport },
+      client: { complete: async () => testResponse },
+      greetingIntervalMs: 250,
+      reminderIntervalMs: 250,
+      bindService(fn) {
+        handle = fn;
+        return () => {};
+      },
+    });
+    try {
+      await transport.ready;
+      const status = () => handle({ operation: 'status' });
+      expect(await status()).toMatchObject({ ok: true, value: { state: 'running' } });
+      const openedDb = opened.mock.results[0];
+      if (openedDb?.type !== 'return') throw Error('Не открыто хранилище приложения');
+      const db = await openedDb.value;
+      const busy = () => {
+        throw new StorageError('operation_failed', 'busy');
+      };
+      if (stage === 'expire') vi.spyOn(queueBackend(db), 'expire').mockImplementationOnce(busy);
+      else if (stage === 'greeting')
+        vi.spyOn(greetingStore(db), 'due').mockImplementationOnce(busy);
+      else if (stage === 'reminder') beforeClaim.mockImplementationOnce(busy);
+      else if (stage === 'groupReminder')
+        vi.spyOn(reminders.reminderStore(db).group, 'next').mockImplementationOnce(busy);
+      else if (stage === 'gate')
+        vi.spyOn(groupReplyGateStore(db), 'next').mockImplementationOnce(busy);
+      else vi.spyOn(queueBackend(db), 'depth').mockImplementationOnce(busy);
+      await vi.waitFor(async () => expect(await status()).toEqual({ ok: false, error: 'busy' }), {
+        timeout: 4000,
+      });
+      await vi.waitFor(
+        async () => expect(await status()).toMatchObject({ ok: true, value: { state: 'running' } }),
+        { timeout: 4000 },
+      );
+      if (stage === 'greeting' || stage === 'gate') {
+        const next = vi.spyOn(groupReplyGateStore(db), 'next');
+        next.mockClear();
+        await vi.waitFor(() => expect(next).toHaveBeenCalled(), { timeout: 3000 });
+      }
+      expect(events.filter((event) => event.event === 'application_ready')).toHaveLength(1);
+    } finally {
+      polling?.mockRestore();
+      opened.mockRestore();
+      stop.abort();
+      await run;
+      f.files.cleanup();
+    }
+  },
+  15000,
+);

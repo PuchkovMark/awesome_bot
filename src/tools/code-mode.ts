@@ -1,8 +1,12 @@
+import { toolBatch } from '../contracts/tool-activity';
 import { Worker } from 'node:worker_threads';
 import type { JsonValue } from '../contracts/json';
 import type { LlmToolDescription } from '../llm/types';
 import type { RuntimeTool, ToolReply } from './registry';
 
+import { drawingHelp } from './drawing-archive';
+import { activityHelp } from './chat-activity';
+import { muteHelp } from './mute-status';
 const movementHelp =
   'participant_changes({subject:"changes",period:"last_24h"|"today"|дата}) → все числа вступлений, уходов и прирост за 1 вызов. Только по явной просьбе назвать людей добавь names ("joined"|"departed"|"left"|"removed"). Для размера {subject:"size"}';
 export function compactReadingHelp(tool: LlmToolDescription): LlmToolDescription {
@@ -17,10 +21,13 @@ export function compactReadingHelp(tool: LlmToolDescription): LlmToolDescription
 }
 const maxSource = 8192;
 const maxJsonBytes = 8192;
-const maxReads = 8;
+const maxReads = toolBatch.codeReads;
 const contracts: Record<string, string> = {
   read_document:
     'Чтение выбранного файла. Начни с callTool("read_document", {}). query ищет одно слово или заголовок. start продолжает с позиции next. parts содержит места и выдержки.',
+  chat_activity: activityHelp,
+  drawing_archive: drawingHelp,
+  participant_mutes: muteHelp,
   participant_changes:
     'Состав и прирост беседы из наблюдений. size для числа участников. changes за period (last_24h, today, yesterday, дата). departed — все уходы, left — добровольные, removed — исключения. names только на «кто». При пробелах укажи подтверждённый минимум. Не делай вывод по переписке.',
   participant_search:
@@ -36,16 +43,19 @@ const contracts: Record<string, string> = {
   command_help:
     'Справка для автора. В ответе приведи точную команду из entries[].syntax и способ применения из usage.',
 };
-const webReads = new Set([
+const searchReads = new Set([
   'web_search',
-  'read_web_sources',
   'serper_search',
   'tavily_search',
+  'product_search',
+  'product_compare',
+]);
+const webReads = new Set([
+  ...searchReads,
+  'read_web_sources',
   'open_web_page',
   'tavily_extract',
   'tavily_research',
-  'product_search',
-  'product_compare',
   'product_details',
   'product_reviews',
 ]);
@@ -57,6 +67,8 @@ export function operationGuide(tools: readonly LlmToolDescription[]) {
       'Переписка, автор, время и ветка',
       /^(?:history_|read_web_sources|chat_recap|clarify_recap|read_topic|read_selection)/u,
     ],
+    ['Показать рисунки, узнать заказчика или статистику за 30 дней', /^drawing_archive$/u],
+    ['Кто, когда, сколько, лимиты инструментов', /^chat_activity$/u],
     ['Люди и состав', /^(?:participant_|save_participant)/u],
     ['Файлы и рисунки', /(?:attachment|document|_file|generate_image|make_meme)/u],
     [
@@ -127,7 +139,8 @@ export async function runCode(
       resolve(result);
     }
     const abort = () => finish();
-    const timer = setTimeout(abort, duration);
+    let deadline = performance.now() + duration;
+    let timer = setTimeout(abort, duration);
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) abort();
     worker.on('error', abort);
@@ -146,10 +159,20 @@ export async function runCode(
         if (event.kind !== 'read' || pending || ++reads > maxReads) return finish();
         const args = json(event.json);
         if (!args || typeof args !== 'object' || Array.isArray(args)) return finish();
+        // Пока исполнитель ждёт выдачу, его программа приостановлена.
+        // Сроки проверок страниц, лимит процессора и отмена остаются в силе.
+        const suspended = searchReads.has(event.operation);
+        const remaining = deadline - performance.now();
+        if (remaining <= 0) return finish();
+        if (suspended) clearTimeout(timer);
         pending = true;
         void read(event.operation, event.json, () => !closed && !signal.aborted)
           .then((value) => {
             if (closed) return;
+            if (suspended) {
+              deadline = performance.now() + remaining;
+              timer = setTimeout(abort, Math.ceil(remaining));
+            }
             json(value);
             pending = false;
             worker.postMessage(value);
@@ -166,6 +189,7 @@ export function codeModeTools(port: {
   readonly initial?: readonly LlmToolDescription[];
   readonly document?: true;
   exposed?(tools: readonly LlmToolDescription[]): void;
+  issuedRead?(name: string): void;
   direct?(tool: LlmToolDescription): boolean;
   discovered?(tool: LlmToolDescription): void;
   schemas(): Promise<readonly LlmToolDescription[]>;
@@ -183,6 +207,8 @@ export function codeModeTools(port: {
   const initialHelp = (port.initial ?? []).map((tool) => {
     const { name, parameters } = tool;
     if (name === 'participant_changes') return movementHelp;
+    if (name === 'participant_mutes')
+      return 'participant_mutes({ref?,offset?}) → кто в муте, messages с начала мута, next. Снимают только в кабинете';
     if (name === 'read_document')
       return 'read_document(query?:string, start?:integer, limit?:1…8) → parts[].location,text, next';
     const required = Array.isArray(parameters.required) ? parameters.required : [];
@@ -233,25 +259,34 @@ export function codeModeTools(port: {
           return noRoom;
         }
         const item = exact[0]!;
+        const direct = !!port.direct?.(item);
+        const action =
+          !direct && webReads.has(item.name)
+            ? 'Схема получена. Далее через run_code вызови await callTool("' +
+              item.name +
+              '", args). '
+            : '';
         let text = JSON.stringify({
           tools: [
             {
               name: item.name,
-              description: contracts[item.name] ?? item.description,
+              description: action + (contracts[item.name] ?? item.description),
               parameters: item.parameters,
             },
           ],
         });
         if (fits && !fits(text))
           text = JSON.stringify({ tools: [{ name: item.name, parameters: item.parameters }] });
-        const direct = !!port.direct?.(item);
         // Для прямой операции схема будет среди tools следующего запроса.
         // Сокращённая квитанция не разрешает вызов через run_code.
         if (direct && fits && !fits(text)) text = JSON.stringify({ direct: item.name });
         if (fits && !fits(text)) return noRoom;
         port.exposed?.([item]);
         if (direct) port.discovered?.(item);
-        else issued.set(item.name, item);
+        else {
+          issued.set(item.name, item);
+          port.issuedRead?.(item.name);
+        }
         return { text };
       },
     },

@@ -10,6 +10,7 @@ import { searxng } from '../web-search/marketplaces/searxng';
 import { serper } from '../web-search/serper';
 import { tavily, tavilyExtract, tavilyResearch } from '../web-search/tavily';
 import { documentAccess } from './document-tools';
+import { documentQuotaPolicy } from '../storage/document-request-store';
 import type { ConnectionScope, ChannelAdapter } from '../contracts';
 import type { createChatOnboarding } from '../core/chat-onboarding/service';
 import type { Storage } from '../storage';
@@ -113,13 +114,18 @@ export function createMediaServices({
   const describeMedia = (
     work: { scope: ConnectionScope; disclosureVersion?: number },
     caps: import('../contracts/capabilities').CapabilitySnapshot,
-  ) =>
-    mediaCapabilities(
+  ) => {
+    const disclosed = !!documents?.disclosed(work);
+    return mediaCapabilities(
       caps,
       !!imageService && imageDisclosed(work),
-      !!documents?.disclosed(work),
+      disclosed,
       group(work.scope.chatId),
+      disclosed && caps.support.uploadDocument === 'supported'
+        ? documentQuotaPolicy(storage, work.scope)
+        : 'standard',
     );
+  };
   const mediaHelp = async (work: QueueHandlerInput) =>
     describeMedia(work, await channel.capabilities({ chatId: work.scope.chatId }));
   const selectDocument = documents && documentAccess(storage, channel);

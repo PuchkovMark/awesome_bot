@@ -37,4 +37,4 @@
 
 ## Результаты проверки
 
-Сравнены очереди и поиск при 10 000 и 300 000 сообщений на беседу. При четырёх больших журналах часть обращений истекает ещё до модели. Рабочие лимиты сохранены. [Результаты](../../reviews/156-busy-chat-capacity.md) · [Замеры](../../reviews/materials/156-busy-chat-capacity.csv) · [Архив](../../reviews/materials/penek-143-157-2026-12-14.zip)
+Сравнены очереди и поиск при 10 000 и 300 000 сообщений на беседу. При четырёх больших журналах часть обращений истекает ещё до модели. Рабочие лимиты сохранены. [Результаты](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/156-busy-chat-capacity.md) · [Замеры](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/materials/156-busy-chat-capacity.csv) · [Архив](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/materials/penek-143-157-2026-12-14.zip)

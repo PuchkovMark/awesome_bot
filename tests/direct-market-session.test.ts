@@ -71,7 +71,7 @@ test('продолжение сравнения сохраняет исходн�
   const session = webSearch({
     market: async (q: MarketQuery) => [row('ozon', String(q.page))],
     read: async (url) =>
-      card(url, url.includes('item-1/') ? 'Galaxy A56 8/256' : 'Galaxy A56 8/128'),
+      card(url, url.endsWith('/product/1/') ? 'Galaxy A56 8/256' : 'Galaxy A56 8/128'),
   })(control, () => true);
   const first = await session.search(base, undefined, [
     { title: 'Galaxy A56 8/256', variant: '8/256' },

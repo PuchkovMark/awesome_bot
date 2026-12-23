@@ -6,7 +6,7 @@
 - Утверждение: 16 декабря владелец поручил взять задачу в работу и заранее подтвердил оба плана.
 - Дата: 2026-12-15
 - Дата завершения: —
-- Связанные документы: [дорожная карта](../roadmap.md#инструменты-пенька-для-бесед) · [сценарий из исследования](../research/penyok-mcp-applicability.md#2-сделай-мем-про-наши-вечные-переносы) · [возможности Memeboat MCP](https://memebo.at/ai) · [границы сервисов](../architecture.md#границы-доступа) · [вложения 187](../reviews/187-vk-chat-tools.md) · [способы ответа 188](../reviews/188-vk-conversation-replies.md) · [доставка 190](../reviews/190-vk-gateway-actions.md)
+- Связанные документы: [дорожная карта](../roadmap.md#инструменты-пенька-для-бесед) · [сценарий из исследования](../research/penyok-mcp-applicability.md#2-сделай-мем-про-наши-вечные-переносы) · [возможности Memeboat MCP](https://memebo.at/ai) · [границы сервисов](../architecture.md#границы-доступа) · [вложения 187](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/187-vk-chat-tools.md) · [способы ответа 188](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/188-vk-conversation-replies.md) · [доставка 190](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/190-vk-gateway-actions.md)
 
 [План фичи](../plans/191-contextual-memes.md) · [Шаги реализации](../impl-plans/191-contextual-memes.md) · [Проверки и границы приёмки](../reviews/191-contextual-memes.md)
 

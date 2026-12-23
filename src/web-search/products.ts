@@ -1,6 +1,10 @@
+import { priceLimit, withoutBudget } from './product-budget';
+import { offerPrices } from './product-prices';
 import { cleanText } from './public-page';
 import { publicUrl } from './public-resource';
 import { marketplaceDomains, marketplaces, type Marketplace } from './types';
+
+export { priceLimit } from './product-budget';
 
 export interface ProductOffer {
   url: string;
@@ -81,38 +85,32 @@ export function sameProductLink(original: ProductLink, next: URL) {
   );
 }
 function normalized(value: string) {
-  return value
-    .toLowerCase()
-    .replaceAll('ё', 'е')
-    .replace(/(?<!\p{L})[авекмнорстух](?=\d)/gu, (c) => 'abekmhopctyx'['авекмнорстух'.indexOf(c)]!)
-    .replace(/(\d)\s*\/\s*(\d)/gu, '$1/$2')
-    .replace(
-      /(\d)\s*(гб|gb|тб|tb)(?!\p{L})/giu,
-      (_, n: string, u: string) => n + (/тб|tb/iu.test(u) ? 'tb' : 'gb'),
-    )
-    .replace(/[^\p{L}\p{N}/]+/gu, ' ')
-    .trim();
+  return (
+    value
+      .toLowerCase()
+      .replaceAll('ё', 'е')
+      .replace(
+        /(?<!\p{L})[авекмнорстух](?=\d)/gu,
+        (c) => 'abekmhopctyx'['авекмнорстух'.indexOf(c)]!,
+      )
+      .replace(/(\d)\s*\/\s*(\d)/gu, '$1/$2')
+      .replace(
+        /(\d)\s*(гб|gb|тб|tb)(?!\p{L})/giu,
+        (_, n: string, u: string) => n + (/тб|tb/iu.test(u) ? 'tb' : 'gb'),
+      )
+      // Пара объёмов в ГБ обозначает один вариант и при единицах у обоих чисел.
+      .replace(/(?<![\p{L}\p{N}/])(\d{1,2})(?:gb)?\s*\/\s*(\d{2,4})gb(?![\p{L}\p{N}/])/gu, '$1/$2')
+      .replace(/[^\p{L}\p{N}/]+/gu, ' ')
+      .trim()
+  );
 }
 const accessory =
   /(?:^|\s)(?:чехол|чехлы|защитное стекло|накладка|ремешок для|пленка для|запчасти для|аксессуар|case for)(?:\s|$)/iu;
 const used = /уцен[ке]|восстановлен|б\/у|бывш\p{L}* в употреблении|refurbished/iu;
-const conditionWords =
-  /по (?:\S+ )?карт|с (?:\S+ )?карт|кошел|подписк|карт(?:а|ой) (?:ozon|wb|яндекс)|с промокод|в рассрочку/iu;
-const priceExpression =
-  /(?:до|не (?:дороже|более)|бюджет(?:ом)?|максимум)\s*[:—-]?\s*(\d{1,3}(?:[ \u00a0]\d{3})+|\d+)\s*(тыс|[кk](?!\p{L}))?/iu;
-export function priceLimit(text: string) {
-  const m = priceExpression.exec(text);
-  if (!m) return;
-  const value = Number(m[1]!.replace(/\s/gu, '')) * (m[2] ? 1000 : 1);
-  if (value > 0 && value <= 100_000_000) return value;
-}
 /** Сохраняем явные требования, даже если при сокращении строки модель их потеряла. */
 export function productQuery(query: string, authorText: string) {
   // Число уже передаётся как budget. В строку провайдеру достаточно отправить товар и условия.
-  const limit = priceLimit(authorText);
-  if (limit !== undefined && priceLimit(query) === limit) {
-    query = query.replace(priceExpression, ' ').replace(/₽/gu, ' ').replace(/\s+/gu, ' ').trim();
-  }
+  query = withoutBudget(query);
   const words = normalized(query);
   const direct = normalized(authorText.replace(/https?:\/\/\S+|\[(?:club|id)\d+\|[^\]]+\]/giu, ''));
   const requirements =
@@ -121,18 +119,6 @@ export function productQuery(query: string, authorText: string) {
     ) ?? [];
   const missing = [...new Set(requirements.filter((term) => !words.includes(term)))];
   return [query, ...missing].join(' ');
-}
-
-export function requestedMarket(text: string) {
-  const matches = marketplaces.filter((m) =>
-    ({
-      avito: /(?:^|[^\p{L}])(?:авито|avito)(?!\p{L})/iu,
-      ozon: /(?:^|[^\p{L}])(?:ozon|озон\p{L}*)(?!\p{L})/iu,
-      wildberries: /(?:^|[^\p{L}])(?:вб|wb|wildberries|вайлдберри[зс])(?!\p{L})/iu,
-      yandex_market: /(?:^|[^\p{L}])(?:яндекс[ .-]?)?маркет(?:а|е|у)?(?!\p{L})|market\.yandex/iu,
-    })[m].test(text.replace(/https?:\/\/\S+/giu, '')),
-  );
-  return matches.length === 1 ? matches[0] : undefined;
 }
 
 /** Для повторного сравнения в ответе нужна та же модель, даже если поисковик переставил карточки. */
@@ -216,6 +202,7 @@ export function selectProducts(
     .filter((item) => {
       const ref = productLink(item.url);
       if (!ref || item.available === false) return false;
+      if (!allowUsed && item.condition === 'уценка или б/у') return false;
       if (
         ref.marketplace === 'avito' &&
         (item.available !== true ||
@@ -277,7 +264,7 @@ export function readOffer(url: string, title: string, text: string): ProductOffe
   const ref = productLink(url);
   if (!ref || !text) return;
   const lines = offerText(text)
-    .split(/[\n;|]+|,\s+(?=\d|(?:по|без|с) карт|обычн)/iu)
+    .split(/[\n;|]+/u)
     .map((l) => cleanText(l, 480))
     .filter(Boolean);
   const name = cleanText(title || lines[0] || '', 150);
@@ -304,42 +291,10 @@ export function readOffer(url: string, title: string, text: string): ProductOffe
   else if (/в наличии|есть в продаже/iu.test(description)) offer.available = true;
   if (used.test(name) || lines.some((l) => /^состояние/iu.test(l) && used.test(l)))
     offer.condition = 'уценка или б/у';
-  else if (lines.some((l) => /^состояние\s*:?\s*нов/iu.test(l))) offer.condition = 'новый';
-  const regular = new Set<number>();
-  for (const [lineNumber, line] of lines.entries()) {
-    if (
-      /^(?:доставка|отзыв|продавец|старая цена|скидка|экономия|похожие товары|комментарий|бонусы)/iu.test(
-        line,
-      )
-    )
-      continue;
-    const prices = [...line.matchAll(/(\d{1,3}(?: \d{3})+|\d+)\s*(?:₽|руб(?:\.|лей)?|RUB)/giu)];
-    // Если к двум суммам на одной строке нельзя однозначно привязать условия,
-    // не выбираем меньшую и не записываем её в обычную цену.
-    if (prices.length > 1 && conditionWords.test(line)) continue;
-    for (const [index, price] of prices.entries()) {
-      const n = Number(price[1]!.replaceAll(' ', ''));
-      if (!Number.isSafeInteger(n) || n <= 0) continue;
-      const prev = prices[index - 1];
-      const label = line.slice(prev ? prev.index + prev[0].length : 0, price.index);
-      const after = prices.length === 1 ? line.slice(price.index + price[0].length) : '';
-      if (/(?:^|\s)(?:от|до|вместо)\s*$/iu.test(label) || /в месяц|\/мес/iu.test(after)) continue;
-      const heading = lines[lineNumber - 1] ?? '';
-      const qualifier = !label.trim() && !/\d/u.test(heading) ? heading : '';
-      const labelText = qualifier + ' ' + label + ' ' + after;
-      if (/скидк|акци[яию]|акционн|старая цена|экономия|\d+\s*%/iu.test(labelText)) continue;
-      if (conditionWords.test(labelText) && !/без карт/iu.test(labelText)) {
-        offer.conditionalPrice = n;
-        offer.payment = /кошел/iu.test(labelText)
-          ? 'кошелёк'
-          : /подписк/iu.test(labelText)
-            ? 'подписка'
-            : /карт/iu.test(labelText)
-              ? 'карта'
-              : 'особые условия';
-      } else regular.add(n);
-    }
+  else {
+    const state = lines.filter((l) => /^состояние(?:[\s:]|$)/iu.test(l));
+    if (state.length === 1 && /^состояние\s*:?\s*нов(?:ый|ая|ое|ые)$/iu.test(state[0]!))
+      offer.condition = 'новый';
   }
-  if (regular.size === 1) offer.price = [...regular][0]!;
-  return offer;
+  return { ...offer, ...offerPrices(lines) };
 }

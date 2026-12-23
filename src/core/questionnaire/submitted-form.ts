@@ -35,8 +35,12 @@ export function submittedFields(
       .replace(/[,;]?\s*никому не показыва\S*.*$/iu, '')
       .trim();
     if (!line || /^[>«“"]/u.test(line)) continue;
-    const numbered = /^(\d{1,2})\s*[.)\-:]\s*(.+)$/u.exec(line);
+    const numbered = /^(\d{1,2})\s*[.)\-:]\s*(.*)$/u.exec(line);
     const content = numbered?.[2] ?? line;
+    if (!content || /^[\p{L}][\p{L}\p{M}\p{N} ()?_-]{0,65}?(?:[:=]|\s[—–-])$/u.test(content)) {
+      skipped++;
+      continue;
+    }
     const labeled = /^([\p{L}][\p{L}\p{M}\p{N} ()?_-]{0,65}?)\s*(?:[:=]|\s[—–-]\s)\s*(.+)$/u.exec(
       content,
     );
@@ -83,8 +87,13 @@ export function submittedFields(
       continue;
     }
     const key = field === 'interest' ? field + '\0' + value : field;
-    if (!fields.has(key) && fields.size < 32)
+    const prior = fields.get(key);
+    if (prior) {
+      if (prior.value !== value) skipped++;
+      if (restricted) prior.private = true;
+    } else if (fields.size < 32) {
       fields.set(key, { field, value, ...(restricted && { private: true }) });
+    } else skipped++;
   }
   return { fields: [...fields.values()], skipped };
 }

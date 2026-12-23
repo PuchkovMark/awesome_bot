@@ -6,6 +6,7 @@ import {
   type ActionCatalog,
   actionVersion,
   planVersion,
+  moderationVersion,
   gatewayPeer,
   type GatewayHandler,
   type GatewayPeer,
@@ -44,6 +45,7 @@ export async function listenBot(options: PeerOptions) {
     if (changed && live && confirmed) options.changed();
   }
   const server = createServer((socket) => {
+    let moderation = false;
     let operations: GatewayHandler | undefined;
     const peer = gatewayPeer(socket, (operation, data, signal) => {
       if (operation === 'hello' && !live) {
@@ -55,10 +57,12 @@ export async function listenBot(options: PeerOptions) {
         )
           throw Error('gateway_identity');
         actions = hello.actions === actionVersion ? (options.actions ?? []) : undefined;
+        moderation = hello.moderation === moderationVersion;
         operations = options.operations(peer, actions);
         live = peer;
         return {
           ...options.status(),
+          ...(moderation && { moderation: moderationVersion }),
           ...(actions && { actions: actionVersion, extensions: actions, catalog: options.catalog }),
           ...(hello.plan === planVersion && actions?.includes('edit') && { plan: planVersion }),
         };
@@ -74,6 +78,7 @@ export async function listenBot(options: PeerOptions) {
         }
         return true;
       }
+      if (operation === 'moderate' && !moderation) throw Error('unsupported_operation');
       return operations(operation, data, signal);
     });
     sessions.add(peer);

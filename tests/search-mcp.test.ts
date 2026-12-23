@@ -138,10 +138,7 @@ test('закрывает зависание, прерванную операци
 });
 
 test('14 ответов проходят Code Mode после отбора полей. Несокращённые размеры воспроизводим без хранения чужих текстов', async () => {
-  const sizes = readFileSync(
-    new URL('../docs/research/185-penek-search/payloads.csv', import.meta.url),
-    'utf8',
-  )
+  const sizes = readFileSync(new URL('./fixtures/search-mcp/payloads.csv', import.meta.url), 'utf8')
     .trim()
     .split('\n')
     .slice(1);

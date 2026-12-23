@@ -27,6 +27,8 @@ type ApiMethod =
   | 'messages.deleteReaction'
   | 'messages.getMessagesReactions'
   | 'messages.pin'
+  | 'messages.removeChatUser'
+  | 'messages.delete'
   | 'messages.markAsRead'
   | 'messages.setActivity'
   | 'messages.isMessagesFromGroupAllowed';
@@ -113,6 +115,7 @@ export async function readVkHumanMembership(
   call: VkApiCall,
   peer: number,
   guard: VkRequestGuard,
+  detailed = false,
 ): Promise<HumanMembership> {
   const incomplete = { complete: false } as const;
   if (!isVkGroupChat(peer)) return incomplete;
@@ -150,7 +153,17 @@ export async function readVkHumanMembership(
             : row?.is_admin === false
               ? 'member'
               : 'unknown';
-        members.push({ userId: `vk:${member}`, role });
+        members.push({
+          userId: `vk:${member}`,
+          role,
+          ...(detailed && {
+            creator: row?.is_owner === true,
+            kickable: row?.can_kick === true,
+            ...(Number.isSafeInteger(row?.join_date) && {
+              joinedAt: Number(row?.join_date) * 1000,
+            }),
+          }),
+        });
       }
       offset += page.items.length;
       if (offset === total) return { complete: true, people: members.length, members };

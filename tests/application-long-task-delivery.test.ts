@@ -1,3 +1,5 @@
+import { askProgress, workWords } from './helpers/author-work-words';
+import { documentUsage } from './helpers/document-usage';
 import { estimateRequestInput } from '../src/core/context/budget';
 import { expect, test, vi } from 'vitest';
 import { taskCaption, answerDocument } from '../src/app/answer-document';
@@ -15,13 +17,15 @@ const sections = [
 ];
 const expected = [title, ...sections.map((s, i) => stages[i] + '\n' + s)].join('\n\n');
 
-async function setup() {
+async function setup(personaClient?: import('../src/llm/types').LlmClient) {
   const upload = vi.fn<(destination: number, file: DocumentOutput) => Promise<string>>(
     async () => 'doc-314_91',
   );
   const download = vi.fn<typeof fetch>(async () => new Response(expected));
   const convert = vi.fn(async () => ({ kind: 'unavailable' as const }));
   const app = await fixture({
+    taskChoiceClient: workWords(),
+    ...(personaClient && { personaClient }),
     modelContextTokens: 64000,
     maintainLease: true,
     documentFetch: download,
@@ -47,6 +51,66 @@ async function setup() {
   return { app, start, upload, download, convert };
 }
 
+test.each([true, false])(
+  'Один вызов на план, точные байты TXT и отсутствие этапов при отказе, модель доступна %s',
+  async (available) => {
+    let connected = false;
+    const complete = vi.fn(async (request: import('../src/llm/types').LlmRequest) => {
+      expect(request.tools).toBeUndefined();
+      expect(JSON.parse(request.messages[0]!.text!).persona.name).toBe('Макс');
+      return !connected || available
+        ? { ...answer, text: 'Поехали!\n{{data}}' }
+        : ({ kind: 'error', code: 'network', message: 'сбой' } as const);
+    });
+    const { app, start, upload } = await setup({ complete });
+    connected = true;
+    complete.mockClear();
+    try {
+      const request = start(peer, 'txt');
+      expect((await app.trace(request, 12000)).payload.publication.status).toBe('delivered');
+      expect(app.db.prepare('SELECT count(*) FROM long_tasks').pluck().get()).toBe(0);
+      if (available) {
+        expect(app.sends.map((m) => m.text)).toEqual([
+          expect.stringContaining('Поехали!\n' + title),
+          expect.stringContaining('Поехали!\n' + conclusion),
+        ]);
+        expect(upload).toHaveBeenCalledOnce();
+        expect(Buffer.from(upload.mock.calls[0]![1].bytes).toString()).toBe(expected);
+        expect(
+          app.db
+            .prepare(
+              "SELECT operation,outcome FROM tool_activity WHERE operation IN ('start_long_task','delivered_document') ORDER BY id",
+            )
+            .all(),
+        ).toEqual([
+          { operation: 'start_long_task', outcome: 'success' },
+          { operation: 'delivered_document', outcome: 'ok' },
+        ]);
+        expect(complete).toHaveBeenCalledTimes(2);
+      } else {
+        expect(app.sends.map((m) => m.text)).toEqual([
+          'Модель сейчас недоступна. Не удалось сформулировать ответ.',
+        ]);
+        expect(app.complete).toHaveBeenCalledOnce();
+        expect(complete).toHaveBeenCalledOnce();
+        expect(upload).not.toHaveBeenCalled();
+      }
+    } finally {
+      await app.close();
+    }
+  },
+  20000,
+);
+
+test('в подпись к файлу не попадают обрывки оформленного заголовка', () => {
+  const note = '**Проверка.**\n' + conclusion + '\n' + 'Подробности поездки. '.repeat(42);
+  for (const text of [note, '**Проверка.**', '**Проверка.']) {
+    expect(taskCaption(title, text)).not.toContain('*');
+    expect(taskCaption(title, text)).toContain(title);
+  }
+  expect(taskCaption(title, note)).toContain(conclusion);
+});
+
 test('до публикации проверяется размер полного файла, подпись не обрывает вывод', async () => {
   expect(taskCaption(title, conclusion + ' https://example.org/' + 'a'.repeat(600))).toBe(
     conclusion + '\nВ файле — «' + title + '», все разделы и выводы.',
@@ -64,6 +128,7 @@ test('до публикации проверяется размер полног
 test('статичный план и один итог с TXT отвечают исходному сообщению, сохранённый файл можно прочесть по ответу', async () => {
   const { app, start, upload, download, convert } = await setup();
   try {
+    documentUsage(app, peer, 30, true);
     const request = start();
     expect((await app.trace(request, 8000)).payload.publication.status).toBe('delivered');
     expect(app.sends).toHaveLength(2);
@@ -191,6 +256,13 @@ test('после первого отказа загрузка повторяет
     expect(upload).toHaveBeenCalledTimes(2);
     expect(convert).toHaveBeenCalledOnce();
     expect(upload.mock.calls[0]![1]).toEqual(upload.mock.calls[1]![1]);
+    expect(
+      app.db
+        .prepare(
+          "SELECT sends,result,(SELECT count(*) FROM token_work_intervals i WHERE i.job_id=r.job_id AND i.kind='upload') uploads FROM token_work_reports r WHERE planned_at IS NOT NULL",
+        )
+        .get(),
+    ).toEqual({ sends: 2, result: 'delivered', uploads: 2 });
   } finally {
     await app.close();
   }
@@ -219,7 +291,7 @@ test('при задержке файла статус и ответ автора
     await waitForRetry(app, 1);
     const before = app.db.prepare('SELECT send_id, expires_at FROM document_requests').get();
     const plan = app.message(app.sends[0]!.conversation_message_id);
-    app.submit('/план', 41, plan);
+    app.submit(askProgress, 41, plan);
     await vi.waitFor(() => expect(app.sends.at(-1)?.text).toContain('Повторю автоматически'), {
       timeout: 4000,
     });
@@ -252,7 +324,9 @@ test('после двух отказов и перезапуска готовы�
     app.at(5500);
     await waitForRetry(app, 2);
     expect(app.sends).toHaveLength(1);
-    expect(app.db.prepare('SELECT count(*) FROM long_task_sections').pluck().get()).toBe(0);
+    expect(app.db.prepare('SELECT count(*) FROM long_task_sections').pluck().get()).toBe(
+      sections.length,
+    );
     await app.restart(true);
     expect(app.db.prepare('SELECT send_id,expires_at FROM document_requests').get()).toEqual(first);
     expect(upload).toHaveBeenCalledTimes(2);
@@ -546,6 +620,12 @@ test('остановка во время загрузки до отправки 
     expect(convert).toHaveBeenCalledOnce();
     expect(upload).toHaveBeenCalledTimes(2);
     expect(upload.mock.calls[1]![1]).toEqual(upload.mock.calls[0]![1]);
+    expect(
+      app.db
+        .prepare("SELECT outcome FROM tool_activity WHERE operation='delivered_document'")
+        .pluck()
+        .all(),
+    ).toEqual(['ok']);
     expect(app.db.prepare('SELECT count(*) FROM document_requests').pluck().get()).toBe(0);
   } finally {
     gate.resolve('doc-314_98');
@@ -553,7 +633,7 @@ test('остановка во время загрузки до отправки 
   }
 }, 26000);
 
-test('/план в личке не переносит сведения между разговорами и не ускоряет повтор', async () => {
+test('вопрос о ходе в личке не переносит сведения между разговорами и не ускоряет повтор', async () => {
   const { app, start, upload } = await setup();
   try {
     const ask = async (command: string) => {
@@ -572,9 +652,9 @@ test('/план в личке не переносит сведения межд�
     await waitForRetry(app, 1);
     const calls = app.complete.mock.calls.length;
     expect(await ask('/новый-контекст Отпуск')).toContain('№2');
-    expect(await ask('/план')).toContain('нет незавершённых');
+    expect(await ask(askProgress)).toContain('нет незавершённых');
     expect(await ask('/контекст 1')).toContain('№1');
-    expect(await ask('/план')).toContain('Повторю автоматически');
+    expect(await ask(askProgress)).toContain('Повторю автоматически');
     expect(app.complete).toHaveBeenCalledTimes(calls);
     expect(upload).toHaveBeenCalledOnce();
   } finally {

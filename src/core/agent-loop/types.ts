@@ -61,6 +61,8 @@ export type AgentLoopOutcome =
   | {
       readonly kind: 'complete';
       readonly text: string;
+      /** Только дословный ответ основной модели, включая её аргумент для публикации. */
+      readonly fromModel?: true;
       readonly recipient?: import('../../contracts/adapter').ReplyRecipient;
     }
   | { readonly kind: 'incomplete'; readonly partialText: string }
@@ -98,6 +100,11 @@ export interface AgentLoop {
 }
 
 export interface TaskCompletion {
+  readonly authored?: {
+    readonly text: string;
+    readonly version: import('../../contracts/versioning').VersionRef | null;
+    readonly technical?: boolean;
+  };
   readonly outcome: 'completed' | 'interrupted';
   readonly result?: AgentLoopResult;
   readonly resumeLongTask?: true;
@@ -115,11 +122,19 @@ export interface CalculationResult {
   readonly text: string;
 }
 
+export type DrawingQuestion = Extract<
+  import('../../contracts/persona-reply').ReplyPurpose,
+  `drawing${string}`
+>;
+
 /** Доверенный сеанс инструментов одного задания. Параметры модели не содержат этот порт. */
 export interface LoopTools {
   readonly initiative?: boolean;
   onToolChoiceRetry?(steps: number): void;
+  catalogRetry?(call: import('../../llm/types').LlmToolCall): string | undefined;
   readonly longTask?: {
+    /** Только для этапа работы. Разметку вызова нельзя засчитывать как написанный раздел. */
+    needsSectionText?(text: string): boolean;
     prepare(): Promise<TaskCompletion | undefined>;
     finish(
       result: AgentLoopResult,
@@ -133,8 +148,15 @@ export interface LoopTools {
   ): Promise<import('../../llm/types').LlmRequest>;
   readonly recovery?: import('./response-recovery').RecoveryOptions;
   imageOrder?(): { description: string; original: string; edit: boolean } | undefined;
+  imageWording?(): DrawingQuestion | undefined;
+  wordToolResult?(
+    kind: DrawingQuestion | 'searchNotCalled' | 'searchClarify' | 'documentLimit',
+    text: string,
+    current: () => boolean,
+  ): ReturnType<import('../../contracts/persona-reply').PersonaReplies>;
   documentOrder?(): import('../../contracts/document-operation').DocumentOrder | undefined;
   readonly fileCreation?: {
+    quotaNotice?(): string | undefined;
     observe(
       request: import('../../llm/types').LlmRequest,
       calls: readonly import('../../llm/types').LlmToolCall[],
@@ -150,6 +172,9 @@ export interface LoopTools {
   verifyReminderRead?(signal: AbortSignal): Promise<boolean>;
   privateReminderAnswer?(text: string, current: () => boolean): Promise<boolean>;
   readonly reminderToolNames?: readonly string[];
+  archivePhotos?():
+    | { ids: number[]; photos: import('../../contracts/presentation-image').PresentationImage[] }
+    | undefined;
   webAnswer?(text: string): import('../../contracts/presentation-image').WebAnswer;
   verifySources?(signal: AbortSignal): Promise<boolean>;
   readonly actionToolNames?: readonly string[];
@@ -199,8 +224,8 @@ export interface LoopTools {
     | { kind: 'reminder_handled' }
     | { kind: 'task_handled' }
     | { kind: 'file_answer'; text: string }
-    | { kind: 'topic_answer'; text: string }
-    | { kind: 'action_answer'; text: string }
+    | { kind: 'topic_answer'; text: string; fromModel?: true }
+    | { kind: 'action_answer'; text: string; fromModel?: true }
     | {
         kind: 'addressed_answer';
         text: string;
@@ -211,6 +236,7 @@ export interface LoopTools {
   sourceIds(): readonly number[];
   trace(): readonly {
     name: string;
+    searchDenial?: import('../../contracts/reply-diagnostics').SearchDenial;
     outcome: 'success' | 'denied' | 'failed';
     bytes: number;
     durationMs: number;

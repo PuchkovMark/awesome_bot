@@ -1,3 +1,4 @@
+import { existingWording } from './helpers/persona-replies';
 import { expect, test, vi } from 'vitest';
 import { createLifecycleService } from '../src/core/index';
 import { createChatOnboarding } from '../src/core/chat-onboarding/service';
@@ -46,6 +47,7 @@ test.each(['vk:41', 'vk:2000000041'] as const)(
         '1',
       );
       const onboarding = createChatOnboarding({
+        personaReplies: existingWording,
         storage,
         lifecycle,
         groups: () => [chat],

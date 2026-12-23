@@ -105,7 +105,7 @@ test('новая группа сразу получает 16 вопросов, �
       }),
     );
     expect(app.sends.slice(beforeJoin).map(({ text }) => text)).toEqual([
-      'Привет, Тест! Добро пожаловать в беседу!',
+      'Тест! Привет! Добро пожаловать в беседу!',
     ]);
     expect(app.complete).not.toHaveBeenCalled();
   } finally {

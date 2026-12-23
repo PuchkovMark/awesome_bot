@@ -270,7 +270,7 @@ test.each([true, false])('точный снимок с приоритетом в
       (isGroupChat
         ? '"replies":"replyTo указывает на line родителя. Если ответ виден, отвечай сразу без поиска. Разные authorLabel — разные люди. При неясном имени только уточни.",'
         : '') +
-      '"visibility":"История неполна. После исходного сообщения могли прийти новые сообщения. Не выдумывай отсутствующие сведения."}';
+      '"visibility":"История неполна. После исходного сообщения могли прийти новые сообщения. Опирайся на доступные сведения."}';
     expect(result.input).toEqual({
       system: expectedSystem,
       messages,
@@ -284,8 +284,8 @@ test.each([true, false])('точный снимок с приоритетом в
       scanned: 2,
       historyTruncated: true,
       estimatedTokens: isGroupChat
-        ? 1428 + Buffer.byteLength('\n\n' + groupTonePrompt + '\n\n' + groupNamePrompt)
-        : 1231,
+        ? 1418 + Buffer.byteLength('\n\n' + groupTonePrompt + '\n\n' + groupNamePrompt)
+        : 1221,
     });
   } finally {
     await fixture.storage.close();

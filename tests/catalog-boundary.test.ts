@@ -157,6 +157,7 @@ test.each([
   'queue-store.ts',
   'token-budget-store.ts',
   'lifecycle-store.ts',
+  'chat-authorities.ts',
   'autonomous-questions.ts',
   'reminder-store.ts',
   'participant-registry.ts',
@@ -183,15 +184,20 @@ test('чтение через Storage не делает сервис решен�
   try {
     f.put(
       'src/storage/lifecycle-store.ts',
-      'export const createLifecycleBackend=1,registerLifecycle=1,lifecycleBackend=1,installAuthorities=1;',
+      "import {installAuthorities} from './chat-authorities'; export const createLifecycleBackend=1,registerLifecycle=1,lifecycleBackend=1;",
     );
     f.put(
       'src/storage/storage.ts',
       "import {createLifecycleBackend,registerLifecycle} from './lifecycle-store'; import './chats';",
     );
-    f.put('src/storage/chats.ts', "import {installAuthorities} from './lifecycle-store';");
+    f.put('src/storage/chat-authorities.ts', 'export const installAuthorities=1;');
+    f.put('src/storage/chats.ts', "import {installAuthorities} from './chat-authorities';");
     f.put('src/tools/a.ts', "import '../storage/storage';");
     expect(checkCatalogBoundary(f.directory)).toEqual([]);
+    f.put('src/tools/a.ts', "import {installAuthorities} from '../storage/chat-authorities';");
+    expect(checkCatalogBoundary(f.directory)).toEqual([
+      'src/tools/a.ts: catalog_boundary: forbidden_access',
+    ]);
     f.put(
       'src/core/lifecycle/service.ts',
       "import {lifecycleBackend} from '../../storage/lifecycle-store';",

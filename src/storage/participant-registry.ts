@@ -299,7 +299,18 @@ export function createParticipantRegistry(connection: Connection, lifecycle: Lif
     },
     purgeDeparted(now: number) {
       return connection.run((db) =>
-        db.transaction(() => purgeDepartedProfiles(db, now)).immediate(),
+        db
+          .transaction(() => {
+            db.prepare('DELETE FROM chat_restrictions WHERE expires_at<=?').run(now);
+            db.prepare(
+              "UPDATE cabinet_control_requests SET ticket=NULL,outcome='conflict' WHERE outcome='prepared' AND created_at<=?",
+            ).run(now - 300000);
+            db.prepare(
+              "DELETE FROM moderation_confirmations WHERE request_id NOT IN (SELECT request_id FROM cabinet_control_requests WHERE outcome='prepared')",
+            ).run();
+            return purgeDepartedProfiles(db, now);
+          })
+          .immediate(),
       );
     },
     allowsMovements(scope: ConnectionScope, actor: UserId) {

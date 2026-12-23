@@ -5,7 +5,7 @@
 - Статус: выполнено
 - Дата: 2026-12-15
 - Дата завершения: 2026-12-16
-- Связанные документы: [дорожная карта](../../roadmap.md#личный-openclaw-и-общие-возможности-vk) · [правила лички](../../architecture.md#личка-владельца-в-vk) · [маршрутизация 179](179-owner-vk-assistants.md) · [VK Gateway 183](183-vk-gateway.md) · [возможности каналов](../../research/vk-mcp-openclaw.md#channels) · [общие правила 190](190-vk-gateway-actions.md) · [личный ход](../../specs/architecture.md#личный-терминал-openclaw) · [план фичи](../../plans/completed/189-openclaw-vk-controls.md) · [план реализации](../../impl-plans/completed/189-openclaw-vk-controls.md)
+- Связанные документы: [дорожная карта](../../roadmap.md#личный-openclaw-и-общие-возможности-vk) · [правила лички](../../architecture.md#личка-владельца-в-vk) · [маршрутизация 179](179-owner-vk-assistants.md) · [VK Gateway 183](183-vk-gateway.md) · [возможности каналов](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/research/vk-mcp-openclaw.md#channels) · [общие правила 190](190-vk-gateway-actions.md) · [личный ход](../../specs/architecture.md#личный-терминал-openclaw) · [план фичи](../../plans/completed/189-openclaw-vk-controls.md) · [план реализации](../../impl-plans/completed/189-openclaw-vk-controls.md)
 
 **Область завершения.** Принята локальная реализация. По [решению владельца](../../decisions.md#2026-12-16--разделение-локальной-и-внешней-приёмки) внешние проверки из исходных критериев и шагов перенесены в задачу [196](196-penek-external-acceptance.md). [Результаты локальной проверки](../../reviews/186-194.md#итог-локальной-приёмки).
 

@@ -2,6 +2,7 @@ import { restorePrivateReminders } from './private-context-restore';
 import type { Database } from 'better-sqlite3';
 import { restoreDelegationOperations } from './delegation-operations';
 import { reconcileGroupReplyAssessments } from './group-reply-gate-store';
+import { restoreRestrictions } from './restore-restrictions';
 import { revokeArchivedActions } from './restore-actions';
 import { matchingColumns } from './database-restore';
 
@@ -147,14 +148,28 @@ function reconcileSearch(staged: Database, newer: Database) {
 }
 
 // Copy only proven, unstarted work. Never restart a publication from an older delivery receipt.
+function hasAuthorControls(db: Database) {
+  return !!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='author_work_pauses'").get();
+}
+
+// Снимок и рабочая база могут находиться по разные стороны просьбы о паузе.
+// До первого плана у задания ещё нет трассировки, защищающей от повтора.
+const heldByAuthor = `SELECT job_id FROM author_work_pauses
+  UNION SELECT job_id FROM author_work_checks UNION SELECT reply_job FROM author_work_checks`;
+
 export function reconcileRestoredWork(staged: Database, newer: Database, now: number) {
   // Старая копия не доказывает, что за время после неё не ответили на вопрос.
   if (staged.prepare("SELECT 1 FROM sqlite_schema WHERE name='group_choices'").get())
     staged.exec('DELETE FROM group_choices WHERE consumed IS NULL');
   // Снимок не доказывает актуальность черновиков и квитанций после даты копии.
+  if (hasAuthorControls(staged))
+    staged.exec(`UPDATE queue_jobs SET state='terminal',outcome='interrupted',owner=NULL
+      WHERE id IN (${heldByAuthor});
+      DELETE FROM author_work_checks; DELETE FROM author_work_links; DELETE FROM author_work_pauses;`);
   if (staged.prepare("SELECT 1 FROM sqlite_schema WHERE name='long_tasks'").get())
     staged.exec('DELETE FROM long_tasks');
   revokeArchivedActions(staged, newer);
+  restoreRestrictions(staged, newer, now);
   const waiting = newer
     .prepare(
       `SELECT j.id,j.chat_id,j.generation,j.message_id,m.platform_message_id
@@ -162,6 +177,7 @@ export function reconcileRestoredWork(staged: Database, newer: Database, now: nu
     LEFT JOIN history_retention_boundaries b USING(chat_id,generation)
     WHERE j.state='queued' AND j.expires_at>@now AND m.id>coalesce(b.cleared_through,0)
       AND m.timestamp>coalesce(b.expired_through,-1)
+      ${hasAuthorControls(newer) ? `AND j.id NOT IN (${heldByAuthor})` : ''}
       AND NOT EXISTS(SELECT 1 FROM response_traces t WHERE t.job_id=j.id)
       AND NOT EXISTS(SELECT 1 FROM chat_metrics_publications p WHERE p.job_id=j.id AND (p.confirmed=1 OR p.finished=1))`,
     )

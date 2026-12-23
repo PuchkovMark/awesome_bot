@@ -6,7 +6,7 @@
 - Дата: 2026-11-22
 - Дата завершения: 2026-11-22
 - Утверждение: владелец подтвердил план реализации 2026-11-22.
-- Связанные документы: [утверждённая задача 026](../../tasks/completed/026-vk-bot-administrator-recovery.md), [утверждённый план фичи](../../plans/completed/026-vk-bot-administrator-recovery.md), [жизненный цикл](../../specs/channels.md#источник-жизненного-цикла), [восстановление](../../specs/security.md#восстановление-управления-без-администратора), [хранение назначений](../../specs/storage.md#назначения-администраторов-бота), [исследование VK](../../research/vk-lifecycle-capabilities.md#матрица-требований-f16b).
+- Связанные документы: [утверждённая задача 026](../../tasks/completed/026-vk-bot-administrator-recovery.md), [утверждённый план фичи](../../plans/completed/026-vk-bot-administrator-recovery.md), [жизненный цикл](../../specs/channels.md#источник-жизненного-цикла), [восстановление](../../specs/security.md#восстановление-управления-без-администратора), [хранение назначений](../../specs/storage.md#назначения-администраторов-бота), [исследование VK](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/research/vk-lifecycle-capabilities.md#матрица-требований-f16b).
 
 ## Упорядоченные шаги
 
@@ -64,4 +64,4 @@
 
 ## Итоги приёмки и ревью
 
-[Отчёт о ревью и проверках](../../reviews/026-vk-bot-administrator-recovery.md)
+[Отчёт о ревью и проверках](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/026-vk-bot-administrator-recovery.md)

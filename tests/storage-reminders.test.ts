@@ -662,3 +662,22 @@ test('после обновления все одиннадцать прежни
     files.cleanup();
   }
 });
+
+test('после перезапуска отменённая общая отправка не возвращается, разрешена одна отмена', async () => {
+  const files = storageFixture();
+  let storage = await openStorage(files.path);
+  try {
+    const f = await fixture(storage);
+    const result = f.store.group.save(f.group, f.one.userId, 'all', now, fields, now, 10);
+    if (result?.kind !== 'saved') throw Error('Ожидалось назначение');
+    expect(f.store.group.cancelBroadcast(f.group, result.id, now)).toBe(true);
+    expect(f.store.group.cancelBroadcast(f.group, result.id, now)).toBe(false);
+    await storage.close();
+    storage = await openStorage(files.path);
+    const restored = await fixture(storage);
+    expect(restored.store.group.next(dueAt)).toBeUndefined();
+  } finally {
+    await storage.close();
+    files.cleanup();
+  }
+});

@@ -6,7 +6,7 @@
 - Утверждение: 16 декабря 2026 года владелец утвердил критерии 202 и поручил подготовить планы исправления поиска.
 - Дата: 2026-12-16
 - Дата завершения: 2026-12-16
-- Связанные документы: [дорожная карта](../../roadmap.md#поиск-пенька-в-интернете-и-на-маркетплейсах) · [исследование Ozon](../../research/185-penek-search/ozon-availability.md) · [задача 185](185-penek-search-tools.md) · [план фичи 185](../../plans/completed/185-penek-search-tools.md) · [план реализации 185](../../impl-plans/completed/185-penek-search-tools.md) · [ревью 185](../../reviews/185-penek-search-tools.md)
+- Связанные документы: [дорожная карта](../../roadmap.md#поиск-пенька-в-интернете-и-на-маркетплейсах) · [исследование Ozon](../../research/202-204-marketplaces/ozon-availability.md) · [задача 185](185-penek-search-tools.md) · [план фичи 185](../../plans/completed/185-penek-search-tools.md) · [план реализации 185](../../impl-plans/completed/185-penek-search-tools.md) · [ревью 185](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/185-penek-search-tools.md)
 
 [План фичи](../../plans/completed/202-marketplace-search-evidence.md) · [План реализации](../../impl-plans/completed/202-marketplace-search-evidence.md)
 

@@ -59,7 +59,10 @@ function catalog(names = available, read?: () => Promise<string>) {
 }
 
 test('исходные фразы 185 и точные имена проходят через find_tools', async () => {
-  const rows = readFileSync('docs/research/185-penek-search/find-tools.csv', 'utf8')
+  const rows = readFileSync(
+    new URL('./fixtures/search-mcp/find-tools.csv', import.meta.url),
+    'utf8',
+  )
     .trim()
     .split('\n')
     .slice(1);

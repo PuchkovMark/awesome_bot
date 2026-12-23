@@ -1,3 +1,6 @@
+import { invalidQuestionnaireSyntax } from '../core/questionnaire/text';
+import { answerAtPosition, questionnaireIntent, skipEvidence } from '../core/questionnaire/intent';
+import { unconfirmedSubmission, renderReceipt } from '../core/questionnaire/receipt';
 import { isDeepStrictEqual } from 'node:util';
 import { parseQuestionnaireAnswers } from '../core/questionnaire/answer';
 import { questionnaireQuestions } from '../core/questionnaires/legacy-template';
@@ -70,4 +73,27 @@ export function assessQuestionnaire(
       },
     ],
   };
+}
+
+export function validSubmissionReplies() {
+  return (
+    questionnaireIntent('{"intent":"view_self"}') === 'view_self' &&
+    !answerAtPosition('1. Лена\n2. Тула', 1, 'Тула') &&
+    !answerAtPosition('1) Лена 2) Тула', 1, 'Тула') &&
+    answerAtPosition('1) Лена 2) Тула', 2, 'Тула') &&
+    skipEvidence('Я не пропускаю всё', '{"skipAll":"пропускаю всё"}') === null &&
+    skipEvidence('А моя где', '{"1":null}') === null &&
+    skipEvidence('Пропускаю всё', '{"skipAll":"Пропускаю всё"}') === 'Пропускаю всё' &&
+    ['Анкета записана в профиль.', 'Анкету я добавил!', 'Всё внесено в профиль.'].every(
+      unconfirmedSubmission,
+    ) &&
+    !unconfirmedSubmission('Посмотреть свою анкету можно командой /анкета показать.') &&
+    invalidQuestionnaireSyntax('/анкета записать', true) &&
+    !invalidQuestionnaireSyntax('/анкета показать @участник', true) &&
+    renderReceipt({ outcome: 'unknown' }, 'Уже записал анкету!') === undefined &&
+    renderReceipt(
+      { outcome: 'partial', recorded: 2 },
+      'Анкета сохранена частично — {{data}} поля.',
+    ) === 'Анкета сохранена частично — 2 поля.'
+  );
 }

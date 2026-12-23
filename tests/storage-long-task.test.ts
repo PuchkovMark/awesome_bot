@@ -1,3 +1,4 @@
+import { productConditionsStore } from '../src/storage/product-conditions';
 import { taskRouting } from '../src/storage/task-routing';
 import { controlTask } from '../src/storage/task-control';
 import type { UserId } from '../src/contracts';
@@ -15,6 +16,7 @@ import {
 import { lifetimeMs, planText, assembleTask } from '../src/core/agent-loop/long-task';
 import { storageFixture } from './helpers/storage-fixture';
 import { showPlan } from '../src/app/long-task-progress';
+import { updatePublishedText } from '../src/storage/published-text';
 
 const plan = { title: 'Стоимость', stages: ['Перечень', 'Итог'] };
 const now = Date.now();
@@ -78,6 +80,52 @@ async function setup() {
     },
   };
 }
+test('обновление соседнего плана не прерывает работу из общей истории, изменение источника прерывает', async () => {
+  const f = await setup();
+  try {
+    const firstPlan = f.message('888', 'vk:-314', f.scope.chatId, '1');
+    f.tx((db) => db.prepare("UPDATE messages SET role='assistant' WHERE id=?").run(firstPlan));
+    const request = f.message('2');
+    const id = f.add(request);
+    const second = longTaskStore(f.storage, f.scope, id);
+    const page = await f.storage.contextMessages.page(f.scope, {
+      cutoffId: request,
+      beforeId: request,
+      limit: 1,
+      textLimit: 256,
+    });
+    expect(
+      second.create(
+        plan,
+        page.map((row) => row.id),
+        1,
+        1,
+        6,
+        now,
+      ),
+    ).toBeDefined();
+    const state = () =>
+      f.tx((db) => db.prepare('SELECT state, outcome FROM queue_jobs WHERE id=?').get(id));
+    f.tx((db) => {
+      db.prepare("UPDATE queue_jobs SET state='queued',owner=NULL WHERE id=?").run(id);
+      updatePublishedText(db, f.scope, firstPlan, 'Первый этап готов');
+    });
+    expect(state()).toMatchObject({ state: 'queued' });
+    expect(second.read(now)?.sources).toContain(f.source);
+    expect(await f.storage.contextMessages.reply(f.scope, '888', request, 256)).toMatchObject({
+      id: firstPlan,
+      text: 'Первый этап готов',
+    });
+    f.tx((db) =>
+      db.prepare("UPDATE messages SET text='Исправленные данные' WHERE id=?").run(f.source),
+    );
+    expect(second.exists()).toBe(false);
+    expect(state()).toMatchObject({ state: 'terminal', outcome: 'interrupted' });
+  } finally {
+    await f.close();
+  }
+});
+
 test('статус ограничен автором, номером плана или просьбы и сроком. Повтор не продлевает работу', async () => {
   const f = await setup();
   try {
@@ -88,15 +136,37 @@ test('статус ограничен автором, номером плана 
     expect(select('888')).toEqual(first);
     expect(select('1')).toEqual(first);
     expect(select('2')).toBeUndefined();
+    const published = (id: string) =>
+      taskProgress(f.storage, f.scope, 'vk:25', id, now, 'published');
+    const intermediate = (id: string, user: string) => {
+      const question = id + '0';
+      f.add(f.message(question, user));
+      const key = f.message(id, 'vk:-314', f.scope.chatId, question);
+      f.tx((db) => db.prepare("UPDATE messages SET role='assistant' WHERE id=?").run(key));
+    };
+    intermediate('51', 'vk:25');
+    intermediate('52', 'vk:26');
+    expect(published('51')).toEqual(first);
+    expect(published('52')).toBeUndefined();
+    expect(select('51')).toBeUndefined();
+    expect(taskProgress(f.storage, f.scope, 'vk:25', '51', now, 'control')).toBeUndefined();
     const other = f.add(f.message('2'));
     const store = longTaskStore(f.storage, f.scope, other);
     store.create(plan, [], 1, 1, 6, now);
     expect(store.beginPlan(1, 'other-op', 6, false, now)).toBe(true);
     store.receipt(1, 'other-op', { status: 'confirmed', messageId: '889', version: 1 }, now);
     expect(select()).toBe('multiple');
+    expect(published('51')).toBe('multiple');
+    const linked = f.message('53', 'vk:-314', f.scope.chatId, '1');
+    f.tx((db) => db.prepare("UPDATE messages SET role='assistant' WHERE id=?").run(linked));
+    expect(published('53')).toEqual(first);
+    expect(select('53')).toBeUndefined();
+    expect(f.store.pause(1, 'blocked', undefined, now)).toBeDefined();
+    expect(published('51')).toBe('multiple');
+    expect(published('53')).toMatchObject({ state: 'blocked' });
     expect(store.save(1, 'Секретный раздел', [], 1, now)).toBeDefined();
     expect(select('889')).toEqual({ completed: 1, total: 2, state: 'active', delayed: 0 });
-    expect(select('888')).toEqual(first);
+    expect(select('888')).toMatchObject({ state: 'blocked' });
     expect(reserveProgressReply(f.storage, f.scope, '101', 3, now)).toBe(true);
     expect(reserveProgressReply(f.storage, f.scope, '101', 6, now)).toBe(false);
     expect(reserveProgressReply(f.storage, f.scope, '102', 3, now)).toBe(false);
@@ -146,7 +216,13 @@ test('текущая просьба видна до плана и важнее �
     expect(select('2')).toEqual(select('889'));
     expect(select('888')).toMatchObject({ state: 'blocked' });
     current.pause(1, 'input', 'Какая дата?', now);
-    expect(select()).toEqual({ completed: 0, total: 2, state: 'input', delayed: 0 });
+    expect(select()).toEqual({
+      completed: 0,
+      total: 2,
+      state: 'input',
+      delayed: 0,
+      question: 'Какая дата?',
+    });
   } finally {
     await f.close();
   }
@@ -175,89 +251,115 @@ test('до плана учитываются лишь доступные про�
   }
 });
 
-test.each(['edit', 'deleted', 'hidden', 'other', 'unknown'] as const)(
-  'событие до квитанции плана, вариант %s',
-  async (event) => {
-    const f = await setup();
-    const unexpected = async (): Promise<never> => {
-      throw Error('unexpected');
-    };
-    try {
-      const messageId = f.message('888', 'vk:-314', f.scope.chatId, event === 'other' ? '2' : '1');
-      f.tx((db) => db.prepare("UPDATE messages SET role='assistant' WHERE id=?").run(messageId));
-      const saved = f.store.save(1, 'Сохранённый раздел.', [], 1, now)!;
-      const updated = await showPlan(
-        f.storage,
-        {
-          platform: 'vk',
-          capabilities: unexpected,
-          start: unexpected,
-          send: unexpected,
-          sendTyping: unexpected,
-          getUserName: unexpected,
-          planAuthor: 'vk:-314',
-          planCapability: () => 'edit',
-          actions: {
-            async perform(scope, action) {
-              expect(action).toMatchObject({
-                purpose: 'plan',
-                kind: 'edit',
-                target: '888',
-                version: 1,
+test.each([
+  'edit',
+  'deleted',
+  'hidden',
+  'other',
+  'unknown',
+  'quoted',
+  'revoked',
+  'cancelled',
+] as const)('событие до квитанции плана, вариант %s', async (event) => {
+  const f = await setup();
+  const unexpected = async (): Promise<never> => {
+    throw Error('unexpected');
+  };
+  try {
+    const messageId = f.message('888', 'vk:-314', f.scope.chatId, event === 'other' ? '2' : '1');
+    f.tx((db) => db.prepare("UPDATE messages SET role='assistant' WHERE id=?").run(messageId));
+    const saved = f.store.save(1, 'Сохранённый раздел.', [], 1, now)!;
+    const controller = new AbortController();
+    let revoked = false;
+    const visible = () =>
+      f.tx(
+        (db) => !!db.prepare('SELECT 1 FROM context_visible_messages WHERE id=?').get(messageId),
+      );
+    const updated = await showPlan(
+      f.storage,
+      {
+        platform: 'vk',
+        capabilities: unexpected,
+        start: unexpected,
+        send: unexpected,
+        sendTyping: unexpected,
+        getUserName: unexpected,
+        planAuthor: 'vk:-314',
+        personaReplies: async ({ text, chatId }) => ({
+          origin: 'model',
+          text,
+          chatId,
+          current: () => true,
+          version: null,
+        }),
+        planCapability: () => 'edit',
+        actions: {
+          async perform(scope, action) {
+            expect(action).toMatchObject({
+              purpose: 'plan',
+              kind: 'edit',
+              target: '888',
+              version: 1,
+            });
+            if (event === 'hidden')
+              f.tx((db) => {
+                db.prepare(
+                  "INSERT INTO personal_deletions(code,chat_id,generation,user_id,request_event,requested_at) VALUES('test',?,?,'vk:25','e',?)",
+                ).run(scope.chatId, scope.generation, now);
+                db.prepare("INSERT INTO personal_hidden_messages VALUES(?,'test',0)").run(
+                  messageId,
+                );
               });
-              if (event === 'hidden')
-                f.tx((db) => {
-                  db.prepare(
-                    "INSERT INTO personal_deletions(code,chat_id,generation,user_id,request_event,requested_at) VALUES('test',?,?,'vk:25','e',?)",
-                  ).run(scope.chatId, scope.generation, now);
-                  db.prepare("INSERT INTO personal_hidden_messages VALUES(?,'test',0)").run(
-                    messageId,
-                  );
-                });
-              lifecycleBackend(f.storage).recovery.observeRecapChange(
-                scope.chatId,
-                '888',
-                event === 'deleted',
-                () => true,
-              );
-              expect(
-                f.tx((db) =>
-                  db.prepare('SELECT 1 FROM context_visible_messages WHERE id=?').get(messageId),
-                ),
-              ).toBeUndefined();
-              return event === 'unknown'
-                ? { status: 'unknown' }
-                : { status: 'confirmed', messageId: '888', version: 2 };
-            },
+            lifecycleBackend(f.storage).recovery.observeRecapChange(
+              scope.chatId,
+              '888',
+              event === 'deleted',
+              () => true,
+            );
+            expect(
+              f.tx((db) =>
+                db.prepare('SELECT 1 FROM context_visible_messages WHERE id=?').get(messageId),
+              ),
+            ).toBeUndefined();
+            if (event === 'revoked') revoked = true;
+            if (event === 'cancelled') controller.abort();
+            return event === 'unknown'
+              ? { status: 'unknown' }
+              : { status: 'confirmed', messageId: '888', version: 2 };
           },
         },
-        {
-          scope: f.scope,
-          jobId: f.id,
-          signal: new AbortController().signal,
-        },
-        saved,
-        6,
-        () => true,
-      );
-      const ok = event === 'edit';
+      },
+      {
+        scope: f.scope,
+        jobId: f.id,
+        signal: controller.signal,
+      },
+      saved,
+      6,
+      () => !revoked && (event !== 'quoted' || visible()),
+    );
+    const ok = event === 'edit' || event === 'quoted';
+    if (event === 'revoked' || event === 'cancelled') {
+      expect(updated).toBeUndefined();
+      expect(f.store.read(now)).toMatchObject({ version: 1, shown: 1, pending: 2 });
+    } else {
       expect(updated).toMatchObject({ version: ok ? 2 : 1, shown: ok ? 2 : 1, fixed: ok ? 0 : 1 });
-      expect(
-        f.tx((db) => db.prepare('SELECT text FROM messages WHERE id=?').pluck().get(messageId)),
-      ).toBe(ok ? planText(saved) : 'Данные');
-      expect(
-        f.tx((db) =>
-          db
-            .prepare('SELECT count(*) FROM context_visible_messages WHERE id=?')
-            .pluck()
-            .get(messageId),
-        ),
-      ).toBe(ok ? 1 : 0);
-    } finally {
-      await f.close();
     }
-  },
-);
+    expect(
+      f.tx((db) => db.prepare('SELECT text FROM messages WHERE id=?').pluck().get(messageId)),
+    ).toBe(ok ? planText(saved) : 'Данные');
+    expect(
+      f.tx((db) =>
+        db
+          .prepare('SELECT count(*) FROM context_visible_messages WHERE id=?')
+          .pluck()
+          .get(messageId),
+      ),
+    ).toBe(ok ? 1 : 0);
+  } finally {
+    await f.close();
+  }
+});
 test('задание со старым allowed_steps продолжается после 16 шагов и перезапуска без повтора', async () => {
   const f = await setup();
   let restarted;
@@ -305,28 +407,34 @@ test('раздел и версия меняются вместе, защита �
     await f.close();
   }
 });
-test('возобновляет только автор ответом на подтверждённый план. Срок не продлевается от чтения', async () => {
-  const f = await setup();
-  try {
-    const paused = f.store.pause(1, 'input', 'Какой вариант?', now)!;
-    expect(planText(paused)).toContain('Какой вариант?');
-    for (const [id, user, parent, allowed] of [
-      ['2', 'vk:26', '888', false],
-      ['3', 'vk:25', '111', false],
-      ['4', 'vk:25', '888', true],
-    ] as const) {
-      const message = f.message(id, user, f.scope.chatId, parent);
-      expect(f.tx((db) => consumeLongClarification(db, f.scope, message, now + 10))).toBe(allowed);
+test.each(['888', '1'])(
+  'возобновляет только автор ответом на план или исходную просьбу %s. Срок не продлевается от чтения',
+  async (target) => {
+    const f = await setup();
+    try {
+      const paused = f.store.pause(1, 'input', 'Какой вариант?', now)!;
+      expect(planText(paused)).toContain('Какой вариант?');
+      for (const [id, user, parent, allowed] of [
+        ['2', 'vk:26', '888', false],
+        ['3', 'vk:25', '111', false],
+        ['4', 'vk:25', target, true],
+      ] as const) {
+        const message = f.message(id, user, f.scope.chatId, parent);
+        expect(f.tx((db) => consumeLongClarification(db, f.scope, message, now + 10))).toBe(
+          allowed,
+        );
+      }
+      expect(f.store.read()!.clarification).toBe('Данные');
+      expect(f.store.read()!.question).toBeNull();
+      expect(f.store.read(now + lifetimeMs - 1)?.expires).toBe(now + lifetimeMs);
+      expect(f.store.read(now + lifetimeMs)).toBeUndefined();
+      f.tx((db) => maintainLongTasks(db, now + lifetimeMs));
+      expect(f.store.exists()).toBe(false);
+    } finally {
+      await f.close();
     }
-    expect(f.store.read()!.clarification).toBe('Данные');
-    expect(f.store.read(now + lifetimeMs - 1)?.expires).toBe(now + lifetimeMs);
-    expect(f.store.read(now + lifetimeMs)).toBeUndefined();
-    f.tx((db) => maintainLongTasks(db, now + lifetimeMs));
-    expect(f.store.exists()).toBe(false);
-  } finally {
-    await f.close();
-  }
-});
+  },
+);
 test('при восстановлении бюджета пробуждение без платного вызова и без сдвига начала паузы', async () => {
   const f = await setup();
   try {
@@ -383,7 +491,7 @@ test('физическое удаление одного из нескольки
   }
 });
 
-test('доставку можно отложить на сутки от первого отказа без лишних копий разделов', async () => {
+test('сутки от первого отказа сохраняются разделы и единственный экземпляр готового файла', async () => {
   const f = await setup();
   try {
     const first = Date.now();
@@ -427,7 +535,7 @@ test('доставку можно отложить на сутки от перв
       const at = first + offset * 1000;
       expect(f.store.deferUpload(at)).toBe('scheduled');
       f.store.settle('retry', at);
-      expect(f.store.read(at)?.sections).toEqual([]);
+      expect(f.store.read(at)?.sections).toEqual(['Данные.', 'Вывод.']);
       expect(snapshot()).toEqual({
         wake_at: first + next * 1000,
         expires_at: first + lifetimeMs,
@@ -712,6 +820,331 @@ test.each(['correct', 'switch'] as const)(
       expect(assembleTask(done)).toBe(
         change ? 'Стоимость\n\nПеречень\nУточнённая сумма\n\nИтог\nНовый итог' : 'Новый итог',
       );
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test.each(['txt', 'pdf'] as const)(
+  'совпадение рабочей записи с итогом допустимо только при отдельной сборке %s',
+  async (format) => {
+    const f = await setup();
+    try {
+      const body = 'Проверено. Итого 24 100 ₽.';
+      const first = f.store.save(f.shown.revision, body, [], 1, now)!;
+      expect(f.store.save(first.revision, body, [], 1, now)).toBeUndefined();
+      f.tx((db) =>
+        db
+          .prepare('UPDATE long_tasks SET plan=? WHERE job_id=?')
+          .run(JSON.stringify({ ...plan, format, finalOnly: true }), f.id),
+      );
+      const ready = f.store.save(first.revision, body, [], 1, now)!;
+      expect(ready).toMatchObject({ state: 'ready', completed: 2 });
+      expect(assembleTask(ready)).toBe(body);
+      expect(f.store.save(first.revision, body, [], 1, now)).toBeUndefined();
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test.each(['quota', 'blocked'] as const)(
+  'уточнение во время паузы %s удерживает продолжение и сохраняет исходный срок',
+  async (reason) => {
+    const f = await setup();
+    try {
+      f.tx((db) => db.prepare('UPDATE long_tasks SET managed=1 WHERE job_id=?').run(f.id));
+      const first = f.store.save(f.shown.revision, 'Рассадка', [], 1, now)!;
+      const pause = f.store.pause(first.revision, reason, undefined, now)!;
+      f.tx((db) =>
+        db.prepare("UPDATE queue_jobs SET state='queued',owner=NULL WHERE id=?").run(f.id),
+      );
+      const reply = (messageId: string, author: UserId, target: string, at = now + 100) => {
+        const id = f.add(f.message(messageId, author, f.scope.chatId, target));
+        f.tx((db) => linkTaskReply(db, f.scope, id, at));
+        return taskRouting(f.storage, f.scope, id);
+      };
+      expect(reply('10', 'vk:26', '888').edit()).toBeUndefined();
+      expect(reply('11', 'vk:25', '888', pause.expires).edit()).toBeUndefined();
+      const r = reply('12', 'vk:25', reason === 'quota' ? '1' : '888');
+      expect(r.edit()?.id).toBe(f.id);
+      const at = now + 61000;
+      f.tx((db) => maintainLongTasks(db, at));
+      expect(controlTask(f.storage, f.scope, 'vk:25', '888', false, at).jobId).toBeUndefined();
+      expect(f.store.read(at)?.state).toBe(reason);
+      const route = {
+        mode: 'update' as const,
+        plan: { ...plan, title: 'Начинаем в 19:30' },
+        redo: [2],
+      };
+      expect(r.resolve(f.id, pause.revision - 1, route, at)).toBe(false);
+      expect(r.resolve(f.id, pause.revision, route, at)).toBe(true);
+      expect(r.resolve(f.id, pause.revision, route, at)).toBe(false);
+      expect(f.store.read(at)).toMatchObject({
+        state: reason,
+        expires: pause.expires,
+        pausedAt: now,
+        sections: ['Рассадка'],
+        plan: route.plan,
+        clarification: expect.stringContaining('Данные'),
+      });
+      f.tx((db) => maintainLongTasks(db, at + 1));
+      if (reason === 'blocked') {
+        expect(f.store.read(at + 1)?.state).toBe('blocked');
+        expect(controlTask(f.storage, f.scope, 'vk:25', '888', false, at + 1).jobId).toBe(f.id);
+      }
+      expect(f.store.read(at + 1)).toMatchObject({
+        state: 'active',
+        plan: route.plan,
+        expires: pause.expires,
+      });
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test('принятая новая просьба автора меняет условия товарного поиска, повтор этапа сохраняет решение', async () => {
+  const f = await setup();
+  try {
+    f.tx((db) => db.prepare('UPDATE long_tasks SET managed=1 WHERE job_id=?').run(f.id));
+    const access = productConditionsStore(f.storage, f.scope, f.id, f.source, 'vk:25');
+    const initial = { kind: 'allowed', mode: 'new', allowUsed: true, markets: 'all' } as const;
+    expect(access.begin().kind).toBe('start');
+    expect(access.finish(initial)).toBe(true);
+    const source = f.message('10', 'vk:25', f.scope.chatId, '888');
+    const job = f.add(source);
+    f.tx((db) => {
+      db.prepare("UPDATE messages SET text='Исключи Авито и б/у' WHERE id=?").run(source);
+      linkTaskReply(db, f.scope, job, now + 100);
+    });
+    const update = taskRouting(f.storage, f.scope, job);
+    expect(access.begin()).toEqual(initial);
+    expect(
+      update.resolve(f.id, f.shown.revision, { mode: 'update', plan, redo: [1] }, now + 200),
+    ).toBe(true);
+    expect(access.begin().kind).toBe('start');
+    expect(access.begin().kind).toBe('pending');
+  } finally {
+    await f.close();
+  }
+});
+
+test.each(['blocked', 'quota'] as const)(
+  'после перезапуска уточнение оставляет исходную паузу %s и её срок',
+  async (reason) => {
+    for (const mode of ['clarify', 'error'] as const) {
+      const f = await setup();
+      let reopened: Awaited<ReturnType<typeof openStorage>> | undefined;
+      try {
+        f.tx((db) => db.prepare('UPDATE long_tasks SET managed=1 WHERE job_id=?').run(f.id));
+        const saved = f.store.save(f.shown.revision, 'Перечень сохранён', [], 1, now)!;
+        const pause = f.store.pause(saved.revision, reason, undefined, now)!;
+        f.tx((db) =>
+          db.prepare("UPDATE queue_jobs SET state='queued', owner=NULL WHERE id=?").run(f.id),
+        );
+        const first = f.add(f.message('2', 'vk:25', f.scope.chatId, '888'));
+        f.tx((db) => linkTaskReply(db, f.scope, first, now + 100));
+        const route = taskRouting(f.storage, f.scope, first);
+        const selection =
+          mode === 'clarify'
+            ? { mode: 'clarify' as const, question: 'Где встречаемся?' }
+            : undefined;
+        expect(route.resolve(f.id, pause.revision, selection, now + 100)).toBe(true);
+        expect(route.resolve(f.id, pause.revision, selection, now + 200)).toBe(false);
+        const shown = f.store.read(now + 300)!;
+        expect(shown).toMatchObject({
+          state: reason,
+          question: expect.any(String),
+          expires: pause.expires,
+        });
+        expect(planText(shown)).toContain(shown.question);
+        expect(
+          controlTask(f.storage, f.scope, 'vk:25', '888', false, now + 301).jobId,
+        ).toBeUndefined();
+        const second = f.add(f.message('3', 'vk:25', f.scope.chatId, '1'));
+        await f.storage.close();
+        reopened = await openStorage(f.files.path);
+        const scope = scopeFor(reopened, f.scope.chatId);
+        const st = longTaskStore(reopened, scope, f.id);
+        const at = now + 3600000;
+        const tx = lifecycleBackend(reopened);
+        tx.transaction(scope, (db) => linkTaskReply(db, scope, second, at));
+        const edit = taskRouting(reopened, scope, second);
+        expect(edit.resolve(f.id, shown.revision, { mode: 'update', plan, redo: [2] }, at)).toBe(
+          true,
+        );
+        expect(st.read(at)).toMatchObject({
+          state: reason,
+          question: null,
+          pausedAt: now,
+          expires: pause.expires,
+          sections: ['Перечень сохранён'],
+        });
+        tx.transaction(scope, (db) => maintainLongTasks(db, at + 1));
+        if (reason === 'blocked') {
+          expect(st.read(at + 1)?.state).toBe('blocked');
+          expect(controlTask(reopened, scope, 'vk:25', '888', false, pause.expires - 1).jobId).toBe(
+            f.id,
+          );
+        }
+        expect(st.read(pause.expires - 1)?.state).toBe('active');
+        expect(st.read(pause.expires)).toBeUndefined();
+      } finally {
+        if (reopened) {
+          await reopened.close();
+          f.files.cleanup();
+        } else await f.close();
+      }
+    }
+  },
+);
+
+test('квота восстановилась первой, новый вопрос доступен автору до конца исходных суток', async () => {
+  const f = await setup();
+  try {
+    f.tx((db) => db.prepare('UPDATE long_tasks SET managed=1,static=1 WHERE job_id=?').run(f.id));
+    const pause = f.store.pause(1, 'quota', undefined, now)!;
+    f.tx((db) =>
+      db.prepare("UPDATE queue_jobs SET state='queued',owner=NULL WHERE id=?").run(f.id),
+    );
+    const id = f.add(f.message('3', 'vk:25', f.scope.chatId, '888'));
+    f.tx((db) => linkTaskReply(db, f.scope, id, now + 1));
+    const question = 'Куда привезти материалы?';
+    expect(
+      taskRouting(f.storage, f.scope, id).resolve(
+        f.id,
+        pause.revision,
+        { mode: 'clarify', question },
+        now + 1,
+      ),
+    ).toBe(true);
+    f.tx((db) => maintainLongTasks(db, now + 60001));
+    const row = f.store.read(now + 60002)!;
+    expect(row).toMatchObject({ state: 'input', question, expires: pause.expires });
+    for (const view of ['command', 'published'] as const) {
+      expect(taskProgress(f.storage, f.scope, 'vk:25', '888', now + 60002, view)).toMatchObject({
+        question,
+      });
+      expect(taskProgress(f.storage, f.scope, 'vk:26', '888', now + 60002, view)).toBeUndefined();
+    }
+    expect(
+      controlTask(f.storage, f.scope, 'vk:25', '888', false, pause.expires).jobId,
+    ).toBeUndefined();
+    const last = f.add(f.message('4', 'vk:25', f.scope.chatId, '1'));
+    f.tx((db) => linkTaskReply(db, f.scope, last, pause.expires - 1));
+    expect(
+      taskRouting(f.storage, f.scope, last).resolve(
+        f.id,
+        row.revision,
+        { mode: 'update', plan, redo: [2] },
+        pause.expires - 1,
+      ),
+    ).toBe(true);
+    expect(f.store.read(pause.expires - 1)).toMatchObject({ state: 'active', question: null });
+  } finally {
+    await f.close();
+  }
+});
+
+test.each(['отказ', 'начата отправка', 'квитанция', 'старая версия'] as const)(
+  'до отправки можно обновить готовый файл в прежние сутки, состояние — %s',
+  async (phase) => {
+    const f = await setup();
+    try {
+      const first = Date.now();
+      f.tx((db) => db.prepare('UPDATE long_tasks SET managed=1 WHERE job_id=?').run(f.id));
+      f.store.save(1, 'Рассадка.', [], 1, first);
+      f.store.save(2, 'Начало в 19:00.', [], 1, first);
+      const file = documentRequestStore(f.storage, f.scope, f.id);
+      const prepare = (key: string) => {
+        f.tx((db) =>
+          db
+            .prepare(
+              "UPDATE queue_jobs SET state='terminal',outcome='completed',owner=NULL WHERE id=?",
+            )
+            .run(f.id),
+        );
+        expect(
+          file.beginAnswer(f.source, 'answer:' + key.repeat(64), {
+            sourceIds: [f.source],
+            longTask: true,
+          }),
+        ).toBe(true);
+        file.result('Турнир.', [{ name: 'document.txt', bytes: Buffer.from(key) }]);
+        return file.publication().part;
+      };
+      const initial = prepare('a');
+      const originalUpload = file.publication().files[0]!;
+      const reply = (messageId: string, author: UserId) => {
+        const id = f.add(f.message(messageId, author, f.scope.chatId, '888'));
+        f.tx((db) => linkTaskReply(db, f.scope, id, first + 1000));
+        return taskRouting(f.storage, f.scope, id);
+      };
+      expect(reply('100', 'vk:26').edit()).toBeUndefined();
+      if (phase === 'начата отправка' || phase === 'квитанция') {
+        initial.attempted();
+        if (phase === 'квитанция') initial.received('999');
+        expect(reply('101', 'vk:25').edit()).toBeUndefined();
+        expect(file.publication().part.sendId).toBe(initial.sendId);
+        return;
+      }
+      expect(f.store.deferUpload(first)).toBe('scheduled');
+      f.store.settle('retry', first);
+      if (phase === 'старая версия') {
+        f.tx((db) => db.prepare('DELETE FROM long_task_sections WHERE job_id=?').run(f.id));
+        expect(reply('102', 'vk:25').edit()).toBeUndefined();
+        expect(file.publication().part.sendId).toBe(initial.sendId);
+        return;
+      }
+      const status = reply('103', 'vk:25');
+      const saved = status.edit()!.row;
+      expect(status.resolve(f.id, saved.revision, { mode: 'status' }, first + 1000)).toBe(true);
+      expect(file.publication().part.sendId).toBe(initial.sendId);
+      const change = reply('104', 'vk:25');
+      expect(() => initial.attempted()).toThrow();
+      const late = first + lifetimeMs - 150000;
+      expect(change.resolve(f.id, saved.revision, { mode: 'update', plan, redo: [2] }, late)).toBe(
+        true,
+      );
+      expect(file.read()).toBeUndefined();
+      f.store.settle('failed', late);
+      const updated = f.store.read(late)!;
+      expect(updated).toMatchObject({
+        sections: ['Рассадка.'],
+        retry: 0,
+        expires: first + lifetimeMs,
+        previousSection: 'Начало в 19:00.',
+      });
+      expect(f.store.save(updated.revision, 'Начало в 19:30.', [], 1, late + 1)?.expires).toBe(
+        first + lifetimeMs,
+      );
+      prepare('b');
+      expect(() => originalUpload.rememberUpload('doc-314_11')).toThrow();
+      expect(file.publication().files[0]!.uploaded()).toBeNull();
+      expect(() => initial.attempted()).toThrow();
+      expect(
+        f.tx((db) =>
+          db.prepare('SELECT expires_at FROM document_requests WHERE job_id=?').pluck().get(f.id),
+        ),
+      ).toBe(first + lifetimeMs);
+      f.tx((db) => maintainLongTasks(db, first + lifetimeMs));
+      expect(f.store.read(first + lifetimeMs)).toBeUndefined();
+      for (const table of [
+        'long_task_sections',
+        'document_requests',
+        'document_request_files',
+        'long_task_edits',
+      ])
+        expect(
+          f.tx((db) =>
+            db
+              .prepare('SELECT count(*) FROM ' + table)
+              .pluck()
+              .get(),
+          ),
+        ).toBe(0);
     } finally {
       await f.close();
     }

@@ -1,8 +1,13 @@
+import { readsReminders } from '../../src/contracts/cabinet-reminders';
+import { ownerControl, controlWrite, controlRead } from '../../src/contracts/cabinet-controls';
 import { compatibleReply } from './cabinet-response';
 import { request } from 'node:http';
 import { lstat } from 'node:fs/promises';
 import {
   cabinetProtocol,
+  cabinetRemindersProtocol,
+  cabinetControlsProtocol,
+  cabinetOwnerControlsProtocol,
   cabinetReadinessPath,
   type CabinetReadiness,
   changesCabinet,
@@ -17,7 +22,11 @@ async function identity(path: string) {
     /* Нет доступа к сокету. */
   }
 }
-function probe(socketPath: string): Promise<CabinetReadiness> {
+function probe(
+  socketPath: string,
+  controls?: 'owner' | 'local',
+  reminders = false,
+): Promise<CabinetReadiness> {
   return new Promise((resolve) => {
     const req = request(
       { socketPath, agent: false, path: cabinetReadinessPath, method: 'GET' },
@@ -38,6 +47,9 @@ function probe(socketPath: string): Promise<CabinetReadiness> {
             if (
               res.statusCode === 200 &&
               value?.protocol === cabinetProtocol &&
+              (!controls || value.controls === cabinetControlsProtocol) &&
+              (controls !== 'owner' || value.ownerControls === cabinetOwnerControlsProtocol) &&
+              (!reminders || value.reminders === cabinetRemindersProtocol) &&
               value.ready === true
             )
               return resolve('ready');
@@ -100,7 +112,7 @@ export function cabinetBotClient(socketPath: string) {
       const req = request(
         {
           socketPath,
-          ...(query.operation === 'watch' && { signal }),
+          ...(signal && { signal }),
           path: '/v1/cabinet',
           method: 'POST',
           agent: false,
@@ -111,7 +123,9 @@ export function cabinetBotClient(socketPath: string) {
           let bytes = 0;
           res.on('data', (part: Buffer) => {
             bytes += part.length;
-            if (bytes > 512 * 1024) {
+            if (
+              bytes > (query.operation === 'member_image' && !query.preview ? 2800000 : 512 * 1024)
+            ) {
               req.destroy();
               unavailable();
             } else chunks.push(part);
@@ -133,7 +147,9 @@ export function cabinetBotClient(socketPath: string) {
           req.destroy();
           unavailable();
         },
-        query.operation === 'watch' ? 20_000 : 4000,
+        query.operation === 'watch' || controlRead(query.operation) || controlWrite(query.operation)
+          ? 20_000
+          : 4000,
       );
       req.once('socket', (socket) =>
         socket.once('connect', () => {
@@ -146,7 +162,21 @@ export function cabinetBotClient(socketPath: string) {
     });
 
   const call: CabinetCall = async (actor, query, binding, signal) => {
-    if (changesCabinet(query)) {
+    const owner = ownerControl(query.operation);
+    const reminders =
+      readsReminders(query.operation) ||
+      ('action' in query && query.action.kind === 'cancelReminder') ||
+      ('withResult' in query && query.withResult === true);
+    if (owner || controlWrite(query.operation) || reminders) {
+      const key = await identity(socketPath);
+      if (
+        !key ||
+        (await probe(socketPath, owner ? 'owner' : 'local', reminders)) !== 'ready' ||
+        key !== (await identity(socketPath)) ||
+        signal?.aborted
+      )
+        return { ok: false, error: changesCabinet(query) ? 'not_sent' : 'unavailable' };
+    } else if (changesCabinet(query)) {
       const state = await readiness();
       if (state !== 'ready' && state !== 'compatible') return { ok: false, error: 'not_sent' };
     }

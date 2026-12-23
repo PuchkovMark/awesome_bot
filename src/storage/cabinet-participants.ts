@@ -1,3 +1,4 @@
+import { questionnaireStatuses } from './questionnaire-status';
 import { movementWindow, coverage } from './participant-movements';
 import { createHash } from 'node:crypto';
 import type { CabinetWatch, CabinetLiveSnapshot } from '../contracts/cabinet-live';
@@ -14,7 +15,7 @@ import type { ChatId, UserId } from '../contracts/identifiers';
 import type { metricsWindow } from '../core/chat-request-metrics';
 import { historyBounds } from './history-retention-store';
 import { activityMessages, priorJobs, priorTokens, reportRequests } from './participant-history';
-import { messageTimeline } from './participant-message-timeline';
+import { messageTimeline, messageChecks } from './participant-message-timeline';
 import type { Connection } from './connection';
 import type { Storage } from './types';
 
@@ -51,6 +52,31 @@ export function memberChats(
     return page;
   });
   return { chats: rows.slice(0, 50), next: rows.length > 50 ? rows[49]!.chatId : null };
+}
+
+export function personalReminderTarget(storage: Storage, actor: UserId) {
+  return connections
+    .get(storage)!
+    .run(
+      (db) =>
+        db
+          .prepare(
+            `SELECT c.chat_id AS chatId,c.generation FROM chat_connections c LEFT JOIN chats s USING(chat_id) WHERE c.chat_id=? AND c.state='active' AND coalesce(s.enabled,1)=1`,
+          )
+          .get(actor) as CabinetTarget | undefined,
+    );
+}
+export function activeCabinetChat(storage: Storage, target: CabinetTarget): boolean {
+  return connections.get(storage)!.run(
+    (db) =>
+      !!db
+        .prepare(
+          // Как в списке диалогов, до записи первых настроек активная беседа включена.
+          `SELECT 1 FROM chat_connections c LEFT JOIN chats s USING(chat_id)
+            WHERE c.chat_id=? AND c.generation=? AND c.state='active' AND coalesce(s.enabled,1)=1`,
+        )
+        .get(target.chatId, target.generation),
+  );
 }
 
 export function localChat(
@@ -148,6 +174,27 @@ export function cabinetSnapshot(
       r.response_mode,
     ];
     if (!target) {
+      const accessible = new Set(
+        visible
+          .filter((r) => group(r.chatId) && r.state === 'active' && r.enabled !== 0)
+          .map((r) => r.chatId + '/' + r.generation),
+      );
+      if (!local || accessible.size) {
+        const authored = db
+          .prepare(
+            `SELECT chat_id AS chatId,generation,id,state,due_at,expires_at,draft FROM group_reminders WHERE author_id=? ORDER BY id`,
+          )
+          .all(actor) as (CabinetTarget & { id: number })[];
+        const personal = db
+          .prepare(
+            `SELECT r.generation,r.id,r.state,r.due_at,r.expires_at,r.draft, (SELECT p.state FROM personal_reminder_parts p WHERE p.reminder_id=r.id AND p.stage='delivery' AND p.state!='ready' LIMIT 1) AS delivery FROM verified_reminders r JOIN chat_connections c USING(chat_id,generation) LEFT JOIN chats s USING(chat_id) WHERE r.chat_id=? AND c.state='active' AND coalesce(s.enabled,1)=1 ORDER BY r.id`,
+          )
+          .all(actor);
+        changes.mine = fingerprint([
+          personal,
+          authored.filter((r) => accessible.has(r.chatId + '/' + r.generation)),
+        ]);
+      }
       changes.list = fingerprint([
         day,
         visible.map((r) => [settings(r), group(r.chatId) ? r.journal : 0, local ? 0 : r.media]),
@@ -155,7 +202,24 @@ export function cabinetSnapshot(
     } else {
       const r = visible[0];
       if (!r) return null;
-      changes.settings = fingerprint(settings(r));
+      const drafts = group(r.chatId)
+        ? db
+            .prepare(
+              `SELECT id,expires_at,draft FROM group_reminders WHERE chat_id=? AND generation=? AND author_id=? AND personal_reply IS NULL AND state='draft' ORDER BY id`,
+            )
+            .all(r.chatId, r.generation, actor)
+        : [];
+      changes.settings = fingerprint([
+        drafts,
+        settings(r),
+        group(r.chatId)
+          ? db
+              .prepare(
+                'SELECT revision,activity FROM cabinet_control_versions WHERE chat_id=? AND generation=?',
+              )
+              .get(r.chatId, r.generation)
+          : 0,
+      ]);
       changes.messages = fingerprint([hour, r.journal]);
       changes.movements = fingerprint([hour, r.roster]);
       changes.participants = fingerprint([day, r.journal, r.roster, r.usage]);
@@ -235,7 +299,10 @@ export function memberReport(
   after = '',
   section?: MemberSection,
   observedAt = window.through,
+  selection: { focus?: UserId; names?: ReadonlyMap<UserId, string>; missing?: UserId[] } = {},
 ): MemberReport | null {
+  const { focus } = selection;
+  const directory = section?.section === 'activity' ? section.directory : undefined;
   return connections.get(storage)!.run((db) =>
     db.transaction(() => {
       const { chatId, generation } = scope;
@@ -268,12 +335,14 @@ export function memberReport(
               .prepare(
                 `WITH ${activityMessages},${priorJobs},${priorTokens}
         SELECT (SELECT min(timestamp) FROM activity_messages) AS oldest,
+               (SELECT count(*) FROM activity_messages WHERE timestamp>=@from) AS confirmed,
                (SELECT min(at) FROM prior_jobs) AS requests,(SELECT min(at) FROM prior_tokens) AS tokens,
                EXISTS(SELECT 1 FROM prior_jobs WHERE at BETWEEN @from AND @through) AS hasRequests,
                EXISTS(SELECT 1 FROM prior_tokens WHERE at BETWEEN @from AND @through) AS hasTokens`,
               )
               .get({ ...sources, from, through }) as {
               oldest: number | null;
+              confirmed: number;
               requests: number | null;
               tokens: number | null;
               hasRequests: number;
@@ -358,8 +427,10 @@ export function memberReport(
         next: null,
       };
       if (section?.section === 'movements') return result;
+      const { checks, incomplete } = messageChecks(db, sources, window);
+      result.messageChecks = checks;
       if (section?.section === 'messages') {
-        result.messageTimeline = messageTimeline(db, sources, window, (at, end) =>
+        result.messageTimeline = messageTimeline(db, sources, window, incomplete, (at, end) =>
           coverage(
             Math.max(started, bounds.expiredThrough + 1, meta.clearedAt ?? 0),
             at,
@@ -368,10 +439,16 @@ export function memberReport(
           ),
         );
         result.coverage.messages = result.messageTimeline.total.coverage;
+        checks.confirmed = result.messageTimeline.total.count;
         return result;
       }
+      if (incomplete.size && (messageCoverage !== 'none' || historical?.confirmed))
+        messageCoverage = 'partial';
+      result.coverage.messages = messageCoverage;
+      checks.confirmed =
+        historical?.confirmed || (incomplete.size || messageCoverage === 'none' ? null : 0);
       const page = section?.section === 'activity' ? section : undefined;
-      const roster = `SELECT p.user_id AS user FROM chat_participants p WHERE p.chat_id=@chatId AND p.status IN ('present','unknown') AND p.user_id>@after
+      const roster = `SELECT p.user_id AS user FROM chat_participants p WHERE p.chat_id=@chatId AND p.status IN ('present','unknown') AND p.user_id>@after AND (@focus IS NULL OR p.user_id=@focus)
    AND NOT EXISTS(SELECT 1 FROM personal_deletions d WHERE d.chat_id=p.chat_id AND d.generation=@generation AND d.user_id=p.user_id AND d.confirmed_at IS NOT NULL)
    AND NOT EXISTS(SELECT 1 FROM participant_departures d WHERE d.chat_id=p.chat_id AND d.generation=@generation AND d.user_id=p.user_id AND (d.returned_at IS NULL OR d.needs_verification=1))`;
       let order = 'user ASC';
@@ -383,7 +460,7 @@ export function memberReport(
         result.totalMembers = db
           .prepare('SELECT count(*) FROM (' + roster + ')')
           .pluck()
-          .get({ ...target, after }) as number;
+          .get({ ...target, after, focus: focus ?? null }) as number;
       }
       const named = db
         .prepare(
@@ -401,8 +478,9 @@ export function memberReport(
         .all({
           ...sources,
           after,
-          limit: page?.limit ?? 51,
-          offset: page?.offset ?? 0,
+          focus: focus ?? null,
+          limit: directory ? -1 : (page?.limit ?? 51),
+          offset: directory ? 0 : (page?.offset ?? 0),
           from: Math.max(from, retention),
           through,
         }) as {
@@ -412,7 +490,34 @@ export function memberReport(
         messages: number;
         requests: number;
       }[];
-      const rows = named.slice(0, 50);
+      const forms = directory ? questionnaireStatuses(db, scope, observedAt) : null;
+      let rows = named.slice(0, 50);
+      if (directory && page && forms) {
+        const totals = { all: 0, filled: 0, empty: 0, unknown: 0 };
+        const normalize = (text: string) => text.toLowerCase().replaceAll('ё', 'е').trim();
+        const search = normalize(directory.search);
+        for (const row of named) {
+          row.name ??= selection.names?.get(row.user) ?? null;
+          if (!row.name && search && !/^(?:id|vk:)?[0-9]+$/.test(search))
+            selection.missing?.push(row.user);
+        }
+        result.missingNames = named.some((row) => !row.name);
+        const matching = named.filter((row) => {
+          const form = forms.get(row.user) ?? 'unknown';
+          totals.all++;
+          totals[form]++;
+          if (
+            search &&
+            !normalize(row.name ?? '').includes(search) &&
+            !row.user.includes(search.replace(/^id/, ''))
+          )
+            return false;
+          return directory.form === 'all' || directory.form === form;
+        });
+        result.forms = totals;
+        result.totalMembers = matching.length;
+        rows = matching.slice(page.offset, page.offset + page.limit);
+      }
       const tokens = tokenCounts(
         db,
         sources,
@@ -422,7 +527,9 @@ export function memberReport(
       );
       result.members = rows.map((row) => ({
         ...row,
-        messages: row.messages || messageCoverage !== 'none' ? row.messages : null,
+        ...(forms && { form: forms.get(row.user) ?? 'unknown' }),
+        messages:
+          row.messages || (messageCoverage !== 'none' && !incomplete.size) ? row.messages : null,
         requests: row.requests || requestCoverage !== 'none' ? row.requests : null,
         model: tokens(row.user, 'model', tokenCoverage !== 'none'),
         generator: tokens(row.user, 'generator', tokenCoverage !== 'none'),

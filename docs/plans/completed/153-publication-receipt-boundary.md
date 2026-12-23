@@ -58,4 +58,4 @@
 
 ## Результаты проверки
 
-Эффекты квитанции отделены от публикации. Неизвестный результат не создаёт подтверждённый ход и не разрешает повторную отправку. [Результаты](../../reviews/143-154-penek-results.md) · [Архив](../../reviews/materials/penek-143-157-2026-12-14.zip)
+Эффекты квитанции отделены от публикации. Неизвестный результат не создаёт подтверждённый ход и не разрешает повторную отправку. [Результаты](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/143-154-penek-results.md) · [Архив](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/materials/penek-143-157-2026-12-14.zip)

@@ -5,7 +5,7 @@
 - Статус: выполнено
 - Дата: 2026-12-15
 - Дата завершения: 2026-12-16
-- Связанные документы: [дорожная карта](../../roadmap.md#личный-openclaw-и-общие-возможности-vk) · [границы доступа](../../architecture.md#границы-доступа) · [VK Gateway 183](183-vk-gateway.md) · [голосования и вложения 187](187-vk-chat-tools.md) · [ответы Пенька 188](188-vk-conversation-replies.md) · [управление OpenClaw 189](189-openclaw-vk-controls.md) · [каталог VK](../../research/penyok-vk-tools.md#tools) · [протокол шлюза](../../specs/channels.md#протокол-vk-gateway) · [план фичи](../../plans/completed/190-vk-gateway-actions.md) · [план реализации](../../impl-plans/completed/190-vk-gateway-actions.md)
+- Связанные документы: [дорожная карта](../../roadmap.md#личный-openclaw-и-общие-возможности-vk) · [границы доступа](../../architecture.md#границы-доступа) · [VK Gateway 183](183-vk-gateway.md) · [голосования и вложения 187](187-vk-chat-tools.md) · [ответы Пенька 188](188-vk-conversation-replies.md) · [управление OpenClaw 189](189-openclaw-vk-controls.md) · [каталог VK](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/research/penyok-vk-tools.md#tools) · [протокол шлюза](../../specs/channels.md#протокол-vk-gateway) · [план фичи](../../plans/completed/190-vk-gateway-actions.md) · [план реализации](../../impl-plans/completed/190-vk-gateway-actions.md)
 
 **Область завершения.** Принята локальная реализация. По [решению владельца](../../decisions.md#2026-12-16--разделение-локальной-и-внешней-приёмки) внешние проверки из исходных критериев и шагов перенесены в задачу [196](196-penek-external-acceptance.md). [Результаты локальной проверки](../../reviews/186-194.md#итог-локальной-приёмки).
 

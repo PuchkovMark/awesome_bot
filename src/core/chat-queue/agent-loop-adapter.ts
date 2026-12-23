@@ -1,5 +1,12 @@
+import { completeShortReply, fitReply, type ReplyWindow } from '../agent-loop/short-reply';
+import { deepSeekWindow } from '../context/model-window';
 import { defaultPreparationTimeoutMs } from '../context/config';
-import { catalogEnrichmentLimit, fitHistory } from '../context/history-window';
+import {
+  actionReceiptReserve,
+  catalogEnrichmentLimit,
+  fitHistory,
+  fitPrivateHistory,
+} from '../context/history-window';
 import {
   composeSummaries,
   type ContextSummary,
@@ -17,6 +24,7 @@ import { visibleLabels } from '../context/visible-labels';
 import { fitsRequestWindow } from '../context/request-budget';
 import { estimateRequestInput } from '../context/budget';
 import { personaContext } from '../context/format';
+import { prepareWording, renderWording } from '../personas/reply';
 import type { AddressPreferenceReference, ConnectionScope, UserId } from '../../contracts/index';
 import { createJobModelAttempts } from './delegated-attempts';
 import type { LlmClient, LlmMessage } from '../../llm/types';
@@ -123,6 +131,8 @@ export interface AgentLoopQueueOptions extends Omit<ChatQueueOptions, 'handler' 
     recapChoice?: RecapChoice;
   }) => Promise<LoopTools | undefined>;
   readonly modelInputLimit?: number;
+  readonly replyWindow?: ReplyWindow;
+  readonly replyRemaining?: (work: QueueHandlerInput) => number;
   readonly recapAnswer?: (
     work: QueueHandlerInput,
   ) => Promise<QueueCompletion | RecapFallback | null>;
@@ -258,14 +268,8 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                       },
                     ],
                     sessionId,
-                    maxOutputTokens: 220,
                     signal: work.signal,
                   };
-                  if (
-                    options.modelInputLimit &&
-                    estimateRequestInput(request) > options.modelInputLimit
-                  )
-                    return;
                   const attempts = createJobModelAttempts(
                     work,
                     current,
@@ -273,14 +277,28 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                     undefined,
                     true,
                   );
-                  const reply = await attempts.helper(
-                    client,
-                    request,
-                    context?.ids ?? [work.messageId],
-                    0,
-                    current,
-                    { executor: 'main', step: completion.result?.summary.steps ?? 0 },
-                  );
+                  const reply = await completeShortReply(request, async (part) => {
+                    if (!current()) return;
+                    const policy = options.replyWindow ?? deepSeekWindow;
+                    const fitted = fitReply(
+                      part,
+                      policy,
+                      options.replyRemaining?.(work) ?? policy.window,
+                    );
+                    if (
+                      !fitted ||
+                      (options.modelInputLimit && fitted.input > options.modelInputLimit)
+                    )
+                      return;
+                    return attempts.helper(
+                      client,
+                      fitted.request,
+                      context?.ids ?? [work.messageId],
+                      0,
+                      current,
+                      { executor: 'main', step: completion.result?.summary.steps ?? 0 },
+                    );
+                  });
                   if (!current()) return;
                   if (reply?.kind !== 'complete' || !reply.text.trim()) {
                     observe?.(
@@ -313,6 +331,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
     ...(options.tokenBudget ? { tokenBudget: true } : {}),
     ...(options.llmRecovery ? { llmRecovery: options.llmRecovery } : {}),
     ...(options.onStarted && { onStarted: options.onStarted }),
+    ...(options.authorWorkControl && { authorWorkControl: true }),
     ...(options.autonomousReplies ? { autonomousReplies: true } : {}),
     ...(options.groupReplyGate ? { groupReplyGate: true } : {}),
     handler: async (queued) => {
@@ -529,7 +548,8 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                         if (!passportBase)
                           return session.beginBatch(request, remaining, steps, isLoopCurrent);
                         const messages = request.messages.slice();
-                        messages[messageIndex] = passportBase;
+                        const currentIndex = messages.findLastIndex((m) => m.role === 'user');
+                        if (currentIndex >= 0) messages[currentIndex] = passportBase;
                         session.beginBatch(
                           { ...request, messages },
                           remaining,
@@ -605,12 +625,12 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                   candidatePassport?.used.length ||
                   candidateSummaries.length)
               ) {
-                const index = messageIndex;
+                const index = request.messages.findLastIndex((m) => m.role === 'user');
                 const original = baseContext;
                 addedBytes = Math.max(
                   addedBytes,
                   Buffer.byteLength(request.messages[index]?.text ?? '') -
-                    Buffer.byteLength(prepared.input.messages[index]?.text ?? ''),
+                    Buffer.byteLength(prepared.input.messages[messageIndex]?.text ?? ''),
                 );
                 passportTokens = Math.max(passportTokens, candidatePassport?.estimatedTokens ?? 0);
                 context = {
@@ -717,7 +737,12 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                     candidateSummaries.length)
                 )
                   session?.observeContext?.(enrichedText);
-                return ready;
+                return work.route?.isGroupChat
+                  ? ready
+                  : fitPrivateHistory(
+                      ready,
+                      limit - (ready.tools?.length ? actionReceiptReserve : 0),
+                    );
               }
             : undefined,
           options.llmAdmission
@@ -749,7 +774,14 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                 work.isCurrent() &&
                 allowed()
             : undefined,
-          prepared.meter,
+          {
+            ...(prepared.meter && { meter: prepared.meter }),
+            ...(options.replyWindow &&
+              options.replyRemaining &&
+              options.waitForModel && {
+                reply: { ...options.replyWindow, remaining: () => options.replyRemaining!(work) },
+              }),
+          },
         );
         const input = { ...prepared.input, signal: lifetime };
         if (recap?.choice.explicit) {
@@ -930,13 +962,72 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           return { outcome: 'completed' };
         const topicReceipt = result.kind === 'complete' ? session?.topicReceipt?.() : undefined;
         const actionAnswer = result.kind === 'complete' ? session?.actionAnswer?.() : undefined;
+        const documentLimit =
+          result.kind === 'complete' ? session?.fileCreation?.quotaNotice?.() : undefined;
         const web =
-          result.kind === 'complete' && !actionAnswer
+          result.kind === 'complete' && !actionAnswer && !documentLimit
             ? session?.webAnswer?.(result.text)
             : undefined;
         const file =
           result.kind === 'complete'
             ? session?.fileCreation?.publication(result.summary)
+            : undefined;
+        const modelAnswer =
+          result.kind === 'complete' &&
+          result.fromModel &&
+          response.kind === 'complete' &&
+          response.text === result.text;
+        const kind = documentLimit
+          ? 'documentLimit'
+          : actionAnswer
+            ? session?.imageWording?.()
+            : web?.wording;
+        if (result.kind === 'complete' && kind && !file) {
+          const facts = {
+            kind,
+            text: documentLimit ?? actionAnswer?.text ?? web?.text ?? '',
+          } as const;
+          // После решения 210 модель могла уже задать ровно один вопрос.
+          // Невалидная разметка и утверждения об отсутствии товара сюда не проходят.
+          const question =
+            modelAnswer && kind === 'searchClarify'
+              ? renderWording(prepareWording(facts, null), result.text)
+              : undefined;
+          const live = () => !lifetime.aborted && work.isCurrent() && allowed();
+          const reply = question
+            ? {
+                text: question,
+                version: persona?.version ?? null,
+                origin: 'model',
+                chatId: work.scope.chatId,
+                current: live,
+              }
+            : await session?.wordToolResult?.(kind, facts.text, live);
+          if (!reply || reply.chatId !== work.scope.chatId || !live() || !reply.current())
+            return { outcome: 'interrupted' };
+          const completion: QueueCompletion = {
+            ...guards,
+            outcome: 'completed',
+            ...(photo && { photoAccess: photo }),
+            result: { ...result, text: reply.text },
+            authored: {
+              text: reply.text,
+              version: reply.version,
+              ...(reply.origin === 'technical' && { technical: true }),
+            },
+          };
+          return voice ? voice.finish(completion) : completion;
+        }
+        const archived =
+          result.kind === 'complete' &&
+          !file &&
+          !voice &&
+          !actionAnswer &&
+          !web?.photos.length &&
+          !web?.replacement &&
+          !web?.sources.length &&
+          !result.recipient
+            ? session?.archivePhotos?.()
             : undefined;
         const feedback =
           result.kind === 'context_limit' && work.route?.isGroupChat
@@ -945,6 +1036,11 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
         const completion: QueueCompletion = {
           ...(feedback && { feedbackContext: feedback }),
           outcome,
+          ...(modelAnswer &&
+            !file &&
+            !web?.replacement && {
+              authored: { text: web?.text ?? result.text, version: persona?.version ?? null },
+            }),
           ...(prepared.photoFailure &&
             result.kind !== 'complete' && {
               preparationFailure: prepared.photoFailure,
@@ -974,6 +1070,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           ...(web?.products && { webProducts: web.products }),
           ...(web?.researchPending && { researchPending: true }),
           ...(web?.photos.length && { foundPhotos: web.photos }),
+          ...(archived && { foundPhotos: archived.photos, archivedIds: archived.ids }),
           result: web && result.kind === 'complete' ? { ...result, text: web.text } : result,
           ...guards,
           ...(recap?.choice.explicit && { recapSources: recap.sources }),

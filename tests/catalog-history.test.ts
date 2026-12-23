@@ -7,6 +7,8 @@ import {
   catalogReserve,
   catalogRows,
   fitHistory,
+  fitPrivateHistory,
+  withoutHistory,
 } from '../src/core/context/history-window';
 import { estimateRequestInput } from '../src/core/context/budget';
 import type { LlmRequest, LlmToolDescription } from '../src/llm/types';
@@ -43,6 +45,52 @@ function request(data: object): LlmRequest {
   };
 }
 const full = request({ ...fields, history });
+
+test('длинная личка освобождает место для выбранного действия, сохраняя просьбу и обе части вызова', () => {
+  const old = (text: string) => ({
+    role: 'assistant' as const,
+    text: JSON.stringify({
+      kind: 'untrusted_chat_data',
+      history: { text },
+    }),
+  });
+  const latest = request(fields);
+  const conversation = {
+    ...latest,
+    messages: [old('лишнее '.repeat(400)), old('уточнение'), ...latest.messages],
+  };
+  const required = request({ ...fields, earlier });
+  const action: LlmToolDescription = {
+    name: 'apply_change',
+    description: 'Изменить',
+    parameters: { type: 'object' },
+  };
+  const limit = estimateRequestInput({ ...required, tools: [action] }) + 640;
+  const result = codeSchemas({
+    initial: tools,
+    available: [action],
+    native: [],
+    request: conversation,
+    limit,
+    groupCatalog: true,
+    reserve: 1850,
+    discoveredWrites: new Set([action.name]),
+    offerSkill: false,
+    creationSchema: undefined,
+    topicReading: false,
+  });
+  expect(result.offered).toEqual([action]);
+  expect(withoutHistory(conversation)).toEqual(required);
+  const ready = fitPrivateHistory({ ...conversation, tools: result.offered }, limit - 640);
+  expect(ready.messages).toEqual(required.messages);
+  expect(estimateRequestInput(ready)).toBeLessThanOrEqual(limit - 640);
+  expect(fitPrivateHistory(conversation, limit).messages).toEqual([
+    old('уточнение'),
+    ...required.messages,
+  ]);
+  const unsafe = { ...conversation, messages: [...latest.messages, ...conversation.messages] };
+  expect(fitPrivateHistory(unsafe, 1)).toBe(unsafe);
+});
 const required = request({ ...fields, history: branch, earlier });
 const select = (limit: number) =>
   codeSchemas({
@@ -80,6 +128,37 @@ test('каталог сохраняет всю ветку ответа, вопр
   expect(estimateRequestInput(chosen)).toBe(limit);
   expect(catalogHistory(original, estimateRequestInput(original))).toBe(original);
   expect(JSON.parse(original.messages[0]!.text!).history).toHaveLength(8);
+});
+
+test('права и место перепроверяются для выбранного действия независимо от размера подсказки', () => {
+  const action: LlmToolDescription = {
+    name: 'apply_change',
+    description: 'Действие',
+    parameters: { type: 'object' },
+  };
+  for (const padding of [0, 104, 640, 5000]) {
+    const request = { ...required, system: required.system + 'x'.repeat(padding) };
+    const available = [action];
+    const limit = estimateRequestInput({ ...request, tools: available }) + 640;
+    const options = {
+      initial: tools,
+      available,
+      native: [],
+      request,
+      limit,
+      groupCatalog: true,
+      reserve: 1850,
+      discoveredWrites: new Set([action.name]),
+      offerSkill: false,
+      creationSchema: undefined,
+      topicReading: false,
+    };
+    const result = codeSchemas(options);
+    expect(result.offered).toEqual([action]);
+    expect(result.noRoom).not.toContain(action.name);
+    expect(codeSchemas({ ...options, limit: limit - 1 }).noRoom).toContain(action.name);
+    expect(codeSchemas({ ...options, available: [] }).offered).not.toContain(action);
+  }
 });
 
 test('схемы недоступны, когда даже без посторонних реплик не остаётся запаса для результатов', () => {

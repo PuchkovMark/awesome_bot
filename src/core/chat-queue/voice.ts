@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ConnectionScope } from '../../contracts/index';
+import type { PersonaReplies } from '../../contracts/persona-reply';
+import type { VersionRef } from '../../contracts/versioning';
 import type { VoiceMessagePort, VoicePublication } from '../../contracts/voice-message';
 import {
   maxSpeechTextLength,
@@ -9,6 +11,7 @@ import {
   type SpeechUsage,
 } from '../../speech/openai';
 import { speechStore } from '../../storage/speech-store';
+import { personaWordings } from '../../storage/persona-wordings';
 import { traceBackend } from '../../storage/trace-store';
 import type { ContextRecord } from '../../storage/context-types';
 import type { Storage } from '../../storage/types';
@@ -17,11 +20,12 @@ import { createAttemptSummary } from '../agent-loop/summary';
 import { sayWords } from '../message-router/voice-intent';
 import type { QueueCompletion, QueueHandlerInput, QueueOutcome } from './types';
 
-const repeatQuestion =
-  'Не удалось разобрать речь. Повторите, пожалуйста, вопрос или напишите его текстом.';
 export const voiceSourceUnavailable = 'Не удалось прочитать выбранное сообщение.';
 
-const unclearSpeech = 'В записи есть неразборчивый фрагмент. Повторите его или напишите текстом.';
+// Номер задания привязан к чату и поколению. Сохраняем только ссылку на
+// версию, чтобы при восстановлении проверить уже подготовленную запись.
+const voiceVersion = (ref: VersionRef | null) =>
+  JSON.stringify(ref ? [ref.area, ref.key, ref.version] : null);
 
 // Пометка распознавателя обозначает потерю части исходной записи.
 const partialSpeech = (recording: string) => /\[неразборчиво\]/iu.test(recording);
@@ -57,12 +61,14 @@ function budgetFailure(kind: 'quota_exhausted' | 'token_budget_exhausted'): Queu
 }
 
 export function createVoiceWork(options: {
+  readonly personaReplies: PersonaReplies;
   readonly storage: Storage;
   readonly speech?: SpeechClient;
   readonly port: VoiceMessagePort;
   readonly disclosed: (scope: ConnectionScope, version: number | undefined) => boolean;
 }) {
   const store = speechStore(options.storage);
+  const personas = personaWordings(options.storage);
   const traces = traceBackend(options.storage);
   const messages = options.storage.contextMessages;
 
@@ -76,6 +82,39 @@ export function createVoiceWork(options: {
     const question = entry;
     const recording = store.recording(scope, question.id);
     const disclosed = () => options.disclosed(scope, work.disclosureVersion);
+    async function wording(
+      kind: 'voiceClarify' | 'action',
+      text: string,
+      allowed: () => boolean,
+      summary?: AgentLoopSummary,
+    ): Promise<QueueCompletion> {
+      const current = () => !work.signal.aborted && work.isCurrent() && disclosed() && allowed();
+      if (!current()) return { outcome: 'interrupted' };
+      const resume = work.pauseForModel?.();
+      try {
+        const reply = await options.personaReplies({
+          kind,
+          scope,
+          chatId: scope.chatId,
+          text,
+          current,
+          signal: work.signal,
+          key: 'voice:' + work.jobId + ':' + kind,
+        });
+        if (!reply || reply.chatId !== scope.chatId || !current() || !reply.current())
+          return { outcome: 'interrupted' };
+        return {
+          ...complete(reply.text, summary),
+          authored: {
+            text: reply.text,
+            version: reply.version,
+            ...(reply.origin === 'technical' && { technical: true }),
+          },
+        };
+      } finally {
+        resume?.();
+      }
+    }
     if (!route.voiceCommand && !recording && question.replyToMessageId) {
       const source = await messages.reply(scope, question.replyToMessageId, question.id, 16384);
       if (!work.isCurrent()) return { outcome: 'interrupted' };
@@ -102,7 +141,7 @@ export function createVoiceWork(options: {
         const available = await check(work.signal);
         if (!work.isCurrent()) return { outcome: 'interrupted' };
         if (!available) return complete(voiceSourceUnavailable);
-        if (!voice.text) return complete(repeatQuestion);
+        if (!voice.text) return wording('voiceClarify', 'Нет расшифровки', current);
         // Цитата доступна для дословного чтения или ответа по смыслу. Вызовы записи закрыты.
         const partial = partialSpeech(voice.text);
         return {
@@ -116,8 +155,18 @@ export function createVoiceWork(options: {
           },
           async finish(completion) {
             if (typeof completion === 'string') return completion;
-            if (partial && completion.result?.kind === 'complete' && !completion.actionAnswer)
-              completion = complete(unclearSpeech, completion.result.summary);
+            if (
+              partial &&
+              completion.result?.kind === 'complete' &&
+              !completion.actionAnswer &&
+              !completion.authored?.technical
+            )
+              completion = await wording(
+                'voiceClarify',
+                'Неразборчивый фрагмент',
+                current,
+                completion.result.summary,
+              );
             return {
               ...completion,
               toolSourceIds: [...new Set([...sourceIds, ...(completion.toolSourceIds ?? [])])],
@@ -196,7 +245,12 @@ export function createVoiceWork(options: {
         !signal.aborted &&
         current();
       if (!(await check(work.signal)) || !work.isCurrent()) return { outcome: 'interrupted' };
-      if (!questionText || uncertain) return complete(uncertain ? unclearSpeech : repeatQuestion);
+      if (!questionText || uncertain)
+        return wording(
+          'voiceClarify',
+          uncertain ? 'Неразборчивый фрагмент' : 'Нет расшифровки',
+          current,
+        );
       return {
         transcript: questionText,
         finish: async (result) => {
@@ -216,6 +270,7 @@ export function createVoiceWork(options: {
     if (!job || job.confirmed || (job.attemptedAt !== null && job.attachment === null))
       return { outcome: 'interrupted' };
     const saved = job;
+    let expectedVersion = saved.wordingVersion;
     const previousIds = JSON.parse(saved.context) as number[];
     if (saved.text === null && previousIds.length > 0 && !store.currentSources(scope, previousIds))
       return { outcome: 'interrupted' };
@@ -226,6 +281,14 @@ export function createVoiceWork(options: {
     const isCurrent = () => !work.signal.aborted && work.isCurrent();
     function status(): VoiceStatus {
       try {
+        if (
+          words === undefined &&
+          saved.attemptedAt === null &&
+          ((saved.text !== null && expectedVersion === null) ||
+            (expectedVersion !== null &&
+              expectedVersion !== voiceVersion(personas.persona(scope)?.ref ?? null)))
+        )
+          return 'question_unavailable';
         if (!disclosed() || !store.currentSources(scope, [question.id]))
           return 'question_unavailable';
         if (selected && !store.currentSources(scope, [selected.id])) return 'source_unavailable';
@@ -293,8 +356,26 @@ export function createVoiceWork(options: {
     }
 
     async function speak(completion: QueueCompletion): Promise<QueueCompletion> {
-      if (completion.result?.kind !== 'complete') return completion;
-      const source = completion.result.text;
+      if (completion.result?.kind !== 'complete' || completion.authored?.technical)
+        return completion;
+      let source = completion.result.text;
+      // /скажи передаёт дословный материал участника. При восстановлении
+      // используем готовую запись и проверяем её версию, без второго вызова.
+      if (words === undefined && saved.text === null) {
+        if (completion.authored?.text !== source) {
+          const result = await wording(
+            'action',
+            source,
+            () => status() === 'current',
+            completion.result.summary,
+          );
+          if (!result.authored || result.authored.technical) return result;
+          source = result.authored.text;
+          completion = { ...completion, ...result };
+        }
+        if (!completion.authored) return { outcome: 'interrupted' };
+        expectedVersion = voiceVersion(completion.authored.version);
+      }
       if (source.length > maxSpeechTextLength)
         return complete('Текст слишком длинный для одного голосового сообщения.');
       const evidence = completion.toolResultsCurrent;
@@ -326,6 +407,7 @@ export function createVoiceWork(options: {
           words === undefined ? source : null,
           ids,
           selected?.id ?? null,
+          expectedVersion,
         )
       )
         return unavailable(status());
@@ -368,7 +450,13 @@ export function createVoiceWork(options: {
       const checked = await verify(work.signal, isCurrent);
       if (checked !== 'current') return unavailable(checked);
       if (!questionText || uncertain)
-        return speak(complete(uncertain ? unclearSpeech : repeatQuestion));
+        return speak(
+          await wording(
+            'voiceClarify',
+            uncertain ? 'Неразборчивый фрагмент' : 'Нет расшифровки',
+            () => status() === 'current',
+          ),
+        );
     }
     return {
       ...(questionText !== undefined && { transcript: questionText }),

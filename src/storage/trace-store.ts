@@ -1,3 +1,4 @@
+import { recordDelivery } from './tool-activity';
 import { readRouting } from './routing-diagnostics';
 import { briefDiagnostics, fitDiagnostics } from '../contracts/reply-diagnostics';
 import { historyBounds } from './history-retention-store';
@@ -172,7 +173,11 @@ export function createTraceBackend(lifecycle: LifecycleBackend) {
       deliveryMedia: readonly import('../contracts/media-activity').MediaActivity[] = [],
       confirmation?: {
         parts: number;
+        localMeme?: boolean;
+        fileOutcome?: 'ok' | 'failed' | 'unknown';
         topicConfirmed: boolean;
+        wordingMs?: number;
+        deliveryMs?: number;
         review?: NonNullable<TracePayload['diagnostics']>['review'];
       },
     ) {
@@ -184,6 +189,17 @@ export function createTraceBackend(lifecycle: LifecycleBackend) {
           .get(id, scope.chatId, scope.generation) as { payload: string } | undefined;
         if (!row) return false;
         const p = JSON.parse(row.payload) as TracePayload;
+        for (const event of deliveryMedia) {
+          if (event.operation !== 'delivered_photo' && event.operation !== 'delivered_slide')
+            continue;
+          const source =
+            confirmation?.localMeme && event.operation === 'delivered_photo'
+              ? 'meme'
+              : (event.source ?? '');
+          recordDelivery(db, id, event.operation, source, event.outcome, Date.now());
+        }
+        if (confirmation?.fileOutcome)
+          recordDelivery(db, id, 'delivered_document', '', confirmation.fileOutcome, Date.now());
         const json = encodeTrace(
           {
             ...(minimal ? minimalTrace(p, 'write_failed') : p),
@@ -193,6 +209,12 @@ export function createTraceBackend(lifecycle: LifecycleBackend) {
                   ...p.diagnostics,
                   ...(confirmation.review && { review: confirmation.review }),
                   parts: confirmation.parts,
+                  ...(confirmation.wordingMs !== undefined && {
+                    wordingMs: confirmation.wordingMs,
+                  }),
+                  ...(confirmation.deliveryMs !== undefined && {
+                    deliveryMs: confirmation.deliveryMs,
+                  }),
                   topic: confirmation.topicConfirmed
                     ? 'confirmed'
                     : p.diagnostics.topic === 'pending' && pub.status !== 'allowed'

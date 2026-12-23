@@ -1,3 +1,4 @@
+import { validBreakdown } from './token-breakdown-validation';
 import type { CabinetQuery } from './cabinet-bot';
 
 type Fields = Record<string, unknown>;
@@ -21,6 +22,7 @@ function amounts(value: unknown) {
 }
 function tokens(report: Fields, points: Fields[]) {
   const { split, total } = report;
+  if (!validBreakdown(report.purposes, total)) return false;
   if (
     !object(split) ||
     !start(split.startedAt) ||

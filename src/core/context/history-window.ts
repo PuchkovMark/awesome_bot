@@ -3,6 +3,7 @@ import { estimateRequestInput } from './budget';
 import type { LlmRequest } from '../../llm/types';
 
 export const catalogReserve = 512;
+export const actionReceiptReserve = 640;
 
 type Row = { line?: string; replyTo?: string };
 export function withoutLinks(row: Row | null) {
@@ -73,7 +74,7 @@ export function withRecentHistory(
   return fittingTail(candidate, history.length, limit);
 }
 
-function fittingTail(candidate: ReturnType<typeof render>, count: number, limit: number) {
+function fittingTail(candidate: (count: number) => LlmRequest, count: number, limit: number) {
   let low = 0,
     high = count;
   while (low < high) {
@@ -97,7 +98,58 @@ function groupData(request: LlmRequest) {
 }
 export function withoutHistory(request: LlmRequest, pin = true) {
   const data = groupData(request);
-  return data?.history?.length ? render(request, data.history, data.reply, pin)(0) : request;
+  if (!data) return fitPrivateHistory(request, 0);
+  return data.history?.length ? render(request, data.history, data.reply, pin)(0) : request;
+}
+
+/** В личке каждая строка журнала — отдельное сообщение. Убираем только
+ * непрерывное начало известного формата, никогда не часть порции инструментов. */
+export function fitPrivateHistory(request: LlmRequest, limit: number) {
+  const index = request.messages.findLastIndex((message) => message.role === 'user');
+  const latest = request.messages[index];
+  if (
+    index <= 0 ||
+    latest?.role !== 'user' ||
+    (limit > 0 && estimateRequestInput(request) <= limit)
+  )
+    return request;
+  try {
+    const data = JSON.parse(latest.text);
+    if (data.kind !== 'untrusted_chat_data' || !data.current || data.history) return request;
+    for (let i = 0; i < index; i++) {
+      const message = request.messages[i]!;
+      if (
+        message.role === 'tool' ||
+        (message.role === 'assistant' && message.toolCalls) ||
+        (message.role === 'user' && (message.image || message.images))
+      )
+        return request;
+      const row = JSON.parse(message.text!);
+      if (
+        row.kind !== 'untrusted_chat_data' ||
+        typeof row.history?.text !== 'string' ||
+        Object.keys(row).length !== 2
+      )
+        return request;
+    }
+    const current = data.earlier
+      ? latest
+      : {
+          ...latest,
+          text: JSON.stringify({ ...data, earlier: { partial: true, excerpts: [] } }),
+        };
+    const tail = (keep: number): LlmRequest => ({
+      ...request,
+      messages: [
+        ...request.messages.slice(index - keep, index),
+        current,
+        ...request.messages.slice(index + 1),
+      ],
+    });
+    return limit <= 0 ? tail(0) : fittingTail(tail, index - 1, limit);
+  } catch {
+    return request;
+  }
 }
 export function fitHistory(request: LlmRequest, limit: number, pin = true) {
   if (estimateRequestInput(request) <= limit) return request;

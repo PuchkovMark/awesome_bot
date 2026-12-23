@@ -102,7 +102,12 @@ export type LogEvent =
       attempt: 1 | 2;
       outcome: import('../core/agent-loop/task-choice').TaskChoiceOutcome;
     }
+  | {
+      event: 'group_address';
+      outcome: import('../core/message-router/group-reply-gate').AddressOutcome;
+    }
   | { event: 'llm_admission'; outcome: import('../core/llm-admission').LlmAdmissionEvent }
+  | ({ event: 'persona_reply' } & import('../contracts/persona-reply').WordingMeasurement)
   | {
       event: 'router_silence';
       reason: 'reply_other' | 'reply_unknown' | 'mention_flood';
@@ -114,6 +119,13 @@ export type LogEvent =
       attempts: number;
       recorded: number;
       outcome: 'processed' | 'discarded';
+    }
+  | {
+      event: 'queue_storage';
+      stage: 'check' | 'renew' | 'maintenance' | 'dispatch' | 'finish' | 'release';
+      reason: 'busy' | 'locked' | 'corrupt' | 'io' | 'lost_ownership' | 'storage_failed';
+      outcome: 'waiting' | 'recovered' | 'stopped';
+      durationMs: number;
     }
   | ({ event: 'queue_stats'; window: 'run' } & import('../storage/queue-types').QueueStats)
   | { event: 'cabinet_readiness'; state: import('../contracts/cabinet-bot').CabinetReadiness }

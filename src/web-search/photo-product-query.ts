@@ -22,6 +22,7 @@ const categories = new Set(
     'браслет кольцо серьги крем шампунь гель духи косметика мыло средство порошок ' +
     'продукт напиток пиво вода сок кофе чай шоколад конфеты протеин батончик корм ' +
     'квадратные круглые овальные прямоугольные спортивные ремешок ремешком браслетом ' +
+    'смарт-часы смарт корпус корпусе в темном светлом черном серебристом тканевым текстильным нейлоновым ' +
     'зеленым синим красным коричневым белым серым черным кожаным металлическим силиконовым ' +
     'циркуляционный погружной воздушный водяной автомобильный настольная настольный электрический ' +
     'электронный беспроводная беспроводной спортивный протеиновое безалкогольное умная умные умный ' +
@@ -41,7 +42,7 @@ const variants = new Set(
   (
     'черный белый синий зеленый красный серый желтый розовый голубой оранжевый ' +
     'фиолетовый коричневый бежевый серебристый золотой прозрачный матовый глянцевый ' +
-    'пластик металл сталь дерево стекло кожа силикон хлопок mini pro max ultra plus lite se gen usb usb-c type-c hdmi bluetooth ssd ddr4 ddr5 wifi'
+    'пластик металл сталь дерево стекло кожа силикон хлопок ткань текстиль нейлон тканевый текстильный нейлоновый ремешок корпус mini pro max ultra plus lite se gen usb usb-c type-c hdmi bluetooth ssd ddr4 ddr5 wifi'
   ).split(' '),
 );
 
@@ -52,6 +53,9 @@ const families = [
   /^(?:iphone|ipad|macbook|pixel|galaxy|redmi|poco|mi|thinkpad|ideapad|zenbook|airpods|watch|rtx|gtx|rx|ryzen|core i|g|mx|wh-|wf-|ps|v|x|a|s) ?(?:note |pro |[asxz])?\d{1,4}(?:xm\d|[ais]|t|fe|s)?(?: (?:pro|max|ultra|plus|lite|mini|se|ti|super|5g)){0,2}$/iu,
   /^(?:airpods|playstation|switch|macbook|station|станция|яндекс станция|echo|kindle|ipad)(?: (?:pro|max|mini|мини|макс|air|oled|lite|\d{1,2})){0,2}$/iu,
 ];
+export function publicModel(model: string, brand?: string) {
+  return (!brand || brands.has(brand)) && families.some((pattern) => pattern.test(model));
+}
 const units =
   /^(?:\d{1,4}(?:[.,]\d{1,2})? ?(?:в|вт|а|ма|мач|мм|см|м|мл|л|г|кг|гб|тб|гц|дюйм|дюймов|v|w|mah|gb|tb|hz|mm)|\d{1,2}\/\d{2,4}(?:gb|гб)?|usb-[ac]|type-c|hdmi|bluetooth|wifi|ssd)$/iu;
 const keys = new Set([
@@ -87,11 +91,7 @@ export function photoProductQuery(
   if (typeof category !== 'string' || !recognized(category, categories, 7) || category.length < 3)
     return;
   if (brand !== undefined && (typeof brand !== 'string' || !brands.has(normalized(brand)))) return;
-  if (
-    model !== undefined &&
-    (typeof model !== 'string' || !families.some((pattern) => pattern.test(model)))
-  )
-    return;
+  if (model !== undefined && (typeof model !== 'string' || !publicModel(model))) return;
   if (variant !== undefined && (typeof variant !== 'string' || !recognized(variant, variants, 3)))
     return;
   if (
@@ -106,11 +106,14 @@ export function photoProductQuery(
     : { kind: 'facts', query };
 }
 
-export function photoProductGate(verify: () => Promise<boolean>) {
+export function photoProductGate(verify: () => Promise<boolean>, description?: string) {
   // Хранится в пределах одного обращения. Повтор и резерв сверяют те же поля.
   const issued = new Map<string, SearchQuery>();
   return {
     verify,
+    publicFeature(text: string, phrase: string) {
+      return text === description && recognized(phrase, categories, 7);
+    },
     issue(args: Record<string, unknown>, market?: string) {
       const input = photoProductQuery(args, market);
       if (input) issued.set(input.kind + ' ' + input.query, input);
@@ -122,7 +125,12 @@ export function photoProductGate(verify: () => Promise<boolean>) {
         !!known &&
         q.marketplace === known.marketplace &&
         Object.keys(q).every(
-          (k) => k === 'kind' || k === 'query' || k === 'marketplace' || k === 'budget',
+          (k) =>
+            k === 'kind' ||
+            k === 'query' ||
+            k === 'marketplace' ||
+            k === 'budget' ||
+            (k === 'allowUsed' && q.kind === 'product'),
         )
       );
     },

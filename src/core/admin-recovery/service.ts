@@ -14,7 +14,13 @@ interface OwnerDelivery {
     receivedId: (messageId: string) => void,
     guard: OperationGuard,
   ): Promise<'delivered' | 'failed' | 'unknown'>;
-  confirm(text: string, receipt: string, since: number, guard: OperationGuard): Promise<boolean>;
+  confirm(
+    text: string,
+    receipt: string,
+    since: number,
+    guard: OperationGuard,
+    sendId?: number,
+  ): Promise<boolean>;
 }
 
 export function createAdminRecoveryService(options: {
@@ -59,7 +65,7 @@ export function createAdminRecoveryService(options: {
         retryCommandId !== undefined &&
         claim.receipt !== null &&
         claim.attemptedAt !== null &&
-        (await delivery.confirm(text, claim.receipt, claim.attemptedAt, guard));
+        (await delivery.confirm(text, claim.receipt, claim.attemptedAt, guard, claim.sendId));
       outcome = confirmed
         ? 'delivered'
         : await delivery.publish(

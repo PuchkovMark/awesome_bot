@@ -18,6 +18,7 @@ export function commandExecution(storage: Storage, ownsQueue: () => boolean) {
     if (!ownsQueue()) throw new StorageError('queue_lost_ownership');
   };
   return {
+    requireOwnership,
     // До присоединения store.claim уже проверил отпечаток запроса.
     run(row: OwnerRequestRow, execute: () => Promise<ServiceReply>) {
       const prior = running.get(row.id);

@@ -1,8 +1,11 @@
+import { controlTask } from '../src/storage/task-control';
+import { maintainLongTasks } from '../src/storage/long-task-queue';
 import { expect, test } from 'vitest';
 import { openStorage } from '../src/storage/index';
 import { queueBackend } from '../src/storage/queue-registry';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { longTaskStore } from '../src/storage/long-task-store';
+import { initialTrace } from '../src/storage/trace-store';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
 import { queueConfig } from '../src/core/chat-queue/validation';
 import { scopeFor } from './helpers/connection-scope';
@@ -134,9 +137,9 @@ test('два длинных обращения уступают друг дру�
     await storage.close();
   }
 });
-test.each([0, 1])(
-  'после перезапуска учтена сохранённая часть и число неизвестных платных вызовов %s',
-  async (pending) => {
+test.each(['active', 'blocked', 'input'] as const)(
+  'после перезапуска сохранены раздел и открытая диагностика работы в состоянии %s',
+  async (state) => {
     const f = storageFixture();
     let storage = await openStorage(f.path);
     try {
@@ -155,25 +158,207 @@ test.each([0, 1])(
       job.create(plan, [], 1, 1, 6);
       job.beginPlan(1, 'first', 6, false);
       job.receipt(1, 'first', { status: 'confirmed', messageId: '77', version: 1 });
-      expect(job.save(1, 'Раздел один', [], 1)?.completed).toBe(1);
-      lifecycleBackend(storage).transaction(scope, (db) =>
-        db.prepare('UPDATE long_tasks SET pending_calls=? WHERE job_id=?').run(pending, work.id),
-      );
+      const saved = job.save(1, 'Раздел один', [], 1)!;
+      expect(saved.completed).toBe(1);
+      if (state === 'input') {
+        expect(job.pause(saved.revision, 'input', 'Какой источник использовать?')).toBeDefined();
+        expect(before.resumeLongTask('old', work, initialTrace())).toBe(true);
+      } else if (state === 'blocked') {
+        lifecycleBackend(storage).transaction(scope, (db) =>
+          db.prepare('UPDATE long_tasks SET pending_calls=1 WHERE job_id=?').run(work.id),
+        );
+      }
       before.release('old');
       await storage.close();
       storage = await openStorage(f.path);
       const after = queueBackend(storage);
       after.acquire('new', 30000, 10000);
       const fresh = scopeFor(storage, 'vk:a');
-      const recovered = longTaskStore(storage, fresh, work.id).read();
-      expect(recovered?.state).toBe(pending ? 'blocked' : 'active');
+      const restored = longTaskStore(storage, fresh, work.id);
+      const recovered = restored.read();
+      expect(recovered?.state).toBe(state);
       expect(recovered?.sections).toEqual(['Раздел один']);
-      if (pending) expect(after.take('new')).toBeNull();
-      else expect(after.take('new')?.id).toBe(work.id);
+      const trace = () => storage.traces.get(fresh, work.id);
+      expect(await trace()).toMatchObject({ finishedAt: null, outcome: null });
+      if (state === 'active') {
+        const next = after.take('new')!;
+        expect(next.id).toBe(work.id);
+        expect(after.progress('new', next, initialTrace())).toBe(true);
+        expect(restored.save(saved.revision, 'Готовый итог', [], 1)?.state).toBe('ready');
+        restored.settle('sent');
+        expect(after.finish('new', next, 'completed')).toBe('completed');
+        expect(await trace()).toMatchObject({
+          finishedAt: expect.any(Number),
+          outcome: 'completed',
+        });
+      } else expect(after.take('new')).toBeNull();
       after.release('new');
     } finally {
       await storage.close();
       f.cleanup();
+    }
+  },
+);
+
+test.each(['возвраты', 'истечение', 'отмена'] as const)(
+  'пауза в настоящей очереди, %s и открытая диагностика',
+  async (mode) => {
+    const f = storageFixture();
+    let storage = await openStorage(f.path);
+    try {
+      const chat = 'vk:2000000069';
+      let scope = scopeFor(storage, chat);
+      await storage.chats.create(scope, { enabled: true, responseMode: 'normal', createdAt: 0 });
+      let q = queueBackend(storage);
+      q.acquire('hold', 30000, 10000);
+      q.admitRouted(
+        'hold',
+        scope,
+        queueMessage(chat, '1'),
+        () => ({
+          reason: 'mention',
+          route: { kind: 'mention', mode: 'normal', isGroupChat: true },
+        }),
+        queueConfig(),
+      );
+      let work = q.take('hold')!;
+      const id = work.id;
+      let store = longTaskStore(storage, scope, id);
+      store.create(plan, [], 1, 1, 6);
+      store.beginPlan(1, 'p', 6, false);
+      store.receipt(1, 'p', { status: 'confirmed', messageId: '888', version: 1 });
+      store.save(1, 'Один раздел', [], 1);
+      const restart = async () => {
+        q.release('hold');
+        await storage.close();
+        storage = await openStorage(f.path);
+        scope = scopeFor(storage, chat);
+        q = queueBackend(storage);
+        q.acquire('hold', 30000, 10000);
+        store = longTaskStore(storage, scope, id);
+      };
+      if (mode === 'возвраты') {
+        for (let turn = 1; turn <= 33; turn++) {
+          const paused = store.pause(store.read()!.revision, 'blocked')!;
+          expect(q.resumeLongTask('hold', work, initialTrace())).toBe(true);
+          if (turn === 32) await restart();
+          expect(store.read()).toMatchObject({
+            turns: turn,
+            sections: ['Один раздел'],
+            pendingCalls: 0,
+          });
+          expect(controlTask(storage, scope, 'vk:u', '888', false, paused.expires - 1).jobId).toBe(
+            id,
+          );
+          work = q.take('hold')!;
+          expect(work.id).toBe(id);
+        }
+        lifecycleBackend(storage).transaction(scope, (db) =>
+          db.prepare('UPDATE long_tasks SET pending_calls=1 WHERE job_id=?').run(id),
+        );
+        expect(q.resumeLongTask('hold', work, initialTrace())).toBe(true);
+        expect(controlTask(storage, scope, 'vk:u', '888', false).jobId).toBeUndefined();
+        expect(q.take('hold')).toBeNull();
+      } else {
+        const paused = store.pause(store.read()!.revision, 'input', 'Куда?')!;
+        expect(q.resumeLongTask('hold', work, initialTrace())).toBe(true);
+
+        q.admitRouted(
+          'hold',
+          scope,
+          queueMessage(chat, '2'),
+          () => ({
+            reason: 'mention',
+            route: { kind: 'mention', mode: 'normal', isGroupChat: true },
+          }),
+          queueConfig(),
+        );
+        const neighbour = q.take('hold')!;
+        expect(neighbour.id).not.toBe(id);
+        expect(q.finish('hold', neighbour, 'completed')).toBe('completed');
+        const closed = await storage.traces.get(scope, neighbour.id);
+        expect(closed?.finishedAt).toEqual(expect.any(Number));
+        const clean = (at: number) =>
+          lifecycleBackend(storage).transaction(scope, (db) => maintainLongTasks(db, at));
+        clean(paused.expires - 1);
+        expect(await storage.traces.get(scope, id)).toMatchObject({
+          outcome: null,
+          finishedAt: null,
+        });
+        const stop = mode === 'отмена' ? paused.expires - 1 : paused.expires;
+        if (mode === 'отмена')
+          expect(controlTask(storage, scope, 'vk:u', '888', true, stop).jobId).toBe(id);
+        clean(paused.expires);
+        expect(await storage.traces.get(scope, id)).toMatchObject({
+          outcome: 'interrupted',
+          finishedAt: stop,
+        });
+        expect(store.read()).toBeUndefined();
+        expect(await storage.traces.get(scope, neighbour.id)).toEqual(closed);
+        clean(paused.expires + 1);
+        await restart();
+        expect(await storage.traces.get(scope, id)).toMatchObject({
+          outcome: 'interrupted',
+          finishedAt: stop,
+        });
+      }
+      q.release('hold');
+    } finally {
+      await storage.close();
+      f.cleanup();
+    }
+  },
+  18000,
+);
+
+test.each(['до фиксации итога', 'до создания документа'] as const)(
+  'поправка %s удерживает готовый TXT и возвращает исходное задание после проверки',
+  async (phase) => {
+    const storage = await openStorage(':memory:');
+    const scope = scopeFor(storage, 'vk:2000000069');
+    await storage.chats.create(scope, { enabled: true, responseMode: 'normal', createdAt: 0 });
+    const backend = queueBackend(storage);
+    backend.acquire('edit', 30000, 10000);
+    const submit = (id: string, replyToMessageId?: string) =>
+      backend.admitRouted(
+        'edit',
+        scope,
+        {
+          ...queueMessage(scope.chatId, id),
+          senderBot: false,
+          ...(replyToMessageId && { replyToMessageId }),
+        },
+        () => ({
+          reason: 'mention',
+          route: { kind: 'mention', mode: 'normal', isGroupChat: true },
+        }),
+        queueConfig(),
+      );
+    try {
+      submit('1');
+      const root = backend.take('edit')!;
+      const task = longTaskStore(storage, scope, root.id);
+      task.create({ ...plan, format: 'txt' }, [], 1, 1, 6, Date.now(), false, true);
+      task.beginPlan(1, 'first', 6, false);
+      task.receipt(1, 'first', { status: 'confirmed', messageId: '77', version: 1 });
+      task.save(1, 'Рассадка.', [], 1);
+      backend.resumeLongTask('edit', root, initialTrace());
+      const work = backend.take('edit')!;
+      expect(task.save(2, 'Начало в 19:00.', [], 1)?.state).toBe('ready');
+      if (phase === 'до фиксации итога') submit('2', '77');
+      const result = backend.finish('edit', work, 'completed', initialTrace());
+      if (phase === 'до создания документа') submit('2', '77');
+      expect(result).toBe(phase === 'до фиксации итога' ? null : 'completed');
+      expect(backend.publicationValid('edit', work)).toBe(false);
+      const author = backend.take('edit')!;
+      expect(author.id).not.toBe(root.id);
+      expect(backend.take('edit')).toBeNull();
+      expect(backend.finish('edit', author, 'completed')).toBe('completed');
+      expect(backend.take('edit')!.id).toBe(root.id);
+      expect(task.read()?.sections).toEqual(['Рассадка.', 'Начало в 19:00.']);
+    } finally {
+      backend.release('edit');
+      await storage.close();
     }
   },
 );

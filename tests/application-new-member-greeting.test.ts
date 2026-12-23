@@ -8,7 +8,7 @@ import { participantRegistryStore } from '../src/storage/participant-registry';
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 const multi = 'Всем привет! Добро пожаловать в беседу!';
 const greetings = (f: Fixture) =>
-  f.sends.filter(({ text }) => /^(?:Привет[!,]|Всем привет!|С возвращением[!,])/u.test(text));
+  f.sends.filter(({ text }) => /^(?:[^!]+! )?(?:Привет!|Всем привет!|С возвращением!)/u.test(text));
 const windows = (f: Fixture) =>
   f.db
     .prepare(
@@ -184,7 +184,7 @@ test('приглашение ждёт полного состава, затем 
     f.at(33_000);
     await until(() => expect(windows(f)[0]?.state).toBe('delivered'));
     expect(greetings(f).map(({ text }) => text)).toEqual([
-      'С возвращением, Анна! Лесной сторож. Берегите лес.',
+      'Анна! С возвращением! Лесной сторож. Берегите лес.',
     ]);
   } finally {
     await f.close();
@@ -218,7 +218,7 @@ test.each(['Макс', 'Виктор'])('шаблон приветствия п�
     f.at(31_000);
     await until(() => expect(windows(f)[0]?.state).toBe('delivered'));
     expect(greetings(f).map(({ text }) => text)).toEqual([
-      `Привет, Анна! Добро пожаловать в беседу! Вам отвечает ${name}.`,
+      `Анна! Привет! Добро пожаловать в беседу! Вам отвечает ${name}.`,
     ]);
     expect(f.complete).not.toHaveBeenCalled();
   } finally {
@@ -341,7 +341,9 @@ test('неизвестный исход VK хранится после пере�
     f.setMembers([73, 101]);
     const event = join(f, 101);
     await waitWindows(f, 1);
-    f.failSend((text) => (text.startsWith('Привет,') ? 'unknownAfterDelivery' : undefined));
+    f.failSend((text) =>
+      text.includes('Привет! Добро пожаловать в беседу!') ? 'unknownAfterDelivery' : undefined,
+    );
     f.at(31_000);
     await until(() => expect(windows(f)[0]?.state).toBe('unknown'));
     const [record] = windows(f);

@@ -4,6 +4,7 @@ import { profileAdmitted } from './personal-data-store';
 import { participantProfileAvailable, readDeparture } from './participant-departures';
 import { historyBounds } from './history-retention-store';
 import { timestamp } from './validation';
+import { bindQuestionnaireInput } from './questionnaire-evidence';
 export const questionnaireHour = 3_600_000;
 const subject = 'chat_id=? AND generation=? AND user_id=?';
 export function isQuestionnaireMember(db: Database, scope: ConnectionScope, user: UserId) {
@@ -53,7 +54,7 @@ export function answerableAttempt(
     .prepare(
       'SELECT attempt,shown_message_id AS shownMessageId FROM questionnaire_progress WHERE ' +
         subject +
-        " AND state='active' AND shown_at<=? AND shown_at>?",
+        " AND state IN ('active','processing') AND shown_at<=? AND shown_at>?",
     )
     .get(...key, receivedAt, receivedAt - questionnaireHour) as
     { attempt: string; shownMessageId: number | null } | undefined;
@@ -82,6 +83,13 @@ export function acceptQuestionnaireInput(
 ) {
   const attempt = answerableAttempt(db, scope, user, messageId, receivedAt);
   if (!attempt || (expectedAttempt !== undefined && expectedAttempt !== attempt)) return false;
+  if (
+    expectedAttempt !== undefined &&
+    !db
+      .prepare('SELECT 1 FROM questionnaire_progress WHERE ' + subject + " AND state='active'")
+      .get(scope.chatId, scope.generation, user)
+  )
+    return false;
   return markQuestionnaireInput(db, scope, user, attempt, messageId);
 }
 
@@ -91,6 +99,7 @@ export function markQuestionnaireInput(
   user: UserId,
   attempt: string,
   messageId: number,
+  invitation?: { receipt: number; opened: boolean },
 ) {
   if (
     !db
@@ -98,8 +107,11 @@ export function markQuestionnaireInput(
       .run(messageId, scope.chatId, scope.generation, attempt).changes
   )
     return false;
+  bindQuestionnaireInput(db, scope, attempt, messageId, invitation);
   db.prepare(
-    "UPDATE questionnaire_progress SET state='processing',source_id=? WHERE " + subject,
+    "UPDATE questionnaire_progress SET state='processing',source_id=? WHERE " +
+      subject +
+      " AND state<>'processing'",
   ).run(messageId, scope.chatId, scope.generation, user);
   db.prepare("UPDATE messages SET purpose='service_notice' WHERE id=?").run(messageId);
   return true;

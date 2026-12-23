@@ -37,4 +37,4 @@
 
 ## Результаты проверки
 
-Один принятый личный ход ограничен 600 секундами. Изолированный Gateway проверен для трёх задержек с последующим восстановлением. [Результаты](../../reviews/155-private-bridge-timeout.md) · [Архив](../../reviews/materials/penek-143-157-2026-12-14.zip)
+Один принятый личный ход ограничен 600 секундами. Изолированный Gateway проверен для трёх задержек с последующим восстановлением. [Результаты](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/155-private-bridge-timeout.md) · [Архив](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/materials/penek-143-157-2026-12-14.zip)

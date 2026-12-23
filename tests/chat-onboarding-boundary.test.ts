@@ -1,3 +1,4 @@
+import { existingWording } from './helpers/persona-replies';
 import { expect, test, vi } from 'vitest';
 import { createChatOnboarding } from '../src/core/chat-onboarding/service';
 import type { IntroductionPort } from '../src/core/chat-onboarding/ports';
@@ -40,6 +41,7 @@ test('запрет отправки даёт одно предупреждени
     target === 'owner' || writing ? 'allowed' : 'denied',
   );
   const service = createChatOnboarding({
+    personaReplies: existingWording,
     storage,
     lifecycle,
     groups: () => [chat],
@@ -47,6 +49,7 @@ test('запрет отправки даёт одно предупреждени
     signal: stop.signal,
     intervalMs: 5,
     port: {
+      address: () => 'vk:73',
       writing: rightCheck,
       publish,
       async confirm() {
@@ -126,6 +129,7 @@ test.each(['редактирование', 'просмотр серии', 'пр�
       receipt: '7',
     }));
     const service = createChatOnboarding({
+      personaReplies: existingWording,
       storage,
       lifecycle,
       groups: () => [chat],

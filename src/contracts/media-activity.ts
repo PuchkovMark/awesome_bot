@@ -5,6 +5,7 @@ export const mediaOperations = [
   'image_order',
   'image_attempt',
   'image_result',
+  'image_caption',
   'image_used',
   'delivered_photo',
   'delivered_slide',
@@ -56,5 +57,8 @@ export interface MediaActivity {
   outcome: (typeof mediaOutcomes)[number];
   source?: (typeof mediaSources)[number];
   durationMs?: number;
+  imageIssue?: import('./image-generation').ImageIssue;
+  httpStatus?: number;
+  imageSize?: import('./image-generation').ImageSizeFailure;
 }
-export type ObserveMedia = (event: MediaActivity, stableKey?: string) => void;
+export type ObserveMedia = (event: MediaActivity, stableKey?: string, edit?: boolean) => void;

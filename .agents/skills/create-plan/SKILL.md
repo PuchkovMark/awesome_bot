@@ -13,6 +13,8 @@ All paths are repository-root-relative. Read `AGENTS.md`, the input task in `doc
 
 1. Verify the task was approved by a human and has status `утверждено`. If approval is missing or uncertain, stop and request it; do not plan an unapproved task.
 2. Resolve blocking requirement questions with the user. Compare the task with specifications and relevant code.
+   Use [develop-bots](../develop-bots/SKILL.md) for affected conversations, adapters, permissions and delivery decisions. Use [review-sqlite](../review-sqlite/SKILL.md) for affected queries, durable state, migration compatibility and recovery. Where they overlap, identify which service records acceptance and how a retry avoids duplicate effects.
+   For service packaging, runtime boundaries or rollout, use [review-docker](../review-docker/SKILL.md) to decide image, mount, network, readiness and rollback behavior. Distinguish the target configuration from observed installations.
 3. Create `docs/plans/NNN-short-name.md` in the active directory, reusing the task number and slug. Check both active and `completed/` directories for collisions; never overwrite completed work. Follow the document lifecycle in `docs/project.md` (section «Хранение активных и выполненных задач»). Use the Russian template and common header: number, title, status `черновик`, date, related document links.
 4. Describe the approach and key decisions, considered alternatives and selection reasons, which specifications would change and how, effects on contracts and data, risks, assumptions, and open questions. State explicitly if specification or data changes are unnecessary.
 5. Check architecture and acceptance criteria. Keep specification changes proposed in the plan until synchronization.

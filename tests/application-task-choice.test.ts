@@ -1,4 +1,6 @@
+import { askProgress, workWords, stopWork, continueWork } from './helpers/author-work-words';
 import { expect, test, vi } from 'vitest';
+import { ownerFixture } from './helpers/owner-vk-fixture';
 import { fixture, answer, mention, peer } from './helpers/application-response-fixture';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
 import type { LlmRequest, LlmResult } from '../src/llm/types';
@@ -112,7 +114,8 @@ test.each([peer, 41])(
     );
     const f = await fixture({
       modelContextTokens: 64000,
-      taskChoiceClient: { complete: choice },
+      taskChoiceClient: workWords(choice),
+      threshold: 16,
       limit: 20,
       maintainLease: true,
     });
@@ -128,12 +131,12 @@ test.each([peer, 41])(
         await vi.waitFor(() => expect(f.sends.length).toBeGreaterThan(n), { timeout: 3500 });
         return f.sends.at(-1)!.text;
       };
-      if (destination === peer) expect(await cmd('/стоп', 42)).toContain('нет подходящей');
-      expect(await cmd('/план')).toMatch(/0 из 3.*Прошло/);
-      expect(await cmd('/стоп')).toContain('отменена');
+      if (destination === peer) expect(await cmd(stopWork, 42)).toContain('нет подходящей');
+      expect(await cmd(askProgress)).toMatch(/0 из 3.*Прошло/);
+      expect(await cmd(stopWork)).toContain('отменена');
       first.resolve({ ...answer, text: 'Устаревшая версия' });
       expect((await f.trace(id, 5000, destination)).outcome).toBe('interrupted');
-      expect(await cmd('/продолжить')).toContain('нет подходящей');
+      expect(await cmd(continueWork)).toContain('нет подходящей');
       expect(f.db.prepare('SELECT count(*) FROM long_tasks').pluck().get()).toBe(0);
       expect(f.sends.some((m) => m.text?.includes('Устаревшая'))).toBe(false);
     } finally {
@@ -145,13 +148,18 @@ test.each([peer, 41])(
 );
 
 test.each([
-  [peer, true],
-  [41, false],
+  [peer, true, 'проверка'],
+  [41, false, 'проверка'],
+  [peer, true, 'загрузка'],
+  [41, false, 'повтор'],
 ] as const)(
-  'поправка во время проверки меняет только затронутые разделы в чате %i, ответ на план — %s',
-  async (destination, onPlan) => {
-    const choice = vi.fn(async (req: LlmRequest) =>
-      JSON.parse(req.messages[0]!.text!).activePlan
+  'поправка меняет только затронутые разделы в чате %i, ответ на план — %s, этап — %s',
+  async (destination, onPlan, phase) => {
+    const classify = Promise.withResolvers<void>();
+    const choice = vi.fn(async (req: LlmRequest) => {
+      const active = JSON.parse(req.messages[0]!.text!).activePlan;
+      if (active) await classify.promise;
+      return active
         ? route({ mode: 'update', redo: [1, 3], plan: { title: plan.title, stages: plan.stages } })
         : route({
             mode: 'plan',
@@ -160,9 +168,12 @@ test.each([
               stages: ['Старт в 19:00', ...plan.stages.slice(1)],
               format: 'txt',
             },
-          }),
-    );
+          });
+    });
     const upload = vi.fn(async (_peer: number, _file: { bytes: Uint8Array }) => 'doc-314_75');
+    const transfer = Promise.withResolvers<string>();
+    if (phase === 'загрузка') upload.mockImplementationOnce(() => transfer.promise);
+    if (phase === 'повтор') upload.mockRejectedValueOnce(new Error('no_file'));
     const f = await fixture({
       documentFetch: vi.fn(),
       uploadDocument: upload,
@@ -182,6 +193,23 @@ test.each([
       const id = f.submit(mention + ' ' + tournament, 41, undefined, destination);
       await vi.waitFor(() => expect(f.complete).toHaveBeenCalledTimes(3), { timeout: 8000 });
       const first = f.sends.at(-1)!;
+      if (phase !== 'проверка') {
+        check.resolve({ ...answer, text: 'Старая сверка.' });
+        await vi.waitFor(() => expect(upload).toHaveBeenCalledOnce(), { timeout: 8000 });
+      }
+      if (phase === 'повтор') {
+        await vi.waitFor(() =>
+          expect(
+            f.db
+              .prepare(
+                "SELECT retry FROM long_tasks t JOIN queue_jobs j ON j.id=t.job_id WHERE j.state='queued'",
+              )
+              .pluck()
+              .get(),
+          ).toBe(1),
+        );
+        await f.restart(true);
+      }
       f.submit(
         'Начнём на полчаса позже, в 19:30.',
         41,
@@ -193,9 +221,13 @@ test.each([
         { timeout: 3000 },
       );
       check.resolve({ ...answer, text: 'Старая сверка.' });
+      transfer.resolve('doc-314_74');
+      classify.resolve();
       await f.trace(id, 12000, destination);
-      expect(upload).toHaveBeenCalledOnce();
-      const output = Buffer.from(upload.mock.calls[0]![1].bytes).toString();
+      expect(upload).toHaveBeenCalledTimes(phase === 'проверка' ? 1 : 2);
+      expect(f.sends.filter((m) => m.attachments?.length)).toHaveLength(1);
+      expect(choice).toHaveBeenCalledTimes(2);
+      const output = Buffer.from(upload.mock.calls.at(-1)![1].bytes).toString();
       expect(output).toContain('Награждение 21:25–21:30.');
       expect(output).toContain('Сохранённая рассадка.');
       expect(output).not.toMatch(/Старая сверка|19:00|21:00/);
@@ -223,9 +255,13 @@ test.each([
       const verification = f.complete.mock.calls[4]![0].system;
       expect(verification).toContain('Не переписывай строки');
       expect(verification).toContain('из тех же данных');
+      expect(verification).toContain('без проверки всех пар');
+      expect(verification).toContain('на каждый рейс');
       expect(JSON.stringify(getData(4))).not.toContain('19:00');
       expect(f.db.prepare('SELECT count(*) FROM long_task_sections').pluck().get()).toBe(0);
     } finally {
+      transfer.resolve('doc-314_74');
+      classify.resolve();
       check.resolve(answer);
       await f.close();
     }
@@ -302,7 +338,7 @@ test('прямой вопрос о ходе видит очередь мема �
   const send = vi.fn(async () => 'photo-314_7');
   const f = await fixture({
     modelContextTokens: 64000,
-    taskChoiceClient: { complete: choice },
+    taskChoiceClient: workWords(choice),
     limit: 24,
     maintainLease: true,
     uploadReplyPhoto: send,
@@ -350,11 +386,11 @@ test('прямой вопрос о ходе видит очередь мема �
       [task, '0 из 3'],
       [joke, 'в очереди'],
     ] as const) {
-      f.submit('/план', 41, f.message(target));
+      f.submit('Что уже готово по моей работе?', 41, f.message(target));
       await vi.waitFor(() => expect(f.sends.at(-1)?.text).toContain(expected), { timeout: 7000 });
       expect(f.sends.at(-1)?.text).toContain('Прошло');
     }
-    expect(choice).toHaveBeenCalledOnce();
+    expect(choice).toHaveBeenCalledTimes(2);
     expect(send).not.toHaveBeenCalled();
     hold.resolve({ ...answer, text: 'Расписание турнира' });
     await f.trace(joke, 22000);
@@ -534,9 +570,14 @@ test('исправление формы не выходит за доступн�
   }
 }, 15000);
 
-test.each([peer, 41])(
-  'finalOnly в чате %i публикует только полный итог, рабочая запись доступна последнему этапу',
-  async (destination) => {
+test.each([
+  [peer, false],
+  [41, false],
+  [peer, true],
+  [41, true],
+] as const)(
+  'finalOnly в чате %i публикует только полный итог, совпадение с рабочей записью %s',
+  async (destination, same) => {
     const choice = vi.fn(async () =>
       route({
         mode: 'plan',
@@ -566,13 +607,17 @@ test.each([peer, 41])(
         choice.mockClear();
         f.sends.length = 0;
       }
-      const draft = 'РАБОЧАЯ ЗАПИСЬ. Итог 24 100 ₽. Один помощник не завершил сверку.';
-      const final = 'Аренда 10 500 ₽, ужин 13 600 ₽, всего 24 100 ₽. Одна проверка не завершена.';
+      const final =
+        'Аренда 10 500 ₽, ужин 13 600 ₽, всего 24 100 ₽. Не хватает 500 ₽. Одна проверка не завершена.';
+      const draft = same
+        ? final
+        : 'РАБОЧАЯ ЗАПИСЬ. Итог 24 100 ₽. Один помощник не завершил сверку.';
       f.complete
         .mockResolvedValueOnce({ ...answer, text: draft })
         .mockResolvedValueOnce({ ...answer, text: final });
       const id = f.submit(
-        mention + ' Сверь смету и подготовь короткий отчёт в TXT.',
+        mention +
+          ' Сверь смету 3 ч по 3 500 ₽, 16 ужинов по 850 ₽, бюджет 23 600 ₽. Подготовь короткий отчёт в TXT.',
         41,
         undefined,
         destination,
@@ -582,6 +627,11 @@ test.each([peer, 41])(
       expect(choice).toHaveBeenCalledOnce();
       expect(f.complete).toHaveBeenCalledTimes(2);
       const [first, last] = f.complete.mock.calls.map(([request]) => request);
+      for (const stage of [first!, last!]) {
+        expect(stage.system).toContain('Отсутствие create_file');
+        expect(stage.system).toContain('в этот же разговор');
+        expect(stage.system).toContain('TXT');
+      }
       expect(first!.system).toContain('рабочую запись');
       expect(last!.system).toContain('полный итоговый документ');
       expect(last!.system).toContain('неполные проверки');
@@ -598,4 +648,311 @@ test.each([peer, 41])(
     }
   },
   25000,
+);
+
+test.each(['intermediate', 'direct', 'plan', 'request'] as const)(
+  'Автор узнаёт вопрос плана после проверки связи без повторной сметы и чтения истории — %s',
+  async (key) => {
+    const choice = vi
+      .fn<(request: LlmRequest) => Promise<LlmResult>>()
+      .mockResolvedValueOnce(planned)
+      .mockResolvedValueOnce(route({ mode: 'direct' }))
+      .mockResolvedValue(route({ mode: 'status' }));
+    const f = await fixture({
+      modelContextTokens: 64000,
+      taskChoiceClient: { complete: choice },
+      limit: 20,
+      maintainLease: true,
+    });
+    try {
+      const question = 'Сколько стоит час аренды?';
+      // Адаптер этой фикстуры поддерживает статичные планы. Подставляем уже
+      // опубликованный вопрос после остановки. Саму правку проверяет plan-persona.
+      f.complete.mockResolvedValue({ kind: 'error', code: 'server', message: 'Сбой' });
+      const id = f.submit(mention + ' Сверь смету турнира и приложи TXT.');
+      const snapshot = () =>
+        f.db
+          .prepare(
+            'SELECT state,revision,shown_revision AS shown,question,expires_at FROM long_tasks',
+          )
+          .get() as { state: string; question: string; revision: number; shown: number };
+      await vi.waitFor(() => expect(snapshot()?.state).toBe('blocked'), { timeout: 7000 });
+      f.db
+        .prepare(
+          "UPDATE long_tasks SET state='input',static=0,question=?,shown_revision=revision WHERE state='blocked'",
+        )
+        .run(question);
+      const before = snapshot(),
+        planId = f.sends[0]!.conversation_message_id;
+      f.complete.mockReset().mockResolvedValue({ ...answer, text: 'На связи!' });
+      await f.published(f.submit(mention + ' Ты тут?'));
+      expect(f.sends.at(-1)?.text).toBe('На связи!');
+      const intermediate = f.sends.at(-1)!.conversation_message_id;
+      const target = { intermediate, direct: undefined, plan: planId, request: id }[key];
+      const ask = f.submit(mention + ' Где TXT?', 41, target ? f.message(target) : undefined);
+      await f.trace(ask, 7000);
+      expect(f.sends.at(-1)?.text).toContain(question);
+      expect(snapshot()).toEqual(before);
+      expect(f.complete).toHaveBeenCalledTimes(1);
+      expect(choice.mock.calls[2]![0].system).toContain('{"mode":"status"}');
+    } finally {
+      await f.close();
+    }
+  },
+  30000,
+);
+
+test.each([peer, 41, 73])(
+  'автор видит при запросе хода вопрос, который не удалось показать в самом плане, чат %s',
+  async (destination) => {
+    const f = await fixture({
+      modelContextTokens: 64000,
+      taskChoiceClient: workWords(async () => planned),
+      limit: 20,
+      maintainLease: true,
+    });
+    const gateway = destination === 73 ? await ownerFixture() : undefined;
+    const user = gateway ? 73 : 41;
+    try {
+      const question = 'Какой зал доступен утром?';
+      f.complete.mockResolvedValueOnce({
+        kind: 'tool_calls',
+        usage: answer.usage,
+        text: null,
+        calls: [
+          {
+            id: 'q',
+            name: 'ask_task_author',
+            arguments: JSON.stringify({ question, missing: 'condition' }),
+          },
+        ],
+      });
+      const id = f.submit(mention + ' ' + tournament, user, undefined, destination);
+      await vi.waitFor(
+        () => expect(f.db.prepare('SELECT question FROM long_tasks').pluck().get()).toBe(question),
+        { timeout: 13000 },
+      );
+      const cmd = async (text: string, author = user) => {
+        if (gateway) {
+          const forwarded = await gateway.send('Пенёк, ' + text);
+          expect(forwarded.result?.text).toBe(text);
+          text = forwarded.result!.text;
+        }
+        const n = f.sends.length;
+        f.submit(text, author, gateway ? undefined : f.message(id, destination), destination);
+        await vi.waitFor(() => expect(f.sends.length).toBeGreaterThan(n), { timeout: 6000 });
+        return f.sends.at(-1)!.text;
+      };
+      expect(f.sends[0]?.text).not.toContain(question);
+      if (destination === peer) expect(await cmd(askProgress, 42)).not.toContain(question);
+      const status = await cmd(askProgress);
+      expect(status).toContain(question);
+      expect(status).toContain('исходную просьбу');
+      expect(await cmd(stopWork)).toContain('отменена');
+      expect(await cmd(askProgress)).not.toContain(question);
+      expect(f.complete).toHaveBeenCalledTimes(1);
+    } finally {
+      await gateway?.close();
+      await f.close();
+    }
+  },
+  35000,
+);
+
+test.each(['direct', 'plan'] as const)(
+  'связный текст в 5000 знаков сохраняет последнюю строку один раз, режим %s',
+  async (mode) => {
+    const documentPlan = {
+      title: 'Памятка ведущему',
+      stages: ['Подготовка', 'Сверка', 'Сохранение'],
+      format: 'txt',
+      finalOnly: true,
+    };
+    const choice = vi.fn(async () =>
+      route(mode === 'plan' ? { mode, plan: documentPlan } : { mode }),
+    );
+    const upload = vi.fn(async (_peer: number, _file: { bytes: Uint8Array }) => 'doc-314_75');
+    const f = await fixture({
+      modelContextTokens: 64000,
+      taskChoiceClient: { complete: choice },
+      documentFetch: vi.fn(),
+      uploadDocument: upload,
+      maintainLease: true,
+    });
+    try {
+      const marker = 'МАЯК-42';
+      const material = 'Убедись, что участникам хорошо видно игровое поле. ';
+      const document =
+        material
+          .repeat(99)
+          .padEnd(4999 - marker.length, ' ')
+          .slice(0, 4999 - marker.length) +
+        '\n' +
+        marker;
+      if (mode === 'plan')
+        f.complete
+          .mockResolvedValueOnce({ ...answer, text: 'Проверю реквизит и порядок игры.' })
+          .mockResolvedValueOnce({ ...answer, text: 'Реквизит на месте, учесть размер стола.' });
+      f.complete.mockResolvedValueOnce({ ...answer, text: document });
+      const id = f.submit(
+        mention +
+          ' Напиши связную памятку на 5000 знаков ведущему настольных игр. Последней строкой напиши «МАЯК-42».' +
+          (mode === 'plan' ? ' Подготовь, проверь и сохрани одним TXT.' : ''),
+      );
+      const trace = await f.trace(id, 18000);
+      expect(trace.payload.publication.status).toBe('delivered');
+      expect(choice).toHaveBeenCalledOnce();
+      expect(upload).toHaveBeenCalledOnce();
+      const content = Buffer.from(upload.mock.calls[0]![1].bytes).toString();
+      expect(content).toHaveLength(5000);
+      expect(content).toBe(document);
+      expect(content.match(/МАЯК-42/gu)).toHaveLength(1);
+      expect(f.sends).toHaveLength(mode === 'plan' ? 2 : 1);
+      expect(f.sends.at(-1)?.text).not.toMatch(/\*\*|реквизит|Подготовка|Сохранение|МАЯК-42/iu);
+    } finally {
+      await f.close();
+    }
+  },
+  28000,
+);
+
+test('единственный TXT после сверки не ссылается на оставшиеся внутри работы разделы', async () => {
+  const upload = vi.fn(async (_peer: number, _file: { bytes: Uint8Array }) => 'doc-314_75');
+  const choice = route({
+    mode: 'plan',
+    plan: {
+      title: 'Матч',
+      stages: ['Время', 'Рассадка', 'Итог'],
+      format: 'txt',
+      finalOnly: true,
+    },
+  });
+  const f = await fixture({
+    modelContextTokens: 64000,
+    maintainLease: true,
+    documentFetch: vi.fn(),
+    uploadDocument: upload,
+    taskChoiceClient: { complete: async () => choice },
+  });
+  try {
+    const final = 'Время 19:30–20:00. За столом Анна и Борис. Все записаны.';
+    f.complete
+      .mockResolvedValueOnce({ ...answer, text: 'Внутренняя заметка. Игра 19:30–20:00.' })
+      .mockResolvedValueOnce({ ...answer, text: 'Анна и Борис за первым столом.' })
+      .mockResolvedValueOnce({
+        ...answer,
+        text: 'Сверил с расписанием из раздела 1 и рассадкой из раздела 2. Всё верно.',
+      })
+      .mockResolvedValueOnce({ ...answer, text: final });
+    const id = f.submit(mention + ' Дай полное расписание, рассадку и сверку одним TXT.');
+    await f.trace(id, 19000);
+    expect(upload).toHaveBeenCalledOnce();
+    expect(Buffer.from(upload.mock.calls[0]![1].bytes).toString()).toBe(final);
+    expect(f.complete).toHaveBeenCalledTimes(4);
+    expect(f.complete.mock.calls[3]![0].tools).toBeUndefined();
+    expect(f.sends).toHaveLength(2);
+  } finally {
+    await f.close();
+  }
+}, 26000);
+
+test('статистика чата при двух планах доходит до основного цикла даже при ошибочном выборе статуса', async () => {
+  const choice = vi
+    .fn<(request: LlmRequest) => Promise<LlmResult>>()
+    .mockResolvedValueOnce(planned)
+    .mockResolvedValueOnce(planned)
+    .mockResolvedValue(route({ mode: 'status' }));
+  const f = await fixture({
+    modelContextTokens: 64000,
+    taskChoiceClient: { complete: choice },
+    limit: 20,
+    maintainLease: true,
+  });
+  try {
+    for (const n of [1, 2]) {
+      f.complete.mockResolvedValueOnce({
+        kind: 'tool_calls',
+        usage: answer.usage,
+        text: null,
+        calls: [
+          {
+            id: 'q' + n,
+            name: 'ask_task_author',
+            arguments: JSON.stringify({
+              question: 'Какой зал доступен утром?',
+              missing: 'condition',
+            }),
+          },
+        ],
+      });
+      f.submit(mention + ' ' + tournament + ' Вариант ' + n);
+      await vi.waitFor(
+        () =>
+          expect(
+            f.db.prepare("SELECT COUNT(*) FROM long_tasks WHERE state='input'").pluck().get(),
+          ).toBe(n),
+        { timeout: 15000 },
+      );
+    }
+    f.complete.mockReset().mockResolvedValue({ ...answer, text: 'За час было 9 обращений.' });
+    await f.trace(f.submit(mention + ' Сколько за час вызывались инструменты и помощники?'), 15000);
+    expect(f.complete).toHaveBeenCalledOnce();
+    expect(f.complete.mock.calls[0]![0].system).toContain('несколько работ');
+    expect(f.sends.at(-1)?.text).toContain('9 обращений');
+    expect(f.db.prepare("SELECT COUNT(*) FROM long_tasks WHERE state='input'").pluck().get()).toBe(
+      2,
+    );
+  } finally {
+    await f.close();
+  }
+}, 52000);
+
+test.each(['цитата', 'продолжение', 'другой автор', 'две просьбы'] as const)(
+  'уточнение проверки анкеты — %s',
+  async (mode) => {
+    const choice = vi.fn(async (_request: LlmRequest) =>
+      route({ mode: 'clarify', question: 'Что именно проверить?' }),
+    );
+    const app = await fixture({
+      modelContextTokens: 64000,
+      taskChoiceClient: { complete: choice },
+      maintainLease: true,
+    });
+    try {
+      app.at(1000);
+      if (mode === 'две просьбы')
+        await app.journaled(app.submit('Ещё есть другая анкета. Город: Пермь', 41));
+      const id = app.submit(mention + ' Вот анкета. Имя: Лера, город: Тула.');
+      await app.trace(id, 12000);
+      const question = app.sends.at(-1)!;
+      expect(question.text).toContain('Что именно проверить?');
+      app.at(22000);
+      app.complete.mockResolvedValue({ ...answer, text: 'Имя и город указаны.' });
+      const next = app.submit(
+        mention + ' Проверь',
+        mode === 'другой автор' ? 42 : 41,
+        mode === 'цитата' ? question : undefined,
+      );
+      await app.trace(next, 12000);
+      const data = JSON.parse(choice.mock.calls.at(-1)![0].messages[0]!.text!);
+      if (mode === 'цитата' || mode === 'продолжение') {
+        expect(data.clarification).toMatchObject({
+          subject: expect.stringContaining('Лера'),
+          question: expect.stringContaining('проверить'),
+        });
+        expect(app.sends.at(-1)?.text).toContain('Имя и город');
+        expect(app.complete).toHaveBeenCalledOnce();
+      } else {
+        expect(data.clarification).toBeUndefined();
+        expect(app.complete).not.toHaveBeenCalled();
+      }
+      expect(app.db.prepare('SELECT count(*) FROM long_tasks').pluck().get()).toBe(0);
+      expect(
+        app.db.prepare("SELECT count(*) FROM profile_facts WHERE source_kind='self'").pluck().get(),
+      ).toBe(0);
+    } finally {
+      await app.close();
+    }
+  },
+  30000,
 );

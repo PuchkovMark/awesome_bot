@@ -11,6 +11,7 @@ export interface CabinetLiveSnapshot {
   changes: Partial<
     Record<
       | 'list'
+      | 'mine'
       | 'settings'
       | 'messages'
       | 'movements'

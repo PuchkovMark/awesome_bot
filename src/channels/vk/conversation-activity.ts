@@ -49,9 +49,14 @@ export function conversationActivity(
           if (!blocked(chat)) {
             if (!current()) return;
             try {
+              const attempt = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
               await waitForVkRead(
-                outbound.sendTyping(chat, { ...guard, signal, isCurrent: current }),
-                signal,
+                outbound.sendTyping(chat, {
+                  ...guard,
+                  signal: attempt,
+                  isCurrent: () => !attempt.aborted && current(),
+                }),
+                attempt,
               );
               failures = 0;
             } catch {

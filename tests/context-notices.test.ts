@@ -1,3 +1,4 @@
+import { existingWording } from './helpers/persona-replies';
 import { noticeTemplate } from '../src/storage/notice-types';
 import { expect, test, vi } from 'vitest';
 import { contextFixture } from './helpers/context';
@@ -25,6 +26,7 @@ for (const mode of ['normal', 'active'] as const)
         receipt: { messageId: 'notice', userId: 'vk:bot' as const, authorName: '', timestamp: 200 },
       }));
       const service = createPublicationService({
+        personaReplies: existingWording,
         storage: f.storage,
         port: {
           async canReply() {

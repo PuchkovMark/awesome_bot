@@ -1,3 +1,4 @@
+import { existingWording } from './helpers/persona-replies';
 import { expect, test, vi } from 'vitest';
 import type { ConnectionScope } from '../src/contracts/index';
 import type { MetricsSeries } from '../src/contracts/chat-metrics';
@@ -279,6 +280,7 @@ test('известная часть остаётся в метриках при 
     createdAt: Date.now(),
   });
   const publication = createPublicationService({
+    personaReplies: existingWording,
     storage,
     port: {
       async canReply() {
@@ -587,6 +589,7 @@ test.each(['до очистки F4.6', 'после очистки F4.6'] as cons
     const preparation = Promise.withResolvers<void>();
     const entered = Promise.withResolvers<void>();
     const publication = createPublicationService({
+      personaReplies: existingWording,
       storage,
       port: {
         async canReply() {

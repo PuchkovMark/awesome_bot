@@ -1,3 +1,4 @@
+import { workInterval, type IntervalKind } from './token-work';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope, PlatformMessageId, UserId } from '../contracts';
 import {
@@ -42,9 +43,12 @@ export interface LongTask extends TaskSnapshot {
   helperBonus: number;
   retry: number;
   pausedAt: number | null;
+  uploadDeadline: number | null;
 }
 type Row = Omit<LongTask, 'plan' | 'sources' | 'sections'> & {
   plan: string;
+  release: string | null;
+  heldByAuthor: number;
   contextNumber: number | null;
 };
 
@@ -53,12 +57,42 @@ interface PlanProgress {
   completed: number;
   total: number;
   delayed: number;
+  question?: string;
 }
 export type TaskProgress =
   PlanProgress | 'queued' | 'running' | 'publishing' | 'unconfirmed' | 'multiple';
 
-// Даже для владельца видны лишь собственные работы. Не читаем тело разделов,
-// название, запрос, пояснение к паузе или файл ради проверки готовности.
+// Промежуточный ответ своему автору разрешает только просмотр статуса.
+// Номер плана и исходная просьба сохраняют точную привязку.
+function progressTarget(
+  db: Database,
+  scope: ConnectionScope,
+  author: UserId,
+  reply: PlatformMessageId,
+  now: number,
+) {
+  const link = db
+    .prepare(
+      `SELECT a.id AS answer,q.id AS question,
+      CASE WHEN EXISTS(SELECT 1 FROM long_tasks WHERE job_id=j.id)
+        THEN q.platform_message_id END AS original
+    FROM context_visible_messages a JOIN context_visible_messages q
+    ON a.chat_id=q.chat_id AND a.reply_to_message_id=q.platform_message_id
+    JOIN queue_jobs j ON j.message_id=q.id AND j.chat_id=q.chat_id AND j.generation=?
+    WHERE a.chat_id=? AND a.platform_message_id=? AND a.role='assistant'
+      AND q.role='user' AND q.user_id=? AND q.purpose='conversation'
+      AND NOT EXISTS(SELECT 1 FROM long_tasks t WHERE t.chat_id=a.chat_id
+        AND t.plan_message=a.platform_message_id)`,
+    )
+    .get(scope.generation, scope.chatId, reply, author) as
+    { answer: number; question: number; original: PlatformMessageId | null } | undefined;
+  return link && historySourcesVisible(db, scope.chatId, [link.answer, link.question], now)
+    ? (link.original ?? undefined)
+    : reply;
+}
+
+// Сам вопрос доступен автору и при неудачной правке плана. Источники,
+// активный контекст и принадлежность проверяем до возврата статуса.
 export function taskProgress(
   storage: object,
   scope: ConnectionScope,
@@ -69,6 +103,8 @@ export function taskProgress(
   observe?: (id: number, received: number, stage: number | null) => void,
 ): TaskProgress | undefined {
   return lifecycleBackend(storage).transaction(scope, (db) => {
+    const target =
+      view === 'published' && reply ? progressTarget(db, scope, author, reply, now) : reply;
     let selected: TaskProgress | undefined;
     let stopped: TaskProgress | undefined;
     // Срок очереди ограничивает ожидание старта. Уже начатый вызов модели
@@ -100,6 +136,7 @@ export function taskProgress(
     const rows = db
       .prepare(
         `SELECT t.job_id AS id,j.received_at AS received,t.stage_started AS stage,j.message_id AS source,t.state,t.completed,t.plan_message IS NOT NULL AS published,t.retry,
+      CASE WHEN ?<>'control' AND t.state IN ('input','blocked','quota') THEN t.question END AS question,
       json_array_length(t.plan,'$.stages') AS total,t.paused_at IS NOT NULL AND t.retry>0 AS delayed
       FROM long_tasks t JOIN queue_jobs j ON j.id=t.job_id AND j.chat_id=t.chat_id AND j.generation=t.generation
       JOIN messages m ON m.chat_id=t.chat_id AND m.id=j.message_id AND m.user_id=t.author
@@ -108,15 +145,16 @@ export function taskProgress(
         AND (? IS NULL OR t.plan_message=? OR m.platform_message_id=?)`,
       )
       .all(
+        view,
         scope.chatId,
         scope.generation,
         author,
         privateNumber(db, scope),
         now,
         view,
-        reply ?? null,
-        reply ?? null,
-        reply ?? null,
+        target ?? null,
+        target ?? null,
+        target ?? null,
       ) as (PlanProgress & {
       id: number;
       received: number;
@@ -133,11 +171,11 @@ export function taskProgress(
       if (!ids.includes(row.source) || !historySourcesVisible(db, scope.chatId, ids, now)) continue;
       const { state, completed, total, delayed } = row;
       const progress = row.published
-        ? { state, completed, total, delayed }
+        ? { state, completed, total, delayed, ...(row.question && { question: row.question }) }
         : state !== 'active' || row.retry
           ? 'unconfirmed'
           : 'publishing';
-      if (state === 'blocked' && view !== 'control') {
+      if (state === 'blocked' && view === 'command') {
         if (!selected) observe?.(row.id, row.received, row.stage);
         stopped = stopped ? 'multiple' : progress;
         continue;
@@ -172,10 +210,10 @@ export function longTaskStore(storage: object, scope: ConnectionScope, jobId: nu
   function load(db: Database, now: number): LongTask | undefined {
     const row = db
       .prepare(
-        `SELECT t.managed,t.plan,t.revision,t.state,t.completed,t.question,t.branch_mask AS branchMask,t.helper_bonus AS helperBonus,t.steps,t.attempts,
+        `SELECT t.managed,t.release_parts AS release,EXISTS(SELECT 1 FROM author_work_pauses WHERE job_id=t.job_id) AS heldByAuthor,t.plan,t.revision,t.state,t.completed,t.question,t.branch_mask AS branchMask,t.helper_bonus AS helperBonus,t.steps,t.attempts,
       t.allowed_steps AS allowed,t.expires_at AS expires,t.author,t.plan_message AS message,t.turns,
       t.plan_version AS version,t.shown_revision AS shown,t.static AS fixed,t.pending_revision AS pending,
-      t.operation_key AS operation,t.pending_calls AS pendingCalls,t.retry,t.paused_at AS pausedAt,t.context_number AS contextNumber,
+      t.operation_key AS operation,t.pending_calls AS pendingCalls,t.retry,t.paused_at AS pausedAt,t.upload_deadline AS uploadDeadline,t.context_number AS contextNumber,
       m.platform_message_id AS source,m.id AS sourceId,c.text AS clarification
       FROM long_tasks t JOIN queue_jobs j ON j.id=t.job_id JOIN messages m ON m.id=j.message_id
       LEFT JOIN messages c ON c.id=t.clarification_id
@@ -199,7 +237,7 @@ export function longTaskStore(storage: object, scope: ConnectionScope, jobId: nu
       while (sections.length < part.ordinal) sections.push('');
       sections.push(part.body);
     }
-    // После отказа загрузки для доставки достаточно файла и подписи.
+    // У прежних отложенных выдач остался только файл. Доставить его можно, изменить нельзя.
     if (
       parts.length !== row.completed &&
       !(row.state === 'ready' && row.pausedAt !== null && !sections.length)
@@ -231,8 +269,10 @@ export function longTaskStore(storage: object, scope: ConnectionScope, jobId: nu
             string | undefined);
     return {
       ...row,
+      ...(row.heldByAuthor && { authorPaused: true }),
       clarification,
       plan: JSON.parse(row.plan),
+      ...(row.release && { releaseParts: JSON.parse(row.release) as number[] }),
       sources,
       sections,
       ...(previousSection && { previousSection }),
@@ -248,6 +288,13 @@ export function longTaskStore(storage: object, scope: ConnectionScope, jobId: nu
   const key = [jobId, scope.chatId, scope.generation] as const;
   return {
     read: (now = Date.now()) => tx((db) => load(db, now)),
+    interval(kind: IntervalKind, from: number, at = Date.now(), stage?: number) {
+      try {
+        tx((db) => workInterval(db, scope, jobId, kind, from, at, stage));
+      } catch {
+        /* Закрытие подключения не меняет уже выполненную операцию. */
+      }
+    },
     exists: () => tx((db) => !!db.prepare('SELECT 1 FROM long_tasks WHERE ' + belongs).get(...key)),
     create(
       plan: LongPlan,
@@ -300,6 +347,9 @@ export function longTaskStore(storage: object, scope: ConnectionScope, jobId: nu
             ).changes
         )
           return;
+        db.prepare(
+          'UPDATE token_work_reports SET planned_at=coalesce(planned_at,?) WHERE job_id=?',
+        ).run(now, jobId);
         link(db, ids);
         return load(db, now);
       });
@@ -323,7 +373,9 @@ export function longTaskStore(storage: object, scope: ConnectionScope, jobId: nu
           !Number.isSafeInteger(steps) ||
           steps <= 0 ||
           !body.trim() ||
-          row.sections.includes(body) ||
+          // Только финал краткого отчёта публикуется. Он может повторять рабочую запись.
+          (row.sections.includes(body) &&
+            !(row.plan.finalOnly && nextTaskSection(row) === row.plan.stages.length - 1)) ||
           Buffer.byteLength(body) > 4 * 1048576 ||
           !historySourcesVisible(db, scope.chatId, sources, now)
         )
@@ -348,10 +400,13 @@ export function longTaskStore(storage: object, scope: ConnectionScope, jobId: nu
           ON CONFLICT(job_id,ordinal) DO UPDATE SET body=excluded.body,revision=excluded.revision
           WHERE long_task_sections.revision=0`,
         ).run(jobId, nextTaskSection(row), body, revision + 1);
+        db.prepare(
+          `INSERT INTO token_work_intervals(job_id,stage,start,end,kind) SELECT t.job_id,t.completed+1,t.stage_started,max(t.stage_started,?),'stage' FROM long_tasks t JOIN token_work_reports r USING(job_id) WHERE t.job_id=?`,
+        ).run(now, jobId);
         const ready = row.completed + 1 === row.plan.stages.length;
         db.prepare(
           `UPDATE long_tasks SET completed=completed+1,revision=revision+1,steps=steps+?,
-          state=?,question=NULL,paused_at=NULL,wake_at=0,expires_at=?,stage_started=? WHERE job_id=?`,
+          state=?,question=NULL,paused_at=NULL,wake_at=0,expires_at=coalesce(upload_deadline,?),stage_started=? WHERE job_id=?`,
         ).run(steps, ready ? 'ready' : 'active', now + lifetimeMs, now, jobId);
         return load(db, now);
       });
@@ -386,8 +441,11 @@ export function longTaskStore(storage: object, scope: ConnectionScope, jobId: nu
           ).run(scope.chatId, scope.generation, 'job:' + jobId + ':*', jobId);
         db.prepare(
           `UPDATE long_tasks SET state=?,question=?,revision=revision+1,steps=steps+?,
-         expires_at=coalesce(paused_at,?)+?, paused_at=coalesce(paused_at,?),wake_at=? WHERE job_id=?`,
+         expires_at=coalesce(upload_deadline,coalesce(paused_at,?)+?), paused_at=coalesce(paused_at,?),wake_at=? WHERE job_id=?`,
         ).run(reason, question ?? null, steps, now, lifetimeMs, now, now + 60000, jobId);
+        db.prepare(
+          'UPDATE token_work_reports SET paused_at=coalesce(paused_at,?) WHERE job_id=?',
+        ).run(now, jobId);
         return load(db, now);
       });
     },
@@ -438,7 +496,11 @@ export function longTaskStore(storage: object, scope: ConnectionScope, jobId: nu
             retry=CASE WHEN plan_message IS NULL THEN 0 ELSE retry END,
             pending_revision=NULL,operation_key=NULL WHERE job_id=?`,
           ).run(row.message ?? result.messageId!, revision, jobId);
+          db.prepare(
+            'UPDATE token_work_reports SET confirmed_at=coalesce(confirmed_at,?),static=(SELECT static FROM long_tasks WHERE job_id=?) WHERE job_id=?',
+          ).run(now, jobId, jobId);
         } else if (row.message) {
+          db.prepare('UPDATE token_work_reports SET static=1 WHERE job_id=?').run(jobId);
           db.prepare(
             'UPDATE long_tasks SET static=1,pending_revision=NULL,operation_key=NULL WHERE job_id=?',
           ).run(jobId);
@@ -454,7 +516,7 @@ export function longTaskStore(storage: object, scope: ConnectionScope, jobId: nu
       return tx((db) => {
         const row = load(db, now);
         if (!row || row.state !== 'ready' || !row.message) return 'refused' as const;
-        const first = row.pausedAt ?? now;
+        const first = row.uploadDeadline === null ? now : row.uploadDeadline - lifetimeMs;
         const next = uploadOffsets.find((delay) => first + delay > now);
         const expires = first + lifetimeMs;
         // Результат канала и состояние SQLite проверяются независимо.
@@ -470,14 +532,19 @@ export function longTaskStore(storage: object, scope: ConnectionScope, jobId: nu
         if (!saved.changes) return 'refused' as const;
         if (next === undefined) {
           db.prepare('DELETE FROM document_requests WHERE job_id=?').run(jobId);
+          db.prepare(
+            "UPDATE token_work_reports SET result='failed',finished_at=? WHERE job_id=? AND delivered_at IS NULL",
+          ).run(now, jobId);
           return 'exhausted' as const;
         }
+        db.prepare(
+          'UPDATE token_work_reports SET paused_at=coalesce(paused_at,?),finished_at=NULL,result=NULL WHERE job_id=? AND delivered_at IS NULL',
+        ).run(now, jobId);
         const retry = row.pausedAt === null ? 1 : row.retry + 1;
         db.prepare(
-          `UPDATE long_tasks SET retry=?,paused_at=?,wake_at=?,expires_at=?,
+          `UPDATE long_tasks SET retry=?,paused_at=?,wake_at=?,expires_at=?,upload_deadline=?,
             revision=revision+? WHERE job_id=?`,
-        ).run(retry, first, first + next, expires, Number(retry === 2), jobId);
-        db.prepare('DELETE FROM long_task_sections WHERE job_id=?').run(jobId);
+        ).run(retry, first, first + next, expires, expires, Number(retry === 2), jobId);
         return 'scheduled' as const;
       });
     },
@@ -498,6 +565,9 @@ export function longTaskStore(storage: object, scope: ConnectionScope, jobId: nu
     },
     settle(outcome: 'sent' | 'failed' | 'unknown' | 'retry', now = Date.now()) {
       tx((db) => {
+        // Запоздалое завершение отменённой загрузки не трогает работу,
+        // уже переданную обратно в очередь для разбора ответа автора.
+        if (db.prepare("SELECT 1 FROM queue_jobs WHERE id=? AND state='queued'").get(jobId)) return;
         if (outcome === 'unknown') {
           db.prepare("UPDATE long_tasks SET state='unknown',question=NULL WHERE " + belongs).run(
             ...key,

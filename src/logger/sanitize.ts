@@ -147,6 +147,19 @@ export function safeEvent(input: unknown): LogEvent | undefined {
     if (Number.isSafeInteger(n) && (n as number) >= 0)
       return { event, window: 'run', senderUnknown: n as number };
   }
+  if (event === 'group_address') {
+    const outcome = ownData(input, 'outcome');
+    if (
+      outcome === 'answer' ||
+      outcome === 'silence' ||
+      outcome === 'invalid_format' ||
+      outcome === 'incomplete' ||
+      outcome === 'provider_error' ||
+      outcome === 'timeout' ||
+      outcome === 'cancelled'
+    )
+      return { event, outcome };
+  }
   if (event === 'task_choice') {
     const attempt = ownData(input, 'attempt');
     const outcome = ownData(input, 'outcome');
@@ -166,6 +179,37 @@ export function safeEvent(input: unknown): LogEvent | undefined {
     )
       return { event, attempt, outcome };
   }
+  if (event === 'persona_reply') {
+    const outcome = ownData(input, 'outcome');
+    const value = (field: string) => {
+      const n = ownData(input, field);
+      return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null;
+    };
+    const durationMs = value('durationMs'),
+      waitMs = value('waitMs'),
+      modelMs = value('modelMs');
+    if (
+      durationMs !== null &&
+      waitMs !== null &&
+      modelMs !== null &&
+      (outcome === 'model' ||
+        outcome === 'replay' ||
+        outcome === 'quota' ||
+        outcome === 'unavailable' ||
+        outcome === 'invalid' ||
+        outcome === 'cancelled')
+    )
+      return {
+        event,
+        outcome,
+        durationMs,
+        waitMs,
+        modelMs,
+        inputTokens: value('inputTokens'),
+        outputTokens: value('outputTokens'),
+        version: value('version'),
+      };
+  }
   if (event === 'llm_admission') {
     const outcome = ownData(input, 'outcome');
     if (
@@ -174,6 +218,31 @@ export function safeEvent(input: unknown): LogEvent | undefined {
       outcome === 'llm_provider_paused'
     )
       return { event, outcome };
+  }
+  if (event === 'queue_storage') {
+    const stage = ownData(input, 'stage'),
+      reason = ownData(input, 'reason'),
+      outcome = ownData(input, 'outcome'),
+      durationMs = ownData(input, 'durationMs');
+    if (
+      (stage === 'check' ||
+        stage === 'renew' ||
+        stage === 'maintenance' ||
+        stage === 'dispatch' ||
+        stage === 'finish' ||
+        stage === 'release') &&
+      (reason === 'busy' ||
+        reason === 'locked' ||
+        reason === 'corrupt' ||
+        reason === 'io' ||
+        reason === 'lost_ownership' ||
+        reason === 'storage_failed') &&
+      (outcome === 'waiting' || outcome === 'recovered' || outcome === 'stopped') &&
+      typeof durationMs === 'number' &&
+      Number.isSafeInteger(durationMs) &&
+      durationMs >= 0
+    )
+      return { event, stage, reason, outcome, durationMs };
   }
   if (event === 'queue_stats' && ownData(input, 'window') === 'run') {
     const keys = [

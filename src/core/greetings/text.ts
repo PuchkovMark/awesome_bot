@@ -1,6 +1,8 @@
+export const personalGreetingKey = 'cabinet-welcome-v1';
 export interface GreetingTextInput {
+  readonly custom?: boolean;
   readonly count: number;
-  readonly returning: boolean;
+  readonly opening: string;
   readonly name?: string;
   readonly template?: string;
   readonly persona?: string;
@@ -9,18 +11,16 @@ export interface GreetingTextInput {
 }
 
 export function formatGreeting(input: GreetingTextInput): string {
+  return renderGreeting(input).text;
+}
+export function renderGreeting(input: GreetingTextInput) {
   const single = input.count === 1;
   const name =
     input.name
       ?.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ')
       .trim()
       .slice(0, 160) ?? '';
-  const address = name ? ', ' + name : '';
-  const base = !single
-    ? 'Всем привет! Добро пожаловать в беседу!'
-    : input.returning
-      ? `С возвращением${address}!`
-      : `Привет${address}! Добро пожаловать в беседу!`;
+  const base = (single && name ? name + '! ' : '') + input.opening;
   const substitutions = {
     приветствие: base,
     имя: single ? name : '',
@@ -37,5 +37,14 @@ export function formatGreeting(input: GreetingTextInput): string {
       (_, key: keyof typeof substitutions) => substitutions[key],
     )
     .trim();
-  return render && render.length <= 3500 ? render : base;
+  const text =
+    render && !input.custom && !source?.includes('{приветствие}')
+      ? input.opening + '\n' + render
+      : render;
+  const fallback = !text || text.length > 3500;
+  const output = fallback ? base : text;
+  return {
+    text: output.replace(/([@*])(?=all\b|online\b|все(?!\p{L})|здесь(?!\p{L}))/giu, '$1\u200b'),
+    fallback: !!input.template && fallback,
+  };
 }

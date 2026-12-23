@@ -4,7 +4,10 @@ import type { VkChannelOptions } from '../channels';
 import { vkLocalId } from '../channels/vk/outbound';
 
 export function createBotChannel(
-  options: VkChannelOptions & { gatewaySocket?: string },
+  options: VkChannelOptions & {
+    gatewaySocket?: string;
+    personaReplies: NonNullable<VkChannelOptions['personaReplies']>;
+  },
   dependencies: Parameters<typeof createVkChannel>[1],
   ready: () => boolean,
   snapshot: () => BotSnapshot['chats'],

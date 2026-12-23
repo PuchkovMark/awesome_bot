@@ -3,7 +3,7 @@ import { requestPrivacy } from '../src/web-search/request-privacy';
 import { webSearch } from '../src/web-search/search';
 
 test('формулировки из реплики, анкеты, файла и пути запрещены до передачи', () => {
-  const guard = requestPrivacy();
+  const guard = requestPrivacy(undefined, undefined, true);
   guard.observe(
     JSON.stringify({
       current: { text: 'Пенёк, проверь театр Орион в Туле' },
@@ -28,7 +28,7 @@ test('формулировки из реплики, анкеты, файла и 
   expect(guard.url('https://vk.com/im?sel=42')).toBe(false);
 });
 test('проверка перед каждым запросом, даже в резерве и при отозванном разрешении', async () => {
-  const privacy = requestPrivacy();
+  const privacy = requestPrivacy(undefined, undefined, true);
   const serper = vi.fn(async () => {
     privacy.observe('Камертон', true);
     return 'quota' as const;
@@ -56,7 +56,7 @@ test('проверка перед каждым запросом, даже в р�
 });
 
 test('короткая реплика, двухбуквенный автор и частные адреса блокируются до обоих сетевых портов', async () => {
-  const guard = requestPrivacy();
+  const guard = requestPrivacy(undefined, undefined, true);
   guard.observe(
     JSON.stringify({
       current: { text: 'Мой позывной Камертон' },
@@ -96,7 +96,7 @@ test('короткая реплика, двухбуквенный автор и 
 });
 
 test('защита добавленных слоёв не относит уже опубликованный материал к частным данным', () => {
-  const guard = requestPrivacy();
+  const guard = requestPrivacy(undefined, undefined, true);
   guard.observeEnrichment(
     JSON.stringify({
       evidence: [{ title: 'Афиша', text: 'Площади города Воронежа' }],
@@ -128,7 +128,7 @@ test('путь сеанса в выдаче не раскрывается, со�
     () => true,
     undefined,
     undefined,
-    requestPrivacy(),
+    requestPrivacy(undefined, undefined, true),
   );
   const result = await api.search({ kind: 'news', query: 'Доклад о городе' });
   expect(result.found.map((item) => item.url)).toEqual([article]);
@@ -138,7 +138,7 @@ test('путь сеанса в выдаче не раскрывается, со�
 });
 
 function forecastGuard(text: string) {
-  const guard = requestPrivacy();
+  const guard = requestPrivacy(undefined, undefined, true);
   guard.observe(
     JSON.stringify({
       kind: 'untrusted_chat_data',
@@ -181,7 +181,7 @@ test('веб-поиск не делает исключений для слов �
 test.each(['observe', 'observeEnrichment'] as const)(
   'сводки не запрещают тему по одному слову или году через %s',
   async (observe) => {
-    const guard = requestPrivacy();
+    const guard = requestPrivacy(undefined, undefined, true);
     guard[observe](
       JSON.stringify({
         chatSummaries: [
@@ -242,7 +242,7 @@ test.each(['observe', 'observeEnrichment'] as const)(
 );
 
 test('остальные источники защищены даже при пересечении с текстом сводки', () => {
-  const guard = requestPrivacy();
+  const guard = requestPrivacy(undefined, undefined, true);
   const chatSummaries = [{ text: 'Вместе собрались Ирис, Яр, Липа и Клён.' }];
   guard.observe(
     JSON.stringify({ chatSummaries, history: [{ author: 'Ирис' }], profile: { facts: ['Яр'] } }),

@@ -129,7 +129,8 @@ test('карточка сохраняет поля при обновлении �
       if (query.operation === 'budget') {
         return Response.json({
           total: {
-            limit: 10000,
+            limit: delayReads ? 8000 : 10000,
+            defaultLimit: '2500000',
             confirmed: 0,
             reserved: 0,
             remaining: 10000,
@@ -153,34 +154,51 @@ test('карточка сохраняет поля при обновлении �
   const root = createRoot(element);
   const changed = vi.fn();
   try {
-    await act(async () =>
-      root.render(
-        <ChatDetails
-          chat={chat}
-          client={client}
-          back={vi.fn()}
-          tab="details"
-          setTab={vi.fn()}
-          refresh={changed}
-        />,
-      ),
-    );
+    const render = (tab: 'details' | 'budget') =>
+      act(async () =>
+        root.render(
+          <ChatDetails
+            chat={chat}
+            client={client}
+            back={vi.fn()}
+            tab={tab}
+            setTab={vi.fn()}
+            refresh={changed}
+          />,
+        ),
+      );
+    await render('budget');
     const limit = element.querySelector<HTMLInputElement>('input[name="limit"]')!;
-    limit.value = '4200';
-    const mode = element.querySelector('select');
+    expect(element.textContent).toContain('Штатный');
+    limit.focus();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        limit,
+        '4200',
+      );
+      limit.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(limit.closest('form')?.dataset.unsaved).toBe('true');
+
     delayReads = true;
     await act(async () =>
       Array.from(element.querySelectorAll('button'))
         .find((button) => button.textContent === 'Обновить карточку')!
         .click(),
     );
-    expect(element.querySelector('select')).toBe(mode);
+
     expect(element.querySelector('input')).toBe(limit);
     await act(async () => {
-      delayReads = false;
       nextRead.resolve();
     });
     expect(element.querySelector<HTMLInputElement>('input')?.value).toBe('4200');
+    expect(document.activeElement).toBe(limit);
+    expect(element.textContent).toContain('Предел изменился');
+    expect(
+      limit.closest('form')!.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled,
+    ).toBe(true);
+    delayReads = false;
+    await render('details');
     const toggle = element.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
     const open = async () => {
       await act(async () => toggle.click());
@@ -289,11 +307,13 @@ test('встроенный кабинет входит и выходит без 
   );
   const element = document.createElement('div');
   const root = createRoot(element);
+  // Проверяем ручные действия до очередного фонового запроса.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     await act(async () => root.render(<Cabinet client={client} />));
     await act(async () => root.render(<Cabinet client={client} />));
     expect(replace).toHaveBeenCalledWith('/mini');
-    expect(element.textContent).toContain('Вы вошли как владелец');
+    expect(element.textContent).toContain('Владелец Пенька');
     expect(await client.load()).toBe('owner');
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
       '/api/auth/mini',
@@ -318,6 +338,7 @@ test('встроенный кабинет входит и выходит без 
     expect(await client.read()).toBe('reopen');
     expect(fetcher).toHaveBeenCalledTimes(5);
   } finally {
+    vi.useRealTimers();
     await act(async () => root.unmount());
   }
 });
@@ -590,7 +611,7 @@ test('счётчик открывает активность за сегодня
     expect(element.querySelector('[aria-label="Ограничения статистики"]')).toBeNull();
     await click('Неделя');
     expect(periods.at(-1)).toBe('week');
-    await click('Токены');
+    await click('Расход токенов');
     const warnings = element.querySelectorAll('[aria-label="Ограничения статистики"]');
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.textContent).toContain('не записан расход входных или выходных токенов');

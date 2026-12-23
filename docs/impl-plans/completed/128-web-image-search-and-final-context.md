@@ -81,4 +81,4 @@
 
 Основной прогон дал 19/21. После увеличения резерва оценщика оба отдельных повтора прошли. Существенные условия пяти целевых проверок соблюдены. Персонаж сохранён без изменений.
 
-[Результаты и ограничения](../../reviews/128-134-recheck-2026-12-14.md) · [Архив опытов](../../reviews/materials/128-134-recheck-2026-12-14.zip)
+[Результаты и ограничения](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/128-134-recheck-2026-12-14.md) · [Архив опытов](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/materials/128-134-recheck-2026-12-14.zip)

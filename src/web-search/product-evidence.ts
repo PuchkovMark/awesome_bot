@@ -19,6 +19,7 @@ export interface ProductMention {
 
 export type ProductFailure = 'redirect' | 'timeout' | 'limit' | 'unavailable' | 'denied';
 export interface ProductEvidence {
+  hadCandidates?: true;
   readonly mentions: ProductMention[];
   readonly failures: Set<ProductFailure>;
   readonly candidates: IndexPosition[];
@@ -36,6 +37,7 @@ export function productIdentity(query: SearchQuery) {
 }
 
 export function mergeEvidence(target: ProductEvidence, extra: ProductEvidence) {
+  if (extra.hadCandidates) target.hadCandidates = true;
   target.pages.push(...extra.pages);
   target.candidates.push(...extra.candidates);
   for (const item of extra.mentions) {
@@ -80,7 +82,7 @@ export function productMention(
     for (const part of text.slice(0, 1800).split(/(?:[\n;|•…]+|\.\.\.|\.\s+)/u)) {
       const excerpt = cleanText(
         part.split(
-          /(?:\d[\d\s]*(?:₽|руб|RUB)|цена|доставка|(?:нет )?в наличии|по карте|скидка)/iu,
+          /(?:\d[\d\s.,]*(?:₽|руб|RUB)|цена|доставка|(?:нет )?в наличии|по карте|скидка)/iu,
           1,
         )[0]!,
         180,

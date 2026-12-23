@@ -222,6 +222,10 @@ function uniqueNamedTopic(db: Database, scope: ConnectionScope, input: number, t
   return match;
 }
 
+export function namedTopic(db: Database, scope: ConnectionScope, title: string) {
+  const id = uniqueNamedTopic(db, scope, Number.MAX_SAFE_INTEGER, topicTitleKey(title));
+  if (id) return topicAt(db, scope, id, Number.MAX_SAFE_INTEGER);
+}
 export function applyTopicEdit(
   db: Database,
   scope: ConnectionScope,

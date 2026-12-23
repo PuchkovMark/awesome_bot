@@ -62,13 +62,27 @@ function batch(turn: number, ...pages: number[]): LlmResult {
 }
 function subject(
   script: LlmResult[],
-  changes: { at?: number; deny?: number; calculation?: boolean; revoke?: number } = {},
+  changes: {
+    at?: number;
+    deny?: number;
+    calculation?: boolean;
+    revoke?: number;
+    section?: boolean;
+    stopAfter?: number;
+  } = {},
 ) {
   const queries: LlmRequest[] = [];
   let reads = 0;
   const tools: LoopTools = {
     helperSteps: () => 0,
-    current: () => reads !== changes.revoke,
+    current: () => reads !== changes.revoke && queries.length !== changes.stopAfter,
+    ...(changes.section && {
+      longTask: {
+        prepare: async () => undefined,
+        finish: async () => undefined,
+        needsSectionText: (text: string) => text === 'служебный блок',
+      },
+    }),
     stepLimit: () => Infinity,
     readyForAnswer: () => false,
     dataVersion: () => (changes.at === queries.length ? 2 : 1),
@@ -106,10 +120,30 @@ function subject(
     undefined,
     undefined,
     undefined,
-    () => 1000,
+    { meter: () => 1000 },
   );
   return { run: () => loop.run(input), reads: () => reads, queries };
 }
+
+test('исправление раздела подчиняется квоте и отзыву, прежнее чтение не повторяется', async () => {
+  const script = [batch(1, 1), { ...answer, text: 'служебный блок' }, answer];
+  const denied = subject(script, { section: true, deny: 3 });
+  expect(await denied.run()).toMatchObject({
+    kind: 'token_budget_exhausted',
+    summary: { attempts: 2 },
+  });
+  expect(denied.queries).toHaveLength(2);
+  expect(denied.reads()).toBe(1);
+  for (const stopAfter of [2, 3]) {
+    const cancelled = subject(script, { section: true, stopAfter });
+    expect((await cancelled.run()).kind).toBe('cancelled');
+    expect(cancelled.queries).toHaveLength(stopAfter);
+    expect(cancelled.reads()).toBe(1);
+  }
+  const ordinary = subject(script);
+  expect(await ordinary.run()).toMatchObject({ kind: 'complete', text: 'служебный блок' });
+  expect(ordinary.queries).toHaveLength(2);
+});
 
 test('после трёх одинаковых результатов нельзя вызвать ещё один инструмент или обойти отмену и квоту', async () => {
   const script = [batch(1, 1), batch(2, 2), batch(3, 3), batch(4, 4), answer];

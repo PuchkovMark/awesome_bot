@@ -144,10 +144,26 @@ stack_service() {
   docker compose exec -T "$1" node /opt/stack/operator.mjs "$1" <<< "$2"
 }
 
+# Служебные ответы Пенька включают короткое вступление модели.
+# Точные сведения вставляет сам Пенёк. Сеть контейнеров остаётся отключённой.
+mock_service_wording() {
+  node --input-type=module - "$root/ops/stack/tests/persona-provider.mjs" <<'JS'
+import assert from 'node:assert/strict';
+import {readFileSync,writeFileSync} from 'node:fs';
+const config=JSON.parse(readFileSync('compose.yaml'));
+assert.match(config.name,/^penek182-[a-z0-9]{8}$/);
+const bot=config.services.penek;
+assert.equal(bot.network_mode,'none');
+bot.command=['node','--import=/opt/persona-provider.mjs','dist/app/bot-supervisor.js','start'];
+bot.volumes.push({type:'bind',source:process.argv[2],target:'/opt/persona-provider.mjs',read_only:true});
+writeFileSync('compose.yaml',JSON.stringify(config));
+JS
+}
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   mode=${1:-}
   [[ $mode == gateway || $mode == restore ]] || { echo 'Укажите gateway или restore.' >&2; exit 2; }
   [[ -s $work/vk-fixture/vk-provider.mjs && -s $root/ops/gateway/tests/scenarios.sh ]]
+  mock_service_wording
   docker compose up -d --wait --wait-timeout 160
   bash "$root/ops/gateway/tests/scenarios.sh" "$mode" "$work/vk-fixture" "$root"
 fi

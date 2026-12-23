@@ -1,3 +1,5 @@
+import { intentInstructions } from '../../src/core/questionnaire/intent';
+import { existingWording } from './persona-replies';
 import { trackUpdate } from './track-update';
 import Database from 'better-sqlite3';
 import { writeFile } from 'node:fs/promises';
@@ -35,6 +37,8 @@ import type { ChatLimits } from '../../src/core/chat-limits/config';
 import type { QuestionnaireInvitationSource } from '../../src/core/greetings/invitation';
 
 export const group = 314;
+// После прерванного теста следующая фикстура не должна сохранить предыдущий spy как часы.
+const realMonotonic = performance.now.bind(performance);
 export const peer = 2_000_000_041;
 export const chat = `vk:${peer}` as const;
 export const ownerId = 'vk:73';
@@ -53,6 +57,8 @@ export function until(check: () => void | Promise<void>) {
 
 export async function fixture(
   options: {
+    personaReplies?: import('../../src/contracts/persona-reply').PersonaReplies;
+    personaClient?: LlmClient;
     restartPreparationMs?: number;
     maintainLease?: boolean;
     privateBridgeSocket?: string;
@@ -133,7 +139,6 @@ export async function fixture(
     throw error;
   }
   const clock = vi.spyOn(Date, 'now');
-  const realMonotonic = performance.now.bind(performance);
   const monotonic = vi.spyOn(performance, 'now');
   let elapsed = 0;
   monotonic.mockImplementation(() => realMonotonic() + elapsed);
@@ -456,6 +461,12 @@ export async function fixture(
   );
   let stop = new AbortController();
   const complete = vi.fn<(request: LlmRequest) => Promise<LlmResult>>(async () => answer);
+  const questionnaireIntent = vi.fn<LlmClient['complete']>(async () => ({
+    ...answer,
+    text: '{"intent":"answers"}',
+  }));
+  const modelComplete: LlmClient['complete'] = (request) =>
+    request.system === intentInstructions ? questionnaireIntent(request) : complete(request);
   const assess = vi.fn<LlmClient['complete']>(async (request) => {
     const data = JSON.parse(request.messages[0]!.text!);
     const text = data.исходная.текст as string;
@@ -516,7 +527,13 @@ export async function fixture(
         ...(options.voice?.transcribe && { recognizer: { transcribe: options.voice.transcribe } }),
         ...(options.delegation && { delegation: options.delegation }),
         ...(options.toolMode && { toolMode: options.toolMode }),
-        ...(options.modelClients ?? { client: { complete }, auxiliaryClient: { complete } }),
+        ...(options.personaClient
+          ? { personaClient: options.personaClient }
+          : { personaReplies: options.personaReplies ?? existingWording }),
+        ...(options.modelClients ?? {
+          client: { complete: modelComplete },
+          auxiliaryClient: { complete: modelComplete },
+        }),
         taskChoiceClient: options.taskChoiceClient ?? {
           complete: async () => ({ ...answer, text: JSON.stringify({ mode: 'direct' }) }),
         },
@@ -656,6 +673,7 @@ export async function fixture(
       filesSent,
       holds,
       complete,
+      questionnaireIntent,
       assess,
       db,
       storage,

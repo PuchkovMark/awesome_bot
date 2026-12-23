@@ -1,3 +1,4 @@
+import { existingWording } from './helpers/persona-replies';
 import { trackUpdate } from './helpers/track-update';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -180,6 +181,7 @@ test('прямой отказ делит период уведомлений, а
       },
     };
     const run = runApplication(config, logger, signal.signal, {
+      personaReplies: existingWording,
       vk: { api, transport },
       client: { complete },
     });
@@ -525,6 +527,7 @@ test('исчерпание инициативы сохраняет прямой 
     return { kind: 'delivered', confirmedParts: 1 };
   });
   const publication = createPublicationService({
+    personaReplies: existingWording,
     storage,
     responseBudget: () => queue.responseBudget,
     port: {

@@ -50,15 +50,19 @@ export function createVkAdministrationDelivery(
     if (chatId === undefined) return 'failed' as const;
     const access = await permission(guard);
     if (access !== 'allowed') return access;
+    let expected = text;
     return (
       await outbound.send({
+        onWording(value) {
+          expected = value;
+        },
         ...guard,
         chatId,
         text,
         kind: 'answer',
         ...(inlineKeyboard ? { inlineKeyboard } : {}),
         confirmPart(part, last) {
-          if (last && part.text === text && guard.isCurrent?.() !== false)
+          if (last && part.text === expected && guard.isCurrent?.() !== false)
             confirmed?.(part.messageId);
         },
       })
@@ -95,9 +99,16 @@ export function createVkAdministrationDelivery(
       // При ошибке создания файла пользователь уже получил объяснение, не отправляем подсказку повторно.
       return result.kind === 'failed' && result.confirmedParts ? ('unknown' as const) : result.kind;
     },
-    async confirm(text: string, receipt: string, since: number, guard: VkRequestGuard) {
+    async confirm(
+      text: string,
+      receipt: string,
+      since: number,
+      guard: VkRequestGuard,
+      sendId?: number,
+    ) {
       return (
-        chatId !== undefined && (await outbound.confirmService(chatId, text, receipt, since, guard))
+        chatId !== undefined &&
+        (await outbound.confirmService(chatId, text, receipt, since, guard, undefined, sendId))
       );
     },
   });

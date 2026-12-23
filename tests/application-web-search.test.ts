@@ -1,8 +1,11 @@
+import { productClient } from './helpers/product-check';
+import { conditionInstruction } from '../src/core/agent-loop/product-conditions';
 import { expect, test, vi } from 'vitest';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { LlmRequest, LlmResult } from '../src/llm/types';
 import { webSearch } from '../src/web-search/search';
 import { answer, fixture, mention, until } from './helpers/application-response-fixture';
+import { describedPhotos } from '../src/storage/web-answer-sources';
 import { photoAttachment, photoResponse, testPhotoBytes } from './helpers/vk-photos';
 
 export function call(name: string, id: string, args: object): LlmResult {
@@ -250,15 +253,21 @@ test('вопрос по переписке читает беседу, а мол�
 });
 
 test.each([
-  ['ozon', 'Ozon', 'https://ozon.ru/product/wristwatch-12345/'],
-  ['wildberries', 'Wildberries', 'https://www.wildberries.ru/catalog/12345/detail.aspx'],
+  ['ozon', 'Ozon', 'https://ozon.ru/product/12345/', false],
+  ['wildberries', 'Wildberries', 'https://www.wildberries.ru/catalog/12345/detail.aspx', false],
+  ['ozon', 'Ozon', 'https://ozon.ru/product/12345/', true],
+  ['wildberries', 'Wildberries', 'https://www.wildberries.ru/catalog/12345/detail.aspx', true],
 ] as const)(
-  'модель видит фото, а запрос к %s содержит только видимые признаки товара',
-  async (marketplace, title, url) => {
+  'модель видит фото, а запрос к %s содержит только видимые признаки товара, случай %#',
+  async (marketplace, title, url, pair) => {
     const search = vi.fn(async () => 'quota' as const);
     const backup = vi.fn(async () => [{ url, title: 'Часы', excerpt: '' }]);
+    const client = productClient({ markets: [marketplace] });
+    const helper = vi.spyOn(client, 'complete');
     const app = await fixture({
+      taskChoiceClient: client,
       model: 'deepseek-v4.1-flash',
+      modelContextTokens: pair ? 64000 : 16000,
       photoFetch: async () => photoResponse(),
       webSearch: webSearch({
         serper: search,
@@ -276,7 +285,9 @@ test.each([
         .mockImplementationOnce(async (req) => {
           expect(
             req.messages.some(
-              (message) => message.role === 'user' && message.image?.base64 === testPhotoBytes[0],
+              (message) =>
+                message.role === 'user' &&
+                (pair ? message.images?.length === 2 : message.image?.base64 === testPhotoBytes[0]),
             ),
           ).toBe(true);
           return call('find_tools', 'catalog', { query: 'web_search' });
@@ -289,7 +300,7 @@ test.each([
               JSON.stringify({
                 kind: 'product',
                 marketplace,
-                query: 'квадратные часы с зелёным ремешком',
+                query: 'квадратные часы с зелёным тканевым ремешком',
               }) +
               ');',
           }),
@@ -305,9 +316,9 @@ test.each([
         undefined,
         false,
         undefined,
-        [photoAttachment(5)],
+        pair ? [photoAttachment(5), photoAttachment(6)] : [photoAttachment(5)],
       );
-      await app.trace(id, 6500);
+      await app.trace(id, 14000);
       expect(
         app.db
           .prepare(
@@ -317,9 +328,18 @@ test.each([
       ).toEqual({ images: 1, web: 1 });
       const tags = app.complete.mock.calls.map(
         ([request], index) =>
-          (request.messages.some((m) => m.role === 'user' && m.image) ? 1 : 0) |
-          (index > 0 ? 2 : 0),
+          (request.messages.some((m) => m.role === 'user' && (m.image || m.images?.length))
+            ? 1
+            : 0) | (index > 0 ? 2 : 0),
       );
+      const checks = helper.mock.calls.filter(([req]) => req.system === conditionInstruction);
+      expect(checks).toHaveLength(1);
+      const check = checks[0]![0];
+      expect(check.messages).toEqual([{ role: 'user', text: expect.any(String) }]);
+      expect(JSON.stringify(check)).not.toContain(testPhotoBytes[0]);
+      expect(check.tools).toBeUndefined();
+      expect(tags).toHaveLength(3);
+      // Между выбором инструмента и итогом сверяются только слова автора.
       expect(
         app.db
           .prepare(
@@ -327,7 +347,7 @@ test.each([
           )
           .pluck()
           .all(app.scope.chatId),
-      ).toEqual(tags);
+      ).toEqual([...(pair ? [0] : []), tags[0], tags[1], 0, tags[2]]);
       const diagnostic = JSON.stringify((await app.trace(id)).payload.media);
       expect(diagnostic).toContain('"operation":"product_check"');
       expect(diagnostic).not.toMatch(/"operation":"(serper|tavily)"/);
@@ -336,7 +356,7 @@ test.each([
         kind: 'product',
         marketplace,
         page: 1,
-        query: 'квадратные часы с зелёным ремешком',
+        query: 'квадратные часы с зелёным тканевым ремешком',
       };
       expect(search).not.toHaveBeenCalled();
       expect(backup).toHaveBeenCalledWith(input, expect.any(AbortSignal));
@@ -446,3 +466,93 @@ test.each([
     await app.close();
   }
 });
+
+test.each(['filtered', 'empty', 'redirect'] as const)(
+  'Поиск по ответу другому участнику сохраняет признаки часов без повторной передачи снимков — %s',
+  async (scenario) => {
+    const product = 'круглые часы с зелёным тканевым ремешком';
+    const search = vi.fn(async (_query: unknown) =>
+      scenario === 'empty'
+        ? []
+        : [
+            {
+              url:
+                scenario === 'filtered'
+                  ? 'https://www.ozon.ru/other/'
+                  : 'https://www.ozon.ru/product/12345/',
+              title: 'Предложение',
+              excerpt: '',
+            },
+          ],
+    );
+    const read = vi.fn(async () => ({ kind: 'limit' as const, reason: 'redirect' as const }));
+    const app = await fixture({
+      taskChoiceClient: productClient({ markets: ['ozon'] }),
+      model: 'deepseek-v4.1-flash',
+      photoFetch: async () => photoResponse(),
+      webSearch: webSearch({ market: search, serper: search, read }),
+    });
+    try {
+      const description =
+        'На фотографиях ' + product + '. Надпись на ремешке не указывает модель корпуса.';
+      app.complete.mockResolvedValueOnce({ ...answer, text: description });
+      const first = app.submit(
+        mention + ' Что за предмет? Личная подпись',
+        41,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        [photoAttachment(5), photoAttachment(6)],
+      );
+      await app.published(first);
+      const parent = app.message(app.sends.at(-1)!.conversation_message_id);
+      app.complete.mockClear();
+      const final = 'Точную модель не определил. Покажи код модели на экране сведений о часах.';
+      app.complete
+        .mockResolvedValueOnce(call('search_facts', 'search', { scope: 'ozon', category: product }))
+        .mockResolvedValueOnce({ ...answer, text: final });
+      const next = app.submit(mention + ' Найди такие на Ozon', 42, parent);
+      await app.trace(next, 10000);
+      const firstRequest = app.complete.mock.calls[0]![0];
+      expect(JSON.stringify(firstRequest.messages)).toContain('Надпись на ремешке');
+      expect(firstRequest.system).toContain('публичному описанию');
+      expect(
+        app.complete.mock.calls.some(([r]) =>
+          r.messages.some((m) => m.role === 'user' && (m.image || m.images?.length)),
+        ),
+      ).toBe(false);
+      expect(search).toHaveBeenCalled();
+      for (const args of search.mock.calls) {
+        expect(args[0]).toMatchObject({ query: product, marketplace: 'ozon' });
+        expect(JSON.stringify(args[0])).not.toMatch(/Личная подпись|Надпись|base64|https:/u);
+      }
+      const last = app.complete.mock.calls.at(-1)![0];
+      const data = JSON.parse(last.messages[0]!.text!).evidence?.[0] ?? results(last);
+      if (scenario === 'redirect') expect(data.cardFailures).toContain('redirect');
+      else expect(data.selection).toBe(scenario);
+      expect(last.system).toContain('ремешка');
+      expect(app.sends.at(-1)?.text).toBe(final);
+      if (scenario === 'filtered') {
+        const id = app.db
+          .prepare('SELECT id FROM messages WHERE chat_id=? AND platform_message_id=?')
+          .pluck();
+        const replyId = id.get(app.scope.chatId, String(parent.conversation_message_id)) as number;
+        const source = id.get(app.scope.chatId, String(first)) as number;
+        expect(describedPhotos(app.storage, app.scope, replyId)).toEqual([replyId, source]);
+        const other = await app.connectGroup(2000000713);
+        expect(describedPhotos(app.storage, other, replyId)).toBeUndefined();
+        app.db
+          .prepare(
+            "INSERT INTO personal_deletions(code,chat_id,generation,user_id,request_event,requested_at) VALUES('hide',?,?,'vk:41','e',?)",
+          )
+          .run(app.scope.chatId, app.scope.generation, Date.now());
+        app.db.prepare("INSERT INTO personal_hidden_messages VALUES(?,'hide',0)").run(source);
+        expect(describedPhotos(app.storage, app.scope, replyId)).toBeNull();
+      }
+    } finally {
+      await app.close();
+    }
+  },
+  20000,
+);

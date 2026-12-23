@@ -64,3 +64,60 @@ test.each(['current', 'reply'] as const)(
   },
   45000,
 );
+
+test('личка Пенька получает один TXT с двумя строками, прочтением и набором', async () => {
+  const fragment = 'Чай и кофе\nМАЯК-42';
+  const events: string[] = [];
+  const upload = vi.fn(async (_peer: number, _file: DocumentOutput) => 'doc-314_11');
+  const select = vi
+    .fn(async () => ({
+      ...answer,
+      text: JSON.stringify({
+        mode: 'package',
+        format: 'txt',
+        source: 'current',
+        begin: 'Чай',
+        through: 'МАЯК-42',
+      }),
+    }))
+    .mockResolvedValueOnce({ ...answer, text: '{"mode":"direct"}' });
+  const app = await fixture({
+    modelContextTokens: 64000,
+    taskChoiceClient: { complete: select },
+    maintainLease: true,
+    documentFetch: vi.fn(),
+    uploadDocument: upload,
+    beforeVkRequest: async (method) => {
+      events.push(method);
+    },
+  });
+  try {
+    const first = app.submit('Привет', 41, undefined, 41);
+    await vi.waitFor(() => expect(app.sends.length).toBeGreaterThan(0), { timeout: 6000 });
+    await app.trace(first, 12000, 41);
+    app.sends.length = 0;
+    events.length = 0;
+    app.at(2000);
+    app.complete.mockResolvedValueOnce(
+      calls(call('create_file', 'file', { format: 'txt', content: fragment })),
+    );
+    const id = app.submit(
+      'Пенёк, сохрани в TXT следующие две строки дословно.\n' + fragment,
+      41,
+      undefined,
+      41,
+    );
+    await app.trace(id, 19000, 41);
+    expect(events).toContain('messages.markAsRead');
+    expect(events).toContain('messages.setActivity');
+    expect(upload).toHaveBeenCalledOnce();
+    expect(Buffer.from(upload.mock.calls[0]![1].bytes).toString()).toBe(fragment);
+    expect(app.sends).toHaveLength(1);
+    expect(app.sends[0]).toMatchObject({
+      peer_id: 41,
+      attachments: [{ type: 'doc', doc: { owner_id: -314, id: 11 } }],
+    });
+  } finally {
+    await app.close();
+  }
+}, 40000);

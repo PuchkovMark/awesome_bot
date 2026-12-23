@@ -95,3 +95,80 @@ test.each([true, false])(
     expect(calls).toBe(1);
   },
 );
+
+test('после роста повторно сжимает только новые строки, сохраняет пары и проверенные факты', async () => {
+  const rows = Array.from({ length: 10 }, (_, i) => ({ text: 'Строка ' + i }));
+  const initial = { current: { text: 'Что решили?' }, persona: { name: 'А' }, history: rows };
+  const request = llmRequest({
+    [requestMeter]: (r) => {
+      const body = JSON.parse(r.messages[0]!.text!);
+      return body.history
+        ? body.history.length * 53000 + r.messages.filter((m) => m.role === 'tool').length * 100000
+        : 12000;
+    },
+    messages: [{ role: 'user', text: JSON.stringify(initial) }],
+  });
+  const shrink = historyCompactor();
+  const starts: string[] = [];
+  const pick = async (r: typeof request) => {
+    const quote = JSON.parse(r.messages[0]!.text!).earlier[0].text;
+    starts.push(quote);
+    return JSON.stringify({ facts: [{ source: 1, quote }] });
+  };
+  const first = await shrink(request, 616000, pick);
+  expect(estimateRequestInput(first)).toBe(318000);
+  const pairs = [1, 2, 3].flatMap((i) => [
+    { role: 'assistant' as const, toolCalls: [{ name: 'read', id: 'r' + i, arguments: '{}' }] },
+    { role: 'tool' as const, callId: 'r' + i, text: 'Результат ' + i },
+  ]);
+  const grown = { ...request, messages: [...request.messages, ...pairs] };
+  const next = await shrink(grown, 616000, pick);
+  expect(estimateRequestInput(next)).toBe(406000);
+  expect(next.messages.slice(1)).toEqual(pairs);
+  expect(JSON.parse(next.messages[0]!.text!)).toMatchObject({
+    current: initial.current,
+    persona: initial.persona,
+    history: rows.slice(8),
+    earlier: {
+      partial: true,
+      excerpts: [
+        { source: 1, quote: 'Строка 0' },
+        { source: 5, quote: 'Строка 4' },
+      ],
+    },
+  });
+  expect(await shrink(grown, 616000, pick)).toEqual(next);
+  expect(starts).toEqual(['Строка 0', 'Строка 4']);
+  const shifted = { ...initial, history: rows.map((_, i) => ({ text: 'Другая ' + i })) };
+  const changed = await shrink(
+    { ...grown, messages: [{ role: 'user', text: JSON.stringify(shifted) }, ...pairs] },
+    616000,
+    pick,
+  );
+  expect(changed.messages[0]?.text).not.toContain('Строка');
+});
+
+test('при критической нагрузке ошибка разбора выдержек не блокирует пересборку', async () => {
+  const compact = historyCompactor();
+  const req = llmRequest({
+    [requestMeter]: (r) => JSON.parse(r.messages[0]!.text!).history?.length * 1000 || 10,
+    messages: [
+      {
+        role: 'user',
+        text: JSON.stringify({
+          current: { text: 'Проверь' },
+          history: Array.from({ length: 10 }, (_, i) => ({ text: String(i) })),
+        }),
+      },
+    ],
+  });
+  let calls = 0;
+  const bad = async () => {
+    calls++;
+    return 'Не JSON';
+  };
+  expect(await compact(req, 11000, bad)).toBe(req);
+  expect(await compact(req, 11000, bad)).toBe(req);
+  expect(calls).toBe(1);
+  expect(estimateRequestInput(await compact(req, 10000, bad))).toBeLessThan(10000);
+});

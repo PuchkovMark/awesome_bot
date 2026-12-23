@@ -1,3 +1,4 @@
+import { productClient } from './helpers/product-check';
 import { expect, test, vi } from 'vitest';
 import { fixture, until, peer, mention, answer } from './helpers/application-response-fixture';
 import { searchTurn } from './helpers/search-turn';
@@ -8,11 +9,17 @@ test.each([peer, 41])(
   'цепочка про пылесосы сохраняет показанный порядок в VK %i',
   async (destination) => {
     let price = 24000;
-    const urls = ['https://ozon.ru/product/clean-99/', 'https://ozon.ru/product/clean-12/'];
+    const urls = ['https://ozon.ru/product/99/', 'https://ozon.ru/product/12/'];
     const search = vi.fn(async (q: SearchQuery) =>
       urls.map((url, i) => ({ url, title: 'Робот-пылесос ' + (i ? 'B' : 'A'), excerpt: q.query })),
     );
     const app = await fixture({
+      taskChoiceClient: productClient(
+        {},
+        { mode: 'continue', markets: ['ozon'] },
+        { mode: 'continue', markets: 'keep', position: 2 },
+        { mode: 'continue', markets: 'keep', budget: 30000 },
+      ),
       // Проверяем и четвёртую схему поиска на том же небольшом окне.
       modelContextTokens: 16000,
       webSearch: webSearch({
@@ -121,6 +128,7 @@ test.each([peer, 41])(
   async (destination) => {
     const read = vi.fn();
     const app = await fixture({
+      taskChoiceClient: productClient({ markets: ['ozon'] }),
       webSearch: webSearch({
         market: async () => [catalog],
         tavily: async () => 'unavailable',
@@ -170,12 +178,13 @@ test.each([peer, 41])(
 
 test('каталог после проверенных ссылок не становится вторым предложением на трёх площадках', async () => {
   const urls = [
-    'https://www.ozon.ru/product/lager-11/',
+    'https://www.ozon.ru/product/11/',
     'https://www.wildberries.ru/catalog/22/detail.aspx',
     'https://market.yandex.ru/card/lager/33',
   ];
   const opened: string[] = [];
   const app = await fixture({
+    taskChoiceClient: productClient({}, { mode: 'continue', position: 2, markets: 'keep' }),
     webSearch: webSearch({
       market: async () => [
         { ...catalog, url: catalog.url + '?utm_source=trace&click_id=123' },
@@ -244,8 +253,14 @@ test('каталог после проверенных ссылок не ста�
 
 test('после find_tools текст DSML не исполняется и не уходит в VK', async () => {
   const provider = vi.fn(async () => []);
-  const app = await fixture({ webSearch: webSearch({ serper: provider }) });
+  const clarification = 'Глянуть именно на Озоне?';
+  const wording = vi.fn(async () => ({ ...answer, text: 'Привет!\n{{data}}' }));
+  const app = await fixture({
+    webSearch: webSearch({ serper: provider }),
+    personaClient: { complete: wording },
+  });
   try {
+    wording.mockClear().mockResolvedValueOnce({ ...answer, text: clarification });
     app.complete
       .mockResolvedValueOnce({
         kind: 'tool_calls',
@@ -260,7 +275,8 @@ test('после find_tools текст DSML не исполняется и не 
     const trace = await app.trace(app.submit(mention + ' Найди протеиновое пиво на Озоне'), 10000);
     expect(trace.payload.tools.map((t) => t.name)).toEqual(['find_tools']);
     expect(provider).not.toHaveBeenCalled();
-    expect(app.sends.at(-1)?.text).toBe('Не удалось выполнить поиск. Попробуй ещё раз.');
+    expect(app.sends.at(-1)?.text).toBe(clarification);
+    expect(wording).toHaveBeenCalledOnce();
     expect(app.complete).toHaveBeenCalledTimes(2);
   } finally {
     await app.close();
@@ -268,9 +284,10 @@ test('после find_tools текст DSML не исполняется и не 
 }, 20000);
 
 test('служебный текст после настоящего поиска заменяется только проверенным результатом', async () => {
-  const url = 'https://www.ozon.ru/product/lager-11/';
+  const url = 'https://www.ozon.ru/product/11/';
   const provider = vi.fn(async () => [{ url, title: beer, excerpt: '' }]);
   const app = await fixture({
+    taskChoiceClient: productClient({ markets: ['ozon'] }),
     webSearch: webSearch({
       market: provider,
       read: async () => ({

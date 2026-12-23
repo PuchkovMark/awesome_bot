@@ -6,7 +6,7 @@
 - Утверждение: 2026-12-14 [владелец подтвердил планы фич 173–177](../../decisions.md#2026-12-14--утверждение-планов-фич-173177).
 - Дата: 2026-12-14
 - Дата завершения: 2026-12-14
-- Связанные документы: [Задача](../../tasks/completed/173-meeting-evidence.md) · [План реализации](../../impl-plans/completed/173-meeting-evidence.md) · [Дорожная карта](../../roadmap.md#как-пеньку-удерживать-нить-беседы) · [Утверждение задачи](../../decisions.md#2026-12-14--утверждение-задач-173177) · [Договорённости](../../specs/context.md#память-о-темах-разговора) · [Приёмка 162](../../reviews/158-170-checks-2026-12-14.md#162-где-встречаемся) · [Следующая задача, 174](../../tasks/completed/174-nested-reply-context.md) · [Ревью](../../reviews/173-meeting-evidence.md) · [Приёмка владельцем](../../decisions.md#2026-12-14--приёмка-задач-173175)
+- Связанные документы: [Задача](../../tasks/completed/173-meeting-evidence.md) · [План реализации](../../impl-plans/completed/173-meeting-evidence.md) · [Дорожная карта](../../roadmap.md#как-пеньку-удерживать-нить-беседы) · [Утверждение задачи](../../decisions.md#2026-12-14--утверждение-задач-173177) · [Договорённости](../../specs/context.md#память-о-темах-разговора) · [Приёмка 162](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/158-170-checks-2026-12-14.md#162-где-встречаемся) · [Следующая задача, 174](../../tasks/completed/174-nested-reply-context.md) · [Ревью](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/173-meeting-evidence.md) · [Приёмка владельцем](../../decisions.md#2026-12-14--приёмка-задач-173175)
 
 ## Подход и ключевые решения
 

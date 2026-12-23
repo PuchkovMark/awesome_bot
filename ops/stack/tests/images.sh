@@ -10,7 +10,7 @@ from pathlib import Path
 import os,shutil,sys,subprocess
 os.umask(0o022)
 root,context=map(Path,sys.argv[1:])
-files=subprocess.check_output(['git','ls-files','-co','--exclude-standard','-z','--','src','web/src',
+files=subprocess.check_output(['git','ls-files','-co','--exclude-standard','-z','--','src','web/src','backend/src','backend/vite.config.ts',
     'services','workers','scripts/build-esm.mjs','web/index.html','web/tsconfig.json','web/vite.config.ts',
     'ops/openclaw/mcp','ops/openclaw/private-bridge','ops/openclaw/openclaw.json','ops/openclaw/verify-config.mjs',
     'ops/openclaw/admin-session.mjs','ops/openclaw/prepare-config.mjs','ops/stack/runtime',
@@ -22,7 +22,7 @@ for name in files:
     dst=context/name
     dst.parent.mkdir(exist_ok=True,parents=True)
     shutil.copy(src,dst)
-for name in ('.env','src/.env','src/stand.sqlite','web/.env','ops/stack/stand.env','private.txt'):
+for name in ('.env','src/.env','src/stand.sqlite','web/.env','backend/.env','backend/src/stand.sqlite','ops/stack/stand.env','private.txt'):
     (context/name).write_text('FAKE_BUILD_182_PRIVATE')
 PY
 for role in gateway penek openclaw cabinet; do

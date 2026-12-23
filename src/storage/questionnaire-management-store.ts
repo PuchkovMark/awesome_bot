@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope, PublishedPart, UserId } from '../contracts/index';
 import type { QuestionnaireRevision } from '../contracts/questionnaire';
@@ -8,6 +9,7 @@ import { profileAdmitted } from './personal-data-store';
 import { editQuestionnaireAnswer } from './profile-fact-store';
 import { questionnaireMessageSequence } from './questionnaire-types';
 import { isQuestionnaireMember } from './questionnaire-input';
+import { submittedQuestionnaireIds } from './questionnaire-fields';
 import type { Storage } from './types';
 import { requireInput } from './validation';
 
@@ -31,9 +33,32 @@ function completed(db: Database, scope: ConnectionScope, actor: UserId) {
     )
     .get(scope.chatId, scope.generation, actor) as
     { attempt: string; template: string } | undefined;
-  return row
-    ? { attempt: row.attempt, template: JSON.parse(row.template) as QuestionnaireRevision }
-    : null;
+  if (!row) return null;
+  const args = [scope.chatId, scope.generation, actor] as const;
+  const answers = db
+    .prepare(
+      `SELECT id FROM profile_facts WHERE ${subject} AND field_key IN
+    (SELECT field_key FROM questionnaire_answer_facts WHERE ${subject} AND attempt=?) ORDER BY id`,
+    )
+    .pluck()
+    .all(...args, ...args, row.attempt);
+  const submitted = submittedQuestionnaireIds(db, scope, actor);
+  const picture = db
+    .prepare(
+      `SELECT revision,attempt FROM questionnaire_pictures
+    WHERE ${subject} AND image IS NOT NULL`,
+    )
+    .get(...args) as { revision: string; attempt: string | null } | undefined;
+  const revision = createHash('sha256')
+    .update(JSON.stringify([row.attempt, answers, submitted, picture]))
+    .digest('hex');
+  return {
+    attempt: row.attempt,
+    template: JSON.parse(row.template) as QuestionnaireRevision,
+    revision,
+    submitted: submitted.length > 0,
+    removesPicture: picture?.attempt === row.attempt,
+  };
 }
 export function eraseQuestionnaireAttempt(
   db: Database,
@@ -80,15 +105,24 @@ export function questionnaireManagementStore(storage: Storage) {
           })
         )
           return undefined;
-        return completed(db, scope, actor);
+        return (
+          completed(db, scope, actor) ??
+          (submittedQuestionnaireIds(db, scope, actor).length ? ('submitted' as const) : null)
+        );
       });
     },
-    current(scope: ConnectionScope, actor: UserId, attempt: string, now: number) {
-      return lifecycle.transaction(
-        scope,
-        (db) =>
-          permitted(db, scope, actor, now) && completed(db, scope, actor)?.attempt === attempt,
-      );
+    current(
+      scope: ConnectionScope,
+      actor: UserId,
+      attempt: string,
+      now: number,
+      revision?: string,
+    ) {
+      return lifecycle.transaction(scope, (db) => {
+        if (!permitted(db, scope, actor, now)) return false;
+        const form = completed(db, scope, actor);
+        return form?.attempt === attempt && (revision === undefined || form.revision === revision);
+      });
     },
     remember(
       scope: ConnectionScope,
@@ -99,17 +133,20 @@ export function questionnaireManagementStore(storage: Storage) {
       last: number,
       now: number,
       action: 'edit' | 'delete' = 'edit',
+      revision?: string,
     ) {
       const receipt = questionnaireMessageSequence(part.messageId);
       requireInput(receipt !== null);
       return lifecycle.transaction(scope, (db) => {
-        if (!permitted(db, scope, actor, now) || completed(db, scope, actor)?.attempt !== attempt)
+        if (!permitted(db, scope, actor, now)) return false;
+        const form = completed(db, scope, actor);
+        if (form?.attempt !== attempt || (action === 'delete' && revision !== form.revision))
           return false;
         const inserted = db
           .prepare(
             `INSERT INTO questionnaire_management_prompts
-          (chat_id,generation,receipt,user_id,attempt,first_position,last_position,expires_at,action)
-          VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+          (chat_id,generation,receipt,user_id,attempt,first_position,last_position,expires_at,action,target_revision)
+          VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
           )
           .run(
             scope.chatId,
@@ -121,6 +158,7 @@ export function questionnaireManagementStore(storage: Storage) {
             last,
             now + (action === 'edit' ? 86400000 : 900000),
             action,
+            revision ?? null,
           );
         if (!inserted.changes) return false;
         const saved = appendMessage(db, {
@@ -167,6 +205,7 @@ export function questionnaireManagementStore(storage: Storage) {
               last_position: number;
               expires_at: number;
               action: 'edit' | 'delete';
+              target_revision: string | null;
             }
           | undefined;
         if (
@@ -197,6 +236,8 @@ export function questionnaireManagementStore(storage: Storage) {
             return 'Анкета сохранена.';
           }
           if (choice !== 'удалить') return 'Ответьте на запрос словом «Удалить» или «Оставить».';
+          if (row.target_revision !== form.revision)
+            return 'Анкета изменилась. Для удаления отправьте /анкета удалить ещё раз.';
           db.prepare('INSERT INTO questionnaire_removals VALUES(?,?,?,?,?,?)').run(
             scope.chatId,
             scope.generation,
@@ -206,7 +247,9 @@ export function questionnaireManagementStore(storage: Storage) {
             sequence,
           );
           eraseQuestionnaireAttempt(db, scope.chatId, scope.generation, actor, form.attempt);
-          return 'Анкета удалена. Заполнить её заново — /анкета.';
+          return form.submitted
+            ? 'Ручная анкета удалена. Ответы, сохранённые отдельно, остались в профиле. Посмотреть — /анкета.'
+            : 'Анкета удалена. Заполнить её заново — /анкета.';
         }
         const match = /^([1-9]\d*)\s+([\s\S]+)$/u.exec(text.trim());
         const position = Number(match?.[1]);

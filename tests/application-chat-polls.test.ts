@@ -1,6 +1,6 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { ChatChoice } from '../src/contracts/index';
-import { actionFixture, toolCall } from './helpers/application-chat-actions';
+import { actionFixture, actionWording, toolCall } from './helpers/application-chat-actions';
 import { answer, mention, group, until } from './helpers/application-response-fixture';
 import { selectedPoll } from '../src/storage/chat-polls';
 
@@ -88,7 +88,71 @@ test('публикация, раздельный счёт, повторы, см�
   }
 }, 15000);
 
-test('открытые номера требуют согласия инициатора и прямого ответа. Вход сохранён до выбора без модели', async () => {
+test('Оформление опроса, счёта и итога сохраняет кнопки и точный текст при сверке', async () => {
+  const personaReplies = actionWording();
+  const f = await actionFixture(['edit', 'buttons'], { personaReplies });
+  try {
+    await open(f);
+    expect(f.requests[0]?.text).toContain('Сверимся!\nГолосование Пенька.');
+    f.answers.push({ status: 'unknown' });
+    await f.choose(choice(f, 2, 1));
+    const edit = f.requests[1]!;
+    expect(edit.text).toContain('Сверимся!\nГолосование Пенька.');
+    expect(edit.text).toContain('Проголосовали 1.');
+    expect(edit.choice).toEqual(f.requests[0]?.choice);
+    const saved = f.db.prepare('SELECT pending FROM chat_polls').pluck().get() as string;
+    expect(JSON.parse(saved)).toEqual(edit);
+    expect(personaReplies.mock.calls.filter(([input]) => input.kind === 'action')).toHaveLength(2);
+    f.db.prepare('UPDATE chat_polls SET next_check=0').run();
+    await f.restart(true);
+    await vi.waitFor(() => expect(f.requests).toHaveLength(3), { timeout: 10000 });
+    expect(f.requests[2]).toEqual({ ...edit, reconcileOnly: true });
+    expect(personaReplies.mock.calls.filter(([input]) => input.kind === 'action')).toHaveLength(2);
+    await f.choose(choice(f, 4, 2));
+    const final = f.requests.at(-1)!;
+    expect(final.text).toContain('Сверимся!\nГолосование завершено.');
+    expect(final.choice).toBeUndefined();
+    expect(
+      f.db.prepare("SELECT text FROM messages WHERE platform_message_id='901'").pluck().get(),
+    ).toBe(final.text);
+  } finally {
+    await f.close();
+  }
+}, 18000);
+
+test('При смене голоса во время оформления не публикуется прежний счёт', async () => {
+  const personaReplies = actionWording();
+  const f = await actionFixture(['edit', 'buttons'], { personaReplies });
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  try {
+    await open(f);
+    personaReplies.mockImplementationOnce(async (input) => {
+      started.resolve();
+      await release.promise;
+      return {
+        origin: 'model',
+        chatId: input.chatId,
+        version: null,
+        current: () => true,
+        text: 'Запоздалый результат!\n' + input.text,
+      };
+    });
+    const first = f.choose(choice(f, 1, 1));
+    await Promise.race([started.promise, first]);
+    await f.choose(choice(f, 2, 2));
+    release.resolve();
+    await first;
+    expect(f.requests).toHaveLength(2);
+    expect(f.requests[1]?.text).toContain('Сверимся!\n');
+    expect(f.requests[1]?.text).toContain('2. в субботу — 1 (100 %)');
+    expect(f.db.prepare('SELECT pending FROM chat_polls').pluck().get()).toBeNull();
+  } finally {
+    release.resolve();
+    await f.close();
+  }
+});
+test('открытые номера требуют согласия инициатора и прямого ответа. Голоса считаются до оформления счёта', async () => {
   const f = await actionFixture(['edit']);
   try {
     await open(f);

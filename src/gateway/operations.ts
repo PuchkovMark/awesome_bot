@@ -2,6 +2,7 @@ import { penekPrefix, vkAnswerFits, vkMessageLength } from '../channels/vk/outbo
 import type { ActionCapability } from '../contracts/actions';
 import { actionHash } from './action-delivery';
 import { canUseButtons } from './choices';
+import { moderate } from './moderation';
 import { performAction } from './actions';
 import type { Database } from 'better-sqlite3';
 import type { ActionCatalog, GatewayHandler, GatewayPeer } from '../channels/vk/gateway-protocol';
@@ -206,6 +207,7 @@ export function botOperations(
     return remember(target, ref, bytes.length);
   }
   return async (operation, data, signal) => {
+    if (operation === 'moderate') return moderate(db, api, access, peer, data, signal);
     if (operation === 'buttons' && extensions?.includes('buttons')) {
       const input = vkRecord(data);
       const chat = Number(input?.peer);
@@ -332,7 +334,13 @@ export function botOperations(
       (method !== 'messages.markAsRead' ||
         (!!access.check(target)?.allowed && canRead(target, Number(args.up_to_cmid)))) &&
       generation === generationFor(target);
-    const result = await api.request(method, args, {
+    // В личке передаём VK адрес пользователя. По сокету принимаем только
+    // peer_id и проверяем его тем же способом, что и для остальных запросов.
+    const parameters =
+      method === 'messages.setActivity' && target < 2_000_000_000
+        ? { user_id: target, type: 'typing', group_id: store.community }
+        : args;
+    const result = await api.request(method, parameters, {
       signal,
       isCurrent: current,
       ...(verify != null && {

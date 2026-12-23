@@ -1,0 +1,778 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Пенёк · Макет навигации кабинета</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      color-scheme: light;
+      --bg: #fff;
+      --side: #f5f7f5;
+      --text: #1b2a24;
+      --muted: #55675e;
+      --accent: #226248;
+      --tint: #ddeee4;
+      --rule: #dce4df;
+      --red: #a33126;
+      --button: #fff;
+      --width: 272px;
+    }
+    :root.dark {
+      color-scheme: dark;
+      --bg: #141c19;
+      --side: #1c2722;
+      --text: #edf5ef;
+      --muted: #b4c6bb;
+      --accent: #96dbb1;
+      --tint: #294839;
+      --rule: #33443b;
+      --red: #ffb3ad;
+      --button: #11271e;
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font:
+        15px/1.45 system-ui,
+        sans-serif;
+    }
+    button,
+    select,
+    a {
+      font: inherit;
+      color: inherit;
+      border: 0;
+      cursor: pointer;
+      background: none;
+      text-decoration: none;
+    }
+    button,
+    a,
+    select {
+      border-radius: 9px;
+      min-height: 40px;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 11px;
+    }
+    :is(button, a, select):hover {
+      background: var(--tint);
+    }
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+    h1:focus {
+      outline: none;
+    }
+    svg {
+      display: block;
+      stroke: currentColor;
+      stroke-width: 1.7;
+      stroke-linejoin: round;
+      stroke-linecap: round;
+      fill: none;
+      width: 20px;
+      height: 20px;
+      flex: none;
+    }
+    em,
+    small,
+    .muted {
+      color: var(--muted);
+      font-style: normal;
+      font-size: 13px;
+    }
+    #panel {
+      display: flex;
+      flex-direction: column;
+      background: var(--side);
+      position: sticky;
+      top: 0;
+      height: 100dvh;
+      min-width: var(--width);
+      width: var(--width);
+      padding: 12px;
+      border-right: 1px solid var(--rule);
+    }
+    body {
+      display: flex;
+    }
+    #rail {
+      flex: none;
+      width: var(--width);
+      transition: width 0.2s ease;
+    }
+    #rail.closed {
+      width: 0;
+    }
+    #rail.closed #panel {
+      visibility: hidden;
+    }
+    #panel > div:first-child,
+    header,
+    .tools,
+    .heading,
+    .pick,
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    #panel > div:first-child {
+      padding: 0 0 12px 10px;
+      font-weight: 700;
+      font-size: 19px;
+      letter-spacing: -0.6px;
+    }
+    #panel > div:first-child svg {
+      color: var(--accent);
+    }
+    .icon {
+      width: 42px;
+      height: 42px;
+      justify-content: center;
+    }
+    #hide {
+      margin-left: auto;
+    }
+    nav {
+      overflow: auto;
+      scrollbar-width: thin;
+      flex: 1;
+      padding: 2px;
+    }
+    nav a {
+      width: 100%;
+      font-size: 14px;
+    }
+    nav a[aria-current] {
+      color: var(--accent);
+      background: var(--tint);
+      font-weight: 650;
+    }
+    nav strong {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      margin: 17px 10px 6px;
+    }
+    nav .count {
+      margin-left: auto;
+      font-variant-numeric: tabular-nums;
+      font-size: 13px;
+    }
+    .picker {
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .picker label {
+      display: block;
+      margin: 0 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .picker select {
+      font-size: 14px;
+      width: 100%;
+      font-weight: 600;
+      padding-left: 6px;
+    }
+    #content {
+      flex: 1;
+      min-width: 0;
+    }
+    header {
+      padding: 12px clamp(12px, 3vw, 44px);
+      border-bottom: 1px solid var(--rule);
+      min-height: 72px;
+    }
+    header small {
+      display: block;
+    }
+    header strong {
+      display: block;
+      line-height: 1.3;
+    }
+    header .icon:last-child {
+      margin-left: auto;
+    }
+    #open {
+      display: none;
+    }
+    #rail.closed + #content #open {
+      display: flex;
+    }
+    main {
+      width: min(880px, 100%);
+      margin: 0 auto;
+      padding: clamp(26px, 6vh, 60px) clamp(16px, 5vw, 48px) 24px;
+    }
+    h1 {
+      font-size: clamp(24px, 3vw, 32px);
+      letter-spacing: -0.035em;
+      line-height: 1.2;
+      margin: 0 0 5px;
+    }
+    .heading {
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+    .primary,
+    .danger {
+      background: var(--accent);
+      color: var(--button);
+      font-weight: 600;
+      font-size: 14px;
+      padding: 10px 16px;
+      min-height: 44px;
+    }
+    .primary:hover,
+    .danger:hover {
+      background: var(--accent);
+      filter: brightness(0.91);
+    }
+    .danger,
+    .danger:hover {
+      background: var(--red);
+    }
+    .tools {
+      margin-top: 32px;
+      color: var(--muted);
+      font-size: 14px;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .tools select {
+      padding: 6px;
+      border: 1px solid var(--rule);
+      font-size: 14px;
+      color: var(--text);
+      max-width: 100%;
+    }
+    .day {
+      font-weight: 650;
+      font-size: 14px;
+      margin-top: 28px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--rule);
+    }
+    article {
+      display: grid;
+      align-items: start;
+      grid-template-columns: 70px 1fr auto;
+      gap: 12px;
+      padding: 20px 0;
+      border-bottom: 1px solid var(--rule);
+    }
+    article time {
+      color: var(--accent);
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+    }
+    article b {
+      font-weight: 600;
+      display: block;
+      overflow-wrap: anywhere;
+    }
+    article small {
+      display: block;
+      margin-top: 5px;
+    }
+    article button {
+      font-size: 14px;
+      min-height: 40px;
+      color: var(--muted);
+    }
+    article button:hover {
+      color: var(--red);
+    }
+    #notice:not(:empty) {
+      margin-top: 20px;
+      background: var(--tint);
+      border-radius: 8px;
+      padding: 14px;
+    }
+    footer {
+      margin-top: 48px;
+      padding-top: 12px;
+      color: var(--muted);
+      font-size: 13px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    footer button {
+      color: var(--accent);
+      padding: 5px;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    aside[hidden],
+    button[hidden],
+    section[hidden] {
+      display: none;
+    }
+    dialog {
+      background: var(--bg);
+      color: inherit;
+      border: none;
+      padding: 0;
+      border-radius: 16px;
+      width: min(430px, calc(100vw - 32px));
+    }
+    dialog::backdrop {
+      background: #0a170f70;
+    }
+    #confirm {
+      padding: 24px;
+    }
+    #confirm h2 {
+      font-size: 21px;
+      margin: 0 0 12px;
+    }
+    #confirm p {
+      margin: 0 0 18px;
+      white-space: pre-line;
+    }
+    .actions {
+      justify-content: flex-end;
+      flex-wrap: wrap;
+    }
+    #drawer {
+      margin: 0;
+      max-height: 100dvh;
+      height: 100dvh;
+      max-width: 100%;
+      width: var(--width);
+      border-radius: 0;
+    }
+    #drawer[open] {
+      animation: enter 0.2s ease-out;
+    }
+    @keyframes enter {
+      from {
+        transform: translateX(-100%);
+      }
+      to {
+        transform: translateX(0);
+      }
+    }
+    @media (min-width: 851px) {
+      nav:has([href='#on']) a {
+        min-height: 35px;
+        padding-block: 6px;
+      }
+      nav:has([href='#on']) strong {
+        margin-block: 10px 4px;
+      }
+    }
+    @media (max-width: 850px) {
+      #rail {
+        display: none;
+      }
+      #open {
+        display: flex;
+      }
+      #panel {
+        min-width: 0;
+        max-width: 100%;
+      }
+      header {
+        min-height: 64px;
+        padding-block: 9px;
+      }
+      nav a {
+        min-height: 44px;
+      }
+    }
+    @media (max-width: 590px) {
+      article {
+        grid-template-columns: 50px minmax(0, 1fr);
+        gap: 5px 10px;
+        padding: 15px 0;
+      }
+      article button {
+        grid-column: 2;
+        justify-self: start;
+        margin-left: -10px;
+        min-height: 44px;
+      }
+      .tools {
+        margin-top: 20px;
+      }
+      .day {
+        margin-top: 22px;
+      }
+      footer {
+        margin-top: 22px;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * {
+        transition: none !important;
+        animation: none !important;
+      }
+    }
+  </style>
+  <aside id="rail">
+    <div id="panel">
+      <div>
+        <svg viewBox="0 0 24 24" aria-hidden="true" style="width: 25px; height: 25px">
+          <path
+            d="M21.8 12.4c0 5.5-3.8 9.1-9.4 9.1C6.9 21.5 2 17 2 11.4S6.1 2.5 11.6 2.5 21.8 7 21.8 12.4Z"
+          />
+          <path
+            d="M17 12.4c0 3-1.6 4.6-4.6 4.6s-5.5-2.5-5.5-5.5S8.6 7 11.6 7 17 9.4 17 12.4Z"
+          /></svg
+        >Пенёк
+        <button class="icon" id="hide" aria-label="Закрыть меню" title="Закрыть меню"></button>
+      </div>
+      <nav aria-label="Кабинет" id="links"></nav>
+      <div class="picker">
+        <label for="role">Роль в макете</label>
+        <select id="role">
+          <option value="admin">Администратор бота</option>
+          <option value="creator">Создатель беседы</option>
+          <option value="owner">Владелец установки</option>
+        </select>
+      </div>
+    </div>
+  </aside>
+  <div id="content">
+    <header>
+      <button class="icon" id="open" aria-label="Открыть меню" title="Открыть меню"></button>
+      <div><strong id="context">Совет двора</strong><small id="scope"></small></div>
+      <button class="icon" id="theme" aria-label="Сменить тему" title="Сменить тему"></button>
+    </header>
+    <main>
+      <div class="heading">
+        <div>
+          <h1 tabindex="-1" id="title"></h1>
+          <span class="muted" id="hint"></span>
+        </div>
+        <button class="primary" id="create">Назначить всем</button>
+      </div>
+      <section id="list">
+        <div class="tools">
+          <select id="filter" aria-label="Статус напоминания">
+            <option value="active">Запланированные</option>
+            <option value="past">Отменённые</option>
+          </select>
+          <span id="zone">Москва · UTC+3</span>
+        </div>
+        <div id="notice" role="status"></div>
+        <div id="rows"></div>
+      </section>
+      <section id="description" hidden></section>
+      <footer>
+        Макет · Вымышленные данные · Без связи с VK <button id="reset">Сбросить пример</button>
+      </footer>
+    </main>
+  </div>
+  <dialog id="drawer" aria-label="Меню кабинета"></dialog>
+  <dialog id="confirm" aria-labelledby="question">
+    <h2 id="question"></h2>
+    <p id="details"></p>
+    <div class="actions">
+      <button id="keep" autofocus>Вернуться</button><button id="apply" class="primary"></button>
+    </div>
+  </dialog>
+  <script>
+    const byId = (id) => document.getElementById(id);
+    const icons = {
+      menu: 'M4 6h16M4 12h13M4 18h16',
+      collapse: 'M3 4h18v16H3zM10 4v16',
+      moon: 'M20.5 14a9 9 0 0 1-10.7-10.7A9 9 0 1 0 20.5 14Z',
+      chats: 'M3 4h18v13H9l-6 4Z M8 9h8 M8 12h5',
+      me: 'M12 12a4.5 4.5 0 1 0-.01 0M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2',
+      bell: 'M4 17c4-4 0-13 8-13s4 9 8 13H4ZM10 20q2 2 4 0M12 4V2',
+      poll: 'M4 4v16h16 M9 8h11 M9 12h7 M9 16h9',
+      pin: 'M10 4l10 10 1-1-2-4 2-3-3-3-3 2-4-2-1 1ZM11 6l-6 4 9 9 4-6M9 15l-6 6',
+      people:
+        'M10 11a4 4 0 1 0-.01 0M3 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2M17 5a3 3 0 0 1 0 6M19 14q3 1 3 5',
+      chart: 'M4 19v-5M10 19V7M16 19v-9M22 19V3',
+      tokens: 'M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0ZM3 6v12a9 3 0 0 0 18 0V6M3 12a9 3 0 0 0 18 0',
+      welcome: 'M9 11a4 4 0 1 0-.01 0M2 20v-2q0-4 7-4t7 4v2M19 7v6M16 10h6',
+      rules: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h4',
+      settings: 'M4 7h4m6 0h6M4 17h8m6 0h2M11 10a3 3 0 1 0-.01 0M15 20a3 3 0 1 0-.01 0',
+      rights: 'M12 2l8 3v6q0 6-8 11-8-5-8-11V5zM9 11l2 2 4-4',
+      memory: 'M4 5v5h5M4 10a9 9 0 1 1 1 7M12 7v6l4 2',
+      budget: 'M3 6h18v14H3zM3 6l13-4v4M21 11h-7v4h7',
+      on: 'M12 2v10M6 5a9 9 0 1 0 12 0',
+      health: 'M2 12h5l3-7 4 14 3-7h5',
+      plus: 'M12 4v16M4 12h16',
+    };
+    const icon = (key) =>
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + icons[key] + '"/></svg>';
+    const rail = byId('rail'),
+      drawer = byId('drawer'),
+      panel = byId('panel'),
+      role = byId('role');
+    const openMenu = byId('open'),
+      closeMenu = byId('hide'),
+      mobile = matchMedia('(max-width:850px)');
+    const confirmBox = byId('confirm'),
+      filter = byId('filter'),
+      notice = byId('notice');
+    const sections = {
+      chats: ['Мои беседы', 'Найти беседу по названию или ID. Вернуться к тому же месту списка.'],
+      me: ['Мои напоминания', 'Личные и назначенные вами в беседах'],
+      bell: ['Напоминания беседы', 'Все запланированные отправки участникам'],
+      poll: [
+        'Опросы',
+        'Открытые и завершённые опросы. Здесь можно создать опрос, проверить голоса, установить срок или подвести итоги.',
+      ],
+      pin: ['Закрепления', 'Текущий закреп, заявки участников и проверка ссылки на сообщение.'],
+      people: [
+        'Участники',
+        'Динамика сообщений, вступления и уходы, таблица с поиском. Из строки человека можно перейти к его правам.',
+      ],
+      chart: [
+        'Активность',
+        'Обращения к Пеньку, время ответа и ошибки. Период UTC общий с отчётом о расходе токенов.',
+      ],
+      tokens: [
+        'Расход токенов',
+        'Итоги за период UTC, вход и выход, назначение, изображения, веб-поиск и данные о пропусках.',
+      ],
+      welcome: ['Новички', 'Приветствие с примерами, приглашения и вопросы анкеты.'],
+      rules: ['Правила и паспорт', 'Правила, тема, традиции, глоссарий и важные события.'],
+      settings: [
+        'Поведение Пенька',
+        'Режим, персонаж, часовой пояс, тихие часы, пауза, самостоятельные реплики и объяснение последнего ответа.',
+      ],
+      rights: [
+        'Права и ограничения',
+        'Назначения Пенька, роли VK, действующие ограничения и модерация с явным выбором срока.',
+      ],
+      memory: [
+        'Память',
+        'Проверка названия общей темы и отдельное подтверждение очистки истории Пенька.',
+      ],
+      on: [
+        'Подключение',
+        'Состояние бота, включение и выключение, причина паузы, продолжение и защищённый сброс.',
+      ],
+      budget: [
+        'Лимиты',
+        'Текущий и штатный пределы, резерв и остаток за 24 часа. Квота на рисунки.',
+      ],
+      health: [
+        'Диагностика',
+        'Последнее обращение и последний подтверждённый ответ в пределах доступного срока.',
+      ],
+    };
+    const dates = ['23 декабря · среда', '24 декабря · четверг', '25 декабря · пятница'];
+    const initial = () => [
+      { day: 0, time: '09:30', text: 'Собрать заявки на пропуска', author: 'Вера' },
+      { day: 0, time: '17:30', text: 'Взять ключи от зала', author: 'Вы' },
+      { day: 1, time: '11:00', text: 'Обсудить смету на собрании', author: 'Иван' },
+      { day: 0, time: '14:15', text: 'Забрать посылку', author: 'Вы', personal: true },
+    ];
+    let data = initial(),
+      page = 'bell';
+    const example = { day: 2, time: '18:00', text: 'Принести проектор', author: 'Вы' };
+    const owner = () => role.value === 'owner';
+    const allowed = (row) =>
+      row.author === 'Вы' || (!row.personal && ['admin', 'creator', 'owner'].includes(role.value));
+    const focused = () => byId('title').focus({ preventScroll: true });
+    const arrange = () => {
+      if (drawer.open) drawer.close();
+      const container = mobile.matches ? drawer : rail;
+      container.append(panel);
+      openMenu.setAttribute(
+        'aria-expanded',
+        String(!mobile.matches && !rail.classList.contains('closed')),
+      );
+    };
+    arrange();
+    mobile.addEventListener('change', arrange);
+    openMenu.innerHTML = icon('menu');
+    closeMenu.innerHTML = icon('collapse');
+    byId('theme').innerHTML = icon('moon');
+    byId('theme').onclick = () => document.documentElement.classList.toggle('dark');
+    openMenu.onclick = () => {
+      if (mobile.matches) drawer.showModal();
+      else rail.classList.remove('closed');
+      openMenu.setAttribute('aria-expanded', 'true');
+      closeMenu.focus();
+    };
+    function closePanel() {
+      if (mobile.matches) drawer.close();
+      else rail.classList.add('closed');
+      openMenu.setAttribute('aria-expanded', 'false');
+      openMenu.focus();
+    }
+    drawer.onclose = () => {
+      if (mobile.matches) openMenu.setAttribute('aria-expanded', 'false');
+    };
+    drawer.onclick = (event) => {
+      if (event.target === drawer) closePanel();
+    };
+    closeMenu.onclick = closePanel;
+    function paintLinks() {
+      const groups = [
+        ['', ['chats', 'me']],
+        ['Совет двора', ['bell', 'poll', 'pin']],
+        ['Управление', ['welcome', 'rules', 'settings', 'rights', 'memory']],
+        ['Отчёты', ['people', 'chart', 'tokens']],
+      ];
+      if (owner()) groups.push(['Установка', ['on', 'budget', 'health']]);
+      sections.chats[0] = owner() ? 'Все диалоги' : 'Мои беседы';
+      byId('links').innerHTML = groups
+        .map(
+          ([label, keys]) =>
+            (label ? '<strong>' + label + '</strong>' : '') +
+            keys
+              .map(
+                (key) =>
+                  '<a href="#' +
+                  key +
+                  '"' +
+                  (key === page ? ' aria-current="page"' : '') +
+                  '>' +
+                  icon(key) +
+                  (key === 'bell' ? 'Напоминания' : sections[key][0]) +
+                  '</a>',
+              )
+              .join(''),
+        )
+        .join('');
+    }
+    function confirmation(row, adding) {
+      byId('question').textContent = adding
+        ? 'Назначить напоминание всем?'
+        : 'Отменить напоминание?';
+      byId('details').textContent =
+        (row.personal ? 'Личное' : 'Совет двора · Всем участникам') +
+        '\n' +
+        dates[row.day] +
+        ' 2026, ' +
+        row.time +
+        ' МСК\n\n' +
+        row.text +
+        (adding ? '' : '\n\nОтправки не будет. Восстановить её нельзя.');
+      const action = byId('apply');
+      action.textContent = adding ? 'Назначить' : 'Отменить отправку';
+      action.className = adding ? 'primary' : 'danger';
+      action.onclick = () => {
+        confirmBox.close();
+        if (adding) data.push({ ...row });
+        else row.cancelled = true;
+        filter.value = 'active';
+        draw();
+        const when = dates[row.day].split(' · ')[0] + ', ' + row.time + ' МСК';
+        notice.textContent = adding
+          ? 'Назначено на ' + when + '. ' + row.text + '.'
+          : 'Отправка отменена. Срок был ' + when + '.';
+        focused();
+      };
+      confirmBox.showModal();
+    }
+    byId('keep').onclick = () => confirmBox.close();
+    byId('create').innerHTML = icon('plus') + 'Назначить всем';
+    byId('create').onclick = () => confirmation(example, true);
+    function draw() {
+      const personal = page === 'me',
+        inList = personal || page === 'bell';
+      paintLinks();
+      byId('context').textContent = personal
+        ? 'Мой кабинет'
+        : page === 'chats'
+          ? 'Пенёк'
+          : 'Совет двора';
+      byId('scope').textContent = personal ? 'Только для вас' : role.selectedOptions[0].textContent;
+      byId('title').textContent = sections[page][0];
+      byId('hint').textContent = sections[page][1];
+      byId('create').hidden =
+        page !== 'bell' || data.some((i) => i.text === example.text && !i.cancelled);
+      byId('list').hidden = !inList;
+      byId('description').hidden = inList;
+      byId('description').innerHTML =
+        '<p class="day">Схема раздела</p><p>В макете можно проверить два списка напоминаний и отмену отправки. Для остальных разделов показано их место в меню.</p><a href="#bell">' +
+        icon('bell') +
+        'Напоминания беседы</a>';
+      notice.textContent = '';
+      if (!inList) return;
+      if (!personal) byId('hint').textContent = 'Расписание отправок всем участникам';
+      const visible = data.filter(
+        (r) =>
+          (personal ? r.author === 'Вы' : !r.personal) &&
+          !!r.cancelled === (filter.value === 'past'),
+      );
+      const rows = byId('rows');
+      rows.replaceChildren();
+      if (!visible.length)
+        rows.textContent =
+          filter.value === 'active'
+            ? 'Пока ничего не запланировано.'
+            : 'Отменённых напоминаний нет.';
+      dates.forEach((date, d) => {
+        const group = visible
+          .filter((row) => row.day === d)
+          .sort((a, b) => a.time.localeCompare(b.time));
+        if (!group.length) return;
+        const heading = document.createElement('div');
+        heading.className = 'day';
+        heading.textContent = date;
+        rows.append(heading);
+        for (const row of group) {
+          const item = document.createElement('article');
+          const detail = personal
+            ? row.personal
+              ? 'Личное'
+              : 'Совет двора · Всем'
+            : 'Автор · ' + row.author;
+          item.innerHTML =
+            '<time>' +
+            row.time +
+            '</time><div><b>' +
+            (row.cancelled ? 'Отправка отменена' : row.text) +
+            '</b><small>' +
+            detail +
+            '</small></div>';
+          if (!row.cancelled && allowed(row)) {
+            const button = document.createElement('button');
+            button.textContent = 'Отменить';
+            button.setAttribute('aria-label', 'Отменить · ' + row.text);
+            button.onclick = () => confirmation(row, false);
+            item.append(button);
+          }
+          rows.append(item);
+        }
+      });
+    }
+    function navigate() {
+      if (drawer.open) drawer.close();
+      const key = location.hash.slice(1);
+      page =
+        Object.hasOwn(sections, key) && (owner() || !['on', 'budget', 'health'].includes(key))
+          ? key
+          : 'bell';
+      filter.value = 'active';
+      draw();
+      window.scrollTo(0, 0);
+      focused();
+    }
+    window.addEventListener('hashchange', navigate);
+    byId('links').onclick = (event) => {
+      if (event.target.closest('a')?.hash === location.hash) navigate();
+    };
+    role.onchange = navigate;
+    filter.onchange = draw;
+    byId('reset').onclick = () => {
+      data = initial();
+      navigate();
+    };
+    navigate();
+  </script>
+</html>

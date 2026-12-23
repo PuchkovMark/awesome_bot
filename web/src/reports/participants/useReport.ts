@@ -23,13 +23,22 @@ export function useReport(
   const read = useLiveRead(
     query,
     stamp === undefined ? undefined : stamp + '/' + revision,
-    (background, signal) => {
-      if (background && query.section === 'activity' && query.asOf !== undefined) {
-        const latest = { ...query };
-        delete latest.asOf;
+    async (background, signal) => {
+      if (query.section !== 'activity') return client.detail(query, signal);
+      const latest = { ...query };
+      if (background) delete latest.asOf;
+      try {
+        return await client.detail(latest, signal);
+      } catch (error) {
+        if (
+          !latest.directory ||
+          !(error instanceof CabinetError) ||
+          error.reason !== 'invalid_request'
+        )
+          throw error;
+        delete latest.directory;
         return client.detail(latest, signal);
       }
-      return client.detail(query, signal);
     },
     scope,
   );

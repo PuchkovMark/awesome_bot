@@ -65,7 +65,49 @@ export function createQuestionnaireStore(
       .get(scope.chatId, scope.generation) as { revision: number; questions: string } | undefined;
     return local ? localRevision(scope, local) : defaultRevision(scope);
   }
+  function save(
+    db: Database,
+    scope: ConnectionScope,
+    selected: number,
+    lines: readonly string[],
+    now: number,
+  ) {
+    db.prepare(
+      `INSERT INTO questionnaire_revisions(chat_id,generation,revision,questions,created_at)
+          VALUES (?,?,?,?,?)`,
+    ).run(
+      scope.chatId,
+      scope.generation,
+      Math.max(builtIn.revision, selected) + 1,
+      JSON.stringify(lines),
+      now,
+    );
+    db.prepare(`${deactivate} WHERE ${inScope} AND proposal IS NOT NULL`).run(
+      scope.chatId,
+      scope.generation,
+    );
+  }
   return {
+    editQuestions(
+      scope: ConnectionScope,
+      lines: readonly string[],
+      confirmed: boolean,
+      now: number,
+    ) {
+      return lifecycle.transaction(scope, (db) => {
+        const prev = current(db, scope);
+        if (
+          !prev ||
+          !lines.length ||
+          lines.some((line) => !line.trim() || /[\r\n\0]/u.test(line) || !line.isWellFormed()) ||
+          Buffer.byteLength(lines.join('\n')) > maxBytes ||
+          (!confirmed && prev.questions.length > 1 && lines.length === 1)
+        )
+          return false;
+        save(db, scope, prev.ref.revision, lines, now);
+        return true;
+      });
+    },
     current(scope: ConnectionScope) {
       return lifecycle.transaction(scope, (db) => current(db, scope));
     },
@@ -239,21 +281,8 @@ export function createQuestionnaireStore(
               question: lines[0]!,
             };
         }
-        db.prepare(
-          `INSERT INTO questionnaire_revisions(chat_id,generation,revision,questions,created_at)
-          VALUES (?,?,?,?,?)`,
-        ).run(
-          scope.chatId,
-          scope.generation,
-          Math.max(builtIn.revision, selected) + 1,
-          JSON.stringify(lines),
-          now,
-        );
+        save(db, scope, selected, lines, now);
         close();
-        db.prepare(`${deactivate} WHERE ${inScope} AND proposal IS NOT NULL`).run(
-          scope.chatId,
-          scope.generation,
-        );
         return { status: 'applied', count: lines.length };
       });
     },

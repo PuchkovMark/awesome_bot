@@ -34,4 +34,4 @@
 
 ## Результат
 
-Владелец согласовал до 240 000 токенов на шесть пар и два прохода через приложение. Выполнено 17 вызовов, провайдер сообщил 22 676 токенов. Серия 20 × 3 за рамками задачи. [Условия и выводы](../../reviews/141-group-dialogues.md) · [Архив проверок](../../reviews/materials/penek-141-2026-12-13.zip) · [Приёмка](../../impl-plans/completed/141-group-dialogue-evals.md#результаты-проверки)
+Владелец согласовал до 240 000 токенов на шесть пар и два прохода через приложение. Выполнено 17 вызовов, провайдер сообщил 22 676 токенов. Серия 20 × 3 за рамками задачи. [Условия и выводы](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/141-group-dialogues.md) · [Архив проверок](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/materials/penek-141-2026-12-13.zip) · [Приёмка](../../impl-plans/completed/141-group-dialogue-evals.md#результаты-проверки)

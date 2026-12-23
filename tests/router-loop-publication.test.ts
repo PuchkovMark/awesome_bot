@@ -1,3 +1,4 @@
+import { existingWording } from './helpers/persona-replies';
 import { expect, test, vi } from 'vitest';
 import { noticeTemplate } from '../src/storage/notice-types';
 import { openStorage } from '../src/storage/index';
@@ -56,7 +57,11 @@ test.each([
     kind: 'delivered' as const,
     receipt: { messageId: 'out', userId: 'vk:bot' as const, authorName: '', timestamp: 1 },
   }));
-  const publication = createPublicationService({ storage, port: { canReply, publish } });
+  const publication = createPublicationService({
+    personaReplies: existingWording,
+    storage,
+    port: { canReply, publish },
+  });
   const complete = vi.fn(async () => ({
     kind: 'complete' as const,
     text: answer,
@@ -107,6 +112,7 @@ for (const mode of ['normal', 'active'] as const)
         receipt: { messageId: 'out', userId: 'vk:bot' as const, authorName: '', timestamp: 1 },
       }));
       const publication = createPublicationService({
+        personaReplies: existingWording,
         storage,
         port: {
           async canReply() {
@@ -168,6 +174,7 @@ test('переход в молчаливый режим во время пров
   let release: () => void = () => {};
   const publish = vi.fn(async () => ({ kind: 'unknown' as const }));
   const publication = createPublicationService({
+    personaReplies: existingWording,
     storage,
     port: {
       canReply: () =>
@@ -217,11 +224,13 @@ test('исчерпание попыток в active даёт одно уведо
   };
   const canReply = vi.fn(async () => true);
   const publication = createPublicationService({
+    personaReplies: existingWording,
     storage,
     noticeIntervalMs: 1,
     port: { canReply, publish },
   });
   const repeated = createPublicationService({
+    personaReplies: existingWording,
     storage,
     noticeIntervalMs: 1,
     port: { canReply, publish },
@@ -289,6 +298,7 @@ test('queue_full и ошибка цикла делят период; дубль 
     receipt: { messageId: 'notice', userId: 'vk:bot' as const, authorName: '', timestamp: 1 },
   }));
   const publication = createPublicationService({
+    personaReplies: existingWording,
     storage,
     port: {
       async canReply() {
@@ -339,6 +349,7 @@ test.each(['parts', 'wrong', 'duplicate', 'late-reply', 'lost', 'failed'] as con
       scope = scopeFor(storage, 'vk:a');
     await storage.chats.create(scope, { responseMode: 'normal', enabled: true, createdAt: 0 });
     const publication = createPublicationService({
+      personaReplies: existingWording,
       storage,
       port: {
         canReply: async () => true,

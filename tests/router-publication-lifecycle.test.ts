@@ -1,3 +1,4 @@
+import { existingWording } from './helpers/persona-replies';
 import { expect, test, vi } from 'vitest';
 import { openStorage } from '../src/storage/index';
 import { createChatQueue } from '../src/core/chat-queue/service';
@@ -72,6 +73,7 @@ test.each(['смена поколения', 'потеря наблюдения']
     let release: (x: boolean) => void = () => {};
     const publish = vi.fn(async () => ({ kind: 'unknown' as const }));
     const service = createPublicationService({
+      personaReplies: existingWording,
       storage,
       port: {
         canReply: () =>

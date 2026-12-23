@@ -29,7 +29,7 @@ test('в беседе продолжение без названия город�
       .mockResolvedValueOnce({ ...answer, text: 'По Воронежу на неделе холодно.' });
     const first = await app.trace(app.submit(mention + ' погода на неделю Воронеж'), 12000);
     expect(first.payload.publication.status).toBe('delivered');
-    expect(app.sends.at(-1)?.text).toContain('open-meteo.com');
+    expect(app.sends.at(-1)?.text).not.toMatch(/open-meteo\.com|creativecommons|https?:/iu);
     const parent = app.sends.at(-1)!;
     app.complete
       .mockResolvedValueOnce(get())
@@ -69,10 +69,11 @@ test('личка без поисковых ключей получает пог�
       });
     app.submit('В Воронеже вечером зонт захватить?', 41, undefined, 41);
     await until(() =>
-      expect(app.sends.some((m) => m.peer_id === 41 && m.text?.includes('open-meteo.com'))).toBe(
+      expect(app.sends.some((m) => m.peer_id === 41 && m.text?.includes('осадков 30 %'))).toBe(
         true,
       ),
     );
+    expect(app.sends.at(-1)?.text).not.toMatch(/https?:/iu);
     expect(read).toHaveBeenCalledTimes(1);
   } finally {
     await app.close();
@@ -143,13 +144,13 @@ test('у прогноза и афиши разные источники', async 
     expect(trace.payload.publication.status).toBe('delivered');
     expect(read).toHaveBeenCalledTimes(1);
     expect(provider.mock.calls.map(([query]) => query.query)).toEqual(['афиша музея']);
-    expect(app.sends.at(-1)?.text).toContain('open-meteo.com');
+    expect(app.sends.at(-1)?.text).not.toMatch(/open-meteo\.com|creativecommons|https?:/iu);
   } finally {
     await app.close();
   }
 }, 20000);
 
-test('в разделе плана доступен прямой прогноз с указанием источника', async () => {
+test('в разделе плана прогноз не содержит автоматической ссылки', async () => {
   const { weather, read } = setup();
   const app = await fixture({ weather, modelContextTokens: 64000 });
   try {
@@ -166,8 +167,75 @@ test('в разделе плана доступен прямой прогноз 
     );
     expect(trace.payload.publication.status).toBe('delivered');
     expect(read).toHaveBeenCalledOnce();
-    expect(app.sends.at(-1)?.text).toContain('open-meteo.com');
+    expect(app.sends.at(-1)?.text).not.toMatch(/open-meteo\.com|creativecommons|https?:/iu);
   } finally {
     await app.close();
   }
 }, 25000);
+
+test('сервис погоды и ссылка по просьбе доступны без нового сетевого запроса', async () => {
+  const { weather, read } = setup();
+  const app = await fixture({ weather, modelContextTokens: 32768 });
+  try {
+    app.complete
+      .mockResolvedValueOnce(get())
+      .mockResolvedValueOnce({ ...answer, text: 'В Воронеже −9,5 °C.' });
+    await app.trace(app.submit(mention + ' как погода в Воронеже?'), 12000);
+    expect(app.sends.at(-1)?.text).toBe('В Воронеже −9,5 °C.');
+    expect(JSON.stringify(app.complete.mock.calls[1]?.[0].messages)).not.toMatch(
+      /open-meteo\.com|creativecommons/iu,
+    );
+    for (const link of [false, true]) {
+      app.complete
+        .mockResolvedValueOnce(toolCall('get_weather', { view: 'source', link }))
+        .mockResolvedValueOnce({ ...answer, text: 'Беру данные у Open-Meteo.' });
+      await app.trace(
+        app.submit(link ? 'Дай ссылку на сервис' : 'Откуда прогноз?', 41, app.sends.at(-1)),
+        12000,
+      );
+      const sent = app.sends.at(-1)?.text;
+      expect(sent).toContain('Open-Meteo');
+      expect(sent?.match(/https?:\/\//gu)?.length ?? 0).toBe(link ? 1 : 0);
+      if (link) expect(sent).toContain('https://open-meteo.com/');
+      expect(read).toHaveBeenCalledOnce();
+    }
+  } finally {
+    await app.close();
+  }
+}, 35000);
+
+test('повтор о следующей неделе из старой переписки сохраняет город и не копирует адреса', async () => {
+  const now = Date.parse('2026-12-21T13:34:00Z');
+  const read = vi.fn(async () => parseForecast(weatherData('2026-12-21T16:30'), now));
+  const app = await fixture({
+    weather: weatherService(read, () => now),
+    modelContextTokens: 32768,
+  });
+  try {
+    const licence = '[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)';
+    app.complete.mockResolvedValueOnce({ ...answer, text: 'Воронеж, старый прогноз.' });
+    await app.trace(app.submit(mention + ' напомню старый прогноз по Воронежу. ' + licence), 12000);
+    const parent = app.sends.at(-1);
+    const text = 'В Воронеже пока есть прогноз только до 27 декабря.';
+    app.complete.mockResolvedValueOnce(get({ view: 'next_week' })).mockResolvedValueOnce({
+      ...answer,
+      text: text + '\n' + licence + ' · <https://open-meteo.com/>',
+    });
+    await app.trace(app.submit('А что на следующей неделе?', 41, parent), 12000);
+    const messages = app.complete.mock.calls.at(-1)![0].messages;
+    expect(JSON.stringify(messages)).toContain('creativecommons.org');
+    const detail = messages.findLast((m) => m.role === 'tool');
+    expect(JSON.parse(detail!.text!)).toMatchObject({
+      status: 'out_of_range',
+      view: 'next_week',
+      city: 'Воронеж',
+      from: '2026-12-28',
+      availableThrough: '2026-12-27',
+    });
+    expect(detail!.text).not.toContain('"rows"');
+    expect(app.sends.at(-1)?.text).toBe(text);
+    expect(read).toHaveBeenCalledOnce();
+  } finally {
+    await app.close();
+  }
+}, 30000);

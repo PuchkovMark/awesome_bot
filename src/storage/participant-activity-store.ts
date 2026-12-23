@@ -102,9 +102,18 @@ export function participantForJob(db: Database, scope: MetricsScope, job: number
 
 export function eraseParticipantActivity(db: Database, scope: MetricsScope, user: UserId) {
   const args = [scope.chatId, scope.generation, user];
+  for (const table of ['participant_history_receipts', 'participant_history_missing']) {
+    db.prepare(
+      `DELETE FROM ${table} WHERE chat_id=? AND generation=? AND message_id IN
+      (SELECT id FROM messages WHERE chat_id=? AND user_id=?)`,
+    ).run(scope.chatId, scope.generation, scope.chatId, user);
+  }
   db.prepare(
     'UPDATE participant_movements SET user_id=? WHERE chat_id=? AND generation=? AND user_id=?',
   ).run(randomUUID(), ...args);
+  db.prepare('DELETE FROM member_events WHERE chat_id=? AND generation=? AND user_id=?').run(
+    ...args,
+  );
   db.prepare('DELETE FROM participant_requests WHERE chat_id=? AND generation=? AND user_id=?').run(
     ...args,
   );

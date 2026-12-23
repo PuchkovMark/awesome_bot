@@ -153,3 +153,55 @@ test.each(['test-a', 'test-b'] as const)(
     }
   },
 );
+
+test('учёт срабатывает только на фактическом вызове выданного инструмента без аргументов', async () => {
+  const f = await authorizationFixture();
+  try {
+    const adapter = new FakeAdapter('test-a'),
+      scope = scopeForService(f.service, 'test-a:one'),
+      userId = 'test-a:actor';
+    const ctx: ToolContext = {
+      adapter,
+      userId,
+      chatId: scope.chatId,
+      platform: adapter.platform,
+      authorization: f.service.context({ scope, userId }),
+      isAdmin: false,
+    };
+    const run = vi.fn(async () => ({ text: 'скрытый результат' }));
+    const registry = createToolRegistry(
+      [
+        {
+          name: 'test_read',
+          description: 'чтение',
+          parameters: { type: 'object', properties: {}, additionalProperties: false },
+          access: 'read',
+          execute: run,
+        },
+      ],
+      ctx,
+      () => true,
+    );
+    const call = { id: 'argument', name: 'test_read', arguments: '{}' };
+    const finish = vi.fn(),
+      begin = vi.fn(() => finish);
+    const issued = await registry.schemas();
+    await registry.execute(call, [], false, undefined, undefined, begin);
+    await registry.execute(
+      { ...call, arguments: '{"chatId":"чужой"}' },
+      issued,
+      false,
+      undefined,
+      undefined,
+      begin,
+    );
+    expect(begin).not.toHaveBeenCalled();
+    await registry.execute(call, issued, false, undefined, undefined, begin);
+    run.mockRejectedValueOnce(Error('закрытая ошибка'));
+    await registry.execute(call, issued, false, undefined, undefined, begin);
+    expect(begin.mock.calls).toEqual([['test_read'], ['test_read']]);
+    expect(finish.mock.calls).toEqual([['success'], ['failed']]);
+  } finally {
+    await f.close();
+  }
+});

@@ -4,6 +4,8 @@ import { topicForgetIntent } from '../core/context/topic-forget-intent';
 import { sayWords } from '../core/message-router/voice-intent';
 import {
   privateQuestionnaireHint,
+  ownQuestionnaireView,
+  otherQuestionnaireView,
   privateQuestionnaireViewHint,
   saveSubmittedQuestionnaire,
 } from '../core/questionnaire/text';
@@ -14,18 +16,6 @@ export const helpAction = {
   minimumRole: 'member',
   journalLabel: 'Подсказка по командам',
 } as const;
-
-export function isPlanCommand(message: IncomingMessage) {
-  return (
-    ['/план', '/стоп', '/продолжить'].includes(message.text.trim().toLowerCase()) &&
-    message.isBot === false &&
-    !message.hasForwarded &&
-    !message.hasOtherAddress &&
-    !message.attachments.length &&
-    message.replyAddress !== 'unknown' &&
-    !message.unverifiedReplyToMessageId
-  );
-}
 
 const helpRequest = /^\/(?:помощь|команды)(?:\s+([\s\S]+))?$/iu;
 
@@ -95,12 +85,14 @@ export function commandHelp(
       lines.push(
         '/анкета — начать или продолжить заполнение.',
         `${saveSubmittedQuestionnaire} — записать готовую анкету в профиль её автора. Отправьте команду отдельно через «Ответить» на исходный текст или фото в этой беседе.`,
-        '/анкета показать — посмотреть свою анкету.',
+        `${ownQuestionnaireView} — посмотреть свою анкету.`,
         '/анкета пауза · /анкета отмена — приостановить или отменить заполнение.',
         '/анкета вопросы — посмотреть действующий список вопросов.',
         forModel
-          ? '/анкета @имя — пример просмотра по упоминанию.'
-          : `/анкета @id${actor.slice(3)} — пример просмотра по упоминанию.`,
+          ? `${otherQuestionnaireView} — посмотреть доступные ответы другого участника по упоминанию.`
+          : `${ownQuestionnaireView} @id${actor.slice(3)} — пример просмотра по упоминанию.`,
+        '/анкета фото — приложите одну свою фотографию или ответьте на свой рисунок Пенька. В подборке укажите номер после команды. Дождитесь запроса подтверждения.',
+        '/анкета фото снять — убрать картинку, сохранив ответы.',
         '/анкета изменить — исправить свой ответ.',
         '/анкета удалить — удалить свою анкету с подтверждением.',
       );
@@ -175,7 +167,6 @@ export function commandHelp(
   const lines = ['Доступные команды', ...topics];
   if (ordinary) {
     lines.push(
-      (assistantSelected ? 'Пенёк, ' : '') + '/план · /стоп · /продолжить — свои работы.',
       '/профиль — свои факты. /мои-данные — выгрузка.',
       '/отключить-профиль · /удалить-мои-данные · /статус-удаления',
     );

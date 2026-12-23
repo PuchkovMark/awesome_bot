@@ -5,7 +5,7 @@
 - Статус: выполнено
 - Дата: 2026-11-22
 - Дата завершения: 2026-11-22
-- Связанные документы: [F3.1](../../roadmap.md#веха-3-vk-работает), [каналы](../../specs/channels.md#нормализованное-входящее-сообщение), [архитектура](../../specs/architecture.md), [контракты событий](../../../src/contracts/events.ts), [роутер F2.4](014-message-router.md), [жизненный цикл F1.6b](007-chat-connection-lifecycle.md), [исследование возможностей VK](../../research/vk-lifecycle-capabilities.md#исходный-план-натурных-проверок).
+- Связанные документы: [F3.1](../../roadmap.md#веха-3-vk-работает), [каналы](../../specs/channels.md#нормализованное-входящее-сообщение), [архитектура](../../specs/architecture.md), [контракты событий](../../../src/contracts/events.ts), [роутер F2.4](014-message-router.md), [жизненный цикл F1.6b](007-chat-connection-lifecycle.md), [исследование возможностей VK](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/research/vk-lifecycle-capabilities.md#исходный-план-натурных-проверок).
 
 ## Проблема или цель
 
@@ -37,5 +37,5 @@
 
 ## Подтверждённые условия и ограничения
 
-1. В [тестовой беседе](https://vk.ru/im/convo/2000000122?entrypoint=list_all) подтвердили доставку с ролью администратора, упоминание при обычной роли, исключение и повторное добавление [сообщества 233059545](https://vk.ru/club233059545), потерю позиции и повторную выдачу. Полная история переходов подключения после разрыва не подтверждена. [Протокол Long Poll](../../research/vk-lifecycle-capabilities.md#потеря-позиции-bots-long-poll)
-2. Проверены ответ сообществу и вложение `doc`. Для владельца беседы API вернул имя и `is_admin: true`. Владелец подтвердил `isBot: false` при совпадающем личном профиле `users.get`; при недостатке сведений сохраняется `unknown`. [Протокол](../../research/vk-lifecycle-capabilities.md#упоминание-ответ-сообществу-и-вложение)
+1. В [тестовой беседе](https://vk.ru/im/convo/2000000122?entrypoint=list_all) подтвердили доставку с ролью администратора, упоминание при обычной роли, исключение и повторное добавление [сообщества 233059545](https://vk.ru/club233059545), потерю позиции и повторную выдачу. Полная история переходов подключения после разрыва не подтверждена. [Протокол Long Poll](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/research/vk-lifecycle-capabilities.md#потеря-позиции-bots-long-poll)
+2. Проверены ответ сообществу и вложение `doc`. Для владельца беседы API вернул имя и `is_admin: true`. Владелец подтвердил `isBot: false` при совпадающем личном профиле `users.get`; при недостатке сведений сохраняется `unknown`. [Протокол](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/research/vk-lifecycle-capabilities.md#упоминание-ответ-сообществу-и-вложение)

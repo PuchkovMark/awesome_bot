@@ -162,3 +162,25 @@ test('подробности ограничены справочником и 4 
     calls: [],
   });
 });
+
+test('для результата генерации разрешены только код причины и HTTP-статус', () => {
+  const event = { operation: 'image_result', outcome: 'unknown', source: 'answer' };
+  const save = (extra: object) =>
+    JSON.parse(encodeTrace({ ...initialTrace(), media: [{ ...event, ...extra }] }, 16384)).media;
+  expect(save({})).toEqual([event]);
+  expect(save({ imageIssue: 'http', httpStatus: 502 })).toEqual([
+    { ...event, imageIssue: 'http', httpStatus: 502 },
+  ]);
+  for (const extra of [
+    { imageIssue: 'private text' },
+    { httpStatus: 0 },
+    { httpStatus: 600 },
+    { httpStatus: 429.9 },
+    { httpStatus: '403' },
+    { body: 'private text' },
+    { imageIssue: 'http', operation: 'search' },
+    { httpStatus: 200, operation: 'image_order' },
+  ]) {
+    expect(() => save(extra)).toThrow();
+  }
+});

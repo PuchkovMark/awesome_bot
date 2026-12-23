@@ -1,3 +1,4 @@
+import { productClient } from './helpers/product-check';
 import { test, expect, vi } from 'vitest';
 import { webSearch } from '../src/web-search/search';
 import { fixture, mention, answer, chat } from './helpers/application-response-fixture';
@@ -12,13 +13,9 @@ const tool = (name: string, args: object): LlmResult => ({
   usage: answer.usage,
   calls: [{ name, id: name, arguments: JSON.stringify(args) }],
 });
-test.each([
-  ['Мы заедем за бабушкой', 0],
-  ['Матвей', 0],
-  ['театр Орион Тула', 1],
-] as const)(
-  'из истории наружу только тема, %s',
-  async (query, count) => {
+test.each(['Мы заедем за бабушкой', 'Матвей', 'театр Орион Тула'])(
+  'из истории уходит только переданный моделью поисковый запрос, %s',
+  async (query) => {
     const provider = vi.fn(async () => []);
     const app = await fixture({ webSearch: webSearch({ serper: provider }) });
     try {
@@ -44,7 +41,11 @@ test.each([
       expect(
         trace.payload.tools.some((t) => t.name === 'history_search' && t.outcome === 'success'),
       ).toBe(true);
-      expect(provider).toHaveBeenCalledTimes(count);
+      expect(provider).toHaveBeenCalledTimes(1);
+      expect(provider).toHaveBeenCalledWith(
+        expect.objectContaining({ query }),
+        expect.any(AbortSignal),
+      );
     } finally {
       await app.close();
     }
@@ -53,7 +54,7 @@ test.each([
 );
 
 test.each([true, false])(
-  'поиск не передаёт закрытый фрагмент паспорта, прямой вызов %s',
+  'совпадение с паспортом не блокирует поисковые слова, прямой вызов %s',
   async (direct) => {
     const provider = vi.fn(async () => []);
     const app = await fixture({
@@ -82,9 +83,16 @@ test.each([true, false])(
       const first = app.complete.mock.calls[0]![0].messages.findLast((m) => m.role === 'user');
       expect(JSON.parse(first?.text ?? '{}').chatPassport.glossary).toContain('Камертон');
       expect(trace.payload.tools).toContainEqual(
-        expect.objectContaining({ name: 'web_search', outcome: 'denied' }),
+        expect.objectContaining({
+          name: 'web_search',
+          outcome: 'success',
+        }),
       );
-      expect(provider).not.toHaveBeenCalled();
+      expect(provider).toHaveBeenCalledWith(
+        expect.objectContaining({ query: 'Камертон Воронеж' }),
+        expect.any(AbortSignal),
+      );
+      expect(JSON.stringify(provider.mock.calls)).not.toContain('Внутреннее название');
     } finally {
       await app.close();
     }
@@ -104,6 +112,7 @@ test('сопоставляет два товара по разным снимк�
     reserve = vi.fn(async () => []);
   const app = await fixture({
     ...photoSetup,
+    taskChoiceClient: productClient({ markets: ['ozon'] }),
     webSearch: webSearch({ market: primary, tavily: reserve }),
   });
   try {
@@ -156,7 +165,11 @@ test('сопоставляет два товара по разным снимк�
 
 test('неизвестная марка отклоняется, повторный поиск использует только общую категорию', async () => {
   const provider = vi.fn(async () => []);
-  const app = await fixture({ ...photoSetup, webSearch: webSearch({ serper: provider }) });
+  const app = await fixture({
+    ...photoSetup,
+    taskChoiceClient: productClient({}),
+    webSearch: webSearch({ serper: provider }),
+  });
   try {
     app.complete
       .mockResolvedValueOnce(
@@ -234,12 +247,12 @@ test('прикреплённые фото не дают помощнику до�
 });
 
 test.each([
-  ['Мстители Доктор Дум дата выхода в России 2026', true],
-  ['погода Воронеж на прошлой неделе', false],
-  ['расписание Камертон', false],
-] as const)(
-  'сводка защищает фразу и цитату, допускает проверку отдельного факта %s',
-  async (query, accepted) => {
+  'Мстители Доктор Дум дата выхода в России 2026',
+  'погода Воронеж на прошлой неделе',
+  'расписание Камертон',
+])(
+  'сводка и цитата не мешают запросу %s',
+  async (query) => {
     const provider = vi.fn(async () => []);
     const app = await fixture({
       modelContextTokens: 32768,
@@ -276,14 +289,12 @@ test.each([
       const request = app.complete.mock.calls[0]![0];
       const raw = JSON.parse(request.messages.findLast((x) => x.role === 'user')!.text!);
       expect(raw.chatSummaries[0].text).toContain('Воронеж');
-      expect(provider).toHaveBeenCalledTimes(accepted ? 1 : 0);
-      const last = app.complete.mock.calls.at(-1)![0];
-      if (!accepted) {
-        expect(last.system).toContain('отклонён локально');
-        expect(last.messages.findLast((m) => m.role === 'tool')?.text).toContain('Местный отказ');
-      } else {
-        expect(last.system).not.toContain('отклонён локально');
-      }
+      expect(provider).toHaveBeenCalledTimes(1);
+      expect(provider).toHaveBeenCalledWith(
+        expect.objectContaining({ query }),
+        expect.any(AbortSignal),
+      );
+      expect(app.complete.mock.calls.at(-1)![0].system).not.toContain('отклонён локально');
       expect(JSON.stringify(trace.payload)).not.toContain('Камертон');
     } finally {
       await app.close();

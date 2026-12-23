@@ -1,5 +1,8 @@
+export const questionnairePhotoHint =
+  'Чтобы прикрепить картинку, отправьте /анкета фото с одним своим фото и подтвердите выбор.';
 export const completedQuestionnaireActions =
-  'Посмотреть — /анкета показать. Исправить ответ — /анкета изменить. Удалить анкету — /анкета удалить.';
+  'Посмотреть — /анкета показать. Исправить ответ — /анкета изменить. Удалить анкету — /анкета удалить. ' +
+  questionnairePhotoHint;
 
 export const privateQuestionnaireHint =
   'Чтобы заполнить анкету, отправьте /анкета в нужной беседе.';
@@ -36,4 +39,51 @@ export const submittedQuestionnaireHint =
 
 export function isSaveSubmittedQuestionnaire(text: string) {
   return text.trim().toLowerCase() === saveSubmittedQuestionnaire;
+}
+
+export const ownQuestionnaireView = '/анкета показать';
+export const otherQuestionnaireView = ownQuestionnaireView + ' @участник';
+
+export function questionnaireGuidance(group: boolean) {
+  const command = group
+    ? `Для просмотра своей анкеты — ${ownQuestionnaireView}, чужой — ${otherQuestionnaireView} с настоящим упоминанием. Для записи готового текста или фото — отдельная команда ${saveSubmittedQuestionnaire} через «Ответить» на оригинал в этой беседе.`
+    : privateQuestionnaireViewHint + ' Сохранение присланной анкеты доступно только в беседе.';
+  return (
+    '\n' +
+    command +
+    ' Вопрос, проверка и разбор анкеты ничего не записывают. Не заявляй о записи данных в профиль. Остальные команды сверяй по справке.'
+  );
+}
+
+// Проверяем только явные команды в готовом ответе. О намерении участника они не говорят.
+export function invalidQuestionnaireSyntax(answer: string, group: boolean) {
+  for (const match of answer.matchAll(
+    /(?<![\p{L}\p{N}/])\/[\p{L}_-]*анкет[\p{L}_-]*(?![\p{L}_-])/giu,
+  )) {
+    const command = match[0].toLowerCase();
+    if (group && command === saveSubmittedQuestionnaire) {
+      if (/^\s+(?:@|\[id|vk:)/iu.test(answer.slice(match.index + match[0].length))) return true;
+      continue;
+    }
+    if (command !== '/анкета') return true;
+    const args =
+      answer
+        .slice(match.index + match[0].length)
+        .split(/[\r\n.,;:!?»`]|\s+[—–-]\s+/u)[0]
+        ?.trim() ?? '';
+    if (!group) {
+      if (
+        !/^показать\s+vk$/iu.test(args) ||
+        !/^\s+показать\s+vk:\d+/iu.test(answer.slice(match.index + match[0].length))
+      )
+        return true;
+    } else if (
+      args &&
+      !/^(?:показать(?:\s+(?:@[\p{L}\p{N}_.-]+|\[id\d+\|[^\]]+\]))?|фото(?:\s+(?:снять|[1-3]))?|пауза|отмена|вопросы|изменить|удалить|представить|@id\d+|\[id\d+\|[^\]]+\])$/iu.test(
+        args,
+      )
+    )
+      return true;
+  }
+  return false;
 }

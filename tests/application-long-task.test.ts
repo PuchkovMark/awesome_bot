@@ -1,4 +1,5 @@
-import { call, calls, task, trial, result } from './helpers/delegation-fixture';
+import { askProgress, workWords } from './helpers/author-work-words';
+import { call, calls, feedback, task, trial, result } from './helpers/delegation-fixture';
 import { expect, test, vi } from 'vitest';
 import { fixture, answer, mention, peer } from './helpers/application-response-fixture';
 const plan = {
@@ -39,9 +40,20 @@ test('после серверной ошибки без usage успешная �
 }, 15000);
 
 test.each([peer, 41])(
-  '/план до первого ответа модели, после публикации и по завершении в чате %i',
+  'вопрос о ходе до первого ответа модели, после публикации и по завершении в чате %i',
   async (destination) => {
-    const f = await fixture({ modelContextTokens: 64000, limit: 16, maintainLease: true });
+    const complete = vi.fn(async (request: import('../src/llm/types').LlmRequest) => {
+      const { persona } = JSON.parse(request.messages[0]!.text!);
+      return { ...answer, text: 'На связи ' + persona.name + '!\n{{data}}' };
+    });
+    const f = await fixture({
+      taskChoiceClient: workWords(),
+      modelContextTokens: 64000,
+      limit: 16,
+      threshold: 16,
+      maintainLease: true,
+      personaClient: { complete },
+    });
     const first = Promise.withResolvers<import('../src/llm/types').LlmResult>();
     const stage = Promise.withResolvers<import('../src/llm/types').LlmResult>();
     const ask = async (text: string, reply?: number, author = 41) => {
@@ -70,16 +82,28 @@ test.each([peer, 41])(
       const initial = f.complete.mock.calls[0]![0];
       expect(initial.system).toContain('сначала покажи план через start_long_task');
       expect(initial.system).not.toContain('Состояние работы автора');
-      expect(await ask('/план')).toContain('Уже работаю');
-      expect(await ask('/план', request)).toContain('Плана пока нет');
+      complete.mockClear();
+      const progress = await ask(askProgress);
+      expect(progress).toContain('Уже работаю');
+      expect(progress).toContain('На связи Макс!\n');
+      expect(complete).toHaveBeenCalledOnce();
+      expect(complete.mock.calls[0]![0].tools).toBeUndefined();
+      expect(await ask(askProgress, request)).toContain('Плана пока нет');
       if (destination === peer) {
-        expect(await ask('/план', request, 42)).toContain('нет незавершённых');
+        expect(await ask(askProgress, request, 42)).toContain('нет незавершённых');
       } else {
         expect(await ask('/новый-контекст Отпуск')).toContain('№2');
-        expect(await ask('/план')).toContain('нет незавершённых');
-        expect(await ask('/план', request)).toContain('нет незавершённых');
+        expect(await ask(askProgress)).toContain('нет незавершённых');
+        // Обычный ответ на своё исходное сообщение явно открывает его разговор.
+        expect(await ask(askProgress, request)).toContain('Уже работаю');
+        expect(
+          f.db
+            .prepare("SELECT active FROM private_context_heads WHERE chat_id='vk:41'")
+            .pluck()
+            .get(),
+        ).toBe(1);
         expect(await ask('/контекст 1')).toContain('№1');
-        expect(await ask('/план')).toContain('Уже работаю');
+        expect(await ask(askProgress)).toContain('Уже работаю');
       }
       expect(f.complete).toHaveBeenCalledOnce();
       first.resolve(
@@ -87,12 +111,12 @@ test.each([peer, 41])(
       );
       await vi.waitFor(() => expect(f.complete).toHaveBeenCalledTimes(2), { timeout: 6500 });
       expect(f.complete.mock.calls[1]![0].system).not.toContain('сначала покажи план');
-      expect(await ask('/план', f.sends.at(-1)!.conversation_message_id)).toContain('0 из 2');
+      expect(await ask(askProgress, f.sends.at(-1)!.conversation_message_id)).toContain('0 из 2');
       stage.resolve({ ...answer, text: 'Начало в 12 часов.' });
       expect((await f.trace(request, 8000, destination)).payload.publication.status).toBe(
         'delivered',
       );
-      expect(await ask('/план')).toContain('нет незавершённых');
+      expect(await ask(askProgress)).toContain('нет незавершённых');
       expect(f.complete).toHaveBeenCalledTimes(3);
     } finally {
       first.resolve(answer);
@@ -103,8 +127,8 @@ test.each([peer, 41])(
   30000,
 );
 
-test('при занятой беседе /план видит очередь автора и не подменяет чужую просьбу своей', async () => {
-  const f = await fixture({ modelContextTokens: 64000, limit: 12 });
+test('при занятой беседе запрос хода видит очередь автора и не подменяет чужую просьбу своей', async () => {
+  const f = await fixture({ taskChoiceClient: workWords(), modelContextTokens: 64000, limit: 12 });
   const first = Promise.withResolvers<import('../src/llm/types').LlmResult>();
   try {
     f.complete.mockImplementationOnce(() => first.promise);
@@ -112,9 +136,9 @@ test('при занятой беседе /план видит очередь а�
     await vi.waitFor(() => expect(f.complete).toHaveBeenCalledOnce(), { timeout: 6500 });
     const queued = f.submit(mention + ' Сравни цены', 42);
     await f.journaled(queued);
-    f.submit('/план', 42);
+    f.submit(askProgress, 42);
     await vi.waitFor(() => expect(f.sends.at(-1)?.text).toContain('в очереди'), { timeout: 4000 });
-    f.submit('/план', 42, f.message(request));
+    f.submit(askProgress, 42, f.message(request));
     await vi.waitFor(() => expect(f.sends.at(-1)?.text).toContain('По этому сообщению'), {
       timeout: 4000,
     });
@@ -127,8 +151,8 @@ test('при занятой беседе /план видит очередь а�
     await f.close();
   }
 }, 24000);
-test('команда /план не ждёт модели, показывает только свою работу и не вызывает модель', async () => {
-  const f = await fixture({ modelContextTokens: 64000 });
+test('словесный запрос хода не ждёт завершения этапа и показывает только свою работу', async () => {
+  const f = await fixture({ taskChoiceClient: workWords(), modelContextTokens: 64000 });
   const stage = Promise.withResolvers<import('../src/llm/types').LlmResult>();
   try {
     f.complete
@@ -139,10 +163,10 @@ test('команда /план не ждёт модели, показывает 
       .mockResolvedValueOnce({ ...answer, text: 'Итоговый расчёт.' });
     const id = f.submit(mention + ' Подготовь расчёт в два этапа');
     await vi.waitFor(() => expect(f.complete).toHaveBeenCalledTimes(2), { timeout: 6500 });
-    f.submit('/план', 41);
+    f.submit(askProgress, 41);
     await vi.waitFor(() => expect(f.sends.at(-1)?.text).toContain('0 из 2'), { timeout: 4000 });
     expect(f.sends.at(-1)?.text).not.toContain('Смета');
-    f.submit('/план', 42);
+    f.submit(askProgress, 42);
     await vi.waitFor(() => expect(f.sends.at(-1)?.text).toContain('нет незавершённых'), {
       timeout: 4000,
     });
@@ -281,6 +305,39 @@ test('при проверке исправление из середины че�
     await f.close();
   }
 }, 15000);
+test('следующий этап знает, какая именно сверка осталась неполной, даже при ошибке в черновике', async () => {
+  const app = await trial();
+  try {
+    app.main
+      .mockResolvedValueOnce(
+        calls(
+          call('start_long_task', 'initial', {
+            title: 'Смета',
+            stages: ['Сверка', 'Сравнение'],
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(calls(task('first'), task('second')))
+      .mockResolvedValueOnce({ ...answer, text: 'Первый подтвердил, второй не смог.' })
+      .mockResolvedValueOnce({ ...answer, text: 'Сумма проверена только вторым помощником.' });
+    app.helper
+      .mockResolvedValueOnce(result('Нет сверки', ['current'], { gaps: ['Нет ставки'] }))
+      .mockResolvedValueOnce(result('Расходы проверены'));
+    const { payload } = await app.trace(app.submit(mention + ' Проверь расходы дважды'), 15000);
+    const states = ['incomplete', 'complete'];
+    expect(payload.diagnostics?.delegation?.map((d) => d.state)).toEqual(states);
+    const checks = states.map((status, index) => ({ branch: index + 1, status }));
+    expect(feedback(app.main.mock.calls[2]![0])).toMatchObject(checks);
+    const last = app.main.mock.calls.at(-1)![0];
+    const data = JSON.parse(last.messages.findLast((m) => m.role === 'user')!.text!).taskData;
+    expect(data.helperChecks).toEqual(checks);
+    expect(last.system).toContain('helperChecks');
+    expect(app.helper).toHaveBeenCalledTimes(2);
+  } finally {
+    await app.close();
+  }
+}, 20000);
+
 test('два помощника на всю работу, учитывается один выбор режима на все этапы', async () => {
   const app = await trial();
   const active = () =>
@@ -318,6 +375,11 @@ test('два помощника на всю работу, учитывается
       output: { knownTokens: 22 },
     });
     expect(JSON.stringify(payload.diagnostics)).not.toContain('Первый вариант');
+    const last = app.main.mock.calls.at(-1)![0].messages.findLast((m) => m.role === 'user')!;
+    expect(JSON.parse(last.text).taskData.helpersStarted).toBe(2);
+    expect(app.main.mock.calls[2]![0].system).toContain('Поручение выдано одному помощнику');
+    expect(app.main.mock.calls[3]![0].system).toContain('Поручение выдано одному помощнику');
+    expect(app.main.mock.calls[4]![0].system).not.toContain('Поручение выдано одному помощнику');
     expect(seen).toHaveLength(4);
     expect(seen[0]).toMatchObject([{ mask: 1, allowed: 6, steps: 2 }, expect.any(Boolean)]);
     expect(seen[1]).toMatchObject([{ mask: 3, allowed: 6, steps: 5 }, expect.any(Boolean)]);
@@ -476,3 +538,81 @@ test('после трёх ошибок в личке итог этапа сох�
     await f.close();
   }
 }, 24000);
+
+const markup = '<｜DSML｜tool_calls><｜DSML｜invoke name="create_file">черновик</｜DSML｜invoke>';
+const tournamentPlan = { title: 'Турнир', stages: ['Расписание', 'Проверка'] };
+
+test('напечатанный вызов на этапе исправляется один раз по тем же данным без инструментов', async () => {
+  const app = await fixture({
+    model: 'deepseek-v4.1-flash',
+    modelContextTokens: 1_000_000,
+    toolMode: 'code',
+    maintainLease: true,
+  });
+  try {
+    app.complete
+      .mockResolvedValueOnce(calls(call('start_long_task', 'plan', tournamentPlan)))
+      .mockResolvedValueOnce(
+        calls(call('run_code', 'pairs', { code: 'return 8 * 7 / 2', finish: true })),
+      )
+      .mockResolvedValueOnce({ ...answer, text: markup.replaceAll('｜', '｜｜') })
+      .mockResolvedValueOnce({ ...answer, text: 'Всего 28 пар.' })
+      .mockResolvedValueOnce({ ...answer, text: 'Каждая пара встречается один раз.' });
+    const id = app.submit(mention + ' Проверь круговой турнир для восьми игроков.');
+    const trace = await app.trace(id, 14000);
+    const requests = app.complete.mock.calls.map(([request]) => request);
+    expect(requests).toHaveLength(5);
+    const corrected = requests[3]!;
+    expect(corrected.tools).toBeUndefined();
+    expect(corrected.messages).toEqual(requests[2]!.messages);
+    expect(corrected.messages.at(-1)).toMatchObject({ role: 'tool', callId: 'pairs', text: '28' });
+    expect(corrected.system).toContain('только текст');
+    expect(JSON.stringify(corrected.messages)).not.toContain('DSML');
+    // Отдельно учтён выбор режима до пяти обращений к основной модели.
+    expect(trace.payload.summary?.attempts).toBe(6);
+    const last = requests[4]!.messages.findLast((m) => m.role === 'user')!;
+    expect(JSON.parse(last.text).taskData.completed).toMatchObject([
+      { excerpt: 'Всего 28 пар.', approxChars: 'Всего 28 пар.'.length },
+    ]);
+    expect(requests[4]!.system).toContain('не переписывай весь документ');
+    expect(app.sends).toHaveLength(2);
+    expect(app.sends[1]?.text).toContain('Всего 28 пар.');
+    expect(app.sends[1]?.text).not.toContain('Запрос не отправлялся');
+  } finally {
+    await app.close();
+  }
+}, 20000);
+
+test.each(['разметка', 'действие', 'ошибка сервера'] as const)(
+  'при исправлении раздела %s не засчитывает этап и не запускает новую попытку',
+  async (failure) => {
+    const app = await fixture({ modelContextTokens: 64000, maintainLease: true });
+    try {
+      app.complete
+        .mockResolvedValueOnce(calls(call('start_long_task', 'plan', tournamentPlan)))
+        .mockResolvedValueOnce({ ...answer, text: markup })
+        .mockResolvedValueOnce(
+          failure === 'разметка'
+            ? { ...answer, text: markup }
+            : failure === 'действие'
+              ? calls(call('ask_task_author', 'q', { question: 'Ещё вопрос?' }))
+              : { kind: 'error', code: 'server', message: 'Сбой' },
+        );
+      app.submit(mention + ' Сделай расписание и проверь.');
+      await vi.waitFor(
+        () =>
+          expect(app.db.prepare('SELECT state, completed FROM long_tasks').get()).toMatchObject({
+            state: 'blocked',
+            completed: 0,
+          }),
+        { timeout: 7200 },
+      );
+      expect(app.complete).toHaveBeenCalledTimes(3);
+      expect(app.db.prepare('SELECT count(*) FROM long_task_sections').pluck().get()).toBe(0);
+      expect(app.sends).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  },
+  15000,
+);

@@ -217,7 +217,7 @@ test('два полных тёзки получают свои формы, по�
     f.name(41, 'Саша', 'Иванов');
     f.name(42, 'Саша', 'Иванов');
     f.at(1000);
-    await f.journaled(f.submit('Встречаемся у фонтана', 41));
+    await f.journaled(f.submit('Я спрашивала о встрече. Встречаемся у фонтана', 41));
     await f.journaled(f.submit('Встречаемся у маяка', 42));
     f.submit('Пенёк, /называй меня Рысь «тест» [id29|ник]', 41);
     await until(() =>
@@ -237,6 +237,11 @@ test('два полных тёзки получают свои формы, по�
       disableMentions: 1,
     });
     const blocks = f.complete.mock.calls.map(([input]) => JSON.parse(input.messages.at(-1)!.text!));
+    expect(f.complete.mock.calls[0]![0].system).toContain('только по словам автора current о себе');
+    expect(f.complete.mock.calls[0]![0].system).toContain('признай и исправь');
+    expect(
+      blocks[0].history.find((m: { text: string }) => m.text.includes('спрашивала')),
+    ).toMatchObject({ authorLabel: 'u1' });
     expect(blocks[0].current).toMatchObject({
       author: 'Саша Иванов',
       addressForm: 'Рысь «тест» [id29|ник]',

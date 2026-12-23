@@ -183,3 +183,53 @@ test('выбор режима сохраняет только номер поп�
     { event: 'task_choice', attempt: 2, outcome: 'accepted' },
   ]);
 });
+
+test('при оценке по имени сохраняется только допустимая категория', () => {
+  const out = captureLogs();
+  const log = createLogger({ level: 'info', destination: out.destination });
+  for (const outcome of [
+    'answer',
+    'silence',
+    'incomplete',
+    'invalid_format',
+    'provider_error',
+    'timeout',
+    humanText,
+  ]) {
+    log.event(
+      {
+        event: 'group_address',
+        outcome,
+        text: humanText,
+        chatId: 'private-id',
+      } as unknown as LogEvent,
+      'info',
+    );
+  }
+  expect(
+    out
+      .records()
+      .filter((x) => x.event === 'group_address')
+      .map((x) => x.outcome),
+  ).toEqual(['answer', 'silence', 'incomplete', 'invalid_format', 'provider_error', 'timeout']);
+  expect(JSON.stringify(out.records())).not.toMatch(/приватное|private-id/);
+});
+
+test('событие ожидания базы оставляет только этап, причину, длительность и исход', () => {
+  const sink = captureLogs();
+  const logger = createLogger({ destination: sink.destination });
+  const event = {
+    event: 'queue_storage',
+    stage: 'renew',
+    reason: 'busy',
+    outcome: 'waiting',
+    durationMs: 50,
+  } as const;
+  const dirty = { ...event, sql: humanText, path: secret, identity: secret };
+  logger.event(dirty);
+  logger.event({ ...event, durationMs: -1 });
+  expect(sink.records()).toHaveLength(1);
+  expect(sink.records()[0]).toMatchObject(event);
+  expect(sink.text()).not.toContain(humanText);
+  expect(sink.text()).not.toContain(secret);
+});

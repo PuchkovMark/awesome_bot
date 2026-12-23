@@ -3,6 +3,7 @@
 # отдельно проверяется в ops/bot/tests/backup-runtime.sh.
 set -euo pipefail
 source "$(dirname "$0")/lab.sh"
+mock_service_wording
 python3 - <<'PY'
 import json,pathlib
 file=pathlib.Path('compose.yaml')

@@ -61,6 +61,7 @@ test('настройки из кабинета и бота совпадают, �
     expect(restored).toMatchObject({ ok: true });
     if (!restored.ok || !('images' in restored.value)) throw Error('Нет бюджета');
     expect(Number(restored.value.total.limit)).toBeGreaterThan(0);
+    expect(restored.value.total.limit).toBe(restored.value.total.defaultLimit);
     await call('vk:73', set);
     expect(await call('vk:73', { operation: 'budget', ...target })).toMatchObject({
       ok: true,

@@ -1,3 +1,4 @@
+import { documentUsage } from './helpers/document-usage';
 import { selectDocument } from './helpers/document-operation';
 import { expect, test, vi } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -103,6 +104,7 @@ test('выбранный моделью экспорт проходит чере
     uploadDocument: upload,
   });
   try {
+    documentUsage(app, peer, 30, true);
     selectDocument(app, { operation: 'convert', formats: ['docx', 'pdf'] });
     const id = app.submit(
       mention + ' Сделай из этого Word и PDF',
@@ -125,7 +127,10 @@ test('выбранный моделью экспорт проходит чере
     expect(upload).toHaveBeenCalledOnce();
     expect(app.sends.at(-1)?.text).toContain('PDF превышает 8 МиБ');
     expect(
-      app.db.prepare('SELECT started_at FROM document_processing_quota').pluck().all(),
+      app.db
+        .prepare('SELECT started_at FROM document_processing_quota WHERE job_id>0')
+        .pluck()
+        .all(),
     ).toEqual([expect.any(Number)]);
     expect(app.db.prepare('SELECT count(*) FROM request_quota_admissions').pluck().get()).toBe(1);
   } finally {

@@ -43,6 +43,70 @@ function removeMessageReferences(db: Database.Database) {
 }
 
 export function removeSemanticHistorySchema(db: Database.Database) {
+  // Перед пересозданием старых таблиц убираем новые зависимости кабинета.
+  const triggers = db
+    .prepare(
+      `SELECT name FROM sqlite_schema WHERE type='trigger' AND (
+        name GLOB 'member_event_*' OR name GLOB 'cabinet_revision_*' OR name GLOB 'cabinet_activity_*'
+        OR name GLOB 'participant_recheck_*' OR name GLOB 'participant_missing_*'
+        OR name GLOB 'drawing_*' OR name GLOB 'questionnaire_picture_*')`,
+    )
+    .pluck()
+    .all() as string[];
+  for (const name of triggers) db.exec('DROP TRIGGER "' + name.replaceAll('"', '""') + '"');
+  db.exec(`
+    DROP TRIGGER author_work_done;
+    DROP TRIGGER author_work_drop;
+    DROP TABLE author_work_checks;
+    DROP TABLE author_work_links;
+    DROP TABLE author_work_pauses;
+    ALTER TABLE queue_jobs DROP COLUMN author_revision;
+    DROP TABLE summary_wait;
+    DROP TABLE token_work_intervals;
+    DROP TABLE token_work_reports;
+    DROP TABLE model_cost_details;
+    DROP TRIGGER questionnaire_forget_revision;
+    ALTER TABLE questionnaire_management_prompts DROP COLUMN target_revision;
+    DROP TABLE questionnaire_show_receipts;
+    DROP TABLE questionnaire_answer_evidence;
+    DROP TABLE member_events;
+    DROP TABLE member_events_start;
+    DROP TABLE submitted_questionnaire_fields;
+    DROP INDEX submitted_questionnaire_source;
+    DROP TABLE questionnaire_picture_choices;
+    DROP TABLE questionnaire_pictures;
+    DROP TABLE drawing_publications;
+    DROP TABLE drawing_archive;
+    DROP TABLE drawing_archive_gaps;
+    DROP TABLE participant_history_missing;
+    DROP TABLE participant_history_rechecks;
+    DROP TABLE tool_activity;
+    DROP TABLE tool_activity_start;
+    DROP TABLE mute_warnings;
+    DROP TABLE moderation_confirmations;
+    DROP TABLE restriction_attempts;
+    DROP TABLE chat_restrictions;
+    DROP TABLE cabinet_pins;
+    DROP TRIGGER cabinet_poll_privacy;
+    DROP TABLE cabinet_polls;
+    DROP TABLE cabinet_topic_targets;
+    DROP TABLE cabinet_control_requests;
+    DROP TABLE cabinet_control_versions;
+    DROP TABLE document_quota_exceptions;
+    ALTER TABLE group_reminders DROP COLUMN wording_retry_at;
+    ALTER TABLE group_reminders DROP COLUMN wording_attempts;
+    DELETE FROM schema_migrations WHERE version BETWEEN 123 AND 143;
+  `);
+  db.exec('ALTER TABLE speech_jobs DROP COLUMN wording_version');
+  db.exec(
+    'ALTER TABLE disclosure_publications DROP COLUMN wording_prefix; ALTER TABLE disclosure_publications DROP COLUMN wording_failed_at',
+  );
+  db.exec(
+    "DROP TABLE persona_wordings; DELETE FROM schema_migrations WHERE name='persona-wordings'",
+  );
+  db.exec(
+    "DROP TRIGGER product_conditions_amend; DROP TRIGGER product_conditions_done; DROP TRIGGER product_conditions_revoke; DROP TABLE product_conditions; DELETE FROM schema_migrations WHERE name='product-conditions'",
+  );
   removeMessageReferences(db);
   db.exec(`
     DROP TRIGGER task_choice_done;

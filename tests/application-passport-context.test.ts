@@ -166,6 +166,8 @@ test('обновление паспорта после загрузки файл
   const upload = vi.fn(async () => 'doc-314_100');
   const app = await fixture({
     hold: true,
+    // Оставляем место для правил вместе со схемами инструментов работы с файлами.
+    modelContextTokens: 32_768,
     documentFetch: vi.fn(),
     documentConverter: async () => ({ kind: 'unavailable' }),
     uploadDocument: upload,
@@ -179,6 +181,7 @@ test('обновление паспорта после загрузки файл
     const id = app.submit(question);
     await until(() => expect(app.holds).toHaveLength(1));
     expect(upload).toHaveBeenCalledOnce();
+    expect(readPassport(app.complete.mock.calls[0]![0])).toEqual({ rules });
     edit(app, 'rules', 'Другая редакция.');
     app.holds[0]!.release();
     expect((await app.trace(id)).payload.publication.status).toBe('suppressed');

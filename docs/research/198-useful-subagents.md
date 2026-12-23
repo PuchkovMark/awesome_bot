@@ -1,6 +1,6 @@
 # Когда помощник может пригодиться Пеньку
 
-16 декабря 2026 года · [Задача 198](../tasks/198-useful-subagents.md) · [Исходное сравнение](delegation-go-validation.md) · [Устройство ветви](../../src/core/agent-loop/delegation.ts) · [Выдача инструментов](../../src/app/model-tools.ts)
+16 декабря 2026 года · [Задача 198](../tasks/198-useful-subagents.md) · [Исходное сравнение](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/research/delegation-go-validation.md) · [Устройство ветви](../../src/core/agent-loop/delegation.ts) · [Выдача инструментов](../../src/app/model-tools.ts)
 
 ## Наблюдение на рабочей установке
 

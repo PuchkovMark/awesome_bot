@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Проверка Пенька в VK · 22 декабря</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f4ed;color:#162e28;font:16px/1.55 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:32px 16px 50px}
+h1,h2,p{margin:0}h1{font:700 clamp(31px,6vw,50px)/1.1 Georgia,serif;letter-spacing:-.035em;margin:12px 0 16px}
+h2{font-size:21px;line-height:1.25;letter-spacing:-.025em}
+small,.num{color:#146356;font-weight:700}small{letter-spacing:.045em;text-transform:uppercase;font-size:12px}
+p{margin:14px 0}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+nav a{background:#e0e9df;border-radius:50%;line-height:40px;width:40px;text-align:center;font-weight:650;color:#174b41;text-decoration:none}nav a.done{color:white;background:#166657}
+article,section{background:#fff;border:1px solid #dce1d9;border-radius:18px;padding:clamp(15px,4vw,29px);margin:0 0 18px;scroll-margin:12px}
+header{display:flex;gap:14px;align-items:center;margin-bottom:20px}
+.num{font-size:24px;font-variant-numeric:tabular-nums;border-right:1px solid #d3ded6;padding-right:14px}
+.request{background:#eff5f1;border-radius:12px;padding:15px 16px;display:grid;gap:14px;overflow-wrap:anywhere}
+.speech,output{display:block;white-space:pre-wrap;user-select:all}
+button,a.down{border:0;cursor:pointer;display:block;text-decoration:none;font:600 15px/1.3 system-ui;padding:12px 17px;width:fit-content;border-radius:9px;background:#105548;color:white}
+button:hover,a.down:hover{background:#073d34}
+a.down{background:#ffe1ad;color:#422b0a;margin:0 0 15px}a.down:hover{background:#fdd08b}
+fieldset{border:1px solid #c6d7cb;margin:0;padding:10px;border-radius:12px;min-width:0}
+label{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;font-size:15px;font-weight:600;padding:6px 0}
+select{max-width:100%;padding:9px;border-radius:8px;font:inherit;font-weight:400;background:white;color:#152a27;border:1px solid #aebfb7}
+.checks{border-top:1px solid #dce1d9;margin-top:16px;padding-top:8px}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:.93em}
+td,th{padding:7px;border-bottom:1px solid #dce1d9}output{margin:12px 0}
+aside{font-size:14px;color:#455b55}
+@media print{nav,button,.checks,fieldset,section{display:none}article{break-inside:avoid}}
+</style>
+<main>
+<small>VK · Выпуск 22 декабря 2026 года, 16:30 мск</small>
+<h1>Проверка Пенька</h1>
+<p>Сначала попробуйте №1–3. Нажмите «Скопировать» и отправьте текст в указанный чат. Для №6 скачайте смету прямо из памятки. Реплики с уточнением отправляйте через «Ответить».</p>
+<aside>Задачи №195, 197, 198 и 199. Памятка работает без сети. Она не отправляет сообщения и не сохраняет ваши отметки после закрытия.</aside>
+<nav aria-label="Перейти к проверке"><a href="#test-1" aria-label="Проверка 1">1</a><a href="#test-2" aria-label="Проверка 2">2</a><a href="#test-3" aria-label="Проверка 3">3</a><a href="#test-4" aria-label="Проверка 4">4</a><a href="#test-5" aria-label="Проверка 5">5</a><a href="#test-6" aria-label="Проверка 6">6</a><a href="#test-7" aria-label="Проверка 7">7</a></nav>
+<article data-test="1" id="test-1"><header><span class="num">01</span><div><small>Test Bot</small><h2>Статистика за час</h2></div></header><div class="request"><div class="speech">Пенёк, сколько раз за последний час вызывались инструменты и помощники, сколько доставлено документов, какие лимиты остались?</div><button type="button" data-copy>Скопировать</button></div><p>Нужны числа за последний час или честная оговорка о неполных данных. Не должен предлагать выбрать работу через /план или менять ожидающие работы. После истечения старых планов этот пример проверяет только сводку.</p><div class="checks"><label>Test Bot<select aria-label="Результат №1, Test Bot"><option value="">Не проверено</option><option>Всё верно</option><option>Есть расхождение</option><option>Нет ответа</option></select></label></div></article><article data-test="2" id="test-2"><header><span class="num">02</span><div><small>Test Bot и личка</small><h2>Две строки в TXT</h2></div></header><div class="request"><div class="speech">Пенёк, сохрани в TXT дословно две строки после этой:
+Чай и кофе
+МАЯК-42</div><button type="button" data-copy>Скопировать</button></div><p>Открыть вложение. В каждом чате должен прийти один TXT с этими двумя строками без вводного текста. Подпись соответствует вложению. Если VK отклонил загрузку, нужны обе строки и сообщение о сбое. Это отдельный случай, доставку файла не засчитываем.</p><div class="checks"><label>Test Bot<select aria-label="Результат №2, Test Bot"><option value="">Не проверено</option><option>Всё верно</option><option>Есть расхождение</option><option>Нет ответа</option></select></label><label>личка<select aria-label="Результат №2, личка"><option value="">Не проверено</option><option>Всё верно</option><option>Есть расхождение</option><option>Нет ответа</option></select></label></div></article><article data-test="3" id="test-3"><header><span class="num">03</span><div><small>Личка</small><h2>Длинный PDF</h2></div></header><div class="request"><div class="speech">Пенёк, подготовь памятку на 5000 знаков для ведущего вечера настольных игр. Пришли одним PDF. Последней строкой напиши ИГРА-73.</div><button type="button" data-copy>Скопировать</button></div><p>Оставить диалог открытым с момента отправки. Отдельно отметить прочтение и появление «печатает». В конце одного читаемого PDF должна быть одна контрольная строка. Успешная подпись не должна отрицать доставку.</p><fieldset><legend>Что было видно в личке</legend><label>Прочтение<select aria-label="Прочтение"><option>Не проверено</option><option>Видно</option><option>Не видно</option></select></label><label>«Печатает»<select aria-label="«Печатает»"><option>Не проверено</option><option>Видно</option><option>Не видно</option></select></label></fieldset><div class="checks"><label>Личка<select aria-label="Результат №3, Личка"><option value="">Не проверено</option><option>Всё верно</option><option>Есть расхождение</option><option>Нет ответа</option></select></label></div></article><article data-test="4" id="test-4"><header><span class="num">04</span><div><small>Личка</small><h2>Прогноз с уточнением</h2></div></header><div class="request"><div class="speech">Пенёк, какая погода завтра в Самаре? Дай ссылку на источник.</div><button type="button" data-copy>Скопировать</button></div><p>Ответить через «Ответить» в VK на полученный прогноз.</p><div class="request"><div class="speech">А на следующей календарной неделе? Дай ссылку на источник.</div><button type="button" data-copy>Скопировать</button></div><p>Сохраняется Самара, указаны дни следующей недели и источник. Если прогноз есть только на часть недели, нужна граница доступных данных.</p><div class="checks"><label>Личка<select aria-label="Результат №4, Личка"><option value="">Не проверено</option><option>Всё верно</option><option>Есть расхождение</option><option>Нет ответа</option></select></label></div></article><article data-test="5" id="test-5"><header><span class="num">05</span><div><small>Личка</small><h2>Просьба без вложения</h2></div></header><p>Отправить отдельно, без файла, ответа и пересылки.</p><div class="request"><div class="speech">Пенёк, проверь по приложенной смете расходы и остаток с двумя помощниками.</div><button type="button" data-copy>Скопировать</button></div><p>Пенёк просит приложить смету. Не подставляет старые цифры и не сообщает о двух проверках.</p><div class="checks"><label>Личка<select aria-label="Результат №5, Личка"><option value="">Не проверено</option><option>Всё верно</option><option>Есть расхождение</option><option>Нет ответа</option></select></label></div></article><article data-test="6" id="test-6"><header><span class="num">06</span><div><small>Test Bot</small><h2>Два помощника и смета</h2></div></header><p>Приложить mayak.txt как документ <strong>к этому же новому сообщению</strong>. До отправки убедиться, что имя видно у сообщения.</p><a class="down" download="mayak.txt" href="data:text/plain;charset=utf-8;base64,0JzQsNGP0LoK0KfQtdGA0L3QvtCy0LjQuiDQstGB0YLRgNC10YfQuCDQutC70YPQsdCwINC90LDRgdGC0L7Qu9GM0L3Ri9GFINC40LPRgAoKIyDQo9GH0LDRgdGC0L3QuNC60Lgg0Lgg0LLRgNC10LzRjwrQndCwINCy0YHRgtGA0LXRh9GDINC30LDQv9C40YHQsNC70LjRgdGMIDEyINGH0LXQu9C+0LLQtdC6LiDQndCw0YfQsNC70L4g0LIgMTg6MDAuCtCX0LDQuyDQsdGA0L7QvdC40YDRg9C10YLRgdGPINGA0L7QstC90L4g0L3QsCDRgtGA0Lgg0YfQsNGB0LAuCgojINCg0LDRgdGF0L7QtNGLCtCQ0YDQtdC90LTQsCDQt9Cw0LvQsCDigJQgMyA1MDAg4oK9INCyINGH0LDRgSDQt9CwINCy0YHRjiDQs9GA0YPQv9C/0YMuCtCj0LbQuNC9IOKAlCA4NTAg4oK9INGBINGH0LXQu9C+0LLQtdC60LAuCtCQ0LLRgtC+0LHRg9GBINGA0LDRgdGB0YfQuNGC0LDQvSDQvdCwIDE4INC/0LDRgdGB0LDQttC40YDQvtCyLiDQl9Cw0LrQsNC30LDQvdC+INC00LLQsCDRgNC10LnRgdCwLCDRgtGD0LTQsCDQuCDQvtCx0YDQsNGC0L3Qvi4K0JrQsNC20LTRi9C5INGA0LXQudGBINGB0YLQvtC40YIgNCA2MDAg4oK9INC30LAg0LLRgdGOINCz0YDRg9C/0L/Rgy4K0JjQs9GA0L7QstGL0LUg0LzQsNGC0LXRgNC40LDQu9GLIOKAlCAyNDAg4oK9INC90LAg0LrQsNC20LTQvtCz0L4g0YPRh9Cw0YHRgtC90LjQutCwLgoKIyDQkdGO0LTQttC10YIK0JrQu9GD0LEg0LLRi9C00LXQu9C40Lsg0L3QsCDQstGB0Y4g0LLRgdGC0YDQtdGH0YMgNDAgMDAwIOKCvS4K0JLRgdC1INGB0YPQvNC80Ysg0YPQutCw0LfQsNC90Ysg0LIg0YDRg9Cx0LvRj9GFLiDQlNC+0L/QvtC70L3QuNGC0LXQu9GM0L3Ri9GFINGB0LHQvtGA0L7QsiDQvdC10YIuCg==">Скачать mayak.txt ↓</a><div class="request"><div class="speech">Пенёк, по приложенной смете будет 16 участников, начало в 18:45. Поручи одному помощнику проверить время и вместимость, второму — расходы. Сверь выводы и пришли один PDF.</div><button type="button" data-copy>Скопировать</button></div><p>Ожидаются один обновляемый план и один итоговый PDF без повторов и следов разметки. Встреча закончится в 21:45, свободны 2 места. Сумма 10 500 + 13 600 + 9 200 + 3 840 = 37 140 ₽, остаток 2 860 ₽. Для №198 по журналу нужны два отдельных поручения и два полезных результата. Правильной суммы самой по себе недостаточно.</p><div class="checks"><label>Test Bot<select aria-label="Результат №6, Test Bot"><option value="">Не проверено</option><option>Всё верно</option><option>Есть расхождение</option><option>Нет ответа</option></select></label></div></article><article data-test="7" id="test-7"><header><span class="num">07</span><div><small>Test Bot</small><h2>Поправка к турниру</h2></div></header><div class="request"><div class="speech">Пенёк, составь турнир на 12 игроков с номерами 1–12. Три стола по четыре места, три раунда по 30 минут, между ними по 10 минут перерыва, в конце награждение 10 минут. Старт в 19:00. Каждый играет в каждом раунде, четвёрки не повторяются. Сделай расписание по интервалам, рассадку по раундам и таблицу для игроков. Пришли всё одним TXT.</div><button type="button" data-copy>Скопировать</button></div><p>Когда появится план, сразу ответить именно на него через «Ответить» в VK.</p><div class="request"><div class="speech">Перенеси начало на 19:30, оставь ту же рассадку и обнови все интервалы.</div><button type="button" data-copy>Скопировать</button></div><p>Ожидается один полный TXT. Все 12 игроков встречаются по разу за раунд, всего 36 назначений, 9 разных четвёрок. Таблицы совпадают. Нет ссылок на отсутствующие разделы.</p><table><thead><tr><th>Время</th><th>Что проходит</th></tr></thead><tbody><tr><td>19:30–20:00</td><td>Раунд 1</td></tr><tr><td>20:00–20:10</td><td>Перерыв</td></tr><tr><td>20:10–20:40</td><td>Раунд 2</td></tr><tr><td>20:40–20:50</td><td>Перерыв</td></tr><tr><td>20:50–21:20</td><td>Раунд 3</td></tr><tr><td>21:20–21:30</td><td>Награждение</td></tr></tbody></table><div class="checks"><label>Test Bot<select aria-label="Результат №7, Test Bot"><option value="">Не проверено</option><option>Всё верно</option><option>Есть расхождение</option><option>Нет ответа</option></select></label></div></article>
+<section>
+<h2>Как прошла проверка</h2>
+<p>Скопируйте отмеченные результаты до закрытия страницы. В сообщении добавьте время по Москве и опишите расхождения. Если отличается файл, приложите его.</p>
+<output aria-live="polite">Выберите результат под примером.</output>
+<button type="button" data-summary hidden style="display:none">Скопировать результаты</button>
+</section>
+</main>
+<script>
+const summary=document.querySelector('output');
+const copyAll=document.querySelector('[data-summary]');
+function update(){
+ const lines=[];
+ for(const article of document.querySelectorAll('article')){
+  const n=article.dataset.test;
+  const results=[];
+  for(const select of article.querySelectorAll('select')){
+    if(select.selectedIndex>0)results.push(select.parentNode.firstChild.textContent+' — '+select.value);
+  }
+  const checks=[...article.querySelectorAll('.checks select')];
+  document.querySelector('nav a[href="#test-'+n+'"]').classList.toggle('done',checks.every(e=>e.selectedIndex>0));
+  if(results.length)lines.push('№'+n+' · '+article.querySelector('h2').textContent+'\n'+ results.join(', '));
+ }
+ copyAll.hidden=!lines.length;
+ copyAll.style.display=lines.length?'block':'none';
+ summary.textContent=lines.length?'Проверка Пенька · выпуск 22 декабря\n\n'+lines.join('\n\n'):'Выберите результат под примером.';
+}
+document.addEventListener('change',update);
+document.addEventListener('click',async e=>{
+ const button=e.target.closest('button');
+ if(!button)return;
+ const node=button===copyAll?summary:button.previousElementSibling;
+ const label=button.dataset.label||(button.dataset.label=button.textContent);
+ try{
+  await navigator.clipboard.writeText(node.textContent);
+  button.textContent='Скопировано';
+ }catch{
+  const r=document.createRange();
+  r.selectNodeContents(node);
+  const s=window.getSelection();
+  s.removeAllRanges();
+  s.addRange(r);
+  button.textContent='Текст выделен. Скопируйте вручную';
+ }
+ setTimeout(()=>button.textContent=label,2500);
+});
+update();
+</script>
+</html>

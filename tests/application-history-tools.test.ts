@@ -40,6 +40,8 @@ async function seed(app: App, lastText = 'Маяк вечером') {
   return { first: first.id, last: last.id };
 }
 const lookup = call('history_search', 'read', { query: 'Маяк', limit: 1 });
+// Схемы инструментов и результат поиска должны поместиться до проверки отзыва или переполнения.
+const historyWindow = { modelContextTokens: 16_384 };
 
 test('после поиска четырём участникам хватает автоматического бюджета для продолжения', async () => {
   const spent = 49_317;
@@ -51,7 +53,11 @@ test('после поиска четырём участникам хватает
   const replyText = 'Встреча у маяка вечером.';
 
   async function run(override: number | null) {
-    const app = await fixture({ startAt, greetings: { members: [41, 42, 73, 74] } });
+    const app = await fixture({
+      ...historyWindow,
+      startAt,
+      greetings: { members: [41, 42, 73, 74] },
+    });
     try {
       const store = tokenBudgetStore(app.storage);
       const group = app.scope;
@@ -242,6 +248,7 @@ test.each(['модель', 'отправка', 'вложение', 'только
     const hold = stage === 'отправка' || stage === 'вложение';
     let uploaded = false;
     const app = await fixture({
+      ...historyWindow,
       hold,
       ...(stage === 'вложение' && {
         documentFetch: async () => Response.error(),
@@ -310,7 +317,7 @@ test.each(['модель', 'отправка', 'вложение', 'только
 test.each([false, true])(
   'помощник читает историю в собственном бюджете, удаление источника %s',
   async (remove) => {
-    const app = await fixture();
+    const app = await fixture(historyWindow);
     try {
       const { last } = await seed(app, 'Маяк вечером "🌊" '.repeat(300));
       app.complete.mockImplementation(async (req) => {
@@ -419,7 +426,7 @@ test('переполнение после чтения истории не тр�
 });
 
 test('два прямых поиска сохраняют выдержки для ответа после переполнения', async () => {
-  const f = await fixture();
+  const f = await fixture(historyWindow);
   try {
     await seed(f);
     const range = {

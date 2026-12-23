@@ -1,3 +1,6 @@
+import { CabinetNavigation, CabinetSession } from '../app/CabinetNavigation';
+import { isEditor, type OwnerRoute } from '../shared/local-route';
+import { TextField, FormControlLabel, Checkbox } from '@mui/material';
 import { ReadWarning } from '../shared/ui/ReadWarning';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -13,10 +16,10 @@ import { useLiveRead } from '../shared/live/useLiveRead';
 import { CabinetError } from '../shared/api';
 import { SectionErrorBoundary } from '../shared/ui/SectionErrorBoundary';
 import { CabinetErrorPage } from '../shared/ui/CabinetErrorPage';
-import { ChatDetails } from './ChatDetails';
+import { ChatDetails, type ChatTab } from './ChatDetails';
 import { LiveValue } from '../shared/ui/LiveValue';
 import { CoverageNotice } from '../shared/ui/CoverageNotice';
-import { useEffect, useState, useCallback, useLayoutEffect, useRef } from 'react';
+import { useContext, useEffect, useState, useCallback, useLayoutEffect, useRef } from 'react';
 import {
   pauseReasons,
   type CabinetChat,
@@ -36,21 +39,37 @@ const utcTime = (at: number) =>
 export function ChatList({
   client,
   access,
+  route,
+  navigate,
 }: {
+  route?: OwnerRoute | undefined;
+  navigate?: (next?: OwnerRoute, replace?: boolean) => void;
   client: CabinetClient;
   access: (s: Screen) => void;
 }) {
+  const session = useContext(CabinetSession);
   const [reload, setReload] = useState(0);
   const refresh = useCallback(() => setReload((n) => n + 1), []);
-  const [tab, setTab] = useState<'details' | 'activity' | 'tokens' | 'members'>('details');
-  const [target, setSelected] = useState<CabinetChat | null>(null);
+  const [fallback, select] = useState<OwnerRoute>();
+  const [search, find] = useState('');
+  const [paused, filterPaused] = useState(false);
+  const target = navigate ? route : fallback;
+  const tab = target?.section ?? 'details';
+  function go(chat: CabinetChat | null, section: ChatTab = 'details', replace = false) {
+    const next: OwnerRoute | undefined = chat
+      ? { view: 'owner', section, chatId: chat.chatId, generation: chat.generation }
+      : undefined;
+    select(next);
+    navigate?.(next, replace);
+  }
   const selectedId = target?.chatId;
-  const watch = useCabinetWatch(client, 'owner', target ?? undefined, (e) => {
+  function denied(e: CabinetError) {
     if (e.reason === 'stale_request') {
-      setSelected(null);
+      go(null, 'details', true);
       refresh();
     } else access(e.reason === 'sign_in_required' ? (client.mini ? 'reopen' : 'signin') : 'denied');
-  });
+  }
+  const watch = useCabinetWatch(client, 'owner', target ?? undefined, denied);
   const stamp = selectedId ? watch.changes?.settings : watch.changes?.list;
   const read = useLiveRead<CabinetChats>(
     'owner-chats',
@@ -84,171 +103,227 @@ export function ChatList({
   const result = read?.data ?? (read?.error ? 'failed' : 'loading');
   const selected =
     typeof result === 'object' ? result.chats.find((row) => row.chatId === selectedId) : undefined;
-  const openedFrom = useRef<HTMLButtonElement>(null);
+  const matches =
+    typeof result === 'object'
+      ? result.chats.filter(
+          (c) =>
+            (!paused || c.state === 'uncertain') &&
+            (c.chatId + ' ' + (c.title ?? ''))
+              .toLocaleLowerCase('ru')
+              .includes(search.trim().toLocaleLowerCase('ru')),
+        )
+      : [];
+  const invalid =
+    target &&
+    typeof result === 'object' &&
+    (!selected ||
+      selected.generation !== target.generation ||
+      (selected.kind !== 'group' && (tab === 'controls' || isEditor(tab) || tab === 'members')));
+  useLayoutEffect(() => {
+    if (invalid) go(null, 'details', true);
+  }, [invalid]);
+  const openedFrom = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (!selectedId && openedFrom.current) {
-      openedFrom.current.focus();
+      document.getElementById(openedFrom.current)?.focus();
       openedFrom.current = null;
     }
   }, [selectedId]);
+  if (selected && !invalid)
+    return (
+      <LiveChanges.Provider value={watch.changes}>
+        <SectionErrorBoundary
+          section="карточку диалога"
+          key={selected.chatId}
+          resetKey={selected.generation + '/' + tab}
+          navigation={
+            <>
+              <Button onClick={() => go(null)}>К списку диалогов</Button>
+              {session && (
+                <Button disabled={session.busy} onClick={session.logout}>
+                  Выйти
+                </Button>
+              )}
+            </>
+          }
+        >
+          <ChatDetails
+            chat={selected}
+            denied={denied}
+            tab={tab}
+            setTab={(v) => go(selected, v)}
+            client={client}
+            liveStatus={watch.status}
+            refresh={refresh}
+            back={() => go(null)}
+          />
+        </SectionErrorBoundary>
+      </LiveChanges.Provider>
+    );
   return (
     <LiveChanges.Provider value={watch.changes}>
-      <section
-        className="workspace"
-        aria-labelledby={selected ? 'chat-detail-title' : 'chats-title'}
-      >
-        <div className="workspace-heading" hidden={!!selected}>
-          <div>
-            <Typography component="h1" variant="h4" id="chats-title">
-              Диалоги
-            </Typography>
-            <Typography variant="body2" color="text.secondary">
-              Активность за сегодня · UTC
-            </Typography>
-            <LiveStatus status={watch.status} />
+      <CabinetNavigation view="owner">
+        <section className="workspace" aria-labelledby="chats-title">
+          <div className="workspace-heading" hidden={!!selected}>
+            <div>
+              <Typography component="h1" variant="h4" id="chats-title">
+                Диалоги
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                Активность за сегодня · UTC
+              </Typography>
+              <LiveStatus status={watch.status} />
+            </div>
+            <Button variant="outlined" onClick={() => setReload((n) => n + 1)}>
+              Обновить
+            </Button>
           </div>
-          <Button variant="outlined" onClick={() => setReload((n) => n + 1)}>
-            Обновить
-          </Button>
-        </div>
-        <ReadWarning read={read} section="список диалогов" />
-        {result === 'loading' ? (
-          <Alert severity="info" role="status">
-            Загружаем диалоги…
-          </Alert>
-        ) : result === 'failed' ? (
-          <CabinetErrorPage section="список диалогов" retry={refresh} />
-        ) : result.chats.length === 0 ? (
-          <Alert severity="info" role="status">
-            Подключённых диалогов пока нет.
-          </Alert>
-        ) : (
-          <div className="chat-layout">
-            {!selected && (
-              <CoverageNotice
-                sources={result.chats.map((row) => ({
-                  name: 'обращений с картинками и веб-поиском',
-                  start: row.startedAt,
-                  from: result.day,
-                  through: result.through,
-                }))}
-              />
-            )}
-            <List disablePadding className="chat-list" hidden={!!selected}>
-              {result.chats.map((chat) => (
-                <Card component="li" variant="outlined" key={chat.chatId + '/' + chat.generation}>
-                  <CardActionArea
-                    className="chat-row"
-                    aria-pressed={selected?.chatId === chat.chatId}
-                    onClick={(event) => {
-                      openedFrom.current = event.currentTarget;
-                      setTab('details');
-                      setSelected(chat);
-                    }}
-                  >
-                    <span className="chat-row-identity">
-                      <Typography component="strong" variant="subtitle1" sx={{ fontWeight: 600 }}>
-                        {chat.title ?? chat.chatId}
-                      </Typography>
-                      <Typography component="span" variant="body2" color="text.secondary">
-                        VK · {chat.kind === 'group' ? 'Групповая беседа' : 'Личный диалог'}
-                        {chat.mode ? ' · ' + modes[chat.mode] : ''}
-                      </Typography>
-                    </span>
-                    <Chip
-                      component="span"
-                      size="small"
-                      variant="outlined"
-                      color={
-                        chat.state === 'uncertain'
-                          ? 'warning'
-                          : chat.enabled
-                            ? 'primary'
-                            : 'default'
-                      }
-                      label={
-                        chat.state === 'uncertain'
-                          ? 'На паузе'
-                          : chat.enabled
-                            ? 'Бот включён'
-                            : 'Бот выключен'
-                      }
-                    />
-                    {chat.state === 'uncertain' && chat.reason && (
-                      <Typography component="span" variant="caption" className="paused">
-                        {pauseReasons[chat.reason]}
-                      </Typography>
-                    )}
-                  </CardActionArea>
-                  <CardActionArea
-                    className="counts-link"
-                    aria-label={'Активность за сегодня · ' + (chat.title ?? chat.chatId)}
-                    onClick={(event) => {
-                      openedFrom.current = event.currentTarget;
-                      setTab('activity');
-                      setSelected(chat);
-                    }}
-                  >
-                    <span className="chat-counts">
-                      {chat.todayMessages !== undefined && (
+          <div className="workspace-heading">
+            <TextField
+              size="small"
+              type="search"
+              label="Поиск по названию или ID"
+              value={search}
+              onChange={(e) => find(e.target.value)}
+            />
+            <FormControlLabel
+              control={
+                <Checkbox checked={paused} onChange={(_, checked) => filterPaused(checked)} />
+              }
+              label="Только на паузе"
+            />
+          </div>
+          <ReadWarning read={read} section="список диалогов" />
+          {result === 'loading' ? (
+            <Alert severity="info" role="status">
+              Загружаем диалоги…
+            </Alert>
+          ) : result === 'failed' ? (
+            <CabinetErrorPage section="список диалогов" retry={refresh} />
+          ) : result.chats.length === 0 ? (
+            <Alert severity="info" role="status">
+              Подключённых диалогов пока нет.
+            </Alert>
+          ) : (
+            <div className="chat-layout">
+              {!selected && (
+                <CoverageNotice
+                  sources={result.chats.map((row) => ({
+                    name: 'обращений с картинками и веб-поиском',
+                    start: row.startedAt,
+                    from: result.day,
+                    through: result.through,
+                  }))}
+                />
+              )}
+              <List disablePadding className="chat-list" hidden={!!selected}>
+                {matches.length === 0 && <li>Подходящих диалогов нет.</li>}
+                {matches.map((chat) => (
+                  <Card component="li" variant="outlined" key={chat.chatId + '/' + chat.generation}>
+                    <CardActionArea
+                      className="chat-row"
+                      id={'chat-' + chat.chatId}
+                      aria-pressed={selected?.chatId === chat.chatId}
+                      onClick={(event) => {
+                        openedFrom.current = event.currentTarget.id;
+                        go(chat);
+                      }}
+                    >
+                      <span className="chat-row-identity">
+                        <Typography component="strong" variant="subtitle1" sx={{ fontWeight: 600 }}>
+                          {chat.title ?? chat.chatId}
+                        </Typography>
+                        <Typography component="span" variant="body2" color="text.secondary">
+                          VK · {chat.kind === 'group' ? 'Групповая беседа' : 'Личный диалог'}
+                          {chat.mode ? ' · ' + modes[chat.mode] : ''}
+                        </Typography>
+                      </span>
+                      <Chip
+                        component="span"
+                        sx={
+                          chat.state === 'uncertain'
+                            ? {
+                                color: 'var(--cabinet-warning)',
+                                borderColor: 'var(--cabinet-warning-border)',
+                                backgroundColor: 'var(--cabinet-warning-bg)',
+                              }
+                            : {}
+                        }
+                        size="small"
+                        variant="outlined"
+                        color={
+                          chat.state === 'uncertain'
+                            ? 'warning'
+                            : chat.enabled
+                              ? 'primary'
+                              : 'default'
+                        }
+                        label={
+                          chat.state === 'uncertain'
+                            ? 'На паузе'
+                            : chat.enabled
+                              ? 'Бот включён'
+                              : 'Бот выключен'
+                        }
+                      />
+                      {chat.state === 'uncertain' && chat.reason && (
+                        <Typography component="span" variant="caption" className="paused">
+                          {pauseReasons[chat.reason]}
+                        </Typography>
+                      )}
+                    </CardActionArea>
+                    <CardActionArea
+                      className="counts-link"
+                      id={'counts-' + chat.chatId}
+                      aria-label={'Активность за сегодня · ' + (chat.title ?? chat.chatId)}
+                      onClick={(event) => {
+                        openedFrom.current = event.currentTarget.id;
+                        go(chat, 'activity');
+                      }}
+                    >
+                      <span className="chat-counts">
+                        {chat.todayMessages !== undefined && (
+                          <span>
+                            Сообщений в журнале{' '}
+                            <b>
+                              <LiveValue>{chat.todayMessages.toLocaleString('ru-RU')}</LiveValue>
+                            </b>
+                          </span>
+                        )}
                         <span>
-                          Сообщений в журнале{' '}
+                          С картинками{' '}
                           <b>
-                            <LiveValue>{chat.todayMessages.toLocaleString('ru-RU')}</LiveValue>
+                            <LiveValue>
+                              {chat.startedAt === null || chat.startedAt > result.through
+                                ? 'Нет данных'
+                                : chat.images}
+                            </LiveValue>
                           </b>
                         </span>
-                      )}
-                      <span>
-                        С картинками{' '}
-                        <b>
-                          <LiveValue>
-                            {chat.startedAt === null || chat.startedAt > result.through
-                              ? 'Нет данных'
-                              : chat.images}
-                          </LiveValue>
-                        </b>
+                        <span>
+                          С веб-поиском{' '}
+                          <b>
+                            <LiveValue>
+                              {chat.startedAt === null || chat.startedAt > result.through
+                                ? 'Нет данных'
+                                : chat.web}
+                            </LiveValue>
+                          </b>
+                        </span>
                       </span>
-                      <span>
-                        С веб-поиском{' '}
-                        <b>
-                          <LiveValue>
-                            {chat.startedAt === null || chat.startedAt > result.through
-                              ? 'Нет данных'
-                              : chat.web}
-                          </LiveValue>
-                        </b>
-                      </span>
-                    </span>
-                    {chat.startedAt !== null &&
-                      chat.startedAt > result.day &&
-                      chat.startedAt <= result.through && (
-                        <small>Данные с {utcTime(chat.startedAt)} UTC</small>
-                      )}
-                  </CardActionArea>
-                </Card>
-              ))}
-            </List>
-            {selected && (
-              <SectionErrorBoundary
-                section="карточку диалога"
-                key={selected.chatId}
-                resetKey={selected.generation + '/' + tab}
-                navigation={<Button onClick={() => setSelected(null)}>К списку диалогов</Button>}
-              >
-                <ChatDetails
-                  chat={selected}
-                  tab={tab}
-                  setTab={setTab}
-                  client={client}
-                  liveStatus={watch.status}
-                  refresh={refresh}
-                  back={() => setSelected(null)}
-                />
-              </SectionErrorBoundary>
-            )}
-          </div>
-        )}
-      </section>
+                      {chat.startedAt !== null &&
+                        chat.startedAt > result.day &&
+                        chat.startedAt <= result.through && (
+                          <small>Данные с {utcTime(chat.startedAt)} UTC</small>
+                        )}
+                    </CardActionArea>
+                  </Card>
+                ))}
+              </List>
+            </div>
+          )}
+        </section>
+      </CabinetNavigation>
     </LiveChanges.Provider>
   );
 }

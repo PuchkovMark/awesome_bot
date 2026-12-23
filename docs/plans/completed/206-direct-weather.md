@@ -5,7 +5,7 @@
 - Статус: выполнено
 - Дата: 2026-12-17
 - Дата завершения: 2026-12-17
-- Связанные документы: [задача](../../tasks/completed/206-direct-weather.md) · [решение](../../decisions.md) · [поведение модели](../195-penek-natural-requests.md) · [архитектура](../../architecture.md) · [опыт с погодой](../../research/186-conversation-tools.md)
+- Связанные документы: [задача](../../tasks/completed/206-direct-weather.md) · [решение](../../decisions.md) · [поведение модели](../195-penek-natural-requests.md) · [архитектура](../../architecture.md) · [опыт с погодой](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/research/186-conversation-tools.md)
 
 [Шаги реализации](../../impl-plans/completed/206-direct-weather.md)
 

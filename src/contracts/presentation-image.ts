@@ -1,3 +1,4 @@
+import type { ProductConstraints } from './product-conditions';
 import type { ConnectionScope } from './lifecycle';
 import type { PublicationPartState } from './adapter';
 
@@ -56,10 +57,14 @@ export interface ProductSelection {
   readonly city?: string;
   readonly budget?: number;
   readonly marketplace?: 'ozon' | 'wildberries' | 'yandex_market' | 'avito';
+  readonly conditions?: ProductConstraints;
   readonly previousAnswer?: number;
 }
 
 export interface WebAnswer {
+  /** Уточнение до вызова или подстановка сведений из проверенных источников. */
+  readonly wording?: 'searchClarify' | 'searchNotCalled';
+  readonly replacement?: true;
   readonly selection?: readonly import('./shown-item').ShownItem[];
   readonly text: string;
   readonly sources: readonly string[];

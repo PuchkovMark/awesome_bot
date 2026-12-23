@@ -107,6 +107,13 @@ export async function createSnapshot(
   const db = openExisting(target, false);
   try {
     checkDatabase(db);
+    if (
+      db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='drawing_archive'").get()
+    ) {
+      db.pragma('secure_delete=ON');
+      db.prepare('DELETE FROM drawing_archive WHERE expires_at<=?').run(now);
+      db.prepare('DELETE FROM drawing_archive_gaps WHERE created_at<=?').run(now - 2592000000);
+    }
     const stamp = { id: randomUUID(), installation, createdAt: now };
     db.pragma('journal_mode=DELETE');
     db.exec(
@@ -143,4 +150,12 @@ export async function openCandidate(
   // Migrate and exercise the normal application store only on the disposable candidate.
   const storage = await openStorage(target);
   await storage.close();
+  const candidate = openExisting(target, false);
+  try {
+    candidate.pragma('secure_delete=ON');
+    candidate.prepare('DELETE FROM drawing_archive WHERE expires_at<=?').run(now);
+    candidate.prepare('DELETE FROM drawing_archive_gaps WHERE created_at<=?').run(now - 2592000000);
+  } finally {
+    candidate.close();
+  }
 }

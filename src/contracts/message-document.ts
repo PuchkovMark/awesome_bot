@@ -63,6 +63,8 @@ export interface DocumentOutput {
 }
 
 export interface DocumentPublication {
+  /** Только фактическая передача файла, включая отказы до отправки сообщения. */
+  readonly onUpload?: (from: number, through: number) => void;
   readonly files: readonly {
     readonly file: DocumentOutput;
     readonly uploaded: () => string | null;

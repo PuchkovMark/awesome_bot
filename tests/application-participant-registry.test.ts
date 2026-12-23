@@ -1,3 +1,4 @@
+import { existingWording } from './helpers/persona-replies';
 import {
   messagePhotoDisclosure,
   speechDisclosure,
@@ -199,6 +200,7 @@ async function fixture() {
       },
     };
     run = runApplication(config, logger, stop.signal, {
+      personaReplies: existingWording,
       vk: { api, transport },
       client: { complete },
       membershipScanMs: 5,

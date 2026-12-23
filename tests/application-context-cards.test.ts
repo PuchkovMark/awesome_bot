@@ -79,7 +79,7 @@ function hide(app: App, scope: ConnectionScope, user: UserId, messageId: number,
 }
 
 test('группа и личка получают по своему окну видимые факты, а публикация сохраняет источники для удаления', async () => {
-  const app = await fixture({ profileNotice: notice, active: true });
+  const app = await fixture({ modelContextTokens: 32768, profileNotice: notice, active: true });
   try {
     const neighbor = await app.connectGroup(2_000_000_042);
     app.at(2000);

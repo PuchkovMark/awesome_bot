@@ -30,6 +30,7 @@ type SampleCounts =
   | { waitingCount: string; processingCount: string }
   | { waitingCount?: never; processingCount?: never };
 export interface CabinetReport {
+  purposes?: import('./token-breakdown').PurposeReport;
   split: CabinetTokenBreakdown;
   period: CabinetPeriod;
   granularity: 'hour' | 'day' | 'month';

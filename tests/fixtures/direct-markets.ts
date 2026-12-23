@@ -2,7 +2,7 @@ import type { Marketplace } from '../../src/web-search/types';
 
 export function row(shop: Marketplace, number: string, title = 'Galaxy A56 8/256') {
   const url = {
-    ozon: 'https://www.ozon.ru/product/item-' + number + '/',
+    ozon: 'https://www.ozon.ru/product/' + number + '/',
     wildberries: 'https://www.wildberries.ru/catalog/' + number + '/detail.aspx',
     yandex_market: 'https://market.yandex.ru/card/model/' + number,
     avito: 'https://www.avito.ru/' + number,

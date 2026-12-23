@@ -113,6 +113,7 @@ test('помощь и команды совпадают и учитывают п
     }
     const member = await request('/помощь', 41, 'Доступные команды');
     expect(await request('/команды', 41, 'Доступные команды')).toBe(member);
+    expect(member).not.toMatch(/\/(план|стоп|продолжить)(?=\s|$)/iu);
     expect(member).toContain('/помощь анкета');
     expect(member).toContain('/помощь напоминания');
     expect(member).toContain('/помощь профиль');

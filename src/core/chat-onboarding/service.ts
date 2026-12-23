@@ -1,5 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { randomInt } from 'node:crypto';
 import type { ChatId, ConnectionScope } from '../../contracts/index';
+import type { PersonaReplies } from '../../contracts/persona-reply';
 import {
   disclosureStore,
   type DisclosureGate,
@@ -17,6 +19,7 @@ import {
   messageDocumentDisclosure,
   imageGenerationDisclosure,
   previousSpeechDisclosure,
+  imageEditDisclosure,
   previousImageGenerationDisclosure,
   previousWebSearchDisclosure,
   speechDisclosure,
@@ -32,6 +35,7 @@ export function createChatOnboarding(options: {
   signal: AbortSignal;
   groups: () => readonly ChatId[];
   provider: string;
+  personaReplies: PersonaReplies;
   intervalMs?: number;
   replayWindowMs?: number;
   privateSpeechOnStart?: boolean;
@@ -68,11 +72,58 @@ export function createChatOnboarding(options: {
     guard: IntroductionGuard,
     reason: DisclosureReason,
   ) {
-    if (!guard.isCurrent()) return;
-    const claim = store.claim(scope, row.id, text, Date.now(), options.replayWindowMs);
+    if (!guard.isCurrent() || (row.state !== 'pending' && row.state !== 'unknown')) return;
+    const replay = row.state === 'unknown';
+    const now = Date.now();
+    if (
+      replay &&
+      (row.kind !== 'introduction' ||
+        row.replayed ||
+        row.attemptedAt === null ||
+        now - row.attemptedAt >= (options.replayWindowMs ?? 0))
+    )
+      return;
+    // Групповая сверка выполняется каждые несколько секунд. После сбоя не
+    // расходуем квоту этой беседы на формулировку в каждом проходе.
+    if (row.wordingFailedAt !== null && now - row.wordingFailedAt < 60_000) return;
+    const chatId = target === 'chat' ? scope.chatId : options.port.address?.(scope, target);
+    if (!chatId) return;
+    const current = () =>
+      guard.isCurrent() && (target === 'chat' || options.port.address?.(scope, target) === chatId);
+    const facts = row.text?.slice(row.wordingPrefix?.length ?? 0) ?? text;
+    const reply = await options.personaReplies({
+      kind: 'intro',
+      text: facts,
+      chatId,
+      ...(target === 'chat' && { scope }),
+      key: 'intro:' + row.id,
+      signal: guard.signal,
+      current,
+      reconcileOnly: replay,
+    });
+    if (!reply || reply.chatId !== chatId || !current() || !reply.current()) return;
+    const delivery = { ...guard, isCurrent: () => current() && reply.current() };
+    if (reply.origin === 'technical') {
+      if (!replay && store.wordingFailure(scope, row.id, Date.now())) {
+        await options.port
+          .publish(scope, target, reply.text, randomInt(1, 0x80000000), delivery)
+          .catch(() => undefined);
+      }
+      return;
+    }
+    if (!reply.text.endsWith(facts) || (replay && reply.text !== row.text)) return;
+    const prefix = reply.text.slice(0, -facts.length);
+    const claim = store.claim(
+      scope,
+      row.id,
+      reply.text,
+      Date.now(),
+      options.replayWindowMs,
+      prefix,
+    );
     if (!claim) return;
     const outcome = await options.port
-      .publish(scope, target, claim.text!, claim.sendId!, guard, claim.replayUntil)
+      .publish(scope, target, claim.text!, claim.sendId!, delivery, claim.replayUntil)
       .catch(() => ({ kind: 'unknown' as const }));
     try {
       if (outcome.kind === 'delivered')
@@ -199,7 +250,9 @@ export function createChatOnboarding(options: {
         : fragment === messagePhotoDisclosure
           ? previousMessagePhotoDisclosure
           : fragment === imageGenerationDisclosure
-            ? previousImageGenerationDisclosure
+            ? current.detailsText.includes(imageEditDisclosure)
+              ? imageEditDisclosure
+              : previousImageGenerationDisclosure
             : fragment === webSearchDisclosure
               ? previousWebSearchDisclosure
               : undefined;

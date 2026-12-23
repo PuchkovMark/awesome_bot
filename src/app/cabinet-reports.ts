@@ -1,3 +1,4 @@
+import type { PurposeReport } from '../contracts/token-breakdown';
 import type { readMediaTokens } from '../storage/media-token-store';
 import type { CabinetReport, CabinetPeriod } from '../contracts/cabinet-reports';
 import type { MediaActivity } from '../contracts/media-activity';
@@ -58,6 +59,33 @@ function totals(t: Total): NonNullable<CabinetReport['total']> {
     initiativeDelivered: String(t.initiative.delivered),
   };
 }
+function reconcile(report: PurposeReport, t: Total, totalAttempts: bigint) {
+  const amounts = t.tokens;
+  const missing = (column: 'input' | 'output' | 'unknownInput' | 'unknownOutput') =>
+    amounts[column] - report.rows.reduce((n, r) => n + BigInt(r[column]), 0n);
+  const legacy = {
+    input: missing('input'),
+    output: missing('output'),
+    unknownInput: missing('unknownInput'),
+    unknownOutput: missing('unknownOutput'),
+  };
+  if (Object.values(legacy).some((n) => n < 0n)) return;
+  const attempts = totalAttempts - report.rows.reduce((n, r) => n + BigInt(r.attempts), 0n);
+  if (attempts < 0n) return;
+  if (attempts || Object.values(legacy).some((n) => n > 0n))
+    report.rows.push({
+      purpose: 'legacy',
+      input: String(legacy.input),
+      output: String(legacy.output),
+      unknownInput: String(legacy.unknownInput),
+      unknownOutput: String(legacy.unknownOutput),
+      attempts: String(attempts),
+      withoutReasoning: String(attempts),
+      reasoning: '0',
+      repeats: '0',
+    });
+  return report;
+}
 export function cabinetReports(options: { storage: Storage; clock?: () => number }) {
   const metrics = chatRequestMetricsStore(options.storage);
   return (
@@ -66,10 +94,14 @@ export function cabinetReports(options: { storage: Storage; clock?: () => number
   ): CabinetReport | undefined => {
     let media: ReturnType<typeof readMediaBuckets> | undefined;
     let split: ReturnType<typeof readMediaTokens> | undefined;
+    let breakdown: PurposeReport | undefined;
+    let totalAttempts = 0n;
     const r = calendarMetrics(period, (options.clock ?? Date.now)(), (grain, from, through) => {
       const snapshot = metrics.cabinetSnapshot(target, grain, from, through);
       media = snapshot.media;
       split = snapshot.split;
+      breakdown = snapshot.purposes;
+      totalAttempts = snapshot.base.buckets.reduce((n, r) => n + r.totals.attempts, 0n);
       return snapshot.base;
     });
     if (!media || !split) return;
@@ -95,7 +127,9 @@ export function cabinetReports(options: { storage: Storage; clock?: () => number
       grouped.set(key, item);
     }
     const requestsStartedAt = media.requestsStartedAt;
+    const purposes = breakdown && r.total && reconcile(breakdown, r.total, totalAttempts);
     const value: CabinetReport = {
+      ...(purposes && { purposes }),
       split,
       period,
       granularity: r.granularity,

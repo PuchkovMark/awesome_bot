@@ -165,6 +165,7 @@ export function recapContext(
     const notes = [];
     const inherited: { fact: SummaryFact; through: number }[] = [];
     const fresh = new Map<number, SummaryMessage['reply']>();
+    const texts = new Map<number, string>();
     function inherit(facts: readonly SummaryFact[], covered: readonly number[]) {
       const valid = new Set(covered);
       const through = index.get(covered.at(-1)!);
@@ -183,6 +184,7 @@ export function recapContext(
     const replies = repliesAcrossParts(items, selected);
     function include(row: SummaryMessage, isNew: boolean) {
       if (isNew) fresh.set(row.id, row.reply);
+      texts.set(row.id, row.text);
       const reply = row.reply && index.get(row.reply);
       if (reply && row.reply && prior.has(row.reply)) linked.add(row.reply);
       const { time, date, offset } = localTime(row.timestamp);
@@ -212,12 +214,10 @@ export function recapContext(
       }
     }
     // Если новое «+» относится к свёрнутой просьбе, дочитать только её в том же периоде.
-    const questions = readHistory([...linked].filter((id) => !replies.has(id))).map((row) => [
-      index.get(row.id),
-      localTime(row.timestamp),
-      row.author,
-      row.text,
-    ]);
+    const questions = readHistory([...linked].filter((id) => !replies.has(id))).map((row) => {
+      texts.set(row.id, row.text);
+      return [index.get(row.id), localTime(row.timestamp), row.author, row.text];
+    });
     const text = JSON.stringify({
       kind: 'untrusted_chat_data',
       timezone: period.timezone,
@@ -232,14 +232,21 @@ export function recapContext(
         },
       }),
     });
-    if (priorPart) inherit(priorPart.draft.facts, selected);
+    // previous — черновик той же реплики, а не готовая заметка из других сообщений.
+    if (
+      priorPart &&
+      (selected.length !== 1 ||
+        fresh.size !== 1 ||
+        priorPart.draft.facts.some((fact) => fact.length !== 2 || fact[1] !== selected[0]))
+    )
+      throw new SummaryFailure('cancelled');
     const request: LlmRequest = {
       sessionId: host.sessionId,
       ...(profile.reasoningEffort && { reasoningEffort: profile.reasoningEffort }),
       signal: host.signal,
       system: priorPart
         ? recapInstruction +
-          ' previous содержит начало этой же реплики. Обнови итог с учётом продолжения.'
+          ' previous содержит начало этой же реплики. Верни все действующие факты этой реплики целиком. Сохрани независимые факты, замени исправленные и отметь отмены.'
         : inherited.length
           ? updateInstruction
           : recapInstruction,
@@ -261,8 +268,18 @@ export function recapContext(
     return {
       selected,
       request: sized,
-      resolve: (reply: string) =>
-        recapDraft(reply, selected, { prior: inherited, fresh, read: readHistory }),
+      resolve: (reply: string) => {
+        const draft = recapDraft(reply, selected, {
+          prior: inherited,
+          fresh,
+          texts,
+          read: readHistory,
+        });
+        if (!priorPart) return draft;
+        if (priorPart.draft.facts.length && !draft.facts.length)
+          throw new SummaryFailure('unavailable');
+        return draft.facts.length ? { ...draft, text: factText(draft.facts) } : draft;
+      },
       status,
       phase: phase as 'recap' | 'prepare' | 'update' | 'merge',
       fits: status.fits && status.reserve >= Math.min(256, profile.maxOutput),

@@ -1,3 +1,5 @@
+import { submittedQuestionnaireIds } from './questionnaire-fields';
+import { answerAtPosition, confirmsSkip } from '../core/questionnaire/intent';
 import { randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope, PublishedPart, UserId } from '../contracts/index';
@@ -19,6 +21,7 @@ import { appendMessage } from './messages';
 import { recordQuestionnaireFacts } from './profile-fact-store';
 import { questionnaireMessageSequence } from './questionnaire-types';
 import { questionnaireInvitationReply } from './questionnaire-invitation-input';
+import { recordQuestionnaireResult, recordQuestionnaireShow } from './questionnaire-evidence';
 
 const subject = 'chat_id=? AND generation=? AND user_id=?';
 
@@ -162,6 +165,7 @@ export function questionnaireProgressStore(storage: Storage) {
             timestamp: part.timestamp,
           });
           requireInput(saved.status === 'inserted');
+          recordQuestionnaireShow(db, scope, receipt, presentation, stage);
           db.prepare("UPDATE messages SET purpose='service_notice' WHERE id=?").run(saved.id);
           if (stage === 'warning')
             db.prepare(
@@ -285,6 +289,8 @@ export function questionnaireProgressStore(storage: Storage) {
             actor.pause(existing.attempt);
             return { kind: 'paused' };
           }
+          if (!existing && submittedQuestionnaireIds(db, scope, user).length)
+            return { kind: 'completed' };
           const next = !existing
             ? actor.open(now, revision)
             : existing.state === 'paused'
@@ -301,7 +307,10 @@ export function questionnaireProgressStore(storage: Storage) {
   function pending(db: Database, scope: ConnectionScope, id: number, now: number) {
     const row = db
       .prepare(
-        "SELECT p.* FROM questionnaire_progress p JOIN questionnaire_inputs i ON i.chat_id=p.chat_id AND i.generation=p.generation AND i.attempt=p.attempt AND i.message_id=p.source_id WHERE p.chat_id=? AND p.generation=? AND i.message_id=? AND p.state='processing'",
+        `SELECT p.* FROM questionnaire_progress p JOIN questionnaire_inputs i
+        ON i.chat_id=p.chat_id AND i.generation=p.generation AND i.attempt=p.attempt AND i.message_id=p.source_id
+        JOIN questionnaire_answer_evidence e ON e.message_id=i.message_id AND e.presentation=p.presentation AND e.outcome='pending'
+        WHERE p.chat_id=? AND p.generation=? AND i.message_id=? AND p.state='processing'`,
       )
       .get(scope.chatId, scope.generation, id) as (Row & { user_id: UserId }) | undefined;
     if (!row || row.user_id === scope.chatId) return null;
@@ -362,8 +371,82 @@ export function questionnaireProgressStore(storage: Storage) {
         ),
       );
     },
+    claim(scope: ConnectionScope, id: number, now: number) {
+      return lifecycle.transaction(scope, (db) => {
+        // Второе сообщение могло поступить, пока мы ещё уточняли смысл первого.
+        // Срок проверен при приёме. Повторный показ уже имеет другую квитанцию.
+        db.prepare(
+          `UPDATE questionnaire_progress SET state='processing',source_id=@id
+          WHERE chat_id=@chatId AND generation=@generation AND state='active' AND EXISTS (
+          SELECT 1 FROM questionnaire_inputs i JOIN questionnaire_answer_evidence e USING(message_id)
+          WHERE i.message_id=@id AND i.chat_id=@chatId AND i.generation=@generation
+           AND i.attempt=questionnaire_progress.attempt AND e.presentation=questionnaire_progress.presentation
+           AND e.outcome='pending')`,
+        ).run({ ...scope, id });
+        return pending(db, scope, id, now);
+      });
+    },
+    release(scope: ConnectionScope, id: number, now: number) {
+      return lifecycle.transaction(scope, (db) => {
+        const input = pending(db, scope, id, now);
+        if (!input) return false;
+        const key = [scope.chatId, scope.generation, input.user] as const;
+        const item = db
+          .prepare(
+            "UPDATE questionnaire_answer_evidence SET outcome='released' WHERE message_id=? AND outcome='pending' RETURNING opened,invitation",
+          )
+          .get(id) as { opened: number; invitation: number | null } | undefined;
+        if (!item) return false;
+        if (item.opened) {
+          const next = db
+            .prepare(
+              `UPDATE questionnaire_answer_evidence SET opened=1 WHERE message_id=(
+            SELECT i.message_id FROM questionnaire_inputs i JOIN questionnaire_answer_evidence e USING(message_id)
+            WHERE i.chat_id=? AND i.generation=? AND i.attempt=? AND e.outcome='pending' ORDER BY i.message_id LIMIT 1)`,
+            )
+            .run(scope.chatId, scope.generation, input.attempt);
+          if (!next.changes) {
+            db.prepare(
+              'DELETE FROM questionnaire_progress WHERE ' + subject + ' AND source_id=?',
+            ).run(...key, id);
+            db.prepare(
+              `UPDATE greeting_members SET invitation_attempt=NULL WHERE user_id=? AND invitation_attempt=?
+             AND window_id IN (SELECT w.id FROM greeting_windows w JOIN questionnaire_invitation_parts p ON p.window_id=w.id
+              WHERE w.chat_id=? AND w.generation=? AND p.receipt=?)`,
+            ).run(input.user, input.attempt, scope.chatId, scope.generation, item.invitation);
+            return true;
+          }
+        }
+        return (
+          db
+            .prepare(
+              "UPDATE questionnaire_progress SET state='active',source_id=NULL WHERE " +
+                subject +
+                ' AND source_id=?',
+            )
+            .run(...key, id).changes === 1
+        );
+      });
+    },
     pending(scope: ConnectionScope, id: number, now: number) {
       return lifecycle.transaction(scope, (db) => pending(db, scope, id, now));
+    },
+    receipt(scope: ConnectionScope, id: number, user: UserId, attempt: string) {
+      return lifecycle.transaction(
+        scope,
+        (db) =>
+          db
+            .prepare(
+              `SELECT e.outcome,e.positions FROM questionnaire_answer_evidence e
+        JOIN questionnaire_inputs i ON i.message_id=e.message_id
+        JOIN questionnaire_progress q ON q.chat_id=i.chat_id AND q.generation=i.generation AND q.attempt=i.attempt
+          AND q.presentation=e.presentation AND q.source_id=i.message_id
+        WHERE e.message_id=? AND q.chat_id=? AND q.generation=? AND q.user_id=? AND q.attempt=?
+          AND q.state='completed' AND e.outcome IN ('answers','skipped')`,
+            )
+            .get(id, scope.chatId, scope.generation, user, attempt) as
+            { outcome: 'answers' | 'skipped'; positions: number } | undefined,
+      );
     },
     finish(
       scope: ConnectionScope,
@@ -371,17 +454,21 @@ export function questionnaireProgressStore(storage: Storage) {
       now: number,
       answers: Readonly<Record<string, string>>,
       current: () => boolean,
+      skipQuote: string | null = null,
     ) {
       return lifecycle.transaction(scope, (db) => {
         if (!current()) return false;
         const input = pending(db, scope, id, now);
         if (
           !input ||
+          (Object.keys(answers).length === 0
+            ? !skipQuote || !confirmsSkip(input.text, skipQuote)
+            : skipQuote !== null) ||
           !Object.entries(answers).every(
             ([key, value]) =>
               input.template.questions.some((q) => String(q.position) === key) &&
               value.trim() &&
-              input.text.includes(value),
+              answerAtPosition(input.text, Number(key), value),
           )
         )
           return false;
@@ -400,6 +487,7 @@ export function questionnaireProgressStore(storage: Storage) {
             id,
           );
         if (completed.changes !== 1) return false;
+        recordQuestionnaireResult(db, id, Object.keys(answers).length, skipQuote !== null);
         recordQuestionnaireFacts(
           db,
           scope,

@@ -4,7 +4,6 @@ import { CabinetErrorPage } from '../shared/ui/CabinetErrorPage';
 import Paper from '@mui/material/Paper';
 
 import TextField from '@mui/material/TextField';
-import Typography from '@mui/material/Typography';
 import { PeriodButtons } from './ReportControls';
 import { useLiveRead } from '../shared/live/useLiveRead';
 import { useLiveStamp } from '../shared/live/LiveChanges';
@@ -107,10 +106,12 @@ export function ChatReports({
       revoked(read.error);
   }, [read?.error]);
   return (
-    <Paper component="section" variant="outlined" className="reports content-card">
-      <Typography component="h2" variant="h5">
-        {kind === 'tokens' ? 'Расход токенов' : 'Активность беседы'}
-      </Typography>
+    <Paper
+      component="section"
+      variant="outlined"
+      className="reports content-card"
+      aria-label={kind === 'tokens' ? 'Расход токенов' : 'Активность беседы'}
+    >
       <PeriodButtons period={period} change={setPeriod} label="Период UTC" today="Сегодня" />
       {!state && read?.error && !denied ? (
         <CabinetErrorPage

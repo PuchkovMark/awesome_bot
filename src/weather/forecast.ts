@@ -1,4 +1,4 @@
-import { cityTime, type Period } from './period';
+import { cityTime, nextWeek, type Period } from './period';
 import type { City } from './location';
 
 const conditions = new Map<number, string>([
@@ -137,6 +137,41 @@ export function parseForecast(raw: unknown, now: number) {
 export type Forecast = NonNullable<ReturnType<typeof parseForecast>>;
 
 export function forecastSlice(place: City, forecast: Forecast, period: Period) {
+  if (period.view === 'next_week') {
+    const range = nextWeek(forecast.daily[0]!.time);
+    const day = forecast.daily.findIndex((row) => row.time === range.from);
+    if (day < 0)
+      return {
+        status: 'out_of_range',
+        view: period.view,
+        city: place.city,
+        region: place.region,
+        ...range,
+        hint: 'Для этого города запрошенная неделя ещё недоступна. Назови город и последнюю доступную дату. Другие дни показывай только по отдельной просьбе. Повтор через daily не продлит прогноз.',
+      } as const;
+    const result = forecastSliceByDay(place, forecast, {
+      view: 'daily',
+      day,
+      hour: 0,
+      count: 7 - day,
+    });
+    if (result.status === 'unavailable') return { ...range, ...result };
+    return {
+      ...result,
+      ...range,
+      view: period.view,
+      status: 'partial',
+      hint: 'Сначала обозначь доступную часть недели, далее только эти дни.',
+    } as const;
+  }
+  return forecastSliceByDay(place, forecast, period);
+}
+
+function forecastSliceByDay(
+  place: City,
+  forecast: Forecast,
+  period: Exclude<Period, { view: 'next_week' }>,
+) {
   const { view, count, day, hour } = period;
   const start = view === 'hourly' ? day * 24 + hour : day;
   const rows = view === 'current' ? [forecast.current] : forecast[view].slice(start, start + count);
@@ -152,7 +187,5 @@ export function forecastSlice(place: City, forecast: Forecast, period: Period) {
     asOf: forecast.current.time,
     units: { temperature: '°C', wind_speed: 'm/s', precipitation: 'mm', probability: '%' },
     rows,
-    source: 'https://open-meteo.com/',
-    license: 'https://creativecommons.org/licenses/by/4.0/',
   };
 }

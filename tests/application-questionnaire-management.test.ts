@@ -44,7 +44,9 @@ async function fill(app: App, start = 1000) {
       app.db.prepare('SELECT state FROM questionnaire_progress WHERE chat_id=?').pluck().get(chat),
     ).toBe('completed'),
   );
-  await until(() => expect(app.sends.at(-1)?.text).toBe('Спасибо! Анкета заполнена.'));
+  await until(() =>
+    expect(app.sends.at(-1)?.text).toBe('Анкета сохранена частично. Записано полей — 2.'),
+  );
 }
 async function send(
   app: App,

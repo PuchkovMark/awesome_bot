@@ -30,21 +30,23 @@ test.each(samples.map((s, index) => [index, ...s] as const))(
     const meta = await sharp(photo).metadata();
     expect(meta).toMatchObject({ width: 1080, height: 1080, format: 'jpeg' });
     const preview = await sharp(photo).resize(360).jpeg({ quality: 82 }).toBuffer();
-    for (const offset of [0, 287]) {
+    const height = scene === 'postpone' ? 61 : 73;
+    for (const offset of [0, 360 - height]) {
+      const dark = offset === 0 && scene === 'postpone';
       const { data, info } = await sharp(preview)
-        .extract({ top: offset, left: 0, width: 360, height: 73 })
+        .extract({ top: offset, left: 0, width: 360, height })
         .greyscale()
         .raw()
         .toBuffer({ resolveWithObject: true });
-      expect(data.some((v) => v > 220)).toBe(true);
+      expect(data.some((v) => (dark ? v < 80 : v > 220))).toBe(true);
       expect(
         data.some(
           (value, index) =>
-            value > 185 &&
+            (dark ? value < 125 : value > 185) &&
             (index % info.width < 7 ||
               index % info.width > 352 ||
               index / info.width < 3 ||
-              index / info.width > 70),
+              index / info.width > height - 3),
         ),
       ).toBe(false);
     }

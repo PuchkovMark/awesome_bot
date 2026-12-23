@@ -38,6 +38,7 @@ type SendOutcome =
       readonly confirmedParts: number;
       readonly recipientUnavailable?: true;
       readonly uploadFailed?: true;
+      readonly wordingFailure?: 'retry' | 'missed';
     };
 
 export interface VkInlineKeyboard {
@@ -49,6 +50,9 @@ export interface VkInlineKeyboard {
 export const vkReplayWindowMs = 14_000;
 
 export interface VkSendRequest extends OutgoingMessage, VkRequestGuard {
+  readonly authored?: true;
+  readonly onWording?: (value: string) => void;
+  readonly originalControl?: string;
   readonly kind: 'answer' | 'notice' | 'service';
   readonly documentFallback?: true;
   readonly ownerEpoch?: string;
@@ -62,6 +66,7 @@ export interface VkSendRequest extends OutgoingMessage, VkRequestGuard {
   readonly fileCaption?: string;
   readonly voice?: VoicePublication;
   readonly document?: DocumentPublication;
+  readonly questionnairePhoto?: PresentationImage;
   readonly generatedPhoto?: GeneratedPhotoPublication;
   readonly foundPhotos?: import('../../contracts/presentation-image').FoundPhotoPublication;
   readonly mediaReferences?: string;
@@ -138,6 +143,7 @@ function confirmedMedia(row: Record<string, unknown> | undefined): string | unde
 }
 
 export function createVkOutbound(options: {
+  readonly personaReplies?: import('../../contracts/persona-reply').PersonaReplies;
   readonly groupId: number;
   readonly api: Pick<VkApi, 'request' | 'uploadDocument' | 'uploadReplyPhoto'>;
   readonly wait?: typeof waitForVkRetry;
@@ -366,6 +372,7 @@ export function createVkOutbound(options: {
           continue;
         }
         if (
+          input.massReminder ||
           invitation ||
           replayUntil !== undefined ||
           !(error instanceof VkApiError) ||
@@ -577,7 +584,7 @@ export function createVkOutbound(options: {
         input.mention ||
         input.replyToMessageId ||
         !input.text.trim() ||
-        [...input.text].length > 500)
+        [...(input.originalControl ?? input.text)].length > 500)
     )
       return { kind: 'failed', confirmedParts: 0 };
     const mention = account && input.mention ? vkMentionPrefix(account, input.mention.name) : '';
@@ -591,12 +598,35 @@ export function createVkOutbound(options: {
       [
         input.document,
         input.voice,
+        input.questionnairePhoto,
         input.generatedPhoto,
         input.foundPhotos,
         input.mediaReferences,
       ].filter(Boolean).length > 1
     )
       return failed;
+    let controlPhoto: string | undefined;
+    if (input.questionnairePhoto) {
+      if (
+        input.kind !== 'service' ||
+        !input.beforeSend ||
+        !input.isCurrent?.() ||
+        !vkAnswerFits(message, prefix) ||
+        !input.allow ||
+        !(await input.allow())
+      )
+        return failed;
+      const reference = await preparePhoto(
+        peer,
+        input,
+        input.questionnairePhoto,
+        () => null,
+        () => {},
+      );
+      if (!reference || !input.isCurrent() || !(await input.allow())) return failed;
+      controlPhoto = reference.split('_').slice(0, 2).join('_');
+      input = { ...input, mediaReferences: reference };
+    }
     let controlFile: string | undefined;
     let controlFailure = false;
     const longFallback =
@@ -634,7 +664,8 @@ export function createVkOutbound(options: {
       )
         return failed;
       const prepared = await options.prepareControlFile(
-        longFallback && input.inlineKeyboard ? input.inlineKeyboard.fallbackText : input.text,
+        input.originalControl ??
+          (longFallback && input.inlineKeyboard ? input.inlineKeyboard.fallbackText : input.text),
         input.signal ?? new AbortController().signal,
         input.fileCaption,
         prefix + mention,
@@ -671,11 +702,27 @@ export function createVkOutbound(options: {
           : prepared.file
             ? 'Не удалось загрузить файл с полным ответом в VK.'
             : prepared.text);
+      if (options.personaReplies) {
+        const caption = await options.personaReplies({
+          chatId: input.chatId,
+          kind: controlFile ? 'caption' : 'notice',
+          text: message,
+          ...(input.signal && { signal: input.signal }),
+          ...(input.isCurrent && { current: input.isCurrent }),
+        });
+        if (!caption?.current()) return failed;
+        message = caption.text;
+        const previous = input;
+        input = {
+          ...input,
+          isCurrent: () => caption.current() && previous.isCurrent?.() !== false,
+        };
+      }
       if (!vkAnswerFits(message, prefix)) return failed;
     }
     const replyId = localMessageId(input.replyToMessageId);
     if (
-      (!message.trim() && !invitation && !input.voice) ||
+      (!message.trim() && !invitation && !input.voice && !input.generatedPhoto) ||
       (input.replyToMessageId !== undefined && replyId === undefined) ||
       (input.kind === 'notice' && replyId === undefined) ||
       (input.kind === 'service' &&
@@ -799,6 +846,7 @@ export function createVkOutbound(options: {
         if (input.signal?.aborted || input.isCurrent?.() === false) return failed;
         let reference = entry.uploaded();
         if (!reference) {
+          const from = Date.now();
           try {
             reference = await waitForVkRead(
               options.api.uploadDocument(peer, entry.file, input),
@@ -813,6 +861,8 @@ export function createVkOutbound(options: {
             entry.rememberUpload(reference);
           } catch {
             return { ...failed, uploadFailed: true };
+          } finally {
+            input.document.onUpload?.(from, Date.now());
           }
         }
         attachments.push(reference);
@@ -930,6 +980,7 @@ export function createVkOutbound(options: {
     if (
       !observed ||
       observed.author !== -groupId ||
+      (controlPhoto && observed.media !== controlPhoto) ||
       (controlFile && observed.media !== controlFile)
     )
       return { kind: 'unknown', confirmedParts };
@@ -1002,11 +1053,27 @@ export function createVkOutbound(options: {
       notBefore: number,
       guard: VkRequestGuard,
       reply?: { messageId: string; author: PublishedPart['userId'] },
+      sendId?: number,
+      massText?: string,
     ) {
       const peer = vkLocalId(chatId);
       const cmid = localMessageId(receipt);
       if (peer === undefined || cmid === undefined) return false;
       const row = await lookupConfirmed(peer, cmid, guard);
+      // Доставки до перехода на формулировку моделью сверяем с их исходным текстом.
+      if (row && row.text !== text && sendId && options.personaReplies) {
+        const replay = await options.personaReplies({
+          chatId,
+          text: massText ?? text,
+          kind: 'reminder',
+          key: 'delivery:' + sendId,
+          reconcileOnly: true,
+          ...(guard.signal && { signal: guard.signal }),
+          ...(guard.isCurrent && { current: guard.isCurrent }),
+        });
+        if (!replay?.current() || replay.origin !== 'model') return false;
+        text = massText ? groupReminderText(replay.text) : replay.text;
+      }
       return (
         row?.author === -groupId &&
         row.text === text &&
@@ -1042,8 +1109,55 @@ export function createVkOutbound(options: {
         return false;
       }
     },
-    send(input: VkSendRequest) {
-      return send(input);
+    async send(input: VkSendRequest): Promise<SendOutcome> {
+      if (!options.personaReplies || input.authored || !input.text.trim()) return send(input);
+      const failed = { kind: 'failed' as const, confirmedParts: 0 };
+      if (
+        input.signal?.aborted ||
+        input.isCurrent?.() === false ||
+        (input.allow && !(await input.allow()))
+      )
+        return failed;
+      const durable = !!input.sendId && !!input.receivedId;
+      const kind = durable ? 'reminder' : 'control';
+      const answer = await options.personaReplies({
+        chatId: input.chatId,
+        text: input.text,
+        kind,
+        ...(input.massReminder && { singleAttempt: true }),
+        ...(input.sendId && { key: 'delivery:' + input.sendId }),
+        ...(input.signal && { signal: input.signal }),
+        ...(input.isCurrent && { current: input.isCurrent }),
+      });
+      if (!answer?.current() || answer.chatId !== input.chatId) return failed;
+      // Технический ответ никогда не служит подтверждением доставки напоминания или условий.
+      if (answer.origin === 'technical') {
+        if (input.massReminder)
+          return { ...failed, wordingFailure: answer.retryableWording ? 'retry' : 'missed' };
+        if (durable || input.disclosure) return failed;
+        const outcome = await send({
+          chatId: input.chatId,
+          text: answer.text,
+          kind: 'answer',
+          isCurrent: answer.current,
+          ...(input.signal && { signal: input.signal }),
+          ...(input.allow && { allow: input.allow }),
+          ...(input.replyToMessageId && { replyToMessageId: input.replyToMessageId }),
+          ...(input.sendId && { sendId: input.sendId }),
+          confirmPart() {},
+        });
+        return outcome.kind === 'failed' ? outcome : { kind: 'unknown', confirmedParts: 0 };
+      }
+      input.onWording?.(answer.text);
+      const keyboard = input.inlineKeyboard;
+      const fallbackText = keyboard && answer.text.replace(input.text, () => keyboard.fallbackText);
+      return send({
+        ...input,
+        text: answer.text,
+        originalControl: input.text,
+        ...(keyboard && fallbackText && { inlineKeyboard: { ...keyboard, fallbackText } }),
+        isCurrent: () => answer.current() && input.isCurrent?.() !== false,
+      });
     },
     sendInvitation(input: VkInvitationRequest) {
       return send({ ...input, kind: 'service', text: '' }, input);

@@ -38,7 +38,7 @@ const operand = {
 } as const;
 
 function normalized(value: string) {
-  const number = value.replace(',', '.');
+  const number = value.replace(/^[-−][ \t\u00a0\u202f]*/u, '-').replace(',', '.');
   return /^-?\d{1,3}(?:[ \u00a0\u202f]\d{3}){1,4}(?:\.\d{1,8})?$/u.test(number)
     ? number.replace(/[ \u00a0\u202f]/gu, '')
     : number;
@@ -78,19 +78,25 @@ function present(operand: Operand, materials: ReadonlyMap<string, Material>, dat
   const candidates = date
     ? [{ index: quote.indexOf(value), raw: value }]
     : Array.from(
-        quote.matchAll(/-?\d{1,3}(?:[ \u00a0\u202f]\d{3}){1,4}(?:[.,]\d+)?|-?\d+(?:[.,]\d+)?/gu),
+        quote.matchAll(
+          /(?:[-−][ \t\u00a0\u202f]*)?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3}){1,4}|\d+)(?:[.,]\d+)?/gu,
+        ),
         (m) => ({ index: m.index, raw: m[0] }),
       );
   for (const { index, raw } of candidates) {
     if (index < 0 || normalized(raw) !== expected) continue;
     const end = index + raw.length;
-    if (unit && !quote.slice(end).trimStart().startsWith(unit)) continue;
+    const quotedUnit = quote.slice(end).trimStart();
+    if (unit && !quotedUnit.startsWith(unit)) continue;
+    const unitEnd = quote.length - quotedUnit.length + unit.length;
     if (
       containsQuote(material.text, quote, (field, start) => {
-        const prefix = field.slice(Math.max(0, start + index - 2), start + index);
+        // Конец цитаты может отсекать остаток исходной единицы, например вторую «м» в «мм».
+        if (unit && /^[\p{L}\p{M}\p{N}_/·]/u.test(field.slice(start + unitEnd))) return false;
+        const prefix = field.slice(0, start + index);
         const suffix = field.slice(start + end, start + end + 5);
         return (
-          !/[\d+-]$|\d[.,]$/u.test(prefix) &&
+          !/[\d+]$|\d[.,]$|[−-][ \t\u00a0\u202f]*$/u.test(prefix) &&
           !/^\d|^[.,]\d/u.test(suffix) &&
           (date ||
             (!/\d[ \u00a0\u202f]$/u.test(prefix) && !/^[ \u00a0\u202f]\d{3}(?!\d)/u.test(suffix)))
@@ -195,7 +201,7 @@ export function calculationTool(
     name: 'calculate',
     access: 'read',
     description:
-      'Вычислить по двум выдержкам. ref — источник, quote — дословная цитата с числом и единицей, value — число строкой, можно убрать пробелы тысяч. ' +
+      'Вычислить по двум выдержкам. ref — источник, quote — дословная цитата с числом и единицей, value — число строкой, можно убрать пробелы тысяч. Только числа, записанные цифрами. Если количество дано словами, процитируй исходную фразу в evidence и покажи арифметику в answer без вызова calculate для этого количества. ' +
       'Для стоимости multiply: слева цена за единицу с валютой как в источнике, справа количество с unit="" и полной цитатой, например {"ref":"current","quote":"2 дня","value":"2","unit":""}. ' +
       'В других случаях сохраняй единицы. Для сложения они должны совпадать. Промежуточный итог бери по выданному ref, копируй его quote, value и unit. Даты ISO. precision — знаки после запятой.',
     parameters: {

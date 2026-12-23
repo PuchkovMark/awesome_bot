@@ -50,3 +50,47 @@ test('ошибка инициализации закрывает соедине�
   ).rejects.toMatchObject({ code: 'unavailable' });
   expect(reference?.open).toBe(false);
 });
+
+test('граница SQLite различает внешнюю занятость, локальный конфликт, повреждение и ошибки диска', async () => {
+  const { default: Driver } = await import('better-sqlite3');
+  const db = await openConnection(':memory:');
+  try {
+    for (const [code, expected] of [
+      ['SQLITE_BUSY', 'busy'],
+      ['SQLITE_LOCKED', 'locked'],
+      ['SQLITE_BUSY_SNAPSHOT', 'locked'],
+      ['SQLITE_CORRUPT', 'corrupt'],
+      ['SQLITE_NOTADB', 'corrupt'],
+      ['SQLITE_IOERR_READ', 'io'],
+    ] as const) {
+      expect(() =>
+        db.run(() => {
+          throw new Driver.SqliteError('SECRET', code);
+        }),
+      ).toThrow(
+        expect.objectContaining({
+          code: 'operation_failed',
+          failure: expected,
+          message: 'Storage: operation_failed',
+        }),
+      );
+    }
+    expect(() =>
+      db.run(() => {
+        throw {
+          get code() {
+            throw Error('SECRET');
+          },
+        };
+      }),
+    ).toThrow(/^Storage: operation_failed$/);
+    expect(() =>
+      db.run((raw) => {
+        raw.exec('BEGIN');
+        throw new Driver.SqliteError('private', 'SQLITE_BUSY');
+      }),
+    ).toThrow(expect.objectContaining({ failure: 'locked' }));
+  } finally {
+    db.close();
+  }
+});

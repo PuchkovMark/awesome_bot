@@ -1,3 +1,4 @@
+import type { PollMaintenance } from '../core/chat-queue/maintenance';
 import { createHash } from 'node:crypto';
 import { reminderSubject } from '../core/reminders/fields';
 import type { ConnectionScope, IncomingMessage, UserId } from '../contracts/index';
@@ -307,7 +308,7 @@ export function createReminderHandlers(options: {
       } else if (
         part.receipt &&
         part.attempted_at !== null &&
-        (await endpoint.confirm(part.text, part.receipt, part.attempted_at, guard))
+        (await endpoint.confirm(part.text, part.receipt, part.attempted_at, guard, part.send_id))
       ) {
         outcome = 'delivered' as const;
       } else {
@@ -660,6 +661,7 @@ export function createReminderHandlers(options: {
                 part.receipt,
                 part.attempted_at,
                 privateGuard,
+                part.send_id,
               );
               if (!recipientCurrent()) return;
               if (found) store.confirmObservedPart(target, id, part, Date.now());
@@ -851,10 +853,12 @@ export function createReminderHandlers(options: {
         if (recipientCurrent()) reply(error.message);
       }
     },
-    async due() {
-      const lease = store.claimDelivery(Date.now(), (text, late) => [
-        (late ? 'Напоминание с опозданием.\n' : 'Напоминание.\n') + text,
-      ]);
+    async due(poll: PollMaintenance = (select) => select()) {
+      const lease = poll(() =>
+        store.claimDelivery(Date.now(), (text, late) => [
+          (late ? 'Напоминание с опозданием.\n' : 'Напоминание.\n') + text,
+        ]),
+      );
       if (!lease) return false;
       let scope: ConnectionScope;
       try {

@@ -1,3 +1,5 @@
+import { reminderLength, reminderTextLimit } from '../contracts/reminder-text';
+import { reminderLimit } from '../contracts/tool-activity';
 import { privateNumber } from './private-context-scope';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
@@ -24,7 +26,7 @@ export class ReminderLimit extends StorageError {
   }
 }
 function checkLength(text: string) {
-  if (Array.from(text.trim()).length > 500) throw new ReminderLimit('length');
+  if (reminderLength(text) > reminderTextLimit) throw new ReminderLimit('length');
 }
 function reserveSlot(db: Database, userId: UserId, now: number) {
   const row = db
@@ -36,7 +38,7 @@ function reserveSlot(db: Database, userId: UserId, now: number) {
       ((state IN ('pending','sending') AND due_at+?>=?) OR (state='draft' AND expires_at>?))) AS total`,
     )
     .get(userId, reminderGraceMs, now, now, userId, reminderGraceMs, now, now) as { total: number };
-  if (row.total >= 10) throw new ReminderLimit('count');
+  if (row.total >= reminderLimit) throw new ReminderLimit('count');
 }
 
 export const reminderGraceMs = 15 * 60_000;
@@ -670,6 +672,24 @@ export function createReminderStore(connection: Connection, lifecycle: Lifecycle
             after?.dueAt ?? 0,
             after?.id ?? 0,
           ) as { id: number; text: string; dueAt: number; timezone: string }[];
+      });
+    },
+    schedule(recipient: Recipient, now: number) {
+      return connection.run((db) => {
+        assertRecipient(db, recipient);
+        return (
+          db
+            .prepare(
+              `SELECT ${reminderDetails} FROM verified_reminders r
+ WHERE r.chat_id=? AND r.generation=? AND (r.state!='draft' OR r.expires_at>?) AND (r.finished_at IS NULL OR r.finished_at>?) ORDER BY r.id`,
+            )
+            .all(
+              recipient.scope.chatId,
+              recipient.scope.generation,
+              now,
+              now - reminderStatusMs,
+            ) as ReminderRecord[]
+        ).map(view);
       });
     },
     list(recipient: Recipient, now: number, filter?: 'cancellable') {

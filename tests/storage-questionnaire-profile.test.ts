@@ -188,9 +188,11 @@ test('ошибка записи позиции откатывает всё за�
       ),
     ).toEqual([]);
     life.transaction(scope, (db) => db.exec('DROP TRIGGER fail_answer'));
-    expect(store.finish(scope, id, 132, {}, () => true)).toBe(true);
-    expect(actor.current(133)?.state).toBe('completed');
-    expect(own(f, scope)).toEqual([]);
+    expect(store.finish(scope, id, 132, {}, () => true)).toBe(false);
+    expect(actor.current(132)?.state).toBe('processing');
+    expect(store.finish(scope, id, 133, answers, () => true)).toBe(true);
+    expect(actor.current(134)?.state).toBe('completed');
+    expect(own(f, scope)).toHaveLength(2);
   } finally {
     await f.close();
   }
@@ -563,6 +565,8 @@ test('копия получает публичную правку и ответ 
             )
             .get(),
         ).toEqual({ user_id: null, expires_at: 0 });
+        const deletion = manage.open(target, alice, 304, 155, 155);
+        if (!deletion || deletion === 'submitted') throw Error('Нет ручной анкеты');
         expect(
           manage.remember(
             target,
@@ -579,6 +583,7 @@ test('копия получает публичную правку и ответ 
             0,
             156,
             'delete',
+            deletion.revision,
           ),
         ).toBe(true);
         expect(manage.reply(target, alice, 304, 305, 'Удалить', 157, 157)).toContain(

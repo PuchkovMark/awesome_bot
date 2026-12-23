@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { ChatChoice } from '../src/contracts/index';
 import { messageHash } from '../src/storage/pin-requests';
-import { actionFixture, toolCall } from './helpers/application-chat-actions';
+import { actionFixture, actionWording, toolCall } from './helpers/application-chat-actions';
 import { answer, mention, until, group } from './helpers/application-response-fixture';
 
 type Fixture = Awaited<ReturnType<typeof actionFixture>>;
@@ -45,6 +45,61 @@ async function request(f: Fixture, operation: 'pin' | 'unpin' = 'pin', user = 41
   if (operation === 'pin') expect(f.requests[1]?.text).toContain(previous);
   return { source, old, observation };
 }
+test('После закрепления редактируется только исходный запрос, с персонажем и результатом действия', async () => {
+  const personaReplies = actionWording();
+  const f = await actionFixture(['buttons', 'pin', 'edit'], {
+    personaReplies,
+    vkAdmins: [42],
+    greetings: { members: [41, 42] },
+  });
+  try {
+    const { observation } = await request(f);
+    f.answers.push(observation);
+    await f.choose(choice(f, 42));
+    const edit = f.requests.at(-1)!;
+    expect(edit).toMatchObject({
+      kind: 'edit',
+      target: '901',
+      text: 'Сверимся!\nСообщение закреплено.',
+    });
+    expect(
+      f.db.prepare("SELECT text FROM messages WHERE platform_message_id='901'").pluck().get(),
+    ).toBe(edit.text);
+    expect(personaReplies.mock.calls.at(-1)?.[0]).toMatchObject({ kind: 'action', key: edit.id });
+  } finally {
+    await f.close();
+  }
+});
+
+test('Сбой оформления результата не повторяет закреп и не выдаёт подтверждение за подпись', async () => {
+  const personaReplies = actionWording();
+  const f = await actionFixture(['buttons', 'pin', 'edit'], {
+    personaReplies,
+    vkAdmins: [42],
+    greetings: { members: [41, 42] },
+  });
+  try {
+    const { observation } = await request(f);
+    f.answers.push(observation);
+    personaReplies.mockImplementationOnce(async (input) => ({
+      origin: 'technical',
+      chatId: input.chatId,
+      version: null,
+      current: () => true,
+      text: 'Модель недоступна.',
+    }));
+    await f.choose(choice(f, 42));
+    await f.choose(choice(f, 42));
+    expect(f.requests.map((r) => r.kind)).toEqual(['inspect', 'publish', 'inspect', 'pin']);
+    expect(f.db.prepare('SELECT state FROM pin_requests').pluck().get()).toBe('confirmed');
+    expect(
+      f.db.prepare("SELECT text FROM messages WHERE platform_message_id='901'").pluck().get(),
+    ).toBe(f.requests[1]?.text);
+  } finally {
+    await f.close();
+  }
+});
+
 test.each([42, 73, 44])(
   'нужно ровно одно отдельное подтверждение. Администратор %s',
   async (user) => {

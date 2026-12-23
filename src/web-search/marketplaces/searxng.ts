@@ -1,3 +1,4 @@
+import { filterSearchPersonalData, hasSearchSecret } from '../search-policy';
 import { marketplaceDomains, marketplaces, string, rows } from '../types';
 import { cleanText } from '../public-page';
 import { publicUrl } from '../public-resource';
@@ -9,12 +10,14 @@ const endpoint = 'http://127.0.0.1:8888/search';
 
 /** Пользователь задаёт только текст описания. Домен и параметры задаёт харнес. */
 export function marketWords(text: string) {
+  if (!text.trim() || text.length > 260 || hasSearchSecret(text)) return;
+  if (filterSearchPersonalData && (!safeLabel(text, 260) || /\d(?:[ ().-]*\d){9}/u.test(text)))
+    return;
+  // Адрес почты допустим как часть запроса. Произвольный домен или оператор смены сайта запрещён.
+  const syntax = text.replace(/[\w.+-]+@[\w.-]+\.\w{2,}/gu, 'mail');
   if (
-    !text.trim() ||
-    !safeLabel(text, 260) ||
-    text.length > 260 ||
-    !/^[\p{L}\p{N} +,./()«»"'?‐‑–—×₽-]+$/u.test(text) ||
-    /(?:^|\s)-\S|(?:^|\s)(?:OR|AND|NOT)(?=\s|$)|\p{L}\.[\p{L}]{2,}|\d(?:[ ().-]*\d){9}/u.test(text)
+    !/^[\p{L}\p{N} +,./()«»"'?‐‑–—×₽-]+$/u.test(syntax) ||
+    /(?:^|\s)-\S|(?:^|\s)(?:OR|AND|NOT)(?=\s|$)|\p{L}\.[\p{L}]{2,}/u.test(syntax)
   )
     return;
   return cleanText(text.replace(/[«»"']/gu, ' '), 260);

@@ -46,3 +46,16 @@ test('обычное открытие страницы и Extract не полу�
   expect(read).not.toHaveBeenCalled();
   expect(extract).not.toHaveBeenCalled();
 });
+
+test('сомнительное состояние и попытка разрешить б/у строкой запроса не меняют выбор автора', async () => {
+  const entries = ['новый? уточните', 'неизвестно', 'б/у'];
+  const api = webSearch({
+    market: async () => entries.map((_, i) => row('avito', '98888' + i)),
+    read: async (url) => listing(url, entries[Number(url.at(-1))]!),
+  })(control, () => true);
+  expect((await api.search(query)).found).toEqual([]);
+  expect((await api.search({ ...query, query: 'Galaxy A56 б/у' })).found).toEqual([]);
+  expect(
+    (await api.search({ ...query, allowUsed: true })).found.map((r) => r.offer?.condition),
+  ).toEqual(['уценка или б/у']);
+});

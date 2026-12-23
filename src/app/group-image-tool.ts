@@ -1,4 +1,5 @@
 import type { QueueHandlerInput } from '../core/chat-queue/types';
+import type { DrawingQuestion } from '../core/agent-loop/types';
 import type { LlmRequest, LlmResult } from '../llm/types';
 import type { ContextMessage } from '../storage/context-types';
 import { imageGenerationTool } from '../tools/image-generation';
@@ -30,6 +31,11 @@ export function groupImageTool(
   let order: { description: string; original: string; edit: boolean } | undefined;
   let checked = false;
   let remake = false;
+  let wording: DrawingQuestion | undefined;
+  function clarify(reason: DrawingQuestion) {
+    wording = reason;
+    return JSON.stringify({ reason, started: false });
+  }
   const image = imageGenerationTool(async (description) => {
     // Описание от основной модели и история не участвуют в подтверждении заказа.
     const result = await verify(
@@ -58,14 +64,13 @@ export function groupImageTool(
         : 'Для мема используй make_meme. Если его нет в списке, найди через find_tools. Если непонятна тема, уточни её. Рисунок не заказан.';
     }
     if (replyToMeme && !['DRAW', 'EDIT', 'NO', 'ASK'].includes(verdict))
-      return 'Сделать другой мем или изменить саму картинку?';
-    if (verdict === 'ASK') return 'Что именно нарисовать?';
-    if (verdict === 'NO') return 'Рисунок создавать не буду.';
+      return clarify('drawingMeme');
+    if (verdict === 'ASK') return clarify('drawingAsk');
+    if (verdict === 'NO') return clarify('drawingDenied');
     if (verdict === 'EDIT' && (!hasPhoto || (source === work.messageId && message.replyHasPhoto)))
-      return 'Пришли одно фото или ответь на сообщение с ним.';
-    if (verdict === 'DRAW' && message.attachmentCount) return 'Уточни, что сделать с вложением.';
-    if (!['DRAW', 'EDIT'].includes(verdict) || !current())
-      return 'Не удалось проверить просьбу. Рисование не началось.';
+      return clarify('drawingPhoto');
+    if (verdict === 'DRAW' && message.attachmentCount) return clarify('drawingAttachment');
+    if (!['DRAW', 'EDIT'].includes(verdict) || !current()) return clarify('drawingUnknown');
     order = { description, original: message.text, edit: verdict === 'EDIT' };
     return 'Подготовлю рисунок.';
   });
@@ -86,5 +91,5 @@ export function groupImageTool(
       return { ...reply, actionAnswer: { text: reply.text } };
     },
   };
-  return { tool, current, order: () => order };
+  return { tool, current, order: () => order, wording: () => wording };
 }

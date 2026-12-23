@@ -78,31 +78,43 @@ export function imageGeneration(
         const saved = progress.slot(ordinal);
         if (saved.kind !== 'reserved') return saved;
         if (!progress.attempt(ordinal)) return { kind: 'unavailable' } as const;
-        work.observeMedia?.({
-          operation: 'image_attempt',
-          source: standalone ? 'answer' : 'slide',
-          outcome: 'started',
-        });
-        const result = await (
+        work.observeMedia?.(
+          {
+            operation: 'image_attempt',
+            source: standalone ? 'answer' : 'slide',
+            outcome: 'started',
+          },
+          undefined,
+          !!source,
+        );
+        const result: Awaited<ReturnType<GenerateImage>> = await (
           source
             ? generate(description, size, work.signal, source)
             : generate(description, size, work.signal)
         ).catch(() => ({
           kind: 'unknown' as const,
+          imageIssue: work.signal.aborted ? ('cancelled' as const) : ('internal' as const),
         }));
         // Числовой итог относится к исходной попытке даже при отзыве рабочего материала.
         progress.observeResult(ordinal, result);
-        // При возможной обработке запись о расходе уже сохранена.
-        if (!current()) return { kind: 'unavailable' } as const;
         work.observeMedia?.({
           operation: 'image_result',
           source: standalone ? 'answer' : 'slide',
           outcome:
             result.kind === 'ready' ? 'ready' : result.kind === 'rejected' ? 'failed' : 'unknown',
+          ...(result.kind !== 'ready' && result.imageIssue && { imageIssue: result.imageIssue }),
+          ...(result.kind !== 'ready' &&
+            result.imageIssue === 'size' &&
+            result.imageSize && { imageSize: result.imageSize }),
+          ...(result.httpStatus !== undefined && { httpStatus: result.httpStatus }),
         });
+        // При возможной обработке запись о расходе уже сохранена.
+        if (!current()) return { kind: 'unavailable' } as const;
         if (result.kind === 'rejected') progress.rejected(ordinal);
-        if (result.kind === 'ready')
+        if (result.kind === 'ready') {
           progress.remember(ordinal, result.photo, result.inputTokens, result.outputTokens);
+          if (standalone && current()) progress.archive(result.photo, !!source);
+        }
         return result;
       },
     };

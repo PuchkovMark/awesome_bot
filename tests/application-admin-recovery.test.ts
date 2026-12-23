@@ -1,3 +1,4 @@
+import { existingWording } from './helpers/persona-replies';
 import { trackUpdate } from './helpers/track-update';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -170,6 +171,7 @@ async function fixture() {
         },
       };
       const result = runApplication(config, logger, stop.signal, {
+        personaReplies: existingWording,
         vk: { api, transport, wait: async () => {} },
         client: { complete: model },
         administrationIntervalMs: 5,

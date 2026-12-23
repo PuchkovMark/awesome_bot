@@ -71,6 +71,23 @@ test('проверка старого контракта, совместимое
       requestId: change.requestId,
     } as const;
     expect(await client(owner, status)).toMatchObject({ ok: true, value: { state: 'done' } });
+    version = 1;
+    expect(await client(owner, { operation: 'my_reminders', view: 'owner' })).toEqual({
+      ok: false,
+      error: 'unavailable',
+    });
+    expect(
+      await client(owner, {
+        operation: 'owner_prepare',
+        chatId: change.chatId,
+        generation: 1,
+        requestId: 'cancel-1',
+        ticket: null,
+        action: { kind: 'cancelReminder', source: 'group', id: 1 },
+        expected: 'x'.repeat(43),
+        withResult: true,
+      }),
+    ).toEqual({ ok: false, error: 'not_sent' });
     version = 7;
     expect(await client(owner, change)).toMatchObject({ ok: false, error: 'not_sent' });
     expect(changes).toEqual([change.requestId]);

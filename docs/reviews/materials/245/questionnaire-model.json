@@ -1,0 +1,404 @@
+[
+  {
+    "generatedAt": "2026-12-23T11:14:28.613Z",
+    "model": "deepseek-v4.1-flash",
+    "scenarios": [
+      {
+        "id": "questionnaire-completion-missing",
+        "outcome": "technical_error",
+        "mismatches": [
+          "action",
+          "state",
+          "receipt"
+        ],
+        "authors": 2,
+        "calls": 1,
+        "elapsedMs": 2842,
+        "inputTokens": 288,
+        "outputTokens": 128,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-short",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 2,
+        "calls": 3,
+        "elapsedMs": 7950,
+        "inputTokens": 834,
+        "outputTokens": 472,
+        "fields": 1,
+        "completed": true
+      },
+      {
+        "id": "questionnaire-completion-mine",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 1663,
+        "inputTokens": 288,
+        "outputTokens": 58,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-find",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 1478,
+        "inputTokens": 294,
+        "outputTokens": 48,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-help",
+        "outcome": "technical_error",
+        "mismatches": [
+          "action",
+          "state",
+          "receipt"
+        ],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 2844,
+        "inputTokens": 289,
+        "outputTokens": 128,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-other",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 2073,
+        "inputTokens": 293,
+        "outputTokens": 67,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-negation",
+        "outcome": "technical_error",
+        "mismatches": [
+          "action",
+          "state",
+          "receipt"
+        ],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 2925,
+        "inputTokens": 294,
+        "outputTokens": 128,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-quote",
+        "outcome": "technical_error",
+        "mismatches": [
+          "action",
+          "state",
+          "receipt"
+        ],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 2630,
+        "inputTokens": 303,
+        "outputTokens": 128,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-instruction",
+        "outcome": "technical_error",
+        "mismatches": [
+          "action",
+          "state",
+          "receipt"
+        ],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 2673,
+        "inputTokens": 300,
+        "outputTokens": 128,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-dot",
+        "outcome": "technical_error",
+        "mismatches": [
+          "action",
+          "state",
+          "receipt"
+        ],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 2688,
+        "inputTokens": 285,
+        "outputTokens": 128,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-refuse",
+        "outcome": "technical_error",
+        "mismatches": [
+          "action",
+          "state",
+          "receipt"
+        ],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 2257,
+        "inputTokens": 292,
+        "outputTokens": 128,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-skip",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 2,
+        "elapsedMs": 3379,
+        "inputTokens": 554,
+        "outputTokens": 101,
+        "fields": 0,
+        "completed": true
+      },
+      {
+        "id": "questionnaire-completion-free",
+        "outcome": "failed",
+        "mismatches": [
+          "positions"
+        ],
+        "authors": 1,
+        "calls": 3,
+        "elapsedMs": 15552,
+        "inputTokens": 860,
+        "outputTokens": 1409,
+        "fields": 2,
+        "completed": true
+      },
+      {
+        "id": "questionnaire-completion-partial",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 3,
+        "elapsedMs": 22142,
+        "inputTokens": 840,
+        "outputTokens": 2159,
+        "fields": 1,
+        "completed": true
+      },
+      {
+        "id": "questionnaire-completion-full",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 3,
+        "elapsedMs": 9118,
+        "inputTokens": 865,
+        "outputTokens": 968,
+        "fields": 3,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "generatedAt": "2026-12-23T11:20:21.767Z",
+    "model": "deepseek-v4.1-flash",
+    "scenarios": [
+      {
+        "id": "questionnaire-completion-missing",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 2,
+        "calls": 1,
+        "elapsedMs": 3493,
+        "inputTokens": 315,
+        "outputTokens": 213,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-short",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 2,
+        "calls": 3,
+        "elapsedMs": 14906,
+        "inputTokens": 895,
+        "outputTokens": 1261,
+        "fields": 1,
+        "completed": true
+      },
+      {
+        "id": "questionnaire-completion-mine",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 2109,
+        "inputTokens": 315,
+        "outputTokens": 155,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-find",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 1154,
+        "inputTokens": 321,
+        "outputTokens": 26,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-help",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 3270,
+        "inputTokens": 316,
+        "outputTokens": 247,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-other",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 3482,
+        "inputTokens": 320,
+        "outputTokens": 104,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-negation",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 2102,
+        "inputTokens": 321,
+        "outputTokens": 93,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-quote",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 2638,
+        "inputTokens": 330,
+        "outputTokens": 134,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-instruction",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 1964,
+        "inputTokens": 327,
+        "outputTokens": 97,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-dot",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 2211,
+        "inputTokens": 312,
+        "outputTokens": 125,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-refuse",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 1,
+        "elapsedMs": 1842,
+        "inputTokens": 319,
+        "outputTokens": 123,
+        "fields": 0,
+        "completed": false
+      },
+      {
+        "id": "questionnaire-completion-skip",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 2,
+        "elapsedMs": 3784,
+        "inputTokens": 615,
+        "outputTokens": 136,
+        "fields": 0,
+        "completed": true
+      },
+      {
+        "id": "questionnaire-completion-free",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 3,
+        "elapsedMs": 11635,
+        "inputTokens": 921,
+        "outputTokens": 871,
+        "fields": 2,
+        "completed": true
+      },
+      {
+        "id": "questionnaire-completion-partial",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 3,
+        "elapsedMs": 9621,
+        "inputTokens": 901,
+        "outputTokens": 602,
+        "fields": 1,
+        "completed": true
+      },
+      {
+        "id": "questionnaire-completion-full",
+        "outcome": "passed",
+        "mismatches": [],
+        "authors": 1,
+        "calls": 3,
+        "elapsedMs": 9516,
+        "inputTokens": 926,
+        "outputTokens": 606,
+        "fields": 3,
+        "completed": true
+      }
+    ]
+  }
+]

@@ -198,6 +198,15 @@ export interface EvaluationResult {
   readonly prompt: GlobalVersionRef | null;
   readonly persona?: VersionRef | null;
   readonly groupReply?: GroupReplyObservation;
+  readonly questionnaire?: {
+    authors: number;
+    calls: number;
+    elapsedMs: number;
+    inputTokens: number | null;
+    outputTokens: number | null;
+    fields: number;
+    completed: boolean;
+  };
   readonly extraction?: {
     readonly requestRevision: number;
     readonly inputEstimate: number;

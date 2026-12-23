@@ -1,3 +1,4 @@
+import { completionCases } from '../src/evals/questionnaire-model';
 import { replyCases } from '../src/evals/reply-recovery';
 import { questionnaireCases } from '../src/evals/questionnaire';
 import { spawnSync } from 'node:child_process';
@@ -13,7 +14,11 @@ import {
   scenarios,
   membershipCases,
 } from '../src/evals/scenarios';
-import { codeModeHelpScenarios, groupReadScenarios } from '../src/evals/code-mode';
+import {
+  codeModeComparison,
+  codeModeHelpScenarios,
+  groupReadScenarios,
+} from '../src/evals/code-mode';
 import { webImageEvaluation, webImageScenarios } from '../src/evals/web-search';
 import { searchSkillScenarios } from '../src/evals/search-skills';
 import { searchGuidanceSamples } from '../src/evals/search-guidance';
@@ -56,107 +61,124 @@ function cli(directory: string, args: string[], before = '', timeoutMs = 10_000)
   return result;
 }
 
-test('собранная команда запускает набор, а чек-лист читает тот же каталог без открытия SQLite', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'awesome-evals-cli-'));
-  try {
-    const out = cli(
-      directory,
-      ['--out', 'results.json'],
-      `globalThis.fetch=()=>{throw Error('NETWORK');};`,
-      180_000,
-    );
-    expect(out.status, out.stderr).toBe(0);
-    const total =
-      scenarios.length +
-      membershipCases.length +
-      replyCases.length +
-      groupDialogues.length +
-      reminderScenarios.length +
-      questionnaireCases.length +
-      profileUpdateCases.length +
-      searchSkillScenarios.length +
-      searchGuidanceSamples.length +
-      webImageScenarios.length +
-      groupReadScenarios.length +
-      codeModeHelpScenarios.length +
-      2 +
-      3; // поэтапная работа, отбор источников и смена шаблонов мема
-    expect(out.stdout).toContain(`Пройдено ${total}`);
-    const report = JSON.parse(readFileSync(join(directory, 'results.json'), 'utf8'));
-    expect(report).toMatchObject({ kind: 'local', schemaVersion: 1 });
-    expect(report.runs).toHaveLength(total);
-    expect(report.runs.map(({ scenarioId }: { scenarioId: string }) => scenarioId)).toEqual(
-      expect.arrayContaining([
+// Полный каталог с временными БД на ВМ занял 286 с. Это защита от зависания
+// дочернего процесса, задержки ответа проверяются отдельными нагрузочными тестами.
+const catalogueTimeoutMs = 360_000;
+
+test(
+  'собранная команда запускает набор, а чек-лист читает тот же каталог без открытия SQLite',
+  () => {
+    const directory = mkdtempSync(join(tmpdir(), 'awesome-evals-cli-'));
+    try {
+      const out = cli(
+        directory,
+        ['--out', 'results.json'],
+        `globalThis.fetch=()=>{throw Error('NETWORK');};`,
+        catalogueTimeoutMs,
+      );
+      expect(out.status, out.stderr).toBe(0);
+      const standaloneScenarios = [
+        codeModeComparison('code').id,
+        'questionnaire-status',
+        'chat-history-summary',
         'long-task-progress',
         'window-selected-sources',
         'meme-scene-rotation',
-      ]),
-    );
-    expect(report.dialogues).toMatchObject([
-      {
-        run: 'application-mock',
-        group: true,
-        examples: groupDialogues.length - 1,
-        expectedSilences: 1,
-      },
-      { run: 'application-mock', group: false, examples: 1 },
-    ]);
-    expect(report.runs.filter(({ codeMode }: { codeMode?: unknown }) => codeMode)).toHaveLength(
-      membershipCases.length +
+        'product-request-conditions',
+      ];
+      const total =
+        scenarios.length +
+        membershipCases.length +
         replyCases.length +
-        groupReadScenarios.length +
-        codeModeHelpScenarios.length +
+        groupDialogues.length +
         reminderScenarios.length +
+        completionCases.length +
+        questionnaireCases.length +
+        profileUpdateCases.length +
         searchSkillScenarios.length +
         searchGuidanceSamples.length +
         webImageScenarios.length +
-        scenarios.filter((s) => s.discussion).length +
-        1,
-    );
-    const checklist = cli(
-      directory,
-      ['--checklist'],
-      `
+        groupReadScenarios.length +
+        codeModeHelpScenarios.length +
+        standaloneScenarios.length;
+      expect(out.stdout).toContain(`Пройдено ${total}`);
+      const report = JSON.parse(readFileSync(join(directory, 'results.json'), 'utf8'));
+      expect(report).toMatchObject({ kind: 'local', schemaVersion: 1 });
+      expect(report.runs).toHaveLength(total);
+      expect(report.runs.map(({ scenarioId }: { scenarioId: string }) => scenarioId)).toEqual(
+        expect.arrayContaining(standaloneScenarios),
+      );
+      expect(report.dialogues).toMatchObject([
+        {
+          run: 'application-mock',
+          group: true,
+          examples: groupDialogues.length - 1,
+          expectedSilences: 1,
+        },
+        { run: 'application-mock', group: false, examples: 1 },
+      ]);
+      expect(report.runs.filter(({ codeMode }: { codeMode?: unknown }) => codeMode)).toHaveLength(
+        membershipCases.length +
+          replyCases.length +
+          groupReadScenarios.length +
+          codeModeHelpScenarios.length +
+          reminderScenarios.length +
+          searchSkillScenarios.length +
+          searchGuidanceSamples.length +
+          webImageScenarios.length +
+          scenarios.filter((s) => s.discussion).length +
+          1,
+      );
+      const checklist = cli(
+        directory,
+        ['--checklist'],
+        `
       import {registerHooks} from 'node:module';
       registerHooks({resolve(id, context, next){
         if(id==='better-sqlite3')throw Error('SQLITE_DURING_CHECKLIST');
         return next(id,context);
       }});
     `,
-    );
-    expect(checklist.status, checklist.stderr).toBe(0);
-    expect(checklist.stdout).toContain('тестовом сообществе VK');
-    for (const scenario of searchSkillScenarios) expect(checklist.stdout).toContain(scenario.id);
-    for (const [index, scenario] of scenarios.entries()) {
-      expect(report.runs[index]).toMatchObject({
-        scenarioId: scenario.id,
-        scenarioRevision: scenario.revision,
-        attempt: 1,
-        outcome: 'passed',
-      });
-      if (scenario.persona)
-        expect(report.runs[index].persona).toEqual({
-          area: 'global',
-          kind: 'persona',
-          key: scenario.persona.id,
-          version: 1,
+      );
+      expect(checklist.status, checklist.stderr).toBe(0);
+      expect(checklist.stdout).toContain('тестовом сообществе VK');
+      expect(checklist.stdout).toContain('/анкета фото');
+      expect(
+        report.runs.filter((row: { questionnaire?: unknown }) => row.questionnaire),
+      ).toHaveLength(completionCases.length);
+      for (const scenario of searchSkillScenarios) expect(checklist.stdout).toContain(scenario.id);
+      for (const [index, scenario] of scenarios.entries()) {
+        expect(report.runs[index]).toMatchObject({
+          scenarioId: scenario.id,
+          scenarioRevision: scenario.revision,
+          attempt: 1,
+          outcome: 'passed',
         });
-      expect(checklist.stdout).toContain(`${scenario.id} (ревизия ${scenario.revision})`);
-      expect(checklist.stdout).toContain(scenario.input.text);
-      for (const criterion of scenario.criteria) expect(checklist.stdout).toContain(criterion.id);
+        if (scenario.persona)
+          expect(report.runs[index].persona).toEqual({
+            area: 'global',
+            kind: 'persona',
+            key: scenario.persona.id,
+            version: 1,
+          });
+        expect(checklist.stdout).toContain(`${scenario.id} (ревизия ${scenario.revision})`);
+        expect(checklist.stdout).toContain(scenario.input.text);
+        for (const criterion of scenario.criteria) expect(checklist.stdout).toContain(criterion.id);
+      }
+      const overwrite = cli(directory, ['--out', 'results.json']);
+      expect(overwrite.status).toBe(1);
+      expect(overwrite.stderr).toBe('Файл отчёта уже существует.\n');
+      expect(cli(directory, ['--out']).status).toBe(1);
+      expect(cli(directory, ['--out', 'missing-parent/report.json']).stderr).toBe(
+        'Не удалось сохранить отчёт по указанному пути.\n',
+      );
+      expect(readdirSync(directory)).toEqual(['results.json']);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
     }
-    const overwrite = cli(directory, ['--out', 'results.json']);
-    expect(overwrite.status).toBe(1);
-    expect(overwrite.stderr).toBe('Файл отчёта уже существует.\n');
-    expect(cli(directory, ['--out']).status).toBe(1);
-    expect(cli(directory, ['--out', 'missing-parent/report.json']).stderr).toBe(
-      'Не удалось сохранить отчёт по указанному пути.\n',
-    );
-    expect(readdirSync(directory)).toEqual(['results.json']);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-}, 180_000);
+  },
+  catalogueTimeoutMs + 20_000,
+);
 
 test('отдельная оценка фиксирует качество модели и токены в пределах семи попыток', () => {
   const directory = mkdtempSync(join(tmpdir(), 'awesome-evals-profile-model-'));
@@ -318,3 +340,18 @@ test('парный режим требует лимита до обращени�
     rmSync(directory, { recursive: true, force: true });
   }
 }, 40000);
+
+test('отдельная оценка анкет без настроек не отправляет запросов', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'forms-eval-'));
+  try {
+    const out = cli(
+      directory,
+      ['--questionnaire-model', '--out', 'model.json'],
+      'globalThis.fetch=()=>process.exit(42);',
+    );
+    expect(out.status).toBe(1);
+    expect(readdirSync(directory)).toEqual([]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

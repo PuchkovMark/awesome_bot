@@ -124,7 +124,15 @@ export function createNoticeBackend(
         data.confirmed = receipt.messageId;
       });
     },
-    recordAnswer(scope, receipt, text, replyToMessageId, isCurrent, attachmentCount) {
+    recordAnswer(
+      scope,
+      receipt,
+      text,
+      replyToMessageId,
+      isCurrent,
+      attachmentCount,
+      purpose = 'conversation',
+    ) {
       lifecycle.transaction(scope, (db) => {
         requireInput(isCurrent?.() !== false);
         requireInput(
@@ -141,10 +149,12 @@ export function createNoticeBackend(
           ...(attachmentCount !== undefined && { attachmentCount }),
           ...(replyToMessageId ? { replyToMessageId } : {}),
         });
+        if (appended.status === 'inserted' && purpose === 'service_notice')
+          db.prepare("UPDATE messages SET purpose='service_notice' WHERE id=?").run(appended.id);
         if (appended.status === 'duplicate') {
           const old = readMessage(db, scope.chatId, appended.id);
           requireInput(
-            old?.purpose === 'conversation' &&
+            old?.purpose === purpose &&
               old.role === 'assistant' &&
               old.text === text &&
               old.userId === receipt.userId &&

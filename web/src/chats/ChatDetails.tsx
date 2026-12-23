@@ -1,8 +1,8 @@
 import { ReadWarning } from '../shared/ui/ReadWarning';
 import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
-import Tab from '@mui/material/Tab';
-import Tabs from '@mui/material/Tabs';
+import { CabinetNavigation } from '../app/CabinetNavigation';
+import { isEditor, type Section } from '../shared/local-route';
 import Typography from '@mui/material/Typography';
 import { ChatParticipants } from '../reports/participants/ChatParticipants';
 import { ChatReports } from '../reports/ChatReports';
@@ -16,9 +16,16 @@ import { ChatSettings } from './settings/ChatSettings';
 import { LiveStatus } from '../shared/live/LiveStatus';
 import { useLiveRead } from '../shared/live/useLiveRead';
 import { useLiveStamp } from '../shared/live/LiveChanges';
-import { useEffect, useRef, useState } from 'react';
-import type { CabinetChat, CabinetTrace } from '../../../src/contracts/cabinet-bot';
-import type { CabinetClient } from '../shared/api';
+import { useState } from 'react';
+import Alert from '@mui/material/Alert';
+import { ControlPanel } from './ControlPanel';
+import { SectionErrorBoundary } from '../shared/ui/SectionErrorBoundary';
+import {
+  pauseReasons,
+  type CabinetChat,
+  type CabinetTrace,
+} from '../../../src/contracts/cabinet-bot';
+import type { CabinetClient, CabinetError } from '../shared/api';
 
 const label = (code: string) => mediaLabels[code] ?? code;
 function Trace({ trace, media = true }: { trace: CabinetTrace | null; media?: boolean }) {
@@ -49,7 +56,10 @@ function Trace({ trace, media = true }: { trace: CabinetTrace | null; media?: bo
     </>
   );
 }
+export type ChatTab = Section;
+
 export function ChatDetails({
+  denied,
   chat,
   client,
   back,
@@ -61,21 +71,28 @@ export function ChatDetails({
   chat: CabinetChat;
   client: CabinetClient;
   back: () => void;
-  tab: 'details' | 'activity' | 'tokens' | 'members';
-  setTab: (value: 'details' | 'activity' | 'tokens' | 'members') => void;
+  tab: ChatTab;
+  setTab: (value: ChatTab) => void;
+  denied?: (e: CabinetError) => void;
   refresh: () => void;
   liveStatus?: Parameters<typeof LiveStatus>[0]['status'];
 }) {
-  const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    title.current?.focus();
-  }, [chat.chatId]);
   const [period, setPeriod] = useState<CabinetPeriod>('today');
   const [reload, setReload] = useState(0);
   const stamp = useLiveStamp('diagnostics');
+  const settings = useLiveStamp('settings');
+  function closeControls(e: CabinetError) {
+    if (e.reason === 'forbidden') {
+      setTab('details');
+      refresh();
+      return;
+    }
+    if (denied) denied(e);
+    else back();
+  }
   const diagnostic = useLiveRead(
     'diagnostics/' + chat.chatId + '/' + chat.generation,
-    tab === 'details' && stamp !== undefined ? stamp + '/' + reload : undefined,
+    tab === 'diagnostics' && stamp !== undefined ? stamp + '/' + reload : undefined,
     (_, signal) =>
       client.detail(
         { operation: 'diagnostics', chatId: chat.chatId, generation: chat.generation },
@@ -84,52 +101,62 @@ export function ChatDetails({
   );
   const diagnostics = diagnostic?.data ?? diagnostic?.error?.message ?? 'Загружаем диагностику…';
   return (
-    <section className="chat-details">
-      <Button variant="text" onClick={back}>
-        К списку диалогов
-      </Button>
-      <Typography component="h1" variant="h4" ref={title} id="chat-detail-title" tabIndex={-1}>
-        {chat.title ?? chat.chatId}
-      </Typography>
-      <Typography variant="body2" color="text.secondary">
-        {chat.chatId} · Поколение {chat.generation}
-      </Typography>
-      {liveStatus && <LiveStatus status={liveStatus} />}
-      <Tabs
-        className="report-nav"
-        aria-label="Раздел диалога"
-        value={tab}
-        variant="scrollable"
-        scrollButtons="auto"
-        allowScrollButtonsMobile
-        onChange={(_, next: typeof tab) => setTab(next)}
-      >
-        {(
-          [
-            ['details', 'Беседа'],
-            ['activity', 'Активность'],
-            ['tokens', 'Токены'],
-            ...(chat.kind === 'group' ? [['members', 'Участники'] as const] : []),
-          ] as const
-        ).map(([id, name]) => (
-          <Tab
-            key={id}
-            value={id}
-            id={'chat-tab-' + id}
-            aria-controls="chat-tab-panel"
-            label={name}
-          />
-        ))}
-      </Tabs>
-      <div role="tabpanel" id="chat-tab-panel" aria-labelledby={'chat-tab-' + tab}>
-        {tab === 'members' ? (
+    <CabinetNavigation
+      view="owner"
+      place={{
+        view: 'owner',
+        section: tab,
+        group: chat.kind === 'group',
+        active: chat.state === 'active' && chat.enabled,
+        connected: chat.state === 'active',
+        choose: setTab,
+        title: chat.title ?? chat.chatId,
+        role: 'Владелец Пенька',
+        back,
+      }}
+      status={liveStatus && <LiveStatus status={liveStatus} />}
+    >
+      <section className="chat-details">
+        {isEditor(tab) || tab === 'controls' ? (
+          chat.kind === 'group' && (
+            <SectionErrorBoundary
+              section="управление беседой"
+              resetKey={chat.chatId + '/' + chat.generation}
+            >
+              {chat.state !== 'active' || !chat.enabled ? (
+                <Alert
+                  severity="info"
+                  action={<Button onClick={() => setTab('details')}>К беседе</Button>}
+                >
+                  {chat.state === 'uncertain'
+                    ? chat.reason
+                      ? pauseReasons[chat.reason]
+                      : 'Подключение приостановлено.'
+                    : 'Пенёк выключен.'}{' '}
+                  Чтобы продолжить, откройте «Подключение».
+                </Alert>
+              ) : (
+                <>
+                  <ControlPanel
+                    section={tab === 'controls' ? 'welcome' : tab}
+                    view="owner"
+                    chat={chat}
+                    client={client}
+                    stamp={settings ?? ''}
+                    denied={closeControls}
+                  />
+                </>
+              )}
+            </SectionErrorBoundary>
+          )
+        ) : tab === 'members' ? (
           <ChatParticipants
             key={chat.chatId + '/' + chat.generation}
             chat={chat}
             client={client}
             view="owner"
           />
-        ) : tab !== 'details' ? (
+        ) : tab === 'tokens' || tab === 'activity' ? (
           <ChatReports
             chat={chat}
             client={client}
@@ -137,49 +164,52 @@ export function ChatDetails({
             period={period}
             setPeriod={setPeriod}
           />
+        ) : tab !== 'diagnostics' ? (
+          <ChatSettingsPanel
+            page={tab}
+            behavior={() => setTab('behavior')}
+            key={chat.chatId}
+            client={client}
+            chat={chat}
+            refresh={refresh}
+            reload={reload}
+          />
         ) : (
-          <>
-            <ChatControls
-              key={chat.chatId}
-              client={client}
-              chat={chat}
-              refresh={refresh}
-              reload={reload}
-            />
-            <Paper component="section" variant="outlined" className="content-card">
-              <Typography component="h2" variant="h6">
-                Последний подтверждённый ответ
-              </Typography>
-              <ReadWarning read={diagnostic} section="диагностику" />
-              {typeof diagnostics === 'string' ? (
-                <p role="status">{diagnostics}</p>
-              ) : (
-                <>
-                  <Trace media={false} trace={diagnostics.delivered} />
-                  <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>
-                    Последнее обращение
-                  </Typography>
-                  <Trace trace={diagnostics.latest} />
-                </>
-              )}
-              <Button variant="text" onClick={() => setReload((v) => v + 1)}>
-                Обновить карточку
-              </Button>
-            </Paper>
-          </>
+          <Paper component="section" variant="outlined" className="content-card">
+            <Typography component="h2" variant="h6">
+              Последний подтверждённый ответ
+            </Typography>
+            <ReadWarning read={diagnostic} section="диагностику" />
+            {typeof diagnostics === 'string' ? (
+              <p role="status">{diagnostics}</p>
+            ) : (
+              <>
+                <Trace media={false} trace={diagnostics.delivered} />
+                <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>
+                  Последнее обращение
+                </Typography>
+                <Trace trace={diagnostics.latest} />
+              </>
+            )}
+            <Button variant="text" onClick={() => setReload((v) => v + 1)}>
+              Обновить карточку
+            </Button>
+          </Paper>
         )}
-      </div>
-    </section>
+      </section>
+    </CabinetNavigation>
   );
 }
 
 interface ControlsProps {
+  behavior: () => void;
+  page: 'details' | 'budget';
   client: CabinetClient;
   chat: CabinetChat;
   refresh: () => void;
   reload: number;
 }
-function ChatControls(props: ControlsProps) {
+function ChatSettingsPanel(props: ControlsProps) {
   // Квитанция описывает решение по прежнему поколению даже после создания нового.
   const receipt = useResetReceipt(props.client, props.chat);
   return <GenerationControls key={props.chat.generation} {...props} receipt={receipt} />;
@@ -190,6 +220,8 @@ function GenerationControls({
   refresh,
   reload,
   receipt,
+  page,
+  behavior,
 }: ControlsProps & { receipt: ReturnType<typeof useResetReceipt> }) {
   // Смена состояния подключения меняет набор форм, но сверка прежней команды продолжается.
   const [settingsVersion, updateSettings] = useState(0);
@@ -224,8 +256,30 @@ function GenerationControls({
     <>
       {resume.message && <p role="status">{resume.message}</p>}
       <ResetReceipt receipt={receipt} />
-      <ChatSettings client={client} chat={chat} cmd={mode} reload={reload + settingsVersion} />
-      <ChatBudget chat={chat} client={client} cmd={budget} reload={reload + budgetVersion} />
+      {page === 'details' ? (
+        <>
+          <Typography color="text.secondary" variant="body2">
+            {chat.chatId} · Поколение {chat.generation}
+          </Typography>
+          <ChatSettings
+            behavior={behavior}
+            client={client}
+            chat={chat}
+            cmd={mode}
+            reload={reload + settingsVersion}
+          />
+        </>
+      ) : (
+        <ChatBudget chat={chat} client={client} cmd={budget} reload={reload + budgetVersion} />
+      )}
+      <Button
+        onClick={() => {
+          updateSettings((v) => v + 1);
+          updateBudget((v) => v + 1);
+        }}
+      >
+        Обновить карточку
+      </Button>
     </>
   );
 }

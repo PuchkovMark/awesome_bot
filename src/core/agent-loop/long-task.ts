@@ -22,6 +22,8 @@ export interface TaskSnapshot {
   sources: number[];
   sections: string[];
   previousSection?: string;
+  releaseParts?: number[];
+  authorPaused?: boolean;
 }
 export function shortLabel(value: unknown, length: number): value is string {
   return (
@@ -56,7 +58,8 @@ export function nextTaskSection(task: Pick<TaskSnapshot, 'sections' | 'completed
 }
 export function planText(task: TaskSnapshot, fixed = false) {
   const { plan, completed, state } = task;
-  const waiting = state === 'input' || state === 'quota' || state === 'blocked';
+  const waiting =
+    task.authorPaused || state === 'input' || state === 'quota' || state === 'blocked';
   const title = fixed ? plan.title : plan.title + ' · ' + completed + ' из ' + plan.stages.length;
   const stages = plan.stages.map((stage, index) => {
     const marker = fixed
@@ -68,19 +71,43 @@ export function planText(task: TaskSnapshot, fixed = false) {
           : '⬜';
     return marker + ' ' + stage;
   });
-  const notice =
-    state === 'quota'
-      ? 'Пауза до восстановления квоты. Сохраняю работу на 24 часа.'
-      : state === 'input'
-        ? 'Нужны данные от автора. Ответь на этот план в течение 24 часов. ' + task.question
-        : state === 'blocked'
-          ? 'Остановился. Не удалось подтвердить завершение этапа.'
-          : state === 'ready' && (task.retry ?? 0) >= 2
-            ? 'Все этапы выполнены. VK пока не принял файл. Повторю загрузку автоматически.'
-            : '';
-  return [title, ...stages, notice].filter(Boolean).join('\n');
+  const notice = task.authorPaused
+    ? 'Работа на паузе по просьбе автора.'
+    : task.releaseParts
+      ? 'По выбору автора готовлю только указанные разделы.'
+      : state === 'quota'
+        ? 'Пауза до восстановления квоты. Сохраняю работу на 24 часа.'
+        : state === 'input'
+          ? 'Нужны данные от автора.'
+          : state === 'blocked'
+            ? 'Остановился. Не удалось подтвердить завершение этапа.'
+            : state === 'ready' && (task.retry ?? 0) >= 2
+              ? 'Все этапы выполнены. VK пока не принял файл. Повторю загрузку автоматически.'
+              : '';
+  const question =
+    waiting && task.question ? 'Ответь на этот план или исходную просьбу. ' + task.question : '';
+  return [title, ...stages, notice, question].filter(Boolean).join('\n');
+}
+export function releasableParts(task: TaskSnapshot) {
+  // Для сводного документа рабочие заметки никогда не становятся выдачей.
+  return task.sections.flatMap((text, i) =>
+    text.trim() && (!task.plan.finalOnly || i === task.plan.stages.length - 1) ? [i + 1] : [],
+  );
 }
 export function assembleTask(task: TaskSnapshot) {
+  if (task.releaseParts) {
+    const parts = task.releaseParts;
+    const available = releasableParts(task);
+    if (task.state !== 'ready' || !parts.length || !parts.every((n) => available.includes(n)))
+      return;
+    if (task.plan.finalOnly) return task.sections.at(-1);
+    const skipped = task.plan.stages.filter((_, i) => !parts.includes(i + 1));
+    return [
+      task.plan.title,
+      ...parts.map((n) => task.plan.stages[n - 1] + '\n' + task.sections[n - 1]),
+      ...(skipped.length ? ['Пропущено по выбору автора — ' + skipped.join(', ') + '.'] : []),
+    ].join('\n\n');
+  }
   if (
     task.state !== 'ready' ||
     task.completed !== task.plan.stages.length ||

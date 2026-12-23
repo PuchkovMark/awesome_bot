@@ -1,4 +1,5 @@
 import type { RuntimeTool } from '../tools/registry';
+import type { ActionPublication } from '../core/message-router/action-answer';
 import { readShownSelection, type ShownItem } from '../storage/shown-selections';
 import { recordReplyCard, readReplyCard } from '../storage/reply-cards';
 import { lifecycleBackend } from '../storage/lifecycle-store';
@@ -96,14 +97,17 @@ export function cardTools(ctx: ActionContext): RuntimeTool[] {
         const record = (
           db: import('better-sqlite3').Database,
           receipt: string,
+          wording: string,
           buttons = card.buttons,
-        ) => recordReplyCard(db, scope, receipt, question.id, text, { ...card, buttons });
-        if (!card.buttons)
-          return actionReply(
-            { text, confirmed: (db, receipt) => record(db, receipt) },
-            ids,
-            current,
-          );
+        ) => recordReplyCard(db, scope, receipt, question.id, wording, { ...card, buttons });
+        if (!card.buttons) {
+          const plain = (wording: string): ActionPublication => ({
+            text: wording,
+            withWording: plain,
+            confirmed: (db, receipt) => record(db, receipt, wording),
+          });
+          return actionReply(plain(text), ids, current);
+        }
         return replyPublication(
           ctx,
           {
@@ -128,8 +132,8 @@ export function cardTools(ctx: ActionContext): RuntimeTool[] {
           {
             current,
             fallback: text,
-            confirm: (db, receipt) => record(db, receipt),
-            fallbackConfirmed: (db, receipt) => record(db, receipt, false),
+            confirm: (db, receipt, _version, published) => record(db, receipt, published.text),
+            fallbackConfirmed: (db, receipt, wording) => record(db, receipt, wording, false),
           },
         );
       },

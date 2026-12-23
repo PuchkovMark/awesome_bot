@@ -42,6 +42,8 @@ function fromDecision(value: RoutedQueueDecision): RoutingDecision {
   };
 }
 export interface RouterOptions {
+  readonly mute?: ReturnType<typeof import('../moderation/mute').muteHandler>;
+  readonly trackModeration?: (work: Promise<void>) => void;
   readonly transcription?: ReturnType<
     typeof import('../chat-queue/transcription').createTranscription
   >;
@@ -71,7 +73,7 @@ export interface RouterOptions {
   ) => InvitationReplyStatus | undefined;
   readonly onInvitationHint?: (
     scope: ConnectionScope,
-    status: 'restart' | 'warning' | 'pending',
+    status: 'restart' | 'warning' | 'pending' | 'guidance',
     user: UserId,
     isCurrent: () => boolean,
   ) => void;
@@ -157,6 +159,50 @@ export function createMessageRouter(options: RouterOptions) {
       if (!settings.enabled) {
         const decision = routeMessage({ message, settings, ...(service ? { service } : {}) });
         return { decision, admission: null };
+      }
+      const reserve = options.mute?.(scope, message);
+      if (reserve) {
+        let enforce: (() => Promise<void>) | undefined;
+        const { admission } = await options.queue.admitRouted(
+          scope,
+          {
+            chatId: message.chatId,
+            messageId: message.messageId,
+            userId: message.userId,
+            authorName: 'Участник',
+            isGroupChat: true,
+            senderBot: false,
+            role: 'user',
+            text: 'Сообщение под мутом',
+            timestamp: message.timestamp,
+          },
+          () => {
+            enforce = reserve();
+            return { reason: 'service', route: null, skipQuestionnaire: true };
+          },
+          disclosure,
+          true,
+          received,
+        );
+        if (admission.status === 'not_needed') {
+          if (enforce) {
+            if (options.trackModeration) options.trackModeration(enforce());
+            else await enforce();
+          }
+          if (context && command?.action === 'profile.self.manage' && service?.allowed)
+            await options.executeCommand?.(
+              context,
+              commandMessage,
+              () => {
+                const gate = disclosure?.();
+                return (!isCurrent || isCurrent()) && (!gate || (gate.journal && gate.respond));
+              },
+              undefined,
+              command,
+              isObserving,
+            );
+        }
+        return { decision: null, admission };
       }
       const recording = message.attachments.find(
         ({ voiceTranscript }) => voiceTranscript !== undefined,
@@ -300,7 +346,10 @@ export function createMessageRouter(options: RouterOptions) {
               ...(service ? { service } : {}),
             });
             if (receipt && invitation && decision.kind === 'ordinary') {
-              const status = answerForm && !message.attachments.length ? invitation : 'ignore';
+              const status =
+                answerForm && !message.hasOtherAddress && !message.attachments.length
+                  ? invitation
+                  : 'ignore';
               return {
                 questionnaireInvitation: { receipt, status },
                 reason: status === 'answer' ? decision.reason : 'service',
@@ -434,7 +483,8 @@ export function createMessageRouter(options: RouterOptions) {
         const invitationStatus = result.decision?.questionnaireInvitation?.status;
         if (
           result.admission.status === 'not_needed' &&
-          (invitationStatus === 'restart' ||
+          (invitationStatus === 'guidance' ||
+            invitationStatus === 'restart' ||
             invitationStatus === 'warning' ||
             invitationStatus === 'pending')
         )

@@ -110,3 +110,38 @@ test('пустой ряд не порождает температуру, нул
     rows: [{ precipitation_probability_max: 0 }],
   });
 });
+
+test('Следующая неделя по месту города не заменяется ближайшими семью днями', () => {
+  const localForecast = (day: string) =>
+    parseForecast(weatherData(day + 'T00:00'), Date.parse(day + 'T00:04:00+03:00'))!;
+  const monday = localForecast('2026-12-21');
+  const next = forecastSlice(voronezh, monday, { view: 'next_week' });
+  expect(next).toMatchObject({
+    status: 'out_of_range',
+    city: voronezh.city,
+    view: 'next_week',
+    from: '2026-12-28',
+    through: '2027-01-03',
+    availableThrough: '2026-12-27',
+  });
+  expect(next).not.toHaveProperty('rows');
+  const daily = forecastSlice(voronezh, monday, { view: 'daily', day: 0, count: 7, hour: 0 });
+  if (!('rows' in daily)) throw Error('Нет семи дней');
+  expect(daily.rows).toHaveLength(7);
+  const sunday = forecastSlice(voronezh, localForecast('2026-12-27'), { view: 'next_week' });
+  expect(sunday).toMatchObject({
+    status: 'partial',
+    from: '2026-12-28',
+    through: '2027-01-03',
+    availableThrough: '2027-01-02',
+  });
+  if (!('rows' in sunday)) throw Error('Нет доступных дат');
+  expect(sunday.rows?.map((row) => row.time)).toEqual([
+    '2026-12-28',
+    '2026-12-29',
+    '2026-12-30',
+    '2026-12-31',
+    '2027-01-01',
+    '2027-01-02',
+  ]);
+});

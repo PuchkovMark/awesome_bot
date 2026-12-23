@@ -1,0 +1,145 @@
+[
+  {
+    "name": "phone",
+    "role": "admin",
+    "w": 390,
+    "h": 844,
+    "mini": true,
+    "light": false,
+    "reduced": true,
+    "tableSize": [
+      333,
+      333
+    ],
+    "filterHeight": 44,
+    "scrolled": [
+      913,
+      913
+    ],
+    "animation": "none",
+    "width": [
+      390,
+      390
+    ],
+    "dialogTop": 86,
+    "backScroll": [
+      297,
+      297
+    ],
+    "focus": "vk:184",
+    "checks": "filter, photo/back, year, gallery, rights, focus, twin, slow search, empty, link, replacement, retry, chat change, access loss",
+    "errors": []
+  },
+  {
+    "name": "web",
+    "role": "owner",
+    "w": 1340,
+    "h": 960,
+    "mini": false,
+    "light": true,
+    "reduced": false,
+    "tableSize": [
+      940,
+      940
+    ],
+    "filterHeight": 44,
+    "scrolled": [
+      997,
+      997
+    ],
+    "animation": "member-in",
+    "width": [
+      1340,
+      1340
+    ],
+    "dialogTop": 132,
+    "backScroll": [
+      258,
+      258
+    ],
+    "focus": "vk:184",
+    "checks": "filter, photo/back, year, gallery, rights, focus, twin, slow search, empty, link, replacement, retry, chat change, access loss",
+    "errors": []
+  },
+  {
+    "name": "compact",
+    "role": "creator",
+    "w": 320,
+    "h": 710,
+    "mini": false,
+    "light": true,
+    "reduced": false,
+    "tableSize": [
+      263,
+      263
+    ],
+    "filterHeight": 44,
+    "animation": "member-in",
+    "width": [
+      320,
+      320
+    ],
+    "dialogTop": 32,
+    "backScroll": [
+      0,
+      0
+    ],
+    "focus": "vk:184",
+    "checks": "filter, photo/back, year, gallery, rights, focus, twin, slow search, empty, link, replacement, retry, chat change, access loss",
+    "errors": []
+  },
+  {
+    "name": "tablet",
+    "role": "owner",
+    "w": 768,
+    "h": 1024,
+    "mini": true,
+    "light": true,
+    "reduced": false,
+    "tableSize": [
+      681,
+      681
+    ],
+    "filterHeight": 44,
+    "animation": "member-in",
+    "width": [
+      768,
+      768
+    ],
+    "dialogTop": 160,
+    "backScroll": [
+      0,
+      0
+    ],
+    "focus": "vk:184",
+    "checks": "filter, photo/back, year, gallery, rights, focus, twin, slow search, empty, link, replacement, retry, chat change, access loss",
+    "errors": []
+  },
+  {
+    "name": "desktop",
+    "role": "creator",
+    "w": 1240,
+    "h": 920,
+    "mini": true,
+    "light": false,
+    "reduced": true,
+    "tableSize": [
+      846,
+      846
+    ],
+    "filterHeight": 44,
+    "animation": "none",
+    "width": [
+      1240,
+      1240
+    ],
+    "dialogTop": 112,
+    "backScroll": [
+      0,
+      0
+    ],
+    "focus": "vk:184",
+    "checks": "filter, photo/back, year, gallery, rights, focus, twin, slow search, empty, link, replacement, retry, chat change, access loss",
+    "errors": []
+  }
+]

@@ -502,3 +502,25 @@ test.each([
   },
   10000,
 );
+
+test.each([true, false])(
+  'по имени одно решение с точкой, повтор не создаёт вторую работу, active=%s',
+  async (active) => {
+    const f = await fixture({ active });
+    try {
+      f.assess.mockResolvedValueOnce({ ...approve, text: ' Ответить. ' });
+      const id = f.submit('Пенёк, какие бывают самовары?');
+      f.replay(id);
+      await f.published(id);
+      expect(f.complete).toHaveBeenCalledOnce();
+      f.assess.mockResolvedValueOnce({ ...approve, text: 'Промолчать.' });
+      const aside = f.submit('Пенёк умеет рассказывать про самовары.');
+      await until(() => expect(evaluation(f, aside)).toMatchObject({ outcome: 'silence' }));
+      expect(f.assess).toHaveBeenCalledTimes(2);
+      expect(f.complete).toHaveBeenCalledOnce();
+      expect(f.sends).toHaveLength(1);
+    } finally {
+      await f.close();
+    }
+  },
+);

@@ -176,7 +176,7 @@ test('после отзыва доступа нет ссылки даже на �
 
 test('повторное чтение из квитанции не открывает доступ к другим ссылкам, профилю и повторению в запросе', async () => {
   const { requestPrivacy } = await import('../src/web-search/request-privacy');
-  const privacy = requestPrivacy();
+  const privacy = requestPrivacy(undefined, undefined, true);
   const url = 'https://www.wildberries.ru/catalog/22/detail.aspx';
   const second = url.replace('22', '23');
   privacy.observe(JSON.stringify({ text: 'Проверенные предложения ' + url + ' и ' + second }));
@@ -186,7 +186,7 @@ test('повторное чтение из квитанции не открыв�
   expect(privacy.allows('catalog 22 detail aspx')).toBe(false);
   privacy.observe(JSON.stringify({ profile: 'detail' }));
   expect(privacy.url(url, url)).toBe(false);
-  const other = requestPrivacy();
+  const other = requestPrivacy(undefined, undefined, true);
   other.observe('Вчера обсуждали catalog 22 detail aspx');
   other.observe('Ссылка ' + url);
   expect(other.url(url, url)).toBe(false);

@@ -1,3 +1,4 @@
+import { existingWording } from './helpers/persona-replies';
 import { trackUpdate } from './helpers/track-update';
 import { describe, expect, it, vi } from 'vitest';
 import { createVkChannel } from '../src/channels/index';
@@ -157,7 +158,11 @@ async function fixture(
       }),
     },
   );
-  const publication = createPublicationService({ storage, port: channel.publicationPort });
+  const publication = createPublicationService({
+    personaReplies: existingWording,
+    storage,
+    port: channel.publicationPort,
+  });
   const queue = createAgentLoopQueue({
     storage,
     tracing: { messageRetentionDays: 30 },

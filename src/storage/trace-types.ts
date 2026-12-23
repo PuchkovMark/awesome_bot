@@ -45,6 +45,7 @@ export interface TracePayload {
   readonly degradation: 'none' | 'write_failed' | 'size_exceeded' | 'legacy_metadata_missing';
   readonly tools: readonly {
     readonly name: string;
+    readonly searchDenial?: import('../contracts/reply-diagnostics').SearchDenial;
     readonly outcome: 'success' | 'failed' | 'denied';
     readonly bytes: number;
     readonly durationMs: number;

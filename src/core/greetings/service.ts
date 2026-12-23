@@ -1,11 +1,13 @@
 import type { ConnectionScope, PublishedPart } from '../../contracts/index';
+import type { PersonaReplies } from '../../contracts/persona-reply';
 import type { IntroductionGuard } from '../chat-onboarding/ports';
 import type { ResponseRateOutcome } from '../../storage/response-rate-store';
 import type { greetingStore } from '../../storage/greeting-store';
 import type { ScopedStorage } from '../../storage/scoped-types';
 import type { addressPreferenceStore } from '../../storage/address-preference-store';
 import { starterPersonaCard } from '../personas/card';
-import { formatGreeting } from './text';
+import { formatGreeting, personalGreetingKey } from './text';
+import { welcomeOpening } from './opening';
 import {
   createQuestionnaireInvitation,
   type QuestionnaireInvitationPort,
@@ -23,6 +25,7 @@ interface GreetingPort extends QuestionnaireInvitationPort {
 }
 
 export function createGreetingService(options: {
+  readonly personaReplies: PersonaReplies;
   readonly store: ReturnType<typeof greetingStore>;
   readonly profiles: ScopedStorage['profileFacts'];
   readonly address: ReturnType<typeof addressPreferenceStore>;
@@ -80,31 +83,53 @@ export function createGreetingService(options: {
         return true;
       }
       const name = selected?.text ?? (single ? await port.name(single.user) : null);
-      const text = formatGreeting({
-        count: first.members.length,
-        returning: first.members.some((member) => member.returning),
-        ...(name ? { name } : {}),
-        ...(rules ? { rules } : {}),
-        ...(first.template ? { template: first.template.text } : {}),
-        ...(first.persona
-          ? { persona: starterPersonaCard(first.persona)?.name ?? first.persona.text }
-          : {}),
-        ...(profile ? { facts: profile.facts } : {}),
-      });
       const sendId = store.allocate();
       let started = false;
       let outcome: ResponseRateOutcome = 'unknown';
       try {
-        if (current()) {
+        if (!current()) return true;
+        const custom =
+          first.template?.ref.area === 'local' && first.template.ref.key === personalGreetingKey;
+        const wording =
+          custom && !first.template?.text.includes('{приветствие}')
+            ? { opening: single ? 'Добро пожаловать!' : 'Рады вас видеть!', current }
+            : await welcomeOpening(
+                options.personaReplies,
+                'greeting',
+                scope,
+                id,
+                signal,
+                active,
+                !single ? 'group' : single.returning ? 'returning' : undefined,
+              );
+        if (!wording || !current()) return true;
+        const text = formatGreeting({
+          custom,
+          opening: wording.opening,
+          count: first.members.length,
+          ...(name ? { name } : {}),
+          ...(rules ? { rules } : {}),
+          ...(first.template ? { template: first.template.text } : {}),
+          ...(first.persona
+            ? {
+                persona:
+                  starterPersonaCard(first.persona)?.name ??
+                  (custom ? 'Пенёк' : first.persona.text),
+              }
+            : {}),
+          ...(profile ? { facts: profile.facts } : {}),
+        });
+        const authorized = () => active() && wording.current();
+        if (authorized()) {
           outcome = await port.send(
             scope,
             text,
             sendId,
             {
               signal,
-              isCurrent: active,
+              isCurrent: authorized,
               beforeSend() {
-                if (started) return false;
+                if (started || !authorized()) return false;
                 started = store.start(scope, id, sendId, Date.now(), options.limit, current);
                 return started;
               },

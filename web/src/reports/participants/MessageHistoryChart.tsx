@@ -23,8 +23,12 @@ function describe(point: MessageCount | undefined) {
 export default function MessageHistoryChart({
   data,
   timeline,
+  title = 'Число сообщений в беседе',
+  hideTotal = false,
 }: {
-  data: MemberReport;
+  data: Pick<MemberReport, 'granularity' | 'period' | 'from'>;
+  title?: string;
+  hideTotal?: boolean;
   timeline: MessageTimeline;
 }) {
   const [byWeekday, setByWeekday] = useState(false);
@@ -58,12 +62,14 @@ export default function MessageHistoryChart({
   return (
     <div className="message-history">
       <div className="message-history-summary">
-        <div>
-          <Typography variant="overline">Учтено сообщений</Typography>
-          <Typography component="p" variant="h4">
-            <LiveValue>{known === null ? '—' : number.format(known)}</LiveValue>
-          </Typography>
-        </div>
+        {!hideTotal && (
+          <div>
+            <Typography variant="overline">Учтено сообщений</Typography>
+            <Typography component="p" variant="h4">
+              <LiveValue>{known === null ? '—' : number.format(known)}</LiveValue>
+            </Typography>
+          </div>
+        )}
         {(data.period === 'month' || data.period === 'year') && (
           <ToggleButtonGroup
             size="small"
@@ -87,7 +93,7 @@ export default function MessageHistoryChart({
           <LineChart
             key={data.from + (byWeekday ? '/weekdays' : '/calendar')}
             height={225}
-            title="Число сообщений в беседе"
+            title={title}
             hideLegend
             skipAnimation
             grid={{ horizontal: true }}

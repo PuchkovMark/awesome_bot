@@ -10,7 +10,7 @@ import { toolAuthorization } from '../../tools/authorization';
 import type { ToolContext } from '../../contracts/tool';
 import type { QueueHandlerInput } from './types';
 import type { AgentLoopOptions } from '../agent-loop/types';
-import { estimateRequestInput, messageInputCost } from '../context/budget';
+import { estimateRequestInput, byteRequestInput, messageInputCost } from '../context/budget';
 import { scheduleLlmCall, type LlmAdmission, type SendLlmCall } from '../llm-admission';
 import { measureModelCall } from '../model-measurement';
 import type { ModelStep } from '../../contracts/chat-metrics';
@@ -59,9 +59,13 @@ export function createJobModelAttempts(
   continued = false,
   inputPhoto?: import('../../contracts/message-image').MessageImage,
 ) {
-  // Возобновлённый голосовой запрос сохраняет расход прежней попытки.
+  // Разбор обращения и отложенное выполнение учитываются отдельно, как и возобновление.
   const attemptPrefix =
-    'job:' + work.jobId + (work.voiceAnswer || continued ? ':' + randomUUID() : '');
+    'job:' +
+    work.jobId +
+    (work.voiceAnswer || continued || work.authorCheck || work.resumedRequest
+      ? ':' + randomUUID()
+      : '');
   let ordinal = 0;
   let helperFailure: 'rate_limit' | 'llm_wait_timeout' | 'llm_provider_paused' | undefined;
   // Повтор сохраняет объект запроса. Продолжение после чтения получает новый.
@@ -71,6 +75,7 @@ export function createJobModelAttempts(
     request: LlmRequest,
     ids: readonly number[],
     final?: import('../../storage/token-budget-store').FinalBudget,
+    use?: import('../../contracts/token-breakdown').PurposeHint,
   ) {
     if (
       !work.route ||
@@ -81,11 +86,19 @@ export function createJobModelAttempts(
     )
       return false;
     const key = attemptPrefix + ':' + ++ordinal;
+    const schema = request.tools ? Buffer.byteLength(JSON.stringify(request.tools)) : 0;
+    const tool = request.messages.reduce(
+      (n, m) =>
+        n + (m.role === 'tool' ? messageInputCost(Buffer.byteLength(JSON.stringify(m))) : 0),
+      0,
+    );
+    const history = Math.max(0, byteRequestInput(request) - schema - tool);
     const admitted = work.admitModelAttempt(
       allow,
       photoSourceId === undefined ? ids : ids.filter((id) => id !== photoSourceId),
       {
         key,
+        detail: { ...(use && { use }), estimate: { history, schema, tool } },
         purpose: work.route.kind === 'initiative' ? 'initiative' : 'direct',
         input: estimateRequestInput(request),
         output: request.maxOutputTokens,
@@ -132,10 +145,11 @@ export function createJobModelAttempts(
       current: () => boolean,
       modelStep: ModelStep,
       onSend?: () => void,
+      use?: import('../../contracts/token-breakdown').PurposeHint,
     ) {
       const proceed = () => current() && helperFailure === undefined;
       const perform = (send: SendLlmCall) => {
-        const admitted = reserve(request, ids, { protect: protectedTokens });
+        const admitted = reserve(request, ids, { protect: protectedTokens }, use);
         if (typeof admitted !== 'object') return;
         if (!allow() || !proceed()) {
           admitted.cancelBeforeSend();
@@ -271,6 +285,7 @@ export function createJobDelegation(options: {
   }
   const execute = createDelegation({
     ...options.materials,
+    ...(options.work.toolActivity && { activity: options.work.toolActivity.helper }),
     ...(options.unlimited && {
       unlimited: true,
       branchSignal() {
@@ -357,6 +372,7 @@ export function createJobDelegation(options: {
           (step > 0 || diagnostics.has(branch) || budget.available(branch, options.parentSteps())),
         modelStep,
         sent,
+        compacting ? 'summary' : undefined,
       );
       const stats = diagnostics.get(branch);
       if (stats && result && 'usage' in result)
@@ -375,6 +391,7 @@ export function createJobDelegation(options: {
   });
   return {
     execute,
+    branchOf: (id: string) => branches.get(id),
     consulted(details: string) {
       const branch = branches.get(details.slice('delegate:'.length));
       if (branch) work.observer?.consulted(branch);

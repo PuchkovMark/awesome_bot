@@ -74,10 +74,18 @@ test.each([65, 80])(
               chat={chat}
               client={client}
               back={vi.fn()}
-              tab="details"
+              tab="budget"
               setTab={vi.fn()}
               refresh={vi.fn()}
               liveStatus="live"
+            />
+            <ChatDetails
+              chat={chat}
+              client={client}
+              back={vi.fn()}
+              tab="diagnostics"
+              setTab={vi.fn()}
+              refresh={vi.fn()}
             />
           </LiveChanges.Provider>,
         ),

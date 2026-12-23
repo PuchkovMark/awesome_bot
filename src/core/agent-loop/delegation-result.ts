@@ -143,6 +143,7 @@ export function delegateFeedback(
   value: DelegateResult,
   limit = delegateEnvelopeBytes,
   baseline = false,
+  branch?: number,
 ) {
   const details = !baseline && value.answer ? 'delegate:' + callId : undefined;
   const message = (body: unknown) => ({
@@ -151,12 +152,17 @@ export function delegateFeedback(
     text: JSON.stringify(body),
   });
   const fits = (body: unknown) => fitsToolEnvelope(callId, JSON.stringify(body), limit);
-  const full = { ...fields(value), details };
+  const full = { ...fields(value), branch, details };
   if (fits(full)) return message(full);
   if (baseline)
-    return message({ status: 'incomplete', gaps: ['Результат превысил допустимый размер.'] });
+    return message({
+      status: 'incomplete',
+      branch,
+      gaps: ['Результат превысил допустимый размер.'],
+    });
   const brief = {
     status: 'incomplete',
+    branch,
     answer: '',
     details,
     gaps: ['Часть вывода доступна по ссылке.'],
@@ -164,7 +170,8 @@ export function delegateFeedback(
     corrections: [] as string[],
     evidence: [] as Evidence[],
   };
-  if (!fits(brief)) return message({ status: 'incomplete', gaps: ['Слишком длинная ссылка.'] });
+  if (!fits(brief))
+    return message({ status: 'incomplete', branch, gaps: ['Слишком длинная ссылка.'] });
   function include<T>(out: T[], items: readonly T[]) {
     for (const item of items) {
       out.push(item);

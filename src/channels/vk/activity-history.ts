@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { type VkApi } from './api';
 import { vkCmid, vkRecord } from './normalize';
 
@@ -8,17 +9,22 @@ export interface KnownActivityMessage {
   at: number;
 }
 
-export async function verifyVkActivity(
+export async function verifyActivityBatch(
   api: Pick<VkApi, 'request'>,
   peer: number,
   known: KnownActivityMessage[],
   current: () => boolean,
+  signal?: AbortSignal,
 ) {
+  const excluded = new Set<number>();
   const confirmed = new Set<number>();
-  const valid = known.filter(
-    (row) => vkCmid(Number(row.cmid)) && String(Number(row.cmid)) === row.cmid,
-  );
+  const valid = known.filter((row) => {
+    if (vkCmid(Number(row.cmid)) && String(Number(row.cmid)) === row.cmid) return true;
+    excluded.add(row.id);
+    return false;
+  });
   for (let offset = 0; offset < valid.length; offset += 100) {
+    if (offset) await sleep(2000, undefined, { signal });
     if (!current()) throw Error('Подключение изменилось во время чтения VK.');
     const batch = new Map(valid.slice(offset, offset + 100).map((row) => [row.cmid, row]));
     const page = vkRecord(
@@ -28,7 +34,7 @@ export async function verifyVkActivity(
           peer_id: peer,
           conversation_message_ids: [...batch.keys()].join(','),
         },
-        {},
+        signal ? { signal, isCurrent: current } : {},
       ),
     );
     if (!Array.isArray(page?.items) || page.count !== page.items.length)
@@ -50,7 +56,8 @@ export async function verifyVkActivity(
         source.at === row.date * 1000
       )
         confirmed.add(source.id);
+      else excluded.add(source.id);
     }
   }
-  return confirmed;
+  return { confirmed, excluded };
 }

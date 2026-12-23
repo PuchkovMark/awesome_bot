@@ -1,4 +1,5 @@
 import type { ConnectionScope, IncomingMessage, UserId } from '../contracts/index';
+import type { PersonaReplies, SubmissionReceipt } from '../contracts/persona-reply';
 import type { Storage } from '../storage/index';
 import type { LlmClient, LlmRequest } from '../llm/types';
 import type { QueueHandlerInput, QueueCompletion } from '../core/chat-queue/types';
@@ -41,14 +42,13 @@ export function validSubmittedReply(
   );
 }
 
-const unavailable =
-  'Не сохранил анкету. Не удалось подтвердить доступ к исходному сообщению или профилю автора.';
-const unreadable =
-  'Не удалось разобрать поля анкеты. Пришли их текстом и ответь на это сообщение командой /сохранить-анкету.';
-const duplicate = 'Эту анкету уже сохраняли. Повторно ничего не записал.';
+const unavailable = { outcome: 'denied' } as const;
+const unreadable = { outcome: 'empty' } as const;
+const duplicate = { outcome: 'duplicate' } as const;
 
 export function submittedQuestionnaireHandler(options: {
   storage: Storage;
+  personaReplies: PersonaReplies;
   authorized: (scope: ConnectionScope, user: UserId) => Promise<boolean>;
   disclosed: (work: QueueHandlerInput) => boolean;
   prepare: (work: QueueHandlerInput) => Promise<PreparationResult>;
@@ -71,39 +71,80 @@ export function submittedQuestionnaireHandler(options: {
     if (!request || !isSaveSubmittedQuestionnaire(request.text)) return null;
     const summary = createAttemptSummary();
     const start = performance.now();
-    const reply = (text: string): QueueCompletion => ({
-      outcome: 'completed',
-      result: {
-        kind: 'complete',
-        text,
-        summary: summary.snapshot(Math.round(performance.now() - start)),
-      },
-    });
+    const reply = async (
+      submission: SubmissionReceipt,
+      allowed?: () => boolean,
+    ): Promise<QueueCompletion> => {
+      const live = () => work.isCurrent() && !work.signal.aborted && (allowed?.() ?? true);
+      const wording = await options.personaReplies({
+        kind: 'questionnaireReceipt',
+        submission,
+        text: '',
+        chatId: scope.chatId,
+        scope,
+        current: live,
+        signal: work.signal,
+        singleAttempt: true,
+      });
+      if (!wording || wording.chatId !== scope.chatId || !wording.current() || !live())
+        return { outcome: 'interrupted' };
+      return {
+        outcome: 'completed',
+        result: {
+          kind: 'complete',
+          text: wording.text,
+          summary: summary.snapshot(Math.round(performance.now() - start)),
+        },
+        authored: {
+          text: wording.text,
+          version: wording.version,
+          ...(wording.origin === 'technical' && { technical: true }),
+        },
+        // После завершения обработки действуют проверки публикации и источника.
+        ...(allowed && { toolResultsCurrent: allowed }),
+      };
+    };
 
     const form = submittedProfile(lifecycleBackend(storage), scope, messageId);
     const original = form.read();
-    if (!original || !(await options.authorized(scope, request.userId))) return reply(unavailable);
-    const visible = () => {
-      const fresh = form.read();
-      return (
-        fresh?.sourceId === original.sourceId &&
-        fresh.userId === original.userId &&
-        fresh.text === original.text &&
-        options.disclosed(work)
-      );
-    };
+    if (
+      !original ||
+      original.actor !== request.userId ||
+      !(await options.authorized(scope, request.userId))
+    )
+      return reply(unavailable);
+    const templates = questionnaireStore(storage);
+    const template = templates.current(scope);
+    let expectedCount = original.existing;
+    const visible = () =>
+      form.current(original, expectedCount) &&
+      templates.current(scope)?.ref.revision === template?.ref.revision &&
+      options.disclosed(work);
     const current = () => work.isCurrent() && !work.signal.aborted && visible();
     if (!current()) return reply(unavailable);
-    const receipt = (text: string, photo?: PreparedPhotoAccess): QueueCompletion => ({
-      ...reply(text),
-      subjectIds: [original.userId],
-      toolSourceIds: [original.sourceId],
-      toolResultsCurrent: visible,
-      ...(photo && { photoAccess: photo }),
-    });
+    const receipt = async (
+      result: SubmissionReceipt,
+      photo?: PreparedPhotoAccess,
+    ): Promise<QueueCompletion> => {
+      const fresh = () => visible() && (!photo || photo.status() === 'current');
+      const response = await reply(result, fresh);
+      if (
+        response.outcome !== 'completed' ||
+        !fresh() ||
+        !(await options.authorized(scope, request.userId)) ||
+        !current()
+      )
+        return { outcome: 'interrupted' };
+      return {
+        ...response,
+        subjectIds: [original.userId],
+        toolSourceIds: [original.sourceId],
+        ...(photo && { photoAccess: photo }),
+      };
+    };
     if (original.existing) return receipt(duplicate);
 
-    const questions = questionnaireStore(storage).current(scope)?.questions ?? [];
+    const questions = template?.questions ?? [];
     let extracted = submittedFields(original.text, questions, []);
     let photo: PreparedPhotoAccess | undefined;
     if (!extracted.ambiguous && !extracted.fields.length && original.attachmentCount) {
@@ -167,11 +208,21 @@ export function submittedQuestionnaireHandler(options: {
       (photo && photo.status() !== 'current')
     )
       return reply(unavailable);
-    const saved = form.save(original, extracted.fields);
+    let saved: ReturnType<typeof form.save>;
+    try {
+      saved = form.save(original, extracted.fields);
+    } catch {
+      // Ошибка после COMMIT не позволяет утверждать, что записи не было, или повторять её.
+      return reply({ outcome: 'unknown' });
+    }
     if (!saved) return reply(unavailable);
+    expectedCount = saved.recorded + saved.duplicate;
     return receipt(
       saved.recorded
-        ? `Сохранил анкету в профиль автора. Записано полей — ${saved.recorded}.`
+        ? {
+            outcome: extracted.skipped || saved.duplicate ? 'partial' : 'saved',
+            recorded: saved.recorded,
+          }
         : duplicate,
       photo,
     );

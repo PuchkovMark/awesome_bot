@@ -1,3 +1,4 @@
+import { storeDrawing, failDrawing } from './drawing-archive';
 import { startGeneratorUsage, finishGeneratorUsage } from './media-token-store';
 import { randomInt } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
@@ -32,7 +33,7 @@ interface Usage {
   readonly user_id: string;
   readonly ends_at: number;
 }
-function imageUsage(db: Database, scope: ConnectionScope, now: number) {
+export function imageUsage(db: Database, scope: ConnectionScope, now: number) {
   return db
     .prepare(
       `SELECT a.user_id,
@@ -257,6 +258,24 @@ export function imageGenerationStore(storage: object, scope: ConnectionScope, jo
             .changes
         )
           finishGeneratorUsage(db, scope, jobId, ordinal, inputTokens, outputTokens);
+      });
+    },
+    archive(photo: PresentationImage, edit: boolean, now = Date.now()) {
+      try {
+        return tx((db) => storeDrawing(db, scope, jobId, photo, edit, now));
+      } catch {
+        // Готовые байты и квота зафиксированы отдельно. Не повторяем платный заказ.
+        return false;
+      }
+    },
+    failedDelivery() {
+      tx((db) => {
+        const row = db
+          .prepare(
+            'SELECT message_id AS id FROM queue_jobs WHERE id=? AND chat_id=? AND generation=?',
+          )
+          .get(jobId, scope.chatId, scope.generation) as { id: number } | undefined;
+        if (row) failDrawing(db, scope, row.id);
       });
     },
     rememberCaption(text: string) {

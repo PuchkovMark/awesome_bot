@@ -1,3 +1,4 @@
+import { TokenPurposes } from './TokenPurposes';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
@@ -47,10 +48,14 @@ export function TokenTable({ data }: { data: CabinetSectionData<'tokens'> }) {
             {(
               [
                 ['Все попытки', t.tokens],
-                ['Основная модель', t.main.tokens],
-                ['Субагенты', t.subagents.tokens],
-                ['Из них на фоновую работу', t.background],
-                ['Самостоятельные реплики', t.initiative],
+                ...(data.purposes
+                  ? ([] as const)
+                  : ([
+                      ['Основная модель', t.main.tokens],
+                      ['Субагенты', t.subagents.tokens],
+                      ['Из них на фоновую работу', t.background],
+                      ['Самостоятельные реплики', t.initiative],
+                    ] as const)),
               ] as const
             ).map(([name, v]) => (
               <TableRow key={name}>
@@ -62,6 +67,11 @@ export function TokenTable({ data }: { data: CabinetSectionData<'tokens'> }) {
         </Table>
       </TableContainer>
       <p>Полностью доставленные самостоятельные реплики · {liveCount(t.initiativeDelivered)}</p>
+      {data.purposes ? (
+        <TokenPurposes report={data.purposes} />
+      ) : (
+        <p>Разбивка по назначениям пока недоступна.</p>
+      )}
       <SplitTokens data={data} />
     </>
   );

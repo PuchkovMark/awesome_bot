@@ -57,7 +57,9 @@ export function checkCatalogBoundary(root = process.cwd()) {
             );
           if (!allowed) result.privileged = true;
         }
-        if (p === resolve(root, 'src/storage/lifecycle-store.ts')) {
+        const lifecycle = resolve(root, 'src/storage/lifecycle-store.ts');
+        const authorities = resolve(root, 'src/storage/chat-authorities.ts');
+        if (p === lifecycle || p === authorities) {
           const parent = node.parent;
           const clause = ts.isImportDeclaration(parent) && parent.importClause;
           const bindings = clause && !clause.name && clause.namedBindings;
@@ -69,9 +71,11 @@ export function checkCatalogBoundary(root = process.cwd()) {
                 const imported = (element.propertyName ?? element.name).text;
                 return (
                   element.isTypeOnly ||
-                  (file === resolve(root, 'src/storage/storage.ts') &&
+                  (p === lifecycle &&
+                    file === resolve(root, 'src/storage/storage.ts') &&
                     ['createLifecycleBackend', 'registerLifecycle'].includes(imported)) ||
-                  (file === resolve(root, 'src/storage/chats.ts') &&
+                  (p === authorities &&
+                    (file === lifecycle || file === resolve(root, 'src/storage/chats.ts')) &&
                     imported === 'installAuthorities')
                 );
               }));

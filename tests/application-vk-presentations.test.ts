@@ -1,4 +1,5 @@
 import { selectDocument } from './helpers/document-operation';
+import { documentUsage } from './helpers/document-usage';
 import { readFile } from 'node:fs/promises';
 import { expect, test, vi } from 'vitest';
 import { answer, fixture, group, mention, peer } from './helpers/application-response-fixture';
@@ -39,6 +40,7 @@ test('тема без файла отправляет PPTX с фото и све
     presentationImages: { search, generate },
   });
   try {
+    documentUsage(app, peer, 30, true);
     selectDocument(app, {
       operation: 'presentation',
       slides: 4,
@@ -225,80 +227,84 @@ test.runIf(process.env.TEST_DOCUMENT_READER === '1')(
   30_000,
 );
 
-test('веб-поиск находит один исходник для слайда и чата, запрошенный источник остаётся в PPTX', async () => {
-  const { default: sharp } = await import('sharp');
-  const { webSearch } = await import('../src/web-search/search');
-  const url = 'https://gallery.example/cassini-original';
-  const image = 'https://gallery.example/saturn.png';
-  const bytes = await sharp({
-    create: { width: 400, height: 400, channels: 3, background: '#646670' },
-  })
-    .png()
-    .toBuffer();
-  const primary = vi.fn(async () => [{ url, title: 'Сатурн', excerpt: '', imageUrl: image }]);
-  const backup = vi.fn();
-  const uploadDocument = vi.fn<(peer: number, file: DocumentOutput) => Promise<string>>(
-    async () => 'doc-' + group + '_30',
-  );
-  const uploadReplyPhoto = vi.fn(async () => 'photo-' + group + '_31');
-  const generateImage = vi.fn();
-  const app = await fixture({
-    documentFetch: vi.fn(),
-    uploadDocument,
-    uploadReplyPhoto,
-    generateImage,
-    webSearch: webSearch({
-      serper: primary,
-      tavily: backup,
-      read: async (href) =>
-        href === image
-          ? { kind: 'ok', url: image, type: 'image/png', body: bytes }
-          : {
-              kind: 'ok',
-              url,
-              type: 'text/html',
-              body: Buffer.from(
-                '<link rel="license" href="https://creativecommons.org/publicdomain/zero/1.0/"><meta property="og:image" content="' +
-                  image +
-                  '"><p>Снимок Сатурна.</p>',
-              ),
-            },
-    }),
-  });
-  try {
-    const deck = JSON.stringify(frames(4, { kind: 'search', description: 'Сатурн Кассини' }));
-    for (const credit of ['', ' Укажи на слайде источник.']) {
-      selectDocument(app, {
-        operation: 'presentation',
-        slides: 4,
-        webPhotos: true,
-        attachPhoto: true,
-        links: credit ? 'slides' : 'none',
-      });
-      app.complete
-        .mockResolvedValueOnce({ ...answer, text: JSON.stringify(frames(2)) })
-        .mockResolvedValueOnce({ ...answer, text: deck });
-      const id = app.submit(
-        mention +
-          ' Сделай презентацию на четыре слайда. Найди снимок Сатурна для второго слайда и покажи в сообщении.' +
-          credit,
-      );
-      await app.trace(id);
-      expect(uploadDocument).toHaveBeenCalledTimes(credit ? 2 : 1);
-      const file = uploadDocument.mock.calls.at(-1)?.[1];
-      expect(file?.replyPhoto?.base64).toBeTruthy();
-      expect(Buffer.from(file!.bytes).includes(Buffer.from(url))).toBe(Boolean(credit));
-      expect(app.sends.at(-1)?.attachments).toMatchObject([{ type: 'doc' }, { type: 'photo' }]);
-      expect(app.sends.at(-1)?.text).not.toContain(url);
+test.each([16_000, 1_000_000])(
+  'веб-поиск находит один исходник для слайда и чата, запрошенный источник остаётся в PPTX, окно %i',
+  async (modelContextTokens) => {
+    const { default: sharp } = await import('sharp');
+    const { webSearch } = await import('../src/web-search/search');
+    const url = 'https://gallery.example/cassini-original';
+    const image = 'https://gallery.example/saturn.png';
+    const bytes = await sharp({
+      create: { width: 400, height: 400, channels: 3, background: '#646670' },
+    })
+      .png()
+      .toBuffer();
+    const primary = vi.fn(async () => [{ url, title: 'Сатурн', excerpt: '', imageUrl: image }]);
+    const backup = vi.fn();
+    const uploadDocument = vi.fn<(peer: number, file: DocumentOutput) => Promise<string>>(
+      async () => 'doc-' + group + '_30',
+    );
+    const uploadReplyPhoto = vi.fn(async () => 'photo-' + group + '_31');
+    const generateImage = vi.fn();
+    const app = await fixture({
+      documentFetch: vi.fn(),
+      uploadDocument,
+      uploadReplyPhoto,
+      generateImage,
+      modelContextTokens,
+      webSearch: webSearch({
+        serper: primary,
+        tavily: backup,
+        read: async (href) =>
+          href === image
+            ? { kind: 'ok', url: image, type: 'image/png', body: bytes }
+            : {
+                kind: 'ok',
+                url,
+                type: 'text/html',
+                body: Buffer.from(
+                  '<link rel="license" href="https://creativecommons.org/publicdomain/zero/1.0/"><meta property="og:image" content="' +
+                    image +
+                    '"><p>Снимок Сатурна.</p>',
+                ),
+              },
+      }),
+    });
+    try {
+      const deck = JSON.stringify(frames(4, { kind: 'search', description: 'Сатурн Кассини' }));
+      for (const credit of ['', ' Укажи на слайде источник.']) {
+        selectDocument(app, {
+          operation: 'presentation',
+          slides: 4,
+          webPhotos: true,
+          attachPhoto: true,
+          links: credit ? 'slides' : 'none',
+        });
+        app.complete
+          .mockResolvedValueOnce({ ...answer, text: JSON.stringify(frames(2)) })
+          .mockResolvedValueOnce({ ...answer, text: deck });
+        const id = app.submit(
+          mention +
+            ' Сделай презентацию на четыре слайда. Найди снимок Сатурна для второго слайда и покажи в сообщении.' +
+            credit,
+        );
+        await app.trace(id);
+        expect(uploadDocument).toHaveBeenCalledTimes(credit ? 2 : 1);
+        const file = uploadDocument.mock.calls.at(-1)?.[1];
+        expect(file?.replyPhoto?.base64).toBeTruthy();
+        expect(Buffer.from(file!.bytes).includes(Buffer.from(url))).toBe(Boolean(credit));
+        expect(app.sends.at(-1)?.attachments).toMatchObject([{ type: 'doc' }, { type: 'photo' }]);
+        expect(app.sends.at(-1)?.text).not.toContain(url);
+      }
+      expect(uploadReplyPhoto).toHaveBeenCalledTimes(2);
+      expect(primary).toHaveBeenCalledTimes(2);
+      expect(backup).not.toHaveBeenCalled();
+      expect(generateImage).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
     }
-    expect(uploadReplyPhoto).toHaveBeenCalledTimes(2);
-    expect(primary).toHaveBeenCalledTimes(2);
-    expect(backup).not.toHaveBeenCalled();
-    expect(generateImage).not.toHaveBeenCalled();
-  } finally {
-    await app.close();
-  }
-});
+  },
+);
 
 test('берёт фото из выбранной через «Ответить» реплики и встраивает WebP в PPTX', async () => {
   const [{ default: sharp }, { photoAttachment, photoResponse }] = await Promise.all([

@@ -6,6 +6,7 @@ import type { DocumentOutput } from '../src/contracts/message-document';
 import type { DocumentConverter } from '../src/documents/converter';
 import { answer, fixture, mention, peer, until } from './helpers/application-response-fixture';
 import { completion, llmConfig } from './helpers/llm-http';
+import { documentUsage } from './helpers/document-usage';
 
 const body =
   'Выбрал поезд в 18:10.\n' + 'Сравнил три маршрута. '.repeat(90) + '\nhttps://example.org/train';
@@ -31,12 +32,16 @@ test.each([133_352, 900_000])(
       uploadDocument: writer,
     });
     try {
+      if (elapsed === 900_000) documentUsage(app, peer, 30, true);
       vi.stubGlobal('fetch', fetch);
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const id = app.submit(mention + ' Напиши подробную памятку на 3000 символов.');
       await until(() => expect(fetch).toHaveBeenCalledOnce());
       app.at(elapsed);
       await vi.advanceTimersByTimeAsync(elapsed);
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(writer).not.toHaveBeenCalled();
+      expect(app.sends).toHaveLength(0);
       const text = body + '\nМАЯК-42';
       reply.resolve(Response.json(completion(text)));
       await vi.advanceTimersByTimeAsync(0);
@@ -58,7 +63,9 @@ test.each([133_352, 900_000])(
       await app.close();
     }
   },
-  13000,
+  // За 15 виртуальных минут очередь выполняет около 900 проверок с настоящей SQLite.
+  // Это время самого теста. Ожидание публикации после ответа ограничено прежними 7 с.
+  30_000,
 );
 
 test('после оформления учитываются отдельно видимые графемы и байты UTF-8', async () => {

@@ -6,7 +6,7 @@
 - Утверждение: 2026-12-14 [владелец утвердил задачи 173–177 с критериями приёмки](../../decisions.md#2026-12-14--утверждение-задач-173177).
 - Дата: 2026-12-14
 - Дата завершения: 2026-12-14
-- Связанные документы: [План фичи](../../plans/completed/173-meeting-evidence.md) · [План реализации](../../impl-plans/completed/173-meeting-evidence.md) · [Дорожная карта](../../roadmap.md#как-пеньку-удерживать-нить-беседы) · [Вопрос о встрече, 162](162-natural-meeting-question.md) · [Проверка 162](../../reviews/158-170-checks-2026-12-14.md#162-где-встречаемся) · [Контекст](../../specs/context.md#память-о-темах-разговора) · [Ревью](../../reviews/173-meeting-evidence.md) · [Приёмка владельцем](../../decisions.md#2026-12-14--приёмка-задач-173175)
+- Связанные документы: [План фичи](../../plans/completed/173-meeting-evidence.md) · [План реализации](../../impl-plans/completed/173-meeting-evidence.md) · [Дорожная карта](../../roadmap.md#как-пеньку-удерживать-нить-беседы) · [Вопрос о встрече, 162](162-natural-meeting-question.md) · [Проверка 162](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/158-170-checks-2026-12-14.md#162-где-встречаемся) · [Контекст](../../specs/context.md#память-о-темах-разговора) · [Ревью](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/173-meeting-evidence.md) · [Приёмка владельцем](../../decisions.md#2026-12-14--приёмка-задач-173175)
 
 ## Проблема или цель
 

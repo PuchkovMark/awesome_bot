@@ -7,6 +7,12 @@ description: Use when writing, fixing, or refactoring TypeScript (.ts) or React 
 
 Use the original guides below. Start with the guide for the decision at hand and open the relevant examples before changing code. Resolve each guide's file paths relative to its directory. Follow the user's scope, repository instructions, and installed library versions. Treat tooling commands, dependencies, and framework choices in examples as illustrative.
 
+Apply [code quality and local conventions](references/code-quality.md) while writing production code and tests. For new or changed user interfaces, also use [redesign-ui](../redesign-ui/SKILL.md) during implementation. Follow the repository's review order once the change is ready.
+
+For bot interactions, adapters, authorization or sends, apply [develop-bots](../develop-bots/SKILL.md) to the changed path and its tests. For queries, persistent state or migrations, apply [review-sqlite](../review-sqlite/SKILL.md) to the owning store and its tests. Use both when delivery depends on changed storage behavior.
+
+For runtime code that changes container startup, readiness, service boundaries or deployment, apply [review-docker](../review-docker/SKILL.md) to the affected roles and select isolated checks. Merely running TypeScript in a container does not trigger a stack audit.
+
 ## React and TSX
 
 - **Component design** — start with [Vercel Composition Patterns](references/composition-patterns/GUIDE.md). For components with many flags, compare [composition](references/composition-patterns/rules/architecture-avoid-boolean-props.md), [compound components](references/composition-patterns/rules/architecture-compound-components.md), and [explicit variants](references/composition-patterns/rules/patterns-explicit-variants.md).

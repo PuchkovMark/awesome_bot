@@ -53,6 +53,11 @@ export function readPersonalExport(
         )
         .get(chat, user) ?? null,
     activity: {
+      events: db
+        .prepare(
+          'SELECT at, operation, outcome, amount FROM member_events WHERE chat_id=? AND generation=? AND user_id=? AND at>=? ORDER BY at',
+        )
+        .all(...activityArgs),
       movements: db
         .prepare(
           'SELECT change,earliest,latest,exact FROM participant_movements WHERE chat_id=? AND generation=? AND user_id=? AND latest>=? ORDER BY latest',
@@ -99,6 +104,7 @@ export function readPersonalExport(
         WHEN coalesce(v.visibility,f.visibility)='chat' THEN 'unknown'
         ELSE coalesce(v.visibility,f.visibility) END AS visibility,
       f.created_at,f.updated_at,f.source_at,r.rejected_at,
+      (SELECT 1 FROM submitted_questionnaire_fields WHERE fact_id=f.id) AS submitted_questionnaire,
       f.change_kind,CASE WHEN f.change_kind<>'set' AND f.interest_key<>'' THEN f.interest_key END AS interest,
       CASE WHEN f.source_user_id=f.user_id AND EXISTS(
         SELECT 1 FROM personal_visible_messages m

@@ -67,6 +67,9 @@ export interface QueueStats {
   readonly interrupted: number;
 }
 export interface QueueWork {
+  readonly authorCheck?: true;
+  readonly authorRevision?: number;
+  readonly resumedRequest?: true;
   readonly longTurn?: number;
   readonly standaloneTask?: true;
   readonly assessmentMs?: number;

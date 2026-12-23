@@ -58,4 +58,4 @@
 
 ## Результаты проверки
 
-Инструкция 146.1 учитывает тон, размер окна и персонажа. После изменения доставлены 11 из 12 финалов. Отмечены ошибки в игре и при неоднозначном названии. [Результаты](../../reviews/143-154-penek-results.md) · [Архив](../../reviews/materials/penek-143-157-2026-12-14.zip)
+Инструкция 146.1 учитывает тон, размер окна и персонажа. После изменения доставлены 11 из 12 финалов. Отмечены ошибки в игре и при неоднозначном названии. [Результаты](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/143-154-penek-results.md) · [Архив](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/materials/penek-143-157-2026-12-14.zip)

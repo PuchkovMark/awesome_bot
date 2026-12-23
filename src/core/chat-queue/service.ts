@@ -1,3 +1,4 @@
+import type { BeginTool, ToolActor } from '../../contracts/tool-activity';
 import { replyObserver, type ReplyObserver } from '../response-tracing/reply-observer';
 import { taskSummary } from '../agent-loop/summary';
 import type { TokenReservation } from '../../storage/token-budget-store';
@@ -35,7 +36,11 @@ const outcomes = new Set<unknown>([
   'deadline_exceeded',
 ]);
 const HISTORY_MAINTENANCE_INTERVAL = 60_000;
+type QueueStorageEvent = Extract<import('../../logger/types').LogEvent, { event: 'queue_storage' }>;
 interface Task {
+  pending?: { outcome: QueueOutcome; completion?: QueueCompletion };
+  cleanup?: () => void;
+  stoppingWork?: boolean;
   observer?: ReplyObserver;
   trace: TracePayload;
   startedAt: number;
@@ -104,6 +109,37 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
     resolveStop: (() => void) | undefined,
     rejectStop: ((error: QueueError) => void) | undefined;
   let failure: QueueError | undefined;
+  let leaseUntil = 0;
+  let waiting: { stage: QueueStorageEvent['stage']; since: number } | undefined;
+  function report(
+    stage: QueueStorageEvent['stage'],
+    reason: QueueStorageEvent['reason'],
+    outcome: QueueStorageEvent['outcome'],
+  ) {
+    const durationMs = waiting ? Math.max(0, Math.round(performance.now() - waiting.since)) : 0;
+    try {
+      log?.(
+        { event: 'queue_storage', stage, reason, outcome, durationMs },
+        outcome === 'stopped' ? 'error' : outcome === 'waiting' ? 'warn' : 'info',
+      );
+    } catch {
+      // Отказ диагностики не влияет на владение.
+    }
+  }
+  function defer(error: unknown, stage: QueueStorageEvent['stage']) {
+    if (
+      !(error instanceof StorageError) ||
+      error.failure !== 'busy' ||
+      Date.now() >= leaseUntil ||
+      performance.now() >= stopDeadline
+    )
+      return false;
+    if (!waiting) {
+      waiting = { stage, since: performance.now() };
+      report(stage, 'busy', 'waiting');
+    }
+    return true;
+  }
   const lifetime = new AbortController();
   const tasks = new Map<number, Task>();
   const receivedInputs = new Map<
@@ -149,9 +185,16 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
     clearTimeout(stopTimer);
     stopTimer = undefined;
   }
-  function fault(error: unknown) {
+  function fault(error: unknown, stage: QueueStorageEvent['stage'] = 'check') {
     if (phase === 'failed' || phase === 'stopped') return;
     failure = safeFailure(error);
+    report(
+      stage,
+      failure.code === 'lost_ownership'
+        ? 'lost_ownership'
+        : (error instanceof StorageError && error.failure) || 'storage_failed',
+      'stopped',
+    );
     phase = 'failed';
     lifetime.abort();
     clearTimers();
@@ -169,19 +212,23 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
     try {
       emit();
       backend.release(token);
+      if (waiting) {
+        report(waiting.stage, 'busy', 'recovered');
+        waiting = undefined;
+      }
       phase = 'stopped';
       clearTimers();
       resolveStop?.();
     } catch (error) {
-      fault(error);
+      if (!defer(error, 'release')) fault(error, 'release');
     }
   }
   function schedule() {
-    if (scheduled || phase !== 'running') return;
+    if (scheduled || waiting || phase !== 'running') return;
     scheduled = true;
     queueMicrotask(() => {
       scheduled = false;
-      if (phase === 'running') pump();
+      if (phase === 'running' && !waiting) pump();
     });
   }
   function releaseTask(task: Task) {
@@ -202,17 +249,52 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
       },
     );
   }
+  function resumeDurable(task: Task) {
+    return (
+      resumeLongTask(task) ||
+      backend.resumeImage(token, task.work) ||
+      backend.resumeDocument(token, task.work) ||
+      backend.resumeRecap(token, task.work)
+    );
+  }
+  function stopTask(task: Task) {
+    delete task.stoppingWork;
+    try {
+      if (task.publishing || resumeDurable(task)) releaseTask(task);
+    } catch (error) {
+      if (defer(error, 'release')) task.stoppingWork = true;
+      else fault(error, 'release');
+    }
+  }
+  function finishPublication(task: Task, cleanup: () => void) {
+    if (task.done) return;
+    try {
+      cleanup();
+      releaseTask(task);
+    } catch (error) {
+      if (defer(error, 'release')) task.cleanup = cleanup;
+      else fault(error, 'release');
+    }
+  }
   function finish(task: Task, outcome: QueueOutcome, completion?: QueueCompletion) {
     if (task.done) return;
     if (task.publishing) {
-      if (
-        !backend.continueImagePublication(token, task.work) &&
-        !backend.continueDocumentPublication(token, task.work)
-      )
-        backend.continuePublication(token, task.work);
-      releaseTask(task);
+      finishPublication(
+        task,
+        task.cleanup ??
+          (() => {
+            if (
+              !backend.continueImagePublication(token, task.work) &&
+              !backend.continueDocumentPublication(token, task.work)
+            )
+              backend.continuePublication(token, task.work);
+          }),
+      );
       return;
     }
+    // Запоздалое разрешение promise не отменяет уже принятую отмену.
+    if (task.pending && outcome !== 'interrupted' && outcome !== 'deadline_exceeded') return;
+    delete task.pending;
     const now = performance.now();
     if (outcome !== 'interrupted') {
       if (phase === 'stopping' && now >= stopDeadline && stopDeadline <= task.deadline)
@@ -227,12 +309,20 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           completion?.resumeDocument ||
           outcome === 'deadline_exceeded' ||
           (outcome === 'interrupted' && phase === 'stopping')) &&
-        (resumeLongTask(task) ||
-          backend.resumeImage(token, task.work) ||
-          backend.resumeDocument(token, task.work) ||
-          backend.resumeRecap(token, task.work))
+        resumeDurable(task)
       ) {
         releaseTask(task);
+        return;
+      }
+      if (
+        outcome === 'completed' &&
+        !task.work.authorCheck &&
+        backend.awaitingAuthor(token, task.work) &&
+        backend.valid(token, task.work)
+      ) {
+        // Для обычного готового ответа нет сохранённого раздела, дождёмся
+        // решения автора без перезапуска уже оплаченного вызова.
+        task.pending = { outcome, ...(completion && { completion }) };
         return;
       }
       const contextNotice = completion?.result?.kind === 'context_limit';
@@ -286,7 +376,15 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
         },
       );
       if (committed === 'interrupted') counters.interrupted = add(counters.interrupted, 1);
-      emit();
+      // После фиксации нельзя повторять завершение из-за отказа счётчиков.
+      try {
+        emit();
+      } catch (error) {
+        if (!defer(error, 'maintenance')) {
+          fault(error, 'maintenance');
+          return;
+        }
+      }
       if (
         options.onSettled &&
         !initiativeDenial &&
@@ -362,17 +460,21 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           })
           .catch(() => {})
           .finally(() => {
-            if (!task.done) {
+            finishPublication(task, () => {
               if (accepted.generatedPhoto) backend.continueImagePublication(token, task.work);
-              if (accepted.durableDocument) backend.continueDocumentPublication(token, task.work);
-              if (accepted.durableRecap) backend.continuePublication(token, task.work);
-              releaseTask(task);
-            }
+              else if (accepted.durableDocument)
+                backend.continueDocumentPublication(token, task.work);
+              else if (accepted.durableRecap) backend.continuePublication(token, task.work);
+            });
           });
       } else releaseTask(task);
     } catch (error) {
+      if (defer(error, 'finish')) {
+        task.pending = { outcome, ...(completion && { completion }) };
+        return;
+      }
       task.controller.abort();
-      fault(error);
+      fault(error, 'finish');
     }
   }
   function launch(work: QueueWork) {
@@ -464,9 +566,26 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
             /* Внешняя индикация не влияет на обработку. */
           }
         }
+        const activity =
+          (actor: ToolActor): BeginTool =>
+          (name) => {
+            if (task.done) return;
+            const id = backend.beginTool(token, work, actor, name);
+            if (id === undefined) return;
+            return (outcome) => {
+              if (task.done) return;
+              try {
+                backend.finishTool(token, work, id, outcome);
+              } catch {
+                /* При потере аренды остаётся только начало. Действие не повторяем. */
+              }
+            };
+          };
         const outcome: unknown = await handler(
           Object.freeze({
             jobId: work.id,
+            ...(work.authorCheck && { authorCheck: true as const }),
+            ...(work.resumedRequest && { resumedRequest: true as const }),
             ...(work.longTurn !== undefined && { longTurn: work.longTurn }),
             ...(work.standaloneTask && { standaloneTask: work.standaloneTask }),
             ...(task.observer && { observer: task.observer }),
@@ -495,11 +614,18 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
             tagAttempt: (key: string, kind: 'image' | 'web') => {
               if (!task.done) backend.tagAttempt(token, work, key, kind);
             },
+            toolActivity: {
+              main: activity('main'),
+              code: activity('code'),
+              helper: activity('helper'),
+            },
             observeMedia: (
               event: import('../../contracts/media-activity').MediaActivity,
               stableKey?: string,
+              edit?: boolean,
             ) => {
-              if (task.done || !backend.recordMediaActivity(token, work, event, stableKey)) return;
+              if (task.done || !backend.recordMediaActivity(token, work, event, stableKey, edit))
+                return;
               const media = task.trace.media ?? [];
               if (media.length >= 96) return;
               const next = { ...task.trace, media: [...media, event] };
@@ -594,29 +720,65 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
   }
   function pump() {
     if (phase !== 'running' && phase !== 'stopping') return;
+    let stage: QueueStorageEvent['stage'] = 'check';
     try {
-      backend.check(token);
+      leaseUntil = backend.check(token);
       if (performance.now() >= renewAt) {
-        backend.renew(token, config.leaseMs);
+        stage = 'renew';
+        leaseUntil = backend.renew(token, config.leaseMs);
+        stage = 'maintenance';
         if (limits) backend.pruneQuotas(token, limits, platform);
         if (responseRate) backend.pruneResponseRate(token, responseRate);
         if (options.tokenBudget) backend.pruneTokenBudget(token);
         backend.pruneMetrics(token);
         renewAt = performance.now() + config.renewIntervalMs;
       }
-      for (const task of [...tasks.values()])
-        if (
+      stage = 'maintenance';
+      for (const task of [...tasks.values()]) {
+        if (task.stoppingWork) {
+          stopTask(task);
+          if (failure || task.stoppingWork) return;
+          if (task.done) continue;
+        }
+        if (task.cleanup) {
+          finishPublication(task, task.cleanup);
+          if (!task.done) return;
+        } else if (task.pending) {
+          const { outcome, completion } = task.pending;
+          delete task.pending;
+          finish(task, outcome, completion);
+          if (task.pending && backend.awaitingAuthor(token, task.work)) continue;
+        } else if (
           !(task.publishing
             ? backend.publicationValid(token, task.work, task.publicationOriginalOnly)
             : backend.valid(token, task.work, task.trace.contextRecovery))
         )
           finish(task, 'interrupted');
+        if (failure || task.pending || task.cleanup) return;
+      }
+      if (phase === 'stopping') {
+        completeStop();
+        return;
+      }
       if (phase === 'running') {
+        stage = 'dispatch';
         const expired = backend.expire(token);
         counters.expired = add(counters.expired, expired.length);
         expired.forEach(wait);
         if (options.autonomousReplies && !options.groupReplyGate)
           backend.promoteQuestions(token, config, platform);
+        // Сохраняем один дополнительный допуск для короткого выбора действия.
+        // Даже заполненная очередь не должна заставлять автора ждать генерации.
+        if (![...tasks.values()].some((task) => task.work.authorCheck)) {
+          const check = backend.take(
+            token,
+            [],
+            platform,
+            true,
+            options.authorWorkControl && tasks.size > 0,
+          );
+          if (check) launch(check);
+        }
         while (tasks.size < config.maxConcurrentChats) {
           const work = backend.take(
             token,
@@ -627,15 +789,21 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           launch(work);
         }
         emit();
+        stage = 'maintenance';
         if (
           backend.historyConfigured &&
           historyWake === undefined &&
           performance.now() >= historyCheckAt
         )
           maintainHistory();
+        if (waiting) {
+          leaseUntil = backend.check(token);
+          report(waiting.stage, 'busy', 'recovered');
+          waiting = undefined;
+        }
       }
     } catch (error) {
-      fault(error);
+      if (!defer(error, stage)) fault(error, stage);
     }
   }
   function maintainHistory() {
@@ -645,13 +813,14 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
         historyWake = setImmediate(() => {
           historyWake = undefined;
           historyCheckAt = 0;
-          pump();
+          if (!waiting) pump();
         });
         historyWake.unref();
       }
     } catch (error) {
       // A failed batch leaves the durable boundaries in force. Retry on the next pass.
-      if (error instanceof StorageError && error.code === 'queue_lost_ownership') throw error;
+      if (error instanceof StorageError && (error.code === 'queue_lost_ownership' || error.failure))
+        throw error;
     }
   }
   function armTick() {
@@ -697,7 +866,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
               try {
                 backend.check(token);
               } catch (fatal) {
-                fault(fatal);
+                if (!defer(fatal, 'check')) fault(fatal);
               }
               throw safeFailure(error);
             }
@@ -724,26 +893,29 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
               try {
                 backend.check(token);
               } catch (fatal) {
-                fault(fatal);
+                if (!defer(fatal, 'check')) fault(fatal);
               }
               throw safeFailure(error);
             }
           },
         }
       : undefined;
-  function recoveryAction<T>(fn: (store: LlmRecovery) => T, unavailable: T): T {
+  function recoveryAction<T>(fn: (store: LlmRecovery) => T, unavailable: T, polling = false): T {
     if (!recovery || (phase !== 'running' && phase !== 'stopping')) return unavailable;
     try {
       return fn(recovery);
     } catch (error) {
-      fault(error);
+      if (!polling || !defer(error, 'maintenance')) fault(error, 'maintenance');
       return unavailable;
     }
   }
   const llmRecovery: LlmRecovery = {
     availability: () =>
-      phase === 'running' ? recoveryAction((store) => store.availability(), 'stopped') : 'stopped',
-    begin: () => (phase === 'running' ? recoveryAction((store) => store.begin(), null) : null),
+      phase === 'running'
+        ? recoveryAction((store) => store.availability(), 'stopped', true)
+        : 'stopped',
+    begin: () =>
+      phase === 'running' ? recoveryAction((store) => store.begin(), null, true) : null,
     finish: (permit, result) => recoveryAction((store) => store.finish(permit, result), undefined),
   };
   const service: ChatQueue = {
@@ -756,17 +928,25 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
       if (!platform) throw new QueueError('invalid_input');
       return backend.pollCheckpoint(token, platform, stream);
     },
+    pollMaintenance(select) {
+      if (!service.isRunning()) return;
+      try {
+        return select();
+      } catch (error) {
+        if (!defer(error, 'maintenance')) throw error;
+      }
+    },
     wakeHistoryMaintenance() {
       historyCheckAt = 0;
       schedule();
     },
     isDrained() {
-      if (phase !== 'running' || tasks.size || receivedInputs.size) return false;
+      if (phase !== 'running' || waiting || tasks.size || receivedInputs.size) return false;
       const depth = backend.depth(token);
       return depth.depthQueued === 0 && depth.depthRunning === 0;
     },
     isRunning() {
-      if (phase !== 'running') return false;
+      if (phase !== 'running' || waiting) return false;
       try {
         backend.check(token);
         return true;
@@ -865,7 +1045,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
         try {
           backend.check(token);
         } catch (fatal) {
-          fault(fatal);
+          if (!defer(fatal, 'check')) fault(fatal);
         }
         throw safeFailure(error);
       }
@@ -888,7 +1068,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
         try {
           backend.check(token);
         } catch (fatal) {
-          fault(fatal);
+          if (!defer(fatal, 'check')) fault(fatal);
         }
         throw safeFailure(error);
       }
@@ -937,21 +1117,21 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
       }, config.stopTimeoutMs);
       lifetime.abort();
       for (const task of [...tasks.values()]) {
-        if (
-          task.publishing ||
-          resumeLongTask(task) ||
-          backend.resumeImage(token, task.work) ||
-          backend.resumeDocument(token, task.work) ||
-          backend.resumeRecap(token, task.work)
-        )
-          releaseTask(task);
+        stopTask(task);
+        if (failure) break;
       }
       completeStop();
       return stopPromise;
     },
     traceStats: traceMetrics.snapshot,
     stats(): QueueStats {
-      if (phase === 'running' || phase === 'stopping') emit();
+      if (!waiting && (phase === 'running' || phase === 'stopping')) {
+        try {
+          emit();
+        } catch (error) {
+          if (!defer(error, 'maintenance')) throw safeFailure(error);
+        }
+      }
       return Object.freeze({ ...counters });
     },
   };

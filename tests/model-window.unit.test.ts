@@ -43,9 +43,7 @@ test('резерв обычного запроса, чтения и повтор
     );
   }
   const unavailable = Object.assign(() => 5000, { available: () => false });
-  expect(recovery.reserve({ ...next, [requestMeter]: unavailable }).maxOutputTokens).toBe(
-    first.maxOutputTokens,
-  );
+  expect(recovery.reserve({ ...next, [requestMeter]: unavailable }).maxOutputTokens).toBe(384000);
   remaining = 5001;
   expect(recovery.reserve(next).maxOutputTokens).toBe(1);
   remaining = 5000;

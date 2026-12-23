@@ -44,6 +44,6 @@
 
 ## Результаты проверки
 
-Обязательны проверки Promise по типам обоих проектов. Для 124 исходных сообщений зафиксированы решения, включая 15 параметров из задачи 149. [Результаты](../../reviews/151-eslint-rules.md) · [Разбор сигналов](../../reviews/materials/150-eslint-disposition.csv) · [Архив](../../reviews/materials/penek-143-157-2026-12-14.zip)
+Обязательны проверки Promise по типам обоих проектов. Для 124 исходных сообщений зафиксированы решения, включая 15 параметров из задачи 149. [Результаты](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/151-eslint-rules.md) · [Разбор сигналов](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/materials/150-eslint-disposition.csv) · [Архив](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/materials/penek-143-157-2026-12-14.zip)
 
-Шаги завершены, ревью после исправлений пройдено. Проверены сборка и предусмотренные для задачи сценарии. Состав серий, отдельные проверки со стендами и ограничения перечислены в [сводке проверок](../../reviews/143-154-penek-results.md#проверки-всей-серии).
+Шаги завершены, ревью после исправлений пройдено. Проверены сборка и предусмотренные для задачи сценарии. Состав серий, отдельные проверки со стендами и ограничения перечислены в [сводке проверок](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/143-154-penek-results.md#проверки-всей-серии).

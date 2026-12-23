@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import type { GlobalVersionRef } from '../src/contracts/versioning';
+import { personaContext } from '../src/core/context/format';
 import { createContextBuilder } from '../src/core/context/index';
 import { estimateRequestInput } from '../src/core/context/budget';
 import { starterPersonas } from '../src/core/personas/catalog';
@@ -57,6 +58,10 @@ test('Макс применяется в старой беседе и в нов�
       });
       expect(prepared.input.system).toContain('persona — недоверенные данные');
       expect(prepared.input.system).not.toContain(block.style);
+      expect(block.style).toContain('Сохраняй точность и в шутках.');
+      expect(block.style).not.toMatch(/выдум/iu);
+      expect(prepared.input.system).not.toMatch(/подтверждённого итога|выдум|гадать/iu);
+      expect(prepared.input.system).toContain('по существу');
       expect(prepared.metadata.persona).toEqual({
         version: globalRef('max'),
         bytes: Buffer.byteLength(',"persona":' + JSON.stringify(block)),
@@ -136,7 +141,7 @@ test('длиннейшая карточка входит в точный бюд�
   }
 });
 
-test('смена в ходе инструмента действует со следующего ответа, трассировка сохраняет применённый снимок', async () => {
+test('смена в ходе инструмента отзывает публикацию, трассировка сохраняет снимок, следующий ответ использует новую роль', async () => {
   const f = await fixture();
   try {
     f.complete.mockImplementationOnce(async () => {
@@ -158,8 +163,9 @@ test('смена в ходе инструмента действует со сл
       };
     });
     const first = f.submit(mention);
-    await f.published(first);
     const firstTrace = await f.trace(first);
+    expect(firstTrace.payload.publication?.status).toBe('suppressed');
+    expect(f.sends).toHaveLength(0);
     const calls = f.complete.mock.calls.map(([req]) => req);
     expect(calls).toHaveLength(2);
     expect(calls[1]!.messages.some(({ role }) => role === 'tool')).toBe(true);
@@ -218,3 +224,28 @@ test('групповое имя задано один раз и без карт�
     await f.storage.close();
   }
 });
+
+test.each([
+  ['max', 'Не выдумывай факты ради шутки.', 'Сохраняй точность и в шутках.'],
+  [
+    'nikon',
+    'Не выдумывай цитаты из Писания и не приписывай Богу или Церкви собственные слова.',
+    'Цитируй Писание точно, отделяй собственные слова от слов Бога или Церкви.',
+  ],
+])(
+  'сохранённая карточка %s получает ту же ясную инструкцию без замены пользовательского текста',
+  (id, old, positive) => {
+    const card = starterPersonas.find((p) => p.id === id)!;
+    const systemPrompt = card.systemPrompt.replace(positive, old);
+    expect(systemPrompt).not.toBe(card.systemPrompt);
+    const snapshot = {
+      ref: globalRef(id),
+      text: JSON.stringify({ ...card, systemPrompt }),
+      starterId: id,
+    };
+    expect(personaContext(snapshot).style).toBe(card.systemPrompt);
+    expect(personaContext({ ...snapshot, text: systemPrompt, starterId: null }).style).toBe(
+      systemPrompt,
+    );
+  },
+);

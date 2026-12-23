@@ -6,7 +6,7 @@
 - Утверждение: 2026-12-14 [владелец утвердил задачи 173–177 с критериями приёмки](../../decisions.md#2026-12-14--утверждение-задач-173177).
 - Дата: 2026-12-14
 - Дата завершения: 2026-12-14
-- Связанные документы: [План фичи](../../plans/completed/175-discussion-without-card.md) · [План реализации](../../impl-plans/completed/175-discussion-without-card.md) · [Дорожная карта](../../roadmap.md#как-пеньку-удерживать-нить-беседы) · [Память тем, 106](106-conversation-topic-memory.md) · [Возврат к проекту, 129](129-recall-discussion-threads.md) · [Сравнение, 161](../../reviews/158-170-checks-2026-12-14.md#161-нужна-ли-отдельная-память-решений) · [Связи, 174](174-nested-reply-context.md) · [Контекст](../../specs/context.md#память-о-темах-разговора) · [Ревью](../../reviews/175-discussion-without-card.md) · [Приёмка владельцем](../../decisions.md#2026-12-14--приёмка-задач-173175)
+- Связанные документы: [План фичи](../../plans/completed/175-discussion-without-card.md) · [План реализации](../../impl-plans/completed/175-discussion-without-card.md) · [Дорожная карта](../../roadmap.md#как-пеньку-удерживать-нить-беседы) · [Память тем, 106](106-conversation-topic-memory.md) · [Возврат к проекту, 129](129-recall-discussion-threads.md) · [Сравнение, 161](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/158-170-checks-2026-12-14.md#161-нужна-ли-отдельная-память-решений) · [Связи, 174](174-nested-reply-context.md) · [Контекст](../../specs/context.md#память-о-темах-разговора) · [Ревью](https://github.com/PuchkovMark/awesome_bot/blob/92cfeb9a2805212ebd7a0abcda35366c17aae647/docs/reviews/175-discussion-without-card.md) · [Приёмка владельцем](../../decisions.md#2026-12-14--приёмка-задач-173175)
 
 ## Проблема или цель
 

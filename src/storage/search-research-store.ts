@@ -34,6 +34,18 @@ export function recordResearchPending(
 }
 
 /** Единственный владелец создания — вызов, который сам создал резерв. */
+export function researchUsage(db: Database, generation: number, now: number) {
+  const start = now - (now % dayMs);
+  // Незакрытый счёт остаётся в расходе и после смены суток.
+  return db
+    .prepare(
+      `SELECT coalesce(sum(coalesce(spent,reserved)),0) AS bot,
+          coalesce(sum(coalesce(spent,reserved)) FILTER(WHERE generation=?),0) AS chat
+          FROM search_research_charges WHERE settled_at IS NULL OR settled_at>=?`,
+    )
+    .get(generation, start) as { bot: number; chat: number };
+}
+
 export function searchResearchStore(
   storage: Storage,
   scope: ConnectionScope,
@@ -84,15 +96,7 @@ export function searchResearchStore(
         if (db.prepare('SELECT 1 FROM search_research_requests WHERE question_id=?').get(current))
           return 'duplicate';
         const now = Date.now();
-        const start = now - (now % dayMs);
-        // Незакрытый счёт остаётся в расходе и после смены суток.
-        const used = db
-          .prepare(
-            `SELECT coalesce(sum(coalesce(spent,reserved)),0) AS bot,
-          coalesce(sum(coalesce(spent,reserved)) FILTER(WHERE generation=?),0) AS chat
-          FROM search_research_charges WHERE settled_at IS NULL OR settled_at>=?`,
-          )
-          .get(generation, start) as { bot: number; chat: number };
+        const used = researchUsage(db, generation, now);
         if (max > bot - used.bot || max > chat - used.chat) return 'quota';
         const id = Number(
           db

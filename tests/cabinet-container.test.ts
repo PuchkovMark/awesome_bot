@@ -28,7 +28,11 @@ test.skipIf(!image)(
     const socket = join(bus, 'cabinet.sock');
     vi.stubEnv('BOT_CABINET_SOCKET', socket);
     const startAt = Date.now();
-    const app = await fixture({ startAt });
+    const app = await fixture({
+      startAt,
+      greetings: { members: [41, 42] },
+      profileNotice: 'Профили беседы.',
+    });
     const auth = await openWebAuthStore(join(sessions, 'auth.sqlite'));
     const owner = 'vk:73';
     const browser = issueSession(owner, 'browser', startAt),
@@ -69,7 +73,12 @@ test.skipIf(!image)(
         'WEB_AUTH_DATABASE_PATH=/sessions/auth.sqlite',
         '-e',
         'BOT_CABINET_SOCKET=/run/awesome-cabinet-bot/cabinet.sock',
+        // Здесь проверяем сайт и сокет с готовой БД сессий. Полный запуск с инициализацией проверяет стенд Compose.
+        '--entrypoint',
+        'node',
         image!,
+        'cabinet-api/cli.js',
+        '--serve-site',
       );
       const base = 'http://127.0.0.1:' + docker('port', container, '5174/tcp').split(':').at(-1);
       await vi.waitFor(async () => expect((await fetch(base)).ok).toBe(true), {
@@ -85,7 +94,26 @@ test.skipIf(!image)(
       const target = { chatId: app.scope.chatId, generation: app.scope.generation };
       const id = app.submit(mention + ' скажи одно слово');
       await app.trace(id);
+      const member = {
+        operation: 'member_card',
+        ...target,
+        period: 'year',
+        offset: 0,
+        user: 'vk:41',
+        view: 'owner',
+      } as const;
+      expect((await call({}, member)).ok).toBe(false);
       for (const auth of [cookie, bearer]) {
+        const detail = await call(auth, member);
+        expect(detail.status).toBe(200);
+        expect(detail.headers.get('cache-control')).toContain('no-store');
+        expect(await detail.json()).toMatchObject({
+          user: 'vk:41',
+          activity: { user: 'vk:41', messages: 1, requests: 1 },
+          gallery: { items: [] },
+        });
+        expect((await call(auth, { ...member, generation: target.generation + 1 })).ok).toBe(false);
+        expect((await call(auth, { ...member, user: 'vk:99999' })).ok).toBe(false);
         const list = (await (await call(auth, { operation: 'chats' })).json()) as CabinetChats;
         expect(list.chats).toContainEqual(expect.objectContaining(target));
         const card = (await (
@@ -126,9 +154,19 @@ test.skipIf(!image)(
         ).ok,
       ).toBe(true);
       expect(await (await call(cookie, { operation: 'budget', ...target })).json()).toMatchObject({
-        initiative: { limit: '0' },
+        initiative: { limit: '0', defaultLimit: '10000' },
         images: { limit: 30 },
       });
+      for (const session of [cookie, bearer]) {
+        for (const query of [
+          { operation: 'my_reminders', view: 'owner' },
+          { operation: 'group_reminders', view: 'owner', ...target },
+        ] as const) {
+          const schedule = await call(session, query);
+          expect(schedule.status).toBe(200);
+          expect(await schedule.json()).toEqual({ items: [] });
+        }
+      }
       const life = lifecycleBackend(app.storage);
       const pending = () => {
         life.apply(

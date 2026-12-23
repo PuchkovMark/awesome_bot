@@ -3,7 +3,7 @@ import type { DocumentOutput } from '../../contracts/message-document';
 import { documentMime, maxDocumentBytes } from '../../contracts/message-document';
 import type { VkApiCall } from './api';
 import { vkCmid, vkId, vkRecord } from './normalize';
-import { VkRequestCancelled, waitForVkRead } from './rate-limit';
+import { VkRequestCancelled, waitForVkRead, waitForVkRetry } from './rate-limit';
 
 export interface DocumentUploadFailure {
   readonly stage: 'server' | 'transfer' | 'save';
@@ -219,6 +219,8 @@ export async function uploadVkDocument(
           signal,
           body,
           headers: {
+            // Следующий адрес загрузки может вести на тот же узел VK.
+            connection: 'close',
             'content-type': 'multipart/form-data; boundary=' + boundary,
             'content-length': String(body.length),
           },
@@ -240,6 +242,9 @@ export async function uploadVkDocument(
         result.reason === 'no_file' ||
         result.reason === 'no_file_no_tmp_dir')
     ) {
+      // Дать серверу время освободить временный файл. Общий срок не продлеваем.
+      await waitForVkRetry(0, signal);
+      check();
       if (allow && !(await waitForVkRead(Promise.resolve(allow()), signal)))
         throw new VkRequestCancelled();
       result = await transfer();

@@ -32,6 +32,37 @@ interface Prompt {
 export function createChatPassportStore(connection: Connection, lifecycle: LifecycleBackend) {
   const messages = createMessageStore(connection);
   return {
+    editSection(
+      scope: ConnectionScope,
+      section: PassportSection,
+      revision: number,
+      value: string | null,
+    ) {
+      if (
+        !passportSections.includes(section) ||
+        (value !== null &&
+          (!value.trim() ||
+            !value.isWellFormed() ||
+            value.includes('\0') ||
+            Buffer.byteLength(value) > passportSectionBytes))
+      )
+        return false;
+      return lifecycle.transaction(scope, (db) => {
+        const keys = [scope.chatId, scope.generation, section];
+        if (
+          (db
+            .prepare(`SELECT revision FROM chat_passport_sections WHERE ${sectionScope}`)
+            .pluck()
+            .get(...keys) ?? 0) !== revision
+        )
+          return false;
+        db.prepare(
+          `INSERT INTO chat_passport_sections (chat_id,generation,section,text,revision) VALUES(?,?,?,?,?)
+          ON CONFLICT(chat_id,generation,section) DO UPDATE SET text=excluded.text,revision=excluded.revision`,
+        ).run(...keys, value, revision + 1);
+        return true;
+      });
+    },
     read(scope: ConnectionScope): readonly PassportEntry[] {
       return lifecycle.transaction(scope, (db) => {
         const entries = db

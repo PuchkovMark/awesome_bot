@@ -413,3 +413,28 @@ test('опечатка при заполнении в беседе не пере
     await app.close();
   }
 });
+
+test('справка о своих и чужих анкетах следует синтаксису показа и записи в канале', async () => {
+  const { commandHelp } = await import('../src/app/command-help');
+  const { parseQuestionnaireView } = await import('../src/app/questionnaire-commands');
+  const app = await fixture({ profileNotice });
+  try {
+    for (const role of ['member', 'admin'] as const) {
+      const help = commandHelp(role, app.scope, true, 'normal', 'vk:41', '/помощь анкета', true);
+      expect(help).toContain('/анкета показать —');
+      expect(help).toContain('/анкета показать @участник');
+      expect(help).toContain('/сохранить-анкету');
+      expect(help).toContain('Ответить');
+      expect(parseQuestionnaireView('/анкета показать @id42')).toBe('@id42');
+      expect(parseQuestionnaireView('/анкета показать')).toBe('');
+      expect(
+        commandHelp(role, undefined, true, 'normal', 'vk:41', '/помощь анкета', true),
+      ).not.toContain('/сохранить-анкету');
+      expect(
+        commandHelp(role, app.scope, true, 'silent', 'vk:41', '/помощь анкета', true),
+      ).not.toContain('/сохранить-анкету');
+    }
+  } finally {
+    await app.close();
+  }
+});

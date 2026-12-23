@@ -1,3 +1,5 @@
+import { reminderQuery, type ReminderQuery, type CabinetSchedule } from './cabinet-reminders';
+import { controlQuery, controlReceipt } from './cabinet-controls';
 import type { CabinetWatch, CabinetLiveSnapshot } from './cabinet-live';
 import { memberSortFields } from './cabinet-participants';
 import { cabinetPeriods, type CabinetPeriod, type CabinetReport } from './cabinet-reports';
@@ -13,6 +15,9 @@ import type { ChatId, UserId } from './identifiers';
 import type { ConnectionPauseReason } from './lifecycle';
 
 export const cabinetProtocol = 1;
+export const cabinetRemindersProtocol = 1;
+export const cabinetControlsProtocol = 1;
+export const cabinetOwnerControlsProtocol = 1;
 export const cabinetReadinessPath = '/v1/ready';
 export type CabinetReadiness = 'ready' | 'compatible' | 'unknown' | 'incompatible' | 'unavailable';
 export interface CabinetChat {
@@ -62,7 +67,37 @@ export interface CommandWrite {
 export interface CommandProgress {
   state: CommandWrite['state'] | 'absent' | 'interrupted';
 }
+export function validBudget(value: unknown): value is CabinetBudget {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Partial<CabinetBudget>;
+  return (
+    validBalance(row.total) &&
+    (row.initiative === null || validBalance(row.initiative)) &&
+    typeof row.period?.from === 'number' &&
+    typeof row.period.through === 'number' &&
+    typeof row.images?.limit === 'number' &&
+    typeof row.images.authorLimit === 'number' &&
+    typeof row.images.remaining === 'number' &&
+    'decline' in row.images
+  );
+}
+
+function validBalance(value: unknown): value is CabinetBalance {
+  if (!value || typeof value !== 'object') return false;
+  const data = value as Partial<CabinetBalance>;
+  const count = (n: unknown) =>
+    typeof n === 'string'
+      ? /^\d+$/.test(n)
+      : typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+  return (
+    [data.limit, data.confirmed, data.reserved, data.remaining].every(count) &&
+    (data.defaultLimit === undefined || count(data.defaultLimit)) &&
+    typeof data.incompleteAttempts === 'number' &&
+    count(data.incompleteAttempts)
+  );
+}
 export interface CabinetBalance {
+  defaultLimit?: string | number;
   limit: string | number;
   confirmed: string | number;
   reserved: string | number;
@@ -125,11 +160,16 @@ export function validResetCard(query: ResetQuery, value: unknown): value is Rese
   );
 }
 export type CabinetValue =
+  | CabinetSchedule
+  | import('./cabinet-controls').ControlState
+  | import('./cabinet-controls').ControlOutcome
   | CabinetSectionResult
   | { chat: MemberChat }
   | CabinetLiveSnapshot
   | MemberChatList
   | MemberReport
+  | import('./cabinet-participants').MemberCardData
+  | import('./cabinet-participants').MemberImageData
   | CabinetReport
   | CabinetBudget
   | ResetCard
@@ -138,10 +178,13 @@ export type CabinetValue =
   | CabinetSettings
   | CommandProgress;
 export type CabinetQuery =
+  | ReminderQuery
+  | import('./cabinet-controls').ControlsQuery
   | ({ operation: 'local_chat' } & CabinetTarget)
   | ({ operation: 'local_report'; section: ReportSection; period: CabinetPeriod } & CabinetTarget)
   | CabinetWatch
   | MemberQuery
+  | import('./cabinet-participants').MemberRead
   | { operation: 'chats'; after?: ChatId }
   | ({ operation: 'diagnostics' } & CabinetTarget)
   | ({ operation: 'report'; period: CabinetPeriod } & CabinetTarget)
@@ -153,6 +196,7 @@ export type CabinetQuery =
 export function changesCabinet(query: CabinetQuery) {
   return (
     'requestId' in query &&
+    !controlReceipt(query.operation) &&
     query.operation !== 'command_status' &&
     query.operation !== 'reset_status'
   );
@@ -184,6 +228,7 @@ export function vkId(input: unknown): input is ChatId {
   );
 }
 export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | undefined {
+  if (reminderQuery(value)) return value;
   if (value.operation === 'watch') {
     if (
       (value.view !== 'owner' && value.view !== 'local') ||
@@ -226,6 +271,8 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
   )
     return;
   const target = { chatId: value.chatId, generation: value.generation };
+  const controls = controlQuery(target, value);
+  if (controls) return controls;
   const count = Object.keys(value).length;
   if (value.operation === 'local_chat' && count === 3)
     return { ...target, operation: 'local_chat' };
@@ -243,6 +290,37 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
     };
   }
   if (
+    (value.operation === 'member_card' || value.operation === 'member_image') &&
+    vkId(value.user) &&
+    (value.view === 'local' || value.view === 'owner') &&
+    cabinetPeriods.some((p) => p === value.period)
+  ) {
+    const selected = {
+      ...target,
+      user: value.user,
+      view: value.view as 'local' | 'owner',
+      period: value.period as CabinetPeriod,
+    };
+    if (
+      value.operation === 'member_card' &&
+      count === 7 &&
+      typeof value.offset === 'number' &&
+      Number.isSafeInteger(value.offset) &&
+      value.offset >= 0 &&
+      value.offset % 12 === 0
+    )
+      return { ...selected, operation: 'member_card', offset: value.offset };
+    if (
+      value.operation === 'member_image' &&
+      count === 8 &&
+      typeof value.preview === 'boolean' &&
+      typeof value.key === 'string' &&
+      /^(?:profile-[a-f0-9]{16}|drawing-[1-9][0-9]{0,14})$/.test(value.key)
+    )
+      return { ...selected, operation: 'member_image', key: value.key, preview: value.preview };
+    return;
+  }
+  if (
     value.operation === 'members' &&
     (value.view === 'local' || value.view === 'owner') &&
     cabinetPeriods.some((p) => p === value.period)
@@ -255,6 +333,21 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
     };
     if ((value.section === 'movements' || value.section === 'messages') && count === 6)
       return { ...query, section: value.section };
+    const directory = value.directory;
+    if (
+      directory !== undefined &&
+      (!directory ||
+        typeof directory !== 'object' ||
+        Array.isArray(directory) ||
+        Object.keys(directory).length !== 2 ||
+        !('search' in directory) ||
+        typeof directory.search !== 'string' ||
+        directory.search.length > 100 ||
+        !('form' in directory) ||
+        typeof directory.form !== 'string' ||
+        !['all', 'filled', 'empty', 'unknown'].includes(directory.form))
+    )
+      return;
     if (
       value.section === 'activity' &&
       memberSortFields.some((field) => field === value.sort) &&
@@ -265,11 +358,14 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
       value.offset >= 0 &&
       (value.asOf === undefined ||
         (typeof value.asOf === 'number' && Number.isSafeInteger(value.asOf) && value.asOf >= 0)) &&
-      count === (value.asOf === undefined ? 10 : 11)
+      count === (value.asOf === undefined ? 10 : 11) + Number(directory !== undefined)
     ) {
       return {
         ...query,
         section: 'activity',
+        ...(directory && {
+          directory: directory as import('./cabinet-participants').MemberDirectory,
+        }),
         sort: value.sort as MemberSort,
         direction: value.direction,
         limit: value.limit,

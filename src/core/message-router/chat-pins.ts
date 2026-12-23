@@ -15,7 +15,7 @@ import {
 } from '../../storage/pin-requests';
 import { lifecycleBackend } from '../../storage/lifecycle-store';
 import { actionsAllowed } from '../../storage/action-guards';
-import type { ActionRuntime } from './choice-actions';
+import { writeActionText, type ActionRuntime } from './choice-publication';
 import { updatePublishedText } from '../../storage/published-text';
 
 export function createPinController(runtime: ActionRuntime) {
@@ -50,7 +50,8 @@ export function createPinController(runtime: ActionRuntime) {
           : request.operation === 'pin'
             ? 'Сообщение закреплено.'
             : 'Закреп снят.';
-    const result = await port.perform(
+    const edit = await writeActionText(
+      runtime,
       scope,
       {
         id: 'pin-result-' + scope.generation + '-' + request.promptId,
@@ -60,11 +61,15 @@ export function createPinController(runtime: ActionRuntime) {
         version: 1,
         text,
       },
+      [request.promptId],
       current,
-      signal,
     );
+    if (!edit) return;
+    const result = await port.perform(scope, edit.request, edit.current, signal);
     if (result.status === 'confirmed' && result.messageId === request.prompt && current())
-      lifecycle.transaction(scope, (db) => updatePublishedText(db, scope, request.promptId, text));
+      lifecycle.transaction(scope, (db) =>
+        updatePublishedText(db, scope, request.promptId, edit.request.text),
+      );
   }
   async function perform(
     scope: ConnectionScope,

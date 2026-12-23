@@ -404,6 +404,24 @@ async function appendSource(
   });
 }
 
+test('последняя поправка времени передаётся вместе с исходным решением, в итог попадает подтверждённое время', async () => {
+  const f = await fixture({ startAt: recapAt, summaryIntervalMs: 999999999 });
+  try {
+    await appendSource(f, 'Встречаемся в 18:00.', 0);
+    await appendSource(f, 'Поправка, договорились на 20:00.', 1);
+    const final = 'Ира подтвердила встречу в 20:00.';
+    f.complete.mockResolvedValue({ ...answer, text: final });
+    await f.trace(f.submit(question), 14000);
+    const [request] = f.complete.mock.calls[0]!;
+    expect(request.system).toContain('последнюю явную поправку даты и времени');
+    expect(request.messages[0]?.text).toContain('18:00');
+    expect(request.messages[0]?.text).toContain('20:00');
+    expect(f.sends.at(-1)?.text).toBe(final);
+  } finally {
+    await f.close();
+  }
+}, 30000);
+
 test('при обрыве объединения готовые заметки всех порций доходят до участника и повторно выдаются из БД', async () => {
   const f = await fixture({
     startAt: recapAt,

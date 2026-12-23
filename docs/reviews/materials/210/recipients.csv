@@ -1,0 +1,21 @@
+﻿Просьба,Инструмент,Магазин от основной модели,Получатели до,Получатели после,Проверок после,"Время до, мс","Время после, мс"
+"Пенёк, поищи Galaxy A56 только на Ozon",product_search,ozon,ozon,ozon,1,12.137,15.428
+"Пенёк, поищи Galaxy A56 только на Ozon",web_search,ozon,ozon,ozon,1,1.785,7.551
+"Пенёк, поищи Galaxy A56 только на Ozon",product_search,wildberries,отказ до сети,отказ до сети,1,0.059,0.152
+"Пенёк, поищи Galaxy A56 только на Ozon",web_search,wildberries,отказ до сети,отказ до сети,1,0.051,0.656
+"Пенёк, посмотри Galaxy A56 везде кроме Ozon",product_search,wildberries,отказ до сети,wildberries,1,0.028,0.719
+"Пенёк, посмотри Galaxy A56 везде кроме Ozon",web_search,wildberries,отказ до сети,wildberries,1,0.088,0.247
+"Пенёк, посмотри Galaxy A56 везде кроме Ozon",product_search,не задан,ozon,"wildberries, yandex_market, avito",1,0.259,0.481
+"Пенёк, посмотри Galaxy A56 везде кроме Ozon",web_search,не задан,ozon,"wildberries, yandex_market, avito",1,0.174,1.942
+"Пенёк, на Ozon я уже смотрел. Проверь остальные магазины",product_search,не задан,ozon,"wildberries, yandex_market, avito",1,0.357,1.092
+"Пенёк, на Ozon я уже смотрел. Проверь остальные магазины",web_search,не задан,ozon,"wildberries, yandex_market, avito",1,0.552,1.373
+"Пенёк, не хочу б/у, ищи Galaxy A56 только новый",product_search,avito,avito (б/у разрешены),avito,1,2.577,1.031
+"Пенёк, не хочу б/у, ищи Galaxy A56 только новый",web_search,avito,avito,avito,1,0.383,0.997
+"Пенёк, ищи Galaxy A56, б/у можно",product_search,avito,avito (б/у разрешены),avito (б/у разрешены),1,0.446,0.461
+"Пенёк, ищи Galaxy A56, б/у можно",web_search,avito,avito,avito (б/у разрешены),1,0.348,0.242
+"Пенёк, ищи Galaxy A56 в хорошем состоянии, можно с рук",product_search,avito,avito,avito (б/у разрешены),1,0.362,1.238
+"Пенёк, ищи Galaxy A56 в хорошем состоянии, можно с рук",web_search,avito,avito,avito (б/у разрешены),1,0.526,1.049
+"Пенёк, сравни Galaxy A56 на WB и Маркете",product_search,не задан,"ozon, wildberries, yandex_market, avito","wildberries, yandex_market",1,0.375,1.587
+"Пенёк, сравни Galaxy A56 на WB и Маркете",web_search,не задан,"ozon, wildberries, yandex_market, avito","wildberries, yandex_market",1,0.254,4.607
+"Пенёк, найди Galaxy A56",product_search,не задан,"ozon, wildberries, yandex_market, avito","ozon, wildberries, yandex_market, avito",1,6.342,1.892
+"Пенёк, найди Galaxy A56",web_search,не задан,"ozon, wildberries, yandex_market, avito","ozon, wildberries, yandex_market, avito",1,2.95,1.789

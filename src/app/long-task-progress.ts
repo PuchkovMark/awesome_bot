@@ -7,6 +7,7 @@ import type { ActionResult } from '../contracts/actions';
 import type { Storage } from '../storage/types';
 import type { QueueHandlerInput, QueueSettlement } from '../core/chat-queue/types';
 import type { ChannelAdapter } from '../contracts/adapter';
+import type { AuthoredReply } from '../contracts/persona-reply';
 import { longTaskStore, type LongTask } from '../storage/long-task-store';
 import { planText } from '../core/agent-loop/long-task';
 
@@ -47,6 +48,36 @@ export async function settleLongTask(
   if (exhausted) return 'exhausted' as const;
 }
 
+async function planWording(
+  adapter: ChannelAdapter,
+  scope: QueueHandlerInput['scope'],
+  text: string,
+  key: string,
+  signal: AbortSignal,
+  current: () => boolean,
+  reconcileOnly = false,
+): Promise<AuthoredReply | undefined> {
+  if (signal.aborted || !current()) return;
+  const reply = await adapter.personaReplies?.({
+    chatId: scope.chatId,
+    scope,
+    kind: 'plan',
+    text,
+    key,
+    signal,
+    current,
+    ...(reconcileOnly && { reconcileOnly }),
+  });
+  if (!reply?.current() || signal.aborted || !current() || reply.chatId !== scope.chatId) return;
+  // Номера, отметки, вопрос и состояние берём только из этой редакции.
+  if (
+    reply.origin === 'model' &&
+    (!reply.text.includes(text) || reply.text.indexOf(text) !== reply.text.lastIndexOf(text))
+  )
+    return;
+  return reply;
+}
+
 export async function showPlan(
   storage: Storage,
   adapter: ChannelAdapter,
@@ -63,9 +94,33 @@ export async function showPlan(
   const revision = task.pending ?? task.revision;
   const id = task.operation ?? 'plan:' + work.jobId + ':' + revision;
   const fixed = reconcile ? !!task.fixed : capability === 'static';
+  const unchanged = () => {
+    if (!current() || work.signal.aborted) return false;
+    const live = store.read();
+    return live?.revision === revision && live.version === task.version && live.shown < revision;
+  };
+  // Пока подбирается формулировка, остановка и поправки остаются доступны.
+  // Состояние «отправляется» относится только к действию канала.
+  const reply = await planWording(
+    adapter,
+    work.scope,
+    planText(task, fixed),
+    id,
+    work.signal,
+    unchanged,
+    reconcile,
+  );
+  if (!unchanged()) return 'stale' as const;
+  if (reply?.origin !== 'model') {
+    if (reconcile) return store.receipt(revision, id, { status: 'unknown' });
+    // Сбой оформления очередной правки не заменяет план ошибкой
+    // и не препятствует доставке готового результата.
+    if (task.message) return task;
+    return reply ?? ('stale' as const);
+  }
   if (!reconcile && !store.beginPlan(revision, id, limit, fixed)) return;
-  const allow = () => current() && !work.signal.aborted && store.read()?.pending === revision;
-  const text = planText(task, fixed);
+  const allow = () => unchanged() && reply.current() && store.read()?.pending === revision;
+  const text = reply.text;
   const result: ActionResult = await adapter.actions
     .perform(
       work.scope,
@@ -82,10 +137,16 @@ export async function showPlan(
       work.signal,
     )
     .catch(() => ({ status: 'unknown' as const }));
-  if (!current()) return;
+  if (work.signal.aborted) return;
+  // Сама цитата плана могла временно исчезнуть из доступной истории.
+  // В этом случае рассматриваем лишь квитанцию уже выполненной правки.
+  if (!current() && (!task.message || result.status !== 'confirmed')) return;
   return lifecycleBackend(storage).transaction(work.scope, (db) => {
     const live = store.read();
-    if (!live || live.pending !== revision || live.operation !== id || !current()) return;
+    if (!live || live.pending !== revision || live.operation !== id) return;
+    const active = current();
+    if (!active && (!live.message || result.status !== 'confirmed')) return;
+    const unknown = () => (active ? store.receipt(revision, id, { status: 'unknown' }) : undefined);
     if (result.status === 'confirmed') {
       const messageId = result.messageId;
       const author = adapter.planAuthor;
@@ -96,7 +157,7 @@ export async function showPlan(
         (live.message && live.message !== messageId) ||
         messageId === live.source
       ) {
-        return store.receipt(revision, id, { status: 'unknown' });
+        return unknown();
       }
       if (live.message) {
         // Уведомление о правке своего плана может опередить квитанцию.
@@ -120,9 +181,22 @@ export async function showPlan(
           .pluck()
           .get(work.scope.chatId, messageId, author, live.source, work.scope.generation) as
           number | undefined;
-        if (!previous || live.sources.includes(previous))
-          return store.receipt(revision, id, { status: 'unknown' });
-        updatePublishedText(db, work.scope, previous, text);
+        if (!previous || live.sources.includes(previous)) return unknown();
+        if (active) updatePublishedText(db, work.scope, previous, text);
+        else {
+          // Снять mismatch можем только для своего плана. Если после этого
+          // хотя бы одна проверка всё ещё не проходит, откатываем и сам текст.
+          const stale = new Error('stale_plan');
+          try {
+            db.transaction(() => {
+              updatePublishedText(db, work.scope, previous, text);
+              if (work.signal.aborted || !current()) throw stale;
+            })();
+          } catch (error) {
+            if (error === stale) return;
+            throw error;
+          }
+        }
       } else {
         noticeBackend(storage).recordAnswer(
           work.scope,
@@ -160,24 +234,28 @@ export async function showCancellation(
     !current()
   )
     return;
-  const text =
+  const facts =
     'Работа отменена автором. Выполнено этапов — ' +
     row.completed +
     ' из ' +
     row.plan.stages.length +
     '.';
+  const key = 'plan:' + jobId + ':' + (row.revision + 1);
+  const reply = await planWording(adapter, scope, facts, key, signal, current);
+  if (reply?.origin !== 'model') return;
+  const text = reply.text;
   const result = await adapter.actions
     .perform(
       scope,
       {
-        id: 'plan:' + jobId + ':' + (row.revision + 1),
+        id: key,
         purpose: 'plan',
         kind: 'edit',
         target,
         version: row.version,
         text,
       },
-      current,
+      () => current() && !signal.aborted && reply.current(),
       signal,
     )
     .catch(() => undefined);

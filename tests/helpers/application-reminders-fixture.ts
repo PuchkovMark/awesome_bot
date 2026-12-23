@@ -1,3 +1,4 @@
+import { existingWording } from './persona-replies';
 import {
   messagePhotoDisclosure,
   speechDisclosure,
@@ -36,7 +37,10 @@ function address(destination: number, id: number) {
   return `${destination}/${id}`;
 }
 
-export async function remindersFixture(origin = Date.UTC(2026, 10, 23, 20, 55)) {
+export async function remindersFixture(
+  origin = Date.UTC(2026, 10, 23, 20, 55),
+  personaClient?: import('../../src/llm/types').LlmClient,
+) {
   let now = origin;
   const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
   const files = storageFixture();
@@ -217,6 +221,7 @@ export async function remindersFixture(origin = Date.UTC(2026, 10, 23, 20, 55)) 
       },
     };
     running = runApplication(config, logger, stop.signal, {
+      ...(personaClient ? { personaClient } : { personaReplies: existingWording }),
       vk: { api, transport },
       client: { complete },
       onboardingIntervalMs: 5,

@@ -1,3 +1,4 @@
+import { permit, productClient } from './helpers/product-check';
 import { test, expect, vi } from 'vitest';
 import { webSearch } from '../src/web-search/search';
 import { readOffer, selectProducts, productLink } from '../src/web-search/products';
@@ -13,7 +14,7 @@ const cards = [
   ['Samsung Galaxy A56 8/256', '32 990 ₽; по карте 28 990 ₽'],
   ['Samsung Galaxy A56 8/256', '29 990 ₽'],
 ].map(([title, price], i) => ({
-  url: 'https://ozon.ru/product/phone-' + (i + 1) + '/',
+  url: 'https://ozon.ru/product/' + (i + 1) + '/',
   title: title!,
   excerpt: price!,
 }));
@@ -45,7 +46,13 @@ test('подходящий Galaxy A56 виден до первого ответ�
         };
       },
     })(new AbortController().signal, () => true);
-    const f = await searchTools({ session, current: () => true, text: query, providerTools: true });
+    const f = await searchTools({
+      checkProducts: permit(),
+      session,
+      current: () => true,
+      text: query,
+      providerTools: true,
+    });
     try {
       const first = await f.call('product_search', { query, marketplace: 'ozon' });
       const legacy = await f.call('web_search', { query, kind: 'product', marketplace: 'ozon' });
@@ -105,6 +112,7 @@ test('отказ одного магазина не стирает подтве�
   });
   for (const text of [query, 'Только на Озоне']) {
     const f = await searchTools({
+      checkProducts: permit(text === query ? 'all' : ['ozon']),
       text,
       current: () => true,
       session: setup(new AbortController().signal, () => true),
@@ -144,6 +152,7 @@ test('сравнение по публичному адресу сохраняе
   const market = 'https://market.yandex.ru/card/phone/23456';
   const pages = new Map([
     [original, 'Samsung Galaxy A56 8/256'],
+    ['https://ozon.ru/product/4321/', 'Samsung Galaxy A56 8/256'],
     [wb, 'Samsung Galaxy A56 8/256'],
     [market, 'Samsung Galaxy A56 8/128'],
   ]);
@@ -168,6 +177,7 @@ test('сравнение по публичному адресу сохраняе
     }),
   });
   const f = await searchTools({
+    checkProducts: permit(),
     text: 'Найди такой же на других площадках ' + original,
     session: service(new AbortController().signal, () => true),
     current: () => true,
@@ -186,6 +196,7 @@ test('сравнение по публичному адресу сохраняе
 test('модель не может ослабить условия карточки и выбрать другую позицию вместо второй', async () => {
   const search = vi.fn(async () => cards.slice(1, 2));
   const f = await searchTools({
+    checkProducts: permit(),
     text: query,
     current: () => true,
     session: webSearch({
@@ -202,7 +213,10 @@ test('модель не может ослабить условия карточ�
   });
   try {
     const result = await f.call('product_search', { query: 'Samsung', budget: 65000 });
-    expect(result.results).toEqual([]);
+    expect(result.status).toBe('clarify');
+    expect(search).not.toHaveBeenCalled();
+    const verified = await f.call('product_search', { query: 'Samsung', budget: 30000 });
+    expect(verified.results).toEqual([]);
     expect(search).toHaveBeenCalledWith(
       expect.objectContaining({ budget: 30000, query: expect.stringContaining('8/256') }),
       expect.any(AbortSignal),
@@ -212,6 +226,7 @@ test('модель не может ослабить условия карточ�
   }
   const read = vi.fn(async () => ({ kind: 'unavailable' as const }));
   const active = await searchTools({
+    checkProducts: async () => ({ kind: 'clarify' }),
     text: 'А второй?',
     current: () => true,
     previous: () => ({ kind: 'ambiguous' }),
@@ -248,6 +263,7 @@ test('сравнение по ссылке сверяет отдельные п�
   }));
   const provider = vi.fn(async (_query: SearchQuery) => rows);
   const f = await searchTools({
+    checkProducts: permit(['ozon', 'wildberries']),
     text: 'Сравни с той же моделью на ВБ ' + original,
     current: () => true,
     session: webSearch({
@@ -270,7 +286,10 @@ test('сравнение по ссылке сверяет отдельные п�
     })(new AbortController().signal, () => true),
   });
   try {
-    const result = await f.call('product_compare', { target: original });
+    const result = await f.call('product_compare', {
+      target: original,
+      marketplace: 'wildberries',
+    });
     expect(
       result.results.map((item: { offer: { variant: string } }) => item.offer.variant),
     ).toEqual(['8/256']);
@@ -286,6 +305,7 @@ test.each([...orders(cards), cards.slice(0, 3)].map((candidates) => ({ candidate
   async ({ candidates }) => {
     const provider = vi.fn(async () => candidates);
     const app = await fixture({
+      taskChoiceClient: productClient({}),
       webSearch: webSearch({
         market: provider,
         read: async (url) => {

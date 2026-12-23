@@ -11,7 +11,11 @@ import type { AgentLoopSummary } from '../core/agent-loop/types';
 import { documentSourceVisible, workspaceFor } from './document-workspace';
 import { lifecycleBackend } from './lifecycle-store';
 import { requireInput } from './validation';
-import { reserveDocumentQuota, startDocumentProcessing } from './document-quota-store';
+import {
+  exemptFromDocumentQuota,
+  reserveDocumentQuota,
+  startDocumentProcessing,
+} from './document-quota-store';
 import type { RouteMetadata } from './queue-types';
 import { historyBounds, historySourcesVisible } from './history-retention-store';
 
@@ -40,6 +44,15 @@ interface LocalClock {
 }
 
 const localClockKey = 'local-processing-clock';
+
+export function documentQuotaPolicy(
+  storage: object,
+  scope: ConnectionScope,
+): 'standard' | 'exempt' {
+  return lifecycleBackend(storage).transaction(scope, (db) =>
+    exemptFromDocumentQuota(db, scope) ? 'exempt' : 'standard',
+  );
+}
 
 export function documentRequestStore(storage: object, scope: ConnectionScope, jobId: number) {
   const life = lifecycleBackend(storage);
@@ -175,7 +188,8 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
         const row = db
           .prepare(
             `INSERT INTO document_requests(job_id,source_id,fingerprint,send_id,expires_at)
-            SELECT j.id,j.message_id,?,?,? FROM queue_jobs j
+            SELECT j.id,j.message_id,?,?,coalesce(t.upload_deadline,?)
+            FROM queue_jobs j LEFT JOIN long_tasks t ON t.job_id=j.id
             WHERE j.id=? AND j.chat_id=? AND j.generation=? AND j.message_id=?
             AND j.state='terminal' AND j.outcome='completed' ON CONFLICT DO NOTHING`,
           )
@@ -226,6 +240,11 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
         const binding = JSON.parse(note) as { sourceIds: number[]; longTask: boolean };
         return {
           ...binding,
+          heldForAuthor: !!db
+            .prepare(
+              "SELECT 1 FROM document_request_notes WHERE job_id=? AND fingerprint='author-release'",
+            )
+            .get(jobId),
           current: () =>
             tx(
               (live) =>
@@ -328,6 +347,14 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
         row.receipt ? bytes : workingCopy(row, ordinal ? 'result1' : 'result0', bytes),
       );
       unchanged(row);
+      // Номер работы сохраняется при пересборке. Поздняя квитанция или ссылка
+      // от старой загрузки не должна попасть в новый документ с тем же jobId.
+      const record = (sql: string, ...params: unknown[]) =>
+        tx((db) => {
+          const current = select(db);
+          requireInput(current?.send_id === row.send_id && current.fingerprint === row.fingerprint);
+          requireInput(db.prepare(sql).run(...params, jobId).changes === 1);
+        });
       const replyPhoto = row.result_photo
         ? (JSON.parse(row.result_photo) as NonNullable<DocumentPublication['replyPhoto']>)
         : undefined;
@@ -352,7 +379,7 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
             }),
           rememberUpload(reference) {
             requireInput(/^doc-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9]+)?$/u.test(reference));
-            run(
+            record(
               'UPDATE document_request_files SET attachment=coalesce(attachment,?) WHERE ordinal=? AND job_id=?',
               reference,
               ordinal,
@@ -363,7 +390,7 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
         uploadedPhoto: () => tx(select)?.photo_attachment ?? null,
         rememberPhoto(reference) {
           requireInput(/^photo-?[1-9]\d*_[1-9]\d*(?:_[A-Za-z0-9_-]+)?$/u.test(reference));
-          run(
+          record(
             'UPDATE document_requests SET photo_attachment=coalesce(photo_attachment,?) WHERE job_id=?',
             reference,
           );
@@ -373,13 +400,16 @@ export function documentRequestStore(storage: object, scope: ConnectionScope, jo
           attemptedAt: row.attempted_at,
           receipt: row.receipt,
           attempted() {
-            run(
-              'UPDATE document_requests SET attempted_at=coalesce(attempted_at,?) WHERE job_id=?',
+            record(
+              `UPDATE document_requests SET attempted_at=coalesce(attempted_at,?) WHERE job_id=?
+                AND NOT EXISTS (SELECT 1 FROM long_task_edits WHERE job_id=document_requests.job_id)
+                AND NOT EXISTS (SELECT 1 FROM author_work_checks WHERE job_id=document_requests.job_id)
+                AND NOT EXISTS (SELECT 1 FROM author_work_pauses WHERE job_id=document_requests.job_id)`,
               Date.now(),
             );
           },
           received(messageId) {
-            run(
+            record(
               'UPDATE document_requests SET receipt=coalesce(receipt,?) WHERE job_id=?',
               messageId,
             );

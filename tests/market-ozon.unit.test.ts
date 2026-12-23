@@ -47,3 +47,50 @@ test('цена под заголовком старой цены не прохо
   })(control, () => true);
   expect((await session.search({ ...base, budget: 5000 })).found).toHaveLength(0);
 });
+
+test.each([
+  ['С Ozon Картой', 'карта'],
+  ['С подпиской', 'подписка'],
+  ['По карте', 'карта'],
+])('условие «%s» сохраняется на строке с ценой и в соседнем абзаце', async (label, payment) => {
+  for (const separator of [' ', '</p><p>']) {
+    const price = label + separator + '6 415 ₽';
+    const session = webSearch({
+      market: async () => [row('ozon', '123')],
+      read: async (url) => card(url, base.query, price),
+    })(control, () => true);
+    const result = await session.search({ ...base, budget: 7000 });
+    expect(result.found).toHaveLength(0);
+    const both = webSearch({
+      market: async () => [row('ozon', '123')],
+      read: async (url) =>
+        card(
+          url,
+          base.query,
+          'Цена без карты 7 127 ₽',
+          '<p>' + price + '</p><p>Доставка: Завтра</p>',
+        ),
+    })(control, () => true);
+    expect((await both.search(base)).found[0]?.offer).toMatchObject({
+      price: 7127,
+      conditionalPrice: 6415,
+      payment,
+      delivery: 'Завтра',
+    });
+  }
+});
+
+test.each([
+  'Доставка',
+  'Цена за килограмм',
+  'Старая цена',
+  'Аванс',
+  'Купон',
+  'Для участников акции',
+])('сумма под заголовком «%s» не служит обычной ценой', async (label) => {
+  const api = webSearch({
+    market: async () => [row('ozon', '123')],
+    read: async (url) => card(url, base.query, label, '<p>4 000 ₽</p>'),
+  })(control, () => true);
+  expect((await api.search({ ...base, budget: 7000 })).found).toHaveLength(0);
+});
