@@ -489,7 +489,7 @@ test('список отличает недоступный источник, ч�
     available = true;
     await act(async () =>
       Array.from(element.querySelectorAll('button'))
-        .find((b) => b.textContent === 'Обновить')!
+        .find((b) => b.textContent === 'Обновить список')!
         .click(),
     );
     const rows = element.querySelectorAll('.chat-list > li');

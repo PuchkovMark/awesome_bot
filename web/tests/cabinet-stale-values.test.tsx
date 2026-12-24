@@ -133,7 +133,9 @@ test.each(['owner', 'local'] as const)(
       root = createRoot(el);
     const refresh = () =>
       act(async () =>
-        [...el.querySelectorAll('button')].find((b) => b.textContent === 'Обновить')!.click(),
+        [...el.querySelectorAll('button')]
+          .find((b) => b.textContent === 'Обновить список')!
+          .click(),
       );
     try {
       await act(async () =>

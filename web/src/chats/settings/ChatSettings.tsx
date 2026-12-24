@@ -52,11 +52,11 @@ export function ChatSettings({
   return (
     <Paper component="section" variant="outlined" className="content-card">
       <Typography component="h2" variant="h6">
-        Работа бота
+        {chat.enabled ? 'Бот включён' : 'Бот выключен'}
       </Typography>
       <ReadWarning read={read} section="настройки" />
       {data ? (
-        <div className="control-fields">
+        <div className="control-fields connection-fields">
           {data.mode !== null && (
             <div>
               <p>

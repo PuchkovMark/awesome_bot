@@ -247,6 +247,19 @@ export default function MemberActivityTable({
   }
   return (
     <Paper variant="outlined" className="member-table-frame">
+      <div className="member-sort">
+        <label>
+          Сортировка
+          <select value={page.sort} onChange={(event) => onSort(event.target.value as MemberSort)}>
+            <option value="messages">Сообщения</option>
+            <option value="requests">Обращения к боту</option>
+            <option value="lastMessage">Последнее сообщение</option>
+          </select>
+        </label>
+        <Button onClick={() => onSort(page.sort)}>
+          {page.direction === 'desc' ? 'По убыванию ↓' : 'По возрастанию ↑'}
+        </Button>
+      </div>
       {loading && (
         <span className="visually-hidden" role="status">
           Загружаем строки таблицы…

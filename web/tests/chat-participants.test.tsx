@@ -334,7 +334,7 @@ test('график и таблица сохраняют независимые �
     expect(rows()[0]!.textContent).toContain('Участник 1');
     expect(rows()[0]!.cells[1]!.textContent).toBe('0');
     expect(rows()[0]!.cells[2]!.textContent).toBe('Нет данных');
-    const size = el.querySelector('select')!;
+    const size = el.querySelector<HTMLSelectElement>('select[aria-label="Строк на странице"]')!;
     await act(async () => {
       size.value = '50';
       size.dispatchEvent(new Event('change', { bubbles: true }));
@@ -489,7 +489,7 @@ test('быстрая смена сортировки оставляет заго
 
 test.each([
   ['creator', 'Создатель беседы'],
-  ['admin', 'Администратор бота'],
+  ['admin', 'Администратор Пенька'],
 ] as const)(
   'местная роль %s видна в списке и отчёте, возврат восстанавливает фокус',
   async (role, label) => {
@@ -672,8 +672,9 @@ test.each([
         if (q.operation === 'watch')
           return live
             ? Response.json({
-                cursor: '1',
-                changes: { reports: 'live', settings: 'live', list: 'live' },
+                topic: q.topic,
+                cursor: 'c'.repeat(43),
+                changes: { reports: 'r'.repeat(43), settings: 's'.repeat(43) },
               })
             : Response.json({ error: 'unavailable' }, { status: 503 });
         if (q.operation === 'member_chats')

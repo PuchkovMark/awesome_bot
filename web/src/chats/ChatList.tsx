@@ -179,16 +179,13 @@ export function ChatList({
         <section className="workspace" aria-labelledby="chats-title">
           <div className="workspace-heading" hidden={!!selected}>
             <div>
-              <Typography component="h1" variant="h4" id="chats-title">
-                Диалоги
-              </Typography>
               <Typography variant="body2" color="text.secondary">
                 Активность за сегодня · UTC
               </Typography>
               <LiveStatus status={watch.status} />
             </div>
             <Button variant="outlined" onClick={() => setReload((n) => n + 1)}>
-              Обновить
+              Обновить список
             </Button>
           </div>
           <div className="workspace-heading">
@@ -250,6 +247,7 @@ export function ChatList({
                         <Typography component="span" variant="body2" color="text.secondary">
                           VK · {chat.kind === 'group' ? 'Групповая беседа' : 'Личный диалог'}
                           {chat.mode ? ' · ' + modes[chat.mode] : ''}
+                          {chat.title && ' · ' + chat.chatId}
                         </Typography>
                       </span>
                       <Chip

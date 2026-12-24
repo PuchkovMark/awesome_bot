@@ -155,7 +155,9 @@ export function CabinetNavigation({
     return () => observer.disconnect();
   }, [mobile, collapsed]);
   const section = place?.section === 'controls' ? 'welcome' : place?.section;
-  const title = place?.title ?? (view === 'owner' ? 'Все диалоги' : 'Мои беседы');
+  const title = personal
+    ? 'Мои напоминания'
+    : (place?.title ?? (view === 'owner' ? 'Диалоги' : 'Мои беседы'));
   const owner = place?.view === 'owner';
   const group = !!place && (!owner || place.group);
   const active = group && (!owner || place.active);
@@ -338,10 +340,18 @@ export function CabinetNavigation({
             </IconButton>
           )}
           <div className="cabinet-identity">
-            <strong title={title}>{title}</strong>
-            <small>
-              {place?.role ?? (view === 'owner' ? 'Владелец Пенька' : 'Личный кабинет')}
-            </small>
+            {place ? (
+              <strong title={title}>{title}</strong>
+            ) : (
+              <h1
+                tabIndex={-1}
+                ref={heading}
+                id={view === 'owner' ? 'chats-title' : 'local-list-title'}
+              >
+                {title}
+              </h1>
+            )}
+            <small>{place?.role ?? (view === 'owner' ? 'Владелец Пенька' : 'Местные права')}</small>
           </div>
           {session?.owner && (
             <Button
@@ -350,7 +360,7 @@ export function CabinetNavigation({
               size="small"
               onClick={() => visit(session.changeView)}
             >
-              {view === 'owner' ? 'Местные права' : 'Режим владельца'}
+              {view === 'owner' ? 'Перейти к местным правам' : 'Перейти в режим владельца'}
             </Button>
           )}
           <div className="connection-status">{status}</div>
@@ -363,7 +373,8 @@ export function CabinetNavigation({
           }}
           className={'page-body ' + (personal ? 'mine' : (section ?? 'list'))}
         >
-          {(section || personal) && (
+          {personal && <div className="personal-actions" ref={setTools} />}
+          {section && (
             <div className="section-heading">
               <Typography
                 tabIndex={-1}
@@ -372,9 +383,9 @@ export function CabinetNavigation({
                 ref={heading}
                 id={view === 'owner' ? 'chat-detail-title' : 'local-chat-title'}
               >
-                {section ? pages[section][0] : 'Мои напоминания'}
+                {pages[section][0]}
               </Typography>
-              {(personal || (section && isEditor(section))) && <div ref={setTools} />}
+              {isEditor(section) && <div ref={setTools} />}
             </div>
           )}
           <CabinetSelection.Provider

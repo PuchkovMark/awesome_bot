@@ -113,9 +113,10 @@ export function useCabinetWatch(
       cursor = undefined;
       if (!navigator.onLine && !document.hidden) publish('retry');
     };
-    const resume = () => {
+    const resume = (event: Event) => {
       if (document.hidden || !navigator.onLine) return pause();
-      if (!paused) return;
+      if (!paused && !(event.type === 'online' && failures && !controller)) return;
+      clearTimeout(timer);
       paused = false;
       startWatch();
     };

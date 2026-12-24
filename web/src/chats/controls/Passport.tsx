@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
 import type { EditorProps } from './useControlCommand';
 import type { PassportSection } from '../../../../src/contracts/chat-passport';
@@ -10,6 +10,8 @@ export const names = {
   events: 'Важные события',
 };
 export function Passport({ data, save }: EditorProps) {
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const editorId = useId();
   const [section, choose] = useState<PassportSection>('rules');
   const [draft, set] = useState<{ value: string; revision: number }>();
   const entry = data.passport.find((row) => row.section === section)!;
@@ -22,13 +24,16 @@ export function Passport({ data, save }: EditorProps) {
         {data.passport.map((row) => (
           <Button
             key={row.section}
+            aria-pressed={section === row.section}
+            aria-controls={editorId}
+            startIcon={section === row.section ? <span aria-hidden="true">✓</span> : undefined}
             variant={section === row.section ? 'contained' : 'outlined'}
             onClick={() => {
               if (section === row.section) return;
               if (!draft || window.confirm('Отбросить несохранённую правку?')) {
                 set(undefined);
                 choose(row.section);
-              }
+              } else editor.current?.focus();
             }}
           >
             {names[row.section]}
@@ -36,6 +41,8 @@ export function Passport({ data, save }: EditorProps) {
         ))}
       </Stack>
       <TextField
+        id={editorId}
+        inputRef={editor}
         multiline
         minRows={6}
         label={names[section]}

@@ -33,7 +33,7 @@ import { ChatParticipants } from '../reports/participants/ChatParticipants';
 import { ControlPanel } from './ControlPanel';
 import { canLeaveControls } from './controls/navigation';
 
-const roleNames = { creator: 'Создатель беседы', admin: 'Администратор бота' };
+const roleNames = { creator: 'Создатель беседы', admin: 'Администратор Пенька' };
 export function LocalChats({
   client,
   access,
@@ -257,13 +257,10 @@ export function LocalChats({
         {notice && <Alert severity="warning">{notice}</Alert>}
         <div className="workspace-heading">
           <div>
-            <Typography component="h1" variant="h4" id="local-list-title">
-              Мои беседы
-            </Typography>
             <LiveStatus status={watch.status} />
           </div>
           <Button variant="outlined" onClick={() => setReload((n) => n + 1)}>
-            Обновить
+            Обновить список
           </Button>
         </div>
         <TextField
@@ -324,6 +321,7 @@ export function LocalChats({
                             id={'role-' + c.chatId}
                           >
                             {roleNames[c.role]}
+                            {c.title && ' · ' + c.chatId}
                             {c.todayMessages !== undefined && (
                               <>
                                 {' '}
