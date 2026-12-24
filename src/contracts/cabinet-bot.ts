@@ -16,6 +16,7 @@ import type { ChatId, UserId } from './identifiers';
 import type { ConnectionPauseReason } from './lifecycle';
 
 export const cabinetProtocol = 1;
+export const budgetWriteProtocol = 1;
 export const cabinetRemindersProtocol = 1;
 export const cabinetControlsProtocol = 1;
 export const cabinetOwnerControlsProtocol = 1;
@@ -91,6 +92,9 @@ function validBalance(value: unknown): value is CabinetBalance {
       ? /^\d+$/.test(n)
       : typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
   return (
+    (data.configured === undefined ||
+      data.configured === null ||
+      (typeof data.configured === 'number' && count(data.configured))) &&
     [data.limit, data.confirmed, data.reserved, data.remaining].every(count) &&
     (data.defaultLimit === undefined || count(data.defaultLimit)) &&
     typeof data.incompleteAttempts === 'number' &&
@@ -98,6 +102,7 @@ function validBalance(value: unknown): value is CabinetBalance {
   );
 }
 export interface CabinetBalance {
+  configured?: number | null;
   defaultLimit?: string | number;
   limit: string | number;
   confirmed: string | number;
@@ -118,6 +123,7 @@ export interface CabinetBudget {
 }
 export type BudgetChange = CabinetTarget & {
   operation: 'set_budget';
+  expected?: number | null;
   requestId: string;
   field: 'total' | 'initiative';
   value: number | null;
@@ -435,12 +441,23 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
   }
   if (
     value.operation === 'set_budget' &&
-    count === 6 &&
+    ((count === 6 && value.expected === undefined) ||
+      (count === 7 &&
+        (value.expected === null ||
+          (typeof value.expected === 'number' &&
+            Number.isSafeInteger(value.expected) &&
+            value.expected >= 0)))) &&
     (value.field === 'total' || value.field === 'initiative') &&
     (value.value === null ||
       (typeof value.value === 'number' && Number.isSafeInteger(value.value) && value.value >= 0))
   )
-    return { ...command, operation: value.operation, field: value.field, value: value.value };
+    return {
+      ...command,
+      operation: value.operation,
+      field: value.field,
+      value: value.value,
+      ...(value.expected !== undefined && { expected: value.expected }),
+    };
   if (value.operation === 'command_status' && count === 4)
     return { ...command, operation: value.operation };
   if (value.operation === 'set_chat_enabled' && count === 5 && typeof value.enabled === 'boolean')

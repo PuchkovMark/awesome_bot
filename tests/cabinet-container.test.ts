@@ -145,6 +145,7 @@ test.skipIf(!image)(
         (
           await call(bearer, {
             operation: 'set_budget',
+            expected: null,
             ...target,
             field: 'initiative',
             value: 0,

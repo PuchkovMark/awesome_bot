@@ -32,6 +32,7 @@ import { createServer } from 'node:http';
 import type { CabinetCall, CabinetResult } from '../contracts/cabinet-bot';
 import {
   cabinetProtocol,
+  budgetWriteProtocol,
   cabinetRemindersProtocol,
   cabinetControlsProtocol,
   cabinetOwnerControlsProtocol,
@@ -365,6 +366,7 @@ export async function startCabinetSocket(path: string, call: CabinetCall) {
         res.end(
           JSON.stringify({
             ready: true,
+            budgetWrite: budgetWriteProtocol,
             refresh: refreshProtocol,
             protocol: cabinetProtocol,
             controls: cabinetControlsProtocol,

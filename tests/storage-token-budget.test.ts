@@ -377,3 +377,34 @@ test('полный резерв на генерацию и расход со с�
     await db.close();
   }
 });
+
+test('две сессии сверяют исходную настройку в транзакции, расход не меняет редакцию', async () => {
+  const files = storageFixture();
+  const first = await openStorage(files.path);
+  const second = await openStorage(files.path);
+  try {
+    const chat = 'vk:2000000001';
+    const a = scopeFor(first, chat),
+      b = scopeFor(second, chat);
+    const left = tokenBudgetStore(first),
+      right = tokenBudgetStore(second);
+    const original = left.readConfigured(a, true, noon).configured;
+    expect(right.reserve(b, true, attempt, noon)).toBe(true);
+    expect(left.updateIfCurrent(a, true, { total: 0 }, noon, original)?.total.limit).toBe(0);
+    expect(right.updateIfCurrent(b, true, { total: 700 }, noon, original)).toBeNull();
+    expect(
+      right.updateIfCurrent(b, true, { initiative: 1 }, noon, original)?.initiative?.limit,
+    ).toBe(1);
+    expect(left.updateIfCurrent(a, true, { total: null }, noon, { total: 0 })?.total.limit).toBe(
+      2500000,
+    );
+    expect(right.readConfigured(b, true, noon).configured).toMatchObject({
+      total: null,
+      initiative: 1,
+    });
+  } finally {
+    await first.close();
+    await second.close();
+    files.cleanup();
+  }
+});

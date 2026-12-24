@@ -184,9 +184,12 @@ export function useChatCommand(
             ['stale_request', 'forbidden', 'invalid_request', 'sign_in_required'].includes(
               error.reason,
             ))
-        )
-          forget(error.message);
-        else setMessage('Результат требует проверки.');
+        ) {
+          if (query.operation === 'set_budget' && error.reason === 'stale_request') {
+            forget('Предел изменился. Проверьте новое значение.');
+            refresh();
+          } else forget(error.message);
+        } else setMessage('Результат требует проверки.');
       }
     } catch {
       if (version.current === current)

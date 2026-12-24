@@ -183,6 +183,8 @@ test('прямой отказ делит период уведомлений, а
     const run = runApplication(config, logger, signal.signal, {
       personaReplies: existingWording,
       vk: { api, transport },
+      // Измеряем одну попытку ответа без отдельного запроса модели для выбора команды.
+      commandChoiceClient: null,
       client: { complete },
     });
     shutdown = async () => {

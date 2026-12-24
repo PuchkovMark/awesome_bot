@@ -46,6 +46,7 @@ test('передача очереди между двумя соединения
     const query = {
       ...scope,
       operation: 'set_budget',
+      expected: null,
       requestId,
       field: 'total',
       value: 77,
@@ -100,6 +101,7 @@ test('после открытия БД и сокета обе сессии св�
     const change = {
       ...target,
       operation: 'set_budget',
+      expected: null,
       field: 'total',
       value: 77,
       requestId: 'change-77',

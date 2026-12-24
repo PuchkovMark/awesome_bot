@@ -44,6 +44,7 @@ test('настройки из кабинета и бота совпадают, �
     ).toMatchObject({ ok: false, error: 'stale_request' });
     const set = {
       operation: 'set_budget',
+      expected: null,
       ...target,
       field: 'total',
       value: 0,
@@ -54,9 +55,12 @@ test('настройки из кабинета и бота совпадают, �
       ok: true,
       value: { total: { limit: '0', remaining: '0' }, images: { limit: 30, remaining: 30 } },
     });
-    expect(await call('vk:73', { ...set, value: null, requestId: 'budget-default' })).toMatchObject(
-      { ok: true },
-    );
+    expect(
+      await call('vk:73', { ...set, expected: 0, value: null, requestId: 'budget-default' }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await call('vk:73', { ...set, expected: 0, value: 19, requestId: 'late' }),
+    ).toMatchObject({ ok: false, error: 'stale_request' });
     const restored = await call('vk:73', { operation: 'budget', ...target });
     expect(restored).toMatchObject({ ok: true });
     if (!restored.ok || !('images' in restored.value)) throw Error('Нет бюджета');

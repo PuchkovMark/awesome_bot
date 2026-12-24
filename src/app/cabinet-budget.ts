@@ -47,13 +47,20 @@ export function cabinetBudgets(options: {
         ok: true,
         value: {
           period,
-          total: convert(total, defaults.total),
-          initiative: initiative ? convert(initiative, defaults.initiative) : null,
+          total: { ...convert(total, defaults.total), configured: data.configured.total },
+          initiative: initiative
+            ? {
+                ...convert(initiative, defaults.initiative),
+                configured: data.configured.initiative,
+              }
+            : null,
           images: imageQuotaOverview(options.storage, scope, group, period.through),
         },
       };
     }
     if (query.field === 'initiative' && !group) return { ok: false, error: 'invalid_request' };
+    const expected = query.expected;
+    if (expected === undefined) return { ok: false, error: 'not_sent' };
     const { execution } = options;
     if (!execution) return { ok: false, error: 'not_sent' };
     const key = 'web-' + query.requestId;
@@ -70,6 +77,7 @@ export function cabinetBudgets(options: {
               () => {
                 execution.finish(row, { ok: true, value: { state: 'done' } });
               },
+              { [query.field]: expected },
             );
             if (!result.allowed && store.get(owner, key)?.state === 'working')
               execution.finish(row, {

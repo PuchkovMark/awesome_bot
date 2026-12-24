@@ -117,13 +117,15 @@ function BudgetLimit({
 }) {
   const [edit, setEdit] = useState<{ raw: string; base: string } | null>(null);
   const current = String(balance.limit);
+  const expected = balance.configured;
+  const base = String(expected) + '/' + current;
   const raw = edit?.raw ?? current;
   const n = Number(raw);
   const valid = /^\d+$/.test(raw) && Number.isSafeInteger(n);
   const changed = !valid || BigInt(n) !== BigInt(current);
   if (edit && !changed) setEdit(null);
-  const conflict = edit !== null && edit.base !== current;
-  const blocked = cmd.busy || !!cmd.pending || stale;
+  const conflict = edit !== null && edit.base !== base;
+  const blocked = expected === undefined || cmd.busy || !!cmd.pending || stale;
   const standard = balance.defaultLimit;
   return (
     <form
@@ -131,8 +133,8 @@ function BudgetLimit({
       data-unsaved={changed}
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid && !blocked && !conflict && changed)
-          cmd.send({ operation: 'set_budget', field, value: n });
+        if (valid && expected !== undefined && !blocked && !conflict && changed)
+          cmd.send({ operation: 'set_budget', field, expected, value: n });
       }}
     >
       <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>
@@ -151,6 +153,9 @@ function BudgetLimit({
         Сейчас {liveCount(balance.limit)} · Штатный{' '}
         {standard === undefined ? 'неизвестен' : liveCount(standard)}
       </p>
+      {expected === undefined && (
+        <Alert severity="info">Изменение лимита доступно после обновления Пенька.</Alert>
+      )}
       <div className="control-fields">
         <TextField
           label="Предел токенов"
@@ -158,7 +163,7 @@ function BudgetLimit({
           size="small"
           required
           value={raw}
-          disabled={cmd.busy || !!cmd.pending}
+          disabled={expected === undefined || cmd.busy || !!cmd.pending}
           error={!valid}
           helperText={
             !valid
@@ -167,7 +172,7 @@ function BudgetLimit({
                 ? 'После сохранения · ' + n.toLocaleString('ru')
                 : undefined
           }
-          onChange={(e) => setEdit({ base: edit?.base ?? current, raw: e.target.value })}
+          onChange={(e) => setEdit({ base: edit?.base ?? base, raw: e.target.value })}
           slotProps={{
             htmlInput: { inputMode: 'numeric', 'aria-label': 'Предел токенов · ' + title },
           }}
@@ -191,12 +196,13 @@ function BudgetLimit({
           onClick={() => {
             if (
               standard !== undefined &&
+              expected !== undefined &&
               window.confirm(
                 `Вернуть штатный предел для «${title}» — ${BigInt(standard).toLocaleString('ru')} токенов?${changed ? ' Ввод будет сброшен.' : ''}`,
               )
             ) {
               setEdit(null);
-              cmd.send({ operation: 'set_budget', field, value: null });
+              cmd.send({ operation: 'set_budget', field, expected, value: null });
             }
           }}
         >
@@ -213,9 +219,7 @@ function BudgetLimit({
       {conflict && (
         <Alert
           severity="warning"
-          action={
-            <Button onClick={() => setEdit({ raw, base: current })}>Оставить мой ввод</Button>
-          }
+          action={<Button onClick={() => setEdit({ raw, base })}>Оставить мой ввод</Button>}
         >
           Предел изменился. Проверьте новое значение перед сохранением.
         </Alert>

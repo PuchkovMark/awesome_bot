@@ -72,6 +72,17 @@ test('проверка старого контракта, совместимое
     } as const;
     expect(await client(owner, status)).toMatchObject({ ok: true, value: { state: 'done' } });
     version = 1;
+    expect(
+      await client(owner, {
+        operation: 'set_budget',
+        chatId: change.chatId,
+        generation: 1,
+        requestId: 'limit',
+        field: 'total',
+        expected: null,
+        value: 10,
+      }),
+    ).toEqual({ ok: false, error: 'not_sent' });
     expect(await client(owner, { operation: 'watch', view: 'owner', topic: 'list' })).toEqual({
       ok: false,
       error: 'unavailable',
@@ -273,7 +284,7 @@ test('разрыв после соединения и отказ до отпра
   const target = { chatId: 'vk:2000000001', generation: 1, requestId: 'command-1' } as const;
   const reset = { ...target, revision: 1, ticket: 'ticket' };
   const changes: CabinetQuery[] = [
-    { ...target, operation: 'set_budget', value: null, field: 'total' },
+    { ...target, operation: 'set_budget', expected: null, value: null, field: 'total' },
     { ...target, operation: 'continue_chat', revision: 1 },
     { ...target, operation: 'set_chat_mode', mode: 'normal' },
     { ...target, operation: 'set_chat_enabled', enabled: true },
@@ -289,7 +300,9 @@ test('разрыв после соединения и отказ до отпра
   ];
   const client = cabinetBotClient(path);
   const server = createServer((req, res) =>
-    req.method === 'GET' ? res.end(JSON.stringify({ ready: true, protocol: 1 })) : res.destroy(),
+    req.method === 'GET'
+      ? res.end(JSON.stringify({ ready: true, protocol: 1, budgetWrite: 1 }))
+      : res.destroy(),
   );
   try {
     for (const online of [false, true]) {
@@ -320,14 +333,16 @@ test('прерывание разрешено только в ответе на 
     { ...target, operation: 'continue_chat', revision: 1 },
     { ...target, operation: 'set_chat_enabled', enabled: false },
     { ...target, operation: 'set_chat_mode', mode: 'active' },
-    { ...target, operation: 'set_budget', field: 'total', value: 77 },
+    { ...target, operation: 'set_budget', expected: null, field: 'total', value: 77 },
   ];
   let state = 'working';
   const server = createServer((req, res) => {
     req.resume();
     res.end(
       JSON.stringify(
-        req.method === 'GET' ? { ready: true, protocol: 1 } : { ok: true, value: { state } },
+        req.method === 'GET'
+          ? { ready: true, protocol: 1, budgetWrite: 1 }
+          : { ok: true, value: { state } },
       ),
     );
   });

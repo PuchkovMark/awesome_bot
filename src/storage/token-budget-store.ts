@@ -194,6 +194,41 @@ interface MembershipObservation extends BudgetScope {
 
 export function createTokenBudgetStore(connection: Connection, lifecycle: LifecycleBackend) {
   const chats = createChatStore(connection);
+  function write(
+    scope: ConnectionScope,
+    group: boolean,
+    patch: TokenBudgetPatch,
+    now: number,
+    committed?: () => void,
+    expected?: TokenBudgetPatch,
+  ) {
+    object(patch, ['total', 'initiative']);
+    requireInput(group || !Object.hasOwn(patch, 'initiative'));
+    for (const name of ['total', 'initiative'] as const) {
+      if (Object.hasOwn(patch, name) && patch[name] !== null) timestamp(patch[name]);
+    }
+    return lifecycle.transaction(scope, (db) => {
+      const previous = limits(db, scope);
+      if (
+        expected &&
+        (['total', 'initiative'] as const).some(
+          (field) => Object.hasOwn(patch, field) && previous[field] !== expected[field],
+        )
+      )
+        return null;
+      db.prepare(
+        `INSERT INTO chat_token_budgets(chat_id,generation,total_limit,initiative_limit) VALUES(?,?,?,?)
+           ON CONFLICT(chat_id,generation) DO UPDATE SET total_limit=excluded.total_limit,initiative_limit=excluded.initiative_limit`,
+      ).run(
+        scope.chatId,
+        scope.generation,
+        patch.total === undefined ? previous.total : patch.total,
+        patch.initiative === undefined ? previous.initiative : patch.initiative,
+      );
+      committed?.();
+      return readBudget(db, scope, group, now);
+    });
+  }
   return {
     overview(isGroupChat: (chatId: ChatId) => boolean, now: number) {
       timestamp(now);
@@ -213,6 +248,12 @@ export function createTokenBudgetStore(connection: Connection, lifecycle: Lifecy
     read(scope: ConnectionScope, group: boolean, now: number, omitJob?: number) {
       return lifecycle.transaction(scope, (db) => readBudget(db, scope, group, now, omitJob));
     },
+    readConfigured(scope: ConnectionScope, group: boolean, now: number) {
+      return lifecycle.transaction(scope, (db) => ({
+        value: readBudget(db, scope, group, now),
+        configured: limits(db, scope),
+      }));
+    },
     update(
       scope: ConnectionScope,
       group: boolean,
@@ -220,25 +261,17 @@ export function createTokenBudgetStore(connection: Connection, lifecycle: Lifecy
       now: number,
       committed?: () => void,
     ) {
-      object(patch, ['total', 'initiative']);
-      requireInput(group || !Object.hasOwn(patch, 'initiative'));
-      for (const name of ['total', 'initiative'] as const) {
-        if (Object.hasOwn(patch, name) && patch[name] !== null) timestamp(patch[name]);
-      }
-      return lifecycle.transaction(scope, (db) => {
-        const previous = limits(db, scope);
-        db.prepare(
-          `INSERT INTO chat_token_budgets(chat_id,generation,total_limit,initiative_limit) VALUES(?,?,?,?)
-           ON CONFLICT(chat_id,generation) DO UPDATE SET total_limit=excluded.total_limit,initiative_limit=excluded.initiative_limit`,
-        ).run(
-          scope.chatId,
-          scope.generation,
-          patch.total === undefined ? previous.total : patch.total,
-          patch.initiative === undefined ? previous.initiative : patch.initiative,
-        );
-        committed?.();
-        return readBudget(db, scope, group, now);
-      });
+      return write(scope, group, patch, now, committed)!;
+    },
+    updateIfCurrent(
+      scope: ConnectionScope,
+      group: boolean,
+      patch: TokenBudgetPatch,
+      now: number,
+      expected: TokenBudgetPatch,
+      committed?: () => void,
+    ) {
+      return write(scope, group, patch, now, committed, expected);
     },
     beginObservation(scope: ConnectionScope, now = Date.now()): MembershipObservation {
       timestamp(now);

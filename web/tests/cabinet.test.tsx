@@ -130,6 +130,7 @@ test('карточка сохраняет поля при обновлении �
         return Response.json({
           total: {
             limit: delayReads ? 8000 : 10000,
+            configured: delayReads ? 8000 : 10000,
             defaultLimit: '2500000',
             confirmed: 0,
             reserved: 0,

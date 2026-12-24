@@ -18,7 +18,7 @@ export function createTokenBudgetAdministration(options: {
       if (!decision.allowed) return decision;
       return {
         allowed: true,
-        value: store.read(context.scope, options.isGroupChat(context.chatId), time()),
+        ...store.readConfigured(context.scope, options.isGroupChat(context.chatId), time()),
       } as const;
     },
     async update(
@@ -26,21 +26,18 @@ export function createTokenBudgetAdministration(options: {
       patch: TokenBudgetPatch,
       isCurrent: () => boolean,
       committed?: () => void,
+      expected?: TokenBudgetPatch,
     ) {
       const snapshot = { ...patch };
+      const base = expected && { ...expected };
       const decision = await options.authorization.check(context, 'usage.configure');
       if (!decision.allowed) return decision;
       if (!isCurrent()) return deny('conflict');
-      return {
-        allowed: true,
-        value: store.update(
-          context.scope,
-          options.isGroupChat(context.chatId),
-          snapshot,
-          time(),
-          committed,
-        ),
-      } as const;
+      const group = options.isGroupChat(context.chatId);
+      const value = base
+        ? store.updateIfCurrent(context.scope, group, snapshot, time(), base, committed)
+        : store.update(context.scope, group, snapshot, time(), committed);
+      return value ? ({ allowed: true, value } as const) : deny('conflict');
     },
     /** Вход только из доверенного пути личных команд владельца. */
     overview(sender: UserId) {

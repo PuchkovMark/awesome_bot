@@ -7,6 +7,7 @@ import { request } from 'node:http';
 import { lstat } from 'node:fs/promises';
 import {
   cabinetProtocol,
+  budgetWriteProtocol,
   cabinetRemindersProtocol,
   cabinetControlsProtocol,
   cabinetOwnerControlsProtocol,
@@ -29,6 +30,7 @@ function probe(
   controls?: 'owner' | 'local',
   reminders = false,
   refresh = false,
+  budgetWrite = false,
 ): Promise<CabinetReadiness> {
   return new Promise((resolve) => {
     const req = request(
@@ -54,6 +56,7 @@ function probe(
               (controls !== 'owner' || value.ownerControls === cabinetOwnerControlsProtocol) &&
               (!reminders || value.reminders === cabinetRemindersProtocol) &&
               (!refresh || value.refresh === refreshProtocol) &&
+              (!budgetWrite || value.budgetWrite === budgetWriteProtocol) &&
               value.ready === true
             )
               return resolve('ready');
@@ -166,6 +169,8 @@ export function cabinetBotClient(socketPath: string) {
     });
 
   const call: CabinetCall = async (actor, query, binding, signal) => {
+    const budgetWrite = query.operation === 'set_budget';
+    if (budgetWrite && query.expected === undefined) return { ok: false, error: 'not_sent' };
     const owner = ownerControl(query.operation);
     const reminders =
       readsReminders(query.operation) ||
@@ -175,15 +180,16 @@ export function cabinetBotClient(socketPath: string) {
       query.operation === 'panel_metrics' ||
       memberUpdate(query.operation) ||
       (query.operation === 'watch' && !!query.topic);
-    if (owner || controlWrite(query.operation) || reminders || refresh) {
+    if (owner || controlWrite(query.operation) || reminders || refresh || budgetWrite) {
       const key = await identity(socketPath);
       if (
         !key ||
         (await probe(
           socketPath,
-          owner ? 'owner' : refresh ? undefined : 'local',
+          owner ? 'owner' : refresh || budgetWrite ? undefined : 'local',
           reminders,
           refresh,
+          budgetWrite,
         )) !== 'ready' ||
         key !== (await identity(socketPath)) ||
         signal?.aborted
