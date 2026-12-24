@@ -184,6 +184,7 @@ async function setupControlApplication(
     personaReplies: existingWording,
     vk: { api, transport },
     client: { complete: model },
+    commandChoiceClient: null,
     groupReplyClient: {
       async complete() {
         return answer('ответить');
@@ -197,6 +198,19 @@ async function setupControlApplication(
     life,
     controls,
     event,
+    async deliverOrdinary(scope: ConnectionScope, id: number, text: string) {
+      const destination = Number(scope.chatId.slice(3));
+      expect(await event(id, text, member, destination).handled).toBe(true);
+      await vi.waitFor(
+        async () => {
+          const trace = await storage.traces.last(scope);
+          expect(trace?.payload.publication.status, text).toBe('delivered');
+          const source = await storage.messages.get(scope, trace!.messageId);
+          expect(source?.messageId).toBe(String(id));
+        },
+        { timeout: 5_000 },
+      );
+    },
     sent,
     ready: ready.promise,
     delivered: () => [...messages.values()].filter((row) => row.from_id === -group),
@@ -257,18 +271,6 @@ test('строка из групповой справки открывает с�
     return command!;
   }
 
-  async function deliverOrdinary(scope: ConnectionScope, text: string) {
-    expect(await f.event(nextEvent++, text, member, Number(scope.chatId.slice(3))).handled).toBe(
-      true,
-    );
-    await vi.waitFor(async () =>
-      expect(
-        (await f.storage.traces.last(scope))?.payload.publication.status,
-        `${scope.chatId}@${scope.generation} · ${text}`,
-      ).toBe('delivered'),
-    );
-  }
-
   async function withoutSummary(command: string, actor: number) {
     const before = f.sent().length;
     expect(await f.event(nextEvent++, command, actor, actor).handled).toBe(true);
@@ -296,8 +298,8 @@ test('строка из групповой справки открывает с�
     }
     const unpublished = await copyCommand(b, administrator);
     expect(await request(unpublished, administrator, administrator, empty)).toBe(empty);
-    await deliverOrdinary(a, '[club314|Пенёк] Где начало встречи?');
-    await deliverOrdinary(b, 'Пенёк, где встречаемся завтра?');
+    await f.deliverOrdinary(a, nextEvent++, '[club314|Пенёк] Где начало встречи?');
+    await f.deliverOrdinary(b, nextEvent++, 'Пенёк, где встречаемся завтра?');
 
     const aCommand = await copyCommand(a, administrator);
     const bCommand = await copyCommand(b, administrator);
@@ -314,7 +316,7 @@ test('строка из групповой справки открывает с�
 
     const fresh = await openGroup(neighborPeer);
     expect(fresh.generation).not.toBe(b.generation);
-    await deliverOrdinary(fresh, '[club314|Пенёк] Какой сегодня план?');
+    await f.deliverOrdinary(fresh, nextEvent++, '[club314|Пенёк] Какой сегодня план?');
     const freshCommand = await copyCommand(fresh, owner);
     await withoutSummary(oldB, owner);
     await request(freshCommand, owner, owner, mentionReason);
@@ -351,7 +353,7 @@ test('команды VK сохраняют паузу, выключение от
       return oldResponse.promise;
     })
     .mockResolvedValue(answer('Новый синтетический ответ'));
-  const { files, storage, life, controls, event, sent, ready, close } =
+  const { files, storage, life, controls, event, deliverOrdinary, sent, ready, close } =
     await setupControlApplication(model, {
       wrapCall: (apiCall) => async (method, args, guard) => {
         const delayed =
@@ -549,13 +551,8 @@ test('команды VK сохраняют паузу, выключение от
     event(12, `/включить-бота ${target}`, owner, owner);
     await vi.waitFor(() => expect(controls.read(scope).enabled).toBe(true));
     oldResponse.resolve(answer('Старый ответ не должен уйти'));
-    event(13, '[club314|Пенёк] Новый вопрос');
-    await vi.waitFor(() =>
-      expect(sent().some((row) => row.message === 'Новый синтетический ответ')).toBe(true),
-    );
-    await vi.waitFor(async () =>
-      expect((await storage.traces.last(scope))?.payload.publication.status).toBe('delivered'),
-    );
+    await deliverOrdinary(scope, 13, '[club314|Пенёк] Новый вопрос');
+    expect(sent().some((row) => row.message === 'Новый синтетический ответ')).toBe(true);
     expect(model).toHaveBeenCalledTimes(2);
     expect(sent().some((row) => row.message === 'Старый ответ не должен уйти')).toBe(false);
     expect(

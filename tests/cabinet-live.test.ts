@@ -1,12 +1,15 @@
+import { dirname, join } from 'node:path';
 import { validRefresh } from '../src/contracts/cabinet-refresh';
 import { expect, test } from 'vitest';
-import { cabinetOperations } from '../src/app/cabinet-bot';
-import { cabinetQuery } from '../src/contracts/cabinet-bot';
+import { cabinetOperations, startCabinetSocket } from '../src/app/cabinet-bot';
+import { cabinetQuery, type CabinetQuery } from '../src/contracts/cabinet-bot';
 import type { CabinetLiveSnapshot, CabinetWatch } from '../src/contracts/cabinet-live';
 import { createAuthorizationService } from '../src/core/authorization/service';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { issueSession } from '../backend/src/session';
+import { cabinetBotClient } from '../backend/src/cabinet-bot';
 import { openStorage, scopeFor } from './helpers/connection-scope';
+import { admin, alice, group, profileFixture } from './helpers/profile-fact-fixture';
 import { webFixture } from './helpers/web-cabinet';
 
 test('изменение будит только разрешённую область, после записи и с повторной проверкой сессии и прав', async () => {
@@ -177,5 +180,93 @@ test('изменение будит только разрешённую обла
     await app.close();
     authorization.dispose();
     await storage.close();
+  }
+});
+
+test('уход со вкладки отменяет ожидание через сокет, возврат сверяет показания и действующие права', async () => {
+  const f = await profileFixture();
+  const socket = join(dirname(f.path), 'cabinet.sock');
+  const web = await webFixture({ cabinet: cabinetBotClient(socket) });
+  const now = Date.now();
+  const session = issueSession(admin, 'mini', now);
+  const post = (query: CabinetQuery, signal?: AbortSignal) =>
+    fetch(web.base + '/api/cabinet', {
+      method: 'POST',
+      headers: {
+        origin: web.config.origin,
+        'Content-Type': 'application/json',
+        authorization: 'Bearer ' + session.token,
+      },
+      body: JSON.stringify(query),
+      signal: signal ?? null,
+    });
+  const operations = () =>
+    cabinetOperations({
+      storage: f.storage,
+      authorization: f.auth,
+      ownerId: 'vk:17',
+      group: (id) => id === group,
+      clock: () => now,
+    });
+  let stop: (() => Promise<void>) | undefined;
+  try {
+    const scope = await f.chat();
+    await f.storage.authorization.transaction(scope, (tx) =>
+      tx.grant({ userId: admin, basis: 'explicit', grantedAt: now, grantedBy: 'vk:17' }),
+    );
+    web.store.finishMini('test', now + 60_000, session.record);
+    const target = { view: 'local', chatId: group, generation: scope.generation } as const;
+    const watch = { ...target, operation: 'watch', topic: 'members' } as const;
+    const member = { ...target, user: alice, period: 'year', offset: 0 } as const;
+    const check = { ...member, operation: 'member_check' } as const;
+    const started = Promise.withResolvers<void>();
+    const cancelled = Promise.withResolvers<void>();
+    const read = operations();
+    stop = await startCabinetSocket(socket, (actor, query, binding, signal) => {
+      if (query.operation === 'watch' && query.cursor) {
+        signal?.addEventListener('abort', () => cancelled.resolve(), { once: true });
+        started.resolve();
+      }
+      return read(actor, query, binding, signal);
+    });
+    const before = await (await post(watch)).json();
+    if (!validRefresh('members', before)) throw Error('Нет исходной версии показателей');
+    const controller = new AbortController();
+    const waiting = post({ ...watch, cursor: before.cursor }, controller.signal);
+    await started.promise;
+    const manual = await post({ ...member, operation: 'member_card' });
+    expect(manual.status).toBe(200);
+    expect(await manual.json()).toMatchObject({ user: alice, activity: { messages: null } });
+    controller.abort();
+    await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
+    await cancelled.promise;
+    expect(await (await post(watch)).json()).toEqual(before);
+    expect((await post(check)).status).toBe(200);
+
+    await stop();
+    stop = undefined;
+    expect((await post(watch)).status).toBe(503);
+    expect((await fetch(web.base + '/healthz')).status).toBe(200);
+    await f.message(scope, alice, '1', now);
+    await f.reopen();
+    stop = await startCabinetSocket(socket, operations());
+    await web.restart();
+    const after = await (await post(watch)).json();
+    if (!validRefresh('members', after)) throw Error('Нет версии после восстановления');
+    expect(after.changes.participants).not.toBe(before.changes.participants);
+    expect(after.changes.profile).toBe(before.changes.profile);
+    const stats = await (await post({ ...member, operation: 'member_stats' })).json();
+    expect(stats).toMatchObject({ activity: { messages: 1 } });
+    expect(stats).not.toHaveProperty('profile');
+    expect(stats).not.toHaveProperty('gallery');
+    const current = lifecycleBackend(f.storage).current(group);
+    expect(current.generation).toBe(scope.generation);
+    await f.storage.authorization.transaction(current, (tx) => tx.remove(admin, false));
+    expect((await post(check)).status).toBe(403);
+    expect((await post(watch)).status).toBe(403);
+  } finally {
+    await stop?.();
+    await web.close();
+    await f.close();
   }
 });
