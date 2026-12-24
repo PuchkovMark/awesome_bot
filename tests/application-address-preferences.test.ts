@@ -26,7 +26,6 @@ test.each([peer, 41])(
         )
         .mockResolvedValueOnce({ ...answer, text: hint });
       const order = utterance(group ? 'Хочу, чтобы для тебя я был Рысь' : 'называй меня Рысь');
-      if (!group) await until(() => expect(f.sends.some((m) => m.peer_id === 41)).toBe(true));
       const trace = await f.trace(order, 8500, destination);
       expect(trace.payload.publication.status).toBe('delivered');
       const guide = f.complete.mock.calls[2]![0].messages.find(
@@ -35,7 +34,7 @@ test.each([peer, 41])(
       expect(guide).toContain('/называй меня');
       expect(guide).toContain('/обращайся ко мне как в VK');
       if (group) expect(guide).toContain('/скрой моё обращение');
-      expect(f.sends.at(-1)?.text).toBe(hint);
+      expect(f.sends.at(-1)).toMatchObject({ peer_id: destination, text: hint });
       expect(f.db.prepare('SELECT * FROM address_preferences').all()).toEqual([]);
       f.at(15000);
       const discussed = utterance('Пока не называй меня Рысь. Что делает «/называй меня Рысь»?');
