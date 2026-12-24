@@ -1,0 +1,221 @@
+{
+  "date": "2026-12-24",
+  "version": "01de552e",
+  "client": "Chrome, Xvfb, 1366×720",
+  "asset": "main-DHL4VOOw.js",
+  "page": "Сайт, владелец, карточка участника",
+  "setup": "Локальный HTTPS, собранный кабинет, Unix-сокет, вымышленные данные и сессии, имитаторы VK и модели.",
+  "scope": "В списках операций пропущены продления watch с курсором. Смена вкладок записана до отзыва сессии. Во втором прогоне дополнительно сверены версии и ответы.",
+  "runs": [
+    {
+      "open": [
+        "/",
+        "/api/access",
+        "watch",
+        "chats",
+        "member_card/today",
+        "member_stats/year",
+        "member_gallery/year"
+      ],
+      "before": {
+        "scroll": 260,
+        "focus": "По дням недели",
+        "same": true,
+        "modes": [
+          "Год",
+          "По дням недели"
+        ],
+        "hidden": false
+      },
+      "resume": [
+        "watch",
+        "member_check/year"
+      ],
+      "after": {
+        "scroll": 260,
+        "focus": "По дням недели",
+        "same": true,
+        "modes": [
+          "Год",
+          "По дням недели"
+        ],
+        "hidden": false
+      },
+      "changed": [
+        "watch",
+        "member_check/year",
+        "member_check/year",
+        "member_stats/year"
+      ],
+      "metric": {
+        "scroll": 260,
+        "focus": "По дням недели",
+        "same": true,
+        "modes": [
+          "Год",
+          "По дням недели"
+        ],
+        "hidden": false
+      },
+      "state": {
+        "blinks": 0,
+        "events": [
+          "hidden",
+          "visible",
+          "hidden",
+          "visible"
+        ]
+      },
+      "revocation": {
+        "requests": [
+          "watch",
+          "member_check/year"
+        ],
+        "responses": [
+          [
+            401,
+            "/api/cabinet"
+          ]
+        ],
+        "profilesRemaining": 0
+      },
+      "externalRequests": 0
+    },
+    {
+      "open": [
+        "/",
+        "/api/access",
+        "watch",
+        "chats",
+        "member_card/today",
+        "member_stats/year",
+        "member_gallery/year"
+      ],
+      "before": {
+        "scroll": 260,
+        "focus": "По дням недели",
+        "same": true,
+        "modes": [
+          "Год",
+          "По дням недели"
+        ],
+        "hidden": false
+      },
+      "resume": [
+        "watch",
+        "member_check/year"
+      ],
+      "after": {
+        "scroll": 260,
+        "focus": "По дням недели",
+        "same": true,
+        "modes": [
+          "Год",
+          "По дням недели"
+        ],
+        "hidden": false
+      },
+      "changed": [
+        "watch",
+        "member_check/year",
+        "member_check/year",
+        "member_stats/year"
+      ],
+      "metric": {
+        "scroll": 260,
+        "focus": "По дням недели",
+        "same": true,
+        "modes": [
+          "Год",
+          "По дням недели"
+        ],
+        "hidden": false
+      },
+      "state": {
+        "blinks": 0,
+        "events": [
+          "hidden",
+          "visible",
+          "hidden",
+          "visible"
+        ]
+      },
+      "versions": [
+        {
+          "roster": 12,
+          "journal": 3,
+          "usage": 3
+        },
+        {
+          "roster": 12,
+          "journal": 3,
+          "usage": 3
+        },
+        {
+          "roster": 18,
+          "journal": 4,
+          "usage": 6
+        }
+      ],
+      "observed": [
+        {
+          "op": "watch",
+          "changed": []
+        },
+        {
+          "op": "member_card",
+          "profileChanged": false
+        },
+        {
+          "op": "member_stats",
+          "messages": 1
+        },
+        {
+          "op": "watch",
+          "changed": []
+        },
+        {
+          "op": "member_check",
+          "profileChanged": false
+        },
+        {
+          "op": "watch",
+          "changed": [
+            "participants",
+            "profile"
+          ]
+        },
+        {
+          "op": "member_check",
+          "profileChanged": false
+        },
+        {
+          "op": "member_check",
+          "profileChanged": false
+        },
+        {
+          "op": "member_stats",
+          "messages": 2
+        }
+      ],
+      "revocation": {
+        "requests": [
+          "watch",
+          "member_check/year"
+        ],
+        "responses": [
+          [
+            401,
+            "/api/cabinet"
+          ],
+          [
+            401,
+            "/api/cabinet"
+          ]
+        ],
+        "profilesRemaining": 0
+      },
+      "externalRequests": 0
+    }
+  ]
+}
