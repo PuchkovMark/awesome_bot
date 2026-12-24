@@ -76,6 +76,7 @@ export async function fixture(
       delegationClient?: LlmClient;
       recapClient?: LlmClient;
     };
+    commandChoiceClient?: LlmClient;
     taskChoiceClient?: LlmClient;
     groupReplyClient?: LlmClient;
     photoFetch?: typeof globalThis.fetch;
@@ -502,6 +503,7 @@ export async function fixture(
           client: { complete: modelComplete },
           auxiliaryClient: { complete: modelComplete },
         }),
+        commandChoiceClient: options.commandChoiceClient ?? null,
         taskChoiceClient: options.taskChoiceClient ?? {
           complete: async () => ({ ...answer, text: JSON.stringify({ mode: 'direct' }) }),
         },

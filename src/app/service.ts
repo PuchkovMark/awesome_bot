@@ -45,6 +45,7 @@ import { submittedQuestionnaireHandler, validSubmittedReply } from './submitted-
 import { createLlmAdmission } from '../core/llm-admission';
 import { createPersonaCommands } from './persona-commands';
 import { createQuestionnaireCommands, isQuestionnaireQuestions } from './questionnaire-commands';
+import { commandRequests } from './command-requests';
 import { questionnaireAnswerHandler } from '../core/questionnaire/answer';
 import { questionnaireProgressStore } from '../storage/questionnaire-progress-store';
 import { createProfileCommands } from './profile-commands';
@@ -155,6 +156,7 @@ interface ApplicationDependencies extends MediaDependencies {
   readonly recognizer?: import('../contracts/voice-message').LocalRecognizer;
   readonly presentationImages?: import('../contracts/presentation-image').PresentationImageProviders;
   readonly auxiliaryClient?: LlmClient;
+  readonly commandChoiceClient?: LlmClient | null;
   readonly taskChoiceClient?: LlmClient;
   readonly recapClient?: LlmClient;
   readonly delegationClient?: LlmClient;
@@ -879,6 +881,17 @@ export async function runApplication(
           generation: imageService,
           prepare: (work) => preparation.prepare(work),
         });
+      const chooseCommand =
+        dependencies.commandChoiceClient === null
+          ? undefined
+          : commandRequests({
+              storage,
+              authorization,
+              client: dependencies.commandChoiceClient ?? roleClient('routing'),
+              sessionId: createLlmSessionId('commands:' + config.sessionSecret, historyRevision),
+              admission: llmAdmission,
+              inputLimit: config.context.modelContextTokens - preparation.config.maxOutputTokens,
+            });
       const answerQuestionnaire = questionnaireAnswerHandler({
         personaReplies,
         llmAdmission,
@@ -987,6 +1000,7 @@ export async function runApplication(
           }
           return summaries.answer(work);
         },
+        ...(chooseCommand && { commandAnswer: chooseCommand }),
         async questionnaireAnswer(work) {
           return (await answerSubmitted(work)) ?? answerQuestionnaire(work);
         },

@@ -148,6 +148,7 @@ export interface AgentLoopQueueOptions extends Omit<ChatQueueOptions, 'handler' 
       summary: AgentLoopSummary;
     },
   ) => Promise<QueueCompletion | null>;
+  readonly commandAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
   readonly questionnaireAnswer?: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
   readonly resumePublication?: (work: QueueHandlerInput) => QueueCompletion | undefined;
   readonly prepareVoice?: (
@@ -360,6 +361,10 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           ? await options.questionnaireAnswer?.({ ...work, signal: lifetime })
           : undefined;
       if (questionnaire) return voice ? voice.finish(questionnaire) : questionnaire;
+      const directCommand =
+        work.voiceTranscript === undefined &&
+        (await options.commandAnswer?.({ ...work, signal: lifetime }));
+      if (directCommand) return directCommand;
       const webSource =
         work.longTurn === undefined &&
         work.voiceTranscript === undefined &&
