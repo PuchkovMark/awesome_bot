@@ -6,8 +6,6 @@ test('карточка выбирает видимые факты по исто�
   try {
     const scope = await f.chat();
     const other = await f.chat(neighbor);
-    f.deliver(scope);
-    f.deliver(other);
     await f.storage.authorization.transaction(scope, (tx) =>
       tx.grant({ userId: admin, basis: 'explicit', grantedAt: 1, grantedBy: 'vk:owner' }),
     );

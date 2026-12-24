@@ -18,9 +18,21 @@ For runtime code that changes container startup, readiness, service boundaries o
 - **Component design** — start with [Vercel Composition Patterns](references/composition-patterns/GUIDE.md). For components with many flags, compare [composition](references/composition-patterns/rules/architecture-avoid-boolean-props.md), [compound components](references/composition-patterns/rules/architecture-compound-components.md), and [explicit variants](references/composition-patterns/rules/patterns-explicit-variants.md).
 - **State and context** — see [state ownership](references/composition-patterns/rules/state-lift-state.md), [provider boundaries](references/composition-patterns/rules/state-decouple-implementation.md), and [typed context interfaces](references/composition-patterns/rules/state-context-interface.md).
 - **Rendering and data fetching** — use [Vercel React Best Practices](references/react-best-practices/GUIDE.md). Open the applicable rule, such as [derived state](references/react-best-practices/rules/rerender-derived-state-no-effect.md), [event handlers](references/react-best-practices/rules/rerender-move-effect-to-event.md), or [parallel requests](references/react-best-practices/rules/async-parallel.md).
+- For filters, periods, pagination and live updates, apply [refreshing a visible block](#refreshing-a-visible-block) and include a delayed-response regression test for the affected interaction.
 - Check the runtime first. Apply React 19, server components, Next.js, and third-party library guidance only where those APIs exist. For typed props, hooks, and domain objects, also use the TypeScript guides below.
 
 Full Vercel references with worked examples are available for [composition](references/composition-patterns/REFERENCE.md) and [performance](references/react-best-practices/REFERENCE.md). Load them selectively.
+
+### Refreshing a visible block
+
+Keep the controls and the affected chart, table or summary mounted while its query changes within the same authorized view. Preserve focus, scroll position and compatible selections. Update only the affected content. Reset a selection that is invalid for the new data explicitly.
+
+- **First load.** Reserve space for each block. Render a local placeholder matching its layout. Keep independent blocks usable.
+- **Period, filter or page change.** Give the request its own identity. Keep component types, positions and keys stable where the block has the same purpose. A parent loading branch, a changing `key` or a broad fallback can discard the whole subtree. Show local skeletons for changing values or rows and mark the affected region busy. Never present old values under the new range.
+- **Background refresh.** Keep valid data for the same query visible. On failure, show the error and retry in that block. Distinguish stale data, unavailable values and measured zero. Cancel or ignore superseded responses.
+- **Access changes.** Clear protected values and pending work when the user, role, chat, generation or permission scope changes or access is denied. Intentional resets at these boundaries take precedence over visual continuity. Check how [useLiveRead](../../../web/src/shared/live/useLiveRead.ts) separates request identity from the scope for retaining data.
+
+Keep transient state and subscriptions near their consumers. Compare the same interaction before and after with React Profiler or equivalent evidence when optimizing renders. Memoization cannot preserve a component removed from the tree. Test [the transition itself](../test-ui/SKILL.md#check-a-refresh-in-progress).
 
 ## TypeScript, SOLID, and OOP
 

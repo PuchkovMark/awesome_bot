@@ -1,0 +1,18 @@
+set -eu
+test -f /signal/isolated-lab && test ! -S /var/run/docker.sock || exit 3
+export BACKUP_STAND=synthetic DATABASE_PATH=/var/lib/penek/data/isolated.sqlite
+node ops/bot/tests/backup.mjs isolated
+for n in $(seq 1 380);do if test -e /signal/question; then break;fi;sleep .20;done
+test -e /signal/question
+node --input-type=module <<'JS'
+import {runBackup} from './dist/app/database-backup.js';
+import assert from 'node:assert/strict';
+const c={databasePath:process.env.DATABASE_PATH,messageRetentionDays:30};
+for(const action of ['status','verify','restore','status']){
+ const r=await runBackup(c,action,{operator:true});
+ console.log(action,r.ok,r.outcome);
+ assert(r.ok);
+}
+JS
+node ops/bot/tests/backup.mjs check
+touch /signal/restored

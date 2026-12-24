@@ -117,7 +117,7 @@ export function prepareAnswer(options: {
   channel: Pick<ChannelAdapter, 'capabilities'> & {
     answerPrefix(scope: ConnectionScope, mention?: ParticipantMention): string;
   };
-  documents?: { converter: DocumentConverter; disclosed(work: QueueSettlement): boolean };
+  documents?: { converter: DocumentConverter };
 }) {
   return async (
     work: QueueSettlement,
@@ -165,9 +165,9 @@ export function prepareAnswer(options: {
     const { scope, jobId, signal, route } = work;
     if (!jobId || !route || route.kind === 'initiative') return null;
     const docs = options.documents;
-    if (!docs || !docs.disclosed(work))
+    if (!docs)
       return { incomplete: true, text: 'Отправка полного ответа в файле в этом чате недоступна.' };
-    const current = () => !signal.aborted && work.isCurrent() && docs.disclosed(work);
+    const current = () => !signal.aborted && work.isCurrent();
     const state = await options.channel
       .capabilities({ chatId: scope.chatId, userId: input.userId })
       .catch(() => undefined);
@@ -231,10 +231,7 @@ export function prepareAnswer(options: {
 }
 
 // При возобновлении уже начатой публикации сверяем квитанцию без повторной генерации или действий.
-export function recoverPreparedAnswer(
-  storage: Storage,
-  disclosed?: (work: QueueSettlement) => boolean,
-) {
+export function recoverPreparedAnswer(storage: Storage) {
   return (
     work: import('../core/chat-queue/types').QueueHandlerInput,
   ): import('../core/chat-queue/types').QueueCompletion | undefined => {
@@ -246,9 +243,7 @@ export function recoverPreparedAnswer(
     const task = binding.longTask ? longTaskStore(storage, work.scope, work.jobId) : undefined;
     // Повтор файла не входит в цикл модели и не перечитывает рабочие разделы.
     // Даже при потере квитанции используем только исходный идентификатор отправки.
-    const current = task
-      ? () => task.read()?.state === 'ready' && !!disclosed?.(work)
-      : binding.current;
+    const current = task ? () => task.read()?.state === 'ready' : binding.current;
     if (
       !row?.result_text ||
       !binding.current() ||

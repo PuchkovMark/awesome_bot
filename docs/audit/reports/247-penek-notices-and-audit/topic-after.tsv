@@ -1,0 +1,6 @@
+Файл	Успех	Ошибка	Пропущено
+tests/application-group-dialogues.test.ts	31	0	0
+tests/application-topic-conflicts.test.ts	6	0	0
+tests/group-dialogues.unit.test.ts	13	0	0
+tests/mastra-group-history.test.ts	4	0	0
+tests/mastra-retrieval.test.ts	6	0	0

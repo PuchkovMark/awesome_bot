@@ -2,11 +2,9 @@ import type { UserId } from '../contracts/index';
 import { StorageError } from '../storage/errors';
 import type { createAuthorizationService } from '../core/authorization/service';
 import type { Storage } from '../storage/index';
-import { disclosureStore } from '../storage/chat-disclosure-store';
 import type { createVkChannel } from '../channels/vk/channel';
 import { isVkGroupChat, vkChatId, type VkIncoming } from '../channels/vk/normalize';
 import type { createLifecycleService } from '../core/lifecycle/service';
-import type { createChatOnboarding } from '../core/chat-onboarding/service';
 import type { personalDataStore } from '../storage/personal-data-store';
 
 const personalRequest =
@@ -28,27 +26,6 @@ export function groupPersonalCommand(message: import('../contracts/index').Incom
     : null;
 }
 
-export function registerOwnerNotice(
-  storage: Storage,
-  version: NonNullable<ReturnType<ReturnType<typeof disclosureStore>['latest']>>,
-  text: string,
-) {
-  const { provider, dataPolicy, storagePolicy, detailsText, detailsUrl, ownerContact } = version;
-  return disclosureStore(storage).register(
-    {
-      provider,
-      dataPolicy,
-      storagePolicy,
-      detailsText,
-      detailsUrl,
-      ownerContact,
-      profileNotice: text,
-      change: 'material',
-    },
-    Date.now(),
-  );
-}
-
 export function createPersonalCommands(options: {
   ownerId: UserId;
   storage: Storage;
@@ -59,11 +36,10 @@ export function createPersonalCommands(options: {
     'replyPrivateControl' | 'privateControlDelivery' | 'replyGroupControl' | 'sendPersonalFile'
   >;
   lifecycle: ReturnType<typeof createLifecycleService>;
-  onboarding: ReturnType<typeof createChatOnboarding>;
   signal: AbortSignal;
   track: import('./control-publications').TrackPublication;
 }) {
-  const { privacy, channel, lifecycle, onboarding, signal } = options;
+  const { privacy, channel, lifecycle, signal } = options;
 
   function confirmOwnDeletion(sender: UserId, code: string) {
     const target = privacy.deletionScope(sender, code);
@@ -122,12 +98,9 @@ export function createPersonalCommands(options: {
       !message.reply &&
       !message.hasForwarded &&
       /^\/сообщить-упоминание (vk:[1-9]\d*) ([1-9]\d*)$/u.exec(message.text.trim());
-    const edit =
-      direct &&
-      !message.reply &&
-      !message.hasForwarded &&
-      /^\/текст-уведомления ([\s\S]+)$/u.exec(message.text.trim());
-    if (!request && !confirmation && !review && !report && !edit) return;
+    // Не передавать модели содержимое снятой с поддержки команды владельца.
+    if (/^\/текст-уведомления(?:\s|$)/iu.test(message.text.trim())) return Promise.resolve();
+    if (!request && !confirmation && !review && !report) return;
     return (async () => {
       const inputCurrent = () => current() && !signal.aborted;
       function replyInSourceGroup(text: string) {
@@ -153,41 +126,6 @@ export function createPersonalCommands(options: {
         return;
       }
       const match = request?.match;
-      let privateScope;
-      if (direct && (edit || onboarding.configuredForProfiles())) {
-        try {
-          privateScope = lifecycle.admissionScope(sender);
-        } catch (error) {
-          if (error instanceof StorageError && error.code === 'stale_scope') {
-            const verified = await lifecycle.verify(sender);
-            if (verified.scope && current()) privateScope = lifecycle.admissionScope(sender);
-          }
-        }
-        if (privateScope && onboarding.privatePending(privateScope))
-          await onboarding.notifyPrivate(privateScope, current);
-      }
-      if (edit && current()) {
-        if (!privateScope || sender !== options.ownerId) return;
-        const scope = privateScope;
-        await options.storage.chats.create(scope, {
-          createdAt: Date.now(),
-          responseMode: 'normal',
-          enabled: true,
-        });
-        const ctx = options.authorization.context({ scope, userId: sender, kind: 'owner' });
-        const allowed = await options.authorization.check(ctx, 'consent.edit');
-        const store = disclosureStore(options.storage),
-          version = store.latest();
-        if (!current() || !allowed.allowed || !version || !lifecycle.isAdmissionCurrent(scope))
-          return;
-        const next = registerOwnerNotice(options.storage, version, edit[1]!);
-        await channel.replyPrivateControl(sender, 'Сохранена версия уведомления ' + next, {
-          signal,
-          isCurrent: current,
-          allow: async () => current(),
-        });
-        return;
-      }
       if ((review || report) && current()) {
         const target = (review ? review[2] : report && report[1]) as `vk:${number}`;
         const scope = lifecycle.admissionScope(target);

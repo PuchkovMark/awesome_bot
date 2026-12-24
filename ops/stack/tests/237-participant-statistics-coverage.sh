@@ -41,10 +41,6 @@ send() { node "$root/ops/gateway/tests/fixture.mjs" "$fixture" "$@"; }
 docker compose up -d --wait --wait-timeout 240
 stack_wait online
 expect_sql "SELECT count(*) FROM sqlite_master WHERE name='participant_history_rechecks'" 0
-bot sh -c 'cat >/tmp/disclosure.json' <<'JSON'
-{"provider":"OpenCode Go","dataPolicy":"Синтетические данные","storagePolicy":"Удаление после проверки","detailsText":"Учебный стенд","detailsUrl":"https://example.test/disclosure/1","ownerContact":"владелец стенда","change":"material"}
-JSON
-bot node dist/app/cli.js set-disclosure /tmp/disclosure.json
 for peer in 2000000004 2000000005; do
  send "$peer" 1 /status
  stack_wait expect_sql "SELECT count(*) FROM chat_connections WHERE chat_id='vk:$peer'" 1

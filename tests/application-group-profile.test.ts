@@ -48,7 +48,6 @@ const groupProfile = {
   threshold: 25,
   modelContextTokens: 32768,
   greetings: { members: [41, 42] },
-  profileNotice: 'Сведения профиля обрабатываются в этой беседе.',
 };
 type App = Awaited<ReturnType<typeof fixture>>;
 const count = (app: App) => app.db.prepare('SELECT count(*) FROM profile_facts').pluck().get();

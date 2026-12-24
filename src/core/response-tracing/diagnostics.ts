@@ -20,9 +20,24 @@ export function createTraceDiagnostics(options: {
   }
   return Object.freeze({
     routing(context: AuthorizationContext, messageId: number) {
-      return options.authorization.readDiagnostics(context, () =>
-        context.kind === 'owner' ? backend.routing(context.scope, messageId) : null,
-      );
+      return options.authorization.readDiagnostics(context, () => {
+        if (context.kind !== 'owner') return null;
+        const row = backend.routing(context.scope, messageId);
+        if (!row) return null;
+        const reasons: Readonly<Record<string, string>> = {
+          restricted: 'Причина не уточнена',
+          silent: 'Включён молчаливый режим',
+          reply_other: 'Ответ другому участнику',
+          reply_unknown: 'Не удалось проверить адресата ответа',
+          mention_flood: 'Превышена частота упоминаний',
+          queue_full: 'Очередь заполнена',
+          not_addressed: 'Нет обращения к боту',
+          forbidden: 'Действие недоступно',
+          invalid_input: 'Некорректный вход',
+        };
+        const explanation = reasons[row.reason];
+        return { ...row, ...(explanation && { explanation }) };
+      });
     },
     get(context: AuthorizationContext, jobId: number) {
       return options.authorization.readDiagnostics(context, () => visible(context, jobId));

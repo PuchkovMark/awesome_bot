@@ -20,7 +20,7 @@ if (import.meta.url.startsWith('file:///tmp/vk-fixture/')) {
         const path=directory+'attempt-'+n;
         if(existsSync(path))continue;
         writeFileSync(path,bytes,{flag:'wx'});
-        if(n<6)return Response.json({error:n%2?'no_file':'no_file_no_tmp_dir'});
+        if(n<6&&!existsSync(directory+'document-outage'))return Response.json({error:n%2?'no_file':'no_file_no_tmp_dir'});
         return upload(input,init);
       }
       throw Error('extra upload');
@@ -89,18 +89,69 @@ await_state() {
   done
 }
 stack_wait ready
-docker exec -i "$bot" sh -c 'cat >/tmp/disclosure.json' <<'JSON'
-{"provider":"OpenCode Go","dataPolicy":"только вымышленные сообщения","storagePolicy":"удаление после проверки","detailsText":"Если вы спрашиваете о документе или просите конспект или презентацию, текст выбранного файла из этого чата передаётся в OpenCode Go.","detailsUrl":"https://example.test/disclosure/1","ownerContact":"тестовый контакт владельца","change":"material"}
-JSON
-cli set-disclosure /tmp/disclosure.json
-for peer in 2000000004 74; do
+peers=(2000000004 74)
+if [[ ${1:-} == document-* ]]; then peers+=(2000000005); fi
+for peer in "${peers[@]}"; do
   send_event "$peer" 1 /status
   stack_wait connected "$peer"
   if [[ $(sql "SELECT state FROM chat_connections WHERE chat_id='vk:$peer'") != active ]]; then cli resolve-chat "vk:$peer" --new; fi
 done
-await_state "SELECT count(*) FROM disclosure_publications WHERE chat_id='vk:2000000004' AND state='delivered' AND kind='introduction'" 1
+await_state "SELECT count(*) FROM chat_introductions WHERE chat_id='vk:2000000004' AND state='delivered' AND kind='introduction'" 1
 # Дожидаемся первой сверки прав, чтобы смена ревизии не отменяла начатый план.
 await_state "SELECT count(*) FROM chat_connections WHERE chat_id='vk:2000000004' AND state='active' AND creator_id='vk:73' AND creator_applied=1" 1
+if [[ ${1:-} == document-* ]]; then
+  private_ready() {
+    stack_service gateway '{"operation":"operator_link_status"}' | grep -Fq "\"ready\":$1"
+  }
+  stack_wait private_ready true
+  await_state "SELECT count(*) FROM chat_connections WHERE chat_id='vk:2000000005' AND state='active' AND creator_id='vk:73' AND creator_applied=1" 1
+  touch "$fixture/document-outage"
+  docker exec "$bot" touch /tmp/check-document-outage
+  send_event 2000000004 2 '[club42|Пенёк] Смета в TXT'
+  # Событие поступает в процессе подготовки первого раздела, после создания плана.
+  stack_wait docker exec "$bot" test -f /tmp/document-started
+  case "$1" in
+    document-stop) docker compose stop -t 4 openclaw ;;
+    document-disconnect) docker compose kill -s SIGKILL openclaw ;;
+    document-timeout)
+      docker compose pause openclaw
+      trap 'rc=$?; docker compose unpause openclaw >/dev/null 2>&1 || :; cleanup_stack "$rc"' EXIT ;;
+    *) exit 2 ;;
+  esac
+  # При паузе сокет остаётся открыт. Ждём, пока сам шлюз зафиксирует пропуск пульса.
+  stack_wait private_ready false
+  send_event 2000000005 3 '/помощь'
+  docker exec "$bot" touch /tmp/document-release
+  delivered() {
+    grep -q 'doc-42_321' "$fixture/answers.jsonl" &&
+      grep -q 'Доступные команды' "$fixture/answers.jsonl"
+  }
+  stack_wait delivered
+  if [[ $1 == document-timeout ]]; then
+    docker compose unpause openclaw
+    trap cleanup_stack EXIT
+  else
+    docker compose start openclaw
+  fi
+  stack_wait stack_healthy openclaw
+  stack_wait private_ready true
+  stack_wait ready
+  await_state "SELECT count(*) FROM long_tasks" 0
+  test -s "$fixture/attempt-1"
+  test ! -e "$fixture/attempt-2"
+  for i in 1 2 3 4; do grep -Fq "Раздел стенда $i проверен." "$fixture/attempt-1"; done
+  node --input-type=module - "$fixture" <<'JS'
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const rows=name=>readFileSync(process.argv[2]+'/'+name+'.jsonl','utf8').trim().split('\n').map(s=>JSON.parse(s));
+const answers=rows('answers');
+assert.deepEqual(answers.filter(m=>m.attachment==='doc-42_321').map(m=>[m.peer_id,m.reply_message?.conversation_message_id]),[[2000000004,2]]);
+assert.deepEqual(answers.filter(m=>m.text.includes('Доступные команды')).map(m=>m.peer_id),[2000000005]);
+assert.equal(rows('calls').filter(m=>m.method==='docs.save').length,1);
+JS
+  echo "При отказе $1 документ выдан один раз, соседняя беседа получила справку."
+  exit 0
+fi
 docker compose stop cabinet
 send_event 2000000004 2 '[club42|Пенёк] Подготовь смету'
 await_state "SELECT count(*) FROM messages WHERE chat_id='vk:2000000004' AND text LIKE '%Раздел стенда 4 проверен.%'" 1

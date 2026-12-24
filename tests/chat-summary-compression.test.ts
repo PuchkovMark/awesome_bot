@@ -2,13 +2,13 @@ import { expect, test } from 'vitest';
 import { loadApplicationConfig } from '../src/config/application';
 import { createLlmClient } from '../src/llm/client';
 import { compressTexts } from '../src/core/chat-summaries/compress';
-test('сжатие отправляет фактический запрос в выбранный Haiku и отказывает при ошибке провайдера', async () => {
+test('сжатие отправляет фактический запрос в DeepSeek low и отказывает при ошибке провайдера', async () => {
   const env = {
     VK_TOKEN: 'mock',
     VK_GROUP_ID: '1',
     BOT_OWNER_ID: 'vk:1',
     OPENCODE_API_KEY: 'test',
-    LLM_MODEL: 'main',
+    LLM_MODEL: 'deepseek-v4.1-flash',
     MODEL_CONTEXT_TOKENS: '16000',
     MESSAGE_RETENTION_DAYS: '30',
     DATABASE_PATH: 'test.sqlite',
@@ -16,15 +16,14 @@ test('сжатие отправляет фактический запрос в �
   };
   const { config } = loadApplicationConfig({ env, readFile: () => '' });
   const models: string[] = [];
-  const client = createLlmClient(
-    { ...config.llm, model: config.auxiliaryModel },
-    {
-      async fetch(_url, init) {
-        models.push(JSON.parse(String(init.body)).model);
-        return new Response('{}', { status: 503 });
-      },
+  const client = createLlmClient(config.llm, {
+    effort: 'low',
+    async fetch(_url, init) {
+      expect(JSON.parse(String(init.body)).reasoning_effort).toBe('low');
+      models.push(JSON.parse(String(init.body)).model);
+      return new Response('{}', { status: 503 });
     },
-  );
+  });
   await expect(
     compressTexts(['текст'], {
       signal: new AbortController().signal,
@@ -34,8 +33,11 @@ test('сжатие отправляет фактический запрос в �
       invoke: client.complete,
     }),
   ).rejects.toThrow('unavailable');
-  expect(models).toEqual(['claude-haiku-5-5']);
+  expect(models).toEqual(['deepseek-v4.1-flash']);
   expect(() =>
-    loadApplicationConfig({ env: { ...env, LLM_AUX_MODEL: '' }, readFile: () => '' }),
+    loadApplicationConfig({
+      env: { ...env, LLM_AUX_MODEL: 'claude-haiku-5-5' },
+      readFile: () => '',
+    }),
   ).toThrow();
 });

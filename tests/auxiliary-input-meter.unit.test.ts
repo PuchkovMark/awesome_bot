@@ -1,12 +1,8 @@
 import { test, expect } from 'vitest';
-import {
-  auxiliaryFormat,
-  auxiliaryInputMeter,
-  type AuxiliaryCalibration,
-} from '../src/app/auxiliary-input-meter';
+import { serviceWindow } from '../src/app/auxiliary-input-meter';
+import { deepSeekModel } from '../src/llm/deepseek-input';
 import { prepareRequest } from '../src/llm/validation';
 import type { LlmRequest } from '../src/llm/types';
-import { haiku } from './helpers/delegation-fixture';
 
 const plain: LlmRequest = {
   system: 'Границы',
@@ -26,40 +22,24 @@ const results: LlmRequest = {
     { role: 'tool', callId: 'a', text: '{"строка":"кавычки"}' },
   ],
 };
-test('в измерение включён весь фактический формат, расширение требует независимой проверки всех форм', () => {
-  const count = (body: string) => Array.from(body).length;
-  const body = (r: LlmRequest) => prepareRequest(r, haiku).body;
-  const margin = 64;
-  const validation = [plain, schemas, results].map((request) => ({
-    request,
-    input: count(body(request)) + margin,
-  }));
-  const c: AuxiliaryCalibration = {
-    model: haiku,
-    format: auxiliaryFormat,
-    window: 1_000_000,
-    maxOutput: 128000,
-    count,
-    validation,
-    margin,
-  };
-  const checked = auxiliaryInputMeter(haiku, c);
-  for (const { request, input } of validation)
-    expect(checked.measure(request)).toEqual({ input, method: 'local' });
-  expect(checked.measure({ ...plain, system: 'а'.repeat(2048) }).method).toBe('bytes');
-  for (const calibration of [
-    { ...c, model: 'deepseek' },
-    { ...c, format: 'unknown' },
-    { ...c, margin: 63 },
-    { ...c, validation: validation.slice(1) },
-    { ...c, count: () => NaN },
-    undefined,
-  ]) {
-    const meter = auxiliaryInputMeter(haiku, calibration);
-    expect(meter.window).toBe(72192);
-    expect(meter.measure(results)).toEqual({
-      method: 'bytes',
-      input: Buffer.byteLength(body(results)) + 256,
+test.each([plain, schemas, results])(
+  'профиль low учитывает конверт, схемы и ответы инструментов',
+  (r) => {
+    const meter = serviceWindow(24_000);
+    const body = prepareRequest(r, deepSeekModel, 'low').body;
+    expect(meter).toMatchObject({
+      window: 24000,
+      maxInput: 23999,
+      maxOutput: 12000,
+      model: deepSeekModel,
     });
-  }
+    expect(meter.measure(r)).toEqual({
+      input: Buffer.byteLength(body) + 512 + r.messages.length * 32,
+      method: 'bytes',
+      reason: 'uncalibrated',
+    });
+  },
+);
+test('приложение не расширяет окно и выход поставщика', () => {
+  expect(serviceWindow(2000000)).toMatchObject({ window: 1000000, maxOutput: 384000 });
 });

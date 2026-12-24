@@ -86,13 +86,13 @@ function readySources(db: Database, scope: ConnectionScope, now: number) {
   return sources.map(({ id, user, text, at }): ProfileUpdateSource => ({ id, user, text, at }));
 }
 
-function batchStillAdmitted(
+function admittedSources(
   db: Database,
   scope: ConnectionScope,
   ids: readonly number[],
   now: number,
 ) {
-  if (!enabled(db, scope)) return false;
+  if (!enabled(db, scope)) return [];
   const bounds = historyBounds(db, scope.chatId, now);
   const sources = db
     .prepare(
@@ -108,8 +108,13 @@ function batchStillAdmitted(
       bounds.expiredThrough,
       JSON.stringify(ids),
     ) as ProfileUpdateSource[];
+  return sources.filter((source) => sourceAdmitted(db, scope, source));
+}
+
+function unchanged(current: ProfileUpdateSource, batch: readonly ProfileUpdateSource[]) {
+  const original = batch.find((entry) => entry.id === current.id);
   return (
-    sources.length === ids.length && sources.every((source) => sourceAdmitted(db, scope, source))
+    original?.user === current.user && original.at === current.at && original.text === current.text
   );
 }
 
@@ -192,6 +197,15 @@ export function createProfileUpdateStore(connection: Connection, lifecycle: Life
     reconcile({ scope, key }: ProfileUpdateAttempt, usage: LlmUsage) {
       return connection.run((db) => reconcileTokenReservation(db, scope, key, usage));
     },
+    current(attempt: ProfileUpdateAttempt, batch: readonly ProfileUpdateSource[], now: number) {
+      const { scope, key, ids } = attempt;
+      return lifecycle.transaction(scope, (db) => {
+        const run = previousRun(db, scope);
+        if (run?.key !== key || now - run.at >= profileUpdateIntervalMs) return false;
+        const visible = admittedSources(db, scope, ids, now);
+        return visible.length === ids.length && visible.every((row) => unchanged(row, batch));
+      });
+    },
     meter(attempt: ProfileUpdateAttempt) {
       return createTokenAttemptMeter(connection, lifecycle, attempt.scope, attempt.key, () =>
         this.cancelBeforeSend(attempt),
@@ -214,7 +228,15 @@ export function createProfileUpdateStore(connection: Connection, lifecycle: Life
           );
       });
     },
-    finish(attempt: ProfileUpdateAttempt, now: number, consumed: boolean, apply?: () => void) {
+    finish(
+      attempt: ProfileUpdateAttempt,
+      now: number,
+      consumed: boolean,
+      result?: {
+        batch: readonly ProfileUpdateSource[];
+        apply(): void;
+      },
+    ) {
       timestamp(now);
       const { scope, key, ids } = attempt;
       return lifecycle.transaction(scope, (db) => {
@@ -224,9 +246,17 @@ export function createProfileUpdateStore(connection: Connection, lifecycle: Life
           scope.chatId,
           scope.generation,
         );
-        const admitted = !apply || (consumed && batchStillAdmitted(db, scope, ids, now));
-        if (admitted) apply?.();
-        if (consumed) forgetWaiting(db, scope, ids);
+        if (!consumed) return false;
+        const visible = result ? admittedSources(db, scope, ids, now) : [];
+        const changed = result ? visible.filter((row) => !unchanged(row, result.batch)) : [];
+        const admitted = !result || (visible.length === ids.length && !changed.length);
+        if (admitted) result?.apply();
+        // Исправленная реплика ещё не обрабатывалась в новой редакции.
+        forgetWaiting(
+          db,
+          scope,
+          ids.filter((id) => !changed.some((row) => row.id === id)),
+        );
         return admitted;
       });
     },

@@ -10,7 +10,6 @@ function distribution(values: number[]) {
 
 test('задержка модели не закрывает приём анкет и независимой беседы', async () => {
   const app = await fixture({
-    profileNotice: 'Тестовая анкета.',
     active: true,
     greetings: { members: [41, 42, 73] },
   });

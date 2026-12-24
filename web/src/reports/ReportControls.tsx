@@ -1,3 +1,4 @@
+import { Alert, Button } from '@mui/material';
 export { RefreshButton as RefreshReport } from '../shared/ui/RefreshButton';
 import Accordion from '@mui/material/Accordion';
 import AccordionDetails from '@mui/material/AccordionDetails';
@@ -59,5 +60,31 @@ export function ReportDisclosure({ title, children }: { title: string; children:
       </AccordionSummary>
       <AccordionDetails>{children}</AccordionDetails>
     </Accordion>
+  );
+}
+
+export function ReportUpdate({
+  pending,
+  error,
+  previous,
+  retry,
+}: {
+  pending: boolean;
+  error: Error | undefined;
+  previous: boolean;
+  retry: () => void;
+}) {
+  if (error)
+    return (
+      <Alert severity="warning" role="status" action={<Button onClick={retry}>Повторить</Button>}>
+        {previous
+          ? 'Не удалось обновить. Показаны прежние данные за указанные даты.'
+          : 'Не удалось загрузить данные.'}
+      </Alert>
+    );
+  return (
+    <div className="report-update" role="status">
+      {pending && (previous ? 'Обновляем данные. Видны прежние.' : 'Загружаем данные…')}
+    </div>
   );
 }

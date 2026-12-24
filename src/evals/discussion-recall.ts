@@ -147,7 +147,6 @@ export const recallCases = cases.map(([title, action, place, issue, result], ind
     history,
     historyLimit: 32,
     input: { ...reference.input, text: 'Пенёк, ' + questions[index % 3]! },
-    topic: 'none',
     required: [],
     forbidden: [],
     reference: '',

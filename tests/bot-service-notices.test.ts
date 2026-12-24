@@ -33,10 +33,7 @@ test('предупреждения владельца читаются пост�
     }
     await until(() =>
       expect(
-        app.db
-          .prepare("SELECT count(*) FROM disclosure_publications WHERE kind='owner'")
-          .pluck()
-          .get(),
+        app.db.prepare("SELECT count(*) FROM chat_introductions WHERE kind='owner'").pluck().get(),
       ).toBe(2),
     );
     const page = await read({ limit: 1 });
@@ -83,7 +80,7 @@ test('предупреждения владельца читаются пост�
     app.db.prepare('DELETE FROM chat_connections WHERE chat_id=?').run('vk:' + groups[0]);
     app.db
       .prepare(
-        "UPDATE disclosure_publications SET notice_created_at=NULL WHERE chat_id=? AND kind='owner'",
+        "UPDATE chat_introductions SET notice_created_at=NULL WHERE chat_id=? AND kind='owner'",
       )
       .run('vk:' + groups[1]);
     const restored = openExisting(candidate, false);

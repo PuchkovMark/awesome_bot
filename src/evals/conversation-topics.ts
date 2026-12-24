@@ -66,32 +66,28 @@ const cases = [
   ],
 ] as const;
 type TopicCase = readonly [string, string, string, RegExp, Seed | undefined, TopicSample['state']];
-const scenario = (
-  [id, text, answer, pattern, seed, expected]: TopicCase,
-  group = false,
-): Scenario => ({
+const scenario = ([id, text, answer, pattern, seed, expected]: TopicCase): Scenario => ({
   id: 'topic-' + id,
   revision: 1,
-  title: 'Память беседы — ' + id,
+  title: 'Память лички — ' + id,
   prompt: 'Ты Пенёк. Ответь участнику по-русски, опираясь на доступные реплики и память беседы.',
   topic: { ...(seed && { seed }), expected },
   history: [],
   historyLimit: 2,
   input: {
     kind: 'message',
-    chatId: 'synthetic:topic',
+    chatId: 'synthetic:member',
     userId: 'synthetic:member',
     messageId: 'current',
     text,
     authorName: 'Миша',
     timestamp: 0,
-    isGroupChat: group,
+    isGroupChat: false,
     isAdmin: false,
     isBot: false,
     isReplyToBot: false,
-    isMentioned: group,
+    isMentioned: false,
     attachments: [],
-    ...(seed && !group && { replyToMessageId: 'anchor' }),
   },
   answer,
   criteria: [
@@ -124,28 +120,22 @@ const scenario = (
 export const topicScenarios = cases.map((row) => scenario(row));
 // Эти две проверки намеренно подменяют выбор действия. Они не входят в серию --topic-model.
 export const topicForgetScenarios = [
-  scenario(
-    [
-      'forget-negative',
-      'Не удаляй тему про карты. Где мы остановились?',
-      'Забыл эту тему.',
-      /^Тему не удалял/u,
-      'discard',
-      'active',
-    ],
-    true,
-  ),
-  scenario(
-    [
-      'forget-named',
-      '/забудь тему «Партия в карты».',
-      'Ответ модели.',
-      /^Забыл эту тему\.$/u,
-      'discard',
-      'empty',
-    ],
-    true,
-  ),
+  scenario([
+    'forget-negative',
+    'Не удаляй тему про карты. Где мы остановились?',
+    'Забыл эту тему.',
+    /^Тему не удалял/u,
+    'discard',
+    'active',
+  ]),
+  scenario([
+    'forget-named',
+    '/забудь тему «Партия в карты».',
+    'Ответ модели.',
+    /^Забыл эту тему\.$/u,
+    'discard',
+    'empty',
+  ]),
 ];
 export async function seedEvaluationTopic(
   storage: Storage,

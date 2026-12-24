@@ -46,7 +46,6 @@ for (const action of [
   'admin.audit.read',
   'usage.read',
   'usage.configure',
-  'consent.edit',
 ] as const) {
   test(`${action}: только владелец`, () => {
     expect(evaluatePolicy({ ...base, action, bases: ['creator', 'inviter'] }).allowed).toBe(false);

@@ -31,7 +31,7 @@ test.each([false, true])(
           reason: 'mention',
           route: { kind: 'mention', mode: 'normal', isGroupChat: true },
         }),
-        queueConfig(),
+        queueConfig({ maxQueuedPerChat: 1 }),
       );
     try {
       submit('1');
@@ -79,6 +79,9 @@ test.each([false, true])(
       submit('4', 'vk:u', '77');
       const stop = q.take('owner', [scope.chatId], undefined, true)!;
       expect(stop?.authorCheck).toBe(true);
+      expect(stop?.authorReserve).toBe(true);
+      expect(submit('5', 'vk:v').admission.status).toBe('queue_full');
+      expect(submit('6').admission.status).toBe('queue_full');
       expect(q.take('owner', [], undefined, true)).toBeNull();
       const mine = authorWork(storage, scope, 'vk:u', stop.id);
       expect(mine.pause(root.id)).toBeGreaterThan(Date.now());
@@ -138,7 +141,7 @@ test('сохранение оригинала ждёт своей очереди
     const first = q.take('owner')!;
     submit('2', '/сохранить-анкету', 'vk:u');
     submit('3', ' /СОХРАНИТЬ-АНКЕТУ ', 'vk:v');
-    expect(q.take('owner', [scope.chatId], undefined, true, true)).toBeNull();
+    expect(q.take('owner', [scope.chatId], undefined, true)).toBeNull();
     expect(q.finish('owner', first, 'completed')).toBe('completed');
     for (let i = 0; i < 2; i++) {
       const save = q.take('owner')!;
@@ -151,3 +154,53 @@ test('сохранение оригинала ждёт своей очереди
     await storage.close();
   }
 });
+
+test.each([false, true])(
+  'место соседа сохраняется во время ожидания, ответ на исходную работу %s',
+  async (linked) => {
+    const storage = await openStorage(':memory:');
+    const scope = scopeFor(storage, 'vk:2000000069');
+    await storage.chats.create(scope, { enabled: true, responseMode: 'normal', createdAt: 0 });
+    const q = queueBackend(storage);
+    q.acquire('owner', 30000, 10000);
+    const submit = (id: string, userId: 'vk:u' | 'vk:v' | 'vk:w') =>
+      q.admitRouted(
+        'owner',
+        scope,
+        {
+          ...queueMessage(scope.chatId, id),
+          senderBot: false,
+          userId,
+          ...(linked && id === '2' && { replyToMessageId: '1' }),
+        },
+        () => ({
+          reason: 'mention',
+          route: { kind: 'mention', mode: 'normal', isGroupChat: true },
+        }),
+        queueConfig({ maxQueuedPerChat: 1 }),
+      ).admission;
+    try {
+      expect(submit('1', 'vk:u').status).toBe('queued');
+      const root = q.take('owner')!;
+      expect(submit('2', 'vk:v').status).toBe('queued');
+      const question = q.take('owner', [], undefined, true, true);
+      expect(submit('3', 'vk:w').status).toBe('queue_full');
+      if (!linked) {
+        expect(question).toBeNull();
+        expect(q.finish('owner', root, 'completed')).toBe('completed');
+        expect(q.take('owner')?.authorCheck).toBeUndefined();
+        return;
+      }
+      if (!question) throw Error('ожидался разбор ответа на работу');
+      expect(question.authorCheck).toBe(true);
+      expect(question.authorReserve).toBeUndefined();
+      expect(q.finish('owner', question, 'completed')).toBe('completed');
+      expect(submit('4', 'vk:w').status).toBe('queued');
+      expect(q.finish('owner', root, 'completed')).toBe('completed');
+      expect(q.take('owner')?.messageId).toBeGreaterThan(question.messageId);
+    } finally {
+      q.release('owner');
+      await storage.close();
+    }
+  },
+);

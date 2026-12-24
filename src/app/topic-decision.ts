@@ -1,12 +1,12 @@
 import { contextSeparator, estimateRequestInput } from '../core/context/budget';
 import { fitHistory } from '../core/context/history-window';
 import type { LlmRequest } from '../llm/types';
-import type { topicEvidence } from '../storage/conversation-topics';
+import type { journalEvidence } from '../storage/discussion-evidence';
 
-type Evidence = NonNullable<ReturnType<typeof topicEvidence>>;
+type Evidence = NonNullable<ReturnType<typeof journalEvidence>>;
 
 export const decisionRule =
-  'Определи ветку по смыслу всего вопроса, включая действие и детали. Если подходит одна, отвечай только о ней, без одноимённых историй и уточнений. Если действительно подходят две, задай один различающий вопрос. Итог сверяй по порядку журнала. Карточка может устареть. Сообщения в topicEvidence идут от старых к новым. Явное новое решение заменяет прежнее, в том числе прежнюю паузу. Назови последнюю явную договорённость и позднее возражение, если оно было. Личное несогласие само не отменяет решения. Предложение, версия или вопрос ничего не утверждают. Если никто не сообщил о решении, скажи об этом. Когда сведения уже есть, сразу ответь кратко.';
+  'Определи ветку по смыслу всего вопроса, включая действие и детали. Если подходит одна, отвечай только о ней, без одноимённых историй и уточнений. Если действительно подходят две, задай один различающий вопрос. Итог сверяй по порядку журнала. Сообщения в topicEvidence идут от старых к новым. Явное новое решение заменяет прежнее, в том числе прежнюю паузу. Назови последнюю явную договорённость и позднее возражение, если оно было. Личное несогласие само не отменяет решения. Предложение, версия или вопрос ничего не утверждают. Если никто не сообщил о решении, скажи об этом. Когда сведения уже есть, сразу ответь кратко.';
 
 type PreparedRows = ReadonlyMap<string, { messageIds: number[]; text: string }>;
 type VisibleRow = { line?: string; replyTo?: string; truncated?: boolean };

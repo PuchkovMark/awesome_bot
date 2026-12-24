@@ -29,15 +29,28 @@ const rights = {
 export function MemberRights({
   data,
   save,
-  initialMember = '',
+  initialMember,
 }: RightsProps & { initialMember?: string | undefined }) {
   const session = useContext(CabinetSession);
-  const [query, search] = useState(initialMember);
-  const [selected, select] = useState(initialMember);
+  const [query, search] = useState('');
+  const [choice, select] = useState('');
+  const selected = initialMember ?? choice;
   const [count, show] = useState(80);
   const member = data.people.find((p) => p.user === selected);
-  const filtered = data.people.filter((p) =>
-    [p.name, p.user].some((value) => value?.toLowerCase().includes(query.trim().toLowerCase())),
+  const term = query
+    .trim()
+    .toLowerCase()
+    .replace(/^id(?=\d)/, 'vk:');
+  const filtered = initialMember
+    ? []
+    : data.people.filter((p) =>
+        [p.name, p.user].some((value) => value?.toLowerCase().includes(term)),
+      );
+  const matches = new Set(filtered.map((p) => p.user));
+  const restrictions = data.restrictions.filter(({ user }) =>
+    initialMember
+      ? user === initialMember
+      : !term || matches.has(user) || user.toLowerCase().includes(term),
   );
   const label = member ? [member.name, member.user].filter(Boolean).join(' · ') : '';
   return (
@@ -52,41 +65,47 @@ export function MemberRights({
       )}
       {selected && !member && (
         <Alert severity="warning">
-          Участник отсутствует в доступном составе. Проверьте действующие ограничения ниже.
+          Участник {selected} отсутствует в доступном составе. Проверьте действующие ограничения
+          ниже.
         </Alert>
       )}
-      <TextField
-        label="Имя или ID участника"
-        value={query}
-        onChange={(e) => {
-          if (!canLeaveControls()) return;
-          show(80);
-          search(e.target.value);
-          select('');
-        }}
-      />
-      <List sx={{ maxHeight: 240, overflow: 'auto' }} aria-label="Участники беседы">
-        {filtered.slice(0, count).map((p) => (
-          <ListItemButton
-            key={p.user}
-            selected={selected === p.user}
-            onClick={() => {
-              if (p.user !== selected && canLeaveControls()) select(p.user);
+      {!initialMember && (
+        <>
+          <TextField
+            label="Имя или ID участника"
+            value={query}
+            onChange={(e) => {
+              if (!canLeaveControls()) return;
+              show(80);
+              search(e.target.value);
+              select('');
             }}
-          >
-            <ListItemText
-              primary={[p.name, p.user].filter(Boolean).join(' · ')}
-              secondary={rights[p.bot] + ' · VK — ' + roles[p.role]}
-            />
-          </ListItemButton>
-        ))}
-      </List>
-      {!filtered.length && <Typography>Никого не нашли</Typography>}
-      {filtered.length > count && (
-        <Button onClick={() => show((n) => n + 80)}>
-          Показать ещё · осталось {filtered.length - count}
-        </Button>
+          />
+          <List sx={{ maxHeight: 240, overflow: 'auto' }} aria-label="Участники беседы">
+            {filtered.slice(0, count).map((p) => (
+              <ListItemButton
+                key={p.user}
+                selected={selected === p.user}
+                onClick={() => {
+                  if (p.user !== selected && canLeaveControls()) select(p.user);
+                }}
+              >
+                <ListItemText
+                  primary={[p.name, p.user].filter(Boolean).join(' · ')}
+                  secondary={'Пенёк — ' + rights[p.bot] + ' · VK — ' + roles[p.role]}
+                />
+              </ListItemButton>
+            ))}
+          </List>
+          {!filtered.length && !restrictions.length && <Typography>Никого не нашли</Typography>}
+          {filtered.length > count && (
+            <Button onClick={() => show((n) => n + 80)}>
+              Показать ещё · осталось {filtered.length - count}
+            </Button>
+          )}
+        </>
       )}
+      <Restrictions data={{ ...data, restrictions }} save={save} />
       {member && (
         <Paper variant="outlined" sx={{ p: 2 }}>
           <Stack spacing={1}>
@@ -116,7 +135,9 @@ export function MemberRights({
                 onClick={() =>
                   save(
                     { kind: 'remove', user: member.user },
-                    'Снять права администратора Пенька у ' + label + '?',
+                    'Снять права администратора Пенька у ' +
+                      label +
+                      '? Это назначение больше не даст доступа к управлению беседой.',
                   )
                 }
               >
@@ -130,7 +151,9 @@ export function MemberRights({
                 onClick={() =>
                   save(
                     { kind: 'grant', user: member.user },
-                    'Назначить администратором Пенька — ' + label + '?',
+                    'Назначить администратором Пенька — ' +
+                      label +
+                      '? Участник сможет управлять Пеньком в этой беседе.',
                   )
                 }
               >
@@ -147,7 +170,6 @@ export function MemberRights({
           </Stack>
         </Paper>
       )}
-      <Restrictions data={data} save={save} />
     </Stack>
   );
 }

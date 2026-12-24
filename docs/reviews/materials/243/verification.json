@@ -1,0 +1,842 @@
+{
+  "date": "2026-12-23",
+  "base": "e0aa55c2176e",
+  "synthetic": true,
+  "transport": "injected fetch, no network",
+  "node": "26.13.1",
+  "observations": {
+    "retrieval": {
+      "daysSinceMove": 19,
+      "interveningMessages": 120,
+      "afterReopen": true,
+      "liveFacts": 1,
+      "version": 2,
+      "queries": [
+        {
+          "query": "Куда теперь приносить книги?",
+          "matchingSource": true,
+          "matchingOriginal": true,
+          "automaticLookups": 0,
+          "latestInContext": false,
+          "otherGroup": false
+        },
+        {
+          "query": "Пенёк, куда теперь приносить книги?",
+          "matchingSource": true,
+          "matchingOriginal": true,
+          "automaticLookups": 0,
+          "latestInContext": false,
+          "otherGroup": false
+        },
+        {
+          "query": "Где теперь обмен книгами?",
+          "matchingSource": true,
+          "matchingOriginal": false,
+          "automaticLookups": 0,
+          "latestInContext": false,
+          "otherGroup": false
+        },
+        {
+          "query": "Напомни, где теперь обмен книгами?",
+          "matchingSource": true,
+          "matchingOriginal": false,
+          "automaticLookups": 1,
+          "latestInContext": true,
+          "otherGroup": false
+        },
+        {
+          "query": "Помнишь, куда теперь приносить книги?",
+          "matchingSource": true,
+          "matchingOriginal": true,
+          "automaticLookups": 1,
+          "latestInContext": true,
+          "otherGroup": false
+        },
+        {
+          "query": "Куда первоначально приносили книги?",
+          "matchingSource": true,
+          "matchingOriginal": true,
+          "automaticLookups": 0,
+          "latestInContext": false,
+          "otherGroup": false
+        },
+        {
+          "query": "Привет!",
+          "matchingSource": false,
+          "matchingOriginal": false,
+          "automaticLookups": 0,
+          "latestInContext": false,
+          "otherGroup": false
+        }
+      ],
+      "afterEdit": {
+        "active": 0,
+        "oldContextValid": false,
+        "unrelated": 1
+      },
+      "contradiction": {
+        "source": "Я точно не смогу принести проектор.",
+        "draft": "Петя подтвердил, что принесёт проектор.",
+        "saved": true
+      },
+      "afterRevision": {
+        "active": [
+          {
+            "status": "cancelled",
+            "version": 2
+          }
+        ]
+      },
+      "integrity": {
+        "check": "ok",
+        "foreignKeys": 0
+      }
+    },
+    "revisionWindow": [
+      {
+        "interveningFacts": 0,
+        "visibleCount": 1,
+        "originalAvailableForRevision": true,
+        "activeLocationClaims": 1,
+        "latestVersion": 2,
+        "oldLocationInNextContext": false,
+        "newLocationInNextContext": true,
+        "oldLocationAfterWithdrawal": false,
+        "contextRevalidatedAfterDeletion": false
+      },
+      {
+        "interveningFacts": 7,
+        "visibleCount": 8,
+        "originalAvailableForRevision": true,
+        "activeLocationClaims": 1,
+        "latestVersion": 2,
+        "oldLocationInNextContext": false,
+        "newLocationInNextContext": true,
+        "oldLocationAfterWithdrawal": false,
+        "contextRevalidatedAfterDeletion": false
+      },
+      {
+        "interveningFacts": 8,
+        "visibleCount": 8,
+        "originalAvailableForRevision": false,
+        "activeLocationClaims": 2,
+        "latestVersion": 1,
+        "oldLocationInNextContext": true,
+        "newLocationInNextContext": true,
+        "oldLocationAfterWithdrawal": true,
+        "contextRevalidatedAfterDeletion": false
+      },
+      {
+        "interveningFacts": 9,
+        "visibleCount": 8,
+        "originalAvailableForRevision": false,
+        "activeLocationClaims": 2,
+        "latestVersion": 1,
+        "oldLocationInNextContext": true,
+        "newLocationInNextContext": true,
+        "oldLocationAfterWithdrawal": true,
+        "contextRevalidatedAfterDeletion": false
+      }
+    ],
+    "transport": {
+      "localOnly": true,
+      "network": false,
+      "recall": {
+        "submitted": 1,
+        "sourceAvailable": true,
+        "contradictoryDraftSent": true,
+        "verbatimDenialSent": false,
+        "afterRemoval": "cancelled"
+      },
+      "controlledCycles": [
+        {
+          "role": "answer",
+          "finished": "complete",
+          "wire": 3,
+          "efforts": [
+            "max",
+            "max",
+            "max"
+          ],
+          "issued": [
+            [
+              "history_search"
+            ],
+            [
+              "history_search"
+            ],
+            [
+              "history_search"
+            ]
+          ],
+          "toolResults": [
+            0,
+            1,
+            1
+          ],
+          "reads": 1,
+          "checks": 3,
+          "sent": 3,
+          "reservations": 3,
+          "aborted": 0,
+          "receipts": 2,
+          "steps": [
+            1,
+            2
+          ],
+          "totals": {
+            "input": {
+              "knownTokens": 100,
+              "unknownAttempts": 1,
+              "overflowed": false
+            },
+            "output": {
+              "knownTokens": 16,
+              "unknownAttempts": 1,
+              "overflowed": false
+            }
+          },
+          "diagnosed": 3,
+          "traceCount": 3,
+          "exportedPrivateText": false
+        },
+        {
+          "role": "helper",
+          "finished": "complete",
+          "wire": 3,
+          "efforts": [
+            "low",
+            "low",
+            "low"
+          ],
+          "issued": [
+            [
+              "history_search"
+            ],
+            [
+              "history_search"
+            ],
+            [
+              "history_search"
+            ]
+          ],
+          "toolResults": [
+            0,
+            1,
+            1
+          ],
+          "reads": 1,
+          "checks": 3,
+          "sent": 3,
+          "reservations": 3,
+          "aborted": 0,
+          "receipts": 2,
+          "steps": [
+            1,
+            2
+          ],
+          "totals": {
+            "input": {
+              "knownTokens": 100,
+              "unknownAttempts": 1,
+              "overflowed": false
+            },
+            "output": {
+              "knownTokens": 16,
+              "unknownAttempts": 1,
+              "overflowed": false
+            }
+          },
+          "diagnosed": 3,
+          "traceCount": 3,
+          "exportedPrivateText": false
+        }
+      ],
+      "telemetry": {
+        "events": 8,
+        "unique": 8,
+        "exposesSyntheticText": false
+      }
+    },
+    "profileUpdate": [
+      {
+        "mode": "retained",
+        "beforeDispatch": true,
+        "reservationSeen": true,
+        "calls": 1,
+        "containsOldText": true,
+        "decision": "processed",
+        "effort": "low",
+        "existsAtSend": true,
+        "enabledAtSend": true
+      },
+      {
+        "mode": "deleteBeforeRun",
+        "beforeDispatch": true,
+        "reservationSeen": false,
+        "calls": 0,
+        "containsOldText": false,
+        "decision": null
+      },
+      {
+        "mode": "deleteAfterAdmission",
+        "beforeDispatch": true,
+        "reservationSeen": true,
+        "calls": 1,
+        "containsOldText": true,
+        "decision": "discarded",
+        "effort": "low",
+        "existsAtSend": false,
+        "enabledAtSend": true
+      },
+      {
+        "mode": "editAfterAdmission",
+        "beforeDispatch": true,
+        "reservationSeen": true,
+        "calls": 1,
+        "containsOldText": true,
+        "decision": "processed",
+        "effort": "low",
+        "existsAtSend": false,
+        "enabledAtSend": true
+      },
+      {
+        "mode": "disableAfterAdmission",
+        "beforeDispatch": true,
+        "reservationSeen": true,
+        "calls": 1,
+        "containsOldText": true,
+        "decision": "discarded",
+        "effort": "low",
+        "existsAtSend": true,
+        "enabledAtSend": false
+      }
+    ],
+    "successiveCorrections": {
+      "observerAndStore": {
+        "separate": {
+          "live": [
+            {
+              "text": "Итоговое решение. Обмен книгами будет в школе.",
+              "version": 3,
+              "status": "confirmed"
+            }
+          ],
+          "oldStillValid": false
+        },
+        "forward": {
+          "offered": 2,
+          "validated": 2,
+          "live": [
+            {
+              "text": "Переносим обмен книгами в клуб.",
+              "version": 2,
+              "status": "confirmed"
+            }
+          ],
+          "oldStillValid": false
+        },
+        "reverse": {
+          "offered": 2,
+          "validated": 2,
+          "live": [
+            {
+              "text": "Итоговое решение. Обмен книгами будет в школе.",
+              "version": 2,
+              "status": "confirmed"
+            }
+          ],
+          "oldStillValid": false
+        },
+        "finalOnly": {
+          "offered": 1,
+          "validated": 1,
+          "live": [
+            {
+              "text": "Итоговое решение. Обмен книгами будет в школе.",
+              "version": 2,
+              "status": "confirmed"
+            }
+          ],
+          "oldStillValid": false
+        },
+        "expiry": {
+          "policyDays": 30,
+          "aroundExpiry": [
+            {
+              "offsetMs": -1,
+              "live": 1,
+              "preparedValid": true
+            },
+            {
+              "offsetMs": 0,
+              "live": 0,
+              "preparedValid": false
+            },
+            {
+              "offsetMs": 1,
+              "live": 0,
+              "preparedValid": false
+            }
+          ]
+        },
+        "integrity": {
+          "check": "ok",
+          "foreignKeys": 0
+        }
+      },
+      "summaryWorkflow": {
+        "locations": [
+          "Обмен книгами проведём в библиотеке.",
+          "Переносим обмен книгами в клуб.",
+          "Итоговое решение. Обмен книгами будет в школе."
+        ],
+        "records": {
+          "forward": {
+            "received": [
+              {
+                "rows": [
+                  2,
+                  3
+                ],
+                "remembered": 1
+              }
+            ],
+            "memoryOrder": [
+              2,
+              3
+            ],
+            "recapContainsFinal": true,
+            "recapContainsMiddle": false,
+            "active": [
+              {
+                "text": "Переносим обмен книгами в клуб.",
+                "version": 2,
+                "status": "confirmed"
+              }
+            ]
+          },
+          "reverse": {
+            "received": [
+              {
+                "rows": [
+                  2,
+                  3
+                ],
+                "remembered": 1
+              }
+            ],
+            "memoryOrder": [
+              3,
+              2
+            ],
+            "recapContainsFinal": true,
+            "recapContainsMiddle": false,
+            "active": [
+              {
+                "text": "Итоговое решение. Обмен книгами будет в школе.",
+                "version": 2,
+                "status": "confirmed"
+              }
+            ]
+          },
+          "finalOnly": {
+            "received": [
+              {
+                "rows": [
+                  2,
+                  3
+                ],
+                "remembered": 1
+              }
+            ],
+            "memoryOrder": [
+              3
+            ],
+            "recapContainsFinal": true,
+            "recapContainsMiddle": false,
+            "active": [
+              {
+                "text": "Итоговое решение. Обмен книгами будет в школе.",
+                "version": 2,
+                "status": "confirmed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "profileUpdateWithCity": {
+      "initial": "Я живу в Перми.",
+      "edited": "Я живу в Туле.",
+      "proposedCity": "Перми",
+      "results": [
+        {
+          "mode": "retained",
+          "beforeDispatch": true,
+          "reservationSeen": true,
+          "calls": 1,
+          "containsOldText": true,
+          "decision": "processed",
+          "effort": "low",
+          "existsAtSend": true,
+          "enabledAtSend": true,
+          "fields": [
+            {
+              "field_key": "city",
+              "value": "Перми",
+              "source_kind": "inferred",
+              "reliability": "unverified"
+            }
+          ],
+          "waiting": 0
+        },
+        {
+          "mode": "deleteBeforeRun",
+          "beforeDispatch": true,
+          "reservationSeen": false,
+          "calls": 0,
+          "containsOldText": false,
+          "decision": null,
+          "fields": [],
+          "waiting": 0
+        },
+        {
+          "mode": "deleteAfterAdmission",
+          "beforeDispatch": true,
+          "reservationSeen": true,
+          "calls": 1,
+          "containsOldText": true,
+          "decision": "discarded",
+          "effort": "low",
+          "existsAtSend": false,
+          "enabledAtSend": true,
+          "fields": [],
+          "waiting": 0
+        },
+        {
+          "mode": "editAfterAdmission",
+          "beforeDispatch": true,
+          "reservationSeen": true,
+          "calls": 1,
+          "containsOldText": true,
+          "decision": "processed",
+          "effort": "low",
+          "existsAtSend": false,
+          "enabledAtSend": true,
+          "fields": [],
+          "waiting": 0
+        },
+        {
+          "mode": "disableAfterAdmission",
+          "beforeDispatch": true,
+          "reservationSeen": true,
+          "calls": 1,
+          "containsOldText": true,
+          "decision": "discarded",
+          "effort": "low",
+          "existsAtSend": true,
+          "enabledAtSend": false,
+          "fields": [],
+          "waiting": 0
+        }
+      ]
+    },
+    "personalDataDeletion": {
+      "date": "2026-12-24",
+      "before": {
+        "targetAvailable": true,
+        "preparedValid": true,
+        "otherAuthor": true,
+        "neighbor": true,
+        "stored": 1
+      },
+      "wrongUser": false,
+      "wrongGroup": false,
+      "beforeConfirm": {
+        "targetAvailable": true,
+        "preparedValid": true,
+        "otherAuthor": true,
+        "neighbor": true,
+        "stored": 1
+      },
+      "confirm": true,
+      "afterConfirm": {
+        "targetAvailable": false,
+        "preparedValid": false,
+        "otherAuthor": true,
+        "neighbor": true,
+        "stored": 0
+      },
+      "cleaned": 1,
+      "afterCleanup": {
+        "targetAvailable": false,
+        "preparedValid": false,
+        "otherAuthor": true,
+        "neighbor": true,
+        "stored": 0
+      },
+      "afterReopen": {
+        "targetAvailable": false,
+        "preparedValid": false,
+        "otherAuthor": true,
+        "neighbor": true,
+        "stored": 0
+      },
+      "integrity": {
+        "check": "ok",
+        "foreignKeys": 0
+      }
+    },
+    "publication": {
+      "date": "2026-12-24",
+      "address": [
+        {
+          "mode": "hide",
+          "status": "suppressed",
+          "reason": "guard",
+          "staleSentBeforeNext": false,
+          "staleSentAfterNext": false,
+          "newRequestHasMarker": false,
+          "addressReverted": true
+        },
+        {
+          "mode": "reset",
+          "status": "suppressed",
+          "reason": "guard",
+          "staleSentBeforeNext": false,
+          "staleSentAfterNext": false,
+          "newRequestHasMarker": false,
+          "addressReverted": true
+        },
+        {
+          "mode": "disable",
+          "status": "suppressed",
+          "reason": "guard",
+          "staleSentBeforeNext": false,
+          "staleSentAfterNext": false,
+          "newRequestHasMarker": false,
+          "addressReverted": true
+        }
+      ],
+      "passport": {
+        "limit": 15148,
+        "snapshot": [
+          {
+            "hasRules": true,
+            "shown": [],
+            "input": 7458,
+            "reserve": 4096,
+            "withinWindow": true
+          },
+          {
+            "hasRules": true,
+            "shown": [
+              2
+            ],
+            "input": 7635,
+            "reserve": 4096,
+            "withinWindow": true
+          }
+        ],
+        "status": "suppressed",
+        "reason": "guard",
+        "sections": [
+          "rules"
+        ],
+        "sent": 0
+      },
+      "moreWindows": [
+        {
+          "limit": 13546,
+          "snapshot": [
+            {
+              "hasRules": true,
+              "shown": [],
+              "input": 6207,
+              "reserve": 4096,
+              "withinWindow": true
+            },
+            {
+              "hasRules": false,
+              "shown": [
+                2
+              ],
+              "input": 9234,
+              "reserve": 4096,
+              "withinWindow": true
+            }
+          ],
+          "status": "suppressed",
+          "reason": "guard",
+          "sections": [
+            "rules"
+          ],
+          "sent": 0
+        },
+        {
+          "limit": 12296,
+          "snapshot": [
+            {
+              "hasRules": true,
+              "shown": [],
+              "input": 7976,
+              "reserve": 4096,
+              "withinWindow": true
+            },
+            {
+              "hasRules": false,
+              "shown": [
+                null
+              ],
+              "input": 7589,
+              "reserve": 4096,
+              "withinWindow": true
+            }
+          ],
+          "status": "suppressed",
+          "reason": "guard",
+          "sections": [
+            "rules"
+          ],
+          "sent": 0
+        },
+        {
+          "limit": 11846,
+          "snapshot": [
+            {
+              "hasRules": true,
+              "shown": [],
+              "input": 7976,
+              "reserve": 3846,
+              "withinWindow": true
+            },
+            {
+              "hasRules": false,
+              "shown": [
+                null
+              ],
+              "input": 7589,
+              "reserve": 3846,
+              "withinWindow": true
+            }
+          ],
+          "status": "suppressed",
+          "reason": "guard",
+          "sections": [
+            "rules"
+          ],
+          "sent": 0
+        },
+        {
+          "limit": 11646,
+          "snapshot": [
+            {
+              "hasRules": true,
+              "shown": [],
+              "input": 7976,
+              "reserve": 3646,
+              "withinWindow": true
+            },
+            {
+              "hasRules": false,
+              "shown": [
+                null
+              ],
+              "input": 7589,
+              "reserve": 3646,
+              "withinWindow": true
+            }
+          ],
+          "status": "suppressed",
+          "reason": "guard",
+          "sections": [
+            "rules"
+          ],
+          "sent": 0
+        },
+        {
+          "limit": 11446,
+          "snapshot": [
+            {
+              "hasRules": true,
+              "shown": [],
+              "input": 7976,
+              "reserve": 3446,
+              "withinWindow": true
+            },
+            {
+              "hasRules": false,
+              "shown": [
+                null
+              ],
+              "input": 7589,
+              "reserve": 3446,
+              "withinWindow": true
+            }
+          ],
+          "status": "suppressed",
+          "reason": "guard",
+          "sections": [
+            "rules"
+          ],
+          "sent": 0
+        },
+        {
+          "limit": 11196,
+          "snapshot": [
+            {
+              "hasRules": true,
+              "shown": [],
+              "input": 7976,
+              "reserve": 3196,
+              "withinWindow": true
+            },
+            {
+              "hasRules": false,
+              "shown": [
+                null
+              ],
+              "input": 7589,
+              "reserve": 3196,
+              "withinWindow": true
+            }
+          ],
+          "status": "suppressed",
+          "reason": "guard",
+          "sections": [
+            "rules"
+          ],
+          "sent": 0
+        },
+        {
+          "limit": 10796,
+          "snapshot": [
+            {
+              "hasRules": true,
+              "shown": [],
+              "input": 7976,
+              "reserve": 2796,
+              "withinWindow": true
+            },
+            {
+              "hasRules": false,
+              "shown": [
+                null
+              ],
+              "input": 7589,
+              "reserve": 2796,
+              "withinWindow": true
+            }
+          ],
+          "status": "suppressed",
+          "reason": "guard",
+          "sections": [
+            "rules"
+          ],
+          "sent": 0
+        }
+      ]
+    }
+  }
+}

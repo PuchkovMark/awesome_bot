@@ -3,7 +3,6 @@ import { fixture, until } from './helpers/application-response-fixture';
 
 test('ответ на чужой персональный показ даёт справку без записи, даже после перезапуска', async () => {
   const app = await fixture({
-    profileNotice: 'Тестовый профиль.',
     greetings: { members: [41, 42] },
   });
   try {

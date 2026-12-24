@@ -27,6 +27,15 @@ Follow the normal entry point through completion and back. Verify the displayed 
 
 Use repository guidance for the affected roles, clients and devices. Distinguish a resized browser, an emulated host and an actual device. Check for new console errors, failed requests and regressions in adjacent paths.
 
+## Check a refresh in progress
+
+For changes to [refreshable blocks](../write-project-code/SKILL.md#refreshing-a-visible-block), exercise the transition in a rendered fixture. Use a controllable response so the pending state is observable.
+
+1. Start with populated results. For activity reports, select a non-default metric and switch between today, week, month and year. Hold the next response. Record the initial controls, chart, summary and table by reference where applicable.
+2. While pending, verify that the same persistent elements remain connected, the affected region has accessible loading feedback and its footprint does not collapse. Check focus, scroll, selection and neighboring controls. Inspect the blocks inside the panel. A surviving outer panel alone is insufficient.
+3. Release the response. Verify updated values, dates and cleared busy state. Compare the original elements or use a mount trace to distinguish a rerender from replacement. Individual rows and chart points may change. Record before, pending and settled observations.
+4. Exercise rapid changes with a late response, local failure and retry. Only the latest selection may win. For protected views, verify that revocation or a change of scope clears prior data immediately, including when an old response arrives later.
+
 ## Record the outcome
 
 In «Тест UI» record the tested revision, environment, viewport, theme, fixture, steps, expected and actual results, and pass, fail or unverified status per scenario. Keep relevant commands and sanitized evidence. A screenshot demonstrates appearance. Include the observed state change or fixture effect to establish behavior. Never include credentials, signed launch URLs or private data.

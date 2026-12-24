@@ -10,7 +10,6 @@ test('график и длительность обработки принадл
   const f = await profileFixture();
   try {
     const scope = await f.chat(group, [alice, twin]);
-    f.deliver(scope);
     const now = Date.now();
     const id = await f.message(scope, alice, '25', now - 10);
     await f.message(scope, twin, '26', now - 5);

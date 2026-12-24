@@ -5,7 +5,7 @@ import type { createLifecycleService } from '../core/lifecycle/service';
 import { StorageError } from '../storage/errors';
 import { parseServiceRequest, serviceRecord } from '../contracts/bot-service';
 
-import { disclosureStore } from '../storage/chat-disclosure-store';
+import { introductionStore } from '../storage/chat-introduction-store';
 import type { ChatId, UserId } from '../contracts/index';
 import type { BotServiceRequest, ServiceReply, ServiceHandler } from '../contracts/bot-service';
 import type { createAuthorizationService, createTokenBudgetAdministration } from '../core/index';
@@ -129,7 +129,7 @@ export function createServiceReads(options: {
         return { ok: false, error: 'forbidden' };
       return {
         ok: true,
-        value: disclosureStore(options.storage).ownerNotices(
+        value: introductionStore(options.storage).ownerNotices(
           Date.now(),
           options.retentionDays,
           request.cursor,

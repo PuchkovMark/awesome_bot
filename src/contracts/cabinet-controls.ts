@@ -155,7 +155,6 @@ const commands = [
     draft: nullable(record({ id: integer, token: text })),
   }),
   record({ kind: oneOf('clearHistory'), count: integer, through: integer }),
-  record({ kind: oneOf('forget'), title: text }),
   record({ kind: oneOf('welcome'), value: nullable(text) }),
   record({ kind: oneOf('questions'), lines: list(text) }),
   record({
@@ -252,7 +251,6 @@ const basicOutcome = record({
   result: oneOf(
     'sending',
     'deliveryUnknown',
-    'topicMissing',
     'tooLong',
     'quota',
     'silent',

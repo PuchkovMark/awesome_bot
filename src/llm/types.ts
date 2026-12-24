@@ -1,4 +1,4 @@
-import { requestMeter } from '../contracts/request-meter';
+import { requestCurrent, requestMeter, requestDispatch } from '../contracts/request-meter';
 import { requestMedia, type MediaTopic } from '../contracts/media-activity';
 import type { ObjectParameterSchema } from '../contracts/json';
 import type { QuestionImages } from '../contracts/message-image';
@@ -29,13 +29,13 @@ export type RequestMeter = {
 };
 export interface LlmRequest {
   readonly [requestMeter]?: RequestMeter;
+  readonly [requestCurrent]?: () => boolean;
+  readonly [requestDispatch]?: () => void;
   readonly [requestMedia]?: readonly MediaTopic[];
   readonly system: string;
   readonly messages: readonly LlmMessage[];
   readonly tools?: readonly LlmToolDescription[];
   readonly maxOutputTokens: number;
-  /** Задаётся только профилем сжатия Hy4. */
-  readonly reasoningEffort?: 'none';
   /** Вычислен доверенным компонентом; не часть текста модели. */
   readonly sessionId: string;
   readonly signal?: AbortSignal;
@@ -45,6 +45,8 @@ export interface LlmUsage {
   readonly output: number | null;
   /** Подтверждённая часть output. Отсутствие разбивки не означает нулевой расход. */
   readonly reasoningTokens?: number;
+  /** Часть входа, ранее прочитанная из кеша модели. */
+  readonly cachedInputTokens?: number;
 }
 export type LlmResponse = (
   | { readonly kind: 'complete'; readonly text: string }
@@ -78,8 +80,16 @@ export interface LlmFailure {
   /** UTC unix ms для HTTP 429 с корректным Retry-After. */
   readonly retryAt?: number;
 }
-export type LlmResult = LlmResponse | LlmFailure;
+export type LlmResult = (LlmResponse | LlmFailure) & {
+  readonly trace?: import('../contracts/model-profile').ModelTrace;
+};
+/** Возврат undefined запрашивает следующий ход в той же области. */
+export type RunModelSteps = <T extends object>(step: () => Promise<T | undefined>) => Promise<T>;
 export interface LlmClient {
+  readonly runSteps?: RunModelSteps;
+  /** Клиент подтверждает отправку между последней проверкой и сетевым вызовом. */
+  readonly confirmsDispatch?: true;
+  readonly inputMeter?: RequestMeter;
   complete(request: LlmRequest): Promise<LlmResult>;
 }
 /** Совместим с AppConfig.llm; создание не читает окружение. */
@@ -89,7 +99,9 @@ export interface LlmConfig {
   readonly model: string;
 }
 export type LlmFetch = (url: string, init: RequestInit) => Promise<Response>;
+export type DeepSeekEffort = 'max' | 'low';
 export interface LlmClientOptions {
+  readonly effort?: DeepSeekEffort;
   readonly mainConversation?: boolean;
   readonly fetch?: LlmFetch;
   /** В режиме provider вызов ограничен ответом сервера, сетевой ошибкой и внешней отменой. */

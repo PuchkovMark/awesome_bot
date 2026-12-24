@@ -77,7 +77,7 @@ test.each([
   'личная команда «%s», %s исходной жалобы',
   async (decision, scenario) => {
     const files = storageFixture();
-    const options = { files, startAt: Date.now(), profileNotice: 'Уведомление' };
+    const options = { files, startAt: Date.now() };
     let app: App | undefined;
     try {
       app = await fixture(options);
@@ -126,8 +126,17 @@ test.each([
           await restored.close();
         }
         app = await fixture({ ...options, resume: true });
-        for (const id of [neighborChat, 'vk:41', 'vk:73'] as const)
-          await resolveApplicationChat({ databasePath: files.path, ownerId }, id, 'continue');
+        // Для личных команд разбора не нужно заводить диалоги только ради уведомления.
+        expect(
+          app.db
+            .prepare("SELECT chat_id FROM chat_connections WHERE chat_id IN ('vk:41','vk:73')")
+            .all(),
+        ).toEqual([]);
+        await resolveApplicationChat(
+          { databasePath: files.path, ownerId },
+          neighborChat,
+          'continue',
+        );
         expect(app.scope.generation).toBe(generationA);
         expect(lifecycleBackend(app.storage).current(neighborChat).generation).toBe(b.generation);
       }

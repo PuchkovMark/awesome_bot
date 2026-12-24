@@ -21,12 +21,11 @@ export function waitForQuestion(
   at: number,
   revision: number,
   controlRevision: number,
-  disclosureVersion: number | null,
 ) {
   db.prepare(
     `INSERT INTO autonomous_questions
-    (message_id,chat_id,generation,eligible_at,expires_at,revision,control_revision,disclosure_version)
-    VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+    (message_id,chat_id,generation,eligible_at,expires_at,revision,control_revision)
+    VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
   ).run(
     messageId,
     scope.chatId,
@@ -35,7 +34,6 @@ export function waitForQuestion(
     at + lifeMs,
     revision,
     controlRevision,
-    disclosureVersion,
   );
 }
 
@@ -46,7 +44,6 @@ interface WaitingQuestion {
   readonly expiresAt: number;
   readonly revision: number;
   readonly controlRevision: number;
-  readonly disclosureVersion: number | null;
 }
 
 export function dueQuestions(db: Database, now: number, platform?: string) {
@@ -60,7 +57,7 @@ export function dueQuestions(db: Database, now: number, platform?: string) {
   return db
     .prepare(
       `SELECT q.message_id AS messageId,q.chat_id AS chatId,q.generation,q.expires_at AS expiresAt,
-    q.revision,q.control_revision AS controlRevision,q.disclosure_version AS disclosureVersion
+    q.revision,q.control_revision AS controlRevision
     FROM autonomous_questions q JOIN chat_connections c USING(chat_id,generation)
     WHERE q.eligible_at<=? AND c.state='active' AND (? IS NULL OR substr(q.chat_id,1,length(?))=?)
     ORDER BY q.eligible_at,q.message_id LIMIT 32`,

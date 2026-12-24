@@ -8,8 +8,6 @@ const built = (name) => import(new URL('../../../dist/' + name + '.js', import.m
 const { openStorage } = await built('storage/index');
 const { createLifecycleService, createChatQueue } = await built('core/index');
 const { createTranscription } = await built('core/chat-queue/transcription');
-const { disclosureStore } = await built('storage/chat-disclosure-store');
-const { speechDisclosure } = await built('core/chat-onboarding/introduction-text');
 
 const storage = await openStorage(':memory:');
 const lifecycle = createLifecycleService({
@@ -25,28 +23,6 @@ const source = (await lifecycle.verify('vk:2000000041')).scope;
 const other = (await lifecycle.verify('vk:2000000042')).scope;
 for (const scope of [source, other])
   await storage.chats.create(scope, { enabled: true, responseMode: 'normal', createdAt: 1 });
-const notices = disclosureStore(storage);
-const version = notices.register(
-  {
-    provider: 'OpenCode Go',
-    dataPolicy: 'history',
-    storagePolicy: 'chat',
-    detailsText: speechDisclosure,
-    detailsUrl: 'https://example.test/details',
-    ownerContact: 'Тест',
-    change: 'material',
-  },
-  1,
-);
-const intro = notices.ensure(source, 'introduction', version);
-notices.finish(
-  source,
-  notices.claim(source, intro.id, speechDisclosure, 1),
-  'delivered',
-  2,
-  null,
-  '1',
-);
 let response;
 const queue = createChatQueue({
   storage,
@@ -136,7 +112,6 @@ try {
       item,
       { ...item, attachments: [{ reference: '41:' + id, voiceTranscript: { state: 'absent' } }] },
       'normal',
-      version,
       true,
       () => true,
       async () => {

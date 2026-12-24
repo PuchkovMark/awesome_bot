@@ -328,26 +328,20 @@ test.each(['answer', 'silence'] as const)('свободная оценка од�
   }
 });
 
-test('старая доставленная версия допускает имя, свободная оценка действует только в другой беседе', async () => {
+test('оценка имени и инициативы в двух беседах без условий', async () => {
   const f = await fixture({ active: true });
   try {
     const other = await f.connectGroup(peer + 1);
     await f.storage.chats.update(other, { responseMode: 'active' });
     const marker = 'Данные из первой беседы';
-    f.db
-      .prepare("UPDATE disclosure_publications SET text=? WHERE chat_id=? AND state='delivered'")
-      .run(
-        'Пенёк подключён к беседе.\nДля ответа в OpenCode Go передаются обращение и последние сообщения этой беседы.',
-        f.scope.chatId,
-      );
     const denied = f.submit(`${boardGames}. ${marker}.`);
     await f.journaled(denied);
-    expect(evaluation(f, denied)).toBeUndefined();
-    expect(f.assess).not.toHaveBeenCalled();
+    await until(() => expect(f.assess).toHaveBeenCalledOnce());
+    expect(evaluation(f, denied)).toMatchObject({ kind: 'initiative' });
     f.assess.mockResolvedValueOnce(approve);
     const allowed = f.submit(boardGames, 41, undefined, peer + 1);
     expect((await f.trace(allowed, 1800, peer + 1)).payload.publication.status).toBe('delivered');
-    expect(JSON.stringify(f.assess.mock.calls[0])).not.toContain(marker);
+    expect(JSON.stringify(f.assess.mock.calls[1])).not.toContain(marker);
     expect(evaluation(f, allowed, peer + 1)).toMatchObject({ kind: 'initiative' });
     expect(f.sends.at(-1)?.peer_id).toBe(peer + 1);
     f.assess.mockResolvedValueOnce(approve);

@@ -1,0 +1,367 @@
+{
+  "date": "2026-12-23",
+  "sharedHost": true,
+  "isolatedDatabases": true,
+  "e5": {
+    "nice": 10,
+    "samplesPerMode": 20,
+    "cpu": "12th Gen Intel(R) Core(TM) i7-12700KF",
+    "embeddingVersion": "multilingual-e5-small@614241f6/fp32/mean-chunks-v1",
+    "messages": 10000,
+    "indexMs": 533036,
+    "idle": {
+      "p50": 665,
+      "p95": 2377
+    },
+    "busy": {
+      "p50": 1127,
+      "p95": 2679
+    }
+  },
+  "fourChats": {
+    "nice": 8,
+    "mockedLlm": true,
+    "mockedVectors": true,
+    "queryMode": "base",
+    "setup": {
+      "size": 10000,
+      "count": 4,
+      "cpu": "12th Gen Intel(R) Core(TM) i7-12700KF",
+      "node": "v26.13.1",
+      "authors": 120,
+      "bytes": 99725312,
+      "index": 3769.102241039276,
+      "warm": 1239.609022974968
+    },
+    "totals": {
+      "questions": 210,
+      "answers": 137,
+      "notices": 37,
+      "silent": 36,
+      "duplicates": 0
+    },
+    "groupedOutcomes": [
+      {
+        "status": "queued",
+        "result": "answer",
+        "count": 137
+      },
+      {
+        "status": "queue_full",
+        "result": "silent",
+        "count": 24
+      },
+      {
+        "status": "queued",
+        "result": "notice",
+        "count": 25
+      },
+      {
+        "status": "mention_flood",
+        "result": "notice",
+        "count": 12
+      },
+      {
+        "status": "mention_flood",
+        "result": "silent",
+        "count": 12
+      }
+    ],
+    "nearestRankPercentiles": [
+      {
+        "distribution": "each",
+        "profile": "rare",
+        "repetitions": 3,
+        "counts": {
+          "questions": 48,
+          "answers": 48,
+          "notices": 0,
+          "silent": 0,
+          "duplicates": 0
+        },
+        "durations": {
+          "write": {
+            "n": 48,
+            "p50ms": 21.3,
+            "p95ms": 56.4
+          },
+          "queue": {
+            "n": 48,
+            "p50ms": 96.5,
+            "p95ms": 373.0
+          },
+          "preparation": {
+            "n": 48,
+            "p50ms": 1732.2,
+            "p95ms": 5605.9
+          },
+          "search": {
+            "n": 12,
+            "p50ms": 82.6,
+            "p95ms": 387.0
+          },
+          "modelMs": {
+            "n": 48,
+            "p50ms": 1789.9,
+            "p95ms": 6677.5
+          },
+          "delivery": {
+            "n": 48,
+            "p50ms": 1114.5,
+            "p95ms": 5538.5
+          },
+          "response": {
+            "n": 48,
+            "p50ms": 4840.2,
+            "p95ms": 11739.6
+          }
+        }
+      },
+      {
+        "distribution": "each",
+        "profile": "burst",
+        "repetitions": 3,
+        "counts": {
+          "questions": 48,
+          "answers": 36,
+          "notices": 0,
+          "silent": 12,
+          "duplicates": 0
+        },
+        "durations": {
+          "write": {
+            "n": 48,
+            "p50ms": 21.9,
+            "p95ms": 235.7
+          },
+          "queue": {
+            "n": 36,
+            "p50ms": 4125.8,
+            "p95ms": 22718.0
+          },
+          "preparation": {
+            "n": 36,
+            "p50ms": 3283.2,
+            "p95ms": 18754.8
+          },
+          "search": {
+            "n": 12,
+            "p50ms": 4658.6,
+            "p95ms": 12332.7
+          },
+          "modelMs": {
+            "n": 36,
+            "p50ms": 2392.9,
+            "p95ms": 30197.3
+          },
+          "delivery": {
+            "n": 36,
+            "p50ms": 1044.7,
+            "p95ms": 6078.9
+          },
+          "response": {
+            "n": 36,
+            "p50ms": 22054.0,
+            "p95ms": 50404.8
+          }
+        }
+      },
+      {
+        "distribution": "each",
+        "profile": "flood",
+        "repetitions": 3,
+        "counts": {
+          "questions": 72,
+          "answers": 12,
+          "notices": 36,
+          "silent": 24,
+          "duplicates": 0
+        },
+        "durations": {
+          "write": {
+            "n": 72,
+            "p50ms": 43.9,
+            "p95ms": 170.3
+          },
+          "queue": {
+            "n": 36,
+            "p50ms": 3492.8,
+            "p95ms": 7033.8
+          },
+          "preparation": {
+            "n": 12,
+            "p50ms": 1748.9,
+            "p95ms": 34130.1
+          },
+          "search": {
+            "n": 12,
+            "p50ms": 4607.2,
+            "p95ms": 12153.3
+          },
+          "modelMs": {
+            "n": 12,
+            "p50ms": 5304.8,
+            "p95ms": 27869.2
+          },
+          "delivery": {
+            "n": 12,
+            "p50ms": 1078.2,
+            "p95ms": 2284.1
+          },
+          "response": {
+            "n": 12,
+            "p50ms": 29347.9,
+            "p95ms": 45063.7
+          }
+        }
+      },
+      {
+        "distribution": "total",
+        "profile": "rare",
+        "repetitions": 3,
+        "counts": {
+          "questions": 12,
+          "answers": 12,
+          "notices": 0,
+          "silent": 0,
+          "duplicates": 0
+        },
+        "durations": {
+          "write": {
+            "n": 12,
+            "p50ms": 28.1,
+            "p95ms": 151.4
+          },
+          "queue": {
+            "n": 12,
+            "p50ms": 14.8,
+            "p95ms": 107.9
+          },
+          "preparation": {
+            "n": 12,
+            "p50ms": 469.5,
+            "p95ms": 2239.2
+          },
+          "search": {
+            "n": 12,
+            "p50ms": 129.6,
+            "p95ms": 2843.8
+          },
+          "modelMs": {
+            "n": 12,
+            "p50ms": 516.6,
+            "p95ms": 1423.8
+          },
+          "delivery": {
+            "n": 12,
+            "p50ms": 529.4,
+            "p95ms": 1414.7
+          },
+          "response": {
+            "n": 12,
+            "p50ms": 2027.1,
+            "p95ms": 5628.6
+          }
+        }
+      },
+      {
+        "distribution": "total",
+        "profile": "burst",
+        "repetitions": 3,
+        "counts": {
+          "questions": 12,
+          "answers": 12,
+          "notices": 0,
+          "silent": 0,
+          "duplicates": 0
+        },
+        "durations": {
+          "write": {
+            "n": 12,
+            "p50ms": 138.4,
+            "p95ms": 329.2
+          },
+          "queue": {
+            "n": 12,
+            "p50ms": 254.2,
+            "p95ms": 961.9
+          },
+          "preparation": {
+            "n": 12,
+            "p50ms": 1606.1,
+            "p95ms": 35780.4
+          },
+          "search": {
+            "n": 12,
+            "p50ms": 140.0,
+            "p95ms": 15669.6
+          },
+          "modelMs": {
+            "n": 12,
+            "p50ms": 933.8,
+            "p95ms": 20437.4
+          },
+          "delivery": {
+            "n": 12,
+            "p50ms": 445.1,
+            "p95ms": 1992.5
+          },
+          "response": {
+            "n": 12,
+            "p50ms": 5133.9,
+            "p95ms": 46573.0
+          }
+        }
+      },
+      {
+        "distribution": "total",
+        "profile": "flood",
+        "repetitions": 3,
+        "counts": {
+          "questions": 18,
+          "answers": 17,
+          "notices": 1,
+          "silent": 0,
+          "duplicates": 0
+        },
+        "durations": {
+          "write": {
+            "n": 18,
+            "p50ms": 57.9,
+            "p95ms": 233.9
+          },
+          "queue": {
+            "n": 18,
+            "p50ms": 347.9,
+            "p95ms": 43328.2
+          },
+          "preparation": {
+            "n": 17,
+            "p50ms": 2662.1,
+            "p95ms": 25222.3
+          },
+          "search": {
+            "n": 12,
+            "p50ms": 175.6,
+            "p95ms": 16708.3
+          },
+          "modelMs": {
+            "n": 17,
+            "p50ms": 958.5,
+            "p95ms": 29129.3
+          },
+          "delivery": {
+            "n": 17,
+            "p50ms": 499.1,
+            "p95ms": 3364.4
+          },
+          "response": {
+            "n": 17,
+            "p50ms": 10475.3,
+            "p95ms": 48190.6
+          }
+        }
+      }
+    ]
+  }
+}

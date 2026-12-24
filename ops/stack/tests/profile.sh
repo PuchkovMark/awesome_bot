@@ -21,7 +21,12 @@ create(work/'profile',work/'archive.tar.gz')
 PY
 bash ops/openclaw/backup.sh "$config" restore "$work/archive.tar.gz"
 if bash ops/openclaw/backup.sh "$config" restore "$work/archive.tar.gz" >/dev/null 2>&1; then exit 1; fi
+since=$(date -u +%s.%N)
 archive=$(bash ops/openclaw/backup.sh "$config" create "$work/snapshots")
+events=$(docker events --since "$since" --until "$(date -u +%s.%N)" --filter type=container \
+  --filter "label=com.docker.compose.project=$project" --filter event=stop --filter event=start \
+  --format '{{index .Actor.Attributes "com.docker.compose.service"}} {{.Action}}')
+[[ -z $events ]] # Состояние остановленного профиля и соседей не менялось.
 python3 -B - "$archive" <<'PY'
 import tarfile,sys
 with tarfile.open(sys.argv[1]) as archive:

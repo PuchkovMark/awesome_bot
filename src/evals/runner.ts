@@ -25,7 +25,7 @@ import {
   type CreatedFormat,
 } from '../contracts/message-document';
 import { readDocument } from '../documents/reader';
-import type { ChannelAdapter, ConnectionScope } from '../contracts/index';
+import type { ChannelAdapter } from '../contracts/index';
 import { topicMock, measureTopic, seedEvaluationTopic } from './conversation-topics';
 import { estimateRequestInput } from '../core/context/budget';
 import { evaluateChatSummary, summaryFactChecks } from './chat-summaries';
@@ -65,8 +65,6 @@ import {
 import type { ChatQueue, PublicationRequest, QueueCompletion } from '../core/index';
 import type { LlmClient, LlmRequest, LlmResult } from '../llm/types';
 import { addressPreferenceStore } from '../storage/address-preference-store';
-import { disclosureStore } from '../storage/chat-disclosure-store';
-import { activeGroupReplyDisclosure } from '../core/chat-onboarding/introduction-text';
 import { queueConfig } from '../core/chat-queue/validation';
 import { chatLimits } from '../core/chat-limits/config';
 import { responseRateConfig } from '../core/chat-limits/response-rate-config';
@@ -79,7 +77,7 @@ import {
 } from '../core/message-router/group-reply-gate';
 import { groupReplyGateStore } from '../storage/group-reply-gate-store';
 import { catalogAdministration, installStarterPersonas } from '../storage/catalog-admin';
-import { openStorage, type Storage } from '../storage/index';
+import { openStorage } from '../storage/index';
 import type { TraceRecord } from '../storage/trace-types';
 
 const model = 'synthetic-local';
@@ -183,36 +181,6 @@ async function waitForSettlement(
   } finally {
     clearTimeout(timer);
   }
-}
-
-export function enableSyntheticProfiles(
-  storage: Storage,
-  scope: ConnectionScope,
-  group = false,
-): boolean {
-  const disclosure = disclosureStore(storage);
-  const notice = 'Обращение можно выбрать и скрыть.';
-  const version = disclosure.register(
-    {
-      profileNotice: notice,
-      provider: 'Оценочный стенд',
-      dataPolicy: 'Синтетическая переписка',
-      storagePolicy: 'Только временная база',
-      detailsText: 'Сведения для синтетического сценария.',
-      detailsUrl: 'https://example.test/privacy',
-      ownerContact: 'Синтетический владелец',
-      change: 'material',
-    },
-    1,
-  );
-  const publication = disclosure.ensure(scope, 'introduction', version);
-  const claim = disclosure.claim(
-    scope,
-    publication.id,
-    group ? activeGroupReplyDisclosure : notice,
-    10,
-  );
-  return !!claim && disclosure.finish(scope, claim, 'delivered', 11, null, 'intro');
 }
 
 function sampleModel(model: string) {
@@ -499,8 +467,6 @@ async function executeScenario(
             });
         }
       }
-      if (gateSettings && !enableSyntheticProfiles(storage, scope, true))
-        return evaluate('setup_failed');
       for (const message of playback ? [] : scenario.history) {
         const target = message.chatId === scope.chatId ? scope : await startChat(message.chatId);
         await storage.messages.append(
@@ -571,11 +537,7 @@ async function executeScenario(
           );
           if (selected.status !== 'selected') return evaluate('setup_failed');
         }
-        if (
-          persona.profile &&
-          (!enableSyntheticProfiles(storage, scope) ||
-            !(await seedPersonaProfile(storage, scope, persona.profile)))
-        )
+        if (persona.profile && !(await seedPersonaProfile(storage, scope, persona.profile)))
           return evaluate('setup_failed');
       }
       const passport = scenario.passport && chatPassportStore(storage);
@@ -601,7 +563,6 @@ async function executeScenario(
       if (addressPreferences && preference) {
         const target =
           preference.state === 'neighbor' ? await startChat('synthetic:address-neighbor') : scope;
-        if (!enableSyntheticProfiles(storage, target)) return evaluate('setup_failed');
         const update = (
           sequence: number,
           change: Parameters<typeof addressPreferences.change>[3],
@@ -841,7 +802,6 @@ async function executeScenario(
             ? help
             : async () => 'Доступна правка и конвертация приложенного Word или TXT.',
           sessionId: () => 'synthetic-document-eval-' + scenario.id,
-          disclosed: () => true,
         });
       const authority = codeAuthorization ?? {
         context: createContextAuthority(scenario.media ? 'vk:73' : 'synthetic:owner').create,
@@ -861,7 +821,6 @@ async function executeScenario(
           model: settings.modelName ?? model,
           generation: images.generation,
           prepare: preparation.prepare,
-          disclosed: () => true,
         });
       const create: OfficeCreator = async (format, content, controls) => {
         conversions++;
@@ -889,7 +848,6 @@ async function executeScenario(
           signal: new AbortController().signal,
           platform: 'synthetic',
           group: () => true,
-          disclosure: () => 1,
           backgroundReady: () => false,
           client: {
             async complete(input) {
@@ -953,11 +911,10 @@ async function executeScenario(
                 client,
                 semantic?.search,
                 scenario.codeMode ?? (files ? 'code' : 'standard'),
-                files ? { reader: readDocument, create, disclosed: () => true } : undefined,
+                files ? { reader: readDocument, create } : undefined,
                 web || searchSkill
                   ? {
                       create: (web ?? searchSkill)!.create,
-                      disclosed: () => true,
                       client: settings.webImageClient ?? client,
                     }
                   : undefined,
@@ -1051,13 +1008,7 @@ async function executeScenario(
           settlement = Promise.withResolvers<QueueCompletion>();
         }
         admittedAt = performance.now();
-        const routed = await router.receive(
-          scope,
-          stimulus,
-          undefined,
-          undefined,
-          gate ? () => ({ ...disclosureStore(storage).gate(scope), respond: true }) : undefined,
-        );
+        const routed = await router.receive(scope, stimulus);
         if (playback) {
           if (routed.admission?.status === 'not_needed') {
             playback.state.admission = 'not_needed';
@@ -1278,30 +1229,21 @@ export async function runLocalChatSummary(): Promise<EvaluationResult> {
   };
 }
 
-/** В каждом варианте тот же набор входов и те же прямые инструменты. */
-export async function runDelegationComparison(
+export async function runDelegationScenarios(
   run: (
     scene: (typeof import('./delegation').delegationCases)[number],
     mode: import('./delegation').DelegationMode,
   ) => Promise<import('./delegation').DelegationSample>,
   cases?: readonly string[],
 ) {
-  const { delegationCases, delegationModes } = await import('./delegation');
+  const { delegationCases } = await import('./delegation');
   const rows: import('./delegation').DelegationSample[] = [];
   for (const scene of delegationCases) {
     if (cases && !cases.includes(scene.id)) continue;
-    let direct: string | undefined;
-    for (const mode of delegationModes) {
-      const sample = await run(scene, mode);
-      direct ??= JSON.stringify(sample.directTools);
-      if (
-        sample.id !== scene.id ||
-        sample.mode !== mode ||
-        JSON.stringify(sample.directTools) !== direct
-      )
-        throw Error('Несопоставимые варианты оценки.');
-      rows.push(sample);
-    }
+    const sample = await run(scene, 'trial');
+    if (sample.id !== scene.id || sample.mode !== 'trial')
+      throw Error('Неверный сценарий делегирования.');
+    rows.push(sample);
   }
   return rows;
 }

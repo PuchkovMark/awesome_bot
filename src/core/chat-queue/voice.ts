@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import type { ConnectionScope } from '../../contracts/index';
 import type { PersonaReplies } from '../../contracts/persona-reply';
 import type { VersionRef } from '../../contracts/versioning';
 import type { VoiceMessagePort, VoicePublication } from '../../contracts/voice-message';
@@ -65,7 +64,6 @@ export function createVoiceWork(options: {
   readonly storage: Storage;
   readonly speech?: SpeechClient;
   readonly port: VoiceMessagePort;
-  readonly disclosed: (scope: ConnectionScope, version: number | undefined) => boolean;
 }) {
   const store = speechStore(options.storage);
   const personas = personaWordings(options.storage);
@@ -81,14 +79,13 @@ export function createVoiceWork(options: {
     if (!entry) return route.voiceCommand ? { outcome: 'interrupted' } : null;
     const question = entry;
     const recording = store.recording(scope, question.id);
-    const disclosed = () => options.disclosed(scope, work.disclosureVersion);
     async function wording(
       kind: 'voiceClarify' | 'action',
       text: string,
       allowed: () => boolean,
       summary?: AgentLoopSummary,
     ): Promise<QueueCompletion> {
-      const current = () => !work.signal.aborted && work.isCurrent() && disclosed() && allowed();
+      const current = () => !work.signal.aborted && work.isCurrent() && allowed();
       if (!current()) return { outcome: 'interrupted' };
       const resume = work.pauseForModel?.();
       try {
@@ -122,7 +119,6 @@ export function createVoiceWork(options: {
       if (source && voice) {
         const sourceIds = [question.id, source.id];
         const current = () =>
-          disclosed() &&
           store.currentSources(scope, sourceIds) &&
           store.recording(scope, source.id)?.text === voice.text;
         const check = async (signal: AbortSignal) => {
@@ -179,11 +175,11 @@ export function createVoiceWork(options: {
       }
     }
     if (!route.voiceCommand && !recording) {
-      if (!options.speech || !disclosed() || question.forwardedIds?.length) return null;
+      if (!options.speech || question.forwardedIds?.length) return null;
       return {
         reply: {
           kind: 'draft',
-          current: () => disclosed() && store.currentSources(scope, [question.id]),
+          current: () => store.currentSources(scope, [question.id]),
         },
         finish: async (completion) => completion,
       };
@@ -207,8 +203,6 @@ export function createVoiceWork(options: {
     }
     if (words === '' && !selected)
       return complete('Напишите /скажи и текст или отправьте /скажи в ответ на сообщение.');
-    if (!disclosed())
-      return complete('Голосовые функции будут доступны после уведомления об обработке записей.');
     const questionSource = recording
       ? { ...question, text: recording.caption ?? question.text, recordings: recording.rows }
       : question;
@@ -232,7 +226,6 @@ export function createVoiceWork(options: {
       if (!recording) return complete('Голосовые функции сейчас недоступны.');
       const ids = [question.id];
       const current = () =>
-        disclosed() &&
         store.currentSources(scope, ids) &&
         store.recording(scope, question.id)?.text === recording.text;
       const check = async (signal: AbortSignal) =>
@@ -289,8 +282,7 @@ export function createVoiceWork(options: {
               expectedVersion !== voiceVersion(personas.persona(scope)?.ref ?? null)))
         )
           return 'question_unavailable';
-        if (!disclosed() || !store.currentSources(scope, [question.id]))
-          return 'question_unavailable';
+        if (!store.currentSources(scope, [question.id])) return 'question_unavailable';
         if (selected && !store.currentSources(scope, [selected.id])) return 'source_unavailable';
         if (!store.currentSources(scope, ids)) return 'question_unavailable';
         return lastStatus;

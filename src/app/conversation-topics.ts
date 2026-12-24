@@ -1,7 +1,3 @@
-import type { findDiscussion } from './discussion-recall';
-
-import { threadGuidance } from '../core/context/thread-guidance';
-import { withDecision } from './topic-decision';
 import { topicLifetime } from '../contracts/conversation-topic';
 import type { TopicChange, TopicEdit, TopicReceipt } from '../contracts/conversation-topic';
 import type { AuthorizationContext, ConnectionScope } from '../contracts/index';
@@ -9,15 +5,11 @@ import type { LlmRequest } from '../llm/types';
 import { contextSeparator, estimateRequestInput } from '../core/context/budget';
 import { topicForgetIntent } from '../core/context/topic-forget-intent';
 import { fitsToolEnvelope } from '../core/chat-queue/delegated-attempts';
-import { authorJoin } from '../storage/context-reader';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import { historyBounds, historySourcesVisible } from '../storage/history-retention-store';
 import {
   applyTopicEdit,
   topicAt,
-  topicEvidence,
-  meetingEvidence,
-  journalEvidence,
   topicMessageChunk,
   topicChoices,
   topicDetails,
@@ -67,7 +59,6 @@ export function conversationTopicSession(
   scope: ConnectionScope,
   input: number,
   inputText: string,
-  group: boolean,
   principal: AuthorizationContext,
   base: Map<string, { messageIds: number[]; text: string }>,
   current: () => boolean,
@@ -388,54 +379,7 @@ export function conversationTopicSession(
           )
           .get(input, scope.chatId, scope.generation),
     );
-  // Режим чтения определяется выбранной операцией и проверенной связью ответа.
-  const quote = group ? base.get('reply') : undefined;
-  let reviewed = false;
-  const observed = new Map<number, { content: string; number: number | null }>();
-  function rememberStatements(evidence: ReturnType<typeof journalEvidence>, ids: number[]) {
-    for (const row of evidence.rows)
-      if (ids.includes(row.id))
-        observed.set(row.id, {
-          content: JSON.stringify([
-            row.text,
-            row.authorId,
-            row.author,
-            row.role,
-            row.localRef,
-            row.parentRef,
-            row.truncated,
-          ]),
-          number: row.number,
-        });
-  }
-  const proof =
-    group && hasTopics && linked
-      ? run((db) => {
-          const match = topicChoices(db, scope, input).find((entry) => entry.linked);
-          if (!match) return;
-          const evidence = topicEvidence(db, scope, match.id, input);
-          if (!evidence) return;
-          return {
-            title: match.title,
-            evidence,
-            show(ids: number[]) {
-              reviewed = ids.length === evidence.rows.length && !evidence.incomplete;
-              rememberStatements(evidence, ids);
-              seen.set(match.id, match.revision);
-              for (const id of [...match.sources, ...ids]) sources.add(id);
-            },
-          };
-        })
-      : undefined;
-  let journalProof: typeof proof;
-  const decisionContext = (request: LlmRequest, index: number, cap = limit) => {
-    const selected = journalProof ?? proof;
-    if (!selected) return request;
-    reviewed = false;
-    return withDecision(request, index, cap, selected, selected === proof ? undefined : base);
-  };
   const firstPrivate =
-    !group &&
     !hasTopics &&
     run((db) => {
       const b = historyBounds(db, scope.chatId);
@@ -474,50 +418,7 @@ export function conversationTopicSession(
   };
   return {
     hasTopics,
-    readContext(kind: 'meeting' | 'choice') {
-      if (!group || !current()) return;
-      const target = quote?.messageIds[0];
-      const evidence = run((db) =>
-        kind === 'meeting'
-          ? meetingEvidence(db, scope, input)
-          : target === undefined
-            ? undefined
-            : journalEvidence(db, scope, input, [target]),
-      );
-      return evidence?.rows.length
-        ? {
-            title: kind === 'meeting' ? 'Встреча' : 'Цитируемый выбор и исходные варианты',
-            evidence,
-          }
-        : undefined;
-    },
-    includeDiscussion(
-      match: Pick<NonNullable<Awaited<ReturnType<typeof findDiscussion>>>, 'title' | 'evidence'>,
-      previous?: number,
-    ) {
-      const { title, evidence } = match;
-      journalProof = {
-        title,
-        evidence,
-        show(ids: number[]) {
-          reviewed = ids.length === evidence.rows.length && !evidence.incomplete;
-          rememberStatements(evidence, ids);
-          if (previous !== undefined) sources.add(previous);
-          for (const id of ids) sources.add(id);
-        },
-      };
-    },
     firstPrivate,
-    decisionContext,
-    exposeHistory(text: string, resolve: (ref: string) => number | undefined) {
-      if (!group || !text.includes('ref_')) return;
-      // Модель может сослаться только на выданный и возвращённый ей идентификатор.
-      for (const ref of text.match(/ref_[a-f0-9]{18}/gu) ?? []) {
-        const id = resolve(ref);
-        if (id !== undefined && id < input) refs.set(ref, [id]);
-      }
-    },
-    discussionEvidence: () => !!journalProof || !!proof,
     focused: () => !expanded && (linked || firstPrivate),
     tools: hasTopics ? [write, read] : firstPrivate ? [open, catalog] : [open],
     topicResponse(text: string) {
@@ -540,34 +441,13 @@ export function conversationTopicSession(
       run(
         (db) =>
           [...seen].every(([id, version]) => topicAt(db, scope, id, input)?.revision === version) &&
-          (!sources.size || historySourcesVisible(db, scope.chatId, [...sources])) &&
-          (!observed.size ||
-            db
-              .prepare(
-                `SELECT m.id, a.author_number AS number, json_array(substr(m.text,1,240),m.user_id,substr(m.author_name,1,60),m.role,m.platform_message_id,m.reply_to_message_id,length(m.text)>240) AS content
-           FROM personal_visible_messages m ${authorJoin} WHERE m.chat_id=? AND m.id IN (SELECT value FROM json_each(?)) AND m.purpose='conversation'`,
-              )
-              .all(scope.generation, scope.chatId, JSON.stringify([...observed.keys()]))
-              .filter((row) => {
-                const { id, content, number } = row as {
-                  id: number;
-                  content: string;
-                  number: number | null;
-                };
-                const shown = observed.get(id);
-                return (
-                  shown?.content === content && (shown.number === null || shown.number === number)
-                );
-              }).length === observed.size),
+          (!sources.size || historySourcesVisible(db, scope.chatId, [...sources])),
       ),
     decorate(request: LlmRequest, index: number, ceiling = limit) {
-      request = decisionContext(request, index, ceiling);
-      if (group) request = threadGuidance(request, index, ceiling);
       if (!request.tools?.some((t) => t.name === write.name)) return request;
       const deliversFile = request.tools.some((t) => t.name === 'create_file');
       const split = request.system.indexOf(contextSeparator);
       const guidance =
-        (reviewed ? 'Свидетельства доступны в topicEvidence или истории. ' : '') +
         (hasTopics
           ? 'Сверяй conversationTopics с поздними репликами и read_topic. '
           : firstPrivate

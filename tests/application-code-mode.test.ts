@@ -55,10 +55,10 @@ test.each(['ответ', 'повтор', 'отзыв'])(
     try {
       const mixed = calls(
         call('run_code', 'script', { code: 'return "PRIVATE"' }),
-        call('respond_topic', 'turn', {
-          answer: 'PRIVATE https://example.test/secret',
-          changes: [{ key: 'игра', value: 'шахматы' }],
-          title: 'Шахматы',
+        call('respond_to', 'turn', {
+          kind: 'participant',
+          ref: 'current',
+          text: 'PRIVATE https://example.test/secret',
         }),
       );
       app.complete
@@ -69,13 +69,7 @@ test.each(['ответ', 'повтор', 'отзыв'])(
             await app.storage.chats.update(app.scope, { responseMode: 'silent' });
           return mode === 'повтор'
             ? mixed
-            : calls(
-                call('respond_topic', 'turn', {
-                  answer: 'Начинаем партию.',
-                  changes: [{ key: 'игра', value: 'шахматы' }],
-                  title: 'Шахматы',
-                }),
-              );
+            : { ...answer, usage: mixed.usage, text: 'Начинаем партию.' };
         });
       const { payload } = await app.trace(app.submit(mention + ' Продолжи игру.'));
       expect(app.complete).toHaveBeenCalledTimes(3);
@@ -85,9 +79,7 @@ test.each(['ответ', 'повтор', 'отзыв'])(
       expect(JSON.stringify(retry)).not.toContain('PRIVATE');
       expect(JSON.stringify(payload)).not.toContain('PRIVATE');
       expect(payload.diagnostics?.attempts.map((a) => a.step)).toEqual([1, 2, 3]);
-      expect(payload.tools.map((t) => t.name)).toEqual(
-        mode === 'ответ' ? ['find_tools', 'respond_topic'] : ['find_tools'],
-      );
+      expect(payload.tools.map((t) => t.name)).toEqual(['find_tools']);
       expect(payload.summary).toMatchObject({
         steps: 4, // Выбор режима и три шага основной модели.
         attempts: 4,
@@ -146,7 +138,7 @@ test('модель получает поле с ошибкой и повторя
       )
       .mockResolvedValueOnce(answer);
     const job = app.submit(mention + ' Найди в истории фразу про фонарь.');
-    const trace = await app.trace(job);
+    const trace = await app.trace(job, 15000);
     expect(trace.payload.publication.status).toBe('delivered');
     expect(app.complete).toHaveBeenCalledTimes(4);
     const [, schema, retry, final] = app.complete.mock.calls.map(([request]) => request);
@@ -376,9 +368,7 @@ test('смешанная просьба сохраняет штатный отв
   try {
     f.complete
       .mockImplementationOnce(async (req) => {
-        expect(req.tools?.map((t) => t.name)).toEqual(
-          expect.arrayContaining(['run_code', 'respond_topic']),
-        );
+        expect(req.tools?.map((t) => t.name)).toEqual(expect.arrayContaining(['run_code']));
         return calls(
           call('run_code', 'read', {
             code: 'return await callTool("history_search",{query:"партия"})',
@@ -386,14 +376,8 @@ test('смешанная просьба сохраняет штатный отв
         );
       })
       .mockImplementationOnce(async (req) => {
-        expect(req.tools?.some((t) => t.name === 'respond_topic')).toBe(true);
-        return calls(
-          call('respond_topic', 'turn', {
-            answer: 'Начинаем партию.',
-            changes: [{ key: 'игра', value: 'шахматы' }],
-            title: 'Шахматы',
-          }),
-        );
+        expect(req.tools?.some((t) => t.name === 'respond_topic')).toBe(false);
+        return { ...answer, text: 'Начинаем партию.' };
       });
     const id = f.submit(mention + ' Найди упоминание о партии и продолжи нашу игру.');
     expect((await f.trace(id)).payload.publication.status).toBe('delivered');

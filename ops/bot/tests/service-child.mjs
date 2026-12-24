@@ -6,7 +6,6 @@ import { createVkApi } from '../channels/vk/api.js';
 import { createLogger } from '../logger/index.js';
 import { lifecycleBackend } from '../storage/lifecycle-store.js';
 import { openStorage } from '../storage/index.js';
-import { disclosureStore } from '../storage/chat-disclosure-store.js';
 import { initializePrompt, resolveApplicationChat } from './setup.js';
 import { runApplication } from './service.js';
 import { bindProcessService } from './bot-service.js';
@@ -40,24 +39,7 @@ const peer = 2000000004;
 const storage = await openStorage(database);
 const known =
   lifecycleBackend(storage).ownerConnections('vk', (id) => id === 'vk:' + peer, '', 1).length > 0;
-try {
-  const store = disclosureStore(storage);
-  if (!store.latest())
-    store.register(
-      {
-        provider: 'OpenCode Go',
-        dataPolicy: 'test',
-        storagePolicy: 'isolated',
-        detailsText: 'Тестовая группа',
-        detailsUrl: 'https://example.test/data',
-        ownerContact: 'Тест',
-        change: 'material',
-      },
-      Date.now(),
-    );
-} finally {
   await storage.close();
-}
 const probe = process.env.ISOLATION_PROBE === '1';
 const records = new Map();
 const remember = (message) =>

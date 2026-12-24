@@ -10,7 +10,6 @@ test('квитанции персонального показа, вход и р
   const f = await profileFixture();
   try {
     const scope = await f.chat();
-    f.deliver(scope);
     for (const [user, start] of [
       [alice, 20],
       [twin, 40],
@@ -79,7 +78,6 @@ test('два последовательных ответа удерживают 
   const f = await profileFixture();
   try {
     const scope = await f.chat();
-    f.deliver(scope);
     const store = questionnaireProgressStore(f.storage);
     const actor = store.participant(scope, alice);
     const opened = actor.open(100)!;

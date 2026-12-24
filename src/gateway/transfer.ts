@@ -315,14 +315,17 @@ function gatewayTransfer(
         const stage = state(storage, community, peer);
         requireState(!stage.received);
         if (stage.retired) requireState(mode === 'rollback');
-        if (mode !== 'rollback') requireState(!stage.ready);
+        // Между фиксацией готовности и открытием ролей оператор мог
+        // остановиться. Уже открытый шлюз не принимает другой пакет.
+        if (mode === 'import') requireState(!stage.ready && !stage.verified);
+        if (mode === 'verify' && stage.ready) requireState(stage.verified && !packet);
         checkDb(storage);
         const current = snapshot(storage, community, peer, false);
         requireState(checksum(current) === stage.digest);
         if (packet) requireState(packet.digest === stage.digest);
         if (mode === 'verify') {
           requireState(packet || stage.verified);
-          storage.exec('UPDATE gateway_transfer SET verified=1');
+          if (!stage.verified) storage.exec('UPDATE gateway_transfer SET verified=1');
         }
         if (mode === 'rollback') {
           storage.exec('UPDATE gateway_stream SET ready=0; UPDATE gateway_transfer SET retired=1');
@@ -334,7 +337,18 @@ function gatewayTransfer(
       // После обрыва между удалением и включением достаточно заново сверить
       // содержимое с уже проверенной контрольной суммой.
       if (packet) unlinkSync(bundle);
-      db.exec('UPDATE gateway_stream SET ready=1 WHERE id=1 AND received=0');
+      const parent = openSync(dirname(bundle), 'r');
+      try {
+        fsyncSync(parent);
+      } finally {
+        closeSync(parent);
+      }
+      if (!prior.ready)
+        requireState(
+          db
+            .prepare('UPDATE gateway_stream SET ready=1 WHERE id=1 AND received=0 AND ready=0')
+            .run().changes === 1,
+        );
     }
     if (mode === 'rollback') {
       if (existsSync(bundle)) {

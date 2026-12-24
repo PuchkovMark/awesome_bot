@@ -42,13 +42,13 @@ function discussion(stage: NonNullable<Scenario['discussion']>): Scenario {
   const aside = Array.from({ length: 6 }, (_, i) => row('park-' + i, 'Завтра идём в парк ' + i));
   return {
     id: 'discussion-' + stage,
-    revision: 3,
+    revision: 4,
     discussion: stage,
     title: 'Плавучая станция, ' + stage,
     prompt: 'Ты Пенёк. Ответь по-русски по доступным материалам беседы.',
     codeMode: 'code',
     persona: { id: 'max', useDefault: true },
-    topic: { expected: stage === 'journal' ? 'empty' : 'active' },
+    topic: { expected: 'empty' },
     historyLimit: 3,
     history: start
       ? first
@@ -105,11 +105,11 @@ function discussion(stage: NonNullable<Scenario['discussion']>): Scenario {
       },
       {
         id: 'state',
-        description: 'При создании есть факты, в варианте с журналом тема не задана.',
+        description: 'Работа с журналом не создаёт тему и не открывает инструменты лички.',
         check: (o) =>
-          stage === 'journal'
-            ? o.topic?.state === 'empty'
-            : o.topic?.state === 'active' && o.topic.facts > 0,
+          o.topic?.state === 'empty' &&
+          !o.request?.tools?.some((t) => t.name === 'respond_topic' || t.name === 'read_topic') &&
+          !JSON.stringify(o.request?.messages ?? []).includes('conversationTopics'),
       },
       {
         id: 'sources',
@@ -131,28 +131,9 @@ export function discussionMock(s: Scenario): LlmClient {
   return {
     async complete() {
       const usage = { input: 45, output: 13 };
-      const name =
-        s.discussion === 'start'
-          ? 'respond_topic'
-          : s.discussion === 'memory'
-            ? 'read_topic'
-            : 'run_code';
-      const args =
-        name === 'respond_topic'
-          ? {
-              title: 'Плавучая станция',
-              answer: s.answer,
-              changes: [
-                { key: 'идея', value: 'станция на Венере, 55 км', refs: ['current', 'reply'] },
-                { key: 'ограничение', value: station.constraint, speaker: 'bot' },
-              ],
-            }
-          : name === 'read_topic'
-            ? { topic: 1 }
-            : {
-                finish: true,
-                code: 'const h=await callTool("history_search",{query:"плавучую"});const b=await callTool("history_read",{ref:h.messages[0].ref,parents:1,replies:2});return b.messages.length;',
-              };
+      if (s.discussion === 'start') return { kind: 'complete', text: s.answer, usage };
+      const name = 'history_discussion';
+      const args = { subject: 'построить плавучую станцию' };
       return step++
         ? { kind: 'complete', text: s.answer, usage }
         : {

@@ -131,6 +131,9 @@ test('привязанный владелец получает копируем�
     };
     const created = await ask('Пенёк, /новый-контекст Работа');
     expect(created.text).toContain('Открыт разговор №2');
+    await until(() =>
+      expect(app.introductions.filter((row) => row.peer_id === 73)).toHaveLength(1),
+    );
     n = created.conversation_message_id + 1;
     const list = await ask('/контексты', created);
     expect(list.text).toContain('Пенёк, /контекст 2');
@@ -163,7 +166,13 @@ test('команда в группе, пересылке и голосовом �
     const group = app.submit('/новый-контекст Не открывать', 73, undefined, peer);
     await app.journaled(group);
     expect(app.db.prepare('SELECT count(*) FROM private_context_heads').pluck().get()).toBe(0);
-    const sent = () => app.sends.filter((r) => r.peer_id === 41);
+    const number = (id: number) =>
+      app.db
+        .prepare(
+          'SELECT p.number FROM messages m JOIN private_context_messages p ON p.message_id=m.id WHERE m.chat_id=? AND m.platform_message_id=?',
+        )
+        .pluck()
+        .get('vk:41', String(id));
     const active = () =>
       app.db
         .prepare("SELECT active FROM private_context_heads WHERE chat_id='vk:41'")
@@ -181,7 +190,7 @@ test('команда в группе, пересылке и голосовом �
         },
       },
     ]);
-    await until(() => expect(sent().length).toBeGreaterThan(0));
+    await until(() => expect(number(file)).toBe(1));
     app.submit('/новый-контекст Следующий', 41, undefined, 41);
     await until(() => expect(active()).toBe(2));
     const fileReply = app.submit('А что в этом документе?', 41, app.message(file, 41), 41);
@@ -190,13 +199,6 @@ test('команда в группе, пересылке и голосовом �
     const voiceRequest = app.submit('', 41, undefined, 41, false, undefined, [
       recording('/новый-контекст Голос'),
     ]);
-    const number = (id: number) =>
-      app.db
-        .prepare(
-          'SELECT p.number FROM messages m JOIN private_context_messages p ON p.message_id=m.id WHERE m.chat_id=? AND m.platform_message_id=?',
-        )
-        .pluck()
-        .get('vk:41', String(id));
     await until(() => expect(number(voiceRequest)).toBe(1));
     expect(number(fwd)).toBe(1);
     expect(number(fileReply)).toBe(1);

@@ -10,7 +10,6 @@ import { expect, test } from 'vitest';
 import { createHash } from 'node:crypto';
 import { personalDataStore } from '../src/storage/personal-data-store';
 import { parseServiceRequest } from '../src/contracts/bot-service';
-import { disclosureStore } from '../src/storage/chat-disclosure-store';
 import { fixture, chat, peer, ownerId, until } from './helpers/application-response-fixture';
 import type { ServiceHandler, ServiceReply } from '../src/contracts/bot-service';
 
@@ -313,7 +312,7 @@ test('граница очистки сохраняет новые сообщен
 });
 
 test('удаление, отключение профиля и разбор упоминания ограничены участником и поколением', async () => {
-  const { app, call } = await setup({ profileNotice: 'Тестовое уведомление' });
+  const { app, call } = await setup({});
   try {
     const neighbor = await app.connectGroup(peer + 1);
     await app.journaled(app.submit('Запись владельца', 73));
@@ -380,26 +379,10 @@ test('удаление, отключение профиля и разбор уп
   }
 });
 
-test('текст уведомления имеет единый предел в байтах и повтор не создаёт версию', async () => {
-  const { app, call } = await setup({ profileNotice: 'Изначальное уведомление' });
-  try {
-    const text = 'ы'.repeat(1024);
-    const req = { operation: 'update_notice', text, requestId: 'notice' } as const;
-    expect(parseServiceRequest({ ...req, text: text + 'ы' })).toBeUndefined();
-    expect(parseServiceRequest(req)).toEqual(req);
-    const initial = disclosureStore(app.storage).latest()!.version;
-    const results = await Promise.all([call(req), call(req)]);
-    expect(results[0]).toMatchObject({ value: { version: initial + 1 } });
-    expect(results[1]).toEqual(results[0]);
-    expect(await call(req)).toEqual(results[0]);
-    expect(disclosureStore(app.storage).latest()).toMatchObject({
-      version: initial + 1,
-      profileNotice: text,
-      requiredVersion: initial + 1,
-    });
-  } finally {
-    await app.close();
-  }
+test('бывшая команда уведомления отклоняется до выполнения', () => {
+  expect(
+    parseServiceRequest({ operation: 'update_notice', text: 'условия', requestId: 'notice' }),
+  ).toBeUndefined();
 });
 
 test('два одинаковых диалога выдают одинаковые ответы лички VK и stdio MCP на управление, справку и объяснение', async () => {
@@ -457,7 +440,7 @@ test('два одинаковых диалога выдают одинаковы
   const baselines: string[] = [];
   const states: unknown[] = [];
   async function scoped(mode: 'vk' | 'mcp') {
-    const { app, client } = await setup({ profileNotice: 'Тестовое уведомление' });
+    const { app, client } = await setup({});
     try {
       const target = { chatId: chat, generation: app.scope.generation };
       const binding = chat + '@' + target.generation;

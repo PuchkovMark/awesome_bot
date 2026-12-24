@@ -155,21 +155,9 @@ test.each([true, false])(
     const storage = await openStorage(':memory:');
     try {
       const scope = scopeFor(storage, 'vk:1');
-      const disclosed = vi.fn((_scope: unknown, version?: number) => version === 2);
-      const onboarding = {
-        configureDocuments: vi.fn(),
-        configureImageGeneration: vi.fn(),
-        configureWebSearch: vi.fn(),
-        configureWeather: vi.fn(),
-        weatherDisclosed: vi.fn(),
-        imageGenerationDisclosed: disclosed,
-        documentDisclosed: disclosed,
-        webSearchDisclosed: disclosed,
-      };
       const capabilities = vi.fn();
       const common = {
         storage,
-        onboarding,
         channel: { capabilities } as unknown as ChannelAdapter,
         logger: { event: vi.fn() },
         group: () => group,
@@ -185,20 +173,16 @@ test.each([true, false])(
         config: { ...config, documents: true },
         dependencies: { generateImage },
       });
-      expect(onboarding.configureDocuments).toHaveBeenCalledOnce();
-      expect(onboarding.configureImageGeneration).toHaveBeenCalledOnce();
-      expect(onboarding.configureWebSearch).not.toHaveBeenCalled();
       const caps = {
         support: { uploadPhoto: 'supported', uploadDocument: 'unsupported' },
       } as CapabilitySnapshot;
-      expect(on.describeMedia({ scope, disclosureVersion: 1 }, caps)).toContain('недоступно');
-      const help = on.describeMedia({ scope, disclosureVersion: 2 }, caps);
+      const help = on.describeMedia({ scope }, caps);
       expect(help).toContain('Самостоятельный рисунок');
       expect(help.includes('на беседу')).toBe(group);
       expect(help).toContain('Отправка документов в этом чате недоступна');
       expect(help).not.toContain('Word (DOCX)');
       const files = on.describeMedia(
-        { scope, disclosureVersion: 2 },
+        { scope },
         {
           ...caps,
           support: { ...caps.support, uploadPhoto: 'unsupported', uploadDocument: 'supported' },

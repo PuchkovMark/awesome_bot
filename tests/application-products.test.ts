@@ -1,6 +1,6 @@
 import { productClient } from './helpers/product-check';
 import { expect, test, vi } from 'vitest';
-import { fixture, until, peer, mention, answer } from './helpers/application-response-fixture';
+import { fixture, peer, mention, answer } from './helpers/application-response-fixture';
 import { searchTurn } from './helpers/search-turn';
 import { webSearch } from '../src/web-search/search';
 import type { SearchQuery } from '../src/web-search/types';
@@ -42,12 +42,6 @@ test.each([peer, 41])(
       }),
     });
     try {
-      if (destination === 41) {
-        app.submit('Привет', 41, undefined, 41);
-        await until(() =>
-          expect(app.sends.some((s) => s.peer_id === 41 && s.text.includes('Tavily'))).toBe(true),
-        );
-      }
       const list = (result: { results: { ref: string; title: string }[] }) =>
         result.results
           .map((row, i) => i + 1 + '. ' + row.title + ' [[material:' + row.ref + ']]')
@@ -136,12 +130,6 @@ test.each([peer, 41])(
       }),
     });
     try {
-      if (destination === 41) {
-        app.submit('Привет', 41, undefined, 41);
-        await until(() =>
-          expect(app.sends.some((s) => s.peer_id === 41 && s.text.includes('Tavily'))).toBe(true),
-        );
-      }
       const product = destination !== peer;
       const result = await searchTurn(
         app,

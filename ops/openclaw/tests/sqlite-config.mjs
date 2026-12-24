@@ -28,8 +28,9 @@ for (const flags of [[], ['--bot'], ['--bot', '--private']]) {
     );
     assert.equal(
       cfg.tools.allow.filter((t) => t.startsWith('vkbot__')).length,
-      flags.length ? 38 : 0,
+      flags.length ? 37 : 0,
     );
+    assert.ok(!cfg.tools.allow.includes("vkbot__update_notice"));
     assert.equal(cfg.plugins.allow.includes('awesome-vk-private'), flags.includes('--private'));
   });
 }

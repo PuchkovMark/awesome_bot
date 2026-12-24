@@ -4,7 +4,6 @@ import type { VersionRef } from './versioning';
 
 /** Назначение задаёт приложение, а не аргументы инструмента. */
 export type ReplyPurpose =
-  | 'intro'
   | 'greeting'
   | 'invitation'
   | 'control'

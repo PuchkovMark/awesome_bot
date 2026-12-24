@@ -136,7 +136,7 @@ function start(
     readonly membership?: (event: MembershipEvent) => Promise<void>;
     readonly privateEntry?: Pick<
       Parameters<typeof createVkInbound>[0],
-      'verifyFirstPrivate' | 'notifyPrivate'
+      'verifyFirstPrivate' | 'greetPrivate'
     >;
   } = {},
 ) {
@@ -189,9 +189,8 @@ describe('приём VK через штатный роутер', () => {
       },
       privateEntry: {
         verifyFirstPrivate: () => true,
-        async notifyPrivate() {
-          calls.push('уведомление');
-          return true;
+        greetPrivate() {
+          calls.push('приветствие');
         },
       },
     });
@@ -199,7 +198,7 @@ describe('приём VK через штатный роутер', () => {
       await f.ready;
       f.update(event(1, { peer_id: 73, text: 'Привет' }));
       await vi.waitFor(() => expect(f.handled).toHaveBeenCalledOnce());
-      expect(calls).toEqual(['автор', 'право записи', 'уведомление']);
+      expect(calls).toEqual(['автор', 'право записи', 'приветствие']);
       const initial = f.lifecycle.current('vk:73');
       await f.gap();
       f.update(
@@ -235,13 +234,13 @@ describe('приём VK через штатный роутер', () => {
           : { confidence: 'unavailable', bot: 'unknown' };
       },
     });
-    const notifyPrivate = vi.fn(async () => true);
+    const greetPrivate = vi.fn();
     const enrich = vi.fn<VkInboundApi['enrich']>(async () => ({
       isBot: reason === 'неизвестный автор' ? 'unknown' : false,
     }));
     const run = start(f, {
       api: { ...f.api, enrich },
-      privateEntry: { verifyFirstPrivate: () => true, notifyPrivate },
+      privateEntry: { verifyFirstPrivate: () => true, greetPrivate },
     });
     try {
       await f.ready;
@@ -249,7 +248,7 @@ describe('приём VK через штатный роутер', () => {
       await vi.waitFor(() => expect(run.inbound.stats().paused).toBe(1));
       expect(enrich).toHaveBeenCalledTimes(Object.keys(fields).length ? 0 : 1);
       expect(f.lifecycle.activeChatIds('vk')).toEqual([]);
-      expect(notifyPrivate).not.toHaveBeenCalled();
+      expect(greetPrivate).not.toHaveBeenCalled();
       expect(run.onDecision).not.toHaveBeenCalled();
     } finally {
       await close(f, run.done);
@@ -276,9 +275,9 @@ describe('приём VK через штатный роутер', () => {
         return { confidence: 'confirmed', bot: 'present' };
       },
     });
-    const notifyPrivate = vi.fn(async () => true);
+    const greetPrivate = vi.fn();
     const run = start(f, {
-      privateEntry: { verifyFirstPrivate: () => true, notifyPrivate },
+      privateEntry: { verifyFirstPrivate: () => true, greetPrivate },
       api: {
         ...f.api,
         async enrich() {
@@ -299,7 +298,7 @@ describe('приём VK через штатный роутер', () => {
       release.resolve();
       await vi.waitFor(() => expect(run.inbound.stats().paused).toBe(1));
       expect(() => f.lifecycle.current('vk:73')).toThrow('stale_scope');
-      expect(notifyPrivate).not.toHaveBeenCalled();
+      expect(greetPrivate).not.toHaveBeenCalled();
       expect(run.onDecision).not.toHaveBeenCalled();
     } finally {
       release.resolve();

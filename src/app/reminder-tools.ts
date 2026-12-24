@@ -6,12 +6,6 @@ import type { RuntimeTool } from '../tools/registry';
 import type { reminderStore } from '../storage/reminder-store';
 
 export interface ReminderToolPort {
-  disclosed(work: QueueHandlerInput): boolean;
-  disclosePrivate(
-    work: QueueHandlerInput,
-    list: boolean,
-    current: () => boolean,
-  ): Promise<(() => boolean) | undefined>;
   privateAvailable(userId: UserId, current: () => boolean, signal: AbortSignal): Promise<boolean>;
   allowed(scope: ConnectionScope, user: UserId, group: boolean): Promise<boolean>;
   assign(
@@ -60,12 +54,10 @@ export function reminderToolSession(
 
   const { scope } = work;
   const target = { scope, userId: message.userId };
-  let disclosed: (() => boolean) | undefined;
   let assigned = false;
   let read = false;
   let attempted: string | undefined;
-  const current = () =>
-    !work.signal.aborted && work.isCurrent() && port.disclosed(work) && (disclosed?.() ?? true);
+  const current = () => !work.signal.aborted && work.isCurrent();
   const operations: RuntimeTool[] = [];
   async function allowed(name: string) {
     return (
@@ -101,9 +93,6 @@ export function reminderToolSession(
         const after = typeof args.cursor === 'string' ? cursors.get(args.cursor) : undefined;
         if (args.cursor !== undefined && !after) return denied;
         attempted = 'list_my_reminders';
-        if (!disclosed)
-          disclosed = await port.disclosePrivate(work, true, () => current() && live());
-        if (!disclosed || !current() || !live()) return denied;
         const get = () => port.store.personalPage(target, Date.now(), after);
         const rows = get();
         const [item, next] = rows;
@@ -190,10 +179,6 @@ export function reminderToolSession(
         if (cancel && (id === undefined || !reminderNumber(message.text, id))) return denied;
         if (text === undefined || assigned || !live() || !(await allowed(name)) || !live())
           return denied;
-        if (!route.isGroupChat && !disclosed) {
-          disclosed = await port.disclosePrivate(work, false, () => current() && live());
-          if (!disclosed || !current() || !live()) return denied;
-        }
         const event: IncomingMessage = {
           ...message,
           kind: 'message',

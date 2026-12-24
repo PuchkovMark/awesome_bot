@@ -2,7 +2,7 @@ import { CabinetSession } from '../../app/CabinetNavigation';
 import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
 import Skeleton from '@mui/material/Skeleton';
-import { useContext, useId, useRef, useState } from 'react';
+import { useContext, useLayoutEffect, useId, useRef, useState } from 'react';
 import ButtonBase from '@mui/material/ButtonBase';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
@@ -180,6 +180,7 @@ export default function MemberActivityTable({
   onSort,
   titleId,
   periodLabel,
+  restore,
 }: {
   data: MemberReport | undefined;
   loading: boolean;
@@ -190,20 +191,30 @@ export default function MemberActivityTable({
   onSort: (field: MemberSort) => void;
   titleId: string;
   periodLabel: string;
+  restore: (table: HTMLElement) => void;
 }) {
   const body = useRef<HTMLTableSectionElement>(null);
+  useLayoutEffect(() => {
+    if (body.current && data && !loading && !error) restore(body.current);
+  }, [data, loading, error, restore]);
   const rows = data?.members ?? [];
   const count = data?.totalMembers ?? rows.length;
   const current = Math.floor(page.offset / page.limit);
   const loadingCount = data ? Math.max(1, Math.min(page.limit, count - page.offset)) : page.limit;
-  function sort(field: MemberSort) {
+  useLayoutEffect(() => {
     const node = body.current;
-    if (node && rows.length && !loading && !error) {
+    if (!node || !rows.length || loading || error) return;
+    function measure() {
+      if (!node) return;
       const height = node.getBoundingClientRect().height / rows.length;
       if (height > 0) node.style.setProperty('--member-row-height', height + 'px');
     }
-    onSort(field);
-  }
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [rows, loading, error]);
   function heading(field: MemberSort, title: string, wide = false) {
     return (
       <TableCell
@@ -215,7 +226,7 @@ export default function MemberActivityTable({
           active={field === page.sort}
           direction={field === page.sort ? page.direction : 'desc'}
           aria-label={title + (field === 'lastMessage' ? '' : ' ' + periodLabel)}
-          onClick={() => sort(field)}
+          onClick={() => onSort(field)}
         >
           <span>
             {field === 'requests' ? (

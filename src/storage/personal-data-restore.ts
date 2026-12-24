@@ -231,6 +231,7 @@ function reconcileSnapshot(staged: Database, newer: Database, now: number) {
         if (!livePictures?.get(...key, row.attempt, row.revision)) discard.run(...key);
       }
       reconcileStagedProfileUpdates(staged, newer, now);
+      restrictRestoredAudience(staged, newer);
       for (const operation of admitted) {
         requireInput(
           !staged
@@ -243,6 +244,33 @@ function reconcileSnapshot(staged: Database, newer: Database, now: number) {
       }
     })
     .immediate();
+}
+
+// При независимом обновлении снимка и рабочей БД их прежние границы
+// показа могли отличаться. Для сохранившихся материалов выбираем более узкие.
+function restrictRestoredAudience(staged: Database, newer: Database) {
+  if (!newer.prepare("SELECT 1 FROM sqlite_schema WHERE name='legacy_member_fields'").get()) return;
+  const field = staged.prepare(`INSERT OR IGNORE INTO legacy_member_fields
+    SELECT id FROM profile_facts WHERE id=@id AND chat_id=@chat_id AND generation=@generation AND user_id=@user_id`);
+  const fields =
+    newer.prepare(`SELECT f.id,f.chat_id,f.generation,f.user_id FROM legacy_member_fields h
+    JOIN profile_facts f ON f.id=h.fact_id`);
+  for (const row of fields.iterate()) field.run(row);
+  const picture = staged.prepare(`INSERT OR IGNORE INTO legacy_member_pictures
+    SELECT chat_id,generation,user_id,revision FROM questionnaire_pictures
+    WHERE chat_id=@chat_id AND generation=@generation AND user_id=@user_id AND revision=@revision`);
+  for (const row of newer
+    .prepare('SELECT chat_id,generation,user_id,revision FROM legacy_member_pictures')
+    .iterate())
+    picture.run(row);
+  // reconcileStagedDrawings уже проверил автора, чат и исходную просьбу.
+  const drawing = staged.prepare(`INSERT INTO legacy_drawing_audience
+    SELECT id,@chat_only FROM drawing_archive WHERE id=@drawing_id
+    ON CONFLICT(drawing_id) DO UPDATE SET chat_only=min(chat_only,excluded.chat_only)`);
+  for (const row of newer
+    .prepare('SELECT drawing_id,chat_only FROM legacy_drawing_audience')
+    .iterate())
+    drawing.run(row);
 }
 
 // Снимок не должен возвращать удалённые работы и привязки к отозванным сообщениям.

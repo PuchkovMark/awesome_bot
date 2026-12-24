@@ -98,30 +98,22 @@ test.each([true, false])(
     }
   },
 );
-test('после перезапуска второй участник может прочитать сохранённую тему без цитаты', async () => {
+test('после перезапуска второй участник находит проект в журнале без цитаты', async () => {
   const f = await fixture({ modelContextTokens: 32768 });
   try {
-    f.complete.mockResolvedValueOnce(
-      useTool('respond_topic', {
-        title: 'Плавучая станция',
-        answer: station.constraint,
-        changes: [
-          { key: 'место', value: 'Венера, 55 км' },
-          { key: 'ограничение', value: 'защита от капель кислоты', speaker: 'bot' },
-        ],
-      }),
-    );
-    await f.trace(f.submit(mention + ' ' + station.place + ' ' + station.idea));
+    await seed(f, false);
     switchSubject(f);
     await f.restart(true);
-    f.complete.mockResolvedValueOnce(useTool('read_topic', { topic: 1 })).mockResolvedValueOnce({
+    chooseStation(f);
+    f.complete.mockResolvedValueOnce({
       ...answer,
-      text: 'Предложили Венеру, 55 км, нужна защита от кислоты.',
+      text: 'На высоте 55 км нужна защита от капель кислоты.',
     });
     await f.trace(f.submit(mention + ' ' + station.later, 43), 10000);
     const req = f.complete.mock.calls.at(-1)![0];
-    expect(JSON.stringify(req.messages)).toContain('защита от капель кислоты');
+    expect(JSON.stringify(req.messages)).toContain(station.constraint);
     expect(f.sends.at(-1)?.text).toContain('55 км');
+    expect(f.db.prepare('SELECT * FROM conversation_topics').all()).toEqual([]);
   } finally {
     await f.close();
   }

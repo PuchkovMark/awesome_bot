@@ -59,15 +59,26 @@ test.each<[LlmResult, string]>([
   expect(groupReplyDecision(result)).toBe(expected);
 });
 
-test('выбор Haiku не зависит от модели помощников', () => {
-  const llm = { provider: 'opencode', apiKey: 'synthetic', model: 'main' } as const;
-  const client = { complete: vi.fn() },
-    auxiliary = { complete: vi.fn() },
-    create = vi.fn(() => client);
-  expect(createGroupReplyClient(llm, 'custom-aux', auxiliary, create)).toBe(client);
-  expect(create).toHaveBeenCalledWith({ ...llm, model: 'claude-haiku-5-5' });
-  expect(createGroupReplyClient(llm, 'claude-haiku-5-5', auxiliary, create)).toBe(auxiliary);
-  expect(create).toHaveBeenCalledOnce();
+test('решение об ответе не может получить инструменты и запрос полного диалога', async () => {
+  const complete = vi.fn(async () => ({ kind: 'complete' as const, text: 'ответить', usage }));
+  const gate = createGroupReplyClient({ complete });
+  const input = {
+    system: 'Инструкция',
+    sessionId: 'test',
+    maxOutputTokens: 32,
+    messages: [{ role: 'user' as const, text: 'Пенёк?' }],
+  };
+  expect(
+    await gate.complete({
+      ...input,
+      tools: [{ name: 'send', description: 'Отправка', parameters: { type: 'object' } }],
+    }),
+  ).toMatchObject({ code: 'invalid_request' });
+  expect(
+    await gate.complete({ ...input, messages: [...input.messages, ...input.messages] }),
+  ).toMatchObject({ code: 'invalid_request' });
+  expect(await gate.complete(input)).toMatchObject({ kind: 'complete' });
+  expect(complete).toHaveBeenCalledOnce();
 });
 
 test('оценка продолжений сравнивает три окна и сохраняет отказы без повторов', async () => {

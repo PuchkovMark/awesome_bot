@@ -18,7 +18,6 @@ async function setup(f: Awaited<ReturnType<typeof profileFixture>>) {
   const other = await f.chat(neighbor);
   const direct = await f.chat(alice, [alice]);
   const secondActor = await f.chat(twin, [twin]);
-  for (const scope of [target, other, direct, secondActor]) f.deliver(scope);
   const message = await f.message(target, alice, '200', 20);
   expect(await f.change(target, alice, alice, message, set('city', 'Пермь'))).toMatchObject({
     value: 'recorded',

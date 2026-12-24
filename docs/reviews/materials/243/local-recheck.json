@@ -1,0 +1,176 @@
+{
+  "dateMoscow": "2026-12-24",
+  "base": "e0aa55c2176e",
+  "workingTree": true,
+  "node": "26.13.1",
+  "npm": "11.20.0",
+  "sharedHost": true,
+  "synthetic": true,
+  "network": false,
+  "summaryPromptRevision": 9,
+  "build": "passed",
+  "localEval": {
+    "kind": "local",
+    "generatedAt": "2026-12-23T23:03:40.792Z",
+    "outcomes": {
+      "passed": 265
+    }
+  },
+  "recapWithMock": [
+    {
+      "count": 20000,
+      "calls": 2,
+      "durationMs": 1667,
+      "cachedCalls": 0
+    },
+    {
+      "count": 50000,
+      "calls": 4,
+      "durationMs": 5430,
+      "cachedCalls": 0
+    }
+  ],
+  "lookupWithFTS": [
+    {
+      "messages": 1500,
+      "authors": 120,
+      "writeMs": 9,
+      "searchMs": {
+        "p50": 12.21,
+        "p95": 93.08
+      },
+      "vectors": 0,
+      "mode": "fts"
+    },
+    {
+      "messages": 5000,
+      "authors": 120,
+      "writeMs": 23,
+      "searchMs": {
+        "p50": 18.76,
+        "p95": 45.5
+      },
+      "vectors": 0,
+      "mode": "fts"
+    },
+    {
+      "messages": 20000,
+      "authors": 120,
+      "writeMs": 186,
+      "searchMs": {
+        "p50": 88.51,
+        "p95": 186.64
+      },
+      "vectors": 0,
+      "mode": "fts"
+    },
+    {
+      "messages": 50000,
+      "authors": 120,
+      "writeMs": 331,
+      "searchMs": {
+        "p50": 208.97,
+        "p95": 333.45
+      },
+      "vectors": 0,
+      "mode": "fts"
+    }
+  ],
+  "semanticHistoryQuality": "passed",
+  "semanticWithLoad": {
+    "groups": 4,
+    "peoplePerGroup": 120,
+    "messagesPerGroup": 2500,
+    "backgroundMessages": 320,
+    "wavesPerMode": 10,
+    "parallelQuestions": 4,
+    "maxInputTokens": 2048,
+    "correctLocationByGroup": 80,
+    "unit": "ms",
+    "embeddingVersion": "multilingual-e5-small@614241f6/fp32/mean-chunks-v1",
+    "indexMs": 204234,
+    "vectors": 10320,
+    "idle": {
+      "queries": 40,
+      "p50": 499,
+      "p95": 914,
+      "complete": 40,
+      "maxInput": 1125
+    },
+    "busy": {
+      "queries": 40,
+      "p50": 1032,
+      "p95": 1522,
+      "complete": 24,
+      "maxInput": 1128
+    }
+  },
+  "tests": {
+    "mainBeforeLastFixes": {
+      "mainSuiteExcludingCLIAndBuild": {
+        "failed": 6,
+        "passed": 4971,
+        "skipped": 61
+      },
+      "cli": {
+        "passed": 6
+      },
+      "buildBoundaries": {
+        "passed": 5
+      }
+    },
+    "revision9": {
+      "focused": {
+        "failed": 2,
+        "passed": 232,
+        "skipped": 1
+      },
+      "groupHistoryIncludingNoNotes": {
+        "passed": 3
+      },
+      "load": {
+        "passed": 6
+      },
+      "e5": {
+        "passed": 1
+      },
+      "semanticQuality": {
+        "passed": 1
+      }
+    },
+    "afterImportFix": {
+      "targeted": {
+        "passed": 13
+      },
+      "firstRerun": {
+        "selected": 7,
+        "passed": 6,
+        "failed": 1
+      }
+    },
+    "afterWaitFix": {
+      "participantTools": {
+        "passed": 7
+      },
+      "previousFailures": {
+        "selected": 7,
+        "passed": 7,
+        "failed": 0,
+        "files": [
+          "tests/agent-loop-dist.test.ts",
+          "tests/application-address-preferences.test.ts",
+          "tests/application-delegation-context.test.ts",
+          "tests/application-participant-tools.test.ts",
+          "tests/chat-queue-dist.test.ts",
+          "tests/eslint-async-types.test.ts",
+          "tests/gateway-downtime.test.ts"
+        ]
+      }
+    },
+    "compiledModulesAndDispatchAfterImportFix": {
+      "passed": 32
+    }
+  },
+  "finalBuild": "passed",
+  "singleFullRunAfterLastFixes": false
+}

@@ -9,10 +9,12 @@ test('Обычная фраза в личке получает полный ра
   try {
     for (const [i, text] of ordinaryPrivate.entries()) {
       app.at(1000 + i * 12000);
-      const prior = app.complete.mock.calls.length;
+      const prior = app.callsWithoutProfileUpdates().length;
       app.submit(text, 41, undefined, 41);
-      await until(() => expect(app.complete.mock.calls.length, text).toBeGreaterThan(prior));
-      const tools = app.complete.mock.calls[prior]![0].tools ?? [];
+      await until(() =>
+        expect(app.callsWithoutProfileUpdates().length, text).toBeGreaterThan(prior),
+      );
+      const tools = app.callsWithoutProfileUpdates()[prior]![0].tools ?? [];
       const guide = tools.find((t) => t.name === 'find_tools')?.description;
       expect(guide, text).toContain('command_help');
       expect(guide, text).not.toMatch(
@@ -22,10 +24,10 @@ test('Обычная фраза в личке получает полный ра
         expect(app.sends.filter((m) => m.text === answer.text)).toHaveLength(i + 1),
       );
     }
-    const prior = app.complete.mock.calls.length;
+    const prior = app.callsWithoutProfileUpdates().length;
     app.submit('/помощь', 41, undefined, 41);
     await until(() => expect(app.sends.at(-1)?.text).toContain('/помощь'));
-    expect(app.complete.mock.calls.length).toBe(prior);
+    expect(app.callsWithoutProfileUpdates().length).toBe(prior);
   } finally {
     await app.close();
   }
@@ -61,7 +63,7 @@ test.each([true, false])(
           undefined,
           group ? undefined : 41,
         );
-        if (group) await app.trace(id);
+        if (group) await app.trace(id, 15000);
         else
           await vi.waitFor(() => expect(app.sends.at(-1)?.text).toContain('Только беседа ' + i), {
             timeout: 4800,

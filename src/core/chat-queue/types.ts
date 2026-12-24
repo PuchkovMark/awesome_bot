@@ -31,6 +31,7 @@ export type {
 } from '../../storage/queue-types';
 export interface QueueHandlerInput {
   readonly authorCheck?: true;
+  readonly authorReserve?: true;
   readonly resumedRequest?: true;
   readonly longTurn?: number;
   readonly standaloneTask?: true;
@@ -56,7 +57,6 @@ export interface QueueHandlerInput {
         | 'summary'
         | 'preparationFailure'
         | 'resultKind'
-        | 'disclosure'
       >
     >,
   ) => void;
@@ -65,7 +65,6 @@ export interface QueueHandlerInput {
   readonly signal: AbortSignal;
   readonly route: import('../../storage/queue-types').RouteMetadata | null;
   readonly isCurrent: () => boolean;
-  readonly disclosureVersion?: number;
   readonly followupQuestionId?: number;
   readonly initiativeEvidenceId?: number;
   readonly checkRequestQuota?: () => boolean | 'quota_exhausted';
@@ -103,6 +102,8 @@ export interface SelectedImageOrder {
 }
 
 export interface QueueCompletion {
+  readonly interruptionReason?: 'address_preference_changed';
+  readonly queueFull?: true;
   readonly drawingWording?: 'drawingIssue' | 'imageCaption' | 'editCaption';
   readonly authored?: {
     readonly text: string;

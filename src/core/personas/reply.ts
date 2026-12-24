@@ -4,7 +4,6 @@ import { personaContext, personaPrompt } from '../context/format';
 import { receiptInstruction, renderReceipt, unconfirmedSubmission } from '../questionnaire/receipt';
 
 const instructions: Record<ReplyPurpose, string> = {
-  intro: 'Поздоровайся с адресатом перед сообщением об условиях работы.',
   greeting: 'Поприветствуй участника с учётом степени знакомства.',
   invitation: 'Предложи познакомиться, участие добровольное.',
   control: 'Представь ответ на команду или уточнение. Не предугадывай результат.',
@@ -155,8 +154,7 @@ export function prepareWording(facts: ReplyFacts, persona: PersonaSnapshot | nul
       : facts.kind === 'greeting' && facts.context === 'group'
         ? 'Поприветствуй присоединившихся участников вместе.'
         : (clarify ?? instructions[facts.kind]);
-  const publicOnly = facts.kind === 'intro';
-  const style = persona && (!publicOnly || persona.starterId) ? personaContext(persona) : undefined;
+  const style = persona ? personaContext(persona) : undefined;
   const questionText =
     facts.kind === 'searchClarify' || facts.kind === 'searchNotCalled'
       ? facts.context?.slice(0, 1800)

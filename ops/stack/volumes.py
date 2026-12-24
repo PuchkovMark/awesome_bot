@@ -84,7 +84,7 @@ class Installation:
             check(not docker('ps','-q','--filter','volume='+name),'Том занят, остановите его потребителей.')
         return names
 
-    def helper(self, service, args, mounts, env=None):
+    def helper(self, service, args, mounts, env=None, *, output=False):
         image = docker('image','inspect','--format','{{.Id}}',self.images[service])
         command = ['docker','run','--pull','never','--rm','--user','1000:1000','--network','none',
                    '--read-only','--security-opt','no-new-privileges:true','--cap-drop','ALL',
@@ -96,12 +96,23 @@ class Installation:
             command.extend(['--mount',f'type={kind},source={src},target={dst}'+(',readonly' if readonly else '')])
         for key,value in (env or {}).items():
             command.extend(['--env', key+'='+value])
-        run(*command, '--entrypoint',args[0], image, *args[1:])
+        return run(*command, '--entrypoint',args[0], image, *args[1:], output=output)
 
-    def register(self, role, names):
+    def register(self, role, names, control=None):
         allowed = {'STACK_INSTALLATION_ID','BOT_OWNER_ID','VK_GROUP_ID','OPENCLAW_STATE_DIR','OPENCLAW_CONFIG_PATH',
                    'DOCUMENT_WORKSPACE_DIR','DATABASE_PATH','WEB_AUTH_DATABASE_PATH'}
         env = {key:value for key,value in self.cfg['services'][role]['environment'].items() if key in allowed}
-        mounts = [(names[key],dst,False) for key,dst in targets[role].items()]
-        script = "import {prepare} from '/opt/stack/installation.mjs'; if(!prepare(process.argv[1],process.env,'/var/lib/stack-init',true).complete())process.exit(1)"
-        self.helper(role,['node','--input-type=module','-e',script,role],mounts,env)
+        # Даже при readOnly SQLite может создать -shm и -wal рядом с БД.
+        # Рабочие документы и конфигурация для сверки не требуют записи.
+        database = 'openclaw-state' if role == 'openclaw' else role+'-data'
+        mounts = [(names[key],dst, bool(control) and key not in (database,role+'-init'))
+                  for key,dst in targets[role].items()]
+        script = """
+        import {prepare} from '/opt/stack/installation.mjs';
+        const result=prepare(process.argv[1],process.env,'/var/lib/stack-init',true,JSON.parse(process.argv[2]));
+        if(!result.ready && !result.complete())process.exit(1);
+        console.log(JSON.stringify({volume:result.volume,state:result.state}));
+        """
+        output = self.helper(role,['node','--input-type=module','-e',script,role,json.dumps(control)],
+                             mounts,env,output=True)
+        return json.loads(output)

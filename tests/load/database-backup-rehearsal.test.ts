@@ -1,7 +1,7 @@
 import { statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { runBackup } from '../../src/app/database-backup';
 import { runApplication } from '../../src/app/service';
 import { initializePrompt, resolveApplicationChat } from '../../src/app/setup';
@@ -89,16 +89,15 @@ test('восстановление двух бесед до application_ready с
   let stop: (() => Promise<void>) | undefined;
   try {
     expect(await initializePrompt(config, prompt)).toBeFalsy();
-    stop = await startTestBot(config);
     const app = await openStorage(files.path);
     try {
-      const a = scopeFor(app, 'vk:2000000001'),
-        b = scopeFor(app, 'vk:2000000002'),
+      const first = scopeFor(app, 'vk:2000000001'),
+        second = scopeFor(app, 'vk:2000000002'),
         now = Date.now();
-      for (const scope of [a, b])
+      for (const scope of [first, second])
         await app.chats.create(scope, { createdAt: now, enabled: true, responseMode: 'normal' });
-      await app.messages.append(a, {
-        chatId: a.chatId,
+      await app.messages.append(first, {
+        chatId: first.chatId,
         messageId: 'clear',
         userId: 'vk:11',
         role: 'user',
@@ -106,8 +105,8 @@ test('восстановление двух бесед до application_ready с
         text: 'очистить',
         timestamp: now,
       });
-      await app.messages.append(b, {
-        chatId: b.chatId,
+      await app.messages.append(second, {
+        chatId: second.chatId,
         messageId: 'forget',
         userId: 'vk:22',
         role: 'user',
@@ -124,7 +123,7 @@ test('восстановление двух бесед до application_ready с
             INSERT INTO messages(chat_id,platform_message_id,user_id,author_name,role,text,timestamp)
             SELECT ?,CAST(x AS TEXT),'vk:33','','user','контрольный факт',? FROM series`,
             )
-            .run(count - 2, b.chatId, now);
+            .run(count - 2, second.chatId, now);
           seed
             .prepare(
               `INSERT INTO queue_jobs(chat_id,generation,message_id,received_at,expires_at,state,outcome)
@@ -135,6 +134,13 @@ test('восстановление двух бесед до application_ready с
       } finally {
         seed.close();
       }
+      // Синхронная подготовка 300 тысяч строк задерживает таймер продления аренды очереди.
+      // Запускаем бота на готовой базе до начала копирования и конкурентной записи.
+      stop = await startTestBot(config);
+      // После стартового разрыва подтверждаем обе прежние беседы до записи.
+      const a = scopeFor(app, first.chatId);
+      const b = scopeFor(app, second.chatId);
+      expect([a.generation, b.generation]).toEqual([first.generation, second.generation]);
       // Отдельное соединение пишет в журнал и очередь, пока SQLite копирует страницы.
       const started = performance.now();
       const copy = runBackup(options, 'create');
@@ -234,77 +240,86 @@ test('восстановление двух бесед до application_ready с
   }
 }, 300000);
 
-test('восстановление двух бесед сверяет доставленный ответ и прерванную оценку', async () => {
-  const files = storageFixture();
-  const options = { databasePath: files.path, messageRetentionDays: 30, ownerId } as const;
-  let f: Awaited<ReturnType<typeof fixture>> | undefined;
-  const first = Promise.withResolvers<LlmResult>(),
-    second = Promise.withResolvers<LlmResult>();
-  const question = 'Пенёк, подскажи';
-  const approval = { ...answer, text: 'ответить' };
-  const rows = (app: NonNullable<typeof f>) =>
-    app.db
-      .prepare(
-        `SELECT a.chat_id AS chat,a.state,a.outcome
-    FROM group_reply_assessments a ORDER BY a.message_id`,
-      )
-      .all();
-  try {
-    const app = (f = await fixture({ files }));
-    const neighbor = await app.connectGroup(peer + 1);
-    app.assess
-      .mockImplementationOnce(() => first.promise)
-      .mockImplementationOnce(() => second.promise);
-    const left = app.submit(question);
-    await until(() => expect(app.assess).toHaveBeenCalledOnce());
-    const right = app.submit(question, 41, undefined, peer + 1);
-    await until(() =>
-      expect(rows(app)).toMatchObject([
-        { chat: app.scope.chatId, state: 'sent' },
-        { chat: neighbor.chatId, state: 'waiting' },
-      ]),
-    );
-    expect(await runBackup(options, 'create')).toMatchObject({ ok: true, outcome: 'created' });
-
-    first.resolve(approval);
-    await app.published(left);
-    await until(() => expect(app.assess).toHaveBeenCalledTimes(2));
-    expect(app.sends.some((row) => row.reply_message?.conversation_message_id === right)).toBe(
-      false,
-    );
-    await app.close();
-    f = undefined;
-    expect(await runBackup(options, 'restore')).toMatchObject({ ok: true, outcome: 'restored' });
-
-    const restored = (f = await fixture({ files, resume: true }));
-    await resolveApplicationChat(options, `vk:${peer + 1}`, 'continue');
-    expect(rows(restored)).toMatchObject([
-      { chat: app.scope.chatId, state: 'finished', outcome: 'answer' },
-      { chat: neighbor.chatId, state: 'finished', outcome: 'uncertain' },
-    ]);
-    restored.submit(question, 41, undefined, peer, false, left);
-    restored.submit(question, 41, undefined, peer + 1, false, right);
-    await restored.published(
-      restored.submit('[club314|Пенёк] Контроль после восстановления', 41, undefined, peer + 1),
-    );
-    expect(restored.assess).not.toHaveBeenCalled();
-    expect(restored.complete).toHaveBeenCalledOnce();
-    expect(rows(restored)).toHaveLength(2);
-    expect(
-      restored.db
+test.each(['2026-11-23', '2027-01-15'])(
+  'восстановление двух бесед на %s сверяет доставленный ответ и прерванную оценку',
+  async (date) => {
+    // Закрытие приложения восстанавливает Date.now. У проверки копии должны остаться те же часы.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(date + 'T12:00:00Z') });
+    const files = storageFixture();
+    const options = { databasePath: files.path, messageRetentionDays: 30, ownerId } as const;
+    let f: Awaited<ReturnType<typeof fixture>> | undefined;
+    const first = Promise.withResolvers<LlmResult>(),
+      second = Promise.withResolvers<LlmResult>();
+    const question = 'Пенёк, подскажи';
+    const approval = { ...answer, text: 'ответить' };
+    const rows = (app: NonNullable<typeof f>) =>
+      app.db
         .prepare(
-          `SELECT chat_id AS chat,input_tokens AS tokens FROM token_budget_attempts
-        WHERE purpose='gate_name' ORDER BY chat_id`,
+          `SELECT a.chat_id AS chat,a.state,a.outcome
+    FROM group_reply_assessments a ORDER BY a.message_id`,
         )
-        .all(),
-    ).toEqual([
-      { chat: app.scope.chatId, tokens: 1 },
-      { chat: neighbor.chatId, tokens: null },
-    ]);
-  } finally {
-    first.resolve(approval);
-    second.resolve(approval);
-    await f?.close();
-    files.cleanup();
-  }
-});
+        .all();
+    try {
+      const app = (f = await fixture({ files, startAt: 'real' }));
+      const neighbor = await app.connectGroup(peer + 1);
+      app.assess
+        .mockImplementationOnce(() => first.promise)
+        .mockImplementationOnce(() => second.promise);
+      const left = app.submit(question);
+      await until(() => expect(app.assess).toHaveBeenCalledOnce());
+      const right = app.submit(question, 41, undefined, peer + 1);
+      await until(() =>
+        expect(rows(app)).toMatchObject([
+          { chat: app.scope.chatId, state: 'sent' },
+          { chat: neighbor.chatId, state: 'waiting' },
+        ]),
+      );
+      expect(await runBackup(options, 'create')).toMatchObject({ ok: true, outcome: 'created' });
+
+      first.resolve(approval);
+      await app.published(left);
+      await until(() => expect(app.assess).toHaveBeenCalledTimes(2));
+      expect(app.sends.some((row) => row.reply_message?.conversation_message_id === right)).toBe(
+        false,
+      );
+      await app.close();
+      f = undefined;
+      expect(await runBackup(options, 'restore')).toMatchObject({ ok: true, outcome: 'restored' });
+
+      const restored = (f = await fixture({ files, resume: true, startAt: 'real' }));
+      await resolveApplicationChat(options, `vk:${peer + 1}`, 'continue');
+      expect(rows(restored)).toMatchObject([
+        { chat: app.scope.chatId, state: 'finished', outcome: 'answer' },
+        { chat: neighbor.chatId, state: 'finished', outcome: 'uncertain' },
+      ]);
+      restored.submit(question, 41, undefined, peer, false, left);
+      restored.submit(question, 41, undefined, peer + 1, false, right);
+      await restored.published(
+        restored.submit('[club314|Пенёк] Контроль после восстановления', 41, undefined, peer + 1),
+      );
+      expect(restored.assess).not.toHaveBeenCalled();
+      expect(restored.complete).toHaveBeenCalledOnce();
+      expect(rows(restored)).toHaveLength(2);
+      expect(
+        restored.db
+          .prepare(
+            `SELECT chat_id AS chat,input_tokens AS tokens FROM token_budget_attempts
+        WHERE purpose='gate_name' ORDER BY chat_id`,
+          )
+          .all(),
+      ).toEqual([
+        { chat: app.scope.chatId, tokens: 1 },
+        { chat: neighbor.chatId, tokens: null },
+      ]);
+    } finally {
+      first.resolve(approval);
+      second.resolve(approval);
+      try {
+        await f?.close();
+      } finally {
+        vi.useRealTimers();
+        files.cleanup();
+      }
+    }
+  },
+);

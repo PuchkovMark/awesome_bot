@@ -50,7 +50,6 @@ export function submittedQuestionnaireHandler(options: {
   storage: Storage;
   personaReplies: PersonaReplies;
   authorized: (scope: ConnectionScope, user: UserId) => Promise<boolean>;
-  disclosed: (work: QueueHandlerInput) => boolean;
   prepare: (work: QueueHandlerInput) => Promise<PreparationResult>;
   client: LlmClient;
   llmAdmission: LlmAdmission;
@@ -118,8 +117,7 @@ export function submittedQuestionnaireHandler(options: {
     let expectedCount = original.existing;
     const visible = () =>
       form.current(original, expectedCount) &&
-      templates.current(scope)?.ref.revision === template?.ref.revision &&
-      options.disclosed(work);
+      templates.current(scope)?.ref.revision === template?.ref.revision;
     const current = () => work.isCurrent() && !work.signal.aborted && visible();
     if (!current()) return reply(unavailable);
     const receipt = async (

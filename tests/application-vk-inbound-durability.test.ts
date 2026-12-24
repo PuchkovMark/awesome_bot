@@ -174,6 +174,14 @@ test('уведомление о переполнении не задержива
     const overflow = app.submit('[club314|Пенёк] Подскажи про концерт.');
     await receipt.entered;
     expect(journalCount(app, peer, overflow)).toBe(1);
+    expect(
+      app.db
+        .prepare(
+          `SELECT d.reason,j.id FROM messages m LEFT JOIN queue_jobs j ON j.message_id=m.id
+      LEFT JOIN routing_diagnostics d ON d.message_id=m.id WHERE m.chat_id=? AND m.platform_message_id=?`,
+        )
+        .get(app.scope.chatId, String(overflow)),
+    ).toEqual({ reason: 'queue_full', id: null });
     expect(app.sends).toContainEqual(
       expect.objectContaining({
         peer_id: peer,
@@ -257,7 +265,7 @@ test.each(['confirm', 'revoke', 'reset'] as const)(
 );
 
 test('ранний связанный ответ на показ анкеты остаётся служебным до подтверждения списка', async () => {
-  const app = await fixture({ profileNotice: 'Тестовое уведомление о профиле.' });
+  const app = await fixture({});
   const isList = (text: string) => text.startsWith('Ваш ответ увидят участники этой беседы.');
   const receipt = app.holdReceipt(isList);
   try {

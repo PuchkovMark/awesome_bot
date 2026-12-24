@@ -210,7 +210,6 @@ export function MemberStatistics({
       )}
       <Suspense fallback={<p role="status">Загружаем график…</p>}>
         <MessageHistoryChart
-          key={period}
           hideTotal
           title="Сообщения участника"
           data={{ period, from, granularity }}

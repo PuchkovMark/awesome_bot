@@ -118,6 +118,7 @@ db.close();
 const result=await runBackup({databasePath,messageRetentionDays:30},'create');
 assert.ok(result.ok,result.outcome);
 assert.equal(result.verification.outcome,'verified');
+assert.ok(Number.isSafeInteger(result.closedThrough));
 JS
 test -s "$legacy/penek/backups/latest.sqlite"
 test -f "$legacy/openclaw/sqlite/workspace/private.txt"
@@ -146,6 +147,20 @@ if [[ $mode == transition ]];then
   cp "$root/ops/stack/transition.py" ops/stack/
   "${transition[@]}" prepare --timer-disabled
   "${transition[@]}" prepare --timer-disabled
+  # Меняем только одноразовую копию оператора. Имитируем потерю процесса
+  # между атомарной сменой состояния тома и записью хода в общий журнал.
+  for point in verify openclaw cabinet penek gateway; do
+    cp "$root/ops/stack/transition.py" ops/stack/
+    if [[ $point == verify ]]; then
+      sed -i "/transfer('verify')/a\        raise SystemExit(83)" ops/stack/transition.py
+    else
+      sed -i "/check(control(role,'release')=='open')/a\            if role=='$point': raise SystemExit(83)" ops/stack/transition.py
+    fi
+    result=0
+    "${transition[@]}" activate --timer-disabled || result=$?
+    [[ $result == 83 ]]
+  done
+  cp "$root/ops/stack/transition.py" ops/stack/
   "${transition[@]}" activate --timer-disabled
   "${transition[@]}" activate --timer-disabled
   check_copy() {
@@ -165,6 +180,14 @@ if [[ $mode == transition ]];then
   check_copy penek main.sqlite "SELECT generation FROM chat_connections WHERE chat_id='vk:2000000004' AND creator_id='vk:73'" 7
   check_copy penek main.sqlite "SELECT text FROM messages WHERE chat_id='vk:2000000004'" 'Нить разговора'
   check_copy penek .awesome-bot-maintenance/state.sqlite "SELECT json_extract(state,'$.verification.outcome') FROM backup_control" verified
+  original_deadline=$(python3 - "$legacy/penek/.awesome-bot-maintenance/state.sqlite" <<'PYTHON'
+import sqlite3,sys
+with sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True) as db:
+    print(db.execute("SELECT json_extract(state,'$.schedule.closedThrough') FROM backup_control").fetchone()[0])
+PYTHON
+)
+  [[ $original_deadline =~ ^[0-9]+$ ]]
+  check_copy penek .awesome-bot-maintenance/state.sqlite "SELECT json_extract(state,'$.schedule.closedThrough') FROM backup_control" "$original_deadline"
   check_document() {
     local role=$1 path=$2 image=$3 expected=$4
     [[ $(docker run --rm --pull never --network none --user 1000:1000 --read-only --security-opt no-new-privileges \

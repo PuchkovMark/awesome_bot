@@ -18,7 +18,7 @@ test.each(
 )(
   'выбор в беседе, активный режим $active, $text',
   async ({ active, text }) => {
-    const f = await fixture({ choices: true, active, threshold: 12, limit: 12 });
+    const f = await fixture({ active, threshold: 12, limit: 12 });
     try {
       await ask(f);
       expect(f.db.prepare('SELECT question FROM group_choices').get()).toBeDefined();
@@ -52,24 +52,25 @@ test.each(
   },
   15000,
 );
-test('без раскрытия новый выбор не передаётся', async () => {
+test('новый выбор обрабатывается независимо от приветствия', async () => {
   const f = await fixture();
   try {
+    f.db.exec("UPDATE chat_introductions SET state='unknown' WHERE kind='introduction'");
     await ask(f);
     await f.journaled(f.submit('тогда второй'));
+    await until(() => expect(f.assess).toHaveBeenCalledOnce());
     expect(
       f.db
         .prepare('SELECT count(*) FROM group_reply_assessments WHERE followup_question IS NOT NULL')
         .pluck()
         .get(),
-    ).toBe(0);
-    expect(f.assess).not.toHaveBeenCalled();
+    ).toBe(1);
   } finally {
     await f.close();
   }
 });
 test('пара расходуется одним входом, отзыв до публикации исключает ответ', async () => {
-  const f = await fixture({ choices: true });
+  const f = await fixture({});
   try {
     await ask(f);
     f.assess.mockResolvedValueOnce(approve);
@@ -95,7 +96,7 @@ test('пара расходуется одним входом, отзыв до �
 test.each([0, 3, 4, 91])(
   'граница продолжения, помехи или истечение %i',
   async (n) => {
-    const f = await fixture({ choices: true });
+    const f = await fixture({});
     try {
       await ask(f);
       if (n === 91) f.db.prepare('UPDATE group_choices SET confirmed_at=confirmed_at-91000').run();
@@ -120,7 +121,7 @@ test.each([0, 3, 4, 91])(
 );
 
 test.each(['имя', 'reply'])('обычный маршрут сохраняется — %s', async (kind) => {
-  const f = await fixture({ choices: true });
+  const f = await fixture({});
   try {
     await ask(f);
     f.assess.mockResolvedValueOnce(approve);
@@ -140,7 +141,7 @@ test.each(['имя', 'reply'])('обычный маршрут сохраняет
 test.each(['answer', 'silence', 'failed', 'lost', 'revoked'] as const)(
   'опыт 177, полная история и исход %s',
   async (mode) => {
-    const f = await fixture({ choices: true, limit: 12, threshold: 12, modelContextTokens: 32768 });
+    const f = await fixture({ limit: 12, threshold: 12, modelContextTokens: 32768 });
     const { input } = asideCases()[15]!;
     const [remark, objection, chess] = input.between;
     const text = 'Тогда за мороженым. Комарам ни слова 😄';
@@ -246,7 +247,7 @@ test.each(['answer', 'silence', 'failed', 'lost', 'revoked'] as const)(
 test.each(['silent', 'выключение', 'смена режима'] as const)(
   'после подтверждения вопроса — %s',
   async (change) => {
-    const f = await fixture({ choices: true });
+    const f = await fixture({});
     try {
       await ask(f);
       if (change === 'выключение') await f.storage.chats.update(f.scope, { enabled: false });
@@ -274,7 +275,7 @@ test.each(['silent', 'выключение', 'смена режима'] as const
 );
 
 test('личка после шутки остаётся самостоятельным разговором', async () => {
-  const f = await fixture({ choices: true });
+  const f = await fixture({});
   try {
     await ask(f);
     await f.journaled(f.submit('Комарам тоже надо выслать приглашения 😅', 41));

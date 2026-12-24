@@ -78,6 +78,9 @@ export function operationList(mask: number) {
   return operationCatalog.filter((_, index) => (mask & (1 << index)) !== 0);
 }
 export interface AttemptDetails {
+  readonly trace?: import('./model-profile').ModelTrace;
+  readonly inputTokens?: number;
+  readonly cachedInputTokens?: number;
   /** Время ожидания ответа модели, включая получение тела, либо время до отмены. */
   readonly durationMs?: number;
   readonly outputTokens?: number;
@@ -124,7 +127,7 @@ export const delegationIncompleteReasons = [
 export type DelegationIncompleteReason = (typeof delegationIncompleteReasons)[number];
 export interface DelegationDetails {
   readonly incompleteReason?: DelegationIncompleteReason;
-  readonly model?: 'hy4-flash';
+  readonly model?: 'hy4-flash' | 'deepseek-v4.1-flash';
   readonly compactions?: number;
   readonly durationMs?: number;
   readonly confirmedOutput?: number;

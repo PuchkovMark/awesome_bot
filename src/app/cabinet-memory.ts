@@ -1,7 +1,6 @@
 import type { ControlContext } from './cabinet-controls';
 import { ownerControl, preparingControl, type ControlChange } from '../contracts/cabinet-controls';
 import { historyBounds, historyClearStore } from '../storage/history-retention-store';
-import { namedTopic } from '../storage/conversation-topics';
 import type { Outcome } from '../storage/cabinet-control-requests';
 
 export function historySnapshot({ db, scope, now }: ControlContext) {
@@ -13,7 +12,7 @@ export function historySnapshot({ db, scope, now }: ControlContext) {
     .get(b.clearedThrough, b.expiredThrough, scope.chatId) as { count: number; through: number };
 }
 export function memory(ctx: ControlContext, q: ControlChange): Outcome {
-  const { db, scope, actor, now, options } = ctx;
+  const { scope, actor, now, options } = ctx;
   const { action, requestId } = q;
   const prepare = preparingControl(q);
   if (!prepare && !q.ticket) return 'invalid';
@@ -30,31 +29,5 @@ export function memory(ctx: ControlContext, q: ControlChange): Outcome {
     if (prepare) return 'prepared';
     return store.confirm(scope, source, req.code, now) ? 'done' : 'conflict';
   }
-  if (action.kind !== 'forget' || !action.title.trim()) return 'invalid';
-  const t = namedTopic(db, scope, action.title);
-  if (!t) return q.withResult ? 'topicMissing' : 'invalid';
-  if (prepare) {
-    db.prepare('INSERT INTO cabinet_topic_targets VALUES(?,?,?,?,?)').run(
-      requestId,
-      scope.chatId,
-      scope.generation,
-      t.id,
-      t.revision,
-    );
-    return 'prepared';
-  }
-  if (
-    !db
-      .prepare(
-        'DELETE FROM cabinet_topic_targets WHERE request_id=? AND chat_id=? AND generation=? AND topic=? AND revision=?',
-      )
-      .run(requestId, scope.chatId, scope.generation, t.id, t.revision).changes
-  )
-    return 'conflict';
-  db.prepare('DELETE FROM conversation_topics WHERE id=? AND chat_id=? AND generation=?').run(
-    t.id,
-    scope.chatId,
-    scope.generation,
-  );
-  return 'done';
+  return 'invalid';
 }

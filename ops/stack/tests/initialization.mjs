@@ -143,3 +143,96 @@ test('настройки отделяют секреты ролей, не про
   assert.equal(result.OPENCLAW_GATEWAY_TOKEN, 'local');
   assert.ok(!('HARNESS_GATEWAY_TOKEN' in result));
 });
+
+for (const role of ['gateway', 'penek', 'openclaw', 'cabinet']) {
+  for (const scenario of ['start', 'rollback', 'prepared', 'lost', 'foreign', 'race']) {
+    test(role + ' — первый запуск и возврат, ' + scenario, async (t) => {
+      const { dir } = fixture(t);
+      const init = dir('init');
+      const data = dir('data');
+      const file =
+        role === 'openclaw' ? join(dir('data/state'), 'openclaw.sqlite') : join(data, 'db');
+      const env = {
+        STACK_INSTALLATION_ID: 'test-project',
+        VK_GROUP_ID: '42',
+        BOT_OWNER_ID: 'vk:73',
+        DATABASE_PATH: file,
+        WEB_AUTH_DATABASE_PATH: file,
+        OPENCLAW_STATE_DIR: data,
+        OPENCLAW_WORKSPACE: dir('workspace'),
+        DOCUMENT_WORKSPACE_DIR: dir('docs'),
+      };
+      const db = new DatabaseSync(file);
+      db.exec('PRAGMA journal_mode=WAL');
+      db.exec(
+        {
+          openclaw: 'CREATE TABLE agent_databases(id INTEGER)',
+          penek: 'CREATE TABLE messages(id INTEGER)',
+          cabinet: 'CREATE TABLE sessions(id INTEGER); PRAGMA application_id=0x41574231',
+          gateway:
+            'CREATE TABLE gateway_stream(id INTEGER, community INTEGER); INSERT INTO gateway_stream VALUES(1,42)',
+        }[role],
+      );
+      db.close();
+      const id = '00000000-0000-4000-8000-000000000042';
+      writeFileSync(join(init, '.transition'), id, { mode: 0o600 });
+      const start = () => prepare(role, env, init);
+      assert.throws(start);
+      const registered = prepare(role, env, init, true);
+      assert.equal(registered.complete(), true);
+      const { volume } = registered;
+      const control = (action, expected = volume) =>
+        prepare(role, env, init, true, { id, action, volume: expected }).state;
+      assert.equal(control('inspect'), 'held');
+      assert.throws(() => control('retire', 'unknown'));
+      if (scenario !== 'prepared') assert.equal(control('release'), 'open');
+      if (scenario === 'lost' || scenario === 'foreign') {
+        const marker = join(init, '.transition-open');
+        if (scenario === 'lost') rmSync(marker);
+        else writeFileSync(marker, id.replace('42', '43'));
+        assert.throws(start);
+        assert.throws(() => control('retire'));
+      } else if (scenario === 'start') {
+        assert.equal(start().ready, true);
+        assert.equal(start().ready, true);
+        assert.throws(() => control('retire'));
+        assert.throws(() => control('release'));
+      } else if (scenario === 'race') {
+        const { execFile } = await import('node:child_process');
+        const invoke = (retire) =>
+          new Promise((resolve) => {
+            const code = `
+            import { prepare } from './ops/stack/runtime/installation.mjs';
+            const args = JSON.parse(process.argv[1]);
+            try { prepare(...args); } catch { process.exitCode=23; }
+          `;
+            execFile(
+              process.execPath,
+              [
+                '--input-type=module',
+                '-e',
+                code,
+                JSON.stringify([
+                  role,
+                  env,
+                  init,
+                  retire,
+                  retire ? { id, volume, action: 'retire' } : null,
+                ]),
+              ],
+              (error) => resolve(error?.code ?? 0),
+            );
+          });
+        const [started, retired] = await Promise.all([invoke(false), invoke(true)]);
+        assert.deepEqual([started, retired].sort(), [0, 23]);
+        if (!started) assert.throws(() => control('retire'));
+        else assert.throws(start);
+      } else {
+        assert.equal(control('retire'), 'retired');
+        assert.equal(control('retire'), 'retired');
+        assert.throws(start);
+        assert.throws(() => control('release'));
+      }
+    });
+  }
+}

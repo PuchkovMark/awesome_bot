@@ -7,7 +7,6 @@ test('карточка привязана к автору, режиму и ак�
   const f = await profileFixture();
   try {
     const scope = await f.chat(group, [alice, twin]);
-    f.deliver(scope);
     const q = {
       operation: 'member_card',
       view: 'owner',

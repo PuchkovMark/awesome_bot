@@ -161,7 +161,7 @@ export function readPersonalExport(
       }),
     notices: db
       .prepare(
-        "SELECT version,delivered_at FROM disclosure_publications WHERE chat_id=? AND generation=? AND state='delivered' AND kind<>'owner' ORDER BY id",
+        'SELECT version,delivered_at FROM historical_deliveries WHERE chat_id=? AND generation=? ORDER BY delivered_at,version',
       )
       .all(chat, generation),
     questionnaire: visible ? questionnaireExport(db, scope, user, now) : null,

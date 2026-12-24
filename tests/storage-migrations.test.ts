@@ -619,8 +619,8 @@ test('122 добавляет срок хранения формулировок,
     migrate(db);
     expect(db.prepare('SELECT text FROM messages').pluck().all()).toEqual(['До перехода']);
     expect(
-      db.prepare('SELECT wording_prefix,wording_failed_at FROM disclosure_publications').all(),
-    ).toEqual([]);
+      db.prepare("SELECT name FROM sqlite_schema WHERE name='disclosure_publications'").get(),
+    ).toBeUndefined();
     expect(db.prepare('SELECT wording_version FROM speech_jobs').all()).toEqual([]);
     const write = db.prepare(
       "INSERT INTO persona_wordings VALUES(?,?,'operation',9000,'Точное время {{data}}')",

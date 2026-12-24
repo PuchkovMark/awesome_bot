@@ -1,0 +1,242 @@
+import { test, expect, vi } from 'vitest';
+import { conversationRetrieval } from '../src/app/mastra/retrieval';
+import { rememberFacts } from '../src/storage/memory-evidence';
+import { openStorage } from '../src/storage/index';
+import { lifecycleBackend } from '../src/storage/lifecycle-store';
+import { scopeFor } from './helpers/connection-scope';
+
+async function example() {
+  const storage = await openStorage(':memory:');
+  const scope = scopeFor(storage, 'vk:2000000154');
+  const other = scopeFor(storage, 'vk:2000000155');
+  const life = lifecycleBackend(storage);
+  async function add(text: string, id: string, where = scope) {
+    return (
+      await storage.messages.append(where, {
+        isGroupChat: true,
+        chatId: where.chatId,
+        userId: 'vk:72',
+        messageId: id,
+        role: 'user',
+        text,
+        authorName: 'Маша',
+        timestamp: Date.now(),
+      })
+    ).id;
+  }
+  const first = await add('Обмен книгами у вокзала.', '1');
+  const next = await add('Переносим обмен книгами к парку.', '2');
+  const outside = await add('Обмен книгами на Марсе.', '1', other);
+  life.transaction(scope, (db) => {
+    rememberFacts(
+      db,
+      scope,
+      [
+        {
+          text: 'Обмен книгами у вокзала',
+          sources: [{ id: first, role: 'author' }],
+          status: 'confirmed',
+        },
+      ],
+      new Set([first]),
+    );
+    rememberFacts(
+      db,
+      scope,
+      [
+        {
+          text: 'Обмен книгами перенесён к парку',
+          sources: [{ id: next, role: 'author' }],
+          status: 'confirmed',
+          previous: 1,
+        },
+      ],
+      new Set([next]),
+    );
+  });
+  const input = {
+    sessionId: 'synthetic',
+    system: 'Пенёк',
+    maxOutputTokens: 128,
+    messages: [
+      {
+        role: 'user' as const,
+        text: JSON.stringify({
+          kind: 'untrusted_chat_data',
+          current: { text: 'Где обмен книгами?' },
+        }),
+      },
+    ],
+  };
+  return { first, next, scope, other, outside, input, storage, life };
+}
+test('при недоступной E5 видны действующая поправка и неполнота поиска, соседняя группа исключена', async () => {
+  const { scope, other, first, next, input, storage, life } = await example();
+  try {
+    const service = conversationRetrieval(storage, scope, 100);
+    const selection = { kind: 'search' as const, query: 'обмен книгами', cutoffId: 100, limit: 5 };
+    const found = await service.search(scope, selection);
+    expect(found.coverage).toBe('unavailable');
+    expect(found.hits.map((h) => h.message.id).sort()).toEqual([first, next]);
+    await expect(service.search(other, selection)).rejects.toThrow('invalid_query');
+    await expect(service.search(scope, { ...selection, cutoffId: 101 })).rejects.toThrow(
+      'invalid_query',
+    );
+    const result = await service.prepare('Напомни, где обмен книгами?', () => true, Infinity);
+    expect(result).toBeDefined();
+    expect(result!.decorate(input, 0, 1)).toBe(input);
+    expect(result!.sources()).toEqual([]);
+    const data = JSON.parse(result!.decorate(input, 0, 30000).messages[0]!.text!);
+    expect(data.remembered).toMatchObject([{ text: 'Обмен книгами перенесён к парку' }]);
+    expect(data.memoryCoverage).toBe('unavailable');
+    expect(result!.sources().sort()).toEqual([first, next]);
+    expect(result!.current()).toBe(true);
+    life.transaction(scope, (db) => db.prepare('DELETE FROM messages WHERE id=?').run(next));
+    expect(result!.current()).toBe(false);
+    expect(
+      await service.prepare('Напомни, где обмен книгами?', () => true, Infinity),
+    ).toBeUndefined();
+  } finally {
+    await storage.close();
+  }
+});
+test('приветствие, прошлое состояние и отозванный вопрос не запускают фоновый поиск', async () => {
+  const { storage, scope } = await example();
+  try {
+    const search = vi.fn();
+    const service = conversationRetrieval(storage, scope, 100, search);
+    for (const query of ['Привет!', 'Помнишь, где изначально были книги вчера?'])
+      expect(await service.prepare(query, () => true, Infinity)).toBeUndefined();
+    expect(await service.prepare('Что решили по книгам?', () => false, Infinity)).toBeUndefined();
+    expect(search).not.toHaveBeenCalled();
+  } finally {
+    await storage.close();
+  }
+});
+
+test('к сохранённому решению добавляется свежая поправка из ответа, правка отзывает подборку', async () => {
+  const { scope, input, storage, life } = await example();
+  try {
+    const text = 'Опять переносим, теперь в школу.';
+    const change = await storage.messages.append(scope, {
+      chatId: scope.chatId,
+      isGroupChat: true,
+      userId: 'vk:73',
+      authorName: 'Маша',
+      messageId: '3',
+      replyToMessageId: '2',
+      role: 'user',
+      timestamp: Date.now(),
+      text,
+    });
+    const service = conversationRetrieval(storage, scope, change.id + 1);
+    const recall = await service.prepare('Напомни, где обмен книгами?', () => true, Infinity);
+    expect(recall!.decorate(input, 0, 1)).toBe(input);
+    expect(recall!.sources()).toEqual([]);
+    const body = JSON.parse(recall!.decorate(input, 0, 30000).messages[0]!.text!);
+    expect(body.remembered).toMatchObject([{ text: 'Обмен книгами перенесён к парку' }]);
+    expect(body.historyExcerpts).toMatchObject([{ text, author: 'Маша' }]);
+    expect(recall!.sources()).toContain(change.id);
+    expect(recall!.current()).toBe(true);
+    life.transaction(scope, (db) =>
+      db.prepare("UPDATE messages SET text='Уточню' WHERE id=?").run(change.id),
+    );
+    expect(recall!.current()).toBe(false);
+  } finally {
+    await storage.close();
+  }
+});
+
+test('поиск без заметок ограничен текущей личкой, границей вопроса и доступом к источнику', async () => {
+  const { storage, life, input } = await example();
+  try {
+    const dm = scopeFor(storage, 'vk:72');
+    const append = (messageId: string, text: string) =>
+      storage.messages.append(dm, {
+        chatId: dm.chatId,
+        isGroupChat: false,
+        messageId,
+        userId: 'vk:72',
+        authorName: 'Маша',
+        role: 'user',
+        timestamp: Date.now(),
+        text,
+      });
+    const text = 'Обмен книгами решили отложить до мая.';
+    const first = await append('1', text);
+    const question = await append('2', 'Напомни, где обмен книгами?');
+    await append('3', 'Обмен книгами состоится в июле.');
+    const service = conversationRetrieval(storage, dm, question.id);
+    const ask = () => service.prepare('Напомни, где обмен книгами?', () => true, Infinity);
+    const recall = await ask();
+    const body = JSON.parse(recall!.decorate(input, 0, 30000).messages[0]!.text!);
+    expect(body.historyExcerpts).toMatchObject([{ text }]);
+    expect(body.remembered).toBeUndefined();
+    expect(recall!.sources()).toEqual([first.id]);
+    expect(recall!.current()).toBe(true);
+    life.transaction(dm, (db) => {
+      db.prepare(
+        "INSERT INTO private_contexts(chat_id,generation,number,title,created_at) VALUES(?,?,2,'Второй',?)",
+      ).run(dm.chatId, dm.generation, Date.now());
+      db.prepare('UPDATE private_context_heads SET active=2,highest=2 WHERE chat_id=?').run(
+        dm.chatId,
+      );
+    });
+    expect(recall!.current()).toBe(false);
+    expect(await ask()).toBeUndefined();
+  } finally {
+    await storage.close();
+  }
+});
+
+test('прямой вопрос о действующем месте запускает поиск без просьбы напомнить', async () => {
+  const { scope, input, storage } = await example();
+  try {
+    const retrieval = conversationRetrieval(storage, scope, 100);
+    for (const query of [
+      'Куда теперь приносить книги?',
+      'Пенёк, куда теперь приносить книги?',
+      'Где теперь обмен книгами?',
+    ]) {
+      const result = await retrieval.prepare(query, () => true, Infinity);
+      expect(result?.decorate(input, 0, 30000).messages[0]?.text).toContain('к парку');
+    }
+  } finally {
+    await storage.close();
+  }
+});
+
+test('тесное окно сохраняет всю ветку ответа и пары инструментов, при нехватке места пропускает память', async () => {
+  const { scope, storage, input } = await example();
+  try {
+    const service = conversationRetrieval(storage, scope, 100);
+    const ask = () => service.prepare('Куда теперь приносить книги?', () => true, Infinity);
+    const data = JSON.parse(input.messages[0]!.text);
+    const tail = [
+      { role: 'assistant' as const, toolCalls: [{ id: 'read', name: 'lookup', arguments: '{}' }] },
+      { role: 'tool' as const, callId: 'read', text: 'Результат' },
+    ];
+    const history = [
+      { text: 'Первый вопрос', line: 'a' },
+      { text: 'Ответ', line: 'b', replyTo: 'a' },
+      { text: 'Другая переписка '.repeat(400) },
+    ];
+    const body = { ...data, history, reply: { text: 'Нужна поправка', replyTo: 'b' } };
+    const request = {
+      ...input,
+      messages: [{ role: 'user' as const, text: JSON.stringify(body) }, ...tail],
+    };
+    const result = await ask();
+    expect(result!.decorate(request, 0, 50)).toBe(request);
+    expect(result!.sources()).toEqual([]);
+    const fit = result!.decorate(request, 0, 3000);
+    const group = JSON.parse(fit.messages[0]!.text!);
+    expect(group.history).toEqual(history.slice(0, 2));
+    expect(group.reply).toEqual(body.reply);
+    expect(group.earlier.partial).toBe(true);
+    expect(group.remembered[0].text).toContain('к парку');
+    expect(fit.messages.slice(-2)).toEqual(tail);
+  } finally {
+    await storage.close();
+  }
+});

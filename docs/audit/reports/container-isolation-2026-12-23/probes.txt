@@ -1,0 +1,6 @@
+src/.env
+src/stand.sqlite
+src/gateway/.env.private
+src/tmp.sqlite-wal
+ops/stack/runtime/stand.sqlite
+ops/stack/runtime/.env

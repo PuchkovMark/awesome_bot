@@ -193,7 +193,6 @@ test.each(['анкета', 'пересказ'] as const)(
   async (firstPath) => {
     const diagnostics = diagnosticLog();
     const app = await fixture({
-      profileNotice: 'В беседе разрешён профиль.',
       logger: diagnostics.logger,
     });
     try {
@@ -352,7 +351,6 @@ test('плановая сводка удерживает фоновое мест
     request.system.startsWith('Extract stable facts') ? { ...answer, text: '[]' } : answer,
   );
   const app = await fixture({
-    profileNotice: 'В беседе разрешён профиль.',
     greetings: { members: [41, 73] },
     summaryIntervalMs: 15,
     summaryFragmentSize: 1,

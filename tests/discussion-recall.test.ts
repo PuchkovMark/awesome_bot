@@ -10,7 +10,6 @@ import { runDialogue } from '../src/evals/runner';
 test('30 новых разговоров без карточки и цитаты, отдельная проверка маршрута', async () => {
   const rows: RecallResult[] = [];
   for (const { scene, key } of recallCases) {
-    expect(scene.topic).toBe('none');
     expect(scene.input.replyToMessageId).toBeUndefined();
     let first: string[] | undefined;
     let selected: { text: string; branch?: string }[] | undefined;

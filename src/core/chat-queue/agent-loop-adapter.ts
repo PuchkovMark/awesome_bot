@@ -155,6 +155,7 @@ export interface AgentLoopQueueOptions extends Omit<ChatQueueOptions, 'handler' 
   ) => Promise<QueueCompletion | import('./voice').VoiceQuestion | null>;
   readonly modelName: string;
   readonly client: LlmClient;
+  readonly recapChoiceClient?: LlmClient;
   readonly llmAdmission?: LlmAdmission;
   readonly waitForModel?: boolean;
   readonly waitForDelivery?: (scope: ConnectionScope, signal: AbortSignal) => Promise<boolean>;
@@ -168,9 +169,6 @@ export interface AgentLoopQueueOptions extends Omit<ChatQueueOptions, 'handler' 
     scope: ConnectionScope,
     reference: AddressPreferenceReference,
   ) => boolean;
-  readonly disclosure?: (
-    work: QueueHandlerInput,
-  ) => import('../../storage/trace-types').TracePayload['disclosure'];
 }
 export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
   const settings = loopOptions(options.loopOptions ?? {});
@@ -181,7 +179,12 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
   )
     throw new TypeError('Tracing: invalid_configuration');
   const modelName = options.modelName,
-    client = { complete: options.client.complete.bind(options.client) };
+    client: LlmClient = {
+      ...(options.client.runSteps && { runSteps: options.client.runSteps }),
+      ...(options.client.confirmsDispatch && { confirmsDispatch: true }),
+      ...(options.client.inputMeter && { inputMeter: options.client.inputMeter }),
+      complete: options.client.complete.bind(options.client),
+    };
   const prep = options.preparationTimeoutMs ?? defaultPreparationTimeoutMs,
     margin = options.postPreparationMarginMs ?? 1000;
   const config = queueConfig({ ...options.config, loopTimeoutMs: settings.timeoutMs });
@@ -226,10 +229,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                 async explainFailure(fact, observe) {
                   if (used) return;
                   used = true;
-                  const current = () =>
-                    !work.signal.aborted &&
-                    visible() &&
-                    options.disclosure?.(work)?.allowed !== false;
+                  const current = () => !work.signal.aborted && visible();
                   if (!current()) return;
                   const message = await options.storage.contextMessages.get(
                     work.scope,
@@ -352,11 +352,6 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
         : queued;
       const zero = createAttemptSummary().snapshot(0);
       work.recordTrace({ summary: zero });
-      const initialDisclosure = options.disclosure?.(work);
-      if (initialDisclosure && !initialDisclosure.allowed) {
-        work.recordTrace({ disclosure: initialDisclosure });
-        return 'interrupted';
-      }
       const lifetime = options.signal
         ? AbortSignal.any([work.signal, options.signal])
         : work.signal;
@@ -425,7 +420,6 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             'current_message_too_large',
             'photo_unavailable',
             'photo_multiple',
-            'photo_not_disclosed',
             'internal_error',
           ];
           return {
@@ -481,6 +475,9 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             return false;
           }
         };
+        const addressCurrent = () =>
+          !prepared.addressPreference ||
+          options.addressCurrent?.(work.scope, prepared.addressPreference) === true;
         const allowed = () => {
           if (
             (cards &&
@@ -499,13 +496,10 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             (photo && photo.status() !== 'current') ||
             (recap && !recap.sources.current()) ||
             (session && !session.current()) ||
-            (prepared.addressPreference &&
-              options.addressCurrent?.(work.scope, prepared.addressPreference) !== true)
+            !addressCurrent()
           )
             return false;
-          const checked = options.disclosure?.(work);
-          if (checked) work.recordTrace({ disclosure: checked });
-          return checked?.allowed ?? true;
+          return true;
         };
         // Для фото действует собственная проверка. При отзыве источника вопрос
         // остаётся основанием для служебного ответа.
@@ -535,6 +529,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
         if (work.longTurn !== undefined && !session?.longTask) return 'interrupted';
         const resumed = await session?.longTask?.prepare();
         if (resumed) return resumed;
+        if (work.authorReserve) return { outcome: 'completed', queueFull: true };
         const guardedSession: LoopTools | undefined =
           session && (cards || passport || summaries)
             ? {
@@ -561,8 +556,11 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                   : {}),
               }
             : session;
+        const responseClient =
+          recap?.choice.explicit && options.recapChoiceClient ? options.recapChoiceClient : client;
+        const meter = responseClient.inputMeter ?? prepared.meter;
         const loop = createAgentLoop(
-          work.observer?.client(client) ?? client,
+          work.observer?.client(responseClient) ?? responseClient,
           settings,
           (summary) =>
             work.recordTrace({ model: { name: modelName, invoked: 'possible' }, summary }),
@@ -685,6 +683,9 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                 if (prepared.meter)
                   request = fitHistory(request, limit - (request.tools?.length ? 1536 : 0));
                 request = session?.decorate?.(request, messageIndex) ?? request;
+                const currentIndex = work.route?.isGroupChat
+                  ? messageIndex
+                  : request.messages.findLastIndex((message) => message.role === 'user');
                 const ceiling =
                   !prepared.meter && work.route?.isGroupChat && (compose || passport || summaries)
                     ? catalogEnrichmentLimit(request, limit)
@@ -709,7 +710,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                 const enriched = summaries
                   ? composeSummaries(
                       summaries.entries,
-                      messageIndex,
+                      currentIndex,
                       withPassport,
                       prepared.meter
                         ? limit
@@ -725,11 +726,11 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                 candidateSummaries = enriched?.used ?? [];
                 passportBase =
                   candidatePassport?.used.length || candidateSummaries.length
-                    ? withCards.messages[messageIndex]
+                    ? withCards.messages[currentIndex]
                     : undefined;
                 const final = enriched?.request ?? withPassport;
                 const ready = prepared.meter ? fitHistory(final, limit) : final;
-                const enrichedText = ready.messages[messageIndex]?.text;
+                const enrichedText = ready.messages[currentIndex]?.text;
                 if (
                   enrichedText &&
                   (candidateCards.length ||
@@ -763,7 +764,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                   work.pauseForModel && {
                     pauseForModel: work.pauseForModel,
                   }),
-                current: () => !lifetime.aborted && work.isCurrent(),
+                current: () => !lifetime.aborted && work.isCurrent() && allowed(),
               }
             : undefined,
           photo || prepared.verifyForwarded || session?.verifyReminderRead
@@ -775,7 +776,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
                 allowed()
             : undefined,
           {
-            ...(prepared.meter && { meter: prepared.meter }),
+            ...(meter && { meter }),
             ...(options.replyWindow &&
               options.replyRemaining &&
               options.waitForModel && {
@@ -796,7 +797,7 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
             : response;
         const photoStatus = photo?.status();
         if (photoStatus === 'question_unavailable') return 'interrupted';
-        if (photoStatus === 'photo_unavailable' || photoStatus === 'photo_not_disclosed') {
+        if (photoStatus === 'photo_unavailable') {
           work.recordTrace({
             resultKind: result.kind === 'recap_action' ? 'cancelled' : result.kind,
             summary: result.summary,
@@ -1036,6 +1037,8 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
         const completion: QueueCompletion = {
           ...(feedback && { feedbackContext: feedback }),
           outcome,
+          ...(outcome === 'interrupted' &&
+            !addressCurrent() && { interruptionReason: 'address_preference_changed' }),
           ...(modelAnswer &&
             !file &&
             !web?.replacement && {

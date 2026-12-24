@@ -97,8 +97,6 @@ export function reminderEvaluation(
   const port: ReminderToolPort = {
     store,
     privateAvailable: async () => true,
-    disclosed: () => mode !== 'denied',
-    disclosePrivate: async () => () => mode !== 'denied',
     allowed: async () => true,
     async privateReply(to, text) {
       note(to, text);

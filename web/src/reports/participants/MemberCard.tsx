@@ -7,7 +7,8 @@ import type { CabinetTarget } from '../../../../src/contracts/cabinet-bot';
 import { CabinetError, type CabinetClient } from '../../shared/api';
 import { useLiveRead } from '../../shared/live/useLiveRead';
 import { useLiveStamp } from '../../shared/live/LiveChanges';
-import { PeriodButtons, RefreshReport } from '../ReportControls';
+import { PeriodButtons, RefreshReport, ReportUpdate } from '../ReportControls';
+import { LiveValuePeriod } from '../../shared/ui/LiveValue';
 import { MemberAccessButton } from './MemberAccess';
 
 type Props = {
@@ -17,6 +18,7 @@ type Props = {
   user: MemberSelection['user'];
   initialPeriod: MemberSelection['period'];
   back: () => void;
+  denied?: (e: CabinetError) => void;
 };
 
 export function MemberCard(props: Props) {
@@ -47,6 +49,7 @@ export function MemberCard(props: Props) {
 }
 function CardContents({
   client,
+  denied,
   chat,
   view,
   user,
@@ -58,6 +61,9 @@ function CardContents({
   const [expanded, expand] = useState(false);
   const [offset, setOffset] = useState(0);
   const [revision, reload] = useState(0);
+  // Недоступный ключ может означать и замену фото, и отзыв прав.
+  // До повторной проверки карточки прячем все поля и закрываем просмотр.
+  const [rejected, setRejected] = useState<ReadonlySet<string>>(() => new Set());
   const scope = [view, chat.chatId, chat.generation, user].join('/');
   const query = {
     operation: 'member_card',
@@ -72,10 +78,20 @@ function CardContents({
     scope + '/' + period + '/' + offset,
     stamp === undefined ? undefined : stamp + '/' + revision,
     (_, signal) => client.detail(query, signal),
-    scope,
+    scope + '/' + rejected.size,
   );
+  function reject(key: string) {
+    setRejected((previous) => new Set(previous).add(key));
+  }
   const data = result?.data;
   const error = result?.error;
+  useLayoutEffect(() => {
+    if (
+      error instanceof CabinetError &&
+      ['forbidden', 'sign_in_required', 'stale_request'].includes(error.reason)
+    )
+      denied?.(error);
+  }, [error, denied]);
   useEffect(() => {
     if (!data || error) return;
     const expiration = Math.min(...data.gallery.items.map((item) => item.expires));
@@ -107,11 +123,12 @@ function CardContents({
           Нет доступа к карточке. Проверьте состав беседы и свои права.
         </Alert>
       );
-    return (
-      <Alert severity="error" action={<Button onClick={refresh}>Повторить</Button>}>
-        Не удалось загрузить карточку.
-      </Alert>
-    );
+    if (!profileData)
+      return (
+        <Alert severity="error" action={<Button onClick={refresh}>Повторить</Button>}>
+          Не удалось загрузить карточку.
+        </Alert>
+      );
   }
   if (!profileData || stamp === undefined) return <p role="status">Открываем карточку…</p>;
   const { profile, activity } = profileData;
@@ -138,11 +155,13 @@ function CardContents({
           Анкета{profile.status === 'filled' && profile.pairs.length > 0 ? ' · Заполнена' : ''}
         </h3>
         <div className="person-profile">
-          {profile.picture && (
+          {profile.picture && !profile.restricted && (
             <MemberPicture
               key={profile.picture}
+              rejected={rejected}
+              reject={reject}
               client={client}
-              target={profileData}
+              target={{ ...query, period: 'today' }}
               imageKey={'profile-' + profile.picture}
               title="Фото анкеты"
             />
@@ -152,7 +171,7 @@ function CardContents({
           ) : profile.status === 'unknown' ? (
             <p>Статус анкеты неизвестен.</p>
           ) : profile.restricted ? (
-            <p>Анкета заполнена. Публичные ответы пока недоступны для просмотра вне беседы.</p>
+            <p>Эти ответы видны только участникам беседы.</p>
           ) : (
             <>
               {!profile.pairs.length ? (
@@ -193,13 +212,27 @@ function CardContents({
           />
           <RefreshReport label="Обновить карточку" onClick={refresh} />
         </div>
-        {data ? (
-          <MemberStatistics data={data}>
-            <MemberGallery data={data} client={client} change={setOffset} />
-          </MemberStatistics>
-        ) : (
-          <p role="status">Обновляем активность…</p>
-        )}
+        <div aria-busy={!error && (!data || !!result?.refreshing)}>
+          <ReportUpdate
+            pending={!data || !!result?.refreshing}
+            previous
+            error={error}
+            retry={refresh}
+          />
+          <LiveValuePeriod value={profileData.period}>
+            <MemberStatistics data={profileData}>
+              <div inert={!data}>
+                <MemberGallery
+                  rejected={rejected}
+                  reject={reject}
+                  data={profileData}
+                  client={client}
+                  change={setOffset}
+                />
+              </div>
+            </MemberStatistics>
+          </LiveValuePeriod>
+        </div>
       </Paper>
     </>
   );

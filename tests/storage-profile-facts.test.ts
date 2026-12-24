@@ -20,7 +20,6 @@ test.each([false, true])(
     const f = await profileFixture();
     try {
       const scope = await f.chat();
-      f.deliver(scope);
       await f.auth.applyTrustedInitialAuthorities(scope, { creatorId: admin });
       const older = await f.message(scope, alice, '9', 30);
       const newer = await f.message(scope, alice, '10', 30);
@@ -82,7 +81,6 @@ test('две группы, личный диалог и тёзки сохран�
     ] as const;
     for (const [index, [chatId, user, value]] of cases.entries()) {
       const scope = await f.chat(chatId, chatId === alice ? [alice] : undefined);
-      if (index !== 1) f.deliver(scope);
       const evidence = await f.message(scope, user, String(20 + index), 20);
       expect(await f.change(scope, user, user, evidence, set('place', value, 'confirmed'))).toEqual(
         {
@@ -122,7 +120,6 @@ test('снятие шахмат не снимает бег, поздний вы�
   const f = await profileFixture();
   try {
     let scope = await f.chat();
-    f.deliver(scope);
     const chess = await f.message(scope, alice, '20', 20);
     const running = await f.message(scope, alice, '21', 21);
     const withdraw = await f.message(scope, alice, '22', 22);
@@ -166,7 +163,6 @@ test.each([false, true])(
     const f = await profileFixture();
     try {
       const scope = await f.chat();
-      f.deliver(scope);
       const message = await f.message(scope, alice, '1', 20);
       const events = [
         set('interest', 'Шахматы'),
@@ -187,8 +183,6 @@ test('отклонение связывает варианты вывода и �
   try {
     const scope = await f.chat();
     const direct = await f.chat(alice, [alice]);
-    f.deliver(scope);
-    f.deliver(direct);
     const first = await f.message(scope, alice, '1', 20, false, 'Я увлекаюсь шахматами.');
     const alias = await f.message(scope, alice, '2', 21, false, 'Я играю в шахматы.');
     const running = await f.message(scope, alice, '3', 22, false, 'Я люблю бег.');

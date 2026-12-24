@@ -6,7 +6,6 @@ import type { LlmRequest } from '../src/llm/types';
 import { fixture, peer, until } from './helpers/application-response-fixture';
 
 type App = Awaited<ReturnType<typeof fixture>>;
-const profileNotice = 'Тестовое уведомление об анкете и личном профиле.';
 const body = 'Я Аня. Город пропущу. Люблю походы.';
 const saved = 'Анкета сохранена частично. Записано полей — 2.';
 
@@ -54,7 +53,7 @@ function extracted(request: LlmRequest) {
 test.each(['Пенёк', 'Пенек', 'упоминание', 'ответ'] as const)(
   'содержание одного ответа завершает анкету при адресации через %s',
   async (address) => {
-    const app = await fixture({ profileNotice });
+    const app = await fixture({});
     try {
       app.at(1000);
       app.submit('/анкета');
@@ -86,7 +85,7 @@ test.each(['Пенёк', 'Пенек', 'упоминание', 'ответ'] as 
 );
 
 test('обычная реплика, цитата, пересылка и неподтверждённый reply не занимают попытку', async () => {
-  const app = await fixture({ profileNotice });
+  const app = await fixture({});
   try {
     app.at(1000);
     const before = app.submit('Пенёк, ' + body);
@@ -135,7 +134,7 @@ test('обычная реплика, цитата, пересылка и неп�
 });
 
 test('прежняя личная анкета после перезапуска не перехватывает справку и диалог', async () => {
-  const app = await fixture({ profileNotice });
+  const app = await fixture({});
   const send = (text: string) => app.submit(text, 41, undefined, 41);
   try {
     send('/анкета');
@@ -156,7 +155,7 @@ test('прежняя личная анкета после перезапуска
 });
 
 test('тёзки заполняют свои анкеты, а команды и ответы разделены между двумя беседами и личкой', async () => {
-  const app = await fixture({ profileNotice, active: true, greetings: { members: [41, 42, 73] } });
+  const app = await fixture({ active: true, greetings: { members: [41, 42, 73] } });
   const model = Promise.withResolvers<void>();
   const neighbor = peer + 1;
   try {

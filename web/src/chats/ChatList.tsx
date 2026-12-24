@@ -118,7 +118,12 @@ export function ChatList({
     typeof result === 'object' &&
     (!selected ||
       selected.generation !== target.generation ||
-      (selected.kind !== 'group' && (tab === 'controls' || isEditor(tab) || tab === 'members')));
+      (selected.kind !== 'group' &&
+        (tab === 'controls' ||
+          isEditor(tab) ||
+          tab === 'members' ||
+          tab === 'conversation' ||
+          tab === 'overview')));
   useLayoutEffect(() => {
     if (invalid) go(null, 'details', true);
   }, [invalid]);

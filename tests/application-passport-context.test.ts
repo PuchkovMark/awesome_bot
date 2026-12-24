@@ -7,7 +7,6 @@ import { estimateRequestInput } from '../src/core/context/budget';
 import type { PassportContextReader } from '../src/core/context/passport';
 import { createContextBuilder } from '../src/core/context/index';
 import { contextConfig } from '../src/core/context/config';
-import { disclosureStore } from '../src/storage/chat-disclosure-store';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import {
   answer,
@@ -191,59 +190,65 @@ test('обновление паспорта после загрузки файл
   }
 });
 
-test('результат инструмента вытесняет паспорт, а его прежняя ревизия всё ещё защищает публикацию', async () => {
-  const inputWindow = 11_052;
-  const { maxOutputTokens } = contextConfig({ modelContextTokens: 128_000 });
-  const modelContextTokens = inputWindow + maxOutputTokens;
-  const app = await fixture({ modelContextTokens, hold: true });
-  try {
-    const full = 'Правила рекламы. '.repeat(20);
-    edit(app, 'rules', full);
-    for (let i = 0; i < 12; i++)
-      await app.storage.messages.append(app.scope, {
-        chatId: app.scope.chatId,
-        messageId: String(1000 + i),
-        userId: 'vk:73',
-        role: 'user',
-        authorName: 'Саша',
-        isGroupChat: true,
-        text: 'Записьмаяк ' + 'Данные '.repeat(58),
-        timestamp: app.start - 1000,
+test.each([
+  [9_450, false],
+  [11_052, true],
+] as const)(
+  'после поиска при окне %i паспорт остаётся %s, исходная ревизия защищает публикацию',
+  async (inputWindow, retained) => {
+    const { maxOutputTokens } = contextConfig({ modelContextTokens: 128_000 });
+    const modelContextTokens = inputWindow + maxOutputTokens;
+    const app = await fixture({ modelContextTokens, hold: true });
+    try {
+      const full = 'Правила рекламы. '.repeat(20);
+      edit(app, 'rules', full);
+      for (let i = 0; i < 12; i++)
+        await app.storage.messages.append(app.scope, {
+          chatId: app.scope.chatId,
+          messageId: String(1000 + i),
+          userId: 'vk:73',
+          role: 'user',
+          authorName: 'Саша',
+          isGroupChat: true,
+          text: 'Записьмаяк ' + 'Данные '.repeat(58),
+          timestamp: app.start - 1000,
+        });
+      app.complete.mockResolvedValueOnce({
+        kind: 'tool_calls',
+        calls: [{ id: 'history', name: 'history_search', arguments: '{"query":"Записьмаяк"}' }],
+        text: null,
+        usage: { input: 2, output: 1 },
       });
-    app.complete.mockResolvedValueOnce({
-      kind: 'tool_calls',
-      calls: [{ id: 'history', name: 'history_search', arguments: '{"query":"Записьмаяк"}' }],
-      text: null,
-      usage: { input: 2, output: 1 },
-    });
-    const id = app.submit(question);
-    await until(() => expect(app.complete).toHaveBeenCalledTimes(2));
-    const [initial, continuing] = app.complete.mock.calls.map(([request]) => request);
-    expect(readPassport(initial!), String(estimateRequestInput(initial!))).toEqual({ rules: full });
-    expect(readPassport(continuing!)).toBeUndefined();
-    const tool = continuing!.messages.find(({ role }) => role === 'tool')!;
-    expect(JSON.parse(tool.text!).shown).toBeGreaterThan(0);
-    expect(estimateRequestInput(continuing!) + continuing!.maxOutputTokens).toBeLessThanOrEqual(
-      modelContextTokens,
-    );
-    await until(() => expect(app.holds).toHaveLength(1));
-    edit(app, 'rules', null);
-    app.holds[0]!.release();
-    const trace = await app.trace(id);
-    expect(trace.payload.context?.passport?.sections).toEqual(['rules']);
-    expect(trace.payload.publication).toMatchObject({ status: 'suppressed', reason: 'guard' });
-    expect(app.sends).toEqual([]);
-  } finally {
-    await app.close();
-  }
-});
+      const id = app.submit(question);
+      await until(() => expect(app.complete).toHaveBeenCalledTimes(2));
+      const [initial, continuing] = app.complete.mock.calls.map(([request]) => request);
+      expect(readPassport(initial!), String(estimateRequestInput(initial!))).toEqual({
+        rules: full,
+      });
+      expect(readPassport(continuing!)).toEqual(retained ? { rules: full } : undefined);
+      const tool = continuing!.messages.find(({ role }) => role === 'tool')!;
+      expect(JSON.parse(tool.text!).shown).toBeGreaterThan(0);
+      expect(estimateRequestInput(continuing!) + continuing!.maxOutputTokens).toBeLessThanOrEqual(
+        modelContextTokens,
+      );
+      await until(() => expect(app.holds).toHaveLength(1));
+      edit(app, 'rules', null);
+      app.holds[0]!.release();
+      const trace = await app.trace(id);
+      expect(trace.payload.context?.passport?.sections).toEqual(['rules']);
+      expect(trace.payload.publication).toMatchObject({ status: 'suppressed', reason: 'guard' });
+      expect(app.sends).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+);
 
 test(
   'одинаковый вопрос получает местный глоссарий, а правила отражают штатные правку и очистку',
   { timeout: 12_000 },
   async () => {
     const app = await fixture({
-      profileNotice: 'Действует уведомление о состоянии профиля.',
       threshold: 15,
     });
     try {
@@ -286,9 +291,7 @@ test(
       const privateUser = 47;
       app.submit('/профиль', privateUser, undefined, privateUser);
       const life = lifecycleBackend(app.storage);
-      await until(() =>
-        expect(disclosureStore(app.storage).gate(life.current('vk:47')).version).not.toBeNull(),
-      );
+      await until(() => expect(life.current('vk:47').generation).toBeGreaterThan(0));
       app.at(2000);
       const dm = await submit('Что значит «маяк»?', privateUser, privateUser);
       expect(readPassport(dm)).toBeUndefined();

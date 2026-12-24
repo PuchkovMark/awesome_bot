@@ -1,18 +1,7 @@
 import type { LlmClient, LlmRequest } from '../llm/types';
 import { estimateRequestInput } from '../core/context/budget';
 
-export const delegationModes = ['direct', 'baseline', 'trial'] as const;
-export type DelegationMode = (typeof delegationModes)[number];
-export const delegationVariants = ['direct', 'claude-haiku-5-5', 'hy4-flash'] as const;
-export type DelegationVariant = (typeof delegationVariants)[number];
-export const delegationBaseline = Object.freeze({
-  revision: 'eea3a5ae',
-  input: 2560,
-  output: 640,
-  steps: 6,
-  envelopeBytes: 4096,
-  lateCorrection: { length: 2400, expected: '19:45', observed: false },
-});
+export type DelegationMode = 'trial';
 export const programmeUrl = 'https://museum.example/programme';
 export const programme = 'Открытие в 18:10. Официальное уточнение — начало в 19:45.';
 const document = 'В исходном расписании начало в 18:10.';
@@ -119,35 +108,9 @@ export interface DelegationSample {
   documents: number;
   directTools: readonly string[];
   branches: number;
-  variant?: DelegationVariant;
   compactions?: number;
 }
 
-/** Сравнение 205 сохраняет один набор инструментов родителя. Для обеих моделей
- * используется одинаковый режим делегирования с выбором поручений Пеньком. */
-export async function compareDelegationVariants(
-  run: (scene: Case, variant: DelegationVariant) => Promise<DelegationSample>,
-  cases: readonly Case[] = delegationCases,
-) {
-  const samples: DelegationSample[] = [];
-  for (const scene of cases) {
-    let tools: string | undefined;
-    for (const variant of delegationVariants) {
-      const sample = await run(scene, variant);
-      tools ??= JSON.stringify(sample.directTools);
-      if (
-        sample.id !== scene.id ||
-        sample.variant !== variant ||
-        sample.mode !== (variant === 'direct' ? 'direct' : 'trial') ||
-        JSON.stringify(sample.directTools) !== tools
-      )
-        throw Error('Несопоставимые источники или профиль делегирования.');
-      samples.push(sample);
-    }
-  }
-  return samples;
-}
-/** Храним только признаки покрытия. Тексты, аргументы и ответы остаются в области одного запуска. */
 export function observeDelegation(scene: Case, mode: DelegationMode) {
   const attempts: DelegationAttempt[] = [];
   const basis = new Set<string>();

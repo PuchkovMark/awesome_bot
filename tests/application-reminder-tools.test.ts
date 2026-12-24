@@ -91,7 +91,7 @@ test('личное чтение доступно только в личке и �
         .pluck()
         .get('Ваше дело сегодня — забрать ключи.'),
     ).toBe(0);
-    expect(f.sends.filter((s) => s.text.includes('сроки ваших назначений'))).toHaveLength(1);
+    expect(f.sends.some((s) => s.text.includes('сроки ваших назначений'))).toBe(false);
     const keys = f.pending().find((row) => row.text === 'забрать ключи')!;
     f.send('/Отмени напоминание ' + keys.id);
     await until(() =>
@@ -112,7 +112,7 @@ test('личное чтение доступно только в личке и �
         true,
       ),
     );
-    expect(f.sends.filter((s) => s.text.includes('сроки ваших назначений'))).toHaveLength(1);
+    expect(f.sends.some((s) => s.text.includes('сроки ваших назначений'))).toBe(false);
     f.complete
       .mockResolvedValueOnce(call('find_tools', { query: 'list_my_reminders' }))
       .mockImplementationOnce(async (req) => {

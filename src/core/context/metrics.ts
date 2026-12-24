@@ -6,7 +6,6 @@ export function createContextMetrics() {
     current_message_too_large: 0,
     photo_unavailable: 0,
     photo_multiple: 0,
-    photo_not_disclosed: 0,
     internal_error: 0,
     cancelled: 0,
     unavailable: 0,

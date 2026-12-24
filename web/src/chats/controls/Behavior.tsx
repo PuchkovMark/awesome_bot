@@ -20,6 +20,7 @@ function minutes(value: string) {
   return Number(value.slice(0, 2)) * 60 + Number(value.slice(-2));
 }
 export function Behavior({ data, save }: EditorProps) {
+  const persona = data.personas.find((p) => p.id === data.persona);
   const [extension, setExtension] = useState('15');
   const [draft, set] = useState<{ start: string; end: string; token: string }>();
   const hours = draft ?? {
@@ -38,6 +39,9 @@ export function Behavior({ data, save }: EditorProps) {
   });
   return (
     <Stack spacing={2} data-unsaved={!!draft || (!!paused && extension !== '15')}>
+      <Typography component="h2" variant="h6">
+        {persona ? 'В беседе отвечает ' + persona.name : 'Персонаж беседы'}
+      </Typography>
       <Typography color="text.secondary">
         Режим, персонаж и часовой пояс меняются сразу после выбора.
       </Typography>
@@ -57,7 +61,11 @@ export function Behavior({ data, save }: EditorProps) {
       <TextField
         select
         label="Персонаж"
-        value={data.persona ?? ''}
+        disabled={!data.personas.length}
+        helperText={
+          data.personas.length ? 'Один выбор для всей беседы.' : 'Каталог временно недоступен.'
+        }
+        value={persona?.id ?? ''}
         onChange={(e) => save({ kind: 'persona', value: e.target.value })}
       >
         {data.personas.map((p) => (

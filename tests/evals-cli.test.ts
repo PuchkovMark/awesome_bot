@@ -184,7 +184,7 @@ test('отдельная оценка фиксирует качество мод
   const directory = mkdtempSync(join(tmpdir(), 'awesome-evals-profile-model-'));
   try {
     const transport = `
-      process.env.LLM_MODEL = 'synthetic-model';
+      process.env.LLM_MODEL = 'deepseek-v4.1-flash';
       process.env.OPENCODE_API_KEY = 'synthetic-secret';
       globalThis.fetch = async () => Response.json({
         choices: [{ message: { role: 'assistant', content: '[]' }, finish_reason: 'stop' }],
@@ -212,7 +212,7 @@ test('отдельная оценка фиксирует качество мод
     expect(report.kind).toBe('model');
     expect(report.runs).toHaveLength(7);
     for (const run of report.runs) {
-      expect(run.model).toBe('synthetic-model');
+      expect(run.model).toBe('deepseek-v4.1-flash');
       expect(run.extraction).toMatchObject({ requestRevision: 2, inputTokens: 9, outputTokens: 2 });
     }
     expect(
@@ -244,7 +244,7 @@ test('оценка модели по истории делает два запр
   const directory = mkdtempSync(join(tmpdir(), 'awesome-evals-history-model-'));
   try {
     const transport = `
-      process.env.LLM_MODEL = 'synthetic-history-model';
+      process.env.LLM_MODEL = 'deepseek-v4.1-flash';
       process.env.OPENCODE_API_KEY = 'synthetic-history-secret';
       let requests = 0;
       process.on('exit', () => { if (requests !== 6) process.exitCode = 2; });
@@ -254,7 +254,7 @@ test('оценка модели по истории делает два запр
       globalThis.fetch = async (_url, { body }) => {
         requests++;
         const request = JSON.parse(body);
-        if (request.model !== 'synthetic-history-model') throw Error('WRONG_MODEL');
+        if (request.model !== 'deepseek-v4.1-flash') throw Error('WRONG_MODEL');
         const feedback = request.messages.find(({ role }) => role === 'tool');
         if (!feedback) {
           if (!request.tools.some(({ function: tool }) => tool.name === 'history_search'))
@@ -290,7 +290,7 @@ test('оценка модели по истории делает два запр
       kind: 'model',
       runs: historySearchScenarios.map(({ id }) => ({
         scenarioId: id,
-        model: 'synthetic-history-model',
+        model: 'deepseek-v4.1-flash',
         prompt: { key: 'history-search-completeness', version: 1 },
         outcome: 'passed',
       })),
@@ -305,7 +305,8 @@ test('парный режим требует лимита до обращени�
   try {
     const args = ['--group-dialogue-pairs', '--out', 'pairs.json'];
     const forbid = 'globalThis.fetch=()=>process.exit(77);';
-    const env = "process.env.LLM_MODEL='synthetic';process.env.OPENCODE_API_KEY='synthetic';";
+    const env =
+      "process.env.LLM_MODEL='deepseek-v4.1-flash';process.env.OPENCODE_API_KEY='synthetic';";
     expect(cli(directory, args, env + forbid).stderr).toContain('GROUP_DIALOGUE_TOKEN_LIMIT');
     expect(readdirSync(directory)).toEqual([]);
     const run = cli(

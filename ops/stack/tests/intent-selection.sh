@@ -58,10 +58,6 @@ diagnose() {
 }
 trap diagnose ERR
 stack_wait ready
-docker exec -i "$bot" sh -c 'cat >/tmp/disclosure.json' <<'JSON'
-{"provider":"OpenCode Go","dataPolicy":"только вымышленные сообщения","storagePolicy":"удаление после проверки","detailsText":"Тестовые подробности раскрытия","detailsUrl":"https://example.test/disclosure/1","ownerContact":"тестовый контакт владельца","change":"material"}
-JSON
-cli set-disclosure /tmp/disclosure.json
 send_event 1 /status
 stack_wait connected
 if [[ $(sql 'SELECT state FROM chat_connections') != active ]]; then cli resolve-chat vk:2000000004 --new; fi
@@ -72,13 +68,15 @@ if [[ ${1:-} == weather ]]; then
   stack_wait ready
   # После перезапуска нужен входящий сигнал для повторной проверки прав на отправку.
   send_event 2 /status
-  informed() { grep -q 'Обновились условия работы Пенька' "$work/vk-fixture/answers.jsonl"; }
+  informed() { grep -q 'Привет, я Пенёк!' "$work/vk-fixture/answers.jsonl"; }
   stack_wait informed
   node --input-type=module - "$work/vk-fixture/answers.jsonl" <<'JS'
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const rows = readFileSync(process.argv[2], 'utf8').trim().split('\n').map(line => JSON.parse(line));
-for (const title of ['Пенёк подключён к беседе.', 'Обновились условия работы Пенька.']) {
+assert.equal(rows.some(row => row.text?.startsWith('Обновились условия работы Пенька.')), false);
+{
+  const title = 'Привет, я Пенёк!';
   const sent = rows.filter(row => row.peer_id === 2000000004 && row.text.startsWith(title));
   assert.equal(sent.length, 1);
   const [row] = sent;

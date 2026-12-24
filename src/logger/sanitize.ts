@@ -1,3 +1,5 @@
+import { isAnswerCheck, scoreRevision } from '../contracts/answer-score';
+import { isModelRole, isModelTraceId, modelEffort } from '../contracts/model-profile';
 import { ConfigError, configErrorCodes } from '../config/errors';
 import { searchKinds } from '../web-search/types';
 import { configParameters } from '../config/types';
@@ -16,6 +18,34 @@ export function ownData(object: unknown, key: string): unknown {
 
 export function safeEvent(input: unknown): LogEvent | undefined {
   const event = ownData(input, 'event');
+  if (event === 'answer_score') {
+    const traceId = ownData(input, 'traceId'),
+      check = ownData(input, 'check'),
+      score = ownData(input, 'score');
+    if (
+      isModelTraceId(traceId) &&
+      isAnswerCheck(check) &&
+      ownData(input, 'version') === scoreRevision &&
+      (score === 0 || score === 1 || score === null)
+    )
+      return { event, traceId, check, score, version: scoreRevision };
+    return;
+  }
+  if (event === 'model_span') {
+    const role = ownData(input, 'role');
+    const traceId = ownData(input, 'traceId');
+    const durationMs = ownData(input, 'durationMs');
+    if (
+      isModelRole(role) &&
+      ownData(input, 'effort') === modelEffort[role] &&
+      isModelTraceId(traceId) &&
+      typeof durationMs === 'number' &&
+      Number.isSafeInteger(durationMs) &&
+      durationMs >= 0
+    )
+      return { event, role, effort: modelEffort[role], traceId, durationMs };
+    return;
+  }
   if (event === 'get_weather') {
     const outcome = ownData(input, 'outcome'),
       durationMs = ownData(input, 'durationMs');
@@ -121,7 +151,6 @@ export function safeEvent(input: unknown): LogEvent | undefined {
       'current_message_too_large',
       'photo_unavailable',
       'photo_multiple',
-      'photo_not_disclosed',
       'internal_error',
       'cancelled',
       'unavailable',

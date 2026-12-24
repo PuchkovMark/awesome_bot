@@ -154,7 +154,7 @@ async function compress(
         return null;
       const meter = budget.meter(scope, key);
       return send(
-        () => measureModelCall(meter, () => client.complete(input)),
+        () => measureModelCall(meter, client, input, undefined, { current }),
         meter.cancelBeforeSend,
       );
     });

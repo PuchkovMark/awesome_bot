@@ -13,7 +13,6 @@ const schemas = {
   report_mention: { ...change, messageId: 'positive' },
   disputed_records: target,
   resolve_dispute: { ...change, messageId: 'positive', decision: 'resolution' },
-  update_notice: { requestId: 'key', text: 'notice' },
   grant_admin: subject,
   remove_admin: subject,
   restore_admin_rights: subject,
@@ -39,7 +38,6 @@ const schemas = {
 const topics = ['mode', 'quiet', 'greeting', 'invitation', 'extend'] as const;
 interface FieldTypes {
   resolution: 'keep' | 'erase';
-  notice: string;
   chat: ChatId;
   positive: number;
   revision: number;
@@ -66,13 +64,6 @@ function valid(field: keyof FieldTypes, value: unknown) {
   switch (field) {
     case 'resolution':
       return value === 'keep' || value === 'erase';
-    case 'notice':
-      return (
-        typeof value === 'string' &&
-        !!value.trim() &&
-        !value.includes('\0') &&
-        Buffer.byteLength(value) <= 2048
-      );
     case 'chat':
       return (
         typeof value === 'string' &&

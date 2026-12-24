@@ -19,16 +19,6 @@ import { loadApplicationConfig } from '../../src/config/application';
 import type { LlmClient, LlmRequest, LlmResult } from '../../src/llm/types';
 import type { TraceRecord } from '../../src/storage/trace-types';
 import type { SafeLogger } from '../../src/logger/index';
-import {
-  choiceDisclosure,
-  speechDisclosure,
-  imageGenerationDisclosure,
-  messageDocumentDisclosure,
-  messagePhotoDisclosure,
-  weatherDisclosure,
-  webSearchDisclosure,
-} from '../../src/core/chat-onboarding/introduction-text';
-import { disclosureStore } from '../../src/storage/chat-disclosure-store';
 import { openStorage } from '../../src/storage/index';
 import { lifecycleBackend } from '../../src/storage/lifecycle-store';
 import { noticeTemplate } from '../../src/storage/notice-types';
@@ -68,8 +58,6 @@ export async function fixture(
     files?: ReturnType<typeof storageFixture>;
     resume?: boolean;
     limit?: number;
-    choices?: boolean;
-    profileNotice?: string;
     miniAppId?: string;
     retentionDays?: number;
     summaryIntervalMs?: number;
@@ -178,27 +166,6 @@ export async function fixture(
   const storage = await openStorage(files.path);
   const db = new Database(files.path);
   db.pragma('foreign_keys=ON');
-  const disclosure = disclosureStore(storage);
-  disclosure.register(
-    {
-      ...(options.profileNotice ? { profileNotice: options.profileNotice } : {}),
-      provider: 'OpenCode Go',
-      dataPolicy: 'history',
-      storagePolicy: 'test',
-      detailsText:
-        'Тестовая формулировка\n\n' +
-        [speechDisclosure, messagePhotoDisclosure].join('\n\n') +
-        (options.choices ? '\n\n' + choiceDisclosure : '') +
-        (options.documentFetch ? '\n\n' + messageDocumentDisclosure : '') +
-        (options.generateImage ? '\n\n' + imageGenerationDisclosure : '') +
-        (options.weather ? '\n\n' + weatherDisclosure : '') +
-        (options.webSearch ? '\n\n' + webSearchDisclosure : ''),
-      detailsUrl: 'https://example.test/info',
-      ownerContact: 'Тест',
-      change: 'material',
-    },
-    start,
-  );
   let ready = Promise.withResolvers<void>();
   let listener: Parameters<VkPollTransport['run']>[0];
   const transport: VkPollTransport = {
@@ -270,6 +237,7 @@ export async function fixture(
   }
   const names = new Map<number, { first_name: string; last_name: string }>();
   const sends: (Message & { readonly disableMentions: number; readonly sendId: number })[] = [];
+  const introductions: typeof sends = [];
   let members: readonly number[] | null = options.greetings?.members ?? null;
   const filesSent: { peer: number; attachment: string }[] = [];
   let privateAllowed = true;
@@ -383,7 +351,7 @@ export async function fixture(
           return { response: 1 };
         if (method !== 'messages.send') throw new Error('Неожиданный метод тестового VK');
         // VK возвращает прежнюю квитанцию при повторе того же random_id в окне дедупликации.
-        const previous = sends.find(
+        const previous = [...sends, ...introductions].find(
           (row) =>
             row.peer_id === Number(args.peer_ids) &&
             row.sendId === Number(args.random_id) &&
@@ -436,7 +404,7 @@ export async function fixture(
           ...(parent ? { reply_message: parent } : {}),
         };
         remember({ ...row, random_id: Number(args.random_id) });
-        sends.push({
+        (/^(?:\[Пенёк\] )?Привет, я Пенёк!/u.test(row.text) ? introductions : sends).push({
           ...row,
           disableMentions: Number(args.disable_mentions),
           sendId: Number(args.random_id),
@@ -587,7 +555,16 @@ export async function fixture(
       options.resume || options.existingChat ? 'continue' : 'new',
     );
     const scope = lifecycleBackend(storage).current(chat);
-    await until(() => expect(disclosure.gate(scope).version).toBe(disclosure.latest()?.version));
+    await until(() =>
+      expect(
+        db
+          .prepare(
+            "SELECT state FROM chat_introductions WHERE generation=? AND kind='introduction'",
+          )
+          .pluck()
+          .get(scope.generation),
+      ).toMatch(/^(delivered|existing)$/u),
+    );
     if (options.active) await storage.chats.update(scope, { responseMode: 'active' });
     sends.length = 0;
     return {
@@ -602,6 +579,7 @@ export async function fixture(
         elapsed = ms;
       },
       sends,
+      introductions,
       setPrivateAllowed(value: boolean) {
         privateAllowed = value;
       },
@@ -666,13 +644,26 @@ export async function fixture(
         await resolveApplicationChat({ databasePath: files.path, ownerId }, id, 'new');
         const connected = lifecycleBackend(storage).current(id);
         await until(() =>
-          expect(disclosure.gate(connected).version).toBe(disclosure.latest()?.version),
+          expect(
+            db
+              .prepare(
+                "SELECT state FROM chat_introductions WHERE generation=? AND kind='introduction'",
+              )
+              .pluck()
+              .get(connected.generation),
+          ).toBe('delivered'),
         );
         return connected;
       },
       filesSent,
       holds,
       complete,
+      // Фоновое извлечение фактов может начаться между ответом и следующей командой.
+      callsWithoutProfileUpdates() {
+        return complete.mock.calls.filter(
+          ([request]) => !request.system.startsWith('Extract stable facts'),
+        );
+      },
       questionnaireIntent,
       assess,
       db,
@@ -710,11 +701,11 @@ export async function fixture(
         sendFault = fault;
       },
       async trace(id: number, timeout = 1800, destination = peer): Promise<TraceRecord> {
-        const target =
-          destination === peer ? scope : lifecycleBackend(storage).current(`vk:${destination}`);
         let result: Awaited<ReturnType<typeof storage.traces.get>> = null;
         await vi.waitFor(
           async () => {
+            const target =
+              destination === peer ? scope : lifecycleBackend(storage).current(`vk:${destination}`);
             const job = db
               .prepare(
                 `SELECT j.id FROM queue_jobs j JOIN messages m ON j.message_id=m.id

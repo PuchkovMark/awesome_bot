@@ -7,14 +7,14 @@ case ${1:-} in
     bash "$0" run 2
     exit ;;
   all)
-    for test in images legacy initialization loss profile channels transition documents;do bash "$root/ops/stack/tests/$test.sh";done
+    for test in images legacy initialization loss profile channels transition documents document-outages;do bash "$root/ops/stack/tests/$test.sh";done
     bash "$root/ops/stack/tests/legacy.sh" recovery
     bash "$0" clean
     bash "$root/ops/stack/tests/delayed.sh"
     bash "$root/ops/gateway/tests/acceptance.sh" all
     bash "$root/ops/gateway/tests/acceptance.sh" restore
     bash "$root/ops/stack/tests/isolation.sh" files
-    BOT_IMAGE=awesome-bot:183-lab bash "$root/ops/bot/tests/backup-runtime.sh" all
+    bash "$root/ops/stack/tests/schedule-handoff.sh"
     bash "$root/ops/stack/tests/backup-live.sh"
     bash "$root/ops/stack/tests/isolation.sh" network "${2:-}"
     exit ;;

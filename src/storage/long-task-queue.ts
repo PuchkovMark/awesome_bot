@@ -19,6 +19,16 @@ export const preparedAuthorFile = `d.fingerprint LIKE 'answer:%' AND d.source_id
  AND d.result_text IS NOT NULL AND NOT EXISTS(SELECT 1 FROM recap_requests WHERE job_id=j.id)
  AND EXISTS(SELECT 1 FROM document_request_notes n WHERE n.job_id=j.id AND n.fingerprint='prepared-answer')`;
 
+// Область автора и исходная просьба проверяются даже при уточнении периода.
+export const visibleAuthorRecap = `EXISTS(
+ SELECT 1 FROM recap_requests rr JOIN context_visible_messages origin ON origin.id=rr.root_id
+ WHERE rr.job_id=j.id AND origin.chat_id=j.chat_id AND origin.user_id=m.user_id
+ AND origin.role='user' AND origin.purpose='conversation')`;
+
+export const recapDispatchStarted = `EXISTS(
+ SELECT 1 FROM recap_request_parts target WHERE target.job_id=j.id
+ AND (target.attempted_at IS NOT NULL OR target.receipt IS NOT NULL))`;
+
 // Адресованный ход автора получает короткую проверку даже при занятой
 // беседе. Право что-либо изменить проверяется отдельно по живым источникам.
 export function holdAuthorWork(db: Database, scope: ConnectionScope, reply: number, now: number) {
@@ -31,11 +41,12 @@ export function holdAuthorWork(db: Database, scope: ConnectionScope, reply: numb
  LEFT JOIN document_requests d ON d.job_id=j.id
  WHERE r.id=? AND r.chat_id=? AND r.generation=? AND a.role='user' AND a.purpose='conversation'
    AND j.route_kind IS NOT NULL AND j.route_kind<>'initiative'
-   AND (j.state IN ('running','queued') OR (j.state='terminal' AND j.outcome='completed' AND (t.state='ready' OR (t.job_id IS NULL AND ${preparedAuthorFile}))))
+   AND (j.state IN ('running','queued') OR (j.state='terminal' AND j.outcome='completed' AND (t.state='ready' OR (t.job_id IS NULL AND (${preparedAuthorFile} OR ${visibleAuthorRecap})))))
    AND ((t.job_id IS NOT NULL AND t.expires_at>? AND t.context_number IS ?)
      OR (t.job_id IS NULL AND ((d.job_id IS NULL AND (j.state='running' OR j.expires_at>?)) OR (d.expires_at>? AND ${preparedAuthorFile}))
        AND NOT EXISTS(SELECT 1 FROM image_generation_requests WHERE job_id=j.id)
-       AND NOT EXISTS(SELECT 1 FROM recap_requests WHERE job_id=j.id)))
+       AND NOT EXISTS(SELECT 1 FROM recap_requests WHERE job_id=j.id))
+     OR (t.job_id IS NULL AND ${visibleAuthorRecap}))
    AND NOT EXISTS(SELECT 1 FROM author_work_checks c WHERE c.reply_job=j.id)
    AND (a.reply_to_message_id IS NULL OR a.reply_to_message_id IN (m.platform_message_id,t.plan_message)
      OR EXISTS(SELECT 1 FROM context_visible_messages b JOIN context_visible_messages p
@@ -136,6 +147,13 @@ export function discardAuthorWork(db: Database, id: number, now: number) {
   ).run(now, id);
   db.prepare(
     "UPDATE queue_jobs SET state='terminal',owner=NULL,outcome='interrupted',final_budget=0 WHERE id=? AND state<>'terminal'",
+  ).run(id);
+  // Завершённую задачу до первой попытки отправки ещё можно отозвать.
+  db.prepare(
+    `UPDATE queue_jobs SET outcome='interrupted',state='terminal',owner=NULL,final_budget=0
+    WHERE id=? AND state='terminal' AND outcome='completed'
+      AND EXISTS(SELECT 1 FROM recap_requests WHERE job_id=queue_jobs.id)
+      AND NOT EXISTS(SELECT 1 FROM recap_request_parts WHERE job_id=queue_jobs.id AND (attempted_at IS NOT NULL OR receipt IS NOT NULL))`,
   ).run(id);
   exitWork(db, id, 'interrupted', now);
   db.prepare('DELETE FROM long_tasks WHERE job_id=?').run(id);

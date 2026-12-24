@@ -322,11 +322,17 @@ test.each([
     limit: reason === 'лимит' ? 1 : 6,
     greetings: {
       members: [73],
-      ...(reason === 'без допуска профиля' ? {} : { questionnaire: source }),
+      questionnaire: source,
     },
   });
   try {
     await configure(app, true, true);
+    if (reason === 'без допуска профиля')
+      app.db
+        .prepare(
+          'INSERT INTO personal_profile_choices(chat_id,generation,user_id,disabled_at) VALUES(?,?,?,?)',
+        )
+        .run(app.scope.chatId, app.scope.generation, 'vk:101', 1);
     if (reason === 'отказ приветствия' || reason === 'неизвестное приветствие')
       app.failSend((text) =>
         text === hello
@@ -488,7 +494,6 @@ test.each([false, true])(
   'штатное приглашение ведёт к прохождению и учитывает завершение, приветствие %s',
   async (greet) => {
     const app = await fixture({
-      profileNotice: 'Обработка анкеты и профиля.',
       greetings: { members: [73, 102] },
     });
     try {
@@ -579,7 +584,6 @@ test.each([false, true])(
 
 test('прежняя заполненная личная анкета оставляет штатное приглашение беседы доступным', async () => {
   const app = await fixture({
-    profileNotice: 'Обработка анкеты и профиля.',
     greetings: { members: [73] },
   });
   try {
@@ -616,7 +620,6 @@ test.each(['стартовая редакция прежней группы', '�
   'штатное приглашение учитывает доступность — %s',
   async (reason) => {
     const app = await fixture({
-      profileNotice: 'Обработка анкеты и профиля.',
       greetings: { members: [73] },
       ...(reason === 'стартовая редакция прежней группы'
         ? { existingChat: (path: string) => seedBeforeQuestionnaires(path, [chat], true) }
@@ -657,7 +660,7 @@ test.each(['стартовая редакция прежней группы', '�
 test('двое отвечают на одну редакцию после полуночи, замены вопросов, отключения и рестарта', async () => {
   const app = await fixture({
     startAt: Date.UTC(2026, 10, 25, 23, 59, 40),
-    profileNotice: 'Обработка анкеты и профиля.',
+
     greetings: { members: [73, 105] },
   });
   try {
@@ -725,7 +728,6 @@ test.each(['warning', 'questions'] as const)(
   async (stage) => {
     const vkSends: Record<string, string | number>[] = [];
     const app = await fixture({
-      profileNotice: 'Обработка анкеты и профиля.',
       greetings: { members: [73] },
       beforeVkRequest: async (method, args) => {
         if (method === 'messages.send') vkSends.push(args);
@@ -803,7 +805,6 @@ test.each(['warning', 'questions'] as const)(
 
 test('переполнение очереди не занимает попытку, повтор использует редакцию полученного списка', async () => {
   const app = await fixture({
-    profileNotice: 'Обработка анкеты и профиля.',
     greetings: { members: [73] },
   });
   const release = Promise.withResolvers<void>();
@@ -848,7 +849,6 @@ test('переполнение очереди не занимает попытк
 
 test('ручное заполнение использует одну попытку, отмена и новое поколение закрывают старую квитанцию', async () => {
   const app = await fixture({
-    profileNotice: 'Обработка анкеты и профиля.',
     greetings: { members: [73] },
   });
   try {
@@ -912,7 +912,6 @@ test.each([901, 'unknownAfterDelivery'] as const)(
   'отказ списка %s сохраняет подтверждённое пояснение и не открывает час',
   async (failure) => {
     const app = await fixture({
-      profileNotice: 'Обработка анкеты и профиля.',
       greetings: { members: [73] },
     });
     const questions = ['[id999|Имя] https://example.test', 'Второй вопрос?'];

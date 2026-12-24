@@ -50,7 +50,7 @@ export function readMemberCard(
     );
     const stats = memberStatistics(db, scope, q.user, window, now);
     if (!stats || !gallery) return null;
-    const { status, picture, pairs, since } = profile;
+    const { status, picture, pairs, restricted } = profile;
     return {
       chatId: q.chatId,
       generation: q.generation,
@@ -71,7 +71,7 @@ export function readMemberCard(
         lastMessage: stats.lastMessage,
         messages: stats.timeline.total.count,
       },
-      profile: { status, picture, pairs, restricted: since === null },
+      profile: { status, picture, pairs, restricted },
       stats,
       gallery,
     };

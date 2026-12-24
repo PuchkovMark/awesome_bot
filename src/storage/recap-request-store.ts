@@ -114,7 +114,8 @@ export function recapRequestStore(storage: object, scope: ConnectionScope, job: 
               requireInput(
                 db
                   .prepare(
-                    'UPDATE recap_request_parts SET attempted_at=coalesce(attempted_at,?) WHERE job_id=? AND send_id=?',
+                    `UPDATE recap_request_parts SET attempted_at=coalesce(attempted_at,?) WHERE job_id=? AND send_id=?
+                     AND NOT EXISTS(SELECT 1 FROM author_work_pauses p WHERE p.job_id=recap_request_parts.job_id)`,
                   )
                   .run(Date.now(), job, sendId).changes === 1,
               );

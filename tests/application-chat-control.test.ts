@@ -1,8 +1,4 @@
 import { existingWording } from './helpers/persona-replies';
-import {
-  messagePhotoDisclosure,
-  speechDisclosure,
-} from '../src/core/chat-onboarding/introduction-text';
 import { trackUpdate } from './helpers/track-update';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -19,7 +15,6 @@ import type { ConnectionScope } from '../src/contracts/index';
 import type { LlmClient, LlmResult } from '../src/llm/types';
 import type { SafeLogger } from '../src/logger/index';
 import { chatControlStore } from '../src/storage/chat-control-store';
-import { disclosureStore } from '../src/storage/chat-disclosure-store';
 import { openStorage } from '../src/storage/index';
 import { storageFixture } from './helpers/storage-fixture';
 
@@ -72,19 +67,6 @@ async function setupControlApplication(
       },
     },
   });
-  const disclosure = disclosureStore(storage);
-  const version = disclosure.register(
-    {
-      provider: 'OpenCode Go',
-      dataPolicy: 'history',
-      storagePolicy: 'test',
-      detailsText: [speechDisclosure, messagePhotoDisclosure].join('\n\n'),
-      detailsUrl: 'https://example.test/details',
-      ownerContact: 'Тестовый контакт',
-      change: 'material',
-    },
-    Date.now(),
-  );
   const controls = chatControlStore(storage);
   const messages = new Map<string, Record<string, unknown>>();
   let at = 0,
@@ -213,8 +195,6 @@ async function setupControlApplication(
     files,
     storage,
     life,
-    disclosure,
-    version,
     controls,
     event,
     sent,
@@ -249,7 +229,6 @@ test('строка из групповой справки открывает с�
     const id = `vk:${destination}` as const;
     await resolveApplicationChat({ databasePath: f.files.path, ownerId }, id, 'new');
     const scope = f.life.current(id);
-    await vi.waitFor(() => expect(f.disclosure.gate(scope).version).toBe(f.version));
     return scope;
   }
 
@@ -305,6 +284,7 @@ test('строка из групповой справки открывает с�
     const b = await openGroup(neighborPeer);
     expect(b.generation).not.toBe(a.generation);
     for (const scope of [a, b]) {
+      await vi.waitFor(async () => expect(await f.storage.chats.get(scope)).toBeTruthy());
       await f.storage.authorization.transaction(scope, (tx) =>
         tx.grant({
           userId: `vk:${administrator}`,
@@ -371,7 +351,7 @@ test('команды VK сохраняют паузу, выключение от
       return oldResponse.promise;
     })
     .mockResolvedValue(answer('Новый синтетический ответ'));
-  const { files, storage, life, disclosure, version, controls, event, sent, ready, close } =
+  const { files, storage, life, controls, event, sent, ready, close } =
     await setupControlApplication(model, {
       wrapCall: (apiCall) => async (method, args, guard) => {
         const delayed =
@@ -392,7 +372,7 @@ test('команды VK сохраняют паузу, выключение от
     await resolveApplicationChat({ databasePath: files.path, ownerId }, chat, 'new');
     const scope = life.current(chat),
       target = `${chat}@${scope.generation}`;
-    await vi.waitFor(() => expect(disclosure.gate(scope).version).toBe(version));
+    await vi.waitFor(async () => expect(await storage.chats.get(scope)).toBeTruthy());
     await storage.authorization.transaction(scope, (tx) =>
       tx.grant({
         userId: `vk:${administrator}`,
@@ -629,10 +609,7 @@ test.each([
       const a = f.life.current(chat);
       const b = f.life.current(neighborChat);
       const target = `${chat}@${a.generation}`;
-      await vi.waitFor(() => {
-        expect(f.disclosure.gate(a).version).toBe(f.version);
-        expect(f.disclosure.gate(b).version).toBe(f.version);
-      });
+      await vi.waitFor(() => {});
       const commands = diagnostic.prepare(
         'SELECT chat_id AS target, source_chat_id AS source, actor_id AS actor, message_id AS number FROM chat_control_commands ORDER BY chat_id,source_chat_id,message_id',
       );

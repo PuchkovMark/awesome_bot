@@ -1,8 +1,4 @@
 import { existingWording } from './helpers/persona-replies';
-import {
-  messagePhotoDisclosure,
-  speechDisclosure,
-} from '../src/core/chat-onboarding/introduction-text';
 import { trackUpdate } from './helpers/track-update';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -15,7 +11,6 @@ import { createVkRateLimiter } from '../src/channels/vk/rate-limit';
 import { loadApplicationConfig } from '../src/config/application';
 import type { ConnectionScope } from '../src/contracts/index';
 import type { SafeLogger } from '../src/logger/index';
-import { disclosureStore } from '../src/storage/chat-disclosure-store';
 import { openStorage } from '../src/storage/index';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { noticeTemplate } from '../src/storage/notice-types';
@@ -48,19 +43,6 @@ test('активная беседа получает один reply при се�
   await writeFile(prompt, 'Синтетическая инструкция.');
   expect(await initializePrompt(config, prompt)).toBeNull();
   const storage = await openStorage(files.path);
-  const disclosure = disclosureStore(storage);
-  const version = disclosure.register(
-    {
-      provider: 'OpenCode Go',
-      dataPolicy: 'history',
-      storagePolicy: 'test',
-      detailsText: [speechDisclosure, messagePhotoDisclosure].join('\n\n'),
-      detailsUrl: 'https://example.test/details',
-      ownerContact: 'Тестовый контакт',
-      change: 'material',
-    },
-    Date.now(),
-  );
 
   type Row = {
     text: string;
@@ -165,7 +147,14 @@ test('активная беседа получает один reply при се�
   const running = runApplication(config, logger, stop.signal, {
     personaReplies: existingWording,
     vk: { api, transport },
-    client: { complete },
+    client: {
+      async complete(request) {
+        // Фоновое извлечение фактов не является ответом на просьбу участника.
+        if (request.system.startsWith('Extract stable facts'))
+          return { kind: 'complete', text: '[]', usage: { input: 1, output: 1 } };
+        return complete();
+      },
+    },
     onboardingIntervalMs: 5,
     chatLimits: { userRequests: 1, chatRequests: 1 },
   });
@@ -210,7 +199,6 @@ test('активная беседа получает один reply при се�
     await ready.promise;
     await resolveApplicationChat({ databasePath: files.path, ownerId }, chat, 'new');
     const scope = lifecycleBackend(storage).current(chat);
-    await vi.waitFor(() => expect(disclosure.gate(scope).version).toBe(version));
     await storage.chats.update(scope, { responseMode: 'active' });
     submit(1, 41);
     await settled(scope, 1, 'complete', 'delivered');

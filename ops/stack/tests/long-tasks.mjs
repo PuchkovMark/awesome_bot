@@ -34,6 +34,11 @@ globalThis.fetch = async (url, init) => {
   // Данные и ответы вымышлены. Проверяем очередь, когда вызов исполнителя
   // ещё открыт, а выбор действия уже может вернуться.
   const controlled = data.taskData?.title === 'Пауза стенда';
+  if (stage === 1 && existsSync('/tmp/check-document-outage')) {
+    writeFileSync('/tmp/document-started', '1', { flag: 'wx' });
+    for (let i = 0; i < 400 && !existsSync('/tmp/document-release'); i++) await wait(100);
+    assert.ok(existsSync('/tmp/document-release'));
+  }
   const block = '/tmp/author-work-started';
   const late = controlled && stage === 2 && !existsSync(block);
   if (late) {

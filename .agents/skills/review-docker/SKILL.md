@@ -1,11 +1,15 @@
 ---
 name: review-docker
-description: Review Dockerfiles, Docker Compose, container isolation, health, resource use, persistent volumes, deployment and rollback in awesome_bot. Use for Docker incidents, read-only installation audits and changes to how services run or recover. Skip ordinary features that merely run in a container.
+description: Review Dockerfiles, Compose, isolation, health, resources, volumes, deployment and rollback in awesome_bot. Use for Docker incidents, read-only installation audits and service updates. Also covers «обнови кабинет ВК», VK Mini Apps releases, VK Hosting URLs and sign-in diagnostics. Skip ordinary features that merely run in a container.
 ---
 
 # Docker review for awesome_bot
 
 Use this within the requested [workflow stage](../../../AGENTS.md#цикл-фичи-и-скиллы). Start with the user's question, affected service and available evidence. For a standalone review, return findings without changing files, containers or deployment. A request to create a skill, plan a release or read code never grants access to a running installation.
+
+## VK cabinet
+
+For a cabinet update, hosting link or Mini Apps sign-in issue, follow [VK cabinet releases and checks](references/vk-cabinet.md). Distinguish the Docker site and API from the client on VK Hosting. Apply only the requested part. A request for links or diagnostics leaves both deployments unchanged.
 
 ## Select the environment
 

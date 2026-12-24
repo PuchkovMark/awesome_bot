@@ -44,7 +44,7 @@ stack_wait eq_sql "$idle" 0
 orders 1
 uploads 2
 send_event 73 31 'Пенёк, привет'
-stack_wait eq_sql "SELECT count(*) FROM disclosure_publications WHERE chat_id='vk:73' AND state='delivered'" 1
+stack_wait eq_sql "SELECT count(*) FROM chat_introductions WHERE chat_id='vk:73' AND state='delivered'" 1
 sleep 2
 touch "$fixture/after-send"
 send_event 73 32 'Пенёк, /нарисуй лодку'

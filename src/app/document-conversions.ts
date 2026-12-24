@@ -71,7 +71,6 @@ export function documentConversions(options: {
   readonly maxOutputTokens: number;
   readonly inputLimit: number;
   sessionId(scope: QueueHandlerInput['scope']): string;
-  disclosed(work: QueueHandlerInput): boolean;
   mediaHelp(work: QueueHandlerInput): Promise<string>;
 }) {
   const select = documentAccess(options.storage, options.adapter);
@@ -89,7 +88,7 @@ export function documentConversions(options: {
     if (!original) return null;
     const requestText = original.text;
     const editing = pending?.data.edit ?? order.operation === 'edit';
-    const source = await select(work, original, () => options.disclosed(work));
+    const source = await select(work, original);
     if (!source) return null;
     const beginAt = performance.now();
     const progress = documentRequestStore(options.storage, work.scope, work.jobId);
@@ -114,7 +113,6 @@ export function documentConversions(options: {
     const ids = [...new Set([...source.ids, question.id, ...(pending ? [pending.id] : [])])];
     const visible = () => source.current() && sources.visible(work.scope, ids);
     const current = () => work.isCurrent() && !work.signal.aborted && visible();
-    if (!options.disclosed(work)) return answer(describeDocumentProblem('not_disclosed'));
     if (!current()) return { outcome: 'interrupted' };
     const sourceId = source.sourceId;
     if (!sourceId) return answer(describeDocumentProblem('document_unavailable'));
@@ -301,8 +299,10 @@ export function documentConversions(options: {
                 progress.usage(snapshot());
                 const response = await measureModelCall(
                   reservation,
-                  () => options.client.complete(input),
+                  options.client,
+                  input,
                   { executor: 'main', step },
+                  { current },
                 );
                 if ('usage' in response) {
                   reservation.recordUsage(response.usage);

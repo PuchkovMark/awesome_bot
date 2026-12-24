@@ -1,6 +1,5 @@
 import type { ChatId, ConnectionScope, UserId } from '../../src/contracts/index';
 import { createAuthorizationService } from '../../src/core/index';
-import { disclosureStore, type DisclosureInput } from '../../src/storage/chat-disclosure-store';
 import { participantRegistryStore } from '../../src/storage/participant-registry';
 import { profileInference } from '../../src/storage/profile-fact-store';
 import type { ProfileFactChange } from '../../src/storage/participant-types';
@@ -22,17 +21,6 @@ export function set(
   return { kind: 'set', fieldKey, value, reliability };
 }
 
-export const profileNotice = {
-  profileNotice: 'Действует выбор использования профиля.',
-  provider: 'Синтетический провайдер',
-  dataPolicy: 'Синтетические сообщения',
-  storagePolicy: 'Временная база',
-  detailsText: 'Настройки проверяются в SQLite.',
-  detailsUrl: 'https://example.test/privacy',
-  ownerContact: 'Владелец теста',
-  change: 'material',
-} as const;
-
 export async function profileFixture() {
   const files = storageFixture();
   let storage = await openStorage(files.path);
@@ -53,18 +41,6 @@ export async function profileFixture() {
         eventId: 'join-' + userId,
       });
     return scope;
-  }
-  function deliver(
-    scope: ConnectionScope,
-    at = 10,
-    notice: DisclosureInput & { readonly profileNotice: string } = profileNotice,
-  ) {
-    const disclosures = disclosureStore(storage);
-    const version = disclosures.register(notice, 1);
-    const pending = disclosures.ensure(scope, at === 10 ? 'introduction' : 'update', version);
-    const claim = disclosures.claim(scope, pending.id, notice.profileNotice, at);
-    if (!claim || !disclosures.finish(scope, claim, 'delivered', at, null, 'notice'))
-      throw Error('Уведомление не доставлено.');
   }
   async function message(
     scope: ConnectionScope,
@@ -88,7 +64,6 @@ export async function profileFixture() {
   }
   return {
     chat,
-    deliver,
     message,
     get storage() {
       return storage;

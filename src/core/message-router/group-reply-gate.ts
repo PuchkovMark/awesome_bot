@@ -1,3 +1,4 @@
+import { measureModelCall } from '../model-measurement';
 import type { PollMaintenance } from '../chat-queue/maintenance';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
@@ -17,7 +18,7 @@ import { estimateRequestInput } from '../context/budget';
 import { scheduleLlmCall, type LlmAdmission } from '../llm-admission';
 import { glossaryBotNames } from './name-address';
 
-export const groupReplyModel = 'claude-haiku-5-5';
+export const groupReplyModel = 'deepseek-v4.1-flash';
 export const groupReplyInstructionVersion = '144.3';
 const maxInput = 4096;
 const maxOutput = 384;
@@ -36,6 +37,7 @@ export function groupReplyRequests(
   context: GroupReplyContext,
   sessionId: string,
   signal: AbortSignal,
+  measure: (request: LlmRequest) => number = estimateRequestInput,
 ) {
   if (context.followup && (!context.quote || context.photoReply)) return [];
   const candidates: { request: LlmRequest; input: number; sources: number[] }[] = [];
@@ -81,7 +83,7 @@ export function groupReplyRequests(
           },
         ],
       };
-      const input = estimateRequestInput(request);
+      const input = measure(request);
       if (input > maxInput) continue;
       const sources = adjacent.slice(0, length).map(({ id }) => id);
       if (includeQuote && context.quote) sources.push(context.quote.id);
@@ -186,18 +188,23 @@ export function createGroupReplyGate(options: {
         function reserve(selected: StoredGroupReplyAssessment) {
           const context = store.context(scope, row.messageId, at);
           if (!context) return;
-          return groupReplyRequests(selected, context, options.sessionId(scope), callSignal).find(
-            ({ input, sources, request }) =>
-              store.reserve(
-                scope,
-                row.messageId,
-                key,
-                sources,
-                Math.max(row.messageId, ...sources),
-                at,
-                { input, output: request.maxOutputTokens },
-                options.policy,
-              ),
+          return groupReplyRequests(
+            selected,
+            context,
+            options.sessionId(scope),
+            callSignal,
+            options.client.inputMeter,
+          ).find(({ input, sources, request }) =>
+            store.reserve(
+              scope,
+              row.messageId,
+              key,
+              sources,
+              Math.max(row.messageId, ...sources),
+              at,
+              { input, output: request.maxOutputTokens },
+              options.policy,
+            ),
           );
         }
         let candidate = reserve(row);
@@ -215,20 +222,19 @@ export function createGroupReplyGate(options: {
         const cancel = () => store.cancel(scope, row.messageId, key);
         const request = candidate.request;
         const pending = send(async () => {
-          let sent: boolean;
-          try {
-            sent = store.sent(scope, row.messageId, key, Date.now(), options.policy);
-          } catch (error) {
-            if (!connectionChanged(error)) throw error;
-            sent = false;
-          }
-          if (!sent) {
-            cancel();
-            return { kind: 'error', code: 'cancelled', message: '' };
-          }
           let result: LlmResult;
           try {
-            result = await options.client.complete(request);
+            result = await measureModelCall(
+              {
+                sent: () => {
+                  if (!store.sent(scope, row.messageId, key, Date.now(), options.policy))
+                    throw new Error('Решение устарело.');
+                },
+                cancelBeforeSend: cancel,
+              },
+              options.client,
+              request,
+            );
           } catch {
             result = { kind: 'error', code: 'network', message: '' };
           }

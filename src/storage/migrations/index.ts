@@ -1,3 +1,8 @@
+import { memoryEvidence } from './148-memory-evidence';
+import { mastraWorkflows } from './147-mastra-workflows';
+import { chatIntroductions } from './146-chat-introductions';
+import { routingReasons } from './145-routing-reasons';
+import { authorReserve } from './144-author-reserve';
 import { questionnaireDeletionRevision } from './143-questionnaire-deletion-revision';
 import { submittedQuestionnairePicture } from './142-submitted-questionnaire-picture';
 import { questionnaireCompletionEvidence } from './141-questionnaire-completion-evidence';
@@ -291,4 +296,9 @@ export const migrations: readonly Migration[] = [
   questionnaireCompletionEvidence,
   submittedQuestionnairePicture,
   questionnaireDeletionRevision,
+  authorReserve,
+  routingReasons,
+  chatIntroductions,
+  mastraWorkflows,
+  memoryEvidence,
 ];

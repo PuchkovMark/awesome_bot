@@ -5,6 +5,7 @@ import type { ConnectionScope } from '../../contracts/index';
 import type { LlmRequest, LlmClient } from '../../llm/types';
 import type { questionnaireProgressStore } from '../../storage/questionnaire-progress-store';
 import { createJobModelAttempts } from '../chat-queue/delegated-attempts';
+import { requestMeter } from '../../contracts/request-meter';
 import { estimateRequestInput } from '../context/budget';
 import type { QueueHandlerInput, QueueCompletion } from '../chat-queue/types';
 import { createAttemptSummary } from '../agent-loop/summary';
@@ -83,18 +84,15 @@ export function questionnaireAnswerHandler(options: {
   maxOutputTokens: number;
   inputLimit: number;
   modelName: string;
-  disclosed: (work: QueueHandlerInput) => boolean;
 }) {
   return async (work: QueueHandlerInput): Promise<QueueCompletion | null> => {
     const { scope, messageId } = work;
     const { store } = options;
     if (!store.owns(scope, messageId)) return null;
     const read = () => store.pending(scope, messageId, Date.now());
-    const allowed = () =>
-      !work.signal.aborted && work.isCurrent() && options.disclosed(work) && Boolean(read());
+    const allowed = () => !work.signal.aborted && work.isCurrent() && Boolean(read());
     const input = store.claim(scope, messageId, Date.now());
-    if (!input || work.signal.aborted || !work.isCurrent() || !options.disclosed(work))
-      return { outcome: 'interrupted' };
+    if (!input || work.signal.aborted || !work.isCurrent()) return { outcome: 'interrupted' };
     const request = questionnaireRequest(
       input.template,
       input.text,
@@ -110,6 +108,8 @@ export function questionnaireAnswerHandler(options: {
       request: LlmRequest,
       step: number,
     ): Promise<QueueCompletion | { text: string }> {
+      if (options.client.inputMeter)
+        request = { ...request, [requestMeter]: options.client.inputMeter };
       if (estimateRequestInput(request) > options.inputLimit) return { outcome: 'failed' };
       const perform = (send: SendLlmCall) => {
         const admission = attempts.reserve(request, [messageId]);
@@ -126,11 +126,10 @@ export function questionnaireAnswerHandler(options: {
           });
           const response = await measureModelCall(
             admission,
-            () => options.client.complete(request),
-            {
-              executor: 'main',
-              step,
-            },
+            options.client,
+            request,
+            { executor: 'main', step },
+            { current: allowed },
           );
           if ('usage' in response) {
             admission.recordUsage(response.usage);
@@ -176,7 +175,7 @@ export function questionnaireAnswerHandler(options: {
       return {
         outcome: 'completed',
         subjectIds: [user],
-        toolResultsCurrent: () => options.disclosed(work) && store.participating(scope, user),
+        toolResultsCurrent: () => store.participating(scope, user),
         result: { kind: 'complete', text, summary: measure() },
       };
     }
@@ -201,12 +200,12 @@ export function questionnaireAnswerHandler(options: {
         : {};
     if (!answers || (!skipped && !Object.keys(answers).length))
       return clarify(clarification('unclear'));
-    const current = () => !work.signal.aborted && work.isCurrent() && options.disclosed(work);
+    const current = () => !work.signal.aborted && work.isCurrent();
     const receipt = () => store.receipt(scope, messageId, user, input.attempt);
     const unknown = (): QueueCompletion => ({
       outcome: 'completed',
       subjectIds: [user],
-      toolResultsCurrent: () => options.disclosed(work) && store.participating(scope, user),
+      toolResultsCurrent: () => store.participating(scope, user),
       result: {
         kind: 'complete',
         text: 'Не удалось подтвердить запись. Проверить анкету можно командой /анкета показать.',
@@ -238,9 +237,7 @@ export function questionnaireAnswerHandler(options: {
     const revision = store.completionRevision(scope, user, input.attempt);
     if (revision === null) return { outcome: 'interrupted' };
     const fresh = () =>
-      options.disclosed(work) &&
-      store.completionRevision(scope, user, input.attempt) === revision &&
-      Boolean(receipt());
+      store.completionRevision(scope, user, input.attempt) === revision && Boolean(receipt());
     const recorded = saved.positions;
     const partial = recorded < input.template.questions.length;
     const wording =

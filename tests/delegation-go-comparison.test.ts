@@ -1,12 +1,13 @@
 import { writeFile } from 'node:fs/promises';
-import { expect, test } from 'vitest';
+import { onTestFinished, expect, test } from 'vitest';
 import { fixture, chat, mention } from './helpers/application-response-fixture';
 import { completion, toolCall } from './helpers/llm-http';
-import { createLlmClient } from '../src/llm/client';
+import { openMastra } from '../src/app/mastra/runtime';
+import { createModelClient } from '../src/app/mastra/model';
 import type { LlmFetch, LlmResult } from '../src/llm/types';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
 
-const auxiliaryModel = 'claude-haiku-5-5';
+const auxiliaryModel = 'deepseek-v4.1-flash';
 const requestLimit = 12;
 const source = 'Маяк: зал Б, 18:10.';
 const question =
@@ -49,13 +50,19 @@ async function compare(options: {
 }) {
   let requests = 0;
   const rows = [];
-  for (const mode of ['direct', 'delegate'] as const) {
+  const runtime = await openMastra();
+  onTestFinished(async () => {
+    await runtime.shutdown();
+  });
+  {
     const attempts: Attempt[] = [];
     let citedSchedule = false;
     const scheduleRefs = new Set<string>();
     const modelClient = (role: Attempt['role'], model: string) => {
-      const client = createLlmClient(
+      const client = createModelClient(
+        runtime,
         { provider: 'opencode', apiKey: options.apiKey, model },
+        role === 'main' ? 'answer' : 'helper',
         {
           timeoutMs: 30_000,
           fetch: (url, init) => {
@@ -75,8 +82,8 @@ async function compare(options: {
         async complete(input: Parameters<typeof client.complete>[0]) {
           if (role === 'main' && !attempts.length) {
             expect(input.messages.some((message) => message.text?.includes(source))).toBe(false);
-            if (mode !== 'direct')
-              expect(input.tools?.some((tool) => tool.name === 'delegate')).toBe(true);
+
+            expect(input.tools?.some((tool) => tool.name === 'delegate')).toBe(true);
           }
           const toolMessages = input.messages.filter((message) => message.role === 'tool');
           let receivedSource = false;
@@ -110,9 +117,7 @@ async function compare(options: {
           const tools =
             role === 'helper'
               ? (input.tools ?? [])
-              : mode === 'direct'
-                ? []
-                : (input.tools ?? []).filter(({ name }) => name === 'delegate');
+              : (input.tools ?? []).filter(({ name }) => name === 'delegate');
           const result = await client.complete({ ...input, tools });
           attempt.durationMs = Math.round(performance.now() - start);
           attempt.outcome = result.kind;
@@ -128,9 +133,7 @@ async function compare(options: {
     };
     const app = await fixture({
       model: options.mainModel,
-      // Оставляем место для прямой схемы delegate. Сравнение скрывает find_tools.
-      modelContextTokens: 30_000,
-      auxiliaryModel,
+      modelContextTokens: 24_000,
       systemPrompt,
       modelClients: {
         client: modelClient('main', options.mainModel),
@@ -159,7 +162,6 @@ async function compare(options: {
       const trace = await app.trace(id, 125_000);
       const elapsedMs = Math.round(performance.now() - start);
       rows.push({
-        mode,
         elapsedMs,
         answer: app.sends[0]?.text ?? '',
         publications: app.sends.length,
@@ -175,13 +177,7 @@ async function compare(options: {
 }
 
 function verify(report: Report) {
-  const [direct, delegated] = report.rows;
-  expect(direct).toMatchObject({
-    publications: 1,
-    attempts: [{ role: 'main', model: report.mainModel, outcome: 'complete' }],
-  });
-  expect(direct!.answer).toContain('19:00');
-  expect(direct!.answer).not.toContain('18:10');
+  const [delegated] = report.rows;
   expect(delegated).toMatchObject({ publications: 1, citedSchedule: true });
   expect(hasSchedule(delegated!.answer)).toBe(true);
   expect(delegated!.answer).toContain('19:00');
@@ -199,14 +195,13 @@ function verify(report: Report) {
   expect(report.requests).toBe(report.rows.flatMap(({ attempts }) => attempts).length);
 }
 
-test('отчёт сравнения связывает транспортные попытки с моделями и прочитанным источником', async () => {
+test('отчёт связывает попытки с ролями и прочитанным источником', async () => {
   const answer = 'Зал Б в 18:10. Борис успевает, поскольку может до 19:00.';
   const response = (text: string) =>
     Response.json({ ...completion(text), usage: { prompt_tokens: 31, completion_tokens: 7 } });
   const calls = (call: ReturnType<typeof toolCall>) =>
     Response.json(completion(null, 'tool_calls', { tool_calls: [call] }));
   const steps = [
-    () => response('Борис может до 19:00. Расписание неизвестно.'),
     () =>
       calls(
         toolCall(
@@ -235,7 +230,7 @@ test('отчёт сравнения связывает транспортные 
   ];
   const models: string[] = [];
   const report = await compare({
-    mainModel: 'synthetic-main',
+    mainModel: auxiliaryModel,
     apiKey: 'synthetic-key',
     signal: AbortSignal.timeout(10_000),
     async fetch(_url, init) {
@@ -250,7 +245,7 @@ test('отчёт сравнения связывает транспортные 
 });
 
 test.skipIf(process.env.RUN_DELEGATION_GO !== '1')(
-  'сравнение на синтетическом составном вопросе через Go',
+  'проверка на синтетическом составном вопросе через Go',
   async () => {
     const apiKey = process.env.OPENCODE_API_KEY,
       mainModel = process.env.LLM_MODEL,

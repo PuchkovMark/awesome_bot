@@ -28,9 +28,7 @@ test('ответ основной модели доходит как есть, /
   const complete = vi.fn(async (request: LlmRequest) => model(request));
   const app = await fixture({ personaClient: { complete } });
   try {
-    // При подключении беседы уже сформулированы и доставлены условия.
-    expect(complete).toHaveBeenCalledOnce();
-    complete.mockClear();
+    expect(complete).not.toHaveBeenCalled();
     app.submit('Привет', 41, undefined, 41);
     await until(() => expect(app.sends.map((s) => s.text)).toContain(answer.text));
     expect(complete).not.toHaveBeenCalled();
@@ -64,7 +62,7 @@ test('ответ основной модели доходит как есть, /
         )
         .pluck()
         .get(),
-    ).toBe(3);
+    ).toBe(2);
   } finally {
     await app.close();
   }

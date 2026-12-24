@@ -27,11 +27,4 @@ export interface IntroductionPort {
     guard: IntroductionGuard,
     replayUntil?: number,
   ): Promise<ServiceDelivery>;
-  confirm(
-    scope: ConnectionScope,
-    text: string,
-    receipt: string,
-    notBefore: number,
-    guard: IntroductionGuard,
-  ): Promise<boolean>;
 }

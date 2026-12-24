@@ -3,6 +3,7 @@ import { linkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import {
+  checkAge,
   createSnapshot,
   openCandidate,
   openExisting,
@@ -24,6 +25,14 @@ function files() {
 }
 afterEach(() => {
   for (const f of fixtures.splice(0)) f.cleanup();
+});
+
+test('срок снимка истекает ровно через 30 суток от создания', () => {
+  const stamp = { id: 'sample', installation: 'stand', createdAt: Date.UTC(2026, 11, 14, 12) };
+  const expiresAt = Date.UTC(2027, 0, 13, 12);
+  expect(() => checkAge(stamp, expiresAt - 1)).not.toThrow();
+  expect(() => checkAge(stamp, expiresAt)).toThrow('snapshot_expired');
+  expect(() => checkAge(stamp, expiresAt + 1)).toThrow('snapshot_expired');
 });
 
 test('согласованная копия двух чатов и миграция только проверочного экземпляра', async () => {

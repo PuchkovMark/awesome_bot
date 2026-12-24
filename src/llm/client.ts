@@ -1,7 +1,6 @@
 import { createRequire } from 'node:module';
 import type { Agent } from 'undici';
 import { llmFailure } from './errors';
-import { hy4Model, hy4Window } from './hy4-input';
 import { llmUserAgent, normalizeResponse, opencodeGoEndpoint } from './opencode';
 import { nonblank, positiveInteger, prepareRequest } from './validation';
 import type { PreparedRequest } from './validation';
@@ -118,6 +117,18 @@ function httpFailure(status: number, retryHeader: string | null): LlmFailure {
 }
 /** Создание явно и синхронно; конфигурация не читается из окружения. */
 export function createLlmClient(config: LlmConfig, options: LlmClientOptions = {}): LlmClient {
+  const prepare = prepareLlmCall(config, options);
+  return Object.freeze({
+    async complete(request: LlmRequest): Promise<LlmResult> {
+      const send = prepare(request);
+      return send ? send() : llmFailure('invalid_request');
+    },
+  });
+}
+
+/** Между подсчётом и отправкой Mastra выполняет асинхронные проверки.
+ * Изменения переданного объекта уже не меняют адресата, схемы или размер входа. */
+export function prepareLlmCall(config: LlmConfig, options: LlmClientOptions) {
   let model: string, apiKey: string, timeoutMs: number | 'provider', maxResponseBytes: number;
   let transport: NonNullable<LlmClientOptions['fetch']>;
   try {
@@ -125,17 +136,28 @@ export function createLlmClient(config: LlmConfig, options: LlmClientOptions = {
       !config ||
       config.provider !== 'opencode' ||
       !nonblank(config.model) ||
+      config.model === 'hy4-flash' ||
+      config.model === 'claude-haiku-5-5' ||
       /[\r\n\0]/.test(config.model) ||
       typeof config.apiKey !== 'string' ||
       !/^[!-~]+$/.test(config.apiKey)
     )
       throw Error();
     model = config.model;
+    if (
+      options.effort !== undefined &&
+      (model !== 'deepseek-v4.1-flash' ||
+        options.mainConversation !== undefined ||
+        (options.effort !== 'max' && options.effort !== 'low'))
+    )
+      throw Error();
     apiKey = config.apiKey;
     timeoutMs = options.timeoutMs ?? 60_000;
     maxResponseBytes =
       options.maxResponseBytes ??
-      (options.mainConversation && model === 'deepseek-v4.1-flash' ? 8 * 1_048_576 : 1_048_576);
+      ((options.effort || options.mainConversation) && model === 'deepseek-v4.1-flash'
+        ? 8 * 1_048_576
+        : 1_048_576);
     // Node.js превращает больший timeout в 1 мс; не допускать неявной подмены.
     if (
       (timeoutMs !== 'provider' && (!positiveInteger(timeoutMs) || timeoutMs > 2_147_483_647)) ||
@@ -149,17 +171,17 @@ export function createLlmClient(config: LlmConfig, options: LlmClientOptions = {
   } catch {
     throw new TypeError('Некорректная конфигурация клиента LLM.');
   }
-  const maxThinking = options.mainConversation === true && model === 'deepseek-v4.1-flash';
-  return Object.freeze({
-    async complete(request: LlmRequest): Promise<LlmResult> {
-      let prepared: PreparedRequest;
-      try {
-        if (model === hy4Model && request.maxOutputTokens > hy4Window.maxOutput)
-          return llmFailure('invalid_request');
-        prepared = prepareRequest(request, model, maxThinking);
-      } catch {
-        return llmFailure('invalid_request');
-      }
+  const effort =
+    options.effort ??
+    (options.mainConversation === true && model === 'deepseek-v4.1-flash' ? 'max' : false);
+  return function prepare(request: LlmRequest) {
+    let prepared: PreparedRequest;
+    try {
+      prepared = prepareRequest(request, model, effort);
+    } catch {
+      return;
+    }
+    return async function send(): Promise<LlmResult> {
       if (prepared.signal?.aborted) return llmFailure('cancelled');
       const controller = new AbortController();
       let stopped: LlmFailure | undefined;
@@ -237,7 +259,7 @@ export function createLlmClient(config: LlmConfig, options: LlmClientOptions = {
               const value: unknown = JSON.parse(
                 new TextDecoder('utf-8', { fatal: true }).decode(bytes),
               );
-              return normalizeResponse(value, maxThinking);
+              return normalizeResponse(value, effort === 'max');
             } catch {
               return llmFailure('invalid_response');
             }
@@ -260,6 +282,6 @@ export function createLlmClient(config: LlmConfig, options: LlmClientOptions = {
           /* Незавершённое чтение может удерживать lock до отмены. */
         }
       }
-    },
-  });
+    };
+  };
 }

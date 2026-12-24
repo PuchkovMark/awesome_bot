@@ -14,7 +14,7 @@ import { createAttemptSummary } from '../core/agent-loop/summary';
 import type { AgentLoopOutcome } from '../core/agent-loop/types';
 import { ownOrder, ownText, type MediaAccess } from './media-decision';
 import { standaloneImageSize } from '../contracts/image-generation';
-import { createToolRegistry } from '../tools/registry';
+import { mastraTools } from './mastra/tools';
 import { imageGenerationTool } from '../tools/image-generation';
 import { describeImageLimit, type ImageGeneration } from './image-generation';
 
@@ -35,7 +35,6 @@ export function imageAnswers(
     prepare: (
       work: QueueHandlerInput,
     ) => Promise<import('../core/context/types').PreparationResult>;
-    disclosed: (work: QueueHandlerInput) => boolean;
   },
 ) {
   return async (
@@ -119,8 +118,6 @@ export function imageAnswers(
       !(await options.authorized(work.scope, message.userId))
     )
       return text('Сейчас в этот чат нельзя отправить рисунок.');
-    if (!options.disclosed(work))
-      return text('Для создания рисунка требуется уведомление о передаче описания в OpenAI.');
     if (!progress.current()) return { outcome: 'interrupted' };
     if (progress.progress.read()) {
       const stored = progress.progress.slot(0);
@@ -190,7 +187,7 @@ export function imageAnswers(
       if (progress.current()) progress.progress.clear();
       return result.kind === 'unknown' ? uncertain : unavailable;
     });
-    const registry = createToolRegistry(
+    const registry = mastraTools(
       [generate],
       {
         chatId: work.scope.chatId,

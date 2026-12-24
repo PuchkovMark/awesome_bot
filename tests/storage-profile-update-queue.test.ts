@@ -26,12 +26,9 @@ test('готовность считается по старейшей досту
   try {
     const first = await f.chat();
     const second = await f.chat(neighbor);
-    f.deliver(first);
-    f.deliver(second);
     const start = 100_000;
     const store = () => profileUpdateStore(f.storage);
     expect(store().schedule(start)).toEqual([]);
-    await enqueue(f, first, 10, 'before-notice');
     const older = await enqueue(f, first, start, 'older');
     const later = await enqueue(f, first, start + 40 * 60_000, 'later');
     await enqueue(f, second, start + 1000, 'independent');
@@ -62,7 +59,6 @@ test('десятая реплика запускает порцию, два пр
   const f = await profileFixture();
   try {
     const scope = await f.chat();
-    f.deliver(scope);
     const at = 100_000;
     const budget = { input: 2, output: 1 };
     const store = profileUpdateStore(f.storage);

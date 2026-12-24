@@ -18,8 +18,7 @@ type FileAccess =
     }
   | { readonly kind: 'multiple_documents'; readonly choices: readonly DocumentChoice[] }
   | {
-      readonly kind:
-        'question_unavailable' | 'document_unavailable' | 'not_disclosed' | 'file_limit';
+      readonly kind: 'question_unavailable' | 'document_unavailable' | 'file_limit';
     };
 
 export function documentAccess(storage: Storage, adapter: ChannelAdapter) {
@@ -27,7 +26,6 @@ export function documentAccess(storage: Storage, adapter: ChannelAdapter) {
   return async (
     work: Pick<ContextWork, 'scope' | 'route'>,
     question: ContextMessage,
-    disclosed: () => boolean,
     originalOnly = false,
   ) => {
     const port = adapter.messageDocument;
@@ -56,7 +54,7 @@ export function documentAccess(storage: Storage, adapter: ChannelAdapter) {
     const refs = metadata?.refs;
     const defaultReference = metadata?.preferred ?? (refs?.length === 1 ? refs[0] : undefined);
     const ids = source && source.id !== question.id ? [question.id, source.id] : [question.id];
-    const current = () => sources.visible(work.scope, ids) && disclosed();
+    const current = () => sources.visible(work.scope, ids);
     return {
       ids,
       ...(originalOnly && refs && { references: refs }),
@@ -64,7 +62,6 @@ export function documentAccess(storage: Storage, adapter: ChannelAdapter) {
       sourceId: source?.id,
       async fetch(signal: AbortSignal, reference?: string): Promise<FileAccess> {
         if (!source) return { kind: 'document_unavailable' };
-        if (!disclosed()) return { kind: 'not_disclosed' };
         if (!current() || signal.aborted) return { kind: 'question_unavailable' };
         if (reference && refs && !refs.includes(reference)) return { kind: 'document_unavailable' };
         const selected = await port(
@@ -110,8 +107,6 @@ export function describeDocumentProblem(kind: string) {
   switch (kind) {
     case 'multiple_documents':
       return 'Выбери один документ и задай вопрос к нему.';
-    case 'not_disclosed':
-      return 'Для чтения документа требуется обновлённое уведомление о передаче данных.';
     case 'unsupported':
       return 'Этот формат документа не поддерживается.';
     case 'protected':
@@ -228,19 +223,17 @@ export function documentReaderTool(
 export function forwardedMediaReader(
   storage: Storage,
   select: ReturnType<typeof documentAccess> | undefined,
-  documents: { reader: DocumentReader; disclosed(work: ContextWork): boolean } | undefined,
-  speechAllowed: (scope: ContextWork['scope'], version: number | undefined) => boolean,
+  documents: { reader: DocumentReader } | undefined,
 ): ForwardedReader {
   const speech = speechStore(storage);
   return async (work, source, signal) => {
-    const permitted = () => speechAllowed(work.scope, work.disclosureVersion);
-    const recording = permitted() ? speech.recording(work.scope, source.id) : undefined;
+    const recording = speech.recording(work.scope, source.id);
     const transcript = recording?.text;
     const parts: string[] = [];
     const checks: ((signal: AbortSignal) => Promise<boolean>)[] = [];
     let incomplete = false;
-    if (select && documents && documents.disclosed(work)) {
-      const access = await select(work, source, () => documents.disclosed(work), true);
+    if (select && documents) {
+      const access = await select(work, source, true);
       for (const reference of access?.references ?? []) {
         if (!access || !reference || !work.isCurrent() || signal.aborted) {
           incomplete = true;
@@ -271,7 +264,6 @@ export function forwardedMediaReader(
       documents: parts,
       incomplete,
       async verify(signal) {
-        if (transcript && !permitted()) return false;
         for (const verify of checks) if (signal.aborted || !(await verify(signal))) return false;
         return true;
       },

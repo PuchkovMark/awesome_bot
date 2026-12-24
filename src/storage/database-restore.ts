@@ -1,3 +1,4 @@
+import { restoreMemory } from './memory-evidence';
 import type { Database } from 'better-sqlite3';
 import type { ChatId } from '../contracts/index';
 import { BackupFailure, snapshotMetadata } from './database-backup';
@@ -67,7 +68,12 @@ function restorePermissions(staged: Database, newer: Database, scope: Scope) {
     'admin_recovery_operations',
     'chat_controls',
     'chat_control_commands',
-    'disclosure_publications',
+    // До миграции 146 эти записи создаёт обновление самого снимка.
+    ...(newer
+      .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='chat_introductions'")
+      .get()
+      ? ['chat_introductions', 'historical_deliveries']
+      : []),
     'chat_token_budgets',
     'token_budget_attempts',
     'request_quota_admissions',
@@ -108,6 +114,7 @@ export function reconcileConnections(staged: Database, newer: Database): Restore
     staged.name === newer.name
   )
     throw new BackupFailure('untrusted_source');
+  restoreMemory(staged, newer);
   staged
     .prepare("UPDATE paused_reset_requests SET state='closed' WHERE state IN ('pending','ready')")
     .run();
@@ -157,7 +164,6 @@ export function reconcileConnections(staged: Database, newer: Database): Restore
     (staged.prepare('SELECT value FROM lifecycle_clock WHERE singleton=1').pluck().get() as number)
   )
     throw new BackupFailure('untrusted_source');
-  copyRows(staged, newer, 'disclosure_versions');
   staged.exec('DELETE FROM llm_recovery');
   copyRows(staged, newer, 'llm_recovery');
   let admitted = 0;

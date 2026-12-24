@@ -228,7 +228,6 @@ test('служебные поля запроса считываются один
 test.each([
   ['deepseek-v4.1-flash', true, true],
   ['deepseek-v4.1-flash', false, false],
-  ['claude-haiku-5-5', false, false],
   ['other-model', true, false],
 ] as const)('мышление %s, основной разговор %s', async (model, mainConversation, expected) => {
   const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json(completion()));

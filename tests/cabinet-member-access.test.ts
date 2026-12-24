@@ -1,36 +1,19 @@
 import { expect, test } from 'vitest';
-import {
-  profileFixture,
-  set,
-  alice,
-  twin,
-  admin,
-  group,
-  profileNotice,
-} from './helpers/profile-fact-fixture';
+import { profileFixture, set, alice, twin, admin, group } from './helpers/profile-fact-fixture';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { memberProfile } from '../src/storage/member-profile';
-import { memberCardDisclosure } from '../src/core/chat-onboarding/introduction-text';
 
-test('старые условия не открывают материалы владельцу вне беседы, местный режим проверяет состав', async () => {
+test('пустая анкета не требует уведомления, местный режим проверяет состав', async () => {
   const f = await profileFixture();
   try {
     const scope = await f.chat(group, [alice, twin]);
-    f.deliver(scope);
     const read = (actor: typeof alice | typeof admin, owner: boolean) =>
       lifecycleBackend(f.storage).transaction(scope, (db) =>
         memberProfile(db, scope, actor, twin, owner, 120),
       );
     expect(read(alice, false)).toMatchObject({ status: 'empty', since: 0 });
     expect(read(admin, false)).toBeNull();
-    expect(read(admin, true)).toMatchObject({ since: null, pairs: [] });
-    f.deliver(scope, 60, {
-      ...profileNotice,
-      detailsText: profileNotice.detailsText + ' ' + memberCardDisclosure,
-      profileNotice: memberCardDisclosure,
-    });
-    expect(read(admin, true)?.since).toBe(60);
-    expect(read(admin, false)).toBeNull();
+    expect(read(admin, true)).toMatchObject({ since: 0, pairs: [], restricted: false });
   } finally {
     await f.close();
   }
@@ -42,8 +25,6 @@ test('исправление поля сохраняет связь с гото�
   try {
     const scope = await f.chat(group, [alice, twin]);
     const direct = await f.chat(alice, [alice]);
-    f.deliver(scope);
-    f.deliver(direct);
     const source = await f.message(scope, alice, '230', 20);
     await f.change(scope, alice, alice, source, set('city', 'Пермь'));
     const read = () =>
@@ -58,6 +39,18 @@ test('исправление поля сохраняет связь с гото�
         )
         .run(),
     );
+    expect(read()?.pairs).toEqual([{ question: 'Город', answer: 'Пермь' }]);
+    const outside = () =>
+      lifecycleBackend(f.storage).transaction(scope, (db) =>
+        memberProfile(db, scope, admin, alice, true, 500),
+      );
+    expect(outside()?.pairs).toEqual(read()?.pairs);
+    lifecycleBackend(f.storage).transaction(scope, (db) =>
+      db.exec(
+        "INSERT INTO legacy_member_fields SELECT id FROM profile_facts WHERE field_key='city'",
+      ),
+    );
+    expect(outside()).toMatchObject({ restricted: true, pairs: [] });
     expect(read()?.pairs).toEqual([{ question: 'Город', answer: 'Пермь' }]);
     const store = profileCommandStore(f.storage);
     for (const [at, change] of [
@@ -82,6 +75,7 @@ test('исправление поля сохраняет связь с гото�
           ),
         ),
       ).toBe('applied');
+      expect(outside()?.pairs).toEqual(read()?.pairs);
       expect(read()).toMatchObject({
         status: 'filled',
         pairs: at === 100 ? [{ question: 'Город', answer: 'Казань' }] : [],

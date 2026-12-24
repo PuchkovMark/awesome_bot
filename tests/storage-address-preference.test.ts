@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest';
 import { addressPreferenceStore } from '../src/storage/address-preference-store';
-import { disclosureStore } from '../src/storage/chat-disclosure-store';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { personalDataStore } from '../src/storage/personal-data-store';
 import { openConnection } from '../src/storage/connection';
@@ -14,16 +13,6 @@ const group = 'vk:2000000011';
 const other = 'vk:2000000012';
 const first = 'vk:42';
 const second = 'vk:43';
-const notice = {
-  provider: 'OpenCode Go',
-  dataPolicy: 'history',
-  storagePolicy: 'test',
-  detailsText: 'Тест',
-  detailsUrl: 'https://example.test/info',
-  ownerContact: 'Тест',
-  profileNotice: 'Тестовое раскрытие о профиле',
-  change: 'material',
-} as const;
 
 test('выбор переживает перезапуск, меняется только у автора и не восстанавливается старым событием', async () => {
   const files = storageFixture();
@@ -52,21 +41,8 @@ test('выбор переживает перезапуск, меняется т�
     let current = scopeFor(storage, group);
     const next = scopeFor(storage, other),
       dm = scopeFor(storage, first);
-    const disclosures = disclosureStore(storage);
-    const version = disclosures.register(notice, 10);
     for (const scope of [current, next, dm]) {
       await storage.chats.create(scope, { enabled: true, responseMode: 'normal', createdAt: 10 });
-      const row = disclosures.ensure(scope, 'introduction', version);
-      expect(
-        disclosures.finish(
-          scope,
-          disclosures.claim(scope, row.id, 'test', 20)!,
-          'delivered',
-          20,
-          null,
-          '20',
-        ),
-      ).toBe(true);
     }
     expect(registry.resolve(current, first, 21, true)).toBeUndefined();
     const set = (
@@ -124,13 +100,6 @@ test('видимость, отказ от профиля и актуальнос
     await storage.chats.create(scope, { enabled: true, responseMode: 'normal', createdAt: 0 });
     const store = addressPreferenceStore(storage);
     const event = { sequence: 8, at: 30, isGroupChat: true };
-    expect(store.change(scope, first, event, { kind: 'set', form: 'Тайна' }, () => true)).toBe(
-      'blocked',
-    );
-    const notices = disclosureStore(storage);
-    const version = notices.register(notice, 1);
-    const item = notices.ensure(scope, 'introduction', version);
-    notices.finish(scope, notices.claim(scope, item.id, 'test', 20)!, 'delivered', 20, null, '20');
     expect(store.change(scope, first, event, { kind: 'set', form: 'Тайна' }, () => false)).toBe(
       'blocked',
     );

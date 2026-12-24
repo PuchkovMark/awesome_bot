@@ -1,9 +1,5 @@
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
 import { expect, test, vi } from 'vitest';
-import {
-  messagePhotoDisclosure,
-  previousImageGenerationDisclosure,
-} from '../src/core/chat-onboarding/introduction-text';
 import type { GenerateImage } from '../src/contracts/image-generation';
 import type { LlmClient, LlmResult } from '../src/llm/types';
 import { existingWording } from './helpers/persona-replies';
@@ -121,7 +117,7 @@ test.each([
   15_000,
 );
 
-test('личка доставляет рисунок после уведомления, а отклонённая генерация освобождает место', async () => {
+test('личка доставляет рисунок в личке, а отклонённая генерация освобождает место', async () => {
   const generateImage = vi
     .fn<GenerateImage>()
     .mockResolvedValueOnce({ kind: 'rejected' })
@@ -131,14 +127,9 @@ test('личка доставляет рисунок после уведомле
     uploadReplyPhoto: async () => 'photo-' + group + '_45',
   });
   try {
-    app.submit('Привет', 41, undefined, 41);
-    await until(() =>
-      expect(
-        app.sends.some(
-          (row) => row.peer_id === 41 && row.text.includes('OpenAI получает описание'),
-        ),
-      ).toBe(true),
-    );
+    const greeting = app.submit('Привет', 41, undefined, 41);
+    await app.trace(greeting, 8000, 41);
+    expect(app.introductions.some((s) => s.peer_id === 41)).toBe(true);
     const rejected = app.submit('/нарисуй лодку', 41, undefined, 41);
     expect((await app.trace(rejected, 7000, 41)).payload.publication.status).toBe('delivered');
     expect(app.sends.at(-1)?.text).toContain('Не получилось создать рисунок');
@@ -531,7 +522,7 @@ test('Test Bot, ответ на фото Пенька правит выбран�
   }
 }, 25000);
 
-test.each(['attached', 'two', 'repeat', 'lost', 'withdrawn', 'uncertain', 'ask', 'denied'])(
+test.each(['attached', 'two', 'repeat', 'lost', 'withdrawn', 'uncertain', 'ask', 'unknownWelcome'])(
   'прямой запрос на правку, источник %s',
   async (situation) => {
     const generateImage = vi.fn<GenerateImage>().mockResolvedValue(ready);
@@ -555,15 +546,10 @@ test.each(['attached', 'two', 'repeat', 'lost', 'withdrawn', 'uncertain', 'ask',
       photoFetch: async () => photoResponse(),
     });
     try {
-      if (situation === 'denied')
+      if (situation === 'unknownWelcome')
         app.db
-          .prepare(
-            "UPDATE disclosure_publications SET text=? WHERE chat_id=? AND state='delivered'",
-          )
-          .run(
-            [messagePhotoDisclosure, previousImageGenerationDisclosure].join('\n'),
-            app.scope.chatId,
-          );
+          .prepare('UPDATE chat_introductions SET text=NULL WHERE chat_id=?')
+          .run(app.scope.chatId);
       const text = 'сделай на этом фото небо ярче';
       let id = 0;
       app.complete
@@ -590,7 +576,7 @@ test.each(['attached', 'two', 'repeat', 'lost', 'withdrawn', 'uncertain', 'ask',
             : [photoAttachment(7)],
       );
       const trace = await app.trace(id, 8000);
-      if (situation === 'attached') {
+      if (situation === 'attached' || situation === 'unknownWelcome') {
         expect(generateImage).toHaveBeenCalledExactlyOnceWith(
           text,
           '1024x1024',

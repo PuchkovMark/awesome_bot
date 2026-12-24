@@ -1,8 +1,9 @@
-import { expect, test, vi } from 'vitest';
+import { onTestFinished, expect, test, vi } from 'vitest';
 import { open, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { createLlmClient } from '../src/llm/client';
+import { openMastra } from '../src/app/mastra/runtime';
+import { createModelClient } from '../src/app/mastra/model';
 import { evaluateChatSummary, summaryFactChecks } from '../src/evals/chat-summaries';
 import { summaryPromptVersion } from '../src/core/chat-summaries/compress';
 import { estimateRequestInput } from '../src/core/context/budget';
@@ -15,8 +16,12 @@ test.skipIf(process.env.RUN_SUMMARY_GO !== '1')(
     const apiKey = process.env.OPENCODE_API_KEY,
       path = process.env.SUMMARY_EVAL_REPORT;
     if (!apiKey || !path) throw Error('Требуются ключ Go и путь нового отчёта.');
-    const model = 'claude-haiku-5-5';
-    const client = createLlmClient({ model, apiKey, provider: 'opencode' });
+    const model = 'deepseek-v4.1-flash';
+    const runtime = await openMastra();
+    onTestFinished(async () => {
+      await runtime.shutdown();
+    });
+    const client = createModelClient(runtime, { model, apiKey, provider: 'opencode' }, 'recap');
     const attempts: { kind: string; input: number | null; output: number | null }[] = [];
     const result = await evaluateChatSummary(
       {
@@ -57,9 +62,13 @@ for (const background of [false, true]) {
         : process.env.RECAP_COMPARISON_REPORT;
       const apiKey = process.env.OPENCODE_API_KEY;
       if (!path || !apiKey) throw Error('Укажите ключ Go и путь нового отчёта сравнения.');
-      const model = 'claude-haiku-5-5';
+      const model = 'deepseek-v4.1-flash';
       const modelContextTokens = 16384;
-      const client = createLlmClient({ provider: 'opencode', apiKey, model });
+      const runtime = await openMastra();
+      onTestFinished(async () => {
+        await runtime.shutdown();
+      });
+      const client = createModelClient(runtime, { provider: 'opencode', apiKey, model }, 'recap');
       const attempts: {
         limit: number;
         estimatedInput: number;
@@ -72,7 +81,7 @@ for (const background of [false, true]) {
         const f = await fixture({
           startAt: denseRecapDate,
           modelContextTokens,
-          auxiliaryModel: model,
+          model,
           summaryIntervalMs: background ? 200 : 300000,
         });
         try {

@@ -30,7 +30,7 @@ install -d -m 700 "$deployment" "$work/keys" "$work/vk-fixture"
 config=$deployment/.env
 template=$root/compose.yaml
 cleanup_stack() {
-  local status=$?
+  local status=${1:-$?}
   trap - EXIT
   if [[ -f "$deployment/compose.yaml" && -s $config ]]; then
     cd "$deployment"
@@ -62,7 +62,6 @@ VK_GROUP_ID=42
 VK_ID_CLIENT_ID=7302
 VK_MINI_APP_ID=7301
 LLM_MODEL=deepseek-v4.1-flash
-LLM_AUX_MODEL=claude-haiku-5-5
 MODEL_CONTEXT_TOKENS=64000
 WEB_ORIGIN=http://localhost:5173
 WEB_MINI_ORIGIN=https://mini.invalid

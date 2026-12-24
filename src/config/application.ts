@@ -1,3 +1,4 @@
+import { deepSeekModel } from '../llm/deepseek-input';
 import { deepSeekWindow } from '../core/context/model-window';
 import { isAbsolute, resolve } from 'node:path';
 import { contextConfig } from '../core/context/config';
@@ -94,20 +95,15 @@ export function loadApplicationConfig(options?: ConfigOptions) {
   const { cwd, values, redact } = readConfigParameters(options);
   const base = baseConfig(values);
   const ownerId = vkOwner(values);
-  const auxiliaryModel =
-    values.LLM_AUX_MODEL === undefined
-      ? 'claude-haiku-5-5'
-      : requiredParameter(values, 'LLM_AUX_MODEL');
-  function assignedModel(key: 'LLM_RECAP_MODEL' | 'LLM_DELEGATION_MODEL') {
-    const value = values[key];
-    if (value === undefined || value === '') return auxiliaryModel;
-    if (value === 'hy4-flash' || value === 'claude-haiku-5-5' || value === auxiliaryModel)
-      return value;
-    throw new ConfigError('invalid', [key]);
-  }
-  const delegationMode = values.LLM_DELEGATION_MODE ?? 'baseline';
-  if (delegationMode !== 'baseline' && delegationMode !== 'direct' && delegationMode !== 'trial')
-    throw new ConfigError('invalid', ['LLM_DELEGATION_MODE']);
+  // Прежние назначения могут остаться в окружении после обновления.
+  // Сообщаем только имена параметров, чтобы не раскрыть значения ключей.
+  const obsolete = (['LLM_AUX_MODEL', 'LLM_RECAP_MODEL', 'LLM_DELEGATION_MODEL'] as const).filter(
+    (key) => values[key] && values[key] !== deepSeekModel,
+  );
+  if (obsolete.length) throw new ConfigError('invalid', obsolete);
+  if (values.LLM_DELEGATION_MODE) throw new ConfigError('invalid', ['LLM_DELEGATION_MODE']);
+  if (base.llm.model === 'claude-haiku-5-5' || base.llm.model === 'hy4-flash')
+    throw new ConfigError('invalid', ['LLM_MODEL']);
   const documents = values.VK_DOCUMENTS_ENABLED;
   if (documents !== undefined && documents !== '' && documents !== '0' && documents !== '1')
     throw new ConfigError('invalid', ['VK_DOCUMENTS_ENABLED']);
@@ -189,13 +185,11 @@ export function loadApplicationConfig(options?: ConfigOptions) {
       context: modelContext(values),
       llmAdmission: llmAdmission(values),
       llmRecovery: llmRecovery(values),
-      delegationMode,
-      auxiliaryModel,
-      delegationModel: assignedModel('LLM_DELEGATION_MODEL'),
-      recapModel: assignedModel('LLM_RECAP_MODEL'),
       summaries: Object.freeze({
         intervalMs,
         fragmentSize: positiveParameter(values, 'SUMMARY_FRAGMENT_SIZE', 250),
+        waitMs: positiveParameter(values, 'SUMMARY_WAIT_MS', 3600000),
+        thresholdTokens: positiveParameter(values, 'SUMMARY_THRESHOLD_TOKENS', 10000),
       }),
       ...(values.HISTORY_MODEL_PATH?.trim() && {
         historyModelPath: resolve(cwd, values.HISTORY_MODEL_PATH.trim()),

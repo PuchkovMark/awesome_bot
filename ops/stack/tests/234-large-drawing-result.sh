@@ -14,7 +14,7 @@ echo 'bind_owner 30' >>"$work/private.sh"
 bash "$work/private.sh" gateway "$fixture" "$root"
 docker compose stop openclaw
 send_event 73 31 'Пенёк, привет'
-stack_wait eq_sql "SELECT count(*) FROM disclosure_publications WHERE chat_id='vk:73' AND state='delivered'" 1
+stack_wait eq_sql "SELECT count(*) FROM chat_introductions WHERE chat_id='vk:73' AND state='delivered'" 1
 sleep 2
 touch "$fixture/after-send"
 send_event 73 32 'Пенёк, /нарисуй лодку'

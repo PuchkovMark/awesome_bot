@@ -43,7 +43,6 @@ interface Options {
   group: (id: ChatId) => boolean;
   sessionId: (scope: ConnectionScope) => string;
   admission?: LlmAdmission;
-  disclosed?: (scope: ConnectionScope) => boolean;
   measure?: (value: WordingMeasurement) => void;
 }
 
@@ -85,13 +84,11 @@ export function createPersonaReplies(options: Options): PersonaReplies {
       outputTokens: number | null = null;
     let version: VersionRef | null = null;
     let scope: ConnectionScope;
-    let privateInput = false;
     const current = () => {
       try {
         return (
           active() &&
           scope.chatId === input.chatId &&
-          (!privateInput || options.disclosed?.(scope) !== false) &&
           samePersona(version, cache.persona(scope)?.ref ?? null)
         );
       } catch {
@@ -123,12 +120,7 @@ export function createPersonaReplies(options: Options): PersonaReplies {
       if (scope.chatId !== input.chatId) return;
       const persona = cache.persona(scope);
       version = persona?.ref ?? null;
-      const mayDisclose = input.kind !== 'intro' && options.disclosed?.(scope) !== false;
-      const card = mayDisclose || persona?.starterId ? persona : null;
-      const question = input.kind === 'searchNotCalled' || input.kind === 'searchClarify';
-      if (question && input.context && !mayDisclose) return;
-      privateInput = !!((card && !card.starterId) || (question && input.context));
-      const data = prepareWording(input, card);
+      const data = prepareWording(input, persona);
       const draft = {
         ...data.request,
         signal,
@@ -146,7 +138,7 @@ export function createPersonaReplies(options: Options): PersonaReplies {
               input.text,
               input.context,
               version,
-              card?.ref ?? null,
+              persona?.ref ?? null,
             ]),
           )
           .digest('hex');
@@ -185,7 +177,9 @@ export function createPersonaReplies(options: Options): PersonaReplies {
               const generating = performance.now();
               waitMs += Math.round(generating - waiting);
               try {
-                return await measureModelCall(meter, () => options.client.complete(request));
+                return await measureModelCall(meter, options.client, request, undefined, {
+                  current,
+                });
               } catch (error) {
                 retryable = !signal.aborted;
                 throw error;

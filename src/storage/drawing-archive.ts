@@ -6,22 +6,8 @@ import type { ConnectionScope, UserId } from '../contracts/index';
 import type { PresentationImage } from '../contracts/presentation-image';
 import { isQuestionnaireMember } from './questionnaire-input';
 import { historyBounds, historySourcesVisible } from './history-retention-store';
-import { drawingArchiveDisclosure } from '../core/chat-onboarding/introduction-text';
 
 export const drawingLifetime = 30 * 86400000;
-function disclosure(db: Database, scope: ConnectionScope) {
-  return db
-    .prepare(
-      `SELECT min(p.delivered_at) FROM disclosure_publications p
-   JOIN disclosure_versions d USING(version)
-   WHERE p.chat_id=? AND p.generation=? AND p.state='delivered' AND p.receipt IS NOT NULL
-   AND p.kind IN ('introduction','update') AND instr(p.text,?)>0
-   AND instr(d.details_text,?)>0 AND d.required_version=(SELECT required_version FROM disclosure_versions ORDER BY version DESC LIMIT 1)`,
-    )
-    .pluck()
-    .get(scope.chatId, scope.generation, drawingArchiveDisclosure, drawingArchiveDisclosure) as
-    number | null;
-}
 
 function fits(db: Database, bytes: number) {
   if (db.memory) return true;
@@ -39,8 +25,6 @@ export function storeDrawing(
   now: number,
   space: typeof fits = fits,
 ) {
-  const disclosed = disclosure(db, scope);
-  if (disclosed === null || disclosed >= now) return false;
   const { chatId, generation } = scope;
   const bytes = Buffer.from(photo.base64, 'base64');
   if (
@@ -59,13 +43,13 @@ export function storeDrawing(
  JOIN chat_connections c ON c.chat_id=q.chat_id AND c.generation=q.generation
  JOIN chats s ON s.chat_id=c.chat_id
  WHERE q.id=? AND q.chat_id=? AND q.generation=? AND q.state='running' AND r.standalone=1
- AND c.state='active' AND s.enabled=1 AND m.role='user' AND m.sender_bot=0 AND m.timestamp>?
+ AND c.state='active' AND s.enabled=1 AND m.role='user' AND m.sender_bot=0
  AND a.chat_id=q.chat_id AND a.generation=q.generation AND a.ordinal=0 AND a.state='ready'
  AND a.photo IS NOT NULL AND json_extract(a.photo,'$.base64')=?
  AND NOT EXISTS(SELECT 1 FROM personal_deletions d WHERE d.chat_id=c.chat_id AND d.generation=c.generation
  AND d.user_id=a.user_id AND d.confirmed_at IS NOT NULL)`,
     )
-    .get(job, chatId, generation, disclosed, photo.base64) as
+    .get(job, chatId, generation, photo.base64) as
     { id: number; material: number; user: UserId } | undefined;
   if (
     !source ||
@@ -158,9 +142,7 @@ export function visibleDrawings(
 
 function archivePage(db: Database, scope: ConnectionScope, q: DrawingQuery, now: number) {
   const { chatId, generation } = scope;
-  const start = disclosure(db, scope);
   if (
-    start === null ||
     !db
       .prepare(
         `SELECT 1 FROM chat_connections c JOIN chats s USING(chat_id)
@@ -171,7 +153,7 @@ function archivePage(db: Database, scope: ConnectionScope, q: DrawingQuery, now:
   )
     return;
   const bounds = historyBounds(db, chatId, now);
-  const since = Math.max(start, now - drawingLifetime, bounds.expiredThrough);
+  const since = Math.max(now - drawingLifetime, bounds.expiredThrough);
   const rows = db
     .prepare(
       `SELECT a.id,a.request_id AS source,a.material_id AS material,a.user_id AS author,
@@ -183,6 +165,8 @@ function archivePage(db: Database, scope: ConnectionScope, q: DrawingQuery, now:
  JOIN context_visible_messages f ON f.chat_id=a.chat_id AND f.id=a.material_id
  WHERE a.chat_id=@chatId AND a.generation=@generation AND a.expires_at>@now
  AND a.created_at BETWEEN @from AND @through AND a.created_at>@since
+ AND NOT EXISTS(SELECT 1 FROM legacy_drawing_audience h WHERE h.drawing_id=a.id
+    AND (h.chat_only=0 OR @outside=1))
  AND m.id>@cleared AND f.id>@cleared AND m.timestamp>@expired AND f.timestamp>@expired
  AND (@author IS NULL OR a.user_id=@author)
  AND (@reply IS NULL OR EXISTS(SELECT 1 FROM drawing_publications j JOIN context_visible_messages z ON z.id=j.answer_id
@@ -199,6 +183,7 @@ function archivePage(db: Database, scope: ConnectionScope, q: DrawingQuery, now:
       generation,
       now,
       since,
+      outside: Number(q.actor !== scope.chatId && !isQuestionnaireMember(db, scope, q.actor)),
       from: q.from,
       through: Math.min(q.through, now),
       actor: q.actor,

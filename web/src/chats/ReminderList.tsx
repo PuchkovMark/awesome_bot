@@ -118,7 +118,8 @@ export function ReminderList({ view, group, client, command, denied, stamp }: Pr
       [
         'Отменить отправку?',
         recipient(item),
-        date + ' · ' + time + ' ' + item.timezone,
+        'Автор · ' + (item.mine ? 'Вы' : (item.name ?? item.author)),
+        date + ' · ' + time + ' ' + (item.timezone ?? 'UTC'),
         item.text,
         'Пенёк не отправит это напоминание. Восстановить его нельзя.',
       ].join('\n'),

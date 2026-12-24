@@ -3,6 +3,7 @@ import {
   operationCatalog,
   searchDenials,
 } from '../contracts/reply-diagnostics';
+import { isModelRole, isModelTraceId, modelEffort } from '../contracts/model-profile';
 import { isAgentErrorCode } from '../core/agent-loop/errors';
 import { mediaOperations, mediaSources, mediaOutcomes } from '../contracts/media-activity';
 import { imageIssues, imageSizeStages } from '../contracts/image-generation';
@@ -440,7 +441,7 @@ function validateDiagnostics(value: unknown) {
           'fallbackReason',
         ],
       );
-      if (r.model !== undefined) one(r.model, ['hy4-flash']);
+      if (r.model !== undefined) one(r.model, ['hy4-flash', 'deepseek-v4.1-flash']);
       if (r.compactions !== undefined) count(r.compactions);
       if (r.durationMs !== undefined) count(r.durationMs);
       if (r.confirmedOutput !== undefined) count(r.confirmedOutput);
@@ -461,9 +462,28 @@ function validateDiagnostics(value: unknown) {
     const r = plain(
       item,
       ['attempt', 'step', 'available', 'issued', 'opened', 'phase', 'retained'],
-      ['memory', 'restricted', 'noRoom', 'durationMs', 'outputTokens', 'reasoningTokens'],
+      [
+        'memory',
+        'restricted',
+        'noRoom',
+        'durationMs',
+        'outputTokens',
+        'reasoningTokens',
+        'trace',
+        'inputTokens',
+        'cachedInputTokens',
+      ],
     );
     if (r.durationMs !== undefined) count(r.durationMs);
+    if (r.trace !== undefined) {
+      const { traceId, role, effort } = plain(r.trace, ['traceId', 'role', 'effort']);
+      requireInput(isModelTraceId(traceId) && isModelRole(role) && effort === modelEffort[role]);
+    }
+    if (r.inputTokens !== undefined) count(r.inputTokens);
+    if (r.cachedInputTokens !== undefined) {
+      count(r.cachedInputTokens);
+      requireInput(Number(r.cachedInputTokens) <= Number(r.inputTokens));
+    }
     if (r.outputTokens !== undefined) count(r.outputTokens);
     if (r.reasoningTokens !== undefined) {
       count(r.reasoningTokens);

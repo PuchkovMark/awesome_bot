@@ -142,13 +142,12 @@ export function createBotAdminCommands(options: {
     ReturnType<typeof createVkChannel>,
     'administrationEvidence' | 'replyGroupControl' | 'replyPrivateControl'
   >;
-  readonly disclosureVersion: (scope: ConnectionScope) => number | null;
   readonly ownerId: UserId;
   readonly reasonRetentionMs: number;
   readonly signal: AbortSignal;
   readonly track: import('./control-publications').TrackPublication;
 }) {
-  const { storage, authorization, lifecycle, channel, disclosureVersion, signal } = options;
+  const { storage, authorization, lifecycle, channel, signal } = options;
   const controls = chatControlStore(storage);
 
   function activeScope(chatId: ChatId, pinned: boolean) {
@@ -251,7 +250,6 @@ export function createBotAdminCommands(options: {
       if (!parsed || (parsed.kind !== 'grant' && parsed.kind !== 'remove') || !accepted()) return;
       const scope = context.scope;
       const received = controls.read(scope);
-      const version = disclosureVersion(scope);
       const current = () => {
         if (signal.aborted || !accepted()) return false;
         const state = controls.read(scope);
@@ -265,7 +263,7 @@ export function createBotAdminCommands(options: {
             allow: async () => current(),
           }),
         );
-      if (!current() || version === null || message.isBot !== false) return;
+      if (!current() || message.isBot !== false) return;
       const replyGiven =
         message.replyAddress !== undefined || message.replyToMessageId !== undefined;
       const argument = parsed.rest.trim();
@@ -307,11 +305,7 @@ export function createBotAdminCommands(options: {
       const publish = () => {
         if (signal.aborted || !isObserving() || !lifecycle.isAdmissionCurrent(latest)) return false;
         const state = controls.read(latest);
-        return (
-          state.enabled &&
-          state.responseRevision === received.responseRevision &&
-          disclosureVersion(latest) === version
-        );
+        return state.enabled && state.responseRevision === received.responseRevision;
       };
       options.track(
         channel.replyGroupControl(latest, text, {

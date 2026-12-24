@@ -138,7 +138,7 @@ function change(ctx: ControlContext, q: ControlChange): Outcome {
     return moderationChange(ctx, q);
   if (a.kind === 'pin') return pinDecision(ctx, q);
   if (a.kind === 'reminder' && q.withResult) return schedule(ctx, q);
-  if (a.kind === 'forget' || a.kind === 'clearHistory') return memory(ctx, q);
+  if (a.kind === 'clearHistory') return memory(ctx, q);
   if (preparingControl(q)) return 'prepared';
   switch (a.kind) {
     case 'poll':

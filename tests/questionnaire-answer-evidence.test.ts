@@ -53,7 +53,6 @@ test('транзакция отклоняет чужую позицию и ло�
   const f = await profileFixture();
   try {
     const scope = await f.chat(group, [alice]);
-    f.deliver(scope);
     const store = questionnaireProgressStore(f.storage);
     const actor = store.participant(scope, alice);
     const { attempt, presentation } = actor.open(100, () => ({
@@ -75,7 +74,7 @@ test('транзакция отклоняет чужую позицию и ло�
 });
 
 test('две ошибочные оценки модели не закрывают показ, следующий ответ доступен', async () => {
-  const app = await fixture({ profileNotice: 'Тестовая беседа.' });
+  const app = await fixture({});
   try {
     const state = () =>
       app.db

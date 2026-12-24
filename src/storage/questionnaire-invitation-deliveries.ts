@@ -46,7 +46,6 @@ export function createInvitationDeliveries(lifecycle: LifecycleBackend) {
       stage: InvitationStage,
       text: string,
       revision: QuestionnaireRevision,
-      disclosure: number,
       recipients: readonly InvitationRecipient[],
       now: number,
       limit: number,
@@ -86,14 +85,12 @@ export function createInvitationDeliveries(lifecycle: LifecycleBackend) {
         db.prepare(
           `UPDATE greeting_windows SET invitation_state='dispatching',
           invitation_template=coalesce(invitation_template,?),
-          invitation_disclosure=coalesce(invitation_disclosure,?),
           invitation_enabled_at=coalesce(invitation_enabled_at,?),
           invitation_enabled_from=CASE WHEN invitation_template IS NULL THEN ? ELSE invitation_enabled_from END,
           invitation_send_id=CASE WHEN ?='questions' THEN ? ELSE invitation_send_id END
           WHERE ${windowKey}`,
         ).run(
           pinned,
-          disclosure,
           controls.invitationEnabledAt,
           controls.invitationEnabledFrom,
           stage,

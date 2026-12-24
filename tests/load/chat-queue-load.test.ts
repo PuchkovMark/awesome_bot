@@ -149,7 +149,7 @@ test('медленная оценка под всплеском освобожд
         .pluck()
         .get(),
     ).toBe(24);
-    expect(f.complete).toHaveBeenCalledOnce();
+    expect(f.callsWithoutProfileUpdates()).toHaveLength(1);
     expect(f.sends.at(-1)?.peer_id).toBe(peer + 1);
     f.at(120_001);
     slow.resolve({ ...answer, text: 'ответить' });
@@ -167,7 +167,7 @@ test('медленная оценка под всплеском освобожд
     );
     await f.published(f.submit('Пенёк, подскажи', 41, undefined, peer + 1));
     expect(f.assess).toHaveBeenCalledTimes(2);
-    expect(f.complete).toHaveBeenCalledTimes(2);
+    expect(f.callsWithoutProfileUpdates()).toHaveLength(2);
     expect(f.sends.at(-1)?.peer_id).toBe(peer + 1);
     expect((await f.storage.messages.list(other, { limit: 30 })).length).toBeGreaterThan(12);
   } finally {

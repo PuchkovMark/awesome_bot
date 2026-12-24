@@ -67,7 +67,7 @@ const choice = (f: Fixture, index = 4, user = 41, messageId = '901'): ChatChoice
 
 test('Карточки и ответ по кнопке получают персонажа один раз, точка и адрес сохраняются', async () => {
   const personaReplies = actionWording();
-  const f = await actionFixture(['buttons', 'map'], { choices: true, personaReplies });
+  const f = await actionFixture(['buttons', 'map'], { personaReplies });
   try {
     await show(f);
     expect(f.requests[0]?.text).toContain('Сверимся!\n');
@@ -90,7 +90,7 @@ test.each([true, false])(
   'Список с персонажем сохраняет текст без кнопок, отказ кнопок %s',
   async (fallback) => {
     const personaReplies = actionWording();
-    const f = await actionFixture(fallback ? ['buttons'] : [], { choices: true, personaReplies });
+    const f = await actionFixture(fallback ? ['buttons'] : [], { personaReplies });
     try {
       if (fallback) f.answers.push({ status: 'rejected' });
       await show(f);
@@ -107,7 +107,7 @@ test.each([true, false])(
   },
 );
 test('одноимённые филиалы и две параллельные подборки. Проверяем автора, позицию и повтор', async () => {
-  const f = await actionFixture(['buttons', 'map'], { choices: true });
+  const f = await actionFixture(['buttons', 'map'], {});
   try {
     const id = await show(f);
     await show(
@@ -149,7 +149,6 @@ test.each([true, false])(
   'нумерация совпадает с коротким ответом «вторая», кнопки=%s',
   async (buttons) => {
     const f = await actionFixture(buttons ? ['buttons'] : [], {
-      choices: true,
       threshold: 12,
       limit: 12,
     });
@@ -227,7 +226,7 @@ test.each([
 test.each(['пауза', 'удаление', 'перезапуск', 'недоставлено'])(
   'прежняя кнопка и %s',
   async (scenario) => {
-    const f = await actionFixture(['buttons', 'map'], { choices: true });
+    const f = await actionFixture(['buttons', 'map'], {});
     try {
       if (scenario === 'недоставлено') f.answers.push({ status: 'rejected' });
       await show(f);

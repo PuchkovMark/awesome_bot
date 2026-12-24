@@ -1,11 +1,17 @@
 import { vi } from 'vitest';
-import { auxiliaryInputMeter } from '../../src/app/auxiliary-input-meter';
+import { serviceInput } from '../../src/app/auxiliary-input-meter';
 import type { LlmRequest, LlmResult, LlmToolCall } from '../../src/llm/types';
 import { createDelegation, type DelegationHost } from '../../src/core/agent-loop/delegation';
 import { tokenBudgetStore } from '../../src/storage/token-budget-store';
 import { fixture, answer } from './application-response-fixture';
 
-export const haiku = 'claude-haiku-5-5';
+// Искусственное малое окно без адаптивных инструментов.
+export const limitedWindow = {
+  window: 72192,
+  maxOutput: 8192,
+  fallback: { window: 72192, maxOutput: 8192 },
+  measure: (request: LlmRequest) => ({ input: serviceInput(request), method: 'bytes' as const }),
+};
 export const call = (name: string, id: string, args: unknown): LlmToolCall => ({
   name,
   id,
@@ -45,7 +51,7 @@ export function helperFixture(changes: Partial<DelegationHost> = {}) {
   const host: DelegationHost = {
     sessionId: 'test',
     maxOutputTokens: 4096,
-    profile: auxiliaryInputMeter(haiku),
+    profile: limitedWindow,
     retry: { retryServerErrors: true, maxAttemptsPerStep: 2, retryDelayMs: 1 },
     signal: controller.signal,
     resolve: (ref) =>

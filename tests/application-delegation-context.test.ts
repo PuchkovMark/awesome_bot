@@ -64,7 +64,8 @@ test.each([
       );
       for (const [req] of app.helper.mock.calls) {
         expect(estimateRequestInput(req)).toBeLessThanOrEqual(64000);
-        expect(req.maxOutputTokens).toBe(8192);
+        expect(req.maxOutputTokens).toBeGreaterThan(0);
+        expect(req.maxOutputTokens).toBe(Math.floor(modelContextTokens / 5));
         expect(JSON.stringify(req.messages)).not.toContain('ж'.repeat(700));
       }
       expect(app.sends.map((s) => s.text)).toEqual(['19:45 / 320 руб']);

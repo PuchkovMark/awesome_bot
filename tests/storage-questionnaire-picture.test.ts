@@ -12,7 +12,6 @@ test('одно фото анкеты, привязка к попытке, ист
     let first = await f.chat();
     const second = await f.chat(neighbor);
     for (const scope of [first, second]) {
-      f.deliver(scope);
       lifecycleBackend(f.storage).transaction(scope, (db) => {
         for (const user of [alice, twin])
           db.prepare(

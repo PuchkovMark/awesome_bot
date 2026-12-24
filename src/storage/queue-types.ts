@@ -68,6 +68,7 @@ export interface QueueStats {
 }
 export interface QueueWork {
   readonly authorCheck?: true;
+  readonly authorReserve?: true;
   readonly authorRevision?: number;
   readonly resumedRequest?: true;
   readonly longTurn?: number;
@@ -79,7 +80,6 @@ export interface QueueWork {
   readonly messageId: number;
   readonly receivedAt: number;
   readonly route: RouteMetadata | null;
-  readonly disclosureVersion?: number;
   readonly controlRevision?: number;
   readonly followupQuestionId?: number;
   readonly initiativeEvidenceId?: number;
@@ -147,7 +147,6 @@ export interface FloodNotice {
   readonly messageId: number;
   readonly receivedAt: number;
   readonly controlRevision: number;
-  readonly disclosureVersion: number | null;
   readonly route: RouteMetadata;
 }
 export interface RoutedAdmission {
@@ -191,7 +190,5 @@ export interface ResponsePublicationBudget {
 }
 export type RoutedAdmissionGuard = () => {
   readonly journal: boolean;
-  readonly respond: boolean;
-  readonly version: number | null;
   readonly ordinary?: boolean;
 };

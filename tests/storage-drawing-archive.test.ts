@@ -1,7 +1,6 @@
 import { expect, test } from 'vitest';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { queueConfig } from '../src/core/chat-queue/validation';
-import { drawingArchiveDisclosure } from '../src/core/chat-onboarding/introduction-text';
 import { openStorage } from '../src/storage/index';
 import { imageGenerationStore } from '../src/storage/image-generation-store';
 import { queueBackend } from '../src/storage/queue-registry';
@@ -51,14 +50,7 @@ test('срок от создания, снимок, частный отказ, �
     const now = timestamp + 1;
     const read = (at: number, privateOnly = false) =>
       visibleDrawings(db, scope, { actor: user, from: timestamp, through: at, privateOnly }, at);
-    expect(store.archive(photo, false, now)).toBe(false);
-    expect(read(now)).toBeUndefined();
-    db.prepare(
-      "INSERT INTO disclosure_versions(version,required_version,provider,data_policy,storage_policy,details_text,details_url,owner_contact,created_at) VALUES(1,1,'test','test','test',?,'https://example.org/','test',1)",
-    ).run(drawingArchiveDisclosure);
-    db.prepare(
-      "INSERT INTO disclosure_publications(chat_id,generation,kind,version,state,slot,delivered_at,text,receipt) VALUES(?,?,'introduction',1,'delivered',0,1,?,'1')",
-    ).run(user, scope.generation, drawingArchiveDisclosure);
+    expect(read(now)?.rows).toEqual([]);
     expect(storeDrawing(db, scope, work.id, photo, false, now, () => false)).toBe(false);
     expect(store.slot(0).kind).toBe('ready');
     expect(storeDrawing(db, scope, work.id, photo, false, now)).toBe(true);

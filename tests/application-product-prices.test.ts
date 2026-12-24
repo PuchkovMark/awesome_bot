@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { webSearch } from '../src/web-search/search';
 import type { SearchQuery } from '../src/web-search/types';
 import { card, row, base } from './fixtures/direct-markets';
-import { fixture, peer, until } from './helpers/application-response-fixture';
+import { fixture, peer } from './helpers/application-response-fixture';
 import { productClient } from './helpers/product-check';
 import { searchTurn } from './helpers/search-turn';
 
@@ -25,12 +25,6 @@ test.each([peer, 41])(
       webSearch: webSearch({ market, read }),
     });
     try {
-      if (destination === 41) {
-        app.submit('Привет', 41, undefined, 41);
-        await until(() =>
-          expect(app.sends.some((s) => s.peer_id === 41 && s.text.includes('Tavily'))).toBe(true),
-        );
-      }
       const show = (data: { results?: { offer: { price: number }; ref: string }[] }) => {
         const item = data.results?.[0];
         if (!item) return 'Подтвердить предложение в бюджете не удалось.';

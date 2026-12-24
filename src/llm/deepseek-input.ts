@@ -163,7 +163,9 @@ export async function loadDeepSeekCounter(
           media += questionImageTokens(m);
           return { role: m.role, text: m.text };
         });
-        const wire = JSON.parse(prepareRequest({ ...request, messages }, model, true).body) as Wire;
+        const wire = JSON.parse(
+          prepareRequest({ ...request, messages }, model, 'max').body,
+        ) as Wire;
         try {
           return { ...measure(wire, count), media };
         } finally {

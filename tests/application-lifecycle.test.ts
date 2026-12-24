@@ -11,27 +11,17 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { runApplication } from '../src/app/service';
-import {
-  initializePrompt,
-  requestDisclosureUpdate,
-  resolveApplicationChat,
-} from '../src/app/setup';
+import { initializePrompt, resolveApplicationChat } from '../src/app/setup';
 import { createVkApi, createVkApiCall } from '../src/channels/vk/api';
 import type { VkPollTransport } from '../src/channels/vk/long-poll';
 import { createVkRateLimiter } from '../src/channels/vk/rate-limit';
 import { loadApplicationConfig } from '../src/config/application';
 import { createLifecycleService } from '../src/core/index';
 import type { LlmRequest, LlmResult } from '../src/llm/index';
-import { llmFailure } from '../src/llm/errors';
 import type { LogEvent, SafeLogger } from '../src/logger/index';
 import { openStorage } from '../src/storage/index';
 import { openConnection } from '../src/storage/connection';
-import {
-  messagePhotoDisclosure,
-  speechDisclosure,
-} from '../src/core/chat-onboarding/introduction-text';
-import { disclosureStore, type DisclosureInput } from '../src/storage/chat-disclosure-store';
-import { tokenBudgetStore } from '../src/storage/token-budget-store';
+import { introductionStore } from '../src/storage/chat-introduction-store';
 import { storageFixture } from './helpers/storage-fixture';
 
 const ownerId = 'vk:73';
@@ -100,7 +90,7 @@ function loggerFixture() {
 }
 
 function vkFixture(
-  beforeSend?: (peer: number) => Promise<void>,
+  beforeSend?: (peer: number, text: string) => Promise<void>,
   startId = 100,
   rights?: {
     readonly group: () => boolean;
@@ -146,7 +136,7 @@ function vkFixture(
       };
     if (method === 'messages.send') {
       const peer = Number(params.peer_ids);
-      await beforeSend?.(peer);
+      await beforeSend?.(peer, String(params.message));
       const id = ++counter;
       const forward =
         params.forward === undefined
@@ -220,22 +210,13 @@ async function inspect(path: string) {
   };
 }
 
-const testDisclosure = {
-  provider: 'OpenCode Go',
-  dataPolicy: 'history',
-  storagePolicy: 'initial',
-  detailsText: ['Синтетические условия.', speechDisclosure, messagePhotoDisclosure].join('\n\n'),
-  detailsUrl: 'https://example.test/disclosure/1',
-  ownerContact: 'Тестовый владелец',
-  change: 'material',
-} satisfies DisclosureInput;
 const testPeer = 2_000_000_010;
 const testGroup = 'vk:2000000010';
 
-test('граница публикации закрывает ранний вход, а восстановление права отменяет предупреждение владельцу', async () => {
+test('приветствие не задерживает ранний вход, а восстановление права отменяет предупреждение владельцу', async () => {
   const f = await fixture();
   const inspector = await inspect(f.files.path);
-  const store = disclosureStore(inspector.storage);
+  const store = introductionStore(inspector.storage);
   const transport = transportFixture();
   const { logger } = loggerFixture();
   const stop = new AbortController();
@@ -255,7 +236,6 @@ test('граница публикации закрывает ранний вхо
   );
   const model = vi.fn(async () => testResponse);
   await f.init();
-  const version = store.register(testDisclosure, Date.now());
   const run = runApplication(f.config, logger, stop.signal, {
     personaReplies: existingWording,
     vk: { api: vk.api, transport: transport.transport },
@@ -276,10 +256,19 @@ test('граница публикации закрывает ранний вхо
     ownerAllowed = true;
     await entered.promise;
     transport.update(vk.event(52, testPeer));
-    expect(await inspector.storage.messages.list(scope, { limit: 20 })).toEqual([]);
-    expect(model).not.toHaveBeenCalled();
+    await vi.waitFor(async () =>
+      expect(
+        (await inspector.storage.messages.list(scope, { limit: 20 })).some(
+          (row) => row.messageId === '52',
+        ),
+      ).toBe(true),
+    );
     publish.resolve();
-    await vi.waitFor(() => expect(store.gate(scope).version).toBe(version));
+    await vi.waitFor(() =>
+      expect(store.publications(scope).find((row) => row.kind === 'introduction')?.state).toBe(
+        'delivered',
+      ),
+    );
     expect(store.publications(scope).find((row) => row.kind === 'owner')?.state).toBe('cancelled');
     expect(store.diagnostics()).toEqual([
       { kind: 'introduction', state: 'delivered', connections: 1 },
@@ -292,7 +281,7 @@ test('граница публикации закрывает ранний вхо
     await vi.waitFor(async () => {
       const entries = await inspector.storage.messages.list(scope, { limit: 20 });
       expect(entries.find((row) => row.replyToMessageId === '53')).toMatchObject({ text: 'Ответ' });
-      expect(entries.some((row) => row.messageId === '52')).toBe(false);
+      expect(entries.some((row) => row.messageId === '52')).toBe(true);
       expect((await inspector.storage.chats.get(scope))?.timezone).toBe('UTC');
       expect(
         vk.attempt.mock.calls.some(
@@ -301,103 +290,18 @@ test('граница публикации закрывает ранний вхо
         ),
       ).toBe(true);
     });
-    expect(model).toHaveBeenCalledTimes(1);
-    expect((await inspector.storage.traces.last(scope))?.payload.disclosure).toEqual({
-      version,
-      allowed: true,
-    });
+    expect(model).toHaveBeenCalledTimes(2);
+    expect((await inspector.storage.traces.last(scope))?.payload.disclosure).toBeUndefined();
     expect(
       vk.attempt.mock.calls
-        .filter(([method]) => method === 'messages.send')
+        .filter(
+          ([method, args]) =>
+            method === 'messages.send' && !String(args.message).startsWith('Привет, я Пенёк!'),
+        )
         .map(([, args]) => Number(args.peer_ids)),
     ).toEqual([testPeer, testPeer, testPeer]);
   } finally {
     publish.resolve();
-    stop.abort();
-    expect(await run).toBeNull();
-    await inspector.storage.close();
-    f.files.cleanup();
-  }
-});
-
-test('смена версии перед повтором закрывает вызов и оставляет журнал при прежних условиях хранения', async () => {
-  const f = await fixture();
-  const inspector = await inspect(f.files.path);
-  const store = disclosureStore(inspector.storage);
-  const transport = transportFixture();
-  const vk = vkFixture();
-  const { logger } = loggerFixture();
-  const stop = new AbortController();
-  await f.init();
-  const version = store.register(testDisclosure, Date.now());
-  const model = vi.fn(async (): Promise<LlmResult> => {
-    if (model.mock.calls.length === 1) {
-      store.register({ ...testDisclosure, dataPolicy: 'new data' }, Date.now());
-      return llmFailure('server');
-    }
-    return testResponse;
-  });
-  const run = runApplication(f.config, logger, stop.signal, {
-    personaReplies: existingWording,
-    vk: { api: vk.api, transport: transport.transport },
-    client: { complete: model },
-    onboardingIntervalMs: 5,
-  });
-  try {
-    await transport.ready;
-    transport.update(vk.event(60, testPeer, { type: 'chat_invite_user', member_id: -groupId }));
-    await resolveApplicationChat({ databasePath: f.files.path, ownerId }, testGroup, 'continue');
-    const scope = inspector.life.current(testGroup);
-    await vi.waitFor(() => expect(store.gate(scope).version).toBe(version));
-    tokenBudgetStore(inspector.storage).update(scope, true, { total: 50000 }, Date.now());
-    store.register(
-      {
-        ...testDisclosure,
-        change: 'editorial',
-        detailsUrl: 'https://example.test/disclosure/editorial',
-      },
-      Date.now(),
-    );
-    transport.update(vk.event(61, testPeer));
-    await vi.waitFor(
-      async () => expect((await inspector.storage.traces.last(scope))?.outcome).toBe('interrupted'),
-      { timeout: 3500 },
-    );
-    expect(model).toHaveBeenCalledTimes(1);
-    expect((await inspector.storage.traces.last(scope))?.payload.disclosure).toEqual({
-      version,
-      allowed: false,
-    });
-    transport.update(vk.event(62, testPeer));
-    await vi.waitFor(async () =>
-      expect(
-        (await inspector.storage.messages.list(scope, { limit: 20 })).some(
-          (row) => row.messageId === '62',
-        ),
-      ).toBe(true),
-    );
-    expect(model).toHaveBeenCalledTimes(1);
-    const replacement = store.register(
-      { ...testDisclosure, dataPolicy: 'new data', storagePolicy: 'changed' },
-      Date.now(),
-    );
-    transport.update(vk.event(63, testPeer));
-    expect(await requestDisclosureUpdate({ databasePath: f.files.path, ownerId }, testGroup)).toBe(
-      true,
-    );
-    await vi.waitFor(() => expect(store.gate(scope).version).toBe(replacement));
-    transport.update(vk.event(64, testPeer));
-    await vi.waitFor(async () => {
-      const rows = await inspector.storage.messages.list(scope, { limit: 20 });
-      expect(rows.some((row) => row.messageId === '63')).toBe(false);
-      expect(rows.find((row) => row.replyToMessageId === '64')).toMatchObject({ text: 'Ответ' });
-    });
-    expect(model).toHaveBeenCalledTimes(2);
-    expect((await inspector.storage.traces.last(scope))?.payload.disclosure).toEqual({
-      version: replacement,
-      allowed: true,
-    });
-  } finally {
     stop.abort();
     expect(await run).toBeNull();
     await inspector.storage.close();
@@ -534,9 +438,12 @@ test('остановка отменяет активный запрос моде
       const scope = life.current(chatId);
       expect(await storage.queue.get(scope, 1)).toMatchObject({ outcome: 'interrupted' });
       expect(await storage.messages.list(scope, { limit: 10 })).toHaveLength(1);
-      expect(vk.attempt.mock.calls.filter(([method]) => method === 'messages.send')).toHaveLength(
-        0,
-      );
+      expect(
+        vk.attempt.mock.calls.filter(
+          ([method, args]) =>
+            method === 'messages.send' && !String(args.message).startsWith('Привет, я Пенёк!'),
+        ),
+      ).toHaveLength(0);
     } finally {
       await storage.close();
     }
@@ -553,7 +460,8 @@ test('поздняя квитанция отправки не обращаетс
   const transport = transportFixture();
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
-  const vk = vkFixture(() => {
+  const vk = vkFixture((_peer, text) => {
+    if (text.startsWith('Привет, я Пенёк!')) return Promise.resolve();
     entered.resolve();
     return release.promise;
   });
@@ -579,9 +487,12 @@ test('поздняя квитанция отправки не обращаетс
     const { life, storage } = await inspect(f.files.path);
     try {
       expect(await storage.messages.list(life.current(chatId), { limit: 10 })).toHaveLength(1);
-      expect(vk.attempt.mock.calls.filter(([method]) => method === 'messages.send')).toHaveLength(
-        1,
-      );
+      expect(
+        vk.attempt.mock.calls.filter(
+          ([method, args]) =>
+            method === 'messages.send' && !String(args.message).startsWith('Привет, я Пенёк!'),
+        ),
+      ).toHaveLength(1);
     } finally {
       await storage.close();
     }

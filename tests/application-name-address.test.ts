@@ -34,7 +34,7 @@ test('вопросы по имени получают по одному reply п
           }),
         }),
       ]);
-      expect(app.complete).toHaveBeenCalledTimes(index + 1);
+      expect(app.callsWithoutProfileUpdates()).toHaveLength(index + 1);
 
       app.replay(id);
       await app.journaled(app.submit('Отмечу это в расписании.'));
@@ -45,7 +45,7 @@ test('вопросы по имени получают по одному reply п
         expect.objectContaining({ chatId: chat, role: 'user', userId: 'vk:41', text }),
       ]);
       expect(replies()).toHaveLength(1);
-      expect(app.complete).toHaveBeenCalledTimes(index + 1);
+      expect(app.callsWithoutProfileUpdates()).toHaveLength(index + 1);
     }
     expect(app.sends).toHaveLength(questions.length);
   } finally {

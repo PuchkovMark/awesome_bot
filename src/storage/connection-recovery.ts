@@ -11,7 +11,7 @@ import { StorageError } from './errors';
 export function restrictPreviousSources(db: Database, scope: RecoveryVersion) {
   const chat = scope.chatId;
   db.prepare(
-    "UPDATE disclosure_publications SET notice_created_at=NULL WHERE chat_id=? AND generation=? AND kind='owner'",
+    "UPDATE chat_introductions SET notice_created_at=NULL WHERE chat_id=? AND generation=? AND kind='owner'",
   ).run(chat, scope.generation);
   db.prepare("DELETE FROM recap_recovery_sources WHERE chat_id=? AND outcome<>'deleted'").run(chat);
   db.prepare(

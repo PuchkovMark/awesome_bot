@@ -208,12 +208,10 @@ test('адресат и тип вопроса выбирают распозна�
     const direct = sendVoice(app, { destination: 41 });
     for (const id of [groupReply, explicit])
       expect((await app.trace(id)).payload.publication.status).toBe('delivered');
-    await until(() =>
-      expect(
-        app.sends.some((row) => row.peer_id === 41 && row.text.includes('синтезированным голосом')),
-      ).toBe(true),
-    );
     expect((await app.trace(direct, 3300, 41)).payload.publication.status).toBe('delivered');
+    await until(() =>
+      expect(app.introductions.filter((row) => row.peer_id === 41)).toHaveLength(1),
+    );
     expect(speech.transcribe).toHaveBeenCalledTimes(3);
     expect(
       app.complete.mock.calls.filter(([request]) =>
@@ -419,23 +417,18 @@ test('после перезапуска подтверждает уже отпр
   }
 });
 
-test('готовая расшифровка и команда ждут текущего речевого уведомления', async () => {
+test('озвучка и готовая расшифровка независимы от приветствия', async () => {
   const speech = voice();
   const app = await fixture({ voice: speech });
   try {
-    app.db
-      .prepare(
-        "UPDATE disclosure_publications SET text='Предыдущее уведомление' WHERE chat_id=? AND state='delivered'",
-      )
-      .run(app.scope.chatId);
+    app.db.prepare('DELETE FROM chat_introductions WHERE chat_id=?').run(app.scope.chatId);
     const say = app.submit('/скажи Проверка');
     await app.trace(say);
-    const addressed = sendVoice(app, { transcript: 'Пенёк, какой день?' });
-    await app.journaled(addressed);
-    expect(app.db.prepare('SELECT count(*) FROM message_voice_recordings').pluck().get()).toBe(0);
+    const id = sendVoice(app, { transcript: 'Пенёк, какой день?' });
+    await app.trace(id);
     expect(speech.transcribe).not.toHaveBeenCalled();
-    expect(speech.synthesize).not.toHaveBeenCalled();
-    expect(app.complete).not.toHaveBeenCalled();
+    expect(speech.synthesize).toHaveBeenCalled();
+    expect(app.complete).toHaveBeenCalled();
   } finally {
     await app.close();
   }

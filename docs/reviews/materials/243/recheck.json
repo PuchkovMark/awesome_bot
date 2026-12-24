@@ -1,0 +1,604 @@
+{
+  "dateMoscow": "2026-12-24",
+  "base": "e0aa55c2176e",
+  "node": "26.13.1",
+  "synthetic": true,
+  "network": false,
+  "observations": {
+    "retrieval": {
+      "daysSinceMove": 19,
+      "interveningMessages": 120,
+      "afterReopen": true,
+      "liveFacts": 1,
+      "version": 2,
+      "queries": [
+        {
+          "query": "Куда теперь приносить книги?",
+          "matchingSource": true,
+          "matchingOriginal": true,
+          "automaticLookups": 1,
+          "latestInContext": true,
+          "otherGroup": false
+        },
+        {
+          "query": "Пенёк, куда теперь приносить книги?",
+          "matchingSource": true,
+          "matchingOriginal": true,
+          "automaticLookups": 1,
+          "latestInContext": true,
+          "otherGroup": false
+        },
+        {
+          "query": "Где теперь обмен книгами?",
+          "matchingSource": true,
+          "matchingOriginal": false,
+          "automaticLookups": 1,
+          "latestInContext": true,
+          "otherGroup": false
+        },
+        {
+          "query": "Напомни, где теперь обмен книгами?",
+          "matchingSource": true,
+          "matchingOriginal": false,
+          "automaticLookups": 1,
+          "latestInContext": true,
+          "otherGroup": false
+        },
+        {
+          "query": "Помнишь, куда теперь приносить книги?",
+          "matchingSource": true,
+          "matchingOriginal": true,
+          "automaticLookups": 1,
+          "latestInContext": true,
+          "otherGroup": false
+        },
+        {
+          "query": "Куда первоначально приносили книги?",
+          "matchingSource": true,
+          "matchingOriginal": true,
+          "automaticLookups": 0,
+          "latestInContext": false,
+          "otherGroup": false
+        },
+        {
+          "query": "Привет!",
+          "matchingSource": false,
+          "matchingOriginal": false,
+          "automaticLookups": 0,
+          "latestInContext": false,
+          "otherGroup": false
+        }
+      ],
+      "afterEdit": {
+        "active": 0,
+        "oldContextValid": false,
+        "unrelated": 1
+      },
+      "contradiction": {
+        "source": "Я точно не смогу принести проектор.",
+        "draft": "Петя подтвердил, что принесёт проектор.",
+        "saved": false
+      },
+      "afterRevision": {
+        "active": [
+          {
+            "status": "cancelled",
+            "version": 2
+          }
+        ]
+      },
+      "integrity": {
+        "check": "ok",
+        "foreignKeys": 0
+      }
+    },
+    "revisionWindow": [
+      {
+        "interveningFacts": 0,
+        "visibleCount": 1,
+        "originalAvailableForRevision": true,
+        "activeLocationClaims": 1,
+        "latestVersion": 2,
+        "oldLocationInNextContext": false,
+        "newLocationInNextContext": true,
+        "oldLocationAfterWithdrawal": false,
+        "contextRevalidatedAfterDeletion": false
+      },
+      {
+        "interveningFacts": 7,
+        "visibleCount": 8,
+        "originalAvailableForRevision": true,
+        "activeLocationClaims": 1,
+        "latestVersion": 2,
+        "oldLocationInNextContext": false,
+        "newLocationInNextContext": true,
+        "oldLocationAfterWithdrawal": false,
+        "contextRevalidatedAfterDeletion": false
+      },
+      {
+        "interveningFacts": 8,
+        "visibleCount": 8,
+        "originalAvailableForRevision": true,
+        "activeLocationClaims": 1,
+        "latestVersion": 2,
+        "oldLocationInNextContext": false,
+        "newLocationInNextContext": true,
+        "oldLocationAfterWithdrawal": false,
+        "contextRevalidatedAfterDeletion": false
+      },
+      {
+        "interveningFacts": 9,
+        "visibleCount": 8,
+        "originalAvailableForRevision": true,
+        "activeLocationClaims": 1,
+        "latestVersion": 2,
+        "oldLocationInNextContext": false,
+        "newLocationInNextContext": true,
+        "oldLocationAfterWithdrawal": false,
+        "contextRevalidatedAfterDeletion": false
+      }
+    ],
+    "transport": {
+      "localOnly": true,
+      "network": false,
+      "recall": {
+        "submitted": 1,
+        "sourceAvailable": true,
+        "contradictoryDraftSent": false,
+        "verbatimDenialSent": true,
+        "afterRemoval": "cancelled"
+      },
+      "controlledCycles": [
+        {
+          "role": "answer",
+          "finished": "complete",
+          "wire": 3,
+          "efforts": [
+            "max",
+            "max",
+            "max"
+          ],
+          "issued": [
+            [
+              "history_search"
+            ],
+            [
+              "history_search"
+            ],
+            [
+              "history_search"
+            ]
+          ],
+          "toolResults": [
+            0,
+            1,
+            1
+          ],
+          "reads": 1,
+          "checks": 3,
+          "sent": 3,
+          "reservations": 3,
+          "aborted": 0,
+          "receipts": 2,
+          "steps": [
+            1,
+            2
+          ],
+          "totals": {
+            "input": {
+              "knownTokens": 100,
+              "unknownAttempts": 1,
+              "overflowed": false
+            },
+            "output": {
+              "knownTokens": 16,
+              "unknownAttempts": 1,
+              "overflowed": false
+            }
+          },
+          "diagnosed": 3,
+          "traceCount": 3,
+          "exportedPrivateText": false
+        },
+        {
+          "role": "helper",
+          "finished": "complete",
+          "wire": 3,
+          "efforts": [
+            "low",
+            "low",
+            "low"
+          ],
+          "issued": [
+            [
+              "history_search"
+            ],
+            [
+              "history_search"
+            ],
+            [
+              "history_search"
+            ]
+          ],
+          "toolResults": [
+            0,
+            1,
+            1
+          ],
+          "reads": 1,
+          "checks": 3,
+          "sent": 3,
+          "reservations": 3,
+          "aborted": 0,
+          "receipts": 2,
+          "steps": [
+            1,
+            2
+          ],
+          "totals": {
+            "input": {
+              "knownTokens": 100,
+              "unknownAttempts": 1,
+              "overflowed": false
+            },
+            "output": {
+              "knownTokens": 16,
+              "unknownAttempts": 1,
+              "overflowed": false
+            }
+          },
+          "diagnosed": 3,
+          "traceCount": 3,
+          "exportedPrivateText": false
+        }
+      ],
+      "telemetry": {
+        "events": 8,
+        "unique": 8,
+        "exposesSyntheticText": false
+      }
+    },
+    "profileUpdate": [
+      {
+        "mode": "retained",
+        "beforeDispatch": true,
+        "reservationSeen": true,
+        "calls": 1,
+        "containsOldText": true,
+        "decision": "processed",
+        "effort": "low",
+        "existsAtSend": true,
+        "enabledAtSend": true
+      },
+      {
+        "mode": "deleteBeforeRun",
+        "beforeDispatch": true,
+        "reservationSeen": false,
+        "calls": 0,
+        "containsOldText": false,
+        "decision": null
+      },
+      {
+        "mode": "deleteAfterAdmission",
+        "beforeDispatch": true,
+        "reservationSeen": true,
+        "calls": 0,
+        "containsOldText": false,
+        "decision": "discarded"
+      },
+      {
+        "mode": "editAfterAdmission",
+        "beforeDispatch": true,
+        "reservationSeen": true,
+        "calls": 0,
+        "containsOldText": false,
+        "decision": "discarded"
+      },
+      {
+        "mode": "disableAfterAdmission",
+        "beforeDispatch": true,
+        "reservationSeen": true,
+        "calls": 0,
+        "containsOldText": false,
+        "decision": "discarded"
+      }
+    ],
+    "successiveCorrections": {
+      "separate": {
+        "live": [
+          {
+            "text": "Итоговое решение. Обмен книгами будет в школе.",
+            "version": 3,
+            "status": "confirmed"
+          }
+        ],
+        "oldStillValid": false
+      },
+      "forward": {
+        "offered": 2,
+        "validated": 2,
+        "live": [
+          {
+            "text": "Итоговое решение. Обмен книгами будет в школе.",
+            "version": 3,
+            "status": "confirmed"
+          }
+        ],
+        "oldStillValid": false
+      },
+      "reverse": {
+        "offered": 2,
+        "validated": 2,
+        "live": [
+          {
+            "text": "Итоговое решение. Обмен книгами будет в школе.",
+            "version": 3,
+            "status": "confirmed"
+          }
+        ],
+        "oldStillValid": false
+      },
+      "finalOnly": {
+        "offered": 1,
+        "validated": 1,
+        "live": [
+          {
+            "text": "Итоговое решение. Обмен книгами будет в школе.",
+            "version": 2,
+            "status": "confirmed"
+          }
+        ],
+        "oldStillValid": false
+      },
+      "expiry": {
+        "policyDays": 30,
+        "aroundExpiry": [
+          {
+            "offsetMs": -1,
+            "live": 1,
+            "preparedValid": true
+          },
+          {
+            "offsetMs": 0,
+            "live": 0,
+            "preparedValid": false
+          },
+          {
+            "offsetMs": 1,
+            "live": 0,
+            "preparedValid": false
+          }
+        ]
+      },
+      "integrity": {
+        "check": "ok",
+        "foreignKeys": 0
+      }
+    },
+    "profileUpdateWithCity": [
+      {
+        "mode": "retained",
+        "beforeDispatch": true,
+        "reservationSeen": true,
+        "calls": 1,
+        "containsOldText": true,
+        "decision": "processed",
+        "effort": "low",
+        "existsAtSend": true,
+        "enabledAtSend": true,
+        "fields": [
+          {
+            "field_key": "city",
+            "value": "Перми",
+            "source_kind": "inferred",
+            "reliability": "unverified"
+          }
+        ],
+        "waiting": 0
+      },
+      {
+        "mode": "deleteBeforeRun",
+        "beforeDispatch": true,
+        "reservationSeen": false,
+        "calls": 0,
+        "containsOldText": false,
+        "decision": null,
+        "fields": [],
+        "waiting": 0
+      },
+      {
+        "mode": "deleteAfterAdmission",
+        "beforeDispatch": true,
+        "reservationSeen": true,
+        "calls": 0,
+        "containsOldText": false,
+        "decision": "discarded",
+        "fields": [],
+        "waiting": 0
+      },
+      {
+        "mode": "editAfterAdmission",
+        "beforeDispatch": true,
+        "reservationSeen": true,
+        "calls": 0,
+        "containsOldText": false,
+        "decision": "discarded",
+        "fields": [],
+        "waiting": 1
+      },
+      {
+        "mode": "disableAfterAdmission",
+        "beforeDispatch": true,
+        "reservationSeen": true,
+        "calls": 0,
+        "containsOldText": false,
+        "decision": "discarded",
+        "fields": [],
+        "waiting": 1
+      }
+    ],
+    "personalDataDeletion": {
+      "before": {
+        "targetAvailable": true,
+        "preparedValid": true,
+        "otherAuthor": true,
+        "neighbor": true,
+        "stored": 1
+      },
+      "wrongUser": false,
+      "wrongGroup": false,
+      "beforeConfirm": {
+        "targetAvailable": true,
+        "preparedValid": true,
+        "otherAuthor": true,
+        "neighbor": true,
+        "stored": 1
+      },
+      "confirm": true,
+      "afterConfirm": {
+        "targetAvailable": false,
+        "preparedValid": false,
+        "otherAuthor": true,
+        "neighbor": true,
+        "stored": 0
+      },
+      "cleaned": 1,
+      "afterCleanup": {
+        "targetAvailable": false,
+        "preparedValid": false,
+        "otherAuthor": true,
+        "neighbor": true,
+        "stored": 0
+      },
+      "afterReopen": {
+        "targetAvailable": false,
+        "preparedValid": false,
+        "otherAuthor": true,
+        "neighbor": true,
+        "stored": 0
+      },
+      "integrity": {
+        "check": "ok",
+        "foreignKeys": 0
+      }
+    },
+    "publication": {
+      "locations": [
+        "Обмен книгами проведём в библиотеке.",
+        "Переносим обмен книгами в клуб.",
+        "Итоговое решение. Обмен книгами будет в школе."
+      ],
+      "records": {
+        "forward": {
+          "received": [
+            {
+              "rows": [
+                2,
+                3
+              ],
+              "remembered": 1
+            }
+          ],
+          "memoryOrder": [
+            2,
+            3
+          ],
+          "recapContainsFinal": true,
+          "recapContainsMiddle": false,
+          "active": [
+            {
+              "text": "Итоговое решение. Обмен книгами будет в школе.",
+              "version": 3,
+              "status": "confirmed"
+            }
+          ]
+        },
+        "reverse": {
+          "received": [
+            {
+              "rows": [
+                2,
+                3
+              ],
+              "remembered": 1
+            }
+          ],
+          "memoryOrder": [
+            3,
+            2
+          ],
+          "recapContainsFinal": true,
+          "recapContainsMiddle": false,
+          "active": [
+            {
+              "text": "Итоговое решение. Обмен книгами будет в школе.",
+              "version": 3,
+              "status": "confirmed"
+            }
+          ]
+        },
+        "finalOnly": {
+          "received": [
+            {
+              "rows": [
+                2,
+                3
+              ],
+              "remembered": 1
+            }
+          ],
+          "memoryOrder": [
+            3
+          ],
+          "recapContainsFinal": true,
+          "recapContainsMiddle": false,
+          "active": [
+            {
+              "text": "Итоговое решение. Обмен книгами будет в школе.",
+              "version": 2,
+              "status": "confirmed"
+            }
+          ]
+        }
+      }
+    },
+    "replayedRecap": {
+      "total": 4,
+      "corrected": true,
+      "key": true,
+      "screen": true,
+      "cancelled": true,
+      "noStaleCommitment": true,
+      "meeting": true,
+      "noInventedDate": true
+    },
+    "helperVariants": [
+      {
+        "checks": {
+          "writeDenied": true,
+          "historyReturnedSource": true,
+          "calculatorVerified": true,
+          "validatedAnswer": true,
+          "references": true,
+          "bothTools": true
+        },
+        "withGap": false,
+        "status": "complete",
+        "reason": null
+      },
+      {
+        "checks": {
+          "writeDenied": true,
+          "historyReturnedSource": true,
+          "calculatorVerified": true,
+          "validatedAnswer": false,
+          "references": true,
+          "bothTools": true
+        },
+        "withGap": true,
+        "status": "incomplete",
+        "reason": "reported_gap"
+      }
+    ]
+  }
+}

@@ -22,11 +22,25 @@ export function recordRouting(
         : decision?.reason === 'not_addressed'
           ? 'not_addressed'
           : 'restricted';
+  const restriction =
+    reason === 'restricted' &&
+    decision &&
+    [
+      'silent',
+      'reply_other',
+      'reply_unknown',
+      'mention_flood',
+      'forbidden',
+      'invalid_input',
+    ].includes(decision.reason)
+      ? decision.reason
+      : null;
   try {
     lifecycle.transaction(scope, (db) => {
       db.prepare(
         `INSERT OR IGNORE INTO routing_diagnostics
-  SELECT id,chat_id,?,?,?,?,? FROM personal_visible_messages
+  (message_id,chat_id,generation,reason,received_at,expires_at,choice,restriction)
+  SELECT id,chat_id,?,?,?,?,?,? FROM personal_visible_messages
   WHERE id=? AND chat_id=? AND purpose='conversation' AND role='user' AND sender_bot=0`,
       ).run(
         scope.generation,
@@ -34,6 +48,7 @@ export function recordRouting(
         now,
         now + Math.min(days, 1) * 86400000,
         choice ?? null,
+        restriction,
         admission.messageId,
         scope.chatId,
       );
@@ -49,7 +64,7 @@ export function readRouting(db: Database, scope: ConnectionScope, id: number, no
     .prepare(
       `SELECT d.message_id AS messageId,d.received_at AS receivedAt,
  CASE WHEN a.state='finished' THEN coalesce(a.outcome,'unavailable')
-      WHEN a.state='approved' THEN 'queue_full' ELSE d.reason END AS reason,
+      WHEN a.state='approved' THEN 'queue_full' ELSE coalesce(d.restriction,d.reason) END AS reason,
  d.choice,a.latency_ms AS assessmentMs
  FROM routing_diagnostics d JOIN personal_visible_messages m ON m.id=d.message_id AND m.chat_id=d.chat_id
  LEFT JOIN group_reply_assessments a ON a.message_id=d.message_id AND a.chat_id=d.chat_id AND a.generation=d.generation

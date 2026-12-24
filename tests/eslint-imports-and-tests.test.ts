@@ -27,6 +27,12 @@ test('импорты обоих проектов и исполняемого с�
   expect(await issues("import './eslint/missing.mjs'", 'scripts/build-esm.mjs')).toEqual([
     'import-x/no-unresolved',
   ]);
+  for (const path of ['ops/stack/tests/token-times.mjs', 'docs/research/example/probe.mjs']) {
+    expect(await issues("import '../../../dist/storage/index.js'", path)).toEqual([]);
+    expect(await issues("import '../../../dist/storage/missing.js'", path)).toEqual([
+      'import-x/no-unresolved',
+    ]);
+  }
 });
 test.each(['tests/eslint-unused.test.ts', 'web/tests/cabinet.test.tsx'])(
   'Vitest ловит отдельный запуск в %s',

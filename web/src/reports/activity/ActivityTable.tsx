@@ -22,11 +22,11 @@ const ms = (v: number | null) =>
       ? Math.round(v) + ' мс'
       : (v / 1000).toLocaleString('ru', { maximumFractionDigits: 1 }) + ' с';
 const forms = new Intl.PluralRules('ru');
-function average(value: number | null, samples: string | undefined) {
-  if (samples === undefined) return ms(value) + ' · число измерений неизвестно';
+function sampleCount(samples: string | undefined) {
+  if (samples === undefined) return 'число измерений неизвестно';
   const form = forms.select(Number(samples.slice(-2)));
   const unit = form === 'one' ? 'измерение' : form === 'few' ? 'измерения' : 'измерений';
-  return ms(value) + ' · ' + count(samples) + ' ' + unit;
+  return count(samples) + ' ' + unit;
 }
 export function ActivityTable({ data }: { data: CabinetSectionData<'activity'> }) {
   const t = data.total!;
@@ -45,16 +45,22 @@ export function ActivityTable({ data }: { data: CabinetSectionData<'activity'> }
               'С веб-поиском',
               startCovered(data.requestsStartedAt, data.through) ? count(t.web) : 'Нет данных',
             ],
-            ['Среднее ожидание', average(t.waitingMs, t.waitingCount)],
-            ['Средняя обработка', average(t.processingMs, t.processingCount)],
+            ['Среднее ожидание', ms(t.waitingMs), sampleCount(t.waitingCount)],
+            ['Средняя обработка', ms(t.processingMs), sampleCount(t.processingCount)],
             ['Отказ по квоте', count(t.quota)],
           ] as const
-        ).map(([label, v]) => (
+        ).map(([label, v, samples]) => (
           <Paper variant="outlined" key={label}>
             <span>{label}</span>
             <strong>
               <LiveValue>{v}</LiveValue>
             </strong>
+            {samples && (
+              <small>
+                <span className="visually-hidden"> · </span>
+                <LiveValue>{samples}</LiveValue>
+              </small>
+            )}
           </Paper>
         ))}
       </div>

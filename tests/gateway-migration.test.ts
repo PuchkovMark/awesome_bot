@@ -96,6 +96,13 @@ test('Переносит только служебные данные и не о
     writeFileSync(bundle, packet);
     expect(request('verify')).toBe(digest);
     expect(existsSync(bundle)).toBe(false);
+    expect(request('verify')).toBe(digest);
+    expect(request('verify')).toBe(digest);
+    expect(() => request('verify', 314, 72)).toThrow();
+    expect(() => request('verify', 315)).toThrow();
+    writeFileSync(bundle, packet, { mode: 0o600 });
+    expect(() => request('verify')).toThrow();
+    unlinkSync(bundle);
     const service = openGatewayStore(gateway, 314);
     try {
       expect(service.checkpoint.position).toBe('0000009007199254740993');
@@ -220,6 +227,7 @@ test('Отзыв до импорта не воскрешается. Отзыв �
     } finally {
       service.close();
     }
+    expect(() => request('verify')).toThrow();
     expect(() => request('rollback')).toThrow();
   } finally {
     dir.cleanup();

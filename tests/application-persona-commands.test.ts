@@ -126,7 +126,6 @@ test('полная карточка Чипсика помещается со ш�
   const direct = personaScenarios.find(({ id }) => id === 'persona-chipsik')!;
   const group = personaScenarios.find(({ id }) => id === 'persona-boundaries')!;
   const app = await fixture({
-    profileNotice: 'Тестовое уведомление о профиле.',
     modelContextTokens: 16384,
     systemPrompt: direct.prompt,
   });

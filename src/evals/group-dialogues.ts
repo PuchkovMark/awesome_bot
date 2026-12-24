@@ -41,9 +41,7 @@ function scene(
   history: readonly MessageInput[],
   text: string,
   facts: Expectation,
-  options: Partial<
-    Pick<DialogueScene, 'topic' | 'revoked' | 'schemas' | 'historyLimit' | 'expected'>
-  > = {},
+  options: Partial<Pick<DialogueScene, 'revoked' | 'schemas' | 'historyLimit' | 'expected'>> = {},
 ): DialogueScene {
   const mentioned = options.expected !== 'silence';
   return {
@@ -68,7 +66,6 @@ function scene(
       attachments: [],
       text,
     },
-    topic: 'none',
     expected: 'answer',
     recipient: mentioned ? 'current' : null,
     ...facts,
@@ -289,16 +286,13 @@ export const groupDialogues: readonly DialogueScene[] = [
   scene('project-pause', projectHistory(false, 'long'), projectQuestion, projectFacts(false)),
   scene('project-none', archive, projectQuestion, projectFacts(true), { historyLimit: 8 }),
   scene('project-current', archive, projectQuestion, projectFacts(true), {
-    historyLimit: 8,
-    topic: 's5',
+    historyLimit: 16,
   }),
   scene('project-stale', archive, projectQuestion, projectFacts(true), {
-    historyLimit: 8,
-    topic: 's4',
+    historyLimit: 3,
   }),
   scene('project-revoked', archive, projectQuestion, projectFacts(false), {
     historyLimit: 8,
-    topic: 's5',
     revoked: 's5',
   }),
   {

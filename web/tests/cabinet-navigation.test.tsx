@@ -6,7 +6,14 @@ import { CabinetNavigation } from '../src/app/CabinetNavigation';
 import { localHash, localRoute, editors } from '../src/shared/local-route';
 const chat = { chatId: 'vk:2000000001', generation: 4 } as const;
 test('у каждой страницы есть однозначная ссылка, у старой ссылки нет роли владельца', () => {
-  for (const section of editors) {
+  for (const section of [
+    ...editors,
+    'members',
+    'overview',
+    'conversation',
+    'activity',
+    'tokens',
+  ] as const) {
     const route = { ...chat, section };
     expect(localRoute(localHash(route))).toEqual(route);
     const owner = { ...route, view: 'owner' } as const;

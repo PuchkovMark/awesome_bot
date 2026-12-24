@@ -11,6 +11,8 @@ import type { JsonObject, JsonValue } from '../../contracts/json';
 type Schemas = readonly LlmToolDescription[];
 type Names = readonly { readonly name: string }[];
 
+// Пересказ возвращает ответ отдельно. С этим же запасом подбираем историю.
+export const recapReserve = 600;
 interface CodeSelection {
   initial: Schemas;
   available: Schemas;
@@ -105,7 +107,12 @@ export function codeSchemas(input: CodeSelection) {
   });
   const receipt = actionReceiptReserve;
   if (selected.length && !fits(selected, receipt)) basis = fitPrivateHistory(basis, 0);
-  if (selected.length && !fits([...offered, ...selected], receipt)) {
+  // У справки и поиска остаётся резерв под результат. Если он вытеснит
+  // уже выбранную операцию, сначала выдаём её с местом под квитанцию.
+  if (
+    selected.length &&
+    !fits([...offered, ...selected], Math.max(receipt, input.webReserve ?? 0))
+  ) {
     const priority: LlmToolDescription[] = [];
     for (const tool of selected) if (fits([...priority, tool], receipt)) priority.push(tool);
     if (priority.length) {
@@ -162,7 +169,7 @@ export function codeSchemas(input: CodeSelection) {
     // Пересказ завершается отдельно. Под его выбор и создание файла
     // достаточно общего запаса, как для ответа по теме.
     if (tool.name === 'chat_recap' || tool.name === 'clarify_recap') {
-      offer(tool, creationSchema ? 1200 : 600);
+      offer(tool, creationSchema ? 1200 : recapReserve);
       continue;
     }
     offer(

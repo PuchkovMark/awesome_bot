@@ -3,7 +3,8 @@ import type { BranchTools, Material } from '../../core/agent-loop/delegation';
 import { delegateDescription } from '../../core/agent-loop/delegation';
 import type { LlmToolDescription, LlmToolCall } from '../../llm/types';
 import { calculationTool } from '../../tools/calculation';
-import { createToolRegistry, type RuntimeTool, type ToolExecution } from '../../tools/registry';
+import { branchReaders } from '../mastra/delegation';
+import type { RuntimeTool, ToolExecution } from '../../tools/registry';
 import { toolAuthorization } from '../../tools/authorization';
 import type { RequestPrivacy } from '../../web-search/request-privacy';
 import {
@@ -48,7 +49,7 @@ export function delegationDescription(
   return {
     ...delegateDescription,
     description:
-      'До двух помощников. Для двух независимых сверок выдай каждому все исходные данные и поручение целиком, с разным порядком проверки. Сравни оба итога, укажи пробелы. sources: ' +
+      'До двух помощников. Для составного запроса дай каждому свою часть задачи и только нужные источники. Объедини выводы со ссылками. Отметь пробелы и поздние поправки. sources: ' +
       sources.join(', ') +
       ', delegate:<id> для перепроверки. tools: ' +
       names.join(', ') +
@@ -183,22 +184,21 @@ export function delegationReaders(port: HelperReaders) {
       ...publicReaders(port, topics),
       calculationTool(port.principal, originals, port.timezone),
     ];
-    const allowedTools = () =>
-      tools.filter(
-        (t) =>
-          port.allowed(t.name) &&
-          (t.name !== 'read_document' || port.documentCurrent()) &&
-          (!['web_search', 'open_web_page'].includes(t.name) || port.web?.current()),
-      );
-    const registry = createToolRegistry(tools, port.context, port.current);
+    const readers = branchReaders(
+      tools,
+      port.context,
+      port.current,
+      (name) =>
+        port.allowed(name) &&
+        (name !== 'read_document' || port.documentCurrent()) &&
+        (!['web_search', 'open_web_page'].includes(name) || !!port.web?.current()),
+    );
     return {
-      allowedTools,
+      allowedTools: readers.allowedTools,
       async read(call, signal, fits) {
         if (signal.aborted || !port.current()) return;
         const started = performance.now();
-        const result = await port.execute(call, () =>
-          registry.execute(call, allowedTools(), true, fits, undefined, port.activity),
-        );
+        const result = await port.execute(call, () => readers.execute(call, fits, port.activity));
         if (signal.aborted || !port.current()) return;
         port.complete(call, result, Math.floor(performance.now() - started));
         if (result.budgetExhausted) return 'limit';

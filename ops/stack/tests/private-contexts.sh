@@ -69,9 +69,6 @@ for role in openclaw gateway; do
 done
 docker compose exec -T penek sh -ec 'test ! -r /var/lib/gateway/data/gateway.sqlite; test -z "${VK_TOKEN:-}"'
 stack_service penek '{"operation":"operator_link_status"}' |grep -q '"ok":false'
-docker compose exec -T penek sh -ec 'cat > /tmp/disclosure.json; node dist/app/cli.js set-disclosure /tmp/disclosure.json' <<'JSON'
-{"provider":"OpenCode Go","dataPolicy":"history","storagePolicy":"fixture","detailsUrl":"https://example.test/details","detailsText":"Синтетические подробности","ownerContact":"Тестовый владелец","change":"material"}
-JSON
 code=$(operator operator_link | node -pe 'JSON.parse(require("node:fs").readFileSync(0)).value.code')
 [[ "$code" =~ ^OC-[0-9a-f]{24}$ ]]
 send_event 73 150001 "$code"

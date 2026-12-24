@@ -67,7 +67,6 @@ test('срок скрывает и очищает профиль, анкету �
     const scope = await f.chat();
     const privateScope = await f.chat(alice, [alice]);
     const other = await f.chat(neighbor, [alice]);
-    for (const target of [scope, privateScope, other]) f.deliver(target);
     applyHistoryRetention(db, 2 * departureGraceMs, start);
     const ordinary = await f.message(scope, alice, '20', start + 110);
     const unrelated = await f.message(scope, twin, '21', start + 120);
@@ -232,7 +231,6 @@ test.each(['возврат первым', 'очистка первой'] as cons
     const maintenance = await openStorage(f.path);
     try {
       const scope = await f.chat();
-      f.deliver(scope);
       const prior = await f.message(scope, alice, '20', start + 100);
       await f.change(scope, alice, alice, prior, set('city', 'Старая Казань'));
       observe(f.storage, scope, alice, 'left', departure);
@@ -261,7 +259,6 @@ test('личное удаление в пределах срока приори�
   const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
   try {
     const scope = await f.chat();
-    f.deliver(scope);
     const origin = await f.message(scope, alice, '20', start + 100);
     await f.change(scope, alice, alice, origin, set('city', 'Москва'));
     const privacy = personalDataStore(f.storage);

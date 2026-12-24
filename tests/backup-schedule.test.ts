@@ -137,3 +137,49 @@ test('часы, переведённые вперёд и затем назад, 
     backupWindow(due + day, { first: due, closedThrough: due, retryAt: due + 3 * day }, due).create,
   ).toBe(true);
 });
+
+test.each(['передача', 'отмена до первого запуска'] as const)(
+  'единый срок внешнего и внутреннего расписаний при смене исполнителя — %s',
+  async (mode) => {
+    const { config, schedule, latest } = await fixture();
+    const publications: number[] = [];
+    const external = (at: number) =>
+      runBackup(config, 'create', {
+        now: () => at,
+        checkpoint: async (stage) => {
+          if (stage === 'after_publish') publications.push(at);
+        },
+      });
+    // Последний внешний запуск закончен до передачи. При отмене новый
+    // исполнитель ни разу не получает доступа к прежнему каталогу.
+    expect(await external(due - 1)).toMatchObject({ outcome: 'created', closedThrough: due });
+    const original = statSync(latest).ino;
+    if (mode === 'передача') {
+      expect(await schedule(due)).toMatchObject({
+        outcome: 'not_due',
+        closedThrough: due,
+        nextAt: due + day,
+      });
+      expect(await schedule(due + day - 1)).toMatchObject({ outcome: 'not_due' });
+      expect(statSync(latest).ino).toBe(original);
+      expect(await schedule(due + day)).toMatchObject({
+        outcome: 'created',
+        closedThrough: due + day,
+      });
+      expect(await external(due + day + 1)).toMatchObject({ outcome: 'already_created_today' });
+      expect(publications).toEqual([due - 1]);
+    } else {
+      expect(await external(due)).toMatchObject({ outcome: 'already_created_today' });
+      expect(statSync(latest).ino).toBe(original);
+      expect(await external(due + day)).toMatchObject({
+        outcome: 'created',
+        closedThrough: due + day,
+      });
+      expect(publications).toEqual([due - 1, due + day]);
+    }
+    const second = statSync(latest).ino;
+    expect(second).not.toBe(original);
+    expect(await external(due + day + 2)).toMatchObject({ outcome: 'already_created_today' });
+    expect(statSync(latest).ino).toBe(second);
+  },
+);

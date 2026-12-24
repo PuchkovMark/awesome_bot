@@ -5,14 +5,14 @@ import { runDialogue } from '../src/evals/runner';
 import { answer, fixture, mention } from './helpers/application-response-fixture';
 
 const base = groupDialogues.find((row) => row.id === 'dialogue-project-stale')!;
-test.each(['s4', 's5', 'none'] as const)(
-  'карточка %s не меняет порядок решений с одинаковым названием',
-  async (topic) => {
+test.each([3, 8, 32] as const)(
+  'окно из %s реплик сохраняет порядок решений одноимённых проектов',
+  async (historyLimit) => {
     for (const pause of [true, false]) {
       const history = projectHistory(true, 'long').map((row, i, all) =>
         pause && (i === 3 || i === 4) ? { ...row, text: all[7 - i]!.text } : row,
       );
-      const scene = { ...base, topic, history, historyLimit: 32, ...projectFacts(!pause) };
+      const scene = { ...base, history, historyLimit, ...projectFacts(!pause) };
       const row = await runDialogue(scene, {
         client: {
           async complete(req) {
@@ -44,22 +44,7 @@ test.each(['до чтения', 'до отправки', 'без отзыва'])
   async (when) => {
     const f = await fixture({ modelContextTokens: 32000, threshold: 20, limit: 20 });
     try {
-      f.complete.mockResolvedValueOnce({
-        kind: 'tool_calls',
-        text: null,
-        usage: answer.usage,
-        calls: [
-          {
-            name: 'respond_topic',
-            id: 'open',
-            arguments: JSON.stringify({
-              title: 'Полёт',
-              answer: 'Положил на паузу.',
-              changes: [{ key: 'решение', value: 'На паузе', before: '' }],
-            }),
-          },
-        ],
-      });
+      f.complete.mockResolvedValueOnce({ ...answer, text: 'Вижу, полёт пока на паузе.' });
       const question = f.submit(mention + ' Полёт пока на паузе.');
       await f.published(question);
       const source = f.submit('Согласовали только опытный модуль.', 42, f.message(question));

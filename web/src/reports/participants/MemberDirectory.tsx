@@ -24,7 +24,14 @@ export function MemberDirectory({
   useEffect(() => {
     if (text === search) return;
     const timer = setTimeout(
-      () => change((p) => ({ ...p, offset: 0, directory: { form, search: text } })),
+      () =>
+        change(({ sort, direction, limit }) => ({
+          sort,
+          direction,
+          limit,
+          offset: 0,
+          directory: { form, search: text },
+        })),
       220,
     );
     return () => clearTimeout(timer);

@@ -1,38 +1,14 @@
-import { Button, Divider, Stack, TextField, Typography } from '@mui/material';
-import { useState } from 'react';
+import { Button, Stack, Typography } from '@mui/material';
 import type { EditorProps } from './useControlCommand';
 export function Memory({ data, save }: EditorProps) {
-  const [title, set] = useState('');
   return (
-    <Stack spacing={2} data-unsaved={!!title}>
-      <Typography>Забыть одну общую тему. Журнал и паспорт сохранятся.</Typography>
-      <TextField
-        helperText="Введите название целиком. Перед удалением Пенёк проверит, есть ли такая тема."
-        label="Точное название темы"
-        value={title}
-        onChange={(e) => set(e.target.value)}
-      />
-      <Button
-        color="error"
-        variant="outlined"
-        disabled={!title.trim()}
-        onClick={() =>
-          save(
-            { kind: 'forget', title },
-            'Забыть тему «' + title + '»? Это действие нельзя отменить.',
-            undefined,
-            () => set(''),
-          )
-        }
-      >
-        Проверить тему
-      </Button>
-      <Divider />
-      <Typography variant="subtitle1">История Пенька · {data.history.count} записей</Typography>
-      {!data.history.count && (
-        <Typography color="text.secondary">В журнале нет записей для очистки.</Typography>
-      )}
-      <Typography>Новые сообщения после запроса сохранятся. Переписка в VK останется.</Typography>
+    <Stack spacing={2}>
+      <Typography variant="subtitle1">Записей в истории Пенька — {data.history.count}</Typography>
+      <Typography color="text.secondary">
+        {data.history.count
+          ? 'Новые сообщения после запроса сохранятся. Переписка в VK останется.'
+          : 'В журнале нет записей для очистки.'}
+      </Typography>
       <Button
         color="error"
         disabled={!data.history.count}

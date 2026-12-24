@@ -9,8 +9,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const load = (name) => import(pathToFileURL(join(process.cwd(), 'dist', name + '.js')).href);
 const { openStorage } = await load('storage/index');
 const { createLifecycleService } = await load('core/lifecycle/service');
-const { speechDisclosure } = await load('core/chat-onboarding/introduction-text');
-const { disclosureStore } = await load('storage/chat-disclosure-store');
 const { recordingTranscripts } = await load('storage/recording-transcripts');
 const { createTranscription } = await load('core/chat-queue/transcription');
 const { createOpenAiSpeech } = await load('speech/openai');
@@ -49,34 +47,10 @@ try {
     },
   });
   const scope = (await lifecycle.verify(chatId)).scope;
-  const notices = disclosureStore(storage);
   const settings = { responseMode: 'normal', enabled: true };
   if (crashing) {
     await storage.chats.create(scope, { ...settings, createdAt: 1 });
-    const version = notices.register(
-      {
-        provider: 'OpenCode Go',
-        dataPolicy: 'history',
-        storagePolicy: 'chat',
-        detailsText: speechDisclosure,
-        detailsUrl: 'https://example.test/details',
-        ownerContact: 'Тест',
-        change: 'material',
-      },
-      1,
-    );
-    const row = notices.ensure(scope, 'introduction', version);
-    notices.finish(
-      scope,
-      notices.claim(scope, row.id, speechDisclosure, 1),
-      'delivered',
-      2,
-      null,
-      '1',
-    );
   }
-  const version = notices.gate(scope).version;
-  assert.ok(version);
   const db = recordingTranscripts(storage);
   let downloads = 0,
     recognized = 0;
@@ -146,7 +120,6 @@ try {
       message,
       incoming,
       'normal',
-      version,
       true,
       () => true,
       async (prepared) => {

@@ -21,7 +21,6 @@ async function setup() {
   const scope = await f.chat();
   const other = await f.chat(neighbor, [alice]);
   for (const target of [scope, other]) {
-    f.deliver(target);
     const input = await f.message(target, alice, '11', start + 1000);
     const result = await f.change(
       target,

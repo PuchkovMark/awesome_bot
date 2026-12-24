@@ -1,10 +1,19 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
 
 function motionAllowed() {
   return !document.hidden && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 }
 
+// При смене периода сразу показываем новое число. Задержка и подсветка
+// нужны только для обновлений одного и того же показателя.
+export const LiveValuePeriod = createContext<string | undefined>(undefined);
+
 export function LiveValue({ children }: { children: string | number }) {
+  const period = useContext(LiveValuePeriod);
+  return <DisplayedValue key={period}>{children}</DisplayedValue>;
+}
+
+function DisplayedValue({ children }: { children: string | number }) {
   const element = useRef<HTMLSpanElement>(null);
   const latest = useRef(children);
   const timer = useRef<number>(undefined);

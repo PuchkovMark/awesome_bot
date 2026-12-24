@@ -43,6 +43,8 @@ must_refuse transfer verify "$gateway_db"
 mv "$bundle.held" "$bundle"
 transfer verify "$gateway_db"
 test ! -f "$bundle"
+transfer verify "$gateway_db"
+transfer verify "$gateway_db"
 transfer rollback "$gateway_db"
 transfer release "$source_db"
 test ! -f "$bundle"
@@ -61,6 +63,7 @@ assert.throws(()=>openGatewayStore(process.argv[2],314));
 store.db.exec('UPDATE gateway_stream SET received=1');
 store.close();
 NODE
+must_refuse transfer verify "$gateway_db"
 must_refuse transfer rollback "$gateway_db"
 must_refuse transfer release "$source_db"
 echo "Переход VK проверен. До события возврат состоялся, после события повторный приём закрыт."

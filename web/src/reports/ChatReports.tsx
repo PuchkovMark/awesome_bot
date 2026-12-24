@@ -1,13 +1,17 @@
+import { useChoice } from '../app/cabinet-selection';
+import Button from '@mui/material/Button';
 import { ReadWarning } from '../shared/ui/ReadWarning';
 import { CabinetErrorPage } from '../shared/ui/CabinetErrorPage';
 
 import Paper from '@mui/material/Paper';
+import Skeleton from '@mui/material/Skeleton';
+import { LiveValuePeriod } from '../shared/ui/LiveValue';
 
 import TextField from '@mui/material/TextField';
 import { PeriodButtons } from './ReportControls';
 import { useLiveRead } from '../shared/live/useLiveRead';
 import { useLiveStamp } from '../shared/live/LiveChanges';
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useLayoutEffect, useEffectEvent, useState, type ComponentProps } from 'react';
 import type { CabinetTarget } from '../../../src/contracts/cabinet-bot';
 import {
   cabinetReportSection,
@@ -18,10 +22,10 @@ import { CabinetError, type CabinetClient } from '../shared/api';
 
 import { CoverageNotice, missingTokenMeasurement } from '../shared/ui/CoverageNotice';
 
-import { utc, boundary } from './reportValues';
+import { count, utc, boundary } from './reportValues';
 import { ActivityTable } from './activity/ActivityTable';
 import { TokenTable } from './tokens/TokenTable';
-import { HistoryChart, type Measure, measures } from './HistoryChart';
+import { HistoryChart, measures } from './HistoryChart';
 
 function ReportCoverage({ result }: { result: CabinetSectionResult }) {
   const { report: data, section: kind } = result;
@@ -77,28 +81,16 @@ export function ChatReports({
   period: CabinetPeriod;
   setPeriod: (p: CabinetPeriod) => void;
 }) {
-  const [retry, setRetry] = useState(0),
-    [metric, setMetric] = useState<Exclude<Measure, 'tokens'>>('requests');
-  const stamp = useLiveStamp('reports');
-  const read = useLiveRead(
-    ['report', view, chat.chatId, chat.generation, kind, period].join('/'),
-    stamp === undefined ? undefined : stamp + '/' + retry,
-    async (_, signal) => {
-      const target = { chatId: chat.chatId, generation: chat.generation, period };
-      if (view === 'local')
-        return client.detail({ operation: 'local_report', ...target, section: kind }, signal);
-      return cabinetReportSection(
-        await client.detail({ operation: 'report', ...target }, signal),
-        kind,
-      );
-    },
-  );
-  const state = read?.data;
+  const [metric, setMetric] = useChoice('metric', 'requests');
+  const [destination, setDestination] = useChoice('destination', null);
+  const { read, retry } = useBotReport(client, chat, view, kind, period);
+  const state = read?.data ?? read?.previous;
+  const pending = !read?.data && !read?.error;
   const denied =
     read?.error instanceof CabinetError &&
     ['forbidden', 'stale_request', 'sign_in_required'].includes(read.error.reason);
   const revoked = useEffectEvent((error: CabinetError) => onDenied?.(error));
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (
       read?.error instanceof CabinetError &&
       ['forbidden', 'stale_request', 'sign_in_required'].includes(read.error.reason)
@@ -113,78 +105,137 @@ export function ChatReports({
       aria-label={kind === 'tokens' ? 'Расход токенов' : 'Активность беседы'}
     >
       <PeriodButtons period={period} change={setPeriod} label="Период UTC" today="Сегодня" />
-      {!state && read?.error && !denied ? (
-        <CabinetErrorPage
-          section={kind === 'tokens' ? 'отчёт о расходе токенов' : 'отчёт об активности'}
-          retry={() => setRetry((v) => v + 1)}
-        />
-      ) : !state ? (
-        <p role="status">{denied ? 'Доступ к этим данным закрыт.' : 'Загружаем отчёт…'}</p>
-      ) : (
-        <>
-          <ReadWarning
-            read={read}
-            section={kind === 'tokens' ? 'отчёт о расходе токенов' : 'отчёт об активности'}
-          />
-          <ReportCoverage result={state} />
-          <p>
-            {utc(state.report.from, { day: 'numeric', month: 'long', year: 'numeric' })} —{' '}
-            {utc(state.report.through, {
-              day: 'numeric',
-              month: 'long',
-              hour: '2-digit',
-              minute: '2-digit',
-            })}{' '}
-            UTC
-          </p>
-          {boundary(state.report.startedAt, state.report.from, state.report.through) && (
-            <p>{boundary(state.report.startedAt, state.report.from, state.report.through)}</p>
-          )}
-          {state.report.total && (
-            <>
-              {kind === 'activity' && (
-                <TextField
-                  select
-                  size="small"
-                  label="Показатель"
-                  className="metric-picker"
-                  slotProps={{ select: { native: true } }}
-                  value={metric}
-                  onChange={(e) => setMetric(e.target.value as typeof metric)}
-                >
-                  {(
-                    [
-                      'requests',
-                      'images',
-                      'web',
-                      'waiting',
-                      'processing',
-                      'errors',
-                      'quota',
-                      'partial',
-                      'unknown',
-                    ] as const
-                  ).map((v) => (
-                    <option key={v} value={v}>
-                      {measures[v]}
-                    </option>
-                  ))}
-                </TextField>
-              )}
-              <HistoryChart
-                key={period + kind + metric}
-                data={state.report}
-                measure={kind === 'tokens' ? 'tokens' : metric}
-              />
-              {state.section === 'activity' ? (
-                <ActivityTable data={state.report} />
-              ) : (
-                <TokenTable data={state.report} />
-              )}
-            </>
-          )}
-        </>
+      {kind === 'activity' && state?.report.total && (
+        <TextField
+          select
+          size="small"
+          label="Показатель"
+          className="metric-picker"
+          slotProps={{ select: { native: true } }}
+          value={metric}
+          onChange={(e) => {
+            setMetric(e.target.value as typeof metric);
+            setDestination(null);
+          }}
+        >
+          {(
+            [
+              'requests',
+              'images',
+              'web',
+              'waiting',
+              'processing',
+              'errors',
+              'quota',
+              'partial',
+              'unknown',
+            ] as const
+          ).map((v) => (
+            <option key={v} value={v}>
+              {measures[v]}
+            </option>
+          ))}
+        </TextField>
       )}
+      <div className="report-body" aria-busy={pending || !!read?.refreshing}>
+        {denied ? (
+          <p role="status">Доступ к этим данным закрыт.</p>
+        ) : !read?.data && read?.error ? (
+          <CabinetErrorPage
+            section={kind === 'tokens' ? 'отчёт о расходе токенов' : 'отчёт об активности'}
+            retry={retry}
+          />
+        ) : pending ? (
+          <div role="status" className="report-loading">
+            Загружаем отчёт…
+            <Skeleton variant="text" width="55%" animation={false} />
+            <Skeleton variant="rounded" height={180} animation={false} />
+            <Skeleton variant="rounded" height={140} animation={false} />
+          </div>
+        ) : null}
+        {state && !denied && (
+          <div className="report-values" inert={!read?.data} aria-hidden={!read?.data}>
+            <LiveValuePeriod value={state.report.period}>
+              {read?.refreshing && (
+                <span role="status" className="refresh-note">
+                  Обновляем отчёт…
+                </span>
+              )}
+              <ReadWarning
+                read={read}
+                section={kind === 'tokens' ? 'отчёт о расходе токенов' : 'отчёт об активности'}
+              />
+              {read?.error && read.data && <Button onClick={retry}>Повторить</Button>}
+              <ReportCoverage result={state} />
+              <p>
+                {utc(state.report.from, { day: 'numeric', month: 'long', year: 'numeric' })} —{' '}
+                {utc(state.report.through, {
+                  day: 'numeric',
+                  month: 'long',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}{' '}
+                UTC
+              </p>
+              {boundary(state.report.startedAt, state.report.from, state.report.through) && (
+                <p>{boundary(state.report.startedAt, state.report.from, state.report.through)}</p>
+              )}
+              {state.report.total && (
+                <>
+                  {destination === 'delivered' && state.section === 'activity' && (
+                    <p className="delivery-total">
+                      Доставлено за период <strong>{count(state.report.total.delivered)}</strong>
+                    </p>
+                  )}
+                  <HistoryChart
+                    data={state.report}
+                    measure={kind === 'tokens' ? 'tokens' : metric}
+                  />
+                  {state.section === 'activity' ? (
+                    <ActivityTable data={state.report} />
+                  ) : (
+                    <TokenTable data={state.report} />
+                  )}
+                </>
+              )}
+            </LiveValuePeriod>
+          </div>
+        )}
+      </div>
     </Paper>
   );
+}
+
+export function SelectedReport(
+  props: Omit<ComponentProps<typeof ChatReports>, 'period' | 'setPeriod'>,
+) {
+  const [period, setPeriod] = useChoice('report', 'today');
+  return <ChatReports {...props} period={period} setPeriod={setPeriod} />;
+}
+
+export function useBotReport(
+  client: CabinetClient,
+  chat: CabinetTarget,
+  view: 'local' | 'owner',
+  kind: 'activity' | 'tokens',
+  period: CabinetPeriod,
+) {
+  const [retry, setRetry] = useState(0);
+  const stamp = useLiveStamp('reports');
+  const scope = ['report', view, chat.chatId, chat.generation, kind].join('/');
+  const read = useLiveRead(
+    scope + '/' + period,
+    stamp === undefined ? undefined : stamp + '/' + retry,
+    async (_, signal) => {
+      const target = { chatId: chat.chatId, generation: chat.generation, period };
+      if (view === 'local')
+        return client.detail({ operation: 'local_report', ...target, section: kind }, signal);
+      return cabinetReportSection(
+        await client.detail({ operation: 'report', ...target }, signal),
+        kind,
+      );
+    },
+    scope,
+  );
+  return { read, retry: () => setRetry((v) => v + 1) };
 }

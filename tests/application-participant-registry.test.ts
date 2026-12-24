@@ -1,8 +1,4 @@
 import { existingWording } from './helpers/persona-replies';
-import {
-  messagePhotoDisclosure,
-  speechDisclosure,
-} from '../src/core/chat-onboarding/introduction-text';
 import { trackUpdate } from './helpers/track-update';
 import Database from 'better-sqlite3';
 import { writeFile } from 'node:fs/promises';
@@ -15,7 +11,6 @@ import type { VkPollTransport } from '../src/channels/vk/long-poll';
 import { createVkRateLimiter } from '../src/channels/vk/rate-limit';
 import { loadApplicationConfig } from '../src/config/application';
 import type { SafeLogger } from '../src/logger/index';
-import { disclosureStore } from '../src/storage/chat-disclosure-store';
 import { openStorage } from '../src/storage/index';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { participantRegistryStore } from '../src/storage/participant-registry';
@@ -64,19 +59,6 @@ async function fixture() {
   const life = lifecycleBackend(storage);
   const registry = participantRegistryStore(storage);
   const budgets = tokenBudgetStore(storage);
-  const disclosure = disclosureStore(storage);
-  const version = disclosure.register(
-    {
-      provider: 'OpenCode Go',
-      dataPolicy: 'history',
-      storagePolicy: 'test',
-      detailsText: [speechDisclosure, messagePhotoDisclosure].join('\n\n'),
-      detailsUrl: 'https://example.test/info',
-      ownerContact: 'Тест',
-      change: 'material',
-    },
-    now,
-  );
   const names = new Map([
     [peer, [41, 42]],
     [neighbor, [41]],
@@ -252,8 +234,6 @@ async function fixture() {
       },
       restricted,
       names,
-      version,
-      disclosure,
       life,
       submit,
       event(target: number, action: Row['action'], actor = 42, text = '') {
@@ -307,9 +287,7 @@ test('две беседы получают по одному снимку, со�
     await f.ownerResume(peer);
     await f.ownerResume(neighbor);
     await until(() => expect([f.people(peer), f.people(neighbor)]).toEqual([2, 1]));
-    await until(() =>
-      expect(f.disclosure.gate(f.life.current(chatId(peer))).version).toBe(f.version),
-    );
+    await until(() => expect(f.life.current(chatId(peer)).generation).toBeGreaterThan(0));
     expect(f.full(peer)).toEqual([0, 2]);
     expect(f.full(neighbor)).toEqual([0]);
     f.at(start + 10_000);

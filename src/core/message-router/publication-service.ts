@@ -127,6 +127,7 @@ async function bounded<T>(signal: AbortSignal, promise: Promise<T>): Promise<T |
   }
 }
 export function createPublicationService(options: {
+  readonly observeReply?: (trace: import('../../storage/trace-types').TracePayload) => void;
   readonly personaReplies: PersonaReplies;
   readonly storage: Storage;
   readonly port?: PublicationPort;
@@ -159,7 +160,6 @@ export function createPublicationService(options: {
   readonly noticeIntervalMs?: number;
   readonly queueFullTimeoutMs?: number;
   readonly onFailure?: (code: PublicationFailure) => void;
-  readonly disclosureCurrent?: (work: QueueSettlement) => boolean;
   readonly addressCurrent?: (
     scope: ConnectionScope,
     reference: AddressPreferenceReference,
@@ -364,8 +364,17 @@ export function createPublicationService(options: {
             topicConfirmed,
             ...(reviewResult && { review: reviewResult }),
           })
-        )
+        ) {
+          if (options.observeReply && pub.status !== 'allowed') {
+            try {
+              const saved = traces.get(traceScope, jobId);
+              if (saved) options.observeReply(saved.payload);
+            } catch {
+              // Недоступность оценки не меняет записанную квитанцию.
+            }
+          }
           return true;
+        }
       } catch {
         /* Попытка минимальной формы ниже. */
       }
@@ -405,7 +414,7 @@ export function createPublicationService(options: {
       }
       if (reason === 'guard' && photoAccess && !measurementStarted && !started) {
         const photoStatus = photoAccess.status();
-        if (photoStatus === 'photo_unavailable' || photoStatus === 'photo_not_disclosed') {
+        if (photoStatus === 'photo_unavailable') {
           if (
             save({
               rowId,
@@ -476,9 +485,8 @@ export function createPublicationService(options: {
           lifecycle.revision(scope);
           if (author && !author.current()) return false;
           return (
-            ((!withoutJob && !fixedContextNotice && !details.recipient) ||
-              notices.sourceVisible(scope, work.messageId)) &&
-            (options.disclosureCurrent?.(work) ?? true)
+            (!withoutJob && !fixedContextNotice && !details.recipient) ||
+            notices.sourceVisible(scope, work.messageId)
           );
         } catch {
           return false;
@@ -1111,7 +1119,12 @@ export function createPublicationService(options: {
               recordProductSelection(db, scope, messageId, work.messageId, details.webProducts);
             if (effects.web && effects.freshLast && details.researchPending)
               recordResearchPending(db, scope, messageId, work.messageId);
-            if (details.topicReceipt && effects.completeTopic && contextCurrent())
+            if (
+              !route.isGroupChat &&
+              details.topicReceipt &&
+              effects.completeTopic &&
+              contextCurrent()
+            )
               topicConfirmed =
                 confirmTopicDelivery(db, scope, details.topicReceipt, [...parts, messageId]) ===
                 true;
@@ -1452,6 +1465,10 @@ export function createPublicationService(options: {
       return Object.freeze({ ...counters });
     },
     async onSettled(work: QueueSettlement, completion: QueueCompletion) {
+      if (completion.queueFull) {
+        await publish(work, { kind: 'queue_full' }, { queueFull: true, withoutJob: true });
+        return;
+      }
       const explain = async (fact: string) => {
         const source = await options.storage.contextMessages.get(work.scope, work.messageId);
         const visible = async () =>
@@ -1550,7 +1567,8 @@ export function createPublicationService(options: {
           ...(completion.answerFormat && { answerFormat: completion.answerFormat }),
           ...(completion.actionAnswer && { actionAnswer: completion.actionAnswer }),
           ...(completion.reviewableReply && { reviewableReply: true }),
-          ...(completion.topicReceipt && { topicReceipt: completion.topicReceipt }),
+          ...(work.route?.isGroupChat === false &&
+            completion.topicReceipt && { topicReceipt: completion.topicReceipt }),
           ...(completion.durableRecap && { durableRecap: true }),
           ...(completion.durableDocument && { durableDocument: true }),
           ...(completion.document && { document: completion.document }),
@@ -1629,7 +1647,7 @@ export function createPublicationService(options: {
           await explain('Доступ к выбранному голосовому сообщению потерян.');
         else await publish(work, { kind: 'complete', text: voiceSourceUnavailable });
       }
-      if (result === 'photo_unavailable' || result === 'photo_not_disclosed') {
+      if (result === 'photo_unavailable') {
         if (work.route?.isGroupChat)
           await explain(
             'Выбранное входящее фото стало недоступно перед отправкой, поэтому прежний ответ на его основе отменён.',
@@ -1682,7 +1700,7 @@ export function createPublicationService(options: {
         guard.signal,
         AbortSignal.timeout(Math.min(fullTimeout, remaining)),
       ]);
-      const { messageId, route, disclosureVersion } = candidate;
+      const { messageId, route } = candidate;
       await publish(
         {
           scope,
@@ -1690,7 +1708,6 @@ export function createPublicationService(options: {
           route,
           signal,
           isCurrent: () => !signal.aborted && guard.isCurrent(),
-          ...(disclosureVersion === null ? {} : { disclosureVersion }),
         },
         { kind: 'mention_flood' },
         { withoutJob: true, flood: candidate },

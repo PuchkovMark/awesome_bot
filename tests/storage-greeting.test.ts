@@ -173,7 +173,6 @@ test('новые настройки действуют на последующи
   const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
   try {
     const target = await f.chat(chats[0], []);
-    f.deliver(target);
     const registry = participantRegistryStore(f.storage);
     const joins = (user: `vk:${number}`, number: number, offset: number) => {
       clock.mockReturnValue(start + offset);
@@ -255,7 +254,6 @@ test('новые настройки действуют на последующи
         'questions',
         'Список',
         questionnaireStore(f.storage).current(restored)!,
-        reopened.prepareInvitation(restored, window.id, start + 30_000)!.disclosure,
         [{ user: 'vk:12', participationRevision: 0 }],
         start + 30_000,
         6,

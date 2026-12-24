@@ -1,4 +1,3 @@
-import { applyTopicEdit } from '../../src/storage/conversation-topics';
 import { chat, fixture } from './application-response-fixture';
 
 type App = Awaited<ReturnType<typeof fixture>>;
@@ -43,17 +42,11 @@ export function hide(f: App, id: number) {
     .run(chat, f.scope.generation);
   f.db.prepare("INSERT INTO personal_hidden_messages VALUES (?,'hide',1)").run(id);
 }
-export async function project(
-  f: App,
-  paused: boolean,
-  actual = false,
-  alternative?: string,
-  card = true,
-) {
-  const place = await post(f, '101', 'В атмосфере Венеры на высоте 55 км.');
-  const idea = await post(f, '102', 'Давайте построим там «Облачный город»!', 41, '101', 'Аня');
-  const detail = await post(f, '103', 'Нужна защита от кислотных капель.', 42, '102');
-  const first = await post(f, '104', paused ? moduleDecision : pauseDecision, 42, '103');
+export async function project(f: App, paused: boolean, alternative?: string) {
+  await post(f, '101', 'В атмосфере Венеры на высоте 55 км.');
+  await post(f, '102', 'Давайте построим там «Облачный город»!', 41, '101', 'Аня');
+  await post(f, '103', 'Нужна защита от кислотных капель.', 42, '102');
+  await post(f, '104', paused ? moduleDecision : pauseDecision, 42, '103');
   const last = await post(
     f,
     '105',
@@ -62,34 +55,6 @@ export async function project(
     '104',
     'Лена',
   );
-  const status = actual ? last : first;
-  if (card) {
-    const edit = applyTopicEdit(
-      f.db,
-      f.scope,
-      status,
-      {
-        action: 'create',
-        topic: 0,
-        revision: 0,
-        title: 'Облачный город',
-        incoming: [
-          { key: 'где', value: 'Венера, 55 км', before: null, sources: [place, idea] },
-          { key: 'проблема', value: 'нужна защита от кислоты', before: null, sources: [detail] },
-          {
-            key: 'статус',
-            value: paused === actual ? 'отложили до марта' : 'утверждён только опытный модуль',
-            before: null,
-            sources: [status],
-          },
-        ],
-        outgoing: [],
-        evidence: [place, idea, detail],
-      },
-      false,
-    );
-    if (!edit || typeof edit !== 'object') throw Error('Нет темы');
-  }
   distract(f);
   await post(f, '106', '«Облачный город» — кафе у вокзала.', 47, undefined, 'Маша');
   return last;

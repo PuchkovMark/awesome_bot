@@ -557,7 +557,7 @@ test.runIf(process.env.TEST_DOCUMENT_CONVERTER === '1')(
   15000,
 );
 
-test('при одновременном выборе файла и подписи повторяет выбор до единственной публикации', async () => {
+test('при одновременном выборе двух файлов повторяет выбор до единственной публикации', async () => {
   const upload = vi.fn(async () => 'doc-' + group + '_52');
   const app = await fixture({ documentFetch: vi.fn(), uploadDocument: upload, stopTimeoutMs: 100 });
   const receipt = app.holdReceipt((text) => text === 'Готов файл JSON.');
@@ -567,12 +567,10 @@ test('при одновременном выборе файла и подпис�
     app.complete
       .mockImplementationOnce(async (request) => {
         expect(request.system).toContain('document_operation');
-        expect(request.tools?.map((t) => t.name)).toEqual(
-          expect.arrayContaining(['create_file', 'respond_topic']),
-        );
+        expect(request.tools?.map((t) => t.name)).toEqual(expect.arrayContaining(['create_file']));
         return {
           ...file,
-          calls: [...file.calls, { id: 'extra', name: 'respond_topic', arguments: '{}' }],
+          calls: [...file.calls, { ...file.calls[0]!, id: 'extra' }],
         };
       })
       .mockImplementationOnce(async (request) => {

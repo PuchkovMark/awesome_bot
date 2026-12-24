@@ -73,6 +73,7 @@ export function taskSession(options: {
   reply?: PlatformMessageId;
   session: LoopTools;
   initialSources: readonly number[];
+  mediaDeferred?: boolean;
   stage?: LongTask;
   expandedHelpers: boolean;
   inputLimit: number;
@@ -358,6 +359,29 @@ export function taskSession(options: {
               };
             return notice(text);
           }
+          // Ответ автора на свою исходную реплику допускается для управления.
+          // Обычное уточнение уже читается при проверке актуальности исходного ответа.
+          if (
+            work.authorCheck &&
+            selected?.mode === 'direct' &&
+            work.route?.isGroupChat &&
+            work.route.kind === 'reply' &&
+            options.reply &&
+            controls?.target?.request === options.reply
+          )
+            return { outcome: 'completed' };
+          if (
+            work.authorReserve &&
+            (!controls ||
+              !selected ||
+              selected.mode === 'direct' ||
+              selected.mode === 'plan' ||
+              selected.mode === 'package' ||
+              (selected.mode === 'control' && selected.action === 'new') ||
+              (selected.mode === 'clarify' && !edit))
+          ) {
+            return { outcome: 'completed', queueFull: true };
+          }
           if (controls && !selected && work.authorCheck)
             return notice(controls.answer({ mode: 'control', action: 'uncertain' }));
           const newRequest = selected?.mode === 'control' && selected.action === 'new';
@@ -485,7 +509,12 @@ export function taskSession(options: {
           else remind = !!controls?.target?.paused;
           if (
             work.authorCheck &&
-            routing.releaseCheck(replacement || !controls?.target || !!controls.target.running)
+            routing.releaseCheck(
+              replacement ||
+                !!options.mediaDeferred ||
+                !controls?.target ||
+                !!controls.target.running,
+            )
           )
             return interrupted;
           return;

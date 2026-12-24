@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test } from 'vitest';
 import { createSkeletonFixture } from './helpers/skeleton-fixture';
 
 let fixture: ReturnType<typeof createSkeletonFixture>;
@@ -10,10 +10,11 @@ let fixture: ReturnType<typeof createSkeletonFixture>;
 const buildTimeoutMs = 300_000;
 const testTimeoutMs = buildTimeoutMs + 20_000;
 
-beforeAll(() => {
+// После тайм-аута npm его потомок ещё может писать в dist предыдущего примера.
+beforeEach(() => {
   fixture = createSkeletonFixture();
 });
-afterAll(() => {
+afterEach(() => {
   fixture?.cleanup();
 });
 
@@ -34,6 +35,10 @@ function build() {
 test(
   'корректный проект собирается без сетевой установки',
   () => {
+    // Скрипты стенда импортируют результат сборки, которого ещё нет при первом lint.
+    const probes = join(fixture.directory, 'ops/stack/tests');
+    mkdirSync(probes, { recursive: true });
+    writeFileSync(join(probes, 'probe.mjs'), "import '../../../dist/storage/index.js';");
     mkdirSync(join(fixture.directory, 'dist/web'), { recursive: true });
     mkdirSync(join(fixture.directory, 'dist/storage'), { recursive: true });
     writeFileSync(join(fixture.directory, 'dist/web/cli.js'), 'throw Error("old API");');
@@ -90,19 +95,12 @@ for (const layer of ['core', 'tools']) {
     (code) => {
       const directory = join(fixture.directory, 'src', layer, 'nested');
       mkdirSync(directory, { recursive: true });
-      const path = join(directory, 'forbidden.ts');
-      // Исключить влияние уже выпущенных артефактов положительного сценария.
-      rmSync(join(fixture.directory, 'dist'), { recursive: true, force: true });
-      writeFileSync(path, code + '\n');
-      try {
-        const result = build();
-        expect(result.status).not.toBe(0);
-        expect(result.output).toContain('boundaries/platform-imports');
-        expect(result.output).not.toContain('> tsc --noEmit');
-        expect(existsSync(join(fixture.directory, 'dist'))).toBe(false);
-      } finally {
-        rmSync(path);
-      }
+      writeFileSync(join(directory, 'forbidden.ts'), code + '\n');
+      const result = build();
+      expect(result.status).not.toBe(0);
+      expect(result.output).toContain('boundaries/platform-imports');
+      expect(result.output).not.toContain('> tsc --noEmit');
+      expect(existsSync(join(fixture.directory, 'dist'))).toBe(false);
     },
     testTimeoutMs,
   );

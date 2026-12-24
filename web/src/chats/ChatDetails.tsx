@@ -1,3 +1,4 @@
+import { ChatOverview } from '../reports/ChatOverview';
 import { ReadWarning } from '../shared/ui/ReadWarning';
 import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
@@ -5,8 +6,9 @@ import { CabinetNavigation } from '../app/CabinetNavigation';
 import { isEditor, type Section } from '../shared/local-route';
 import Typography from '@mui/material/Typography';
 import { ChatParticipants } from '../reports/participants/ChatParticipants';
-import { ChatReports } from '../reports/ChatReports';
-import type { CabinetPeriod } from '../../../src/contracts/cabinet-reports';
+import { SelectedReport } from '../reports/ChatReports';
+import { ConversationActivity } from '../reports/ConversationActivity';
+
 import { mediaLabels } from '../shared/media-labels';
 import { useResetReceipt } from './settings/useResetReceipt';
 import { useChatCommand } from './settings/useChatCommand';
@@ -77,12 +79,13 @@ export function ChatDetails({
   refresh: () => void;
   liveStatus?: Parameters<typeof LiveStatus>[0]['status'];
 }) {
-  const [period, setPeriod] = useState<CabinetPeriod>('today');
+  const [accessVersion, resetAccess] = useState(0);
   const [reload, setReload] = useState(0);
   const stamp = useLiveStamp('diagnostics');
   const settings = useLiveStamp('settings');
   function closeControls(e: CabinetError) {
     if (e.reason === 'forbidden') {
+      resetAccess((n) => n + 1);
       setTab('details');
       refresh();
       return;
@@ -105,6 +108,7 @@ export function ChatDetails({
       view="owner"
       place={{
         view: 'owner',
+        scope: [chat.chatId, chat.generation, chat.enabled, chat.state, accessVersion].join('/'),
         section: tab,
         group: chat.kind === 'group',
         active: chat.state === 'active' && chat.enabled,
@@ -149,20 +153,37 @@ export function ChatDetails({
               )}
             </SectionErrorBoundary>
           )
+        ) : tab === 'overview' ? (
+          <ChatOverview
+            key={chat.chatId + '/' + chat.generation}
+            client={client}
+            chat={chat}
+            view="owner"
+            denied={closeControls}
+          />
+        ) : tab === 'conversation' ? (
+          <ConversationActivity
+            key={chat.chatId + '/' + chat.generation}
+            client={client}
+            chat={chat}
+            view="owner"
+            denied={closeControls}
+          />
         ) : tab === 'members' ? (
           <ChatParticipants
+            onDenied={closeControls}
             key={chat.chatId + '/' + chat.generation}
             chat={chat}
             client={client}
             view="owner"
           />
         ) : tab === 'tokens' || tab === 'activity' ? (
-          <ChatReports
+          <SelectedReport
             chat={chat}
             client={client}
             kind={tab}
-            period={period}
-            setPeriod={setPeriod}
+            key={[chat.chatId, chat.generation, tab].join('/')}
+            onDenied={closeControls}
           />
         ) : tab !== 'diagnostics' ? (
           <ChatSettingsPanel

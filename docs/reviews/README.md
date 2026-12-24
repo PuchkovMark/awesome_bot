@@ -1,6 +1,14 @@
 # Отчёты ревью
 
-[244–245. Выпуск Пенька, сайта и API](244-245-penek-cabinet-release-2026-12-23.md) · 23 декабря 2026 года
+[246. Обзор группы и управление в кабинете Пенька](246-cabinet-overview.md) · 24 декабря 2026 года · [Маршруты](materials/246/after/routes.csv) · [Обновление блоков](materials/246/after/refresh.csv) · Стендовая приёмка открыта.
+
+[243. Память, пересказы и ответы Пенька](243-penek-memory-and-answers.md) · 23–24 декабря 2026 года · [Поиск при пустой памяти](243-penek-memory-and-answers.md#поиск-при-пустой-памяти) · [Исправления и проверка через OpenCode Go](243-penek-memory-and-answers.md#исправления-и-проверка-через-opencode-go) · [Ограничения приёмки](243-penek-memory-and-answers.md#до-завершения-задачи)
+
+[247. Вступление Пенька и исправления по аудиту](247-penek-notices-and-audit.md) · 23–24 декабря 2026 года · [проверка изменений](../audit/reports/247-penek-notices-and-audit.md) · [кабинет](materials/247/results.json)
+
+[178–183. Изоляция, перенос и восстановление](178-183-container-isolation-2026-12-23.md) · 23 декабря 2026 года · [аудит и 54 критерия](../audit/reports/container-isolation-2026-12-23.md) · [измерения](../audit/reports/container-isolation-2026-12-23/)
+
+[246. Повторная проверка кабинета после обновления анкет](246-cabinet-ux-recheck.md) · 23 декабря 2026 года · [задача](../tasks/246-cabinet-overview.md) · [план фичи](../plans/246-cabinet-overview.md) · [план реализации](../impl-plans/246-cabinet-overview.md)
 
 [244–245. Выпуск Пенька, сайта и API](244-245-penek-cabinet-release-2026-12-23.md) · 23 декабря 2026 года
 

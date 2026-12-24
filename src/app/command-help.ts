@@ -71,7 +71,7 @@ export function commandHelp(
     topics.push(
       '/помощь профиль — посмотреть и исправить свои факты.',
       '/помощь напоминания — создать, посмотреть или отменить.',
-      '/забудь тему «название» — подтвердить удаление одной темы.',
+      ...(!group ? ['/забудь тему «название» — подтвердить удаление одной темы.'] : []),
       'Попроси нарисовать картинку или напиши /нарисуй описание. Для правки приложи одно фото или ответь на него. Создание и правка платные.',
       '/презентация 2 тема — разрешить до двух платных рисунков для презентации.',
       '/исследуй тема — подтвердить платное исследование по этой теме.',
@@ -263,7 +263,10 @@ export function unsafeOrder(message: IncomingMessage, groupId: number) {
     return false;
   const texts = [message.text, literal, vkMentionCommand(literal, groupId)];
   return texts.some(
-    (text) => !!text && (!!explicitOrder(text) || topicForgetIntent(text).kind === 'request'),
+    (text) =>
+      !!text &&
+      (!!explicitOrder(text) ||
+        (!message.isGroupChat && topicForgetIntent(text).kind === 'request')),
   );
 }
 

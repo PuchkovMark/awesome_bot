@@ -11,7 +11,7 @@ export function ControlPanel(props: ComponentProps<typeof ChatControls>) {
     <div data-chat-controls={view}>
       <Suspense fallback={<Alert severity="info">Открываем управление…</Alert>}>
         <ChatControls
-          key={[view, chat.chatId, chat.generation, props.section].join('/')}
+          key={[view, chat.chatId, chat.generation, props.section, props.initialMember].join('/')}
           {...props}
         />
       </Suspense>

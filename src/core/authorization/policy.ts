@@ -33,7 +33,6 @@ const minimum: Record<AuthorizationAction, BotRole> = {
   'diagnostics.read': 'admin',
   'usage.read': 'owner',
   'usage.configure': 'owner',
-  'consent.edit': 'owner',
   'profile.admin.add': 'admin',
   'profile.self.manage': 'member',
   'profile.self.address': 'member',

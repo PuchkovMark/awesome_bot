@@ -4,7 +4,6 @@ import { createContextBuilder } from './context/index';
 import type { ContextBuilderOptions } from './context/index';
 import type { PhotoAccessState, PhotoPreparation } from './context/message-photo';
 import { maxQuestionPhotos, type MessagePhotoPort } from '../contracts/message-image';
-import type { ConnectionScope } from '../contracts/lifecycle';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import { historySourcesVisible } from '../storage/history-retention-store';
 import { readMessagePhotoMetadata } from '../storage/messages';
@@ -22,7 +21,6 @@ export function createContextPreparation(
     readonly logger?: SafeLogger;
     readonly photo?: {
       readonly lookup: MessagePhotoPort;
-      readonly disclosed: (scope: ConnectionScope, version: number | undefined) => boolean;
     };
   },
 ) {
@@ -55,7 +53,7 @@ export function createContextPreparation(
   const preparePhoto: ContextBuilderOptions['preparePhoto'] =
     photo &&
     (async (work, question, reply, signal): Promise<PhotoPreparation> => {
-      const { scope, disclosureVersion } = work;
+      const { scope } = work;
       const current = () => !signal.aborted && work.isCurrent();
       const [questionMetadata, replyMetadata] = lifecycle.transaction(scope, (db) => [
         readMessagePhotoMetadata(db, scope, question.id),
@@ -83,9 +81,6 @@ export function createContextPreparation(
           return { kind: 'failed', reason: 'photo_multiple' };
         const expected = count > 1 ? (metadata?.refs ?? []) : metadata?.refs[0];
         if (expected === null) return { kind: 'failed', reason: 'photo_unavailable' };
-        const disclosed = () => photo.disclosed(scope, disclosureVersion);
-        if ((expected || knownPhoto) && !disclosed())
-          return { kind: 'failed', reason: 'photo_not_disclosed' };
         const found = await photo.lookup(scope, question, source, expected, {
           signal,
           isCurrent: current,
@@ -97,7 +92,6 @@ export function createContextPreparation(
             kind: 'failed',
             reason: found.kind === 'multiple_photos' ? 'photo_multiple' : 'photo_unavailable',
           };
-        if (!disclosed()) return { kind: 'failed', reason: 'photo_not_disclosed' };
 
         let observed: PhotoAccessState = 'current';
         const status = (): PhotoAccessState => {
@@ -108,7 +102,6 @@ export function createContextPreparation(
                 !historySourcesVisible(db, scope.chatId, [question.id])
               )
                 return 'question_unavailable';
-              if (!disclosed()) return 'photo_not_disclosed';
               return source.id === question.id ||
                 historySourcesVisible(db, scope.chatId, [source.id])
                 ? observed

@@ -4,7 +4,6 @@ import { fixture, chat, peer, until } from './helpers/application-response-fixtu
 type App = Awaited<ReturnType<typeof fixture>>;
 async function setup() {
   const app = await fixture({
-    profileNotice: 'Уведомление об анкете.',
     active: true,
     greetings: { members: [41, 42, 73] },
   });
@@ -128,9 +127,30 @@ test('удаление подтверждает только автор в бе�
     const list = await send(app, '/анкета изменить', '2. Город?');
     await send(app, '2 Казань', '№ 2 сохранён', list);
     const confirm = await send(app, '/анкета удалить', 'В течение 15 минут');
+    const pendingRevision = () =>
+      app.db
+        .prepare(
+          "SELECT user_id,target_revision FROM questionnaire_management_prompts WHERE chat_id=? AND action='delete' ORDER BY receipt DESC LIMIT 1",
+        )
+        .get(chat);
+    expect(pendingRevision()).toEqual({ user_id: 'vk:41', target_revision: expect.any(String) });
     await app.journaled(app.submit('Удалить', 41, confirm, peer, true));
     await app.restart(true);
+    const neighbor = 'vk:2000000087';
+    app.db.exec(`
+      INSERT INTO chat_connections(chat_id,generation,revision,state) VALUES ('vk:2000000087',870,0,'uncertain');
+      INSERT INTO questionnaire_management_prompts(chat_id,generation,receipt,user_id,first_position,last_position,expires_at,action,target_revision)
+      VALUES ('vk:2000000087',870,1,'vk:41',1,3,5000000,'delete','neighbor');
+    `);
     await send(app, 'Удалить', 'Анкета удалена', confirm);
+    expect(pendingRevision()).toEqual({ user_id: null, target_revision: null });
+    expect(
+      app.db
+        .prepare(
+          'SELECT user_id,target_revision FROM questionnaire_management_prompts WHERE chat_id=?',
+        )
+        .get(neighbor),
+    ).toEqual({ user_id: 'vk:41', target_revision: 'neighbor' });
     for (const table of [
       'questionnaire_presentations',
       'questionnaire_progress',

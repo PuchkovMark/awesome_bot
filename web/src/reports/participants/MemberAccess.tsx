@@ -2,7 +2,7 @@ import { CabinetSession } from '../../app/CabinetNavigation';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import type { CabinetTarget } from '../../../../src/contracts/cabinet-bot';
-import type { CabinetClient } from '../../shared/api';
+import type { CabinetClient, CabinetError } from '../../shared/api';
 import { useLiveStamp } from '../../shared/live/LiveChanges';
 import { ControlPanel } from '../../chats/ControlPanel';
 import { canLeaveControls } from '../../chats/controls/navigation';
@@ -32,7 +32,7 @@ export function MemberAccess({
   client: CabinetClient;
   view: 'local' | 'owner';
   children: ReactNode;
-  deny: (message: string) => void;
+  deny: (error: CabinetError) => void;
 }) {
   const card = useContext(CabinetSession)?.member;
   const [target, select] = useState<string>();
@@ -64,9 +64,9 @@ export function MemberAccess({
               section="rights"
               initialMember={target}
               stamp={stamp ?? ''}
-              denied={() => {
+              denied={(error) => {
                 select(undefined);
-                deny('Доступ к управлению беседой закрыт.');
+                deny(error);
               }}
             />
           )}

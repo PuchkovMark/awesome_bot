@@ -640,19 +640,6 @@ export function createReminderStore(connection: Connection, lifecycle: Lifecycle
         )?.timezone;
       });
     },
-    listDisclosed(scope: ConnectionScope, version: number, delivered = false) {
-      return lifecycle.transaction(scope, (db) => {
-        if (delivered)
-          db.prepare(
-            'INSERT INTO reminder_list_disclosures VALUES(?,?,?) ON CONFLICT(chat_id,generation) DO UPDATE SET version=excluded.version',
-          ).run(scope.chatId, scope.generation, version);
-        return !!db
-          .prepare(
-            'SELECT 1 FROM reminder_list_disclosures WHERE chat_id=? AND generation=? AND version=?',
-          )
-          .get(scope.chatId, scope.generation, version);
-      });
-    },
     personalPage(recipient: Recipient, now: number, after?: { dueAt: number; id: number }) {
       return connection.run((db) => {
         assertRecipient(db, recipient);

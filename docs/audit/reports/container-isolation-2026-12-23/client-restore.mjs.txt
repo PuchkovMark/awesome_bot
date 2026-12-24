@@ -1,0 +1,58 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,existsSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {setTimeout as wait} from 'node:timers/promises';
+import {fixture} from './ops/codex/tests/fixture.mjs';
+import {registry} from './ops/codex/subscriptions.mjs';
+import {run} from './ops/codex/client.mjs';
+const path=process.env.PROBE_SOCKET, vk=process.env.PROBE_VK;
+assert.match(path,/^\/tmp\/penek182-[a-zA-Z0-9]{8}\/only-codex\/messages.sock$/);
+const sent=()=>existsSync(vk+'/answers.jsonl')?readFileSync(vk+'/answers.jsonl','utf8').trim().split('\n').map(x=>JSON.parse(x)):[];
+const send=(cmid,text,reply=0)=>execFileSync(process.execPath,['ops/gateway/tests/fixture.mjs',vk,'73',String(cmid),text,String(reply)]);
+async function until(desc,fn){
+ for(let i=0;i<300;i++){if(fn())return;await wait(125)}
+ console.error('timed out',desc,'reply categories',sent().map(x=>[x.text.includes('недоступ'),x.text.includes('Принято'),x.text.includes('проект'),x.text.includes('Продолжить?')]));
+ throw Error(desc);
+}
+test('Desktop to bound VK while bot is down', {timeout:150000},async t=>{
+ const {dir,workspace,client,requests,socket:appPath}=await fixture(t);
+ const desktop=await client();
+ const store=registry(dir);store.addProject('Тест',workspace);
+ const session=run({store,dir,path,appPath,peer:73,community:42});
+ session.catch(e=>console.log('client error',e.name));
+ await until('link',()=>store.current()?.epoch);
+ const epoch=store.current().epoch;
+ await wait(1600);
+ const n=sent().length;
+ send(31,'Кодекс, новая задача из лички');
+ await until('new task',()=>sent().some(a=>a.text.includes('Принято')));
+ const answer=sent().find(a=>a.text.includes('Принято'));
+ assert.equal(store.list(epoch).length,1);
+ send(100100,'продолжи',answer.conversation_message_id);
+ await until('reply',()=>sent().length>n+1);assert.ok(sent().at(-1).text.includes('Принято'));
+ assert.equal(store.list(epoch).length,1);
+ assert.equal(requests.length,2);
+ send(100100,'продолжи',answer.conversation_message_id);await wait(1500);
+ assert.equal(requests.length,2);
+ console.log('VK new=1 reply=1 replay=0 threads=1');
+ const {thread}=await desktop.call('thread/start',{cwd:workspace,approvalPolicy:'never',sandbox:'read-only'});
+ await desktop.call('turn/start',{threadId:thread.id,input:[{type:'text',text:'Начало'}]});
+ await desktop.wait('turn/completed',thread.id);
+ const row=store.choose(thread.id,'Тест','Диалог',epoch);
+ await wait(6800);
+ assert.equal(sent().length,n+2);
+ desktop.log.length=0;
+ await desktop.call('turn/start',{threadId:thread.id,input:[{type:'text',text:'Задай вопрос'}],collaborationMode:{mode:'plan',settings:{model:'gpt-5.4',developer_instructions:null,reasoning_effort:null}}});
+ await desktop.wait('item/tool/requestUserInput',thread.id);
+ await until('question',()=>sent().some(a=>a.text.includes('Продолжить?')));
+ const q=sent().find(a=>a.text.includes('Продолжить?'));
+ (await import("node:fs")).writeFileSync("/signal/question","1"); await until("restore",()=>existsSync("/signal/restored"));assert.equal(store.current().epoch,epoch);console.log("same binding after restore");
+ send(100200,'Продолжай',q.conversation_message_id);
+ await desktop.wait('turn/completed',thread.id);
+ assert.equal(requests.filter(r=>r.input.some(i=>i.type==='function_call_output'&&JSON.stringify(i).includes('Продолжай'))).length,1);
+ await until('final',()=>sent().some(a=>a.text.includes('Ответ передан')));
+ console.log('selected desktop thread ordinary=0 requests=1 responses=1 result in VK=1');
+
+ store.revoke(row.ref);
+});

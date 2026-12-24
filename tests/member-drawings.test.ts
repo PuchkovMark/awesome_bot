@@ -1,18 +1,12 @@
 import { expect, test } from 'vitest';
-import { profileFixture, alice, twin, group, profileNotice } from './helpers/profile-fact-fixture';
+import { profileFixture, alice, twin, group, admin } from './helpers/profile-fact-fixture';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
-import { drawingArchiveDisclosure } from '../src/core/chat-onboarding/introduction-text';
 import { memberGallery, drawingLifetime, memberImage } from '../src/storage/drawing-archive';
 
 test('12 доставок, две доступные работы, повтор и отказ не дают дополнительных картинок', async () => {
   const f = await profileFixture();
   try {
     const scope = await f.chat(group, [alice, twin]);
-    f.deliver(scope, 10, {
-      ...profileNotice,
-      detailsText: drawingArchiveDisclosure,
-      profileNotice: drawingArchiveDisclosure,
-    });
     const now = Date.now(),
       from = now - 50 * 86400000;
     for (let i = 0; i < 13; i++) {
@@ -50,6 +44,20 @@ test('12 доставок, две доступные работы, повтор 
       expect(
         memberImage(db, scope, twin, alice, false, from, now, now, key)?.bytes.toString(),
       ).toBe('test');
+      db.prepare('INSERT INTO legacy_drawing_audience VALUES (?,1)').run(gallery!.items[0]!.id);
+      expect(memberGallery(db, scope, admin, alice, false, from, now, now)).toBeNull();
+      expect(memberGallery(db, scope, admin, alice, true, from, now, now)).toMatchObject({
+        available: 1,
+      });
+      expect(memberImage(db, scope, admin, alice, true, from, now, now, key)).toBeUndefined();
+      expect(memberGallery(db, scope, twin, alice, false, from, now, now)).toMatchObject({
+        available: 2,
+      });
+      db.exec('UPDATE legacy_drawing_audience SET chat_only=0');
+      expect(memberGallery(db, scope, twin, alice, false, from, now, now)).toMatchObject({
+        available: 1,
+      });
+      expect(memberImage(db, scope, twin, alice, false, from, now, now, key)).toBeUndefined();
       expect(memberImage(db, scope, twin, twin, false, from, now, now, key)).toBeUndefined();
       expect(
         memberImage(db, scope, twin, alice, false, from, now, now + drawingLifetime, key),

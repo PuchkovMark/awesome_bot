@@ -42,10 +42,6 @@ await_state() {
   done
 }
 stack_wait ready
-docker exec -i "$bot" sh -c 'cat >/tmp/disclosure.json' <<'JSON'
-{"provider":"OpenCode Go","dataPolicy":"только вымышленные сообщения","storagePolicy":"удаление после проверки","detailsText":"Тестовые подробности раскрытия","detailsUrl":"https://example.test/disclosure/1","ownerContact":"тестовый контакт владельца","change":"material"}
-JSON
-cli set-disclosure /tmp/disclosure.json
 a=2000000004
 b=2000000005
 for peer in "$a" "$b"; do

@@ -29,20 +29,14 @@ test('рисунок можно запросить только по идент�
 });
 
 import sharp from 'sharp';
-import { profileFixture, alice, twin, group, profileNotice } from './helpers/profile-fact-fixture';
+import { profileFixture, alice, twin, group } from './helpers/profile-fact-fixture';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
-import { drawingArchiveDisclosure } from '../src/core/chat-onboarding/introduction-text';
 import { drawingLifetime } from '../src/storage/drawing-archive';
 import { readMemberImage } from '../src/app/cabinet-member-image';
 test('оригинал больше 512 КиБ, миниатюра, истечение, смена прав и прерывание во время чтения', async () => {
   const f = await profileFixture();
   try {
     const scope = await f.chat(group, [alice, twin]);
-    f.deliver(scope, 10, {
-      ...profileNotice,
-      detailsText: drawingArchiveDisclosure,
-      profileNotice: drawingArchiveDisclosure,
-    });
     const now = Date.now();
     const source = await f.message(scope, alice, 'work', now);
     const bytes = await sharp({

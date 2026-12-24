@@ -74,17 +74,13 @@ online() { docker compose exec -T gateway node dist/gateway/cli.js status | grep
 send_event() { node "$root/ops/gateway/tests/fixture.mjs" "$fixture" "$@"; }
 count() { [[ $(grep -Fc "$1" "$fixture/answers.jsonl" || :) == "$2" ]]; }
 stack_wait online
-bot sh -c 'cat >/tmp/disclosure.json' <<'JSON'
-{"provider":"OpenCode Go","profileNotice":"Только тестовые профили в этой беседе.","dataPolicy":"Только синтетические данные","storagePolicy":"Удаление после проверки","detailsText":"Тестовый провайдер","detailsUrl":"https://example.test/disclosure/1","ownerContact":"владелец стенда","change":"material"}
-JSON
-bot node dist/app/cli.js set-disclosure /tmp/disclosure.json
 chat=2000000004
 send_event "$chat" 1 /status
 stack_wait eq_sql "SELECT count(*) FROM chat_connections WHERE chat_id='vk:$chat'" 1
 if ! eq_sql "SELECT state FROM chat_connections WHERE chat_id='vk:$chat'" active; then
  bot node dist/app/cli.js resolve-chat "vk:$chat" --new
 fi
-stack_wait eq_sql "SELECT count(*) FROM disclosure_publications WHERE chat_id='vk:$chat' AND state='delivered' AND kind='introduction'" 1
+stack_wait eq_sql "SELECT count(*) FROM chat_introductions WHERE chat_id='vk:$chat' AND state='delivered' AND kind='introduction'" 1
 sleep 2
 forms="SELECT count(*) FROM questionnaire_progress WHERE chat_id='vk:$chat'"
 facts="SELECT count(*) FROM questionnaire_answer_facts WHERE chat_id='vk:$chat'"
@@ -130,7 +126,6 @@ stack_wait count 'Пенёк недоступен' 2
 docker compose up -d --no-deps --wait --wait-timeout 150 penek
 stack_wait online
 send_event "$chat" 200010 'Контроль доступности' '' '' 74
-stack_wait eq_sql "SELECT count(*) FROM disclosure_publications WHERE chat_id='vk:$chat' AND state='delivered' AND kind='update'" 1
 send_event "$chat" 200011 '/анкета показать' '' '' 74
 stack_wait count 'Саша' 1
 eq_sql "$facts" 2

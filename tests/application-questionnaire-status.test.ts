@@ -37,7 +37,7 @@ import { standardFixture, answer } from './helpers/application-response-fixture'
 test('обычный участник получает у Пенька только имена и статусы в текущей беседе', async () => {
   const app = await standardFixture({
     greetings: { members: [41, 42] },
-    profileNotice: 'Профили беседы.',
+
     modelContextTokens: 32768,
     limit: 25,
     threshold: 25,

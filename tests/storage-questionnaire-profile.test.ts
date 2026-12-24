@@ -84,7 +84,6 @@ test('прежнее личное задание сохраняет служеб
   const f = await profileFixture();
   try {
     const direct = await f.chat(alice, [alice]);
-    f.deliver(direct);
     const message = await f.message(direct, alice, '200', 120, false, 'Я Аня');
     lifecycleBackend(f.storage).transaction(direct, (db) =>
       seedLegacyPrivateForm(db, direct, 100, undefined, message),
@@ -106,8 +105,6 @@ test('позиции одинаковых вопросов, источник и 
   try {
     const scope = await f.chat();
     const direct = await f.chat(alice, [alice]);
-    f.deliver(scope);
-    f.deliver(direct);
     const { store, id } = await pending(f, scope, alice, '200');
     const templates = questionnaireStore(f.storage);
     templates.recordPrompt(scope, twin, 1, {
@@ -172,7 +169,6 @@ test('ошибка записи позиции откатывает всё за�
   const f = await profileFixture();
   try {
     const scope = await f.chat();
-    f.deliver(scope);
     const { store, actor, id } = await pending(f, scope, alice, '200');
     const life = lifecycleBackend(f.storage);
     life.transaction(scope, (db) =>
@@ -202,7 +198,6 @@ test('обновление переносит только проверяемы�
   const f = await profileFixture();
   try {
     const scope = await f.chat();
-    f.deliver(scope);
     const first = await pending(f, scope, alice, '200');
     const second = await pending(f, scope, twin, '201');
     const db = new Database(f.path);
@@ -266,6 +261,11 @@ test('обновление переносит только проверяемы�
         DROP INDEX questionnaire_progress_attempt;
         DROP TABLE personal_reminder_prompts;
         DELETE FROM schema_migrations WHERE version>=45;
+        -- Версия 45 переносила цитаты только при наличии старой квитанции.
+        INSERT INTO disclosure_versions(version,required_version,provider,data_policy,storage_policy,details_text,details_url,owner_contact,created_at,profile_notice)
+        VALUES (1,1,'test','test','test','test','https://example.invalid','test',1,'test');
+        INSERT INTO disclosure_publications(chat_id,generation,version,kind,slot,state,delivered_at,receipt)
+        SELECT chat_id,generation,1,'introduction',0,'delivered',2,'test' FROM chat_connections;
         UPDATE messages SET purpose='conversation' WHERE id IN (SELECT message_id FROM questionnaire_inputs);`);
         db.prepare(
           "UPDATE questionnaire_progress SET state='completed',answers=? WHERE source_id=?",
@@ -305,11 +305,9 @@ test('восстановление сохраняет прежнее огран�
     const direct = await f.chat(alice, [alice]);
     const other = await f.chat(neighbor);
     for (const scope of [target, other]) {
-      f.deliver(scope);
       const { store, id } = await pending(f, scope, alice, '200');
       expect(store.finish(scope, id, 130, answers, () => true)).toBe(true);
     }
-    f.deliver(direct);
     lifecycleBackend(f.storage).transaction(direct, (db) =>
       seedLegacyPrivateForm(db, direct, 130, answers),
     );
@@ -439,11 +437,9 @@ test('схема 60 сохраняет публичное, личное и не�
     const other = await f.chat(neighbor);
     const direct = await f.chat(alice, [alice]);
     for (const scope of [target, other]) {
-      f.deliver(scope);
       const { store, id } = await pending(f, scope, alice, '200');
       expect(store.finish(scope, id, 130, answers, () => true)).toBe(true);
     }
-    f.deliver(direct);
     const legacy = new Database(f.path);
     try {
       seedLegacyPrivateForm(legacy, direct, 130, { '1': 'Имя из лички' });
@@ -498,7 +494,6 @@ test('копия получает публичную правку и ответ 
   const f = await profileFixture();
   try {
     const target = await f.chat();
-    f.deliver(target);
     const { store, id, actor } = await pending(f, target, alice, '200');
     expect(store.finish(target, id, 130, answers, () => true)).toBe(true);
     const live = new Database(f.path, { readonly: true });
@@ -626,7 +621,6 @@ test('уход закрывает анкету, ранний возврат со
   const f = await profileFixture();
   try {
     const scope = await f.chat();
-    f.deliver(scope);
     const { store, id } = await pending(f, scope, alice, '200');
     expect(store.finish(scope, id, 130, answers, () => true)).toBe(true);
     const registry = participantRegistryStore(f.storage);

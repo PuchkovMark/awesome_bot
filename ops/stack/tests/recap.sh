@@ -13,7 +13,7 @@ assert.equal(Object.keys(cfg.services).length,4);
 assert.ok(Object.values(cfg.services).every(s=>s.network_mode==='none'&&s.image.endsWith(':183-lab')&&s.pull_policy==='never'));
 assert.equal(Object.values(cfg.services).filter(s=>s.environment.BOT_BACKUP_SCHEDULE==='internal').length,1);
 const bot=cfg.services.penek;
-bot.environment.LLM_RECAP_MODEL='hy4-flash';
+bot.environment.LLM_RECAP_MODEL='deepseek-v4.1-flash';
 bot.command=['node','--import=/opt/recap.mjs','dist/app/bot-supervisor.js','start'];
 bot.volumes.push({type:'bind',source:process.argv[2],target:'/opt/recap.mjs',read_only:true});
 writeFileSync('compose.yaml',JSON.stringify(cfg));
@@ -37,15 +37,11 @@ diagnose() {
 trap diagnose ERR
 stack_wait ready
 [[ $(sql 'SELECT count(*) FROM recap_usage') == 0 ]]
-docker exec -i "$bot" sh -c 'cat >/tmp/disclosure.json' <<'JSON'
-{"provider":"OpenCode Go","dataPolicy":"только вымышленные сообщения","storagePolicy":"удаление после проверки","detailsText":"Если вы спрашиваете о документе или просите конспект или презентацию, текст выбранного файла из этого чата передаётся в OpenCode Go.","detailsUrl":"https://example.test/disclosure/1","ownerContact":"тестовый контакт владельца","change":"material"}
-JSON
-cli set-disclosure /tmp/disclosure.json
 emit 1 /status
 stack_wait connected
 if [[ $(sql 'SELECT state FROM chat_connections') != active ]]; then cli resolve-chat vk:2000000004 --new; fi
 stack_wait admin_ready
-introduced() { [[ $(sql "SELECT count(*) FROM disclosure_publications WHERE chat_id='vk:2000000004' AND state='delivered' AND kind='introduction'") == 1 ]]; }
+introduced() { [[ $(sql "SELECT count(*) FROM chat_introductions WHERE chat_id='vk:2000000004' AND state='delivered' AND kind='introduction'") == 1 ]]; }
 stack_wait introduced
 # Тестовые события прошлого дня не попадают в реальную сеть.
 docker exec -i "$bot" sh -c 'sqlite3 -bail -cmd ".timeout 5000" "$DATABASE_PATH"' <<'SQL'
@@ -80,7 +76,7 @@ stack_wait completed 3
 [[ $(docker exec "$bot" grep -cx summary /tmp/check-recap) == 1 ]]
 [[ $(docker exec "$bot" grep -cx period /tmp/check-recap) == 3 ]]
 [[ $(sql "SELECT sum(cache_hits) FROM recap_usage WHERE phase='cached' AND purpose='direct'") == 2 ]]
-[[ $(sql "SELECT sum(calls) FROM recap_usage WHERE model='hy4-flash'") == 1 ]]
+[[ $(sql "SELECT sum(calls) FROM recap_usage WHERE model='deepseek-v4.1-flash' AND phase='recap'") == 1 ]]
 [[ $(docker compose ps -q | wc -l) == 4 ]]
 if docker exec "$bot" grep -qx unexpected /tmp/check-recap; then exit 1; fi
-echo 'Три обращения к одному периоду, один вызов Hy4. Шлюз восстановлен без повторной публикации.'
+echo 'Три обращения к одному периоду, один вызов пересказчика DeepSeek low. Шлюз восстановлен без повторной публикации.'

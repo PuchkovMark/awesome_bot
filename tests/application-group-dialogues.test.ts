@@ -296,17 +296,32 @@ test('отказ вызова вне списка не открывает арх
 
 test('в режиме оценки модели клиент сам выбирает чтение, ответ за него не подставляется', async () => {
   const scene = get('project-none');
+  const requests: LlmRequest[] = [];
   const row = await runDialogue(scene, {
-    client: reply('Что за проект?'),
+    client: {
+      complete(request) {
+        requests.push(request);
+        return reply('Что за проект?').complete(request);
+      },
+    },
     model: 'synthetic-provider',
     budget: { remaining: 240000 },
   });
+  expect(requests).toHaveLength(1);
+  const context = JSON.parse(requests[0]!.messages[0]!.text!);
+  // Совпали названия проекта и кафе у вокзала. В цитатах ещё нет решения о строительстве.
+  expect(context.historyExcerpts).toHaveLength(2);
+  for (const id of ['s2', 'c1']) {
+    const source = scene.history.find((message) => message.messageId === id)!;
+    expect(context.historyExcerpts).toContainEqual(expect.objectContaining({ text: source.text }));
+  }
+  expect(context.topicEvidence).toBeUndefined();
   expect(row).toMatchObject({
     outcome: 'failed',
     dialogue: {
       run: 'application-model',
-      first: [],
-      last: [],
+      first: ['station'],
+      last: ['station'],
       tools: [],
       facts: [],
       recorded: true,
@@ -352,7 +367,8 @@ test.each(['project-none', 'project-stale', 'project-current', 'project-revoked'
     if (id === 'project-revoked')
       expect(JSON.stringify(first)).not.toContain('только опытный модуль');
     for (const req of requests.slice(1)) {
-      expect(req.system).toContain('Карточка может устареть');
+      expect(req.system).toContain('Явное новое решение заменяет прежнее');
+      expect(req.system).not.toContain('Карточка');
       const data = JSON.parse(req.messages[0]!.text!);
       const evidence = JSON.stringify(data.topicEvidence);
       expect(evidence).toContain('Венер');

@@ -1,3 +1,4 @@
+import { conversationRetrieval } from './mastra/retrieval';
 import { unconfirmedSubmission } from '../core/questionnaire/receipt';
 import { taskSubject } from './task-subject';
 import {
@@ -42,11 +43,17 @@ import { muteStatus } from '../tools/mute-status';
 import { activeMutes, muteWarning } from '../storage/mute-status';
 import { participantChanges } from '../tools/participant-changes';
 import { requestMeter } from '../contracts/request-meter';
-import { catalogHistory, catalogRows, withoutHistory } from '../core/context/history-window';
+import {
+  actionReceiptReserve,
+  catalogHistory,
+  catalogReserve,
+  catalogRows,
+  withoutHistory,
+} from '../core/context/history-window';
 import { fitsPendingResult } from '../core/context/request-budget';
 import { recoveryNote } from '../core/agent-loop/recovery-note';
 import { readReplyBranch } from './model-tools/reply-recovery';
-import { codeSchemas, nativeReadReserve, nativeSchemas } from './model-tools/catalog';
+import { codeSchemas, nativeReadReserve, nativeSchemas, recapReserve } from './model-tools/catalog';
 import { recoveryReader } from './model-tools/recovery-reader';
 import { historyEvidence } from './model-tools/history-evidence';
 import { knownOperation } from '../contracts/reply-diagnostics';
@@ -93,7 +100,8 @@ import type {
   QueuePreparation,
 } from '../core/chat-queue/agent-loop-adapter';
 import type { createAuthorizationService } from '../core/authorization/service';
-import { createToolRegistry, type RuntimeTool, type ToolExecution } from '../tools/registry';
+import { mastraTools } from './mastra/tools';
+import type { RuntimeTool, ToolExecution } from '../tools/registry';
 import { historyTools } from '../tools/history';
 import { recapTools } from '../tools/recap';
 import { questionnaireStatuses } from '../storage/questionnaire-status';
@@ -106,6 +114,7 @@ import { tokenBudgetStore } from '../storage/token-budget-store';
 import { addressPreferenceStore } from '../storage/address-preference-store';
 import type { Storage } from '../storage/types';
 
+import { discussionEvidence } from './discussion-evidence';
 import { conversationTopicSession } from './conversation-topics';
 import { checkProductConditions } from './product-conditions';
 import { productConditionsStore } from '../storage/product-conditions';
@@ -182,13 +191,11 @@ export function applicationTools(
   documents?: {
     readonly reader: DocumentReader;
     readonly create: import('../documents/converter').OfficeCreator;
-    disclosed(work: import('../core/chat-queue/types').QueueHandlerInput): boolean;
   },
   web?: {
     readonly create: WebSearch;
     readonly groupId?: number;
     readonly client?: LlmClient;
-    disclosed(work: import('../core/chat-queue/types').QueueHandlerInput): boolean;
   },
   reminderPort?: ReminderToolPort,
   generation?: ImageGeneration,
@@ -202,6 +209,7 @@ export function applicationTools(
     delegation?: import('./auxiliary-input-meter').DelegationPolicy;
     observeTaskChoice?: (attempt: 1 | 2, outcome: TaskChoiceOutcome) => void;
     taskChoiceClient?: LlmClient;
+    compressionClient?: LlmClient;
     delegationClient?: LlmClient;
     responsesPerMinute?: number;
   } = {},
@@ -210,8 +218,9 @@ export function applicationTools(
     addresses = addressPreferenceStore(storage),
     controls = chatControlStore(storage),
     lifecycle = lifecycleBackend(storage);
+  const compressionClient = options.compressionClient ?? auxiliaryClient;
   const selectDocument = documents && documentAccess(storage, adapter);
-  return async ({ work, prepared, client, attempts, settings, modelInputLimit, recapChoice }) => {
+  return async ({ work, prepared, attempts, settings, modelInputLimit, recapChoice }) => {
     if (!work.route || !prepared.metadata) return;
     const initiative = work.route.kind === 'initiative';
     const stage =
@@ -239,7 +248,7 @@ export function applicationTools(
       guards: (() => boolean)[] = [];
     const current = await storage.contextMessages.get(scope, work.messageId);
     if (!current || current.role !== 'user' || !work.isCurrent()) return;
-    const file = await selectDocument?.(work, current, () => documents!.disclosed(work));
+    const file = await selectDocument?.(work, current);
     if (initiative) {
       const budget = tokenBudgetStore(storage).read(scope, true, Date.now());
       const available = Math.min(
@@ -270,6 +279,21 @@ export function applicationTools(
       authorization: principal,
     };
     const group = work.route.isGroupChat;
+    const retrieval = conversationRetrieval(storage, scope, current.id, hybrid);
+    const remembered =
+      !initiative &&
+      !recapChoice?.explicit &&
+      !file &&
+      !work.voiceAnswer &&
+      work.voiceTranscript === undefined
+        ? await retrieval.prepare(
+            current.text,
+            () => work.isCurrent(),
+            initialDeadline ?? loopDeadline,
+          )
+        : undefined;
+    if (remembered) guards.push(remembered.current);
+    if (!work.isCurrent()) return;
     const originalMeme =
       current.replyToMessageId && reply?.messageId === current.replyToMessageId
         ? publishedMeme(storage, work, reply)
@@ -301,18 +325,28 @@ export function applicationTools(
     const groupCatalog = group && conversationCatalog;
     const webResultReserve = 2304;
     let loopCurrent = () => work.isCurrent();
-    const topics = conversationTopicSession(
-      storage,
-      scope,
-      work.messageId,
-      current.text,
-      group,
-      principal,
-      material,
-      () => work.isCurrent() && loopCurrent(),
-      modelInputLimit ?? Infinity,
-      authorization.clearHistory,
-    );
+    const evidenceSession = group
+      ? discussionEvidence(
+          storage,
+          scope,
+          work.messageId,
+          material,
+          () => work.isCurrent() && loopCurrent(),
+          modelInputLimit ?? Infinity,
+        )
+      : conversationTopicSession(
+          storage,
+          scope,
+          work.messageId,
+          current.text,
+          principal,
+          material,
+          () => work.isCurrent() && loopCurrent(),
+          modelInputLimit ?? Infinity,
+          authorization.clearHistory,
+        );
+    const topics = 'tools' in evidenceSession ? evidenceSession : undefined;
+    const discussion = 'includeDiscussion' in evidenceSession ? evidenceSession : undefined;
     const previousQuestion = () => {
       if (current.id <= 1) return;
       const prior = storage.contextMessages.history(scope, {
@@ -345,7 +379,8 @@ export function applicationTools(
       async execute(args, context) {
         const active = () => work.isCurrent() && loopCurrent() && valid();
         const denied = { text: '{"error":"tool_denied"}', outcome: 'denied' } as const;
-        if (!group || initiative || context.authorization !== principal || !active()) return denied;
+        if (!discussion || initiative || context.authorization !== principal || !active())
+          return denied;
         const prior = args.previous === true ? previousQuestion() : undefined;
         if (args.previous === true && !prior) return denied;
         const query =
@@ -367,16 +402,16 @@ export function applicationTools(
               current.id,
               query,
               active,
-              hybrid,
+              retrieval.search,
               work.deadline ?? Infinity,
             )
-          : topics.readContext(args.context === 'choice' ? 'choice' : 'meeting');
+          : discussion.readContext(args.context === 'choice' ? 'choice' : 'meeting');
         if (!active()) return denied;
         if (!found?.evidence.rows.length) return { text: '{"status":"no_evidence"}' };
         const sourceIds = found.evidence.rows.map((row) => row.id);
         if (prior) sourceIds.push(prior.id);
         if (!members.sourcesVisible(scope, sourceIds)) return denied;
-        topics.includeDiscussion(found, prior?.id);
+        discussion.includeDiscussion(found, prior?.id);
         return {
           text: JSON.stringify({
             status: 'available',
@@ -394,10 +429,8 @@ export function applicationTools(
       reply.messageId === current.replyToMessageId
         ? describedPhotos(storage, scope, reply.id)
         : undefined;
-    const webDisclosed = () => !!web?.disclosed(work);
     const webAllowed = () =>
       work.isCurrent() &&
-      webDisclosed() &&
       descriptionSources !== null &&
       (!descriptionSources || members.sourcesVisible(scope, descriptionSources)) &&
       (!prepared.photoAccess || prepared.photoAccess.status() === 'current');
@@ -531,7 +564,6 @@ export function applicationTools(
                 current.replyToMessageId,
               );
               if (!previous || !members.sourcesVisible(scope, previous.ids)) return;
-              if (!guards.includes(webDisclosed)) guards.push(webDisclosed);
               return previous;
             },
             collect: (sources) => {
@@ -539,7 +571,6 @@ export function applicationTools(
             },
             providerTools: group,
             recordMedia: (kind) => {
-              if (!guards.includes(webDisclosed)) guards.push(webDisclosed);
               work.recordMedia?.(kind);
               markToolTopic(work, kind);
             },
@@ -557,7 +588,7 @@ export function applicationTools(
                   if (step + 1 >= stepLimit() || !current()) return;
                   additionalModelSteps++;
                   return attempts.helper(
-                    web.client ?? client,
+                    web.client ?? auxiliaryClient,
                     request,
                     [work.messageId, ...ids],
                     finalRequestReserve(frame, pending, 4096),
@@ -839,7 +870,7 @@ export function applicationTools(
       group,
       timezone: prepared.timezone ?? 'UTC',
       read: storage.contextMessages.history,
-      ...(hybrid && { hybrid }),
+      ...(hybrid && { hybrid: retrieval.search }),
       ...(useCodeMode && messageRefs
         ? { references: messageRefs, thread: storage.contextMessages.thread }
         : messageRefs && { addressReferences: messageRefs }),
@@ -889,7 +920,7 @@ export function applicationTools(
         return result;
       },
     };
-    const canReadDocument = () => !!document && !!file?.current() && !!documents?.disclosed(work);
+    const canReadDocument = () => !!document && !!file?.current() && !!documents;
     const publicSubjects =
       trial && privacy && !photoSearch && searchSession?.providers.length
         ? publicTopics(current.text, privacy)
@@ -970,7 +1001,7 @@ export function applicationTools(
             read: storage.contextMessages.history,
             thread: storage.contextMessages.thread,
             references: readingReferences<number>(),
-            ...(hybrid && { hybrid }),
+            ...(hybrid && { hybrid: retrieval.search }),
             author(ref) {
               const user = anchors.get(ref);
               return user ? { author: user } : undefined;
@@ -986,13 +1017,12 @@ export function applicationTools(
               current: webAllowed,
               register: webForRequest.registerSource,
               mark: () => {
-                if (!guards.includes(webDisclosed)) guards.push(webDisclosed);
                 work.recordMedia?.('web');
                 markToolTopic(work, 'web');
               },
             },
           }),
-        current: () => work.isCurrent() && loopCurrent() && valid() && topics.current(),
+        current: () => work.isCurrent() && loopCurrent() && valid() && evidenceSession.current(),
         documentCurrent: canReadDocument,
         allowed: (name) =>
           trialTools.includes(name) &&
@@ -1020,10 +1050,14 @@ export function applicationTools(
         },
       });
     const fileSources = () => [
-      ...new Set([...(prepared.metadata?.messageIds ?? []), ...ids, ...topics.sourceIds()]),
+      ...new Set([
+        ...(prepared.metadata?.messageIds ?? []),
+        ...ids,
+        ...evidenceSession.sourceIds(),
+        ...(remembered?.sources() ?? []),
+      ]),
     ];
-    const fileVisible = () =>
-      !!documents?.disclosed(work) && members.sourcesVisible(scope, fileSources());
+    const fileVisible = () => !!documents && members.sourcesVisible(scope, fileSources());
     const fileCurrent = () => work.isCurrent() && !work.signal.aborted && valid() && fileVisible();
     const policy =
       work.authorCheck && !initiative && work.longTurn === undefined && !!options.taskChoiceClient
@@ -1106,7 +1140,7 @@ export function applicationTools(
     };
     const weatherPort = options.weather;
     const weatherAuthorized = () =>
-      !!weatherPort?.disclosed(work) && (!photoSource || photoSource.status() === 'current');
+      !!weatherPort && (!photoSource || photoSource.status() === 'current');
     const weather =
       weatherPort && !initiative && !recapChoice?.explicit && weatherAuthorized()
         ? weatherTool(
@@ -1148,7 +1182,40 @@ export function applicationTools(
       (warning
         ? '\nВ этой ветке есть подтверждённое предупреждение о муте. Данные об этом участнике читай через participant_mutes с ref "warning". Считай сообщения с начала текущего мута, не число удалений. Снять мут можно только через раздел «Участники и права» в кабинете.'
         : '');
-    function withGroupContext(request: LlmRequest) {
+    // historyN нумеруется по реально переданным строкам. Две одинаковые
+    // реплики разных участников различаются по позиции в исходном журнале.
+    function updateHistory(final: LlmRequest) {
+      originalHistory ??= new Map([...material].filter(([key]) => key.startsWith('history')));
+      for (const key of originalHistory.keys()) material.delete(key);
+      if (!group) {
+        const count = final.messages.findLastIndex((message) => message.role === 'user');
+        const offset = originalHistory.size - count;
+        for (let i = 1; i <= count; i++) {
+          const row = originalHistory.get('history' + (offset + i));
+          const ref = 'history' + i;
+          if (row) material.set(ref, { ...row, ref });
+        }
+        return;
+      }
+      for (const [i, { position, text }] of catalogRows(prepared.input, final).entries()) {
+        const row = originalHistory.get('history' + position);
+        const ref = 'history' + (i + 1);
+        if (row) material.set(ref, { ...row, ref, text });
+      }
+    }
+    function withGroupContext(base: LlmRequest, index: number, shortened = false) {
+      const request =
+        remembered?.decorate(
+          base,
+          index,
+          (modelInputLimit ?? Infinity) - (base.tools?.length ? resultReserve : 0),
+          discussion?.discussionEvidence(),
+        ) ?? base;
+      if (
+        shortened ||
+        (request !== base && (group || request.messages.length !== base.messages.length))
+      )
+        updateHistory(request);
       if (!groupNotice) return request;
       // Дата и часовой пояс после разделителя остаются отдельным JSON.
       const at = request.system.lastIndexOf(contextSeparator);
@@ -1200,7 +1267,8 @@ export function applicationTools(
             signal: work.signal,
             author: (ref) => anchors.get(ref) ?? participants.resolve(ref),
             message: (ref) => material.get(ref)?.messageIds[0] ?? messageRefs?.resolve(ref),
-            current: () => work.isCurrent() && loopCurrent() && valid() && topics.current(),
+            current: () =>
+              work.isCurrent() && loopCurrent() && valid() && evidenceSession.current(),
             currentPlaces: () => webForRequest?.places() ?? [],
             async isAdmin(userId) {
               const result = await authorization.role?.(authorization.context({ scope, userId }));
@@ -1261,7 +1329,7 @@ export function applicationTools(
       .map((tool) => tool.name);
     if (imageTool) actionToolNames.push(imageTool.name);
     let actionAnswer: import('../core/message-router/action-answer').ActionPublication | undefined;
-    const registry = createToolRegistry(
+    const registry = mastraTools(
       [
         ...used,
         ...privateRead,
@@ -1275,13 +1343,13 @@ export function applicationTools(
         ...recall,
         ...(allowDelegation ? [delegate] : []),
         ...(trial ? [detail] : []),
-        ...topics.tools,
+        ...(topics?.tools ?? []),
         ...(recipient ? [recipient.tool] : []),
         ...writes,
         ...(imageTool ? [imageTool] : []),
       ],
       context,
-      () => work.isCurrent() && valid() && topics.current(),
+      () => work.isCurrent() && valid() && evidenceSession.current(),
       async (name) =>
         work.voiceTranscript !== undefined || !allowTopic(name)
           ? false
@@ -1310,14 +1378,14 @@ export function applicationTools(
         (tool) => tool.name === recipient.tool.name,
       );
     const offerRecipient = () =>
-      !groupCatalog || !topics.discussionEvidence() || discoveredWrites.has('respond_to');
+      !groupCatalog || !discussion?.discussionEvidence() || discoveredWrites.has('respond_to');
     const finishReading = (lastStep: boolean) =>
       searchAdvice.repeated() ||
       readyForAnswer ||
       (lastStep && movementEvidence.size > 0) ||
       (lastStep && groupCatalog && !discoveredWrites.size && historyReads.hasMessages());
     const readable = useCodeMode
-      ? createToolRegistry(
+      ? mastraTools(
           [
             ...(reminder?.operations.filter((t) => t.access === 'read') ?? []),
             ...(group
@@ -1401,7 +1469,7 @@ export function applicationTools(
       return [...native, ...visibleReads];
     }
     const codeRegistry = readable
-      ? createToolRegistry(
+      ? mastraTools(
           codeModeTools({
             initial:
               groupRead || canReadDocument()
@@ -1434,7 +1502,7 @@ export function applicationTools(
                     imageTool,
                     creation?.tool,
                     recipient?.tool,
-                    ...topics.tools,
+                    ...(topics?.tools ?? []),
                     ...recap,
                     ...recall,
                     delegate,
@@ -1591,7 +1659,7 @@ export function applicationTools(
                 ? async (note, protect) => {
                     if (!live()) return;
                     const outcome = await attempts.helper(
-                      client,
+                      compressionClient,
                       note,
                       fileSources(),
                       protect,
@@ -1706,7 +1774,7 @@ export function applicationTools(
           fitsSchemas(
             {
               ...request,
-              system: request.system + guidance() + checkNotice(),
+              system: request.system + (useCodeMode ? guidance() : '') + checkNotice(),
             },
             tools,
             (modelInputLimit ?? Infinity) - reserve,
@@ -1739,44 +1807,56 @@ export function applicationTools(
       observeContext(text) {
         privacy?.observeEnrichment(text);
       },
-      topicReceipt: () => (topicWriteBlocked ? undefined : topics.receipt()),
-      topicResponse: topics.topicResponse,
-      decorate: useCodeMode
-        ? (request, index) => {
-            const guided = { ...request, system: request.system + guidance() + checkNotice() };
-            if (
-              !groupCatalog ||
-              !modelInputLimit ||
-              request[requestMeter] ||
-              !request.tools?.length
-            )
-              return withGroupContext(topics.decorate(guided, index));
-            // При возврате истории сохраняем запас, с которым выбрали схемы поиска.
-            const ceiling = modelInputLimit - resultReserve;
-            // Карточку темы нужно показать до read_topic. Оставляем для неё место
-            // отдельно от результата чтения, даже когда в истории сотни реплик.
-            const fit = catalogHistory(guided, ceiling - (topics.hasTopics ? 1024 : 0));
-            const final = topics.decorate(fit, index, ceiling);
-            if (fit !== guided) {
-              // historyN нумеруется заново по фактически показанным строкам.
-              // Одинаковый текст разных людей различаем по позиции в исходном журнале.
-              originalHistory ??= new Map(
-                [...material].filter(([key]) => key.startsWith('history')),
-              );
-              for (const key of originalHistory.keys()) material.delete(key);
-              for (const [i, { position, text }] of catalogRows(guided, final).entries()) {
-                const row = originalHistory.get('history' + position);
-                const ref = 'history' + (i + 1);
-                if (row) material.set(ref, { ...row, ref, text });
+      topicReceipt: () => (topicWriteBlocked ? undefined : topics?.receipt()),
+      ...(topics && { topicResponse: topics.topicResponse }),
+      decorate:
+        useCodeMode || group
+          ? (request, index) => {
+              const guided = {
+                ...request,
+                system: request.system + (useCodeMode ? guidance() : '') + checkNotice(),
+              };
+              if (
+                (useCodeMode ? !groupCatalog : !group) ||
+                !modelInputLimit ||
+                request[requestMeter] ||
+                !request.tools?.length
+              )
+                return withGroupContext(evidenceSession.decorate(guided, index), index);
+              // Сохраняем тот же запас, что и при выборе схем. Иначе в короткой
+              // беседе дополнительная схема вытесняет даже последнюю реплику.
+              const recapOffered =
+                useCodeMode &&
+                !webForRequest &&
+                !creationSchema &&
+                !discoveredWrites.size &&
+                request.tools.some(
+                  (tool) => tool.name === 'chat_recap' || tool.name === 'clarify_recap',
+                );
+              let ceiling = modelInputLimit - (recapOffered ? recapReserve : resultReserve);
+              if (!useCodeMode && estimateRequestInput(guided) > ceiling) {
+                // В тесном окне даже обязательные поля со схемами могут занять
+                // часть резерва двух чтений. Сохраняем короткий хвост беседы,
+                // оставляя место как минимум для квитанции инструмента.
+                const required = estimateRequestInput(catalogHistory(guided));
+                ceiling = Math.max(
+                  ceiling,
+                  Math.min(required + catalogReserve, modelInputLimit - actionReceiptReserve),
+                );
               }
+              const fit = catalogHistory(guided, ceiling);
+              const final = evidenceSession.decorate(fit, index, ceiling);
+              return withGroupContext(final, index, fit !== guided);
             }
-            return withGroupContext(final);
-          }
-        : (request, index) =>
-            withGroupContext(
-              topics.decorate({ ...request, system: request.system + checkNotice() }, index),
-            ),
-      current: () => valid() && topics.current() && (!creation?.bound() || fileVisible()),
+          : (request, index) =>
+              withGroupContext(
+                evidenceSession.decorate(
+                  { ...request, system: request.system + checkNotice() },
+                  index,
+                ),
+                index,
+              ),
+      current: () => valid() && evidenceSession.current() && (!creation?.bound() || fileVisible()),
       noteAttempted: () => noteAttempted,
       feedbackBranch: () => parents,
       ...(useCodeMode && { readyForAnswer: finishReading }),
@@ -1883,7 +1963,7 @@ export function applicationTools(
                 AbortSignal.timeout(Math.floor(remaining / 2)),
               ]);
               const result = await attempts.helper(
-                client,
+                compressionClient,
                 { ...note.request, signal },
                 fileSources(),
                 plan.limit + base.maxOutputTokens,
@@ -1904,7 +1984,7 @@ export function applicationTools(
               }
             }
           }
-          const final = topics.decisionContext(base, 0, plan.reserved);
+          const final = discussion?.decisionContext(base, 0, plan.reserved) ?? base;
           const canAddress = recipientSchema && offerRecipient() && recipient?.observe(final, true);
           if (
             recovery &&
@@ -2038,12 +2118,6 @@ export function applicationTools(
           result.reminderHandled && groupCatalog
             ? actionProgress(storage, scope, work.messageId, current.userId, undefined, true)
             : undefined;
-        if (
-          result.outcome === 'success' &&
-          messageRefs &&
-          (call.name === 'run_code' || histories.some((h) => h.name === call.name))
-        )
-          topics.exposeHistory(result.text, messageRefs.resolve);
         if (callIndex !== undefined) {
           // Обработанное поручение может закончиться уточнением или отказом по квоте.
           const assigned =
@@ -2154,7 +2228,15 @@ export function applicationTools(
       },
       subjectIds: () => [...subjects],
       sourceIds: () =>
-        creation?.bound() ? fileSources() : [...new Set([...ids, ...topics.sourceIds()])],
+        creation?.bound()
+          ? fileSources()
+          : [
+              ...new Set([
+                ...ids,
+                ...evidenceSession.sourceIds(),
+                ...(remembered?.sources() ?? []),
+              ]),
+            ],
       completedAction: () => completedAction,
       trace: () => traces.slice(-96),
       labels: () => [...knownLabels, ...participants.labels(), ...(messageRefs?.issued() ?? [])],
@@ -2224,7 +2306,7 @@ export function applicationTools(
         const initial = await codeRegistry.schemas(true);
         const available = await catalog();
         const names = new Set(
-          [...privateRead, ...topics.tools, ...recap, ...recall, delegate, detail].map(
+          [...privateRead, ...(topics?.tools ?? []), ...recap, ...recall, delegate, detail].map(
             (t) => t.name,
           ),
         );
@@ -2239,10 +2321,12 @@ export function applicationTools(
                 )
             : [],
           request: {
-            // Сначала помещаем уже выбранную операцию вместе с веткой ответа.
+            // При известном периоде оставляем место для выбора пересказа.
             // Остальную историю подбирает decorate после выдачи схем.
-            ...(groupCatalog && discoveredWrites.size ? catalogHistory(request) : request),
-            system: request.system + guidance() + checkNotice(),
+            ...(groupCatalog && (discoveredWrites.size || recapChoice?.requestedPeriod)
+              ? catalogHistory(request)
+              : request),
+            system: request.system + (useCodeMode ? guidance() : '') + checkNotice(),
           },
           limit: modelInputLimit ?? Infinity,
           groupCatalog: conversationCatalog,
@@ -2253,7 +2337,7 @@ export function applicationTools(
           replyToMeme,
           privateMeme: !group,
           creationSchema: creationSchema || undefined,
-          topicReading: conversationCatalog && topics.hasTopics,
+          topicReading: conversationCatalog && !!topics?.hasTopics,
         });
         work.observer?.excluded(selected.noRoom, 'noRoom');
         actionNeedsRoom =
@@ -2269,10 +2353,10 @@ export function applicationTools(
         initial,
         modelInputLimit,
         explicit: !!recapChoice?.explicit,
-        focused: !group && topics.focused(),
-        hasTopics: topics.hasTopics,
-        firstPrivate: topics.firstPrivate,
-        topics: topics.tools,
+        focused: !!topics?.focused(),
+        hasTopics: !!topics?.hasTopics,
+        firstPrivate: !!topics?.firstPrivate,
+        topics: topics?.tools ?? [],
         recap,
         histories: [...histories, ...privateRead],
       });
@@ -2395,6 +2479,13 @@ export function applicationTools(
       inputLimit: modelInputLimit,
       maxSteps: settings.maxSteps,
       initialSources: prepared.metadata.messageIds,
+      mediaDeferred: !!(
+        work.authorCheck &&
+        (current.attachmentCount ||
+          current.forwardedIds?.length ||
+          current.replyHasPhoto ||
+          current.replyToMessageId)
+      ),
       ...(stage && { stage }),
       expandedHelpers: !!trial,
       perMinute: options.responsesPerMinute ?? 6,

@@ -12,6 +12,7 @@ import type { QueueHandlerInput } from './types';
 import type { AgentLoopOptions } from '../agent-loop/types';
 import { estimateRequestInput, byteRequestInput, messageInputCost } from '../context/budget';
 import { scheduleLlmCall, type LlmAdmission, type SendLlmCall } from '../llm-admission';
+import { requestMeter } from '../../contracts/request-meter';
 import { measureModelCall } from '../model-measurement';
 import type { ModelStep } from '../../contracts/chat-metrics';
 
@@ -149,7 +150,10 @@ export function createJobModelAttempts(
     ) {
       const proceed = () => current() && helperFailure === undefined;
       const perform = (send: SendLlmCall) => {
-        const admitted = reserve(request, ids, { protect: protectedTokens }, use);
+        const metered = client.inputMeter
+          ? { ...request, [requestMeter]: client.inputMeter }
+          : request;
+        const admitted = reserve(metered, ids, { protect: protectedTokens }, use);
         if (typeof admitted !== 'object') return;
         if (!allow() || !proceed()) {
           admitted.cancelBeforeSend();
@@ -162,14 +166,10 @@ export function createJobModelAttempts(
           const slot = step.push({ input: null, output: null }) - 1;
           let result;
           try {
-            result = await measureModelCall(
-              admitted,
-              () => {
-                onSend?.();
-                return client.complete(request);
-              },
-              modelStep,
-            );
+            result = await measureModelCall(admitted, client, request, modelStep, {
+              current: proceed,
+              ...(onSend && { onSend }),
+            });
           } catch {
             result = { kind: 'error', code: 'network', message: 'Сбой модели помощника.' } as const;
           }
@@ -265,7 +265,7 @@ export function createJobDelegation(options: {
   const diagnostics = new Map<number, DelegationDetails>();
   const branches = new Map<string, number>();
   const startedAt = new Map<number, number>();
-  const hy4 = options.profile?.model === 'hy4-flash';
+  const adaptive = options.profile?.maxInput !== undefined;
   const limit = () => {
     const { request, pending } = options.finalRequest();
     return options.profile ? feedbackLimit(request, pending, options.inputLimit) : 4096;
@@ -280,10 +280,11 @@ export function createJobDelegation(options: {
     );
   }
   function availableTokens() {
-    if (!hy4 || !options.remainingTokens) return;
+    if (!adaptive || !options.remainingTokens) return;
     return Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, options.remainingTokens() - protect()));
   }
   const execute = createDelegation({
+    ...(options.client.runSteps && { runSteps: options.client.runSteps }),
     ...options.materials,
     ...(options.work.toolActivity && { activity: options.work.toolActivity.helper }),
     ...(options.unlimited && {
@@ -296,7 +297,7 @@ export function createJobDelegation(options: {
       },
     }),
     previousBranches: options.previousBranches ?? 0,
-    ...(hy4 && options.remainingTokens && { remainingTokens: () => availableTokens()! }),
+    ...(adaptive && options.remainingTokens && { remainingTokens: () => availableTokens()! }),
     ...(options.profile && { profile: options.profile }),
     sessionId: initial.sessionId,
     maxOutputTokens: initial.maxOutputTokens,
@@ -322,8 +323,8 @@ export function createJobDelegation(options: {
         confirmed: 0,
         unknown: 0,
         consulted: false,
-        ...(hy4 && {
-          model: 'hy4-flash',
+        ...(adaptive && {
+          model: 'deepseek-v4.1-flash',
           compactions: 0,
           confirmedOutput: 0,
           unknownOutput: 0,
@@ -353,7 +354,7 @@ export function createJobDelegation(options: {
           confirmed: previous?.confirmed ?? 0,
           method: previous && previous.method !== measurement.method ? 'mixed' : measurement.method,
           estimated: (previous?.estimated ?? 0) + measurement.input,
-          ...(hy4 && {
+          ...(adaptive && {
             compactions: (previous?.compactions ?? 0) + Number(!!compacting),
             confirmedOutput: previous?.confirmedOutput ?? 0,
             unknownOutput: (previous?.unknownOutput ?? 0) + 1,
@@ -380,7 +381,7 @@ export function createJobDelegation(options: {
           ...stats,
           confirmed: stats.confirmed + (result.usage.input ?? 0),
           unknown: stats.unknown - Number(result.usage.input !== null),
-          ...(hy4 &&
+          ...(adaptive &&
             result.usage.output !== null && {
               confirmedOutput: (stats.confirmedOutput ?? 0) + result.usage.output,
               unknownOutput: (stats.unknownOutput ?? 1) - 1,

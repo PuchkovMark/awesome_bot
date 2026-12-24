@@ -12,7 +12,8 @@ export const editors = [
   'memory',
 ] as const;
 export type Editor = (typeof editors)[number];
-export type LocalSection = 'members' | ReportSection | Editor | 'controls';
+export type LocalSection =
+  'overview' | 'conversation' | 'members' | ReportSection | Editor | 'controls';
 export type Section = LocalSection | 'details' | 'budget' | 'diagnostics';
 export type LocalRoute = CabinetTarget & { section: LocalSection; member?: UserId };
 export type OwnerRoute = CabinetTarget & { view: 'owner'; section: Section; member?: UserId };
@@ -51,6 +52,8 @@ export function localRoute(hash: string): Location | undefined {
   if (
     !isEditor(section) &&
     section !== 'members' &&
+    section !== 'conversation' &&
+    section !== 'overview' &&
     section !== 'controls' &&
     section !== 'activity' &&
     section !== 'tokens'

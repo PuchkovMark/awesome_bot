@@ -40,7 +40,7 @@ test('ограничения отсутствующего участника м�
     await click('Снять бан');
     expect(save).toHaveBeenCalledWith(
       { kind: 'lift', user: 'vk:12', revision: 'test' },
-      expect.stringContaining('vk:12'),
+      { text: expect.stringContaining('vk:12'), decision: 'Снять бан' },
     );
     await click('vk:10');
     expect(node.textContent).not.toContain('Снять права Пенька');
@@ -88,6 +88,63 @@ test('ограничения отсутствующего участника м�
     await act(async () => root.unmount());
     node.remove();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});
+
+test('из карточки тёзки нельзя снять мут другого человека даже после обновления состава', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const node = document.createElement('div');
+  const root = createRoot(node);
+  const save = vi.fn<RightsProps['save']>();
+  const data: RightsProps['data'] = {
+    timezone: 'UTC',
+    moderation: true,
+    complete: true,
+    restrictions: [
+      {
+        user: 'vk:1003',
+        revision: 'mute3',
+        kind: 'mute',
+        start: 1,
+        until: null,
+        outcome: 'confirmed',
+      },
+    ],
+    people: (['vk:1000', 'vk:1003'] as const).map((user) => ({
+      user,
+      name: 'Анна Орлова',
+      role: 'admin',
+      present: true,
+      canAssign: true,
+      kickable: true,
+      mutable: true,
+      bot: 'none',
+    })),
+  };
+  const render = async (user: string) =>
+    act(async () => root.render(<MemberRights data={data} save={save} initialMember={user} />));
+  try {
+    await render('vk:1000');
+    expect(node.textContent).not.toContain('Снять мут');
+    expect(node.textContent).not.toContain('vk:1003');
+    expect(node.querySelector('input[type=text]')).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    await render('vk:1003');
+    expect(node.textContent).toContain('VK — Администратор');
+    expect(node.textContent).toContain('Пенёк — Без назначения');
+    expect(node.textContent).toContain('Мут до ручного снятия');
+    const lift = Array.from(node.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Снять мут',
+    );
+    await act(async () => lift!.click());
+    expect(save.mock.calls[0]?.[0]).toEqual({ kind: 'lift', user: 'vk:1003', revision: 'mute3' });
+    expect(save.mock.calls[0]?.[1]).toEqual({
+      text: expect.stringContaining('Анна Орлова · vk:1003'),
+      decision: 'Снять мут',
+    });
+  } finally {
+    await act(async () => root.unmount());
     vi.unstubAllGlobals();
   }
 });

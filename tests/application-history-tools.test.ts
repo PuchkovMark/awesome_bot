@@ -1,3 +1,4 @@
+import { privateQuestionnaireHint } from '../src/core/questionnaire/text';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
 import { expect, test } from 'vitest';
 import type { LlmToolCall } from '../src/llm/types';
@@ -370,15 +371,15 @@ test.each([false, true])(
 );
 
 test('личный диалог видит только свой журнал', async () => {
-  const app = await fixture({ profileNotice: 'Уведомление для лички.' });
+  const app = await fixture({});
   try {
     await seed(app);
     app.at(1000);
     app.submit('/анкета', 41, undefined, 41);
     await until(() =>
-      expect(
-        app.sends.some((s) => s.peer_id === 41 && s.text.includes('Уведомление для лички.')),
-      ).toBe(true),
+      expect(app.sends.some((s) => s.peer_id === 41 && s.text === privateQuestionnaireHint)).toBe(
+        true,
+      ),
     );
     app.at(2000);
     app.complete.mockResolvedValueOnce(calls(lookup)).mockResolvedValueOnce(answer);

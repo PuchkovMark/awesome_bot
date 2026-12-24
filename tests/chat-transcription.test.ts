@@ -221,9 +221,7 @@ test('без ключа синтеза или весов принимаем го
     expect(response(app, second)?.text).toContain('Повторите');
     const privateId = submitVoice(app, 'Сегодня ясная погода?', '', 41, 41);
     await until(() =>
-      expect(
-        app.sends.some((row) => row.peer_id === 41 && row.text.includes('синтезированным голосом')),
-      ).toBe(true),
+      expect(app.introductions.filter((row) => row.peer_id === 41)).toHaveLength(1),
     );
     await app.trace(privateId, 5000, 41);
     expect(

@@ -101,20 +101,27 @@ def transition(config, old, work, mode):
             out.flush()
             os.fsync(out.fileno())
         tmp.replace(state)
+        fd=os.open(work,os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
     if state.exists():
         check(not state.is_symlink())
         record=json.loads(state.read_text())
         check(record['source']==binding,'Вызов относится к другой установке.')
     else:
         check(mode=='prepare' and not any(work.iterdir()),'Нужен новый закрытый каталог перехода.')
-        record={'source':binding,'id':str(uuid4()),'done':[],'phase':'copying'}
+        record={'source':binding,'id':str(uuid4()),'done':[],'phase':'copying','volumes':{},'released':[]}
         save()
     phase=record['phase']
-    if (mode,phase) in [('prepare','prepared'),('activate','active'),('rollback','retired')]:
+    if mode=='rollback' and phase=='retired':
         return
-    check((mode=='prepare' and phase=='copying') or
-          (mode=='activate' and phase=='prepared') or
-          (mode=='rollback' and phase in ('prepared','active')))
+    check((mode=='prepare' and phase in ('copying','prepared')) or
+          (mode=='activate' and phase in ('prepared','activating','active')) or
+          (mode=='rollback' and phase in ('prepared','activating','active','retiring')))
+    check('volumes' in record and 'released' in record,
+          'История томов перехода неизвестна. Требуется отдельная сверка.')
     # В перемещении личного маршрута есть два разных процесса. Старому доступна
     # только исходная БД, новому только том шлюза. Между ними — сверяемый пакет.
     channel=work/'channel'
@@ -142,31 +149,42 @@ def transition(config, old, work, mode):
         stack.helper('penek' if prior else 'gateway',['node','dist/gateway/transfer.js',action,'/store/'+db,
                                 '/channel/routes.json',group,peer],
                      [(parent,'/store',False),(channel,'/channel',False)])
-    def gate(role, action):
+    def control(role, action):
+        expected=record['volumes'][role]
+        result=stack.register(role,volumes[role],{'id':record['id'],'volume':expected,'action':action})
+        check(result['volume']==expected)
+        return result['state']
+    def hold(role):
         init=volumes[role][role+'-init']
         destinations=[name for name in targets[role] if name not in (role+'-init','openclaw-config')]
         # Неполный старый комплект с пропавшим init нельзя выдать за новое назначение.
         mounts=[(init,'/init',False)]+[(volumes[role][name],'/part/'+name,True) for name in destinations]
         code="""
-        import {existsSync,readdirSync,readFileSync,writeFileSync,unlinkSync} from 'node:fs';
-        const [mode,id]=process.argv.slice(1), p='/init/.transition';
+        import {existsSync,readdirSync,readFileSync,writeFileSync,openSync,fsyncSync,closeSync} from 'node:fs';
+        const [id]=process.argv.slice(1), p='/init/.transition';
         const prior=existsSync(p);
         if(prior && readFileSync(p,'utf8')!==id)process.exit(1);
-        if(mode==='hold' && !prior){
+        if(!prior){
           if(readdirSync('/init').length || readdirSync('/part').some(d=>readdirSync('/part/'+d).length))
             process.exit(1);
           writeFileSync(p,id,{flag:'wx',mode:0o600,flush:true});
         }
-        if(mode==='release'&&prior)unlinkSync(p);
-        if(mode==='retire'&&!prior)writeFileSync(p,id,{flag:'wx',mode:0o600,flush:true});
+        const fd=openSync('/init','r');
+        fsyncSync(fd);
+        closeSync(fd);
         """
-        stack.helper(role,['node','--input-type=module','-e',code,action,record['id']],mounts)
-    if mode=='prepare':
+        stack.helper(role,['node','--input-type=module','-e',code,record['id']],mounts)
+    if phase=='copying':
         copy_database('check')
-    volumes={r:stack.volumes(r,create=mode=='prepare') for r in targets}
+    volumes={r:stack.volumes(r,create=phase=='copying') for r in targets}
     if mode=='prepare':
         for role in targets:
-            gate(role,'hold')
+            if phase=='prepared':
+                check(control(role,'inspect')=='held')
+            else:
+                hold(role)
+        if phase=='prepared':
+            return
         for role in ('openclaw','cabinet','gateway','penek'):
             if role in record['done']:
                 continue
@@ -181,32 +199,44 @@ def transition(config, old, work, mode):
             elif role=='gateway':
                 transfer('export')
                 transfer('import')
-                stack.register(role,volumes[role])
             else:
                 copy_database(role)
-                stack.register(role,volumes[role])
+            registered=stack.register(role,volumes[role])
+            check(registered['state']=='held' and registered['volume'])
+            record['volumes'][role]=registered['volume']
             record['done'].append(role)
             save()
         record['phase']='prepared'
     elif mode=='activate':
-        for role in targets:
-            stack.register(role,volumes[role])
+        order=['openclaw','cabinet','penek','gateway']
+        opened=record['released']
+        check(opened==order[:len(opened)] and (phase!='active' or opened==order))
+        for index,role in enumerate(order):
+            status=control(role,'inspect')
+            # Между открытием и записью на диске может отстать только один шаг.
+            check(status==('open' if index<len(opened) else 'held') or
+                  (phase=='activating' and index==len(opened) and status=='open'))
+        if phase=='prepared':
+            record['phase']='activating'
+            save()
         transfer('verify')
-        # У шлюза последний барьер. До сверки пакета приём не откроется.
-        for role in ('openclaw','cabinet','penek','gateway'):
-            gate(role,'release')
+        # Сначала сверка всех ролей и пакета. Шлюз открывается последним.
+        for role in order[len(opened):]:
+            check(control(role,'release')=='open')
+            opened.append(role)
+            save()
         record['phase']='active'
     else:
-        # После запуска любого приложения могли появиться новые данные, даже
-        # если входящих VK ещё не было. Нужна отдельная сверка перед возвратом.
-        for role in targets:
-            ids=docker('ps','-aq','--filter','label=com.docker.compose.project='+stack.project,
-                       '--filter','label=com.docker.compose.service='+role).splitlines()
-            check(len(ids)==1 and docker('inspect','-f','{{.State.Status}}',ids[0])=='created',
-                  'После запуска требуется сверка новых записей перед возвратом.')
+        # Сначала убедиться, что ни одна роль не начинала работу. При гонке
+        # переименование внутри тома оставит право только одному процессу.
+        if phase!='retiring':
+            for role in targets:
+                control(role,'inspect')
+            record['phase']='retiring'
+            save()
+        for role in ('gateway','penek','cabinet','openclaw'):
+            check(control(role,'retire')=='retired')
         transfer('rollback')
-        for role in targets:
-            gate(role,'retire')
         transfer('release')
         record['phase']='retired'
     save()

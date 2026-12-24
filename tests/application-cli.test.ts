@@ -22,7 +22,7 @@ function child(args: string[], env: NodeJS.ProcessEnv, cwd: string) {
 
 const modulePath = resolve('dist/app/cli.js');
 
-test('локальные команды раскрытия и удаления обрабатывают только указанное поколение', async () => {
+test('прежняя команда условий отклоняется, удаление проверяет поколение', async () => {
   const f = storageFixture();
   const env = { DATABASE_PATH: f.path, BOT_OWNER_ID: 'vk:73' };
   const chat = 'vk:2000000010';
@@ -42,8 +42,8 @@ test('локальные команды раскрытия и удаления �
       }),
     );
     const set = child([modulePath, 'set-disclosure', path], env, f.directory);
-    expect(await set.closed).toEqual([0, null]);
-    expect(JSON.parse(set.output())).toEqual({ version: 1 });
+    expect(await set.closed).toEqual([1, null]);
+    expect(set.output()).not.toContain('version');
     const scope = await resolveApplicationChat(
       { databasePath: f.path, ownerId: 'vk:73' },
       chat,
@@ -108,7 +108,7 @@ test.each(['SIGINT', 'SIGTERM'] as const)(
     const env = {
       VK_TOKEN: 'test-vk',
       OPENCODE_API_KEY: 'test-opencode',
-      LLM_MODEL: 'test-model',
+      LLM_MODEL: 'deepseek-v4.1-flash',
       BOT_OWNER_ID: 'vk:73',
       VK_GROUP_ID: '314',
       DATABASE_PATH: fixture.path,

@@ -41,8 +41,6 @@ const templates = {
   photo_unavailable: 'Не удалось открыть эту картинку.',
   photo_multiple:
     'Могу рассмотреть до 9 фотографий за раз. Выбери от 1 до 9 снимков и пришли их одним сообщением.',
-  photo_not_disclosed:
-    'Чтобы я мог ответить по фото, нужно уведомление о передаче картинок в OpenCode Go.',
   mention_flood: 'Слишком много обращений подряд. Попробуйте чуть позже.',
   quota_exhausted: 'Сейчас слишком много запросов. Попробуй чуть позже.',
   token_budget_exhausted: 'Бюджет токенов этой беседы исчерпан. Попробуйте позже.',
@@ -51,12 +49,8 @@ export type NoticeKind = keyof typeof templates;
 export type RateLimitedNotice =
   ResourceNotice | 'quota_exhausted' | 'mention_flood' | 'token_budget_exhausted';
 
-export function isPhotoNotice(
-  kind: unknown,
-): kind is 'photo_unavailable' | 'photo_multiple' | 'photo_not_disclosed' {
-  return (
-    kind === 'photo_unavailable' || kind === 'photo_multiple' || kind === 'photo_not_disclosed'
-  );
+export function isPhotoNotice(kind: unknown): kind is 'photo_unavailable' | 'photo_multiple' {
+  return kind === 'photo_unavailable' || kind === 'photo_multiple';
 }
 
 export function isLlmAvailabilityNotice(

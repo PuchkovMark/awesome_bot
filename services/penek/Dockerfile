@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 make g+
  && rm -rf /var/lib/apt/lists/*
 
 FROM toolchain AS dependencies
-COPY package.json package-lock.json ./
+COPY --chmod=0644 package.json package-lock.json ./
 RUN if [ "$(npm --version)" != 11.20.0 ]; then npm install --global npm@11.20.0; fi
 RUN npm ci --no-fund --no-audit
 
@@ -70,7 +70,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 FROM office AS documents
 COPY --from=java /opt/java/openjdk /opt/java/openjdk
 COPY --from=reader /reader/target/document-reader-1.0.0.jar /opt/documents/reader.jar
-COPY workers/document-converter/converter.py /opt/documents/converter.py
+COPY --chmod=0444 workers/document-converter/converter.py /opt/documents/converter.py
 COPY --from=document-sandbox /document-worker /usr/local/bin/document-worker
 
 # Только для изолированной проверки разметки и содержимого готовых PDF.
@@ -97,7 +97,12 @@ RUN install -d -m 700 -o 1000 -g 1000 /var/lib/penek/data /var/lib/penek/documen
  && install -d -m 2750 -o 1000 -g 20180 /run/awesome-bot-service \
  && install -d -m 2750 -o 1000 -g 20182 /run/awesome-cabinet-bot \
  && install -d -m 2750 -o 1000 -g 20183 /run/gateway-penek
-COPY ops/stack/runtime/ /opt/stack/
+COPY --chmod=0444 ops/stack/runtime/installation.mjs \
+     ops/stack/runtime/network-admission.mjs \
+     ops/stack/runtime/operator.mjs \
+     ops/stack/runtime/settings.mjs \
+     ops/stack/runtime/start.mjs /opt/stack/
+RUN chmod 0755 /opt/stack
 USER node
 ENTRYPOINT ["node", "/opt/stack/start.mjs", "penek"]
 CMD ["node", "dist/app/bot-supervisor.js", "start"]

@@ -29,7 +29,6 @@ test('редакции двух бесед закрепляются незави
     const first = await f.chat(group);
     const second = await f.chat(neighbor);
     const direct = await f.chat(alice, [alice]);
-    for (const scope of [first, second, direct]) f.deliver(scope);
     const progress = createQuestionnaireProgress(f.storage);
     const groupActor = progress.participant(first, alice);
     const before = groupActor.open(20)!;
@@ -88,7 +87,6 @@ test('служебная отмена привязана к событию и п
   const f = await profileFixture();
   try {
     const scope = await f.chat();
-    f.deliver(scope);
     const progress = createQuestionnaireProgress(f.storage);
     const actor = progress.participant(scope, alice);
     const another = progress.participant(scope, twin);
@@ -118,7 +116,6 @@ test('служебная отмена привязана к событию и п
 async function setup() {
   const f = await profileFixture();
   const scope = await f.chat();
-  f.deliver(scope);
   const store = questionnaireProgressStore(f.storage);
   const actor = store.participant(scope, alice);
   const revision = {
@@ -260,7 +257,6 @@ test('разбор на границе очереди, отказ квоты, п
       maxOutputTokens: 100,
       inputLimit: 8000,
       modelName: 'test',
-      disclosed: () => true,
     });
     expect(await run(work)).toMatchObject({ result: { kind: 'quota_exhausted' } });
     expect(client).not.toHaveBeenCalled();
@@ -360,7 +356,6 @@ test('обычная очередь закрепляет вход вместе �
     maxOutputTokens: 200,
     inputLimit: 10000,
     modelName: 'synthetic',
-    disclosed: () => true,
   });
   const queue = createAgentLoopQueue({
     storage: f.storage,
@@ -423,7 +418,6 @@ test('сброс беседы во время разбора исключает 
   const { f, scope, store, actor, attempt, message } = await setup();
   try {
     const other = await f.chat(neighbor);
-    f.deliver(other);
     const neighborActor = store.participant(other, alice);
     expect(neighborActor.open(110)).toBeTruthy();
     const id = await message('251');

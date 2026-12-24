@@ -37,7 +37,7 @@ export function helperMeasurement(request: LlmRequest, profile?: HelperWindow, r
   const output = request.maxOutputTokens;
   const capacity = !profile
     ? 2560
-    : fallback
+    : fallback && profile.maxInput === undefined
       ? Math.min(window - output, profile.fallback.window - profile.fallback.maxOutput)
       : window - output;
   const cap = Math.min(capacity, profile?.maxInput ?? capacity);
@@ -197,8 +197,8 @@ export function delegationContext(
   unlimited = false,
   remainingTokens?: () => number,
 ) {
-  const hy4 = profile?.model === 'hy4-flash';
-  const meter = hy4 ? localEstimates(profile) : profile;
+  const adaptive = profile?.maxInput !== undefined;
+  const meter = adaptive ? localEstimates(profile) : profile;
   const originals = new Map<string, Material>();
   const selected: Evidence[] = [];
   const missing = new Set<string>();
@@ -208,7 +208,7 @@ export function delegationContext(
   let question = '';
   let changed = false;
   let compactRequested = false;
-  let remaining = hy4 ? remainingTokens?.() : undefined;
+  let remaining = adaptive ? remainingTokens?.() : undefined;
   const actions = new Map<string, string>();
   const reducedRefs = new Set<string>();
   const sentForSummary = new Set<string>();
@@ -222,7 +222,7 @@ export function delegationContext(
     return request.maxOutputTokens === output ? request : { ...request, maxOutputTokens: output };
   }
   function refresh() {
-    if (hy4 && remainingTokens) remaining = remainingTokens();
+    if (adaptive && remainingTokens) remaining = remainingTokens();
   }
   const build = (
     materials: readonly { ref: string; text: string }[],
@@ -263,13 +263,13 @@ export function delegationContext(
     return true;
   }
   function schemas(tools: readonly LlmToolDescription[]) {
-    if (hy4) return [...tools, statusSchema, compactSchema, readSchema, selectSchema];
+    if (adaptive) return [...tools, statusSchema, compactSchema, readSchema, selectSchema];
     return profile && originals.size ? [...tools, readSchema, selectSchema] : tools;
   }
   function initial(materials: readonly Material[], tools: readonly LlmToolDescription[]) {
     const shown: { ref: string; text: string }[] = [];
     const hasPrior = originals.size > 0;
-    const initialTools = hy4 ? schemas(tools) : tools;
+    const initialTools = adaptive ? schemas(tools) : tools;
     if (!measure(build(shown, initialTools, false)).fits) return;
     for (const item of materials) {
       shown.push({ ref: item.ref, text: item.text });
@@ -317,7 +317,7 @@ export function delegationContext(
       }
       if (!evidence.length || selected.length + evidence.length > 64) return false;
       selected.push(...evidence);
-      if (!hy4) question = value.question;
+      if (!adaptive) question = value.question;
       else if (value.question && !question.split('\n').includes(value.question))
         question = [question, value.question].filter(Boolean).join('\n');
       changed = true;
@@ -327,7 +327,7 @@ export function delegationContext(
     }
   }
   function internal(call: LlmToolCall, request?: LlmRequest) {
-    if (hy4 && (call.name === 'context_status' || call.name === 'compact_context')) {
+    if (adaptive && (call.name === 'context_status' || call.name === 'compact_context')) {
       try {
         const args = JSON.parse(call.arguments);
         if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length)
@@ -397,7 +397,7 @@ export function delegationContext(
     for (const msg of [...request.messages].reverse()) {
       if (msg.role !== 'tool') break;
       const output = JSON.parse(msg.text);
-      if (hy4 && output.outputReserve && output.constrainedBy) status = output;
+      if (adaptive && output.outputReserve && output.constrainedBy) status = output;
       if (!output.ref) continue;
       fresh.add(output.ref);
       if (output.ref !== 'read:' + msg.callId) reopened.set(output.ref, msg.text);
@@ -437,7 +437,7 @@ export function delegationContext(
       if (measure(compact()).fits) break;
       gap.add(item.ref);
       const original = originals.get(item.ref)!;
-      if (hy4 && fresh.has(item.ref) && !reopened.has(item.ref)) {
+      if (adaptive && fresh.has(item.ref) && !reopened.has(item.ref)) {
         // Разовое чтение может превысить всё окно. Основание остаётся доступно целиком.
         item.text =
           'Пропуск. Для чтения используй read_source, start=0. ' +
@@ -448,7 +448,7 @@ export function delegationContext(
     }
     const next = compact();
     if (!measure(next).fits || measure(next).input >= measure(request).input) return request;
-    if (hy4)
+    if (adaptive)
       for (const item of items)
         if (item.text !== originals.get(item.ref)?.text) reducedRefs.add(item.ref);
     for (const ref of gap) missing.add(ref);
@@ -457,7 +457,7 @@ export function delegationContext(
 
   function level(candidate: LlmRequest) {
     const { input, limit } = measure(candidate);
-    return compactionLevel(input, hy4 ? limit : Math.min(64_000, limit));
+    return compactionLevel(input, adaptive ? limit : Math.min(64_000, limit));
   }
 
   return {
@@ -471,7 +471,7 @@ export function delegationContext(
     adjust,
     selected,
     completed(ref: string, name: string) {
-      if (hy4) actions.set(ref, name);
+      if (adaptive) actions.set(ref, name);
     },
     schemas,
     internal,
@@ -493,25 +493,25 @@ export function delegationContext(
       const reduced = rebuild(
         request,
         tools,
-        hy4 && level(request) !== 'rebuild' ? 'select' : 'rebuild',
+        adaptive && level(request) !== 'rebuild' ? 'select' : 'rebuild',
       );
       const afterSelection = level(reduced);
       if (!forced && (afterSelection === 'normal' || afterSelection === 'select')) return reduced;
       // Оригиналы только добавляются. Повторное сжатие того же набора не оплачиваем.
       if (summarizedCount === originals.size || !originals.size) return reduced;
       const fresh: { ref: string; text: string }[] = [];
-      if (hy4)
+      if (adaptive)
         for (const { ref, text } of originals.values()) {
           if (sentForSummary.has(text)) continue;
           sentForSummary.add(text);
           fresh.push({ ref, text });
         }
       summarizedCount = originals.size;
-      if (hy4 && !fresh.length) return reduced;
+      if (adaptive && !fresh.length) return reduced;
       const note: LlmRequest = {
         ...input,
         system: noteInstruction,
-        messages: hy4
+        messages: adaptive
           ? [{ role: 'user', text: JSON.stringify({ goal, materials: fresh, question }) }]
           : reduced.messages,
         maxOutputTokens: Math.min(2048, input.maxOutputTokens),
@@ -529,7 +529,7 @@ export function delegationContext(
       refresh();
       if (!result || !select(result)) return adjust(reduced);
       changed = false;
-      return adjust(rebuild(reduced, tools, hy4 ? 'closed' : 'rebuild'));
+      return adjust(rebuild(reduced, tools, adaptive ? 'closed' : 'rebuild'));
     },
   };
 }

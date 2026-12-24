@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useLayoutEffect, useEffectEvent, useState } from 'react';
 
 import { useLiveRead } from '../../shared/live/useLiveRead';
 import { useLiveStamp } from '../../shared/live/LiveChanges';
@@ -9,8 +9,7 @@ type ReportQuery = Extract<MemberQuery, { operation: 'members' }>;
 export function useReport(
   client: CabinetClient,
   query: ReportQuery,
-  denied: (message: string) => void,
-  scope?: string,
+  denied: (error: CabinetError) => void,
 ) {
   const [revision, setRevision] = useState(0);
   const stamp = useLiveStamp(
@@ -40,16 +39,23 @@ export function useReport(
         return client.detail(latest, signal);
       }
     },
-    scope,
+    [query.view, query.chatId, query.generation, query.section].join('/'),
   );
   const error = read?.error;
-  useEffect(() => {
+  const close = useEffectEvent(denied);
+  useLayoutEffect(() => {
     if (
       error instanceof CabinetError &&
       ['forbidden', 'stale_request', 'unauthorized', 'sign_in_required'].includes(error.reason)
     )
-      denied(error.message);
-  }, [error, denied]);
+      close(error);
+  }, [error]);
   const refresh = useCallback(() => setRevision((v) => v + 1), []);
-  return { data: read?.data ?? error?.message, previous: read?.previous, refresh };
+  return {
+    data: read?.data,
+    previous: read?.previous,
+    error,
+    refresh,
+    refreshing: read?.refreshing,
+  };
 }

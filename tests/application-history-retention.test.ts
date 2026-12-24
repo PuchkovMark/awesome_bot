@@ -1,8 +1,4 @@
 import { existingWording } from './helpers/persona-replies';
-import {
-  messagePhotoDisclosure,
-  speechDisclosure,
-} from '../src/core/chat-onboarding/introduction-text';
 import { trackUpdate } from './helpers/track-update';
 import Database from 'better-sqlite3';
 import { writeFile } from 'node:fs/promises';
@@ -16,7 +12,6 @@ import { createVkRateLimiter } from '../src/channels/vk/rate-limit';
 import { loadApplicationConfig } from '../src/config/application';
 import type { LlmClient, LlmResult } from '../src/llm/types';
 import type { SafeLogger } from '../src/logger/index';
-import { disclosureStore } from '../src/storage/chat-disclosure-store';
 import { openStorage } from '../src/storage/index';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { storageFixture } from './helpers/storage-fixture';
@@ -60,20 +55,7 @@ async function retentionApp(client: LlmClient, beforeSend?: (text: string) => vo
   expect(await initializePrompt(config(30), prompt)).toBeNull();
   const storage = await openStorage(files.path);
   const db = new Database(files.path);
-  const life = lifecycleBackend(storage),
-    disclosure = disclosureStore(storage);
-  const version = disclosure.register(
-    {
-      provider: 'OpenCode Go',
-      dataPolicy: 'history',
-      storagePolicy: 'test',
-      detailsText: [speechDisclosure, messagePhotoDisclosure].join('\n\n'),
-      detailsUrl: 'https://example.test/details',
-      ownerContact: 'Тестовый контакт',
-      change: 'material',
-    },
-    epoch,
-  );
+  const life = lifecycleBackend(storage);
   type VkRow = {
     text: string;
     from_id: number;
@@ -199,7 +181,7 @@ async function retentionApp(client: LlmClient, beforeSend?: (text: string) => vo
     );
     first = false;
     const scope = life.current(chat);
-    await vi.waitFor(() => expect(disclosure.gate(scope).version).toBe(version), { interval: 5 });
+    await vi.waitFor(async () => expect(await storage.chats.get(scope)).toBeTruthy());
     await storage.authorization.transaction(scope, (tx) =>
       tx.grant({
         userId: `vk:${admin}`,

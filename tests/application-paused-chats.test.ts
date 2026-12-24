@@ -14,7 +14,6 @@ import type { ChatId, ConnectionScope } from '../src/contracts/index';
 import { createLifecycleService } from '../src/core/index';
 import type { LlmResult } from '../src/llm/types';
 import type { SafeLogger } from '../src/logger/index';
-import { disclosureStore } from '../src/storage/chat-disclosure-store';
 import { openConnection } from '../src/storage/connection';
 import { openStorage } from '../src/storage/index';
 import { storageFixture } from './helpers/storage-fixture';
@@ -594,20 +593,6 @@ test('десять строк обзора приводят к независи�
 
     const activePeer = firstPeer + peers.length;
     const activeScope = f.open(activePeer);
-    const disclosure = disclosureStore(f.storage);
-    const disclosed = disclosure.register(
-      {
-        provider: 'OpenCode Go',
-        dataPolicy: 'Синтетические данные',
-        storagePolicy: 'Тестовое хранение',
-        detailsText: 'Тестовое раскрытие',
-        detailsUrl: 'https://example.test/details',
-        ownerContact: 'Тестовый контакт',
-        change: 'material',
-      },
-      Date.now(),
-    );
-    await vi.waitFor(() => expect(disclosure.gate(activeScope).version).toBe(disclosed));
 
     const pauseSnapshot = f.paused();
     const parts = () => f.sends.filter(({ text }) => text.startsWith('Приостановленные беседы VK'));

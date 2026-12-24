@@ -1,0 +1,190 @@
+{
+  "date": "2026-12-23",
+  "base": "e0aa55c2176e",
+  "node": "26.13.1",
+  "npm": "11.20.0",
+  "fixturesOnly": true,
+  "summaryModel": "mock",
+  "sharedCpu": true,
+  "fts": [
+    {
+      "messages": 1500,
+      "authors": 120,
+      "writeMs": 18,
+      "searchMs": {
+        "p50": 19.5,
+        "p95": 94.5
+      },
+      "vectors": 0,
+      "mode": "fts"
+    },
+    {
+      "messages": 5000,
+      "authors": 120,
+      "writeMs": 62,
+      "searchMs": {
+        "p50": 76.36,
+        "p95": 168.78
+      },
+      "vectors": 0,
+      "mode": "fts"
+    },
+    {
+      "messages": 20000,
+      "authors": 120,
+      "writeMs": 229,
+      "searchMs": {
+        "p50": 163.09,
+        "p95": 216.74
+      },
+      "vectors": 0,
+      "mode": "fts"
+    },
+    {
+      "messages": 50000,
+      "authors": 120,
+      "writeMs": 953,
+      "searchMs": {
+        "p50": 379.64,
+        "p95": 1427.2
+      },
+      "vectors": 0,
+      "mode": "fts"
+    }
+  ],
+  "recaps": [
+    {
+      "count": 20000,
+      "calls": 2,
+      "durationMs": 4122,
+      "cachedCalls": 0
+    },
+    {
+      "count": 50000,
+      "calls": 4,
+      "durationMs": 11667,
+      "cachedCalls": 0
+    }
+  ],
+  "legacyRecap": {
+    "modelContextTokens": 16000,
+    "inputLimit": 8000,
+    "maxInput": 2621,
+    "messages": 10000,
+    "cached": 250,
+    "calls": 40,
+    "usage": {
+      "calls": 41,
+      "input": 41,
+      "output": 41
+    },
+    "delivered": true
+  },
+  "repeatCheck": {
+    "testWaitMs": 1800,
+    "separateTestWaitMs": 25000,
+    "observedMs": 4681,
+    "additionalCompressionCalls": 0,
+    "standardWaitRerunPassed": true
+  },
+  "uiHistory": [
+    "owner-site-1280-dark",
+    "owner-site-1280-light",
+    "owner-site-390-dark",
+    "owner-site-390-light",
+    "owner-mini-1280-dark",
+    "owner-mini-1280-light",
+    "owner-mini-390-dark",
+    "owner-mini-390-light",
+    "local-site-1280-dark",
+    "local-site-1280-light",
+    "local-site-390-dark",
+    "local-site-390-light",
+    "local-mini-1280-dark",
+    "local-mini-1280-light",
+    "local-mini-390-dark",
+    "local-mini-390-light"
+  ],
+  "uiPending": [
+    {
+      "height": 1216.515625,
+      "pendingHeight": 1216.515625,
+      "tableStillMounted": true
+    },
+    {
+      "height": 1031.875,
+      "pendingHeight": 1031.875,
+      "tableStillMounted": true
+    }
+  ],
+  "sqliteRecovery": {
+    "testsPassed": 3,
+    "fullRun": {
+      "messages": 300001,
+      "jobs": 300001,
+      "duringCopyMs": 51,
+      "createMs": 27643,
+      "bytes": 148062208,
+      "rehearsalMs": 17438,
+      "downtimeMs": 29516,
+      "totalMs": 46954
+    }
+  },
+  "recapRecovery": [
+    {
+      "case": 6,
+      "rows": 271,
+      "retainedPairs": [
+        [
+          31,
+          32
+        ],
+        [
+          220,
+          251
+        ]
+      ],
+      "rechecked": [
+        46,
+        47
+      ]
+    },
+    {
+      "case": 14,
+      "rows": 250,
+      "retainedPairs": [
+        [
+          31,
+          32
+        ]
+      ],
+      "rechecked": [
+        46,
+        47
+      ]
+    }
+  ],
+  "evaluation": {
+    "kind": "local",
+    "generatedAt": "2026-12-23T19:26:02.149Z",
+    "runs": 265,
+    "outcomes": {
+      "passed": 265
+    },
+    "repeatedAfterRecoveryChange": [
+      "recap-answer",
+      "recap-period",
+      "recap-clarify",
+      "recap-reply",
+      "recap-topics",
+      "recap-proposal",
+      "recap-quote",
+      "conversation-address-style"
+    ]
+  },
+  "historyBudget": {
+    "timeoutMs": 10000,
+    "previousRunTimedOut": true,
+    "standalonePassMs": 4019
+  }
+}

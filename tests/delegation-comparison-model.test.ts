@@ -1,16 +1,11 @@
 import { expect, test } from 'vitest';
 import type { LlmClient } from '../src/llm/types';
-import { createLlmClient } from '../src/llm/client';
-import {
-  compareDelegationVariants,
-  comparisonBudget,
-  delegationModes,
-  delegationVariants,
-} from '../src/evals/delegation';
-import { runDelegationComparison } from '../src/evals/runner';
+import { openMastra } from '../src/app/mastra/runtime';
+import { createModelClient } from '../src/app/mastra/model';
+import { comparisonBudget } from '../src/evals/delegation';
+import { runDelegationScenarios } from '../src/evals/runner';
 import { delegationReport, writeLocalJson } from '../src/evals/report';
 import { compareCase } from './helpers/delegation-comparison';
-import { haiku } from './helpers/delegation-fixture';
 
 const model = 'deepseek-v4.1-flash';
 test.skipIf(process.env.RUN_DELEGATION_COMPARISON !== '1')(
@@ -26,27 +21,25 @@ test.skipIf(process.env.RUN_DELEGATION_COMPARISON !== '1')(
       microsPerMillion: Number(process.env.DELEGATION_MAX_MICROS_PER_MILLION),
       micros: Number(process.env.DELEGATION_MICROS_PER_MODE),
     };
-    // На все варианты поровну. Включение режима само по себе не задаёт ни одного лимита.
-    const compareModels = process.env.DELEGATION_HY4_COMPARE_MODELS === '1';
-    const modes: readonly string[] = compareModels ? delegationVariants : delegationModes;
-    const caps = new Map(modes.map((mode) => [mode, comparisonBudget(budget)]));
-    const lifetime = AbortSignal.timeout(24 * 60 * 1000);
-    const clientsFor = (mode: string) => {
-      const cap = caps.get(mode)!;
-      const client = (name: string): LlmClient => ({
+    const cap = comparisonBudget(budget);
+    const mastra = await openMastra();
+    try {
+      const lifetime = AbortSignal.timeout(24 * 60 * 1000);
+      const client = (role: 'answer' | 'helper'): LlmClient => ({
         async complete(request) {
           if (lifetime.aborted || cap.totals().stopped) throw Error('Опыт завершён.');
           let settle: ReturnType<typeof cap.reserve> | undefined;
-          const llm = createLlmClient(
-            { provider: 'opencode', apiKey: key, model: name },
+          const llm = createModelClient(
+            mastra,
+            { provider: 'opencode', apiKey: key, model },
+            role,
             {
-              mainConversation: name === model,
               timeoutMs: 30000,
               fetch(url, init) {
                 const body = String(init.body);
-                if (JSON.parse(body).model !== name || settle || lifetime.aborted)
+                if (JSON.parse(body).model !== model || settle || lifetime.aborted)
                   throw Error('Запрос вне условий опыта.');
-                const margin = name === 'hy4-flash' ? 512 + request.messages.length * 32 : 256;
+                const margin = 512 + request.messages.length * 32;
                 settle = cap.reserve(Buffer.byteLength(body) + margin, request.maxOutputTokens);
                 return fetch(url, {
                   ...init,
@@ -60,45 +53,19 @@ test.skipIf(process.env.RUN_DELEGATION_COMPARISON !== '1')(
           return result;
         },
       });
-      if ([...caps.values()].some((b) => b.totals().stopped))
-        throw Error('Неизвестный расход или исчерпан предел опыта.');
-      return {
-        model,
-        client: client(model),
-        auxiliaryClient: client(haiku),
-        ...(mode === 'hy4-flash' && { delegationClient: client(mode) }),
-      };
-    };
-    const samples = compareModels
-      ? await compareDelegationVariants((scene, variant) =>
-          compareCase(
-            scene,
-            variant === 'direct' ? 'direct' : 'trial',
-            clientsFor(variant),
-            variant,
-          ),
-        )
-      : await runDelegationComparison((scene, mode) => compareCase(scene, mode, clientsFor(mode)));
-    const report = delegationReport(samples, 'model');
-    await writeLocalJson(path, {
-      model,
-      auxiliary: haiku,
-      budget,
-      consumption: Object.fromEntries([...caps].map(([k, v]) => [k, v.totals()])),
-      ...report,
-      ...(compareModels && {
-        comparisons: delegationVariants.slice(1).map((variant) => ({
-          variant,
-          ...delegationReport(
-            samples.filter((s) => s.variant === 'direct' || s.variant === variant),
-            'model',
-          ),
-        })),
-        eligibleForReview: false,
-        improvements: [],
-      }),
-    });
-    expect(report.rows.every((r) => r.delivered <= 1 && !r.unknown)).toBe(true);
+      const samples = await runDelegationScenarios((scene, mode) =>
+        compareCase(scene, mode, {
+          model,
+          client: client('answer'),
+          auxiliaryClient: client('helper'),
+        }),
+      );
+      const report = delegationReport(samples, 'model');
+      await writeLocalJson(path, { model, totals: cap.totals(), report });
+      expect(report.eligibleForReview).toBe(true);
+    } finally {
+      await mastra.shutdown();
+    }
   },
-  25 * 60 * 1000,
+  1500000,
 );

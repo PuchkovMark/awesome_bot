@@ -4,7 +4,6 @@ import { read, enabled, visible, type RecordingRow } from './voice-decision';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope } from '../contracts/index';
 import { usableTranscript, type VoiceRecording } from '../contracts/voice-message';
-import { speechDisclosed } from './chat-disclosure-store';
 import { acceptsHistoryInput, historySourcesVisible } from './history-retention-store';
 import { historyAppended } from './history-wakeup';
 import { lifecycleBackend } from './lifecycle-store';
@@ -62,8 +61,8 @@ export function recordingTranscripts(storage: Storage) {
   ) {
     const row = read(db, scope, id).find((r) => r.position === position);
     if (
-      !row?.version ||
-      !visible(db, scope, id, row.version) ||
+      !row ||
+      !visible(db, scope, id) ||
       (row.state !== 'pending' && !(result.source === 'platform' && row.state === 'failed'))
     )
       return false;
@@ -113,7 +112,6 @@ export function recordingTranscripts(storage: Storage) {
         rows.length !== recordings.length ||
         rows.some(
           (row) =>
-            !row.version ||
             row.caption !== source.text ||
             !row.reference ||
             !recordings.some((r) => r.position === row.position && r.reference === row.reference),
@@ -141,17 +139,11 @@ export function recordingTranscripts(storage: Storage) {
       scope: ConnectionScope,
       message: MessageInput,
       recordings: readonly InputRecording[],
-      version: number,
       previousRequest: boolean,
       reply?: { author?: import('../contracts').UserId },
     ) {
       return lifecycle.transaction(scope, (db) => {
-        if (
-          !enabled(db, scope) ||
-          !speechDisclosed(db, scope, version) ||
-          !acceptsHistoryInput(db, scope, message)
-        )
-          return;
+        if (!enabled(db, scope) || !acceptsHistoryInput(db, scope, message)) return;
         requireInput(
           message.chatId === scope.chatId &&
             message.senderBot === false &&
@@ -177,8 +169,8 @@ export function recordingTranscripts(storage: Storage) {
         if (message.isGroupChat)
           noteParticipantMessage(db, scope, message.userId, message.timestamp);
         const insert = db.prepare(`INSERT INTO message_voice_recordings
-          (message_id,chat_id,generation,position,reference,transcript_state,transcript_text,state,caption,disclosure_version,received_at,
-           decided,duration_ms,previous_request) VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?)`);
+          (message_id,chat_id,generation,position,reference,transcript_state,transcript_text,state,caption,received_at,
+           decided,duration_ms,previous_request) VALUES (?,?,?,?,?,?,?,?,?,?,0,?,?)`);
         for (const [index, recording] of recordings.entries()) {
           requireInput(
             Number.isSafeInteger(recording.position) &&
@@ -202,7 +194,6 @@ export function recordingTranscripts(storage: Storage) {
             text,
             text ? 'confirmed' : 'pending',
             message.text,
-            version,
             now,
             Number.isSafeInteger(duration) && duration > 0 ? duration : null,
             Number(!text && index === 0 && previousRequest),
@@ -223,14 +214,7 @@ export function recordingTranscripts(storage: Storage) {
       return lifecycle.transaction(scope, (db) => {
         if (!enabled(db, scope) || !historySourcesVisible(db, scope.chatId, [id])) return [];
         const rows = read(db, scope, id);
-        if (
-          rows.some(
-            (r) =>
-              r.state === 'cancelled' ||
-              (r.version !== null && !speechDisclosed(db, scope, r.version)),
-          )
-        )
-          return [];
+        if (rows.some((r) => r.state === 'cancelled')) return [];
         return rows;
       });
     },

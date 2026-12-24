@@ -2,7 +2,6 @@ import { randomInt } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { ChatId, ConnectionScope, PublishedPart, UserId } from '../contracts/index';
 import { readChatControl } from './chat-control-store';
-import { readDisclosureGate } from './chat-disclosure-store';
 import type { Connection } from './connection';
 import { greetingsAllowed, invitationsAllowed } from './greeting-entry';
 import type { LifecycleBackend } from './lifecycle-store';
@@ -63,13 +62,7 @@ export function createGreetingStore(
       const window = windowRow(db, scope, id);
       if (window?.state !== 'waiting' || window.dueAt > now) return null;
       const controls = readChatControl(db, scope.chatId);
-      const disclosure = readDisclosureGate(db, scope);
-      if (
-        !disclosure.journal ||
-        disclosure.version === null ||
-        !greetingsAllowed(controls, window.dueAt) ||
-        !greetingsAllowed(controls, now)
-      )
+      if (!greetingsAllowed(controls, window.dueAt) || !greetingsAllowed(controls, now))
         return null;
       const candidates = db
         .prepare(
@@ -102,7 +95,6 @@ export function createGreetingStore(
       if (!members.length) return null;
       return {
         members,
-        disclosure: disclosure.version,
         revision: lifecycle.assertScope(db, scope).revision,
         template: versions.selected(scope, 'greeting_template'),
         persona: versions.persona(db, scope),
@@ -120,30 +112,22 @@ export function createGreetingStore(
       )
         return null;
       const controls = readChatControl(db, scope.chatId);
-      const disclosure = readDisclosureGate(db, scope);
-      if (
-        !disclosure.journal ||
-        disclosure.version === null ||
-        !invitationsAllowed(controls, window.dueAt) ||
-        !invitationsAllowed(controls, now)
-      )
+      if (!invitationsAllowed(controls, window.dueAt) || !invitationsAllowed(controls, now))
         return null;
       const pinned = db
         .prepare(
           `SELECT invitation_template AS template,
-        invitation_disclosure AS disclosure, invitation_enabled_at AS enabledAt,
+         invitation_enabled_at AS enabledAt,
         invitation_enabled_from AS enabledFrom FROM greeting_windows WHERE id=?`,
         )
         .get(id) as {
         template: string | null;
-        disclosure: number | null;
         enabledAt: number | null;
         enabledFrom: number | null;
       };
       if (
         pinned.template !== null &&
-        (pinned.disclosure !== disclosure.version ||
-          pinned.enabledAt !== controls.invitationEnabledAt ||
+        (pinned.enabledAt !== controls.invitationEnabledAt ||
           pinned.enabledFrom !== controls.invitationEnabledFrom)
       )
         return null;
@@ -177,11 +161,10 @@ export function createGreetingStore(
       return {
         recipients: recipients.flatMap((recipient) => {
           const departure = readDeparture(db, scope, recipient.user);
-          return participantProfileAvailable(departure)
+          return profileAdmitted(db, scope, recipient.user, now, 'write')
             ? [{ ...recipient, participationRevision: departure?.revision ?? 0 }]
             : [];
         }),
-        disclosure: disclosure.version,
         pinned:
           pinned.template === null ? null : (JSON.parse(pinned.template) as QuestionnaireRevision),
       };

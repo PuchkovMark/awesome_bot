@@ -18,7 +18,6 @@ const savedLabels: Partial<Record<ControlAction['kind'] | OperationResult['kind'
   lift: 'Ограничение снято.',
   ban: 'Бан установлен.',
   kick: 'Участник исключён.',
-  forget: 'Общая тема удалена.',
   clearHistory: 'История Пенька очищена.',
   passport: 'Раздел паспорта сохранён.',
   questions: 'Вопросы анкеты сохранены.',
@@ -34,7 +33,6 @@ const savedLabels: Partial<Record<ControlAction['kind'] | OperationResult['kind'
   remove: 'Права Пенька сняты.',
 };
 const labels = {
-  topicMissing: 'Общая тема с таким названием не найдена. Проверьте написание.',
   tooLong: 'Сократите текст до 500 символов.',
   quota: 'У вас уже 10 активных напоминаний. Отмените одно из них в разделе «Мои напоминания».',
   silent: 'Пенёк молчит. Чтобы отправлять напоминания, смените режим в «Поведении Пенька».',
@@ -59,9 +57,20 @@ const labels = {
   rejected: 'VK отклонил действие.',
   prepared: 'Подтверждение не получено.',
 };
+const decisions: Partial<Record<ControlAction['kind'], string>> = {
+  cancelReminder: 'Отменить отправку',
+  reminder: 'Назначить',
+  poll: 'Опубликовать',
+  clearHistory: 'Удалить сообщения',
+  grant: 'Выдать права Пенька',
+  remove: 'Снять права Пенька',
+  kick: 'Исключить один раз',
+  ban: 'Забанить',
+  mute: 'Включить мут',
+};
 export type Save = (
   action: ControlAction,
-  confirm?: string,
+  confirm?: string | { text: string; decision: string },
   expected?: string,
   success?: () => void,
 ) => void;
@@ -216,20 +225,13 @@ export function useControlCommand(
           if (!live.current) return;
           const answer = await new Promise<boolean>((resolve) => {
             resolveConfirmation.current = resolve;
-            setDecision(
-              action.kind === 'cancelReminder'
-                ? 'Отменить отправку'
-                : action.kind === 'reminder'
-                  ? 'Назначить'
-                  : action.kind === 'poll'
-                    ? 'Опубликовать'
-                    : action.kind === 'forget'
-                      ? 'Забыть тему'
-                      : action.kind === 'clearHistory'
-                        ? 'Удалить сообщения'
-                        : 'Подтвердить',
-            );
-            setPrompt(confirmation);
+            if (typeof confirmation === 'string') {
+              setDecision(decisions[action.kind] ?? 'Подтвердить');
+              setPrompt(confirmation);
+            } else {
+              setDecision(confirmation.decision);
+              setPrompt(confirmation.text);
+            }
           });
           if (!answer || !live.current) return;
           ticket = result.proof;

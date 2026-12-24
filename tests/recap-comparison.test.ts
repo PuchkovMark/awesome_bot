@@ -8,7 +8,7 @@ import { recapReport, summaryFactChecks, type RecapSample } from '../src/evals/c
 import { localDay } from '../src/core/chat-summaries/calendar';
 import { recap } from '../src/core/chat-summaries/recap';
 import { summaryEngine } from '../src/core/chat-summaries/worker';
-import { auxiliaryInputMeter } from '../src/app/auxiliary-input-meter';
+import { serviceWindow } from '../src/app/auxiliary-input-meter';
 
 test('Плотный день 1 430, три контрольных факта и итог недели без повторного обращения', async () => {
   const db = await openStorage(':memory:');
@@ -24,7 +24,7 @@ test('Плотный день 1 430, три контрольных факта и
       scope,
       current: () => true,
       cutoff: store.bounds(scope).cutoff!,
-      adaptive: { ...auxiliaryInputMeter('hy4-flash'), remaining: () => 1_500_000 },
+      adaptive: { ...serviceWindow(1048576), remaining: () => 1_500_000 },
       compression: {
         inputLimit: 983040,
         outputLimit: 65536,
@@ -61,9 +61,9 @@ test('Плотный день 1 430, три контрольных факта и
     await db.close();
   }
 });
-test('Отчёт различает тарифные ступени на вызов, оценку на подменах и пропуски', () => {
+test('Отчёт различает квитанции поставщика, данные подмен и пропуски', () => {
   const source: RecapSample = {
-    mode: 'haiku',
+    mode: 'deepseek-low',
     period: 'day',
     sourceCount: 1000,
     sourceBytes: 250_000,
@@ -79,19 +79,19 @@ test('Отчёт различает тарифные ступени на выз�
   const cases: RecapSample[] = [
     source,
     { ...source, elapsedMs: 10, attempts: [{ input: 150000, output: 2000 }] },
-    { ...source, mode: 'haiku-minimal', attempts: [{ input: 10, output: null }] },
-    { ...source, mode: 'hy4-flash' },
+    { ...source, attempts: [{ input: 10, output: null }] },
     { ...source, period: 'week', resultBytes: 0, complete: false },
     { ...source, period: 'fragment', missingFacts: ['corrected-date'] },
   ];
   const { rows, latency } = recapReport(cases, 'provider');
-  expect(rows[0]?.usdPerThousand).toBeCloseTo(0.016, 6);
-  expect(rows[1]?.usdPerThousand).toBeCloseTo(0.08, 6);
-  expect(rows[2]).toMatchObject({ unknown: 1, usdPerThousand: null });
-  expect(rows[3]?.usdPerThousand).toBeCloseTo(0.011062, 6);
-  expect(rows.slice(-2).every((row) => row.ratio === null && row.usdPerThousand === null)).toBe(
+  expect(rows[0]).toMatchObject({ calls: 2, tokensPerThousand: 152000 });
+  expect(rows[1]).toMatchObject({ calls: 1, tokensPerThousand: 152000 });
+  expect(rows[2]).toMatchObject({ unknown: 1, tokensPerThousand: null });
+  expect(rows.slice(-2).every((row) => row.ratio === null && row.tokensPerThousand === null)).toBe(
     true,
   );
-  expect(latency[0]).toEqual({ group: 'haiku/day', n: 2, medianMs: 20, p95Ms: 30 });
-  expect(recapReport(cases, 'fixture').rows.every((row) => row.usdPerThousand === null)).toBe(true);
+  expect(latency[0]).toEqual({ group: 'deepseek-low/day', n: 2, medianMs: 20, p95Ms: 30 });
+  expect(recapReport(cases, 'fixture').rows.every((row) => row.tokensPerThousand === null)).toBe(
+    true,
+  );
 });

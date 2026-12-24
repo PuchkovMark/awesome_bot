@@ -8,11 +8,6 @@ import type { LlmUsage } from '../llm/types';
 import { initiativeDenial } from './autonomous-questions';
 import { autonomousQuotaState } from './autonomous-quota-store';
 import { readChatControl } from './chat-control-store';
-import {
-  groupChoiceDisclosed,
-  groupInitiativeDisclosed,
-  readDisclosureGate,
-} from './chat-disclosure-store';
 import { recordFailedModelAttempt, recordSentModelAttempt } from './chat-request-metrics-store';
 import type { Connection } from './connection';
 import { historyBounds, historySourcesVisible } from './history-retention-store';
@@ -38,7 +33,7 @@ const key = 'message_id=@messageId AND (chat_id,generation)=(@chatId,@generation
 const columns = `followup_question AS followupQuestionId,message_id AS messageId,chat_id AS chatId,generation,kind,mode,
   received_at AS receivedAt,expires_at AS expiresAt,revision,control_revision AS controlRevision,
   initiative_control_revision AS initiativeControlRevision,
-  disclosure_version AS disclosureVersion,glossary_revision AS glossaryRevision,
+  glossary_revision AS glossaryRevision,
   matched_name AS matchedName,
   reply_author_id AS replyAuthorId,other_address AS otherAddress,forwarded,state,resume_allowed AS resumeAllowed,
   attempt_key AS attemptKey,source_ids AS sourceIds,frontier,outcome,latency_ms AS latencyMs`;
@@ -88,7 +83,6 @@ export interface StoredGroupReplyAssessment {
   readonly revision: number;
   readonly controlRevision: number;
   readonly initiativeControlRevision: number;
-  readonly disclosureVersion: number;
   readonly glossaryRevision: number | null;
   readonly matchedName: number;
   readonly replyAuthorId: UserId | null;
@@ -121,10 +115,8 @@ export function rememberGroupReplyAssessment(
   candidate: GroupReplyCandidate,
   now: number,
   revision: number,
-  disclosureVersion: number | null,
 ) {
   requireInput(db.inTransaction);
-  if (disclosureVersion === null) return false;
   timestamp(now + lifetimeMs);
   const depth = db
     .prepare(
@@ -138,8 +130,8 @@ export function rememberGroupReplyAssessment(
       .prepare(
         `INSERT INTO group_reply_assessments(
     message_id,chat_id,generation,kind,mode,received_at,expires_at,revision,control_revision,initiative_control_revision,
-    disclosure_version,glossary_revision,matched_name,reply_author_id,other_address,forwarded,state
-  ) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'waiting'
+    glossary_revision,matched_name,reply_author_id,other_address,forwarded,state
+    ) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'waiting'
   WHERE EXISTS(SELECT 1 FROM messages WHERE id=? AND chat_id=?
     AND role='user' AND purpose='conversation' AND sender_bot=0)
   ON CONFLICT DO NOTHING`,
@@ -155,7 +147,6 @@ export function rememberGroupReplyAssessment(
         revision,
         readChatControl(db, scope.chatId).responseRevision,
         initiativeControlRevision(db, scope),
-        disclosureVersion,
         candidate.glossaryRevision ?? null,
         Number(candidate.matchedName === true),
         candidate.replyAuthorId ?? null,
@@ -194,7 +185,6 @@ export function groupReplyAssessmentCurrent(
   )
     return null;
   const control = readChatControl(db, scope.chatId);
-  const disclosure = readDisclosureGate(db, scope);
   // До запуска прямой ответ ограничен expires_at задания в очереди.
   // После запуска срок цикла и публикации отсчитывается отдельно от оценки адресата.
   const admittedName = row.kind === 'name' && row.state === 'queued' && row.outcome === 'answer';
@@ -202,8 +192,6 @@ export function groupReplyAssessmentCurrent(
     !control.enabled ||
     control.mode !== row.mode ||
     control.responseRevision !== row.controlRevision ||
-    !disclosure.journal ||
-    disclosure.version !== row.disclosureVersion ||
     (!admittedName && row.expiresAt <= now)
   )
     return null;
@@ -232,7 +220,6 @@ export function groupReplyAssessmentCurrent(
     if (
       !choice ||
       choice.original <= chat.floor ||
-      !groupChoiceDisclosed(db, scope) ||
       !historySourcesVisible(db, scope.chatId, [choice.original, row.followupQuestionId], now)
     )
       return null;
@@ -260,7 +247,6 @@ export function groupInitiativeDenial(
   frontier: number | null,
   now: number,
 ): InitiativeDenial | undefined {
-  if (!groupInitiativeDisclosed(db, scope)) return 'initiative_source';
   const denial = initiativeDenial(db, scope.chatId, id, undefined, false, now);
   if (denial) return denial;
   if (activeMentionFlood(db, scope, now) !== null) return 'initiative_flood';

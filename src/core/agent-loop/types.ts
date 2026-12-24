@@ -100,6 +100,7 @@ export interface AgentLoop {
 }
 
 export interface TaskCompletion {
+  readonly queueFull?: true;
   readonly authored?: {
     readonly text: string;
     readonly version: import('../../contracts/versioning').VersionRef | null;

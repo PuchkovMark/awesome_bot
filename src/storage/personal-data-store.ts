@@ -41,17 +41,13 @@ export function profileAdmitted(
     return false;
   const row = db
     .prepare(
-      `SELECT 1 FROM disclosure_publications p
-    JOIN disclosure_versions d USING(version)
-    WHERE p.chat_id=@chat AND p.generation=@generation AND p.state='delivered'
-      AND p.kind IN ('introduction','update') AND d.profile_notice IS NOT NULL
-      AND d.required_version=(SELECT required_version FROM disclosure_versions ORDER BY version DESC LIMIT 1)
-      AND p.delivered_at<@sourceTime
+      `SELECT 1 FROM chat_connections c
+       WHERE c.chat_id=@chat AND c.generation=@generation AND c.state='active'
       AND NOT EXISTS (SELECT 1 FROM personal_profile_choices WHERE ${subject})
       AND NOT EXISTS (SELECT 1 FROM personal_deletions WHERE ${subject} AND confirmed_at IS NOT NULL)
     LIMIT 1`,
     )
-    .get({ ...args, sourceTime });
+    .get(args);
   return Boolean(row);
 }
 

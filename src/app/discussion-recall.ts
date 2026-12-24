@@ -6,7 +6,7 @@ import { lifecycleBackend } from '../storage/lifecycle-store';
 import { decisionReader } from '../storage/context-reader';
 import type { HybridSnapshot } from '../storage/context-reader';
 import type { HybridSearch } from '../tools/history';
-import { mergeBranches } from '../storage/conversation-topics';
+import { mergeBranches } from '../storage/discussion-evidence';
 
 type Query = {
   subject: string;

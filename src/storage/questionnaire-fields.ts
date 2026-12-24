@@ -33,8 +33,13 @@ export function questionnaireFields(
   user: UserId,
   now: number,
   since: number,
+  outside = false,
 ) {
   const submitted = submittedQuestionnaireIds(db, scope, user);
+  const hidden = outside
+    ? db.prepare('SELECT 1 FROM legacy_member_fields WHERE fact_id=?')
+    : undefined;
+  let limited = false;
   const saved = new Set(submitted);
   const attempt = db
     .prepare(
@@ -42,13 +47,25 @@ export function questionnaireFields(
     )
     .pluck()
     .get(scope.chatId, scope.generation, user) as string | undefined;
-  const pictureRow = db
+  let pictureRow = db
     .prepare(
       `SELECT revision,attempt,submitted_fact FROM questionnaire_pictures
    WHERE chat_id=? AND generation=? AND user_id=? AND image IS NOT NULL AND changed_at>?`,
     )
     .get(scope.chatId, scope.generation, user, since) as
     { revision: string; attempt: string | null; submitted_fact: number | null } | undefined;
+  if (
+    outside &&
+    pictureRow &&
+    db
+      .prepare(
+        'SELECT 1 FROM legacy_member_pictures WHERE chat_id=? AND generation=? AND user_id=? AND revision=?',
+      )
+      .get(scope.chatId, scope.generation, user, pictureRow.revision)
+  ) {
+    limited = true;
+    pictureRow = undefined;
+  }
   const picture =
     pictureRow &&
     (pictureRow.attempt === attempt ||
@@ -87,13 +104,15 @@ export function questionnaireFields(
     const slot = key === 'interest' ? key + '\0' + row.value : repeated ? row.fieldKey : key;
     const prev = fields.get(slot);
     const at = row.sourceAt ?? 0;
+    const blocked = !!hidden?.get(row.id);
+    if (blocked) limited = true;
     const newer = !prev || at > prev.at || (at === prev.at && row.id > prev.id);
     const value = newer
       ? {
           at,
           id: row.id,
           restriction: fact.restrictionId,
-          answer: at > since && publiclyVisibleFact(fact) ? row.value : null,
+          answer: !blocked && at > since && publiclyVisibleFact(fact) ? row.value : null,
         }
       : prev;
     fields.set(slot, {
@@ -105,6 +124,7 @@ export function questionnaireFields(
   const rows = [...fields.values()].sort((a, b) => a.position - b.position);
   return {
     attempt: attempt ?? null,
+    limited,
     submitted,
     filled,
     picture,

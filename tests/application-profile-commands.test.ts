@@ -16,7 +16,6 @@ import {
 } from './helpers/application-response-fixture';
 import { authConfig } from './helpers/authorization-fixture';
 
-const notice = 'Профиль используется в беседе.';
 const author = 'vk:41';
 const updated = 'Профиль обновлён.';
 const retry = 'Откройте /профиль заново';
@@ -79,7 +78,7 @@ async function receivedPart(app: App, start = 0) {
 }
 
 test('профиль выбранной беседы, пустая личка и нейтральный отказ доставки', async () => {
-  const app = await fixture({ profileNotice: notice });
+  const app = await fixture({});
   try {
     app.at(2000);
     await seed(app, app.scope, item('private_field', 'Секретный маркер'), {
@@ -156,7 +155,6 @@ test('профиль выбранной беседы, пустая личка и
 test('длинная позиция требует квитанции файла, данные правки не попадают в журнал и модель', async () => {
   let body = '';
   const app = await fixture({
-    profileNotice: notice,
     uploadDocument: async (_peer, file) => {
       body = Buffer.from(file.bytes).toString();
       return 'doc-314_89';
@@ -229,7 +227,7 @@ test('длинная позиция требует квитанции файла
 });
 
 test('личное скрытие сразу исключает интерес из поиска и прерывает готовящийся публичный ответ', async () => {
-  const app = await fixture({ profileNotice: notice });
+  const app = await fixture({});
   const wait = Promise.withResolvers<void>();
   try {
     app.at(2000);
@@ -281,7 +279,6 @@ test('личное скрытие сразу исключает интерес �
 
 test('личный список показывает происхождение, UTC-дату свидетельства и старение вывода', async () => {
   const app = await fixture({
-    profileNotice: notice,
     retentionDays: 120,
     greetings: { members: [41] },
   });

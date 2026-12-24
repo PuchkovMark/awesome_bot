@@ -9,16 +9,38 @@ import type {
 } from '../../storage/chat-summary-store';
 import { compressTexts, summarizeMessages, SummaryFailure, type Compression } from './compress';
 import { localDay } from './calendar';
-import { recapFormat, type AdaptiveRecap } from './context';
+import { recapFormat, type AdaptiveRecap, type RecapNote } from './context';
 import { incrementalRecap } from './incremental';
 
 export interface SummaryRun {
+  observe?(
+    scope: ConnectionScope,
+    selected: readonly number[],
+    fresh: ReadonlyMap<number, number | null | undefined>,
+    texts: ReadonlyMap<number, string>,
+  ):
+    | {
+        instruction: string;
+        example: readonly unknown[];
+        remembered: unknown[];
+        current(): boolean;
+        resolve(reply: string): import('../../storage/memory-evidence').MemoryChange[];
+      }
+    | undefined;
   readonly scope: ConnectionScope;
   readonly cutoff: number;
+  readonly waitMs?: number;
+  readonly thresholdTokens?: number;
   readonly jobId?: number;
   beforeCompute?(): void;
   readonly compression: Compression;
   readonly adaptive?: AdaptiveRecap;
+  processPart?(
+    scope: ConnectionScope,
+    claim: { id: number; token: string },
+    current: () => boolean,
+    produce: () => Promise<RecapNote>,
+  ): Promise<RecapNote>;
   current(): boolean;
   canStart?(): boolean;
   checkpoint?(

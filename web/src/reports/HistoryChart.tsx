@@ -33,8 +33,9 @@ export function HistoryChart({
 }) {
   const rows = data.points;
   const max = Math.max(1, ...rows.map((p) => Number(p[measure] ?? 0)));
-  const [index, setIndex] = useState<number | null>(null);
-  const active = rows[index ?? rows.length - 1];
+  const [selected, select] = useState<number | null>(null);
+  const active = rows.find((p) => p.at === selected) ?? rows.at(-1);
+  if (selected !== null && active?.at !== selected) select(null);
   const label = (at: number) =>
     utc(
       at,
@@ -59,7 +60,7 @@ export function HistoryChart({
         )}
       </figcaption>
       <div className="chart-bars" role="group" aria-label={measures[measure]}>
-        {rows.map((p, i) => {
+        {rows.map((p) => {
           const value = p[measure] ?? null;
           return (
             <ButtonBase
@@ -67,10 +68,10 @@ export function HistoryChart({
               key={p.at}
               className={value === null ? 'missing' : undefined}
               aria-label={label(p.at) + ' UTC, ' + (value === null ? 'нет данных' : count(value))}
-              aria-pressed={i === (index ?? rows.length - 1)}
-              onFocus={() => setIndex(i)}
-              onClick={() => setIndex(i)}
-              onMouseEnter={() => setIndex(i)}
+              aria-pressed={p === active}
+              onFocus={() => select(p.at)}
+              onClick={() => select(p.at)}
+              onMouseEnter={() => select(p.at)}
             >
               <i
                 style={{

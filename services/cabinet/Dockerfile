@@ -5,7 +5,7 @@ FROM base AS dependencies
 ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm_config_nodedir=/usr/local
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
  && rm -rf /var/lib/apt/lists/*
-COPY package.json package-lock.json ./
+COPY --chmod=0644 package.json package-lock.json ./
 RUN if [ "$(npm --version)" != 11.20.0 ]; then npm install --global npm@11.20.0; fi
 RUN npm ci --no-fund --no-audit
 
@@ -36,11 +36,17 @@ ENV NODE_ENV=production TZ=UTC
 COPY --from=runtime-dependencies /opt/awesome-bot-app/package.json ./
 COPY --from=build /opt/awesome-bot-app/backend/dist ./cabinet-api
 COPY --from=build /opt/awesome-bot-app/web/dist ./web/dist
-COPY --from=build /opt/awesome-bot-app/web/src/fonts/OFL.txt ./licenses/Roboto-OFL.txt
+COPY --from=build --chmod=0444 /opt/awesome-bot-app/web/src/fonts/OFL.txt ./licenses/Roboto-OFL.txt
 COPY --from=runtime-dependencies /opt/awesome-bot-app/node_modules ./node_modules
+RUN chmod -R a+rX ./web/dist ./cabinet-api
 RUN install -d -m 700 -o 1000 -g 1000 /var/lib/penek-cabinet /var/lib/stack-init \
  && install -d -m 2750 -o 1000 -g 20182 /run/awesome-cabinet-bot
-COPY ops/stack/runtime/ /opt/stack/
+COPY --chmod=0444 ops/stack/runtime/installation.mjs \
+     ops/stack/runtime/network-admission.mjs \
+     ops/stack/runtime/operator.mjs \
+     ops/stack/runtime/settings.mjs \
+     ops/stack/runtime/start.mjs /opt/stack/
+RUN chmod 0755 /opt/stack
 USER node
 EXPOSE 5174
 ENTRYPOINT ["node", "/opt/stack/start.mjs", "cabinet"]

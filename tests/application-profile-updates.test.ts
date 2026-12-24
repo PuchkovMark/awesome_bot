@@ -3,7 +3,6 @@ import { profileUpdateRequest } from '../src/core/profile-updates/request';
 import { estimateRequestInput } from '../src/core/context/budget';
 import type { ChatId } from '../src/contracts/index';
 import type { LlmRequest, LlmResult } from '../src/llm/types';
-import { disclosureStore } from '../src/storage/chat-disclosure-store';
 import { applyHistoryRetention } from '../src/storage/history-retention-store';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { personalDataStore } from '../src/storage/personal-data-store';
@@ -18,7 +17,6 @@ import {
   until,
 } from './helpers/application-response-fixture';
 
-const notice = 'В этой беседе действует выбор использования профиля.';
 type App = Awaited<ReturnType<typeof fixture>>;
 type Input = { ref: string; author: string; text: string };
 
@@ -44,7 +42,7 @@ function pending(app: App, chatId: ChatId = chat): number {
 }
 
 async function appFixture() {
-  return fixture({ profileNotice: notice, greetings: { members: [41, 42, 73] } });
+  return fixture({ greetings: { members: [41, 42, 73] } });
 }
 
 function profileCalls(app: App) {
@@ -141,16 +139,14 @@ test('тёзки, соседняя группа и личка имеют отд�
   try {
     f.name(41, 'Саша', 'Иванов');
     f.name(42, 'Саша', 'Иванов');
-    const before = f.submit('Я живу в Старограде.');
+    const before = f.submit('Доброе утро.');
     await f.journaled(before);
-    expect(pending(f)).toBe(0);
+    expect(pending(f)).toBe(1);
     f.at(1000);
     const other = await f.connectGroup(peer + 1);
     f.submit('/профиль', 41, undefined, 41);
     const life = lifecycleBackend(f.storage);
-    await until(() =>
-      expect(disclosureStore(f.storage).gate(life.current('vk:41')).version).not.toBeNull(),
-    );
+    await until(() => expect(life.current('vk:41').generation).toBeGreaterThan(0));
     const dm = life.current('vk:41');
     f.sends.length = 0;
     f.at(2000);
@@ -171,7 +167,7 @@ test('тёзки, соседняя группа и личка имеют отд�
     await until(() => {
       expect(pending(f, other.chatId)).toBe(1);
       expect(pending(f, dm.chatId)).toBe(1);
-      expect(pending(f)).toBe(2);
+      expect(pending(f)).toBe(3);
     });
     expect(profileCalls(f)).toHaveLength(0);
     f.at(3_602_000);
@@ -190,7 +186,7 @@ test('тёзки, соседняя группа и личка имеют отд�
     const requests = profileCalls(f).map((r) => input(r).map(({ text }) => text));
     expect(requests).toEqual(
       expect.arrayContaining([
-        ['Я живу в Перми.', 'Я живу в Томске.'],
+        ['Доброе утро.', 'Я живу в Перми.', 'Я живу в Томске.'],
         ['Я живу в Уфе.'],
         ['Я живу в Туле.'],
       ]),
@@ -288,3 +284,48 @@ test('пустой ответ провайдера удерживает порц
     await f.close();
   }
 });
+
+test.each(['m1', 'm99'])(
+  'после правки во время фонового запроса повтор обрабатывает только новую версию, ссылка в первом ответе %s',
+  async (ref) => {
+    const f = await appFixture();
+    const first = Promise.withResolvers<LlmResult>();
+    const original = 'Я живу в Перми.';
+    const edited = 'Я живу в Туле.';
+    try {
+      f.complete
+        .mockImplementationOnce(() => first.promise)
+        .mockResolvedValueOnce(result({ ref: 'm1', author: 'u1', field: 'city', value: 'Туле' }));
+      f.at(1000);
+      await f.journaled(f.submit(original));
+      f.at(3_601_000);
+      await f.journaled(f.submit('/неизвестная-команда'));
+      await until(() => expect(profileCalls(f)).toHaveLength(1));
+      expect(input(profileCalls(f)[0]!)).toEqual([{ ref: 'm1', author: 'u1', text: original }]);
+      const change = f.db
+        .prepare('UPDATE messages SET text=? WHERE chat_id=? AND text=?')
+        .run(edited, chat, original);
+      expect(change.changes).toBe(1);
+      first.resolve(result({ ref, author: 'u1', field: 'city', value: 'Перми' }));
+      await until(() => {
+        expect(
+          f.db.prepare('SELECT attempt_key FROM profile_update_runs').pluck().get(),
+        ).toBeNull();
+      });
+      expect(pending(f)).toBe(1);
+      expect(f.storage.profileFacts.read(f.scope, 'vk:41').facts).toEqual([]);
+      f.at(3_901_000);
+      await f.journaled(f.submit('/другая-команда'));
+      await until(() => expect(pending(f)).toBe(0));
+      expect(profileCalls(f)).toHaveLength(2);
+      expect(input(profileCalls(f)[1]!)).toEqual([{ ref: 'm1', author: 'u1', text: edited }]);
+      expect(f.storage.profileFacts.read(f.scope, 'vk:41').facts).toMatchObject([
+        { value: 'Туле' },
+      ]);
+      expect(f.sends).toEqual([]);
+    } finally {
+      first.resolve(result());
+      await f.close();
+    }
+  },
+);

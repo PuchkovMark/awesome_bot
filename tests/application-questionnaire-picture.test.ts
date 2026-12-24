@@ -16,7 +16,6 @@ test.each(['upload', 'archive', 'submitted'])(
     });
     const uploadReplyPhoto = vi.fn(async () => 'photo-314_45');
     const app = await fixture({
-      profileNotice: 'Тестовый профиль.',
       greetings: { members: [41, 42] },
       maintainLease: true,
       threshold: 50,

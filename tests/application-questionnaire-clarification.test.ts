@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { fixture, until, answer } from './helpers/application-response-fixture';
 
 test('справка, пустой разбор и вопрос не закрывают список, следующий короткий ответ сохраняется', async () => {
-  const app = await fixture({ profileNotice: 'Тестовый профиль.' });
+  const app = await fixture({});
   try {
     const state = () =>
       app.db
@@ -55,7 +55,7 @@ test('справка, пустой разбор и вопрос не закры�
 });
 
 test('явный полный пропуск требует двух независимых подтверждений', async () => {
-  const app = await fixture({ profileNotice: 'Тестовый профиль.' });
+  const app = await fixture({});
   try {
     const state = () =>
       app.db

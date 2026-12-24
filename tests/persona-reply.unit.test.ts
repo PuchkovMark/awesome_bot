@@ -8,11 +8,11 @@ const persona: PersonaSnapshot = {
   text: 'Отвечай с лёгкой иронией.',
 };
 
-test('до согласия модель получает назначение уведомления, без пользовательского текста', () => {
+test('модель формулирует ответ без содержимого защищённой подстановки', () => {
   const hidden = 'Секрет человека, /правила, 20:00';
-  const data = prepareWording({ kind: 'intro', text: hidden }, persona);
+  const data = prepareWording({ kind: 'plan', text: hidden }, persona);
   expect(JSON.stringify(data.request)).not.toContain('Секрет');
-  expect(JSON.stringify(data.request)).not.toContain(persona.text);
+  expect(JSON.stringify(data.request)).toContain('иронией');
   expect(renderWording(data, 'Рад знакомству! {{data}}')).toBe('Рад знакомству! ' + hidden);
   for (const invalid of [
     'Привет',

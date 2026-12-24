@@ -86,20 +86,15 @@ online() { docker compose exec -T gateway node dist/gateway/cli.js status | grep
 send_event() { node "$root/ops/gateway/tests/fixture.mjs" "$fixture" "$@"; }
 count() { [[ $(grep -Fc "$1" "$fixture/answers.jsonl" || :) == "$2" ]]; }
 stack_wait online
-bot sh -c 'cat >/tmp/disclosure.json' <<'JSON'
-{"provider":"OpenCode Go","profileNotice":"Только тестовые профили в этой беседе.","dataPolicy":"Только синтетические данные","storagePolicy":"Удаление после проверки","detailsText":"Тестовый провайдер","detailsUrl":"https://example.test/disclosure/1","ownerContact":"владелец стенда","change":"material"}
-JSON
-bot node dist/app/cli.js set-disclosure /tmp/disclosure.json
 chat=2000000004
 docker compose restart penek
 stack_wait online
-stack_wait eq_sql "SELECT instr(details_text,'OpenAI получает описание')>0 FROM disclosure_versions ORDER BY version DESC LIMIT 1" 1
 send_event "$chat" 1 /status
 stack_wait eq_sql "SELECT count(*) FROM chat_connections WHERE chat_id='vk:$chat'" 1
 if ! eq_sql "SELECT state FROM chat_connections WHERE chat_id='vk:$chat'" active; then
  bot node dist/app/cli.js resolve-chat "vk:$chat" --new
 fi
-stack_wait eq_sql "SELECT count(*) FROM disclosure_publications WHERE chat_id='vk:$chat' AND state='delivered' AND kind='introduction'" 1
+stack_wait eq_sql "SELECT count(*) FROM chat_introductions WHERE chat_id='vk:$chat' AND state='delivered' AND kind='introduction'" 1
 stack_wait eq_sql "SELECT count(*) FROM chat_connections WHERE chat_id='vk:$chat' AND state='active' AND creator_id='vk:73' AND creator_applied=1" 1
 sleep 2
 idle="SELECT count(*) FROM queue_jobs WHERE state IN ('queued','running')"

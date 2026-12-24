@@ -81,10 +81,9 @@ export function summaryFactChecks(text: string) {
   ];
 }
 
-/** Одинаковые наборы входа сравниваются по квитанциям. Примерные байты
- * безопасной оценки нельзя подставлять в стоимость реальной генерации. */
+/** Расход считаем только по квитанциям поставщика. */
 export type RecapSample = {
-  readonly mode: 'haiku' | 'haiku-minimal' | 'hy4-flash';
+  readonly mode: 'deepseek-low';
   readonly period: 'fragment' | 'day' | 'week';
   readonly sourceCount: number;
   readonly sourceBytes: number;
@@ -99,22 +98,17 @@ export function recapReport(samples: readonly RecapSample[], origin: 'fixture' |
     const totals = sample.attempts.reduce<{
       input: number;
       output: number;
-      usd: number;
       unknown: number;
     }>(
       (result, usage) => {
         if (usage.input === null || usage.output === null) result.unknown++;
         const input = usage.input ?? 0;
         const output = usage.output ?? 0;
-        // Каталог от 16 декабря 2026 года. Порог Haiku применяется к одному вызову.
-        const [inRate, outRate]: [number, number] =
-          sample.mode === 'hy4-flash' ? [0.07, 0.281] : input > 100_000 ? [0.5, 2.5] : [0.1, 0.5];
         result.input += input;
         result.output += output;
-        result.usd += (input * inRate + output * outRate) / 1_000_000;
         return result;
       },
-      { input: 0, output: 0, usd: 0, unknown: 0 },
+      { input: 0, output: 0, unknown: 0 },
     );
     const valid =
       sample.complete &&
@@ -122,7 +116,8 @@ export function recapReport(samples: readonly RecapSample[], origin: 'fixture' |
       sample.sourceBytes > 0 &&
       sample.sourceCount > 0 &&
       !sample.missingFacts.length;
-    const priced = origin === 'provider' && valid && !totals.unknown && sample.attempts.length > 0;
+    const confirmed =
+      origin === 'provider' && valid && !totals.unknown && sample.attempts.length > 0;
     return {
       mode: sample.mode,
       period: sample.period,
@@ -138,12 +133,14 @@ export function recapReport(samples: readonly RecapSample[], origin: 'fixture' |
       input: totals.input,
       output: totals.output,
       unknown: totals.unknown,
-      usdPerThousand: priced ? (totals.usd * 1000) / sample.sourceCount : null,
+      tokensPerThousand: confirmed
+        ? ((totals.input + totals.output) * 1000) / sample.sourceCount
+        : null,
     };
   });
   const byGroup = new Map<string, number[]>();
   for (const row of rows) {
-    if (row.ratio === null) continue;
+    if (row.ratio === null || row.unknown) continue;
     const group = row.mode + '/' + row.period;
     if (!byGroup.has(group)) byGroup.set(group, []);
     byGroup.get(group)!.push(row.elapsedMs);

@@ -2,7 +2,6 @@ import type { ConnectionScope, IncomingMessage } from '../contracts/index';
 import type { PublicationRequest } from '../core/index';
 import { defaultPersonaId } from '../core/personas/catalog';
 import type { LlmClient } from '../llm/types';
-import { applyTopicEdit, linkTopicReply } from '../storage/conversation-topics';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import type { Storage } from '../storage/types';
 import type { TraceRecord } from '../storage/trace-types';
@@ -160,23 +159,6 @@ export function dialoguePlayback(scene: DialogueScene, options: DialogueOptions)
           isGroupChat: scene.input.isGroupChat,
           timestamp: now + (message.timestamp - scene.input.timestamp),
         });
-        if (message.replyToMessageId)
-          lifecycleBackend(storage).transaction(scope, (db) =>
-            linkTopicReply(db, scope, id, message.replyToMessageId!),
-          );
-        if (message.messageId === scene.topic)
-          lifecycleBackend(storage).transaction(scope, (db) => {
-            const receipt = applyTopicEdit(db, scope, id, {
-              action: 'create',
-              title: 'Облачный город',
-              topic: 0,
-              revision: 0,
-              incoming: [{ key: 'статус', before: null, value: message.text, sources: [] }],
-              outgoing: [],
-              evidence: [],
-            });
-            if (typeof receipt === 'string') throw Error('topic_failed');
-          });
         if (message.messageId === scene.revoked)
           lifecycleBackend(storage).transaction(scope, (db) => {
             db.prepare(

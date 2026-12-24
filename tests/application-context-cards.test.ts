@@ -9,7 +9,6 @@ import * as profileReader from '../src/storage/profile-fact-reader';
 import { answer, fixture, mention, until } from './helpers/application-response-fixture';
 
 type App = Awaited<ReturnType<typeof fixture>>;
-const notice = 'Настройки профиля применяются в этой беседе.';
 const alice = 'vk:41';
 const visible = 'контрольная строка открытого факта';
 const hidden = 'контрольная строка закрытого факта';
@@ -79,7 +78,7 @@ function hide(app: App, scope: ConnectionScope, user: UserId, messageId: number,
 }
 
 test('группа и личка получают по своему окну видимые факты, а публикация сохраняет источники для удаления', async () => {
-  const app = await fixture({ modelContextTokens: 32768, profileNotice: notice, active: true });
+  const app = await fixture({ modelContextTokens: 32768, active: true });
   try {
     const neighbor = await app.connectGroup(2_000_000_042);
     app.at(2000);
@@ -179,7 +178,7 @@ test('утрата видимости при сборке приводит к с
     };
   });
   try {
-    const app = await fixture({ profileNotice: notice });
+    const app = await fixture({});
     try {
       app.at(2000);
       const origin = await profile(app, app.scope, alice, 'visible', visible);
@@ -203,7 +202,7 @@ test('утрата видимости при сборке приводит к с
 test.each(['генерация', 'ожидание VK'] as const)(
   'скрытие во время «%s» подавляет отправку',
   async (stage) => {
-    const app = await fixture({ profileNotice: notice, hold: stage === 'ожидание VK' });
+    const app = await fixture({ hold: stage === 'ожидание VK' });
     const release = Promise.withResolvers<void>();
     try {
       app.at(2000);
@@ -233,7 +232,6 @@ test.each(['генерация', 'ожидание VK'] as const)(
 
 test('после скрытия карточки подтверждённый ответ с файлом остаётся связан с использованным источником', async () => {
   const app = await fixture({
-    profileNotice: notice,
     hold: true,
     documentFetch: vi.fn(),
     documentConverter: async () => ({ kind: 'unavailable' }),
@@ -265,7 +263,7 @@ test('после скрытия карточки подтверждённый о
 });
 
 test('скрытие карточки при выходе блокирует старый запрос, ранний возврат допускает только новую сборку', async () => {
-  const app = await fixture({ profileNotice: notice, hold: true });
+  const app = await fixture({ hold: true });
   try {
     const registry = participantRegistryStore(app.storage);
     app.at(1000);
@@ -308,7 +306,7 @@ test('скрытие карточки при выходе блокирует с�
 });
 
 test('таймер очищает профиль на границе срока при выключенном боте', async () => {
-  const app = await fixture({ profileNotice: notice, active: true, administrationIntervalMs: 15 });
+  const app = await fixture({ active: true, administrationIntervalMs: 15 });
   try {
     const registry = participantRegistryStore(app.storage);
     app.at(1000);

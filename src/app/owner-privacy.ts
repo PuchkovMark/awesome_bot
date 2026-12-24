@@ -2,9 +2,7 @@ import { createHash } from 'node:crypto';
 import type { OwnerCommand } from '../contracts/owner-commands';
 import type { ServiceReply } from '../contracts/bot-service';
 import type { OwnerOptions } from './owner-commands';
-import { registerOwnerNotice } from './personal-data';
 import { historyClearStore } from '../storage/history-retention-store';
-import { disclosureStore } from '../storage/chat-disclosure-store';
 import { ownerCommandsStore, type OwnerRequestRow } from '../storage/owner-command-store';
 import { personalDataStore } from '../storage/personal-data-store';
 import { lifecycleBackend } from '../storage/lifecycle-store';
@@ -18,7 +16,6 @@ const names = [
   'report_mention',
   'disputed_records',
   'resolve_dispute',
-  'update_notice',
 ] as const;
 export type OwnerPrivacyCommand = Extract<OwnerCommand, { operation: (typeof names)[number] }>;
 export function isPrivacyCommand(request: OwnerCommand): request is OwnerPrivacyCommand {
@@ -39,41 +36,6 @@ export async function handleOwnerPrivacy(
 ): Promise<ServiceReply> {
   const { storage, ownerId, lifecycle, authorization, signal } = options;
   const store = ownerCommandsStore(storage);
-  if (request.operation === 'update_notice' && row) {
-    const disclosure = disclosureStore(storage);
-    const version = disclosure.latest();
-    if (!version) return stale;
-    const expected = store.bindReference(row, String(version.version));
-    let scope;
-    try {
-      scope = lifecycle.admissionScope(ownerId);
-    } catch (error) {
-      if (!(error instanceof StorageError && error.code === 'stale_scope')) throw error;
-      if (!(await lifecycle.verify(ownerId)).scope) return stale;
-      scope = lifecycle.admissionScope(ownerId);
-    }
-    await storage.chats.create(scope, {
-      createdAt: Date.now(),
-      responseMode: 'normal',
-      enabled: true,
-    });
-    const ctx = authorization.context({ scope, userId: ownerId, kind: 'owner' });
-    if (!(await authorization.check(ctx, 'consent.edit')).allowed) return forbidden;
-    return store.atomic(() => {
-      if (
-        signal.aborted ||
-        !lifecycle.isAdmissionCurrent(scope) ||
-        String(disclosure.latest()?.version) !== expected
-      )
-        return store.finish(row, stale);
-      const next = registerOwnerNotice(storage, version, request.text);
-      return store.finish(row, {
-        ok: true,
-        value: { version: next, text: 'Сохранена версия уведомления ' + next },
-      });
-    });
-  }
-  if (request.operation === 'update_notice') return stale;
   const group = options.group(request.chatId);
   if (!group && request.chatId !== ownerId) return forbidden;
   const scope = lifecycle.admissionScope(request.chatId);

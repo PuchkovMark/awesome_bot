@@ -1,5 +1,11 @@
 import { releasableParts } from '../core/agent-loop/long-task';
-import { discardAuthorWork, interruptAuthorStage, preparedAuthorFile } from './long-task-queue';
+import {
+  discardAuthorWork,
+  interruptAuthorStage,
+  preparedAuthorFile,
+  visibleAuthorRecap,
+  recapDispatchStarted,
+} from './long-task-queue';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope, PlatformMessageId, UserId } from '../contracts';
 import { lifecycleBackend } from './lifecycle-store';
@@ -22,6 +28,8 @@ interface Candidate {
   source: number;
   request: PlatformMessageId;
   planned: number;
+  recap: number;
+  recapParts: number;
   paused: number | null;
   finishing: number;
   reminded: number;
@@ -68,24 +76,28 @@ export function authorWork(
           `SELECT j.id,m.id AS source,m.platform_message_id AS request,t.job_id IS NOT NULL AS planned,
         p.until_at AS paused,coalesce(p.finishing,0) AS finishing,coalesce(p.reminded,0) AS reminded,
         j.received_at AS received,t.stage_started AS stage,j.state='running' AS running,
-        d.expires_at AS fileUntil,
-        (d.attempted_at IS NOT NULL OR d.receipt IS NOT NULL OR (j.state='terminal' AND d.job_id IS NULL)) AS sending,
+        d.expires_at AS fileUntil,rr.job_id IS NOT NULL AS recap,
+        (SELECT count(*) FROM recap_request_notes n WHERE n.job_id=j.id) AS recapParts,
+        (d.attempted_at IS NOT NULL OR d.receipt IS NOT NULL OR ${recapDispatchStarted}
+           OR (j.state='terminal' AND d.job_id IS NULL AND rr.job_id IS NULL)) AS sending,
         coalesce(json_array_length(r.payload,'$.diagnostics.delegation'),0) AS helpers,
         (SELECT count(*) FROM json_each(r.payload,'$.diagnostics.delegation') h WHERE json_extract(h.value,'$.state')='complete') AS useful
       FROM queue_jobs j JOIN context_visible_messages m ON m.id=j.message_id AND m.chat_id=j.chat_id
       LEFT JOIN response_traces r ON r.job_id=j.id
       LEFT JOIN long_tasks t ON t.job_id=j.id LEFT JOIN author_work_pauses p ON p.job_id=j.id
-      LEFT JOIN document_requests d ON d.job_id=j.id
+      LEFT JOIN document_requests d ON d.job_id=j.id LEFT JOIN recap_requests rr ON rr.job_id=j.id
       WHERE j.chat_id=@chat AND j.generation=@generation AND j.id<@before AND m.user_id=@author
         AND m.role='user' AND m.purpose='conversation' AND (p.until_at IS NULL OR p.until_at>@now)
-        AND (j.state IN ('running','queued') OR (j.state='terminal' AND j.outcome='completed' AND (t.state='ready' OR (t.job_id IS NULL AND ${preparedAuthorFile}))))
+        AND (j.state IN ('running','queued') OR (j.state='terminal' AND j.outcome='completed' AND (t.state='ready' OR (t.job_id IS NULL AND (${preparedAuthorFile} OR ${visibleAuthorRecap})))))
         AND (@reply IS NULL OR j.id=@linked OR t.plan_message=@reply OR m.platform_message_id=@reply)
         AND NOT EXISTS(SELECT 1 FROM author_work_checks WHERE reply_job=j.id)
         AND ((t.job_id IS NOT NULL AND t.author=@author AND t.context_number IS @context AND t.expires_at>@now)
           OR (t.job_id IS NULL AND j.route_kind IS NOT NULL AND j.route_kind<>'initiative'
             AND ((d.job_id IS NULL AND (j.state='running' OR j.expires_at>@now OR p.job_id IS NOT NULL)) OR
                  (d.expires_at>@now AND ${preparedAuthorFile})) AND NOT EXISTS(SELECT 1 FROM image_generation_requests WHERE job_id=j.id)
-            AND NOT EXISTS(SELECT 1 FROM recap_requests WHERE job_id=j.id)))
+            AND rr.job_id IS NULL)
+          OR (t.job_id IS NULL AND rr.job_id IS NOT NULL AND j.route_kind IS NOT NULL AND j.route_kind<>'initiative'
+            AND ${visibleAuthorRecap}))
       ORDER BY j.id`,
         )
         .all({
@@ -129,6 +141,7 @@ export function authorWork(
         db.prepare(
           'UPDATE token_work_reports SET paused_at=coalesce(paused_at,?) WHERE job_id=?',
         ).run(now, id);
+        if (row.recap) db.prepare('UPDATE recap_requests SET publishing=0 WHERE job_id=?').run(id);
         interruptAuthorStage(db, id);
         db.prepare(
           "UPDATE queue_jobs SET state='queued',owner=NULL,outcome=NULL,expires_at=max(expires_at,?) WHERE id=?",

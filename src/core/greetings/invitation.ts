@@ -80,7 +80,6 @@ export function createQuestionnaireInvitation(options: {
           ? {
               revision,
               recipients,
-              disclosure: pending.disclosure,
               warningDelivered: pending.pinned !== null,
             }
           : null;
@@ -119,7 +118,7 @@ export function createQuestionnaireInvitation(options: {
         { signal, isCurrent: authorized },
         () => {
           const latest = available();
-          if (!latest || latest.disclosure !== initial.disclosure || !authorized()) return null;
+          if (!latest || !authorized()) return null;
           return {
             opening: wording.opening,
             questions: latest.revision.questions.map(({ text }) => text).join('\n'),
@@ -139,7 +138,6 @@ export function createQuestionnaireInvitation(options: {
                 stage,
                 text,
                 latest.revision,
-                latest.disclosure,
                 latest.recipients,
                 Date.now(),
                 limit,

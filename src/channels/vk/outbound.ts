@@ -58,7 +58,7 @@ export interface VkSendRequest extends OutgoingMessage, VkRequestGuard {
   readonly ownerEpoch?: string;
   readonly massReminder?: true;
   readonly plan?: 'publish' | 'reconcile';
-  readonly disclosure?: true;
+  readonly introduction?: true;
   readonly mention?: import('../../contracts/adapter').ParticipantMention;
   readonly replyAuthor?: PublishedPart['userId'];
   readonly replyDigest?: string;
@@ -631,9 +631,8 @@ export function createVkOutbound(options: {
     let controlFailure = false;
     const longFallback =
       input.inlineKeyboard && !vkAnswerFits(input.inlineKeyboard.fallbackText, prefix);
-    // Раскрытие условий работы подтверждает показ точного утверждённого текста до начала
-    // диалога. Заменять его подписью с файлом нельзя.
-    if (input.disclosure) {
+    // Служебное приветствие или предупреждение отправляется одним сообщением.
+    if (input.introduction) {
       if (input.kind !== 'service' || Buffer.byteLength(prefix + message) > vkMessageLength.value)
         return failed;
     } else if (input.documentFallback) {
@@ -1134,7 +1133,7 @@ export function createVkOutbound(options: {
       if (answer.origin === 'technical') {
         if (input.massReminder)
           return { ...failed, wordingFailure: answer.retryableWording ? 'retry' : 'missed' };
-        if (durable || input.disclosure) return failed;
+        if (durable || input.introduction) return failed;
         const outcome = await send({
           chatId: input.chatId,
           text: answer.text,

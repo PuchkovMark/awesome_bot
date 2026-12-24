@@ -1,5 +1,4 @@
 import { expect, test } from 'vitest';
-import { drawingArchiveDisclosure } from '../src/core/chat-onboarding/introduction-text';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import {
   drawingPhotos,
@@ -21,7 +20,6 @@ import {
   group,
   neighbor,
   profileFixture,
-  profileNotice,
 } from './helpers/profile-fact-fixture';
 
 test('две беседы и две лички, смешанная подборка и отзыв до повторной отправки', async () => {
@@ -37,11 +35,6 @@ test('две беседы и две лички, смешанная подбор�
       db = lifecycleBackend(f.storage).transaction(first, (database) => database);
     const ids: number[] = [];
     for (const scope of [first, second, dm, other]) {
-      f.deliver(scope, 10, {
-        ...profileNotice,
-        detailsText: drawingArchiveDisclosure,
-        profileNotice: drawingArchiveDisclosure,
-      });
       const users: UserId[] = scope === dm ? [alice] : scope === other ? [twin] : [twin, alice];
       for (const user of users) {
         const msg = await f.message(scope, user, 'src' + ids.length, now - 2);

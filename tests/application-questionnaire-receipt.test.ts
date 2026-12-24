@@ -13,7 +13,6 @@ const group = {
   threshold: 25,
   modelContextTokens: 32768,
   greetings: { members: [41, 42] },
-  profileNotice: 'Сведения профиля обрабатываются в этой беседе.',
 };
 const count = (app: Awaited<ReturnType<typeof fixture>>) =>
   app.db

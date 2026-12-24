@@ -37,25 +37,38 @@ const messages: Record<Screen, string> = {
 
 export function Cabinet({ client }: { client: CabinetClient }) {
   const sidebar = useState(false);
+  useEffect(() => {
+    const mode = history.scrollRestoration;
+    history.scrollRestoration = 'manual';
+    return () => {
+      history.scrollRestoration = mode;
+    };
+  }, []);
   const [screen, setScreen] = useState<Screen>('loading');
   const [badRoute, setBadRoute] = useState(client.invalidRoute);
   const [route, setRoute] = useState(client.initialRoute);
   const localView =
     screen === 'local' || (!!route && (!('view' in route) || route.view === 'local')) || badRoute;
   const view = localView ? 'local' : 'owner';
+  const entry = useRef<number>(history.state?.cabinetEntry ?? 0);
   function goLocal(next?: Location, replace = false) {
     setBadRoute(false);
     const path = window.location.pathname + localHash(next);
     if (window.location.hash !== localHash(next)) {
+      const state = { cabinetEntry: ++entry.current };
       if (replace || window.history.state?.cabinetDrawer)
-        window.history.replaceState(null, '', path);
-      else window.history.pushState(null, '', path);
+        window.history.replaceState(state, '', path);
+      else window.history.pushState(state, '', path);
     }
     setRoute(next);
   }
   const restoreRoute = useEffectEvent(() => {
     if (window.location.hash !== localHash(route) && !canLeaveControls()) {
-      window.history.replaceState(null, '', window.location.pathname + localHash(route));
+      window.history.pushState(
+        { cabinetEntry: ++entry.current },
+        '',
+        window.location.pathname + localHash(route),
+      );
       return;
     }
     const next = localRoute(window.location.hash);

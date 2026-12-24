@@ -20,9 +20,6 @@ chmod 0444 "$fixture/vk-provider.mjs"
 docker compose up -d --wait --wait-timeout 160 gateway penek cabinet
 ready() { docker compose exec -T gateway node dist/gateway/cli.js status | grep -q '"penek":true'; }
 stack_wait ready
-docker compose exec -T penek sh -ec 'cat >/tmp/disclosure.json; node dist/app/cli.js set-disclosure /tmp/disclosure.json' <<'JSON'
-{"provider":"OpenCode Go","dataPolicy":"только вымышленные сообщения","storagePolicy":"удаление после проверки","detailsText":"Тестовые подробности раскрытия","detailsUrl":"https://example.test/disclosure/1","ownerContact":"тестовый контакт владельца","change":"material"}
-JSON
 sql() { docker compose exec -T penek sh -ec 'sqlite3 -cmd ".timeout 5000" "$DATABASE_PATH" "$1"' sh "$1"; }
 connected() { [[ -n $(sql "SELECT state FROM chat_connections WHERE chat_id='vk:$1'") ]]; }
 for peer in 2000000004 2000000005; do
@@ -38,8 +35,8 @@ check_controls(){
   docker compose exec -T cabinet node --input-type=module - "$1" <"$root/ops/stack/tests/cabinet-controls.mjs"
 }
 check_controls connected
-disclosed(){ [[ $(sql "SELECT count(*) FROM disclosure_publications WHERE state='delivered'") -ge 2 ]]; }
-stack_wait disclosed
+greeted(){ [[ $(sql "SELECT count(*) FROM chat_introductions WHERE state='delivered'") -ge 2 ]]; }
+stack_wait greeted
 check_controls mute
 docker compose stop cabinet
 sleep 2

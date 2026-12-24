@@ -1,7 +1,7 @@
 import { estimateRequestInput } from '../context/budget';
 import type { LlmRequest, LlmResult } from '../../llm/types';
 
-export const summaryPromptRevision = 7;
+export const summaryPromptRevision = 10;
 export const summaryPromptVersion = `chat-summary@${summaryPromptRevision}`;
 const eventTime =
   'Для каждого события учти последнюю явную поправку даты и времени вместо прежних значений. Время сообщения не время события.';
@@ -54,7 +54,7 @@ export interface Compression {
       phase: 'prepare' | 'recap' | 'merge' | 'update';
       level?: import('../../storage/chat-summary-store').SummaryLevel;
       retry: boolean;
-      sent(): void;
+      sent(): void | (() => void);
     },
     level?: import('../../storage/chat-summary-store').SummaryLevel,
   ): Promise<LlmResult>;

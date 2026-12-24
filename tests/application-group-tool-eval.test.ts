@@ -152,7 +152,7 @@ test.runIf(process.env.RUN_GROUP_TOOLS_EVAL === '1')(
       model,
       modelContextTokens: 32768,
       greetings: { members: [41, 42] },
-      profileNotice: 'Сведения обрабатываются в этой беседе.',
+
       modelClients: { client, auxiliaryClient: client },
       photoFetch: async () => new Response(null, { status: 404 }),
     });

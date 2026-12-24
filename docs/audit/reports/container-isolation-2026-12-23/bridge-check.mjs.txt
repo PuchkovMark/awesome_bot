@@ -1,0 +1,25 @@
+import bridge from '/opt/awesome-bot-app/ops/openclaw/private-bridge/index.mjs';
+import {readFileSync,writeFileSync,appendFileSync} from 'node:fs';
+import {createServer} from 'node:http';
+import {randomUUID} from 'node:crypto';
+const marker=randomUUID();
+writeFileSync('/tmp/work/control.txt',marker);
+let service;
+const health=createServer((req,res)=>res.end('ok'));
+health.listen(18789,'127.0.0.1');
+let last;
+const fake={
+ async run({message}){
+  last=message;
+  const p=message.split('Вложение VK: ')[1];
+  const file=!!p && p.startsWith('/tmp/work/.vk-private/') && readFileSync(p,'utf8')==='document-fixture';
+  const ok=message.includes('Аудит лички') && readFileSync('/tmp/work/control.txt','utf8')===marker;
+  appendFileSync('/tmp/results',JSON.stringify({ok,file})+'\n');
+  return {runId:'case'}
+ },
+ async waitForRun(){return {status:'ok',terminalReply:{disposition:'visible',text:'Документ принят для проверки.'}}},
+ async getSessionMessages(){return {messages:[{role:'user',content:last},{role:'assistant',stopReason:'stop',content:'Документ принят для проверки.'}]}}
+};
+bridge.register({registerService(s){service=s},runtime:{subagent:fake}});
+service.start({workspaceDir:'/tmp/work'});
+process.on('SIGTERM', async()=>{await service.stop();health.close();process.exit(0)});

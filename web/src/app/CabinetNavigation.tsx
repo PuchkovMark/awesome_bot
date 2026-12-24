@@ -1,3 +1,4 @@
+import { CabinetSelection, createSelection } from './cabinet-selection';
 import './cabinet-navigation.css';
 import { createPortal } from 'react-dom';
 import {
@@ -5,6 +6,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -21,6 +23,7 @@ export function SectionAction({ children }: { children: ReactNode }) {
 }
 
 const icons = {
+  overview: 'M3 4h18v16H3zM3 10h18M11 10v10',
   menu: 'M4 6h16M4 12h13M4 18h16',
   collapse: 'M3 4h18v16H3zM10 4v16',
   chats: 'M3 4h18v13H9l-6 4Z M8 9h8 M8 12h5',
@@ -62,19 +65,21 @@ function SymbolIcon({ name }: { name: Icon }) {
   );
 }
 const pages = {
+  overview: ['Обзор', 'overview'],
   details: ['Подключение', 'on'],
   budget: ['Лимиты', 'budget'],
   diagnostics: ['Диагностика', 'health'],
-  reminders: ['Напоминания', 'bell'],
+  reminders: ['Напоминания беседы', 'bell'],
   polls: ['Опросы', 'poll'],
   pins: ['Закрепления', 'pin'],
-  welcome: ['Новички', 'welcome'],
+  welcome: ['Приветствие и анкета', 'welcome'],
   passport: ['Правила и паспорт', 'rules'],
   behavior: ['Поведение Пенька', 'settings'],
   rights: ['Права и ограничения', 'rights'],
-  memory: ['Память', 'memory'],
+  memory: ['Память и очистка', 'memory'],
   members: ['Участники', 'people'],
-  activity: ['Активность', 'chart'],
+  conversation: ['Сообщения и состав', 'chats'],
+  activity: ['Работа Пенька', 'chart'],
   tokens: ['Расход токенов', 'tokens'],
 } as const;
 type Page = Exclude<Section, 'controls'>;
@@ -90,7 +95,7 @@ export const CabinetSession = createContext<{
   list: () => void;
   mine: () => void;
 } | null>(null);
-type Place = { title: string; role: string; back: () => void } & (
+type Place = { scope?: string; title: string; role: string; back: () => void } & (
   | { view: 'local'; section: LocalSection; choose: (section: LocalSection) => void }
   | {
       view: 'owner';
@@ -115,6 +120,7 @@ export function CabinetNavigation({
   personal?: boolean;
 }) {
   const session = useContext(CabinetSession);
+  const memory = useMemo(createSelection, [place?.scope, view, place?.role]);
   const mobile = useMediaQuery('(max-width: 899px)');
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const standalone = useState(false);
@@ -123,6 +129,22 @@ export function CabinetNavigation({
   const [tools, setTools] = useState<HTMLDivElement | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const header = useRef<HTMLElement>(null);
+  const editor = useRef<HTMLElement>(null);
+  const afterDrawer = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const node = header.current;
+    if (!node || typeof ResizeObserver === 'undefined') return;
+    const measure = () =>
+      node.parentElement?.style.setProperty(
+        '--cabinet-header-height',
+        getComputedStyle(node).position === 'sticky' ? node.offsetHeight + 'px' : '0px',
+      );
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [mobile, collapsed]);
   const section = place?.section === 'controls' ? 'welcome' : place?.section;
   const title = place?.title ?? (view === 'owner' ? 'Все диалоги' : 'Мои беседы');
   const owner = place?.view === 'owner';
@@ -140,22 +162,26 @@ export function CabinetNavigation({
     );
     toggle(true);
   }
-  function hide() {
+  function hide(target: HTMLElement | null = trigger.current) {
+    afterDrawer.current = target;
     if (window.history.state?.cabinetDrawer) window.history.back();
     toggle(false);
-    trigger.current?.focus();
   }
   useEffect(() => {
     if (!open) return;
     function close() {
       toggle(false);
-      trigger.current?.focus();
+      afterDrawer.current ??= trigger.current;
     }
     window.addEventListener('popstate', close);
     return () => window.removeEventListener('popstate', close);
   }, [open]);
   useLayoutEffect(() => {
-    if (section || personal) heading.current?.focus();
+    if (!section && !personal) return;
+    editor.current = null;
+    heading.current?.focus({ preventScroll: true });
+    if (window.scrollY) window.scrollTo(0, 0);
+    if (afterDrawer.current) afterDrawer.current = heading.current;
   }, [section, personal]);
   useLayoutEffect(() => {
     if (!mobile && collapsed && document.activeElement === document.body)
@@ -166,11 +192,16 @@ export function CabinetNavigation({
       if (open) hide();
       return;
     }
-    if (!canLeaveControls()) return;
+    if (!canLeaveControls()) {
+      if (open) hide(editor.current ?? trigger.current);
+      else editor.current?.focus();
+      return;
+    }
+    if (open) afterDrawer.current = heading.current;
     toggle(false);
     next();
   }
-  function choose(page: Page) {
+  function choose(page: Section) {
     if (!place) return;
     if (place.view === 'owner') place.choose(page);
     else if (page !== 'budget' && page !== 'diagnostics' && page !== 'details') place.choose(page);
@@ -238,16 +269,19 @@ export function CabinetNavigation({
           place.connected ? ['details', 'budget', 'diagnostics'] : ['details', 'diagnostics'],
           'Владельцу',
         )}
-      {active && links(['reminders', 'polls', 'pins'], title)}
-      {active && links(['welcome', 'passport', 'behavior', 'rights', 'memory'], 'Управление')}
-      {place && links(group ? ['members', 'activity', 'tokens'] : ['activity', 'tokens'], 'Отчёты')}
+      {group && (
+        <div className="nav-chat" title={title}>
+          {title}
+        </div>
+      )}
+      {group &&
+        links(active ? ['overview', 'members', 'rights'] : ['overview', 'members'], 'Беседа')}
+      {place &&
+        links(group ? ['conversation', 'activity', 'tokens'] : ['activity', 'tokens'], 'Аналитика')}
+      {active && links(['reminders', 'polls', 'pins'], 'Дела беседы')}
+      {active && links(['welcome', 'passport', 'behavior', 'memory'], 'Настройки')}
       {session && (
         <div className="nav-bottom">
-          {session.owner && (
-            <Button onClick={() => visit(session.changeView)}>
-              {view === 'owner' ? 'Мои беседы' : 'Общий кабинет'}
-            </Button>
-          )}
           <Button color="secondary" disabled={session.busy} onClick={session.logout}>
             Выйти
           </Button>
@@ -260,13 +294,17 @@ export function CabinetNavigation({
       {mobile ? (
         <Drawer
           open={open}
-          onClose={hide}
+          disableRestoreFocus
+          onClose={() => hide()}
           transitionDuration={reduced ? 0 : 200}
           slotProps={{
             paper: { className: 'cabinet-drawer' },
             transition: {
               onExited: () => {
-                if (document.activeElement === document.body) trigger.current?.focus();
+                const target = afterDrawer.current;
+                afterDrawer.current = null;
+                if (target?.isConnected) target.focus({ preventScroll: true });
+                else if (document.activeElement === document.body) trigger.current?.focus();
               },
             },
           }}
@@ -279,7 +317,7 @@ export function CabinetNavigation({
         </aside>
       )}
       <div className="cabinet-page">
-        <header className="cabinet-top">
+        <header ref={header} className="cabinet-top">
           {(collapsed || mobile) && (
             <IconButton
               ref={trigger}
@@ -296,10 +334,26 @@ export function CabinetNavigation({
               {place?.role ?? (view === 'owner' ? 'Владелец Пенька' : 'Личный кабинет')}
             </small>
           </div>
+          {session?.owner && (
+            <Button
+              className="cabinet-mode"
+              variant="outlined"
+              size="small"
+              onClick={() => visit(session.changeView)}
+            >
+              {view === 'owner' ? 'Местные права' : 'Режим владельца'}
+            </Button>
+          )}
           <div className="connection-status">{status}</div>
           {session && <ThemeToggle />}
         </header>
-        <div className={'page-body ' + (personal ? 'mine' : (section ?? 'list'))}>
+        <div
+          onFocusCapture={(e) => {
+            if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
+              editor.current = e.target;
+          }}
+          className={'page-body ' + (personal ? 'mine' : (section ?? 'list'))}
+        >
           {(section || personal) && (
             <div className="section-heading">
               <Typography
@@ -309,16 +363,23 @@ export function CabinetNavigation({
                 ref={heading}
                 id={view === 'owner' ? 'chat-detail-title' : 'local-chat-title'}
               >
-                {section
-                  ? section === 'reminders'
-                    ? 'Напоминания беседы'
-                    : pages[section][0]
-                  : 'Мои напоминания'}
+                {section ? pages[section][0] : 'Мои напоминания'}
               </Typography>
               {(personal || (section && isEditor(section))) && <div ref={setTools} />}
             </div>
           )}
-          <SectionToolbar.Provider value={tools}>{children}</SectionToolbar.Provider>
+          <CabinetSelection.Provider
+            value={{
+              memory,
+              open: (page, initial) => {
+                if (!canLeaveControls()) return;
+                if (initial) Object.assign(memory.latest, initial);
+                choose(page);
+              },
+            }}
+          >
+            <SectionToolbar.Provider value={tools}>{children}</SectionToolbar.Provider>
+          </CabinetSelection.Provider>
         </div>
       </div>
     </div>

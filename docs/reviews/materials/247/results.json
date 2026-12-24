@@ -1,0 +1,262 @@
+{
+  "browser": "Chrome 159.0.8154.112",
+  "vk": "имитация",
+  "scenarios": [
+    {
+      "name": "admin-1440-mini-dark",
+      "role": "admin",
+      "w": 1440,
+      "h": 960,
+      "mini": true,
+      "light": false,
+      "reduced": true,
+      "width": [
+        1440,
+        1440
+      ],
+      "animation": "none",
+      "errors": [],
+      "delayed": 4
+    },
+    {
+      "name": "admin-1440-mini-light",
+      "role": "admin",
+      "w": 1440,
+      "h": 960,
+      "mini": true,
+      "light": true,
+      "reduced": false,
+      "width": [
+        1440,
+        1440
+      ],
+      "animation": "member-in",
+      "errors": [],
+      "delayed": 4
+    },
+    {
+      "name": "admin-1440-site-dark",
+      "role": "admin",
+      "w": 1440,
+      "h": 960,
+      "mini": false,
+      "light": false,
+      "reduced": true,
+      "width": [
+        1440,
+        1440
+      ],
+      "animation": "none",
+      "errors": [],
+      "delayed": 4
+    },
+    {
+      "name": "admin-1440-site-light",
+      "role": "admin",
+      "w": 1440,
+      "h": 960,
+      "mini": false,
+      "light": true,
+      "reduced": false,
+      "width": [
+        1440,
+        1440
+      ],
+      "animation": "member-in",
+      "errors": [],
+      "delayed": 4
+    },
+    {
+      "name": "admin-390-mini-dark",
+      "role": "admin",
+      "w": 390,
+      "h": 844,
+      "mini": true,
+      "light": false,
+      "reduced": true,
+      "width": [
+        390,
+        390
+      ],
+      "animation": "none",
+      "errors": [],
+      "delayed": 4
+    },
+    {
+      "name": "admin-390-mini-light",
+      "role": "admin",
+      "w": 390,
+      "h": 844,
+      "mini": true,
+      "light": true,
+      "reduced": false,
+      "width": [
+        390,
+        390
+      ],
+      "animation": "member-in",
+      "errors": [],
+      "delayed": 4
+    },
+    {
+      "name": "admin-390-site-dark",
+      "role": "admin",
+      "w": 390,
+      "h": 844,
+      "mini": false,
+      "light": false,
+      "reduced": true,
+      "width": [
+        390,
+        390
+      ],
+      "animation": "none",
+      "errors": [],
+      "delayed": 4
+    },
+    {
+      "name": "admin-390-site-light",
+      "role": "admin",
+      "w": 390,
+      "h": 844,
+      "mini": false,
+      "light": true,
+      "reduced": false,
+      "width": [
+        390,
+        390
+      ],
+      "animation": "member-in",
+      "errors": [],
+      "delayed": 4
+    },
+    {
+      "name": "owner-1440-mini-dark",
+      "role": "owner",
+      "w": 1440,
+      "h": 960,
+      "mini": true,
+      "light": false,
+      "reduced": true,
+      "width": [
+        1440,
+        1440
+      ],
+      "animation": "none",
+      "errors": [],
+      "delayed": 5
+    },
+    {
+      "name": "owner-1440-mini-light",
+      "role": "owner",
+      "w": 1440,
+      "h": 960,
+      "mini": true,
+      "light": true,
+      "reduced": false,
+      "width": [
+        1440,
+        1440
+      ],
+      "animation": "member-in",
+      "errors": [],
+      "delayed": 5
+    },
+    {
+      "name": "owner-1440-site-dark",
+      "role": "owner",
+      "w": 1440,
+      "h": 960,
+      "mini": false,
+      "light": false,
+      "reduced": true,
+      "width": [
+        1440,
+        1440
+      ],
+      "animation": "none",
+      "errors": [],
+      "delayed": 5
+    },
+    {
+      "name": "owner-1440-site-light",
+      "role": "owner",
+      "w": 1440,
+      "h": 960,
+      "mini": false,
+      "light": true,
+      "reduced": false,
+      "width": [
+        1440,
+        1440
+      ],
+      "animation": "member-in",
+      "errors": [],
+      "delayed": 5
+    },
+    {
+      "name": "owner-390-mini-dark",
+      "role": "owner",
+      "w": 390,
+      "h": 844,
+      "mini": true,
+      "light": false,
+      "reduced": true,
+      "width": [
+        390,
+        390
+      ],
+      "animation": "none",
+      "errors": [],
+      "delayed": 5
+    },
+    {
+      "name": "owner-390-mini-light",
+      "role": "owner",
+      "w": 390,
+      "h": 844,
+      "mini": true,
+      "light": true,
+      "reduced": false,
+      "width": [
+        390,
+        390
+      ],
+      "animation": "member-in",
+      "errors": [],
+      "delayed": 5
+    },
+    {
+      "name": "owner-390-site-dark",
+      "role": "owner",
+      "w": 390,
+      "h": 844,
+      "mini": false,
+      "light": false,
+      "reduced": true,
+      "width": [
+        390,
+        390
+      ],
+      "animation": "none",
+      "errors": [],
+      "delayed": 5
+    },
+    {
+      "name": "owner-390-site-light",
+      "role": "owner",
+      "w": 390,
+      "h": 844,
+      "mini": false,
+      "light": true,
+      "reduced": false,
+      "width": [
+        390,
+        390
+      ],
+      "animation": "member-in",
+      "errors": [],
+      "delayed": 5
+    }
+  ]
+}

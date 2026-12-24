@@ -13,14 +13,12 @@ import {
 } from './helpers/application-response-fixture';
 
 type App = Awaited<ReturnType<typeof fixture>>;
-const profileNotice = 'Тестовое уведомление об анкете и личном профиле.';
 const hobby = 'Чем увлекаетесь?';
 const hidden = 'Какой факт скрыть?';
 const skipped = 'Что пропустить?';
 
 function setup(hold = false) {
   return fixture({
-    profileNotice,
     active: true,
     hold,
     uploadDocument: async () => 'doc-314_58',
@@ -204,17 +202,12 @@ ${hidden}
       'Анкета недоступна.',
     );
     for (const who of [42, 73, 52]) {
-      app.submit(fromGroup, who, undefined, who);
-      await until(() =>
-        expect(
-          app.sends.some(
-            ({ peer_id, text }) => peer_id === who && text.includes('Чтобы продолжить, повторите'),
-          ),
-        ).toBe(true),
-      );
-      expect(await requestView(app, fromGroup, who, who)).toBe(
-        who === 52 ? 'Анкета недоступна.' : edited,
-      );
+      const before = app.sends.length;
+      const expected = who === 52 ? 'Анкета недоступна.' : edited;
+      expect(await requestView(app, fromGroup, who, who)).toBe(expected);
+      expect(app.sends.slice(before).filter((row) => row.peer_id === who)).toEqual([
+        expect.objectContaining({ text: expected }),
+      ]);
     }
     expect(app.complete).toHaveBeenCalledTimes(1);
     expect(

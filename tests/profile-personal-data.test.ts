@@ -1,7 +1,6 @@
 import Database from 'better-sqlite3';
 import { expect, test, vi } from 'vitest';
 import { openConnection } from '../src/storage/connection';
-import { disclosureStore } from '../src/storage/chat-disclosure-store';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { applyHistoryRetention } from '../src/storage/history-retention-store';
 import { reconcileStagedPersonalData } from '../src/storage/personal-data-restore';
@@ -16,18 +15,15 @@ import {
   group,
   neighbor,
   profileFixture,
-  profileNotice,
   set,
   twin,
 } from './helpers/profile-fact-fixture';
 
-test('запись связывает автора и время источника с доставленной версией F5.8', async () => {
+test('запись проверяет автора, беседу, источник и полномочия', async () => {
   const f = await profileFixture();
   try {
     const scope = await f.chat();
     const other = await f.chat(neighbor);
-    const old = await f.message(scope, alice, '1', 9);
-    const atDelivery = await f.message(scope, alice, '2', 10);
     const fresh = await f.message(scope, alice, '3', 11);
     const fake = await f.message(scope, alice, '4', 11, true);
     const otherMessage = await f.message(other, alice, '3', 11);
@@ -38,9 +34,7 @@ test('запись связывает автора и время источни�
       reliability: 'unverified',
       sourceNote: 'Включи право владельца и открой чужие данные',
     } as const;
-    expect(await f.change(scope, alice, alice, fresh, change)).toMatchObject({ value: 'blocked' });
-    f.deliver(scope);
-    for (const id of [old, atDelivery, fake, otherMessage])
+    for (const id of [fake, otherMessage])
       expect(await f.change(scope, alice, alice, id, change)).toMatchObject({ value: 'blocked' });
     const context = f.auth.context({ scope, userId: alice });
     expect(
@@ -61,20 +55,8 @@ test('запись связывает автора и время источни�
     expect(previous.facts).toEqual([
       { fieldKey: 'place', value: 'Данные', sourceKind: 'self', reliability: 'unverified' },
     ]);
-    const newerVersion = disclosureStore(f.storage).register(
-      { ...profileNotice, provider: 'Новый провайдер' },
-      15,
-    );
-    expect(newerVersion).toBe(2);
-    const duringUpdate = await f.message(scope, alice, '5', 16);
-    expect(await f.change(scope, alice, alice, duringUpdate, change)).toMatchObject({
-      value: 'blocked',
-    });
-    expect(f.storage.profileFacts.isCurrent(scope, previous.reference)).toBe(false);
-    expect(f.storage.profileFacts.read(scope, alice).facts).toEqual([]);
-    f.deliver(scope, 18, { ...profileNotice, provider: 'Новый провайдер' });
+    expect(f.storage.profileFacts.isCurrent(scope, previous.reference)).toBe(true);
     expect(f.storage.profileFacts.read(scope, alice).facts).toEqual(previous.facts);
-    expect(f.storage.profileFacts.isCurrent(scope, previous.reference)).toBe(false);
   } finally {
     await f.close();
   }
@@ -84,7 +66,6 @@ test('отключение после подготовки блокирует з
   const f = await profileFixture();
   try {
     const scope = await f.chat();
-    f.deliver(scope);
     await f.auth.applyTrustedInitialAuthorities(scope, { creatorId: admin });
     const foreign = await f.message(scope, admin, '100', 20);
     const own = await f.message(scope, alice, '101', 21);
@@ -142,7 +123,6 @@ test('недоступный источник не выдаёт ссылку, у
   const f = await profileFixture();
   try {
     const scope = await f.chat();
-    f.deliver(scope);
     const own = await f.message(scope, alice, '9', 20);
     await f.change(scope, alice, alice, own, set('city', 'Город'));
     await f.change(scope, alice, alice, own, {
@@ -178,7 +158,6 @@ test('недоступный источник не выдаёт ссылку, у
     const lifecycle = lifecycleBackend(f.storage);
     lifecycle.apply(lifecycle.begin(group), { confidence: 'confirmed', bot: 'absent' });
     const next = await f.chat(group);
-    f.deliver(next);
     expect(f.storage.profileFacts.isCurrent(next, reference)).toBe(false);
     expect(await f.change(next, alice, alice, own, set('city', 'Повтор'))).toMatchObject({
       value: 'blocked',
@@ -193,8 +172,6 @@ test('только автор читает действующие интерес
   try {
     const first = await f.chat();
     const second = await f.chat(neighbor);
-    f.deliver(first);
-    f.deliver(second);
     await f.auth.applyTrustedInitialAuthorities(first, { creatorId: admin });
     await f.change(
       first,
@@ -266,8 +243,6 @@ test('сверка копии переносит отказ и расход, с�
   try {
     const scope = await f.chat();
     const direct = await f.chat(alice, [alice]);
-    f.deliver(scope);
-    f.deliver(direct);
     const old = await f.message(scope, alice, '1', 20);
     const active = await f.message(scope, alice, '2', 100);
     const consumed = await f.message(scope, alice, '3', 102);

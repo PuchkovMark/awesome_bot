@@ -18,7 +18,6 @@ import { lifecycleBackend } from '../storage/lifecycle-store';
 import { participantRegistryStore } from '../storage/participant-registry';
 import { questionnaireFields } from '../storage/questionnaire-fields';
 import { questionnaireProgressStore } from '../storage/questionnaire-progress-store';
-import { enableSyntheticProfiles } from './runner';
 import type { EvaluationResult } from './types';
 
 const questions = ['Ваше имя?', 'В каком городе живёте?', 'Ваше увлечение?'];
@@ -150,7 +149,6 @@ async function assess(
     modelName: model,
     maxOutputTokens: 2048,
     inputLimit: 8000,
-    disclosed: () => true,
     personaReplies: createPersonaReplies({ storage, client, signal, group: () => true, sessionId }),
   });
   const result = await handle({
@@ -242,7 +240,6 @@ export async function runQuestionnaireCompletion(provider?: { client: LlmClient;
             responseMode: 'normal',
             createdAt: 0,
           });
-          if (!enableSyntheticProfiles(storage, scope)) throw Error('questionnaire_disclosure');
         }
         pending.push(await prepare(storage, scope, sample, index));
       }

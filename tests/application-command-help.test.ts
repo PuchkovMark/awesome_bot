@@ -1,97 +1,24 @@
 import { expect, test } from 'vitest';
 import { answer, fixture, peer, until } from './helpers/application-response-fixture';
 
-test.each([undefined, 'Уведомление для новой лички'])(
-  'первое приветствие записано перед обычным ответом, после него доступна справка, уведомление %s',
-  async (profileNotice) => {
-    const app = await fixture(profileNotice ? { profileNotice } : {});
+test.each([901, 'unknownAfterDelivery'] as const)(
+  'ошибка приветствия %s не закрывает первый запрос и справку',
+  async (fault) => {
+    const app = await fixture();
     try {
-      app.at(1000);
-      const receipt = profileNotice
-        ? app.holdReceipt((text) => text.includes(profileNotice))
-        : null;
-      const greeting = app.submit('Привет', 41, undefined, 41);
-      app.complete.mockImplementationOnce(async () => {
-        expect(
-          app.db
-            .prepare('SELECT text FROM messages WHERE chat_id=? AND platform_message_id=?')
-            .pluck()
-            .get('vk:41', String(greeting)),
-        ).toBe('Привет');
-        return answer;
-      });
-      if (receipt) {
-        await receipt.entered;
-        expect(app.complete).not.toHaveBeenCalled();
-        app.at(2000);
-        receipt.release();
-      }
-      const replies = () => app.sends.filter((s) => s.peer_id === 41).map((s) => s.text);
-      await until(() => expect(replies().at(-1)).toBe(answer.text));
-      expect(replies()).toEqual(
-        profileNotice ? [expect.stringContaining(profileNotice), answer.text] : [answer.text],
-      );
-      if (profileNotice)
-        expect(
-          app.db
-            .prepare('SELECT count(*) FROM profile_update_waiting WHERE chat_id=?')
-            .pluck()
-            .get('vk:41'),
-        ).toBe(0);
-      for (let count = 1; count <= 2; count++) {
-        app.submit('/помощь', 41, undefined, 41);
-        await until(() =>
-          expect(replies().filter((text) => text.startsWith('Доступные команды'))).toHaveLength(
-            count,
-          ),
-        );
-      }
+      app.failSend((t) => (t.startsWith('Привет, я Пенёк!') ? fault : undefined));
+      const id = app.submit('Привет', 41, undefined, 41);
+      await until(() => expect(app.sends.some((s) => s.peer_id === 41)).toBe(true));
+      await app.trace(id, 8000, 41);
+      expect(app.sends.map((s) => s.text)).toEqual([answer.text]);
+      app.submit('/помощь', 41, undefined, 41);
+      await until(() => expect(app.sends.at(-1)?.text).toContain('Доступные команды'));
       expect(app.complete).toHaveBeenCalledOnce();
     } finally {
       await app.close();
     }
   },
 );
-
-test.each([901, 'unknownAfterDelivery'] as const)(
-  'при исходе уведомления %s первое приветствие и анкета ждут подтверждения',
-  async (fault) => {
-    const profileNotice = 'Уведомление для новой лички';
-    const app = await fixture({ profileNotice });
-    try {
-      app.failSend((text) => (text.includes(profileNotice) ? fault : undefined));
-      for (const [actor, text] of [
-        [41, 'Привет'],
-        [42, '/анкета'],
-      ] as const) {
-        app.submit(text, actor, undefined, actor);
-        await until(() =>
-          expect(
-            app.db
-              .prepare(
-                "SELECT state FROM disclosure_publications WHERE chat_id=? AND kind='introduction' AND reason IS NOT NULL",
-              )
-              .pluck()
-              .get('vk:' + actor),
-          ).toBe(fault === 901 ? 'pending' : 'unknown'),
-        );
-        expect(
-          app.sends.filter((row) => row.peer_id === actor && !row.text.includes(profileNotice)),
-        ).toEqual([]);
-        expect(
-          app.db
-            .prepare('SELECT count(*) FROM questionnaire_progress WHERE chat_id=?')
-            .pluck()
-            .get('vk:' + actor),
-        ).toBe(0);
-      }
-      expect(app.complete).not.toHaveBeenCalled();
-    } finally {
-      await app.close();
-    }
-  },
-);
-
 test('помощь и команды совпадают и учитывают права, канал и режим', async () => {
   const app = await fixture({ greetings: { members: [41, 42, 73] } });
   try {
@@ -257,10 +184,10 @@ test('участник открывает справку по команде и�
   try {
     const destination = peer + 1;
     await app.connectGroup(destination);
-    const intro = app.sends.find(
-      (s) => s.peer_id === destination && s.text.includes('Пенёк подключён'),
+    const intro = app.introductions.find(
+      (s) => s.peer_id === destination && s.text.includes('Привет, я Пенёк!'),
     );
-    const command = intro?.text.match(/Список команд — (\/помощь)/u)?.[1];
+    const command = intro?.text.match(/Команды — (\/помощь)/u)?.[1];
     expect(command).toBe('/помощь');
     app.submit(command!, 41, undefined, destination);
     await until(() => expect(app.sends.at(-1)?.text).toContain('/помощь напоминания'));
@@ -271,53 +198,48 @@ test('участник открывает справку по команде и�
   }
 });
 
-test.each([undefined, 'Уведомление о профиле'])(
-  'обе команды открывают свежую личку при уведомлении %s',
-  async (notice) => {
-    const app = await fixture(notice ? { profileNotice: notice } : {});
-    try {
-      for (const [command, actor] of [
-        ['/помощь', 41],
-        ['/команды', 42],
-        ['/помощь', 43],
-        ['/команды напоминания', 44],
-      ] as const) {
-        app.submit(command, actor, undefined, actor);
-        const heading = command.includes('напоминания')
-          ? 'Личные напоминания'
-          : 'Доступные команды';
-        await until(() =>
-          expect(
-            app.sends.some((row) => row.peer_id === actor && row.text.startsWith(heading)),
-          ).toBe(true),
-        );
-        const texts = app.sends.filter((row) => row.peer_id === actor).map((row) => row.text);
-        if (notice) expect(texts[0]).toContain(notice);
-        expect(
-          app.db
-            .prepare('SELECT state FROM chat_connections WHERE chat_id=?')
-            .pluck()
-            .get('vk:' + actor),
-        ).toBe('active');
-        if (actor === 43) {
-          const count = app.sends.length;
-          app.submit('/помощь', actor, undefined, actor);
-          await until(() => expect(app.sends[count]?.text).toBe(texts.at(-1)));
-        }
-        app.submit('/помощь напоминания', actor, undefined, actor);
-        await until(() =>
-          expect(
-            app.sends.some(
-              (row) => row.peer_id === actor && row.text.includes('Отмени напоминание 12'),
-            ),
-          ).toBe(true),
-        );
+test('обе команды открывают свежую личку', async () => {
+  const app = await fixture();
+  try {
+    for (const [command, actor] of [
+      ['/помощь', 41],
+      ['/команды', 42],
+      ['/помощь', 43],
+      ['/команды напоминания', 44],
+    ] as const) {
+      app.submit(command, actor, undefined, actor);
+      const heading = command.includes('напоминания') ? 'Личные напоминания' : 'Доступные команды';
+      await until(() =>
+        expect(app.sends.some((row) => row.peer_id === actor && row.text.startsWith(heading))).toBe(
+          true,
+        ),
+      );
+      const texts = app.sends.filter((row) => row.peer_id === actor).map((row) => row.text);
+      expect(app.introductions.some((s) => s.peer_id === actor)).toBe(true);
+      expect(
+        app.db
+          .prepare('SELECT state FROM chat_connections WHERE chat_id=?')
+          .pluck()
+          .get('vk:' + actor),
+      ).toBe('active');
+      if (actor === 43) {
+        const count = app.sends.length;
+        app.submit('/помощь', actor, undefined, actor);
+        await until(() => expect(app.sends[count]?.text).toBe(texts.at(-1)));
       }
-    } finally {
-      await app.close();
+      app.submit('/помощь напоминания', actor, undefined, actor);
+      await until(() =>
+        expect(
+          app.sends.some(
+            (row) => row.peer_id === actor && row.text.includes('Отмени напоминание 12'),
+          ),
+        ).toBe(true),
+      );
     }
-  },
-);
+  } finally {
+    await app.close();
+  }
+});
 
 test('приветствие и «/помощь» подряд обрабатываются по одному разу при повторной доставке VK', async () => {
   const app = await fixture();

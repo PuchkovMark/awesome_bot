@@ -31,7 +31,9 @@ export default function MessageHistoryChart({
   hideTotal?: boolean;
   timeline: MessageTimeline;
 }) {
-  const [byWeekday, setByWeekday] = useState(false);
+  const [weekdaysSelected, setByWeekday] = useState(false);
+  const canGroup = data.period === 'month' || data.period === 'year';
+  const byWeekday = canGroup && weekdaysSelected;
   const theme = useTheme();
   const format = new Intl.DateTimeFormat('ru-RU', {
     timeZone: 'UTC',
@@ -70,7 +72,7 @@ export default function MessageHistoryChart({
             </Typography>
           </div>
         )}
-        {(data.period === 'month' || data.period === 'year') && (
+        {canGroup && (
           <ToggleButtonGroup
             size="small"
             exclusive
@@ -91,7 +93,7 @@ export default function MessageHistoryChart({
       ) : (
         <>
           <LineChart
-            key={data.from + (byWeekday ? '/weekdays' : '/calendar')}
+            key={byWeekday ? 'weekdays' : 'calendar'}
             height={225}
             title={title}
             hideLegend

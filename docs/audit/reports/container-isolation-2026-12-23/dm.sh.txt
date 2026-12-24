@@ -1,0 +1,50 @@
+set -euo pipefail
+test -f /signal/isolated-lab && test ! -S /var/run/docker.sock || exit 3
+umask 077
+work=$(mktemp -d /tmp/penek182-XXXXXXXX)
+vk=/tmp/vk-fixture
+mkdir "$work"/{only-codex,penek,operator,bridge,gateway} "$vk" /tmp/work /tmp/openclaw
+export VK_GATEWAY_OPERATOR_SOCKET=$work/operator/operator.sock
+socket=$work/bridge/bridge.sock
+codex=$work/only-codex/messages.sock
+start(){
+ VK_TOKEN=synthetic-fixture VK_GROUP_ID=42 BOT_OWNER_ID=vk:73 DATABASE_PATH="$work/gateway/stand.sqlite" VK_GATEWAY_SOCKET="$work/penek/events.sock" BOT_PRIVATE_BRIDGE_SOCKET="$socket" BOT_CODEX_SOCKET="$codex" node --import=./ops/gateway/tests/vk-provider.mjs dist/gateway/cli.js start &
+ gateway=$!
+}
+operator(){ node ops/stack/runtime/operator.mjs gateway <<<"{\"operation\":\"$1\"}"; }
+check(){ for i in $(seq 1 90);do if "$@" 2>/dev/null; then return 0;fi; sleep 0.3;done;echo "failed $1";return 1;}
+ready(){ operator operator_link_status|grep -q '"ready":true'; }
+count(){ [ "$(grep -cF 'Документ принят для проверки' "$vk"/answers.jsonl || true)" = "$1" ]; }
+start
+BOT_PRIVATE_BRIDGE_SOCKET="$socket" AWESOME_VK_PRIVATE_BRIDGE=1 OPENCLAW_STATE_DIR=/tmp/openclaw node /lab/bridge-check.mjs &
+bridge=$!
+trap 'kill "$bridge" "$gateway" 2>/dev/null || :; wait || :' EXIT
+check ready
+code=$(operator operator_link | node -pe 'JSON.parse(require("node:fs").readFileSync(0)).value.code')
+node ops/gateway/tests/fixture.mjs "$vk" 73 2 "$code"
+check grep -qF 'Личка подключена' "$vk"/answers.jsonl
+echo 'pair ok'
+node ops/gateway/tests/fixture.mjs "$vk" 73 3 'Аудит лички' 0 file
+check count 1
+cat /tmp/results
+node dist/gateway/cli.js status
+kill "$gateway"
+wait "$gateway"
+start
+check ready
+sed -n '2p' "$vk"/pages.jsonl >> "$vk"/pages.jsonl
+sleep 2
+count 1
+echo 'replay after gateway restart ok'
+PROBE_VK="$vk" PROBE_SOCKET="$codex" timeout 95s node --test --test-force-exit /lab/client-restore.mjs
+node --input-type=module <<'JS'
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const rows=readFileSync('/tmp/vk-fixture/answers.jsonl','utf8').trim().split('\n').map(s=>JSON.parse(s));
+assert(rows.every(r=>r.peer_id===73));
+assert(rows.some(r=>r.text.startsWith('[OpenClaw]')&&r.text.includes('Документ принят')));
+assert(rows.some(r=>r.text.startsWith('[Codex')));
+const got=readFileSync('/tmp/results','utf8').trim().split('\n').map(s=>JSON.parse(s));
+assert.deepEqual(got,[{ok:true,file:true}]);
+console.log('private recipients OK, total outgoing',rows.length,'OpenClaw turns',got.length);
+JS

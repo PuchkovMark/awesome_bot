@@ -40,10 +40,14 @@ export function normalizeResponse(value: unknown, recoverToolLength = false): Ll
   )
     return llmFailure('invalid_response');
   const reported = isRecord(value.usage) ? value.usage : {};
+  const input = usageCount(reported.prompt_tokens);
+  const details = reported.prompt_tokens_details;
+  const cached = usageCount(isRecord(details) ? details.cached_tokens : undefined);
   const output = usageCount(reported.completion_tokens);
   const reasoningTokens = reasoningCount(reported, output);
   const usage: LlmUsage = Object.freeze({
-    input: usageCount(reported.prompt_tokens),
+    input,
+    ...(input !== null && cached !== null && cached <= input && { cachedInputTokens: cached }),
     output,
     ...(reasoningTokens !== undefined && { reasoningTokens }),
   });

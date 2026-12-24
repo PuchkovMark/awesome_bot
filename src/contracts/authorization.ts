@@ -28,7 +28,6 @@ export type AuthorizationAction =
   | 'diagnostics.read'
   | 'usage.read'
   | 'usage.configure'
-  | 'consent.edit'
   | 'profile.admin.add'
   | 'profile.self.manage'
   | 'profile.self.address'

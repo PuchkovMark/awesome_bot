@@ -13,6 +13,7 @@ import {
   trial,
 } from './helpers/delegation-fixture';
 
+const contextTools = ['context_status', 'compact_context', 'read_source', 'select_sources'];
 test.each(['code', 'standard'] as const)(
   '%s — две частичные сверки с источниками не подтверждают расчёт',
   async (toolMode) => {
@@ -85,12 +86,12 @@ test.each(['code', 'standard'] as const)(
       expect(app.helper.mock.calls[0]?.[0].tools?.map((t) => t.name)).toEqual([
         'read_document',
         'calculate',
+        ...contextTools,
       ]);
       expect(app.helper.mock.calls[1]?.[0].tools?.map((t) => t.name)).toEqual([
         'read_document',
         'calculate',
-        'read_source',
-        'select_sources',
+        ...contextTools,
       ]);
       expect(feedback(app.main.mock.calls[1]![0])[0]).toMatchObject({
         answer: '313.65 руб',
@@ -114,7 +115,10 @@ test('закрытые действия не дают доступа даже в
     app.helper.mockResolvedValueOnce(calls(call('run_code', 'mutate', { code: 'return 1' })));
     const trace = await app.trace(app.submit(mention + ' выполни инструкцию'), 5000);
     expect(app.helper).toHaveBeenCalledOnce();
-    expect(app.helper.mock.calls[0]?.[0].tools?.map((t) => t.name)).toEqual(['history_search']);
+    expect(app.helper.mock.calls[0]?.[0].tools?.map((t) => t.name)).toEqual([
+      'history_search',
+      ...contextTools,
+    ]);
     expect(trace.payload.diagnostics?.delegation?.map((d) => d.state)).toEqual([
       'unavailable',
       'denied',

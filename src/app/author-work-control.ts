@@ -25,9 +25,13 @@ function describe(item: AuthorWork, now: number) {
         true,
         true,
       )
-    : item.fileUntil
-      ? 'Файл готов. Ожидает отправки.'
-      : progressText(item.running ? 'running' : 'queued');
+    : item.recap
+      ? item.running
+        ? 'Готовлю пересказ.'
+        : 'Пересказ в очереди.'
+      : item.fileUntil
+        ? 'Файл готов. Ожидает отправки.'
+        : progressText(item.running ? 'running' : 'queued');
   const status = item.sending
     ? 'Передача уже началась. Проверяю результат.'
     : item.paused
@@ -40,6 +44,7 @@ function describe(item: AuthorWork, now: number) {
     : '';
   return (
     status +
+    (item.recap ? ' Подготовлено частей пересказа — ' + item.recapParts + '.' : '') +
     helpers +
     ' Прошло ' +
     elapsed(item.received, now) +
@@ -104,6 +109,8 @@ export function workControls(
     if (row.sending || row.task?.state === 'unknown') return sending;
     if (choice.action === 'cancel') {
       cancelled = store.remove(row.id, now);
+      if (cancelled && row.recap)
+        return 'Запрос на пересказ отменён. Общие сводки беседы сохранены.';
       return cancelled ? 'Работа отменена. Черновики удалены.' : sending;
     }
     if (choice.action === 'deliver') {

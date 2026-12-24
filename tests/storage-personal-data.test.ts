@@ -5,7 +5,6 @@ import { expect, test, vi } from 'vitest';
 import { greetingStore } from '../src/storage/greeting-store';
 import { openStorage, scopeFor } from './helpers/connection-scope';
 import { personalDataStore } from '../src/storage/personal-data-store';
-import { disclosureStore } from '../src/storage/chat-disclosure-store';
 import { storageFixture } from './helpers/storage-fixture';
 import { participantFixture } from './helpers/participant-fixture';
 import {
@@ -15,35 +14,15 @@ import {
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 
-test('допуск к профилю зависит от подтверждённой версии, области и отказа', async () => {
+test('допуск к профилю зависит от области и личного отказа', async () => {
   const f = storageFixture();
   let storage = await openStorage(f.path);
   try {
     const scope = scopeFor(storage, 'vk:first'),
       other = scopeFor(storage, 'vk:other');
-    const notices = disclosureStore(storage),
-      privacy = personalDataStore(storage);
-    const input = {
-      provider: 'test',
-      dataPolicy: 'local',
-      storagePolicy: 'journal',
-      detailsText: 'test',
-      detailsUrl: 'https://example.test/',
-      ownerContact: 'test',
-      change: 'material' as const,
-    };
-    function deliver(version: number, kind: 'introduction' | 'update', at: number) {
-      const row = notices.ensure(scope, kind, version);
-      const claim = notices.claim(scope, row.id, 'текст', at)!;
-      expect(notices.finish(scope, claim, 'delivered', at, null, String(at))).toBe(true);
-    }
-    deliver(notices.register(input, 1), 'introduction', 2);
-    expect(privacy.profileAllowed(scope, 'vk:1', 3)).toBe(false);
-    const v = notices.register({ ...input, profileNotice: 'Синтетическое уведомление' }, 4);
-    expect(privacy.profileAllowed(scope, 'vk:1', 5)).toBe(false);
-    deliver(v, 'update', 6);
-    expect(privacy.profileAllowed(scope, 'vk:1', 6)).toBe(false);
-    expect(privacy.profileAllowed(other, 'vk:1', 7)).toBe(false);
+    const privacy = personalDataStore(storage);
+    expect(privacy.profileAllowed(scope, 'vk:1', 3)).toBe(true);
+    expect(privacy.profileAllowed(other, 'vk:1', 7)).toBe(true);
     privacy.withProfileAdmission(scope, 'vk:1', 7, (db) => {
       const seed = participantFixture(db);
       seed.chat(scope.chatId);
@@ -250,6 +229,7 @@ test('перечень источников F5.8 охватывает табли
       quotaExceptions: 'document_quota_exceptions',
       authorWork: 'author_work_checks author_work_links author_work_pauses',
       memberEvents: 'member_events member_events_start',
+      memoryEvidence: 'memory_facts memory_sources',
       submittedForms: 'submitted_questionnaire_fields',
       questionnaireEvidence: 'questionnaire_answer_evidence questionnaire_show_receipts',
       questionnairePictures: 'questionnaire_pictures questionnaire_picture_choices',
@@ -267,13 +247,13 @@ test('перечень источников F5.8 охватывает табли
       ongoingWork:
         'task_choices long_task_edits long_tasks long_task_sections long_task_sources delegation_operations product_conditions persona_wordings',
       privateReminders:
-        'reminder_list_disclosures personal_reminders personal_reminder_prompts personal_reminder_parts personal_reminder_inputs personal_reminder_timezones',
+        'personal_reminders personal_reminder_prompts personal_reminder_parts personal_reminder_inputs personal_reminder_timezones',
       conversationActions:
         'message_attachments chat_polls chat_poll_votes chat_poll_events pin_requests ordinary_replies reply_actions reply_cards',
       erasureAndReplay:
         'vk_private_links vk_private_routes vk_private_deliveries vk_owner_routes vk_owner_parts cabinet_resets owner_command_requests topic_inputs poll_command_receipts questionnaire_removals personal_deletions personal_dispute_cases personal_dispute_reports personal_hidden_messages history_deleted_inputs participant_departures participant_events profile_command_events profile_fact_rejections profile_inference_rejections profile_update_runs',
       sharedSettingsAndUsage:
-        'tool_activity_start search_research_charges search_research_unverified cabinet_live_versions participant_activity_collection participant_activity_gaps participant_observer_clock poll_checkpoints connection_poll_gaps recap_recovery_days chats chat_connections connection_source_boundaries connection_observations lifecycle_clock chat_generator_tokens chat_token_collection chat_operation_collection chat_operation_buckets chat_media_assets chat_image_limit_notices chat_token_budgets token_budget_attempts speech_usage recap_usage image_generation_attempts document_processing_quota response_rate_clock response_rate_publications mention_flood_state history_retention_policy history_retention_boundaries autonomous_quota_reservations chat_controls disclosure_versions disclosure_publications connection_membership_signals notice_periods queue_turns queue_lease llm_recovery chat_media_collection chat_media_requests chat_metrics_collection chat_metrics_buckets chat_metrics_job_events chat_metrics_attempts chat_metrics_publications global_content_versions starter_persona_versions local_content_versions chat_content_selections global_prompt_selection bot_admin_controls participant_sync chat_passport_sections questionnaire_revisions questionnaire_default_boundary schema_migrations sqlite_sequence',
+        'tool_activity_start search_research_charges search_research_unverified cabinet_live_versions participant_activity_collection participant_activity_gaps participant_observer_clock poll_checkpoints connection_poll_gaps recap_recovery_days chats chat_connections connection_source_boundaries connection_observations lifecycle_clock chat_generator_tokens chat_token_collection chat_operation_collection chat_operation_buckets chat_media_assets chat_image_limit_notices chat_token_budgets token_budget_attempts speech_usage recap_usage image_generation_attempts document_processing_quota response_rate_clock response_rate_publications mention_flood_state history_retention_policy history_retention_boundaries autonomous_quota_reservations chat_controls chat_introductions historical_deliveries legacy_drawing_audience legacy_member_pictures legacy_member_fields connection_membership_signals notice_periods queue_turns queue_lease llm_recovery chat_media_collection chat_media_requests chat_metrics_collection chat_metrics_buckets chat_metrics_job_events chat_metrics_attempts chat_metrics_publications global_content_versions starter_persona_versions local_content_versions chat_content_selections global_prompt_selection bot_admin_controls participant_sync chat_passport_sections questionnaire_revisions questionnaire_default_boundary schema_migrations sqlite_sequence',
     };
     const actual = db
       .prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name")

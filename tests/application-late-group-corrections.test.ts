@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { answer, fixture, mention, peer, until } from './helpers/application-response-fixture';
 import type { LlmResult } from '../src/llm/types';
 const update = 'Уже перенесли на восемь, вопрос закрыт.';
@@ -157,7 +157,8 @@ const agreed = [
 test.each([...unchanged, ...Array.from({ length: 3 }, () => [...controls158, ...agreed]).flat()])(
   'проверка %# — сообщение %s от %i, связь %s',
   async (text, author, linked, changed) => {
-    const f = await fixture();
+    const choice = vi.fn(async () => ({ ...answer, text: '{"mode":"direct"}' }));
+    const f = await fixture({ taskChoiceClient: { complete: choice } });
     const waiting = Promise.withResolvers<LlmResult>();
     try {
       await f.journaled(f.submit('Встречаемся в семь.', 43));
@@ -168,6 +169,7 @@ test.each([...unchanged, ...Array.from({ length: 3 }, () => [...controls158, ...
       waiting.resolve(result);
       const trace = await f.trace(id, 12000);
       expect(trace.payload.diagnostics?.review).toBe(changed ? 'changed' : 'kept');
+      expect(choice).toHaveBeenCalledTimes(linked && author === 41 ? 1 : 0);
       expect(f.complete).toHaveBeenCalledOnce();
       expect(trace.payload.publication.status).toBe('delivered');
       expect(f.sends.map((m) => m.text)).toEqual([
@@ -276,15 +278,16 @@ test.each(['новая поправка', 'выключение', 'поколе�
           ).toBe('uncertain'),
         );
         expect((await f.connectGroup(peer)).generation).not.toBe(f.scope.generation);
-        // Служебное сообщение о новом подключении уже доставлено до снятия блокировки.
-        expect(f.sends).toHaveLength(1);
-        expect(f.sends[0]!.text).not.toBe(result.text);
+        // Новое поколение получает своё приветствие, старый ответ остаётся удержан.
+        expect(f.introductions.map((message) => message.peer_id)).toEqual([peer, peer]);
+        expect(f.sends).toHaveLength(0);
       }
       f.holds[0]!.release();
       await f.holds[0]!.finished;
       if (change === 'новая поправка')
         expect((await f.trace(id, 7000)).payload.diagnostics?.review).toBe('held');
-      expect(f.sends).toHaveLength(change === 'поколение' ? 1 : 0);
+      expect(f.sends).toHaveLength(0);
+      expect(f.introductions).toHaveLength(change === 'поколение' ? 2 : 1);
       expect(f.sends.some((s) => s.reply_message?.conversation_message_id === id)).toBe(false);
       expect(f.complete).toHaveBeenCalledOnce();
     } finally {

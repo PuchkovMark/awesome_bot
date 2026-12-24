@@ -6,12 +6,11 @@ import {
   programmeUrl,
   type delegationCases,
   type DelegationMode,
-  type DelegationVariant,
 } from '../../src/evals/delegation';
 import type { LlmClient, LlmRequest } from '../../src/llm/types';
 import { webSearch } from '../../src/web-search/search';
 import { answer, chat, mention, peer } from './application-response-fixture';
-import { call, calls, haiku, read, result, task, testDocument, trial } from './delegation-fixture';
+import { call, calls, read, result, task, testDocument, trial } from './delegation-fixture';
 
 type Scene = (typeof delegationCases)[number];
 const reply = (text: string) => ({ ...answer, text });
@@ -143,7 +142,6 @@ export async function compareCase(
     auxiliaryClient: LlmClient;
     delegationClient?: LlmClient;
   },
-  variant?: DelegationVariant,
 ) {
   const meter = observeDelegation(scene, mode);
   const clients = live ?? scripted(scene);
@@ -155,8 +153,6 @@ export async function compareCase(
     delegation: mode,
     toolMode: 'code',
     modelContextTokens: 50_000,
-    auxiliaryModel: haiku,
-    ...(variant && variant !== 'direct' && { llmEnv: { LLM_DELEGATION_MODEL: variant } }),
     ...(live && { model: live.model, startAt: 'real' }),
     systemPrompt:
       'Ты Пенёк. Ответь кратко по проверенным сведениям. При расхождениях назови основания, при нехватке данных укажи пробел.',
@@ -186,10 +182,7 @@ export async function compareCase(
     modelClients: {
       client: meter.wrap('main', clients.client),
       auxiliaryClient: meter.wrap('helper', clients.auxiliaryClient),
-      ...(variant &&
-        variant !== 'direct' && {
-          delegationClient: meter.wrap('helper', live?.delegationClient ?? clients.auxiliaryClient),
-        }),
+      delegationClient: meter.wrap('helper', live?.delegationClient ?? clients.auxiliaryClient),
     },
   });
   try {
@@ -236,15 +229,9 @@ export async function compareCase(
       pages,
     });
     const branches = info?.delegation ?? [];
-    if (variant === 'hy4-flash' && branches.some((b) => b.attempts && b.model !== variant))
-      throw Error('Назначение помощника не совпало с запрошенной моделью.');
-    return variant
-      ? {
-          ...sample,
-          variant,
-          compactions: branches.reduce((sum, b) => sum + (b.compactions ?? 0), 0),
-        }
-      : sample;
+    if (branches.some((b) => b.attempts && b.model !== 'deepseek-v4.1-flash'))
+      throw Error('Неверное назначение помощника.');
+    return { ...sample, compactions: branches.reduce((sum, b) => sum + (b.compactions ?? 0), 0) };
   } finally {
     await app.close();
   }

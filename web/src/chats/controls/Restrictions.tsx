@@ -61,14 +61,20 @@ export function Restrictions({ data, save }: RightsProps) {
               onClick={() =>
                 save(
                   { kind: 'lift', user: r.user, revision: r.revision },
-                  'Снять ' +
-                    name[r.kind].toLowerCase() +
-                    ' у ' +
-                    label +
-                    '? ' +
-                    (r.kind === 'ban'
-                      ? 'Для возвращения понадобится приглашение или ссылка.'
-                      : 'Новые сообщения останутся в беседе.'),
+                  {
+                    decision: 'Снять ' + name[r.kind].toLowerCase(),
+                    text:
+                      'Снять ' +
+                      name[r.kind].toLowerCase() +
+                      '?\n' +
+                      label +
+                      '\nСрок ограничения — ' +
+                      until +
+                      '.\n' +
+                      (r.kind === 'ban'
+                        ? 'Для возвращения понадобится приглашение или ссылка.'
+                        : 'Новые сообщения останутся в беседе.'),
+                  },
                 )
               }
             >

@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type Ref } from 'react';
 import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
 import type { EditorProps } from './useControlCommand';
 export function Questions({
   data,
   save,
+  heading,
 }: {
+  heading?: Ref<HTMLHeadingElement>;
   data: Pick<EditorProps['data'], 'questions' | 'token'>;
   save: EditorProps['save'];
 }) {
@@ -21,15 +23,20 @@ export function Questions({
   };
   return (
     <Stack spacing={1.5} ref={fields} data-unsaved={!!draft}>
-      <Typography variant="subtitle1">Вопросы анкеты · {lines.length}</Typography>
+      <Typography tabIndex={-1} component="h2" ref={heading} variant="h6">
+        Вопросы анкеты · {lines.length}
+      </Typography>
       {draft && (
         <Stack
+          className="question-actions"
           direction="row"
           useFlexGap
           sx={{
             position: 'sticky',
-            top: 0,
-            zIndex: 1,
+            top: 'var(--cabinet-header-height,var(--cabinet-safe-top,0px))',
+            zIndex: 3,
+            borderBottom: 1,
+            borderColor: 'divider',
             bgcolor: 'background.paper',
             py: 1,
             alignItems: 'center',
@@ -82,7 +89,7 @@ export function Questions({
         </Stack>
       )}
       {lines.map((line, i) => (
-        <Stack key={i} spacing={0.5}>
+        <Stack key={i} spacing={0.5} className="question-line">
           <TextField
             label={'Вопрос ' + (i + 1)}
             value={line}

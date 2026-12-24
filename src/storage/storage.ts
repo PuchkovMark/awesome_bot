@@ -36,7 +36,7 @@ import { registerVersions } from './version-registry';
 import { versionLimits } from './version-limits';
 import type { VersionLimits } from '../contracts/versioning';
 import { createLifecycleBackend, registerLifecycle } from './lifecycle-store';
-import { createDisclosureStore, registerDisclosureStore } from './chat-disclosure-store';
+import { createIntroductionStore, registerIntroductionStore } from './chat-introduction-store';
 import { createAdminRecoveryStore, registerAdminRecovery } from './admin-recovery-store';
 import { createChatControlStore, registerChatControl } from './chat-control-store';
 import { createReminderStore, registerReminders } from './reminder-store';
@@ -128,7 +128,7 @@ export async function openStorage(
     registerParticipantRegistry(storage, createParticipantRegistry(connection, backend));
     registerReminders(storage, createReminderStore(connection, backend));
     registerHistoryClear(storage, createHistoryClearStore(connection, backend));
-    registerDisclosureStore(storage, createDisclosureStore(connection, backend));
+    registerIntroductionStore(storage, createIntroductionStore(connection, backend));
     registerAdminRecovery(storage, createAdminRecoveryStore(connection, backend));
     registerGreetings(storage, createGreetingStore(connection, backend, versions));
     registerGroupReplyGate(storage, createGroupReplyGateStore(connection, backend));

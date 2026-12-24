@@ -5,7 +5,7 @@ FROM base AS dependencies
 ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm_config_nodedir=/usr/local
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
  && rm -rf /var/lib/apt/lists/*
-COPY package.json package-lock.json ./
+COPY --chmod=0644 package.json package-lock.json ./
 RUN if [ "$(npm --version)" != 11.20.0 ]; then npm install --global npm@11.20.0; fi
 RUN npm ci --no-fund --no-audit
 
@@ -35,7 +35,12 @@ COPY --from=runtime-dependencies /opt/awesome-bot-app/package.json ./
 COPY --from=runtime-dependencies /opt/awesome-bot-app/node_modules ./node_modules
 COPY --from=build /opt/awesome-bot-app/gateway ./dist/gateway
 COPY --from=build /opt/awesome-bot-app/transfer/transfer.js ./dist/gateway/transfer.js
-COPY ops/stack/runtime/ /opt/stack/
+COPY --chmod=0444 ops/stack/runtime/installation.mjs \
+     ops/stack/runtime/network-admission.mjs \
+     ops/stack/runtime/operator.mjs \
+     ops/stack/runtime/settings.mjs \
+     ops/stack/runtime/start.mjs /opt/stack/
+RUN chmod 0755 /opt/stack
 USER node
 ENTRYPOINT ["node","/opt/stack/start.mjs","gateway"]
 CMD ["node","dist/gateway/cli.js","start"]

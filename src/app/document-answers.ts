@@ -72,7 +72,6 @@ export function documentAnswers(
     maxOutputTokens: number;
     inputLimit: number;
     model: string;
-    disclosed: (work: QueueHandlerInput) => boolean;
     admission: LlmAdmission;
     mediaHelp(work: QueueHandlerInput): Promise<string>;
     images?: PresentationImageProviders;
@@ -80,7 +79,6 @@ export function documentAnswers(
     web?: {
       readonly create: WebSearch;
       readonly client?: LlmClient;
-      disclosed(work: QueueHandlerInput): boolean;
     };
   },
 ) {
@@ -146,7 +144,7 @@ export function documentAnswers(
       if (converted) return converted;
     }
     const presentation = order.operation === 'presentation';
-    const source = await select(work, question, () => options.disclosed(work));
+    const source = await select(work, question);
     if (!work.isCurrent() || work.signal.aborted) return { outcome: 'interrupted' };
     const started = Date.now();
     const previous = progress.read();
@@ -169,10 +167,9 @@ export function documentAnswers(
     }
     const answer = (text: string) => finish({ kind: 'complete', text } as const);
     const ids = [...(source?.ids ?? [work.messageId])];
-    const visible = () => options.disclosed(work) && sources.visible(work.scope, ids);
+    const visible = () => sources.visible(work.scope, ids);
     const current = () => work.isCurrent() && !work.signal.aborted && visible();
     const attempt = createJobModelAttempts(work, current, options.admission, undefined, true);
-    if (!options.disclosed(work)) return answer(describeDocumentProblem('not_disclosed'));
     const quota = work.checkRequestQuota?.();
     if (quota === 'quota_exhausted') return finish({ kind: quota });
     if (quota === false || !current()) return { outcome: 'interrupted' };
@@ -281,7 +278,7 @@ export function documentAnswers(
       return {
         ...result,
         toolSourceIds: ids,
-        toolResultsCurrent: () => options.disclosed(work) && sources.visible(work.scope, ids),
+        toolResultsCurrent: () => sources.visible(work.scope, ids),
         verifyToolSources: async (signal) =>
           (await Promise.all(remoteChecks.map((verify) => verify(signal)))).every(Boolean),
         ...(hasFile && { durableDocument: true, document: progress.publication() }),
@@ -368,10 +365,13 @@ export function documentAnswers(
           return send(async () => {
             usage.beginAttempt(calls - 1);
             progress.usage(snapshot());
-            const output = await measureModelCall(admission, () => options.client.complete(input), {
-              executor: 'main',
-              step,
-            });
+            const output = await measureModelCall(
+              admission,
+              options.client,
+              input,
+              { executor: 'main', step },
+              { current },
+            );
             if ('usage' in output) {
               admission.recordUsage(output.usage);
               usage.recordUsage(output.usage);
@@ -529,7 +529,7 @@ export function documentAnswers(
         }
         const pictures = new Map<number, PresentationImage>();
         const sourceUrls = new Set<string>();
-        const webCurrent = () => current() && options.web?.disclosed(work) === true;
+        const webCurrent = () => current() && !!options.web;
         const web =
           options.web && webCurrent()
             ? options.web.create(

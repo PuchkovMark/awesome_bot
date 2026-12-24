@@ -10,9 +10,9 @@ import {
 } from './helpers/application-response-fixture';
 import { completion, toolCall } from './helpers/llm-http';
 
-const mainModel = 'synthetic-other-main';
-const haiku = 'claude-haiku-5-5';
+const mainModel = 'deepseek-v4.1-flash';
 type WireRequest = {
+  reasoning_effort: 'max' | 'low';
   model: string;
   max_tokens: number;
   messages: { role: string; content: string; tool_call_id?: string }[];
@@ -23,6 +23,7 @@ function transport(respond: (request: WireRequest, index: number) => Response | 
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
     expect(url).toBe(opencodeGoEndpoint);
     const request = JSON.parse(String(init.body)) as WireRequest;
+    expect(request.model).toBe(mainModel);
     return respond(request, requests.push(request) - 1);
   });
   return requests;
@@ -60,17 +61,22 @@ afterEach(() => vi.unstubAllGlobals());
 
 test('прямой ответ использует только настроенную основную модель', async () => {
   const requests = transport(() => Response.json(completion(answer.text)));
-  const app = await fixture({ model: mainModel, modelClients: {} });
+  const app = await fixture({
+    model: mainModel,
+    modelContextTokens: 24000,
+    delegation: 'baseline',
+    modelClients: {},
+  });
   try {
     await app.published(app.submit(mention));
-    expect(requests.map(({ model }) => model)).toEqual([mainModel]);
+    expect(requests.map(({ reasoning_effort }) => reasoning_effort)).toEqual(['max']);
     expect(app.sends.map(({ text }) => text)).toEqual([answer.text]);
   } finally {
     await app.close();
   }
 });
 
-test('обе ветви продолжают на Haiku после чтения и возвращаются основной модели в порядке поручений', async () => {
+test('обе ветви продолжают на DeepSeek low после чтения и возвращаются основной модели в порядке поручений', async () => {
   const releaseFirst = Promise.withResolvers<void>();
   const finished: string[] = [];
   const requests = transport(async (request, index) => {
@@ -79,7 +85,7 @@ test('обе ветви продолжают на Haiku после чтения 
         delegate('first', [], ['history_search']),
         delegate('second', [], ['history_search']),
       );
-    if (request.model === mainModel) return Response.json(completion(answer.text));
+    if (request.reasoning_effort === 'max') return Response.json(completion(answer.text));
     expect(request.max_tokens).toBe(640);
     const task = JSON.parse(request.messages[1]!.content);
     const readId = 'read-' + task.goal;
@@ -93,7 +99,12 @@ test('обе ветви продолжают на Haiku после чтения 
     finished.push(task.goal);
     return branchAnswer(task.goal, 'read:' + readId);
   });
-  const app = await fixture({ model: mainModel, modelClients: {} });
+  const app = await fixture({
+    model: mainModel,
+    modelContextTokens: 24000,
+    delegation: 'baseline',
+    modelClients: {},
+  });
   try {
     await seedSchedule(app);
     const input = app.submit(mention);
@@ -101,13 +112,13 @@ test('обе ветви продолжают на Haiku после чтения 
     releaseFirst.resolve();
     await app.published(input);
     expect(finished).toEqual(['second', 'first']);
-    expect(requests.map(({ model }) => model)).toEqual([
-      mainModel,
-      haiku,
-      haiku,
-      haiku,
-      haiku,
-      mainModel,
+    expect(requests.map(({ reasoning_effort }) => reasoning_effort)).toEqual([
+      'max',
+      'low',
+      'low',
+      'low',
+      'low',
+      'max',
     ]);
     expect(
       toolResults(requests.at(-1)!).map(({ content, tool_call_id }) => [
@@ -127,7 +138,6 @@ test('обе ветви продолжают на Haiku после чтения 
 });
 
 test('следующая ветвь получает результат первой и использует общую настройку вспомогательной модели', async () => {
-  const auxiliaryModel = 'synthetic-auxiliary';
   const requests = transport((request, index) => {
     if (index === 0) return calls(delegate('first', ['current']));
     if (index === 1) return branchAnswer('Зал Б', 'current');
@@ -140,16 +150,21 @@ test('следующая ветвь получает результат перв
     }
     return Response.json(completion(answer.text));
   });
-  const app = await fixture({ model: mainModel, auxiliaryModel, modelClients: {} });
+  const app = await fixture({
+    model: mainModel,
+    modelContextTokens: 24000,
+    delegation: 'baseline',
+    modelClients: {},
+  });
   try {
     tokenBudgetStore(app.storage).update(app.scope, true, { total: 100_000 }, app.start);
     await app.published(app.submit(mention));
-    expect(requests.map(({ model }) => model)).toEqual([
-      mainModel,
-      auxiliaryModel,
-      mainModel,
-      auxiliaryModel,
-      mainModel,
+    expect(requests.map(({ reasoning_effort }) => reasoning_effort)).toEqual([
+      'max',
+      'low',
+      'max',
+      'low',
+      'max',
     ]);
     expect(toolResults(requests.at(-1)!).map(({ content }) => JSON.parse(content).answer)).toEqual([
       'Зал Б',
@@ -165,7 +180,7 @@ test.each([
   { mode: 'retry', status: 'complete', count: 5 },
   { mode: 'quota', status: 'limit', count: 4 },
   { mode: 'unavailable', status: 'unavailable', count: 4 },
-])('сбой Haiku при продолжении: $mode, результат $status', async ({ mode, status, count }) => {
+])('сбой помощника при продолжении: $mode, результат $status', async ({ mode, status, count }) => {
   let restrictBudget: () => void;
   const requests = transport((_request, index) => {
     if (index === 0) return calls(delegate('schedule', [], ['history_search']));
@@ -177,7 +192,12 @@ test.each([
     if (mode === 'retry' && index === 3) return branchAnswer('Зал Б в 18:00.', 'read:read');
     return Response.json(completion(answer.text));
   });
-  const app = await fixture({ model: mainModel, modelClients: {} });
+  const app = await fixture({
+    model: mainModel,
+    modelContextTokens: 24000,
+    delegation: 'baseline',
+    modelClients: {},
+  });
   try {
     const budget = await seedSchedule(app);
     restrictBudget = () => {
@@ -185,15 +205,15 @@ test.each([
       budget.update(app.scope, true, { total: Number(reserved) }, app.start);
     };
     const input = app.submit(mention);
+    const trace = (await app.trace(input, 12000)).payload;
     await app.published(input);
-    expect(requests.map(({ model }) => model)).toEqual([
-      mainModel,
-      ...Array<string>(count - 2).fill(haiku),
-      mainModel,
+    expect(requests.map(({ reasoning_effort }) => reasoning_effort)).toEqual([
+      'max',
+      ...Array<string>(count - 2).fill('low'),
+      'max',
     ]);
     expect(JSON.parse(toolResults(requests.at(-1)!)[0]!.content).status).toBe(status);
     expect(toolResults(requests[2]!)[0]?.content).toContain('Зал Б в 18:00.');
-    const trace = (await app.trace(input)).payload;
     expect(trace.tools.filter(({ name }) => name === 'history_search')).toHaveLength(1);
     expect(trace.summary).toMatchObject({
       attempts: count,

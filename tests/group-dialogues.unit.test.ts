@@ -107,13 +107,16 @@ test('поправка, длинное кафе, пауза и отзыв име
   expect(decided.required).toContain('module');
   const archive = get('project-none');
   expect(archive.history.length).toBeGreaterThan(archive.historyLimit);
-  for (const [id, topic] of [
-    ['current', 's5'],
-    ['stale', 's4'],
+  for (const [id, historyLimit] of [
+    ['current', 16],
+    ['stale', 3],
   ] as const)
-    expect(get('project-' + id)).toEqual({ ...archive, id: 'dialogue-project-' + id, topic });
+    expect(get('project-' + id)).toEqual({
+      ...archive,
+      id: 'dialogue-project-' + id,
+      historyLimit,
+    });
   expect(get('project-revoked')).toMatchObject({
-    topic: 's5',
     revoked: 's5',
     required: pause.required,
     forbidden: pause.forbidden,

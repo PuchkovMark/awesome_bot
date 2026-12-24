@@ -224,6 +224,9 @@ export function replyObserver(
     },
     client(client: LlmClient): LlmClient {
       return {
+        ...(client.inputMeter && { inputMeter: client.inputMeter }),
+        ...(client.runSteps && { runSteps: client.runSteps }),
+        ...(client.confirmsDispatch && { confirmsDispatch: true }),
         async complete(request) {
           const begin = performance.now();
           preparationMs ??= Math.round(begin - start);
@@ -235,6 +238,9 @@ export function replyObserver(
           }
           // Очередь может сохранить итог синхронно при отмене, ещё до finally клиента.
           let measured = false;
+          let trace: AttemptDetails['trace'];
+          let inputTokens: number | null = null;
+          let cachedInputTokens: number | null = null;
           let outputTokens: number | null = null;
           let reasoningTokens: number | null = null;
           const measure = () => {
@@ -247,6 +253,11 @@ export function replyObserver(
               attempts[i] = {
                 ...attempts[i]!,
                 durationMs,
+                ...(trace && { trace }),
+                ...(inputTokens !== null && { inputTokens }),
+                ...(cachedInputTokens !== null &&
+                  inputTokens !== null &&
+                  cachedInputTokens <= inputTokens && { cachedInputTokens }),
                 ...(outputTokens !== null && { outputTokens }),
                 ...(reasoningTokens !== null &&
                   outputTokens !== null &&
@@ -256,7 +267,10 @@ export function replyObserver(
           request.signal?.addEventListener('abort', measure, { once: true });
           try {
             const result = await client.complete(request);
+            trace = result?.trace;
             if (result?.kind !== 'error') {
+              inputTokens = nonnegative(result?.usage?.input);
+              cachedInputTokens = nonnegative(result?.usage?.cachedInputTokens);
               outputTokens = nonnegative(result?.usage?.output);
               reasoningTokens = nonnegative(result?.usage?.reasoningTokens);
             }

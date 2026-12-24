@@ -33,7 +33,7 @@ export function confirmChoice(
 }
 
 export type ChoiceObservation =
-  'form' | 'expired' | 'competing' | 'undisclosed' | 'candidate' | 'unmatched' | 'restricted';
+  'form' | 'expired' | 'competing' | 'candidate' | 'unmatched' | 'restricted';
 interface Pair {
   question: number;
   original: number;

@@ -138,7 +138,6 @@ test('профиль, отложенная оценка и диалоговые 
   const f = await profileFixture();
   try {
     const scope = await f.chat(alice, [alice]);
-    f.deliver(scope);
     const life = lifecycleBackend(f.storage);
     const clock = Date.now();
     const updates = profileUpdateStore(f.storage);

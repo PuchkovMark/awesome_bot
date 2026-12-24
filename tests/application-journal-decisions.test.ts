@@ -71,19 +71,19 @@ test.each([true, false])(
   },
 );
 
-test.each(['old', 'active', 'pause', 'confirmed', 'hidden', 'revoke', 'suggestion', 'objection'])(
+test.each(['active', 'pause', 'hidden', 'revoke', 'suggestion', 'objection'])(
   'позднее решение, вариант %s',
   async (mode) => {
     const f = await fixture({ modelContextTokens: 32768 });
     try {
-      const paused = mode === 'pause' || mode === 'confirmed';
+      const paused = mode === 'pause';
       const alternative =
         mode === 'suggestion'
           ? 'Может, построим модуль?'
           : mode === 'objection'
             ? 'Я против паузы.'
             : undefined;
-      const last = await project(f, paused, mode === 'active' || mode === 'confirmed', alternative);
+      const last = await project(f, paused, alternative);
       if (mode === 'hidden') hide(f, last);
       await f.restart(true);
       const before = f.db.prepare('SELECT * FROM conversation_topics').all();
@@ -173,7 +173,7 @@ test.each(['пауза', 'приняли', 'удалена', 'отзыв', 'из
   async (mode) => {
     const f = await fixture({ modelContextTokens: 32768 });
     try {
-      const last = await project(f, mode === 'пауза', false, undefined, false);
+      const last = await project(f, mode === 'пауза');
       if (mode === 'удалена') hide(f, last);
       await f.restart(true);
       const before = f.db.prepare('SELECT count(*) FROM topic_messages').pluck().get();

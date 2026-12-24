@@ -114,7 +114,7 @@ test.each([peer, 41])(
   'четыре команды с пересылкой в диалоге %i дают подсказку и сохраняют данные двух бесед',
   async (destination) => {
     const upload = vi.fn(async () => 'doc1_2');
-    const app = await fixture({ profileNotice: 'Синтетическое уведомление профиля', upload });
+    const app = await fixture({ upload });
     const inGroup = destination === peer;
     const author = 'vk:41';
     const commands = [
@@ -240,7 +240,7 @@ test('в группе файл получает только автор, под�
     copied = data.toString();
     return 'doc1_2';
   });
-  const app = await fixture({ profileNotice: 'Синтетическое уведомление профиля', upload });
+  const app = await fixture({ upload });
   try {
     const own = app.submit('факт автора', 41),
       foreign = app.submit('посторонний текст', 42);
@@ -264,12 +264,7 @@ test('в группе файл получает только автор, под�
     const command = app.sends
       .find((x) => x.text.includes('/подтверждаю-удаление'))!
       .text.match(/\/подтверждаю-удаление [a-f0-9]+/u)![0];
-    app.submit(command, 42, undefined, 42);
-    await until(() =>
-      expect(
-        app.sends.some((x) => x.peer_id === 42 && x.text.includes('Синтетическое уведомление')),
-      ).toBe(true),
-    );
+    expect(await askInPrivate(app, 42, command)).toContain('подтвердить удаление не удалось');
     expect(
       await app.storage.contextMessages.search(app.scope, 'факт автора', 10, 100),
     ).toHaveLength(1);
@@ -297,7 +292,7 @@ test('в группе файл получает только автор, под�
 test('удаление во время загрузки JSON отменяет отправку вложения', async () => {
   const uploaded = Promise.withResolvers<string>();
   const upload = vi.fn(() => uploaded.promise);
-  const app = await fixture({ profileNotice: 'Синтетическое уведомление профиля', upload });
+  const app = await fixture({ upload });
   try {
     const id = app.submit('личный текст');
     await app.journaled(id);
@@ -328,8 +323,8 @@ test('удаление во время загрузки JSON отменяет о
   }
 });
 
-test('владелец меняет условия, отказ сохраняется, в группе нет личной рассылки', async () => {
-  const app = await fixture({ profileNotice: 'Профиль тестовый' });
+test('команда изменения условий снята, отказ сохраняется, в группе нет личной рассылки', async () => {
+  const app = await fixture({});
   try {
     app.submit('обычная фраза', 41);
     app.submit('/отключить-профиль', 41);
@@ -338,36 +333,20 @@ test('владелец меняет условия, отказ сохраняе�
     );
     expect(app.sends.filter((x) => x.text.includes('Профиль тестовый'))).toHaveLength(0);
     app.submit('/текст-уведомления попытка', 41, undefined, 41);
-    await until(() =>
-      expect(app.sends.some((x) => x.peer_id === 41 && x.text.includes('Профиль тестовый'))).toBe(
-        true,
-      ),
-    );
     app.submit('/текст-уведомления новая версия', 73, undefined, 73);
-    await until(() =>
-      expect(app.sends.some((x) => x.peer_id === 73 && x.text.startsWith('Сохранена версия'))).toBe(
-        true,
-      ),
-    );
-    expect(
-      app.db
-        .prepare('SELECT profile_notice FROM disclosure_versions ORDER BY version')
-        .pluck()
-        .all(),
-    ).toEqual(['Профиль тестовый', 'новая версия']);
+    await app.journaled(app.submit('Служебная проверка', 42));
+    expect(app.complete).not.toHaveBeenCalled();
+    expect(app.sends.some((x) => x.text.startsWith('Сохранена версия'))).toBe(false);
     expect(app.db.prepare('SELECT user_id FROM personal_profile_choices').pluck().all()).toEqual([
       'vk:41',
     ]);
-    expect(
-      app.sends.filter((x) => x.peer_id === 41 && x.text.includes('Профиль тестовый')),
-    ).toHaveLength(1);
   } finally {
     await app.close();
   }
 });
 
 test('явный ID соседней беседы даёт только команду для лички', async () => {
-  const app = await fixture({ profileNotice: 'Уведомление о профиле' });
+  const app = await fixture({});
   try {
     const neighbor = peer + 1;
     await app.connectGroup(neighbor);
@@ -489,7 +468,7 @@ test.each(['закрыта', 'потеряна квитанция'])(
 test.each(['закрыта', 'потеряна квитанция'])(
   'из беседы можно продолжить в личке, когда она %s',
   async (fault) => {
-    const app = await fixture({ profileNotice: 'Уведомление' });
+    const app = await fixture({});
     try {
       await app.journaled(app.submit('Запись автора'));
       if (fault === 'закрыта') app.setPrivateAllowed(false);
@@ -552,7 +531,7 @@ test.each(['закрыта', 'потеряна квитанция'])(
 test.each(['оставить', 'удалить'])(
   'повтор двух принятых жалоб после решения «%s» и потери квитанции',
   async (decision) => {
-    const app = await fixture({ profileNotice: 'Уведомление' });
+    const app = await fixture({});
     try {
       await app.journaled(app.submit('Запись заявителя'));
       const target = app.submit('Упоминание', 42);

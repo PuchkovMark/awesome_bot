@@ -4,7 +4,6 @@ import type { RecapCandidate, RecapVerification } from '../contracts/recap-recov
 import { lifecycleBackend } from './lifecycle-store';
 import type { ChatId, ConnectionScope } from '../contracts/index';
 import { read as voiceRows } from './voice-decision';
-import { speechDisclosed } from './chat-disclosure-store';
 import { historyBounds } from './history-retention-store';
 
 export function recoveryPeriods(first: string, last: string, timezone: string) {
@@ -189,12 +188,7 @@ export function recapRecoveryStore(storage: object) {
         const candidates = rows.map((row) => {
           const recordings = voiceRows(db, scope, row.id);
           const first = recordings[0];
-          if (
-            !first?.version ||
-            first.caption === null ||
-            !speechDisclosed(db, scope, first.version)
-          )
-            return row;
+          if (first?.caption == null) return row;
           return {
             ...row,
             text: first.caption,

@@ -31,7 +31,6 @@ test.skipIf(!image)(
     const app = await fixture({
       startAt,
       greetings: { members: [41, 42] },
-      profileNotice: 'Профили беседы.',
     });
     const auth = await openWebAuthStore(join(sessions, 'auth.sqlite'));
     const owner = 'vk:73';

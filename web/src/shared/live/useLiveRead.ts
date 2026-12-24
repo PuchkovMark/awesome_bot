@@ -5,6 +5,7 @@ import { CabinetError } from '../api';
 interface LiveReadResult<T> {
   data?: T;
   error?: Error;
+  refreshing?: boolean;
   // Пока загружаются строки, таблица использует сведения о периоде и общем числе участников.
   previous?: T | undefined;
 }
@@ -40,6 +41,10 @@ export function useLiveRead<T>(
       running = true;
       while (active && pending) {
         pending = false;
+        if (loaded)
+          set((previous) =>
+            previous?.identity === identity ? { ...previous, refreshing: true } : previous,
+          );
         try {
           const data = await load(loaded, controller.signal);
           if (active) {
@@ -67,7 +72,7 @@ export function useLiveRead<T>(
               ].includes(error.reason);
             set((previous) => {
               if (denied || previous?.scope !== scope) return { identity, scope, error };
-              if (loaded) return { ...previous, identity, error };
+              if (loaded) return { ...previous, identity, error, refreshing: false };
               return { identity, scope, error, previous: previous.data ?? previous.previous };
             });
             if (denied) loaded = false;

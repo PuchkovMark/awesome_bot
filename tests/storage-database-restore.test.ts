@@ -600,7 +600,6 @@ test('личное ограничение видимости обычного п
     now = Date.now();
   try {
     const scope = await f.chat();
-    f.deliver(scope);
     const original = await f.message(scope, alice, '101', now);
     expect(await f.change(scope, alice, alice, original, set('city', 'Пермь'))).toMatchObject({
       value: 'recorded',

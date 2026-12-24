@@ -53,9 +53,6 @@ interface Task {
   publicationOriginalOnly?: boolean;
   initiativeDenial?: import('../../storage/queue-types').InitiativeDenial;
 }
-function disclosureVersion(work: QueueWork) {
-  return work.disclosureVersion === undefined ? {} : { disclosureVersion: work.disclosureVersion };
-}
 function previousTaskTrace(work: QueueWork) {
   return work.longTurn === undefined ? undefined : work.previousTrace;
 }
@@ -353,7 +350,12 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           reaction: 'silence',
           status: canPublish ? 'pending_checks' : 'suppressed',
           reason:
-            initiativeDenial ?? (canPublish ? 'none' : options.onSettled ? 'guard' : 'no_port'),
+            initiativeDenial ??
+            (canPublish
+              ? 'none'
+              : options.onSettled
+                ? (relevant?.interruptionReason ?? 'guard')
+                : 'no_port'),
         },
       };
       const committed = backend.finish(
@@ -373,8 +375,11 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
         {
           processingMs: Math.max(0, Math.round(now - task.startedAt)),
           quotaDenied: relevant?.result?.kind === 'quota_exhausted',
+          queueFull: relevant?.queueFull === true,
         },
       );
+      if (committed === 'completed' && relevant?.queueFull)
+        counters.rejected = add(counters.rejected, 1);
       if (committed === 'interrupted') counters.interrupted = add(counters.interrupted, 1);
       // После фиксации нельзя повторять завершение из-за отказа счётчиков.
       try {
@@ -450,7 +455,6 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
                           true,
                         ),
                     }),
-                  ...disclosureVersion(task.work),
                   ...(task.work.followupQuestionId && {
                     followupQuestionId: task.work.followupQuestionId,
                   }),
@@ -585,6 +589,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           Object.freeze({
             jobId: work.id,
             ...(work.authorCheck && { authorCheck: true as const }),
+            ...(work.authorReserve && { authorReserve: true as const }),
             ...(work.resumedRequest && { resumedRequest: true as const }),
             ...(work.longTurn !== undefined && { longTurn: work.longTurn }),
             ...(work.standaloneTask && { standaloneTask: work.standaloneTask }),
@@ -646,7 +651,6 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
             messageId: work.messageId,
             signal: controller.signal,
             route: work.route,
-            ...disclosureVersion(work),
             ...(work.followupQuestionId && { followupQuestionId: work.followupQuestionId }),
             ...(work.initiativeEvidenceId === undefined
               ? {}
@@ -1027,15 +1031,13 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
           decision,
           config,
           input
-            ? () =>
-                input.current()
-                  ? (guard?.() ?? { journal: true, respond: true, version: null })
-                  : { journal: false, respond: false, version: null }
+            ? () => (input.current() ? (guard?.() ?? { journal: true }) : { journal: false })
             : guard,
           responseRate,
           options.autonomousReplies,
           serviceInput,
           voiceId,
+          !!options.authorWorkControl,
         );
         if (result.admission.status === 'queue_full') counters.rejected = add(counters.rejected, 1);
         emit();

@@ -344,19 +344,12 @@ test('карточки читают профили только окна при 
   const { contextParticipantCards } = await import('../../src/app/context-participant-cards');
   const { createParticipantCardComposer } =
     await import('../../src/core/context/participant-cards');
-  const { disclosureStore } = await import('../../src/storage/chat-disclosure-store');
   const { participantRegistryStore } = await import('../../src/storage/participant-registry');
-  const { profileNotice } = await import('../helpers/profile-fact-fixture');
   const f = await contextFixture('vk:latency-cards');
   const { storage, scope } = f;
   const readers = contextParticipantCards(storage);
   const people = Array.from({ length: 12 }, (_, index) => `vk:${41 + index}` as const);
   try {
-    const disclosures = disclosureStore(storage);
-    const version = disclosures.register(profileNotice, nowMs - 2000);
-    const pending = disclosures.ensure(scope, 'introduction', version);
-    const claim = disclosures.claim(scope, pending.id, profileNotice.profileNotice, nowMs - 1000)!;
-    expect(disclosures.finish(scope, claim, 'delivered', nowMs - 1000, null, 'cards')).toBe(true);
     for (let i = 0; i < historySize; i++) {
       const userId = people[i % people.length]!;
       const { id } = await f.put('source-' + i, 'Короткая предыдущая реплика.', {

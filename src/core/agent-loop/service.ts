@@ -1,3 +1,4 @@
+import { localSteps } from './steps';
 import { toolBatch } from '../../contracts/tool-activity';
 import { requestMeter } from '../../contracts/request-meter';
 import type { LlmClient, LlmRequest, LlmMessage, LlmToolCall, RequestMeter } from '../../llm/types';
@@ -161,6 +162,8 @@ export function createAgentLoop(
         let catalogRetry: 'offered' | 'used' | undefined;
         const completedReads = new Map<string, ReturnType<LoopTools['execute']>>();
         const safeCurrent = () => !tools || tools.current();
+        const stillAllowed = () =>
+          !controller.signal.aborted && safeCurrent() && (scheduling?.current() ?? true);
         let compact: LlmRequest | undefined;
         let repairingSection = false;
         let recoveryTried = false;
@@ -204,7 +207,9 @@ export function createAgentLoop(
           stepAttempts = 0;
           return true;
         }
-        continuation: for (;;) {
+        const runSteps = client.runSteps ?? localSteps;
+        return await runSteps<AgentLoopExecution>(async () => {
+          if (checkStopped() || !safeCurrent()) return finish(stopped ?? { kind: 'cancelled' });
           let system = prepared.system;
           const advice = compact ? undefined : progress.advice(tools?.dataVersion);
           if (retryChoice === 'file') {
@@ -326,14 +331,14 @@ export function createAgentLoop(
                     parsed = parseAttempt({ kind: 'error', code: 'cancelled' });
                     return { kind: 'error', code: 'cancelled', message: 'Источник недоступен.' };
                   }
+                  attempts++;
+                  stepAttempts++;
                   const value = await measureModelCall(
                     reservation,
-                    () => {
-                      attempts++;
-                      stepAttempts++;
-                      return callModel(request);
-                    },
+                    client,
+                    request,
                     { executor: 'main', step: parentStep },
+                    { current: stillAllowed, invoke: callModel },
                   );
                   if (
                     tools &&
@@ -412,7 +417,7 @@ export function createAgentLoop(
           }
           if (scheduled.value.kind !== 'started') {
             if (scheduled.value.kind === 'context_limit' && (await prepareFinal(false)) === true)
-              continue;
+              return undefined;
             if (contextRecovery && scheduled.value.kind === 'cancelled' && !checkStopped())
               return finish({ kind: 'context_limit' });
             return finish(scheduled.value);
@@ -456,7 +461,7 @@ export function createAgentLoop(
             repairingSection = true;
             parentStep++;
             stepAttempts = 0;
-            continue;
+            return undefined;
           }
           if (!calls && tools?.recovery && safeCurrent()) {
             const next = await Promise.race([
@@ -477,11 +482,11 @@ export function createAgentLoop(
               compactContinues = false;
               parentStep++;
               stepAttempts = 0;
-              continue;
+              return undefined;
             }
           }
           if (outcome.kind === 'error' && outcome.code === 'context_length') {
-            if ((await prepareFinal(true, true, true)) === true) continue;
+            if ((await prepareFinal(true, true, true)) === true) return undefined;
             return finish({ kind: 'context_limit' });
           }
           if (tools && !safeCurrent())
@@ -521,7 +526,7 @@ export function createAgentLoop(
                 tools.fileCreation &&
                 calls.length === 2 &&
                 calls.some((c) => c.name === 'create_file') &&
-                calls.some((c) => c.name === 'respond_topic' || c.name === 'respond_to')
+                calls.every((c) => ['create_file', 'respond_topic', 'respond_to'].includes(c.name))
                   ? 'file'
                   : 'single';
               // Для восстановления создания файла достаточно воспроизвести форму конфликта.
@@ -536,7 +541,7 @@ export function createAgentLoop(
               parentStep++;
               tools.onToolChoiceRetry?.(parentStep);
               stepAttempts = 0;
-              continue;
+              return undefined;
             }
             // Некоторые действия возвращают квитанцию в историю. Новый id не разрешает
             // повторить их при исправлении выбора, даже если схема ещё доступна.
@@ -577,7 +582,7 @@ export function createAgentLoop(
                   parentStep++;
                   tools.onToolChoiceRetry?.(parentStep);
                   stepAttempts = 0;
-                  continue;
+                  return undefined;
                 }
               }
               // Предыдущий результат уже есть в истории. Никаких новых действий.
@@ -592,7 +597,7 @@ export function createAgentLoop(
               compactContinues = false;
               parentStep++;
               stepAttempts = 0;
-              continue;
+              return undefined;
             }
             if (compact && compactContinues) {
               transcript.splice(0, transcript.length, ...compact.messages);
@@ -647,7 +652,7 @@ export function createAgentLoop(
                   (output) => typeof output !== 'string' && output.kind === 'tool_overflow',
                 )
               ) {
-                if ((await prepareFinal(true)) === true) continue continuation;
+                if ((await prepareFinal(true)) === true) return undefined;
                 return finish({ kind: 'context_limit' });
               }
               for (const [index, call] of batch.entries()) {
@@ -701,13 +706,13 @@ export function createAgentLoop(
             if (track) progress.calculations(calculations, calls.length, version);
             if (tools.readyForAnswer?.(lastRequest(true))) {
               const final = await prepareFinal(true, false);
-              if (final === true) continue;
+              if (final === true) return undefined;
               if (final === 'context_limit') return finish({ kind: 'context_limit' });
             }
             if (lastStep) return finish({ kind: 'step_limit' });
             parentStep++;
             stepAttempts = 0;
-            continue;
+            return undefined;
           }
           if (outcome.kind === 'error' && outcome.code === 'server' && config.retryServerErrors) {
             if (stepAttempts >= config.maxAttemptsPerStep)
@@ -721,11 +726,11 @@ export function createAgentLoop(
               clearTimeout(pauseTimer);
               pauseTimer = undefined;
             }
-            continue;
+            return undefined;
           }
           if (outcome.kind === 'complete') return finish({ ...outcome, fromModel: true });
           return finish(contextRecovery ? { kind: 'context_limit' } : outcome);
-        }
+        });
       } catch {
         return finish(stopped ?? agentError('client_failure'));
       } finally {

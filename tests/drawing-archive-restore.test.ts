@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
-import { alice, profileFixture } from './helpers/profile-fact-fixture';
+import { alice, profileFixture, set } from './helpers/profile-fact-fixture';
 import { storageFixture } from './helpers/storage-fixture';
 import { reconcileStagedPersonalData } from '../src/storage/personal-data-restore';
 import { drawingLifetime } from '../src/storage/drawing-archive';
@@ -12,8 +12,8 @@ test('снимок не возвращает удалённый рисунок, 
   const now = Date.now();
   try {
     const scope = await f.chat();
-    f.deliver(scope);
     const id = await f.message(scope, alice, '10', now - 1);
+    await f.change(scope, alice, alice, id, set('city', 'Пермь'));
     const db = new Database(f.path);
     try {
       db.pragma('foreign_keys=ON');
@@ -29,6 +29,27 @@ test('снимок не возвращает удалённый рисунок, 
       expect(store.commit(target, code, Buffer.from('copied'), now)).toBe('saved');
       const remove = store.offer(target, { remove: true }, '11', now + 1, now + 1)!;
       await db.backup(backup.path);
+      // На рабочей базе аудитория при переходе оказалась уже, чем в снимке.
+      db.exec(`INSERT INTO legacy_member_fields SELECT id FROM profile_facts WHERE field_key='city';
+        INSERT INTO legacy_member_pictures SELECT chat_id,generation,user_id,revision FROM questionnaire_pictures;
+        INSERT INTO legacy_drawing_audience SELECT id,0 FROM drawing_archive;`);
+      const restored = new Database(backup.path);
+      const source = new Database(f.path, { readonly: true });
+      try {
+        restored.pragma('foreign_keys=ON');
+        restored.exec('INSERT INTO legacy_drawing_audience SELECT id,1 FROM drawing_archive');
+        for (let i = 0; i < 2; i++) reconcileStagedPersonalData(restored, source, now + 1);
+        expect(restored.prepare('SELECT count(*) FROM legacy_member_fields').pluck().get()).toBe(1);
+        expect(restored.prepare('SELECT count(*) FROM legacy_member_pictures').pluck().get()).toBe(
+          1,
+        );
+        expect(
+          restored.prepare('SELECT chat_only FROM legacy_drawing_audience').pluck().get(),
+        ).toBe(0);
+      } finally {
+        source.close();
+        restored.close();
+      }
       db.prepare('DELETE FROM messages WHERE id=?').run(id);
       expect(store.commit(target, remove, undefined, now + 2)).toBe('removed');
       const staged = new Database(backup.path);

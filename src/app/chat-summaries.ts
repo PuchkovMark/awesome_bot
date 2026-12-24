@@ -1,3 +1,4 @@
+import { memoryObserver } from './mastra/memory';
 import { privateContextStore } from '../storage/private-context-store';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -90,13 +91,15 @@ export function applicationSummaries(options: {
   sessionSecret: string;
   intervalMs: number;
   fragmentSize: number;
+  waitMs?: number;
+  thresholdTokens?: number;
   modelContext: number;
   recapWindow?: RecapWindow;
+  processPart?: NonNullable<SummaryRun['processPart']>;
   inputBudget: number;
   signal: AbortSignal;
   platform: string;
   group: (id: ChatId) => boolean;
-  disclosure: (scope: ConnectionScope) => number | null;
   backgroundReady: () => boolean;
 }) {
   const { storage, signal } = options;
@@ -129,16 +132,9 @@ export function applicationSummaries(options: {
     recovered = false,
   ): SummaryRun {
     const abort = work?.signal ?? signal;
-    const version = work?.disclosureVersion ?? options.disclosure(scope);
     const current = () => {
       try {
-        return (
-          !abort.aborted &&
-          enabled(scope) &&
-          version !== null &&
-          options.disclosure(scope) === version &&
-          (!work || work.isCurrent())
-        );
+        return !abort.aborted && enabled(scope) && (!work || work.isCurrent());
       } catch {
         return false;
       }
@@ -151,6 +147,10 @@ export function applicationSummaries(options: {
       return typeof available === 'bigint' ? Number.MAX_SAFE_INTEGER : available;
     }
     return {
+      ...(options.processPart && {
+        processPart: options.processPart,
+        observe: memoryObserver(storage),
+      }),
       ...(profile && {
         adaptive: {
           ...profile,
@@ -173,7 +173,13 @@ export function applicationSummaries(options: {
       scope,
       cutoff,
       current,
-      ...(!work ? { canStart: options.backgroundReady } : {}),
+      ...(!work
+        ? {
+            canStart: options.backgroundReady,
+            waitMs: options.waitMs ?? 3600000,
+            thresholdTokens: options.thresholdTokens ?? 10000,
+          }
+        : {}),
       compression: {
         sessionId: session(scope),
         signal: abort,
@@ -227,16 +233,27 @@ export function applicationSummaries(options: {
                   : budgets.meter(scope, attempt.key, attempt.detail);
               return send(async () => {
                 const step = stepOnSend();
-                usage.beginAttempt(step);
-                saveUsage?.();
-                work?.recordTrace({
-                  model: { name: options.model, invoked: 'possible' },
-                  summary: usage.snapshot(0),
-                });
+                let dispatched = false;
+                const onSend = () => {
+                  const undo = metadata?.sent();
+                  try {
+                    usage.beginAttempt(step);
+                    saveUsage?.();
+                    work?.recordTrace({
+                      model: { name: options.model, invoked: 'possible' },
+                      summary: usage.snapshot(0),
+                    });
+                    dispatched = true;
+                    return undo;
+                  } catch (error) {
+                    undo?.();
+                    throw error;
+                  }
+                };
                 const started = Date.now();
                 const invokeAt = performance.now();
                 const report = (result?: LlmResult) => {
-                  if (!current()) return;
+                  if (!dispatched || !current()) return;
                   recordRecapUsage(storage, scope, {
                     purpose,
                     model: options.model,
@@ -255,11 +272,10 @@ export function applicationSummaries(options: {
                 };
                 const response = await measureModelCall(
                   meter,
-                  () => {
-                    metadata?.sent();
-                    return options.client.complete(request);
-                  },
+                  options.client,
+                  request,
                   { executor: 'main', step: previousSteps + step },
+                  { current: allowed, onSend },
                 ).catch(() => {
                   report();
                   throw new SummaryFailure(abort.aborted ? 'cancelled' : 'unavailable');
@@ -302,7 +318,7 @@ export function applicationSummaries(options: {
       if (signal.aborted || !options.backgroundReady()) return;
       try {
         const scope = life.current(id, true);
-        if (!enabled(scope) || options.disclosure(scope) === null) continue;
+        if (!enabled(scope)) continue;
         const settings = await storage.contextState.settings(scope);
         const bounds = store.bounds(scope);
         if (settings && bounds.first !== null && bounds.cutoff !== null) {
@@ -415,6 +431,7 @@ export function applicationSummaries(options: {
       try {
         let admission: Promise<void> | undefined;
         let calls = 0;
+        let firstPart: number | undefined;
         function begin() {
           if (durable || action.kind !== 'period') return;
           progress.begin(reply.root, action.period);
@@ -427,6 +444,14 @@ export function applicationSummaries(options: {
             ...run,
             current,
             beforeCompute: begin,
+            ...(run.processPart && {
+              processPart: async (...args: Parameters<NonNullable<SummaryRun['processPart']>>) => {
+                const note = await run.processPart!(...args);
+                if (!current()) throw new SummaryFailure('cancelled');
+                progress.remember(note.entry.id, 'confirmed', '', current);
+                return note;
+              },
+            }),
             jobId: work.jobId,
             async checkpoint(summary, request, claimCurrent, send) {
               begin();
@@ -444,12 +469,14 @@ export function applicationSummaries(options: {
               if (existing !== undefined)
                 return { kind: 'complete', text: existing, usage: { input: 0, output: 0 } };
               if (
+                (run.adaptive && firstPart !== undefined && firstPart !== summary) ||
                 calls >= 8 ||
                 (calls > 0 &&
                   work.deadline !== undefined &&
                   work.deadline - performance.now() < 5_000)
               )
                 throw new SummaryFailure('resume');
+              firstPart ??= summary;
               calls++;
               const response = await send();
               if (!claimCurrent()) throw new SummaryFailure('cancelled');

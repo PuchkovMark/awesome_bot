@@ -4,7 +4,6 @@ import type { Database } from 'better-sqlite3';
 import type { ConnectionScope, UserId } from '../contracts/index';
 import { lifecycleBackend } from './lifecycle-store';
 import type { Storage } from './types';
-import { readDisclosureGate } from './chat-disclosure-store';
 import { isQuestionnaireMember } from './questionnaire-input';
 import { profileAdmitted } from './personal-data-store';
 import { readDeparture } from './participant-departures';
@@ -29,10 +28,7 @@ const subject = 'chat_id=? AND generation=? AND user_id=?';
 const params = ({ scope, user }: Subject) => [scope.chatId, scope.generation, user] as const;
 function owner(db: Database, target: Subject, now: number) {
   const { scope, user } = target;
-  const gate = readDisclosureGate(db, scope);
   if (
-    !gate.version ||
-    !gate.journal ||
     !db
       .prepare(
         "SELECT 1 FROM chat_connections c JOIN chats s USING(chat_id) WHERE c.chat_id=? AND c.generation=? AND c.state='active' AND s.enabled=1",
@@ -68,7 +64,7 @@ function owner(db: Database, target: Subject, now: number) {
     attached: picture?.attached ?? 0,
   };
   const signature = createHash('sha256')
-    .update(JSON.stringify([row, gate.version, readDeparture(db, scope, user)?.revision]))
+    .update(JSON.stringify([row, readDeparture(db, scope, user)?.revision]))
     .digest('hex');
   return {
     signature,

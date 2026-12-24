@@ -10,7 +10,6 @@ test('сохранённая анкета относится к автору и�
     threshold: 25,
     modelContextTokens: 32768,
     greetings: { members: [41, 42] },
-    profileNotice: 'Профили участников этой беседы.',
   });
   try {
     app.at(1000);

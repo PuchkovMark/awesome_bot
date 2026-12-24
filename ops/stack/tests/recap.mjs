@@ -10,14 +10,18 @@ globalThis.fetch = async (url, init) => {
   const { model, messages, tools = [], reasoning_effort: effort } = JSON.parse(init.body);
   const calls = [];
   let content = null;
-  if (model === 'deepseek-v4.1-flash' && tools.some((t) => t.function.name === 'chat_recap')) {
+  if (model === 'deepseek-v4.1-flash' && effort === 'low' && !tools.length &&
+      messages[0]?.role === 'system' && messages[0].content.startsWith('Выбери режим по смыслу current.')) {
+    log('routing');
+    content = JSON.stringify({ mode: 'direct' });
+  } else if (model === 'deepseek-v4.1-flash' && tools.some((t) => t.function.name === 'chat_recap')) {
     log('period');
     calls.push({
       id: 'calendar',
       type: 'function',
       function: { name: 'chat_recap', arguments: '{}' },
     });
-  } else if (model === 'hy4-flash' && effort === 'none') {
+  } else if (model === 'deepseek-v4.1-flash' && effort === 'low') {
     const { rows } = JSON.parse(messages.at(-1).content);
     if (rows.length !== 1 || rows[0][3] !== 'Перенесли встречу в зал Б.') fail();
     log('summary');

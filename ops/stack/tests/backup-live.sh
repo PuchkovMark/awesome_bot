@@ -33,9 +33,6 @@ heard() { [[ "$(query "SELECT COUNT(*) FROM chat_connections WHERE chat_id IN ('
 sent() { grep -q 'Доступные команды' "$work/vk-fixture/answers.jsonl"; }
 receiver_ready() { docker exec "$receiver" node dist/gateway/cli.js status | grep -q '"penek":true'; }
 stack_wait receiver_ready
-docker exec -i "$bot" sh -ec 'cat > /tmp/disclosure.json; node dist/app/cli.js set-disclosure /tmp/disclosure.json' <<'JSON'
-{"provider":"OpenCode Go","dataPolicy":"history","storagePolicy":"fixture","detailsUrl":"https://example.test/details","detailsText":"Синтетические подробности","ownerContact":"Тестовый владелец","change":"material"}
-JSON
 send 2000000004 1
 send 74 2
 stack_wait heard
@@ -43,9 +40,10 @@ stack_wait sent
 if [[ $(query "SELECT state FROM chat_connections WHERE chat_id='vk:2000000004'") != active ]]; then
   docker exec "$bot" node dist/app/cli.js resolve-chat vk:2000000004 --new
 fi
-introduced() { [[ "$(query "SELECT COUNT(*) FROM disclosure_publications WHERE chat_id='vk:2000000004' AND kind='introduction' AND state='delivered'")" == 1 ]]; }
+introduced() { [[ "$(query "SELECT COUNT(*) FROM chat_introductions WHERE chat_id='vk:2000000004' AND kind='introduction' AND state='delivered'")" == 1 ]]; }
 stack_wait introduced
 tar -C "$root/tests/fixtures" -cf - documents | docker exec -i "$bot" tar -C /tmp -xf -
+since=$(date -u +%s.%N)
 backup create >"$work/create" &
 operation=$!
 # Убедиться, что уже пишется именно новый снимок, перед любыми запросами.
@@ -85,4 +83,8 @@ fi
 [[ $bot == "$(docker compose ps -q penek)" && $receiver == "$(docker compose ps -q gateway)" ]]
 [[ $(grep -Fc 'groups.getLongPollServer' "$work/vk-fixture/calls.jsonl") == 1 ]]
 node -e 'const result=JSON.parse(require("node:fs").readFileSync(0)); if(!result.ok||result.outcome!=="created"||result.verification.outcome!=="verified")process.exit(1)' < "$work/create"
+events=$(docker events --since "$since" --until "$(date -u +%s.%N)" --filter type=container \
+  --filter "label=com.docker.compose.project=$project" --filter event=create --filter event=start \
+  --filter event=stop --filter event=die --format '{{.Action}}')
+[[ -z $events ]]
 echo 'Снимок, проверка документов, группа, личка и готовность кабинета подтверждены. Один получатель VK, OpenClaw остановлен.'

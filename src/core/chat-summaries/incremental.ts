@@ -7,6 +7,7 @@ import type {
 } from '../../storage/chat-summary-store';
 import type { SummaryRun } from './worker';
 import { SummaryFailure } from './compress';
+import { IncompleteRecap } from './facts';
 import {
   recapContext,
   recapFormat,
@@ -143,7 +144,7 @@ async function compactContext(
     }
   }, 30_000);
   keepAlive.unref();
-  try {
+  const produce = async (): Promise<RecapNote> => {
     if (!current()) throw new SummaryFailure('cancelled');
     // Между предыдущими порциями могли изменить исходник со старым id.
     const raw = inputs.flatMap((item) => ('row' in item ? [item.row] : []));
@@ -155,6 +156,7 @@ async function compactContext(
     )
       throw new SummaryFailure('cancelled');
     const chars = batch.split ? Array.from(raw[0]!.text) : undefined;
+    const saved = chars ? undefined : store.partialFacts(scope, claim.id, claim.token);
     let prior: RecapContinuation | undefined = chars
       ? store.continuation(scope, period, selected, recapFormat)
       : undefined;
@@ -164,19 +166,22 @@ async function compactContext(
         : undefined;
       const initial = segment
         ? ctx.prepare(segment.items, profile.remaining(), false, prior)
-        : batch;
+        : saved
+          ? ctx.prepare(inputs, profile.remaining(), false, undefined, saved)
+          : batch;
       let advanced = false;
       for (const retry of [false, true]) {
         if (!current()) throw new SummaryFailure('cancelled');
         const prepared = retry
-          ? ctx.prepare(segment?.items ?? inputs, profile.remaining(), true, prior)
+          ? ctx.prepare(segment?.items ?? inputs, profile.remaining(), true, prior, saved)
           : initial;
         const { request } = prepared;
         if (!prepared.fits || !ctx.contextStatus(request).fits) throw new SummaryFailure('limit');
         if (retry && request.maxOutputTokens <= initial.request.maxOutputTokens)
           throw new SummaryFailure('output_exhausted');
+        const allowed = () => current() && prepared.memoryCurrent();
         const send = () =>
-          compression.invoke(request, current, {
+          compression.invoke(request, allowed, {
             phase: batch.phase,
             level:
               period.to - period.from > 2 * 86400000
@@ -186,20 +191,32 @@ async function compactContext(
                   : 'fragment',
             retry,
             sent() {
-              if (!current() || !store.pending(scope, claim.id, claim.token, Date.now()))
+              if (!allowed() || !store.pending(scope, claim.id, claim.token, Date.now()))
                 throw new SummaryFailure('cancelled');
+              return () => {
+                store.pending(scope, claim.id, claim.token, 0);
+              };
             },
           });
         const result = run.checkpoint
-          ? await run.checkpoint(claim.id, request, current, send)
+          ? await run.checkpoint(claim.id, request, allowed, send)
           : await send();
-        if (!current()) throw new SummaryFailure('cancelled');
+        if (!allowed()) {
+          // Отозванные основания не публикуем. При полученной квитанции
+          // не оставляем часть навсегда в ожидании неизвестного исхода.
+          if ('usage' in result) store.pending(scope, claim.id, claim.token, 0);
+          throw new SummaryFailure('cancelled');
+        }
         if (result.kind === 'complete' && result.text.trim()) {
           let draft;
           try {
             draft = prepared.resolve(result.text);
           } catch (error) {
-            store.pending(scope, claim.id, claim.token, 0);
+            if (!chars && error instanceof IncompleteRecap) {
+              const facts = [...(saved ?? []), ...error.verified];
+              if (!store.savePartial(scope, claim.id, claim.token, facts))
+                throw new SummaryFailure('cancelled');
+            } else store.pending(scope, claim.id, claim.token, 0);
             throw error;
           }
           if (segment && chars && segment.consumed < chars.length) {
@@ -232,6 +249,9 @@ async function compactContext(
       }
       if (!advanced) throw new SummaryFailure('output_exhausted');
     }
+  };
+  try {
+    return await (run.processPart ? run.processPart(scope, claim, current, produce) : produce());
   } catch (error) {
     try {
       const pause = error instanceof SummaryFailure && error.reason === 'output_exhausted';
@@ -275,7 +295,7 @@ export async function incrementalRecap(
       const fresh = items.filter((item) => 'row' in item);
       if (!fresh.length) return;
       const since = fresh[0]!.row.timestamp;
-      if (waitUntilDue - since < 3_600_000) {
+      if (waitUntilDue - since < (run.waitMs ?? 3_600_000)) {
         const packed = ctx.prepare(fresh);
         const empty = ctx.prepare([]);
         // Неподтверждённый на квитанциях счётчик годится для выбора момента запуска.
@@ -309,7 +329,7 @@ export async function incrementalRecap(
               4;
           }
         }
-        if (tokens < 10_000) return;
+        if (tokens < (run.thresholdTokens ?? 10_000)) return;
       }
     }
     for (;;) {

@@ -1,0 +1,15 @@
+package main
+import (
+  "github.com/moby/patternmatcher"
+  "github.com/moby/patternmatcher/ignorefile"
+  "os"
+  "fmt"
+  "bufio"
+)
+func main(){
+ f,err:=os.Open(os.Args[1]);if err!=nil {panic(err)}
+ p,err:=ignorefile.ReadAll(f);if err!=nil {panic(err)}
+ m,err:=patternmatcher.New(p);if err!=nil{panic(err)}
+ scanner:=bufio.NewScanner(os.Stdin)
+ for scanner.Scan(){name:=scanner.Text();ignored,err:=m.MatchesOrParentMatches(name);if err!=nil{panic(err)};if !ignored {fmt.Println(name)}}
+}

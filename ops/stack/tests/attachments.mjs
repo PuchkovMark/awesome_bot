@@ -3,12 +3,8 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 const fromImage = (path) => import(new URL(path, import.meta.url).href);
 const { openStorage } = await fromImage('./dist/storage/index.js');
-const { disclosureStore } = await fromImage('./dist/storage/chat-disclosure-store.js');
 const { createLifecycleService } = await fromImage('./dist/core/index.js');
 const { createChatOnboarding } = await fromImage('./dist/core/chat-onboarding/service.js');
-const { previousMessagePhotoDisclosure } = await fromImage(
-  './dist/core/chat-onboarding/introduction-text.js',
-);
 const { vkMessagePhoto } = await fromImage('./dist/channels/vk/message-photo.js');
 const { prepareRequest } = await fromImage('./dist/llm/validation.js');
 const { questionImageTokens } = await fromImage('./dist/contracts/message-image.js');
@@ -32,33 +28,16 @@ const lifecycle = createLifecycleService({
 });
 const scope = (await lifecycle.verify(chat)).scope;
 const other = (await lifecycle.verify('vk:' + (peer + 1))).scope;
-const disclosures = disclosureStore(storage);
-disclosures.register(
-  {
-    provider: 'OpenCode Go',
-    dataPolicy: 'test',
-    storagePolicy: 'test',
-    detailsText: previousMessagePhotoDisclosure,
-    detailsUrl: 'https://example.test/details',
-    ownerContact: 'Тест',
-    change: 'material',
-  },
-  1,
-);
 let notices = 0;
 const onboarding = createChatOnboarding({
   storage,
   lifecycle,
-  provider: 'OpenCode Go',
   groups: () => [chat],
-  describeRights: () => 'Тест',
   signal: stop.signal,
   intervalMs: 5,
   port: {
     writing: async () => 'allowed',
     publish: async () => ({ kind: 'delivered', receipt: String(++notices) }),
-    hasAdministration: async () => false,
-    confirm: async () => false,
   },
 });
 const running = onboarding.run();
@@ -67,18 +46,12 @@ async function ready(check) {
     if (check()) return;
     await delay(20);
   }
-  throw Error('Не дождался публикации условий');
+  throw Error('Не дождался приветствия');
 }
 try {
-  await ready(() => onboarding.gate(scope).version === 1);
-  assert.equal(onboarding.photoDisclosed(scope, 1), false);
-  onboarding.configurePhotos();
-  onboarding.configurePhotos();
-  assert.equal(onboarding.photoDisclosed(scope, 2), false);
-  await ready(() => onboarding.photoDisclosed(scope, 2));
-  assert.equal(notices, 2);
-  assert.equal(onboarding.photoDisclosed(other, 2), false);
-  assert.equal(onboarding.photoDisclosed(scope, 1), false);
+  await ready(() => notices === 1);
+  await onboarding.reconcile(chat);
+  assert.equal(notices, 1);
   const source = { messageId: '8', timestamp: 2000, userId: 'vk:73' };
   const bytes = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',

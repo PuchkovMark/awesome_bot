@@ -159,7 +159,6 @@ export function createTranscription(options: {
       message: MessageInput,
       incoming: IncomingMessage,
       mode: ResponseMode,
-      version: number,
       ordinary: boolean,
       current: () => boolean,
       admit: (message: IncomingMessage, id: number, assignment: ConnectionScope) => Promise<void>,
@@ -191,7 +190,7 @@ export function createTranscription(options: {
             ? { author: incoming.replyAuthorId }
             : {}
           : undefined;
-      const staged = store.stage(scope, message, recordings, version, previous, reply);
+      const staged = store.stage(scope, message, recordings, previous, reply);
       if (!staged || staged.status !== 'inserted') return staged;
       const id = staged.id;
       const assigned = store.assignment(scope, id);

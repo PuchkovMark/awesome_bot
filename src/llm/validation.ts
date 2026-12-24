@@ -1,6 +1,6 @@
 import type { JsonValue } from '../contracts/json';
 import { copyMessageImage, maxImageRequestBytes } from './request-image';
-import type { LlmRequest, LlmToolCall } from './types';
+import type { DeepSeekEffort, LlmRequest, LlmToolCall } from './types';
 
 // Клиент из dist/llm запускается отдельно. Границы протокола сверяются с контрактом в llm-client.test.ts.
 const maxQuestionPhotos = 9;
@@ -70,9 +70,13 @@ export interface PreparedRequest {
 export function prepareRequest(
   request: LlmRequest,
   model: string,
-  maxThinking = false,
+  profile: DeepSeekEffort | boolean = false,
 ): PreparedRequest {
   requireInput(isRecord(request));
+  const effort = profile === true ? 'max' : profile;
+  requireInput(
+    effort === false || (model === 'deepseek-v4.1-flash' && (effort === 'max' || effort === 'low')),
+  );
   const {
     system,
     messages: inputMessages,
@@ -82,10 +86,7 @@ export function prepareRequest(
     tools: inputTools,
   } = request;
   requireInput(typeof system === 'string');
-  requireInput(
-    request.reasoningEffort === undefined ||
-      (request.reasoningEffort === 'none' && model === 'hy4-flash' && !maxThinking),
-  );
+  requireInput(!('reasoningEffort' in request));
   requireInput(
     Array.isArray(inputMessages) && inputMessages.length > 0 && positiveInteger(maxOutputTokens),
   );
@@ -175,8 +176,7 @@ export function prepareRequest(
     model,
     messages,
     max_tokens: maxOutputTokens,
-    ...(request.reasoningEffort && { reasoning_effort: request.reasoningEffort }),
-    ...(maxThinking && { thinking: { type: 'enabled' }, reasoning_effort: 'max' }),
+    ...(effort && { thinking: { type: 'enabled' }, reasoning_effort: effort }),
     ...(tools?.length ? { tools } : {}),
   });
   if (imageCount)

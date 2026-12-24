@@ -3,7 +3,6 @@ import type { createVkChannel } from '../channels/vk/channel';
 import { isVkGroupChat, vkChatId, type VkIncoming } from '../channels/vk/normalize';
 import { vkLocalId } from '../channels/vk/outbound';
 import type { createAuthorizationService } from '../core/authorization/service';
-import type { createChatOnboarding } from '../core/chat-onboarding/service';
 import type { createLifecycleService } from '../core/lifecycle/service';
 import { StorageError } from '../storage/errors';
 import type { personalDataStore } from '../storage/personal-data-store';
@@ -54,11 +53,10 @@ export function createProfileCommands(options: {
     'reminderDelivery' | 'verifiedProfileReply' | 'replyGroupControl' | 'replyPrivateControl'
   >;
   lifecycle: ReturnType<typeof createLifecycleService>;
-  onboarding: ReturnType<typeof createChatOnboarding>;
   signal: AbortSignal;
   track: import('./control-publications').TrackPublication;
 }) {
-  const { storage, authorization, privacy, channel, lifecycle, onboarding, signal } = options;
+  const { storage, authorization, privacy, channel, lifecycle, signal } = options;
   const lists = profileCommandStore(storage);
   const views = new Map<UserId, symbol>();
   const pending = new Set<string>();
@@ -207,8 +205,6 @@ export function createProfileCommands(options: {
         const privateScope = await directScope(actor, subscription);
         if (!privateScope) return;
         const here = () => subscription() && active(privateScope);
-        if (onboarding.configuredForProfiles() && onboarding.privatePending(privateScope))
-          await onboarding.notifyPrivate(privateScope, here);
         if (!here()) return;
         const text = message.text.trim();
         const request = show.exec(text);

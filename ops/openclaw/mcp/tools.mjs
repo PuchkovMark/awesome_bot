@@ -204,9 +204,4 @@ export const tools = [
     messageId: integer,
     decision: choices('keep', 'erase'),
   }),
-  ownerTool(
-    'update_notice',
-    'Выпустить существенную версию общего уведомления о персональных данных. Текст до 2048 байт UTF-8.',
-    { requestId: key, text: { type: 'string', minLength: 1, maxLength: 2048 } },
-  ),
 ];

@@ -277,10 +277,6 @@ export function confirmDeletion(
     user,
   );
   if (chat === user) {
-    db.prepare('DELETE FROM reminder_list_disclosures WHERE chat_id=? AND generation=?').run(
-      chat,
-      scope.generation,
-    );
     db.prepare('DELETE FROM personal_reminders WHERE chat_id=? AND generation=?').run(
       chat,
       scope.generation,

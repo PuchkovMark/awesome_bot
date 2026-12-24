@@ -1,26 +1,55 @@
 import type { ModelAttemptMeter, ModelStep } from '../contracts/chat-metrics';
-import type { LlmResult } from '../llm/types';
+import { requestCurrent, requestDispatch } from '../contracts/request-meter';
+import type { LlmClient, LlmRequest, LlmResult } from '../llm/types';
 
-/** Вызывается внутри допуска F9.1 непосредственно у клиента. */
+/** Бронь уже получена. До фактической отправки её можно снять без списания. */
 export async function measureModelCall(
   meter: ModelAttemptMeter | undefined,
-  invoke: () => Promise<LlmResult>,
+  client: LlmClient,
+  request: LlmRequest,
   step?: ModelStep,
+  options: {
+    current?: () => boolean;
+    onSend?: () => void | (() => void);
+    invoke?: LlmClient['complete'];
+  } = {},
 ): Promise<LlmResult> {
-  try {
-    meter?.sent?.(step);
-  } catch (error) {
-    meter?.cancelBeforeSend();
-    throw error;
-  }
+  let sent = false;
+  const confirm = () => {
+    if (sent) throw new Error('Повтор отправки.');
+    // Сначала подтверждаем владение работой. При отказе учёта
+    // снимаем отметку ожидания квитанции, сеть ещё не вызвана.
+    const undo = options.onSend?.();
+    try {
+      meter?.sent?.(step);
+      sent = true;
+    } catch (error) {
+      undo?.();
+      throw error;
+    }
+  };
   let result: LlmResult;
   try {
-    result = await invoke();
+    const invoke = options.invoke ?? client.complete.bind(client);
+    if (client.confirmsDispatch) {
+      result = await invoke({
+        ...request,
+        ...(options.current && { [requestCurrent]: options.current }),
+        [requestDispatch]: confirm,
+      });
+    } else {
+      if (options.current && !options.current())
+        return { kind: 'error', code: 'cancelled', message: 'Обращение к модели отменено.' };
+      confirm();
+      result = await invoke(request);
+    }
   } catch (error) {
-    meter?.failed?.();
+    if (sent) meter?.failed?.();
     throw error;
+  } finally {
+    if (!sent) meter?.cancelBeforeSend();
   }
-  if (result?.kind === 'tool_calls') meter?.offeredCalls?.(result.calls);
-  if (result?.kind === 'error' && result.code !== 'cancelled') meter?.failed?.();
+  if (sent && result?.kind === 'tool_calls') meter?.offeredCalls?.(result.calls);
+  if (sent && result?.kind === 'error' && result.code !== 'cancelled') meter?.failed?.();
   return result;
 }

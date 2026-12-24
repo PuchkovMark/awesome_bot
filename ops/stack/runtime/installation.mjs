@@ -1,6 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  closeSync,
   existsSync,
+  fsyncSync,
+  openSync,
   lstatSync,
   readFileSync,
   readdirSync,
@@ -22,12 +25,21 @@ const invalid = () => {
     'Проверьте целостность и принадлежность томов. При утрате данных восстановите комплект.',
   );
 };
+function syncDirectory(dir) {
+  const fd = openSync(dir, 'r');
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
 function store(path, record) {
   const temp = join(dirname(path), '.stack-init-' + randomUUID());
   writeFileSync(temp, JSON.stringify(record), { mode: 0o600, flag: 'wx', flush: true });
   renameSync(temp, path);
+  syncDirectory(dirname(path));
 }
-function read(path) {
+function readFile(path) {
   const info = lstatSync(path);
   if (
     !info.isFile() ||
@@ -37,7 +49,47 @@ function read(path) {
     info.mode & 0o077
   )
     invalid();
-  return JSON.parse(readFileSync(path, 'utf8'));
+  return readFileSync(path, 'utf8');
+}
+function read(path) {
+  return JSON.parse(readFile(path));
+}
+
+// Только один из двух процессов может переименовать один и тот же файл.
+// Отметку старта не снимают ни остановка, ни пересоздание контейнера.
+const markers = {
+  held: '.transition',
+  open: '.transition-open',
+  started: '.transition-started',
+  retired: '.transition-retired',
+};
+function transitionState(init) {
+  const files = readdirSync(init).filter((name) => name.startsWith('.transition'));
+  if (files.length === 0) return null;
+  const state = Object.keys(markers).find((key) => markers[key] === files[0]);
+  if (files.length !== 1 || !state) invalid();
+  const id = readFile(join(init, files[0]));
+  if (!/^[0-9a-f-]{36}$/u.test(id)) invalid();
+  return { id, state };
+}
+function advance(init, id, action) {
+  const current = transitionState(init);
+  if (!current || current.id !== id) invalid();
+  const { state } = current;
+  let next = state;
+  if (action === 'start' && state === 'open') next = 'started';
+  else if (action === 'release' && state === 'held') next = 'open';
+  else if (action === 'retire' && ['held', 'open'].includes(state)) next = 'retired';
+  else if (
+    !(action === 'start' && state === 'started') &&
+    !(action === 'release' && state === 'open') &&
+    !(action === 'retire' && state === 'retired') &&
+    !(action === 'inspect' && ['held', 'open'].includes(state))
+  )
+    invalid();
+  if (next !== state) renameSync(join(init, markers[state]), join(init, markers[next]));
+  syncDirectory(init);
+  return next;
 }
 function verifiedDatabase(role, file, community, preparing = false) {
   if (!existsSync(file)) return false;
@@ -73,7 +125,7 @@ function verifiedDatabase(role, file, community, preparing = false) {
   }
 }
 
-export function prepare(role, env, init = '/var/lib/stack-init', imported = false) {
+export function prepare(role, env, init = '/var/lib/stack-init', imported = false, control) {
   const file =
     role === 'openclaw'
       ? join(env.OPENCLAW_STATE_DIR, 'state/openclaw.sqlite')
@@ -88,7 +140,9 @@ export function prepare(role, env, init = '/var/lib/stack-init', imported = fals
         : [dirname(file)];
   if (!env.STACK_INSTALLATION_ID || !Object.hasOwn(tables, role)) invalid();
   const manifest = join(init, 'installation.json');
-  if (!imported && existsSync(join(init, '.transition'))) invalid();
+  const transition = transitionState(init);
+  if (control && (!imported || transition?.id !== control.id)) invalid();
+  if (!imported && transition && !['open', 'started'].includes(transition.state)) invalid();
   const target = [1, role, env.STACK_INSTALLATION_ID, env.BOT_OWNER_ID, env.VK_GROUP_ID];
   for (const dir of [init, ...dirs]) {
     const info = lstatSync(dir);
@@ -97,14 +151,17 @@ export function prepare(role, env, init = '/var/lib/stack-init', imported = fals
   const empty = (dir) =>
     readdirSync(dir).every((name) => /^\.stack-init-[0-9a-f-]{36}$/u.test(name));
   if (!existsSync(manifest)) {
+    if (control || (transition && transition.state !== 'held')) invalid();
     if (!imported && (!empty(init) || !dirs.every(empty))) invalid();
     if (imported && !verifiedDatabase(role, file, env.VK_GROUP_ID)) invalid();
-    store(manifest, { target, id: randomUUID(), phase: 'preparing' });
+    store(manifest, { target, id: randomUUID(), phase: 'preparing', handoff: transition?.id });
   }
   const record = read(manifest);
   if (
     !['preparing', 'ready'].includes(record.phase) ||
     JSON.stringify(record.target) !== JSON.stringify(target) ||
+    record.handoff !== transition?.id ||
+    (control && (record.phase !== 'ready' || record.id !== control.volume)) ||
     !record.id
   )
     invalid();
@@ -141,6 +198,11 @@ export function prepare(role, env, init = '/var/lib/stack-init', imported = fals
     if (!ready) store(manifest, { ...record, phase: 'ready', profile: active });
     return true;
   }
+  if (transition && !imported) {
+    if (!ready) invalid();
+    advance(init, record.handoff, 'start');
+  }
   if (ready && !complete()) invalid();
-  return { ready, complete };
+  const state = control ? advance(init, control.id, control.action) : transition?.state;
+  return { ready, complete, volume: record.id, state };
 }

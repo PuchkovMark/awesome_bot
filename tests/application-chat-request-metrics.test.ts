@@ -252,7 +252,7 @@ test(
         wait_count: 1n,
         process_count: 1n,
       });
-      expect(app.complete).toHaveBeenCalledTimes(3);
+      expect(app.callsWithoutProfileUpdates()).toHaveLength(3);
       expect(
         app.db
           .prepare("SELECT count(*) FROM messages WHERE chat_id=? AND role='user'")
@@ -436,7 +436,7 @@ test(
       active: true,
       summaryIntervalMs: 25,
       summaryFragmentSize: 1,
-      profileNotice: 'В беседе действует выбор использования профиля.',
+
       greetings: { members: [41, 42, 73] },
     });
     let summaries = 0;

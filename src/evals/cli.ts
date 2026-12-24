@@ -11,9 +11,11 @@ import { searchGuidanceSamples } from './search-guidance';
 import { assessQuestionnaire, questionnaireCases } from './questionnaire';
 import { lstat, stat } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { createLlmClient } from '../llm/index';
+import { deepSeekModel } from '../llm/deepseek-input';
+import { openMastra } from '../app/mastra/runtime';
+import type { ModelRole } from '../contracts/model-profile';
+import type { LlmClient } from '../llm/types';
 import { evaluateChoices } from './group-choices';
-import { groupReplyModel } from '../core/message-router/group-reply-gate';
 import { groupReplyScenarios } from './group-reply-gate';
 import { runProfileUpdateMocks, runProfileUpdateModel } from './profile-updates';
 import { formatVkChecklist } from './checklist';
@@ -44,7 +46,14 @@ import {
   groupReadMock,
 } from './code-mode';
 
-async function groupExperiment(output: string, mock: boolean, includeApplication: boolean) {
+type EvalClient = (role: ModelRole) => Promise<LlmClient>;
+
+async function groupExperiment(
+  output: string,
+  mock: boolean,
+  includeApplication: boolean,
+  create: EvalClient,
+) {
   const paths = [output + '.blind.json', output + '.key.json'];
   for (const path of paths) {
     try {
@@ -63,10 +72,7 @@ async function groupExperiment(output: string, mock: boolean, includeApplication
     budget: { remaining: limit },
     ...(!mock && {
       model: model!,
-      client: createLlmClient(
-        { provider: 'opencode', apiKey: apiKey!, model: model! },
-        { mainConversation: true },
-      ),
+      client: await create('answer'),
     }),
   };
   const { results, blind, key } = await runDialoguePairs(options);
@@ -96,6 +102,21 @@ async function groupExperiment(output: string, mock: boolean, includeApplication
 }
 
 async function main(args: readonly string[]): Promise<number> {
+  let runtime: Awaited<ReturnType<typeof openMastra>> | undefined;
+  try {
+    return await run(args, async (role) => {
+      const { LLM_MODEL: model, OPENCODE_API_KEY: apiKey } = process.env;
+      if (model !== deepSeekModel || !apiKey) throw Error('model_eval_config');
+      runtime ??= await openMastra();
+      const { createModelClient } = await import('../app/mastra/model');
+      return createModelClient(runtime, { provider: 'opencode', model, apiKey }, role);
+    });
+  } finally {
+    await runtime?.shutdown();
+  }
+}
+
+async function run(args: readonly string[], create: EvalClient): Promise<number> {
   if (args.length === 1 && args[0] === '--checklist') {
     process.stdout.write(formatVkChecklist(scenarios));
     return 0;
@@ -157,7 +178,7 @@ async function main(args: readonly string[]): Promise<number> {
   let results: EvaluationResult[] = [];
   if (pairs) {
     try {
-      results = await groupExperiment(output, mock, includeApplication);
+      results = await groupExperiment(output, mock, includeApplication, create);
     } catch {
       process.stderr.write(
         'Не удалось выполнить сравнение. Проверьте новые пути .blind.json и .key.json, LLM_MODEL, OPENCODE_API_KEY и GROUP_DIALOGUE_TOKEN_LIMIT.\n',
@@ -171,18 +192,22 @@ async function main(args: readonly string[]): Promise<number> {
       if (choices) {
         const limit = Number(process.env.GROUP_CHOICE_TOKEN_LIMIT);
         if (!Number.isSafeInteger(limit) || limit <= 0) throw Error('budget');
-        const report = await evaluateChoices(
-          createLlmClient({ provider: 'opencode', apiKey, model: groupReplyModel }),
-          limit,
-        );
+        const report = await evaluateChoices(await create('gate'), limit);
         await writeLocalJson(output, report);
         return report.rows.some((row) => row.decision === 'failed' || row.decision === 'budget')
           ? 1
           : 0;
       }
-      const client = createLlmClient(
-        { provider: 'opencode', apiKey, model },
-        { mainConversation: !profileModel },
+      const client = await create(
+        profileModel
+          ? 'profile'
+          : questionnaireModel
+            ? 'questionnaire'
+            : recapRun
+              ? 'recap'
+              : documentRun
+                ? 'document'
+                : 'answer',
       );
       if (questionnaireModel) results = await runQuestionnaireCompletion({ client, model });
       else if (profileModel) results = await runProfileUpdateModel(client, model, caseId);
@@ -193,7 +218,7 @@ async function main(args: readonly string[]): Promise<number> {
           );
       } else if (documentRun) {
         const documentConverter = createDocumentConverter();
-        const mediaEvaluator = createLlmClient({ provider: 'opencode', apiKey, model });
+        const mediaEvaluator = await create('service');
         for (const scenario of documentModelScenarios)
           results.push(
             await runScenario(scenario, client, {
@@ -208,7 +233,7 @@ async function main(args: readonly string[]): Promise<number> {
         const window = Number(process.env.MODEL_CONTEXT_TOKENS ?? 16_384);
         if (!Number.isSafeInteger(window) || window < 4096) throw Error('model_eval_window');
         const settings = { modelName: model, timeoutMs: 60_000, modelContextTokens: window };
-        const webImageClient = createLlmClient({ provider: 'opencode', apiKey, model });
+        const webImageClient = await create('service');
         for (const scenario of [...searchSkillScenarios, ...webImageScenarios])
           results.push(
             await runScenario(scenario, client, {
@@ -228,11 +253,7 @@ async function main(args: readonly string[]): Promise<number> {
         ])
           results.push(await runScenario(scenario, client, settings));
       } else if (groupReplyRun) {
-        const groupReplyClient = createLlmClient({
-          provider: 'opencode',
-          apiKey,
-          model: groupReplyModel,
-        });
+        const groupReplyClient = await create('gate');
         for (const scenario of groupReplyScenarios)
           results.push(
             await runScenario(scenario, client, {

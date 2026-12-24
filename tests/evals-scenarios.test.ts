@@ -97,7 +97,9 @@ test('проверки удаления в группе отделены от с
   expect(topicScenarios).toHaveLength(7);
   expect(topicScenarios.every((s) => !s.input.isGroupChat)).toBe(true);
   expect(topicForgetScenarios.map((s) => s.topic?.expected)).toEqual(['active', 'empty']);
-  expect(topicForgetScenarios.every((s) => s.input.isGroupChat && s.input.isMentioned)).toBe(true);
+  expect(topicForgetScenarios.every((s) => !s.input.isGroupChat && !s.input.isMentioned)).toBe(
+    true,
+  );
 });
 
 test('оценка ведёт все шесть карточек, обычного и серьёзного Макса и отдельные ограничения', () => {

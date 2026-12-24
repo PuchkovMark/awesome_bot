@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { MemberQuery, MemberReport } from '../../src/contracts/cabinet-participants';
 import { metricsWindow } from '../../src/core/chat-request-metrics';
 import { createCabinetClient } from '../src/shared/api';
+import { ConversationActivity } from '../src/reports/ConversationActivity';
 import { ChatParticipants } from '../src/reports/participants/ChatParticipants';
 import { LocalChats } from '../src/chats/LocalChats';
 import { Cabinet } from '../src/app/Cabinet';
@@ -66,7 +67,7 @@ test('закладка расхода за пределами страницы �
     expect(element.querySelector('.cabinet-identity strong')?.textContent).toBe('Дальняя группа');
     expect(element.querySelector('nav [aria-current=page]')?.textContent).toBe('Расход токенов');
     await act(async () => button('Месяц').click());
-    await act(async () => button('Активность').click());
+    await act(async () => button('Работа Пенька').click());
     expect(seen).toContainEqual({
       operation: 'local_report',
       ...chat,
@@ -290,7 +291,12 @@ test('график и таблица сохраняют независимые �
     )!;
   try {
     await act(async () =>
-      root.render(<ChatParticipants client={client} chat={chat} view="local" />),
+      root.render(
+        <>
+          <ConversationActivity client={client} chat={chat} view="local" denied={vi.fn()} />
+          <ChatParticipants client={client} chat={chat} view="local" />
+        </>,
+      ),
     );
     await act(() => vi.dynamicImportSettled());
     expect(queries).toHaveLength(3);
@@ -461,14 +467,15 @@ test('быстрая смена сортировки оставляет заго
     await act(async () => messages.click());
     await act(async () => waits.at(-1)!.done(200));
     expect([...rows.rows].map((row) => row.cells[1]!.textContent)).toEqual(['9', '5', '2']);
-    expect(sections.filter((s) => s === 'messages')).toHaveLength(1);
-    expect(sections.filter((s) => s === 'movements')).toHaveLength(1);
+    expect(sections).not.toContain('messages');
+    expect(sections).not.toContain('movements');
     const year = [
       ...section.querySelectorAll<HTMLButtonElement>('[aria-label="Период таблицы"] button'),
     ].find((button) => button.textContent === 'Год')!;
     await act(async () => year.click());
     expect(waits.at(-1)!.asOf).toBeUndefined();
-    expect(section.querySelector('.member-period-note')).toBeNull();
+    expect(section.querySelector('.member-period-note')).toBe(notes);
+    expect(section.textContent).toContain('Обновляем данные');
     await act(async () => waits.at(-1)!.done(200));
     await act(async () => requests.click());
     await act(async () => waits.at(-1)!.done(403));
@@ -506,6 +513,19 @@ test.each([
               participants: 'p',
             },
           });
+        if (q.operation === 'local_report')
+          return Response.json({
+            section: 'activity',
+            report: {
+              ...metricsWindow('today', through),
+              points: [],
+              total: null,
+              startedAt: null,
+              requestsStartedAt: null,
+              operationsStartedAt: null,
+              operations: [],
+            },
+          });
         if (q.operation !== 'member_chats' && q.operation !== 'members')
           throw new Error('Лишняя операция');
         seen.push(q);
@@ -525,19 +545,28 @@ test.each([
       await act(async () => entry().click());
       await act(() => vi.dynamicImportSettled());
       expect(element.querySelector('.cabinet-identity')?.textContent).toContain(label);
-      expect(document.activeElement?.textContent).toBe('Участники');
-      expect(seen.filter((q) => q.operation === 'members').map((q) => [q.section, q.view])).toEqual(
-        [
-          ['messages', 'local'],
-          ['movements', 'local'],
-          ['activity', 'local'],
-        ],
+      expect(document.activeElement?.textContent).toBe('Обзор');
+      await act(async () =>
+        element.querySelector<HTMLButtonElement>('#cabinet-section-members')!.click(),
       );
-      const jump = element.querySelector<HTMLAnchorElement>('a[href^="#"]')!;
-      const heading = document.getElementById(jump.hash.slice(1))!;
-      heading.scrollIntoView = vi.fn();
+      expect(document.activeElement?.textContent).toBe('Участники');
+      expect(
+        seen
+          .filter((q) => q.operation === 'members')
+          .map((q) => q.section + '/' + q.view)
+          .sort(),
+      ).toEqual(['activity/local', 'activity/local', 'messages/local']);
+      const jump = [...element.querySelectorAll('button')].find(
+        (b) => b.textContent === 'Динамика беседы',
+      )!;
       await act(async () => jump.click());
-      expect(document.activeElement).toBe(heading);
+      expect(document.activeElement?.textContent).toBe('Сообщения и состав');
+      expect(seen).toContainEqual(
+        expect.objectContaining({ operation: 'members', section: 'messages', view: 'local' }),
+      );
+      expect(seen).toContainEqual(
+        expect.objectContaining({ operation: 'members', section: 'movements', view: 'local' }),
+      );
       const back = [...element.querySelectorAll('button')].find(
         (b) => b.textContent === 'Мои беседы',
       )!;
@@ -589,8 +618,7 @@ test('новое сообщение обновляет видимые числа
         .querySelector<HTMLButtonElement>('[aria-label="Подробности об участнике Участник 52"]')!
         .click(),
     );
-    const table = el.querySelector('table'),
-      graph = el.querySelector('[aria-label="Вступления и уходы"] figure');
+    const table = el.querySelector('table');
     count = 1;
     await act(async () => render('b'));
     expect(el.querySelector('table')).toBe(table);
@@ -603,10 +631,10 @@ test('новое сообщение обновляет видимые числа
     expect(log.filter((q) => q.section === 'activity')).toHaveLength(3);
     await act(async () => waiting.resolve());
     expect(log.filter((q) => q.section === 'activity')).toHaveLength(4);
-    expect(log.filter((q) => q.section === 'movements')).toHaveLength(1);
+    expect(log.filter((q) => q.section === 'movements')).toHaveLength(0);
     expect(el.querySelector('table')).toBe(table);
     expect(el.querySelector('.member-expanded')).not.toBeNull();
-    expect(el.querySelector('[aria-label="Вступления и уходы"] figure')).toBe(graph);
+    expect(el.querySelector('[aria-label="Вступления и уходы"]')).toBeNull();
     expect(el.querySelector('tbody tr')?.children[2]?.textContent).toBe('2');
   } finally {
     await act(async () => root.unmount());

@@ -13,8 +13,9 @@ import {
   topicChoices,
   topicDetails,
   topicEvidence,
-  meetingEvidence,
 } from '../src/storage/conversation-topics';
+import { meetingEvidence } from '../src/storage/discussion-evidence';
+import { ensurePrivateContext } from '../src/storage/private-context-scope';
 import { pruneHistoryMessages } from '../src/storage/history-retention-store';
 import { storageFixture } from './helpers/storage-fixture';
 const scope = { chatId: 'test:a', generation: 1 } as unknown as ConnectionScope;
@@ -35,6 +36,10 @@ function open(path = ':memory:') {
   db.prepare(
     "INSERT INTO chat_connections(chat_id,generation,revision,state) VALUES(?,1,0,'active')",
   ).run(scope.chatId);
+  ensurePrivateContext(db, scope.chatId, now);
+  db.exec(`CREATE TRIGGER attach_test_context AFTER INSERT ON messages BEGIN
+    INSERT INTO private_context_messages SELECT NEW.id,h.chat_id,h.generation,h.active FROM private_context_heads h WHERE h.chat_id=NEW.chat_id;
+    END`);
   return db;
 }
 function message(
@@ -287,8 +292,8 @@ test('удаление сверяет основание, исходный те�
     ),
   ).toBe('conflict');
   expect(applyTopicEdit(db, scope, 5, { ...request, revision: game.revision })).toBe('conflict');
-  expect(applyTopicEdit(db, { ...scope, generation: 2 }, 5, request, true)).toBe('conflict');
-  expect(applyTopicEdit(db, { ...scope, chatId: 'test:b' }, 5, request, true)).toBe('conflict');
+  expect(applyTopicEdit(db, { ...scope, generation: 2 }, 5, request, true)).toBe('denied');
+  expect(applyTopicEdit(db, { ...scope, chatId: 'test:b' }, 5, request, true)).toBe('denied');
   expect(
     applyTopicEdit(db, scope, 5, { ...request, topic: other.topic, revision: other.revision }),
   ).toBe('clarify');

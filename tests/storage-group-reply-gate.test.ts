@@ -2,7 +2,6 @@ import Database from 'better-sqlite3';
 import { expect, test, vi } from 'vitest';
 import type { ConnectionScope } from '../src/contracts/index';
 import { queueConfig } from '../src/core/chat-queue/validation';
-import { disclosureStore } from '../src/storage/chat-disclosure-store';
 import { groupReplyGateStore } from '../src/storage/group-reply-gate-store';
 import { migrate } from '../src/storage/migrate';
 import { migrations } from '../src/storage/migrations/index';
@@ -44,7 +43,6 @@ function submit(
     },
     () => ({ route: null, reason: 'assessment', assessment: candidate }),
     config,
-    () => ({ journal: true, respond: true, version: disclosureStore(storage).gate(scope).version }),
   );
 }
 
@@ -54,8 +52,6 @@ test('ожидание связано с записанной репликой �
   try {
     const scope = await f.chat(),
       other = await f.chat(neighbor);
-    f.deliver(scope);
-    f.deliver(other);
     second = await openStorage(f.path);
     const queue = queueBackend(f.storage);
     queue.acquire(lease, 30_000, 10_000);
@@ -128,7 +124,6 @@ test('срок принятого обращения по имени счита�
   const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
   try {
     const scope = await f.chat();
-    f.deliver(scope);
     const queue = queueBackend(f.storage);
     queue.acquire(lease, 700_000, 10_000);
     submit(f.storage, scope, '201');
@@ -161,7 +156,6 @@ test('неотправленная оценка восстанавливаетс
   const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
   try {
     const scope = await f.chat();
-    f.deliver(scope);
     const queue = queueBackend(f.storage);
     queue.acquire(lease, 30000, 10000);
     for (const id of ['201', '202', '203'])
@@ -217,8 +211,6 @@ test('копия до оценки сверяет исход из живой б�
   try {
     const scope = await f.chat(),
       other = await f.chat(neighbor);
-    f.deliver(scope);
-    f.deliver(other);
     const queue = queueBackend(f.storage);
     queue.acquire(lease, 30000, 10000);
     submit(f.storage, scope, '201');

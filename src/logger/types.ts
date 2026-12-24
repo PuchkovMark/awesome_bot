@@ -46,6 +46,14 @@ export const webFailureReasons = [
 export type WebFailureReason = (typeof webFailureReasons)[number];
 export type LogEvent =
   | {
+      event: 'answer_score';
+      version: typeof import('../contracts/answer-score').scoreRevision;
+      traceId: string;
+      check: import('../contracts/answer-score').AnswerCheck;
+      score: 0 | 1 | null;
+    }
+  | ({ event: 'model_span'; durationMs: number } & import('../contracts/model-profile').ModelTrace)
+  | {
       event: 'web_request';
       operation:
         'owner' | 'access' | 'cabinet' | 'logout' | 'vk_start' | 'vk_return' | 'mini' | 'unknown';
@@ -75,7 +83,6 @@ export type LogEvent =
         | 'current_message_too_large'
         | 'photo_unavailable'
         | 'photo_multiple'
-        | 'photo_not_disclosed'
         | 'internal_error'
         | 'cancelled'
         | 'unavailable'

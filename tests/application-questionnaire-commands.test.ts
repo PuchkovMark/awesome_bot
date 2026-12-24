@@ -7,7 +7,6 @@ import { seedBeforeQuestionnaires } from './helpers/questionnaire-upgrade';
 import { participantRegistryStore } from '../src/storage/participant-registry';
 
 type App = Awaited<ReturnType<typeof fixture>>;
-const profileNotice = 'Тестовое уведомление об анкете и личном профиле.';
 const groupHint = 'Ваш ответ увидят участники этой беседы.';
 const questionList = legacyQuestionnaire.questions.map(({ text }) => text).join('\n');
 
@@ -42,7 +41,7 @@ function maxLengthQuestions(app: App) {
 }
 
 test('команды работают без приглашения и модели, старая отмена безопасна после перезапуска', async () => {
-  const app = await fixture({ profileNotice, active: true });
+  const app = await fixture({ active: true });
   try {
     app.at(1000);
     const open = app.submit('/анкета');
@@ -116,7 +115,7 @@ test('команды работают без приглашения и моде�
   }
 });
 
-test('первая /анкета без уведомления направляет в беседу и оставляет доступ к справке', async () => {
+test('первая /анкета в личке направляет в беседу и оставляет доступ к справке', async () => {
   const app = await fixture();
   try {
     app.submit('/анкета', 41, undefined, 41);
@@ -140,14 +139,13 @@ test('первая /анкета без уведомления направля�
   }
 });
 
-test('команды заполнения в личке направляют в беседу, в том числе после первого уведомления', async () => {
-  const app = await fixture({ profileNotice });
+test('команды заполнения в личке направляют в беседу, в том числе после перезапуска', async () => {
+  const app = await fixture({});
   try {
     app.at(1000);
     app.submit('/анкета', 41, undefined, 41);
     await until(() =>
       expect(app.sends.filter(({ peer_id }) => peer_id === 41).map(({ text }) => text)).toEqual([
-        expect.stringContaining(profileNotice),
         privateQuestionnaireHint,
       ]),
     );
@@ -172,7 +170,6 @@ test('команды заполнения в личке направляют в 
 
 test('участник старой беседы читает новые вопросы и продолжает уже показанную редакцию', async () => {
   const app = await fixture({
-    profileNotice,
     existingChat: (path) => seedBeforeQuestionnaires(path, [chat]),
   });
   try {
@@ -237,7 +234,6 @@ test('участник старой беседы читает новые воп�
 test('одна квитанция подтверждает предупреждение и файл вопросов, от неё начинается час', async () => {
   let body = '';
   const app = await fixture({
-    profileNotice,
     hold: true,
     active: true,
     uploadDocument: async (_peer, file) => {
@@ -276,7 +272,6 @@ test('одна квитанция подтверждает предупрежд�
 
 test('потеря квитанции файла сохраняет неподтверждённый показ после перезапуска и повтора', async () => {
   const app = await fixture({
-    profileNotice,
     active: true,
     uploadDocument: async () => 'doc-314_78',
   });
@@ -308,7 +303,7 @@ test('потеря квитанции файла сохраняет неподт
 });
 
 test('после достоверного отказа повторная команда отправляет предупреждение и вопросы одним файлом', async () => {
-  const app = await fixture({ profileNotice, uploadDocument: async () => 'doc-314_79' });
+  const app = await fixture({ uploadDocument: async () => 'doc-314_79' });
   try {
     maxLengthQuestions(app);
     app.at(1000);
@@ -332,7 +327,6 @@ test('после достоверного отказа повторная ком
 
 test('ошибка загрузки файла не открывает анкету по квитанции объяснения', async () => {
   const app = await fixture({
-    profileNotice,
     uploadDocument: async () => {
       throw new Error('upload');
     },
@@ -352,7 +346,7 @@ test('ошибка загрузки файла не открывает анке�
 });
 
 test('после смены состава подтверждённый отказ допускает повтор показа в том же поколении', async () => {
-  const app = await fixture({ profileNotice, hold: true });
+  const app = await fixture({ hold: true });
   try {
     app.at(1000);
     app.submit('/анкета');
@@ -387,7 +381,7 @@ test('после смены состава подтверждённый отка
 
 test('опечатка при заполнении в беседе не передаётся модели', async () => {
   const destination = peer;
-  const app = await fixture({ profileNotice });
+  const app = await fixture({});
   try {
     const send = (text: string) => app.submit(text, 41, undefined, destination);
     app.at(1000);
@@ -417,7 +411,7 @@ test('опечатка при заполнении в беседе не пере
 test('справка о своих и чужих анкетах следует синтаксису показа и записи в канале', async () => {
   const { commandHelp } = await import('../src/app/command-help');
   const { parseQuestionnaireView } = await import('../src/app/questionnaire-commands');
-  const app = await fixture({ profileNotice });
+  const app = await fixture({});
   try {
     for (const role of ['member', 'admin'] as const) {
       const help = commandHelp(role, app.scope, true, 'normal', 'vk:41', '/помощь анкета', true);

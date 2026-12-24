@@ -1,5 +1,4 @@
 import type { ConnectionScope, UserId } from '../contracts/index';
-import { readDisclosureGate } from './chat-disclosure-store';
 import { lifecycleBackend } from './lifecycle-store';
 import { readDeparture } from './participant-departures';
 import { isQuestionnaireMember } from './questionnaire-input';
@@ -48,7 +47,6 @@ export function questionnaireViewStore(storage: Storage) {
           attempt,
           filled,
           picture,
-          readDisclosureGate(db, scope).version,
           readDeparture(db, scope, author)?.revision ?? 0,
           readDeparture(db, scope, requester)?.revision ?? 0,
           revisions,

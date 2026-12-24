@@ -67,7 +67,7 @@ export function createProfileUpdates(options: {
     for (let size = sources.length; size > 0; size--) {
       const portion = sources.slice(0, size);
       const request = profileUpdateRequest(portion, session, options.maxOutputTokens, callSignal);
-      const input = estimateRequestInput(request);
+      const input = (options.client.inputMeter ?? estimateRequestInput)(request);
       const output = request.maxOutputTokens;
       if (input + output <= options.modelContextTokens) {
         candidates.push({ ids: portion.map(({ id }) => id), input, output, request, portion });
@@ -85,7 +85,9 @@ export function createProfileUpdates(options: {
           ({ ids }) => ids.length === attempt.ids.length,
         )!;
         const pending = send(async () => {
-          const response = await measureModelCall(meter, () => options.client.complete(request));
+          const response = await measureModelCall(meter, options.client, request, undefined, {
+            current: () => !callSignal.aborted && store.current(attempt, portion, Date.now()),
+          });
           if ('usage' in response) store.reconcile(attempt, response.usage);
           return response;
         }, meter.cancelBeforeSend);
@@ -105,12 +107,14 @@ export function createProfileUpdates(options: {
       attempt,
       Date.now(),
       !callSignal.aborted && response?.kind === 'complete',
-      conclusions
-        ? () => {
-            for (const input of conclusions)
-              if (record(scope, input, 'automatic') === 'recorded') recorded++;
-          }
-        : undefined,
+      {
+        // Даже при ошибке разбора нужно отличить исправленную реплику от уже обработанной.
+        batch: portion,
+        apply() {
+          for (const input of conclusions ?? [])
+            if (record(scope, input, 'automatic') === 'recorded') recorded++;
+        },
+      },
     );
     options.logger.event(
       {

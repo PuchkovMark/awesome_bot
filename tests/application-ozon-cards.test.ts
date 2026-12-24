@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { productClient } from './helpers/product-check';
-import { fixture, until, peer } from './helpers/application-response-fixture';
+import { fixture, peer } from './helpers/application-response-fixture';
 import { searchTurn } from './helpers/search-turn';
 import { webSearch } from '../src/web-search/search';
 
@@ -29,12 +29,6 @@ test.each([peer, 41])(
       webSearch: webSearch({ market: search, read }),
     });
     try {
-      if (mobile) {
-        app.submit('Привет', 41, undefined, 41);
-        await until(() =>
-          expect(app.sends.some((s) => s.peer_id === 41 && s.text.includes('Tavily'))).toBe(true),
-        );
-      }
       const { actual, sent } = await searchTurn(
         app,
         'Есть ли на Ozon ' + query + '?',
@@ -83,12 +77,6 @@ test.each([peer, 41])(
       }),
     });
     try {
-      if (destination === 41) {
-        app.submit('Привет', 41, undefined, 41);
-        await until(() =>
-          expect(app.sends.some((s) => s.peer_id === 41 && s.text.includes('Tavily'))).toBe(true),
-        );
-      }
       const { sent, actual } = await searchTurn(
         app,
         'Найди протеиновое пиво на Ozon',

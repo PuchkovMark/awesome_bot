@@ -17,6 +17,8 @@ export function CommandFeedback({
   return (
     <>
       <Dialog
+        className="participant-dialog"
+        aria-describedby="control-question"
         open={!!command.prompt}
         onClose={() => command.confirm(false)}
         aria-labelledby="confirm-control"
@@ -26,7 +28,10 @@ export function CommandFeedback({
         <DialogTitle id="confirm-control" sx={{ overflowWrap: 'anywhere' }}>
           {title}
         </DialogTitle>
-        <DialogContent sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+        <DialogContent
+          id="control-question"
+          sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+        >
           {command.prompt}
         </DialogContent>
         <DialogActions>
@@ -52,7 +57,12 @@ export function CommandFeedback({
       {command.notice && (
         <Alert
           role="status"
-          sx={{ position: 'sticky', top: 0, zIndex: 2, overflowWrap: 'anywhere' }}
+          sx={{
+            position: 'sticky',
+            top: 'var(--cabinet-header-height,0px)',
+            zIndex: 2,
+            overflowWrap: 'anywhere',
+          }}
           severity={command.notice.ok ? 'success' : 'warning'}
         >
           {command.notice.text}

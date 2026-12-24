@@ -1,0 +1,6 @@
+Файл	Успех	Ошибка	Пропущено
+tests/application-introduction-recovery.test.ts	1	0	0
+tests/application-no-disclosure.test.ts	8	0	0
+tests/author-work-queue.test.ts	5	0	0
+tests/lifecycle-cleanup-coverage.test.ts	6	0	0
+tests/storage-introduction-upgrade.test.ts	2	0	0

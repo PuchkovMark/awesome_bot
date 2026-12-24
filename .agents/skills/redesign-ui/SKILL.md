@@ -36,6 +36,10 @@ Adapt these examples to the actual behavior of a Russian interface.
 - «Осуществить сохранение изменений» → «Сохранить». In a dialog, tie the verb to the specific action. For example, «Подтвердить» → «Снять бан» only for lifting a ban. Check other callers before editing a shared dialog.
 - «Что-то пошло не так» → «Не удалось загрузить список» with «Повторить» if retry is available. If a write might already have succeeded, offer a status check when supported.
 
+## Loading within a screen
+
+For [refreshable blocks](../write-project-code/SKILL.md#refreshing-a-visible-block), design the first load, a change of selection, background refresh and local failure separately. Keep the selector usable and reserve the chart or table area. Put loading feedback where values change. Preserve neighboring content and tap targets. Give assistive technology a concise status for the region and respect reduced motion.
+
 ## Make changes legible
 
 Use the [motion guide](references/motion.md) when movement would explain a change. Identify the trigger, what moves, the end state and the reduced-motion equivalent. For example, reveal the details of the selected row without moving the next tap target. Keep feedback immediate, interruptible and understandable when motion is disabled. Avoid replaying entrances on refresh or delaying controls for an effect.

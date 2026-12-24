@@ -1,0 +1,86 @@
+"""Только новая пустая песочница с временным профилем. Никаких вызовов Docker."""
+from pathlib import Path
+import os,sys,json,subprocess,sqlite3,tempfile
+sys.path.insert(0, 'ops/stack')
+import transition as t
+
+def forbidden(*args):
+    raise AssertionError("Доступ к Docker не требуется")
+t.docker=forbidden
+os.umask(0o077)
+def run(scenario):
+    with tempfile.TemporaryDirectory() as td:
+        root=Path(td)
+        stage=root/'handoff'
+        old=root/'source'
+        for name in (stage,old,stage/'channel'):name.mkdir()
+        source=old/'old.sqlite'
+        dbfile=root/'gateway.sqlite'
+        envelope=stage/'channel/routes.json'
+        code="""
+          import Database from 'better-sqlite3';
+          import { migrate } from './dist/storage/migrate.js';
+          const db=new Database(process.argv[1]);
+          migrate(db);
+          db.exec("INSERT INTO poll_checkpoints VALUES('vk','314','123',4)");
+          db.close()
+        """
+        subprocess.run(['node','--input-type=module','-e',code,str(source)],check=True)
+        def exchange(mode):
+            db=source if mode in ['export','release'] else dbfile
+            subprocess.run(['node','dist/gateway/transfer.js',mode,str(db),str(envelope),'314','73'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+        exchange('export')
+        exchange('import')
+        sources={'bot-base':str(old),'bot-name':source.name}
+        t.inputs=lambda *args:sources
+        cfg={'services':{k:{'network_mode':'none','environment':{'VK_GROUP_ID':'314','BOT_OWNER_ID':'vk:73'}} for k in t.targets}}
+        events=[]
+        held=set(t.targets)
+        fault=[scenario=='verify-interrupt']
+        class StubStack:
+            project='test'
+            def __init__(self,*args):self.cfg=cfg
+            def container(self,role):return None
+            def volumes(self,role,create=False):return {k:k for k in t.targets[role]}
+            def register(self,role,volumes):pass
+            def helper(self,role,command,mounts):
+                if command[1]=='dist/gateway/transfer.js':
+                    events.append(command[2]);exchange(command[2])
+                else:
+                    assert command[-2] in ('release','retire')
+                    if fault[0]:
+                        fault[0]=False
+                        raise InterruptedError()
+                    if command[-2]=='retire':held.add(role)
+                    else:held.discard(role)
+        t.Installation=StubStack
+        state=stage/'transition.json'
+        state.write_text(json.dumps({'source':{'previous':sources,'project':'test','group':'314','peer':'73'},'id':'sample','done':list(t.targets),'phase':'prepared'}))
+        def do(mode): t.transition(None,'test-old',stage,mode)
+        try:do('activate')
+        except InterruptedError:
+            with sqlite3.connect(dbfile) as db:
+                assert db.execute('select ready,received from gateway_stream').fetchone()==(1,0)
+            assert not envelope.exists() and len(held)==4
+            try:do('activate')
+            except subprocess.CalledProcessError:
+                print('verify-interrupt: retry refused, phase='+json.loads(state.read_text())['phase']+', holds='+str(len(held))+', calls='+','.join(events))
+                return
+            print('verify-interrupt: retry succeeded')
+            return
+        assert not held and json.loads(state.read_text())['phase']=='active'
+        containers={k:(k+'-original','created') for k in t.targets}
+        if scenario!='fresh':
+            with sqlite3.connect(root/'cabinet.sqlite') as db:
+                db.executescript("CREATE TABLE sessions(n int); INSERT INTO sessions VALUES(1); DELETE FROM sessions;")
+            containers['cabinet']=('cabinet-original','exited') if scenario=='exited' else ('cabinet-replaced','created')
+        def docker(*args):
+            if args[0]=='ps':return containers[args[-1].split('=')[-1]][0]
+            if args[0]=='inspect':return next(s for key,s in containers.values() if key==args[-1])
+            raise AssertionError()
+        t.docker=docker
+        try:do('rollback')
+        except ValueError:print(scenario, 'rollback refused');return
+        with sqlite3.connect(source) as db:
+            print(scenario, 'rollback succeeded, phase='+json.loads(state.read_text())['phase']+', released='+str(db.execute('select token is null from queue_lease').fetchone()[0]),'calls='+','.join(events))
+for scenario in ('verify-interrupt','fresh','exited','recreated-after-exit'):run(scenario)

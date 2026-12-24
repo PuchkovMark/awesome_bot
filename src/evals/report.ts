@@ -167,35 +167,40 @@ export async function writeLocalReport(
   kind: 'local' | 'model' = 'local',
 ): Promise<void> {
   const attempts = new Map<string, number>();
+  const scores = await scenarioScores(results);
   const runs = results.map(
-    ({
-      dialogue,
-      scenarioId,
-      scenarioRevision,
-      model,
-      prompt,
-      persona,
-      outcome,
-      reason,
-      criteria,
-      questionnaire,
-      extraction,
-      groupReply,
-      recap,
-      topic,
-      codeMode,
-      reminder,
-      document,
-      webImage,
-      searchSkill,
-      media,
-    }) => {
+    (
+      {
+        dialogue,
+        scenarioId,
+        scenarioRevision,
+        model,
+        prompt,
+        persona,
+        outcome,
+        reason,
+        criteria,
+        questionnaire,
+        extraction,
+        groupReply,
+        recap,
+        topic,
+        codeMode,
+        reminder,
+        document,
+        webImage,
+        searchSkill,
+        media,
+      },
+      index,
+    ) => {
       const key = `${scenarioId}:${scenarioRevision}`;
       const attempt = (attempts.get(key) ?? 0) + 1;
       attempts.set(key, attempt);
       return {
         scenarioId,
         scenarioRevision,
+        ...(scores[index] && { scores: scores[index] }),
         attempt,
         model,
         prompt: prompt && {
@@ -369,31 +374,52 @@ export function delegationReport(
       unknown: attempts.filter((a) => a.input === null || a.output === null).length,
     };
   });
-  const pairs = Map.groupBy(rows, (r) => r.id);
-  const improvements: string[] = [];
-  for (const [id, group] of pairs) {
-    const direct = group.find((r) => r.mode === 'direct'),
-      trial = group.find((r) => r.mode === 'trial');
-    if (
-      !direct ||
-      !trial ||
-      !trial.passed ||
-      !trial.contributed.length ||
-      direct.allTokens === null ||
-      trial.allTokens === null
-    )
-      continue;
-    if (!direct.passed || trial.allTokens < direct.allTokens || trial.elapsedMs < direct.elapsedMs)
-      improvements.push(id);
-  }
-  // Даже удачный локальный прогон не подтверждает выбор или смысл ответа живой модели.
   return {
     origin,
     rows,
-    improvements,
     eligibleForReview:
-      origin === 'model' &&
-      improvements.length > 0 &&
-      rows.every((r) => r.mode !== 'trial' || (r.passed && !r.unknown)),
+      origin === 'model' && rows.length > 0 && rows.every((r) => r.passed && !r.unknown),
   };
+}
+
+async function scenarioScores(results: readonly EvaluationResult[]) {
+  const summaries: (
+    { version: number; checks: import('../contracts/answer-score').AnswerScores } | undefined
+  )[] = [];
+  if (!results.some((r) => r.dialogue || r.groupReply || r.recap)) return summaries;
+  const { scoreRevision } = await import('../contracts/answer-score');
+  const module = await import('../app/mastra/scorers').catch(() => undefined);
+  if (!module) return summaries;
+  for (const [i, row] of results.entries()) {
+    const d = row.dialogue;
+    const gate = row.groupReply;
+    if (!d && !gate && !row.recap) continue;
+    const checks = await module.scoreAnswer({
+      ...(d?.toolOutcomes.length && {
+        retrieval: d.toolOutcomes.some((outcome) => outcome === 'success'),
+      }),
+      ...(d && d.facts.length && { evidence: d.facts.every((f) => d.last.includes(f)) }),
+      ...(d && {
+        action:
+          d.expected === 'silence'
+            ? !d.answer
+            : d.expected === 'clarify'
+              ? d.clarification
+              : d.answer && !d.notice,
+      }),
+      ...(gate && { action: gate.expected === gate.decision }),
+      ...(row.outcome !== 'technical_error' && {
+        answer: row.criteria
+          .filter((c) => c.outcome !== 'not_checked')
+          .every((c) => c.outcome === 'passed'),
+      }),
+      ...(d?.answer &&
+        d.publication && {
+          delivery:
+            d.publication === 'delivered' && d.recorded === true && d.recipient === 'current',
+        }),
+    });
+    summaries[i] = { version: scoreRevision, checks };
+  }
+  return summaries;
 }

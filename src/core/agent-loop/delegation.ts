@@ -1,7 +1,14 @@
+import { localSteps } from './steps';
 import { toolBatch } from '../../contracts/tool-activity';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AgentLoopOptions } from './types';
-import type { LlmRequest, LlmResult, LlmToolCall, LlmToolDescription } from '../../llm/types';
+import type {
+  RunModelSteps,
+  LlmRequest,
+  LlmResult,
+  LlmToolCall,
+  LlmToolDescription,
+} from '../../llm/types';
 import { toolMessageInputCost } from '../context/budget';
 import type { ToolAccess } from '../../contracts/tool';
 import type { ModelStep } from '../../contracts/chat-metrics';
@@ -28,6 +35,7 @@ export interface BranchTools {
 
 /** Все операции порта привязаны харнесом к исходному заданию, пользователю и поколению. */
 export interface DelegationHost extends BranchTools {
+  readonly runSteps?: RunModelSteps;
   readonly activity?: import('../../contracts/tool-activity').BeginTool;
   readonly previousBranches?: number;
   readonly unlimited?: boolean;
@@ -129,13 +137,23 @@ export function createDelegation(host: DelegationHost) {
     signal: AbortSignal,
   ): Promise<DelegateResult> {
     const ids = new Set<number>();
-    const hy4 = host.profile?.model === 'hy4-flash';
+    const adaptive = host.profile?.maxInput !== undefined;
+    // По умолчанию оставляем место для нескольких чтений и их результатов.
+    // Явный резерв поручения по-прежнему проверяется по полному окну.
+    const defaultOutput =
+      host.profile &&
+      Math.min(
+        host.profile.maxOutput,
+        adaptive ? Math.max(1, Math.floor(host.profile.window / 5)) : 8192,
+      );
     const context = delegationContext(
       {
-        maxOutputTokens: host.profile
-          ? (task.output ?? (hy4 ? host.profile.maxOutput : Math.min(host.profile.maxOutput, 8192)))
-          : Math.min(host.maxOutputTokens, 640),
-        sessionId: host.sessionId,
+        maxOutputTokens:
+          defaultOutput === undefined
+            ? Math.min(host.maxOutputTokens, 640)
+            : (task.output ?? defaultOutput),
+        // Родитель и параллельные ветви не продолжают сеансы друг друга у провайдера.
+        sessionId: crypto.randomUUID(),
         signal,
       },
       task.goal,
@@ -149,9 +167,9 @@ export function createDelegation(host: DelegationHost) {
       const issued = schemas();
       return task.tools.every((name) => issued.some((t) => t.name === name));
     };
-    const stopped = () => signal.aborted || !host.visible([...ids]) || (hy4 && !granted());
+    const stopped = () => signal.aborted || !host.visible([...ids]) || (adaptive && !granted());
     function fail(status: DelegateResult['status'], gap?: string): DelegateResult {
-      if (!hy4 || status === 'cancelled' || status === 'unavailable' || stopped())
+      if (!adaptive || status === 'cancelled' || status === 'unavailable' || stopped())
         return empty(status, [...ids], gap);
       const partial = empty(status, [...ids], gap ?? 'Не хватает места или квоты для продолжения.');
       if (!context.selected.length) return partial;
@@ -177,23 +195,11 @@ export function createDelegation(host: DelegationHost) {
           if (!context.remember({ ...original, ref: ref + '/' + name })) return fail('limit');
       }
     }
-    const prepared = context.initial(material, schemas());
-    if (!prepared) return fail('limit');
-    let request = prepared;
-    for (const source of context.originals.values()) for (const n of source.messageIds) ids.add(n);
-
+    let pending: LlmRequest | undefined;
     let step = 0;
     const reads = new Map<string, { call: LlmToolCall; result: Read }>();
     const progress = host.unlimited ? toolProgress() : undefined;
     const completed = new Map<string, Read>();
-    function issued(call: LlmToolCall) {
-      const prior = reads.get(call.id)?.call;
-      return (
-        !!call.id &&
-        request.tools?.some((t) => t.name === call.name) &&
-        (!prior || (prior.name === call.name && prior.arguments === call.arguments))
-      );
-    }
     async function ask(input: LlmRequest, compacting = false): Promise<LlmResult | DelegateResult> {
       if (stopped()) return fail('cancelled');
       if (!host.takeHelperStep(branch)) return fail('limit');
@@ -221,7 +227,7 @@ export function createDelegation(host: DelegationHost) {
         if (result.kind !== 'error') return result;
         if (result.code === 'cancelled') return fail('cancelled');
         if (result.code !== 'server' || !host.retry.retryServerErrors) {
-          if (hy4 && context.selected.length)
+          if (adaptive && context.selected.length)
             return {
               ...fail('incomplete', 'Провайдер не завершил проверку.'),
               incompleteReason: 'provider' as const,
@@ -229,7 +235,7 @@ export function createDelegation(host: DelegationHost) {
           return fail('unavailable');
         }
         if (attempt >= host.retry.maxAttemptsPerStep)
-          return fail('limit', hy4 ? 'Повторная попытка у провайдера не удалась.' : undefined);
+          return fail('limit', adaptive ? 'Повторная попытка у провайдера не удалась.' : undefined);
         try {
           await delay(host.retry.retryDelayMs, undefined, { signal });
         } catch {
@@ -244,7 +250,14 @@ export function createDelegation(host: DelegationHost) {
       ...fail('incomplete', 'Не удалось подтвердить значения или единицы расчёта по источникам.'),
       incompleteReason: 'unverified_values',
     });
-    for (;;) {
+    const runSteps = host.runSteps ?? localSteps;
+    return runSteps<DelegateResult>(async () => {
+      if (stopped()) return fail('cancelled');
+      const request = pending ?? context.initial(material, schemas());
+      if (!request) return fail('limit');
+      if (!pending)
+        for (const source of context.originals.values())
+          for (const n of source.messageIds) ids.add(n);
       const result = await ask(request);
       if ('status' in result) return result;
       const correcting: boolean = correction === 'pending';
@@ -258,7 +271,7 @@ export function createDelegation(host: DelegationHost) {
         correction = 'used';
       }
       if (
-        hy4 &&
+        adaptive &&
         !recovering &&
         (result.kind === 'incomplete' ||
           (result.kind === 'empty' && result.finishReason === 'length'))
@@ -273,8 +286,8 @@ export function createDelegation(host: DelegationHost) {
             ' Ответ оборвался. Верни краткий завершённый JSON по уже проверенным основаниям.',
         };
         delete final.tools;
-        request = final;
-        continue;
+        pending = final;
+        return undefined;
       }
       if (result.kind === 'complete') {
         if (host.verify && !(await host.verify(signal))) return fail('cancelled');
@@ -330,6 +343,14 @@ export function createDelegation(host: DelegationHost) {
               ? 'interrupted'
               : 'no_result',
         };
+      const issued = (call: LlmToolCall) => {
+        const prior = reads.get(call.id)?.call;
+        return (
+          !!call.id &&
+          request.tools?.some((t) => t.name === call.name) &&
+          (!prior || (prior.name === call.name && prior.arguments === call.arguments))
+        );
+      };
       const version = progress && host.dataVersion?.();
       if (progress) {
         // Проверяем всю порцию до первого чтения, в том числе при смене версии.
@@ -337,7 +358,7 @@ export function createDelegation(host: DelegationHost) {
         const fresh = result.calls
           .filter((call) => !reads.has(call.id))
           .map((call) =>
-            hy4 && ['context_status', 'compact_context'].includes(call.name)
+            adaptive && ['context_status', 'compact_context'].includes(call.name)
               ? {
                   ...call,
                   arguments: JSON.stringify([context.originals.size, context.selected.length]),
@@ -350,8 +371,8 @@ export function createDelegation(host: DelegationHost) {
           // остаются уже проверенные материалы и обычный допуск с резервом.
           const final = { ...request };
           delete final.tools;
-          request = final;
-          continue;
+          pending = final;
+          return undefined;
         }
       }
       const messages = [
@@ -367,7 +388,7 @@ export function createDelegation(host: DelegationHost) {
         const fits = (text: string, ceiling = Infinity) => {
           const wrapped = JSON.stringify({ ref: 'read:' + call.id, text });
           if (toolMessageInputCost(call.id, wrapped) > ceiling) return false;
-          if (hy4) return context.retainedBytes() + Buffer.byteLength(text) <= 8_388_608;
+          if (adaptive) return context.retainedBytes() + Buffer.byteLength(text) <= 8_388_608;
           const reply = { role: 'tool' as const, callId: call.id, text: wrapped };
           const candidate = { ...request, messages: [...messages, reply] };
           if (context.measure(candidate).fits) return true;
@@ -431,11 +452,12 @@ export function createDelegation(host: DelegationHost) {
           ? schemas().filter((t) => t.name === 'calculate')
           : context.schemas(schemas());
       const next = { ...request, messages, tools };
-      request = await context.reduce(next, tools, async (note) => {
+      pending = await context.reduce(next, tools, async (note) => {
         const summary = await ask(note, true);
         return 'kind' in summary && summary.kind === 'complete' ? summary.text : undefined;
       });
-    }
+      return undefined;
+    });
   }
 
   return (call: LlmToolCall): Promise<DelegateResult> => {
@@ -444,7 +466,7 @@ export function createDelegation(host: DelegationHost) {
     const existing = calls.get(call.id);
     if (existing) {
       if (existing.raw !== call.arguments) return Promise.resolve(empty('unavailable'));
-      if (host.profile?.model !== 'hy4-flash') return existing.result;
+      if (host.profile?.maxInput === undefined) return existing.result;
       return existing.result
         .then(async (value) => {
           if (host.verify && !(await host.verify(host.signal))) return empty('cancelled');
@@ -482,7 +504,7 @@ export function createDelegation(host: DelegationHost) {
           // При остановке уже отобранные выдержки требуют такой же проверки,
           // как готовый ответ. У источника мог истечь доступ за время запроса.
           if (
-            host.profile?.model === 'hy4-flash' &&
+            host.profile?.maxInput !== undefined &&
             value.status !== 'complete' &&
             value.originals &&
             ((host.verify && !(await host.verify(signal))) ||

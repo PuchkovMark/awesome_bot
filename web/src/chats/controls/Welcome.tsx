@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -17,6 +17,7 @@ import { Questions } from './Questions';
 
 export function Welcome({ data, save }: EditorProps) {
   const [draft, set] = useState<{ text: string | null; token: string }>();
+  const questions = useRef<HTMLHeadingElement>(null);
   const [sample, preview] = useState('one');
   const value = draft ? draft.text : data.welcomeText;
   const edit = (text: string | null) => set({ text, token: draft?.token ?? data.token });
@@ -38,6 +39,15 @@ export function Welcome({ data, save }: EditorProps) {
   const invalid = value !== null && (!value.trim() || value.length > 3500);
   return (
     <Stack spacing={2}>
+      <Button
+        sx={{ alignSelf: 'flex-start' }}
+        onClick={() => {
+          questions.current?.focus({ preventScroll: true });
+          questions.current?.scrollIntoView?.({ block: 'start' });
+        }}
+      >
+        К вопросам анкеты · {data.questions.length}
+      </Button>
       <FormControlLabel
         label="Приветствовать новичков"
         control={
@@ -153,7 +163,7 @@ export function Welcome({ data, save }: EditorProps) {
       <Typography variant="body2">
         Команда /анкета останется доступной. Изменение вопросов действует только для новых анкет.
       </Typography>
-      <Questions data={data} save={save} />
+      <Questions heading={questions} data={data} save={save} />
     </Stack>
   );
 }

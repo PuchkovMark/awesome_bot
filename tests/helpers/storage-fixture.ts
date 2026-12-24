@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { migrations } from '../../src/storage/migrations/index';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,6 +44,38 @@ function removeMessageReferences(db: Database.Database) {
 }
 
 export function removeSemanticHistorySchema(db: Database.Database) {
+  // Восстанавливаем форму таблиц до отделения приветствий, без новых данных.
+  db.exec(`
+    DROP TRIGGER memory_delete;
+    DROP TRIGGER memory_edit;
+    DROP TRIGGER memory_hide;
+    DROP TRIGGER memory_exclude;
+    DROP TRIGGER memory_recovery;
+    DROP TRIGGER memory_detach;
+    DROP TABLE memory_sources;
+    DROP TABLE memory_facts;
+    DROP VIEW mastra_recap_workflows;
+    DROP INDEX mastra_recap_pending;
+    ALTER TABLE chat_summaries DROP COLUMN workflow_access;
+    DELETE FROM schema_migrations WHERE version IN (147,148);
+    DROP TRIGGER forget_picture_audience;
+    DROP TABLE legacy_member_fields;
+    DROP TABLE legacy_member_pictures;
+    DROP TABLE legacy_drawing_audience;
+    DROP TABLE chat_introductions;
+    DROP TABLE historical_deliveries;
+    ALTER TABLE routing_diagnostics DROP COLUMN restriction;
+    ${migrations[13]!.sql}
+    ALTER TABLE disclosure_versions ADD COLUMN profile_notice TEXT;
+    ${migrations[80]!.sql}
+    ${migrations[84]!.sql}
+    ALTER TABLE disclosure_publications ADD COLUMN wording_prefix TEXT;
+    ALTER TABLE disclosure_publications ADD COLUMN wording_failed_at INTEGER;
+    ALTER TABLE greeting_windows ADD COLUMN invitation_disclosure INTEGER;
+    ALTER TABLE autonomous_questions ADD COLUMN disclosure_version INTEGER;
+    ALTER TABLE group_reply_assessments ADD COLUMN disclosure_version INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE message_voice_recordings ADD COLUMN disclosure_version INTEGER;
+  `);
   // Перед пересозданием старых таблиц убираем новые зависимости кабинета.
   const triggers = db
     .prepare(
@@ -60,6 +93,8 @@ export function removeSemanticHistorySchema(db: Database.Database) {
     DROP TABLE author_work_checks;
     DROP TABLE author_work_links;
     DROP TABLE author_work_pauses;
+    ALTER TABLE queue_jobs DROP COLUMN author_probe;
+    ALTER TABLE queue_jobs DROP COLUMN author_reserve;
     ALTER TABLE queue_jobs DROP COLUMN author_revision;
     DROP TABLE summary_wait;
     DROP TABLE token_work_intervals;
@@ -95,7 +130,7 @@ export function removeSemanticHistorySchema(db: Database.Database) {
     DROP TABLE document_quota_exceptions;
     ALTER TABLE group_reminders DROP COLUMN wording_retry_at;
     ALTER TABLE group_reminders DROP COLUMN wording_attempts;
-    DELETE FROM schema_migrations WHERE version BETWEEN 123 AND 143;
+    DELETE FROM schema_migrations WHERE version BETWEEN 123 AND 146;
   `);
   db.exec('ALTER TABLE speech_jobs DROP COLUMN wording_version');
   db.exec(

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createCabinetClient } from '../src/shared/api';
 import { SplitTokens } from '../src/reports/tokens/SplitTokens';
+import { ChatReports } from '../src/reports/ChatReports';
 import { Cabinet } from '../src/app/Cabinet';
 import type { CabinetQuery } from '../../src/contracts/cabinet-bot';
 
@@ -143,5 +144,79 @@ test('попытки генератора при одинаковом, нуле�
     expect(host.textContent).toContain('Нет данных за период');
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+test('смена периода сохраняет таблицу, поздний ответ и отзыв прав не возвращают прежние цифры', async () => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const month = Promise.withResolvers<Response>();
+  const week = Promise.withResolvers<Response>();
+  const denied = vi.fn();
+  const response = (period: string, input: string) =>
+    Response.json({
+      section: 'tokens',
+      report: {
+        period,
+        granularity: period === 'today' ? 'hour' : 'day',
+        from: 0,
+        through: 1,
+        points: [],
+        startedAt: 0,
+        split,
+        total: { ...total, tokens: { ...amounts, input } },
+      },
+    });
+  const client = createCabinetClient(
+    new URL('http://localhost/'),
+    vi.fn(),
+    vi.fn(),
+    async (_, init) => {
+      const query = JSON.parse(String(init?.body));
+      if (query.period === 'month') return month.promise;
+      if (query.period === 'week') return week.promise;
+      if (query.period === 'year') return Response.json({ error: 'forbidden' }, { status: 403 });
+      return response('today', '138');
+    },
+  );
+  const show = (period: 'today' | 'month' | 'week' | 'year') =>
+    act(async () => {
+      root.render(
+        <ChatReports
+          chat={target}
+          client={client}
+          view="local"
+          kind="tokens"
+          period={period}
+          setPeriod={vi.fn()}
+          onDenied={denied}
+        />,
+      );
+    });
+  try {
+    await show('today');
+    const table = host.querySelector('table')!;
+    const chart = host.querySelector('figure')!;
+    expect(table.textContent).toContain('138');
+    await show('month');
+    expect(table.isConnected).toBe(true);
+    expect(chart.isConnected).toBe(true);
+    expect(table.closest('[inert][aria-hidden=true]')).not.toBeNull();
+    expect(host.querySelector('[aria-busy=true]')?.textContent).toContain('Загружаем отчёт');
+    await show('week');
+    await act(async () => week.resolve(response('week', '729')));
+    expect(host.querySelector('table')).toBe(table);
+    expect(host.querySelector('figure')).toBe(chart);
+    expect(table.closest('[inert]')).toBeNull();
+    expect(table.textContent).toContain('729');
+    await act(async () => month.resolve(response('month', '426')));
+    expect(table.textContent).not.toContain('426');
+    await show('year');
+    expect(denied).toHaveBeenCalledOnce();
+    expect(table.isConnected).toBe(false);
+    expect(host.textContent).not.toContain('729');
+  } finally {
+    act(() => root.unmount());
+    host.remove();
   }
 });

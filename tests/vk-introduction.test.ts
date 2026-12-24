@@ -5,7 +5,7 @@ import { createVkApiCall, type VkApiCall } from '../src/channels/vk/api';
 import { createVkRateLimiter } from '../src/channels/vk/rate-limit';
 import type { ConnectionScope } from '../src/contracts/index';
 
-test('служебная публикация повторяет сохранённый ключ, сверяет запись VK и ограничивает адресата', async () => {
+test('служебная публикация повторяет сохранённый ключ, по квитанции и ограничивает адресата', async () => {
   const chat = 'vk:2000000010';
   const scope = { chatId: chat, generation: 1 } as unknown as ConnectionScope;
   const guard = { signal: new AbortController().signal, isCurrent: () => true };
@@ -77,9 +77,6 @@ test('служебная публикация повторяет сохранё�
     receipt: '1',
   });
   expect(posted.size).toBe(1);
-  expect(await port.confirm(scope, 'Вступление', '1', 10000, guard)).toBe(true);
-  expect(await port.confirm(scope, 'Вступление', '1', 11000, guard)).toBe(false);
-  expect(await port.confirm(scope, 'Иное сообщение', '1', 10000, guard)).toBe(false);
   expect(await port.publish(scope, 'owner', 'Оповещение', 544, guard)).toEqual({
     kind: 'delivered',
     receipt: '2',

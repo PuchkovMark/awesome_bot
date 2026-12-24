@@ -79,21 +79,17 @@ export function evaluationImages(
         insert.run(scope.chatId, scope.generation, 'vk:41', i, Date.now(), Date.now());
     });
   return {
-    generation: imageGeneration(
-      storage,
-      async () => {
-        draws++;
-        return {
-          kind: 'ready',
-          photo: {
-            mediaType: 'image/png',
-            base64:
-              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNcQAAAAASUVORK5CYII=',
-          },
-        };
-      },
-      () => true,
-    ),
+    generation: imageGeneration(storage, async () => {
+      draws++;
+      return {
+        kind: 'ready',
+        photo: {
+          mediaType: 'image/png',
+          base64:
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNcQAAAAASUVORK5CYII=',
+        },
+      };
+    }),
     counts: () =>
       life.transaction(scope, (db) => ({
         draws,

@@ -60,7 +60,7 @@ async function editor(app: App, actor = owner, destination = peer, reply?: App['
   return opened(app, start, destination)!;
 }
 
-test('новая группа сразу получает 16 вопросов, включённое приветствие остаётся самостоятельным', async () => {
+test('новая группа получает 16 вопросов, приветствие и приглашение приходят отдельно', async () => {
   const app = await fixture({ greetings: { members: [owner] } });
   try {
     expect(questions(app)).toEqual(original);
@@ -101,12 +101,14 @@ test('новая группа сразу получает 16 вопросов, �
     await until(() =>
       expect(app.db.prepare('SELECT state,invitation_state FROM greeting_windows').get()).toEqual({
         state: 'delivered',
-        invitation_state: 'skipped',
+        invitation_state: 'delivered',
       }),
     );
-    expect(app.sends.slice(beforeJoin).map(({ text }) => text)).toEqual([
-      'Тест! Привет! Добро пожаловать в беседу!',
-    ]);
+    const joined = app.sends.slice(beforeJoin);
+    expect(joined).toHaveLength(2);
+    expect(joined[0]?.text).toBe('Тест! Привет! Добро пожаловать в беседу!');
+    expect(joined[1]?.text).toContain('Ваши ответы увидят все участники этой беседы.');
+    expect(joined[1]?.text.endsWith(original.join('\n'))).toBe(true);
     expect(app.complete).not.toHaveBeenCalled();
   } finally {
     await app.close();
@@ -281,7 +283,7 @@ test('в прежней группе действует стартовая ре�
 });
 
 test('полная копия просмотра сохраняет порядок вопросов при заполнении и точечном изменении', async () => {
-  const app = await fixture({ profileNotice: 'Тестовое уведомление об анкете и личном профиле.' });
+  const app = await fixture({});
   try {
     await app.storage.authorization.transaction(app.scope, (tx) =>
       tx.grant({ userId: 'vk:41', basis: 'explicit', grantedAt: app.start, grantedBy: 'vk:73' }),

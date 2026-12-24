@@ -1,7 +1,21 @@
 import type { SummaryFact, SummaryMessage } from '../../storage/chat-summary-store';
 import { meaningful, SummaryFailure } from './compress';
 
-export type RecapDraft = { text: string; facts: SummaryFact[] };
+export type RecapDraft = {
+  text: string;
+  facts: SummaryFact[];
+  memory?: import('../../storage/memory-evidence').MemoryChange[];
+};
+
+// Частичный ответ не становится завершённой сводкой. Оставляем только
+// самостоятельные записи, для которых проверена связь с новым сообщением.
+export class IncompleteRecap extends SummaryFailure {
+  readonly verified: readonly SummaryFact[];
+  constructor(verified: readonly SummaryFact[]) {
+    super('unavailable');
+    this.verified = verified;
+  }
+}
 
 interface Sources {
   readonly prior: readonly { fact: SummaryFact; through: number }[];
@@ -23,7 +37,7 @@ function ordinal(value: unknown, size: number): number {
 
 function parseFact(fact: unknown, ids: readonly number[]): SummaryFact {
   requireValid(Array.isArray(fact) && typeof fact[0] === 'string' && fact[0].trim());
-  // Hy4 иногда возвращает [текст,[1,2]]. Допустима только одна обёртка.
+  // Модель иногда возвращает [текст,[1,2]]. Допустима только одна обёртка.
   const numbers: unknown[] = fact.length === 2 && Array.isArray(fact[1]) ? fact[1] : fact.slice(1);
   requireValid(numbers.length);
   const refs = numbers.map((n) => ids[ordinal(n, ids.length)]!);
@@ -183,9 +197,42 @@ export function recapDraft(text: string, ids: readonly number[], sources?: Sourc
       Array.isArray(data.facts),
   );
   const links = sources ? reactions(sources) : new Map<number, number | null>();
-  const proposed = data.facts.map((fact: unknown) => withQuestion(parseFact(fact, ids), links));
+  const proposed: SummaryFact[] = [];
+  let damaged = false;
+  const disputed = new Set<number>();
+  for (const item of data.facts) {
+    try {
+      proposed.push(withQuestion(parseFact(item, ids), links));
+    } catch (error) {
+      if (!(error instanceof SummaryFailure)) throw error;
+      damaged = true;
+      if (Array.isArray(item)) {
+        for (const n of item.slice(1).flat()) {
+          if (Number.isSafeInteger(n) && n >= 1 && n <= ids.length) disputed.add(ids[n - 1]!);
+        }
+      }
+    }
+  }
   const changes: unknown = 'changes' in data ? data.changes : [];
   requireValid(Array.isArray(changes));
+  if (damaged) {
+    if (sources && !changes.length) {
+      // Подтверждение и просьба составляют одно основание. Сохраняем
+      // только проверенную пару целиком, даже если чужая реакция ошибочна.
+      const verified = uniqueFacts(
+        proposed.filter(([, ...refs]) => {
+          if (refs.some((id) => !sources.fresh.has(id) || disputed.has(id))) return false;
+          const [first, second] = refs;
+          if (first === undefined) return false;
+          if (second === undefined) return !links.has(first);
+          return refs.length === 2 && (links.get(first) === second || links.get(second) === first);
+        }),
+      );
+      const covered = new Set(verified.flatMap(([, ...refs]) => refs));
+      if (covered.size && covered.size < sources.fresh.size) throw new IncompleteRecap(verified);
+    }
+    throw new SummaryFailure('unavailable');
+  }
   // При обновлении достаточно новых фактов и полных замен. Повторять весь
   // пересказ в ответе модели не нужно. Старые ответы с text также читаются.
   const summary = 'text' in data && typeof data.text === 'string' ? data.text.trim() : '';

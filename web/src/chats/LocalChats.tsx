@@ -1,3 +1,4 @@
+import { ChatOverview } from '../reports/ChatOverview';
 import { ReadWarning } from '../shared/ui/ReadWarning';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -6,7 +7,8 @@ import { isEditor, type LocalRoute } from '../shared/local-route';
 import TextField from '@mui/material/TextField';
 import { SectionErrorBoundary } from '../shared/ui/SectionErrorBoundary';
 import { CabinetErrorPage } from '../shared/ui/CabinetErrorPage';
-import { ChatReports } from '../reports/ChatReports';
+import { SelectedReport } from '../reports/ChatReports';
+import { ConversationActivity } from '../reports/ConversationActivity';
 
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
@@ -22,7 +24,6 @@ import { useLiveRead } from '../shared/live/useLiveRead';
 import { CabinetError, type CabinetClient, type Screen } from '../shared/api';
 import type { MemberChatList } from '../../../src/contracts/cabinet-participants';
 
-import type { CabinetPeriod } from '../../../src/contracts/cabinet-reports';
 import type { ChatId } from '../../../src/contracts/identifiers';
 
 import { LiveValue } from '../shared/ui/LiveValue';
@@ -45,8 +46,8 @@ export function LocalChats({
   navigate?: (next?: LocalRoute, replace?: boolean) => void;
 }) {
   const [picked, setSelected] = useState<MemberChatList['chats'][number]>();
-  const [tab, setTab] = useState<LocalRoute['section']>('members');
-  const [period, setPeriod] = useState<CabinetPeriod>('today');
+  const [tab, setTab] = useState<LocalRoute['section']>('overview');
+
   const selected = navigate ? route : picked;
   const section = route?.section ?? tab;
   const [notice, setNotice] = useState('');
@@ -184,6 +185,7 @@ export function LocalChats({
     return (
       <LiveChanges.Provider value={watch.changes}>
         <CabinetNavigation
+          key={targetKey + '/' + current.role}
           view="local"
           place={{
             view: 'local',
@@ -225,17 +227,25 @@ export function LocalChats({
                 denied={denied}
                 stamp={watch.changes?.settings ?? ''}
               />
+            ) : section === 'overview' ? (
+              <ChatOverview client={client} chat={current} view="local" denied={denied} />
+            ) : section === 'conversation' ? (
+              <ConversationActivity client={client} chat={current} view="local" denied={denied} />
             ) : section === 'members' ? (
-              <ChatParticipants key={targetKey} client={client} chat={current} view="local" />
+              <ChatParticipants
+                onDenied={denied}
+                key={targetKey}
+                client={client}
+                chat={current}
+                view="local"
+              />
             ) : (
-              <ChatReports
+              <SelectedReport
                 view="local"
                 onDenied={denied}
                 chat={selected}
                 client={client}
                 kind={section}
-                period={period}
-                setPeriod={setPeriod}
               />
             )}
           </SectionErrorBoundary>
@@ -290,13 +300,13 @@ export function LocalChats({
                         onClick={() => {
                           openedId.current = c.chatId;
                           setNotice('');
-                          setTab('members');
-                          setPeriod('today');
+                          setTab('overview');
+
                           setSelected(c);
                           navigate?.({
                             chatId: c.chatId,
                             generation: c.generation,
-                            section: 'members',
+                            section: 'overview',
                           });
                         }}
                       >

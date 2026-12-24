@@ -10,7 +10,7 @@ function fail() {
 }
 globalThis.fetch = async (url, init) => {
   if (String(url) !== 'https://opencode.ai/inference/go/openai/v1/chat/completions') fail();
-  const { model, messages, max_tokens: output, tools = [] } = JSON.parse(String(init.body));
+  const { model, messages, max_tokens: output, tools = [], reasoning_effort: effort, thinking } = JSON.parse(String(init.body));
   const names = tools.map((t) => t.function.name);
   const last = messages.at(-1);
   const evidence = last?.role === 'tool' ? JSON.parse(last.content) : null;
@@ -21,14 +21,18 @@ globalThis.fetch = async (url, init) => {
     calls.push({ type: 'function', id, function: { name, arguments: JSON.stringify(args) } });
   }
   let content = null;
-  if (model === process.env.LLM_DELEGATION_MODEL) {
-    const hy4 = model === 'hy4-flash';
+  if(model!=='deepseek-v4.1-flash'||thinking?.type!=='enabled') fail();
+  if (model === 'deepseek-v4.1-flash' && effort === 'low' && !tools.length &&
+      messages[0]?.role === 'system' && messages[0].content.startsWith('Выбери режим по смыслу current.')) {
+    log('routing');
+    content = JSON.stringify({ mode: 'direct' });
+  } else if (effort === 'low') {
     const permitted = ['read_document', 'read_source', 'select_sources'];
-    if (hy4) permitted.push('context_status', 'compact_context');
+    permitted.push('context_status', 'compact_context');
     if (names.some((n) => !permitted.includes(n))) fail();
-    if (hy4 && permitted.some((n) => !names.includes(n))) fail();
-    if (output !== (hy4 ? 65536 : 8192)) fail();
-    log(model);
+    if (permitted.some((n) => !names.includes(n))) fail();
+    if (!(output > 0 && output <= Number(process.env.MODEL_CONTEXT_TOKENS)/2)) fail();
+    log(effort);
     if (!evidence) {
       call('read_document', 'file198', { start: 0, limit: 1 });
     } else {
@@ -46,7 +50,7 @@ globalThis.fetch = async (url, init) => {
         evidence: [{ ref: evidence.ref, quote: 'document-fixture' }],
       });
     }
-  } else if (model === 'deepseek-v4.1-flash') {
+  } else if (effort === 'max') {
     if (!evidence) {
       call('delegate', 'check198', {
         goal: 'Проверь точное содержимое файла.',

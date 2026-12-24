@@ -59,7 +59,7 @@ test.each(dialogues.filter((item) => item.group === 'chat' && !!item.author))(
   22000,
 );
 
-test('186. Сто обычных сообщений, 80 участников и 10 дублей остаются без ответа и внешних вызовов', async () => {
+test('186. Сто обычных сообщений, 80 участников и 10 дублей остаются без основного хода, ответа и веб-поиска', async () => {
   const provider = vi.fn(async () => []);
   const app = await fixture({ webSearch: webSearch({ serper: provider }) });
   try {
@@ -87,7 +87,7 @@ test('186. Сто обычных сообщений, 80 участников и 
     );
     expect(new Set(ids).size).toBe(100);
     expect(app.db.prepare('SELECT count(*) FROM queue_jobs').pluck().get()).toBe(0);
-    expect(app.complete).not.toHaveBeenCalled();
+    expect(app.callsWithoutProfileUpdates()).toHaveLength(0);
     expect(app.sends).toHaveLength(sent);
     expect(provider).not.toHaveBeenCalled();
   } finally {

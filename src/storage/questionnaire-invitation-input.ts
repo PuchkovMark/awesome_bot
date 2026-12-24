@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope, UserId } from '../contracts/index';
-import { readDisclosureGate } from './chat-disclosure-store';
 import { profileAdmitted } from './personal-data-store';
 import { participantProfileAvailable, readDeparture } from './participant-departures';
 import { questionnaireMessageSequence } from './questionnaire-types';
@@ -20,7 +19,6 @@ interface Invitation {
   readonly windowId: number;
   readonly stage: 'warning' | 'questions';
   readonly template: string;
-  readonly disclosure: number;
   readonly shownAt: number | null;
   readonly participation: number | null;
   readonly invited: number | null;
@@ -50,7 +48,7 @@ function inspect(
   const invitation = db
     .prepare(
       `SELECT w.id AS windowId,p.stage,w.invitation_template AS template,
-    w.invitation_disclosure AS disclosure,p.confirmed_at AS shownAt,m.invited,
+    p.confirmed_at AS shownAt,m.invited,
     m.invitation_participation AS participation,m.invitation_attempt AS expectedAttempt,
     coalesce(b.input_floor,0) AS inputFloor
     FROM questionnaire_invitation_parts p JOIN greeting_windows w ON w.id=p.window_id
@@ -69,11 +67,7 @@ function inspect(
       .get(scope.chatId, scope.generation, receipt);
     return legacy ? { status: 'ignore' } : undefined;
   }
-  if (
-    invitation.disclosure !== readDisclosureGate(db, scope).version ||
-    !isQuestionnaireMember(db, scope, user) ||
-    !profileAdmitted(db, scope, user, now, 'write')
-  )
+  if (!isQuestionnaireMember(db, scope, user) || !profileAdmitted(db, scope, user, now, 'write'))
     return { status: 'ignore' };
   if (invitation.invited !== 1) return { status: 'guidance' };
   if (invitation.stage === 'warning') return { status: 'warning' };

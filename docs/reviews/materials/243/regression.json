@@ -1,0 +1,539 @@
+{
+  "datesMoscow": [
+    "2026-12-23",
+    "2026-12-24"
+  ],
+  "node": "26.13.1",
+  "npm": "11.20.0",
+  "vitest": "5.1.1",
+  "base": "e0aa55c2176e",
+  "workingTree": true,
+  "sharedHost": true,
+  "fullSuite": {
+    "workers": 2,
+    "abortedBuildLints": 3,
+    "passed": 4868,
+    "failed": 101,
+    "skipped": 61,
+    "causes": {
+      "timeout": 71,
+      "queue_or_stop": 5,
+      "child_timeout": 1,
+      "boundary": 3,
+      "calculator_tools": 6,
+      "other": 8,
+      "helper_output": 3,
+      "data_inventory": 1,
+      "suppression_reason": 3
+    },
+    "command": "npm test -- --maxWorkers=2 --reporter=verbose",
+    "defaultTimeouts": true,
+    "mastraFiles": {
+      "files": 13,
+      "passed": 42,
+      "failed": 0
+    },
+    "durationSeconds": 4039.58,
+    "files": {
+      "failed": 35,
+      "passed": 589,
+      "skipped": 10
+    }
+  },
+  "reportSchema": 1,
+  "recheckOf101": {
+    "sameSnapshot": true,
+    "defaultTimeouts": true,
+    "workersPerRun": 1,
+    "separateInvocations": true,
+    "runs": {
+      "tests/build-boundaries.test.ts": {
+        "passed": 4,
+        "failed": 1,
+        "skipped": 0,
+        "causes": {
+          "child_timeout": 1
+        },
+        "concurrentWithFullSuite": true,
+        "loweredSchedulingPriorityDuringRun": true,
+        "durationSeconds": 1164.85,
+        "files": {
+          "failed": 1
+        }
+      },
+      "96 selected cases in 33 files": {
+        "passed": 57,
+        "failed": 39,
+        "skipped": 387,
+        "causes": {
+          "timeout": 19,
+          "queue_or_stop": 4,
+          "other": 3,
+          "suppression_reason": 3,
+          "calculator_tools": 6,
+          "helper_output": 3,
+          "data_inventory": 1
+        },
+        "concurrentWithFullSuite": false,
+        "durationSeconds": 450.18,
+        "files": {
+          "failed": 22,
+          "passed": 11
+        }
+      },
+      "tests/evals-cli.test.ts": {
+        "passed": 5,
+        "failed": 1,
+        "skipped": 0,
+        "causes": {
+          "child_timeout": 1
+        },
+        "concurrentWithFullSuite": false,
+        "durationSeconds": 383.66,
+        "files": {
+          "failed": 1
+        }
+      }
+    },
+    "outcomesForOriginalFailuresOnly": {
+      "timeout": 19,
+      "queue_or_stop": 4,
+      "passed": 60,
+      "child_timeout": 2,
+      "calculator_tools": 6,
+      "other": 3,
+      "helper_output": 3,
+      "data_inventory": 1,
+      "suppression_reason": 3
+    },
+    "stillFailing": 41,
+    "stillFailingFiles": 24
+  },
+  "longerWaitDiagnostic": {
+    "testTimeoutMs": 60000,
+    "workers": 1,
+    "selected": 26,
+    "defaultTimeouts": false,
+    "passed": 25,
+    "failed": 1,
+    "skipped": 279,
+    "causes": {
+      "other": 1
+    },
+    "durationSeconds": 214.03,
+    "files": {
+      "failed": 1,
+      "passed": 17
+    }
+  },
+  "updatedBuildTest": {
+    "changedFiles": [
+      "tests/build-boundaries.test.ts"
+    ],
+    "command": "npm test -- --maxWorkers=1 --reporter=verbose tests/build-boundaries.test.ts -t 'корректный проект собирается без сетевой установки'",
+    "defaultTimeouts": true,
+    "passed": 1,
+    "failed": 0,
+    "skipped": 4,
+    "causes": {},
+    "durationSeconds": 252.07,
+    "files": {
+      "passed": 1
+    }
+  },
+  "failuresByFile": {
+    "tests/application-address-preferences.test.ts": {
+      "originalFailures": 3,
+      "first": {
+        "suppression_reason": 3
+      },
+      "retest": {
+        "suppression_reason": 3
+      }
+    },
+    "tests/application-chat-passport.test.ts": {
+      "originalFailures": 4,
+      "first": {
+        "timeout": 3,
+        "queue_or_stop": 1
+      },
+      "retest": {
+        "timeout": 2,
+        "queue_or_stop": 1,
+        "passed": 1
+      },
+      "longerWait": {
+        "passed": 3
+      }
+    },
+    "tests/application-chat-recap.test.ts": {
+      "originalFailures": 2,
+      "first": {
+        "timeout": 2
+      },
+      "retest": {
+        "timeout": 1,
+        "queue_or_stop": 1
+      },
+      "longerWait": {
+        "passed": 2
+      }
+    },
+    "tests/application-command-help.test.ts": {
+      "originalFailures": 1,
+      "first": {
+        "timeout": 1
+      },
+      "retest": {
+        "passed": 1
+      }
+    },
+    "tests/application-database-backup.test.ts": {
+      "originalFailures": 2,
+      "first": {
+        "timeout": 2
+      },
+      "retest": {
+        "timeout": 2
+      },
+      "longerWait": {
+        "passed": 2
+      }
+    },
+    "tests/application-delegation-tools.test.ts": {
+      "originalFailures": 6,
+      "first": {
+        "calculator_tools": 6
+      },
+      "retest": {
+        "calculator_tools": 6
+      }
+    },
+    "tests/application-group-followup.test.ts": {
+      "originalFailures": 1,
+      "first": {
+        "timeout": 1
+      },
+      "retest": {
+        "passed": 1
+      }
+    },
+    "tests/application-mixed-attachments.test.ts": {
+      "originalFailures": 2,
+      "first": {
+        "timeout": 1,
+        "other": 1
+      },
+      "retest": {
+        "timeout": 1,
+        "passed": 1
+      },
+      "longerWait": {
+        "passed": 1
+      }
+    },
+    "tests/application-name-address.test.ts": {
+      "originalFailures": 2,
+      "first": {
+        "timeout": 1,
+        "other": 1
+      },
+      "retest": {
+        "timeout": 1,
+        "other": 1
+      },
+      "longerWait": {
+        "passed": 2
+      }
+    },
+    "tests/application-natural-requests.test.ts": {
+      "originalFailures": 2,
+      "first": {
+        "timeout": 2
+      },
+      "retest": {
+        "timeout": 1,
+        "passed": 1
+      },
+      "longerWait": {
+        "passed": 1
+      }
+    },
+    "tests/application-passport-context.test.ts": {
+      "originalFailures": 1,
+      "first": {
+        "other": 1
+      },
+      "retest": {
+        "other": 1
+      },
+      "longerWait": {
+        "other": 1
+      }
+    },
+    "tests/application-paused-chats.test.ts": {
+      "originalFailures": 1,
+      "first": {
+        "timeout": 1
+      },
+      "retest": {
+        "passed": 1
+      }
+    },
+    "tests/application-profile-updates.test.ts": {
+      "originalFailures": 4,
+      "first": {
+        "timeout": 4
+      },
+      "retest": {
+        "passed": 4
+      }
+    },
+    "tests/application-questionnaire-access.test.ts": {
+      "originalFailures": 2,
+      "first": {
+        "timeout": 1,
+        "queue_or_stop": 1
+      },
+      "retest": {
+        "timeout": 1,
+        "queue_or_stop": 1
+      },
+      "longerWait": {
+        "passed": 2
+      }
+    },
+    "tests/application-questionnaire-commands.test.ts": {
+      "originalFailures": 2,
+      "first": {
+        "timeout": 2
+      },
+      "retest": {
+        "passed": 2
+      }
+    },
+    "tests/application-questionnaire-invitations.test.ts": {
+      "originalFailures": 2,
+      "first": {
+        "timeout": 1,
+        "other": 1
+      },
+      "retest": {
+        "timeout": 1,
+        "other": 1
+      },
+      "longerWait": {
+        "passed": 2
+      }
+    },
+    "tests/application-questionnaire-management.test.ts": {
+      "originalFailures": 1,
+      "first": {
+        "timeout": 1
+      },
+      "retest": {
+        "timeout": 1
+      },
+      "longerWait": {
+        "passed": 1
+      }
+    },
+    "tests/application-questionnaire-routing.test.ts": {
+      "originalFailures": 7,
+      "first": {
+        "timeout": 6,
+        "queue_or_stop": 1
+      },
+      "retest": {
+        "passed": 7
+      }
+    },
+    "tests/application-recap-deepseek.test.ts": {
+      "originalFailures": 1,
+      "first": {
+        "timeout": 1
+      },
+      "retest": {
+        "timeout": 1
+      },
+      "longerWait": {
+        "passed": 1
+      }
+    },
+    "tests/application-reminder-tools.test.ts": {
+      "originalFailures": 1,
+      "first": {
+        "timeout": 1
+      },
+      "retest": {
+        "passed": 1
+      }
+    },
+    "tests/application-reminders.test.ts": {
+      "originalFailures": 2,
+      "first": {
+        "timeout": 1,
+        "queue_or_stop": 1
+      },
+      "retest": {
+        "timeout": 1,
+        "queue_or_stop": 1
+      },
+      "longerWait": {
+        "passed": 2
+      }
+    },
+    "tests/application-reply-cards.test.ts": {
+      "originalFailures": 21,
+      "first": {
+        "timeout": 19,
+        "other": 2
+      },
+      "retest": {
+        "passed": 21
+      }
+    },
+    "tests/application-reply-edit.test.ts": {
+      "originalFailures": 11,
+      "first": {
+        "timeout": 11
+      },
+      "retest": {
+        "passed": 11
+      }
+    },
+    "tests/application-search-privacy.test.ts": {
+      "originalFailures": 2,
+      "first": {
+        "timeout": 1,
+        "other": 1
+      },
+      "retest": {
+        "timeout": 1,
+        "passed": 1
+      },
+      "longerWait": {
+        "passed": 1
+      }
+    },
+    "tests/application-semantic-index.test.ts": {
+      "originalFailures": 2,
+      "first": {
+        "timeout": 1,
+        "queue_or_stop": 1
+      },
+      "retest": {
+        "passed": 2
+      }
+    },
+    "tests/build-boundaries.test.ts": {
+      "originalFailures": 3,
+      "first": {
+        "boundary": 3
+      },
+      "retest": {
+        "child_timeout": 1,
+        "passed": 2
+      }
+    },
+    "tests/delegation-comparison.test.ts": {
+      "originalFailures": 3,
+      "first": {
+        "helper_output": 3
+      },
+      "retest": {
+        "helper_output": 3
+      }
+    },
+    "tests/eslint-environments.test.ts": {
+      "originalFailures": 1,
+      "first": {
+        "timeout": 1
+      },
+      "retest": {
+        "timeout": 1
+      },
+      "longerWait": {
+        "passed": 1
+      }
+    },
+    "tests/eslint-imports-and-tests.test.ts": {
+      "originalFailures": 1,
+      "first": {
+        "timeout": 1
+      },
+      "retest": {
+        "timeout": 1
+      },
+      "longerWait": {
+        "passed": 1
+      }
+    },
+    "tests/eslint-unused.test.ts": {
+      "originalFailures": 1,
+      "first": {
+        "timeout": 1
+      },
+      "retest": {
+        "timeout": 1
+      },
+      "longerWait": {
+        "passed": 1
+      }
+    },
+    "tests/evals-cli.test.ts": {
+      "originalFailures": 2,
+      "first": {
+        "child_timeout": 1,
+        "timeout": 1
+      },
+      "retest": {
+        "child_timeout": 1,
+        "passed": 1
+      }
+    },
+    "tests/owner-command-parity.test.ts": {
+      "originalFailures": 2,
+      "first": {
+        "timeout": 1,
+        "other": 1
+      },
+      "retest": {
+        "passed": 2
+      }
+    },
+    "tests/platform-imports.test.ts": {
+      "originalFailures": 1,
+      "first": {
+        "timeout": 1
+      },
+      "retest": {
+        "timeout": 1
+      },
+      "longerWait": {
+        "passed": 1
+      }
+    },
+    "tests/storage-personal-data.test.ts": {
+      "originalFailures": 1,
+      "first": {
+        "data_inventory": 1
+      },
+      "retest": {
+        "data_inventory": 1
+      }
+    },
+    "tests/web-search.test.ts": {
+      "originalFailures": 1,
+      "first": {
+        "timeout": 1
+      },
+      "retest": {
+        "timeout": 1
+      },
+      "longerWait": {
+        "passed": 1
+      }
+    }
+  }
+}

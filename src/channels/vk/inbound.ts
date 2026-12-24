@@ -57,7 +57,7 @@ type Dispatch = (
   message: IncomingMessage,
   scope: ConnectionScope,
   isCurrent: () => boolean,
-  disclosure?: RoutedAdmissionGuard,
+  admissionGuard?: RoutedAdmissionGuard,
   replyToOther?: boolean,
   isObserving?: () => boolean,
   received?: ReceivedInput,
@@ -81,16 +81,11 @@ export interface VkInboundOptions {
   readonly lifecycle: Lifecycle;
   readonly signal?: AbortSignal;
   readonly inputSignal?: AbortSignal;
-  readonly capturePrivateDisclosure?: (scope: ConnectionScope) => RoutedAdmissionGuard | undefined;
   readonly routePrivate?: (
     message: VkIncoming,
   ) => VkIncoming | undefined | Promise<VkIncoming | undefined>;
   readonly privateCurrent?: (message: VkIncoming) => boolean;
-  readonly notifyPrivate?: (
-    scope: ConnectionScope,
-    current: () => boolean,
-    message: VkIncoming,
-  ) => Promise<boolean>;
+  readonly greetPrivate?: (scope: ConnectionScope, current: () => boolean) => void;
   readonly onVoiceEdit?: (message: IncomingMessage) => boolean;
   readonly onRecapChange?: (chat: ChatId, messageId: string, deleted: boolean) => void;
   readonly onReady?: () => void;
@@ -116,7 +111,7 @@ export interface VkInboundOptions {
     event: MembershipEvent,
     membershipMessageId?: string,
   ) => Promise<void>;
-  readonly captureDisclosure?: (scope: ConnectionScope) => RoutedAdmissionGuard;
+  readonly captureAdmission?: (scope: ConnectionScope) => RoutedAdmissionGuard;
   readonly verifyFirstPrivate?: (message: VkIncoming) => boolean;
   readonly verifyDelivery?: (chatId: ChatId, current: () => boolean) => Promise<boolean>;
   readonly confirmReplacement?: (
@@ -643,9 +638,9 @@ export function createVkInbound(
           continue;
         }
         if (grouped && receivedScope) lifecycle.rememberInput?.(receivedScope, message.cmid);
-        const disclosure =
-          receivedScope && grouped ? options.captureDisclosure?.(receivedScope) : undefined;
-        if (disclosure && !disclosure().journal) {
+        const admissionGuard =
+          receivedScope && grouped ? options.captureAdmission?.(receivedScope) : undefined;
+        if (admissionGuard && !admissionGuard().journal) {
           counters.paused++;
           continue;
         }
@@ -721,11 +716,9 @@ export function createVkInbound(
             if (
               enrichment.isBot === false &&
               message.authorId === message.peerId &&
-              !isVkGroupChat(message.peerId) &&
-              options.notifyPrivate &&
-              !(await options.notifyPrivate(admittedScope, isCurrent, message))
+              !isVkGroupChat(message.peerId)
             )
-              return;
+              options.greetPrivate?.(admittedScope, isCurrent);
             if (!isCurrent()) {
               counters.paused++;
               return;
@@ -736,10 +729,7 @@ export function createVkInbound(
               normalized,
               admittedScope,
               isCurrent,
-              disclosure ??
-                (normalized.isGroupChat
-                  ? options.captureDisclosure?.(admittedScope)
-                  : options.capturePrivateDisclosure?.(admittedScope)),
+              admissionGuard ?? options.captureAdmission?.(admittedScope),
               normalized.replyAddress === 'other' || normalized.replyAddress === 'unknown',
               inputCurrent,
               received,
@@ -868,13 +858,13 @@ export function createVkInbound(
       administration?: AdministrationInbound,
     ) {
       return run(
-        async (message, scope, isCurrent, disclosure, replyToOther, isObserving, received) => {
+        async (message, scope, isCurrent, admissionGuard, replyToOther, isObserving, received) => {
           await router.receive(
             scope,
             message,
             undefined,
             isCurrent,
-            disclosure,
+            admissionGuard,
             replyToOther,
             isObserving,
             received,

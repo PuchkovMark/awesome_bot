@@ -1,13 +1,17 @@
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type {
   MemberCardData,
   MemberSelection,
 } from '../../../../src/contracts/cabinet-participants';
-import type { CabinetClient } from '../../shared/api';
+import { CabinetError, type CabinetClient } from '../../shared/api';
 import { useOverlayBack } from '../../shared/useOverlayBack';
 
-type PictureProps = {
+type ImageAccess = {
+  rejected: ReadonlySet<string>;
+  reject: (key: string) => void;
+};
+type PictureProps = ImageAccess & {
   client: CabinetClient;
   target: MemberSelection;
   imageKey: string;
@@ -19,10 +23,12 @@ function Picture({
   imageKey,
   title,
   preview,
+  reject,
 }: { preview: boolean } & PictureProps) {
   const { chatId, generation, user, period, view } = target;
   const [src, setSrc] = useState<string>();
   const [attempt, retry] = useState(0);
+  const onRejected = useEffectEvent(reject);
   const host = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -45,8 +51,14 @@ function Picture({
         .then((r) => {
           if (!signal.aborted) setSrc('data:' + r.mediaType + ';base64,' + r.base64);
         })
-        .catch(() => {
-          if (!signal.aborted) setSrc('');
+        .catch((error: unknown) => {
+          if (signal.aborted) return;
+          if (
+            error instanceof CabinetError &&
+            ['forbidden', 'sign_in_required', 'stale_request'].includes(error.reason)
+          )
+            onRejected(imageKey);
+          else setSrc('');
         });
     };
     if (preview && host.current && typeof IntersectionObserver !== 'undefined') {
@@ -94,6 +106,7 @@ export function MemberPicture(props: PictureProps) {
   const close = () => setOpen(false);
   useOverlayBack(open, close);
   const { target: t, title, imageKey } = props;
+  if (props.rejected.has(imageKey)) return <span>Изображение недоступно.</span>;
   const identity = [t.chatId, t.generation, t.view, t.user, t.period, imageKey].join('/');
   return (
     <>
@@ -138,7 +151,9 @@ export function MemberGallery({
   data,
   client,
   change,
-}: {
+  rejected,
+  reject,
+}: ImageAccess & {
   data: MemberCardData;
   client: CabinetClient;
   change: (offset: number) => void;
@@ -160,7 +175,9 @@ export function MemberGallery({
             <div className="person-tiles">
               {items.map((item) => (
                 <MemberPicture
-                  key={item.id}
+                  key={data.period + '/' + item.id}
+                  rejected={rejected}
+                  reject={reject}
                   target={data}
                   client={client}
                   imageKey={'drawing-' + item.id}

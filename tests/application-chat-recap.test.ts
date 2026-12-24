@@ -329,7 +329,6 @@ test.each([
   const f = await fixture({
     startAt: recapAt,
     summaryIntervalMs: 999999999,
-    auxiliaryModel: 'synthetic-recap',
     modelClients: { client: { complete: main }, auxiliaryClient: { complete: auxiliary } },
   });
   try {
@@ -747,7 +746,6 @@ test('пересказ готовится без промежуточной от
       signal,
       platform: 'vk',
       group: () => true,
-      disclosure: () => 1,
       backgroundReady: () => true,
     });
     const selection = await service.answer({

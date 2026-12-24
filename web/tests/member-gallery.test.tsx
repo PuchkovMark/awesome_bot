@@ -12,7 +12,16 @@ test('две миниатюры из 12, оригинал по клику. Си�
   const data = testMember();
   const detail = vi.fn(async () => ({ mediaType: 'image/jpeg', base64: 'AQID' }));
   const client = { detail } as unknown as CabinetClient;
-  const render = () => root.render(<MemberGallery data={data} change={vi.fn()} client={client} />);
+  const render = () =>
+    root.render(
+      <MemberGallery
+        rejected={new Set()}
+        reject={vi.fn()}
+        data={data}
+        change={vi.fn()}
+        client={client}
+      />,
+    );
   try {
     await act(async () => render());
     expect(host.textContent).toContain('Рисунки за период · 12');

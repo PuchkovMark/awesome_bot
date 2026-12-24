@@ -128,7 +128,7 @@ export function createMessageRouter(options: RouterOptions) {
       input: IncomingMessage,
       context?: AuthorizationContext,
       isCurrent?: () => boolean,
-      disclosure?: RoutedAdmissionGuard,
+      admissionGuard?: RoutedAdmissionGuard,
       replyToOther?: boolean,
       isObserving?: () => boolean,
       received?: ReceivedInput,
@@ -140,7 +140,7 @@ export function createMessageRouter(options: RouterOptions) {
           decision: { kind: 'silence', reason: 'invalid_input' } as RoutingDecision,
           admission: null,
         };
-      if (disclosure && !disclosure().journal) return { decision: null, admission: null };
+      if (admissionGuard && !admissionGuard().journal) return { decision: null, admission: null };
       const settings = (
         await options.storage.chats.create(scope, {
           responseMode: 'normal',
@@ -180,7 +180,7 @@ export function createMessageRouter(options: RouterOptions) {
             enforce = reserve();
             return { reason: 'service', route: null, skipQuestionnaire: true };
           },
-          disclosure,
+          admissionGuard,
           true,
           received,
         );
@@ -194,8 +194,8 @@ export function createMessageRouter(options: RouterOptions) {
               context,
               commandMessage,
               () => {
-                const gate = disclosure?.();
-                return (!isCurrent || isCurrent()) && (!gate || (gate.journal && gate.respond));
+                const gate = admissionGuard?.();
+                return (!isCurrent || isCurrent()) && (!gate || gate.journal);
               },
               undefined,
               command,
@@ -255,7 +255,9 @@ export function createMessageRouter(options: RouterOptions) {
           }),
         text:
           command?.action === 'speech.say' ||
-          (!command && topicForgetIntent(commandMessage.text).kind === 'request')
+          (!message.isGroupChat &&
+            !command &&
+            topicForgetIntent(commandMessage.text).kind === 'request')
             ? commandMessage.text
             : (command?.journalLabel ?? message.text),
         timestamp: message.timestamp,
@@ -391,7 +393,8 @@ export function createMessageRouter(options: RouterOptions) {
                   (decision.kind === 'assessment' &&
                     decision.assessment.kind === 'initiative' &&
                     !decision.assessment.matchedName)) && { checkChoice: true as const }),
-              ...(ambiguousForgetSource(message) && { blockTopicEdit: true as const }),
+              ...(!message.isGroupChat &&
+                ambiguousForgetSource(message) && { blockTopicEdit: true as const }),
               ...(decision.kind === 'assessment' &&
                 snapshot.settings.responseMode !== 'silent' && {
                   assessment: {
@@ -427,7 +430,7 @@ export function createMessageRouter(options: RouterOptions) {
                 : {}),
             };
           },
-          disclosure,
+          admissionGuard,
           command?.journalLabel === undefined ? undefined : true,
           voiceId === undefined ? received : undefined,
           voiceId,
@@ -452,13 +455,8 @@ export function createMessageRouter(options: RouterOptions) {
           const candidate = result.floodNotice;
           options.onFlood?.(scope, candidate, () => {
             if (!options.queue.isRunning() || (isCurrent && !isCurrent())) return false;
-            const gate = disclosure?.();
-            return (
-              !gate ||
-              (gate.respond &&
-                gate.ordinary !== false &&
-                gate.version === candidate.disclosureVersion)
-            );
+            const gate = admissionGuard?.();
+            return !gate || (gate.journal && gate.ordinary !== false);
           });
         }
         if (result.admission.status === 'queue_full' && decision?.kind === 'ordinary')
@@ -466,8 +464,8 @@ export function createMessageRouter(options: RouterOptions) {
             signal: options.queue.signal,
             isCurrent: () => {
               if (!options.queue.isRunning() || (isCurrent && !isCurrent())) return false;
-              const gate = disclosure?.();
-              return !gate || (gate.respond && gate.ordinary !== false);
+              const gate = admissionGuard?.();
+              return !gate || (gate.journal && gate.ordinary !== false);
             },
           });
         if (
@@ -476,8 +474,8 @@ export function createMessageRouter(options: RouterOptions) {
           options.queue.isRunning() &&
           (!isCurrent || isCurrent())
         ) {
-          const gate = disclosure?.();
-          if (!gate || (gate.journal && gate.respond && gate.ordinary !== false))
+          const gate = admissionGuard?.();
+          if (!gate || (gate.journal && gate.ordinary !== false))
             await options.chatActions?.reply(scope, message, result.admission.messageId);
         }
         const invitationStatus = result.decision?.questionnaireInvitation?.status;
@@ -490,14 +488,14 @@ export function createMessageRouter(options: RouterOptions) {
         )
           options.onInvitationHint?.(scope, invitationStatus, message.userId, () => {
             if (!options.queue.isRunning() || (isCurrent && !isCurrent())) return false;
-            const gate = disclosure?.();
-            return !gate || (gate.journal && gate.respond && gate.ordinary !== false);
+            const gate = admissionGuard?.();
+            return !gate || (gate.journal && gate.ordinary !== false);
           });
         if (result.conversationResult && result.admission.status === 'not_needed') {
           options.onConversation?.(scope, message, result.conversationResult, () => {
             if (!options.queue.isRunning() || (isCurrent && !isCurrent())) return false;
-            const gate = disclosure?.();
-            return !gate || (gate.journal && gate.respond);
+            const gate = admissionGuard?.();
+            return !gate || gate.journal;
           });
           return { decision, admission: result.admission };
         }
@@ -516,8 +514,8 @@ export function createMessageRouter(options: RouterOptions) {
             commandMessage,
             () => {
               if (isCurrent && !isCurrent()) return false;
-              const gate = disclosure?.();
-              return !gate || (gate.journal && gate.respond);
+              const gate = admissionGuard?.();
+              return !gate || gate.journal;
             },
             replayOnly || undefined,
             command ?? undefined,
@@ -527,15 +525,14 @@ export function createMessageRouter(options: RouterOptions) {
         return { decision, admission: result.admission };
       };
       if (recording && options.transcription && !command && message.isBot === false) {
-        const gate = disclosure?.();
-        if (gate?.respond && gate.version !== null && options.queue.isRunning()) {
+        const gate = admissionGuard?.();
+        if (gate?.journal !== false && options.queue.isRunning()) {
           const staged = options.transcription.stage(
             scope,
             record,
             message,
             settings.responseMode,
-            gate.version,
-            gate.ordinary !== false,
+            gate?.ordinary !== false,
             () => (!isCurrent || isCurrent()) && options.queue.isRunning(),
             async (prepared, id, assignment) => {
               await admit(prepared, id, assignment);
@@ -549,7 +546,7 @@ export function createMessageRouter(options: RouterOptions) {
               () =>
                 (!isCurrent || isCurrent()) &&
                 options.queue.isRunning() &&
-                !!disclosure?.().respond,
+                admissionGuard?.().journal !== false,
             );
           if (staged)
             return {
@@ -561,7 +558,6 @@ export function createMessageRouter(options: RouterOptions) {
               },
             };
         }
-        // До уведомления в журнал допускается только исходная подпись.
         return admit({
           ...message,
           attachments: message.attachments.map((item) =>

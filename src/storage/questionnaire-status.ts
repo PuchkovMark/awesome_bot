@@ -25,10 +25,6 @@ export function questionnaireStatuses(
         OR (d.user_id IS NOT NULL AND d.returned_at IS NULL)
         OR EXISTS(SELECT 1 FROM personal_profile_choices a WHERE a.chat_id=@chatId AND a.generation=@generation AND a.user_id=p.user_id)
         OR EXISTS(SELECT 1 FROM personal_deletions a WHERE a.chat_id=@chatId AND a.generation=@generation AND a.user_id=p.user_id AND confirmed_at IS NOT NULL)
-        OR NOT EXISTS(SELECT 1 FROM disclosure_publications n JOIN disclosure_versions v USING(version)
-          WHERE n.chat_id=@chatId AND n.generation=@generation AND n.state='delivered'
-          AND n.kind IN ('introduction','update') AND v.profile_notice IS NOT NULL AND n.delivered_at<@now
-          AND v.required_version=(SELECT required_version FROM disclosure_versions ORDER BY version DESC LIMIT 1))
       THEN 'unknown' WHEN b.user_id IS NOT NULL THEN 'filled' ELSE 'empty' END AS status
     FROM chat_participants p JOIN chats c USING(chat_id)
     LEFT JOIN participant_departures d ON d.chat_id=p.chat_id AND d.generation=@generation AND d.user_id=p.user_id

@@ -1,14 +1,20 @@
 import { expect, test, vi } from 'vitest';
 import { delegationContext, type HelperWindow } from '../src/core/agent-loop/delegation-context';
 import { compactionLevel } from '../src/core/context/compact-working-set';
-import { auxiliaryInputMeter } from '../src/app/auxiliary-input-meter';
-import { call, calls, haiku, helperFixture, result, task } from './helpers/delegation-fixture';
+import {
+  call,
+  calls,
+  limitedWindow,
+  helperFixture,
+  result,
+  task,
+} from './helpers/delegation-fixture';
 import type { LlmRequest } from '../src/llm/types';
 
 const input = { sessionId: 'synthetic', maxOutputTokens: 8192 };
 const source = (ref: string, text: string) => ({ ref, text, messageIds: [42] });
 const create = (profile?: HelperWindow) =>
-  delegationContext(input, 'Проверить изменения.', profile ?? auxiliaryInputMeter(haiku));
+  delegationContext(input, 'Проверить изменения.', profile ?? limitedWindow);
 test.each([16_000, 32_000])(
   'четыре чтения по %i знаков на ветвь, разные цены и повтор двух отдельных оснований',
   async (length) => {

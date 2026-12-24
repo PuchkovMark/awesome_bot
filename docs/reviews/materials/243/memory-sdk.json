@@ -1,0 +1,235 @@
+{
+  "dateMoscow": "2026-12-24",
+  "node": "26.13.1",
+  "synthetic": true,
+  "externalModelRequests": 0,
+  "vkDelivery": false,
+  "mastra": {
+    "versions": {
+      "@mastra/core": "1.91.0",
+      "@mastra/libsql": "1.35.1",
+      "@mastra/memory": "1.45.0",
+      "zod": "4.6.7"
+    },
+    "runs": [
+      {
+        "mode": "small",
+        "calls": [
+          {
+            "role": "answer",
+            "receivedNote": false
+          }
+        ],
+        "messages": 4,
+        "stored": false
+      },
+      {
+        "mode": "large",
+        "calls": [
+          {
+            "role": "observe"
+          },
+          {
+            "role": "answer",
+            "receivedNote": true
+          }
+        ],
+        "messages": 160,
+        "stored": true
+      },
+      {
+        "mode": "write",
+        "calls": [
+          {
+            "role": "observe"
+          },
+          {
+            "role": "observe"
+          }
+        ],
+        "messages": 4,
+        "defaultCalls": 0,
+        "forcedCalls": 1,
+        "repeatedCalls": 2
+      },
+      {
+        "mode": "read",
+        "calls": [],
+        "reopened": true,
+        "otherThread": false,
+        "before": 4,
+        "after": 3,
+        "noteAfterSourceDeletion": true,
+        "noteAfterThreadDeletion": false
+      }
+    ]
+  },
+  "deepAgents": {
+    "versions": {
+      "@langchain/core": "1.5.7",
+      "@langchain/langgraph": "1.8.2",
+      "@langchain/langgraph-checkpoint-sqlite": "1.1.1",
+      "deepagents": "1.18.0",
+      "langchain": "1.6.14",
+      "zod": "4.6.7",
+      "better-sqlite3": "13.2.0"
+    },
+    "runs": [
+      {
+        "mode": "pause",
+        "before": [],
+        "stopped": true,
+        "foreignEmpty": true,
+        "after": [1]
+      },
+      {
+        "mode": "resume",
+        "before": [1],
+        "restored": true,
+        "completed": true,
+        "after": [1, 2]
+      }
+    ]
+  },
+  "project": {
+    "targeted": {
+      "files": 21,
+      "cases": 124,
+      "filters": [
+        "mastra-retrieval.test",
+        "mastra-recap.test",
+        "mastra-memory.test",
+        "application-recap-deepseek",
+        "mastra-answers",
+        "mastra-group-history",
+        "mastra-workflows",
+        "mastra-context",
+        "mastra-delegation",
+        "recap-context",
+        "chat-summary-compression",
+        "storage-chat-summaries",
+        "application-summary-context",
+        "application-summary-worker",
+        "application-recap-continuation",
+        "application-recap-recovery",
+        "group-without-topic-context",
+        "private-context-deletion",
+        "private-context-restore",
+        "history-clear-service"
+      ]
+    },
+    "groupHistoryRecheck": {
+      "files": 1,
+      "cases": 4,
+      "filters": ["mastra-group-history.test"]
+    },
+    "localEvaluation": {
+      "generatedAt": "2026-12-24T00:11:44.493Z",
+      "passed": 265,
+      "summaryPrompt": {
+        "area": "global",
+        "kind": "system_prompt",
+        "key": "chat-summary",
+        "version": 10
+      }
+    },
+    "load": {
+      "tests": {
+        "files": 2,
+        "cases": 6
+      },
+      "cases": [
+        {
+          "count": 20000,
+          "calls": 2,
+          "durationMs": 1592,
+          "cachedCalls": 0
+        },
+        {
+          "count": 50000,
+          "calls": 4,
+          "durationMs": 4491,
+          "cachedCalls": 0
+        },
+        {
+          "messages": 1500,
+          "authors": 120,
+          "writeMs": 9,
+          "searchMs": {
+            "p50": 15.69,
+            "p95": 34.91
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 5000,
+          "authors": 120,
+          "writeMs": 22,
+          "searchMs": {
+            "p50": 11.8,
+            "p95": 32.12
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 20000,
+          "authors": 120,
+          "writeMs": 165,
+          "searchMs": {
+            "p50": 56.94,
+            "p95": 212.61
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 50000,
+          "authors": 120,
+          "writeMs": 409,
+          "searchMs": {
+            "p50": 113.18,
+            "p95": 197.54
+          },
+          "vectors": 0,
+          "mode": "fts"
+        }
+      ]
+    },
+    "e5": {
+      "tests": {
+        "files": 1,
+        "cases": 1
+      },
+      "case": {
+        "embeddingVersion": "multilingual-e5-small@614241f6/fp32/mean-chunks-v1",
+        "indexMs": 59477,
+        "vectors": 10320,
+        "idle": {
+          "queries": 40,
+          "p50": 324,
+          "p95": 652,
+          "complete": 40,
+          "maxInput": 1895
+        },
+        "busy": {
+          "queries": 40,
+          "p50": 574,
+          "p95": 802,
+          "complete": 36,
+          "maxInput": 1895
+        }
+      }
+    },
+    "sqlite": {
+      "version": "3.54.1",
+      "syntheticMessages": 10000,
+      "candidates": 156,
+      "sourceChecks": [
+        "SEARCH m USING INTEGER PRIMARY KEY (rowid=?)",
+        "SEARCH memory_sources USING COVERING INDEX memory_by_source (message_id=?)"
+      ]
+    }
+  }
+}

@@ -27,16 +27,12 @@ export function describeImageLimit(
   );
 }
 
-export function imageGeneration(
-  storage: Storage,
-  generate: GenerateImage,
-  disclosed: (work: QueueHandlerInput) => boolean,
-) {
+export function imageGeneration(storage: Storage, generate: GenerateImage) {
   const sources = documentSources(storage);
   return (work: QueueHandlerInput, material: number, standalone: boolean) => {
     const progress = imageGenerationStore(storage, work.scope, work.jobId);
     const ids = [...new Set([work.messageId, material])];
-    const visible = () => disclosed(work) && sources.visible(work.scope, ids);
+    const visible = () => sources.visible(work.scope, ids);
     const current = () =>
       !!work.route &&
       work.route.kind !== 'initiative' &&

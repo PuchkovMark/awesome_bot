@@ -163,7 +163,13 @@ export function fitHistory(request: LlmRequest, limit: number, pin = true) {
 // Для отбора схем сначала измеряем обязательный запрос. После выбора возвращаем
 // самые новые строки, не разрывая ветку ответа и пары вызовов с результатами.
 export function catalogHistory(request: LlmRequest, limit = 0) {
-  if (request[requestMeter] || (limit && estimateRequestInput(request) <= limit)) return request;
+  return request[requestMeter] ? request : fitGroupHistory(request, limit);
+}
+
+// В отличие от простого хвоста, оставляем всю цепочку ответа. Если и с ней
+// не хватает места, вызывающая сторона может пропустить дополнение.
+export function fitGroupHistory(request: LlmRequest, limit: number) {
+  if (limit && estimateRequestInput(request) <= limit) return request;
   const data = groupData(request);
   if (!data?.history?.length) return request;
   const candidate = render(request, data.history, data.reply, true, true);

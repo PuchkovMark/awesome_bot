@@ -1,0 +1,606 @@
+{
+  "dateMoscow": "2026-12-24",
+  "startedAt": "2026-12-23T22:26:29.260Z",
+  "model": "deepseek-v4.1-flash",
+  "route": "OpenCode Go",
+  "synthetic": true,
+  "vk": false,
+  "usageCheck": "within_subscription",
+  "extraSpendLimitUSD": 0,
+  "useBalanceDisabledByOwner": true,
+  "effectiveEffortReported": false,
+  "usage": {
+    "calls": 14,
+    "input": 9273,
+    "output": 8701,
+    "reasoning": 7692,
+    "cachedInput": 1408
+  },
+  "results": {
+    "dm": {
+      "usage": {
+        "calls": 2,
+        "input": 388,
+        "output": 200,
+        "reasoning": 157,
+        "cachedInput": 0
+      },
+      "checks": {
+        "realAnswerUsesEditing": true,
+        "contextIsolated": true,
+        "absentFromSecondAnswer": true
+      },
+      "steps": [
+        {
+          "kind": "complete",
+          "tools": []
+        },
+        {
+          "kind": "complete",
+          "tools": []
+        }
+      ],
+      "passed": true
+    },
+    "group-skip": {
+      "usage": {
+        "calls": 1,
+        "input": 486,
+        "output": 93,
+        "reasoning": 88,
+        "cachedInput": 0
+      },
+      "checks": {
+        "journalBeforeGate": true,
+        "silence": true
+      },
+      "steps": [
+        {
+          "kind": "complete",
+          "tools": []
+        }
+      ],
+      "passed": true
+    },
+    "two-people": {
+      "usage": {
+        "calls": 3,
+        "input": 2005,
+        "output": 5348,
+        "reasoning": 4966,
+        "cachedInput": 0
+      },
+      "checks": {
+        "distinctLabels": true,
+        "internalLabelsNotShown": true,
+        "fourMessages": true,
+        "key": true,
+        "screen": true,
+        "withdrawal": true,
+        "timeAndRoom": true,
+        "cached": true
+      },
+      "steps": [
+        {
+          "kind": "complete",
+          "tools": []
+        }
+      ],
+      "passed": true,
+      "packets": [
+        [
+          1,
+          2,
+          3,
+          4
+        ]
+      ],
+      "notes": 4,
+      "attempts": [
+        "rejected_facts_shape",
+        "output_exhausted",
+        "accepted"
+      ]
+    },
+    "reaction": {
+      "usage": {
+        "calls": 3,
+        "input": 2076,
+        "output": 2159,
+        "reasoning": 2042,
+        "cachedInput": 0
+      },
+      "checks": {
+        "internalLabelsNotShown": true,
+        "confirmedSaturday": true,
+        "notPhotoAcceptance": true
+      },
+      "steps": [
+        {
+          "kind": "complete",
+          "tools": []
+        }
+      ],
+      "passed": true,
+      "packets": [
+        [
+          1,
+          2,
+          3,
+          4
+        ]
+      ],
+      "notes": 0,
+      "attempts": [
+        "rejected_facts_shape",
+        "output_exhausted",
+        "accepted"
+      ]
+    },
+    "delegation": {
+      "usage": {
+        "calls": 3,
+        "input": 3342,
+        "output": 788,
+        "reasoning": 382,
+        "cachedInput": 1408
+      },
+      "checks": {
+        "writeDenied": true,
+        "historyReturnedSource": true,
+        "calculatorVerified": true,
+        "validatedAnswer": false,
+        "references": true,
+        "bothTools": true
+      },
+      "steps": [
+        {
+          "kind": "tool_calls",
+          "tools": [
+            "history_search"
+          ]
+        },
+        {
+          "kind": "tool_calls",
+          "tools": [
+            "calculate"
+          ]
+        },
+        {
+          "kind": "complete",
+          "tools": []
+        }
+      ],
+      "status": "incomplete",
+      "passed": false
+    },
+    "group-final": {
+      "usage": {
+        "calls": 2,
+        "input": 976,
+        "output": 113,
+        "reasoning": 57,
+        "cachedInput": 0
+      },
+      "checks": {
+        "latestOffered": true,
+        "historyReturnedSource": true,
+        "toolRead": true,
+        "latestAnswer": true,
+        "revokedBeforeDelivery": true
+      },
+      "steps": [
+        {
+          "kind": "tool_calls",
+          "tools": [
+            "history_search"
+          ]
+        },
+        {
+          "kind": "complete",
+          "tools": []
+        }
+      ],
+      "passed": true
+    }
+  },
+  "limitsOfEvidence": {
+    "delegationReasonCaptured": false,
+    "twoPeopleResumedAcrossCalls": false,
+    "partialCancellationMemoryRetestedOfflineOnly": true,
+    "perCallOutputChangedAfterCall": 12
+  },
+  "calls": [
+    {
+      "id": "group-skip",
+      "role": "gate",
+      "effort": "low",
+      "inputUpper": 3200,
+      "maxOutput": 384,
+      "status": 200,
+      "kind": "complete",
+      "input": 486,
+      "output": 93,
+      "reasoning": 88,
+      "cachedInput": 0,
+      "traced": true
+    },
+    {
+      "id": "dm",
+      "role": "answer",
+      "effort": "max",
+      "inputUpper": 2032,
+      "maxOutput": 1024,
+      "status": 200,
+      "kind": "complete",
+      "input": 274,
+      "output": 103,
+      "reasoning": 86,
+      "cachedInput": 0,
+      "traced": true
+    },
+    {
+      "id": "dm",
+      "role": "answer",
+      "effort": "max",
+      "inputUpper": 1171,
+      "maxOutput": 1024,
+      "status": 200,
+      "kind": "complete",
+      "input": 114,
+      "output": 97,
+      "reasoning": 71,
+      "cachedInput": 0,
+      "traced": true
+    },
+    {
+      "id": "group-final",
+      "role": "answer",
+      "effort": "max",
+      "inputUpper": 2587,
+      "maxOutput": 1024,
+      "status": 200,
+      "kind": "tool_calls",
+      "input": 596,
+      "output": 66,
+      "reasoning": 24,
+      "cachedInput": 0,
+      "traced": true
+    },
+    {
+      "id": "group-final",
+      "role": "answer",
+      "effort": "max",
+      "inputUpper": 2642,
+      "maxOutput": 1024,
+      "status": 200,
+      "kind": "complete",
+      "input": 380,
+      "output": 47,
+      "reasoning": 33,
+      "cachedInput": 0,
+      "traced": true
+    },
+    {
+      "id": "delegation",
+      "role": "helper",
+      "effort": "low",
+      "inputUpper": 5211,
+      "maxOutput": 1024,
+      "status": 200,
+      "kind": "tool_calls",
+      "input": 1200,
+      "output": 59,
+      "reasoning": 18,
+      "cachedInput": 0,
+      "traced": true
+    },
+    {
+      "id": "delegation",
+      "role": "helper",
+      "effort": "low",
+      "inputUpper": 5704,
+      "maxOutput": 1024,
+      "status": 200,
+      "kind": "tool_calls",
+      "input": 1304,
+      "output": 252,
+      "reasoning": 91,
+      "cachedInput": 1152,
+      "traced": true
+    },
+    {
+      "id": "delegation",
+      "role": "helper",
+      "effort": "low",
+      "inputUpper": 4433,
+      "maxOutput": 1024,
+      "status": 200,
+      "kind": "complete",
+      "input": 838,
+      "output": 477,
+      "reasoning": 273,
+      "cachedInput": 256,
+      "traced": true
+    },
+    {
+      "id": "two-people",
+      "role": "recap",
+      "effort": "low",
+      "inputUpper": 3378,
+      "maxOutput": 1024,
+      "status": 200,
+      "kind": "complete",
+      "input": 550,
+      "output": 573,
+      "reasoning": 481,
+      "cachedInput": 0,
+      "traced": true
+    },
+    {
+      "id": "reaction",
+      "role": "recap",
+      "effort": "low",
+      "inputUpper": 3483,
+      "maxOutput": 1024,
+      "status": 200,
+      "kind": "complete",
+      "input": 588,
+      "output": 591,
+      "reasoning": 543,
+      "cachedInput": 0,
+      "traced": true
+    },
+    {
+      "id": "two-people",
+      "role": "recap",
+      "effort": "low",
+      "inputUpper": 4198,
+      "maxOutput": 1024,
+      "status": 200,
+      "kind": "empty",
+      "input": 698,
+      "output": 1024,
+      "reasoning": 1024,
+      "cachedInput": 0,
+      "traced": true
+    },
+    {
+      "id": "reaction",
+      "role": "recap",
+      "effort": "low",
+      "inputUpper": 4317,
+      "maxOutput": 1024,
+      "status": 200,
+      "kind": "empty",
+      "input": 744,
+      "output": 1024,
+      "reasoning": 1024,
+      "cachedInput": 0,
+      "traced": true
+    },
+    {
+      "id": "two-people",
+      "role": "recap",
+      "effort": "low",
+      "inputUpper": 4375,
+      "maxOutput": 4096,
+      "status": 200,
+      "kind": "complete",
+      "input": 757,
+      "output": 3751,
+      "reasoning": 3461,
+      "cachedInput": 0,
+      "traced": true
+    },
+    {
+      "id": "reaction",
+      "role": "recap",
+      "effort": "low",
+      "inputUpper": 4317,
+      "maxOutput": 4096,
+      "status": 200,
+      "kind": "complete",
+      "input": 744,
+      "output": 544,
+      "reasoning": 475,
+      "cachedInput": 0,
+      "traced": true
+    }
+  ],
+  "additionalRun": {
+    "startedAt": "2026-12-23T22:55:29.503Z",
+    "limits": {
+      "calls": 5,
+      "inputTokens": 40000,
+      "outputTokens": 14336,
+      "allowedSpendUsd": 0
+    },
+    "usageCheck": "within_subscription",
+    "useBalanceDisabledByOwner": true,
+    "usage": {
+      "calls": 5,
+      "input": 5004,
+      "output": 4275,
+      "reasoning": 3687,
+      "cachedInput": 2688
+    },
+    "results": {
+      "delegation": {
+        "usage": {
+          "calls": 3,
+          "input": 3338,
+          "output": 1128,
+          "reasoning": 704,
+          "cachedInput": 2688
+        },
+        "checks": {
+          "writeDenied": true,
+          "historyReturnedSource": true,
+          "calculatorVerified": true,
+          "currency": true,
+          "validatedAnswer": true,
+          "references": true,
+          "bothTools": true
+        },
+        "status": "complete",
+        "reason": null,
+        "gapCount": 0,
+        "referencesCount": 2,
+        "steps": [
+          {
+            "kind": "tool_calls",
+            "tools": [
+              "history_search"
+            ]
+          },
+          {
+            "kind": "tool_calls",
+            "tools": [
+              "calculate"
+            ]
+          },
+          {
+            "kind": "complete",
+            "tools": []
+          }
+        ],
+        "summaryPromptRevision": 9
+      },
+      "two-people": {
+        "usage": {
+          "calls": 2,
+          "input": 1666,
+          "output": 3147,
+          "reasoning": 2983,
+          "cachedInput": 0
+        },
+        "checks": {
+          "distinctLabels1": true,
+          "distinctLabels2": true,
+          "noStale": true,
+          "internalLabelsNotShown": true,
+          "partsNotRepeated": true,
+          "key": true,
+          "screen": true,
+          "withdrawal": true,
+          "timeAndRoom": true,
+          "cached": true
+        },
+        "steps": [
+          {
+            "kind": "complete",
+            "tools": []
+          },
+          {
+            "kind": "complete",
+            "tools": []
+          }
+        ],
+        "summaryPromptRevision": 9,
+        "packets": [
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ],
+        "notes": 0,
+        "previousLabels": 0,
+        "memory": {
+          "key": false,
+          "screen": false,
+          "withdrawn": false,
+          "stale": false
+        },
+        "memorySuggestions": [
+          "none",
+          "empty_array"
+        ],
+        "memoryChoiceTestedPositive": false
+      }
+    },
+    "calls": [
+      {
+        "id": "delegation",
+        "role": "helper",
+        "effort": "low",
+        "inputUpper": 5211,
+        "maxOutput": 2048,
+        "status": 200,
+        "kind": "tool_calls",
+        "input": 1200,
+        "output": 63,
+        "reasoning": 22,
+        "cachedInput": 1152,
+        "traced": true
+      },
+      {
+        "id": "delegation",
+        "role": "helper",
+        "effort": "low",
+        "inputUpper": 5704,
+        "maxOutput": 2048,
+        "status": 200,
+        "kind": "tool_calls",
+        "input": 1301,
+        "output": 247,
+        "reasoning": 76,
+        "cachedInput": 1152,
+        "traced": true
+      },
+      {
+        "id": "delegation",
+        "role": "helper",
+        "effort": "low",
+        "inputUpper": 4451,
+        "maxOutput": 2048,
+        "status": 200,
+        "kind": "complete",
+        "input": 837,
+        "output": 818,
+        "reasoning": 606,
+        "cachedInput": 384,
+        "traced": true
+      },
+      {
+        "id": "two-people",
+        "role": "recap",
+        "effort": "low",
+        "inputUpper": 4393,
+        "maxOutput": 4096,
+        "status": 200,
+        "kind": "complete",
+        "input": 733,
+        "output": 1012,
+        "reasoning": 933,
+        "cachedInput": 0,
+        "traced": true
+      },
+      {
+        "id": "two-people",
+        "role": "recap",
+        "effort": "low",
+        "inputUpper": 5439,
+        "maxOutput": 4096,
+        "status": 200,
+        "kind": "complete",
+        "input": 933,
+        "output": 2135,
+        "reasoning": 2050,
+        "cachedInput": 0,
+        "traced": true
+      }
+    ]
+  },
+  "bothRuns": {
+    "calls": 19,
+    "input": 14277,
+    "output": 12976,
+    "reasoning": 11379,
+    "cachedInput": 4096
+  }
+}

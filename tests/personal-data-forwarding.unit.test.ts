@@ -37,7 +37,6 @@ function fixture() {
     privacy: privacy as unknown as Options['privacy'],
     channel,
     lifecycle: lifecycle as unknown as Options['lifecycle'],
-    onboarding: onboarding as unknown as Options['onboarding'],
     signal: new AbortController().signal,
     track: vi.fn(),
   });

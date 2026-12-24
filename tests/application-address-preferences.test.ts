@@ -5,13 +5,12 @@ import { addressPreferenceStore } from '../src/storage/address-preference-store'
 import { personalDataStore } from '../src/storage/personal-data-store';
 import { participantRegistryStore } from '../src/storage/participant-registry';
 
-const profileNotice = 'Тестовое уведомление о профиле';
 const user = 'vk:41';
 
 test.each([peer, 41])(
   'модель помогает выбрать обращение в чате %s. Только команда автора меняет настройку',
   async (destination) => {
-    const f = await fixture({ profileNotice, modelContextTokens: 32768 });
+    const f = await fixture({ modelContextTokens: 32768 });
     const group = destination === peer;
     const send = (text: string) => f.submit(text, 41, undefined, destination);
     const utterance = (text: string) => send(group ? '[club314|Пенёк] ' + text : text);
@@ -65,7 +64,7 @@ test.each([peer, 41])(
 );
 
 test('при выходе обращение скрыто, ранний возврат не оживляет старую отправку и запись', async () => {
-  const f = await fixture({ profileNotice, active: true, hold: true });
+  const f = await fixture({ active: true, hold: true });
   const store = addressPreferenceStore(f.storage);
   const members = participantRegistryStore(f.storage);
   const secret = 'ПроверочноеОбращение049';
@@ -111,7 +110,7 @@ test('при выходе обращение скрыто, ранний возв
 });
 
 test('команда меняет выбор только автора, скрытая форма остаётся личной и не попадает в журнал контекста', async () => {
-  const f = await fixture({ profileNotice, active: true });
+  const f = await fixture({ active: true });
   try {
     f.at(1000);
     const store = addressPreferenceStore(f.storage);
@@ -162,10 +161,11 @@ test('команда меняет выбор только автора, скры
   }
 });
 
-test('закрытый допуск, молчаливый режим и выключение блокируют запись', async () => {
+test('личный отказ от профиля, молчаливый режим и выключение блокируют запись', async () => {
   const f = await fixture();
   try {
     const store = addressPreferenceStore(f.storage);
+    personalDataStore(f.storage).disable(f.scope, user, f.start);
     f.at(1000);
     await f.journaled(f.submit('/называй меня Рысь'));
     await until(() =>
@@ -185,7 +185,7 @@ test('закрытый допуск, молчаливый режим и выкл
 });
 
 test('подтверждённое удаление и семидневная очистка убирают выбор из выгрузки', async () => {
-  const f = await fixture({ profileNotice, active: true });
+  const f = await fixture({ active: true });
   try {
     f.at(1000);
     const privacy = personalDataStore(f.storage);
@@ -212,7 +212,7 @@ test('подтверждённое удаление и семидневная о
 });
 
 test('два полных тёзки получают свои формы, после сброса используется новая фамилия VK', async () => {
-  const f = await fixture({ profileNotice, active: true });
+  const f = await fixture({ active: true });
   try {
     f.name(41, 'Саша', 'Иванов');
     f.name(42, 'Саша', 'Иванов');
@@ -285,7 +285,7 @@ test('два полных тёзки получают свои формы, по�
 test.each(['скрытие', 'сброс', 'отключение'] as const)(
   '%s во время генерации удерживает устаревшую публикацию',
   async (change) => {
-    const f = await fixture({ profileNotice, active: true });
+    const f = await fixture({ active: true });
     try {
       f.name(41, 'Саша');
       f.at(1000);
@@ -336,7 +336,7 @@ test.each(['скрытие', 'сброс', 'отключение'] as const)(
 test.each(['до', 'после'] as const)(
   'отключение профиля %s отправки учитывает фактическую доставку',
   async (when) => {
-    const f = await fixture({ profileNotice, active: true, hold: when === 'до' });
+    const f = await fixture({ active: true, hold: when === 'до' });
     try {
       f.at(1000);
       f.submit('/называй меня Рысь');

@@ -1,0 +1,4 @@
+Файл	Успех	Ошибка	Пропущено
+tests/load/chat-queue-load.test.ts	3	0	0
+tests/load/database-backup-rehearsal.test.ts	3	0	0
+tests/load/member-card.test.ts	1	0	0

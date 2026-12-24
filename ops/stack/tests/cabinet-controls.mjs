@@ -122,6 +122,68 @@ async function reminders(room, local) {
   }
 }
 
+// Один и тот же прямой запрос выполняется с разными независимыми сеансами.
+// При отказе тело ответа не должно раскрывать ни группу, ни поля участника.
+async function checkDirectory(room, other, owner) {
+  const directory = {
+    ...room,
+    operation: 'members',
+    section: 'activity',
+    view: 'local',
+    period: 'today',
+    limit: 10,
+    offset: 0,
+    direction: 'desc',
+    sort: 'messages',
+    directory: { form: 'all', search: '' },
+  };
+  const card = {
+    ...room,
+    operation: 'member_card',
+    view: 'local',
+    period: 'today',
+    user: 'vk:76',
+    offset: 0,
+  };
+  const denied = async (query, auth) => {
+    const response = await call(query, auth);
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), { error: 'forbidden' });
+  };
+  if (phase === 'revoked') {
+    await denied(directory, browser);
+    await denied(card, browser);
+    return;
+  }
+  const admin = browserFor('vk:74');
+  const listed = await call(directory, admin);
+  assert.equal(listed.status, 200);
+  const { members, forms } = await listed.json();
+  assert.equal(forms.all, forms.empty + forms.filled + forms.unknown);
+  const person = members.find((entry) => entry.user === card.user);
+  assert.ok(person);
+  for (const [view, auth] of [
+    ['local', browser],
+    ['owner', owner],
+  ]) {
+    const result = await call({ ...card, view }, auth);
+    assert.equal(result.status, 200);
+    const { user, profile } = await result.json();
+    assert.equal(user, card.user);
+    assert.equal(profile.status, person.form);
+    assert.deepEqual(profile.pairs, []);
+    assert.equal(profile.picture, null);
+  }
+  for (const auth of [owner, browserFor('vk:75'), browserFor('vk:77'), browserFor('vk:78')]) {
+    await denied(directory, auth);
+    await denied(card, auth);
+  }
+  await denied({ ...directory, ...other }, admin);
+  await denied({ ...card, ...other }, browser);
+  await denied({ ...card, generation: room.generation + 1 }, admin);
+  await denied({ ...directory, view: 'owner' }, admin);
+}
+
 async function checkOwner() {
   const owner = browserFor('vk:73');
   const list = async (operation, auth = owner) => {
@@ -153,6 +215,7 @@ async function checkOwner() {
     ['vk:2000000004', 'vk:2000000005'],
   );
   const [a, b] = rooms;
+  if (phase === 'connected' || phase === 'revoked') await checkDirectory(a, b, owner);
   assert.deepEqual(await list('member_chats'), []);
   const local = { operation: 'local_controls', ...a };
   assert.equal((await call(local, owner)).status, 403);

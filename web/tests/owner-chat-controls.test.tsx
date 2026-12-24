@@ -126,8 +126,27 @@ test('одно боковое меню открывает разделы гру�
     await f.render(group);
     await act(() => vi.dynamicImportSettled());
     expect(f.el.querySelector('[role=tab]')).toBeNull();
-    expect(f.el.querySelector('nav [aria-current=page]')?.textContent).toBe('Новички');
-    expect(f.el.querySelectorAll('nav button[id^="cabinet-section-"]')).toHaveLength(14);
+    expect(f.el.querySelector('nav [aria-current=page]')?.textContent).toBe('Приветствие и анкета');
+    expect(
+      [...f.el.querySelectorAll('nav button[id^="cabinet-section-"]')].map((b) => b.textContent),
+    ).toEqual([
+      'Подключение',
+      'Лимиты',
+      'Диагностика',
+      'Обзор',
+      'Участники',
+      'Права и ограничения',
+      'Сообщения и состав',
+      'Работа Пенька',
+      'Расход токенов',
+      'Напоминания беседы',
+      'Опросы',
+      'Закрепления',
+      'Приветствие и анкета',
+      'Правила и паспорт',
+      'Поведение Пенька',
+      'Память и очистка',
+    ]);
     expect(f.queries).toEqual([
       { operation: 'owner_controls', chatId: group.chatId, generation: 2 },
     ]);
@@ -183,7 +202,12 @@ test('отмена перехода сохраняет правку, смена 
     const list = Array.from(f.el.querySelectorAll('button')).find(
       (b) => b.textContent === 'Все диалоги',
     )!;
-    await act(async () => list.click());
+    input.focus();
+    await act(async () => {
+      list.focus();
+      list.click();
+    });
+    expect(document.activeElement).toBe(input);
     expect(prompt).toHaveBeenCalledOnce();
     expect(f.back).not.toHaveBeenCalled();
     await act(async () =>

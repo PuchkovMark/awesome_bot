@@ -11,6 +11,7 @@ import { tokenBudgetStore } from '../storage/token-budget-store';
 import { replyAllowance } from '../core/agent-loop/short-reply';
 import { memeCurrent } from './meme-tool';
 import { mainInputMeter } from './main-input-meter';
+import { openMastra } from './mastra/runtime';
 import { openPrivateBridge } from './private-bridge';
 import { ownerVkConsent } from './owner-vk-consent';
 import { openCodexBridge } from './codex-bridge';
@@ -37,19 +38,13 @@ import {
 } from './command-help';
 import { createQuestionnaireProgress } from '../core/questionnaire/progress';
 import {
-  privateQuestionnaireHint,
   isSaveSubmittedQuestionnaire,
   submittedQuestionnaireHint,
 } from '../core/questionnaire/text';
 import { submittedQuestionnaireHandler, validSubmittedReply } from './submitted-questionnaire';
 import { createLlmAdmission } from '../core/llm-admission';
 import { createPersonaCommands } from './persona-commands';
-import {
-  createQuestionnaireCommands,
-  isQuestionnaireQuestions,
-  parseQuestionnaireCommand,
-  parseQuestionnaireView,
-} from './questionnaire-commands';
+import { createQuestionnaireCommands, isQuestionnaireQuestions } from './questionnaire-commands';
 import { questionnaireAnswerHandler } from '../core/questionnaire/answer';
 import { questionnaireProgressStore } from '../storage/questionnaire-progress-store';
 import { createProfileCommands } from './profile-commands';
@@ -57,6 +52,8 @@ import { createProfileUpdates } from '../core/profile-updates/service';
 import { installChatActions } from '../core/message-router/choice-actions';
 import { createGroupReplyGate } from '../core/message-router/group-reply-gate';
 import { createGroupReplyClient } from './group-reply-client';
+import { deepSeekModel } from '../llm/deepseek-input';
+import type { ModelRole } from '../contracts/model-profile';
 import { applicationSemanticHistory } from './semantic-history';
 import { localHistoryEncoder, type HistoryEncoder } from '../embeddings/e5';
 import { applicationSummaries } from './chat-summaries';
@@ -68,7 +65,7 @@ import {
   recoverPreparedAnswer,
   answerDocument as prepareControlFile,
 } from './answer-document';
-import { hy4RecapWindow, delegationPolicy, type DelegationSettings } from './auxiliary-input-meter';
+import { serviceWindow, type DelegationSettings } from './auxiliary-input-meter';
 import { applicationTools } from './model-tools';
 import { contextParticipantCards } from './context-participant-cards';
 import { createGreetingService } from '../core/greetings/service';
@@ -94,7 +91,7 @@ import {
   QueueError,
 } from '../core/index';
 import type { ChatQueue } from '../core/index';
-import { createLlmClient, createLlmSessionId } from '../llm/index';
+import { createLlmSessionId } from '../llm/index';
 import type { LlmClient } from '../llm/index';
 import type { SafeLogger } from '../logger/index';
 import type { ApplicationFailure } from '../logger/types';
@@ -133,8 +130,6 @@ import { createParticipantSync } from './participant-sync';
 import { reminderStore } from '../storage/reminder-store';
 import { createGroupReminderHandlers } from './group-reminders';
 import { createReminderHandlers } from './reminders';
-import { reminderDisclosure } from '../core/chat-onboarding/introduction-text';
-import { parseReminderCommand } from '../core/reminders/commands';
 import { createMediaServices, type MediaDependencies } from './media-services';
 import { forwardedMediaReader } from './document-tools';
 import { pendingPhotoAnswer } from '../storage/web-answer-sources';
@@ -192,6 +187,7 @@ export async function runApplication(
   const deadline = Promise.withResolvers<'stop_timeout'>();
   let reason: ApplicationFailure | null = null;
   let storage: Storage | undefined;
+  let mastra: Awaited<ReturnType<typeof openMastra>> | undefined;
   let closeDocumentWorkspace: (() => void) | undefined;
   let authorization: Awaited<ReturnType<typeof createAuthorizationService>> | undefined;
   let queue: ChatQueue | undefined;
@@ -335,7 +331,17 @@ export async function runApplication(
         () => queue?.llmRecovery,
         (outcome) => logger.event({ event: 'llm_admission', outcome }, 'info'),
       );
-      const waitForModel = config.llm.model === 'deepseek-v4.1-flash';
+      const waitForModel = config.llm.model === deepSeekModel;
+      mastra = await openMastra(logger);
+      if (signal.aborted) return;
+      const { createModelClient } = await import('./mastra/model');
+      const runtime = mastra;
+      const roleClient = (role: ModelRole) =>
+        createModelClient(runtime, { ...config.llm, model: deepSeekModel }, role, {
+          window: config.context.modelContextTokens,
+          ...(role === 'answer' && { timeoutMs: 'provider' as const }),
+        });
+      const services = serviceWindow(config.context.modelContextTokens);
       const meter = await mainInputMeter(config.llm.model, config.context.modelContextTokens);
       const replyBudget = tokenBudgetStore(storage);
       const replyWindow = {
@@ -343,12 +349,7 @@ export async function runApplication(
         maxOutput: waitForModel ? deepSeekWindow.maxOutput : config.context.maxOutputTokens,
         ...(meter && { meter }),
       };
-      const replyClient =
-        dependencies.client ??
-        createLlmClient(config.llm, {
-          mainConversation: true,
-          ...(waitForModel && { timeoutMs: 'provider' as const }),
-        });
+      const replyClient = dependencies.client ?? roleClient('answer');
       const personaReplies =
         dependencies.personaReplies ??
         createPersonaReplies({
@@ -356,10 +357,7 @@ export async function runApplication(
           group,
           signal,
           admission: llmAdmission,
-          disclosed: (scope): boolean =>
-            (!group(scope.chatId) && !onboarding.configuredForPrivate()) ||
-            onboarding.gate(scope).version !== null,
-          client: dependencies.personaClient ?? replyClient,
+          client: dependencies.personaClient ?? dependencies.client ?? roleClient('persona'),
           replyWindow,
           sessionId: createLlmSessionId('persona:' + config.sessionSecret),
           measure: (value) => logger.event({ event: 'persona_reply', ...value }, 'info'),
@@ -390,60 +388,14 @@ export async function runApplication(
           inputSignal: input.signal,
           owner: config.authorization.ownerId,
           enabled: (scope) => controls.read(scope).enabled,
-          captureDisclosure: (scope) => {
-            const disclosure = onboarding.capture(scope);
+          captureAdmission: (scope) => {
             try {
-              const control = controls.capture(scope);
-              return () => {
-                const gate = disclosure(),
-                  state = control();
-                return {
-                  ...gate,
-                  journal: gate.journal && state.journal,
-                  ordinary: state.ordinary,
-                };
-              };
+              return controls.capture(scope);
             } catch {
-              return () => ({ journal: false, respond: false, version: null, ordinary: false });
+              return () => ({ journal: false, ordinary: false });
             }
           },
-          capturePrivateDisclosure: (scope) =>
-            onboarding.configuredForPrivate() || onboarding.gate(scope).version !== null
-              ? onboarding.capture(scope)
-              : undefined,
-          notifyPrivate: async (scope, current, message) => {
-            if (!onboarding.configuredForPrivate()) {
-              const gate = onboarding.gate(scope);
-              if (
-                !message.attachments.some(
-                  (item) => item.voiceTranscript || item.kind === 'photo',
-                ) &&
-                !message.reply?.hasPhoto &&
-                (!gate.journal || gate.version !== null)
-              )
-                return true;
-              if (gate.version === null) await onboarding.notifyPrivate(scope, current, true);
-              return current() && onboarding.gate(scope).version !== null;
-            }
-            if (onboarding.privatePending(scope)) {
-              const command = (message.literalText ?? message.text).trim();
-              const commandAllowed = !message.hasForwarded && !message.attachments.length;
-              const filling = commandAllowed && parseQuestionnaireCommand(command);
-              const viewing = commandAllowed && parseQuestionnaireView(command) !== null;
-              await onboarding.notifyPrivate(scope, current);
-              if (filling || viewing) {
-                const isCurrent = () => current() && !onboarding.privatePending(scope);
-                if (isCurrent())
-                  await channel.replyPrivateControl(
-                    vkChatId(message.authorId),
-                    filling ? privateQuestionnaireHint : `Чтобы продолжить, повторите ${command}.`,
-                    { signal, isCurrent, allow: async () => isCurrent() },
-                  );
-                return false;
-              }
-            }
-            return !onboarding.privatePending(scope) && current();
-          },
+          greetPrivate: (scope, current) => onboarding.greetPrivate(scope, current),
           async onMembershipChanged(scope, event, identity) {
             const user = event.subjectId && vkLocalId(event.subjectId);
             if (
@@ -459,13 +411,7 @@ export async function runApplication(
             }
           },
           verifyFirstPrivate(message) {
-            return (
-              onboarding.configuredForPrivate() ||
-              message.attachments.some(({ voiceTranscript }) => voiceTranscript !== undefined) ||
-              !!parseReminderCommand(message.text, false) ||
-              ((!message.attachments.length || message.ownerRouted === true) &&
-                !!message.text.trim())
-            );
+            return message.text.trim().length > 0 || message.attachments.length > 0;
           },
           onVoiceEdit(message) {
             if (!queue?.isRunning()) return false;
@@ -693,27 +639,20 @@ export async function runApplication(
         }
       }
       const onboarding = createChatOnboarding({
-        personaReplies,
         storage,
         lifecycle,
         port: channel.introduction!,
         signal,
-        provider: 'OpenCode Go',
         replayWindowMs: vkIntroductionReplayWindowMs,
-        privateSpeechOnStart: !!speech,
         groups: () => lifecycle.activeChatIds('vk').filter(group),
         ...(dependencies.onboardingIntervalMs === undefined
           ? {}
           : { intervalMs: dependencies.onboardingIntervalMs }),
       });
-      onboarding.configureSpeech();
-      onboarding.configurePhotos();
       const {
         imageService,
-        imageDisclosed,
         weather,
         searchService,
-        searchDisclosed,
         documents,
         describeMedia,
         mediaHelp,
@@ -721,23 +660,11 @@ export async function runApplication(
       } = createMediaServices({
         storage,
         channel,
-        onboarding,
         config,
         dependencies,
         logger,
         group,
       });
-      function checkDisclosure(work: { scope: ConnectionScope; disclosureVersion?: number }) {
-        if (
-          !group(work.scope.chatId) &&
-          !onboarding.configuredForPrivate() &&
-          work.disclosureVersion === undefined
-        )
-          return undefined;
-        const version = work.disclosureVersion ?? null;
-        const current = onboarding.gate(work.scope);
-        return { version, allowed: version !== null && current.version === version };
-      }
       const addressPreferences = addressPreferenceStore(storage);
       const windows = greetingStore(storage);
       const greetings = createGreetingService({
@@ -807,9 +734,7 @@ export async function runApplication(
         }
       };
       const passport = chatPassportStore(storage);
-      const auxiliaryClient =
-        dependencies.auxiliaryClient ??
-        createLlmClient({ ...config.llm, model: config.auxiliaryModel });
+      const auxiliaryClient = dependencies.auxiliaryClient ?? roleClient('helper');
       if (config.historyModelPath && !dependencies.historyEncoder)
         localEncoder = localHistoryEncoder(config.historyModelPath);
       const historyEncoder = dependencies.historyEncoder ?? localEncoder;
@@ -821,23 +746,16 @@ export async function runApplication(
           channel.platform,
           signal,
           (scope) =>
-            channel.historyReady() &&
-            !!queue?.isRunning() &&
-            ((!group(scope.chatId) && !onboarding.configuredForProfiles()) ||
-              onboarding.gate(scope).journal),
+            channel.historyReady() && !!queue?.isRunning() && lifecycle.isAdmissionCurrent(scope),
         );
-      const clientFor = (model: string) =>
-        model === config.auxiliaryModel || dependencies.auxiliaryClient
-          ? auxiliaryClient
-          : createLlmClient({ ...config.llm, model });
+      const { recapExecutor } = await import('./mastra/recap');
       const summaries = applicationSummaries({
+        processPart: recapExecutor(runtime, storage),
         storage,
         llmAdmission,
-        client: dependencies.recapClient ?? clientFor(config.recapModel),
-        model: config.recapModel,
-        ...(config.recapModel === 'hy4-flash' && {
-          recapWindow: await hy4RecapWindow(),
-        }),
+        client: dependencies.recapClient ?? dependencies.auxiliaryClient ?? roleClient('recap'),
+        model: deepSeekModel,
+        ...(waitForModel && { recapWindow: services }),
         sessionSecret: config.sessionSecret,
         ...config.summaries,
         modelContext: config.context.modelContextTokens,
@@ -845,10 +763,6 @@ export async function runApplication(
         platform: channel.platform,
         group,
         inputBudget: config.context.inputBudgetTokens,
-        disclosure: (scope) =>
-          !group(scope.chatId) && !onboarding.configuredForProfiles()
-            ? 0
-            : onboarding.gate(scope).version,
         backgroundReady: () =>
           channel.historyReady() &&
           !!queue?.isRunning() &&
@@ -860,12 +774,7 @@ export async function runApplication(
       const preparation = createContextPreparation({
         ...(meter && { meter }),
         attachmentDetails: channel.attachmentDetails,
-        forwardedMedia: forwardedMediaReader(
-          storage,
-          selectDocument,
-          documents,
-          onboarding.speechDisclosed,
-        ),
+        forwardedMedia: forwardedMediaReader(storage, selectDocument, documents),
         mediaHelp: describeMedia,
         summaries: summaries.context,
         storage,
@@ -874,7 +783,7 @@ export async function runApplication(
         sessionId: createLlmSessionId(config.sessionSecret, historyRevision),
         capabilities: ({ chatId }) => channel.capabilities({ chatId }),
         ...(config.llm.model === 'deepseek-v4.1-flash' && {
-          photo: { lookup: channel.messagePhoto, disclosed: onboarding.photoDisclosed },
+          photo: { lookup: channel.messagePhoto },
         }),
         addressForm: addressPreferences.resolve,
         participantCards: contextParticipantCards(storage),
@@ -896,7 +805,11 @@ export async function runApplication(
 
       startupFailure = 'queue_failed';
       const actionAdapter: import('../contracts/index').ChannelAdapter = channel;
+      const measure = mastra ? (await import('./mastra/scorers')).measureReply : undefined;
       const publication = createPublicationService({
+        ...(measure && {
+          observeReply: (trace) => trackActivity(measure(trace, logger).catch(() => undefined)),
+        }),
         personaReplies,
         ...(actionAdapter.actions && {
           actions: { port: actionAdapter.actions, author: `vk:-${config.vk.groupId}` as const },
@@ -908,17 +821,13 @@ export async function runApplication(
         prepareAnswer: prepareAnswer({ storage, channel, ...(documents && { documents }) }),
         addressCurrent,
         responseBudget: () => queue?.responseBudget,
-        disclosureCurrent: (work) =>
-          work.jobId === undefined && group(work.scope.chatId)
-            ? onboarding.gate(work.scope).version !== null
-            : (checkDisclosure(work)?.allowed ?? true),
       });
-      const modelClient = dependencies.client ?? createLlmClient(config.llm);
+      const modelClient = dependencies.client ?? roleClient('questionnaire');
       const profileUpdates = createProfileUpdates({
         storage,
         llmAdmission,
         logger,
-        client: modelClient,
+        client: dependencies.client ?? roleClient('profile'),
         sessionId: createLlmSessionId('profile-update:' + config.sessionSecret, historyRevision),
         scope: lifecycle.admissionScope,
         group,
@@ -928,13 +837,11 @@ export async function runApplication(
       });
       const connectedStorage = storage;
       const questionnaireAttempts = questionnaireProgressStore(storage);
-      const mainClient =
-        dependencies.client ?? createLlmClient(config.llm, { mainConversation: true });
+      const mainClient = dependencies.client ?? roleClient('document');
       const web = searchService && {
         create: searchService,
         groupId: config.vk.groupId,
-        disclosed: searchDisclosed,
-        client: dependencies.client ?? createLlmClient(config.llm),
+        client: dependencies.client ?? roleClient('service'),
       };
       const answerDocument =
         documents &&
@@ -948,7 +855,6 @@ export async function runApplication(
           mediaHelp,
           reader: documents.reader,
           converter: documents.converter,
-          disclosed: documents.disclosed,
           client: mainClient,
           sessionId: createLlmSessionId('document:' + config.sessionSecret, historyRevision),
           maxOutputTokens: preparation.config.maxOutputTokens,
@@ -972,7 +878,6 @@ export async function runApplication(
           model: config.llm.model,
           generation: imageService,
           prepare: (work) => preparation.prepare(work),
-          disclosed: imageDisclosed,
         });
       const answerQuestionnaire = questionnaireAnswerHandler({
         personaReplies,
@@ -983,7 +888,6 @@ export async function runApplication(
         maxOutputTokens: preparation.config.maxOutputTokens,
         inputLimit: config.context.modelContextTokens - preparation.config.maxOutputTokens,
         modelName: config.llm.model,
-        disclosed: (work) => checkDisclosure(work)?.allowed ?? true,
       });
       const answerSubmitted = submittedQuestionnaireHandler({
         storage,
@@ -996,7 +900,6 @@ export async function runApplication(
             (await authorization.check(actor, 'onboarding.self.manage', userId)).allowed
           );
         },
-        disclosed: (work) => checkDisclosure(work)?.allowed ?? true,
         prepare: (work) => preparation.prepare(work),
         client: modelClient,
         llmAdmission,
@@ -1004,13 +907,12 @@ export async function runApplication(
         modelName: config.llm.model,
       });
       queue = createAgentLoopQueue({
-        resumePublication: recoverPreparedAnswer(storage, documents?.disclosed),
+        resumePublication: recoverPreparedAnswer(storage),
         prepareVoice: createVoiceWork({
           personaReplies,
           storage,
           ...(speech && { speech }),
           port: channel.voiceMessage,
-          disclosed: onboarding.speechDisclosed,
         }),
         llmAdmission,
         llmRecovery: config.llmRecovery,
@@ -1029,7 +931,7 @@ export async function runApplication(
                 !work.signal.aborted &&
                 (meme
                   ? memeCurrent(connectedStorage, work)
-                  : !!searchService && work.route?.kind !== 'initiative' && searchDisclosed(work));
+                  : !!searchService && work.route?.kind !== 'initiative');
               const verify = async () => {
                 if (stored === 'stale' || !stillCurrent()) return false;
                 const current = pending.read();
@@ -1081,11 +983,7 @@ export async function runApplication(
         async recapAnswer(work) {
           if (selectDocument) {
             const question = await connectedStorage.contextMessages.get(work.scope, work.messageId);
-            if (
-              question &&
-              (await selectDocument(work, question, () => documents!.disclosed(work)))
-            )
-              return null;
+            if (question && (await selectDocument(work, question))) return null;
           }
           return summaries.answer(work);
         },
@@ -1108,28 +1006,6 @@ export async function runApplication(
             store: reminderStore(storage),
             privateAvailable: (userId, isCurrent, signal) =>
               channel.reminderDelivery(userId).canWrite({ signal, isCurrent }),
-            disclosed: (work) => checkDisclosure(work)?.allowed ?? true,
-            async disclosePrivate(work, list, current) {
-              const { scope } = work;
-              if (!current() || group(scope.chatId)) return;
-              if (onboarding.gate(scope).version === null)
-                await onboarding.notifyPrivate(scope, current, true);
-              const version = onboarding.gate(scope).version;
-              if (version === null || !current()) return;
-              const same = () =>
-                lifecycle.isAdmissionCurrent(scope) && onboarding.gate(scope).version === version;
-              const valid = () => current() && same();
-              if (list && !reminderStore(storage!).listDisclosed(scope, version)) {
-                const delivery = await channel.privateControlDelivery(
-                  scope.chatId,
-                  reminderDisclosure,
-                  { signal: work.signal, isCurrent: valid, allow: async () => valid() },
-                );
-                if (delivery !== 'delivered' || !valid()) return;
-                reminderStore(storage!).listDisclosed(scope, version, true);
-              }
-              return same;
-            },
             allowed: async (scope, userId, everyone) =>
               !!authorization &&
               (
@@ -1194,12 +1070,18 @@ export async function runApplication(
             responsesPerMinute: config.responseRate.responsesPerMinute,
             observeTaskChoice: (attempt, outcome) =>
               logger.event({ event: 'task_choice', attempt, outcome }, 'info'),
-            taskChoiceClient: dependencies.taskChoiceClient ?? auxiliaryClient,
-            delegationClient: dependencies.delegationClient ?? clientFor(config.delegationModel),
-            delegation: delegationPolicy(
-              config.delegationModel,
-              dependencies.delegation ?? config.delegationMode,
-            ),
+            taskChoiceClient:
+              dependencies.taskChoiceClient ??
+              dependencies.auxiliaryClient ??
+              roleClient('routing'),
+            delegationClient: dependencies.delegationClient ?? auxiliaryClient,
+            compressionClient: dependencies.client ?? roleClient('compression'),
+            delegation:
+              dependencies.delegation && dependencies.delegation !== 'trial'
+                ? { mode: dependencies.delegation }
+                : waitForModel || dependencies.delegation === 'trial'
+                  ? { mode: 'trial', profile: services }
+                  : { mode: 'baseline' },
           },
         ),
         modelInputLimit: config.context.modelContextTokens - preparation.config.maxOutputTokens,
@@ -1213,6 +1095,7 @@ export async function runApplication(
         waitForModel,
         waitForDelivery: channel.waitForDelivery,
         client: replyClient,
+        recapChoiceClient: dependencies.client ?? roleClient('routing'),
         replyWindow,
         replyRemaining: (work) =>
           replyAllowance(
@@ -1224,7 +1107,6 @@ export async function runApplication(
             ),
             work.route?.kind === 'initiative',
           ),
-        disclosure: checkDisclosure,
         addressCurrent,
         platform: channel.platform,
         signal,
@@ -1255,9 +1137,7 @@ export async function runApplication(
       const groupReplyGate = createGroupReplyGate({
         observeAddress: (outcome) => logger.event({ event: 'group_address', outcome }, 'info'),
         storage,
-        client:
-          dependencies.groupReplyClient ??
-          createGroupReplyClient(config.llm, config.auxiliaryModel, auxiliaryClient),
+        client: dependencies.groupReplyClient ?? createGroupReplyClient(roleClient('gate')),
         admission: llmAdmission,
         current: () => !signal.aborted && (queue?.isRunning() ?? false),
         policy: { limits: chatLimits(dependencies.chatLimits), responseRate: config.responseRate },
@@ -1335,7 +1215,6 @@ export async function runApplication(
         privacy,
         channel,
         lifecycle,
-        onboarding,
         signal,
         ownerId,
         authorization,
@@ -1348,7 +1227,6 @@ export async function runApplication(
         privacy,
         channel,
         lifecycle,
-        onboarding,
         signal,
         track: trackPublication,
       });
@@ -1383,7 +1261,6 @@ export async function runApplication(
         signal,
         ownerId,
         reasonRetentionMs: config.authorization.reasonRetentionDays * 86_400_000,
-        disclosureVersion: (scope) => onboarding.gate(scope).version,
         track: trackPublication,
       });
       const personas = createPersonaCommands({
@@ -1507,8 +1384,7 @@ export async function runApplication(
               !signal.aborted &&
               !!queue?.isRunning() &&
               group(scope.chatId) &&
-              lifecycle.isAdmissionCurrent(scope) &&
-              !!onboarding.gate(scope).version,
+              lifecycle.isAdmissionCurrent(scope),
             async admin(scope, userId) {
               const role = await commandAuthorization.role(
                 commandAuthorization.context({ scope, userId }),
@@ -1609,8 +1485,8 @@ export async function runApplication(
               allow,
               selected: message.assistantSelected === true,
               reply: (text, guard) => channel.replyPrivateControl(message.userId, text, guard),
-              client: mainClient,
-              ...(meter && { meter }),
+              client: dependencies.client ?? roleClient('compression'),
+              meter: () => (request) => services.measure(request).input,
               admission: llmAdmission,
               sessionId: createLlmSessionId(
                 'conversation:' + config.sessionSecret,
@@ -1666,7 +1542,7 @@ export async function runApplication(
               : null) ??
             (addressedSlash(message) &&
             !explicitOrder(message.text) &&
-            topicForgetIntent(message.text).kind !== 'request'
+            (message.isGroupChat || topicForgetIntent(message.text).kind !== 'request')
               ? helpAction
               : null)
           );
@@ -1942,6 +1818,7 @@ export async function runApplication(
     ]);
     input.abort();
     while (publications.size) await Promise.allSettled(publications);
+    if (mastra) results.push(...(await Promise.allSettled([mastra.shutdown()])));
     authorization?.dispose();
     try {
       closeDocumentWorkspace?.();

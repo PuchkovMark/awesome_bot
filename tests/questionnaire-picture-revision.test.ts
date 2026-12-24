@@ -14,7 +14,6 @@ test('правка после выбора фотографии требует �
   const f = await profileFixture();
   try {
     const scope = await f.chat(group, [alice, twin]);
-    f.deliver(scope);
     const template = {
       ref: { chatId: scope.chatId, generation: scope.generation, key: 'city', revision: 1 },
       questions: questionnaireQuestions(['Город?']),

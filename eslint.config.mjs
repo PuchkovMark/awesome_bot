@@ -17,6 +17,18 @@ const promise = createRequire(import.meta.url)('eslint-plugin-promise');
 // Дополнять при подключении новой платформенной библиотеки.
 const platformPackages = ['vk-io', '@vkontakte/vkui', '@vkontakte/vk-bridge'];
 
+// До выпуска ESM у скриптов стенда и исследований уже должны существовать
+// исходники импортируемых модулей. Старый dist не подтверждает их наличие.
+const nodeResolver = createNodeResolver();
+/** @type {ReturnType<typeof createNodeResolver>} */
+const buildResolver = {
+  ...nodeResolver,
+  resolve(name, file) {
+    const source = name.replace(/^\.\.\/\.\.\/\.\.\/dist\/([^.]+)\.js$/, '../../../src/$1.ts');
+    return nodeResolver.resolve(source, file);
+  },
+};
+
 export default tseslint.config(
   { ignores: ['node_modules/**', 'dist/**', 'backend/dist/**', 'web/dist/**', 'coverage/**'] },
   eslint.configs.recommended,
@@ -61,7 +73,7 @@ export default tseslint.config(
   {
     plugins: { 'import-x': importX },
     rules: { 'import-x/no-duplicates': 'error' },
-    settings: { 'import-x/resolver-next': [createNodeResolver()] },
+    settings: { 'import-x/resolver-next': [nodeResolver] },
   },
   {
     // Четыре проверки образа копируются внутрь dist и исполняются только после упаковки.
@@ -69,19 +81,8 @@ export default tseslint.config(
     rules: { 'import-x/no-unresolved': ['error', { includeTypes: true }] },
   },
   {
-    // Утилита резервной копии запускается после сборки сервера.
-    files: ['ops/bot/tests/backup.mjs'],
-    rules: {
-      'import-x/no-unresolved': [
-        'error',
-        {
-          ignore: [
-            '^\\.\\./\\.\\./\\.\\./dist/storage/(storage|lifecycle-store)\\.js$',
-            '^\\.\\./\\.\\./\\.\\./dist/app/(backup-worker|database-backup)\\.js$',
-          ],
-        },
-      ],
-    },
+    files: ['ops/{bot,stack}/tests/*.mjs', 'docs/research/*/*.mjs'],
+    settings: { 'import-x/resolver-next': [buildResolver] },
   },
   {
     // Зависимость pg и абсолютный путь существуют только в образе OpenClaw.

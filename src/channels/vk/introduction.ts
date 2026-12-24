@@ -103,7 +103,7 @@ export function createVkIntroduction(options: {
           guard.isCurrent() && (guard.replyToInput === true || !options.privateLinked?.(chatId)),
         kind: 'service',
         authored: true,
-        disclosure: true,
+        introduction: true,
         chatId,
         text,
         sendId,
@@ -115,20 +115,6 @@ export function createVkIntroduction(options: {
       return result.kind === 'delivered' && receipt
         ? { kind: 'delivered', receipt }
         : { kind: result.kind === 'failed' ? 'failed' : 'unknown' };
-    },
-    async confirm(
-      scope: ConnectionScope,
-      text: string,
-      receipt: string,
-      notBefore: number,
-      guard: IntroductionGuard,
-    ) {
-      const chatId = address(scope, 'chat');
-      return (
-        chatId !== undefined &&
-        (await options.outbound.confirmService(chatId, text, receipt, notBefore, guard)) &&
-        guard.isCurrent()
-      );
     },
   });
 }

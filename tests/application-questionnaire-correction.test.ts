@@ -18,7 +18,6 @@ function commands(app: Awaited<ReturnType<typeof fixture>>) {
 
 test('при удалении ошибочной ручной анкеты исходные 16 полей остаются в карточке', async () => {
   const app = await fixture({
-    profileNotice: 'Тестовый профиль.',
     greetings: { members: [41, 42] },
     threshold: 40,
   });
@@ -60,7 +59,6 @@ test.each(['edit', 'delete'])(
   'автор сам исправляет пустую завершённую попытку, %s',
   async (action) => {
     const app = await fixture({
-      profileNotice: 'Тестовый профиль.',
       greetings: { members: [41, 42] },
       threshold: 40,
     });

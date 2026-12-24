@@ -170,7 +170,7 @@ test.each(['модель', 'лимитер'] as const)(
 );
 
 test('публичный интерес из профиля исчезает во время продолжения, ответ остаётся локальным', async () => {
-  const app = await fixture({ profileNotice: 'Профиль используется в беседе.' });
+  const app = await fixture({});
   const auth = await createAuthorizationService({
     config: authConfig,
     store: app.storage.authorization,
@@ -250,12 +250,16 @@ test('повтор продолжения после ошибки сервера
       .mockResolvedValueOnce({ kind: 'error', code: 'server', message: 'synthetic' })
       .mockResolvedValueOnce(answer);
     const id = app.submit(mention);
-    await app.published(id);
+    // Между второй и третьей попытками есть штатная пауза повтора.
+    const trace = await app.trace(id, 10000);
+    expect(trace.payload.publication.status).toBe('delivered');
+    expect(app.sends.filter((s) => s.reply_message?.conversation_message_id === id)).toHaveLength(
+      1,
+    );
     expect(app.complete).toHaveBeenCalledTimes(3);
     expect(app.complete.mock.calls[1]![0].messages).toEqual(
       app.complete.mock.calls[2]![0].messages,
     );
-    const trace = await app.trace(id);
     expect(trace.payload.tools).toHaveLength(1);
     expect(app.requests()).toBe(1);
     const dependent = app.db

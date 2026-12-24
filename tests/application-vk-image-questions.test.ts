@@ -1,6 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test, vi } from 'vitest';
-import { messagePhotoDisclosure } from '../src/core/chat-onboarding/introduction-text';
 import type { LlmRequest, LlmResult } from '../src/llm/types';
 import { answer, fixture, group, peer, until } from './helpers/application-response-fixture';
 import { photoAttachment, photoResponse, testPhotoBytes } from './helpers/vk-photos';
@@ -170,23 +169,17 @@ test('передаёт выбранное фото при обращении п�
   }
 });
 
-test('в личке работают оба варианта без имени и после доставленного уведомления', async () => {
+test('в личке после приветствия можно спросить о фото и ответить на него без имени бота', async () => {
   const destination = 51;
   const fetch = vi.fn<typeof globalThis.fetch>(async () => photoResponse());
   const app = await fixture({
     ...config,
     photoFetch: fetch,
-    profileNotice: 'Тестовая версия уведомления о профиле.',
   });
   try {
-    app.submit('Привет', destination, undefined, destination);
-    await until(() =>
-      expect(
-        app.sends.some(
-          (row) => row.peer_id === destination && row.text.includes(messagePhotoDisclosure),
-        ),
-      ).toBe(true),
-    );
+    const greeting = app.submit('Привет', destination, undefined, destination);
+    await app.trace(greeting, 8000, destination);
+    expect(app.introductions.some((row) => row.peer_id === destination)).toBe(true);
     const own = submitPhoto(app, 'Что на фото?', 5, destination);
     await app.trace(own, 1800, destination);
     const replied = app.submit(
@@ -241,20 +234,18 @@ test('имя в цитате, обращение к автору, чужой т�
   }
 });
 
-test('старая версия уведомления не допускает передачу фото', async () => {
+test('текст приветствия не влияет на доступ к фото', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>(async () => photoResponse());
   const app = await fixture({ ...config, photoFetch: fetch });
-  unavailablePhoto(app);
   try {
-    app.db.prepare("UPDATE disclosure_publications SET text='Предыдущее уведомление'").run();
+    app.db.prepare('UPDATE chat_introductions SET text=NULL').run();
     const id = submitPhoto(app, question('Что здесь?'), 5);
     const trace = await app.trace(id);
     expect(trace.payload).toMatchObject({
-      preparationFailure: 'photo_not_disclosed',
       model: { invoked: 'yes' },
       publication: { status: 'delivered' },
     });
-    expect(fetch).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledOnce();
     expect(app.complete).toHaveBeenCalledOnce();
   } finally {
     await app.close();
@@ -506,24 +497,19 @@ test.each([2, 9])(
 );
 
 test.each([peer, 51])(
-  'ответ на серию доступен только после новых условий, чат %i',
+  'ответ на серию доступен независимо от приветствия, чат %i',
   async (destination) => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => photoResponse());
     const app = await fixture({
       ...config,
       photoFetch: fetch,
       modelContextTokens: 64000,
-      profileNotice: 'Тестовая версия уведомления.',
     });
     try {
       if (destination !== peer) {
         const greeting = app.submit('Привет', destination, undefined, destination);
         await until(() =>
-          expect(
-            app.sends.some(
-              (row) => row.peer_id === destination && row.text.includes(messagePhotoDisclosure),
-            ),
-          ).toBe(true),
+          expect(app.introductions.some((row) => row.peer_id === destination)).toBe(true),
         );
         await app.trace(greeting, 8000, destination);
       }
@@ -538,13 +524,13 @@ test.each([peer, 51])(
       await app.trace(id, 8000, destination);
       expect(app.complete.mock.calls.filter(([req]) => albumOf(req))).toHaveLength(2);
       expect(fetch).toHaveBeenCalledTimes(4);
-      app.db
-        .prepare("UPDATE disclosure_publications SET text='Прежнее уведомление об одном снимке'")
-        .run();
-      const blocked = app.submit(query, author, app.message(original, destination), destination);
-      await app.trace(blocked, 8000, destination);
-      expect(fetch).toHaveBeenCalledTimes(4);
-      expect(app.complete.mock.calls.filter(([req]) => albumOf(req))).toHaveLength(2);
+      app.db.prepare('UPDATE chat_introductions SET text=NULL').run();
+      const next = app.submit(query, author, app.message(original, destination), destination);
+      const trace = await app.trace(next, 8000, destination);
+      expect(trace.payload.publication.status).toBe('delivered');
+      expect(replies(app, next, destination)).toHaveLength(1);
+      expect(fetch).toHaveBeenCalledTimes(6);
+      expect(app.complete.mock.calls.filter(([req]) => albumOf(req))).toHaveLength(3);
     } finally {
       await app.close();
     }

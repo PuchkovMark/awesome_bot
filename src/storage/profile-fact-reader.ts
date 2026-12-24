@@ -1,7 +1,6 @@
 import type { Database } from 'better-sqlite3';
 import { historyBounds } from './history-retention-store';
 import type { ConnectionScope, UserId } from '../contracts/index';
-import { readDisclosureGate } from './chat-disclosure-store';
 import { readDeparture } from './participant-departures';
 import type { LifecycleBackend } from './lifecycle-store';
 import type {
@@ -67,7 +66,6 @@ export function createProfileFactReader(lifecycle: LifecycleBackend) {
       readonly chat: ConnectionScope['chatId'];
       readonly generation: number;
       readonly revision: number;
-      readonly disclosure: number | null;
       readonly participation: number;
       readonly subject: UserId;
       readonly fact: number;
@@ -89,10 +87,7 @@ export function createProfileFactReader(lifecycle: LifecycleBackend) {
         }
         return [row.id, restrictionId, version, stale];
       });
-      const signature = JSON.stringify([
-        facts.length === 0 ? null : readDisclosureGate(db, scope).version,
-        ...factVersions,
-      ]);
+      const signature = JSON.stringify(factVersions);
       return { revision, facts, signature };
     });
   const references = new WeakMap<
@@ -128,7 +123,6 @@ export function createProfileFactReader(lifecycle: LifecycleBackend) {
           .slice(0, 2);
         if (!selected.length) return [];
         const revision = lifecycle.assertScope(db, scope).revision;
-        const disclosure = readDisclosureGate(db, scope).version;
         const participation = readDeparture(db, scope, subjectId)?.revision ?? 0;
         return selected.map((fact) => {
           const { row, restrictionId, stale } = fact;
@@ -138,7 +132,6 @@ export function createProfileFactReader(lifecycle: LifecycleBackend) {
             chat: scope.chatId,
             generation: scope.generation,
             revision,
-            disclosure,
             participation,
             subject: subjectId,
             fact: row.id,
@@ -159,7 +152,6 @@ export function createProfileFactReader(lifecycle: LifecycleBackend) {
       try {
         return lifecycle.transaction(scope, (db) => {
           const revision = lifecycle.assertScope(db, scope).revision;
-          const disclosure = readDisclosureGate(db, scope).version;
           const now = Date.now();
           const selected = new Map<UserId, SelectedFact[]>();
           return refs.every((ref) => {
@@ -169,7 +161,6 @@ export function createProfileFactReader(lifecycle: LifecycleBackend) {
               saved.chat !== scope.chatId ||
               saved.generation !== scope.generation ||
               saved.revision !== revision ||
-              saved.disclosure !== disclosure ||
               saved.participation !== (readDeparture(db, scope, saved.subject)?.revision ?? 0)
             )
               return false;

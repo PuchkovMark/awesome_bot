@@ -1,8 +1,4 @@
 import { existingWording } from './persona-replies';
-import {
-  messagePhotoDisclosure,
-  speechDisclosure,
-} from '../../src/core/chat-onboarding/introduction-text';
 import { trackUpdate } from './track-update';
 import Database from 'better-sqlite3';
 import { writeFile } from 'node:fs/promises';
@@ -17,7 +13,6 @@ import { loadApplicationConfig } from '../../src/config/application';
 import type { ChatId } from '../../src/contracts/index';
 import type { LlmRequest, LlmResult } from '../../src/llm/types';
 import type { SafeLogger } from '../../src/logger/index';
-import { disclosureStore } from '../../src/storage/chat-disclosure-store';
 import { openStorage } from '../../src/storage/index';
 import { lifecycleBackend } from '../../src/storage/lifecycle-store';
 import { answer, chat, group, ownerId, peer, until } from './application-response-fixture';
@@ -64,19 +59,6 @@ export async function remindersFixture(
   const storage = await openStorage(files.path);
   const db = new Database(files.path);
   const life = lifecycleBackend(storage);
-  const disclosure = disclosureStore(storage);
-  const version = disclosure.register(
-    {
-      provider: 'OpenCode Go',
-      dataPolicy: 'history',
-      storagePolicy: 'test',
-      detailsText: [speechDisclosure, messagePhotoDisclosure].join('\n\n'),
-      detailsUrl: 'https://example.test/info',
-      ownerContact: 'Тест',
-      change: 'material',
-    },
-    origin,
-  );
   const logs = vi.fn();
   const logger: SafeLogger = {
     event: logs,
@@ -87,6 +69,7 @@ export async function remindersFixture(
   const complete = vi.fn<(request: LlmRequest) => Promise<LlmResult>>(async () => answer);
   const messages = new Map<string, Message>();
   const sends: Message[] = [];
+  const introductions: Message[] = [];
   const closed = new Set<number>();
   let massAllowed = false;
   const vkAdmins = new Set<number>();
@@ -184,7 +167,7 @@ export async function remindersFixture(
         };
         const key = address(destination, row.conversation_message_id);
         messages.set(key, row);
-        sends.push(row);
+        (row.text.startsWith('Привет, я Пенёк!') ? introductions : sends).push(row);
         if (hideText && row.text.includes(hideText)) hidden.add(key);
         if (lostText && row.text.includes(lostText)) throw Error('Синтетическая потеря ответа');
         return { response: [row] };
@@ -248,7 +231,7 @@ export async function remindersFixture(
   try {
     await launch();
     const scope = await resolve(chat, 'new');
-    await until(() => expect(disclosure.gate(scope).version).toBe(version));
+    await until(async () => expect(await storage.chats.get(scope)).not.toBeNull());
     sends.length = 0;
     return {
       vkAdmin(user: number) {
@@ -260,6 +243,7 @@ export async function remindersFixture(
       clock,
       db,
       sends,
+      introductions,
       complete,
       logs,
       attempt,
@@ -271,7 +255,7 @@ export async function remindersFixture(
       resolve,
       async readyGroup(destination: number) {
         const next = await resolve(`vk:${destination}`, 'new');
-        await until(() => expect(disclosure.gate(next).version).toBe(version));
+        await until(async () => expect(await storage.chats.get(next)).not.toBeNull());
         return next;
       },
       launch,

@@ -83,7 +83,7 @@ function scenario(
         check: ({ groupReply }) =>
           groupReply?.decision === expected &&
           groupReply.gate.attempts === (expected === 'none' ? 0 : 1),
-        vk: 'Проверьте число вызовов Haiku и принятое решение.',
+        vk: 'Проверьте число вызовов DeepSeek low и принятое решение.',
       },
       {
         id: 'delivery',

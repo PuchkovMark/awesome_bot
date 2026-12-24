@@ -13,9 +13,8 @@ assert.match(cfg.name,/^penek182-[a-z0-9]{8}$/);
 assert.ok(Object.values(cfg.services).every(s=>s.network_mode==='none' && s.pull_policy==='never'));
 assert.equal(Object.values(cfg.services).filter(s=>s.environment.BOT_BACKUP_SCHEDULE==='internal').length,1);
 const bot=cfg.services.penek;
-bot.environment.LLM_DELEGATION_MODE='trial';
-bot.environment.LLM_DELEGATION_MODEL='hy4-flash';
-bot.environment.LLM_RECAP_MODEL='claude-haiku-5-5';
+bot.environment.LLM_DELEGATION_MODEL='deepseek-v4.1-flash';
+bot.environment.LLM_RECAP_MODEL='deepseek-v4.1-flash';
 bot.command=['node','--import=/opt/delegation.mjs','dist/app/bot-supervisor.js','start'];
 bot.volumes.push({type:'bind',source:process.argv[2],target:'/opt/delegation.mjs',read_only:true});
 writeFileSync('compose.yaml',JSON.stringify(cfg));
@@ -56,18 +55,6 @@ diagnose() {
 trap diagnose ERR
 stack_wait ready
 [[ $(sql 'SELECT count(*) FROM delegation_operations') == 0 ]]
-# Те же условия, что используются при старте после смены модели. Иначе
-# штатное обновление уведомления закроет приём контрольного вопроса.
-docker exec -i "$bot" node --input-type=module <<'JS'
-import { writeFileSync } from 'node:fs';
-import { messageDocumentDisclosure, speechDisclosure, messagePhotoDisclosure } from './dist/core/chat-onboarding/introduction-text.js';
-writeFileSync('/tmp/disclosure.json',JSON.stringify({
-  provider:'OpenCode Go',dataPolicy:'только вымышленные сообщения',storagePolicy:'удаление после проверки',
-  detailsText:[messageDocumentDisclosure,speechDisclosure,messagePhotoDisclosure].join('\n\n'),
-  detailsUrl:'https://example.test/disclosure/1',ownerContact:'тестовый контакт владельца',change:'material'
-}));
-JS
-cli set-disclosure /tmp/disclosure.json
 send_event 1 /status
 stack_wait connected
 if [[ $(sql 'SELECT state FROM chat_connections') != active ]]; then cli resolve-chat vk:2000000004 --new; fi
@@ -76,10 +63,6 @@ administration_ready() {
   [[ $(sql "SELECT count(*) FROM chat_connections WHERE chat_id='vk:2000000004' AND state='active' AND creator_id='vk:73' AND creator_applied=1") == 1 ]]
 }
 stack_wait administration_ready
-disclosure_ready() {
-  [[ $(sql "SELECT count(*) FROM disclosure_publications WHERE chat_id='vk:2000000004' AND state='delivered' AND kind IN ('introduction','update') AND version=(SELECT max(version) FROM disclosure_versions)") == 1 ]]
-}
-stack_wait disclosure_ready
 docker compose stop cabinet
 question 2
 wait_answer 1
@@ -114,7 +97,7 @@ stack_wait settled
 for marker in delegate read_document evidence; do
   [[ $(docker exec "$bot" grep -cx "$marker" /tmp/delegation-check) == 4 ]]
 done
-[[ $(docker exec "$bot" grep -cx hy4-flash /tmp/delegation-check) == 8 ]]
+[[ $(docker exec "$bot" grep -cx low /tmp/delegation-check) == 8 ]]
 [[ $(docker compose ps -q gateway) == "$receiver" ]]
 if docker exec "$bot" grep -qx unexpected /tmp/delegation-check; then exit 1; fi
 node --input-type=module - "$work/vk-fixture/answers.jsonl" <<'JS'
@@ -132,7 +115,7 @@ assert.equal(new Set(replies).size,rows.length);
 assert.equal(new Set(rows.map(r=>r.random_id)).size,rows.length);
 assert.ok(rows.every(r=>r.peer_id===2000000004));
 JS
-# Возвращаем только модель помощников. Не меняем очередь, получателя или модель сводок.
+# Проверяем запуск без прежнего параметра помощника и сохранность очереди.
 node --input-type=module <<'JS'
 import { readFileSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -140,9 +123,9 @@ const config=JSON.parse(readFileSync('compose.yaml'));
 assert.match(config.name,/^penek182-[a-z0-9]{8}$/);
 assert.ok(Object.values(config.services).every(s=>s.network_mode==='none' && s.pull_policy==='never'));
 const env=config.services.penek.environment;
-assert.equal(env.LLM_RECAP_MODEL,'claude-haiku-5-5');
-assert.equal(env.LLM_DELEGATION_MODEL,'hy4-flash');
-env.LLM_DELEGATION_MODEL='claude-haiku-5-5';
+assert.equal(env.LLM_RECAP_MODEL,'deepseek-v4.1-flash');
+assert.equal(env.LLM_DELEGATION_MODEL,'deepseek-v4.1-flash');
+env.LLM_DELEGATION_MODEL='';
 writeFileSync('compose.yaml',JSON.stringify(config));
 JS
 generation=$(sql "SELECT generation FROM chat_connections WHERE chat_id='vk:2000000004'")
@@ -165,13 +148,12 @@ caught_up() {
 }
 stack_wait caught_up
 stack_wait administration_ready
-stack_wait disclosure_ready
 [[ $(sql "SELECT generation FROM chat_connections WHERE chat_id='vk:2000000004'") == "$generation" ]]
 [[ $(sql "SELECT count(*) FROM queue_jobs") == 4 ]]
 question 6 73
 rollback_done() { [[ $(sql "SELECT count(*) FROM queue_jobs WHERE state='terminal'") == 5 ]]; }
 stack_wait rollback_done
-[[ $(docker exec "$bot" grep -cx claude-haiku-5-5 /tmp/delegation-check) == 2 ]]
+[[ $(docker exec "$bot" grep -cx low /tmp/delegation-check) == 2 ]]
 [[ $(docker exec "$bot" grep -cx verified /tmp/delegation-check) == 1 ]]
 node --input-type=module - "$work/vk-fixture/answers.jsonl" <<'JS'
 import assert from 'node:assert/strict';

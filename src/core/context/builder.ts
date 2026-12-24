@@ -50,6 +50,7 @@ import { createContextMetrics } from './metrics';
 const unavailableReplyJson = JSON.stringify({ unavailable: true });
 
 export interface ContextWork {
+  readonly authorCheck?: true;
   readonly standaloneTask?: true;
   readonly scope: ConnectionScope;
   readonly messageId: number;
@@ -58,7 +59,6 @@ export interface ContextWork {
   readonly isCurrent: () => boolean;
   readonly followupQuestionId?: number;
   readonly initiativeEvidenceId?: number;
-  readonly disclosureVersion?: number;
   readonly voiceTranscript?: string;
 }
 export interface ContextBuilderOptions {
@@ -317,10 +317,12 @@ export function createContextBuilder(options: ContextBuilderOptions) {
       : null;
     if (!isWorkCurrent()) return { kind: 'cancelled' };
     const quotedMessage = candidateReply?.id !== currentJournalId ? candidateReply : null;
+    // Пока выясняем намерение автора, достаточно текста. За вложениями
+    // обращаемся только в обычном ходе после допуска к выполнению.
+    const readMedia = !work.authorCheck && !choice && route.kind !== 'initiative';
     let photo =
-      !choice &&
+      readMedia &&
       options.preparePhoto &&
-      route.kind !== 'initiative' &&
       currentMessage.text.trim() &&
       (currentMessage.attachmentCount || replyPlatformMessageId || currentMessage.replyHasPhoto)
         ? await options.preparePhoto(work, currentMessage, quotedMessage, signal)
@@ -328,8 +330,7 @@ export function createContextBuilder(options: ContextBuilderOptions) {
     if (!isWorkCurrent() || photo?.kind === 'cancelled') return { kind: 'cancelled' };
     if (photo?.kind === 'failed' && (!isGroupChat || photo.reason === 'photo_multiple'))
       return photo;
-    const selection =
-      isGroupChat && currentMessage.forwardedIds?.length && route.kind !== 'initiative' && !choice;
+    const selection = readMedia && isGroupChat && currentMessage.forwardedIds?.length;
     let system = choice
       ? baseSystem +
         '\nУчастник выбрал вариант из твоего вопроса в reply. Продолжи разговор с учётом порядка вариантов. Никаких действий, заказов или обещаний их выполнить.'
@@ -482,9 +483,8 @@ export function createContextBuilder(options: ContextBuilderOptions) {
     if (!isWorkCurrent() || signal.aborted) return { kind: 'cancelled' };
     if (forwards?.photo) photo = forwards.photo;
     const attachments =
+      readMedia &&
       options.attachmentDetails &&
-      !choice &&
-      route.kind !== 'initiative' &&
       (currentMessage.attachmentCount || quotedMessage?.attachmentCount)
         ? await prepareAttachmentDetails(
             options.attachmentDetails,
