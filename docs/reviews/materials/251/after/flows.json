@@ -1,0 +1,501 @@
+[
+  {
+    "sec": "auth",
+    "calls": [
+      "document",
+      "/api/auth/mini",
+      "/api/auth/mini",
+      "/api/access",
+      "watch",
+      "member_chats"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "reset",
+    "reset-dialog": {
+      "text": "Начать беседу заново?\n\nСекция на паузе · vk:2000000041 · поколение 1\n\nСброс удалит историю, профили, настройки и аналитику этого поколения, включая картинки, веб-поиск и токены. Бот начнёт новое подключение.\n\nВернуться к беседе\nОтменить сброс\nПодтвердить сброс",
+      "focus": "Вернуться к беседе"
+    },
+    "result": "Владелец Пенька\nПерейти к местным правам\nПоказатели обновляются автоматически\nПодключение\nПодключение на паузе\n\nПрервалось наблюдение за событиями VK. Непрерывность приёма не подтверждена.\n\nСброс отменён.\nОбновить список",
+    "calls": [
+      "document",
+      "/api/access",
+      "watch",
+      "chats",
+      "prepare_reset",
+      "show_reset",
+      "cancel_reset"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "rights",
+    "kick": {
+      "fg": "rgb(162, 62, 49)",
+      "bg": "rgb(255, 255, 255)",
+      "contrast": 6.422653908270317,
+      "height": 40
+    },
+    "actions": [
+      [
+        "Мут",
+        true
+      ]
+    ],
+    "calls": [
+      "document",
+      "/api/access",
+      "watch",
+      "member_chats",
+      "local_controls"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "passport",
+    "selected": [
+      "✓\nПравила"
+    ],
+    "clear-passport": {
+      "text": "Велоклуб «Север» · vk:2000000008\nОчистить раздел «Правила»? Текст раздела будет удалён.\nОтмена\nОчистить раздел",
+      "focus": "Отмена"
+    },
+    "draft": "Черновик правила группы",
+    "calls": [
+      "document",
+      "/api/auth/mini",
+      "/api/access",
+      "watch",
+      "member_chats",
+      "local_controls",
+      "local_prepare",
+      "watch"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "reminders",
+    "cancel-reminder": {
+      "text": "Велоклуб «Север» · vk:2000000008\nОтменить отправку?\nВсем · Велоклуб «Север»\nАвтор · Вы\nсуббота, 26 декабря 2026 г. · 13:00 Europe/Moscow\nОбщая встреча у моста\nПенёк не отправит это напоминание. Восстановить его нельзя.\nОставить напоминание\nОтменить отправку",
+      "focus": "Оставить напоминание"
+    },
+    "calls": [
+      "document",
+      "/api/auth/mini",
+      "/api/access",
+      "watch",
+      "member_chats",
+      "local_controls",
+      "group_reminders",
+      "local_prepare"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "memory",
+    "clear-history": {
+      "text": "Велоклуб «Север» · vk:2000000008\nОчистить историю Пенька? Записей к удалению — 1 236. Новые сообщения после запроса и переписка в VK сохранятся. Отменить очистку нельзя.\nОтмена\nУдалить сообщения",
+      "focus": "Отмена"
+    },
+    "calls": [
+      "document",
+      "/api/access",
+      "watch",
+      "member_chats",
+      "local_controls",
+      "local_prepare"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "polls",
+    "close-poll": {
+      "text": "Велоклуб «Север» · vk:2000000008\nЗавершить опрос «Где встречаемся?»? Новые голоса приниматься не будут.\nОтмена\nЗавершить опрос",
+      "focus": "Отмена"
+    },
+    "past": true,
+    "poll-confirm": {
+      "text": "Велоклуб «Север» · vk:2000000008\nОпубликовать опрос для всех?\nЕдем в субботу?\nДа\nНет\nГолосование кнопками\nБез срока\nОтмена\nОпубликовать",
+      "focus": "Отмена"
+    },
+    "locked": true,
+    "result": "Велоклуб «Север»\nАдминистратор Пенька\nГолоса обновляются автоматически\nОпросы\nОпрос опубликован.\nПоказать\nОткрытые\nПоказать\nНовый опрос\nГде встречаемся?\n\nБез срока · Голосов 19\n\nУ парка · 12 (63 %)\n\nУ моста · 7 (37 %)\n\nСрок · Europe/Moscow\nСрок · Europe/Moscow\nУстановить срок\nЗавершить опр",
+    "calls": [
+      "document",
+      "/api/auth/mini",
+      "/api/access",
+      "watch",
+      "member_chats",
+      "local_controls",
+      "local_prepare",
+      "local_prepare",
+      "local_change",
+      "local_receipt",
+      "local_controls"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "tokens",
+    "widths": [
+      [
+        327,
+        327
+      ],
+      [
+        329,
+        329
+      ],
+      [
+        327,
+        327
+      ],
+      [
+        327,
+        327
+      ]
+    ],
+    "calls": [
+      "document",
+      "/api/auth/mini",
+      "/api/access",
+      "watch",
+      "member_chats",
+      "local_report/tokens/today"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "activity",
+    "before": [
+      [
+        "DIV",
+        209
+      ],
+      [
+        "DIV",
+        412
+      ],
+      [
+        "H3",
+        841
+      ],
+      [
+        "H3",
+        1182
+      ],
+      [
+        "H3",
+        1386
+      ]
+    ],
+    "during": [
+      [
+        "DIV",
+        209
+      ],
+      [
+        "DIV",
+        412
+      ],
+      [
+        "H3",
+        841
+      ],
+      [
+        "H3",
+        1182
+      ],
+      [
+        "H3",
+        1386
+      ]
+    ],
+    "after": [
+      [
+        "DIV",
+        209
+      ],
+      [
+        "DIV",
+        412
+      ],
+      [
+        "H3",
+        841
+      ],
+      [
+        "H3",
+        1182
+      ],
+      [
+        "H3",
+        1386
+      ]
+    ],
+    "tabStops": 1,
+    "keys": [
+      [
+        "Home",
+        "1 дек. UTC, 30"
+      ],
+      [
+        "ArrowRight",
+        "2 дек. UTC, 30"
+      ],
+      [
+        "End",
+        "24 дек. UTC, 24"
+      ],
+      [
+        "ArrowLeft",
+        "23 дек. UTC, 30"
+      ],
+      [
+        "Tab",
+        "Пенёк\nВсе диалоги\nМои напоминания\nВладельцу\nПодк"
+      ]
+    ],
+    "calls": [
+      "document",
+      "/api/access",
+      "watch",
+      "chats",
+      "report/today",
+      "report/month",
+      "report/week"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "empty",
+    "text": "Пенёк\nМои беседы\nМои напоминания\nВыйти\nМои беседы\nМестные права\nПоказатели обновляются автоматически\nОбновить список\nПоиск по названию или ID\nПоиск по названию или ID\nНет бесед с действующими локальными правами.",
+    "calls": [
+      "document",
+      "/api/access",
+      "watch",
+      "member_chats"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "details",
+    "route": [
+      "#chat=vk%3A2000000008&generation=1&section=conversation&view=owner",
+      [
+        "День",
+        "День"
+      ]
+    ],
+    "calls": [
+      "document",
+      "/api/access",
+      "watch",
+      "chats",
+      "watch",
+      "members/messages/today",
+      "members/movements/today",
+      "chats"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "members",
+    "last": "Сортировка\nСообщения\nОбращения к боту\nПоследнее сообщение\nПо убыванию\n↓",
+    "calls": [
+      "document",
+      "/api/auth/mini",
+      "/api/access",
+      "watch",
+      "chats",
+      "members/activity/today",
+      "members/activity/today",
+      "members/activity/today",
+      "members/activity/today"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "pins",
+    "wrong": true,
+    "replace-pin": {
+      "text": "Велоклуб «Север» · vk:2000000008\nЗакрепить это сообщение вместо №73?\n№100 · Анна Орлова · 24.12.2026, 13:30:00 Europe/Moscow\nОтмена\nЗаменить закрепление",
+      "focus": "Отмена"
+    },
+    "calls": [
+      "document",
+      "/api/access",
+      "watch",
+      "member_chats",
+      "local_controls",
+      "local_controls",
+      "local_prepare"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "pinnew",
+    "wrong": true,
+    "new-pin": {
+      "text": "Велоклуб «Север» · vk:2000000008\nЗакрепить это сообщение?\n№100 · Анна Орлова · 24.12.2026, 13:30:00 Europe/Moscow\nОтмена\nЗакрепить сообщение",
+      "focus": "Отмена"
+    },
+    "calls": [
+      "document",
+      "/api/auth/mini",
+      "/api/access",
+      "watch",
+      "member_chats",
+      "local_controls",
+      "local_controls",
+      "local_prepare"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "budget",
+    "invalid": true,
+    "consumption": [
+      "100010",
+      true
+    ],
+    "conflict": [
+      "100010",
+      true
+    ],
+    "canSave": true,
+    "calls": [
+      "document",
+      "/api/access",
+      "watch",
+      "chats",
+      "budget",
+      "budget",
+      "budget"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "welcome",
+    "background": [],
+    "value": "Добрый день, {имя}!",
+    "calls": [
+      "document",
+      "/api/auth/mini",
+      "/api/access",
+      "watch",
+      "member_chats",
+      "local_controls",
+      "local_controls"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "behavior",
+    "modes": [
+      "Нормальный",
+      "Активный",
+      "Молчаливый"
+    ],
+    "ready": true,
+    "calls": [
+      "document",
+      "/api/access",
+      "watch",
+      "member_chats",
+      "local_controls"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "mine",
+    "direct-reminder": {
+      "text": "Мои напоминания\nОтменить отправку?\nВ личные сообщения\nАвтор · Вы\nсуббота, 26 декабря 2026 г. · 15:00 Europe/Moscow\nЗабрать велосипед из сервиса\nПенёк не отправит это напоминание. Восстановить его нельзя.\nОставить напоминание\nОтменить отправку",
+      "focus": "Оставить напоминание"
+    },
+    "calls": [
+      "document",
+      "/api/auth/mini",
+      "/api/access",
+      "my_reminders",
+      "watch",
+      "local_prepare"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "offline",
+    "online": true,
+    "draft": "Черновик в своей беседе",
+    "calls": [
+      "document",
+      "/api/access",
+      "watch",
+      "member_chats",
+      "local_controls",
+      "watch"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "revoked",
+    "newText": "Пенёк\nМои беседы\nМои напоминания\nВыйти\nМои беседы\nМестные права\nДоступ к этой беседе закрыт.\nПоказатели обновляются автоматически\nОбновить список\nПоиск по названию или ID\nПоиск по названию или ID\nЗагружаем беседы…",
+    "drafts": 0,
+    "calls": [
+      "document",
+      "/api/access",
+      "watch",
+      "member_chats",
+      "local_controls",
+      "watch",
+      "watch",
+      "member_chats"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "logout",
+    "closed": true,
+    "calls": [
+      "document",
+      "/api/access",
+      "watch",
+      "chats",
+      "/api/logout"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "diagnostics",
+    "updated": "Показатели обновляются автоматически\nДиагностика\nПоследний подтверждённый ответ\n\nНет доступной диагностики за срок хранения.\n\nПоследнее обращение\n\n24.12.2026, 10:30:00 UTC · Доставлено\n\nДоставлено\n\nОбновить карточку",
+    "calls": [
+      "document",
+      "/api/access",
+      "watch",
+      "chats",
+      "diagnostics",
+      "diagnostics"
+    ],
+    "errors": []
+  },
+  {
+    "sec": "schedule",
+    "before": [],
+    "after": [
+      "group_reminders",
+      "local_controls"
+    ],
+    "calls": [
+      "document",
+      "/api/access",
+      "watch",
+      "member_chats",
+      "local_controls",
+      "group_reminders",
+      "group_reminders",
+      "local_controls"
+    ],
+    "errors": []
+  }
+]

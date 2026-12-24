@@ -1,0 +1,136 @@
+[
+  {
+    "id": "images",
+    "theme": "light",
+    "w": 1366,
+    "metric": "images",
+    "title": "Работа Пенька",
+    "errors": []
+  },
+  {
+    "id": "web",
+    "theme": "dark",
+    "w": 1366,
+    "metric": "web",
+    "title": "Работа Пенька",
+    "errors": []
+  },
+  {
+    "id": "passport",
+    "theme": "dark",
+    "w": 390,
+    "tabs": [
+      "✓\nТема",
+      "✓\nПравила",
+      "✓\nТрадиции",
+      "✓\nГлоссарий",
+      "✓\nВажные события"
+    ],
+    "focus": true,
+    "draft": "Проверка ввода",
+    "selected": "true",
+    "errors": []
+  },
+  {
+    "id": "light-rights",
+    "theme": "light",
+    "w": 1366,
+    "colors": {
+      "fg": "rgb(162, 62, 49)",
+      "bg": "rgb(255, 255, 255)",
+      "contrast": 6.422653908270317,
+      "height": 40
+    },
+    "focus": true,
+    "errors": []
+  },
+  {
+    "id": "dark-rights",
+    "theme": "dark",
+    "w": 390,
+    "colors": {
+      "fg": "rgb(255, 180, 168)",
+      "bg": "rgb(27, 36, 31)",
+      "contrast": 9.361926249484215,
+      "height": 40
+    },
+    "focus": true,
+    "errors": []
+  },
+  {
+    "id": "sort320",
+    "theme": "dark",
+    "w": 320,
+    "pairs": [
+      [
+        "messages",
+        "По возрастанию\n↑",
+        "ascending"
+      ],
+      [
+        "messages",
+        "По убыванию\n↓",
+        "descending"
+      ],
+      [
+        "requests",
+        "По убыванию\n↓",
+        "descending"
+      ],
+      [
+        "requests",
+        "По возрастанию\n↑",
+        "ascending"
+      ],
+      [
+        "lastMessage",
+        "По убыванию\n↓",
+        "descending"
+      ],
+      [
+        "lastMessage",
+        "По возрастанию\n↑",
+        "ascending"
+      ]
+    ],
+    "errors": []
+  },
+  {
+    "id": "sort390",
+    "theme": "light",
+    "w": 390,
+    "pairs": [
+      [
+        "messages",
+        "По возрастанию\n↑",
+        "ascending"
+      ],
+      [
+        "messages",
+        "По убыванию\n↓",
+        "descending"
+      ],
+      [
+        "requests",
+        "По убыванию\n↓",
+        "descending"
+      ],
+      [
+        "requests",
+        "По возрастанию\n↑",
+        "ascending"
+      ],
+      [
+        "lastMessage",
+        "По убыванию\n↓",
+        "descending"
+      ],
+      [
+        "lastMessage",
+        "По возрастанию\n↑",
+        "ascending"
+      ]
+    ],
+    "errors": []
+  }
+]

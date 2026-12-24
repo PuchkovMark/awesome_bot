@@ -1,0 +1,2 @@
+21:17:47.984939 - OBJECT EVENT: object:text-changed:insert for [status bar] in [application: 'Google Chrome'] (0, 17, Проверяем доступ…)
+21:17:48.923620 - FOCUS MANAGER: Locus of focus is [push button: 'Свернуть']

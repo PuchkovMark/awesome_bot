@@ -1,0 +1,158 @@
+{
+  "before": {
+    "scrollY": 439,
+    "focus": "Свернуть",
+    "same": true,
+    "answers": 16,
+    "week": "По дням недели",
+    "period": "Год",
+    "top": -38,
+    "inert": false,
+    "hidden": false,
+    "visible": "visible",
+    "image": true,
+    "sameImage": true,
+    "loading": false,
+    "checking": false,
+    "events": [
+      "hidden",
+      "visible"
+    ]
+  },
+  "initial": [
+    "document",
+    "/api/access",
+    "watch",
+    "chats",
+    "members/activity/today",
+    "members/activity/today",
+    "members/activity/today",
+    "member_card/today",
+    "member_image/today",
+    "member_stats/month",
+    "member_gallery/month",
+    "member_stats/year",
+    "member_gallery/year"
+  ],
+  "during": {
+    "scrollY": 439,
+    "focus": "\n    ПенёкВсе диалог",
+    "same": true,
+    "answers": 16,
+    "week": "По дням недели",
+    "period": "Год",
+    "top": -38,
+    "inert": true,
+    "hidden": true,
+    "visible": "hidden",
+    "image": false,
+    "sameImage": false,
+    "loading": false,
+    "checking": true,
+    "events": [
+      "hidden",
+      "visible"
+    ]
+  },
+  "axHidden": true,
+  "after": {
+    "scrollY": 439,
+    "focus": "Свернуть",
+    "same": true,
+    "answers": 16,
+    "week": "По дням недели",
+    "period": "Год",
+    "top": -38,
+    "inert": false,
+    "hidden": false,
+    "visible": "visible",
+    "image": true,
+    "sameImage": true,
+    "loading": false,
+    "checking": false,
+    "events": [
+      "hidden",
+      "visible"
+    ]
+  },
+  "returnCalls": [
+    "watch",
+    "member_check/year"
+  ],
+  "delayAtLeastMs": 2583,
+  "foregroundCalls": [],
+  "metricCalls": [
+    "member_stats/year"
+  ],
+  "metrics": {
+    "scrollY": 439,
+    "focus": "Свернуть",
+    "same": true,
+    "answers": 16,
+    "week": "По дням недели",
+    "period": "Год",
+    "top": -38,
+    "inert": false,
+    "hidden": false,
+    "visible": "visible",
+    "image": true,
+    "sameImage": true,
+    "loading": false,
+    "checking": false,
+    "events": [
+      "hidden",
+      "visible"
+    ]
+  },
+  "quick": {
+    "scrollY": 439,
+    "focus": "Свернуть",
+    "same": true,
+    "answers": 16,
+    "week": "По дням недели",
+    "period": "Год",
+    "top": -38,
+    "inert": false,
+    "hidden": false,
+    "visible": "visible",
+    "image": true,
+    "sameImage": true,
+    "loading": false,
+    "checking": false,
+    "events": [
+      "hidden",
+      "visible"
+    ]
+  },
+  "profileChanged": {
+    "scrollY": 439,
+    "focus": "\n    ПенёкВсе диалог",
+    "same": true,
+    "answers": 0,
+    "week": "По дням недели",
+    "period": "Год",
+    "top": 0,
+    "inert": false,
+    "hidden": false,
+    "visible": "visible",
+    "image": false,
+    "sameImage": false,
+    "loading": false,
+    "checking": false,
+    "events": [
+      "hidden",
+      "visible"
+    ]
+  },
+  "changedCalls": [
+    "watch",
+    "member_check/year",
+    "member_check/year"
+  ],
+  "denied": {
+    "answers": 0,
+    "photos": 0,
+    "text": "делец Пенька\nПерейти к местным правам\nПоказатели обновляются автоматически\nПодключение\n\nvk:2000000008 · Поколение 1\n\nБот включён\n\nРежим беседы · Нормальный\n\nПоведение Пенька\nВыключить бота\nОбновить карточку"
+  },
+  "errors": []
+}

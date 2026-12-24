@@ -1,5 +1,7 @@
 # Отчёты ревью
 
+[251. Возврат в кабинет без повторной загрузки](251-cabinet-updates-and-usability.md) · 24 декабря 2026 года · [35 возвратов](materials/251/after/tabs.csv) · [Проверка карточки](materials/251/after/card.json)
+
 [249. Картинка к анкете по просьбе автора](249-questionnaire-picture-request.md) · 24 декабря 2026 года · [проверка карточки](materials/249/picture-ui.json)
 
 [245. Сохранение вопросов и ответов из готовой анкеты](245-form-lines.md) · 24 декабря 2026 года · [карточка на тестовых данных](materials/245/form-lines-ui.json)
