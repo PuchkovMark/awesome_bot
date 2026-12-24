@@ -3,7 +3,6 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import type { CabinetTarget } from '../../../../src/contracts/cabinet-bot';
 import type { CabinetClient, CabinetError } from '../../shared/api';
-import { useLiveStamp } from '../../shared/live/LiveChanges';
 import { ControlPanel } from '../../chats/ControlPanel';
 import { canLeaveControls } from '../../chats/controls/navigation';
 import { useOverlayBack } from '../../shared/useOverlayBack';
@@ -36,7 +35,6 @@ export function MemberAccess({
 }) {
   const card = useContext(CabinetSession)?.member;
   const [target, select] = useState<string>();
-  const stamp = useLiveStamp('settings');
   function close() {
     if (!canLeaveControls()) return false;
     select(undefined);
@@ -63,7 +61,6 @@ export function MemberAccess({
               client={client}
               section="rights"
               initialMember={target}
-              stamp={stamp ?? ''}
               denied={(error) => {
                 select(undefined);
                 deny(error);

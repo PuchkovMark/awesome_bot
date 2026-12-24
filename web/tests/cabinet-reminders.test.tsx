@@ -94,7 +94,12 @@ test('личное расписание, отказ от отмены и пов�
     async (_, init) => {
       const q = JSON.parse(String(init?.body)) as CabinetQuery;
       requests.push(q);
-      if (q.operation === 'watch') return new Promise<Response>(() => {});
+      if (q.operation === 'watch')
+        return Response.json({
+          topic: 'mine',
+          cursor: 'x'.repeat(43),
+          changes: { settings: 's'.repeat(43) },
+        });
       if (q.operation === 'my_reminders') return Response.json({ items: [item] });
       if (q.operation === 'local_prepare')
         return Response.json({ result: 'prepared', proof: 'a'.repeat(32) });
@@ -116,6 +121,14 @@ test('личное расписание, отказ от отмены и пов�
     await act(async () =>
       root.render(<MyReminders client={client} view="local" denied={vi.fn()} />),
     );
+    expect(requests.filter((q) => q.operation === 'my_reminders')).toHaveLength(1);
+    await act(async () => window.dispatchEvent(new Event('pagehide')));
+    await act(async () => window.dispatchEvent(new Event('pageshow')));
+    expect(requests.filter((q) => q.operation === 'my_reminders')).toHaveLength(1);
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="Обновить расписание"]')!.click(),
+    );
+    expect(requests.filter((q) => q.operation === 'my_reminders')).toHaveLength(2);
     expect(host.textContent).toContain('Взять документы');
     expect(host.textContent).toContain('10:00');
     await click('li button', 'Отменить отправку');

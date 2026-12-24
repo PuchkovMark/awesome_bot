@@ -16,6 +16,7 @@ export function useLiveRead<T>(
   stamp: string | undefined,
   read: (background: boolean, signal: AbortSignal) => Promise<T>,
   scope: string | object = identity,
+  automaticRetry = true,
 ): LiveReadResult<T> | undefined {
   const load = useEffectEvent(read);
   const refresh = useRef<() => void>(undefined);
@@ -76,7 +77,7 @@ export function useLiveRead<T>(
               return { identity, scope, error, previous: previous.data ?? previous.previous };
             });
             if (denied) loaded = false;
-            failed = !denied;
+            failed = automaticRetry && !denied;
             if (failed && !pending) {
               retry = setTimeout(resume, backoff);
               backoff = Math.min(backoff * 2, 10_000);
@@ -104,7 +105,7 @@ export function useLiveRead<T>(
       refresh.current = undefined;
       controller.abort();
     };
-  }, [identity, scope]);
+  }, [identity, scope, automaticRetry]);
   useEffect(() => {
     if (stamp !== undefined) refresh.current?.();
   }, [identity, scope, stamp]);

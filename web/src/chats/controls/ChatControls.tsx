@@ -23,7 +23,6 @@ export function ChatControls({
   chat,
   client,
   denied,
-  stamp,
   section,
   initialMember,
 }: {
@@ -32,7 +31,6 @@ export function ChatControls({
   view: 'owner' | 'local';
   client: CabinetClient;
   denied: (e: CabinetError) => void;
-  stamp: string;
   section: Editor;
 }) {
   const { chatId, generation } = chat;
@@ -55,7 +53,7 @@ export function ChatControls({
   const live = useLiveStamp(section === 'polls' ? 'polls' : 'memory');
   const read = useLiveRead(
     view + '/' + chatId + '/' + generation + '/' + panel,
-    stamp + '/' + reload + '/' + lookup + '/' + before + '/' + closed,
+    reload + '/' + lookup + '/' + before + '/' + closed,
     async (_, signal) => ({
       live,
       lookup,
@@ -74,6 +72,8 @@ export function ChatControls({
         signal,
       ),
     }),
+    undefined,
+    false,
   );
   const close = useEffectEvent(denied);
   const data = read?.data?.value;
@@ -135,6 +135,19 @@ export function ChatControls({
       <ReadWarning read={read} section="настройки" />
       <CommandFeedback
         command={command}
+        refreshLabel={
+          'Обновить ' +
+          {
+            reminders: 'расписание',
+            polls: 'опросы',
+            pins: 'закрепления',
+            welcome: 'приветствие и вопросы',
+            passport: 'паспорт',
+            behavior: 'настройки поведения',
+            rights: 'права',
+            memory: 'историю',
+          }[section]
+        }
         retry={retry}
         title={(chat.title ?? 'Беседа') + ' · ' + chatId}
       />
@@ -150,7 +163,7 @@ export function ChatControls({
             client={client}
             command={command}
             view={view}
-            stamp={stamp + '/' + reload}
+            stamp={String(reload)}
             denied={denied}
             group={{ chat, data }}
           />

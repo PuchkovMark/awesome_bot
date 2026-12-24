@@ -8,10 +8,12 @@ export function CommandFeedback({
   title,
   command,
   retry,
+  refreshLabel,
 }: {
   title: string;
   command: Command;
   retry: () => void;
+  refreshLabel: string;
 }) {
   useOverlayBack(!!command.prompt, () => command.confirm(false));
   return (
@@ -52,7 +54,7 @@ export function CommandFeedback({
         </DialogActions>
       </Dialog>
       <SectionAction>
-        <RefreshButton label="Обновить" onClick={retry} />
+        <RefreshButton label={refreshLabel} onClick={retry} />
       </SectionAction>
       {command.notice && (
         <Alert

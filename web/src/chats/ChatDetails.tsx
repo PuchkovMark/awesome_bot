@@ -84,7 +84,6 @@ export function ChatDetails({
   const [accessVersion, resetAccess] = useState(0);
   const [reload, setReload] = useState(0);
   const stamp = useLiveStamp('diagnostics');
-  const settings = useLiveStamp('settings');
   function closeControls(e: CabinetError) {
     if (e.reason === 'forbidden') {
       resetAccess((n) => n + 1);
@@ -149,7 +148,6 @@ export function ChatDetails({
                     view="owner"
                     chat={chat}
                     client={client}
-                    stamp={settings ?? ''}
                     denied={closeControls}
                   />
                 </>

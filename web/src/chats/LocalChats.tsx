@@ -225,7 +225,6 @@ export function LocalChats({
                 chat={current}
                 client={client}
                 denied={denied}
-                stamp={watch.changes?.settings ?? ''}
               />
             ) : section === 'overview' ? (
               <ChatOverview client={client} chat={current} view="local" denied={denied} />

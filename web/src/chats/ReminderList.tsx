@@ -74,13 +74,18 @@ export function ReminderList({ view, group, client, command, denied, stamp }: Pr
   const [removed, remove] = useState<string>();
   const chat = group?.chat;
   const key = view + '/' + (chat ? chat.chatId + '/' + chat.generation : 'mine');
-  const read = useLiveRead('schedule/' + key, stamp + '/' + retry, (_, signal) =>
-    client.detail(
-      chat
-        ? { operation: 'group_reminders', chatId: chat.chatId, generation: chat.generation, view }
-        : { operation: 'my_reminders', view },
-      signal,
-    ),
+  const read = useLiveRead(
+    'schedule/' + key,
+    stamp + '/' + retry,
+    (_, signal) =>
+      client.detail(
+        chat
+          ? { operation: 'group_reminders', chatId: chat.chatId, generation: chat.generation, view }
+          : { operation: 'my_reminders', view },
+        signal,
+      ),
+    undefined,
+    false,
   );
   const close = useEffectEvent(denied);
   const error = read?.error;

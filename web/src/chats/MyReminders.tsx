@@ -24,7 +24,12 @@ export function MyReminders({
   return (
     <CabinetNavigation view={view} personal status={<LiveStatus status={watch.status} />}>
       <Stack spacing={2}>
-        <CommandFeedback title="Мои напоминания" command={command} retry={retry} />
+        <CommandFeedback
+          refreshLabel="Обновить расписание"
+          title="Мои напоминания"
+          command={command}
+          retry={retry}
+        />
         <Box
           component="fieldset"
           disabled={command.busy || !!command.pending}
