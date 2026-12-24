@@ -1,0 +1,127 @@
+{
+  "revision": "01b8dcdf25450a83fd844232af18ef6ce32ac900",
+  "node": "26.13.1",
+  "vitest": "5.1.1",
+  "expectedFiles": 644,
+  "missing": [],
+  "unexpected": [],
+  "runs": {
+    "all": {
+      "files": 643,
+      "cases": 5101,
+      "passed": 5038,
+      "skipped": 61,
+      "failed": 2,
+      "successful": false,
+      "failedFiles": [
+        "tests/application-address-preferences.test.ts",
+        "tests/evals-cli.test.ts"
+      ],
+      "catalogueMs": 360272
+    },
+    "address-fixed": {
+      "files": 1,
+      "cases": 12,
+      "passed": 12,
+      "successful": true,
+      "failedFiles": []
+    },
+    "catalogue": {
+      "files": 1,
+      "cases": 6,
+      "passed": 5,
+      "failed": 1,
+      "successful": false,
+      "failedFiles": [
+        "tests/evals-cli.test.ts"
+      ],
+      "catalogueMs": 259563
+    },
+    "boundaries": {
+      "files": 1,
+      "cases": 5,
+      "passed": 5,
+      "successful": true,
+      "failedFiles": []
+    },
+    "catalogue-captured": {
+      "files": 1,
+      "cases": 6,
+      "passed": 6,
+      "successful": true,
+      "failedFiles": [],
+      "catalogueMs": 292817,
+      "catalogueScenariosPassed": 265
+    }
+  },
+  "totalsWithReruns": {
+    "files": 644,
+    "cases": 5106,
+    "passed": 5045,
+    "skipped": 61,
+    "failedFiles": []
+  },
+  "cabinetWithReruns": {
+    "files": 53,
+    "cases": 201,
+    "passed": 200,
+    "skipped": 1
+  },
+  "skippedByFile": {
+    "tests/acceptance-comparison.test.ts": 1,
+    "tests/application-file-creation.test.ts": 7,
+    "tests/application-group-tool-eval.test.ts": 7,
+    "tests/application-intent-selection-model.test.ts": 1,
+    "tests/application-natural-requests-model.test.ts": 1,
+    "tests/application-vk-documents.test.ts": 2,
+    "tests/application-vk-image-generation.test.ts": 1,
+    "tests/application-vk-presentations.test.ts": 2,
+    "tests/cabinet-container.test.ts": 1,
+    "tests/chat-summary-go.test.ts": 3,
+    "tests/delegation-comparison-model.test.ts": 1,
+    "tests/delegation-go-comparison.test.ts": 1,
+    "tests/document-converter.test.ts": 8,
+    "tests/document-editing.test.ts": 2,
+    "tests/document-reader.test.ts": 9,
+    "tests/document-worker-isolation.test.ts": 2,
+    "tests/history-embeddings.test.ts": 2,
+    "tests/intent-contract-comparison.test.ts": 2,
+    "tests/natural-first-request-cost.test.ts": 1,
+    "tests/openai-image-generation.test.ts": 1,
+    "tests/owner-gateway-acceptance.test.ts": 1,
+    "tests/semantic-history-quality.test.ts": 1,
+    "tests/vk-private-gateway-acceptance.test.ts": 4
+  },
+  "testFix": "ef7294e32b2cc2b12dd94a6acf5d0f82383876ba",
+  "countsNote": "Числа после повторов посчитаны по последнему полному результату каждого файла. Первые запуски показаны отдельно. В тестах кабинета учитываются tests/cabinet-* и web/tests/.",
+  "source": "Локальная копия проекта. Внешние проверки и сценарии с явным флагом не включались. Каталог tests/load проверяется отдельно.",
+  "buildTestDurationsMs": [
+    289645,
+    180738,
+    158365,
+    154572,
+    130611
+  ],
+  "eslintSamples": [
+    {
+      "seconds": 139.6,
+      "peakRssMiB": 3115
+    },
+    {
+      "seconds": 176.2,
+      "peakRssMiB": 3098
+    },
+    {
+      "seconds": 153.8,
+      "peakRssMiB": 3032
+    },
+    {
+      "seconds": 150.0,
+      "peakRssMiB": 3128
+    },
+    {
+      "seconds": 127.6,
+      "peakRssMiB": 3147
+    }
+  ]
+}
