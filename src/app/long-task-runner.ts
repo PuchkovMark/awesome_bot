@@ -311,6 +311,17 @@ export function taskSession(options: {
     },
     longTask: {
       ...(continued && {
+        runStage: async (signal, execute) => {
+          const stage = task;
+          if (!stage || signal.aborted) return;
+          const { runDeepStage } = await import('./deep-agents');
+          return runDeepStage(
+            stage,
+            signal,
+            () => current() && !routing.held() && store.read()?.revision === stage.revision,
+            execute,
+          );
+        },
         needsSectionText: (text: string) =>
           hasServiceBlock(text) || (!!task && missingTaskSection(task, text)),
       }),

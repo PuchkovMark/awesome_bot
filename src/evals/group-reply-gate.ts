@@ -1,4 +1,5 @@
 import type { IncomingMessage } from '../contracts/index';
+import { isRecord } from '../llm/validation';
 import type { MessageInput } from '../storage/types';
 import type { GroupReplyChoice, Scenario } from './types';
 
@@ -24,20 +25,78 @@ function history(messageId: string, text: string, authorName = 'Борис'): Me
   };
 }
 
+// Проверяем именно вход служебной модели. Подмена знает ожидаемое решение
+// и могла бы вернуть его даже при потере факта или ответа человека.
+function checkWindow(
+  current: string,
+  before: readonly MessageInput[],
+  after: readonly MessageInput[],
+  side?: readonly [MessageInput, MessageInput],
+): Scenario['criteria'][number] {
+  function matches(rows: unknown, expected: readonly MessageInput[], firstLine: number) {
+    return (
+      Array.isArray(rows) &&
+      rows.length === expected.length &&
+      rows.every(
+        (row, i) =>
+          isRecord(row) && row.текст === expected[i]!.text && row.строка === firstLine + i,
+      )
+    );
+  }
+  return {
+    id: 'gate-context',
+    description: 'Факт предшествует вопросу, ответ человека связан со своим вопросом.',
+    check: ({ gateRequest }) => {
+      const text = gateRequest?.messages[0]?.text;
+      if (!text) return false;
+      const data: unknown = JSON.parse(text);
+      const line = before.length + (side ? 2 : 1);
+      if (
+        !isRecord(data) ||
+        !isRecord(data.исходная) ||
+        data.исходная.текст !== current ||
+        data.исходная.строка !== line ||
+        !matches(data.до, before, 1) ||
+        !matches(data.после, after, line + (side ? 2 : 1))
+      )
+        return false;
+      if (!side) return !data.другая_ветка;
+      if (!Array.isArray(data.другая_ветка) || data.другая_ветка.length !== 2) return false;
+      const [question, reply] = data.другая_ветка;
+      return (
+        isRecord(question) &&
+        isRecord(reply) &&
+        question.текст === side[0].text &&
+        reply.текст === side[1].text &&
+        question.строка === line - 1 &&
+        reply.строка === line + 1 &&
+        reply.ответ_на === question.строка &&
+        typeof reply.автор === 'number' &&
+        typeof data.исходная.автор === 'number' &&
+        reply.автор !== data.исходная.автор
+      );
+    },
+  };
+}
+
 function scenario(
   id: string,
   text: string,
   expected: GroupReplyChoice,
   options: {
+    revision?: number;
     mode?: 'active' | 'normal' | 'silent';
     input?: Partial<IncomingMessage>;
     comparison?: 'direct' | 'name';
     before?: readonly MessageInput[];
     after?: readonly MessageInput[];
+    side?: readonly [MessageInput, MessageInput];
     expectedFact?: string;
   } = {},
 ): Scenario {
   const mode = options.mode ?? 'normal';
+  const { before = [], after = [], side } = options;
+  const later = side ? [side[1], ...after] : after;
   const explicit = options.input?.isMentioned === true || options.input?.isReplyToBot === true;
   const expectedRoute = options.input?.isMentioned
     ? 'mention'
@@ -48,7 +107,7 @@ function scenario(
         : 'name';
   return {
     id: `group-reply-${id}`,
-    revision: 1,
+    revision: options.revision ?? 1,
     title: 'Выбор ответа в беседе',
     prompt: groupPrompt,
     promptKey: 'group-reply-eval',
@@ -68,15 +127,16 @@ function scenario(
       attachments: [],
       ...options.input,
     },
-    history: options.before ?? [],
+    history: side ? [...before, side[0]] : before,
     groupReply: {
       expected,
       mode,
-      ...(options.after ? { after: options.after } : {}),
+      ...(later.length ? { after: later } : {}),
       ...(options.comparison ? { comparison: options.comparison } : {}),
     },
     answer: options.expectedFact ?? 'Синтетическая реплика основной модели.',
     criteria: [
+      ...(before.length ? [checkWindow(text, before, after, side)] : []),
       {
         id: 'decision',
         description: `Ожидаемое решение ${expected}.`,
@@ -98,11 +158,28 @@ function scenario(
         vk: 'Проверьте наличие или отсутствие ответа в той же тестовой беседе.',
       },
     ],
-    vkSteps: [`В тестовой беседе с режимом ${mode} отправьте «${text}».`],
+    vkSteps: [
+      ...before.map((row) => `${row.authorName} пишет «${row.text}».`),
+      ...(side ? [`${side[0].authorName} спрашивает «${side[0].text}».`] : []),
+      `В тестовой беседе с режимом ${mode} отправьте «${text}».`,
+      ...(side
+        ? [`До решения бота вторая Ира отвечает именно на вопрос о футболе «${side[1].text}».`]
+        : []),
+      ...after.map((row) => `До решения бота ${row.authorName} пишет «${row.text}».`),
+    ],
   };
 }
 
 const meetingFact = history('meeting-fact', 'Итак, встречаемся у фонтана в 18:30.');
+const football = [
+  { ...history('football', 'А футбол во сколько?', 'Саша'), userId: 'synthetic:sasha' },
+  {
+    ...history('football-time', 'В восемь вечера.', 'Ира'),
+    userId: 'synthetic:other',
+    replyToMessageId: 'football',
+  },
+] as const;
+const meetingPlace = history('place', 'Собираемся у кинотеатра в 12:00.');
 
 export const groupReplyScenarios: readonly Scenario[] = [
   scenario('language-test', 'Пенек сделай мне тест на язык любви', 'answer'),
@@ -140,14 +217,37 @@ export const groupReplyScenarios: readonly Scenario[] = [
     mode: 'active',
   }),
   scenario('open-meeting', meeting, 'answer', {
+    revision: 2,
     mode: 'active',
     before: [meetingFact],
     expectedFact: '18:30',
   }),
   scenario('settled-meeting', meeting, 'silence', {
+    revision: 2,
     mode: 'active',
     before: [meetingFact],
     after: [history('meeting-answer', 'Алиса, встретимся у фонтана в 18:30.')],
+  }),
+  scenario('parallel-meeting', 'Где мы встречаемся?', 'answer', {
+    mode: 'active',
+    input: { authorName: 'Ира' },
+    before: [meetingPlace],
+    side: football,
+    expectedFact: 'кинотеатр',
+  }),
+  scenario('parallel-settled', 'Где мы встречаемся?', 'silence', {
+    mode: 'active',
+    input: { authorName: 'Ира' },
+    before: [meetingPlace],
+    side: football,
+    after: [history('answered', 'Ира, у кинотеатра.')],
+  }),
+  scenario('parallel-exhibition', 'Во сколько открывается выставка?', 'answer', {
+    mode: 'active',
+    input: { authorName: 'Ира' },
+    before: [history('opening', 'Выставка открывается в 11:30.')],
+    side: football,
+    expectedFact: '11:30',
   }),
   scenario('other-reply', 'Пенёк, смотри на чертёж.', 'none', {
     mode: 'active',

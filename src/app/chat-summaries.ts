@@ -86,6 +86,7 @@ function withSummaryOutputLimits(
 export function applicationSummaries(options: {
   storage: Storage;
   client: LlmClient;
+  memoryClient?: LlmClient;
   llmAdmission?: LlmAdmission;
   model: string;
   sessionSecret: string;
@@ -272,7 +273,7 @@ export function applicationSummaries(options: {
                 };
                 const response = await measureModelCall(
                   meter,
-                  options.client,
+                  metadata?.reflection ? (options.memoryClient ?? options.client) : options.client,
                   request,
                   { executor: 'main', step: previousSteps + step },
                   { current: allowed, onSend },
@@ -323,12 +324,12 @@ export function applicationSummaries(options: {
         const bounds = store.bounds(scope);
         if (settings && bounds.first !== null && bounds.cutoff !== null) {
           try {
-            await engine.maintain(
-              buildRun(scope, bounds.cutoff),
-              bounds.first,
-              Date.now(),
-              settings.timezone,
-            );
+            const run = buildRun(scope, bounds.cutoff);
+            await engine.maintain(run, bounds.first, Date.now(), settings.timezone);
+            if (run.observe && run.adaptive && run.current() && options.backgroundReady()) {
+              const { reflectMemory } = await import('./mastra/observations');
+              await reflectMemory(storage, scope, bounds.cutoff + 1, run.compression);
+            }
             life.transaction(scope, (db) =>
               db
                 .prepare('INSERT OR REPLACE INTO summary_wait VALUES(?,?,?,?)')

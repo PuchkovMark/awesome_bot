@@ -1,0 +1,615 @@
+{
+  "date": "2026-12-24",
+  "environment": {
+    "platform": "Ubuntu x86_64",
+    "node": "26.13.1",
+    "npm": "11.20.0",
+    "vitest": "5.1.1",
+    "sqlite": "3.54.1",
+    "schema": 150,
+    "sharedHost": true,
+    "syntheticData": true,
+    "modelCallsExternal": 0,
+    "vkCallsExternal": 0
+  },
+  "source": {
+    "base": "200502e9fc843c2f38d8f0bb78ccf2109ade495d",
+    "workingCopy": true,
+    "manifestFiles": 1993,
+    "changedFromInitialSnapshot": [
+      "ops/stack/tests/243-mastra.mjs",
+      "ops/stack/tests/243-mastra.sh",
+      "ops/stack/tests/recap.mjs",
+      "ops/stack/tests/recap.sh",
+      "src/storage/memory-evidence.ts",
+      "tests/mastra-recap.test.ts"
+    ],
+    "manifestSha256": "53b9ede0040098f90e5820432d10ebddece04a26593cc63cc9c44077a83f5320"
+  },
+  "checks": {
+    "build": true,
+    "memoryTests": {
+      "files": 5,
+      "passed": 70,
+      "failed": 0
+    },
+    "queueLoad": {
+      "files": 3,
+      "passed": 9,
+      "failed": 0,
+      "observations": [
+        {
+          "messages": 300001,
+          "jobs": 300001,
+          "duringCopyMs": 61,
+          "createMs": 11943,
+          "bytes": 148086784,
+          "rehearsalMs": 15228,
+          "downtimeMs": 11855,
+          "totalMs": 27083
+        },
+        {
+          "messages": 1500,
+          "authors": 120,
+          "writeMs": 33,
+          "searchMs": {
+            "p50": 19.81,
+            "p95": 110.04
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 5000,
+          "authors": 120,
+          "writeMs": 93,
+          "searchMs": {
+            "p50": 17.24,
+            "p95": 368.15
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 20000,
+          "authors": 120,
+          "writeMs": 367,
+          "searchMs": {
+            "p50": 60.93,
+            "p95": 1042.4
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 50000,
+          "authors": 120,
+          "writeMs": 235,
+          "searchMs": {
+            "p50": 111.84,
+            "p95": 227.5
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "authors": 80,
+          "facts": 8000,
+          "steps": 167,
+          "factBytes": 3686400,
+          "reflectionBytes": 0,
+          "maxBytes": 700,
+          "searchMs": {
+            "p50": 12.27,
+            "p95": 155.68
+          }
+        },
+        {
+          "participants": 120,
+          "messages": 10000,
+          "before": 0,
+          "after": 120,
+          "delivered": 3,
+          "elapsedMs": [
+            2834,
+            1893,
+            2301
+          ]
+        }
+      ]
+    },
+    "localEvals": {
+      "simulated": true,
+      "passed": 265,
+      "violations": 0,
+      "technicalFailures": 0
+    },
+    "regression": {
+      "manifestSha256": "50a8b4c8a9d878f71bc80c22b05d2eaf929cd59edcf73a7e077f25782cbe9de1",
+      "source": "beforeFixes",
+      "splitRun": true,
+      "singleReleaseRun": false,
+      "interruptedBySIGTERM": true,
+      "interrupted": {
+        "files": 230,
+        "passed": 2768,
+        "failed": 90,
+        "skipped": 12
+      },
+      "afterCompletingBatches": {
+        "files": 641,
+        "passed": 4970,
+        "failed": 94,
+        "skipped": 61
+      },
+      "failuresAtFirstPass": {
+        "timeouts": 77,
+        "cliBeforeBuild": 4,
+        "other": 13
+      },
+      "firstRetry": {
+        "files": 47,
+        "passed": 510,
+        "failed": 17,
+        "skipped": 3
+      },
+      "afterFirstRetry": {
+        "files": 641,
+        "passed": 5047,
+        "failed": 17,
+        "skipped": 61
+      },
+      "singleFiles": {
+        "files": 9,
+        "passed": 146,
+        "failed": 9,
+        "skipped": 0
+      },
+      "latestPerFile": {
+        "files": 641,
+        "passed": 5055,
+        "failed": 9,
+        "skipped": 61
+      },
+      "remainingFiles": [
+        "tests/application-chat-recap.test.ts",
+        "tests/platform-imports.test.ts",
+        "tests/eslint-environments.test.ts",
+        "tests/eslint-imports-and-tests.test.ts",
+        "tests/application-natural-requests.test.ts",
+        "tests/eslint-unused.test.ts",
+        "tests/storage-questionnaire-profile.test.ts",
+        "tests/storage-personal-data.test.ts"
+      ],
+      "timeoutDiagnostics": {
+        "filteredTests": 8,
+        "diagnosticTimeoutMs": 30000,
+        "diagnosticPassed": 8,
+        "diagnosticFailed": 0,
+        "remainingFiles": []
+      },
+      "outdatedInventoryOnBase": [
+        "memory_reflections",
+        "memory_retired_sources"
+      ]
+    }
+  },
+  "processScope": {
+    "roles": [
+      "gateway",
+      "penek"
+    ],
+    "isolation": "bubblewrap",
+    "differentNetworkNamespaces": true,
+    "externalRoutes": 0,
+    "transport": "unix",
+    "syntheticProviders": [
+      "VK",
+      "DeepSeek"
+    ],
+    "dockerComposeConfigOnly": true,
+    "dockerRehearsal": false,
+    "vkClient": false
+  },
+  "twoNamesakes": {
+    "prior": {
+      "utc": [
+        "2026-12-24T16:06:54Z",
+        "2026-12-24T16:07:38Z"
+      ],
+      "replyTo": [
+        2,
+        3,
+        4
+      ],
+      "jobsCompleted": 3,
+      "pendingPublications": 0,
+      "topics": 0,
+      "activeFacts": 4,
+      "retiredSources": 0,
+      "quickCheck": "ok",
+      "foreignKeyViolations": 0,
+      "participants": 80,
+      "labelsInRecap": [
+        "u1",
+        "u2",
+        "u1",
+        "u1"
+      ],
+      "noiseMessages": 10000,
+      "personal": [
+        {
+          "author": "u1",
+          "recentRows": 128,
+          "confirmed": 2,
+          "cancelled": 1,
+          "otherSpeakersInMemory": 0
+        },
+        {
+          "author": "u2",
+          "recentRows": 128,
+          "confirmed": 1,
+          "cancelled": 0,
+          "otherSpeakersInMemory": 0
+        }
+      ],
+      "oldPromiseOffered": true
+    },
+    "corrected": {
+      "utc": [
+        "2026-12-24T16:35:00Z",
+        "2026-12-24T16:36:15Z"
+      ],
+      "replyTo": [
+        2,
+        3,
+        4
+      ],
+      "jobsCompleted": 3,
+      "pendingPublications": 0,
+      "topics": 0,
+      "activeFacts": 3,
+      "retiredSources": 1,
+      "quickCheck": "ok",
+      "foreignKeyViolations": 0,
+      "participants": 80,
+      "labelsInRecap": [
+        "u1",
+        "u2",
+        "u1",
+        "u1"
+      ],
+      "noiseMessages": 10000,
+      "personal": [
+        {
+          "author": "u1",
+          "recentRows": 128,
+          "confirmed": 1,
+          "cancelled": 1,
+          "otherSpeakersInMemory": 0
+        },
+        {
+          "author": "u2",
+          "recentRows": 128,
+          "confirmed": 1,
+          "cancelled": 0,
+          "otherSpeakersInMemory": 0
+        }
+      ],
+      "oldPromiseOffered": false,
+      "beforeFirstObservation": {
+        "restoreMemoryRuns": 2,
+        "excerptsBySpeaker": [
+          [
+            3,
+            4
+          ],
+          [
+            2
+          ]
+        ],
+        "replayedPromiseBlocked": true,
+        "excerptsAfterRemovingRefusal": [
+          2,
+          4
+        ]
+      }
+    }
+  },
+  "restart": {
+    "supervisorSIGTERM": {
+      "utc": [
+        "2026-12-24T16:36:23Z",
+        "2026-12-24T16:38:25Z"
+      ],
+      "replyTo": [
+        2,
+        3
+      ],
+      "jobsCompleted": 2,
+      "pendingPublications": 0,
+      "topics": 0,
+      "activeFacts": 2,
+      "retiredSources": 0,
+      "quickCheck": "ok",
+      "foreignKeyViolations": 0,
+      "partCalls": [
+        1,
+        1,
+        1
+      ],
+      "withdrawnTextPublished": false,
+      "pendingBeforeWithdrawal": 1,
+      "firstCompletedBeforeReplay": true
+    },
+    "botSIGKILL": {
+      "utc": [
+        "2026-12-24T16:38:31Z",
+        "2026-12-24T16:40:44Z"
+      ],
+      "replyTo": [
+        2,
+        3
+      ],
+      "jobsCompleted": 2,
+      "pendingPublications": 0,
+      "topics": 0,
+      "activeFacts": 2,
+      "retiredSources": 0,
+      "quickCheck": "ok",
+      "foreignKeyViolations": 0,
+      "partCalls": [
+        1,
+        1,
+        1
+      ],
+      "withdrawnTextPublished": false,
+      "pendingBeforeWithdrawal": 1,
+      "firstCompletedBeforeReplay": true
+    },
+    "gatewaySIGKILL": {
+      "utc": [
+        "2026-12-24T16:44:34Z",
+        "2026-12-24T16:45:14Z"
+      ],
+      "replyTo": [
+        2,
+        3,
+        4
+      ],
+      "jobsCompleted": 3,
+      "pendingPublications": 0,
+      "topics": 0,
+      "activeFacts": 0,
+      "retiredSources": 0,
+      "quickCheck": "ok",
+      "foreignKeyViolations": 0,
+      "compressions": 1,
+      "cacheHits": 2
+    }
+  },
+  "compatibility": {
+    "base": "529292309267bab98af67cb77e8cdae0300c480a",
+    "workingCopy": true,
+    "schema": 153,
+    "sourceFiles": 2033,
+    "beforeQueueFix": {
+      "manifestSha256": "8223576c008b3c6fde824b59901ac01ee459ddf9efa2d3b43dc85af14186f786",
+      "runs": [
+        {
+          "files": 21,
+          "passed": 147,
+          "failed": 3,
+          "skipped": 0
+        },
+        {
+          "files": 2,
+          "passed": 25,
+          "failed": 1,
+          "skipped": 0
+        },
+        {
+          "files": 1,
+          "passed": 5,
+          "failed": 0,
+          "skipped": 0
+        }
+      ],
+      "latestPerFile": {
+        "files": 21,
+        "passed": 150,
+        "failed": 0,
+        "skipped": 0
+      },
+      "restartsManifestSha256": "200bef88e88660589c238f35eb41216c77e154ea481ed7417380891b98a033a0",
+      "commandChecksInContinuation": 4,
+      "supervisorSIGTERM": {
+        "replyTo": [
+          2,
+          3
+        ],
+        "pendingPublications": 0,
+        "quickCheck": "ok",
+        "foreignKeyViolations": 0,
+        "topics": 0,
+        "commandChecks": 6,
+        "partCalls": [
+          1,
+          1,
+          1
+        ],
+        "withdrawnTextPublished": false
+      },
+      "botSIGKILL": {
+        "replyTo": [
+          2,
+          3
+        ],
+        "pendingPublications": 0,
+        "quickCheck": "ok",
+        "foreignKeyViolations": 0,
+        "topics": 0,
+        "commandChecks": 5,
+        "partCalls": [
+          1,
+          1,
+          1
+        ],
+        "withdrawnTextPublished": false
+      }
+    },
+    "afterQueueFix": {
+      "manifestSha256": "415cce8354e99fb59964aea311e68be956b1540d7851dac6dc71edb39fa2dc4a",
+      "queueTest": {
+        "files": 1,
+        "passed": 3,
+        "failed": 0,
+        "skipped": 0
+      },
+      "queueAndMemoryFirstPass": {
+        "files": 32,
+        "passed": 185,
+        "failed": 3,
+        "skipped": 0
+      },
+      "queuePlan": {
+        "samePlan": true,
+        "details": [
+          "SEARCH rr USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN"
+        ],
+        "sqlite": "3.54.1"
+      },
+      "commandChecksInContinuation": 2,
+      "supervisorSIGTERM": {
+        "replyTo": [
+          2,
+          3
+        ],
+        "pendingPublications": 0,
+        "quickCheck": "ok",
+        "foreignKeyViolations": 0,
+        "topics": 0,
+        "commandChecks": 2,
+        "partCalls": [
+          1,
+          1,
+          1
+        ],
+        "withdrawnTextPublished": false
+      },
+      "botSIGKILL": {
+        "replyTo": [
+          2,
+          3
+        ],
+        "pendingPublications": 0,
+        "quickCheck": "ok",
+        "foreignKeyViolations": 0,
+        "topics": 0,
+        "commandChecks": 2,
+        "partCalls": [
+          1,
+          1,
+          1
+        ],
+        "withdrawnTextPublished": false
+      },
+      "gatewaySIGKILL": {
+        "replyTo": [
+          2,
+          3,
+          4
+        ],
+        "pendingPublications": 0,
+        "quickCheck": "ok",
+        "foreignKeyViolations": 0,
+        "topics": 0,
+        "commandChecks": 3,
+        "cacheAfterFirst": 0,
+        "cacheTotal": 2,
+        "compressions": 1
+      },
+      "twoNamesakes": {
+        "replyTo": [
+          2,
+          3,
+          4
+        ],
+        "pendingPublications": 0,
+        "quickCheck": "ok",
+        "foreignKeyViolations": 0,
+        "topics": 0,
+        "participants": 80,
+        "noiseMessages": 10000,
+        "confirmedBySpeaker": [
+          1,
+          1
+        ],
+        "otherSpeakersInMemory": 0,
+        "restoreRuns": 2,
+        "oldPromiseOffered": false,
+        "commandChecks": 3
+      },
+      "initialRebuildStoppedForMemory": true,
+      "compiled": true,
+      "build": true,
+      "defaultLatestPerFile": {
+        "files": 32,
+        "passed": 186,
+        "failed": 2,
+        "skipped": 0
+      },
+      "defaultRemainingFiles": [
+        "tests/application-recap-deepseek.test.ts"
+      ],
+      "diagnosticTimeoutMs": 30000,
+      "diagnosticReruns": {
+        "files": 1,
+        "passed": 5,
+        "failed": 0,
+        "skipped": 0
+      },
+      "includingDiagnosticLatestPerFile": {
+        "files": 32,
+        "passed": 188,
+        "failed": 0,
+        "skipped": 0
+      },
+      "remainingFiles": [],
+      "independentDefaultRuns": {
+        "file": "tests/application-recap-deepseek.test.ts",
+        "failedAsFile": 2,
+        "passedIndividually": 2,
+        "durationsMs": [
+          3751,
+          4782
+        ],
+        "timeLimitMs": 5000
+      },
+      "individuallyVerifiedAtDefaultLimit": 188,
+      "localEvals": {
+        "simulated": true,
+        "fetchBlocked": true,
+        "passed": 265,
+        "violations": 0,
+        "technicalFailures": 0
+      }
+    },
+    "privateCommandFollowUp": {
+      "manifestSha256": "0600cc03995b3ec1233287c27c3d7917533c050cac6299640873d6c348de0199",
+      "tests": {
+        "files": 4,
+        "passed": 10,
+        "failed": 0,
+        "skipped": 0
+      },
+      "testedFiles": [
+        "tests/application-recap-continuation.test.ts",
+        "tests/application-recap-recovery.test.ts",
+        "tests/application-command-private.test.ts",
+        "tests/application-command-continuation.test.ts"
+      ],
+      "fullBuildOnThisSnapshot": false
+    }
+  }
+}

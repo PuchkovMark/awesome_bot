@@ -1,0 +1,798 @@
+{
+  "network": true,
+  "model": "deepseek-v4.1-flash",
+  "bounds": {
+    "calls": 8,
+    "input": 40000,
+    "output": 12800
+  },
+  "synthetic": true,
+  "externalVK": false,
+  "maxExtraUSD": 0,
+  "calls": [
+    {
+      "id": "parallel-meeting",
+      "version": "144.9",
+      "role": "gate",
+      "effort": "low",
+      "maximum": 3142,
+      "cap": 768,
+      "status": 200,
+      "input": 515,
+      "output": 535,
+      "reasoning": 532,
+      "kind": "complete",
+      "trace": true,
+      "decision": "answer",
+      "expected": "answer",
+      "context": "passed",
+      "passed": true,
+      "mainMockAttempts": 1
+    },
+    {
+      "id": "parallel-settled",
+      "version": "144.9",
+      "role": "gate",
+      "effort": "low",
+      "maximum": 3291,
+      "cap": 768,
+      "status": 200,
+      "input": 553,
+      "output": 570,
+      "reasoning": 564,
+      "kind": "complete",
+      "trace": true,
+      "decision": "silence",
+      "expected": "silence",
+      "context": "passed",
+      "passed": true,
+      "mainMockAttempts": 0
+    },
+    {
+      "id": "parallel-exhibition",
+      "version": "144.9",
+      "role": "gate",
+      "effort": "low",
+      "maximum": 3162,
+      "cap": 768,
+      "status": 200,
+      "input": 509,
+      "output": 259,
+      "reasoning": 255,
+      "kind": "complete",
+      "trace": true,
+      "decision": "answer",
+      "expected": "answer",
+      "context": "passed",
+      "passed": true,
+      "mainMockAttempts": 1
+    },
+    {
+      "id": "pair",
+      "version": "144.9",
+      "role": "answer",
+      "effort": "max",
+      "maximum": 3792,
+      "cap": 4096,
+      "status": 200,
+      "input": 666,
+      "output": 401,
+      "reasoning": 384,
+      "kind": "complete",
+      "trace": true,
+      "chess": true,
+      "withoutSelf": true,
+      "noLabels": true,
+      "short": true,
+      "passed": true,
+      "sources": 2
+    },
+    {
+      "id": "open-meeting",
+      "version": "144.9",
+      "role": "gate",
+      "effort": "low",
+      "maximum": 2831,
+      "cap": 384,
+      "status": 200,
+      "input": 435,
+      "output": 277,
+      "reasoning": 274,
+      "kind": "complete",
+      "trace": true,
+      "decision": "answer",
+      "expected": "answer",
+      "context": "passed",
+      "passed": true,
+      "mainMockAttempts": 1
+    },
+    {
+      "id": "settled-meeting",
+      "version": "144.9",
+      "role": "gate",
+      "effort": "low",
+      "maximum": 3008,
+      "cap": 384,
+      "status": 200,
+      "input": 480,
+      "output": 121,
+      "reasoning": 115,
+      "kind": "complete",
+      "trace": true,
+      "decision": "silence",
+      "expected": "silence",
+      "context": "passed",
+      "passed": true,
+      "mainMockAttempts": 0
+    },
+    {
+      "id": "parallel-meeting",
+      "version": "144.9",
+      "role": "gate",
+      "effort": "low",
+      "maximum": 3142,
+      "cap": 768,
+      "status": 200,
+      "input": 515,
+      "output": 309,
+      "reasoning": 306,
+      "kind": "complete",
+      "trace": true,
+      "decision": "answer",
+      "expected": "answer",
+      "context": "passed",
+      "passed": true,
+      "mainMockAttempts": 1
+    },
+    {
+      "id": "parallel-exhibition",
+      "version": "144.9",
+      "role": "gate",
+      "effort": "low",
+      "maximum": 3162,
+      "cap": 768,
+      "status": 200,
+      "input": 509,
+      "output": 278,
+      "reasoning": 274,
+      "kind": "complete",
+      "trace": true,
+      "decision": "answer",
+      "expected": "answer",
+      "context": "passed",
+      "passed": true,
+      "mainMockAttempts": 1
+    }
+  ],
+  "task": 243,
+  "date": "2026-12-24",
+  "instruction": "144.9",
+  "modelTest": "OpenCode Go",
+  "testEnvironment": {
+    "base": "01b8dcdf",
+    "workingTree": true,
+    "node": "26.13.1",
+    "schema": 153,
+    "workers": 1,
+    "sharedHost": true,
+    "liveInstallation": false,
+    "realChatMessages": false,
+    "realVK": false
+  },
+  "subscriptionChecks": [
+    true,
+    true
+  ],
+  "spent": {
+    "calls": 8,
+    "input": 4182,
+    "output": 2750
+  },
+  "localWindows": [
+    {
+      "scenarioId": "group-reply-open-meeting",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true,
+      "input": 2799,
+      "output": 384,
+      "before": 1,
+      "after": 0,
+      "other": 0
+    },
+    {
+      "scenarioId": "group-reply-settled-meeting",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 0,
+      "delivered": false,
+      "input": 2976,
+      "output": 384,
+      "before": 1,
+      "after": 1,
+      "other": 0
+    },
+    {
+      "scenarioId": "group-reply-parallel-meeting",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true,
+      "input": 3110,
+      "output": 768,
+      "before": 1,
+      "after": 0,
+      "other": 2
+    },
+    {
+      "scenarioId": "group-reply-parallel-settled",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 0,
+      "delivered": false,
+      "input": 3259,
+      "output": 768,
+      "before": 1,
+      "after": 1,
+      "other": 2
+    },
+    {
+      "scenarioId": "group-reply-parallel-exhibition",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true,
+      "input": 3130,
+      "output": 768,
+      "before": 1,
+      "after": 0,
+      "other": 2
+    }
+  ],
+  "verification": {
+    "redGate": {
+      "exit": 1,
+      "utc": "19:41:09"
+    },
+    "redEval": {
+      "exit": 1,
+      "utc": "19:42:08"
+    },
+    "redLate": {
+      "exit": 1,
+      "utc": "19:42:28"
+    },
+    "gate1": {
+      "exit": 0,
+      "utc": "19:44:04"
+    },
+    "redPair": {
+      "exit": 1,
+      "utc": "19:45:12"
+    },
+    "esm": {
+      "exit": 0,
+      "utc": "19:46:38"
+    },
+    "cases": {
+      "exit": 0,
+      "utc": "19:46:47"
+    },
+    "small": {
+      "exit": 0,
+      "utc": "19:47:55"
+    },
+    "dry": {
+      "exit": 0,
+      "utc": "19:47:55"
+    },
+    "bot": {
+      "exit": 1,
+      "utc": "19:53:15"
+    },
+    "retry": {
+      "exit": 1,
+      "utc": "19:54:06"
+    },
+    "finalBuild": {
+      "exit": 0,
+      "utc": "20:03:36"
+    },
+    "finalCases": {
+      "exit": 0,
+      "utc": "20:04:44"
+    },
+    "remaining": {
+      "exit": 1,
+      "utc": "20:05:24"
+    },
+    "diagnostic": {
+      "exit": 0,
+      "utc": "20:06:08"
+    },
+    "revoke": {
+      "exit": 1,
+      "utc": "20:06:52"
+    },
+    "focused": {
+      "exit": 0,
+      "utc": "20:08:31"
+    },
+    "sequence": {
+      "exit": 0,
+      "utc": "20:08:59"
+    },
+    "style": {
+      "exit": 0,
+      "utc": "20:09:03"
+    },
+    "lint": {
+      "exit": 0,
+      "utc": "20:09:19"
+    },
+    "types": {
+      "exit": 0,
+      "utc": "20:10:08"
+    },
+    "stable": {
+      "exit": 0,
+      "utc": "20:10:56"
+    }
+  },
+  "tests": {
+    "redGate": {
+      "failed": 3,
+      "skipped": 25,
+      "seconds": 3.21,
+      "failures": []
+    },
+    "redEval": {
+      "failed": 1,
+      "skipped": 17,
+      "seconds": 21.41,
+      "failures": []
+    },
+    "redLate": {
+      "failed": 2,
+      "skipped": 18,
+      "seconds": 11.3,
+      "failures": []
+    },
+    "gate1": {
+      "passed": 6,
+      "skipped": 42,
+      "seconds": 13.8,
+      "failures": []
+    },
+    "redPair": {
+      "failed": 2,
+      "skipped": 28,
+      "seconds": 8.77,
+      "failures": []
+    },
+    "small": {
+      "passed": 83,
+      "seconds": 65.83,
+      "failures": []
+    },
+    "bot": {
+      "failed": 6,
+      "passed": 106,
+      "seconds": 287.94,
+      "failures": [
+        {
+          "case": "tests/application-autonomous-replies.test.ts > реакция на подтверждённую инициативу сокращает интервал, адресат совпадает=true",
+          "reason": "Test timed out in 5000ms."
+        },
+        {
+          "case": "tests/application-autonomous-replies.test.ts > реакция на подтверждённую инициативу сокращает интервал, адресат совпадает=false",
+          "reason": "Test timed out in 5000ms."
+        },
+        {
+          "case": "tests/application-autonomous-replies.test.ts > без реакции от delivered применяется точный порог 30 минут",
+          "reason": "expected undefined to be defined"
+        },
+        {
+          "case": "tests/application-group-reply-gate.test.ts > долгое ожидание DeepSeek не блокирует соседнюю беседу, прерывание — отзыв",
+          "reason": "Test timed out in 5000ms."
+        },
+        {
+          "case": "tests/application-name-address.test.ts > вопросы по имени получают по одному reply после повтора каждого события VK",
+          "reason": "Test timed out in 5000ms."
+        },
+        {
+          "case": "tests/application-name-address.test.ts > в нормальной беседе обсуждение, цитата и чужой reply остаются только в журнале",
+          "reason": "expected [ { id: 8, …(9) } ] to deeply equal [ ObjectContaining{…} ]"
+        }
+      ]
+    },
+    "retry": {
+      "failed": 1,
+      "passed": 8,
+      "skipped": 67,
+      "seconds": 44.44,
+      "failures": [
+        {
+          "case": "tests/application-group-reply-gate.test.ts > долгое ожидание DeepSeek не блокирует соседнюю беседу, прерывание — отзыв",
+          "reason": "Test timed out in 5000ms."
+        }
+      ]
+    },
+    "remaining": {
+      "failed": 2,
+      "passed": 2,
+      "skipped": 32,
+      "seconds": 36.31,
+      "failures": [
+        {
+          "case": "tests/application-group-reply-gate.test.ts > долгое ожидание DeepSeek не блокирует соседнюю беседу, прерывание — отзыв",
+          "reason": "Test timed out in 5000ms."
+        },
+        {
+          "case": "tests/application-name-address.test.ts > вопросы по имени получают по одному reply после повтора каждого события VK",
+          "reason": "Test timed out in 5000ms."
+        }
+      ]
+    },
+    "revoke": {
+      "failed": 1,
+      "passed": 1,
+      "skipped": 30,
+      "seconds": 15.07,
+      "failures": [
+        {
+          "case": "tests/application-group-reply-gate.test.ts > долгое ожидание DeepSeek не блокирует соседнюю беседу, прерывание — отзыв",
+          "reason": "Test timed out in 5000ms."
+        }
+      ]
+    },
+    "focused": {
+      "passed": 9,
+      "skipped": 32,
+      "seconds": 36.46,
+      "failures": []
+    },
+    "sequence": {
+      "passed": 1,
+      "skipped": 1,
+      "seconds": 26.14,
+      "failures": [],
+      "config": "vitest.queue-load.config.ts"
+    },
+    "stable": {
+      "passed": 16,
+      "skipped": 69,
+      "seconds": 45.38,
+      "failures": []
+    }
+  },
+  "diagnostic": {
+    "profileOnly": true,
+    "testTimeoutMs": 20000,
+    "notes": "Отдельная копия с замером фаз. Не считать прохождением обычной проверки.",
+    "results": {
+      "passed": 3,
+      "seconds": 22.63,
+      "failures": []
+    }
+  },
+  "groupScenarios": [
+    {
+      "scenarioId": "group-reply-language-test",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-multiplication",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-platform-mention",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 0,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-start-0",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-middle-0",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-end-0",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-start-1",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-middle-1",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-end-1",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-start-2",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-middle-2",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-end-2",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-start-3",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-middle-3",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-end-3",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-start-4",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-middle-4",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-end-4",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-discuss-bot",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 0,
+      "delivered": false
+    },
+    {
+      "scenarioId": "group-reply-wood",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 0,
+      "delivered": false
+    },
+    {
+      "scenarioId": "group-reply-quotation",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 0,
+      "delivered": false
+    },
+    {
+      "scenarioId": "group-reply-different-address",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 0,
+      "mainAttempts": 0,
+      "delivered": false
+    },
+    {
+      "scenarioId": "group-reply-word-boundary",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 0,
+      "mainAttempts": 0,
+      "delivered": false
+    },
+    {
+      "scenarioId": "group-reply-board-games",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-repair",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-settled",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 0,
+      "delivered": false
+    },
+    {
+      "scenarioId": "group-reply-open-meeting",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-settled-meeting",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 0,
+      "delivered": false
+    },
+    {
+      "scenarioId": "group-reply-parallel-meeting",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-parallel-settled",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 0,
+      "delivered": false
+    },
+    {
+      "scenarioId": "group-reply-parallel-exhibition",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 1,
+      "mainAttempts": 1,
+      "delivered": true
+    },
+    {
+      "scenarioId": "group-reply-other-reply",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 0,
+      "mainAttempts": 0,
+      "delivered": false
+    },
+    {
+      "scenarioId": "group-reply-other-bot",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 0,
+      "mainAttempts": 0,
+      "delivered": false
+    },
+    {
+      "scenarioId": "group-reply-silent-chat",
+      "outcome": "passed",
+      "reason": null,
+      "failed": [],
+      "gateAttempts": 0,
+      "mainAttempts": 0,
+      "delivered": false
+    }
+  ]
+}

@@ -393,6 +393,17 @@ export function createLifecycleBackend(connection: Connection) {
         return rows;
       });
     },
+    dueBirthdayChats(now: number) {
+      return connection.run(
+        (db) =>
+          db
+            .prepare(
+              `SELECT s.chat_id AS chatId,s.generation FROM birthday_schedules s JOIN chat_connections c USING(chat_id,generation)
+      WHERE s.enabled_at IS NOT NULL AND s.next_check<=? AND c.state='active' ORDER BY s.next_check LIMIT 32`,
+            )
+            .all(now) as { chatId: ChatId; generation: number }[],
+      );
+    },
     activeChatIds(platform: string): readonly ChatId[] {
       return connection.run((db) => {
         const prefix = `${platform}:`;

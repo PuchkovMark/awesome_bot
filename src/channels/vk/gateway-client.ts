@@ -13,6 +13,7 @@ import {
   actionCapabilities,
   actionVersion,
   planVersion,
+  birthdayVersion,
   moderationVersion,
   gatewayPeer,
   routedInput,
@@ -47,6 +48,7 @@ export function gatewayClient(options: ClientOptions) {
   let catalog = actionCatalog(undefined);
   let extensions: readonly ActionCapability[] | undefined;
   let planEnabled = false;
+  let birthdayEnabled = false;
   let moderation = false;
   let handler: ((event: ChatChoice) => Promise<void>) | undefined;
   const authorizations = new Map<
@@ -109,6 +111,62 @@ export function gatewayClient(options: ClientOptions) {
         authorizations.delete(verify);
       }
     },
+  };
+  const birthdays: import('../../contracts/adapter').ReadBirthdays = async (
+    scope,
+    users,
+    signal,
+  ) => {
+    const target = Number(scope.chatId.slice(3));
+    const peer = current;
+    const valid = () => {
+      const row = scopeFor(target);
+      return (
+        birthdayEnabled &&
+        peer === current &&
+        !signal.aborted &&
+        options.snapshot().ready &&
+        !!row?.allowed &&
+        row.generation === scope.generation
+      );
+    };
+    const result = new Map<
+      import('../../contracts/identifiers').UserId,
+      { day: number; month: number } | null
+    >();
+    if (
+      !peer ||
+      !valid() ||
+      scope.chatId !== 'vk:' + target ||
+      !users.every((id) => /^vk:[1-9]\d*$/u.test(id))
+    )
+      return result;
+    const rows = await peer.call(
+      'birthdays',
+      { peer: target, generation: scope.generation, users: users.map((id) => Number(id.slice(3))) },
+      8000,
+      signal,
+    );
+    if (!valid() || !Array.isArray(rows)) return result;
+    for (const raw of rows) {
+      const row = vkRecord(raw);
+      if (typeof row?.id !== 'number') throw new VkRequestCancelled();
+      const user = `vk:${row.id}` as const;
+      if (!users.includes(user) || result.has(user)) throw new VkRequestCancelled();
+      if (row.day === undefined && row.month === undefined) result.set(user, null);
+      else if (
+        typeof row.day === 'number' &&
+        typeof row.month === 'number' &&
+        Number.isInteger(row.day) &&
+        Number.isInteger(row.month) &&
+        row.month >= 1 &&
+        row.month <= 12 &&
+        row.day >= 1 &&
+        row.day <= new Date(Date.UTC(2000, row.month, 0)).getUTCDate()
+      )
+        result.set(user, { day: row.day, month: row.month });
+    }
+    return result;
   };
   const moderate: import('../../contracts/moderation').Moderate = async (
     scope,
@@ -344,6 +402,7 @@ export function gatewayClient(options: ClientOptions) {
               role: 'penek',
               actions: actionVersion,
               plan: planVersion,
+              birthdays: birthdayVersion,
               moderation: moderationVersion,
             },
             3000,
@@ -354,6 +413,7 @@ export function gatewayClient(options: ClientOptions) {
           extensions =
             hello?.actions === actionVersion ? actionCapabilities(hello.extensions) : undefined;
           planEnabled = hello?.plan === planVersion;
+          birthdayEnabled = hello?.birthdays === birthdayVersion;
           moderation = hello?.moderation === moderationVersion;
           catalog = actionCatalog(hello?.catalog);
           current = peer;
@@ -369,6 +429,7 @@ export function gatewayClient(options: ClientOptions) {
           current = undefined;
           extensions = undefined;
           planEnabled = false;
+          birthdayEnabled = false;
           moderation = false;
           if (online && !signal.aborted) await listener.onGap('transport_error');
         }
@@ -383,6 +444,7 @@ export function gatewayClient(options: ClientOptions) {
     api,
     transport,
     actions,
+    birthdays,
     moderate,
     onAction(receive: (event: ChatChoice) => Promise<void>) {
       handler = receive;

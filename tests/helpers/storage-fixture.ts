@@ -46,6 +46,27 @@ function removeMessageReferences(db: Database.Database) {
 export function removeSemanticHistorySchema(db: Database.Database) {
   // Восстанавливаем форму таблиц до отделения приветствий, без новых данных.
   db.exec(`
+    DROP TRIGGER birthday_deliveries_forget;
+    DROP TRIGGER birthday_schedule_timezone;
+    DROP TRIGGER birthday_schedule_changed;
+    DROP TRIGGER birthday_schedule_choice;
+    DROP TABLE birthday_deliveries;
+    DROP TABLE birthday_schedules;
+    DROP TRIGGER birthday_choices_forget;
+    DROP TABLE birthday_choices;
+    DROP TRIGGER command_request_detach;
+    DROP TRIGGER command_request_changed;
+    DROP TRIGGER command_request_hide;
+    DROP TRIGGER command_request_departure;
+    DROP TABLE command_requests;
+    DELETE FROM schema_migrations WHERE version IN (151,152,153);
+    DROP TRIGGER memory_retired_hide;
+    DROP TRIGGER memory_retired_detach;
+    DROP TRIGGER memory_retired_edit;
+    DROP TABLE memory_retired_sources;
+    DROP TRIGGER memory_reflection_close;
+    DROP TRIGGER memory_reflection_superseded;
+    DROP TABLE memory_reflections;
     DROP TRIGGER memory_delete;
     DROP TRIGGER memory_edit;
     DROP TRIGGER memory_hide;
@@ -57,7 +78,7 @@ export function removeSemanticHistorySchema(db: Database.Database) {
     DROP VIEW mastra_recap_workflows;
     DROP INDEX mastra_recap_pending;
     ALTER TABLE chat_summaries DROP COLUMN workflow_access;
-    DELETE FROM schema_migrations WHERE version IN (147,148);
+    DELETE FROM schema_migrations WHERE version IN (147,148,149,150);
     DROP TRIGGER forget_picture_audience;
     DROP TABLE legacy_member_fields;
     DROP TABLE legacy_member_pictures;

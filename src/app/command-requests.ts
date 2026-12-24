@@ -1,10 +1,24 @@
+import type { createQuestionnaireCommands } from './questionnaire-commands';
+import type { createLifecycleService } from '../core/lifecycle/service';
+import { localMinute } from '../core/chat-control/local-minute';
+import { parseBirthday } from '../core/birthdays/sources';
+import { birthdaySources } from '../storage/birthday-sources';
+import { participantAnswer } from './participant-answers';
+import { selectParticipant } from './participant-selection';
+import { birthdayCalendar, calendarActions, publicNames } from './birthday-calendar';
+import { StorageError } from '../storage/errors';
 import type { ConnectionScope } from '../contracts/index';
 import type { LlmClient } from '../llm/types';
 import type { QueueHandlerInput, QueueCompletion } from '../core/chat-queue/types';
 import type { LlmAdmission } from '../core/llm-admission';
 import type { createAuthorizationService } from '../core/authorization/service';
 import { createJobModelAttempts } from '../core/chat-queue/delegated-attempts';
-import { commandRequest, commandChoice } from '../core/agent-loop/command-choice';
+import { formatChatControl } from '../core/chat-control/service';
+import {
+  commandRequest,
+  commandChoice,
+  readQuietInterval,
+} from '../core/agent-loop/command-choice';
 import { estimateRequestInput } from '../core/context/budget';
 import { createAttemptSummary } from '../core/agent-loop/summary';
 import { chatControlStore } from '../storage/chat-control-store';
@@ -12,17 +26,33 @@ import { participantRegistryStore } from '../storage/participant-registry';
 import type { Storage } from '../storage/types';
 import { commandCatalog } from './command-catalog';
 import { commandHelp } from './command-help';
+import { commandRequestStore } from '../storage/command-request-store';
+import { withVkCommandDelivery } from '../channels/vk/command-delivery';
+import { vkLocalId } from '../channels/vk/outbound';
+import type { createVkChannel } from '../channels/vk/channel';
+import type { CommandProposal } from '../contracts/command-action';
 
 export function commandRequests(options: {
   storage: Storage;
+  channel: ReturnType<typeof createVkChannel>;
+  groupId: number;
+  dispatch: (input: import('./command-dispatch').CommandDispatch) => Promise<boolean>;
+  observing: () => boolean;
+  submit: (work: QueueHandlerInput) => Promise<QueueCompletion | null>;
+  questionnaires: ReturnType<typeof createQuestionnaireCommands>;
+  lifecycle: Pick<
+    ReturnType<typeof createLifecycleService>,
+    'admissionScope' | 'isAdmissionCurrent'
+  >;
   authorization: Awaited<ReturnType<typeof createAuthorizationService>>;
   client: LlmClient;
   sessionId: (scope: ConnectionScope) => string;
   admission: LlmAdmission;
-  inputLimit: number;
+  modelContextTokens: number;
 }) {
   const { storage, authorization } = options;
   const controls = chatControlStore(storage);
+  const requests = commandRequestStore(storage);
   const members = participantRegistryStore(storage);
   return async (work: QueueHandlerInput): Promise<QueueCompletion | null> => {
     const { scope, route, messageId } = work;
@@ -41,7 +71,8 @@ export function commandRequests(options: {
       !source ||
       source.role !== 'user' ||
       source.forwardedIds?.length ||
-      source.senderBot === true
+      source.senderBot !== false ||
+      source.forwardedSources?.length
     )
       return null;
     const text = (work.voiceTranscript ?? source.text).trim();
@@ -49,7 +80,7 @@ export function commandRequests(options: {
       !text ||
       text.startsWith('/') ||
       text.length > 3000 ||
-      /(?:^|\s)[0-9a-f]{24,}(?:\s|$)/iu.test(text)
+      /(?:^|\s)[0-9a-f]{12,}(?:\s|$)/iu.test(text)
     )
       return null;
     const visible = () =>
@@ -62,22 +93,63 @@ export function commandRequests(options: {
     const role = await authorization.role(actor);
     if (!role.allowed || !current()) return null;
     const available = commandCatalog(role.value, route.isGroupChat);
-    const request = commandRequest(text, available, options.sessionId(scope), work.signal);
-    if (estimateRequestInput(request) > options.inputLimit) return null;
-    const attempts = createJobModelAttempts(work, current, options.admission, undefined, true);
-    const outcome = await attempts.helper(
-      options.client,
-      request,
-      [messageId],
-      0,
-      current,
-      { executor: 'main', step: 0 },
-      undefined,
-      'mode',
-    );
+    const pending = source.replyToMessageId
+      ? requests.pending(scope, source.userId, source.replyToMessageId, Date.now())
+      : undefined;
+    const wanted = pending?.action.startsWith('parameter.')
+      ? available.find((entry) => entry.action === pending.action.slice(10))
+      : undefined;
+    const quietInterval = (value: string) =>
+      readQuietInterval(value, controls.read(scope).quietHours?.end);
+    const param =
+      wanted &&
+      work.voiceTranscript === undefined &&
+      ((wanted.argument === 'number' && /^[1-9]\d{0,8}$/u.test(text)) ||
+        (wanted.argument === 'time' && localMinute(text) !== undefined) ||
+        (wanted.argument === 'interval' && quietInterval(text)) ||
+        (wanted.argument === 'date' && parseBirthday(text)) ||
+        (wanted.argument === 'person' && /^vk:[1-9]\d{0,9}$/u.test(text)))
+        ? { action: wanted.action, argument: text }
+        : undefined;
+    const confirmed =
+      pending &&
+      work.voiceTranscript === undefined &&
+      /^(?:подтверждаю|подтвердить)[.!]?$/iu.test(text) &&
+      available.some((item) => item.action === pending.action && item.textOnly);
+    const resumed: CommandProposal | undefined =
+      param ??
+      (confirmed && pending
+        ? { action: pending.action, ...(pending.argument && { argument: pending.argument }) }
+        : pending?.action === 'helpChoose' &&
+            /^(?:профиль|анкета|напоминания|управление|расход|контексты)$/iu.test(text)
+          ? { action: 'help', argument: text.toLowerCase() }
+          : undefined);
+    const cancel = pending && /^(?:отмена|нет|отменить|не надо)[.!]?$/iu.test(text);
+    const select = async () => {
+      const request = commandRequest(text, available, options.sessionId(scope), work.signal);
+      if (estimateRequestInput(request) + request.maxOutputTokens > options.modelContextTokens)
+        return null;
+      const attempts = createJobModelAttempts(work, current, options.admission, undefined, true);
+      const outcome = await attempts.helper(
+        options.client,
+        request,
+        [messageId],
+        0,
+        current,
+        { executor: 'main', step: 0 },
+        undefined,
+        'mode',
+      );
+      return outcome?.kind === 'complete' ? commandChoice(outcome.text, text, available) : null;
+    };
+    const mentions = options.channel.mentionedPeople(text);
+    const selectedReply = pending?.action === 'questionnaireView' && mentions.length === 1;
+    const command: CommandProposal | null | undefined = cancel
+      ? { action: 'cancel' }
+      : selectedReply
+        ? { action: 'questionnaireView' }
+        : (resumed ?? (await select()));
     if (!current()) return { outcome: 'interrupted' };
-    if (outcome?.kind !== 'complete') return null;
-    const command = commandChoice(outcome.text, text, available);
     if (!command) return null;
     const allowed = async () => {
       const now = await authorization.role(actor);
@@ -98,6 +170,299 @@ export function commandRequests(options: {
         result: { kind: 'complete', text: body, summary: createAttemptSummary().snapshot(0) },
       };
     }
+    const user = source.userId;
+    const sender = vkLocalId(user);
+    const ask = async (
+      prompt: string,
+      action: string,
+      argument?: string,
+    ): Promise<QueueCompletion> => {
+      if (!sender || !current() || !requests.open(scope, messageId, user, action, argument))
+        return { outcome: 'interrupted' };
+      const receipt = await withVkCommandDelivery(
+        options.groupId,
+        sender,
+        Number(source.messageId),
+        () =>
+          options.channel.deliverQuestionnairePart(scope, prompt, {
+            signal: work.signal,
+            isCurrent: current,
+            allow: allowed,
+          }),
+      );
+      if (receipt.kind === 'delivered' && current())
+        requests.delivered(scope, messageId, receipt.receipt.messageId, Date.now());
+      return { outcome: receipt.kind === 'delivered' ? 'completed' : 'failed' };
+    };
+    if (pending && (cancel || (resumed && !confirmed))) {
+      if (!requests.complete(scope, pending, user, Date.now(), () => true))
+        return { outcome: 'interrupted' };
+      if (cancel) return reply('Отменил просьбу.');
+    }
+    if (command.action === 'questionnaireSelf' || command.action === 'questionnaireView') {
+      const personal = command.action === 'questionnaireSelf';
+      let group = scope;
+      if (!route.isGroupChat) {
+        const target =
+          text.match(/(?:^|\s)(vk:2\d{9})(?=\s|$)/u)?.[1] ??
+          (selectedReply ? pending?.argument : null);
+        if (!target || !/^vk:2\d{9}$/u.test(target))
+          return reply('Укажите беседу для просмотра анкеты, например vk:2000000001.');
+        try {
+          group = options.lifecycle.admissionScope(target as ConnectionScope['chatId']);
+        } catch (error) {
+          if (error instanceof StorageError) return reply('Беседа недоступна.');
+          throw error;
+        }
+      }
+      const parent =
+        source.replyToMessageId && route.isGroupChat
+          ? await storage.contextMessages.reply(scope, source.replyToMessageId, messageId, 64)
+          : undefined;
+      const byReply =
+        parent?.role === 'user' && parent.senderBot === false ? parent.userId : undefined;
+      const explicit = mentions[0] ?? byReply;
+      const resolve = () => {
+        if (personal) return user;
+        if (mentions.length > 1 || (byReply && mentions.length && mentions[0] !== byReply)) return;
+        const snapshot = publicNames(storage, group);
+        const rows = snapshot.rows;
+        const name =
+          command.argument && options.channel.questionnaireMention(command.argument)
+            ? undefined
+            : command.argument;
+        return selectParticipant(rows, snapshot.complete, name, explicit);
+      };
+      const subject = resolve();
+      if (!subject)
+        return ask(
+          'Чью анкету показать? Ответьте на это сообщение упоминанием участника.',
+          command.action,
+          group.chatId,
+        );
+      if (
+        selectedReply &&
+        pending &&
+        !requests.complete(scope, pending, user, Date.now(), () => true)
+      )
+        return { outcome: 'interrupted' };
+      const valid = () => current() && subject === resolve();
+      const mayView = async () =>
+        valid() &&
+        (await authorization.check(actor, 'onboarding.self.manage', user)).allowed &&
+        (await allowed()) &&
+        valid();
+      if (!sender || !(await mayView())) return { outcome: 'interrupted' };
+      await withVkCommandDelivery(options.groupId, sender, Number(source.messageId), () =>
+        options.questionnaires.showSelected(scope, user, group, subject, {
+          signal: work.signal,
+          isCurrent: valid,
+          allow: mayView,
+        }),
+      );
+      return { outcome: 'completed' };
+    }
+    if (route.isGroupChat && calendarActions.has(command.action)) {
+      const calendar = birthdayCalendar(storage, scope, options.channel.birthdays);
+      const read = (signal: AbortSignal) =>
+        calendar.answer(signal, Date.now(), command.action, user, command.argument, mentions);
+      const data = await read(work.signal);
+      const fresh = () => visible() && calendar.current(data.signature, Date.now());
+      if (!current() || !fresh()) return { outcome: 'interrupted' };
+      // Шлюз запрашивает допуск повторно из очереди VK. Не ставим чтение в ту же занятую очередь.
+      let checkedUntil = 0;
+      return {
+        ...reply(data.text),
+        toolResultsCurrent: fresh,
+        verifyToolSources: async () => {
+          if (!(await allowed()) || !fresh()) return false;
+          if (Date.now() >= checkedUntil) {
+            if ((await read(AbortSignal.timeout(12_000))).text !== data.text) return false;
+            checkedUntil = Date.now() + 5000;
+          }
+          return fresh();
+        },
+      };
+    }
+    if (route.isGroupChat) {
+      const read = () =>
+        participantAnswer(storage, scope, command.action, command.argument, mentions);
+      const data = read();
+      if (data)
+        return {
+          ...reply(data.text),
+          toolResultsCurrent: () => visible() && read()?.signature === data.signature,
+        };
+    }
+    const operation = available.find((item) => item.action === command.action);
+    if (!operation) return null;
+    const prompts = {
+      time: 'В какое время? Например, 09:00.',
+      interval: 'Какие тихие часы установить? Например, с 23 до 8.',
+      date: 'Укажите день и месяц своего рождения, например 12 мая. Дата будет видна в этой беседе, если вы её не скрывали.',
+      number: 'Укажите номер цифрами.',
+      person: 'Укажите одного участника, например vk:42.',
+    };
+    const type = operation.argument;
+    if (
+      type &&
+      type !== 'topic' &&
+      type !== 'text' &&
+      ((!command.argument &&
+        !(type === 'person' && (mentions.length === 1 || source.replyToMessageId))) ||
+        (type === 'date' && !parseBirthday(command.argument ?? '')) ||
+        (type === 'time' && localMinute(command.argument ?? '') === undefined) ||
+        (type === 'interval' && !quietInterval(command.argument ?? '')))
+    ) {
+      return ask(
+        operation.description + '. ' + prompts[type] + ' Ответьте текстом или напишите «Отмена».',
+        'parameter.' + operation.action,
+      );
+    }
+    if (operation.textOnly && work.voiceTranscript !== undefined && command.action !== 'quietSet') {
+      if (
+        command.action === 'formSave' ||
+        command.action === 'pictureAttach' ||
+        command.action === 'pictureNumber'
+      )
+        return reply(
+          'Нужен текстовый ответ на исходное сообщение с анкетой или картинкой. Укажите, что именно сохранить.',
+        );
+      return ask(
+        operation.description +
+          (command.argument ? ' — ' + command.argument : '') +
+          (route.isGroupChat ? ' в этой беседе' : ' в личке') +
+          '? Ответьте текстом «Подтверждаю» или «Отмена».',
+        operation.action,
+        command.argument,
+      );
+    }
+    if (operation.action.startsWith('birthday') && route.isGroupChat) {
+      if (!(await authorization.check(actor, 'profile.self.manage', user)).allowed || !current())
+        return { outcome: 'interrupted' };
+      const change = () =>
+        birthdaySources(storage).update(scope, user, messageId, operation.action, command.argument);
+      const notice =
+        confirmed && pending
+          ? requests.complete(scope, pending, user, Date.now(), change)
+          : change();
+      return notice ? reply(notice) : { outcome: 'interrupted' };
+    }
+    if (operation.action === 'formSave') {
+      if (
+        !source.replyToMessageId ||
+        source.attachmentCount ||
+        !route.isGroupChat ||
+        source.senderBot !== false
+      )
+        return reply('Ответьте на оригинал готовой анкеты и попросите сохранить её.');
+      if (!(await authorization.check(actor, 'onboarding.self.manage', user)).allowed || !current())
+        return { outcome: 'interrupted' };
+      if (!requests.open(scope, messageId, user, operation.action))
+        return { outcome: 'interrupted' };
+      return (await options.submit(work)) ?? { outcome: 'interrupted' };
+    }
+    if (operation.syntax) {
+      let syntax = operation.syntax;
+      if (operation.argument) {
+        const argument = command.argument;
+        if (operation.argument === 'person') {
+          if (mentions.length > 1) return reply('Нужно указать одного участника.');
+          if (mentions[0]) syntax += ' ' + mentions[0];
+          else if (argument && /^vk:[1-9]\d*$/u.test(argument)) syntax += ' ' + argument;
+          else if (argument || !source.replyToMessageId)
+            return ask(
+              'Укажите одного участника для действия «' +
+                operation.description +
+                '», например vk:42.',
+              'parameter.' + operation.action,
+            );
+        } else {
+          if (!argument || (operation.argument === 'number' && !/^[1-9]\d*$/u.test(argument)))
+            return reply('Уточните параметр для действия «' + operation.description + '».');
+          syntax += ' ' + argument;
+        }
+      }
+      if (confirmed && pending && !requests.complete(scope, pending, user, Date.now(), () => true))
+        return { outcome: 'interrupted' };
+      const parent =
+        source.replyToMessageId && !confirmed && !param
+          ? await storage.contextMessages.reply(scope, source.replyToMessageId, messageId, 64)
+          : null;
+      if (!requests.open(scope, messageId, user, operation.action))
+        return { outcome: 'interrupted' };
+      const sent = await options.dispatch({
+        scope,
+        actor,
+        source,
+        group: route.isGroupChat,
+        ...(confirmed && pending && { confirmedSource: pending.source }),
+        syntax,
+        current: () =>
+          !work.signal.aborted && work.isCurrent() && members.sourcesVisible(scope, [messageId]),
+        ...(operation.action === 'modeSilent' && {
+          observing: () =>
+            options.observing() &&
+            options.lifecycle.isAdmissionCurrent(scope) &&
+            members.sourcesVisible(scope, [messageId]),
+        }),
+        // Изменение назначения завершает прежнюю ревизию. Обработчик проверяет
+        // поколение и новую ревизию перед публикацией результата.
+        ...((operation.action === 'grant' || operation.action === 'remove') && {
+          observing: options.observing,
+        }),
+        ...(parent && { parent }),
+      });
+      return sent
+        ? { outcome: 'completed' }
+        : reply('Для этого действия не хватает прав или исходных данных.');
+    }
+    if (command.action === 'quietSet') {
+      const hours = quietInterval(command.argument ?? '');
+      if (!hours) return reply('Уточните начало и конец тихих часов, например с 23 до 8.');
+      if (work.voiceTranscript !== undefined) {
+        const time = (minutes: number) =>
+          String(Math.floor(minutes / 60)).padStart(2, '0') +
+          ':' +
+          String(minutes % 60).padStart(2, '0');
+        const interval = time(hours.start) + '–' + time(hours.end);
+        return ask(
+          'Установить тихие часы этой беседы на ' +
+            interval +
+            '? Ответьте текстом «Подтверждаю» или «Отмена».',
+          command.action,
+          interval,
+        );
+      }
+      const result = await authorization.controlChat(
+        actor,
+        { kind: 'quietHours', hours },
+        current,
+        {
+          sourceChatId: scope.chatId,
+          messageId: Number(source.messageId),
+          timestamp: source.timestamp,
+        },
+        () => {
+          if (
+            confirmed &&
+            pending &&
+            !requests.complete(scope, pending, user, Date.now(), () => true)
+          )
+            throw Error('expired_confirmation');
+        },
+      );
+      if (!result.allowed || result.value.status === 'duplicate') return { outcome: 'interrupted' };
+      return reply(
+        formatChatControl(scope, { kind: 'quietHours', hours }, result.value, Date.now()) ??
+          'Тихие часы сохранены.',
+      );
+    }
+    if (command.action === 'helpChoose')
+      return ask(
+        'Какой раздел открыть? Ответьте на это сообщение названием раздела — анкета, профиль или напоминания.',
+        command.action,
+      );
     if (command.action === 'help') {
       return reply(
         commandHelp(

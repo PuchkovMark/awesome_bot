@@ -1,0 +1,466 @@
+{
+  "date": "2026-12-24",
+  "task": 243,
+  "scope": {
+    "synthetic": true,
+    "node": "26.13.1",
+    "workers": 1,
+    "vk": "mock",
+    "models": "mock",
+    "embeddings": "local E5",
+    "externalRequests": 0,
+    "host": "shared, 4 logical CPUs",
+    "schema": 153,
+    "backgroundPreparationWaitMs": 1800
+  },
+  "recap": {
+    "suite": "application-recap-deepseek.test.ts",
+    "beforeCaseLimitMs": 5000,
+    "afterCaseLimitMs": 20000,
+    "responseWaitMs": 1800,
+    "observerWaitMs": 12000,
+    "before": [
+      {
+        "failed": 4,
+        "passed": 1,
+        "runSeconds": 52.86,
+        "timeouts": 3,
+        "caseMs": [
+          7037,
+          11478,
+          5654,
+          4821,
+          6977
+        ]
+      },
+      {
+        "failed": 2,
+        "passed": 3,
+        "runSeconds": 24.17,
+        "timeouts": 1,
+        "caseMs": [
+          6084,
+          3308,
+          2412,
+          2153,
+          3470
+        ]
+      },
+      {
+        "passed": 5,
+        "runSeconds": 16.52,
+        "timeouts": 0,
+        "caseMs": [
+          4693,
+          2357,
+          2194,
+          1935,
+          2553
+        ]
+      }
+    ],
+    "intermediateTemplate": [
+      {
+        "passed": 5,
+        "runSeconds": 59.75,
+        "timeouts": 0,
+        "caseMs": [
+          13103,
+          9017,
+          4081,
+          4681,
+          9119
+        ]
+      },
+      {
+        "failed": 1,
+        "passed": 4,
+        "runSeconds": 74.47,
+        "timeouts": 1,
+        "caseMs": [
+          20576,
+          11828,
+          6768,
+          5630,
+          7332
+        ]
+      },
+      {
+        "passed": 5,
+        "runSeconds": 48.8,
+        "timeouts": 0,
+        "caseMs": [
+          10131,
+          5885,
+          5350,
+          6085,
+          6762
+        ]
+      }
+    ],
+    "sharedAfter": [
+      {
+        "failed": 1,
+        "passed": 4,
+        "runSeconds": 108.09,
+        "timeouts": 1,
+        "caseMs": [
+          31471,
+          14449,
+          5359,
+          4251,
+          18006
+        ]
+      }
+    ],
+    "serialAfter": [
+      {
+        "passed": 5,
+        "runSeconds": 44.49,
+        "timeouts": 0,
+        "caseMs": [
+          7341,
+          6624,
+          2846,
+          2418,
+          5030
+        ]
+      },
+      {
+        "failed": 1,
+        "passed": 4,
+        "runSeconds": 67.64,
+        "timeouts": 1,
+        "caseMs": [
+          31132,
+          5443,
+          5226,
+          3656,
+          5078
+        ]
+      },
+      {
+        "passed": 5,
+        "runSeconds": 59.91,
+        "timeouts": 0,
+        "caseMs": [
+          8285,
+          10533,
+          7419,
+          8712,
+          8231
+        ]
+      }
+    ],
+    "additionalShared": [
+      {
+        "failed": 2,
+        "passed": 3,
+        "runSeconds": 99.34,
+        "timeouts": 1,
+        "caseMs": [
+          18849,
+          13479,
+          21847,
+          12180,
+          16661
+        ]
+      },
+      {
+        "passed": 5,
+        "runSeconds": 82.88,
+        "timeouts": 0,
+        "caseMs": [
+          16889,
+          9588,
+          7887,
+          10723,
+          9197
+        ]
+      },
+      {
+        "passed": 5,
+        "runSeconds": 56.79,
+        "timeouts": 0,
+        "caseMs": [
+          9185,
+          5317,
+          5238,
+          4405,
+          5631
+        ]
+      }
+    ]
+  },
+  "longTasks": {
+    "applicationSelection": {
+      "passed": 2,
+      "skipped": 20,
+      "runSeconds": 51.56,
+      "timeouts": 0
+    },
+    "compiledSdk": {
+      "batches": 20,
+      "parallel": 4,
+      "calls": 64,
+      "completed": 32,
+      "stale": 16,
+      "aborted": 16,
+      "paused": 16,
+      "network": 0,
+      "wallMs": 540
+    },
+    "authorAndRecovery": {
+      "passed": 6,
+      "skipped": 34,
+      "runSeconds": 20.61,
+      "timeouts": 0
+    },
+    "authorTestTimeoutMs": 30000
+  },
+  "focused": {
+    "suites": [
+      "mastra-memory",
+      "mastra-observations",
+      "mastra-retrieval",
+      "deep-agents",
+      "group-reply-gate.unit"
+    ],
+    "first": {
+      "failed": 4,
+      "passed": 67,
+      "runSeconds": 143.5,
+      "timeouts": 4
+    },
+    "timeoutsRetested": {
+      "failed": 1,
+      "passed": 3,
+      "skipped": 31,
+      "runSeconds": 29.72,
+      "timeouts": 1
+    },
+    "additionalRetest": {
+      "failed": 1,
+      "skipped": 24,
+      "runSeconds": 14.72,
+      "timeouts": 1
+    }
+  },
+  "load": {
+    "result": {
+      "passed": 6,
+      "runSeconds": 99.35,
+      "timeouts": 0
+    },
+    "measurements": [
+      {
+        "messages": 1500,
+        "authors": 120,
+        "writeMs": 20,
+        "searchMs": {
+          "p50": 26.5,
+          "p95": 77.32
+        },
+        "vectors": 0,
+        "mode": "fts"
+      },
+      {
+        "messages": 5000,
+        "authors": 120,
+        "writeMs": 40,
+        "searchMs": {
+          "p50": 20.28,
+          "p95": 65.59
+        },
+        "vectors": 0,
+        "mode": "fts"
+      },
+      {
+        "messages": 20000,
+        "authors": 120,
+        "writeMs": 137,
+        "searchMs": {
+          "p50": 87.66,
+          "p95": 176.12
+        },
+        "vectors": 0,
+        "mode": "fts"
+      },
+      {
+        "messages": 50000,
+        "authors": 120,
+        "writeMs": 625,
+        "searchMs": {
+          "p50": 156.09,
+          "p95": 184.58
+        },
+        "vectors": 0,
+        "mode": "fts"
+      },
+      {
+        "authors": 80,
+        "facts": 8000,
+        "steps": 167,
+        "factBytes": 3674112,
+        "reflectionBytes": 0,
+        "maxBytes": 700,
+        "searchMs": {
+          "p50": 17.2,
+          "p95": 49.48
+        }
+      },
+      {
+        "participants": 120,
+        "messages": 10000,
+        "before": 0,
+        "after": 24,
+        "delivered": 3,
+        "elapsedMs": [
+          6572,
+          9337,
+          5760
+        ]
+      }
+    ]
+  },
+  "groupReply": {
+    "beforeIsolation": {
+      "failed": 4,
+      "skipped": 28,
+      "runSeconds": 56.17,
+      "timeouts": 2
+    },
+    "afterIsolation": {
+      "passed": 4,
+      "skipped": 28,
+      "runSeconds": 38.57,
+      "timeouts": 0
+    }
+  },
+  "localScenarios": {
+    "total": 265,
+    "passed": 261,
+    "other": [
+      {
+        "scenario": "group-read-wrote",
+        "outcome": "technical_error",
+        "reason": "deadline_exceeded"
+      },
+      {
+        "scenario": "group-read-assess",
+        "outcome": "technical_error",
+        "reason": "deadline_exceeded"
+      },
+      {
+        "scenario": "group-read-thread",
+        "outcome": "technical_error",
+        "reason": "deadline_exceeded"
+      },
+      {
+        "scenario": "group-read-recipient",
+        "outcome": "technical_error",
+        "reason": "deadline_exceeded"
+      }
+    ],
+    "readDeadlineMs": 1000,
+    "groupRead1": [
+      {
+        "scenarioId": "group-read-hello",
+        "outcome": "passed",
+        "reason": null,
+        "durationMs": 976,
+        "attempts": 1,
+        "reads": 0
+      },
+      {
+        "scenarioId": "group-read-quote",
+        "outcome": "passed",
+        "reason": null,
+        "durationMs": 188,
+        "attempts": 1,
+        "reads": 0
+      },
+      {
+        "scenarioId": "group-read-wrote",
+        "outcome": "passed",
+        "reason": null,
+        "durationMs": 1261,
+        "attempts": 2,
+        "reads": 3
+      },
+      {
+        "scenarioId": "group-read-assess",
+        "outcome": "passed",
+        "reason": null,
+        "durationMs": 1266,
+        "attempts": 2,
+        "reads": 3
+      },
+      {
+        "scenarioId": "group-read-thread",
+        "outcome": "passed",
+        "reason": null,
+        "durationMs": 1195,
+        "attempts": 2,
+        "reads": 3
+      },
+      {
+        "scenarioId": "group-read-recipient",
+        "outcome": "passed",
+        "reason": null,
+        "durationMs": 881,
+        "attempts": 2,
+        "reads": 3
+      }
+    ]
+  },
+  "afterWindowOptimization": {
+    "read1": {
+      "passed": 4,
+      "skipped": 22,
+      "runSeconds": 14.23,
+      "timeouts": 0
+    },
+    "read2": {
+      "passed": 2,
+      "skipped": 24,
+      "runSeconds": 10.71,
+      "timeouts": 0
+    },
+    "finalRecap": {
+      "passed": 5,
+      "runSeconds": 45.43,
+      "timeouts": 0
+    },
+    "readsuite": {
+      "passed": 36,
+      "runSeconds": 105.4,
+      "timeouts": 0
+    },
+    "observerCaseMs": [
+      3031,
+      3335
+    ],
+    "diagnosticSuiteTimeoutMs": 30000
+  },
+  "checks": {
+    "isolatedBuildEsm": "passed",
+    "typesBeforeWindowOptimization": "passed",
+    "targetedEslint": "passed",
+    "targetedPrettier": "passed",
+    "traceBoundary": "passed",
+    "contextBoundary": "passed",
+    "catalogBoundary": {
+      "isolated243": "passed",
+      "beforeCabinetUpdate": {
+        "workingTree": "failed",
+        "forbiddenAccessPaths": 23,
+        "reproducedWith": "src/storage/cabinet-refresh.ts"
+      },
+      "workingTree": "passed",
+      "forbiddenAccessPaths": 0,
+      "quotaRead": "src/storage/image-quota-read.ts"
+    },
+    "typesAfterWindowOptimization": "passed"
+  }
+}

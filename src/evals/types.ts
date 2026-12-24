@@ -55,6 +55,7 @@ export interface Observation {
   readonly topic?: TopicSample;
   readonly recap?: RecapObservation;
   readonly firstRequest?: LlmRequest;
+  readonly gateRequest?: LlmRequest;
   readonly request: LlmRequest | null;
   readonly answer: PublicationRequest | null;
   readonly historyTruncated: boolean;

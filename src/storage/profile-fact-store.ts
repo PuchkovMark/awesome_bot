@@ -437,7 +437,16 @@ export function submittedProfile(
   function source(db: Database) {
     const now = Date.now();
     const request = origin(db, scope, requestId, true, now);
-    if (!request || scope.chatId === request.userId || !isSaveSubmittedQuestionnaire(request.text))
+    if (
+      !request ||
+      scope.chatId === request.userId ||
+      (!isSaveSubmittedQuestionnaire(request.text) &&
+        !db
+          .prepare(
+            "SELECT 1 FROM command_requests WHERE source=? AND generation=? AND action='formSave' AND receipt IS NULL AND consumed IS NULL",
+          )
+          .get(requestId, scope.generation))
+    )
       return;
     // Цель берём только из пары сообщений в журнале. Модель не задаёт ни автора, ни номер.
     const target = db

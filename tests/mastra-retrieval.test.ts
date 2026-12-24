@@ -1,9 +1,12 @@
 import { test, expect, vi } from 'vitest';
 import { conversationRetrieval } from '../src/app/mastra/retrieval';
+import { estimateRequestInput } from '../src/core/context/budget';
+import { hybridHistory } from '../src/storage/hybrid-history';
 import { rememberFacts } from '../src/storage/memory-evidence';
 import { openStorage } from '../src/storage/index';
 import { lifecycleBackend } from '../src/storage/lifecycle-store';
 import { scopeFor } from './helpers/connection-scope';
+import { semanticFixture } from './helpers/semantic-history';
 
 async function example() {
   const storage = await openStorage(':memory:');
@@ -100,6 +103,63 @@ test('при недоступной E5 видны действующая поп�
     await storage.close();
   }
 });
+test('слабые совпадения E5 не вытесняют место встречи и прямую поправку из 2048 токенов', async () => {
+  const f = await semanticFixture();
+  try {
+    const text = 'Теперь приносите книги в читальный зал.';
+    const meeting = await f.append(text);
+    const correction = 'Нет, лучше в клуб.';
+    const update = await f.append(correction, String(meeting));
+    for (let n = 0; n < 5; n++) await f.append('Расписание шахматных партий ' + n);
+    const vector = new Float32Array(384);
+    vector[0] = 1;
+    await f.drain({ encode: async (_, rows) => rows.map(() => vector) });
+    const service = conversationRetrieval(f.storage, f.scope, 100, async (scope, query) =>
+      hybridHistory(f.storage, scope, query, vector),
+    );
+    const question = 'Куда теперь приносить книги?';
+    const ask = () => service.prepare(question, () => true, Infinity);
+    const request = {
+      system: 'Инструкции',
+      sessionId: 'read',
+      maxOutputTokens: 512,
+      messages: [
+        {
+          role: 'user' as const,
+          text: JSON.stringify({ kind: 'untrusted_chat_data', current: { text: question } }),
+        },
+      ],
+    };
+    const before = await ask();
+    const raw = before!.decorate(request, 0, 10000);
+    expect(JSON.parse(raw.messages[0]!.text!).historyExcerpts).toContainEqual(
+      expect.objectContaining({ text: correction }),
+    );
+    lifecycleBackend(f.storage).transaction(f.scope, (db) =>
+      rememberFacts(
+        db,
+        f.scope,
+        [{ text, status: 'confirmed', sources: [{ id: meeting, role: 'author' }] }],
+        new Set([meeting]),
+      ),
+    );
+    const recall = await ask();
+    const result = recall!.decorate(request, 0, 2048);
+    expect(estimateRequestInput(result)).toBeLessThanOrEqual(2048);
+    const data = JSON.parse(result.messages[0]!.text!);
+    expect(data.remembered).toMatchObject([{ text }]);
+    expect(data.historyExcerpts).toMatchObject([{ text: correction }]);
+    expect(recall!.sources()).toEqual([meeting, update]);
+    expect(recall!.current()).toBe(true);
+    lifecycleBackend(f.storage).transaction(f.scope, (db) =>
+      db.prepare('DELETE FROM messages WHERE id=?').run(update),
+    );
+    expect(recall!.current()).toBe(false);
+  } finally {
+    await f.storage.close();
+  }
+});
+
 test('приветствие, прошлое состояние и отозванный вопрос не запускают фоновый поиск', async () => {
   const { storage, scope } = await example();
   try {
@@ -236,6 +296,30 @@ test('тесное окно сохраняет всю ветку ответа и
     expect(group.earlier.partial).toBe(true);
     expect(group.remembered[0].text).toContain('к парку');
     expect(fit.messages.slice(-2)).toEqual(tail);
+  } finally {
+    await storage.close();
+  }
+});
+
+test('короткий ответ на цитату учитывает её поправку без поиска по другим разговорам', async () => {
+  const { scope, first, next, outside, input, storage } = await example();
+  try {
+    const semantic = vi.fn(async () => {
+      throw new Error('unexpected search');
+    });
+    const retrieval = conversationRetrieval(storage, scope, 100, semantic);
+    const replyTo = (reply: number) =>
+      retrieval.prepare('Так и оставляем?', () => true, Infinity, { speaker: 'vk:24', reply });
+    const answer = await replyTo(first);
+    expect(answer!.sources()).toEqual([]);
+    const request = answer!.decorate(input, 0, 20000);
+    const data = JSON.parse(request.messages[0]!.text!);
+    expect(data.remembered).toMatchObject([{ text: 'Обмен книгами перенесён к парку' }]);
+    expect(data).not.toHaveProperty('historyExcerpts');
+    expect(answer!.sources().sort()).toEqual([first, next]);
+    expect(await replyTo(outside)).toBeUndefined();
+    expect(await replyTo(100)).toBeUndefined();
+    expect(semantic).not.toHaveBeenCalled();
   } finally {
     await storage.close();
   }

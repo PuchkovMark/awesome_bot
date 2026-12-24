@@ -360,6 +360,17 @@ export function questionnaireProgressStore(storage: Storage) {
         participantProfileAvailable(readDeparture(db, scope, user)),
       );
     },
+    commandAuthor(scope: ConnectionScope, id: number, user: UserId) {
+      return lifecycle.transaction(
+        scope,
+        (db) =>
+          !!db
+            .prepare(
+              "SELECT 1 FROM personal_visible_messages WHERE id=? AND chat_id=? AND user_id=? AND role='user' AND sender_bot=0 AND forwarded_sources IS NULL AND purpose='service_notice'",
+            )
+            .get(id, scope.chatId, user),
+      );
+    },
     owns(scope: ConnectionScope, id: number) {
       return lifecycle.transaction(scope, (db) =>
         Boolean(

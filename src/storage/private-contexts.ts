@@ -243,6 +243,38 @@ export function discardPrivateInput(db: Database, id: number) {
   db.prepare('DELETE FROM message_documents WHERE message_id=?').run(id);
   db.prepare('DELETE FROM message_voice_recordings WHERE message_id=?').run(id);
 }
+// Служебный вопрос отправляется вне истории разговора. Его квитанция
+// допускает продолжение лишь в том разговоре, который уже открыт.
+export function isPrivateCommandReply(
+  db: Database,
+  scope: ConnectionScope,
+  input: number,
+  receipt: string,
+  now: number,
+) {
+  const bounds = historyBounds(db, scope.chatId);
+  return !!db
+    .prepare(
+      `SELECT 1 FROM command_requests r
+    JOIN personal_visible_messages m ON m.id=r.source
+    JOIN private_context_messages p ON p.message_id=m.id AND p.generation=r.generation
+    JOIN private_context_heads h ON h.chat_id=p.chat_id AND h.generation=p.generation
+    WHERE r.generation=? AND r.receipt=? AND r.consumed IS NULL AND r.expires>?
+    AND r.conversation=h.active AND p.number=h.active
+    AND m.chat_id=? AND m.user_id=m.chat_id AND m.sender_bot=0 AND m.role='user'
+    AND m.id<? AND m.id>? AND m.timestamp>?`,
+    )
+    .get(
+      scope.generation,
+      receipt,
+      now,
+      scope.chatId,
+      input,
+      bounds.clearedThrough,
+      bounds.expiredThrough,
+    );
+}
+
 export function switchPrivateReply(
   db: Database,
   scope: ConnectionScope,

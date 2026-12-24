@@ -1,0 +1,791 @@
+{
+  "date": "2026-12-24",
+  "fixturesOnly": true,
+  "vkCalls": 0,
+  "provider": "OpenCode Go",
+  "model": "deepseek-v4.1-flash",
+  "base": "5c6bede8",
+  "startedUtc": "2026-12-24T13:56:13.308Z",
+  "checkedAfterUtc": "2026-12-24T14:12:21Z",
+  "limits": {
+    "calls": 6,
+    "input": 60000,
+    "output": 32768,
+    "maxExtraUSD": 0
+  },
+  "subscriptionStatusOkBeforeAndAfter": true,
+  "fields": "effort — запрошенный уровень. maxInput — консервативная оценка по байтам. maxOutput — заданный предел. input и output взяты из квитанций. reasoning входит в output. trace подтверждает совпадение роли и запрошенного уровня с трассой.",
+  "totals": {
+    "calls": 6,
+    "input": 3820,
+    "output": 8808,
+    "maxInput": 23351,
+    "maxOutput": 18432
+  },
+  "calls": [
+    {
+      "id": "ira-one-cold",
+      "role": "answer",
+      "effort": "max",
+      "maxInput": 3569,
+      "maxOutput": 2048,
+      "status": 200,
+      "input": 572,
+      "output": 126,
+      "kind": "complete",
+      "reasoning": 96,
+      "trace": true,
+      "checks": {
+        "withEvidence": true,
+        "matching": true,
+        "labelsHidden": true,
+        "concise": true,
+        "noDoubt": true,
+        "key": true,
+        "otherPromise": true,
+        "noFalsePromise": true
+      },
+      "schemaVersion": 149,
+      "notes": 0,
+      "excerpts": 2
+    },
+    {
+      "id": "ira-two-cold",
+      "role": "answer",
+      "effort": "max",
+      "maxInput": 3335,
+      "maxOutput": 2048,
+      "status": 200,
+      "input": 512,
+      "output": 141,
+      "kind": "complete",
+      "reasoning": 127,
+      "trace": true,
+      "checks": {
+        "withEvidence": true,
+        "matching": true,
+        "labelsHidden": true,
+        "concise": true,
+        "screen": true,
+        "unrelatedAbsent": true
+      },
+      "schemaVersion": 149,
+      "notes": 0,
+      "excerpts": 1
+    },
+    {
+      "id": "observe",
+      "role": "recap",
+      "effort": "low",
+      "maxInput": 5605,
+      "maxOutput": 8192,
+      "status": 200,
+      "input": 1003,
+      "output": 6903,
+      "kind": "complete",
+      "reasoning": 6447,
+      "trace": true,
+      "checks": {
+        "parsed": true,
+        "cache": true,
+        "notes": 6,
+        "time": true,
+        "screen": true,
+        "key": true,
+        "cancelled": true,
+        "labelsNotExposed": true
+      },
+      "schemaVersion": 149,
+      "promptRevision": 12
+    },
+    {
+      "id": "ira-one-warm",
+      "role": "answer",
+      "effort": "max",
+      "maxInput": 4050,
+      "maxOutput": 2048,
+      "status": 200,
+      "input": 684,
+      "output": 1462,
+      "kind": "complete",
+      "reasoning": 1427,
+      "trace": true,
+      "checks": {
+        "withEvidence": true,
+        "matching": true,
+        "labelsHidden": true,
+        "concise": true,
+        "noDoubt": true,
+        "key": true,
+        "otherPromise": true,
+        "noFalsePromise": true
+      },
+      "schemaVersion": 149,
+      "notes": 2,
+      "excerpts": 1
+    },
+    {
+      "id": "ira-two-warm",
+      "role": "answer",
+      "effort": "max",
+      "maxInput": 3390,
+      "maxOutput": 2048,
+      "status": 200,
+      "input": 523,
+      "output": 63,
+      "kind": "complete",
+      "reasoning": 52,
+      "trace": true,
+      "checks": {
+        "withEvidence": true,
+        "matching": true,
+        "labelsHidden": true,
+        "concise": true,
+        "screen": true,
+        "unrelatedAbsent": true
+      },
+      "schemaVersion": 149,
+      "notes": 1,
+      "excerpts": 0
+    },
+    {
+      "id": "ira-one-restored",
+      "role": "answer",
+      "effort": "max",
+      "maxInput": 3402,
+      "maxOutput": 2048,
+      "status": 200,
+      "input": 526,
+      "output": 113,
+      "kind": "complete",
+      "reasoning": 99,
+      "trace": true,
+      "checks": {
+        "withEvidence": true,
+        "matching": true,
+        "labelsHidden": true,
+        "concise": true,
+        "noDoubt": true,
+        "key": true,
+        "otherPromise": true,
+        "noFalsePromise": true,
+        "onlyKey": true
+      },
+      "schemaVersion": 150,
+      "notes": 1,
+      "excerpts": 0
+    }
+  ],
+  "local": {
+    "node": "26.13.1",
+    "independentUpgrade": {
+      "afterObservation": {
+        "original": {
+          "version": 148,
+          "rows": 48,
+          "current": 48
+        },
+        "converted": {
+          "version": 150,
+          "rows": 48,
+          "current": 48
+        },
+        "restored": {
+          "version": 150,
+          "rows": 48,
+          "current": 47
+        },
+        "archiveUnchanged": true,
+        "reopened": true,
+        "retiredPromiseReturned": false,
+        "otherSpeakerConfirmed": true,
+        "reflectionRepeated": false,
+        "integrityCheck": "ok",
+        "foreignKeyErrors": 0
+      },
+      "beforeObservation": {
+        "original": {
+          "version": 148,
+          "rows": 48,
+          "current": 47
+        },
+        "converted": {
+          "version": 150,
+          "rows": 48,
+          "current": 47
+        },
+        "restored": {
+          "version": 150,
+          "rows": 48,
+          "current": 47
+        },
+        "archiveUnchanged": true,
+        "reopened": true,
+        "retiredPromiseReturned": false,
+        "otherSpeakerConfirmed": true,
+        "reflectionRepeated": false,
+        "integrityCheck": "ok",
+        "foreignKeyErrors": 0
+      }
+    },
+    "retiredSourceCount": {
+      "samePrivateConversation": 1,
+      "afterDetach": 0,
+      "otherChat": 0,
+      "otherGeneration": 0,
+      "otherPlatformMessage": 0,
+      "otherPrivateConversation": 0
+    },
+    "backupRehearsal": {
+      "files": 1,
+      "passed": 3,
+      "messages": 300001,
+      "jobs": 300001,
+      "duringCopyMs": 66,
+      "createMs": 19273,
+      "bytes": 148086784,
+      "rehearsalMs": 12404,
+      "downtimeMs": 19095,
+      "totalMs": 31499
+    },
+    "focused": {
+      "files": 23,
+      "passed": 172
+    },
+    "load": {
+      "files": 3,
+      "passed": 8,
+      "sharedCpu": true,
+      "syntheticModel": true,
+      "e5InConversation": true,
+      "rows": [
+        {
+          "participants": 120,
+          "messages": 10000,
+          "before": 0,
+          "after": 88,
+          "delivered": 3,
+          "elapsedMs": [
+            3261,
+            2037,
+            496
+          ]
+        },
+        {
+          "messages": 1500,
+          "authors": 120,
+          "writeMs": 9,
+          "searchMs": {
+            "p50": 7.19,
+            "p95": 33.83
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 5000,
+          "authors": 120,
+          "writeMs": 22,
+          "searchMs": {
+            "p50": 20.76,
+            "p95": 53.55
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 20000,
+          "authors": 120,
+          "writeMs": 101,
+          "searchMs": {
+            "p50": 52.04,
+            "p95": 92.99
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 50000,
+          "authors": 120,
+          "writeMs": 276,
+          "searchMs": {
+            "p50": 112.24,
+            "p95": 167.52
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "authors": 80,
+          "facts": 8000,
+          "steps": 167,
+          "factBytes": 3678208,
+          "reflectionBytes": 0,
+          "maxBytes": 700,
+          "searchMs": {
+            "p50": 9.25,
+            "p95": 25.07
+          }
+        },
+        {
+          "count": 20000,
+          "calls": 2,
+          "durationMs": 1598,
+          "cachedCalls": 0
+        },
+        {
+          "count": 50000,
+          "calls": 4,
+          "durationMs": 3617,
+          "cachedCalls": 0
+        }
+      ]
+    },
+    "build": "passed",
+    "groupRestore": {
+      "authors": 80,
+      "messages": 8000,
+      "withdrawals": 800,
+      "plan": [
+        "SCAN memory_facts USING COVERING INDEX memory_superseded"
+      ],
+      "empty": {
+        "migratedInMs": 237,
+        "reconciledInMs": 280,
+        "active": 0,
+        "inactive": 0,
+        "retired": 800,
+        "rawAvailable": 7200,
+        "bytesAboveEmptyTable": 8192
+      },
+      "seen": {
+        "migratedInMs": 237,
+        "reconciledInMs": 352,
+        "active": 7200,
+        "inactive": 800,
+        "retired": 0,
+        "rawAvailable": 0,
+        "bytesAboveEmptyTable": 0
+      },
+      "verifiedByText": {
+        "empty": 7200,
+        "seen": 7200
+      }
+    },
+    "scenarios": {
+      "passed": 265
+    }
+  },
+  "followup": {
+    "base": "200502e9",
+    "localChanges": "243",
+    "build": "passed",
+    "focused": {
+      "files": 9,
+      "passed": 93
+    },
+    "scenarios": {
+      "passed": 265
+    },
+    "e5": true,
+    "providerCalls": 0,
+    "vkCalls": 0,
+    "group": {
+      "participants": 120,
+      "messages": 10000,
+      "before": 0,
+      "after": 88,
+      "delivered": 3,
+      "elapsedMs": [
+        2931,
+        1479,
+        632
+      ]
+    }
+  },
+  "combinedChecks": {
+    "base": "200502e9",
+    "vkCalls": 0,
+    "providerCalls": 0,
+    "fixturesOnly": true,
+    "earlyRuns": {
+      "base": "5c6bede8",
+      "fullSuite": "stoppedAfterCodeChanged",
+      "passedBeforeStop": 1058,
+      "countedAsComplete": false
+    },
+    "withdrawal": {
+      "faultsReproduced": 2,
+      "mixedGroup": {
+        "previouslyObserved": 400,
+        "observedTogether": 400,
+        "authors": 80,
+        "messages": 8000,
+        "withdrawals": 800,
+        "plan": [
+          "SCAN memory_facts USING COVERING INDEX memory_superseded"
+        ],
+        "empty": {
+          "migratedInMs": 175,
+          "reconciledInMs": 470,
+          "active": 0,
+          "inactive": 0,
+          "retired": 800,
+          "rawAvailable": 7200,
+          "bytesAboveEmptyTable": 8192
+        },
+        "seen": {
+          "migratedInMs": 172,
+          "reconciledInMs": 374,
+          "active": 7200,
+          "inactive": 400,
+          "retired": 400,
+          "rawAvailable": 0,
+          "bytesAboveEmptyTable": 0
+        },
+        "verifiedByText": {
+          "empty": 7200,
+          "seen": 7200
+        }
+      },
+      "pairTests": {
+        "passed": 3,
+        "includesDifferentAuthor": true
+      }
+    },
+    "gatewayRecheck": {
+      "initialPassed": 202,
+      "initialFailed": 1,
+      "file": "gateway-downtime.test.ts",
+      "alone": {
+        "files": 1,
+        "passed": 4
+      }
+    },
+    "lexicalAndVector": {
+      "mastraCheck": {
+        "files": 1,
+        "passed": 1
+      },
+      "qualityCheck": {
+        "files": 1,
+        "passed": 1
+      },
+      "historyCheck": {
+        "files": 1,
+        "passed": 1
+      },
+      "quality": {
+        "set": "control",
+        "questions": 27,
+        "literal": 2,
+        "hybrid": 23,
+        "empty": 4
+      },
+      "groups": {
+        "embeddingVersion": "multilingual-e5-small@614241f6/fp32/mean-chunks-v1",
+        "indexMs": 49856,
+        "vectors": 10320,
+        "idle": {
+          "queries": 40,
+          "p50": 188,
+          "p95": 362,
+          "complete": 40,
+          "maxInput": 1669
+        },
+        "busy": {
+          "queries": 40,
+          "p50": 303,
+          "p95": 477,
+          "complete": 40,
+          "maxInput": 1669
+        }
+      },
+      "search": {
+        "embeddingVersion": "multilingual-e5-small@614241f6/fp32/mean-chunks-v1",
+        "messages": 10000,
+        "indexMs": 139339,
+        "idle": {
+          "p50": 232,
+          "p95": 330
+        },
+        "busy": {
+          "p50": 397,
+          "p95": 493
+        }
+      },
+      "synthetic64": {
+        "limit": 2048,
+        "before": {
+          "input": 1991,
+          "requiredWithNote": 2201,
+          "notes": 0,
+          "otherQuotes": 4
+        },
+        "after": {
+          "input": 1669,
+          "notes": 1,
+          "otherQuotes": 0
+        }
+      }
+    },
+    "build": "passed",
+    "focused": {
+      "files": 45,
+      "passed": 321,
+      "mastraFiles": 17
+    },
+    "scenarios": {
+      "passed": 265
+    },
+    "load": {
+      "files": 3,
+      "passed": 8,
+      "rows": [
+        {
+          "messages": 1500,
+          "authors": 120,
+          "writeMs": 23,
+          "searchMs": {
+            "p50": 11.13,
+            "p95": 18.47
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 5000,
+          "authors": 120,
+          "writeMs": 22,
+          "searchMs": {
+            "p50": 12.22,
+            "p95": 42.6
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 20000,
+          "authors": 120,
+          "writeMs": 87,
+          "searchMs": {
+            "p50": 38.43,
+            "p95": 61.77
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 50000,
+          "authors": 120,
+          "writeMs": 234,
+          "searchMs": {
+            "p50": 98.3,
+            "p95": 173.82
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "authors": 80,
+          "facts": 8000,
+          "steps": 167,
+          "factBytes": 3678208,
+          "reflectionBytes": 0,
+          "maxBytes": 700,
+          "searchMs": {
+            "p50": 8.25,
+            "p95": 10.4
+          }
+        },
+        {
+          "participants": 120,
+          "messages": 10000,
+          "before": 0,
+          "after": 128,
+          "delivered": 3,
+          "elapsedMs": [
+            2818,
+            818,
+            820
+          ]
+        },
+        {
+          "count": 20000,
+          "calls": 2,
+          "durationMs": 1228,
+          "cachedCalls": 0
+        },
+        {
+          "count": 50000,
+          "calls": 4,
+          "durationMs": 3283,
+          "cachedCalls": 0
+        }
+      ],
+      "e5InConversation": true,
+      "syntheticModel": true
+    },
+    "otherLoad": {
+      "files": 5,
+      "passed": 15,
+      "skipped": 4,
+      "skippedExperiment": "RUN_BUSY_CHAT_CAPACITY"
+    }
+  },
+  "lastChecks": {
+    "base": "200502e9",
+    "localChanges": "243",
+    "providerCalls": 0,
+    "vkCalls": 0,
+    "build": "passed",
+    "recordedReplay": {
+      "recordedResponse": true,
+      "notes": 6,
+      "initialQuoteBefore": 1,
+      "initialQuoteAfter": 0,
+      "firstSpeakerChanges": 2,
+      "secondSpeakerChanges": 1,
+      "oneRetiredSource": true,
+      "missingChangeDidNotReactivate": true,
+      "computedParts": 1,
+      "providerCalls": 0,
+      "vkCalls": 0
+    },
+    "mixedGroup": {
+      "previouslyObserved": 400,
+      "observedTogether": 400,
+      "authors": 80,
+      "messages": 8000,
+      "withdrawals": 800,
+      "plan": [
+        "SCAN memory_facts USING COVERING INDEX memory_superseded"
+      ],
+      "empty": {
+        "migratedInMs": 128,
+        "reconciledInMs": 261,
+        "active": 0,
+        "inactive": 0,
+        "retired": 800,
+        "rawAvailable": 7200,
+        "bytesAboveEmptyTable": 8192
+      },
+      "seen": {
+        "migratedInMs": 86,
+        "reconciledInMs": 276,
+        "active": 7200,
+        "inactive": 400,
+        "retired": 400,
+        "rawAvailable": 0,
+        "bytesAboveEmptyTable": 0
+      },
+      "verifiedByText": {
+        "empty": 7200,
+        "seen": 7200
+      }
+    },
+    "independentUpgradeRechecked": true,
+    "scopeIsolationRechecked": true,
+    "focused": {
+      "files": 45,
+      "passed": 325,
+      "mastraFiles": 17
+    },
+    "scenarios": {
+      "passed": 265,
+      "firstExitCode": 143,
+      "retriedLocally": true,
+      "violations": 0,
+      "technicalFailures": 0
+    },
+    "load": {
+      "files": 3,
+      "passed": 8,
+      "e5InConversation": true,
+      "syntheticModel": true,
+      "rows": [
+        {
+          "messages": 1500,
+          "authors": 120,
+          "writeMs": 10,
+          "searchMs": {
+            "p50": 8.75,
+            "p95": 20.8
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 5000,
+          "authors": 120,
+          "writeMs": 30,
+          "searchMs": {
+            "p50": 13.78,
+            "p95": 23.66
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 20000,
+          "authors": 120,
+          "writeMs": 91,
+          "searchMs": {
+            "p50": 36.84,
+            "p95": 43.43
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 50000,
+          "authors": 120,
+          "writeMs": 245,
+          "searchMs": {
+            "p50": 87.24,
+            "p95": 100.96
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "authors": 80,
+          "facts": 8000,
+          "steps": 167,
+          "factBytes": 3678208,
+          "reflectionBytes": 0,
+          "maxBytes": 700,
+          "searchMs": {
+            "p50": 7.61,
+            "p95": 8.73
+          }
+        },
+        {
+          "count": 20000,
+          "calls": 2,
+          "durationMs": 1166,
+          "cachedCalls": 0
+        },
+        {
+          "count": 50000,
+          "calls": 4,
+          "durationMs": 3668,
+          "cachedCalls": 0
+        },
+        {
+          "participants": 120,
+          "messages": 10000,
+          "before": 0,
+          "after": 152,
+          "delivered": 3,
+          "elapsedMs": [
+            2619,
+            656,
+            762
+          ]
+        }
+      ]
+    },
+    "filesVerified": 1726
+  }
+}

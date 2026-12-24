@@ -1,0 +1,138 @@
+{
+  "date": "2026-12-24",
+  "fixturesOnly": true,
+  "providerCalls": 0,
+  "vkCalls": 0,
+  "model": "synthetic-local",
+  "queue": {
+    "e5": true,
+    "sharedCpu": true,
+    "initial": {
+      "participants": 120,
+      "messages": 10000,
+      "vectorsBefore": 0,
+      "vectorsAfter": 32,
+      "elapsedMs": [
+        4339,
+        3708,
+        688
+      ],
+      "sends": 3
+    },
+    "ordered": {
+      "participants": 120,
+      "messages": 10000,
+      "vectorsBefore": 0,
+      "vectorsAfter": 24,
+      "elapsedMs": [
+        5435,
+        4114,
+        2154
+      ],
+      "sends": 3
+    },
+    "final": {
+      "participants": 120,
+      "messages": 10000,
+      "vectorsBefore": 0,
+      "vectorsAfter": 24,
+      "elapsedMs": [
+        4692,
+        5105,
+        2596
+      ],
+      "sends": 3
+    }
+  },
+  "sqlite": {
+    "rows": 10006,
+    "busyChat": [
+      "SEARCH m USING INDEX messages_chat_time (chat_id=? AND timestamp>? AND timestamp<?)",
+      "USING INDEX sqlite_autoindex_personal_hidden_messages_1 FOR IN-OPERATOR",
+      "USING INDEX departed_profile_answers_message FOR IN-OPERATOR",
+      "CORRELATED SCALAR SUBQUERY 5",
+      "SEARCH b USING INDEX sqlite_autoindex_connection_source_boundaries_1 (chat_id=?)",
+      "CORRELATED SCALAR SUBQUERY 6",
+      "SEARCH r USING INTEGER PRIMARY KEY (rowid=?)"
+    ],
+    "personalRecall": [
+      "SEARCH m USING INDEX messages_retention_chat_id (chat_id=? AND id>? AND id<?)",
+      "USING INDEX sqlite_autoindex_personal_hidden_messages_1 FOR IN-OPERATOR",
+      "USING INDEX departed_profile_answers_message FOR IN-OPERATOR",
+      "CORRELATED SCALAR SUBQUERY 6",
+      "SEARCH b USING INDEX sqlite_autoindex_connection_source_boundaries_1 (chat_id=?)",
+      "CORRELATED SCALAR SUBQUERY 7",
+      "SEARCH r USING INTEGER PRIMARY KEY (rowid=?)",
+      "CORRELATED SCALAR SUBQUERY 8",
+      "SEARCH h USING COVERING INDEX sqlite_autoindex_private_context_heads_1 (chat_id=?)",
+      "CORRELATED SCALAR SUBQUERY 9",
+      "SEARCH p USING INTEGER PRIMARY KEY (rowid=?)",
+      "SEARCH h USING INDEX sqlite_autoindex_private_context_heads_2 (chat_id=? AND generation=?)",
+      "SCAN messages_fts VIRTUAL TABLE INDEX 0:=M1"
+    ],
+    "rareAuthorOnlyOwnSources": true,
+    "rareAuthorMs": 12
+  },
+  "promises": {
+    "sourceRows": 6,
+    "unrecordedExcerptsPerSpeaker": [
+      2,
+      1
+    ],
+    "limitsIncludingCachedRead": [
+      8192
+    ],
+    "firstSpeakerStatusesAfter": [
+      "cancelled",
+      "confirmed"
+    ],
+    "warmNotesPerSpeakerBefore": [
+      3,
+      2
+    ],
+    "warmNotesPerSpeakerAfter": [
+      2,
+      1
+    ],
+    "onlyPreferencesSaved": {
+      "excerptsPerSpeaker": [
+        2,
+        1
+      ],
+      "irrelevantNotes": 0,
+      "notesWhenAskedAboutTea": [
+        1,
+        1
+      ]
+    }
+  },
+  "checks": {
+    "beforeSqlOrder": {
+      "files": 9,
+      "passed": 112
+    },
+    "afterSqlOrder": {
+      "files": 9,
+      "passed": 138
+    },
+    "afterFiltering": {
+      "files": 10,
+      "passed": 143
+    },
+    "localScenarios": {
+      "passed": 265
+    }
+  },
+  "manyFacts": {
+    "authors": 80,
+    "facts": 8000,
+    "steps": 167,
+    "factBytes": 3674112,
+    "reflectionBytes": 0,
+    "maxBytes": 700,
+    "searchMs": {
+      "p50": 9.64,
+      "p95": 24.53
+    }
+  }
+}

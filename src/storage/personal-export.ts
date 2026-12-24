@@ -44,6 +44,17 @@ export function readPersonalExport(
     title: title?.title ?? null,
     user,
     generatedAt: new Date(now).toISOString(),
+    birthdayGreetings: db
+      .prepare(
+        'SELECT year,local_day,state,attempted_at FROM birthday_deliveries WHERE chat_id=? AND generation=? AND user_id=?',
+      )
+      .all(chat, generation, user),
+    birthday:
+      db
+        .prepare(
+          'SELECT day,month,hidden,skip,updated_at FROM birthday_choices WHERE chat_id=? AND generation=? AND user_id=?',
+        )
+        .get(chat, generation, user) ?? null,
     description:
       'Ваши данные в выбранной беседе. Время числовых отметок указано в миллисекундах UTC.',
     participation:

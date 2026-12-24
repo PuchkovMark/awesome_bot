@@ -53,6 +53,7 @@ export interface VkChannelOptions extends VkInboundOptions {
 }
 
 interface VkChannelDependencies {
+  readonly birthdays?: import('../../contracts/adapter').ReadBirthdays;
   readonly moderate?: import('../../contracts/moderation').Moderate;
   readonly buttons?: (peer: number, user: number) => Promise<boolean>;
   readonly actionCatalog?: () => import('./gateway-protocol').ActionCatalog;
@@ -714,6 +715,26 @@ export function createVkChannel(
       if (peer === undefined || !isVkGroupChat(peer) || !guard.isCurrent()) return null;
       const outcome = await confirmServicePart(scope, text, guard);
       return outcome.kind === 'delivered' ? outcome.receipt : null;
+    },
+    birthdays: dependencies.birthdays,
+    async deliverBirthday(
+      scope: ConnectionScope,
+      text: string,
+      guard: PublicationGuard,
+      part: import('../../contracts/index').PublicationPartState,
+    ) {
+      const peer = vkLocalId(scope.chatId);
+      if (!peer || !isVkGroupChat(peer) || !guard.isCurrent()) return 'failed' as const;
+      const outcome = await outbound.send({
+        ...guard,
+        chatId: scope.chatId,
+        kind: 'service',
+        text,
+        sendId: part.sendId,
+        recapPart: () => part,
+        confirmPart() {},
+      });
+      return outcome.kind;
     },
     async deliverQuestionnairePart(scope: ConnectionScope, text: string, guard: ControlGuard) {
       const id = vkLocalId(scope.chatId);

@@ -1,0 +1,248 @@
+{
+  "date": "2026-12-24",
+  "fixturesOnly": true,
+  "node": "26.13.1",
+  "npm": "11.20.0",
+  "sharedCpu": true,
+  "core": "1.91.0",
+  "memory": "1.45.0",
+  "model": "synthetic-local",
+  "networkCallsToProvider": 0,
+  "databaseVersion": 149,
+  "storageMethod": "Изменение объёма занятых страниц SQLite в памяти, без страниц журнала исходных реплик. В поле maxBytes измерен блок данных запроса без системной инструкции. Время поиска указано в миллисекундах.",
+  "transport": {
+    "calls": 2,
+    "traces": [
+      "recap",
+      "memory"
+    ],
+    "efforts": [
+      "low",
+      "low"
+    ],
+    "accepted": 24,
+    "selected": 2,
+    "actualHttpCalls": 0
+  },
+  "tests": {
+    "regression": {
+      "files": 27,
+      "passed": 304
+    },
+    "isolatedRecap": {
+      "files": 1,
+      "passed": 4
+    },
+    "recovery": {
+      "files": 4,
+      "passed": 43
+    },
+    "repeated": {
+      "files": 13,
+      "passed": 102
+    }
+  },
+  "load": [
+    {
+      "checks": {
+        "files": 3,
+        "passed": 8
+      },
+      "personal": {
+        "authors": 80,
+        "facts": 8000,
+        "steps": 167,
+        "factBytes": 3682304,
+        "reflectionBytes": 0,
+        "maxBytes": 700,
+        "searchMs": {
+          "p50": 12.52,
+          "p95": 53.54
+        }
+      },
+      "e5": {
+        "embeddingVersion": "multilingual-e5-small@614241f6/fp32/mean-chunks-v1",
+        "indexMs": 84051,
+        "vectors": 10320,
+        "idle": {
+          "queries": 40,
+          "p50": 242,
+          "p95": 462,
+          "complete": 40,
+          "maxInput": 1895
+        },
+        "busy": {
+          "queries": 40,
+          "p50": 413,
+          "p95": 612,
+          "complete": 40,
+          "maxInput": 1895
+        }
+      },
+      "recap": [
+        {
+          "count": 20000,
+          "calls": 2,
+          "durationMs": 1446,
+          "cachedCalls": 0
+        },
+        {
+          "count": 50000,
+          "calls": 4,
+          "durationMs": 3606,
+          "cachedCalls": 0
+        }
+      ],
+      "fts": [
+        {
+          "messages": 1500,
+          "authors": 120,
+          "writeMs": 9,
+          "searchMs": {
+            "p50": 6.59,
+            "p95": 12.02
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 5000,
+          "authors": 120,
+          "writeMs": 22,
+          "searchMs": {
+            "p50": 11.58,
+            "p95": 252.63
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 20000,
+          "authors": 120,
+          "writeMs": 96,
+          "searchMs": {
+            "p50": 41.75,
+            "p95": 58.89
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 50000,
+          "authors": 120,
+          "writeMs": 680,
+          "searchMs": {
+            "p50": 124.64,
+            "p95": 672.78
+          },
+          "vectors": 0,
+          "mode": "fts"
+        }
+      ]
+    },
+    {
+      "checks": {
+        "files": 3,
+        "passed": 8
+      },
+      "personal": {
+        "authors": 80,
+        "facts": 8000,
+        "steps": 167,
+        "factBytes": 3706880,
+        "reflectionBytes": 0,
+        "maxBytes": 700,
+        "searchMs": {
+          "p50": 15.4,
+          "p95": 28.55
+        }
+      },
+      "e5": {
+        "embeddingVersion": "multilingual-e5-small@614241f6/fp32/mean-chunks-v1",
+        "indexMs": 117927,
+        "vectors": 10320,
+        "idle": {
+          "queries": 40,
+          "p50": 249,
+          "p95": 621,
+          "complete": 40,
+          "maxInput": 1895
+        },
+        "busy": {
+          "queries": 40,
+          "p50": 780,
+          "p95": 1195,
+          "complete": 40,
+          "maxInput": 1895
+        }
+      },
+      "recap": [
+        {
+          "count": 20000,
+          "calls": 2,
+          "durationMs": 2502,
+          "cachedCalls": 0
+        },
+        {
+          "count": 50000,
+          "calls": 4,
+          "durationMs": 3803,
+          "cachedCalls": 0
+        }
+      ],
+      "fts": [
+        {
+          "messages": 1500,
+          "authors": 120,
+          "writeMs": 13,
+          "searchMs": {
+            "p50": 9.09,
+            "p95": 27.71
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 5000,
+          "authors": 120,
+          "writeMs": 53,
+          "searchMs": {
+            "p50": 18.05,
+            "p95": 62.24
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 20000,
+          "authors": 120,
+          "writeMs": 88,
+          "searchMs": {
+            "p50": 46.13,
+            "p95": 85.2
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 50000,
+          "authors": 120,
+          "writeMs": 290,
+          "searchMs": {
+            "p50": 204.44,
+            "p95": 287.53
+          },
+          "vectors": 0,
+          "mode": "fts"
+        }
+      ]
+    }
+  ],
+  "eval": {
+    "kind": "local",
+    "outcomes": {
+      "passed": 265
+    },
+    "summaryPrompt": 11
+  }
+}

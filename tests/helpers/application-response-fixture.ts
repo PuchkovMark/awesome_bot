@@ -77,6 +77,7 @@ export async function fixture(
       recapClient?: LlmClient;
     };
     commandChoiceClient?: LlmClient;
+    massMentions?: boolean;
     taskChoiceClient?: LlmClient;
     groupReplyClient?: LlmClient;
     photoFetch?: typeof globalThis.fetch;
@@ -295,7 +296,10 @@ export async function fixture(
                 {
                   peer: { id: Number(args.peer_ids) },
                   can_write: { allowed: !deniedGroups.has(Number(args.peer_ids)) },
-                  chat_settings: { state: 'in' },
+                  chat_settings: {
+                    state: 'in',
+                    ...(options.massMentions && { acl: { can_use_mass_mentions: true } }),
+                  },
                 },
               ],
             },

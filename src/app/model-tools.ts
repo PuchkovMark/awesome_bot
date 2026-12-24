@@ -50,6 +50,7 @@ import {
   catalogHistory,
   catalogReserve,
   catalogRows,
+  fitGroupHistory,
   withoutHistory,
 } from '../core/context/history-window';
 import { fitsPendingResult } from '../core/context/request-budget';
@@ -292,6 +293,7 @@ export function applicationTools(
             current.text,
             () => work.isCurrent(),
             initialDeadline ?? loopDeadline,
+            { speaker: current.userId, ...(reply?.role === 'user' && { reply: reply.id }) },
           )
         : undefined;
     if (remembered) guards.push(remembered.current);
@@ -1181,6 +1183,9 @@ export function applicationTools(
       : nativeReadReserve(histories.length + privateRead.length);
     const groupNotice =
       pauseNotice +
+      (group
+        ? '\nТы участник беседы. Отвечай автору current по смыслу его реплики. Различай автора, адресата, автора цитаты и того, о ком говорят. Сверяй authorLabel с метками label в памяти и связи replyTo. Соседние реплики могут быть другим разговором. Не показывай метки. Учитывай тон и цель — шутку можно поддержать, просьбе помочь, на поправку отреагировать коротко. Не пересказывай известное всем и не вставляй имя в каждый ответ. Если непонятно, о ком речь, уточни одну деталь.'
+        : '') +
       (warning
         ? '\nВ этой ветке есть подтверждённое предупреждение о муте. Данные об этом участнике читай через participant_mutes с ref "warning". Считай сообщения с начала текущего мута, не число удалений. Снять мут можно только через раздел «Участники и права» в кабинете.'
         : '');
@@ -1206,13 +1211,19 @@ export function applicationTools(
       }
     }
     function withGroupContext(base: LlmRequest, index: number, shortened = false) {
-      const request =
+      const decorated =
         remembered?.decorate(
           base,
           index,
           (modelInputLimit ?? Infinity) - (base.tools?.length ? resultReserve : 0),
           discussion?.discussionEvidence(),
         ) ?? base;
+      // У инициативы свой суточный остаток. Сначала помещаем ветку и ближайшие
+      // реплики. Не вытесняем основание для ответа дополнительной подсказкой.
+      const request =
+        initiative && modelInputLimit !== undefined
+          ? fitGroupHistory(decorated, modelInputLimit)
+          : decorated;
       if (
         shortened ||
         (request !== base && (group || request.messages.length !== base.messages.length))

@@ -1,53 +1,15 @@
 import { expect, test } from 'vitest';
-import { answer, chat, fixture, group, peer, until } from './helpers/application-response-fixture';
+import { answer, chat, group, peer, until } from './helpers/application-response-fixture';
+import { checkNameReplay, nameQuestions } from './helpers/name-questions';
+import { applicationSuite } from './helpers/application-suite';
 
-test('вопросы по имени получают по одному reply после повтора каждого события VK', async () => {
+const fixture = applicationSuite();
+
+test.each(nameQuestions)('один ответ после повтора события VK — $text', async (question) => {
   const app = await fixture();
-  const questions = [
-    { text: 'Пенёк, где встречаемся завтра?' },
-    { text: 'Где встречаемся завтра, Пенек?' },
-    { text: 'Где, Пенёк, встречаемся завтра?' },
-    { text: 'пенек где встречаемся завтра' },
-    { text: 'Пенёк, во сколько выходим?' },
-    { text: 'Когда, Пенёк, выходим?', forwarded: true },
-  ];
   try {
-    for (const [index, { text, forwarded }] of questions.entries()) {
-      const id = app.submit(text, 41, undefined, peer, forwarded);
-      await app.published(id);
-      const trace = await app.trace(id);
-      expect(trace.payload).toMatchObject({
-        route: { kind: 'name', mode: 'normal' },
-        model: { invoked: 'yes' },
-        publication: { status: 'delivered' },
-      });
-      const replies = () =>
-        app.sends.filter((message) => message.reply_message?.conversation_message_id === id);
-      expect(replies()).toEqual([
-        expect.objectContaining({
-          peer_id: peer,
-          text: answer.text,
-          reply_message: expect.objectContaining({
-            peer_id: peer,
-            conversation_message_id: id,
-            from_id: 41,
-          }),
-        }),
-      ]);
-      expect(app.callsWithoutProfileUpdates()).toHaveLength(index + 1);
-
-      app.replay(id);
-      await app.journaled(app.submit('Отмечу это в расписании.'));
-      const inputs = (await app.storage.messages.list(app.scope, { limit: 100 })).filter(
-        (row) => row.messageId === String(id),
-      );
-      expect(inputs).toEqual([
-        expect.objectContaining({ chatId: chat, role: 'user', userId: 'vk:41', text }),
-      ]);
-      expect(replies()).toHaveLength(1);
-      expect(app.callsWithoutProfileUpdates()).toHaveLength(index + 1);
-    }
-    expect(app.sends).toHaveLength(questions.length);
+    await checkNameReplay(app, question, 0);
+    expect(app.sends).toHaveLength(1);
   } finally {
     await app.close();
   }

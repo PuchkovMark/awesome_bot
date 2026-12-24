@@ -2,15 +2,17 @@
 
 [251. Возврат в кабинет без повторной загрузки](251-cabinet-updates-and-usability.md) · 24 декабря 2026 года · [35 возвратов](materials/251/after/tabs.csv) · [Проверка карточки](materials/251/after/card.json)
 
+[250. Команды Пенька, сведения об участниках и дни рождения](250-penek-commands-profiles-birthdays.md) · 24–25 декабря 2026 года · [проверка карточки на вымышленных данных](materials/250/card-ui.json) · [результаты по файлам](materials/250/tests.json).
+
 [249. Картинка к анкете по просьбе автора](249-questionnaire-picture-request.md) · 24 декабря 2026 года · [проверка карточки](materials/249/picture-ui.json)
 
 [245. Сохранение вопросов и ответов из готовой анкеты](245-form-lines.md) · 24 декабря 2026 года · [карточка на тестовых данных](materials/245/form-lines-ui.json)
 
 [246. Обзор группы и управление в кабинете Пенька](246-cabinet-overview.md) · 24 декабря 2026 года · [Маршруты](materials/246/after/routes.csv) · [Обновление блоков](materials/246/after/refresh.csv) · Стендовая приёмка открыта.
 
-[243. Память, пересказы и ответы Пенька](243-penek-memory-and-answers.md) · 23–24 декабря 2026 года · [Поиск при пустой памяти](243-penek-memory-and-answers.md#поиск-при-пустой-памяти) · [Исправления и проверка через OpenCode Go](243-penek-memory-and-answers.md#исправления-и-проверка-через-opencode-go) · [Ограничения приёмки](243-penek-memory-and-answers.md#до-завершения-задачи)
+[243. Память, пересказы и ответы Пенька](243-penek-memory-and-answers.md) · 23–24 декабря 2026 года · [Когда вступать в разговор](243-penek-memory-and-answers.md#когда-вступать-в-разговор) · [Две Иры и параллельные вопросы](243-penek-memory-and-answers.md#повторная-проверка-в-большой-беседе) · [Отказы и перезапуск](243-penek-memory-and-answers.md#поручения-и-отказы-в-одной-строке) · [Память после восстановления и DeepSeek](243-penek-memory-and-answers.md#проверка-памяти-после-восстановления) · [Память при сбое и активная беседа](243-penek-memory-and-answers.md#память-при-сбое-и-активная-беседа) · [Проверка разговора с DeepSeek](243-penek-memory-and-answers.md#проверка-разговора-с-deepseek) · [Память группы на 80 участников](243-penek-memory-and-answers.md#память-беседы-на-80-участников) · [Поиск при пустой памяти](243-penek-memory-and-answers.md#поиск-при-пустой-памяти) · [Исправления и проверка через OpenCode Go](243-penek-memory-and-answers.md#исправления-и-проверка-через-opencode-go) · [Стабильность памяти и долгих заданий](243-penek-memory-and-answers.md#поправка-и-проверка-стабильности) · [Ограничения приёмки](243-penek-memory-and-answers.md#до-завершения-задачи)
 
-[247. Вступление Пенька и исправления по аудиту](247-penek-notices-and-audit.md) · 23–24 декабря 2026 года · [проверка изменений](../audit/reports/247-penek-notices-and-audit.md) · [кабинет](materials/247/results.json)
+[247. Вступление Пенька и исправления по аудиту](247-penek-notices-and-audit.md) · 23–24 декабря 2026 года · [обновление на личной ВМ](247-penek-notices-and-audit.md#обновление-рабочей-установки-24-декабря) · [проверка изменений](../audit/reports/247-penek-notices-and-audit.md) · [кабинет](materials/247/results.json)
 
 [178–183. Изоляция, перенос и восстановление](178-183-container-isolation-2026-12-23.md) · 23 декабря 2026 года · [аудит и 54 критерия](../audit/reports/container-isolation-2026-12-23.md) · [измерения](../audit/reports/container-isolation-2026-12-23/)
 

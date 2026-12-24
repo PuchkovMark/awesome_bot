@@ -1,0 +1,92 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const rows = readFileSync('runs.jsonl', 'utf8').trim().split('\n').map(JSON.parse);
+const results = [],
+  groups = Map.groupBy(rows, (row) => row.action),
+  counters = new Map();
+function note(kind, action) {
+  const list = counters.get(kind) ?? [];
+  list.push(action);
+  counters.set(kind, list);
+}
+function compact(x) {
+  return x.text.map((s) =>
+    s
+      .replace(/Сообщений к очистке: \d+/gu, 'Сообщений к очистке: …')
+      .replace(/\d\d:\d\d:\d\d\.000Z/gu, '…Z')
+      .replace(/\b[0-9a-f]{6,}\b/giu, '…')
+      .trim(),
+  );
+}
+function comparable(x, y) {
+  return JSON.stringify(x) === JSON.stringify(y);
+}
+function diff(x, y) {
+  return Object.keys(x.state).filter((k) => !comparable(x.state[k], y.state[k]));
+}
+function tidy(r) {
+  if (!r) return;
+  return { channel: r.dest, reply: compact(r), state: r.state };
+}
+for (const [id, items] of groups) {
+  const [direct, txt, voice] = ['direct', 'text', 'voice'].map((m) =>
+    items.find((row) => row.method === m),
+  );
+  if (!txt || !voice) continue;
+  const spoken = voice.followup ?? voice;
+  for (const [key, row] of [
+    ['text', txt],
+    ['voice', spoken],
+  ]) {
+    if (!row.dest.length) note(key + '-silent', id);
+    if (row.dest.includes('other')) note(key + '-other', id);
+    if (row.text.some((s) => s.includes('Синтетический ответ'))) note(key + '-fallback', id);
+    if (direct) {
+      if (!comparable(direct.dest, row.dest)) note(key + '-dest', id);
+      if (!comparable(compact(direct), compact(row))) note(key + '-answer', id);
+      if (diff(direct, row).filter((k) => k !== 'private_contexts').length)
+        note(key + '-state', id);
+      if (diff(direct, row).includes('private_contexts')) note(key + '-conversation', id);
+    }
+  }
+  if (!comparable(compact(txt), compact(spoken))) note('text-voice', id);
+  if (!comparable(txt.state, spoken.state)) note('text-voice-state', id);
+  if (voice.followup) note('confirmation', id);
+  if (txt.typed && !voice.followup) note('needOriginal', id);
+  if (!txt.choice) note('nativeText', id);
+  if (!voice.choice) note('nativeVoice', id);
+  results.push({
+    action: id,
+    group: txt.group,
+    role: txt.role,
+    checked: { textProposals: txt.choice, voiceProposals: voice.choice },
+    direct: tidy(direct),
+    text: tidy(txt),
+    voice: tidy(voice),
+    afterConfirmation: tidy(voice.followup),
+  });
+}
+console.log(
+  'rows',
+  rows.length,
+  'actions',
+  results.length,
+  'direct',
+  results.filter((r) => r.direct).length,
+);
+for (const [k, v] of counters) console.log(k, v.length, v.length <= 15 ? v.join(',') : '');
+{
+  assert.equal(rows.length, 361);
+  assert.equal(results.length, 133);
+  for (const r of results) {
+    for (const p of [r.direct, r.text, r.voice, r.afterConfirmation]) if (p) delete p.reply;
+  }
+  writeFileSync(
+    'execution.json',
+    JSON.stringify(
+      { version: 1, inputs: rows.length, summary: Object.fromEntries(counters), results },
+      null,
+      2,
+    ) + '\n',
+  );
+}

@@ -403,6 +403,132 @@ test('две Иры сохраняют разные метки в соседни
   }
 });
 
+test.each([
+  ['Я принесу проектор и ключ от зала.', 'vk:1', true],
+  ['Я принесу проектор и ключ от зала.', 'vk:2', false],
+  ['Я принесу билеты.', 'vk:1', false],
+  ['Я обещала принести билеты.', 'vk:1', false],
+] as const)(
+  'в памяти только итог, исходная реплика «%s», автор поправки %s',
+  async (first, speaker, linked) => {
+    const f = await setup();
+    try {
+      const withdrawn = 'Проектор не смогу принести.';
+      const kept = 'Ключ от зала всё равно принесу.';
+      const quote = withdrawn + ' ' + kept;
+      f.append(2, (n) => (n === 1 ? first : quote));
+      const db = f.life.transaction(f.scope, (d) => d);
+      db.exec("UPDATE messages SET author_name='Ира'");
+      db.prepare('UPDATE messages SET user_id=? WHERE id=2').run(speaker);
+      await f.direct(() => ({
+        facts: [
+          ['Ира не сможет принести проектор.', [1, 2]],
+          ['Ира всё равно принесёт ключ от зала.', [1, 2]],
+        ],
+        memory: [
+          { row: 2, quote, text: withdrawn, status: 'cancelled' },
+          { row: 2, quote, text: kept, status: 'confirmed' },
+        ],
+      }));
+      const changes = f.memory.read(f.scope, 3);
+      expect(changes).toHaveLength(2);
+      expect(changes).toContainEqual(expect.objectContaining({ status: 'confirmed', text: kept }));
+      const old = () => f.memory.excerpts(f.scope, 3, [1])?.sources ?? [];
+      expect(old()).toEqual(linked ? [] : [1]);
+      db.prepare('DELETE FROM messages WHERE id=2').run();
+      expect(old()).toEqual(linked ? [] : [1]);
+      expect(f.memory.read(f.scope, 3)).toEqual([]);
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test.each([
+  ['Я принесу билеты.', 'Билеты принесёт, проектор нет.', false, undefined],
+  ['Я настрою проектор.', 'Настроит проектор, но не принесёт.', false, undefined],
+  ['Я принесу проектор.', 'Проектор принести не получится.', true, undefined],
+  ['Я принесу ключ и проектор.', 'Отказ касается проектора.', true, 'Ключ в силе.'],
+] as const)(
+  'два источника одного факта, до отказа было «%s»',
+  async (first, text, linked, kept) => {
+    const f = await setup();
+    try {
+      const refusal = 'Не смогу принести проектор.';
+      f.append(2, (n) => (n === 1 ? first : refusal));
+      await f.direct(() => ({
+        facts: [[text, 1, 2], ...(kept ? [[kept, 1]] : [])],
+        memory: [
+          { row: 1, quote: first, status: 'confirmed' },
+          { row: 2, quote: refusal, status: 'cancelled' },
+        ],
+      }));
+      const entries = f.memory.read(f.scope, 3);
+      expect(entries.some((e) => e.status === 'confirmed' && e.text === first)).toBe(!linked);
+      expect(entries.find((e) => e.status === 'cancelled')?.text).toBe(refusal);
+      if (kept) expect(entries.some((e) => e.text === kept)).toBe(true);
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test.each([
+  [
+    'одна строка про отказ и новое обещание',
+    'Я принесу проектор.',
+    'Я принесу ключ.',
+    3,
+    'vk:1',
+    true,
+  ],
+  ['ключ обещан до отказа', 'Я принесу проектор.', 'Я принесу ключ.', 4, 'vk:1', true],
+  ['отказ тёзки', 'Я принесу проектор.', 'Я принесу ключ.', 3, 'vk:2', false],
+  ['разные дни', 'Принесу проектор в пятницу.', 'Принесу проектор в субботу.', 4, 'vk:1', false],
+  ['два возможных обещания', 'Принесу проектор.', 'Я принесу проектор.', 4, 'vk:1', false],
+  ['совпадает только действие', 'Я обещала принести билеты.', 'Я принесу ключ.', 3, 'vk:1', false],
+] as const)('общий факт в пересказе — %s', async (_, first, another, row, author, linked) => {
+  const f = await setup();
+  try {
+    const refusal = 'Не смогу принести проектор.';
+    const lines = [first, 'Я принесу экран.', another];
+    lines.splice(row - 1, 0, refusal);
+    f.append(lines.length, (n) => lines[n - 1]!);
+    const db = f.life.transaction(f.scope, (d) => d);
+    db.exec("UPDATE messages SET author_name='Ира'");
+    db.prepare("UPDATE messages SET user_id='vk:2' WHERE id=2").run();
+    db.prepare('UPDATE messages SET user_id=? WHERE id=?').run(author, row);
+    await f.direct(() => ({
+      facts: [
+        ['Ира отказалась от проектора, но обещала принести ключ.', 4, 1, 3],
+        ['Другая Ира принесёт экран.', 2],
+      ],
+      memory: lines
+        .map((quote, i) => ({
+          row: i + 1,
+          quote,
+          status: i + 1 === row ? 'cancelled' : 'confirmed',
+        }))
+        .reverse(),
+    }));
+    const entries = f.memory.read(f.scope, 5);
+    const active = entries.filter((e) => e.status === 'confirmed').map((e) => e.text);
+    expect(active.sort()).toEqual([...(linked ? [] : [first]), lines[1], another].sort());
+    const cancelled = entries.find((e) => e.status === 'cancelled');
+    expect(cancelled?.sources.some((s) => s.id === 1 && s.role === 'basis')).toBe(linked);
+    db.prepare('DELETE FROM messages WHERE id=?').run(row);
+    if (linked) expect(f.memory.excerpts(f.scope, 5, [1])).toBeUndefined();
+    expect(
+      f.memory
+        .read(f.scope, 5)
+        .map((e) => e.text)
+        .sort(),
+    ).toEqual(active);
+  } finally {
+    await f.close();
+  }
+});
+
 test.each([true, false])(
   'частичный отказ внутри первой порции, авторы совпадают %s',
   async (same) => {
@@ -455,6 +581,7 @@ test.each([true, false])(
         expect(read().some((e) => e.status === 'confirmed' && e.text.includes('проектор'))).toBe(
           false,
         );
+        expect(f.memory.excerpts(f.scope, 5, [1])).toBeUndefined();
       } else {
         expect(read()).toMatchObject([{ text: lines[0], status: 'confirmed' }]);
       }

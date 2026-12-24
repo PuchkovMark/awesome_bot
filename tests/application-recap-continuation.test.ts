@@ -21,7 +21,14 @@ async function source(f: App, id: string, text: string, timestamp: number) {
   });
 }
 test('длинный пересказ уступает очередь, восстанавливается с той же просьбой и учитывает запоздалую реплику по времени', async () => {
+  const commands: unknown[] = [];
   const f = await fixture({
+    commandChoiceClient: {
+      async complete({ messages }) {
+        commands.push(JSON.parse(messages[0]!.text!));
+        return { ...answer, text: '{"action":"pass"}' };
+      },
+    },
     summaryFragmentSize: 1,
     summaryIntervalMs: 999999999,
     transport: vkPollPages().transport,
@@ -87,6 +94,7 @@ test('длинный пересказ уступает очередь, восс�
     const sent = f.sends.map((x) => x.text);
     expect(sent.indexOf('Отвечаю на другой вопрос.')).toBeLessThan(sent.indexOf(facts.join(' ')));
     expect(ordinary).toBe(1);
+    expect(commands).toEqual([{ request: 'Что обсуждали вчера?' }, { request: 'Другой вопрос' }]);
     expect(
       f.sends
         .filter((x) => x.text === facts.join(' '))

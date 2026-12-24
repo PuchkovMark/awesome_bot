@@ -591,6 +591,7 @@ export function createChatQueue(options: ChatQueueOptions): ChatQueue {
             ...(work.authorCheck && { authorCheck: true as const }),
             ...(work.authorReserve && { authorReserve: true as const }),
             ...(work.resumedRequest && { resumedRequest: true as const }),
+            ...(work.resumingRecap && { resumingRecap: true as const }),
             ...(work.longTurn !== undefined && { longTurn: work.longTurn }),
             ...(work.standaloneTask && { standaloneTask: work.standaloneTask }),
             ...(task.observer && { observer: task.observer }),

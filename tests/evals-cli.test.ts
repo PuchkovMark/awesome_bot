@@ -213,7 +213,7 @@ test('отдельная оценка фиксирует качество мод
     expect(report.runs).toHaveLength(7);
     for (const run of report.runs) {
       expect(run.model).toBe('deepseek-v4.1-flash');
-      expect(run.extraction).toMatchObject({ requestRevision: 2, inputTokens: 9, outputTokens: 2 });
+      expect(run.extraction).toMatchObject({ requestRevision: 3, inputTokens: 9, outputTokens: 2 });
     }
     expect(
       report.runs.reduce(

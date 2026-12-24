@@ -1,4 +1,4 @@
-import { restoreMemory } from './memory-evidence';
+import { restoreMemory } from './memory-restore';
 import type { Database } from 'better-sqlite3';
 import type { ChatId } from '../contracts/index';
 import { BackupFailure, snapshotMetadata } from './database-backup';
@@ -68,6 +68,12 @@ function restorePermissions(staged: Database, newer: Database, scope: Scope) {
     'admin_recovery_operations',
     'chat_controls',
     'chat_control_commands',
+    ...(newer.prepare("SELECT 1 FROM sqlite_schema WHERE name='birthday_choices'").get()
+      ? ['birthday_choices']
+      : []),
+    ...(newer.prepare("SELECT 1 FROM sqlite_schema WHERE name='birthday_deliveries'").get()
+      ? ['birthday_deliveries', 'birthday_schedules']
+      : []),
     // До миграции 146 эти записи создаёт обновление самого снимка.
     ...(newer
       .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='chat_introductions'")
@@ -114,7 +120,6 @@ export function reconcileConnections(staged: Database, newer: Database): Restore
     staged.name === newer.name
   )
     throw new BackupFailure('untrusted_source');
-  restoreMemory(staged, newer);
   staged
     .prepare("UPDATE paused_reset_requests SET state='closed' WHERE state IN ('pending','ready')")
     .run();
@@ -132,11 +137,14 @@ export function reconcileConnections(staged: Database, newer: Database): Restore
   staged.exec('DELETE FROM poll_checkpoints');
   staged.exec(`UPDATE queue_lease SET token=NULL,expires_at=0,safety_ms=0;
     CREATE TEMP TABLE IF NOT EXISTS restore_inventory AS SELECT count(*) AS total FROM chat_connections`);
+  // Сначала проверяем все связи памяти. Отзыв одного источника удалит
+  // зависимые записи, а с ними и ссылки на другие изменённые реплики.
+  restoreMemory(staged, newer);
   if (newer.prepare("SELECT 1 FROM sqlite_schema WHERE name='recap_recovery_sources'").get()) {
     const revoked =
       newer.prepare(`SELECT r.chat_id AS chat,r.generation,m.platform_message_id AS platformId,r.outcome
       FROM recap_recovery_sources r JOIN messages m ON m.id=r.message_id WHERE r.outcome IN ('deleted','mismatch')`);
-    const copy = staged.prepare(`INSERT OR IGNORE INTO recap_recovery_sources
+    const copy = staged.prepare(`INSERT OR REPLACE INTO recap_recovery_sources
       SELECT m.id,c.chat_id,c.generation,@outcome,NULL FROM messages m JOIN chat_connections c USING(chat_id)
       WHERE c.chat_id=@chat AND c.generation=@generation AND m.platform_message_id=@platformId`);
     for (const row of revoked.iterate()) copy.run(row);

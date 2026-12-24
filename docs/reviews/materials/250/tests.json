@@ -1,0 +1,4657 @@
+{
+  "period": "2026-12-24/2026-12-25",
+  "timezone": "Europe/Moscow",
+  "node": "v26.13.1",
+  "runner": "Vitest",
+  "workers": 1,
+  "defaultTestTimeoutMs": 30000,
+  "repeatTestTimeoutMs": 120000,
+  "totals": {
+    "expected": 661,
+    "files": 661,
+    "passed": 5116,
+    "failed": 0,
+    "skipped": 61,
+    "failedSuites": 0
+  },
+  "sourceNotes": {
+    "focused": "Тематическая выборка без файла управления чатом, проверенного позднее в batch-31.",
+    "batch-00..03": "Зафиксированная копия до исправления интервала календаря и разбора времени. Для batch-02 есть полная сводка Vitest без отдельного кода завершения оболочки.",
+    "batch-04..31": "Копия с исправлением дат и голосовых настроек. В batch-11 подготовка старых БД потребовала исправления, повтор в recheck-36.",
+    "calendar": "Повтор после исправления диапазона дат и отметки текущего дня.",
+    "spoken-time": "Повтор после исправления времени словами и голосового подтверждения.",
+    "recheck-35": "Правила ESLint. Первичный запуск превысил время.",
+    "recheck-36": "Миграции. Исправлена подготовка временной БД для старых версий.",
+    "recheck-38": "Повтор проверок метрик, кода, делегирования, длительного задания и длинного ответа.",
+    "recheck-39": "Повтор автономной сборки и правил границ модулей."
+  },
+  "files": [
+    {
+      "file": "tests/acceptance-budget.test.ts",
+      "source": "batch-00",
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/acceptance-comparison.test.ts",
+      "source": "batch-00",
+      "passed": 1,
+      "skipped": 1,
+      "failed": 0
+    },
+    {
+      "file": "tests/acceptance-delivery.test.ts",
+      "source": "batch-00",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/acceptance-report.test.ts",
+      "source": "batch-00",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/acceptance-score.test.ts",
+      "source": "batch-00",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/acceptance-speech.test.ts",
+      "source": "batch-00",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/admin-recovery-service.test.ts",
+      "source": "batch-00",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/agent-loop-choice.unit.test.ts",
+      "source": "batch-00",
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/agent-loop-deadline.test.ts",
+      "source": "batch-00",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/agent-loop-dist.test.ts",
+      "source": "batch-00",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/agent-loop-isolation.test.ts",
+      "source": "batch-00",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/agent-loop-outcomes.test.ts",
+      "source": "batch-00",
+      "passed": 33,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/agent-loop-progress.test.ts",
+      "source": "batch-00",
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/agent-loop-resources.test.ts",
+      "source": "batch-00",
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/agent-loop-retries.test.ts",
+      "source": "batch-00",
+      "passed": 19,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/agent-loop-security.test.ts",
+      "source": "batch-00",
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/agent-loop-summary.test.ts",
+      "source": "batch-00",
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-address-preferences.test.ts",
+      "source": "batch-17",
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-admin-recovery.test.ts",
+      "source": "batch-17",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-attachment-search.test.ts",
+      "source": "batch-17",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-attachment-understanding.test.ts",
+      "source": "batch-24",
+      "passed": 29,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-author-work-control.test.ts",
+      "source": "batch-17",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-autonomous-replies.test.ts",
+      "source": "batch-14",
+      "passed": 24,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-birthday-calendar.test.ts",
+      "source": "calendar",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-birthday-control.test.ts",
+      "source": "spoken-time",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-birthday-delivery.test.ts",
+      "source": "calendar",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-birthday-schedule.test.ts",
+      "source": "calendar",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-birthday-sources.test.ts",
+      "source": "focused",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-bot-admin-management.test.ts",
+      "source": "focused",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-chat-action-tools.test.ts",
+      "source": "batch-17",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-chat-activity.test.ts",
+      "source": "batch-17",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-chat-ban.test.ts",
+      "source": "batch-17",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-chat-control.test.ts",
+      "source": "batch-31",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-chat-mute.test.ts",
+      "source": "batch-17",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-chat-passport.test.ts",
+      "source": "batch-17",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-chat-pins.test.ts",
+      "source": "focused",
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-chat-polls.test.ts",
+      "source": "batch-24",
+      "passed": 32,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-chat-recap.test.ts",
+      "source": "batch-24",
+      "passed": 41,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-chat-request-metrics.test.ts",
+      "source": "recheck-38",
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-cli.test.ts",
+      "source": "batch-17",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-code-mode.test.ts",
+      "source": "recheck-38",
+      "passed": 22,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-command-choice.test.ts",
+      "source": "spoken-time",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-command-continuation.test.ts",
+      "source": "spoken-time",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-command-control.test.ts",
+      "source": "spoken-time",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-command-coverage.test.ts",
+      "source": "spoken-time",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-command-dispatch.test.ts",
+      "source": "focused",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-command-help.test.ts",
+      "source": "focused",
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-command-private.test.ts",
+      "source": "focused",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-command-reminders.test.ts",
+      "source": "focused",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-command-voice.test.ts",
+      "source": "spoken-time",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-composition.test.ts",
+      "source": "batch-17",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-context-cards.test.ts",
+      "source": "batch-17",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-context-compaction.test.ts",
+      "source": "batch-17",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-conversation-topics.test.ts",
+      "source": "batch-24",
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-current-news.test.ts",
+      "source": "batch-17",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-database-backup.test.ts",
+      "source": "batch-17",
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-delegation-context.test.ts",
+      "source": "recheck-38",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-delegation-deepseek.test.ts",
+      "source": "batch-18",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-delegation-diagnostics.test.ts",
+      "source": "batch-18",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-delegation-private.test.ts",
+      "source": "batch-18",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-delegation-result.test.ts",
+      "source": "batch-18",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-delegation-tools.test.ts",
+      "source": "batch-18",
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-delegation-web.test.ts",
+      "source": "batch-18",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-discussion-threads.test.ts",
+      "source": "batch-18",
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-drawing-archive.test.ts",
+      "source": "batch-18",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-drawing-wording.test.ts",
+      "source": "batch-24",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-file-creation.test.ts",
+      "source": "batch-24",
+      "passed": 22,
+      "skipped": 7,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-group-dialogues.test.ts",
+      "source": "batch-25",
+      "passed": 31,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-group-followup.test.ts",
+      "source": "batch-25",
+      "passed": 21,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-group-profile.test.ts",
+      "source": "batch-14",
+      "passed": 20,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-group-reminder-retry.test.ts",
+      "source": "batch-25",
+      "passed": 18,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-group-reminders.test.ts",
+      "source": "focused",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-group-reply-gate.test.ts",
+      "source": "batch-25",
+      "passed": 32,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-group-tone.test.ts",
+      "source": "batch-18",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-group-tool-eval.test.ts",
+      "source": "batch-18",
+      "passed": 0,
+      "skipped": 7,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-history-retention.test.ts",
+      "source": "batch-18",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-history-tools.test.ts",
+      "source": "batch-25",
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-image-diagnostics.test.ts",
+      "source": "batch-18",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-intent-selection-model.test.ts",
+      "source": "batch-18",
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-intent-selection.test.ts",
+      "source": "batch-18",
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-introduction-recovery.test.ts",
+      "source": "batch-19",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-journal-decisions.test.ts",
+      "source": "batch-25",
+      "passed": 36,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-late-group-corrections.test.ts",
+      "source": "batch-26",
+      "passed": 52,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-lifecycle.test.ts",
+      "source": "batch-19",
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-llm-admission.test.ts",
+      "source": "batch-26",
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-long-task-delivery.test.ts",
+      "source": "batch-26",
+      "passed": 20,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-long-task.test.ts",
+      "source": "recheck-38",
+      "passed": 21,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-market-discovery.test.ts",
+      "source": "batch-19",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-meme.test.ts",
+      "source": "batch-26",
+      "passed": 28,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-mixed-attachments.test.ts",
+      "source": "batch-15",
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-mute-status.test.ts",
+      "source": "batch-19",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-name-address.test.ts",
+      "source": "batch-19",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-natural-pause.test.ts",
+      "source": "batch-19",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-natural-requests-model.test.ts",
+      "source": "batch-19",
+      "passed": 6,
+      "skipped": 1,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-natural-requests.test.ts",
+      "source": "batch-19",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-new-member-greeting.test.ts",
+      "source": "batch-19",
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-no-disclosure.test.ts",
+      "source": "batch-26",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-ozon-cards.test.ts",
+      "source": "batch-19",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-participant-answers.test.ts",
+      "source": "focused",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-participant-changes.test.ts",
+      "source": "batch-19",
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-participant-registry.test.ts",
+      "source": "batch-19",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-participant-tools.test.ts",
+      "source": "batch-19",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-passport-context.test.ts",
+      "source": "batch-19",
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-paused-chats.test.ts",
+      "source": "batch-19",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-persona-commands.test.ts",
+      "source": "batch-20",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-persona-replies.test.ts",
+      "source": "batch-20",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-persona-tools.test.ts",
+      "source": "batch-20",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-personal-data.test.ts",
+      "source": "batch-20",
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-personal-dispute-restore.test.ts",
+      "source": "batch-20",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-private-contexts.test.ts",
+      "source": "batch-26",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-product-conditions.test.ts",
+      "source": "batch-20",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-product-prices.test.ts",
+      "source": "batch-20",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-product-refusals.test.ts",
+      "source": "batch-20",
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-products.test.ts",
+      "source": "batch-27",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-profile-commands.test.ts",
+      "source": "batch-20",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-profile-updates.test.ts",
+      "source": "focused",
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-questionnaire-access.test.ts",
+      "source": "batch-20",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-questionnaire-addressing.test.ts",
+      "source": "batch-20",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-questionnaire-by-name.test.ts",
+      "source": "focused",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-questionnaire-clarification.test.ts",
+      "source": "batch-20",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-questionnaire-commands.test.ts",
+      "source": "batch-20",
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-questionnaire-correction.test.ts",
+      "source": "batch-20",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-questionnaire-invitations.test.ts",
+      "source": "batch-27",
+      "passed": 28,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-questionnaire-management.test.ts",
+      "source": "batch-20",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-questionnaire-picture.test.ts",
+      "source": "batch-21",
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-questionnaire-receipt.test.ts",
+      "source": "batch-21",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-questionnaire-routing.test.ts",
+      "source": "batch-21",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-questionnaire-status.test.ts",
+      "source": "batch-21",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-questionnaire-template.test.ts",
+      "source": "batch-21",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-recap-continuation.test.ts",
+      "source": "batch-21",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-recap-deepseek.test.ts",
+      "source": "batch-27",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-recap-recovery.test.ts",
+      "source": "batch-21",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-recovery-explanation.test.ts",
+      "source": "batch-21",
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-recovery-note.test.ts",
+      "source": "batch-21",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-reminder-destination.test.ts",
+      "source": "batch-21",
+      "passed": 22,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-reminder-tools.test.ts",
+      "source": "batch-21",
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-reminders.test.ts",
+      "source": "focused",
+      "passed": 55,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-reply-cards.test.ts",
+      "source": "batch-27",
+      "passed": 21,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-reply-context.test.ts",
+      "source": "batch-21",
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-reply-edit.test.ts",
+      "source": "batch-27",
+      "passed": 19,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-reply-forms.test.ts",
+      "source": "batch-21",
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-reply-overflow.test.ts",
+      "source": "batch-21",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-reply-reactions.test.ts",
+      "source": "batch-21",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-reply-recovery-eval.test.ts",
+      "source": "batch-22",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-reply-recovery.test.ts",
+      "source": "batch-22",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-request-quota.test.ts",
+      "source": "batch-22",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-response-rate-and-flood.test.ts",
+      "source": "batch-22",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-response-recovery.test.ts",
+      "source": "batch-15",
+      "passed": 40,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-search-arguments.test.ts",
+      "source": "batch-27",
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-search-privacy.test.ts",
+      "source": "batch-15",
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-search-research.test.ts",
+      "source": "batch-22",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-semantic-index.test.ts",
+      "source": "batch-22",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-setup.test.ts",
+      "source": "batch-22",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-single-vk-reply.test.ts",
+      "source": "recheck-38",
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-subagent-model.test.ts",
+      "source": "batch-22",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-summary-context.test.ts",
+      "source": "batch-28",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-summary-worker.test.ts",
+      "source": "batch-22",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-task-choice.test.ts",
+      "source": "batch-28",
+      "passed": 46,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-task-source.test.ts",
+      "source": "batch-22",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-token-budget.test.ts",
+      "source": "batch-22",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-topic-conflicts.test.ts",
+      "source": "batch-22",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-trace-evidence.test.ts",
+      "source": "batch-22",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-vk-activity.test.ts",
+      "source": "batch-22",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-vk-documents.test.ts",
+      "source": "batch-28",
+      "passed": 13,
+      "skipped": 2,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-vk-forwards.test.ts",
+      "source": "batch-23",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-vk-image-generation.test.ts",
+      "source": "batch-28",
+      "passed": 33,
+      "skipped": 1,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-vk-image-questions.test.ts",
+      "source": "batch-28",
+      "passed": 23,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-vk-inbound-durability.test.ts",
+      "source": "batch-16",
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-vk-inflight.test.ts",
+      "source": "batch-23",
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-vk-presentations.test.ts",
+      "source": "batch-23",
+      "passed": 4,
+      "skipped": 2,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-vk-reconnection.test.ts",
+      "source": "batch-23",
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-vk-reply-recipient.test.ts",
+      "source": "batch-28",
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-vk-voice.test.ts",
+      "source": "batch-29",
+      "passed": 25,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-vk-web-photos.test.ts",
+      "source": "batch-23",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-weather.test.ts",
+      "source": "batch-23",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-web-evidence.test.ts",
+      "source": "batch-29",
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/application-web-search.test.ts",
+      "source": "batch-16",
+      "passed": 22,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/author-work-choice.test.ts",
+      "source": "batch-00",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/author-work-control.test.ts",
+      "source": "batch-00",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/author-work-queue.test.ts",
+      "source": "batch-00",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/author-work-restore.test.ts",
+      "source": "batch-00",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/authorization-lifecycle.test.ts",
+      "source": "batch-00",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/authorization-policy.test.ts",
+      "source": "batch-00",
+      "passed": 27,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/authorization-revocation.test.ts",
+      "source": "batch-00",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/authorization-service.test.ts",
+      "source": "batch-00",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/autonomous-question-wait.test.ts",
+      "source": "batch-00",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/auxiliary-input-meter.unit.test.ts",
+      "source": "batch-00",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/backup-operator.test.ts",
+      "source": "batch-00",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/backup-schedule.test.ts",
+      "source": "batch-00",
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/birthday-calendar.test.ts",
+      "source": "calendar",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/bot-admin-lifecycle.test.ts",
+      "source": "batch-00",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/bot-admin-session.test.ts",
+      "source": "batch-00",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/bot-backup-supervisor.test.ts",
+      "source": "batch-00",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/bot-service-mcp.test.ts",
+      "source": "batch-00",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/bot-service-notices.test.ts",
+      "source": "batch-29",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/bot-service-reads.test.ts",
+      "source": "batch-29",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/bot-service-restart.test.ts",
+      "source": "batch-00",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/bot-service-status.test.ts",
+      "source": "batch-00",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/build-boundaries.test.ts",
+      "source": "recheck-39",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/busy-chat-metrics.unit.test.ts",
+      "source": "batch-01",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-behavior.test.ts",
+      "source": "batch-01",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-bot.test.ts",
+      "source": "batch-01",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-chat-titles.test.ts",
+      "source": "batch-01",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-command-recovery.test.ts",
+      "source": "batch-01",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-container.test.ts",
+      "source": "batch-01",
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-control-recovery.test.ts",
+      "source": "batch-01",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-controls.test.ts",
+      "source": "batch-01",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-editors.test.ts",
+      "source": "batch-01",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-live.test.ts",
+      "source": "batch-01",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-management.test.ts",
+      "source": "batch-01",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-member-access.test.ts",
+      "source": "batch-01",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-member-card.test.ts",
+      "source": "batch-01",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-member-filter.test.ts",
+      "source": "batch-01",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-member-image.test.ts",
+      "source": "batch-01",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-members.test.ts",
+      "source": "batch-01",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-memory.test.ts",
+      "source": "batch-01",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-owner-controls.test.ts",
+      "source": "batch-01",
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-participants.test.ts",
+      "source": "batch-01",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-pins.test.ts",
+      "source": "batch-01",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-polls.test.ts",
+      "source": "batch-01",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-publications.test.ts",
+      "source": "batch-01",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-readiness.test.ts",
+      "source": "batch-01",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-reminders.test.ts",
+      "source": "batch-01",
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-report-attribution.test.ts",
+      "source": "batch-01",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/cabinet-version-compatibility.test.ts",
+      "source": "batch-01",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/calculation.unit.test.ts",
+      "source": "batch-01",
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/catalog-boundary.test.ts",
+      "source": "batch-01",
+      "passed": 34,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/catalog-history.test.ts",
+      "source": "batch-01",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-activity.unit.test.ts",
+      "source": "batch-01",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-control-service.test.ts",
+      "source": "batch-01",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-introduction-content.test.ts",
+      "source": "batch-01",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-limits-config.test.ts",
+      "source": "batch-01",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-mute.unit.test.ts",
+      "source": "batch-01",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-onboarding-boundary.test.ts",
+      "source": "batch-01",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-onboarding-persona.test.ts",
+      "source": "batch-02",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-queue-agent-loop.test.ts",
+      "source": "batch-02",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-queue-config.test.ts",
+      "source": "batch-02",
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-queue-contention.test.ts",
+      "source": "batch-02",
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-queue-deadline.test.ts",
+      "source": "batch-02",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-queue-dist.test.ts",
+      "source": "batch-02",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-queue-fairness.test.ts",
+      "source": "batch-02",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-queue-lifecycle.test.ts",
+      "source": "batch-02",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-queue-metrics.test.ts",
+      "source": "batch-02",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-queue-order.test.ts",
+      "source": "batch-02",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-queue-recovery.test.ts",
+      "source": "batch-02",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-queue-request-quota.test.ts",
+      "source": "batch-02",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-queue-stop.test.ts",
+      "source": "batch-02",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-request-metrics-report.test.ts",
+      "source": "batch-02",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-summary-compression.test.ts",
+      "source": "batch-02",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-summary-compression.unit.test.ts",
+      "source": "batch-02",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-summary-go.test.ts",
+      "source": "batch-02",
+      "passed": 0,
+      "skipped": 3,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-summary-worker.test.ts",
+      "source": "batch-02",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/chat-transcription.test.ts",
+      "source": "batch-16",
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/choice-aside.test.ts",
+      "source": "batch-02",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/choice-aside.unit.test.ts",
+      "source": "batch-02",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/code-mode-dist.test.ts",
+      "source": "batch-02",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/code-mode-search.test.ts",
+      "source": "batch-02",
+      "passed": 25,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/code-mode.test.ts",
+      "source": "batch-02",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/command-help-tool.test.ts",
+      "source": "batch-02",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/compact-context.unit.test.ts",
+      "source": "batch-02",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/config-logger.test.ts",
+      "source": "batch-02",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/config.test.ts",
+      "source": "batch-02",
+      "passed": 70,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/context-boundary.test.ts",
+      "source": "batch-02",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/context-budget.test.ts",
+      "source": "batch-02",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/context-budget.unit.test.ts",
+      "source": "batch-02",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/context-builder.test.ts",
+      "source": "batch-02",
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/context-card-facts.test.ts",
+      "source": "batch-02",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/context-dist.test.ts",
+      "source": "batch-02",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/context-environment.test.ts",
+      "source": "batch-02",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/context-estimates.unit.test.ts",
+      "source": "batch-02",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/context-format.test.ts",
+      "source": "batch-03",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/context-integration.test.ts",
+      "source": "batch-03",
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/context-message-reader.test.ts",
+      "source": "batch-03",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/context-notices.test.ts",
+      "source": "batch-03",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/context-order.test.ts",
+      "source": "batch-03",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/context-persona.test.ts",
+      "source": "batch-03",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/context-queue.test.ts",
+      "source": "batch-03",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/context-resources.test.ts",
+      "source": "batch-03",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/contracts-adapter.test.ts",
+      "source": "batch-03",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/contracts-events.test.ts",
+      "source": "batch-03",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/contracts-tools.test.ts",
+      "source": "batch-03",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/conversation-events.test.ts",
+      "source": "batch-03",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/conversation-sources.test.ts",
+      "source": "batch-29",
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/deepseek-input-dist.test.ts",
+      "source": "batch-03",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/deepseek-input.unit.test.ts",
+      "source": "batch-03",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/delegation-budget.test.ts",
+      "source": "batch-03",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/delegation-budget.unit.test.ts",
+      "source": "batch-03",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/delegation-comparison-model.test.ts",
+      "source": "batch-03",
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    {
+      "file": "tests/delegation-comparison.test.ts",
+      "source": "batch-03",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/delegation-context.unit.test.ts",
+      "source": "batch-03",
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/delegation-correction.test.ts",
+      "source": "batch-03",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/delegation-deepseek-document.test.ts",
+      "source": "batch-03",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/delegation-deepseek.test.ts",
+      "source": "batch-03",
+      "passed": 22,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/delegation-go-comparison.test.ts",
+      "source": "batch-03",
+      "passed": 1,
+      "skipped": 1,
+      "failed": 0
+    },
+    {
+      "file": "tests/delegation-result.unit.test.ts",
+      "source": "batch-03",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/delegation-window.test.ts",
+      "source": "batch-03",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/delegation.test.ts",
+      "source": "batch-03",
+      "passed": 19,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/direct-market-flow.test.ts",
+      "source": "batch-03",
+      "passed": 20,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/direct-market-probe.unit.test.ts",
+      "source": "batch-03",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/direct-market-session.test.ts",
+      "source": "batch-03",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/discussion-recall.test.ts",
+      "source": "batch-30",
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/document-converter.test.ts",
+      "source": "batch-03",
+      "passed": 1,
+      "skipped": 8,
+      "failed": 0
+    },
+    {
+      "file": "tests/document-editing.test.ts",
+      "source": "batch-03",
+      "passed": 2,
+      "skipped": 2,
+      "failed": 0
+    },
+    {
+      "file": "tests/document-reader.test.ts",
+      "source": "batch-03",
+      "passed": 2,
+      "skipped": 9,
+      "failed": 0
+    },
+    {
+      "file": "tests/document-worker-isolation.test.ts",
+      "source": "batch-03",
+      "passed": 2,
+      "skipped": 2,
+      "failed": 0
+    },
+    {
+      "file": "tests/document-workspace.test.ts",
+      "source": "batch-03",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/drawing-archive-access.test.ts",
+      "source": "batch-03",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/drawing-archive-restore.test.ts",
+      "source": "batch-04",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/eslint-async-types.test.ts",
+      "source": "recheck-35",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/eslint-environments.test.ts",
+      "source": "recheck-35",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/eslint-imports-and-tests.test.ts",
+      "source": "batch-04",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/eslint-quality-rules.test.ts",
+      "source": "recheck-35",
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/eslint-unused.test.ts",
+      "source": "batch-04",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/esm.test.ts",
+      "source": "batch-04",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/evals-cli.test.ts",
+      "source": "focused",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/evals-penek-commands.test.ts",
+      "source": "spoken-time",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/evals-questionnaire.test.ts",
+      "source": "batch-04",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/evals-report.test.ts",
+      "source": "batch-04",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/evals-runner.test.ts",
+      "source": "batch-30",
+      "passed": 193,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/evals-scenarios.test.ts",
+      "source": "batch-04",
+      "passed": 17,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/evals-search-guidance.test.ts",
+      "source": "batch-04",
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/external-acceptance.test.ts",
+      "source": "batch-04",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/fit-jpeg.test.ts",
+      "source": "batch-04",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/gateway-actions.test.ts",
+      "source": "batch-04",
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/gateway-attachment-privacy.test.ts",
+      "source": "batch-04",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/gateway-birthdays.test.ts",
+      "source": "focused",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/gateway-delivery.test.ts",
+      "source": "batch-04",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/gateway-downtime.test.ts",
+      "source": "batch-04",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/gateway-inbound.test.ts",
+      "source": "batch-04",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/gateway-long-task.test.ts",
+      "source": "batch-04",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/gateway-migration.test.ts",
+      "source": "batch-04",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/gateway-moderation.test.ts",
+      "source": "batch-04",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/gateway-operations.test.ts",
+      "source": "batch-04",
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/gateway-owner-acceptance.test.ts",
+      "source": "batch-04",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/gateway-owner-routing.test.ts",
+      "source": "batch-04",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/gateway-peers.test.ts",
+      "source": "batch-04",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/gateway-protocol.test.ts",
+      "source": "batch-04",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/gateway-receipts.test.ts",
+      "source": "batch-04",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/gateway-storage.test.ts",
+      "source": "batch-04",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/global-versioning.test.ts",
+      "source": "batch-04",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/greeting-text.test.ts",
+      "source": "batch-04",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/group-dialogues.unit.test.ts",
+      "source": "batch-04",
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/group-followup.unit.test.ts",
+      "source": "batch-04",
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/group-order.test.ts",
+      "source": "batch-04",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/group-reply-gate.unit.test.ts",
+      "source": "batch-04",
+      "passed": 26,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/group-search-experiments.test.ts",
+      "source": "batch-04",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/group-without-topic-context.test.ts",
+      "source": "batch-05",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/history-clear-service.test.ts",
+      "source": "batch-05",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/history-embeddings.test.ts",
+      "source": "batch-05",
+      "passed": 1,
+      "skipped": 2,
+      "failed": 0
+    },
+    {
+      "file": "tests/history-retention-queue.test.ts",
+      "source": "batch-05",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/history-tools.unit.test.ts",
+      "source": "batch-05",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/image-generation-for-slides.test.ts",
+      "source": "batch-05",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/image-generation-recovery.test.ts",
+      "source": "batch-05",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/intent-contract-comparison.test.ts",
+      "source": "batch-05",
+      "passed": 0,
+      "skipped": 2,
+      "failed": 0
+    },
+    {
+      "file": "tests/intent-selection.unit.test.ts",
+      "source": "batch-05",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/legacy-chat-prompt-context.test.ts",
+      "source": "batch-05",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/lifecycle-cleanup-coverage.test.ts",
+      "source": "focused",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/lifecycle-cleanup.test.ts",
+      "source": "batch-05",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/lifecycle-paused-chats.test.ts",
+      "source": "batch-05",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/lifecycle-reconciliation.test.ts",
+      "source": "batch-05",
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/lifecycle-source.test.ts",
+      "source": "batch-05",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/llm-admission.unit.test.ts",
+      "source": "batch-05",
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/llm-client.test.ts",
+      "source": "batch-05",
+      "passed": 34,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/llm-contracts.test.ts",
+      "source": "batch-05",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/llm-dist.test.ts",
+      "source": "batch-05",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/llm-failures.test.ts",
+      "source": "batch-05",
+      "passed": 29,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/llm-isolation.test.ts",
+      "source": "batch-05",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/llm-recovery-store.test.ts",
+      "source": "batch-05",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/llm-resources.test.ts",
+      "source": "batch-05",
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/llm-response.test.ts",
+      "source": "batch-05",
+      "passed": 29,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/llm-session.test.ts",
+      "source": "batch-05",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/llm-tools.test.ts",
+      "source": "batch-05",
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/local-speech.test.ts",
+      "source": "batch-05",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/logger.test.ts",
+      "source": "batch-05",
+      "passed": 21,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/long-task-cleanup.test.ts",
+      "source": "batch-05",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/long-task-eval.test.ts",
+      "source": "batch-05",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/long-task-queue.test.ts",
+      "source": "batch-05",
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/long-task-token-breakdown.test.ts",
+      "source": "batch-05",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/market-avito.unit.test.ts",
+      "source": "batch-05",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/market-ozon.unit.test.ts",
+      "source": "batch-05",
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/market-searxng.unit.test.ts",
+      "source": "batch-05",
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/market-wildberries.unit.test.ts",
+      "source": "batch-05",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/market-yandex.unit.test.ts",
+      "source": "batch-06",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/marketplace-experiment.test.ts",
+      "source": "batch-06",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mastra-answers.test.ts",
+      "source": "batch-06",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mastra-context.test.ts",
+      "source": "batch-06",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mastra-delegation.test.ts",
+      "source": "batch-06",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mastra-group-history.test.ts",
+      "source": "batch-06",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mastra-memory.test.ts",
+      "source": "batch-06",
+      "passed": 23,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mastra-model.test.ts",
+      "source": "batch-06",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mastra-observations.test.ts",
+      "source": "batch-06",
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mastra-profile-dispatch.test.ts",
+      "source": "batch-06",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mastra-recap-control.test.ts",
+      "source": "batch-06",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mastra-recap.test.ts",
+      "source": "batch-06",
+      "passed": 26,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mastra-retrieval.test.ts",
+      "source": "batch-06",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mastra-roles.test.ts",
+      "source": "batch-06",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mastra-runtime.test.ts",
+      "source": "batch-06",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mastra-scorers.test.ts",
+      "source": "batch-06",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mastra-turns.test.ts",
+      "source": "batch-06",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mastra-usage.test.ts",
+      "source": "batch-06",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mastra-workflows.test.ts",
+      "source": "batch-06",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/member-drawings.test.ts",
+      "source": "batch-06",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/member-statistics.test.ts",
+      "source": "batch-06",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/membership-period.unit.test.ts",
+      "source": "batch-06",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/meme-comparison.test.ts",
+      "source": "batch-06",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/meme-migration.test.ts",
+      "source": "batch-06",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/meme-render.unit.test.ts",
+      "source": "batch-06",
+      "passed": 17,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/message-router-dist.test.ts",
+      "source": "batch-06",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/message-router-policy.test.ts",
+      "source": "batch-06",
+      "passed": 108,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/model-window.unit.test.ts",
+      "source": "batch-06",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/mute-status.unit.test.ts",
+      "source": "batch-06",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/natural-first-request-cost.test.ts",
+      "source": "batch-06",
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    {
+      "file": "tests/news-evidence.test.ts",
+      "source": "batch-06",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/news-feeds.test.ts",
+      "source": "batch-06",
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/notice-concurrency.test.ts",
+      "source": "batch-06",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/notice-period.test.ts",
+      "source": "batch-06",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/openai-image-generation.test.ts",
+      "source": "batch-06",
+      "passed": 7,
+      "skipped": 1,
+      "failed": 0
+    },
+    {
+      "file": "tests/openai-speech.test.ts",
+      "source": "batch-07",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/owner-command-parity.test.ts",
+      "source": "batch-07",
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/owner-command-requests.test.ts",
+      "source": "batch-07",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/owner-gateway-acceptance.test.ts",
+      "source": "batch-07",
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    {
+      "file": "tests/owner-operator.test.ts",
+      "source": "batch-07",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/owner-vk-end-to-end.test.ts",
+      "source": "batch-07",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/owner-vk-routing-migration.test.ts",
+      "source": "batch-07",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/owner-vk-routing.test.ts",
+      "source": "batch-07",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/ozon-card-access.test.ts",
+      "source": "batch-07",
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/participant-activity-recheck.test.ts",
+      "source": "batch-07",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/participant-changes.test.ts",
+      "source": "batch-07",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/participant-movements.test.ts",
+      "source": "batch-07",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/participant-registry-events.test.ts",
+      "source": "batch-07",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/participant-registry-snapshot.test.ts",
+      "source": "batch-07",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/participant-statistics-coverage.test.ts",
+      "source": "batch-07",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/participant-tools.test.ts",
+      "source": "batch-07",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/penek-module-cycles.test.ts",
+      "source": "batch-07",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/persona-catalog.test.ts",
+      "source": "batch-07",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/persona-reply.unit.test.ts",
+      "source": "batch-07",
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/personal-data-forwarding.unit.test.ts",
+      "source": "batch-07",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/photo-product-query.unit.test.ts",
+      "source": "batch-07",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/plan-persona.test.ts",
+      "source": "batch-07",
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/platform-imports.test.ts",
+      "source": "batch-07",
+      "passed": 62,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/presentation.test.ts",
+      "source": "batch-07",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/private-context-deletion.test.ts",
+      "source": "batch-07",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/private-context-restore.test.ts",
+      "source": "batch-07",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/private-context-routing.test.ts",
+      "source": "batch-07",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/product-budget.unit.test.ts",
+      "source": "batch-07",
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/product-capacity.unit.test.ts",
+      "source": "batch-07",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/product-catalog-retry.unit.test.ts",
+      "source": "batch-07",
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/product-conditions.unit.test.ts",
+      "source": "batch-07",
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/product-designation.unit.test.ts",
+      "source": "batch-07",
+      "passed": 17,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/product-evidence.unit.test.ts",
+      "source": "batch-07",
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/product-prices.unit.test.ts",
+      "source": "batch-07",
+      "passed": 34,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/product-search.test.ts",
+      "source": "batch-30",
+      "passed": 32,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/profile-personal-data.test.ts",
+      "source": "batch-07",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/profile-public-read.test.ts",
+      "source": "batch-08",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/public-web-resource.test.ts",
+      "source": "batch-08",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/publication-receipt.unit.test.ts",
+      "source": "batch-08",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/questionnaire-answer-evidence.test.ts",
+      "source": "batch-08",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/questionnaire-intent.unit.test.ts",
+      "source": "batch-08",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/questionnaire-picture-request.test.ts",
+      "source": "batch-08",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/questionnaire-picture-revision.test.ts",
+      "source": "batch-08",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/questionnaire-progress.test.ts",
+      "source": "batch-08",
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/questionnaire-status.test.ts",
+      "source": "batch-08",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/questionnaire-template.test.ts",
+      "source": "batch-08",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/queue-admission.test.ts",
+      "source": "batch-08",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/queue-concurrent-admission.test.ts",
+      "source": "batch-08",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/queue-lease.test.ts",
+      "source": "batch-08",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/recap-comparison.test.ts",
+      "source": "batch-08",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/recap-context.unit.test.ts",
+      "source": "batch-30",
+      "passed": 48,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/recap-intent.unit.test.ts",
+      "source": "batch-08",
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/recap-migration.test.ts",
+      "source": "batch-08",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/recap-period.unit.test.ts",
+      "source": "batch-08",
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/recovery-note.unit.test.ts",
+      "source": "batch-08",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/reminder-commands.unit.test.ts",
+      "source": "batch-08",
+      "passed": 23,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/reminder-time.test.ts",
+      "source": "batch-08",
+      "passed": 25,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/reply-context.unit.test.ts",
+      "source": "batch-08",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/reply-freshness.unit.test.ts",
+      "source": "batch-08",
+      "passed": 22,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/request-privacy.unit.test.ts",
+      "source": "batch-08",
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/response-rate-config.test.ts",
+      "source": "batch-08",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/response-tracing-access.test.ts",
+      "source": "batch-08",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/response-tracing-boundary.test.ts",
+      "source": "batch-08",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/response-tracing-cleanup.test.ts",
+      "source": "batch-08",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/response-tracing-config.test.ts",
+      "source": "batch-08",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/response-tracing-context.test.ts",
+      "source": "batch-08",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/response-tracing-dist.test.ts",
+      "source": "batch-08",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/response-tracing-explanation.test.ts",
+      "source": "batch-08",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/response-tracing-publication.test.ts",
+      "source": "batch-08",
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/response-tracing-queue.test.ts",
+      "source": "batch-08",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/restore-restrictions.test.ts",
+      "source": "batch-08",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/retired-models.test.ts",
+      "source": "batch-08",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/router-admission.test.ts",
+      "source": "batch-09",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/router-command-boundary.test.ts",
+      "source": "batch-09",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/router-loop-publication.test.ts",
+      "source": "batch-09",
+      "passed": 25,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/router-metrics.test.ts",
+      "source": "batch-09",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/router-publication-lifecycle.test.ts",
+      "source": "batch-09",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/router-recovery.test.ts",
+      "source": "batch-09",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/routing-reasons.test.ts",
+      "source": "batch-09",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/scoped-versioning.test.ts",
+      "source": "batch-09",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/search-feedback.unit.test.ts",
+      "source": "batch-09",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/search-mcp.test.ts",
+      "source": "batch-09",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/search-output.unit.test.ts",
+      "source": "batch-09",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/search-wait.test.ts",
+      "source": "batch-09",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/searxng-supervisor.test.ts",
+      "source": "batch-09",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/selection.unit.test.ts",
+      "source": "batch-09",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/semantic-history-quality.test.ts",
+      "source": "batch-09",
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    {
+      "file": "tests/shown-selections.test.ts",
+      "source": "batch-09",
+      "passed": 25,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/speech-accounting.test.ts",
+      "source": "batch-09",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/speech-benchmark.test.ts",
+      "source": "batch-09",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/speech-disclosure.test.ts",
+      "source": "batch-09",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-address-preference.test.ts",
+      "source": "batch-09",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-admin-recovery.test.ts",
+      "source": "batch-09",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-author-labels.test.ts",
+      "source": "batch-09",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-authorization.test.ts",
+      "source": "batch-09",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-autonomous-quota.test.ts",
+      "source": "batch-09",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-birthday-delivery.test.ts",
+      "source": "calendar",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-chat-action-cleanup.test.ts",
+      "source": "batch-09",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-chat-control.test.ts",
+      "source": "batch-09",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-chat-introduction.test.ts",
+      "source": "batch-09",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-chat-limits-migration.test.ts",
+      "source": "batch-09",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-chat-passport.test.ts",
+      "source": "batch-09",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-chat-polls.test.ts",
+      "source": "batch-09",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-chat-request-metrics.test.ts",
+      "source": "batch-09",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-chat-restrictions.test.ts",
+      "source": "batch-09",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-chat-summaries.test.ts",
+      "source": "batch-09",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-chats.test.ts",
+      "source": "batch-09",
+      "passed": 19,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-commands-restore.test.ts",
+      "source": "focused",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-connection.test.ts",
+      "source": "batch-09",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-context-migration.test.ts",
+      "source": "batch-10",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-conversation-topics.test.ts",
+      "source": "batch-10",
+      "passed": 17,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-database-backup.test.ts",
+      "source": "batch-10",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-database-restore.test.ts",
+      "source": "batch-10",
+      "passed": 21,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-delegation-operations.test.ts",
+      "source": "batch-10",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-departed-participant-data.test.ts",
+      "source": "batch-10",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-departed-participant-restore.test.ts",
+      "source": "batch-10",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-dist.test.ts",
+      "source": "batch-10",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-document-quota.test.ts",
+      "source": "batch-10",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-drawing-archive.test.ts",
+      "source": "batch-10",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-foreign-keys.test.ts",
+      "source": "batch-10",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-fts.test.ts",
+      "source": "batch-10",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-greeting.test.ts",
+      "source": "batch-10",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-group-reply-gate.test.ts",
+      "source": "batch-10",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-history-retention-migration.test.ts",
+      "source": "batch-10",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-history-retention.test.ts",
+      "source": "batch-10",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-history-tools.test.ts",
+      "source": "batch-10",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-image-generation.test.ts",
+      "source": "batch-10",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-integration.test.ts",
+      "source": "batch-10",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-introduction-upgrade.test.ts",
+      "source": "batch-10",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-legacy-chat-prompt-migration.test.ts",
+      "source": "batch-10",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-lifecycle-schema.test.ts",
+      "source": "batch-10",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-long-task.test.ts",
+      "source": "batch-10",
+      "passed": 40,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-mention-flood.test.ts",
+      "source": "batch-10",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-messages.test.ts",
+      "source": "batch-10",
+      "passed": 25,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-migrations.test.ts",
+      "source": "recheck-36",
+      "passed": 28,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-mute-status.test.ts",
+      "source": "batch-10",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-participant-model.test.ts",
+      "source": "batch-10",
+      "passed": 32,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-participant-upgrade.test.ts",
+      "source": "batch-10",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-personal-data.test.ts",
+      "source": "focused",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-poll-checkpoint.test.ts",
+      "source": "batch-10",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-private-contexts.test.ts",
+      "source": "batch-10",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-product-conditions.test.ts",
+      "source": "batch-10",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-profile-commands.test.ts",
+      "source": "batch-10",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-profile-facts.test.ts",
+      "source": "batch-10",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-profile-update-queue.test.ts",
+      "source": "batch-10",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-public-boundary.test.ts",
+      "source": "batch-10",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-questionnaire-evidence.test.ts",
+      "source": "batch-11",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-questionnaire-picture.test.ts",
+      "source": "batch-11",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-questionnaire-profile.test.ts",
+      "source": "recheck-36",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-questionnaire.test.ts",
+      "source": "batch-11",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-queue-schema.test.ts",
+      "source": "batch-11",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-recap-recovery.test.ts",
+      "source": "batch-11",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-recap-requests.test.ts",
+      "source": "batch-11",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-recording-transcripts.test.ts",
+      "source": "batch-11",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-reminders.test.ts",
+      "source": "recheck-36",
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-request-quota.test.ts",
+      "source": "batch-11",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-response-rate-migration.test.ts",
+      "source": "batch-11",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-response-rate.test.ts",
+      "source": "batch-11",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-routing-migration.test.ts",
+      "source": "batch-11",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-scoped.test.ts",
+      "source": "batch-11",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-search-research.test.ts",
+      "source": "batch-11",
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-semantic-history.test.ts",
+      "source": "recheck-36",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-token-budget.test.ts",
+      "source": "batch-11",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-tool-activity.test.ts",
+      "source": "batch-11",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-traces-migration.test.ts",
+      "source": "batch-11",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-traces.test.ts",
+      "source": "batch-11",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-validation.test.ts",
+      "source": "batch-11",
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-versioning-schema.test.ts",
+      "source": "batch-11",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/storage-web-answer-sources.test.ts",
+      "source": "batch-11",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/task-choice.unit.test.ts",
+      "source": "batch-11",
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/text-search-policy.test.ts",
+      "source": "batch-11",
+      "passed": 17,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/token-breakdown.test.ts",
+      "source": "batch-11",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/tool-authorization.test.ts",
+      "source": "batch-11",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/tool-registry.test.ts",
+      "source": "batch-11",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/topic-forget-intent.unit.test.ts",
+      "source": "batch-11",
+      "passed": 32,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/version-limits.test.ts",
+      "source": "batch-11",
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/version-selection.test.ts",
+      "source": "batch-11",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/version-snapshot.test.ts",
+      "source": "batch-11",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/versioning-dist.test.ts",
+      "source": "batch-11",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/versioning-lifecycle.test.ts",
+      "source": "batch-11",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-administration-evidence.test.ts",
+      "source": "batch-11",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-api-rate-limit.test.ts",
+      "source": "batch-12",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-budget-membership.test.ts",
+      "source": "batch-12",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-document-delivery.test.ts",
+      "source": "batch-12",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-document-upload.test.ts",
+      "source": "batch-12",
+      "passed": 71,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-inbound-integration.test.ts",
+      "source": "batch-12",
+      "passed": 21,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-inbound-normalization.test.ts",
+      "source": "batch-12",
+      "passed": 36,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-introduction.test.ts",
+      "source": "batch-12",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-long-poll.test.ts",
+      "source": "batch-12",
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-message-photo.test.ts",
+      "source": "batch-12",
+      "passed": 21,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-outbound-publication.test.ts",
+      "source": "batch-12",
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-outbound.test.ts",
+      "source": "batch-12",
+      "passed": 19,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-owner-codex.test.ts",
+      "source": "batch-12",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-owner-consent.test.ts",
+      "source": "batch-12",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-owner-deliveries.test.ts",
+      "source": "batch-12",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-owner-private-data.test.ts",
+      "source": "batch-12",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-owner-recipient.test.ts",
+      "source": "batch-12",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-private-bridge.test.ts",
+      "source": "batch-12",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-private-controls.test.ts",
+      "source": "batch-12",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-private-gateway-acceptance.test.ts",
+      "source": "batch-12",
+      "passed": 0,
+      "skipped": 4,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-private-jobs.test.ts",
+      "source": "batch-12",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-private-materials.test.ts",
+      "source": "batch-12",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-private-stalled-turn.test.ts",
+      "source": "batch-12",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-private-turn.test.ts",
+      "source": "batch-12",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-recap-recovery.test.ts",
+      "source": "batch-12",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/vk-voice-circles.test.ts",
+      "source": "batch-12",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/weather-forecast.unit.test.ts",
+      "source": "batch-12",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/weather-location.unit.test.ts",
+      "source": "batch-12",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/weather-session.unit.test.ts",
+      "source": "batch-12",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/weather-tool.unit.test.ts",
+      "source": "batch-12",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/web-evidence.unit.test.ts",
+      "source": "batch-12",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/web-mini-app.test.ts",
+      "source": "batch-12",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/web-search.test.ts",
+      "source": "batch-12",
+      "passed": 36,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/web-server.test.ts",
+      "source": "batch-12",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/web-session-store.test.ts",
+      "source": "batch-12",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/web-site.test.ts",
+      "source": "batch-12",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/web-vk-id.test.ts",
+      "source": "batch-13",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "tests/working-set.unit.test.ts",
+      "source": "batch-13",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/cabinet-activity.test.tsx",
+      "source": "batch-13",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/cabinet-editors.test.tsx",
+      "source": "batch-13",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/cabinet-error-page.test.tsx",
+      "source": "batch-13",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/cabinet-history-only.test.tsx",
+      "source": "batch-13",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/cabinet-insets.test.tsx",
+      "source": "batch-13",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/cabinet-navigation.test.tsx",
+      "source": "batch-13",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/cabinet-operation-recovery.test.tsx",
+      "source": "batch-13",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/cabinet-overview.test.tsx",
+      "source": "batch-13",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/cabinet-publications.test.tsx",
+      "source": "batch-13",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/cabinet-reminders.test.tsx",
+      "source": "batch-13",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/cabinet-return.test.tsx",
+      "source": "batch-13",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/cabinet-stale-values.test.tsx",
+      "source": "batch-13",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/cabinet-token-report.test.tsx",
+      "source": "batch-13",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/cabinet.test.tsx",
+      "source": "batch-13",
+      "passed": 22,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/chat-command.test.tsx",
+      "source": "batch-13",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/chat-controls.test.tsx",
+      "source": "batch-13",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/chat-participants.test.tsx",
+      "source": "batch-13",
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/chat-reset-storage.test.tsx",
+      "source": "batch-13",
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/chat-reset.test.tsx",
+      "source": "batch-13",
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/chat-restrictions.test.tsx",
+      "source": "batch-13",
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/chat-welcome.test.tsx",
+      "source": "batch-13",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/live-value.test.tsx",
+      "source": "batch-13",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/member-card.test.tsx",
+      "source": "batch-13",
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/member-directory.test.tsx",
+      "source": "batch-13",
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/member-gallery.test.tsx",
+      "source": "batch-13",
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "file": "web/tests/owner-chat-controls.test.tsx",
+      "source": "batch-13",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    }
+  ]
+}

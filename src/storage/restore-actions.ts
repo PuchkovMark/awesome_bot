@@ -4,6 +4,10 @@ import type { Database } from 'better-sqlite3';
 export function revokeArchivedActions(staged: Database, newer: Database) {
   const exists = (name: string) =>
     staged.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name);
+  // Решение из архивного вопроса нельзя подтвердить. Расписание возобновляет администратор.
+  if (exists('command_requests')) staged.exec('DELETE FROM command_requests');
+  if (exists('birthday_schedules'))
+    staged.exec('UPDATE birthday_schedules SET enabled_at=NULL,revision=revision+1,next_check=0');
   const targets: string[] = [];
   if (exists('chat_polls')) targets.push('SELECT answer_id AS id FROM chat_polls');
   if (exists('pin_requests')) targets.push('SELECT prompt_id AS id FROM pin_requests');

@@ -1,8 +1,10 @@
 import { expect, test } from 'vitest';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
 import { chatRequestMetricsStore } from '../src/storage/chat-request-metrics-store';
-import { answer, chat, fixture, mention, until } from './helpers/application-response-fixture';
+import { answer, chat, mention, until } from './helpers/application-response-fixture';
+import { applicationSuite } from './helpers/application-suite';
 
+const fixture = applicationSuite();
 const help = 'Кто-нибудь, помогите разобраться с расписанием';
 const free = 'На столе три настолки, всё никак не выберем первую';
 const question = 'Во сколько встречаемся у фонтана?';

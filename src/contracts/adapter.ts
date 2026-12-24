@@ -7,6 +7,12 @@ import type { ConnectionScope } from './lifecycle';
 import type { VoiceMessagePort } from './voice-message';
 import type { MessagePhotoPort } from './message-image';
 
+/** Пропуск пользователя означает недоступную проверку. Строка без даты означает отсутствие поля. */
+export type ReadBirthdays = (
+  scope: ConnectionScope,
+  users: readonly UserId[],
+  signal: AbortSignal,
+) => Promise<ReadonlyMap<UserId, { day: number; month: number } | null>>;
 export type EventHandler = (event: IncomingEvent) => Promise<void>;
 /** Id отправленных частей в области чата. Ошибка отправки отклоняет Promise. */
 export type SendResult = readonly [PlatformMessageId, ...PlatformMessageId[]];

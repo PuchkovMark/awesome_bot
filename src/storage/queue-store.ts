@@ -16,6 +16,7 @@ import {
 import {
   applyConversationCommand,
   discardPrivateInput,
+  isPrivateCommandReply,
   switchPrivateReply,
 } from './private-contexts';
 import { unverifiedOriginal, type ConversationResult } from '../core/context/private-conversation';
@@ -524,6 +525,16 @@ export function createQueueBackend(
                     (source.unavailable ||
                       (message.replyToMessageId &&
                         voiceId === undefined &&
+                        !(
+                          source.replyToBot &&
+                          isPrivateCommandReply(
+                            db,
+                            scope,
+                            id,
+                            message.replyToMessageId,
+                            snapshot.receivedAt,
+                          )
+                        ) &&
                         !switchPrivateReply(
                           db,
                           scope,
@@ -1400,7 +1411,7 @@ export function createQueueBackend(
                  OR origin.platform_message_id=question.reply_to_message_id
                  OR EXISTS(SELECT 1 FROM long_tasks current_task WHERE current_task.job_id=busy.id
                     AND (question.reply_to_message_id IS NULL OR question.reply_to_message_id=current_task.plan_message)))))) AS authorCheck,
-          j.author_reserve AS authorReserve,
+          j.author_reserve AS authorReserve,rr.job_id IS NOT NULL AS resumingRecap,
           (lt.clarification_id IS NULL AND json_extract(lt.plan,'$.standalone')=1) AS standaloneTask,
           j.group_reply_assessment AS assessment,j.voice_command AS voiceCommand
           FROM queue_jobs j JOIN chat_connections c ON c.chat_id=j.chat_id AND c.generation=j.generation
@@ -1438,6 +1449,7 @@ export function createQueueBackend(
           | {
               authorCheck: number;
               authorReserve: number;
+              resumingRecap: number;
               authorRevision: number;
               longTurn: number | null;
               standaloneTask: number | null;
@@ -1484,6 +1496,7 @@ export function createQueueBackend(
           ...(row.authorRevision && { authorRevision: row.authorRevision }),
           ...(row.authorCheck && { authorCheck: true as const }),
           ...(row.authorReserve && { authorReserve: true as const }),
+          ...(row.resumingRecap && { resumingRecap: true as const }),
           ...(existingTrace && row.longTurn == null ? { resumedRequest: true as const } : {}),
           ...(row.longTurn != null && { longTurn: row.longTurn }),
           ...(row.standaloneTask === 1 && { standaloneTask: true as const }),

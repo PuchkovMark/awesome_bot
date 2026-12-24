@@ -77,6 +77,10 @@ export function parseQuestionnaireAnswers(
 
 export function questionnaireAnswerHandler(options: {
   store: ReturnType<typeof questionnaireProgressStore>;
+  command?: (
+    work: QueueHandlerInput,
+    kind: 'pause_form' | 'cancel_form' | 'view_self',
+  ) => Promise<QueueCompletion | null>;
   client: LlmClient;
   personaReplies?: PersonaReplies;
   llmAdmission?: LlmAdmission;
@@ -190,7 +194,15 @@ export function questionnaireAnswerHandler(options: {
     );
     if ('outcome' in choice) return choice;
     const intent = questionnaireIntent(choice.text);
-    if (intent !== 'answers' && intent !== 'skip') return clarify(clarification(intent));
+    if (intent !== 'answers' && intent !== 'skip') {
+      const fallback = clarify(clarification(intent));
+      if (
+        fallback.outcome === 'completed' &&
+        (intent === 'pause_form' || intent === 'cancel_form' || intent === 'view_self')
+      )
+        return (await options.command?.(work, intent)) ?? fallback;
+      return fallback;
+    }
     const response = await assess(request, 1);
     if ('outcome' in response) return response;
     const skipped = intent === 'skip' ? skipEvidence(input.text, response.text) : null;

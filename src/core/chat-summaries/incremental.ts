@@ -180,7 +180,7 @@ async function compactContext(
         if (retry && request.maxOutputTokens <= initial.request.maxOutputTokens)
           throw new SummaryFailure('output_exhausted');
         const allowed = () => current() && prepared.memoryCurrent();
-        const send = () =>
+        const invoke = () =>
           compression.invoke(request, allowed, {
             phase: batch.phase,
             level:
@@ -198,6 +198,7 @@ async function compactContext(
               };
             },
           });
+        const send = () => (prepared.observe ? prepared.observe(request, invoke) : invoke());
         const result = run.checkpoint
           ? await run.checkpoint(claim.id, request, allowed, send)
           : await send();

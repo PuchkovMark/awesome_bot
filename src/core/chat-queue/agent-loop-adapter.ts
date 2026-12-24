@@ -361,10 +361,13 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           ? await options.questionnaireAnswer?.({ ...work, signal: lifetime })
           : undefined;
       if (questionnaire) return voice ? voice.finish(questionnaire) : questionnaire;
+      // После сохранения периода тот же запрос продолжает пересказ даже после перезапуска.
       const directCommand =
-        work.voiceTranscript === undefined &&
+        !work.resumingRecap &&
+        work.voiceReply?.kind !== 'transcript' &&
         (await options.commandAnswer?.({ ...work, signal: lifetime }));
-      if (directCommand) return directCommand;
+      if (directCommand)
+        return voice && directCommand.result ? voice.finish(directCommand) : directCommand;
       const webSource =
         work.longTurn === undefined &&
         work.voiceTranscript === undefined &&
@@ -795,7 +798,12 @@ export function createAgentLoopQueue(options: AgentLoopQueueOptions) {
           if (!options.modelInputLimit || estimateRequestInput(guided) <= options.modelInputLimit)
             input.system = guided.system;
         }
-        const response = await loop.run(input);
+        const response = session?.longTask?.runStage
+          ? await session.longTask.runStage(lifetime, (instruction) =>
+              loop.run({ ...input, system: input.system + '\n' + instruction }),
+            )
+          : await loop.run(input);
+        if (!response) return 'interrupted';
         const result =
           response.kind === 'complete' && session?.topicResponse
             ? { ...response, text: session.topicResponse(response.text) }

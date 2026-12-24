@@ -71,6 +71,7 @@ export interface QueueWork {
   readonly authorReserve?: true;
   readonly authorRevision?: number;
   readonly resumedRequest?: true;
+  readonly resumingRecap?: true;
   readonly longTurn?: number;
   readonly standaloneTask?: true;
   readonly assessmentMs?: number;
@@ -105,6 +106,7 @@ export type RouteMetadata =
 export interface RoutedQueueDecision {
   readonly conversation?: import('../core/context/private-conversation').ConversationCommand;
   readonly privateSource?: {
+    readonly replyToBot?: true;
     readonly replyAuthor?: import('../contracts').UserId;
     readonly unavailable?: true;
     readonly assistantSelected?: true;

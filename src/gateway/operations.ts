@@ -2,6 +2,7 @@ import { penekPrefix, vkAnswerFits, vkMessageLength } from '../channels/vk/outbo
 import type { ActionCapability } from '../contracts/actions';
 import { actionHash } from './action-delivery';
 import { canUseButtons } from './choices';
+import { readBirthdays } from './birthdays';
 import { moderate } from './moderation';
 import { performAction } from './actions';
 import type { Database } from 'better-sqlite3';
@@ -207,6 +208,7 @@ export function botOperations(
     return remember(target, ref, bytes.length);
   }
   return async (operation, data, signal) => {
+    if (operation === 'birthdays') return readBirthdays(api, access, data, signal);
     if (operation === 'moderate') return moderate(db, api, access, peer, data, signal);
     if (operation === 'buttons' && extensions?.includes('buttons')) {
       const input = vkRecord(data);

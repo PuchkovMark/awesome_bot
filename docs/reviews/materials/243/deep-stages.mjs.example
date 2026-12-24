@@ -1,0 +1,70 @@
+import { strict as assert } from 'node:assert';
+import { runDeepStage } from './dist/app/deep-agents.js';
+import { setImmediate } from 'node:timers/promises';
+let calls = 0,
+  completed = 0,
+  aborted = 0,
+  paused = 0,
+  stale = 0,
+  network = 0;
+globalThis.fetch = async () => {
+  network++;
+  throw Error('network_disallowed');
+};
+const t = performance.now();
+for (let batch = 0; batch < 20; batch++) {
+  await Promise.all(
+    [0, 1, 2, 3].map(async (i) => {
+      const index = batch * 4 + i;
+      const stage = {
+        plan: { title: 'Синтетическое поручение', stages: ['План', 'Проверка'] },
+        sections: index % 2 ? ['Подготовлено'] : [],
+        completed: index % 2,
+        clarification: index % 3 === 0 ? 'Уточнение' : null,
+        state: index % 5 === 4 ? 'input' : 'active',
+      };
+      const controller = new AbortController();
+      let current = true,
+        count = 0;
+      const result = await runDeepStage(
+        stage,
+        controller.signal,
+        () => current,
+        async (instruction) => {
+          calls++;
+          count++;
+          await setImmediate();
+          assert.equal(instruction.includes('Сверь итог'), stage.completed === 1);
+          assert.equal(instruction.includes('Примени уточнение'), !!stage.clarification);
+          if (index % 5 === 3) controller.abort();
+          if (index % 5 === 2) current = false;
+          return { kind: 'complete', index };
+        },
+      );
+      assert.equal(count, stage.state === 'input' ? 0 : 1);
+      if (index % 5 <= 1) {
+        assert.deepEqual(result, { kind: 'complete', index });
+        completed++;
+      } else {
+        assert.equal(result, undefined);
+        if (index % 5 === 2) stale++;
+        if (index % 5 === 3) aborted++;
+        if (index % 5 === 4) paused++;
+      }
+    }),
+  );
+}
+assert.equal(network, 0);
+console.log(
+  JSON.stringify({
+    batches: 20,
+    parallel: 4,
+    calls,
+    completed,
+    stale,
+    aborted,
+    paused,
+    network,
+    wallMs: Math.round(performance.now() - t),
+  }),
+);

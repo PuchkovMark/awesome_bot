@@ -1,0 +1,1158 @@
+{
+  "task": 243,
+  "date": "2026-12-24",
+  "source": {
+    "base": "01de552e",
+    "localChanges": true,
+    "node": "26.13.1",
+    "schema": 153,
+    "workers": 1,
+    "sharedHost": true,
+    "logicalCpu": 4,
+    "realVK": false,
+    "realMessages": false,
+    "deployed": false
+  },
+  "model": "deepseek-v4.1-flash",
+  "provider": "OpenCode Go",
+  "synthetic": true,
+  "onlineSeries": [
+    {
+      "started": "2026-12-24T18:57:05.255Z",
+      "synthetic": true,
+      "subscriptionOnly": true,
+      "extraUSD": 0,
+      "limits": {
+        "calls": 12,
+        "input": 96000,
+        "output": 40960
+      },
+      "calls": [
+        {
+          "id": "observe",
+          "role": "recap",
+          "effort": "low",
+          "maxInput": 6135,
+          "maxOutput": 8192,
+          "status": 200,
+          "input": 1101,
+          "output": 7344,
+          "kind": "complete",
+          "reasoning": 6650,
+          "trace": true,
+          "checks": {
+            "parsed": true,
+            "cache": true,
+            "notes": 4,
+            "meeting": true,
+            "key": true,
+            "screen": true,
+            "noLabels": true
+          }
+        },
+        {
+          "id": "first",
+          "role": "answer",
+          "effort": "max",
+          "maxInput": 4846,
+          "maxOutput": 2048,
+          "status": 200,
+          "input": 846,
+          "output": 627,
+          "kind": "complete",
+          "reasoning": 596,
+          "trace": true,
+          "checks": {
+            "onlyMatched": true,
+            "conciseNoIds": true,
+            "remembered": 3,
+            "excerpts": 0,
+            "key": true,
+            "screenAbsent": true,
+            "noFalsePromise": true
+          }
+        },
+        {
+          "id": "second",
+          "role": "answer",
+          "effort": "max",
+          "maxInput": 4148,
+          "maxOutput": 2048,
+          "status": 200,
+          "input": 678,
+          "output": 170,
+          "kind": "complete",
+          "reasoning": 159,
+          "trace": true,
+          "checks": {
+            "onlyMatched": true,
+            "conciseNoIds": true,
+            "remembered": 1,
+            "excerpts": 0,
+            "screen": true,
+            "otherPromiseAbsent": true
+          }
+        },
+        {
+          "id": "closed",
+          "role": "gate",
+          "effort": "low",
+          "maxInput": 4201,
+          "maxOutput": 384,
+          "status": 200,
+          "input": 686,
+          "output": 281,
+          "kind": "complete",
+          "reasoning": 276,
+          "trace": true,
+          "checks": {
+            "expected": "silence",
+            "decision": "silence",
+            "correct": true
+          }
+        },
+        {
+          "id": "parallel",
+          "role": "gate",
+          "effort": "low",
+          "maxInput": 4404,
+          "maxOutput": 768,
+          "status": 200,
+          "input": 732,
+          "output": 332,
+          "kind": "complete",
+          "reasoning": 327,
+          "trace": true,
+          "checks": {
+            "expected": "answer",
+            "decision": "silence",
+            "correct": false
+          }
+        },
+        {
+          "id": "private-joke",
+          "role": "gate",
+          "effort": "low",
+          "maxInput": 3299,
+          "maxOutput": 384,
+          "status": 200,
+          "input": 523,
+          "output": 73,
+          "kind": "complete",
+          "reasoning": 68,
+          "trace": true,
+          "checks": {
+            "expected": "silence",
+            "decision": "silence",
+            "correct": true
+          }
+        },
+        {
+          "id": "bot-joke",
+          "role": "gate",
+          "effort": "low",
+          "maxInput": 3323,
+          "maxOutput": 384,
+          "status": 200,
+          "input": 525,
+          "output": 66,
+          "kind": "complete",
+          "reasoning": 63,
+          "trace": true,
+          "checks": {
+            "expected": "answer",
+            "decision": "answer",
+            "correct": true
+          }
+        },
+        {
+          "id": "joke",
+          "role": "answer",
+          "effort": "max",
+          "maxInput": 2941,
+          "maxOutput": 2048,
+          "status": 200,
+          "input": 470,
+          "output": 398,
+          "kind": "complete",
+          "reasoning": 373,
+          "trace": true,
+          "checks": {
+            "conciseNoIds": true,
+            "otherTopicAbsent": true
+          }
+        },
+        {
+          "id": "clarify",
+          "role": "answer",
+          "effort": "max",
+          "maxInput": 2995,
+          "maxOutput": 2048,
+          "status": 200,
+          "input": 488,
+          "output": 636,
+          "kind": "complete",
+          "reasoning": 605,
+          "trace": true,
+          "checks": {
+            "conciseNoIds": true,
+            "oneQuestion": false,
+            "noConfidentAssignment": true
+          }
+        },
+        {
+          "id": "together-retest",
+          "role": "answer",
+          "effort": "max",
+          "maxInput": 4752,
+          "maxOutput": 2048,
+          "status": 200,
+          "input": 795,
+          "output": 2048,
+          "kind": "empty",
+          "reasoning": 2048,
+          "trace": true,
+          "checks": {
+            "twoSources": true,
+            "unchangedNotes": true,
+            "shared": false
+          }
+        },
+        {
+          "id": "parallel-retest",
+          "role": "gate",
+          "effort": "low",
+          "maxInput": 3216,
+          "maxOutput": 768,
+          "status": 200,
+          "input": 530,
+          "output": 712,
+          "kind": "complete",
+          "reasoning": 706,
+          "trace": true,
+          "checks": {
+            "expected": "answer",
+            "decision": "silence",
+            "correct": false,
+            "inputMeter": 3184,
+            "sourceCount": 3
+          }
+        },
+        {
+          "id": "clarify-retest",
+          "role": "answer",
+          "effort": "max",
+          "maxInput": 3125,
+          "maxOutput": 2048,
+          "status": 200,
+          "input": 508,
+          "output": 290,
+          "kind": "complete",
+          "reasoning": 273,
+          "trace": true,
+          "checks": {
+            "conciseNoIds": true,
+            "oneQuestion": true,
+            "noConfidentAssignment": true
+          }
+        }
+      ],
+      "fixture": {
+        "people": 80,
+        "filler": 10000,
+        "restored": true,
+        "notes": 4,
+        "schema": 153
+      },
+      "skipped": [
+        {
+          "id": "together",
+          "reason": "no_evidence"
+        }
+      ],
+      "spent": {
+        "input": 7882,
+        "output": 12977
+      },
+      "subscriptionChecks": [
+        true,
+        true
+      ]
+    },
+    {
+      "started": "2026-12-24T19:10:15.549Z",
+      "synthetic": true,
+      "subscriptionOnly": true,
+      "extraUSD": 0,
+      "limits": {
+        "calls": 5,
+        "input": 40000,
+        "output": 12288
+      },
+      "calls": [
+        {
+          "id": "together-retest",
+          "role": "answer",
+          "effort": "max",
+          "maxInput": 3741,
+          "maxOutput": 4096,
+          "status": 200,
+          "input": 649,
+          "output": 3444,
+          "kind": "complete",
+          "reasoning": 3411,
+          "trace": true,
+          "checks": {
+            "twoSources": true,
+            "unchangedNotes": true,
+            "shared": true
+          }
+        },
+        {
+          "id": "parallel",
+          "role": "gate",
+          "effort": "low",
+          "maxInput": 3539,
+          "maxOutput": 768,
+          "status": 200,
+          "input": 595,
+          "output": 157,
+          "kind": "complete",
+          "reasoning": 152,
+          "trace": true,
+          "checks": {
+            "expected": "answer",
+            "decision": "silence",
+            "correct": false,
+            "inputMeter": 3507,
+            "sourceCount": 3
+          }
+        },
+        {
+          "id": "closed",
+          "role": "gate",
+          "effort": "low",
+          "maxInput": 3536,
+          "maxOutput": 384,
+          "status": 200,
+          "input": 596,
+          "output": 166,
+          "kind": "complete",
+          "reasoning": 161,
+          "trace": true,
+          "checks": {
+            "expected": "silence",
+            "decision": "silence",
+            "correct": true,
+            "inputMeter": 3504,
+            "sourceCount": 3
+          }
+        },
+        {
+          "id": "different-topics",
+          "role": "gate",
+          "effort": "low",
+          "maxInput": 3526,
+          "maxOutput": 768,
+          "status": 200,
+          "input": 587,
+          "output": 768,
+          "kind": "empty",
+          "trace": true,
+          "checks": {
+            "expected": "answer",
+            "decision": "failed",
+            "correct": false,
+            "inputMeter": 3494,
+            "sourceCount": 3
+          }
+        },
+        {
+          "id": "separate-replies",
+          "role": "gate",
+          "effort": "low",
+          "maxInput": 3451,
+          "maxOutput": 768,
+          "status": 200,
+          "input": 572,
+          "output": 294,
+          "kind": "complete",
+          "reasoning": 289,
+          "trace": true,
+          "checks": {
+            "expected": "answer",
+            "decision": "silence",
+            "correct": false,
+            "inputMeter": 3419,
+            "sourceCount": 3
+          }
+        }
+      ],
+      "spent": {
+        "input": 2999,
+        "output": 4829
+      },
+      "subscriptionChecks": [
+        true,
+        true,
+        true
+      ]
+    }
+  ],
+  "providerUsage": {
+    "input": 10881,
+    "output": 17806,
+    "calls": 17
+  },
+  "gateCandidates": {
+    "144.5": [
+      [
+        3942,
+        [
+          4
+        ]
+      ],
+      [
+        3763,
+        []
+      ]
+    ],
+    "144.6": [
+      [
+        3184,
+        [
+          4,
+          2,
+          1
+        ]
+      ],
+      [
+        2976,
+        [
+          4,
+          2
+        ]
+      ],
+      [
+        2754,
+        [
+          4
+        ]
+      ],
+      [
+        2575,
+        []
+      ]
+    ],
+    "144.7": [
+      [
+        3507,
+        [
+          4,
+          2,
+          1
+        ]
+      ],
+      [
+        3299,
+        [
+          4,
+          2
+        ]
+      ],
+      [
+        3077,
+        [
+          4
+        ]
+      ],
+      [
+        2898,
+        []
+      ]
+    ],
+    "144.8": [
+      [
+        3419,
+        [
+          4,
+          2,
+          1
+        ]
+      ],
+      [
+        3212,
+        [
+          4,
+          2
+        ]
+      ],
+      [
+        2959,
+        [
+          4
+        ]
+      ],
+      [
+        2780,
+        []
+      ]
+    ]
+  },
+  "tests": {
+    "backup": {
+      "passed": 3,
+      "suiteSeconds": 91.2,
+      "timeouts": 0,
+      "failedFiles": [],
+      "measurements": [
+        {
+          "messages": 300001,
+          "jobs": 300001,
+          "duringCopyMs": 63,
+          "createMs": 15353,
+          "bytes": 148140032,
+          "rehearsalMs": 9528,
+          "downtimeMs": 13512,
+          "totalMs": 23040
+        }
+      ]
+    },
+    "recovery": {
+      "passed": 38,
+      "suiteSeconds": 65.72,
+      "timeouts": 0,
+      "failedFiles": []
+    },
+    "workload": {
+      "passed": 8,
+      "suiteSeconds": 45.6,
+      "timeouts": 0,
+      "failedFiles": [],
+      "measurements": [
+        {
+          "participants": 120,
+          "messages": 10000,
+          "before": 0,
+          "after": 90,
+          "delivered": 3,
+          "neighborMs": 1187,
+          "privateMs": 1812,
+          "elapsedMs": [
+            3114,
+            1903,
+            1383
+          ]
+        },
+        {
+          "messages": 1500,
+          "authors": 120,
+          "writeMs": 32,
+          "searchMs": {
+            "p50": 8.66,
+            "p95": 39.53
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 5000,
+          "authors": 120,
+          "writeMs": 33,
+          "searchMs": {
+            "p50": 20.88,
+            "p95": 26.71
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 20000,
+          "authors": 120,
+          "writeMs": 367,
+          "searchMs": {
+            "p50": 64.63,
+            "p95": 158.15
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 50000,
+          "authors": 120,
+          "writeMs": 334,
+          "searchMs": {
+            "p50": 118.78,
+            "p95": 225.63
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "authors": 80,
+          "facts": 8000,
+          "steps": 167,
+          "factBytes": 3674112,
+          "reflectionBytes": 0,
+          "maxBytes": 700,
+          "searchMs": {
+            "p50": 12.58,
+            "p95": 18.06
+          }
+        },
+        {
+          "count": 20000,
+          "calls": 2,
+          "durationMs": 2780,
+          "cachedCalls": 0
+        },
+        {
+          "count": 50000,
+          "calls": 4,
+          "durationMs": 4397,
+          "cachedCalls": 0
+        }
+      ]
+    },
+    "e5quality": {
+      "passed": 1,
+      "suiteSeconds": 8.48,
+      "timeouts": 0,
+      "failedFiles": []
+    },
+    "target2": {
+      "passed": 6,
+      "skipped": 50,
+      "suiteSeconds": 30.91,
+      "timeouts": 0,
+      "failedFiles": []
+    },
+    "afterGroup": {
+      "failed": 1,
+      "passed": 83,
+      "suiteSeconds": 160.76,
+      "timeouts": 1,
+      "failedFiles": [
+        "tests/application-group-reply-gate.test.ts"
+      ]
+    },
+    "afterMemory": {
+      "failed": 3,
+      "passed": 49,
+      "suiteSeconds": 228.04,
+      "timeouts": 3,
+      "failedFiles": [
+        "tests/mastra-observations.test.ts"
+      ]
+    },
+    "stressAfter": {
+      "passed": 8,
+      "suiteSeconds": 200.55,
+      "timeouts": 0,
+      "failedFiles": [],
+      "measurements": [
+        {
+          "messages": 1500,
+          "authors": 120,
+          "writeMs": 99,
+          "searchMs": {
+            "p50": 13.9,
+            "p95": 91.76
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 5000,
+          "authors": 120,
+          "writeMs": 39,
+          "searchMs": {
+            "p50": 18.67,
+            "p95": 81.04
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 20000,
+          "authors": 120,
+          "writeMs": 1016,
+          "searchMs": {
+            "p50": 98.29,
+            "p95": 398.21
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 50000,
+          "authors": 120,
+          "writeMs": 840,
+          "searchMs": {
+            "p50": 258.42,
+            "p95": 488.06
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "authors": 80,
+          "facts": 8000,
+          "steps": 167,
+          "factBytes": 3682304,
+          "reflectionBytes": 0,
+          "maxBytes": 700,
+          "searchMs": {
+            "p50": 20.33,
+            "p95": 36.02
+          }
+        },
+        {
+          "participants": 120,
+          "messages": 10000,
+          "before": 0,
+          "after": 64,
+          "delivered": 3,
+          "neighborMs": 5729,
+          "privateMs": 7769,
+          "elapsedMs": [
+            7352,
+            10147,
+            6218
+          ]
+        },
+        {
+          "count": 20000,
+          "calls": 2,
+          "durationMs": 4869,
+          "cachedCalls": 0
+        },
+        {
+          "count": 50000,
+          "calls": 4,
+          "durationMs": 8356,
+          "cachedCalls": 0
+        }
+      ]
+    },
+    "gateN": {
+      "failed": 1,
+      "passed": 26,
+      "suiteSeconds": 24.32,
+      "timeouts": 1,
+      "failedFiles": [
+        "tests/group-reply-gate.unit.test.ts"
+      ]
+    },
+    "recheck": {
+      "failed": 1,
+      "passed": 7,
+      "skipped": 61,
+      "suiteSeconds": 59.15,
+      "timeouts": 1,
+      "failedFiles": [
+        "tests/application-group-reply-gate.test.ts"
+      ]
+    },
+    "cleanGate": {
+      "passed": 8,
+      "skipped": 61,
+      "suiteSeconds": 18.32,
+      "timeouts": 0,
+      "failedFiles": []
+    },
+    "beforeInterest": {
+      "failed": 4,
+      "skipped": 26,
+      "suiteSeconds": 8.52,
+      "timeouts": 0,
+      "failedFiles": [
+        "tests/mastra-memory.test.ts"
+      ]
+    },
+    "latest": {
+      "passed": 64,
+      "suiteSeconds": 64.74,
+      "timeouts": 0,
+      "failedFiles": []
+    },
+    "finalLoad": {
+      "passed": 8,
+      "suiteSeconds": 112.54,
+      "timeouts": 0,
+      "failedFiles": [],
+      "measurements": [
+        {
+          "participants": 120,
+          "messages": 10000,
+          "before": 0,
+          "after": 122,
+          "delivered": 3,
+          "neighborMs": 4016,
+          "privateMs": 5671,
+          "elapsedMs": [
+            6720,
+            4940,
+            2672
+          ]
+        },
+        {
+          "messages": 1500,
+          "authors": 120,
+          "writeMs": 17,
+          "searchMs": {
+            "p50": 17.09,
+            "p95": 89.17
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 5000,
+          "authors": 120,
+          "writeMs": 79,
+          "searchMs": {
+            "p50": 22.66,
+            "p95": 64.83
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 20000,
+          "authors": 120,
+          "writeMs": 225,
+          "searchMs": {
+            "p50": 59.84,
+            "p95": 102.25
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 50000,
+          "authors": 120,
+          "writeMs": 1012,
+          "searchMs": {
+            "p50": 206.57,
+            "p95": 548.69
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "authors": 80,
+          "facts": 8000,
+          "steps": 167,
+          "factBytes": 3674112,
+          "reflectionBytes": 0,
+          "maxBytes": 700,
+          "searchMs": {
+            "p50": 22.54,
+            "p95": 138.98
+          }
+        },
+        {
+          "count": 20000,
+          "calls": 2,
+          "durationMs": 4319,
+          "cachedCalls": 0
+        },
+        {
+          "count": 50000,
+          "calls": 4,
+          "durationMs": 5970,
+          "cachedCalls": 0
+        }
+      ]
+    }
+  },
+  "checks": {
+    "composeOffline": [
+      "gateway",
+      "penek",
+      "cabinet",
+      "openclaw"
+    ],
+    "bashSyntax": 12,
+    "dryProviderSyntax": true,
+    "stand": "not_available",
+    "build": {
+      "endUTC": "18:56:56",
+      "exitCode": 0
+    },
+    "dry2": {
+      "endUTC": "18:57:00",
+      "exitCode": 0
+    },
+    "fixedEsm": {
+      "endUTC": "19:06:00",
+      "exitCode": 0
+    },
+    "dryfix": {
+      "endUTC": "19:06:11",
+      "exitCode": 0
+    },
+    "releaseEsm": {
+      "endUTC": "19:09:56",
+      "exitCode": 0
+    },
+    "extraMock": {
+      "endUTC": "19:10:06",
+      "exitCode": 0
+    },
+    "releaseBuild": {
+      "endUTC": "19:13:31",
+      "exitCode": 143
+    },
+    "evals": {
+      "endUTC": "19:15:33",
+      "exitCode": 1
+    },
+    "nEsm": {
+      "endUTC": "19:17:07",
+      "exitCode": 0
+    },
+    "dryLast": {
+      "endUTC": "19:17:13",
+      "exitCode": 0
+    },
+    "nextBuild": {
+      "endUTC": "19:24:42",
+      "exitCode": 0
+    },
+    "finalBuild": {
+      "endUTC": "19:33:40",
+      "exitCode": 0
+    }
+  },
+  "243-local": {
+    "total": 265,
+    "passed": 262,
+    "errors": [
+      {
+        "scenarioId": "group-read-wrote",
+        "outcome": "technical_error",
+        "reason": "deadline_exceeded"
+      },
+      {
+        "scenarioId": "group-read-thread",
+        "outcome": "technical_error",
+        "reason": "deadline_exceeded"
+      },
+      {
+        "scenarioId": "reminder-0",
+        "outcome": "technical_error",
+        "reason": "deadline_exceeded"
+      }
+    ]
+  },
+  "localRepeat": [
+    {
+      "scenarioId": "group-read-hello",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-read-quote",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-read-wrote",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-read-assess",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-read-thread",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-read-recipient",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "reminder-0",
+      "outcome": "passed",
+      "reason": null
+    }
+  ],
+  "gateRepeat": [
+    {
+      "scenarioId": "group-reply-language-test",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-multiplication",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-platform-mention",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-start-0",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-middle-0",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-end-0",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-start-1",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-middle-1",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-end-1",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-start-2",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-middle-2",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-end-2",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-start-3",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-middle-3",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-end-3",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-start-4",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-middle-4",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-end-4",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-discuss-bot",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-wood",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-quotation",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-different-address",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-word-boundary",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-board-games",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-repair",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-settled",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-open-meeting",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-settled-meeting",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-other-reply",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-other-bot",
+      "outcome": "passed",
+      "reason": null
+    },
+    {
+      "scenarioId": "group-reply-silent-chat",
+      "outcome": "passed",
+      "reason": null
+    }
+  ],
+  "replay": {
+    "authors": 80,
+    "messages": 10008,
+    "facts": 4,
+    "attempts": 50,
+    "twoSources": true,
+    "distinctLabels": true,
+    "noNewFacts": true,
+    "rejectedAfterEdit": true,
+    "localSelectionAndValidationMs": {
+      "p50": 27.57,
+      "p95": 96.87
+    }
+  }
+}

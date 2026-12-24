@@ -16,7 +16,7 @@ import type {
 import type { Storage } from '../../storage/index';
 import type { ChatQueue, ReceivedInput } from '../chat-queue/types';
 import type { RoutingDecision, ServiceCommand } from './types';
-import { routeMessage } from './routing';
+import { ordinaryGroupRoute, routeMessage } from './routing';
 import { addressesQuestionnaireByName, glossaryBotNames } from './name-address';
 import { chatPassportStore } from '../../storage/chat-passport-store';
 import { validIncoming } from './validation';
@@ -101,6 +101,7 @@ export interface RouterOptions {
     command?: ServiceCommand,
     isObserving?: () => boolean,
   ) => Promise<void>;
+  readonly onSilentRequest?: (scope: ConnectionScope, id: number, current: () => boolean) => void;
   readonly onAccepted?: (scope: ConnectionScope, messageId: number) => void;
   readonly onDecision?: (decision: RoutingDecision) => void;
   readonly onFlood?: (
@@ -374,6 +375,8 @@ export function createMessageRouter(options: RouterOptions) {
                   message.replyAddress ||
                   readReference) && {
                   privateSource: {
+                    ...(message.isReplyToBot &&
+                      message.replyAddress === 'bot' && { replyToBot: true as const }),
                     ...(message.replyAuthorId && { replyAuthor: message.replyAuthorId }),
                     ...(message.assistantSelected && { assistantSelected: true as const }),
                     ...((message.hasForwarded ||
@@ -498,6 +501,27 @@ export function createMessageRouter(options: RouterOptions) {
             return !gate || gate.journal;
           });
           return { decision, admission: result.admission };
+        }
+        if (
+          !command &&
+          decision?.reason === 'silent' &&
+          result.admission.status === 'not_needed' &&
+          message.isGroupChat &&
+          message.isBot === false &&
+          !message.hasForwarded &&
+          !message.hasOtherAddress &&
+          !message.attachments.length &&
+          !message.text.trim().startsWith('/') &&
+          ['mention', 'reply', 'name'].includes(ordinaryGroupRoute(message) ?? '')
+        ) {
+          options.onSilentRequest?.(
+            scope,
+            result.admission.messageId,
+            () =>
+              options.queue.isRunning() &&
+              (!isCurrent || isCurrent()) &&
+              admissionGuard?.().journal !== false,
+          );
         }
         const replayOnly = !!(
           command?.replayRequest &&

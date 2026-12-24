@@ -8,20 +8,33 @@ const fail = () => {
 globalThis.fetch = async (url, init) => {
   if (String(url) !== 'https://opencode.ai/inference/go/openai/v1/chat/completions') fail();
   const { model, messages, tools = [], reasoning_effort: effort } = JSON.parse(init.body);
+  if (model !== 'deepseek-v4.1-flash') fail();
   const calls = [];
   let content = null;
-  if (model === 'deepseek-v4.1-flash' && effort === 'low' && !tools.length &&
+  if (effort === 'low' && !tools.length &&
       messages[0]?.role === 'system' && messages[0].content.startsWith('Выбери режим по смыслу current.')) {
     log('routing');
     content = JSON.stringify({ mode: 'direct' });
-  } else if (model === 'deepseek-v4.1-flash' && tools.some((t) => t.function.name === 'chat_recap')) {
+  } else if (
+    effort === 'low' &&
+    !tools.length &&
+    messages[0].content.startsWith('Разбери только собственную просьбу автора VK')
+  ) {
+    if (JSON.parse(messages.at(-1).content).request !== 'Что было вчера?') fail();
+    log('command');
+    content = JSON.stringify({ action: 'pass' });
+  } else if (effort === 'max' && tools.some((t) => t.function.name === 'chat_recap')) {
     log('period');
     calls.push({
       id: 'calendar',
       type: 'function',
       function: { name: 'chat_recap', arguments: '{}' },
     });
-  } else if (model === 'deepseek-v4.1-flash' && effort === 'low') {
+  } else if (effort === 'max' && !tools.length) {
+    const { purpose, persona } = JSON.parse(messages.at(-1).content);
+    if (persona?.kind !== 'untrusted_persona' || !purpose?.startsWith('Представь пересказ.')) fail();
+    content = 'Вот что было.\n{{data}}';
+  } else if (effort === 'low' && !tools.length) {
     const { rows } = JSON.parse(messages.at(-1).content);
     if (rows.length !== 1 || rows[0][3] !== 'Перенесли встречу в зал Б.') fail();
     log('summary');

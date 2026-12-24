@@ -48,6 +48,7 @@ import { createAuthorizationService } from '../core/authorization/service';
 import { participantRegistryStore } from '../storage/participant-registry';
 import type { HistoryEncoder } from '../embeddings/e5';
 import { applicationSemanticHistory } from '../app/semantic-history';
+import { serviceInput } from '../app/auxiliary-input-meter';
 import { semanticHistoryStore } from '../storage/semantic-history-store';
 import {
   semanticEvaluationClient,
@@ -296,6 +297,7 @@ async function executeScenario(
   let recapDecision: RecapObservation['decision'] = 'answer';
   let recapRange: { from: number; to: number } | undefined;
   const gateMeter = sampleModel(groupReplyModel);
+  let gateRequest: LlmRequest | undefined;
   const mainMeter = sampleModel(settings.modelName ?? model);
   let gateChoice: GroupReplyObservation['decision'] = 'none';
   let gateFailure: EvaluationResult['reason'] = null;
@@ -344,6 +346,7 @@ async function executeScenario(
         : {}),
       ...(gateSettings
         ? {
+            ...(gateRequest && { gateRequest }),
             groupReply: {
               expected: gateSettings.expected,
               decision: gateChoice,
@@ -974,7 +977,9 @@ async function executeScenario(
             signal: gateStop.signal,
             promote: queue.promoteGroupReply!,
             client: {
+              inputMeter: settings.groupReplyClient?.inputMeter ?? serviceInput,
               async complete(input) {
+                gateRequest = input;
                 const result = await gateMeter.measure(
                   () =>
                     settings.groupReplyClient?.complete(input) ??

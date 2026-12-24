@@ -2,6 +2,7 @@ import type { BotRole } from './index';
 export interface CommandAction {
   readonly action: string;
   readonly description: string;
+  readonly syntax?: string;
   readonly minimumRole?: BotRole;
   readonly chat?: 'private' | 'group';
   readonly textOnly?: boolean;

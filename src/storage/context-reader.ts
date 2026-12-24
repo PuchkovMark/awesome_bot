@@ -75,6 +75,7 @@ export interface HybridHit {
   message: ContextRecord;
   replies: ContextRecord[];
   replyCount: number;
+  lexical?: boolean;
 }
 export interface HybridSnapshot {
   hits: HybridHit[];

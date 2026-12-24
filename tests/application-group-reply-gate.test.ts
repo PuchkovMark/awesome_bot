@@ -1,9 +1,12 @@
-import { expect, test } from 'vitest';
+import { beforeEach, describe, expect, test } from 'vitest';
 import type { LlmResult } from '../src/llm/types';
 import { chatRequestMetricsStore } from '../src/storage/chat-request-metrics-store';
 import { chatPassportStore } from '../src/storage/chat-passport-store';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
-import { answer, fixture, mention, peer, until } from './helpers/application-response-fixture';
+import { answer, mention, peer, until } from './helpers/application-response-fixture';
+import { applicationSuite } from './helpers/application-suite';
+
+const fixture = applicationSuite();
 
 const prompts = [
   'Пенек сделай мне тест на язык любви',
@@ -209,42 +212,49 @@ test.each(['ответ', 'срок цикла', 'отзыв'] as const)(
   },
 );
 
-test.each(['отзыв', 'остановка'] as const)(
-  'долгое ожидание DeepSeek не блокирует соседнюю беседу, прерывание — %s',
-  async (cause) => {
-    const f = await fixture({
+describe('две подключённые беседы', () => {
+  let f: Fixture;
+  beforeEach(async () => {
+    f = await fixture({
       model: 'deepseek-v4.1-flash',
       modelContextTokens: 1_000_000,
       maintainLease: true,
     });
-    const pending = Promise.withResolvers<LlmResult>();
-    try {
-      await f.connectGroup(peer + 1);
-      f.assess.mockResolvedValueOnce(approve);
-      f.complete.mockImplementationOnce(() => pending.promise);
-      const id = f.submit(prompts[0]!);
-      await until(() => expect(f.complete).toHaveBeenCalledOnce());
-      const signal = f.complete.mock.calls[0]![0].signal;
-      f.at(900_000);
-      const other = f.submit(mention, 41, undefined, peer + 1);
-      expect((await f.trace(other, 8000, peer + 1)).payload.publication.status).toBe('delivered');
-      expect(signal?.aborted).toBe(false);
-      if (cause === 'отзыв') await f.storage.chats.update(f.scope, { responseMode: 'silent' });
-      else await f.stop();
-      const { payload } = await f.trace(id, 8000);
-      expect(signal?.aborted).toBe(true);
-      expect(payload.publication.status).toBe('suppressed');
-      expect(payload.diagnostics?.modelMs).toBeGreaterThanOrEqual(900_000);
-      expect(payload.diagnostics?.attempts[0]?.durationMs).toBe(payload.diagnostics?.modelMs);
-      pending.resolve(answer);
-      expect(f.complete).toHaveBeenCalledTimes(2);
-      expect(f.sends.filter((row) => row.peer_id === peer)).toHaveLength(0);
-    } finally {
-      pending.resolve(answer);
-      await f.close();
-    }
-  },
-);
+
+    await f.connectGroup(peer + 1);
+  });
+
+  test.each(['отзыв', 'остановка'] as const)(
+    'долгое ожидание DeepSeek не блокирует соседнюю беседу, прерывание — %s',
+    async (cause) => {
+      const pending = Promise.withResolvers<LlmResult>();
+      try {
+        f.assess.mockResolvedValueOnce(approve);
+        f.complete.mockImplementationOnce(() => pending.promise);
+        const id = f.submit(prompts[0]!);
+        await until(() => expect(f.complete).toHaveBeenCalledOnce());
+        const signal = f.complete.mock.calls[0]![0].signal;
+        f.at(900_000);
+        const other = f.submit(mention, 41, undefined, peer + 1);
+        expect((await f.trace(other, 8000, peer + 1)).payload.publication.status).toBe('delivered');
+        expect(signal?.aborted).toBe(false);
+        if (cause === 'отзыв') await f.storage.chats.update(f.scope, { responseMode: 'silent' });
+        else await f.stop();
+        const { payload } = await f.trace(id, 8000);
+        expect(signal?.aborted).toBe(true);
+        expect(payload.publication.status).toBe('suppressed');
+        expect(payload.diagnostics?.modelMs).toBeGreaterThanOrEqual(900_000);
+        expect(payload.diagnostics?.attempts[0]?.durationMs).toBe(payload.diagnostics?.modelMs);
+        pending.resolve(answer);
+        expect(f.complete).toHaveBeenCalledTimes(2);
+        expect(f.sends.filter((row) => row.peer_id === peer)).toHaveLength(0);
+      } finally {
+        pending.resolve(answer);
+        await f.close();
+      }
+    },
+  );
+});
 
 test('просьба по имени дожидается долгого ответа в той же беседе', async () => {
   const f = await fixture({
@@ -292,6 +302,58 @@ test('утрата доступа в ожидании отменяет отве�
     await f.close();
   }
 });
+
+test.each([
+  { count: 80, first: 'Начинаем обсуждение.', allowed: true, reason: 'короткие реплики' },
+  {
+    count: 80,
+    first: 'Сегодня был конфликт.',
+    allowed: false,
+    reason: 'чувствительная тема в начале',
+  },
+  { count: 80, first: 'я'.repeat(4097), allowed: false, reason: 'длинная реплика' },
+  { count: 80, first: 'текст\0конфликт', allowed: false, reason: 'встроенный нулевой символ' },
+  {
+    count: 80,
+    first: 'Обсуждение.',
+    rest: 'я'.repeat(1800),
+    allowed: false,
+    reason: 'суммарный объём',
+  },
+  { count: 256, first: 'Начинаем обсуждение.', allowed: false, reason: 'неполное окно' },
+])(
+  'инициатива после $count реплик, $reason',
+  async ({ count, first, allowed, rest = 'Обсуждение' }) => {
+    const f = await fixture({ active: true });
+    try {
+      f.db
+        .prepare(
+          `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?)
+      INSERT INTO messages(chat_id,platform_message_id,user_id,author_name,role,sender_bot,text,timestamp)
+      SELECT ?,'prior-'||i,'vk:'||(100+i),'Автор '||i,'user',0,
+        CASE WHEN i=1 THEN ? ELSE ?||i END,?+i FROM n`,
+        )
+        .run(count, f.scope.chatId, first, rest, f.start - 60000);
+      f.assess.mockResolvedValue(approve);
+      const id = f.submit(boardGames);
+      f.replay(id);
+      if (allowed) {
+        expect((await f.trace(id, 8000)).payload.publication.status).toBe('delivered');
+        expect(evaluation(f, id)).toMatchObject({ kind: 'initiative', outcome: 'answer' });
+        expect(f.sends).toHaveLength(1);
+        expect(f.assess).toHaveBeenCalledOnce();
+        expect(f.complete).toHaveBeenCalledOnce();
+      } else {
+        await f.journaled(id);
+        expect(evaluation(f, id)).toBeUndefined();
+        expect(f.assess).not.toHaveBeenCalled();
+        expect(f.sends).toEqual([]);
+      }
+    } finally {
+      await f.close();
+    }
+  },
+);
 
 test.each(['answer', 'silence'] as const)('свободная оценка одной реплики %s', async (outcome) => {
   const f = await fixture({ active: true });

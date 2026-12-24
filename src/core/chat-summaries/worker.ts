@@ -22,6 +22,10 @@ export interface SummaryRun {
     | {
         instruction: string;
         example: readonly unknown[];
+        invoke(
+          request: Parameters<Compression['invoke']>[0],
+          send: () => ReturnType<Compression['invoke']>,
+        ): ReturnType<Compression['invoke']>;
         remembered: unknown[];
         current(): boolean;
         resolve(reply: string): import('../../storage/memory-evidence').MemoryChange[];

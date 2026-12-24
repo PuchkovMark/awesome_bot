@@ -57,9 +57,11 @@ export function submittedQuestionnaireHandler(options: {
   modelName: string;
 }) {
   const { storage } = options;
-  return async (work: QueueHandlerInput): Promise<QueueCompletion | null> => {
+  return async (work: QueueHandlerInput, selected = false): Promise<QueueCompletion | null> => {
     if (
-      work.route?.kind !== 'name' ||
+      !work.route ||
+      work.route.kind === 'initiative' ||
+      (!selected && work.route.kind !== 'name') ||
       !work.route.isGroupChat ||
       work.voiceTranscript !== undefined ||
       work.voiceAnswer
@@ -67,7 +69,7 @@ export function submittedQuestionnaireHandler(options: {
       return null;
     const { scope, messageId } = work;
     const request = await storage.contextMessages.get(scope, messageId);
-    if (!request || !isSaveSubmittedQuestionnaire(request.text)) return null;
+    if (!request || (!selected && !isSaveSubmittedQuestionnaire(request.text))) return null;
     const summary = createAttemptSummary();
     const start = performance.now();
     const reply = async (

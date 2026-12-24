@@ -167,14 +167,15 @@ export function createQuestionnaireCommands(options: {
 
   async function show(
     delivery: ConnectionScope,
-    message: IncomingMessage,
+    message: Pick<IncomingMessage, 'userId' | 'isGroupChat'>,
     args: string,
     guard: PublicationGuard,
     ownActions = false,
+    selected?: { scope: ConnectionScope; user: IncomingMessage['userId'] },
   ) {
-    let scope = delivery;
+    let scope = selected?.scope ?? delivery;
     const context = /^(vk:[1-9]\d*)(?:\s+([\s\S]+))?$/u.exec(args);
-    if (!message.isGroupChat && !context) {
+    if (!message.isGroupChat && !context && !selected) {
       await channel.deliverQuestionnairePart(delivery, privateQuestionnaireViewHint, guard);
       return;
     }
@@ -195,7 +196,7 @@ export function createQuestionnaireCommands(options: {
       args = context[2] ?? '';
     }
     const requester = message.userId;
-    const subject = args ? channel.questionnaireMention(args) : requester;
+    const subject = selected?.user ?? (args ? channel.questionnaireMention(args) : requester);
     const read = () => {
       try {
         return subject ? views.read(scope, delivery, requester, subject, Date.now()) : null;
@@ -245,6 +246,22 @@ export function createQuestionnaireCommands(options: {
   }
 
   return {
+    showSelected(
+      delivery: ConnectionScope,
+      requester: IncomingMessage['userId'],
+      scope: ConnectionScope,
+      user: IncomingMessage['userId'],
+      guard: PublicationGuard,
+    ) {
+      return show(
+        delivery,
+        { userId: requester, isGroupChat: delivery.chatId === scope.chatId },
+        '',
+        guard,
+        false,
+        { scope, user },
+      );
+    },
     recognize(scope: ConnectionScope, message: IncomingMessage) {
       const command = commandOf(scope, message);
       if (command && typeof command !== 'string' && 'questions' in command) return readQuestions;

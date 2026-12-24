@@ -80,7 +80,10 @@ export function createGroupReminderHandlers(options: {
         clarify?.id !== undefined
           ? store.draft(scope, event.userId, clarify.id, Date.now())
           : undefined;
-      if (clarify && !previous) return;
+      if (clarify && !previous)
+        return reply(
+          'Не нашёл у вас такого черновика в этой беседе. Проверьте номер и срок уточнения — 15 минут.',
+        );
       const fields = reminderFields(
         command?.input ?? reminderTimeSource(event.text),
         previous?.originAt ?? event.timestamp,

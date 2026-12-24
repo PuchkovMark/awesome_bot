@@ -1,3 +1,5 @@
+import { parseBirthdayControl, describeSchedule } from '../core/birthdays/settings';
+import { birthdayDelivery } from '../storage/birthday-delivery';
 import { createQuestionnaireEditor } from './questionnaire-editor';
 import type { createVkChannel } from '../channels/vk/channel';
 import {
@@ -31,6 +33,15 @@ export function createChatControlHandlers(options: {
 }) {
   const { authorization, lifecycle, channel, ownerId, signal } = options;
   const controls = chatControlStore(options.storage);
+  const schedule = birthdayDelivery(options.storage);
+  function withSchedule(
+    scope: import('../contracts/index').ConnectionScope,
+    kind: string,
+    reply: string | undefined,
+  ) {
+    if (kind !== 'settings' || !reply) return reply;
+    return reply + '\n' + describeSchedule(schedule.read(scope), controls.read(scope).timezone);
+  }
   const questionnaire = createQuestionnaireEditor(options);
   const diagnostics = createTraceDiagnostics({ storage: options.storage, authorization });
 
@@ -43,13 +54,27 @@ export function createChatControlHandlers(options: {
       command.enabled &&
       result.state.invitationEnabledAt !== null
       ? questionnaire.invitationPrivate(scope)
-      : formatChatControl(scope, command, result, Date.now(), true);
+      : withSchedule(
+          scope,
+          command.kind,
+          formatChatControl(scope, command, result, Date.now(), true),
+        );
   }
   return {
     formatPrivate,
     editor: questionnaire,
+    birthday: (message: IncomingMessage) =>
+      message.isGroupChat &&
+      message.isBot === false &&
+      !message.hasForwarded &&
+      !!parseBirthdayControl(message.text),
     recognize(message: IncomingMessage, replyToOther?: boolean) {
       if (!message.isGroupChat || message.isBot !== false) return null;
+      const birthday = !message.hasForwarded && !replyToOther && parseBirthdayControl(message.text);
+      if (birthday)
+        return birthday.kind === 'edit'
+          ? ({ action: 'chat.configure', minimumRole: 'admin' } as const)
+          : ({ action: 'commands.read', minimumRole: 'member' } as const);
       const request = parseChatControl(message.text, 'group');
       if (!request) return null;
       if (typeof request.command === 'string')
@@ -68,7 +93,67 @@ export function createChatControlHandlers(options: {
       context: AuthorizationContext,
       message: IncomingMessage,
       isCurrent: () => boolean,
+      observing = isCurrent,
     ) {
+      const birthday = parseBirthdayControl(message.text);
+      if (birthday) {
+        if (!message.isGroupChat || message.isBot !== false || message.hasForwarded || !isCurrent())
+          return;
+        const scope = context.scope;
+        let state = schedule.read(scope);
+        const permission = birthday.kind === 'edit' ? 'chat.configure' : 'commands.read';
+        if (birthday.kind === 'edit') {
+          const event = {
+            sourceChatId: message.chatId,
+            messageId: Number(message.messageId),
+            timestamp: message.timestamp,
+          };
+          if (!Number.isSafeInteger(event.messageId) || event.messageId < 1) return;
+          let changed = false;
+          const decision = await authorization.controlChat(
+            context,
+            { kind: 'settings' },
+            isCurrent,
+            event,
+            () => {
+              const saved = schedule.change(
+                scope,
+                context.userId,
+                event,
+                birthday.edit,
+                Date.now(),
+              );
+              if (saved) {
+                state = saved;
+                changed = true;
+              }
+            },
+          );
+          if (!decision.allowed || !changed) return;
+        } else if (!(await authorization.check(context, permission)).allowed) return;
+        const timezone = controls.read(scope).timezone;
+        const current = () =>
+          isCurrent() &&
+          controls.read(scope).enabled &&
+          controls.read(scope).timezone === timezone &&
+          schedule.read(scope).revision === state.revision;
+        const reply =
+          describeSchedule(state, timezone) +
+          (birthday.kind === 'help'
+            ? '\nУкажите «включить», «выключить» или «время 09:00».'
+            : state.enabledAt === null
+              ? ''
+              : '\nДля личного отказа скажите «Пенёк, не поздравляй меня».');
+        options.track(
+          channel.replyGroupControl(scope, reply, {
+            signal,
+            isCurrent: current,
+            allow: async () =>
+              current() && (await authorization.check(context, permission)).allowed && current(),
+          }),
+        );
+        return;
+      }
       const request = parseChatControl(message.text, 'group');
       if (!request || typeof request.command === 'string') return;
       const command = request.command;
@@ -99,10 +184,17 @@ export function createChatControlHandlers(options: {
           : { sourceChatId: message.chatId, messageId, timestamp: message.timestamp };
       const result = await authorization.controlChat(context, command, isCurrent, event);
       if (!result.allowed || !result.value.state.enabled) return;
-      const reply = formatChatControl(context.scope, command, result.value, Date.now());
+      const reply = withSchedule(
+        context.scope,
+        command.kind,
+        formatChatControl(context.scope, command, result.value, Date.now()),
+      );
       if (reply) {
+        // Включение молчаливого режима останавливает обычное задание, в том
+        // числе то, из которого пришла команда. Проверяем новую ревизию и права.
+        const active = command.kind === 'mode' && command.mode === 'silent' ? observing : isCurrent;
         const current = () => {
-          if (!isCurrent()) return false;
+          if (signal.aborted || !active()) return false;
           const latest = controls.read(context.scope);
           return latest.enabled && latest.responseRevision === result.value.state.responseRevision;
         };

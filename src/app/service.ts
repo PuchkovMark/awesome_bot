@@ -45,6 +45,9 @@ import { submittedQuestionnaireHandler, validSubmittedReply } from './submitted-
 import { createLlmAdmission } from '../core/llm-admission';
 import { createPersonaCommands } from './persona-commands';
 import { createQuestionnaireCommands, isQuestionnaireQuestions } from './questionnaire-commands';
+import { dispatchCommand, trackCommandPart } from './command-dispatch';
+import type { RouterOptions } from '../core/message-router/service';
+import { questionnaireViewStore } from '../storage/questionnaire-view-store';
 import { commandRequests } from './command-requests';
 import { questionnaireAnswerHandler } from '../core/questionnaire/answer';
 import { questionnaireProgressStore } from '../storage/questionnaire-progress-store';
@@ -128,6 +131,8 @@ import { recognizesSay, sayAction } from '../core/message-router/voice-intent';
 import { createPausedChatCommands } from './paused-chats';
 import { participantRegistryStore } from '../storage/participant-registry';
 import { createParticipantSync } from './participant-sync';
+import { silentCommands } from './silent-commands';
+import { birthdayWorker } from './birthday-delivery';
 import { reminderStore } from '../storage/reminder-store';
 import { createGroupReminderHandlers } from './group-reminders';
 import { createReminderHandlers } from './reminders';
@@ -201,6 +206,7 @@ export async function runApplication(
   let membershipWork: Promise<void> | undefined;
   let greetingWork: Promise<void> | undefined;
   let recheckWork: Promise<void> | undefined;
+  let birthdayWork: Promise<void> | undefined;
   let reminderWork: Promise<void> | undefined;
   let recapRecoveryWork: Promise<void> | undefined;
   let semanticWork: Promise<void> | undefined;
@@ -261,6 +267,7 @@ export async function runApplication(
       .catch((error: unknown) => logger.componentError(error))
       .finally(() => publications.delete(operation));
     publications.add(operation);
+    trackCommandPart(operation);
   }
 
   function stop(failure: ApplicationFailure | null) {
@@ -475,6 +482,19 @@ export async function runApplication(
                 .run()
                 .catch(() => stop('storage_failed'));
             }
+            birthdayWork = birthdays
+              .run(() =>
+                pollMaintenance(() =>
+                  vkStatus === 'connected'
+                    ? birthdays.due(Date.now()).flatMap((row) => {
+                        if (!group(row.chatId)) return [];
+                        const scope = lifecycle.admissionScope(row.chatId);
+                        return scope.generation === row.generation ? [scope] : [];
+                      })
+                    : [],
+                ),
+              )
+              .catch(() => stop('storage_failed'));
             reminderWork = deliverReminders().catch(() => stop('storage_failed'));
             recapRecoveryWork = recapRecovery.run().catch(() => stop('storage_failed'));
             semanticWork = semantic?.run().catch(() => stop('storage_failed'));
@@ -553,6 +573,14 @@ export async function runApplication(
             .allowed,
       });
       const pollMaintenance = <T>(select: () => T) => queue?.pollMaintenance(select);
+      const birthdays = birthdayWorker({
+        storage,
+        channel,
+        signal,
+        limit: config.responseRate.responsesPerMinute,
+        current: (scope) =>
+          vkStatus === 'connected' && !!queue?.isRunning() && lifecycle.isAdmissionCurrent(scope),
+      });
       async function deliverReminders() {
         while (!signal.aborted) {
           const personalDue = await reminders.due(pollMaintenance);
@@ -756,6 +784,8 @@ export async function runApplication(
         storage,
         llmAdmission,
         client: dependencies.recapClient ?? dependencies.auxiliaryClient ?? roleClient('recap'),
+        memoryClient:
+          dependencies.recapClient ?? dependencies.auxiliaryClient ?? roleClient('memory'),
         model: deepSeekModel,
         ...(waitForModel && { recapWindow: services }),
         sessionSecret: config.sessionSecret,
@@ -881,18 +911,95 @@ export async function runApplication(
           generation: imageService,
           prepare: (work) => preparation.prepare(work),
         });
+      const questionnaires = createQuestionnaireCommands({
+        storage,
+        authorization,
+        lifecycle,
+        channel,
+        signal,
+        progress: questionnaireProgress,
+        track: trackPublication,
+      });
+      // Очередь может восстановить задание до завершения подключения маршрута.
+      const handlers: {
+        router?: RouterOptions;
+        service?: NonNullable<Parameters<typeof channel.startRouted>[2]>;
+      } = {};
       const chooseCommand =
-        dependencies.commandChoiceClient === null
+        dependencies.commandChoiceClient === null ||
+        (dependencies.client !== undefined && dependencies.commandChoiceClient === undefined)
           ? undefined
           : commandRequests({
+              dispatch: (call) =>
+                handlers.router
+                  ? dispatchCommand(
+                      handlers.router,
+                      config.vk.groupId,
+                      call,
+                      handlers.service?.command,
+                    )
+                  : Promise.resolve(false),
+              observing: () => !signal.aborted && !!queue?.isRunning() && vkStatus === 'connected',
+              submit: (work) => answerSubmitted(work, true),
+              channel,
+              questionnaires,
+              lifecycle,
+              groupId: config.vk.groupId,
               storage,
               authorization,
               client: dependencies.commandChoiceClient ?? roleClient('routing'),
               sessionId: createLlmSessionId('commands:' + config.sessionSecret, historyRevision),
               admission: llmAdmission,
-              inputLimit: config.context.modelContextTokens - preparation.config.maxOutputTokens,
+              modelContextTokens: config.context.modelContextTokens,
             });
       const answerQuestionnaire = questionnaireAnswerHandler({
+        async command(work, kind) {
+          const current = () =>
+            !work.signal.aborted &&
+            work.isCurrent() &&
+            controls.read(work.scope).enabled &&
+            controls.read(work.scope).mode !== 'silent';
+          const message = await connectedStorage.messages.get(work.scope, work.messageId);
+          if (
+            !message ||
+            message.role !== 'user' ||
+            !current() ||
+            !handlers.router ||
+            message.forwardedSources?.length
+          )
+            return null;
+          if (
+            !authorization ||
+            !questionnaireAttempts.commandAuthor(work.scope, message.id, message.userId)
+          )
+            return null;
+          if (
+            kind === 'view_self' &&
+            !questionnaireViewStore(connectedStorage).read(
+              work.scope,
+              work.scope,
+              message.userId,
+              message.userId,
+              Date.now(),
+            )?.filled
+          )
+            return null;
+          const syntax =
+            kind === 'pause_form'
+              ? '/анкета пауза'
+              : kind === 'cancel_form'
+                ? '/анкета отмена'
+                : '/анкета показать';
+          const done = await dispatchCommand(handlers.router, config.vk.groupId, {
+            scope: work.scope,
+            actor: authorization.context({ scope: work.scope, userId: message.userId }),
+            source: { ...message, senderBot: false },
+            group: true,
+            syntax,
+            current,
+          });
+          return done ? { outcome: 'completed' } : null;
+        },
         personaReplies,
         llmAdmission,
         store: questionnaireAttempts,
@@ -1252,15 +1359,6 @@ export async function runApplication(
         signal,
         track: trackPublication,
       });
-      const questionnaires = createQuestionnaireCommands({
-        storage,
-        authorization,
-        lifecycle,
-        channel,
-        signal,
-        progress: questionnaireProgress,
-        track: trackPublication,
-      });
       const address = createAddressPreferenceHandlers({
         storage,
         channel,
@@ -1412,7 +1510,25 @@ export async function runApplication(
             },
           })
         : undefined;
-      const router = createMessageRouter({
+      const silent =
+        chooseCommand &&
+        silentCommands({
+          storage,
+          authorization,
+          admission: llmAdmission,
+          signal,
+          client: dependencies.commandChoiceClient ?? roleClient('routing'),
+          sessionId: createLlmSessionId('silent-commands:' + config.sessionSecret, historyRevision),
+          modelContextTokens: config.context.modelContextTokens,
+          dispatch: (call) =>
+            handlers.router
+              ? dispatchCommand(handlers.router, config.vk.groupId, call)
+              : Promise.resolve(false),
+        });
+      handlers.router = {
+        onSilentRequest(scope, id, current) {
+          if (silent) trackActivity(silent(scope, id, current));
+        },
         mute: muteHandler(enforcement, signal),
         trackModeration: trackPublication,
         ...(chatActions && { chatActions }),
@@ -1571,6 +1687,14 @@ export async function runApplication(
               isCurrent,
               isObserving ?? isCurrent,
             );
+          if (
+            chatControl.birthday(message) &&
+            !replayOnly &&
+            (command?.action === 'chat.configure' || command?.action === 'commands.read') &&
+            chatControl.recognize(message, message.replyAddress === 'other')?.action ===
+              command.action
+          )
+            return chatControl.execute(context, message, isCurrent);
           if (command?.action === 'commands.read') {
             if (isQuestionnaireQuestions(message))
               return questionnaires.execute(context, message, isCurrent);
@@ -1693,7 +1817,7 @@ export async function runApplication(
             );
           if (address.recognize(message)) return address.execute(context.scope, message, isCurrent);
           const input = parseTimezoneCommand(message.text);
-          if (input === null) return chatControl.execute(context, message, isCurrent);
+          if (input === null) return chatControl.execute(context, message, isCurrent, isObserving);
           const timezone = canonicalTimezone(input);
           const decision = timezone
             ? await commandAuthorization.setTimezone(context, timezone, isCurrent)
@@ -1715,9 +1839,10 @@ export async function runApplication(
             }),
           );
         },
-      });
+      };
+      const router = createMessageRouter(handlers.router);
       readyTimer = setTimeout(() => stop('ready_timeout'), dependencies.readyTimeoutMs ?? 45_000);
-      poll = channel.startRouted(router, undefined, {
+      handlers.service = {
         membership(scope, userId, present, messageId, at) {
           lifecycle.observeAdminMembership(scope, userId, present, messageId, at);
         },
@@ -1797,7 +1922,8 @@ export async function runApplication(
             return Promise.resolve();
           return administration.handle(ownerId, command, message.cmid, isCurrent);
         },
-      });
+      };
+      poll = channel.startRouted(router, undefined, handlers.service);
       void poll.then(
         () => stop('vk_failed'),
         () => stop('vk_failed'),
@@ -1820,6 +1946,7 @@ export async function runApplication(
       administrationWork,
       membershipWork,
       reminderWork,
+      birthdayWork,
       recheckWork,
       greetingWork,
       profileUpdateWork,

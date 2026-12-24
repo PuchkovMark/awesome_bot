@@ -4,7 +4,10 @@ set -euo pipefail
 [[ $# == 0 || ( $# == 1 && $1 == --isolated ) ]]
 source "$(dirname "$0")/lab.sh"
 [[ $(docker compose config --networks) == '' ]]
-node --input-type=module - "$root/ops/stack/tests/243-mastra.mjs" <<'JS'
+# /tmp у Пенька очищается при перезапуске. В отдельном файле стенда остаются только отметки вызовов.
+calls=$work/recap-243.log
+: > "$calls"
+node --input-type=module - "$root/ops/stack/tests/243-mastra.mjs" "$calls" <<'JS'
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync} from 'node:fs';
 const cfg=JSON.parse(readFileSync('compose.yaml'));
@@ -18,6 +21,7 @@ bot.environment.SUMMARY_INTERVAL_MS='3600000';
 bot.environment.LLM_RECAP_MODEL='deepseek-v4.1-flash';
 bot.command=['node','--import=/opt/recap.mjs','dist/app/bot-supervisor.js','start'];
 bot.volumes.push({type:'bind',source:process.argv[2],target:'/opt/recap.mjs',read_only:true});
+bot.volumes.push({type:'bind',source:process.argv[3],target:'/run/recap-243.log'});
 writeFileSync('compose.yaml',JSON.stringify(cfg));
 JS
 docker compose up -d --wait --wait-timeout 160
@@ -27,13 +31,16 @@ ready() { docker exec "$gateway" node dist/gateway/cli.js status | grep -q '"pen
 sql() { docker exec "$bot" sh -ec 'sqlite3 -readonly -cmd ".timeout 5000" "$DATABASE_PATH" "$1"' sh "$1"; }
 cli() { docker exec "$bot" node dist/app/cli.js "$@"; }
 emit() { node "$root/ops/gateway/tests/fixture.mjs" "$work/vk-fixture" 2000000004 "$@"; }
-answered() { [[ $(grep -Fc 'Итог 243.' "$work/vk-fixture/answers.jsonl" || :) == "$1" ]]; }
-completed() { [[ $(sql "SELECT count(*) FROM queue_jobs WHERE state='terminal' AND outcome='completed'") == "$1" ]]; }
+# Во время отправки задание уже terminal, но пересказ ещё может вернуться в очередь.
+settled() {
+  [[ $(sql "SELECT count(*) FROM queue_jobs WHERE state='terminal' AND outcome='completed'
+    AND NOT EXISTS(SELECT 1 FROM recap_requests)") == "$1" ]]
+}
 connected() { [[ -n $(sql 'SELECT state FROM chat_connections') ]]; }
 admin_ready() { [[ $(sql "SELECT count(*) FROM chat_connections WHERE chat_id='vk:2000000004' AND state='active' AND creator_id='vk:73' AND creator_applied=1") == 1 ]]; }
 diagnose() {
   echo "Проверка остановилась на строке ${BASH_LINENO[0]}." >&2
-  docker exec "$bot" sh -c 'if test -e /tmp/check-recap; then cat /tmp/check-recap; fi' || :
+  cat "$calls" || :
   sql 'SELECT state FROM chat_connections; SELECT state,outcome FROM queue_jobs; SELECT step,count(*) FROM mastra_recap_workflows GROUP BY step; SELECT phase,purpose,model,calls,cache_hits,incomplete FROM recap_usage; SELECT level,source_count,recap_format,text IS NOT NULL FROM chat_summaries' || :
 }
 trap diagnose ERR
@@ -69,13 +76,16 @@ INSERT INTO recap_source_exclusions(message_id,chat_id,generation)
  WHERE m.chat_id='vk:2000000004' AND m.platform_message_id='90003';
 SQL
 docker exec "$bot" touch /tmp/part243.release
-late_receipt() { docker exec "$bot" grep -qx 'late' /tmp/check-recap; }
+late_receipt() { grep -qx 'late' "$calls"; }
 stack_wait late_receipt
 docker compose restart penek
 stack_wait stack_healthy penek
 stack_wait ready
+# Сначала проверяем самостоятельное восстановление. Повтор события 2 не должен помогать ему.
+stack_wait settled 1
+emit 2 "$question"
 emit 3 "$question"
-stack_wait answered 1
+stack_wait settled 2
 docker compose start openclaw cabinet
 stack_wait stack_healthy openclaw
 stack_wait stack_healthy cabinet
@@ -83,10 +93,27 @@ stack_wait stack_healthy cabinet
 [[ $(sql 'SELECT count(*) FROM memory_facts WHERE current=1') == 2 ]]
 [[ $(sql 'PRAGMA quick_check') == ok ]]
 [[ -z $(sql 'PRAGMA foreign_key_check') ]]
+[[ $(grep -cx command "$calls") == 2 ]]
 for part in 1 2 3; do
-  [[ $(docker exec "$bot" grep -cx "part$part" /tmp/check-recap) == 1 ]]
+  [[ $(grep -cx "part$part" "$calls") == 1 ]]
 done
-if docker exec "$bot" grep -qx unexpected /tmp/check-recap; then exit 1; fi
-if grep -Fq 'ОТОЗВАНО243' "$work/vk-fixture/answers.jsonl"; then exit 1; fi
+if grep -qx unexpected "$calls"; then exit 1; fi
+[[ $(sql "SELECT count(*) FROM queue_jobs") == 2 ]]
+node --input-type=module - "$work/vk-fixture/answers.jsonl" <<'JS'
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const answers = readFileSync(process.argv[2], 'utf8').trim().split('\n').map(line => JSON.parse(line));
+const delivered = [];
+for (const answer of answers) {
+  assert.doesNotMatch(answer.text, /ОТОЗВАНО243/u);
+  const id = answer.reply_message?.conversation_message_id;
+  if (id !== 2 && id !== 3 && !answer.text.includes('Итог 243.')) continue;
+  assert.equal(answer.peer_id, 2000000004);
+  assert.match(answer.text, /Первая часть\./u);
+  assert.match(answer.text, /Итог 243\. Вторая часть\./u);
+  delivered.push(id);
+}
+assert.deepEqual(delivered, [2, 3], 'Нужен ровно один ответ на каждую просьбу');
+JS
 [[ $(docker compose ps -q | wc -l) == 4 ]]
 echo 'Первые две части использованы повторно. Запоздалый результат третьей не опубликован.'

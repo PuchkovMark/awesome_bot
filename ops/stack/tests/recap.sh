@@ -26,7 +26,13 @@ sql() { docker exec "$bot" sh -ec 'sqlite3 -readonly -cmd ".timeout 5000" "$DATA
 cli() { docker exec "$bot" node dist/app/cli.js "$@"; }
 emit() { node "$root/ops/gateway/tests/fixture.mjs" "$work/vk-fixture" 2000000004 "$@"; }
 answered() { [[ $(grep -Fc 'Проверка 201.' "$work/vk-fixture/answers.jsonl" || :) == "$1" ]]; }
-completed() { [[ $(sql "SELECT count(*) FROM queue_jobs WHERE state='terminal' AND outcome='completed'") == "$1" ]]; }
+cache_hits() { sql "SELECT coalesce(sum(cache_hits),0) FROM recap_usage WHERE phase='cached' AND purpose='direct'"; }
+# Шлюз можно выключить только после сверки квитанции. До неё повтор публикации
+# после сбоя заново читает готовый пересказ и меняет счётчик попаданий в кэш.
+completed() {
+  [[ $(sql "SELECT count(*) FROM queue_jobs WHERE state='terminal' AND outcome='completed'
+    AND NOT EXISTS(SELECT 1 FROM recap_requests)") == "$1" ]]
+}
 connected() { [[ -n $(sql 'SELECT state FROM chat_connections') ]]; }
 admin_ready() { [[ $(sql "SELECT count(*) FROM chat_connections WHERE chat_id='vk:2000000004' AND state='active' AND creator_id='vk:73' AND creator_applied=1") == 1 ]]; }
 diagnose() {
@@ -55,6 +61,11 @@ docker compose stop cabinet
 emit 2 "$question"
 stack_wait answered 1
 stack_wait completed 1
+# Если первая просьба уступала очередь, при продолжении она уже могла
+# прочитать свою готовую часть. Каждая следующая добавляет ровно одно чтение.
+initial_hits=$(cache_hits)
+[[ $initial_hits =~ ^[0-9]+$ ]]
+[[ $(docker exec "$bot" grep -cx summary /tmp/check-recap) == 1 ]]
 docker compose start cabinet
 stack_wait stack_healthy cabinet
 docker compose stop openclaw
@@ -63,7 +74,7 @@ stack_wait answered 2
 stack_wait completed 2
 docker compose start openclaw
 stack_wait stack_healthy openclaw
-[[ $(sql "SELECT sum(cache_hits) FROM recap_usage WHERE phase='cached' AND purpose='direct'") == 1 ]]
+[[ $(cache_hits) == $((initial_hits + 1)) ]]
 [[ $(grep -Fc 'groups.getLongPollServer' "$work/vk-fixture/calls.jsonl") == 1 ]]
 docker compose stop gateway
 [[ $(docker compose ps -q penek) == "$bot" ]]
@@ -74,9 +85,18 @@ emit 4 "$question"
 stack_wait answered 3
 stack_wait completed 3
 [[ $(docker exec "$bot" grep -cx summary /tmp/check-recap) == 1 ]]
+[[ $(docker exec "$bot" grep -cx command /tmp/check-recap) == 3 ]]
 [[ $(docker exec "$bot" grep -cx period /tmp/check-recap) == 3 ]]
-[[ $(sql "SELECT sum(cache_hits) FROM recap_usage WHERE phase='cached' AND purpose='direct'") == 2 ]]
+[[ $(cache_hits) == $((initial_hits + 2)) ]]
 [[ $(sql "SELECT sum(calls) FROM recap_usage WHERE model='deepseek-v4.1-flash' AND phase='recap'") == 1 ]]
 [[ $(docker compose ps -q | wc -l) == 4 ]]
 if docker exec "$bot" grep -qx unexpected /tmp/check-recap; then exit 1; fi
+node --input-type=module - "$work/vk-fixture/answers.jsonl" <<'JS'
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const answers = readFileSync(process.argv[2], 'utf8').trim().split('\n').map(line => JSON.parse(line));
+const targets = answers.filter(a => a.text.includes('Проверка 201.'))
+  .map(a => [a.peer_id, a.reply_message?.conversation_message_id]);
+assert.deepEqual(targets, [2, 3, 4].map(id => [2000000004, id]));
+JS
 echo 'Три обращения к одному периоду, один вызов пересказчика DeepSeek low. Шлюз восстановлен без повторной публикации.'

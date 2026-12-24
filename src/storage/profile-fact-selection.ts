@@ -6,6 +6,7 @@ import type {
   FactVisibility,
   OwnProfileFact,
 } from './participant-types';
+import { birthdayField } from '../core/birthdays/sources';
 import { historyBounds } from './history-retention-store';
 import { profileAdmitted } from './personal-data-store';
 import { questionnaireFieldPrefix } from './questionnaire-types';
@@ -43,6 +44,7 @@ interface FactRow {
   readonly legacy: number;
   readonly rejected: number;
   readonly question: string | null;
+  readonly birthdayHidden?: number;
   readonly questionPosition: number | null;
   readonly questionnaireAttempt: string | null;
   readonly publicQuestionnaireAttempt: string | null;
@@ -57,15 +59,24 @@ interface Slot {
   legacyRestriction?: FactVisibility;
 }
 
-function selectSlots(db: Database, scope: ConnectionScope, query: ProfileQuery, now: number) {
+type Selection = ProfileQuery | { readonly kind: 'roster' };
+function selectSlots(db: Database, scope: ConnectionScope, query: Selection, now: number) {
   if (!db.prepare('SELECT 1 FROM chats WHERE chat_id=? AND enabled=1').get(scope.chatId))
     return new Map<UserId, Map<string, Slot>>();
 
   const bounds = historyBounds(db, scope.chatId, now);
   const profile = query.kind === 'profile';
-  const condition = profile
-    ? 'f.user_id=@subject'
-    : "f.field_key='interest' AND (f.interest_key=@subject OR f.generation IS NULL)";
+  const condition =
+    query.kind === 'roster'
+      ? `
+    NOT EXISTS (SELECT 1 FROM personal_profile_choices c WHERE c.chat_id=@chat AND c.generation=@generation AND c.user_id=f.user_id)
+    AND NOT EXISTS (SELECT 1 FROM personal_deletions d WHERE d.chat_id=@chat AND d.generation=@generation AND d.user_id=f.user_id AND d.confirmed_at IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM participant_departures l WHERE l.chat_id=@chat AND l.generation=@generation AND l.user_id=f.user_id AND (l.returned_at IS NULL OR l.needs_verification=1))
+    AND EXISTS (SELECT 1 FROM chat_connections a WHERE a.chat_id=@chat AND a.generation=@generation AND a.state='active')
+  `
+      : profile
+        ? 'f.user_id=@subject'
+        : "f.field_key='interest' AND (f.interest_key=@subject OR f.generation IS NULL)";
   const rows = db
     .prepare(
       `SELECT f.id, f.user_id AS userId, f.field_key AS fieldKey, f.interest_key AS interest,
@@ -74,11 +85,12 @@ function selectSlots(db: Database, scope: ConnectionScope, query: ProfileQuery, 
       f.generation IS NULL AS legacy, r.fact_id IS NOT NULL AS rejected,
       q.question, q.position AS questionPosition, q.attempt AS questionnaireAttempt,
       f.questionnaire_public_attempt AS publicQuestionnaireAttempt,
-      (p.status='present') AS authorPresent,
+      (p.status='present') AS authorPresent,b.hidden AS birthdayHidden,
       CASE WHEN f.source_kind<>'self' OR q.fact_id IS NOT NULL THEN (SELECT m.id FROM context_visible_messages m
         WHERE m.chat_id=f.chat_id AND m.platform_message_id=f.source_message_id
         AND m.id>@clearedThrough AND m.timestamp>@expiredThrough) END AS messageRowId
     FROM profile_facts f JOIN chat_participants p USING(chat_id,user_id)
+    LEFT JOIN birthday_choices b ON (b.chat_id,b.generation,b.user_id)=(f.chat_id,@generation,f.user_id)
     LEFT JOIN profile_fact_rejections r ON r.fact_id=f.id
     LEFT JOIN questionnaire_answer_facts q
       ON (q.chat_id,q.generation,q.user_id,q.field_key)=(f.chat_id,f.generation,f.user_id,f.field_key)
@@ -96,7 +108,9 @@ function selectSlots(db: Database, scope: ConnectionScope, query: ProfileQuery, 
     .all({
       chat: scope.chatId,
       generation: scope.generation,
-      subject: profile ? query.subjectId : query.interest,
+      ...(query.kind !== 'roster' && {
+        subject: query.kind === 'profile' ? query.subjectId : query.interest,
+      }),
       ...bounds,
     }) as FactRow[];
 
@@ -154,7 +168,7 @@ function slotVisibility(slot: Slot): FactVisibility {
 export function selectCurrentFacts(
   db: Database,
   scope: ConnectionScope,
-  query: ProfileQuery,
+  query: Selection,
   now: number,
 ) {
   const byUser = selectSlots(db, scope, query, now);
@@ -165,14 +179,17 @@ export function selectCurrentFacts(
     stale: boolean;
   }[] = [];
   for (const [user, slots] of byUser) {
-    if (!profileAdmitted(db, scope, user, now)) continue;
+    if (query.kind !== 'roster' && !profileAdmitted(db, scope, user, now)) continue;
     for (const slot of slots.values()) {
       const { fact, restriction } = slot;
       if (fact?.kind === 'set' && !fact.rejected)
         selected.push({
           row: fact,
           restrictionId: restriction?.id ?? null,
-          visibility: slotVisibility(slot),
+          visibility:
+            fact.birthdayHidden && birthdayField(fact.question ?? fact.fieldKey)
+              ? 'unknown'
+              : slotVisibility(slot),
           stale:
             fact.sourceKind === 'inferred' &&
             fact.sourceAt !== null &&

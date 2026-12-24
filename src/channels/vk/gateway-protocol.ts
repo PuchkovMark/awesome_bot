@@ -10,6 +10,7 @@ export const gatewayVersion = 1;
 // Расширение согласуется отдельно. Получатель версии 1 не обязан знать о нём.
 export const actionVersion = 1;
 export const planVersion = 1;
+export const birthdayVersion = 1;
 export const moderationVersion = 1;
 const extensions: readonly ActionCapability[] = [
   'buttons',

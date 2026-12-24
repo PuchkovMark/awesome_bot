@@ -28,6 +28,7 @@ import { requireInput, timestamp } from './validation';
 const lifetimeMs = 120_000;
 const maxWaitingPerChat = 2;
 const maxWaiting = 32;
+const maxNearby = 6;
 const unfinished = "state IN ('waiting','reserved','sent','approved')";
 const key = 'message_id=@messageId AND (chat_id,generation)=(@chatId,@generation)';
 const columns = `followup_question AS followupQuestionId,message_id AS messageId,chat_id AS chatId,generation,kind,mode,
@@ -43,6 +44,8 @@ export type GateOutcome = 'answer' | 'silence' | 'failed' | 'cancelled' | 'expir
 
 export interface GroupReplySource {
   readonly id: number;
+  readonly messageId?: string;
+  readonly parent?: string | null;
   readonly author: string;
   readonly authorName: string;
   readonly role: 'user' | 'assistant';
@@ -445,7 +448,8 @@ export function createGroupReplyGateStore(connection: Connection, lifecycle: Lif
         if (!current) return null;
         const bounds = historyBounds(db, scope.chatId, now);
         const floor = Math.max(bounds.clearedThrough, current.floor);
-        const fields = `id,user_id AS author,substr(author_name,1,128) AS authorName,role,
+        const fields = `id,platform_message_id AS messageId,reply_to_message_id AS parent,
+          user_id AS author,substr(author_name,1,128) AS authorName,role,
           sender_bot AS senderBot,CASE WHEN length(CAST(text AS BLOB))<=4096 THEN text END AS text`;
         const visible = "chat_id=? AND id>? AND timestamp>? AND purpose='conversation'";
         const source = db
@@ -501,7 +505,7 @@ export function createGroupReplyGateStore(connection: Connection, lifecycle: Lif
         const nearby = db
           .prepare(
             `SELECT ${fields} FROM personal_visible_messages
-          WHERE ${visible} AND id<=? AND id NOT IN (?,?) ORDER BY id DESC LIMIT 6`,
+          WHERE ${visible} AND id<=? AND id NOT IN (?,?) ORDER BY id DESC LIMIT ?`,
           )
           .all(
             scope.chatId,
@@ -510,7 +514,12 @@ export function createGroupReplyGateStore(connection: Connection, lifecycle: Lif
             row.kind === 'name' ? messageId : Number.MAX_SAFE_INTEGER,
             messageId,
             quote?.id ?? 0,
+            row.kind === 'initiative' ? maxNearby + 1 : maxNearby,
           ) as GroupReplySource[];
+        // Седьмая реплика служит только проверке границы. Нельзя пропустить
+        // ответ после вопроса и принять более позднее сообщение за весь разговор.
+        if (nearby.some((r, i) => r.id > messageId && (i >= maxNearby || r.text === null)))
+          return null;
         const glossary =
           row.glossaryRevision === null
             ? undefined
@@ -531,7 +540,7 @@ export function createGroupReplyGateStore(connection: Connection, lifecycle: Lif
             photoReply: true as const,
           }),
           ...(quote && quote.text !== null ? { quote } : {}),
-          nearby: nearby.filter(({ text }) => text !== null),
+          nearby: nearby.slice(0, maxNearby).filter(({ text }) => text !== null),
           ...(glossary ? { glossary } : {}),
         };
       });

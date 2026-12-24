@@ -174,6 +174,7 @@ export function hybridHistory(
         message,
         replies: related.map(excerpt),
         replyCount: count.get(...params, message.messageId) as number,
+        lexical: lexical.has(id),
       };
     });
     return { found: ranked.length, hits, coverage };

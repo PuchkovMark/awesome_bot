@@ -1,0 +1,163 @@
+import { test, vi, expect } from 'vitest';
+import { appendFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fixture, answer, peer } from './helpers/application-response-fixture';
+import { sampleContext, commandSamples } from '../src/evals/penek-commands';
+import { birthdayDelivery } from '../src/storage/birthday-delivery';
+import { chatControlStore } from '../src/storage/chat-control-store';
+const list = process.env.MATRIX ?? '';
+const cases = commandSamples.filter(([id]) => !list || list.split(',').includes(id));
+test.each(cases)(
+  '%s',
+  async (action, text, argument) => {
+    vi.stubGlobal('fetch', async () => {
+      throw Error('No external requests');
+    });
+    const { entry, group, role } = sampleContext(action);
+    const user = role === 'owner' ? 73 : 41;
+    const dest = group ? peer : user;
+    for (const method of entry.syntax ? ['direct', 'text', 'voice'] : ['text', 'voice']) {
+      if (process.env.METHOD && method !== process.env.METHOD) continue;
+      const choose = vi.fn(async () => ({
+        ...answer,
+        text: JSON.stringify({ action, evidence: text, argument }),
+      }));
+      const app = await fixture({
+        maintainLease: true,
+        commandChoiceClient: { complete: choose },
+        massMentions: true,
+        greetings: { members: [41, 42, 73] },
+        voice: { fetch: async () => new Response('OggS') },
+      });
+      try {
+        if (role === 'admin' || action === 'explain')
+          await app.storage.authorization.transaction(app.scope, (tx) =>
+            tx.grant({
+              userId: 'vk:41',
+              basis: 'explicit',
+              grantedAt: app.start,
+              grantedBy: 'vk:73',
+            }),
+          );
+        app.name(42, 'Николай', 'Куликов');
+        if (group) {
+          await app.journaled(app.submit('Добрый вечер всем', 42));
+          app.at(4000);
+          app.sends.length = 0;
+        }
+        const prefix = group ? '[club314|Пенёк] ' : '';
+        const audio = [
+          {
+            type: 'audio_message',
+            audio_message: {
+              id: 22,
+              owner_id: user,
+              duration: 2,
+              link_ogg: 'https://voice.userapi.com/test.ogg',
+              transcript_state: 'done',
+              transcript: (group ? 'Пенёк ' : '') + text,
+            },
+          },
+        ];
+        const syntax = entry.syntax + (argument ? ' ' + argument : '');
+        const request =
+          method === 'direct' ? syntax : method === 'voice' ? prefix.trim() : prefix + text;
+        const id = app.submit(
+          request,
+          user,
+          undefined,
+          dest,
+          false,
+          undefined,
+          method === 'voice' ? audio : undefined,
+        );
+        await vi
+          .waitFor(() => expect(app.sends.length).toBeGreaterThan(0), {
+            interval: 8,
+            timeout: 1700,
+          })
+          .catch(() => {});
+        await delay(25);
+        const send = app.sends[0];
+        const summary = () => {
+          let s = {};
+          try {
+            const settings = chatControlStore(app.storage).read(app.scope);
+            const b = birthdayDelivery(app.storage).read(app.scope);
+            s = {
+              enabled: settings.enabled,
+              mode: settings.mode,
+              quiet: settings.quietHours,
+              time: settings.timezone,
+              birthdays: b.enabledAt != null,
+              minute: b.minute,
+            };
+          } catch {}
+          for (const k of [
+            'group_reminders',
+            'personal_reminders',
+            'birthday_choices',
+            'questionnaire_progress',
+            'bot_admin_grants',
+            'address_preferences',
+            'private_contexts',
+            'profile_facts',
+          ]) {
+            try {
+              s[k] = app.db
+                .prepare('SELECT count(*) FROM ' + k)
+                .pluck()
+                .get();
+            } catch {}
+          }
+          return s;
+        };
+        const scrub = (x: string) =>
+          x
+            .replace(/\b[0-9a-f]{10,}\b/giu, '…')
+            .replace(/\s+/gu, ' ')
+            .slice(0, 168);
+        const result = {
+          action,
+          method,
+          group,
+          role,
+          typed: !!entry.textOnly,
+          choice: choose.mock.calls.length,
+          normal: app.complete.mock.calls.length,
+          dest: app.sends.map((x) =>
+            x.peer_id === peer ? 'group' : x.peer_id === user ? 'private' : 'other',
+          ),
+          text: app.sends.map((x) => scrub(x.text)),
+          state: summary(),
+        };
+        if (send && method === 'voice' && /Ответьте текстом «Подтверждаю»/.test(send.text)) {
+          app.at(7000);
+          const k = app.sends.length;
+          app.submit('Подтверждаю', user, app.message(send.conversation_message_id, dest), dest);
+          await vi
+            .waitFor(() => expect(app.sends.length).toBeGreaterThan(k), {
+              interval: 10,
+              timeout: 1700,
+            })
+            .catch(() => {});
+          await delay(25);
+          result.followup = {
+            dest: app.sends
+              .slice(k)
+              .map((x) =>
+                x.peer_id === peer ? 'group' : x.peer_id === user ? 'private' : 'other',
+              ),
+            text: app.sends.slice(k).map((x) => scrub(x.text)),
+            state: summary(),
+          };
+        }
+        appendFileSync('runs.jsonl', JSON.stringify(result) + '\n');
+      } finally {
+        await app.close();
+      }
+    }
+    vi.unstubAllGlobals();
+  },
+  30000,
+);

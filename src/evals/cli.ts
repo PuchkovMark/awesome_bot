@@ -15,6 +15,7 @@ import { deepSeekModel } from '../llm/deepseek-input';
 import { openMastra } from '../app/mastra/runtime';
 import type { ModelRole } from '../contracts/model-profile';
 import type { LlmClient } from '../llm/types';
+import { evaluateCommands } from './penek-commands';
 import { evaluateChoices } from './group-choices';
 import { groupReplyScenarios } from './group-reply-gate';
 import { runProfileUpdateMocks, runProfileUpdateModel } from './profile-updates';
@@ -124,6 +125,7 @@ async function run(args: readonly string[], create: EvalClient): Promise<number>
   const pairs = args[0] === '--group-dialogue-pairs';
   const mock = pairs && args[1] === '--mock';
   const includeApplication = pairs && args[mock ? 2 : 1] === '--with-application';
+  const penekCommands = args[0] === '--penek-commands-model';
   const questionnaireModel = args[0] === '--questionnaire-model';
   const profileModel = args[0] === '--profile-model';
   const historyModel = args[0] === '--history-model';
@@ -136,6 +138,7 @@ async function run(args: readonly string[], create: EvalClient): Promise<number>
   const reminderRun = args[0] === '--reminder-model';
   const modelRun =
     (pairs && !mock) ||
+    penekCommands ||
     questionnaireModel ||
     reminderRun ||
     topicRun ||
@@ -154,7 +157,7 @@ async function run(args: readonly string[], create: EvalClient): Promise<number>
       : args;
   if (extra.length || flag !== '--out' || !output?.trim() || output.startsWith('--')) {
     process.stderr.write(
-      'Укажите --out <новый файл JSON>, --questionnaire-model --out <новый файл JSON>, --profile-model [--case <сценарий>] --out <новый файл JSON>, --history-model --out <новый файл JSON>, --recap-model --out <новый файл JSON>, --group-reply-gate-model --out <новый файл JSON>, --topic-model --out <новый файл JSON>, --code-mode-model --out <новый файл JSON>, --reminder-model --out <новый файл JSON>, --document-model --out <новый файл JSON> или --group-dialogue-pairs [--mock] [--with-application] --out <новый файл JSON> или --checklist.\n',
+      'Укажите --out <новый файл JSON>, --penek-commands-model --out <новый файл JSON>, --questionnaire-model --out <новый файл JSON>, --profile-model [--case <сценарий>] --out <новый файл JSON>, --history-model --out <новый файл JSON>, --recap-model --out <новый файл JSON>, --group-reply-gate-model --out <новый файл JSON>, --topic-model --out <новый файл JSON>, --code-mode-model --out <новый файл JSON>, --reminder-model --out <новый файл JSON>, --document-model --out <новый файл JSON> или --group-dialogue-pairs [--mock] [--with-application] --out <новый файл JSON> или --checklist.\n',
     );
     return 1;
   }
@@ -189,6 +192,13 @@ async function run(args: readonly string[], create: EvalClient): Promise<number>
     const { LLM_MODEL: model, OPENCODE_API_KEY: apiKey } = process.env;
     try {
       if (!model || !apiKey) throw Error('model_eval_config');
+      if (penekCommands) {
+        const limit = Number(process.env.PENEK_COMMAND_TOKEN_LIMIT);
+        if (!Number.isSafeInteger(limit) || limit <= 0) throw Error('budget');
+        const report = await evaluateCommands(await create('routing'), model, limit);
+        await writeLocalJson(output, report);
+        return report.rows.every((row) => row.correct) ? 0 : 1;
+      }
       if (choices) {
         const limit = Number(process.env.GROUP_CHOICE_TOKEN_LIMIT);
         if (!Number.isSafeInteger(limit) || limit <= 0) throw Error('budget');

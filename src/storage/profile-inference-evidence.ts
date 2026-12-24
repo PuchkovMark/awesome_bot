@@ -1,8 +1,12 @@
+import { parseBirthday, birthdayField, displayBirthday } from '../core/birthdays/sources';
 function normal(value: string) {
   return value.normalize('NFC').trim().toLowerCase().replaceAll('ё', 'е').replace(/\s+/gu, ' ');
 }
 
 const fields = new Map([
+  ['день рождения', 'birthday'],
+  ['дата рождения', 'birthday'],
+  ['др', 'birthday'],
   ['интерес', 'interest'],
   ['увлечение', 'interest'],
   ['хобби', 'interest'],
@@ -63,6 +67,20 @@ export function hasCustomInferenceField(text: string) {
 /** Проверяем буквальное утверждение от первого лица и связь значения с ним. */
 export function verifiedInference(text: string, proposedField: string, proposedValue: string) {
   const statement = text.normalize('NFC').trim().replace(/[.!]$/u, '').trim();
+  if (birthdayField(proposedField)) {
+    const date =
+      /^(?:у меня (?:день рождения|др)|мой (?:день рождения|др)|я родил(?:ся|ась))\s*(?:[—–:-]\s*)?(.+)$/iu.exec(
+        statement,
+      )?.[1];
+    const actual = date && parseBirthday(date);
+    if (
+      !actual ||
+      !date ||
+      ![normal(date), displayBirthday(actual)].includes(normal(proposedValue))
+    )
+      return null;
+    return { fieldKey: 'birthday', value: displayBirthday(actual) };
+  }
   const explicit = ownField.exec(statement);
   let field = explicit ? inferenceField(explicit[1]!) : '';
   let value = explicit?.[2];

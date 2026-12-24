@@ -1,3 +1,4 @@
+import { serviceInput } from '../src/app/auxiliary-input-meter';
 import { expect, test, vi } from 'vitest';
 import { createGroupReplyClient } from '../src/app/group-reply-client';
 import {
@@ -141,4 +142,107 @@ test.each<[LlmResult, string]>([
 ])('категория отказа не разрешает публикацию %#', (result, outcome) => {
   expect(addressOutcome(result, 'name')).toBe(outcome);
   expect(groupReplyDecision(result, 'name')).toBe('failed');
+});
+
+test('ответ тёзки на соседний вопрос связан с ним только пока обе реплики видны', () => {
+  const requests = groupReplyRequests(
+    { kind: 'initiative', otherAddress: 0, forwarded: 0 },
+    {
+      current: { ...source(5, 'Где встречаемся?'), messageId: 'outside-id-5' },
+      nearby: [
+        {
+          ...source(6, 'В школе.'),
+          author: 'vk:42',
+          messageId: 'outside-id-6',
+          parent: 'outside-id-4',
+        },
+        { ...source(4, 'А где шахматный турнир?'), author: 'vk:43', messageId: 'outside-id-4' },
+      ],
+    },
+    'test',
+    new AbortController().signal,
+  );
+  const body = (n: number) => JSON.parse(requests[n]!.request.messages[0]!.text!);
+  const input = body(0);
+  expect(requests[0]!.request.system).toContain(groupReplyInstructionVersion);
+  expect(requests[0]!.request.system).toContain('Упоминание в чужой шутке');
+  expect(requests[0]!.request.maxOutputTokens).toBe(768);
+  expect(requests[1]!.request.maxOutputTokens).toBe(384);
+  expect(input.другая_ветка[1].ответ_на).toBe(input.другая_ветка[0].строка);
+  expect(input.другая_ветка[1].ответ_на).not.toBe(input.исходная.строка);
+  expect(input.другая_ветка[1].автор).not.toBe(input.исходная.автор);
+  expect(input.до).toEqual([]);
+  expect(input.после).toEqual([]);
+  expect(body(1)).not.toHaveProperty('другая_ветка');
+  expect(body(1).после[0]).not.toHaveProperty('ответ_на');
+  expect(JSON.stringify(input)).not.toMatch(/outside-id|vk:/u);
+});
+
+test('факт о месте и ответ на другой вопрос вместе проходят лимит служебного вызова', () => {
+  const s = (id: number, author: number, text: string) => ({
+    ...source(id, text),
+    author: 'vk:' + author,
+    authorName: author < 3 ? 'Ира' : 'Участник ' + author,
+    messageId: String(id),
+  });
+  const current = s(3, 1, 'Где мы встречаемся?');
+  const nearby = [
+    { ...s(4, 2, 'В восемь вечера.'), parent: '2' },
+    s(2, 4, 'А футбол во сколько?'),
+    s(1, 3, 'Собираемся у кинотеатра в 12:00.'),
+  ];
+  const [candidate] = groupReplyRequests(
+    { kind: 'initiative', otherAddress: 0, forwarded: 0 },
+    { current, nearby },
+    'test',
+    new AbortController().signal,
+    serviceInput,
+  );
+  expect(candidate?.input).toBeLessThanOrEqual(4096);
+  expect(candidate?.sources).toEqual([4, 2, 1]);
+  const packet = JSON.parse(candidate!.request.messages[0]!.text!);
+  expect(packet.до).toMatchObject([{ строка: 1, текст: nearby[2]!.text }]);
+  expect(packet.исходная).toMatchObject({ строка: 3, текст: current.text });
+  expect(packet.после).toEqual([]);
+  expect(packet.другая_ветка).toMatchObject([
+    { строка: 2, текст: nearby[1]!.text },
+    { строка: 4, ответ_на: 2, текст: nearby[0]!.text },
+  ]);
+  const [closed] = groupReplyRequests(
+    { kind: 'initiative', otherAddress: 0, forwarded: 0 },
+    { current, nearby: [{ ...s(4, 2, 'У кинотеатра.'), parent: '3' }, ...nearby.slice(1)] },
+    'test',
+    new AbortController().signal,
+    serviceInput,
+  );
+  const answered = JSON.parse(closed!.request.messages[0]!.text!);
+  expect(answered).not.toHaveProperty('другая_ветка');
+  expect(answered.после.at(-1).ответ_на).toBe(answered.исходная.строка);
+  expect(candidate?.request.maxOutputTokens).toBe(768);
+});
+
+test('при сокращении истории не исчезает ответ, поступивший раньше соседней шутки', () => {
+  const current = { ...source(2, 'Где встречаемся?'), messageId: 'ask' };
+  const nearby = [
+    { ...source(4, 'Заодно покажу мем!'), author: 'vk:42', messageId: 'joke' },
+    { ...source(3, 'У музея.'), author: 'vk:43', messageId: 'answer' },
+    { ...source(1, 'У фонтана.'), author: 'vk:44', messageId: 'before' },
+  ];
+  const options = groupReplyRequests(
+    { kind: 'initiative', otherAddress: 0, forwarded: 0 },
+    { current, nearby },
+    'test',
+    new AbortController().signal,
+    serviceInput,
+  );
+  expect(options.map((option) => option.sources)).toEqual([
+    [4, 3, 1],
+    [4, 3],
+  ]);
+  for (const { request } of options) {
+    expect(JSON.parse(request.messages[0]!.text!).после).toMatchObject([
+      { текст: 'У музея.' },
+      { текст: 'Заодно покажу мем!' },
+    ]);
+  }
 });

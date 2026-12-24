@@ -134,6 +134,10 @@ export interface LoopTools {
   onToolChoiceRetry?(steps: number): void;
   catalogRetry?(call: import('../../llm/types').LlmToolCall): string | undefined;
   readonly longTask?: {
+    runStage?(
+      signal: AbortSignal,
+      execute: (instruction: string) => Promise<AgentLoopExecution>,
+    ): Promise<AgentLoopExecution | undefined>;
     /** Только для этапа работы. Разметку вызова нельзя засчитывать как написанный раздел. */
     needsSectionText?(text: string): boolean;
     prepare(): Promise<TaskCompletion | undefined>;

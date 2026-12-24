@@ -11,6 +11,8 @@ import type { InitiativeDenial } from './queue-types';
 import { inQuietHours, readChatControl } from './chat-control-store';
 
 const waitMs = 120_000;
+const maxRecentMessages = 256;
+const maxRecentCharacters = 32 * 4096;
 const lifeMs = 300_000;
 const dayMs = 86_400_000;
 
@@ -152,17 +154,36 @@ export function initiativeDenial(
       .get(chatId, since, now, bounds.clearedThrough)
   )
     return 'initiative_other_bot';
-  const recent = db
-    .prepare(
-      `SELECT substr(text,1,4096) AS text,length(text)>4096 AS clipped FROM personal_visible_messages
+  // Короткие сообщения многих участников помещаются в прежний объём проверки.
+  // При неполном просмотре двухминутного интервала инициативу не разрешаем.
+  const recent = db.prepare<
+    [ChatId, number, number, number, number],
+    { text: string | null; size: number }
+  >(
+    `SELECT CASE WHEN length(text)<=4096 AND instr(text,char(0))=0 THEN text END AS text,
+    length(text) AS size FROM personal_visible_messages
     WHERE chat_id=? AND timestamp>? AND timestamp<=? AND id>? AND purpose='conversation'
-    ORDER BY timestamp DESC,id DESC LIMIT 33`,
+    ORDER BY timestamp DESC,id DESC LIMIT ?`,
+  );
+  let count = 0;
+  let remaining = maxRecentCharacters;
+  for (const row of recent.iterate(
+    chatId,
+    since,
+    now,
+    bounds.clearedThrough,
+    maxRecentMessages + 1,
+  )) {
+    remaining -= row.size;
+    if (
+      ++count > maxRecentMessages ||
+      remaining < 0 ||
+      row.text === null ||
+      sensitiveDialogue(row.text)
     )
-    .all(chatId, since, now, bounds.clearedThrough) as { text: string; clipped: number }[];
-  return recent.length > 32 ||
-    recent.some(({ text, clipped }) => clipped === 1 || sensitiveDialogue(text))
-    ? 'initiative_sensitive'
-    : undefined;
+      return 'initiative_sensitive';
+  }
+  return undefined;
 }
 
 export function cancelInitiatives(db: Database, chatId: ChatId) {

@@ -1,3 +1,8 @@
+import { birthdayDelivery } from './153-birthday-delivery';
+import { birthdaySources } from './152-birthday-sources';
+import { commandRequests } from './151-command-requests';
+import { memoryRetiredSources } from './150-memory-retired-sources';
+import { memoryReflections } from './149-memory-reflections';
 import { memoryEvidence } from './148-memory-evidence';
 import { mastraWorkflows } from './147-mastra-workflows';
 import { chatIntroductions } from './146-chat-introductions';
@@ -301,4 +306,9 @@ export const migrations: readonly Migration[] = [
   chatIntroductions,
   mastraWorkflows,
   memoryEvidence,
+  memoryReflections,
+  memoryRetiredSources,
+  commandRequests,
+  birthdaySources,
+  birthdayDelivery,
 ];

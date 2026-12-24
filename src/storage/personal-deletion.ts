@@ -225,6 +225,8 @@ export function confirmDeletion(
     ['admin_recovery_operations', 'user_id'],
     ['admin_recovery_operations', 'owner_id'],
     ['personal_exports', 'user_id'],
+    ['birthday_choices', 'user_id'],
+    ['birthday_deliveries', 'user_id'],
     ['personal_profile_choices', 'user_id'],
     ['profile_inference_rejections', 'user_id'],
   ])
@@ -316,6 +318,8 @@ export function confirmDeletion(
     UNION ALL SELECT 1 FROM participant_profiles WHERE chat_id=@chat AND user_id=@user
     UNION ALL SELECT 1 FROM profile_facts WHERE chat_id=@chat AND (user_id=@user OR source_user_id=@user)
     UNION ALL SELECT 1 FROM personal_exports WHERE chat_id=@chat AND user_id=@user
+    UNION ALL SELECT 1 FROM birthday_deliveries WHERE chat_id=@chat AND user_id=@user
+    UNION ALL SELECT 1 FROM birthday_choices WHERE chat_id=@chat AND user_id=@user
     UNION ALL SELECT 1 FROM personal_profile_choices WHERE chat_id=@chat AND user_id=@user
     UNION ALL SELECT 1 FROM chat_author_labels WHERE chat_id=@chat AND user_id=@user
     UNION ALL SELECT 1 FROM request_quota_admissions WHERE chat_id=@chat AND user_id=@user

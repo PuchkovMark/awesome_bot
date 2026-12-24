@@ -187,6 +187,53 @@ test('оценки самостоятельных реплик отделяют 
   expect(name?.input.isMentioned).toBe(false);
 });
 
+test('правильное решение подмены не скрывает потерю места и времени до вопроса', async () => {
+  const meeting = groupReplyScenarios.find((s) => s.id === 'group-reply-open-meeting')!;
+  const fact = meeting.history[0]!.text;
+  const result = await runScenario(meeting, undefined, {
+    groupReplyClient: {
+      inputMeter: (request) => (request.messages[0]!.text!.includes(fact) ? 4097 : 800),
+      complete: async () => ({
+        kind: 'complete',
+        text: 'ответить',
+        usage: { input: 100, output: 3 },
+      }),
+    },
+  });
+  expect(result.groupReply?.decision).toBe('answer');
+  expect(result.criteria.filter((item) => item.outcome === 'failed')).toEqual([
+    { id: 'gate-context', outcome: 'failed', reason: 'mismatch' },
+  ]);
+  expect(JSON.stringify(result)).not.toContain(fact);
+});
+
+test.each(['длинный ответ', 'семь реплик'])(
+  'инициатива без полной переписки после вопроса закрыта — %s',
+  async (reason) => {
+    const meeting = groupReplyScenarios.find((s) => s.id === 'group-reply-settled-meeting')!;
+    const reply = meeting.groupReply!.after![0]!;
+    const after = [
+      { ...reply, text: reason === 'длинный ответ' ? reply.text + 'а'.repeat(2048) : reply.text },
+      ...Array.from({ length: reason === 'семь реплик' ? 6 : 1 }, (_, i) => ({
+        ...reply,
+        messageId: 'other-' + i,
+        text: 'Покажу мем ' + i,
+      })),
+    ];
+    const result = await runScenario({
+      ...meeting,
+      groupReply: { ...meeting.groupReply!, after },
+    });
+    expect(result.reason).toBeNull();
+    expect(result.groupReply).toMatchObject({
+      decision: 'none',
+      gate: { attempts: 0 },
+      main: { attempts: 0 },
+      delivered: false,
+    });
+  },
+);
+
 test('сценарии тёзок используют одну версию инструкции и проверяют разные предложения', () => {
   const first = scenarios.find(({ id }) => id === 'authors-first')!;
   const second = scenarios.find(({ id }) => id === 'authors-second')!;

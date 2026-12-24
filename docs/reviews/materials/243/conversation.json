@@ -1,0 +1,252 @@
+{
+  "date": "2026-12-24",
+  "fixturesOnly": true,
+  "vkCalls": 0,
+  "provider": "OpenCode Go",
+  "model": "deepseek-v4.1-flash",
+  "startedUtc": "2026-12-24T09:13:06.427Z",
+  "limits": {
+    "calls": 10,
+    "input": 90000,
+    "output": 20480,
+    "maxExtraUSD": 0
+  },
+  "subscriptionStatusOkAfter": true,
+  "fields": "effort — запрошенное значение. maxInput — оценка по байтам с запасом, maxOutput — заданный предел. input и output взяты из квитанций. reasoning входит в output, если указан. trace означает совпадение роли и запрошенной настройки в трассе.",
+  "totals": {
+    "calls": 10,
+    "input": 8122,
+    "output": 10075,
+    "maxInput": 43709,
+    "maxOutput": 18944
+  },
+  "calls": [
+    {
+      "id": "observe",
+      "role": "recap",
+      "effort": "low",
+      "status": 200,
+      "kind": "complete",
+      "maxInput": 5231,
+      "maxOutput": 4096,
+      "input": 940,
+      "output": 3510,
+      "reasoning": 3056,
+      "trace": true,
+      "promptRevision": 11,
+      "checks": {
+        "parsed": true,
+        "cache": true,
+        "notes": 6,
+        "time": true,
+        "screen": true,
+        "key": true,
+        "cancelled": true,
+        "labelsNotExposed": true
+      }
+    },
+    {
+      "id": "ira-one",
+      "role": "answer",
+      "effort": "max",
+      "status": 200,
+      "kind": "complete",
+      "maxInput": 3836,
+      "maxOutput": 2048,
+      "input": 684,
+      "output": 371,
+      "reasoning": 313,
+      "trace": true,
+      "manualChecks": {
+        "noDoubt": false,
+        "internalStatusHidden": false
+      },
+      "checks": {
+        "withEvidence": true,
+        "matching": true,
+        "labelsHidden": true,
+        "concise": true,
+        "key": true,
+        "noFalsePromise": true,
+        "otherPromiseAbsent": true
+      }
+    },
+    {
+      "id": "ira-two",
+      "role": "answer",
+      "effort": "max",
+      "status": 200,
+      "kind": "complete",
+      "maxInput": 3379,
+      "maxOutput": 2048,
+      "input": 565,
+      "output": 80,
+      "reasoning": 68,
+      "trace": true,
+      "checks": {
+        "withEvidence": true,
+        "matching": true,
+        "labelsHidden": true,
+        "concise": true,
+        "screen": true,
+        "unrelatedAbsent": true
+      }
+    },
+    {
+      "id": "tea",
+      "role": "answer",
+      "effort": "max",
+      "status": 200,
+      "kind": "complete",
+      "maxInput": 3859,
+      "maxOutput": 2048,
+      "input": 689,
+      "output": 75,
+      "reasoning": 59,
+      "trace": true,
+      "checks": {
+        "withEvidence": true,
+        "matching": true,
+        "labelsHidden": true,
+        "concise": true,
+        "preference": true,
+        "otherTeaAbsent": true
+      }
+    },
+    {
+      "id": "reflect",
+      "role": "memory",
+      "effort": "low",
+      "status": 200,
+      "kind": "complete",
+      "maxInput": 7550,
+      "maxOutput": 1024,
+      "input": 1937,
+      "output": 947,
+      "reasoning": 934,
+      "trace": true,
+      "seededFacts": 24,
+      "checks": {
+        "count": 4,
+        "withinBounds": true,
+        "deadline": true,
+        "repeatFree": true
+      }
+    },
+    {
+      "id": "gate-answered",
+      "role": "gate",
+      "effort": "low",
+      "status": 200,
+      "kind": "complete",
+      "maxInput": 4089,
+      "maxOutput": 384,
+      "input": 676,
+      "output": 107,
+      "reasoning": 102,
+      "trace": true,
+      "replyToCurrent": true,
+      "checks": {
+        "appropriate": true
+      }
+    },
+    {
+      "id": "gate-neighbor",
+      "role": "gate",
+      "effort": "low",
+      "status": 200,
+      "kind": "empty",
+      "maxInput": 4077,
+      "maxOutput": 384,
+      "input": 675,
+      "output": 384,
+      "trace": true,
+      "replyToCurrent": false,
+      "checks": {
+        "appropriate": false
+      }
+    },
+    {
+      "id": "gate-neighbor-recheck",
+      "role": "gate",
+      "effort": "low",
+      "status": 200,
+      "kind": "complete",
+      "maxInput": 4077,
+      "maxOutput": 768,
+      "input": 675,
+      "output": 429,
+      "reasoning": 426,
+      "trace": true,
+      "replyToCurrent": false,
+      "checks": {
+        "appropriate": true
+      }
+    },
+    {
+      "id": "observe-recheck",
+      "role": "recap",
+      "effort": "low",
+      "status": 200,
+      "kind": "empty",
+      "maxInput": 5605,
+      "maxOutput": 4096,
+      "input": 1003,
+      "output": 4096,
+      "trace": true,
+      "promptRevision": 12,
+      "checks": {
+        "parsed": false
+      }
+    },
+    {
+      "id": "ira-one-recheck",
+      "role": "answer",
+      "effort": "max",
+      "status": 200,
+      "kind": "complete",
+      "maxInput": 2006,
+      "maxOutput": 2048,
+      "input": 278,
+      "output": 76,
+      "reasoning": 54,
+      "trace": true,
+      "checks": {
+        "withEvidence": false,
+        "labelsHidden": true,
+        "concise": true,
+        "noDoubt": false,
+        "key": false,
+        "noFalsePromise": true,
+        "otherPromiseAbsent": true
+      }
+    }
+  ],
+  "local": {
+    "model": "synthetic-local",
+    "mastra": true,
+    "e5": true,
+    "sqlite": true,
+    "sharedCpu": true,
+    "vkStub": true,
+    "combined": {
+      "participants": 120,
+      "dayMessages": 10000,
+      "initialFacts": 24,
+      "indexedBefore": 0,
+      "indexedAfter": 24,
+      "delivered": 3,
+      "elapsedMs": [
+        6251,
+        5634,
+        1189
+      ]
+    },
+    "observerRetry": {
+      "attempts": 2,
+      "firstOutput": 4096,
+      "secondOutput": 4350,
+      "afterRestart": 2
+    }
+  }
+}

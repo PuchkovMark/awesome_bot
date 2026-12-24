@@ -303,7 +303,11 @@ export function recapContext(
     };
     const first = contextStatus(request, remaining);
     const max = Math.min(profile.maxOutput, profile.window - first.input, remaining - first.input);
-    const target = retry ? profile.maxOutput : Math.max(4096, Math.ceil(first.input / 8));
+    // Observer возвращает и пересказ, и проверяемые предложения для памяти.
+    // Рассуждения тоже входят в выход. Неиспользованный резерв вернётся по квитанции.
+    const target = retry
+      ? profile.maxOutput
+      : Math.max(observer ? 8192 : 4096, Math.ceil(first.input / 8));
     const sized = { ...request, maxOutputTokens: Math.max(1, Math.min(target, max)) };
     const status = contextStatus(sized, remaining);
     const phase = items.some((item) => 'row' in item)
@@ -316,6 +320,7 @@ export function recapContext(
     return {
       selected,
       request: sized,
+      observe: observer?.invoke,
       memoryCurrent: () => observer?.current() ?? true,
       resolve: (reply: string) => {
         const draft = recapDraft(reply, selected, {

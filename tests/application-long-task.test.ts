@@ -1,11 +1,15 @@
 import { askProgress, workWords } from './helpers/author-work-words';
 import { call, calls, feedback, task, trial, result } from './helpers/delegation-fixture';
-import { expect, test, vi } from 'vitest';
+import { beforeAll, expect, test, vi } from 'vitest';
 import { fixture, answer, mention, peer } from './helpers/application-response-fixture';
 const plan = {
   title: 'Сравнение предложений',
   stages: ['Варианты', 'Проверка цен', 'Сумма', 'Вывод'],
 };
+
+beforeAll(async () => {
+  await import('../src/app/deep-agents');
+}, 20000);
 
 test('после серверной ошибки без usage успешная попытка того же шага сохраняет раздел', async () => {
   const f = await fixture({ modelContextTokens: 64000, maintainLease: true });
@@ -224,6 +228,12 @@ test('по решению модели Пенёк показывает один 
     ]);
     expect(f.sends.map((s) => s.reply_message?.conversation_message_id)).toEqual([id, id]);
     expect(f.complete.mock.calls).toHaveLength(5);
+    expect(f.complete.mock.calls[0]![0].system).not.toContain('Подготовь текущий раздел');
+    expect(f.complete.mock.calls[1]![0].system).toContain('Подготовь текущий раздел');
+    expect(f.complete.mock.calls[4]![0].system).toContain('Сверь итог');
+    expect(f.complete.mock.calls.flatMap(([r]) => r.tools ?? []).map((t) => t.name)).not.toContain(
+      'task',
+    );
     expect(f.db.prepare('SELECT count(*) FROM long_task_sections').pluck().get()).toBe(0);
     expect(f.db.prepare('SELECT count(*) FROM long_tasks').pluck().get()).toBe(0);
     expect(f.db.prepare('SELECT count(*) FROM request_quota_admissions').pluck().get()).toBe(1);
@@ -231,6 +241,64 @@ test('по решению модели Пенёк показывает один 
     await f.close();
   }
 }, 12000);
+
+test('Deep Agents продолжает второй этап после уточнения автора и перезапуска без повтора первого', async () => {
+  const tournament = { title: 'Турнир', stages: ['Распределение', 'Проверка зала'] };
+  const clarification = 'Доступен Синий зал.';
+  const f = await fixture({
+    modelContextTokens: 64000,
+    maintainLease: true,
+    limit: 20,
+    taskChoiceClient: workWords(async (request) => {
+      const { current, activePlan } = JSON.parse(request.messages[0]!.text!);
+      const route =
+        activePlan && current.includes(clarification)
+          ? { mode: 'update', plan: tournament, redo: [2] }
+          : { mode: 'direct' };
+      return { ...answer, text: JSON.stringify(route) };
+    }),
+  });
+  try {
+    const question = 'Какой зал доступен вечером?';
+    f.complete
+      .mockResolvedValueOnce(calls(call('start_long_task', 'plan', tournament)))
+      .mockResolvedValueOnce({ ...answer, text: 'Заявлено восемь команд.' })
+      .mockResolvedValueOnce(calls(call('ask_task_author', 'clarify', { question })))
+      .mockResolvedValueOnce({ ...answer, text: 'Синий зал вмещает восемь команд.' });
+    const original = f.submit(mention + ' Распредели команды и проверь зал.');
+    const waiting = () =>
+      expect(f.db.prepare('SELECT state, completed, question FROM long_tasks').get()).toEqual({
+        state: 'input',
+        completed: 1,
+        question,
+      });
+    await vi.waitFor(waiting, { timeout: 12000 });
+    expect(f.complete).toHaveBeenCalledTimes(3);
+    const planMessage = f.message(f.sends[0]!.conversation_message_id);
+    await f.restart(true);
+    waiting();
+    // Для неизменяемого плана вопрос доступен автору через запрос хода.
+    f.submit(askProgress, 41, planMessage);
+    await vi.waitFor(() => expect(f.sends.at(-1)?.text).toContain(question), { timeout: 6000 });
+    expect(f.complete).toHaveBeenCalledTimes(3);
+    f.submit(clarification, 41, planMessage);
+    await f.trace(original, 12000);
+    expect(f.complete).toHaveBeenCalledTimes(4);
+    const last = f.complete.mock.calls.at(-1)![0];
+    expect(last.system).toContain('Примени уточнение');
+    expect(last.system).toContain('Сверь итог');
+    expect(JSON.parse(last.messages[0]!.text!).taskData).toMatchObject({
+      currentStage: 2,
+      completed: [{ excerpt: 'Заявлено восемь команд.' }],
+      clarification,
+    });
+    expect(f.sends.filter((s) => s.text?.includes('Синий зал вмещает'))).toHaveLength(1);
+    expect(f.sends.at(-1)?.reply_message?.conversation_message_id).toBe(original);
+    expect(f.db.prepare('SELECT count(*) FROM long_tasks').pluck().get()).toBe(0);
+  } finally {
+    await f.close();
+  }
+}, 35000);
 test('два обрыва одного раздела не создают публикаций черновиков и не дублируют совпадающий текст', async () => {
   const f = await fixture({ model: 'deepseek-v4.1-flash', modelContextTokens: 1_000_000 });
   const usage = { input: 50, output: 4096 };

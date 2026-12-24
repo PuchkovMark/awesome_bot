@@ -33,6 +33,7 @@ export interface QueueHandlerInput {
   readonly authorCheck?: true;
   readonly authorReserve?: true;
   readonly resumedRequest?: true;
+  readonly resumingRecap?: true;
   readonly longTurn?: number;
   readonly standaloneTask?: true;
   readonly observer?: import('../response-tracing/reply-observer').ReplyObserver;
