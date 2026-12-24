@@ -1,3 +1,4 @@
+import { validTopic } from './cabinet-refresh';
 import { reminderQuery, type ReminderQuery, type CabinetSchedule } from './cabinet-reminders';
 import { controlQuery, controlReceipt } from './cabinet-controls';
 import type { CabinetWatch, CabinetLiveSnapshot } from './cabinet-live';
@@ -233,14 +234,17 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
     if (
       (value.view !== 'owner' && value.view !== 'local') ||
       !Object.keys(value).every((key) =>
-        ['operation', 'view', 'chatId', 'generation', 'cursor'].includes(key),
+        ['operation', 'view', 'chatId', 'generation', 'cursor', 'topic'].includes(key),
       ) ||
       (value.cursor !== undefined &&
         (typeof value.cursor !== 'string' || !/^[A-Za-z0-9_-]{43}$/u.test(value.cursor)))
     )
       return;
+    const topic = value.topic;
+    if (topic !== undefined && !validTopic(topic, value.view, value.chatId !== undefined)) return;
     const base = {
       operation: 'watch' as const,
+      ...(topic && { topic }),
       view: value.view,
       ...(typeof value.cursor === 'string' && { cursor: value.cursor }),
     } satisfies CabinetWatch;

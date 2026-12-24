@@ -1,3 +1,4 @@
+import { refreshProtocol } from '../contracts/cabinet-refresh';
 import { readMemberImage } from './cabinet-member-image';
 import { readMemberCard } from './cabinet-member-card';
 import { cabinetReminders } from './cabinet-reminders';
@@ -322,6 +323,7 @@ export async function startCabinetSocket(path: string, call: CabinetCall) {
         res.end(
           JSON.stringify({
             ready: true,
+            refresh: refreshProtocol,
             protocol: cabinetProtocol,
             controls: cabinetControlsProtocol,
             ownerControls: cabinetOwnerControlsProtocol,

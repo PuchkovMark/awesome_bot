@@ -72,6 +72,10 @@ test('проверка старого контракта, совместимое
     } as const;
     expect(await client(owner, status)).toMatchObject({ ok: true, value: { state: 'done' } });
     version = 1;
+    expect(await client(owner, { operation: 'watch', view: 'owner', topic: 'list' })).toEqual({
+      ok: false,
+      error: 'unavailable',
+    });
     expect(await client(owner, { operation: 'my_reminders', view: 'owner' })).toEqual({
       ok: false,
       error: 'unavailable',

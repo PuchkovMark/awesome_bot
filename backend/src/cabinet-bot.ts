@@ -1,3 +1,4 @@
+import { refreshProtocol } from '../../src/contracts/cabinet-refresh';
 import { readsReminders } from '../../src/contracts/cabinet-reminders';
 import { ownerControl, controlWrite, controlRead } from '../../src/contracts/cabinet-controls';
 import { compatibleReply } from './cabinet-response';
@@ -26,6 +27,7 @@ function probe(
   socketPath: string,
   controls?: 'owner' | 'local',
   reminders = false,
+  refresh = false,
 ): Promise<CabinetReadiness> {
   return new Promise((resolve) => {
     const req = request(
@@ -50,6 +52,7 @@ function probe(
               (!controls || value.controls === cabinetControlsProtocol) &&
               (controls !== 'owner' || value.ownerControls === cabinetOwnerControlsProtocol) &&
               (!reminders || value.reminders === cabinetRemindersProtocol) &&
+              (!refresh || value.refresh === refreshProtocol) &&
               value.ready === true
             )
               return resolve('ready');
@@ -167,11 +170,17 @@ export function cabinetBotClient(socketPath: string) {
       readsReminders(query.operation) ||
       ('action' in query && query.action.kind === 'cancelReminder') ||
       ('withResult' in query && query.withResult === true);
-    if (owner || controlWrite(query.operation) || reminders) {
+    const refresh = query.operation === 'watch' && !!query.topic;
+    if (owner || controlWrite(query.operation) || reminders || refresh) {
       const key = await identity(socketPath);
       if (
         !key ||
-        (await probe(socketPath, owner ? 'owner' : 'local', reminders)) !== 'ready' ||
+        (await probe(
+          socketPath,
+          owner ? 'owner' : refresh ? undefined : 'local',
+          reminders,
+          refresh,
+        )) !== 'ready' ||
         key !== (await identity(socketPath)) ||
         signal?.aborted
       )

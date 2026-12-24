@@ -1,3 +1,4 @@
+import { refreshSnapshot } from './cabinet-refresh';
 import { questionnaireStatuses } from './questionnaire-status';
 import { movementWindow, coverage } from './participant-movements';
 import { createHash } from 'node:crypto';
@@ -159,6 +160,7 @@ export function cabinetSnapshot(
       budget: number;
     }[];
     const visible = local ? rows.filter((row) => group(row.chatId)) : rows;
+    if (query.topic) return refreshSnapshot(db, query.topic, visible, group, now, query.view);
     const changes: CabinetLiveSnapshot['changes'] = {};
     const hour = Math.floor(now / 3_600_000),
       day = Math.floor(hour / 24);

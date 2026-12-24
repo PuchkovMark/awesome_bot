@@ -1,3 +1,4 @@
+import { validRefresh } from '../src/contracts/cabinet-refresh';
 import { expect, test } from 'vitest';
 import { cabinetOperations } from '../src/app/cabinet-bot';
 import { cabinetQuery } from '../src/contracts/cabinet-bot';
@@ -61,6 +62,24 @@ test('изменение будит только разрешённую обла
         timestamp: at,
         text: 'Пример',
       });
+    const members = { ...scope, topic: 'members' } as const;
+    const access = { ...scope, topic: 'access' } as const;
+    const original = await snapshot(members);
+    const rights = await snapshot(access);
+    expect(cabinetQuery(members)).toEqual(members);
+    expect(validRefresh('members', original)).toBe(true);
+    expect(
+      validRefresh('members', {
+        ...original,
+        changes: { ...original.changes, mine: original.cursor },
+      }),
+    ).toBe(false);
+    expect(Object.keys(rights.changes)).toEqual(['settings']);
+    expect((await snapshot({ ...list, topic: 'list' })).changes).not.toHaveProperty('mine');
+    for (const topic of ['unknown', 'budget', 'list', 'mine', 'diagnostics'])
+      expect(cabinetQuery({ ...scope, topic })).toBeUndefined();
+    expect((await call(ownerId, { ...scope, view: 'owner', topic: 'budget' })).ok).toBe(true);
+    expect((await call(admin, { ...members, generation: 99 })).ok).toBe(false);
     const before = await snapshot(scope),
       lists = await snapshot(list);
     expect(before.changes).not.toHaveProperty('budget');
@@ -74,6 +93,8 @@ test('изменение будит только разрешённую обла
     });
     await write(b, '1');
     await write(a, '1', true);
+    expect(await snapshot(access)).toEqual(rights);
+    expect(await snapshot(members)).toEqual(original);
     expect(await snapshot(scope)).toEqual(before);
     expect(await snapshot(list)).toEqual(lists);
     expect(() =>

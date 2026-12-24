@@ -1,3 +1,4 @@
+import { validRefresh } from '../../../src/contracts/cabinet-refresh';
 import { validMemberResponse } from '../../../src/contracts/member-response';
 import { validSchedule, type CabinetSchedule } from '../../../src/contracts/cabinet-reminders';
 import { validReportReply } from '../../../src/contracts/cabinet-report-response';
@@ -221,6 +222,8 @@ export function createCabinetClient(
         throw new CabinetError(reason, message);
       }
       const value: unknown = await response.json();
+      if (query.operation === 'watch' && query.topic && !validRefresh(query.topic, value))
+        throw new CabinetError('unavailable', 'Не удалось сверить показатели.');
       if (
         (query.operation === 'member_card' || query.operation === 'member_image') &&
         !validMemberResponse(query, value)

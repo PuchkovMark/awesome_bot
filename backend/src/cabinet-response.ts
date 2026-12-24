@@ -1,3 +1,4 @@
+import { validRefresh } from '../../src/contracts/cabinet-refresh';
 import { validMemberResponse } from '../../src/contracts/member-response';
 import { validSchedule } from '../../src/contracts/cabinet-reminders';
 import { validOutcome, validControls } from '../../src/contracts/cabinet-controls';
@@ -36,6 +37,7 @@ function shape(query: CabinetQuery, v: Record<string, unknown>) {
     case 'local_chat':
       return validListReply(query, v);
     case 'watch':
+      if (query.topic) return validRefresh(query.topic, v);
       return typeof v.cursor === 'string' && object(v.changes);
     case 'member_card':
     case 'member_image':
