@@ -1,6 +1,6 @@
 # Отчёты ревью
 
-[251. Возврат в кабинет без повторной загрузки](251-cabinet-updates-and-usability.md) · 24 декабря 2026 года · [35 возвратов](materials/251/after/tabs.csv) · [Проверка карточки](materials/251/after/card.json)
+[251. Возврат в кабинет без повторной загрузки](251-cabinet-updates-and-usability.md) · 24–25 декабря 2026 года · [35 возвратов](materials/251/after/tabs.csv) · [Проверка карточки](materials/251/after/card.json) · [Выпуск](251-cabinet-updates-and-usability.md#выпуск-и-закрытие)
 
 [250. Команды Пенька, сведения об участниках и дни рождения](250-penek-commands-profiles-birthdays.md) · 24–25 декабря 2026 года · [проверка карточки на вымышленных данных](materials/250/card-ui.json) · [результаты по файлам](materials/250/tests.json).
 
