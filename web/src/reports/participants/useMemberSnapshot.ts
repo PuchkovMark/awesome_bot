@@ -41,7 +41,7 @@ export function useMemberSnapshot(
   selection: MemberSelection & { offset: number },
 ) {
   const { chatId, generation, view, user, period, offset } = selection;
-  const statistics = useLiveStamp('participants');
+  const current = useLiveStamp('participants');
   const profile = useLiveStamp('profile');
   const [snapshot, set] = useState<Snapshot>();
   const [revision, reload] = useState(0);
@@ -101,6 +101,8 @@ export function useMemberSnapshot(
   };
   const full = revision !== snapshot?.revision;
   const periodChanged = data?.period !== period;
+  // Новая статистика дождётся проверки доступа, даже если в беседе непрерывно пишут.
+  const statistics = blocked && snapshot && !full ? snapshot.statistics : current;
   const metrics = periodChanged || snapshot?.statistics !== statistics;
   const drawings = periodChanged || data?.offset !== offset;
   useEffect(() => {

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
+import { useChatList } from '../src/chats/useChatList';
 import { createRoot } from 'react-dom/client';
 import { vi, expect, test } from 'vitest';
 import { useCabinetWatch } from '../src/shared/live/useCabinetWatch';
@@ -92,3 +93,49 @@ test.each(['members', 'passport'] as const)(
     }
   },
 );
+
+test('сверка раздела сохраняет название беседы до ручного обновления', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  let title = 'Клуб',
+    todayMessages = 1;
+  const read = vi.fn(async () => ({
+    chats: [
+      {
+        chatId: 'vk:2000000001' as const,
+        generation: 1,
+        title,
+        todayMessages,
+        role: 'admin' as const,
+      },
+    ],
+    next: null,
+  }));
+  function Screen({ stamp, reload }: { stamp: string | undefined; reload: number }) {
+    const row = useChatList('list', stamp, reload, read)?.data?.chats[0];
+    return (
+      <p>
+        {row?.title} {row?.todayMessages}
+      </p>
+    );
+  }
+  const show = (stamp: string | undefined, reload = 0) =>
+    act(async () => root.render(<Screen stamp={stamp} reload={reload} />));
+  try {
+    await show('a');
+    title = 'Новое название';
+    todayMessages++;
+    await show(undefined);
+    await show('a');
+    expect(read).toHaveBeenCalledTimes(1);
+    await show('b');
+    expect(host.textContent).toBe('Клуб 2');
+    await show('b', 1);
+    expect(host.textContent).toBe('Новое название 2');
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

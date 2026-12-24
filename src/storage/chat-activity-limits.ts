@@ -3,7 +3,7 @@ import type { ConnectionScope, UserId } from '../contracts/index';
 import { imageChatLimit, imageAuthorLimit } from '../contracts/image-generation';
 import { documentChatLimit, documentAuthorLimit } from '../contracts/message-document';
 import { researchReserve, toolBatch, reminderLimit } from '../contracts/tool-activity';
-import { imageUsage } from './image-generation-store';
+import { imageUsage } from './image-quota-read';
 import { documentUsage, exemptFromDocumentQuota } from './document-quota-store';
 import { researchUsage } from './search-research-store';
 import { readBudget } from './token-budget-read';

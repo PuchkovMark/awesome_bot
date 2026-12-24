@@ -65,11 +65,13 @@ export function ReportDisclosure({ title, children }: { title: string; children:
 
 export function ReportUpdate({
   pending,
+  compact,
   error,
   previous,
   retry,
 }: {
   pending: boolean;
+  compact?: boolean;
   error: Error | undefined;
   previous: boolean;
   retry: () => void;
@@ -84,7 +86,12 @@ export function ReportUpdate({
     );
   return (
     <div className="report-update" role="status">
-      {pending && (previous ? 'Обновляем данные. Видны прежние.' : 'Загружаем данные…')}
+      {pending &&
+        (previous
+          ? compact
+            ? 'Обновляем данные…'
+            : 'Обновляем данные. Видны прежние.'
+          : 'Загружаем данные…')}
     </div>
   );
 }

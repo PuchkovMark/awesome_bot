@@ -1,3 +1,4 @@
+import { tokenBudgetStore, tokenBudgetWindowMs } from '../src/storage/token-budget-store';
 import { test, expect } from 'vitest';
 import { cabinetQuery } from '../src/contracts/cabinet-bot';
 import { validPanel } from '../src/contracts/cabinet-refresh';
@@ -71,6 +72,19 @@ test('сутки UTC и сообщения меняют только относ�
     expect(snapshot('memory')).not.toEqual(memory);
     expect(snapshot('budget')).toEqual(budget);
     expect(snapshot('polls')).toEqual(polls);
+    const start = at - 10_000;
+    const store = tokenBudgetStore(storage);
+    expect(
+      store.reserve(
+        scope,
+        true,
+        { key: 'job:1:1', purpose: 'direct', input: 20, output: 40 },
+        start,
+      ),
+    ).toBe(true);
+    const expires = start + tokenBudgetWindowMs;
+    expect(snapshot('budget', expires)).not.toEqual(snapshot('budget', expires - 1));
+    expect(snapshot('budget', expires + 1)).toEqual(snapshot('budget', expires));
   } finally {
     await storage.close();
   }

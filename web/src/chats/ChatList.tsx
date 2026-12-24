@@ -12,7 +12,7 @@ import Typography from '@mui/material/Typography';
 import { LiveChanges } from '../shared/live/LiveChanges';
 import { LiveStatus } from '../shared/live/LiveStatus';
 import { useCabinetWatch } from '../shared/live/useCabinetWatch';
-import { useLiveRead } from '../shared/live/useLiveRead';
+import { useChatList } from './useChatList';
 import { CabinetError } from '../shared/api';
 import { SectionErrorBoundary } from '../shared/ui/SectionErrorBoundary';
 import { CabinetErrorPage } from '../shared/ui/CabinetErrorPage';
@@ -78,10 +78,11 @@ export function ChatList({
     target ? tab : 'list',
   );
   const stamp = selectedId ? watch.changes?.settings : watch.changes?.list;
-  const read = useLiveRead<CabinetChats>(
+  const read = useChatList<CabinetChats>(
     'owner-chats',
-    watch.changes === null ? undefined : (stamp ?? '') + '/' + reload,
-    async (_, signal) => {
+    watch.changes === null ? undefined : (stamp ?? ''),
+    reload,
+    async (signal) => {
       const list: CabinetChat[] = [];
       let cursor: CabinetChats['next'] = null,
         day: number | undefined;

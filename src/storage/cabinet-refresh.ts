@@ -1,3 +1,6 @@
+import { runningHolds, tokenBudgetWindowMs } from './token-budget-read';
+import { imageUsage } from './image-quota-read';
+import { imageBudgetWindowMs } from '../contracts/image-generation';
 import { createHash } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { CabinetWatch, CabinetLiveSnapshot } from '../contracts/cabinet-live';
@@ -65,16 +68,18 @@ export function refreshSnapshot(
         r.budget,
         db
           .prepare(
-            "SELECT count(*) FROM image_generation_attempts a LEFT JOIN image_generation_requests r ON r.job_id=a.job_id WHERE a.chat_id=? AND a.generation=? AND coalesce(attempted_at,held_at)>? AND (attempted_at>? OR (a.state='reserved' AND r.expires_at>?))",
+            'SELECT min(admitted_at) FROM token_budget_attempts WHERE chat_id=? AND generation=? AND admitted_at>? AND admitted_at<=?',
           )
           .pluck()
-          .get(r.chatId, r.generation, now - 86400000, now - 86400000, now),
+          .get(r.chatId, r.generation, now - tokenBudgetWindowMs, now),
+        [...runningHolds(db, r)],
+        imageUsage(db, r, now).length,
         db
           .prepare(
             'SELECT at FROM chat_image_limit_notices WHERE chat_id=? AND generation=? AND at>? AND at<=?',
           )
           .pluck()
-          .get(r.chatId, r.generation, now - 86400000, now),
+          .get(r.chatId, r.generation, now - imageBudgetWindowMs, now),
       );
     if (topic === 'polls')
       changes.polls = stamp(

@@ -1,3 +1,4 @@
+import { useChatList } from './useChatList';
 import { ChatOverview } from '../reports/ChatOverview';
 import { ReadWarning } from '../shared/ui/ReadWarning';
 import Alert from '@mui/material/Alert';
@@ -69,11 +70,12 @@ export function LocalChats({
   const listStamp =
     watch.changes === null
       ? undefined
-      : ((selected ? watch.changes.settings : watch.changes.list) ?? '') + '/' + reload;
-  const read = useLiveRead(
+      : ((selected ? watch.changes.settings : watch.changes.list) ?? '');
+  const read = useChatList<MemberChatList>(
     'local-chats/' + rightsRevision + '/' + (after ?? '') + '/' + !!search.trim(),
     listStamp,
-    async (_, signal) => {
+    reload,
+    async (signal) => {
       const first = await client.detail(
         { operation: 'member_chats', ...(after && { after }) },
         signal,

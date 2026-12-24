@@ -69,11 +69,12 @@ test.each(['http://localhost/', 'http://localhost/mini?vk_app_id=42&sign=secret'
       expect(f.el.textContent).not.toMatch(/Закрытая группа|secret/);
       await f.click('Повторить');
       expect(f.el.textContent).toMatch(/Закрытая группа.*UTC\) 0/);
-      await f.click('Обновить');
+      await f.click('Обновить список');
       expect(f.el.textContent).toContain('Нет бесед');
-      await f.click('Обновить');
+      await f.click('Обновить список');
       expect(f.el.textContent).not.toMatch(/Закрытая группа|Произошла ошибка/);
       expect(f.el.textContent).toContain('нет доступных бесед');
+      expect(n).toBe(5);
     } finally {
       vi.useRealTimers();
       await f.close();

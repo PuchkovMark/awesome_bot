@@ -154,7 +154,19 @@ export function ChatControls({
       <Box
         component="fieldset"
         disabled={command.busy || !!read?.error || !!command.pending}
-        sx={{ p: 0, m: 0, border: 0, minWidth: 0 }}
+        sx={{
+          p: 0,
+          m: 0,
+          border: 0,
+          minWidth: 0,
+          '&:disabled button:disabled': {
+            color: 'action.disabled',
+            cursor: 'not-allowed',
+          },
+          '&:disabled button.MuiButton-contained:disabled': {
+            backgroundColor: 'action.disabledBackground',
+          },
+        }}
         aria-busy={command.busy}
       >
         {section === 'rights' && <MemberRights {...editor} initialMember={initialMember} />}

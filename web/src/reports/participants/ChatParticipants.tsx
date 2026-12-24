@@ -46,7 +46,7 @@ const periodNames = {
   year: 'за этот год',
 } as const;
 
-function useActivityReport({ client, chat, view, denied }: SectionProps) {
+function useActivityReport({ client, chat, view, denied }: SectionProps, visible: boolean) {
   const [period, setPeriod] = useChoice('members', 'today');
   const [page, setPage] = useChoice('page', firstPage());
   const query = useMemo(
@@ -62,7 +62,7 @@ function useActivityReport({ client, chat, view, denied }: SectionProps) {
       }) as const,
     [chat.chatId, chat.generation, view, period, page],
   );
-  const { data, previous, refresh, error, refreshing } = useReport(client, query, denied);
+  const { data, previous, refresh, error, refreshing } = useReport(client, query, denied, visible);
   const count = data?.totalMembers;
   const lastOffset =
     count === undefined ? page.offset : Math.max(0, Math.ceil(count / page.limit) - 1) * page.limit;
@@ -132,8 +132,8 @@ const ActivitySection = memo(function ActivitySection({
           {report?.forms ? 'Анкеты сейчас' : 'Активность участников'}
         </Typography>
         {jump && (
-          <Button size="small" onClick={jump}>
-            Динамика беседы
+          <Button size="small" onClick={jump} aria-label="Динамика беседы">
+            Динамика<span className="directory-detail"> беседы</span>
           </Button>
         )}
       </div>
@@ -145,12 +145,21 @@ const ActivitySection = memo(function ActivitySection({
         <PeriodButtons period={period} change={changePeriod} label="Период таблицы" />
         <RefreshReport onClick={refresh} label="Обновить таблицу" />
       </div>
-      <ReportUpdate
-        pending={loading || !!refreshing}
-        error={stale}
-        previous={!!report}
-        retry={refresh}
-      />
+      <div className="member-update">
+        <ReportUpdate
+          compact
+          pending={loading || !!refreshing}
+          error={stale}
+          previous={!!report}
+          retry={refresh}
+        />
+        {report && (
+          <p className="member-period-note">
+            {!report.forms && <>Сообщения, обращения и токены {periodNames[report.period]} </>}
+            <strong>{dateTime.formatRange(report.from, report.through)} UTC</strong>
+          </p>
+        )}
+      </div>
       {report && (
         <>
           <CoverageNotice
@@ -159,10 +168,7 @@ const ActivitySection = memo(function ActivitySection({
               (row) => missingTokenMeasurement(row.model) || missingTokenMeasurement(row.generator),
             )}
           />
-          <p className="member-period-note">
-            {!report.forms && <>Сообщения, обращения и токены {periodNames[report.period]} </>}
-            <strong>{dateTime.formatRange(report.from, report.through)} UTC</strong>
-          </p>
+
           <MessageCheckNotice report={report} />
         </>
       )}
@@ -203,10 +209,10 @@ const ActivitySection = memo(function ActivitySection({
 
 function ParticipantReports(props: SectionProps) {
   const activityTitle = useId();
-  const activity = useActivityReport(props);
   const selection = useContext(CabinetSelection);
   const session = useContext(CabinetSession);
   const selected = session?.member;
+  const activity = useActivityReport(props, !selected);
   const position = useDirectoryPosition(selected, activity.report);
   return (
     <>

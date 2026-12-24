@@ -10,6 +10,7 @@ export function useReport(
   client: CabinetClient,
   query: ReportQuery,
   denied: (error: CabinetError) => void,
+  visible = true,
 ) {
   const [revision, setRevision] = useState(0);
   const stamp = useLiveStamp(
@@ -21,7 +22,7 @@ export function useReport(
   );
   const read = useLiveRead(
     query,
-    stamp === undefined ? undefined : stamp + '/' + revision,
+    !visible || stamp === undefined ? undefined : stamp + '/' + revision,
     async (background, signal) => {
       if (query.section !== 'activity') return client.detail(query, signal);
       const latest = { ...query };

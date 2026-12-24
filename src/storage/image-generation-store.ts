@@ -1,3 +1,4 @@
+import { imageUsage, type ImageUsage } from './image-quota-read';
 import { storeDrawing, failDrawing } from './drawing-archive';
 import { startGeneratorUsage, finishGeneratorUsage } from './media-token-store';
 import { randomInt } from 'node:crypto';
@@ -28,22 +29,6 @@ interface ImageRequest {
   readonly vk_attempted_at: number | null;
   readonly receipt: string | null;
   readonly expires_at: number;
-}
-interface Usage {
-  readonly user_id: string;
-  readonly ends_at: number;
-}
-export function imageUsage(db: Database, scope: ConnectionScope, now: number) {
-  return db
-    .prepare(
-      `SELECT a.user_id,
-          CASE WHEN attempted_at IS NOT NULL THEN attempted_at+@day ELSE r.expires_at END AS ends_at
-          FROM image_generation_attempts a LEFT JOIN image_generation_requests r ON r.job_id=a.job_id
-          WHERE a.chat_id=@chat AND a.generation=@generation AND coalesce(attempted_at,held_at)>@now-@day
-          AND (attempted_at>@now-@day OR (a.state='reserved' AND r.expires_at>@now))
-          ORDER BY ends_at`,
-    )
-    .all({ day, now, chat: scope.chatId, generation: scope.generation }) as Usage[];
 }
 export function imageQuotaOverview(
   storage: object,
@@ -142,7 +127,7 @@ export function imageGenerationStore(storage: object, scope: ConnectionScope, jo
           ),
         );
         if (available < ordinals.length) {
-          const ends = (rows: Usage[], limit: number) =>
+          const ends = (rows: ImageUsage[], limit: number) =>
             rows[rows.length + ordinals.length - limit - 1]?.ends_at ?? now;
           const byAuthor = ordinals.length > authorLimit - author.length;
           const byChat = original.room && ordinals.length > chatLimit - usage.length;

@@ -108,6 +108,7 @@ function CardContents({
       )}
       <ConcealImages.Provider value={blocked}>
         <div
+          className="person-contents"
           ref={area}
           aria-hidden={blocked}
           inert={blocked}
@@ -130,7 +131,8 @@ function CardContents({
               <MemberAccessButton name={name} user={user} />
             </header>
             <h3>
-              Анкета{profile.status === 'filled' && profile.pairs.length > 0 ? ' · Заполнена' : ''}
+              <span className="person-label">Анкета</span>
+              {profile.status === 'filled' && profile.pairs.length > 0 ? ' · Заполнена' : ''}
             </h3>
             <div className="person-profile">
               {profile.picture && !profile.restricted && (
@@ -185,7 +187,7 @@ function CardContents({
             </div>
           </Paper>
           <Paper variant="outlined" className="member-report-block">
-            <h3>Активность</h3>
+            <h3 className="person-label">Активность</h3>
             <div className="member-toolbar">
               <PeriodButtons
                 period={period}

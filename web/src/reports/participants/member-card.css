@@ -344,23 +344,157 @@
   max-height: calc(100% - 24px);
   width: calc(100% - 24px);
 }
+@container participants (max-width: 43rem) {
+  .member-directory
+    ~ .member-table-frame
+    .member-table[data-sort='lastMessage']
+    tr
+    > :nth-child(3) {
+    display: none;
+  }
+  .member-directory
+    ~ .member-table-frame
+    .member-table[data-sort='lastMessage']
+    tr
+    > :nth-child(4) {
+    display: table-cell;
+  }
+  .member-directory ~ .member-table-frame .member-table thead th {
+    padding-block: 0.12rem;
+  }
+  .member-direction {
+    margin-inline-end: 0.35rem;
+  }
+}
 @container participants (max-width: 25rem) {
-  .member-directory ~ .member-table-frame .member-table tr > :nth-child(3) {
+  .member-directory ~ .member-table-frame .member-table[data-sort='messages'] tr > :nth-child(3),
+  .member-directory
+    ~ .member-table-frame
+    .member-table:not([data-sort='messages'])
+    tr
+    > :nth-child(2) {
     display: none;
   }
   .member-directory ~ .member-table-frame .member-table thead th:first-child {
-    width: 55%;
+    width: 52%;
+  }
+  .member-directory ~ .member-table-frame .member-table thead th:not(:first-child) {
+    width: 48%;
+  }
+  .member-directory ~ .member-table-frame .member-table thead th:nth-child(4) {
+    overflow-wrap: anywhere;
+  }
+  .participant-report .member-directory {
+    margin-block: 5px;
+    gap: 6px;
+  }
+  .member-directory ~ .member-update .member-period-note {
+    margin-block: 0;
+    font-size: 0.83rem;
+  }
+  .member-directory ~ .member-toolbar .periods {
+    display: flex;
+    width: auto;
+  }
+  .member-directory ~ .member-toolbar .periods .MuiToggleButton-root {
+    padding-inline: 0.29rem;
+    min-width: 2.65rem;
+    min-height: 44px;
+  }
+  .member-directory ~ .member-toolbar .periods .MuiToggleButton-root:not(:first-child) {
+    margin-left: -1px;
+  }
+  .member-directory ~ .member-table-frame .member-sort {
+    flex-wrap: nowrap;
+    padding-block: 4px;
+  }
+  .member-sort button.MuiButton-root {
+    font-size: 1.15rem;
+    min-width: 44px;
+    padding-inline: 8px;
+  }
+  .member-direction {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+}
+.member-update {
+  display: grid;
+  align-items: center;
+}
+.member-update .report-update,
+.member-update .member-period-note {
+  grid-area: 1/1;
+  margin-block: 0;
+  min-height: 1.45rem;
+}
+.member-update .report-update:not(:empty) + .member-period-note {
+  visibility: hidden;
+}
+.directory-detail {
+  white-space: pre;
+}
+@container participants (max-width: 21rem) {
+  .member-directory + h4 {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .directory-title h3 {
+    font-size: 1rem;
+  }
+  .directory-detail {
+    display: none;
+  }
+  .member-directory ~ .member-toolbar .periods {
+    gap: 0;
+  }
+  .member-directory ~ .member-toolbar .periods .MuiToggleButton-root {
+    font-size: 0.77rem;
+    padding-inline: 0.22rem;
   }
   .member-directory ~ .member-table-frame .member-table thead th:nth-child(2) {
-    width: 45%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 
+/* Во время проверки видны только постоянные подписи и границы полей. */
+.person-contents[inert] :is(.person-label, .member-toolbar, .person-totals dt, .person-preview) {
+  visibility: visible;
+}
+.person-contents[inert]
+  :where(.person-fields > div, .person-heading, .member-report-block, .person-totals dd) {
+  position: relative;
+}
+.person-contents[inert]
+  :where(.person-fields > div, .person-heading, .member-report-block, .person-totals dd)::before {
+  content: '';
+  position: absolute;
+  visibility: visible;
+  inset: 0;
+  border-radius: 6px;
+  background: var(--cabinet-subtle);
+}
+.person-contents[inert] .member-report-block::before {
+  background: transparent;
+  border: 1px solid var(--cabinet-border);
+  border-radius: inherit;
+}
 .member-verification {
   position: fixed;
-  top: calc(var(--cabinet-safe-top, 0px) + 8px);
-  inset-inline-start: 16px;
-  padding: 8px;
+  inset-block-start: calc(var(--cabinet-safe-top, 0px) + 20vh);
+  inset-inline: 0;
+  margin-inline: auto;
+  width: fit-content;
+  padding: 10px 16px;
+  border: 1px solid var(--cabinet-border);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 10%);
   border-radius: 8px;
   background: var(--cabinet-surface);
   z-index: 1200;

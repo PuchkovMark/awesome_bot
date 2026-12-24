@@ -127,6 +127,23 @@ test('отказ сохранения ключа или билета не отп
     await f.close();
   }
 });
+test('скрытый сброс можно открыть снова или явно отменить без нового запроса', async () => {
+  const f = fixture();
+  try {
+    await f.render();
+    await f.click('Начать заново');
+    await f.click('Вернуться к беседе');
+    expect(f.el.textContent).toContain('Сброс не подтверждён');
+    await f.click('Вернуться к решению');
+    expect(document.querySelector('[role=dialog]')).not.toBeNull();
+    await f.click('Вернуться к беседе');
+    expect(f.calls).toEqual(['prepare_reset', 'show_reset']);
+    await f.click('Отменить сброс');
+    expect(f.calls).toEqual(['prepare_reset', 'show_reset', 'cancel_reset']);
+  } finally {
+    await f.close();
+  }
+});
 test.each(['Подтвердить сброс', 'Отменить сброс'])(
   'потеря ответа, отказ удаления, повторное открытие после решения «%s»',
   async (choice) => {

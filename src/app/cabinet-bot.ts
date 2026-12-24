@@ -90,10 +90,7 @@ export function cabinetOperations(options: {
           (options.clock ?? Date.now)(),
         );
         if (!snapshot)
-          return {
-            ok: false,
-            error: query.view === 'local' ? 'forbidden' : 'stale_request',
-          };
+          return { ok: false, error: query.view === 'local' ? 'forbidden' : 'stale_request' };
         if (snapshot.cursor !== query.cursor || performance.now() >= deadline)
           return { ok: true, value: snapshot };
         await delay(600, undefined, { signal }).catch(() => undefined);
@@ -120,11 +117,7 @@ export function cabinetOperations(options: {
     if (isControlsQuery(query)) {
       return cabinetControls(options, actor, query, binding, signal, async (scope) => {
         const info = await diagnostics.explain(
-          options.authorization.context({
-            scope,
-            userId: actor,
-            kind: 'chat',
-          }),
+          options.authorization.context({ scope, userId: actor, kind: 'chat' }),
         );
         return info.allowed ? (info.value?.text ?? null) : null;
       });
@@ -226,10 +219,7 @@ export function cabinetOperations(options: {
         );
       let report = read();
       if (!report)
-        return {
-          ok: false,
-          error: query.view === 'owner' ? 'stale_request' : 'forbidden',
-        };
+        return { ok: false, error: query.view === 'owner' ? 'stale_request' : 'forbidden' };
       const ids = missing.length
         ? missing
         : report.members.filter((row) => !row.name).map((row) => row.user);
@@ -243,10 +233,7 @@ export function cabinetOperations(options: {
           return { ok: false, error: 'forbidden' };
         report = read(names);
         if (!report)
-          return {
-            ok: false,
-            error: query.view === 'owner' ? 'stale_request' : 'forbidden',
-          };
+          return { ok: false, error: query.view === 'owner' ? 'stale_request' : 'forbidden' };
         for (const row of report.members) row.name ??= names?.get(row.user) ?? null;
       }
       return { ok: true, value: report };
@@ -291,11 +278,7 @@ export function cabinetOperations(options: {
           );
         const scope = lifecycleBackend(options.storage).current(query.chatId);
         if (scope.generation !== query.generation) return { ok: false, error: 'stale_request' };
-        const context = options.authorization.context({
-          kind: 'owner',
-          userId: actor,
-          scope,
-        });
+        const context = options.authorization.context({ kind: 'owner', userId: actor, scope });
         const result = await diagnostics.card(context);
         return result.allowed
           ? { ok: true, value: result.value }
@@ -333,9 +316,7 @@ export function cabinetOperations(options: {
         title:
           (generations.get(row.chatId) === row.generation ? titles?.get(row.chatId) : null) ??
           row.title,
-        ...(group && {
-          todayMessages: messagesToday(options.storage, row, now),
-        }),
+        ...(group && { todayMessages: messagesToday(options.storage, row, now) }),
         platform: 'vk' as const,
         kind: group ? ('group' as const) : ('private' as const),
         mode: group ? row.mode : null,
@@ -344,12 +325,7 @@ export function cabinetOperations(options: {
     });
     return {
       ok: true,
-      value: {
-        chats,
-        day,
-        through: now,
-        next: rows.length > 50 ? chats[49]!.chatId : null,
-      },
+      value: { chats, day, through: now, next: rows.length > 50 ? chats[49]!.chatId : null },
     };
   };
 }
@@ -359,10 +335,7 @@ export async function startCabinetSocket(path: string, call: CabinetCall) {
     { requestTimeout: 5000, headersTimeout: 5000 },
     requestListener(async (req, res) => {
       if (req.method === 'GET' && req.url === cabinetReadinessPath) {
-        res.writeHead(200, {
-          'Content-Type': 'application/json',
-          'Cache-Control': 'no-store',
-        });
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(
           JSON.stringify({
             ready: true,
@@ -397,10 +370,7 @@ export async function startCabinetSocket(path: string, call: CabinetCall) {
         result = { ok: false, error: 'unavailable' };
       }
       if (res.destroyed) return;
-      res.writeHead(200, {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'no-store',
-      });
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(result));
     }),
   );

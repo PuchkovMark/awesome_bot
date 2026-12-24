@@ -83,6 +83,19 @@ function balance(limit: bigint, spending: Spending) {
   };
 }
 
+export function runningHolds(db: Database, scope: BudgetScope) {
+  return db
+    .prepare(
+      `SELECT id,initiative_cause IS NOT NULL OR group_reply_assessment IS 'initiative' AS initiative,final_budget FROM queue_jobs
+    WHERE chat_id=? AND generation=? AND state='running' AND final_budget>0 ORDER BY id`,
+    )
+    .iterate(scope.chatId, scope.generation) as Iterable<{
+    id: number;
+    initiative: number;
+    final_budget: number;
+  }>;
+}
+
 export function readBudget(
   db: Database,
   scope: BudgetScope,
@@ -108,16 +121,7 @@ export function readBudget(
       addUsage(initiative, attempt);
     if (attempt.purpose === 'profile_update') addUsage(profileUpdate, attempt);
   }
-  for (const hold of db
-    .prepare(
-      `SELECT id,initiative_cause IS NOT NULL OR group_reply_assessment IS 'initiative' AS initiative,final_budget FROM queue_jobs
-    WHERE chat_id=? AND generation=? AND state='running' AND final_budget>0`,
-    )
-    .iterate(scope.chatId, scope.generation) as Iterable<{
-    id: number;
-    initiative: number;
-    final_budget: number;
-  }>) {
+  for (const hold of runningHolds(db, scope)) {
     if (hold.id === omitJob) continue;
     total.reserved += BigInt(hold.final_budget);
     if (hold.initiative === 1) initiative.reserved += BigInt(hold.final_budget);

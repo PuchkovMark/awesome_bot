@@ -96,9 +96,7 @@ export function createWebServer(
             options.logger?.event({ event: 'cabinet_readiness', state }, ok ? 'info' : 'warn');
           }
         }
-        response.writeHead(ok ? 200 : 503, {
-          'Content-Type': 'application/json',
-        });
+        response.writeHead(ok ? 200 : 503, { 'Content-Type': 'application/json' });
         response.end(request.method === 'HEAD' ? undefined : JSON.stringify({ ok }));
         return;
       }
@@ -127,9 +125,7 @@ export function createWebServer(
       let reason: WebFailureReason | undefined;
       function reply(status: number, body?: WebReply, logReason?: WebFailureReason) {
         if (body && 'error' in body) reason = logReason ?? body.error;
-        response.writeHead(status, {
-          'Content-Type': 'application/json; charset=utf-8',
-        });
+        response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
         response.end(body && JSON.stringify(body));
       }
       function endBrowser() {

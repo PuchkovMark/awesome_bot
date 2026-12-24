@@ -257,7 +257,10 @@ export default function MemberActivityTable({
           </select>
         </label>
         <Button onClick={() => onSort(page.sort)}>
-          {page.direction === 'desc' ? 'По убыванию ↓' : 'По возрастанию ↑'}
+          <span className="member-direction">
+            {page.direction === 'desc' ? 'По убыванию' : 'По возрастанию'}
+          </span>
+          <span aria-hidden="true">{page.direction === 'desc' ? '↓' : '↑'}</span>
         </Button>
       </div>
       {loading && (
@@ -266,7 +269,12 @@ export default function MemberActivityTable({
         </span>
       )}
       <TableContainer>
-        <Table className="member-table" size="small" aria-labelledby={titleId}>
+        <Table
+          className="member-table"
+          data-sort={page.sort}
+          size="small"
+          aria-labelledby={titleId}
+        >
           <TableHead>
             <TableRow>
               <TableCell>Участник</TableCell>

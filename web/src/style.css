@@ -945,6 +945,7 @@
   white-space: normal;
 }
 .member-table .MuiTableSortLabel-root {
+  min-height: 40px;
   color: inherit;
   font: inherit;
   text-align: inherit;
@@ -1130,7 +1131,7 @@
   visibility: visible;
   color: transparent;
   background: var(--cabinet-subtle);
-  border: 2px solid var(--cabinet-surface);
+  box-shadow: inset 0 0 0 2px var(--cabinet-surface);
 }
 .report-values[data-switching='true'] :is(td, strong, dd) * {
   visibility: hidden;

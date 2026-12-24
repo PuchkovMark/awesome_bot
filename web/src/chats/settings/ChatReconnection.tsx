@@ -1,3 +1,4 @@
+import { useOverlayBack } from '../../shared/useOverlayBack';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -101,6 +102,7 @@ function ResetForm({
   const [again, repeat] = useState(0);
   const [hidden, hide] = useState(false);
   const titleId = useId();
+  useOverlayBack(!!requestId && !hidden && card?.state === 'shown', () => hide(true));
   useEffect(() => {
     if (!requestId) return;
     const controller = new AbortController(),
@@ -183,20 +185,19 @@ function ResetForm({
   if (!card || hidden || card.state !== 'shown')
     return (
       <>
-        {hidden && (
-          <Alert severity="info">
-            Решение о сбросе не принято. Откройте запрос для проверки или отмены.
-          </Alert>
-        )}
+        {hidden && <Alert severity="info">Сброс не подтверждён.</Alert>}
         {notice && <Alert severity="warning">{notice}</Alert>}
         <Button
           onClick={() => {
-            hide(false);
-            repeat((v) => v + 1);
+            if (hidden) hide(false);
+            else repeat((v) => v + 1);
           }}
         >
-          Проверить состояние
+          {hidden ? 'Вернуться к решению' : 'Проверить состояние'}
         </Button>
+        {hidden && card?.state === 'shown' && (
+          <Button onClick={() => answer(false)}>Отменить сброс</Button>
+        )}
       </>
     );
   return (

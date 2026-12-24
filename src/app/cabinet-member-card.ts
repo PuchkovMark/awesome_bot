@@ -25,7 +25,8 @@ export function readMemberCard(
   owner: boolean,
   now: number,
 ): MemberCardData | null {
-  return readCard(storage, actor, q, owner, now) as MemberCardData | null;
+  const result = readCard(storage, actor, q, owner, now);
+  return result && 'profile' in result ? result : null;
 }
 export function readCard(
   storage: Storage,
