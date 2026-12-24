@@ -167,7 +167,20 @@ export function useControlCommand(
           if (kind) text = savedLabels[kind] ?? labels.done;
         }
         setNotice({ text, ok: result === 'done', ...(target && { target }) });
-        refresh();
+        if (
+          !unresolved &&
+          [
+            'done',
+            'conflict',
+            'finished',
+            'manual',
+            'banFailed',
+            'banUnknown',
+            'sending',
+            'deliveryUnknown',
+          ].includes(result)
+        )
+          refresh();
       })
       .catch((error: unknown) => {
         if (!live.current) return;
@@ -275,9 +288,6 @@ export function useControlCommand(
     notice,
     pending,
     check,
-    dismiss: () => {
-      submitted.current = undefined;
-      remember(null);
-    },
+    dismiss: () => setNotice(undefined),
   };
 }

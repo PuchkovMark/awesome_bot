@@ -91,12 +91,20 @@ test('после перезагрузки неизвестный исход со
       vi.fn(),
       vi.fn(),
     );
-    return <button onClick={cmd.check}>{cmd.notice?.target?.id ?? cmd.pending}</button>;
+    return (
+      <>
+        <button onClick={cmd.check}>{cmd.notice?.target?.id ?? cmd.pending}</button>
+        <button onClick={cmd.dismiss}>Свернуть</button>
+      </>
+    );
   }
   try {
     await act(async () => root.render(<Check />));
     const button = node.querySelector('button')!;
     await act(async () => button.click());
+    expect(button.textContent).toBe('q'.repeat(32));
+    await act(async () => node.querySelectorAll('button')[1]!.click());
+    expect(sessionStorage.getItem(key)).toBe('q'.repeat(32));
     expect(button.textContent).toBe('q'.repeat(32));
     await act(async () => button.click());
     expect(button.textContent).toBe('42');

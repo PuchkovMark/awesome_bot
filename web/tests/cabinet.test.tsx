@@ -770,3 +770,46 @@ test('повторное восстановление вкладки остав�
     await act(async () => root.unmount());
   }
 });
+
+test.each([true, false])(
+  'повтор входа в Mini Apps после сбоя, токен уже получен %s',
+  async (received) => {
+    let launches = 0,
+      checks = 0;
+    const client = createCabinetClient(
+      new URL('https://example.test/mini?sign=fixture'),
+      vi.fn(),
+      vi.fn(),
+      async (path) => {
+        if (path === '/api/auth/mini') {
+          launches++;
+          if (!received && launches === 1)
+            return Response.json({ error: 'unavailable' }, { status: 503 });
+          return Response.json({ token: 'test' });
+        }
+        if (path === '/api/access') {
+          checks++;
+          if (received && checks === 1)
+            return Response.json({ error: 'unavailable' }, { status: 503 });
+          return Response.json({ role: 'owner' });
+        }
+        return new Promise<Response>(() => {});
+      },
+    );
+    const host = document.createElement('div'),
+      root = createRoot(host);
+    try {
+      await act(async () => root.render(<Cabinet client={client} />));
+      await act(async () =>
+        [...host.querySelectorAll('button')]
+          .find((b) => b.textContent === 'Повторить вход')!
+          .click(),
+      );
+      expect(launches).toBe(received ? 1 : 2);
+      expect(checks).toBe(received ? 2 : 1);
+      expect(host.textContent).toContain('Выйти');
+    } finally {
+      act(() => root.unmount());
+    }
+  },
+);

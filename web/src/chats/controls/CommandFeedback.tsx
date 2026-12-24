@@ -72,8 +72,9 @@ export function CommandFeedback({
       )}
       {command.pending && !command.busy && (
         <Alert severity="info">
-          Есть неподтверждённый запрос. <Button onClick={command.check}>Сверить результат</Button>
-          <Button onClick={command.dismiss}>Закрыть</Button>
+          {command.notice ? 'Есть неподтверждённый запрос.' : 'Результат не подтверждён.'}
+          <Button onClick={command.check}>Сверить результат</Button>
+          {command.notice && <Button onClick={command.dismiss}>Свернуть</Button>}
         </Alert>
       )}
     </>

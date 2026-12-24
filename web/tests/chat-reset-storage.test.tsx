@@ -119,7 +119,7 @@ test('отказ сохранения ключа или билета не отп
     await f.click('Начать заново');
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
     await f.click('Подтвердить сброс');
-    await f.click('Отмена');
+    await f.click('Отменить сброс');
     expect(document.querySelector('[role=dialog]')?.textContent).toContain('Сброс не отправлен');
     expect(f.calls).toEqual(['prepare_reset', 'show_reset']);
     await f.click('Вернуться к беседе');
@@ -127,7 +127,7 @@ test('отказ сохранения ключа или билета не отп
     await f.close();
   }
 });
-test.each(['Подтвердить сброс', 'Отмена'])(
+test.each(['Подтвердить сброс', 'Отменить сброс'])(
   'потеря ответа, отказ удаления, повторное открытие после решения «%s»',
   async (choice) => {
     const f = fixture(true, true);
@@ -137,7 +137,7 @@ test.each(['Подтвердить сброс', 'Отмена'])(
       const spy = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(blocked);
       await f.click(choice);
       const expected =
-        choice === 'Отмена' ? 'Сброс отменён' : 'Создание нового подключения подтверждено';
+        choice === 'Отменить сброс' ? 'Сброс отменён' : 'Создание нового подключения подтверждено';
       expect(f.el.textContent).toContain(expected);
       spy.mockRestore();
       await f.render(1);
@@ -145,7 +145,7 @@ test.each(['Подтвердить сброс', 'Отмена'])(
       expect(f.calls).toEqual([
         'prepare_reset',
         'show_reset',
-        choice === 'Отмена' ? 'cancel_reset' : 'confirm_reset',
+        choice === 'Отменить сброс' ? 'cancel_reset' : 'confirm_reset',
         'reset_status',
         'reset_status',
       ]);

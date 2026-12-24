@@ -183,6 +183,11 @@ function ResetForm({
   if (!card || hidden || card.state !== 'shown')
     return (
       <>
+        {hidden && (
+          <Alert severity="info">
+            Решение о сбросе не принято. Откройте запрос для проверки или отмены.
+          </Alert>
+        )}
         {notice && <Alert severity="warning">{notice}</Alert>}
         <Button
           onClick={() => {
@@ -215,10 +220,10 @@ function ResetForm({
         {notice && <Alert severity="warning">{notice}</Alert>}
       </DialogContent>
       <DialogActions>
-        {notice && <Button onClick={() => hide(true)}>Вернуться к беседе</Button>}
-        <Button autoFocus onClick={() => answer(false)}>
-          Отмена
+        <Button autoFocus onClick={() => hide(true)}>
+          Вернуться к беседе
         </Button>
+        <Button onClick={() => answer(false)}>Отменить сброс</Button>
         <Button color="error" variant="contained" onClick={() => answer(true)}>
           Подтвердить сброс
         </Button>

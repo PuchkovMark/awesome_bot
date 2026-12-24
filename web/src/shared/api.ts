@@ -118,6 +118,7 @@ export function createCabinetClient(
     (address.pathname === '/auth/return' ||
       (address.pathname === '/' && (params.has('code') || params.has('error'))));
   let token: string | undefined;
+  let retryLaunch = false;
   const remote = mini && hostedApi ? new URL(hostedApi) : undefined;
   const endpoint = (path: string) => (remote ? new URL(path, remote).href : path);
   let route = localRoute(address.hash);
@@ -186,7 +187,9 @@ export function createCabinetClient(
   async function initialize(): Promise<Screen> {
     if (mini) {
       if (!params.has('sign')) return 'reopen';
+      retryLaunch = false;
       const result = await post('/api/auth/mini', { launch });
+      retryLaunch = result.status === 503;
       if (!result.ok) return access(result);
       const session = await result.json();
       if (typeof session.token !== 'string' || !session.token) return 'error';
@@ -295,6 +298,12 @@ export function createCabinetClient(
       return (initial ??= initialize().catch(() => 'error' as const));
     },
     read,
+    async retryEntry(): Promise<Screen> {
+      if (!mini || token) return read();
+      if (!retryLaunch) return 'reopen';
+      initial = initialize().catch(() => 'error' as const);
+      return initial;
+    },
     async signIn(): Promise<Screen> {
       if (mini) return 'reopen';
       const response = await post('/api/auth/vk-id/start');
