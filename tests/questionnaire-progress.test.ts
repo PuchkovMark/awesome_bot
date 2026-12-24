@@ -139,6 +139,47 @@ async function setup() {
   return { f, scope, store, actor, revision, attempt, message };
 }
 
+test('при заполнении по списку и запись в БД, и разбор модели принимают только ответ своей позиции', async () => {
+  const { f, scope, store, actor, revision, attempt, message } = await setup();
+  try {
+    const text = '1. Как обращаться?\nОтвет: Аня\n2. Город?\nОтвет: Омск\n3. Увлечения?';
+    const answers = { '1': 'Аня', '2': 'Омск' };
+    const first = '{"1":"Аня","2":null,"3":null}';
+    for (const reply of [
+      'Ответ: Аня',
+      'Как обращаться?\n\nОтвет: Аня',
+      '1. Как обращаться?\r\n \r\nОтвет: Аня',
+    ])
+      expect(parseQuestionnaireAnswers(revision, reply, first), reply).toEqual({ 1: 'Аня' });
+    for (const reply of [
+      'Ответ: Аня (только боту)',
+      'Как обращаться?\n> цитата\nОтвет: Аня',
+      'Как обращаться?\n\nАня',
+    ])
+      expect(parseQuestionnaireAnswers(revision, reply, first), reply).toBeNull();
+    expect(
+      parseQuestionnaireAnswers(revision, 'Ответ: Аня', '{"1":"Ответ","2":null,"3":null}'),
+    ).toBeNull();
+    expect(parseQuestionnaireAnswers(revision, text, '{"1":"Аня","2":"Омск","3":null}')).toEqual(
+      answers,
+    );
+    actor.takePresentation(100);
+    actor.shown(attempt.presentation, 100);
+    const id = await message('90', text);
+    expect(actor.accept(attempt.attempt, id, 120)).toBe(true);
+    for (const wrong of ['Как обращаться?', 'обращаться', 'Ответ', 'Омск']) {
+      expect(
+        parseQuestionnaireAnswers(revision, text, JSON.stringify({ 1: wrong, 2: null, 3: null })),
+      ).toBeNull();
+      expect(store.finish(scope, id, 130, { '1': wrong }, () => true)).toBe(false);
+    }
+    expect(store.finish(scope, id, 140, answers, () => true)).toBe(true);
+    expect(store.receipt(scope, id, alice, attempt.attempt)?.positions).toBe(2);
+  } finally {
+    await f.close();
+  }
+});
+
 test('показ всей закреплённой редакции, ровный час, перезапуск и независимость участников', async () => {
   const { f, scope, actor, revision, attempt } = await setup();
   try {

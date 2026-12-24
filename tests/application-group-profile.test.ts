@@ -3,6 +3,10 @@ import { answer, fixture, mention, peer, until } from './helpers/application-res
 import { photoAttachment } from './helpers/vk-photos';
 import type { LlmToolCall } from '../src/llm/types';
 import { submittedFields } from '../src/core/questionnaire/submitted-form';
+import {
+  legacyQuestionnaire,
+  questionnaireQuestions,
+} from '../src/core/questionnaires/legacy-template';
 import { submittedQuestionnaireHint } from '../src/core/questionnaire/text';
 import { personalDataStore } from '../src/storage/personal-data-store';
 
@@ -40,6 +44,56 @@ test('при разборе полей учитываются данные ав�
   expect(submittedFields('Хобби: мо«чужое»ре', [], []).fields).toEqual([]);
   expect(submittedFields('Анкета Маши «из поездки»\nИмя: Маша', [], []).fields).toEqual([]);
   expect(submittedFields('сохрани анкету: ничего', [], []).fields).toEqual([]);
+});
+
+test('пустой список, неподходящий номер и цитаты не дают значений из вопросов', () => {
+  const { questions } = legacyQuestionnaire;
+  const blank = questions.map(({ text, position }) => String(position) + '. ' + text).join('\n');
+  expect(submittedFields(blank, questions, [])).toEqual({ fields: [], skipped: 16 });
+  const invalid = [
+    '1. Кофе или чай?\nОтвет: чужой номер',
+    '1. Вопрос старой редакции?\nОтвет: неизвестно',
+    '1. Сколько лет?\n> Ответ: 31\nОтвет: 32',
+    '1. Сколько лет?\nОтвет: «31»',
+    '1. Сколько лет?\nОтвет: Кофе или чай?',
+    '1. Сколько лет?\nОтвет: —',
+    '1. Сколько лет?\nОтвет: ' + 'а'.repeat(601),
+  ];
+  for (const text of invalid) expect(submittedFields(text, questions, []).fields, text).toEqual([]);
+});
+
+test('разбор учитывает текст редакции, явные пропуски и видимость обеих строк', () => {
+  const questions = questionnaireQuestions([
+    'Возраст?',
+    'Как звать?',
+    'Куда: на юг или на север?',
+    'Город?',
+    'Как отдыхаешь?',
+    'Любимый цвет?',
+  ]);
+  const text = [
+    '1) Возраст? (только боту)',
+    '',
+    'Ответ: 28',
+    '2. Как звать?',
+    'Ответ:',
+    'Куда: на юг или на север? — Ответ: на юг',
+    '4. Город?',
+    'Ответ: Тула (только боту)',
+    '5. Как отдыхаешь?',
+    'Катаюсь на лыжах',
+    '6. Ответ: синий',
+  ].join('\r\n');
+  expect(submittedFields(text, questions, [])).toEqual({
+    fields: [
+      { field: 'возраст?', value: '28', private: true },
+      { field: 'куда: на юг или на север?', value: 'на юг' },
+      { field: 'город?', value: 'Тула', private: true },
+      { field: 'как отдыхаешь?', value: 'Катаюсь на лыжах' },
+      { field: 'любимый цвет?', value: 'синий' },
+    ],
+    skipped: 1,
+  });
 });
 
 const save = '/сохранить-анкету';

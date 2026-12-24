@@ -4,7 +4,7 @@ import {
   isKnownInferenceField,
   verifiedInference,
 } from '../../storage/profile-inference-evidence';
-import { unquotedLines } from '../author-text';
+import { formLines, numberedLine, omittedAnswer } from './form-lines';
 
 export interface SubmittedField {
   field: string;
@@ -27,25 +27,21 @@ export function submittedFields(
   const namedForm = /^(?:[Вв]от )?[Аа]нкет[ау] (?!для себя|обо мне|от меня)[А-ЯЁ][а-яё]+(?:\s|$)/mu;
   if (ambiguous || attributed.test(text) || namedForm.test(text))
     return { fields: [], skipped: 1, ambiguous: true };
-  for (const original of unquotedLines(text)) {
-    const privateField = /[([]?только (?:для )?бот[ау][)\]]?/iu;
-    const restricted = privateField.test(original) || /никому не показыва/iu.test(original);
-    const line = original
-      .replace(privateField, '')
-      .replace(/[,;]?\s*никому не показыва\S*.*$/iu, '')
-      .trim();
-    if (!line || /^[>«“"]/u.test(line)) continue;
-    const numbered = /^(\d{1,2})\s*[.)\-:]\s*(.*)$/u.exec(line);
+  for (const item of formLines(text, questions)) {
+    const { restricted } = item;
+    const pair = 'question' in item;
+    const line = pair ? item.value : item.line;
+    const numbered = pair ? null : numberedLine.exec(line);
     const content = numbered?.[2] ?? line;
     if (!content || /^[\p{L}][\p{L}\p{M}\p{N} ()?_-]{0,65}?(?:[:=]|\s[—–-])$/u.test(content)) {
       skipped++;
       continue;
     }
-    const labeled = /^([\p{L}][\p{L}\p{M}\p{N} ()?_-]{0,65}?)\s*(?:[:=]|\s[—–-]\s)\s*(.+)$/u.exec(
-      content,
-    );
-    let field = labeled?.[1]?.trim();
-    let value = labeled?.[2]?.trim();
+    const labeled = pair
+      ? null
+      : /^([\p{L}][\p{L}\p{M}\p{N} ()?_-]{0,65}?)\s*(?:[:=]|\s[—–-]\s)\s*(.+)$/u.exec(content);
+    let field = pair ? item.question?.text : labeled?.[1]?.trim();
+    let value = pair ? item.value : labeled?.[2]?.trim();
     if (!field && numbered) {
       field = questions.find((q) => q.position === Number(numbered[1]))?.text;
       value = content;
@@ -63,11 +59,11 @@ export function submittedFields(
     if (
       !field ||
       !value ||
-      /^(?:[-—?]+|пропуск|пропускаю|не указано|неразборчиво)$/iu.test(value) ||
+      omittedAnswer.test(value) ||
       value.length > 600 ||
       /^[a-z][a-z\d+.-]*:\/\//iu.test(content)
     ) {
-      if (numbered || labeled) skipped++;
+      if (pair || numbered || labeled) skipped++;
       continue;
     }
     // Двоеточие в поручении само по себе не создаёт поле профиля.

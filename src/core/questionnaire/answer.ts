@@ -13,7 +13,7 @@ import { scheduleLlmCall, type LlmAdmission, type SendLlmCall } from '../llm-adm
 import { measureModelCall } from '../model-measurement';
 import {
   intentInstructions,
-  answerAtPosition,
+  answerEvidence,
   clarification,
   questionnaireIntent,
   skipEvidence,
@@ -65,11 +65,11 @@ export function parseQuestionnaireAnswers(
   )
     return null;
   const answers: Record<string, string> = {};
+  const verifies = answerEvidence(text, template.questions);
   for (const { position } of template.questions) {
     const value = (values as Record<string, unknown>)[position];
     if (value === null) continue;
-    if (typeof value !== 'string' || !value.trim() || !answerAtPosition(text, position, value))
-      return null;
+    if (typeof value !== 'string' || !value.trim() || !verifies(position, value)) return null;
     answers[position] = value;
   }
   return answers;

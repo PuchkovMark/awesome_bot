@@ -1,5 +1,5 @@
 import { submittedQuestionnaireIds } from './questionnaire-fields';
-import { answerAtPosition, confirmsSkip } from '../core/questionnaire/intent';
+import { answerEvidence, confirmsSkip } from '../core/questionnaire/intent';
 import { randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope, PublishedPart, UserId } from '../contracts/index';
@@ -459,8 +459,9 @@ export function questionnaireProgressStore(storage: Storage) {
       return lifecycle.transaction(scope, (db) => {
         if (!current()) return false;
         const input = pending(db, scope, id, now);
+        if (!input) return false;
+        const verifies = answerEvidence(input.text, input.template.questions);
         if (
-          !input ||
           (Object.keys(answers).length === 0
             ? !skipQuote || !confirmsSkip(input.text, skipQuote)
             : skipQuote !== null) ||
@@ -468,7 +469,7 @@ export function questionnaireProgressStore(storage: Storage) {
             ([key, value]) =>
               input.template.questions.some((q) => String(q.position) === key) &&
               value.trim() &&
-              answerAtPosition(input.text, Number(key), value),
+              verifies(Number(key), value),
           )
         )
           return false;
