@@ -1,5 +1,14 @@
+import { createHash } from 'node:crypto';
+import { isQuestionnaireMember } from '../storage/questionnaire-input';
 import type { UserId } from '../contracts/index';
-import type { MemberRead, MemberCardData } from '../contracts/cabinet-participants';
+import type {
+  MemberRead,
+  MemberUpdate,
+  MemberMetrics,
+  MemberDrawings,
+  MemberPermission,
+  MemberCardData,
+} from '../contracts/cabinet-participants';
 import type { Storage } from '../storage/types';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import { memberProfile } from '../storage/member-profile';
@@ -16,12 +25,63 @@ export function readMemberCard(
   owner: boolean,
   now: number,
 ): MemberCardData | null {
+  return readCard(storage, actor, q, owner, now) as MemberCardData | null;
+}
+export function readCard(
+  storage: Storage,
+  actor: UserId,
+  q: Extract<MemberRead, { operation: 'member_card' }> | MemberUpdate,
+  owner: boolean,
+  now: number,
+): MemberCardData | MemberMetrics | MemberDrawings | MemberPermission | null {
   if (!memberAccess(storage, actor, q, owner)) return null;
   const lifecycle = lifecycleBackend(storage);
   const scope = lifecycle.current(q.chatId);
   if (scope.generation !== q.generation) return null;
   const window = metricsWindow(q.period, now);
   return lifecycle.transaction(scope, (db) => {
+    const base = {
+      chatId: q.chatId,
+      generation: q.generation,
+      view: q.view,
+      user: q.user,
+      period: q.period,
+      offset: q.offset,
+      from: window.from,
+      through: window.through,
+    };
+    if (
+      !isQuestionnaireMember(db, scope, q.user) ||
+      (q.view === 'local' && !isQuestionnaireMember(db, scope, actor))
+    )
+      return null;
+    let content: Pick<MemberCardData, 'profile' | 'gallery' | 'profileVersion'> | undefined;
+    if (q.operation !== 'member_stats') {
+      const profile = memberProfile(db, scope, actor, q.user, q.view === 'owner', now);
+      if (!profile) return null;
+      const gallery = memberGallery(
+        db,
+        scope,
+        actor,
+        q.user,
+        q.view === 'owner',
+        window.from,
+        window.through,
+        now,
+        q.offset,
+        profile,
+      );
+      if (!gallery) return null;
+      if (q.operation === 'member_gallery') return { ...base, gallery };
+      const { status, picture, pairs, restricted } = profile;
+      const fields = { status, picture, pairs, restricted };
+      const profileVersion = createHash('sha256')
+        .update(JSON.stringify([actor, q.chatId, q.generation, q.view, q.user, fields]))
+        .digest('base64url');
+      if (q.operation === 'member_check')
+        return { ...base, profileVersion, status, drawings: gallery.items.map((item) => item.id) };
+      content = { profile: fields, profileVersion, gallery };
+    }
     const report = memberReport(
       storage,
       actor,
@@ -35,31 +95,11 @@ export function readMemberCard(
     );
     const activity = report?.members[0];
     if (!report || !activity || activity.user !== q.user) return null;
-    const profile = memberProfile(db, scope, actor, q.user, q.view === 'owner', now);
-    if (!profile) return null;
-    const gallery = memberGallery(
-      db,
-      scope,
-      actor,
-      q.user,
-      q.view === 'owner',
-      window.from,
-      window.through,
-      now,
-      q.offset,
-    );
     const stats = memberStatistics(db, scope, q.user, window, now);
-    if (!stats || !gallery) return null;
-    const { status, picture, pairs, restricted } = profile;
+    if (!stats) return null;
     return {
-      chatId: q.chatId,
-      generation: q.generation,
-      view: q.view,
-      user: q.user,
-      period: q.period,
-      offset: q.offset,
-      from: window.from,
-      through: window.through,
+      ...base,
+      ...content,
       coverage: report.coverage,
       starts: report.starts,
       role: db
@@ -71,9 +111,7 @@ export function readMemberCard(
         lastMessage: stats.lastMessage,
         messages: stats.timeline.total.count,
       },
-      profile: { status, picture, pairs, restricted },
       stats,
-      gallery,
     };
   });
 }

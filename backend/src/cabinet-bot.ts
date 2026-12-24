@@ -1,3 +1,4 @@
+import { memberUpdate } from '../../src/contracts/cabinet-participants';
 import { refreshProtocol } from '../../src/contracts/cabinet-refresh';
 import { readsReminders } from '../../src/contracts/cabinet-reminders';
 import { ownerControl, controlWrite, controlRead } from '../../src/contracts/cabinet-controls';
@@ -170,7 +171,7 @@ export function cabinetBotClient(socketPath: string) {
       readsReminders(query.operation) ||
       ('action' in query && query.action.kind === 'cancelReminder') ||
       ('withResult' in query && query.withResult === true);
-    const refresh = query.operation === 'watch' && !!query.topic;
+    const refresh = memberUpdate(query.operation) || (query.operation === 'watch' && !!query.topic);
     if (owner || controlWrite(query.operation) || reminders || refresh) {
       const key = await identity(socketPath);
       if (

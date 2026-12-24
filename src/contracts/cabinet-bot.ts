@@ -2,7 +2,7 @@ import { validTopic } from './cabinet-refresh';
 import { reminderQuery, type ReminderQuery, type CabinetSchedule } from './cabinet-reminders';
 import { controlQuery, controlReceipt } from './cabinet-controls';
 import type { CabinetWatch, CabinetLiveSnapshot } from './cabinet-live';
-import { memberSortFields } from './cabinet-participants';
+import { memberSortFields, memberUpdate } from './cabinet-participants';
 import { cabinetPeriods, type CabinetPeriod, type CabinetReport } from './cabinet-reports';
 import type { CabinetSectionResult, ReportSection } from './cabinet-report-section';
 import type {
@@ -169,6 +169,9 @@ export type CabinetValue =
   | CabinetLiveSnapshot
   | MemberChatList
   | MemberReport
+  | import('./cabinet-participants').MemberPermission
+  | import('./cabinet-participants').MemberMetrics
+  | import('./cabinet-participants').MemberDrawings
   | import('./cabinet-participants').MemberCardData
   | import('./cabinet-participants').MemberImageData
   | CabinetReport
@@ -185,6 +188,7 @@ export type CabinetQuery =
   | ({ operation: 'local_report'; section: ReportSection; period: CabinetPeriod } & CabinetTarget)
   | CabinetWatch
   | MemberQuery
+  | import('./cabinet-participants').MemberUpdate
   | import('./cabinet-participants').MemberRead
   | { operation: 'chats'; after?: ChatId }
   | ({ operation: 'diagnostics' } & CabinetTarget)
@@ -294,7 +298,9 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
     };
   }
   if (
-    (value.operation === 'member_card' || value.operation === 'member_image') &&
+    (memberUpdate(value.operation) ||
+      value.operation === 'member_card' ||
+      value.operation === 'member_image') &&
     vkId(value.user) &&
     (value.view === 'local' || value.view === 'owner') &&
     cabinetPeriods.some((p) => p === value.period)
@@ -306,14 +312,14 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
       period: value.period as CabinetPeriod,
     };
     if (
-      value.operation === 'member_card' &&
+      (memberUpdate(value.operation) || value.operation === 'member_card') &&
       count === 7 &&
       typeof value.offset === 'number' &&
       Number.isSafeInteger(value.offset) &&
       value.offset >= 0 &&
       value.offset % 12 === 0
     )
-      return { ...selected, operation: 'member_card', offset: value.offset };
+      return { ...selected, operation: value.operation, offset: value.offset };
     if (
       value.operation === 'member_image' &&
       count === 8 &&

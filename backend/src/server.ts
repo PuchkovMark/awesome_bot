@@ -1,3 +1,4 @@
+import { isMemberUpdate } from '../../src/contracts/cabinet-participants';
 import { controlWrite } from '../../src/contracts/cabinet-controls';
 import { requestListener } from '../../src/http/request-listener';
 import {
@@ -95,7 +96,9 @@ export function createWebServer(
             options.logger?.event({ event: 'cabinet_readiness', state }, ok ? 'info' : 'warn');
           }
         }
-        response.writeHead(ok ? 200 : 503, { 'Content-Type': 'application/json' });
+        response.writeHead(ok ? 200 : 503, {
+          'Content-Type': 'application/json',
+        });
         response.end(request.method === 'HEAD' ? undefined : JSON.stringify({ ok }));
         return;
       }
@@ -124,7 +127,9 @@ export function createWebServer(
       let reason: WebFailureReason | undefined;
       function reply(status: number, body?: WebReply, logReason?: WebFailureReason) {
         if (body && 'error' in body) reason = logReason ?? body.error;
-        response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+        response.writeHead(status, {
+          'Content-Type': 'application/json; charset=utf-8',
+        });
         response.end(body && JSON.stringify(body));
       }
       function endBrowser() {
@@ -233,6 +238,7 @@ export function createWebServer(
               query.operation !== 'local_report' &&
               !(
                 (query.operation === 'members' ||
+                  isMemberUpdate(query) ||
                   query.operation === 'member_card' ||
                   query.operation === 'member_image' ||
                   query.operation === 'watch' ||
@@ -252,7 +258,9 @@ export function createWebServer(
             const abort = () => disconnect.abort();
             const control = controlWrite(query.operation);
             const personal =
-              query.operation === 'member_card' || query.operation === 'member_image';
+              isMemberUpdate(query) ||
+              query.operation === 'member_card' ||
+              query.operation === 'member_image';
             if (query.operation === 'watch' || control || personal) {
               response.once('close', abort);
               if (response.destroyed) abort();

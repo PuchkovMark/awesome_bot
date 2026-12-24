@@ -1,5 +1,13 @@
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
 import type {
   MemberCardData,
   MemberSelection,
@@ -7,6 +15,7 @@ import type {
 import { CabinetError, type CabinetClient } from '../../shared/api';
 import { useOverlayBack } from '../../shared/useOverlayBack';
 
+export const ConcealImages = createContext(false);
 type ImageAccess = {
   rejected: ReadonlySet<string>;
   reject: (key: string) => void;
@@ -26,6 +35,7 @@ function Picture({
   reject,
 }: { preview: boolean } & PictureProps) {
   const { chatId, generation, user, period, view } = target;
+  const concealed = useContext(ConcealImages);
   const [src, setSrc] = useState<string>();
   const [attempt, retry] = useState(0);
   const onRejected = useEffectEvent(reject);
@@ -79,7 +89,7 @@ function Picture({
   }, [client, chatId, generation, user, period, view, imageKey, preview, attempt]);
   return (
     <span ref={host} className={preview ? 'person-preview' : 'person-original'}>
-      {src ? (
+      {concealed ? null : src ? (
         <img src={src} alt={title} />
       ) : src === undefined ? (
         <span role="status">Загрузка…</span>
@@ -104,6 +114,10 @@ function Picture({
 export function MemberPicture(props: PictureProps) {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
+  const concealed = useContext(ConcealImages);
+  useLayoutEffect(() => {
+    if (concealed) setOpen(false);
+  }, [concealed]);
   useOverlayBack(open, close);
   const { target: t, title, imageKey } = props;
   if (props.rejected.has(imageKey)) return <span>Изображение недоступно.</span>;
@@ -120,12 +134,12 @@ export function MemberPicture(props: PictureProps) {
       </button>
       <Dialog
         className="participant-dialog"
-        open={open}
+        open={open && !concealed}
         onClose={close}
         maxWidth="md"
         aria-label={title}
       >
-        {open && (
+        {open && !concealed && (
           <>
             <DialogTitle>{title}</DialogTitle>
             <DialogContent>

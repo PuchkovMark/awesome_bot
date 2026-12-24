@@ -5,8 +5,16 @@ import { vi, expect, test } from 'vitest';
 import { MemberCard } from '../src/reports/participants/MemberCard';
 import { LiveChanges } from '../src/shared/live/LiveChanges';
 import { CabinetError, type CabinetClient } from '../src/shared/api';
-import type { MemberRead } from '../../src/contracts/cabinet-participants';
+import type { MemberRead, MemberUpdate } from '../../src/contracts/cabinet-participants';
 import { testMember } from './member-fixture';
+function permission(data: ReturnType<typeof testMember>) {
+  return {
+    profileVersion: data.profile.picture === '0123456789abcdef' ? 'a'.repeat(43) : 'b'.repeat(43),
+    status: data.profile.status,
+    drawings: data.gallery.items.map((item) => item.id),
+    through: data.through,
+  };
+}
 vi.mock('../src/reports/participants/MessageHistoryChart', () => ({
   default: () => <div>График</div>,
 }));
@@ -16,8 +24,9 @@ test('период меняет статистику, замена фото за
   const root = createRoot(host);
   const data = testMember();
   let denied = false;
-  const detail = vi.fn(async (q: MemberRead) => {
+  const detail = vi.fn(async (q: MemberRead | MemberUpdate) => {
     if (denied) throw new CabinetError('forbidden', 'Нет доступа');
+    if (q.operation === 'member_check') return permission(data);
     if (q.operation === 'member_image') {
       if (q.key === 'drawing-2') throw new Error('Нет сети');
       return { base64: 'AQID', mediaType: 'image/jpeg' };
@@ -32,7 +41,7 @@ test('период меняет статистику, замена фото за
   const client = { detail } as unknown as CabinetClient;
   const render = (stamp: string) =>
     root.render(
-      <LiveChanges.Provider value={{ participants: stamp }}>
+      <LiveChanges.Provider value={{ participants: stamp, profile: stamp }}>
         <MemberCard
           chat={data}
           initialPeriod="year"
@@ -61,7 +70,8 @@ test('период меняет статистику, замена фото за
     data.profile.pairs = [];
     await act(async () => render('two'));
     expect(document.querySelector('[role=dialog] img')).toBeNull();
-    expect(host.textContent).toContain('Публичных ответов нет');
+    expect(host.textContent).toContain('Анкета изменилась');
+    expect(host.textContent).not.toContain('К озеру');
     await act(async () => window.dispatchEvent(new Event('pagehide')));
     expect(host.querySelector('img')).toBeNull();
     denied = true;
@@ -91,7 +101,8 @@ test('раскрытая анкета и версия фото сохраняю�
     answer: 'Ответ ' + (i + 1),
   }));
   let previews = 0;
-  const detail = vi.fn(async (q: MemberRead) => {
+  const detail = vi.fn(async (q: MemberRead | MemberUpdate) => {
+    if (q.operation === 'member_check') return permission(data);
     if (q.operation === 'member_image') {
       if (q.key.startsWith('profile-')) {
         if (q.preview) previews++;
@@ -106,7 +117,7 @@ test('раскрытая анкета и версия фото сохраняю�
   const render = async (stamp: string) =>
     act(async () =>
       root.render(
-        <LiveChanges.Provider value={{ participants: stamp }}>
+        <LiveChanges.Provider value={{ participants: stamp, profile: stamp }}>
           <MemberCard
             client={client}
             chat={data}
@@ -136,6 +147,21 @@ test('раскрытая анкета и версия фото сохраняю�
     expect(host.querySelector('.person-profile img')).toBe(photo);
     expect(previews).toBe(1);
     expect(host.querySelectorAll('.person-fields dd')).toHaveLength(16);
+    const expand = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Свернуть')!;
+    expand.focus();
+    const check = Promise.withResolvers<ReturnType<typeof permission>>();
+    detail.mockImplementationOnce(async () => check.promise);
+    await act(async () => window.dispatchEvent(new Event('pagehide')));
+    await act(async () => window.dispatchEvent(new Event('pageshow')));
+    expect(host.querySelector('[inert][aria-hidden=true]')).not.toBeNull();
+    expect(host.querySelector('img')).toBeNull();
+    expect(host.textContent).not.toContain('Открываем карточку');
+    await act(async () => check.resolve(permission(data)));
+    expect(host.querySelectorAll('.person-fields dd')).toHaveLength(16);
+    expect(document.activeElement).toBe(expand);
+    expect(host.querySelector('.person-totals')).toBe(totals);
+    expect(detail.mock.calls.filter(([q]) => q.operation === 'member_card')).toHaveLength(1);
+    expect(previews).toBe(1);
     await click('Свернуть');
     expect(host.querySelectorAll('.person-fields dd')).toHaveLength(4);
     await act(async () => host.querySelector<HTMLButtonElement>('.person-profile button')!.click());
@@ -158,9 +184,11 @@ test('при отказе в доступе к оригиналу карточк
   const data = testMember();
   const checking = Promise.withResolvers<never>();
   let reads = 0;
-  const detail = async (query: MemberRead) => {
-    if (query.operation === 'member_card') return ++reads === 1 ? data : checking.promise;
-    if (!query.preview) throw new CabinetError('forbidden', 'Нет доступа');
+  const detail = async (query: MemberRead | MemberUpdate) => {
+    if (query.operation === 'member_card' || query.operation === 'member_check')
+      return ++reads === 1 ? data : checking.promise;
+    if (query.operation === 'member_image' && !query.preview)
+      throw new CabinetError('forbidden', 'Нет доступа');
     return { base64: 'AQID', mediaType: 'image/jpeg' };
   };
   const denied = vi.fn();
@@ -180,7 +208,7 @@ test('при отказе в доступе к оригиналу карточк
     );
     await act(async () => host.querySelector<HTMLButtonElement>('.person-profile button')!.click());
     expect(document.querySelector('[role=dialog] img')).toBeNull();
-    expect(host.textContent).not.toContain('К озеру');
+    expect(host.querySelector('[inert][aria-hidden=true] .person-fields')).not.toBeNull();
     expect(reads).toBe(2);
     await act(async () => checking.reject(new CabinetError('forbidden', 'Нет доступа')));
     expect(denied).toHaveBeenCalledOnce();
@@ -198,15 +226,21 @@ test('недоступный ключ фото перепроверяет кар
   const data = testMember();
   data.gallery.items = [];
   const refused = 'profile-' + data.profile.picture;
-  const detail = vi.fn(async (query: MemberRead) => {
-    if (query.operation === 'member_card') return { ...data, profile: { ...data.profile } };
+  const detail = vi.fn(async (query: MemberRead | MemberUpdate) => {
+    if (query.operation === 'member_check') return permission(data);
+    if (query.operation !== 'member_image')
+      return {
+        ...data,
+        profile: { ...data.profile },
+        profileVersion: permission(data).profileVersion,
+      };
     if (query.key === refused) throw new CabinetError('forbidden', 'Файл недоступен');
     return { base64: 'AQID', mediaType: 'image/jpeg' };
   });
   const client = { detail } as unknown as CabinetClient;
   const render = (participants: string) =>
     root.render(
-      <LiveChanges.Provider value={{ participants }}>
+      <LiveChanges.Provider value={{ participants, profile: participants }}>
         <MemberCard
           chat={data}
           initialPeriod="year"
@@ -224,8 +258,15 @@ test('недоступный ключ фото перепроверяет кар
     expect(host.textContent).toContain('К озеру');
     data.profile.picture = 'fedcba9876543210';
     await act(async () => render('two'));
+    expect(host.querySelector('.person-profile img')).toBeNull();
+    expect(host.textContent).toContain('Анкета изменилась');
+    await act(async () =>
+      [...host.querySelectorAll('button')]
+        .find((b) => b.textContent === 'Обновить карточку')!
+        .click(),
+    );
     expect(host.querySelector('.person-profile img')).not.toBeNull();
-    expect(detail).toHaveBeenCalledTimes(5);
+    expect(detail.mock.calls.filter(([q]) => q.operation === 'member_card')).toHaveLength(2);
   } finally {
     act(() => root.unmount());
     host.remove();

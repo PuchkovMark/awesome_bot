@@ -17,7 +17,7 @@ export function memberProfile(
   const present = isQuestionnaireMember(db, scope, actor);
   if (!present && !owner) return null;
   const outside = !present;
-  const status = questionnaireStatuses(db, scope, now).get(user) ?? 'unknown';
+  const status = questionnaireStatuses(db, scope, now, user).get(user) ?? 'unknown';
   if (!profileAdmitted(db, scope, user, now) || status === 'unknown')
     return { status: 'unknown' as const, pairs: [], picture: null, since: null, restricted: false };
   if (status === 'empty') return { status, pairs: [], picture: null, since: 0, restricted: false };

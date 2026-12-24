@@ -8,16 +8,17 @@ export function questionnaireStatuses(
   db: Database,
   scope: Pick<ConnectionScope, 'chatId' | 'generation'>,
   now: number,
+  user?: UserId,
 ) {
   const rows = db
     .prepare(
       `
     WITH confirmed(user_id) AS (
       SELECT user_id FROM questionnaire_progress
-      WHERE chat_id=@chatId AND generation=@generation AND state='completed'
+      WHERE chat_id=@chatId AND generation=@generation AND state='completed' ${user ? 'AND user_id=@user' : ''}
       UNION
       SELECT f.user_id FROM profile_facts f JOIN submitted_questionnaire_fields b ON b.fact_id=f.id
-      WHERE f.chat_id=@chatId AND f.generation=@generation AND f.change_kind='set' AND f.source_kind='self'
+      WHERE f.chat_id=@chatId AND f.generation=@generation AND f.change_kind='set' ${user ? 'AND f.user_id=@user' : ''} AND f.source_kind='self'
       AND f.id>coalesce((SELECT fact_floor FROM connection_source_boundaries WHERE chat_id=@chatId),0)
     )
     SELECT p.user_id AS userId, CASE
@@ -29,9 +30,9 @@ export function questionnaireStatuses(
     FROM chat_participants p JOIN chats c USING(chat_id)
     LEFT JOIN participant_departures d ON d.chat_id=p.chat_id AND d.generation=@generation AND d.user_id=p.user_id
     LEFT JOIN confirmed b ON b.user_id=p.user_id
-    WHERE p.chat_id=@chatId AND p.status IN ('present','unknown')`,
+    WHERE p.chat_id=@chatId ${user ? 'AND p.user_id=@user' : ''} AND p.status IN ('present','unknown')`,
     )
-    .all({ chatId: scope.chatId, generation: scope.generation, now }) as {
+    .all({ chatId: scope.chatId, generation: scope.generation, now, user: user ?? null }) as {
     userId: UserId;
     status: QuestionnaireStatus;
   }[];

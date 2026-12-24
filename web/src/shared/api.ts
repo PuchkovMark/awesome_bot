@@ -1,3 +1,4 @@
+import { isMemberUpdate } from '../../../src/contracts/cabinet-participants';
 import { validRefresh } from '../../../src/contracts/cabinet-refresh';
 import { validMemberResponse } from '../../../src/contracts/member-response';
 import { validSchedule, type CabinetSchedule } from '../../../src/contracts/cabinet-reminders';
@@ -56,6 +57,9 @@ type Details = Record<CabinetChange['operation'], CommandWrite> & {
     local_chat: { chat: MemberChat };
     member_chats: MemberChatList;
     members: MemberReport;
+    member_check: import('../../../src/contracts/cabinet-participants').MemberPermission;
+    member_gallery: import('../../../src/contracts/cabinet-participants').MemberDrawings;
+    member_stats: import('../../../src/contracts/cabinet-participants').MemberMetrics;
     member_card: import('../../../src/contracts/cabinet-participants').MemberCardData;
     member_image: import('../../../src/contracts/cabinet-participants').MemberImageData;
     watch: CabinetLiveSnapshot;
@@ -225,7 +229,9 @@ export function createCabinetClient(
       if (query.operation === 'watch' && query.topic && !validRefresh(query.topic, value))
         throw new CabinetError('unavailable', 'Не удалось сверить показатели.');
       if (
-        (query.operation === 'member_card' || query.operation === 'member_image') &&
+        (query.operation === 'member_card' ||
+          query.operation === 'member_image' ||
+          isMemberUpdate(query)) &&
         !validMemberResponse(query, value)
       )
         throw new CabinetError('unavailable', 'Не удалось проверить данные участника.');

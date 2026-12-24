@@ -271,8 +271,8 @@ export function memberGallery(
   through: number,
   now: number,
   offset = 0,
+  profile = memberProfile(db, scope, actor, user, owner, now),
 ) {
-  const profile = memberProfile(db, scope, actor, user, owner, now);
   if (!profile) return null;
   const { since } = profile;
   const page =

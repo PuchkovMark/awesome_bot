@@ -39,6 +39,9 @@ function shape(query: CabinetQuery, v: Record<string, unknown>) {
     case 'watch':
       if (query.topic) return validRefresh(query.topic, v);
       return typeof v.cursor === 'string' && object(v.changes);
+    case 'member_check':
+    case 'member_stats':
+    case 'member_gallery':
     case 'member_card':
     case 'member_image':
       return validMemberResponse(query, v);

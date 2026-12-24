@@ -78,11 +78,31 @@ export interface MemberReport {
   people: number | null;
   snapshotAt: number | null;
   rosterComplete: boolean;
-  coverage: { movements: Coverage; messages: Coverage; requests: Coverage; tokens: Coverage };
-  starts: { movements: number; messages: number | null; requests: number; tokens: number };
+  coverage: {
+    movements: Coverage;
+    messages: Coverage;
+    requests: Coverage;
+    tokens: Coverage;
+  };
+  starts: {
+    movements: number;
+    messages: number | null;
+    requests: number;
+    tokens: number;
+  };
   total: MemberMovement | null;
-  points: { at: number; coverage: Coverage; joined: number | null; departed: number | null }[];
-  intervals: { from: number; through: number; joined: number; departed: number }[];
+  points: {
+    at: number;
+    coverage: Coverage;
+    joined: number | null;
+    departed: number | null;
+  }[];
+  intervals: {
+    from: number;
+    through: number;
+    joined: number;
+    departed: number;
+  }[];
   members: MemberActivity[];
   next: UserId | null;
   totalMembers?: number;
@@ -105,7 +125,12 @@ export interface MemberStatistics {
   changes: number;
   startedAt: number;
   actions: { operation: string; outcome: string; amount: number }[];
-  tokens: (SplitAmounts & { purpose: string; media: number; errors: number; retries: number })[];
+  tokens: (SplitAmounts & {
+    purpose: string;
+    media: number;
+    errors: number;
+    retries: number;
+  })[];
   orderKinds: { image: number; web: number; both: number };
 }
 
@@ -114,19 +139,51 @@ export interface MemberDirectory {
   search: string;
   form: FormFilter;
 }
-export type MemberSelection = Omit<MemberTarget, 'operation'> & { user: UserId };
+export type MemberSelection = Omit<MemberTarget, 'operation'> & {
+  user: UserId;
+};
 export type MemberRead =
   | (MemberSelection & { operation: 'member_card'; offset: number })
-  | (MemberSelection & { operation: 'member_image'; key: string; preview: boolean });
+  | (MemberSelection & {
+      operation: 'member_image';
+      key: string;
+      preview: boolean;
+    });
 export interface MemberGallery {
   count: number;
   edits: number;
   partial: boolean;
   available: number | null;
-  items: { id: number; kind: 'drawing' | 'edit'; created: number; expires: number }[];
+  items: {
+    id: number;
+    kind: 'drawing' | 'edit';
+    created: number;
+    expires: number;
+  }[];
   next: number | null;
 }
+export type MemberUpdate = MemberSelection & {
+  operation: 'member_check' | 'member_stats' | 'member_gallery';
+  offset: number;
+};
+export function isMemberUpdate(q: import('./cabinet-bot').CabinetQuery): q is MemberUpdate {
+  return memberUpdate(q.operation);
+}
+export function memberUpdate(op: unknown): op is MemberUpdate['operation'] {
+  return op === 'member_check' || op === 'member_stats' || op === 'member_gallery';
+}
+export type MemberMetrics = Omit<MemberCardData, 'profile' | 'profileVersion' | 'gallery'>;
+export type MemberDrawings = Pick<
+  MemberCardData,
+  keyof MemberSelection | 'offset' | 'from' | 'through' | 'gallery'
+>;
+export type MemberPermission = Omit<MemberDrawings, 'gallery'> & {
+  profileVersion: string;
+  status: MemberCardData['profile']['status'];
+  drawings: number[];
+};
 export interface MemberCardData extends MemberSelection {
+  profileVersion?: string;
   from: number;
   through: number;
   role: 'admin' | 'member' | 'unknown';

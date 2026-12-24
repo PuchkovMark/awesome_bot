@@ -1,4 +1,4 @@
-import type { MemberRead } from './cabinet-participants';
+import type { MemberRead, MemberUpdate } from './cabinet-participants';
 function row(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
@@ -69,7 +69,7 @@ function statistics(stats: unknown) {
     count(orderKinds.both)
   );
 }
-export function validMemberResponse(q: MemberRead, v: unknown) {
+export function validMemberResponse(q: MemberRead | MemberUpdate, v: unknown) {
   if (
     !row(v) ||
     q.chatId !== v.chatId ||
@@ -90,37 +90,20 @@ export function validMemberResponse(q: MemberRead, v: unknown) {
       /^[a-zA-Z0-9+/]+={0,2}$/.test(v.base64)
     );
   const { profile, stats, gallery, activity } = v;
-  return (
-    q.offset === v.offset &&
-    instant(v.from) &&
-    instant(v.through) &&
-    v.through >= v.from &&
-    (v.role === 'admin' || v.role === 'member' || v.role === 'unknown') &&
-    row(v.coverage) &&
-    coverage(v.coverage.messages) &&
-    coverage(v.coverage.movements) &&
-    coverage(v.coverage.tokens) &&
-    coverage(v.coverage.requests) &&
-    row(v.starts) &&
-    row(activity) &&
-    activity.user === q.user &&
-    (activity.name === null || typeof activity.name === 'string') &&
-    (activity.messages === null || count(activity.messages)) &&
-    (activity.requests === null || count(activity.requests)) &&
-    (activity.model === null || amount(activity.model)) &&
-    (activity.generator === null || amount(activity.generator)) &&
-    row(profile) &&
-    ['filled', 'empty', 'unknown'].includes(String(profile.status)) &&
-    typeof profile.restricted === 'boolean' &&
-    (profile.picture === null ||
-      (typeof profile.picture === 'string' && /^[a-f0-9]{16}$/.test(profile.picture))) &&
-    Array.isArray(profile.pairs) &&
-    profile.pairs.every(
-      (p) => row(p) && typeof p.question === 'string' && typeof p.answer === 'string',
-    ) &&
-    ((profile.status === 'filled' && !profile.restricted) ||
-      (!profile.pairs.length && profile.picture === null)) &&
-    statistics(stats) &&
+  if (q.offset !== v.offset || !instant(v.from) || !instant(v.through) || v.through < v.from)
+    return false;
+  const version =
+    typeof v.profileVersion === 'string' && /^[A-Za-z0-9_-]{43}$/u.test(v.profileVersion);
+  if (q.operation === 'member_check')
+    return (
+      version &&
+      Object.keys(v).length === 11 &&
+      ['filled', 'empty', 'unknown'].includes(String(v.status)) &&
+      Array.isArray(v.drawings) &&
+      v.drawings.length <= 12 &&
+      v.drawings.every(count)
+    );
+  const drawings =
     row(gallery) &&
     typeof gallery.partial === 'boolean' &&
     count(gallery.count) &&
@@ -137,6 +120,39 @@ export function validMemberResponse(q: MemberRead, v: unknown) {
         instant(i.expires) &&
         i.created < i.expires &&
         (i.kind === 'drawing' || i.kind === 'edit'),
-    )
+    );
+  if (q.operation === 'member_gallery') return drawings && Object.keys(v).length === 9;
+  const metrics =
+    (v.role === 'admin' || v.role === 'member' || v.role === 'unknown') &&
+    row(v.coverage) &&
+    coverage(v.coverage.messages) &&
+    coverage(v.coverage.movements) &&
+    coverage(v.coverage.tokens) &&
+    coverage(v.coverage.requests) &&
+    row(v.starts) &&
+    row(activity) &&
+    activity.user === q.user &&
+    (activity.name === null || typeof activity.name === 'string') &&
+    (activity.messages === null || count(activity.messages)) &&
+    (activity.requests === null || count(activity.requests)) &&
+    (activity.model === null || amount(activity.model)) &&
+    (activity.generator === null || amount(activity.generator)) &&
+    statistics(stats);
+  if (q.operation === 'member_stats') return metrics && Object.keys(v).length === 13;
+  return (
+    metrics &&
+    drawings &&
+    (v.profileVersion === undefined || version) &&
+    row(profile) &&
+    ['filled', 'empty', 'unknown'].includes(String(profile.status)) &&
+    typeof profile.restricted === 'boolean' &&
+    (profile.picture === null ||
+      (typeof profile.picture === 'string' && /^[a-f0-9]{16}$/.test(profile.picture))) &&
+    Array.isArray(profile.pairs) &&
+    profile.pairs.every(
+      (p) => row(p) && typeof p.question === 'string' && typeof p.answer === 'string',
+    ) &&
+    ((profile.status === 'filled' && !profile.restricted) ||
+      (!profile.pairs.length && profile.picture === null))
   );
 }

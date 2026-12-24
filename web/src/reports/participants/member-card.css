@@ -355,3 +355,22 @@
     width: 45%;
   }
 }
+
+.member-verification {
+  position: fixed;
+  top: calc(var(--cabinet-safe-top, 0px) + 8px);
+  inset-inline-start: 16px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--cabinet-surface);
+  z-index: 1200;
+  animation: show-check 0.25s step-end;
+}
+@keyframes show-check {
+  from {
+    visibility: hidden;
+  }
+  to {
+    visibility: visible;
+  }
+}

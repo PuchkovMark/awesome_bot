@@ -25,6 +25,7 @@ export function testMember(): MemberCardData {
     },
     coverage: { messages: 'complete', requests: 'complete', tokens: 'none', movements: 'complete' },
     starts: { messages: from, requests: from, tokens: from, movements: from },
+    profileVersion: 'a'.repeat(43),
     profile: {
       status: 'filled',
       pairs: [{ question: 'Куда любишь ездить?', answer: 'К озеру' }],
