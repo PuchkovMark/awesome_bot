@@ -1,3 +1,4 @@
+import { useLiveStamp } from '../../shared/live/LiveChanges';
 import { useEffectEvent, useLayoutEffect, useState } from 'react';
 import { Alert, Box, Stack } from '@mui/material';
 import type { CabinetTarget } from '../../../../src/contracts/cabinet-bot';
@@ -51,10 +52,12 @@ export function ChatControls({
         : section === 'pins'
           ? ('events' as const)
           : undefined;
+  const live = useLiveStamp(section === 'polls' ? 'polls' : 'memory');
   const read = useLiveRead(
     view + '/' + chatId + '/' + generation + '/' + panel,
     stamp + '/' + reload + '/' + lookup + '/' + before + '/' + closed,
     async (_, signal) => ({
+      live,
       lookup,
       before,
       closed,
@@ -73,7 +76,29 @@ export function ChatControls({
     }),
   );
   const close = useEffectEvent(denied);
-  const error = read?.error;
+  const data = read?.data?.value;
+  const visible = section === 'memory' || (section === 'polls' && data?.polls.length);
+  const metrics = useLiveRead(
+    data ?? 'inactive',
+    visible && data && live !== read?.data?.live ? live : undefined,
+    async (_, signal) => {
+      const polls =
+        section === 'memory'
+          ? null
+          : await Promise.all(
+              (data?.polls ?? []).slice(0, 25).map(async (p) => {
+                const encoded = new TextEncoder().encode(JSON.stringify([p.title, p.options]));
+                const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', encoded));
+                return {
+                  id: p.id,
+                  signature: Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join(''),
+                };
+              }),
+            );
+      return client.detail({ operation: 'panel_metrics', view, chatId, generation, polls }, signal);
+    },
+  );
+  const error = read?.error ?? metrics?.error;
   useLayoutEffect(() => {
     if (
       error instanceof CabinetError &&
@@ -81,7 +106,6 @@ export function ChatControls({
     )
       close(error);
   }, [error]);
-  const data = read?.data?.value;
 
   if (!data)
     return error ? (
@@ -89,9 +113,25 @@ export function ChatControls({
     ) : (
       <Alert severity="info">Получаем настройки…</Alert>
     );
-  const editor = { data, save: command.save(data.token) };
+  const liveData = metrics?.data;
+  let stale = false;
+  const polls =
+    liveData && section === 'polls'
+      ? data.polls.map((p, i) => {
+          if (i >= 25) return p;
+          const fresh = liveData.votes.find((v) => v.id === p.id);
+          if (!fresh || fresh.counts.length !== p.options.length) {
+            stale = true;
+            return p;
+          }
+          return { ...p, closed: fresh.closed, counts: fresh.counts };
+        })
+      : data.polls;
+  const editor = { data: { ...data, polls }, save: command.save(data.token) };
   return (
     <Stack spacing={2} sx={{ overflowWrap: 'anywhere' }}>
+      <ReadWarning read={metrics} section="показатели" />
+      {stale && <Alert severity="info">Опрос изменился. Обновите опросы.</Alert>}
       <ReadWarning read={read} section="настройки" />
       <CommandFeedback
         command={command}
@@ -143,7 +183,9 @@ export function ChatControls({
             {...editor}
           />
         )}
-        {section === 'memory' && <Memory {...editor} />}
+        {section === 'memory' && (
+          <Memory {...editor} current={liveData?.history ?? data.history.count} />
+        )}
         {section === 'welcome' && <Welcome {...editor} />}
         {section === 'passport' && <Passport {...editor} />}
         {section === 'behavior' && <Behavior {...editor} />}

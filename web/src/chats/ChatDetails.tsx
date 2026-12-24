@@ -69,6 +69,7 @@ export function ChatDetails({
   setTab,
   refresh,
   liveStatus,
+  initialMetric,
 }: {
   chat: CabinetChat;
   client: CabinetClient;
@@ -77,6 +78,7 @@ export function ChatDetails({
   setTab: (value: ChatTab) => void;
   denied?: (e: CabinetError) => void;
   refresh: () => void;
+  initialMetric?: 'messages' | 'web' | 'images' | undefined;
   liveStatus?: Parameters<typeof LiveStatus>[0]['status'];
 }) {
   const [accessVersion, resetAccess] = useState(0);
@@ -106,6 +108,7 @@ export function ChatDetails({
   return (
     <CabinetNavigation
       view="owner"
+      initialMetric={initialMetric}
       place={{
         view: 'owner',
         scope: [chat.chatId, chat.generation, chat.enabled, chat.state, accessVersion].join('/'),

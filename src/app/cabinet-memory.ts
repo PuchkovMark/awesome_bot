@@ -3,7 +3,7 @@ import { ownerControl, preparingControl, type ControlChange } from '../contracts
 import { historyBounds, historyClearStore } from '../storage/history-retention-store';
 import type { Outcome } from '../storage/cabinet-control-requests';
 
-export function historySnapshot({ db, scope, now }: ControlContext) {
+export function historySnapshot({ db, scope, now }: Pick<ControlContext, 'db' | 'scope' | 'now'>) {
   const b = historyBounds(db, scope.chatId, now);
   return db
     .prepare(

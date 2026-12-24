@@ -171,7 +171,10 @@ export function cabinetBotClient(socketPath: string) {
       readsReminders(query.operation) ||
       ('action' in query && query.action.kind === 'cancelReminder') ||
       ('withResult' in query && query.withResult === true);
-    const refresh = memberUpdate(query.operation) || (query.operation === 'watch' && !!query.topic);
+    const refresh =
+      query.operation === 'panel_metrics' ||
+      memberUpdate(query.operation) ||
+      (query.operation === 'watch' && !!query.topic);
     if (owner || controlWrite(query.operation) || reminders || refresh) {
       const key = await identity(socketPath);
       if (

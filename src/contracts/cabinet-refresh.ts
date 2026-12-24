@@ -1,3 +1,5 @@
+import { integer, record, list, bool, nullable, text } from './cabinet-controls';
+import type { CabinetTarget } from './cabinet-bot';
 import type { CabinetLiveSnapshot, CabinetWatch } from './cabinet-live';
 
 export const refreshProtocol = 1;
@@ -50,5 +52,43 @@ export function validRefresh(topic: RefreshTopic, value: unknown): value is Cabi
   return (
     Object.keys(changes).length === keys.length &&
     Object.entries(changes).every(([k, v]) => keys.includes(k) && stamp(v))
+  );
+}
+
+export type PanelQuery = CabinetTarget & {
+  operation: 'panel_metrics';
+  view: CabinetWatch['view'];
+  polls: { id: number; signature: string }[] | null;
+};
+export type PanelMetrics = {
+  history: number | null;
+  votes: { id: number; counts: number[]; closed: boolean }[];
+};
+const checkPoll = record({ id: integer, signature: text });
+export function validPolls(value: unknown): value is PanelQuery['polls'] {
+  return (
+    value === null ||
+    (Array.isArray(value) &&
+      value.length > 0 &&
+      value.length <= 25 &&
+      value.every((p) => checkPoll(p) && p.id > 0 && /^[0-9a-f]{64}$/u.test(p.signature)) &&
+      new Set(value.map((p) => p.id)).size === value.length)
+  );
+}
+const panelShape = record({
+  history: nullable(integer),
+  votes: list(record({ id: integer, closed: bool, counts: list(integer) })),
+});
+export function validPanel(query: PanelQuery, data: unknown): data is PanelMetrics {
+  if (!panelShape(data)) return false;
+  const { polls } = query;
+  if (!polls) return data.history !== null && data.votes.length === 0;
+  return (
+    data.history === null &&
+    data.votes.length <= polls.length &&
+    new Set(data.votes.map((v) => v.id)).size === data.votes.length &&
+    data.votes.every(
+      (v) => polls.some((p) => p.id === v.id) && v.counts.length >= 2 && v.counts.length <= 9,
+    )
   );
 }

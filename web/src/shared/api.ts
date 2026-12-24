@@ -1,5 +1,9 @@
 import { isMemberUpdate } from '../../../src/contracts/cabinet-participants';
-import { validRefresh } from '../../../src/contracts/cabinet-refresh';
+import {
+  validRefresh,
+  validPanel,
+  type PanelMetrics,
+} from '../../../src/contracts/cabinet-refresh';
 import { validMemberResponse } from '../../../src/contracts/member-response';
 import { validSchedule, type CabinetSchedule } from '../../../src/contracts/cabinet-reminders';
 import { validReportReply } from '../../../src/contracts/cabinet-report-response';
@@ -57,6 +61,7 @@ type Details = Record<CabinetChange['operation'], CommandWrite> & {
     local_chat: { chat: MemberChat };
     member_chats: MemberChatList;
     members: MemberReport;
+    panel_metrics: PanelMetrics;
     member_check: import('../../../src/contracts/cabinet-participants').MemberPermission;
     member_gallery: import('../../../src/contracts/cabinet-participants').MemberDrawings;
     member_stats: import('../../../src/contracts/cabinet-participants').MemberMetrics;
@@ -226,6 +231,8 @@ export function createCabinetClient(
         throw new CabinetError(reason, message);
       }
       const value: unknown = await response.json();
+      if (query.operation === 'panel_metrics' && !validPanel(query, value))
+        throw new CabinetError('unavailable', 'Показатели временно недоступны.');
       if (query.operation === 'watch' && query.topic && !validRefresh(query.topic, value))
         throw new CabinetError('unavailable', 'Не удалось сверить показатели.');
       if (

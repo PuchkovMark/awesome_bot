@@ -606,7 +606,7 @@ test('счётчик открывает активность за сегодня
     });
   try {
     await act(async () => root.render(<Cabinet client={client} />));
-    await click('Активность за сегодня · Кабинет');
+    await click('С картинками за сегодня · Кабинет');
     expect(element.textContent).toContain('Среднее ожидание');
     expect(element.querySelector('[aria-label="Ограничения статистики"]')).toBeNull();
     await click('Неделя');

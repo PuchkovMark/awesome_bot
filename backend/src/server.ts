@@ -238,6 +238,7 @@ export function createWebServer(
               query.operation !== 'local_report' &&
               !(
                 (query.operation === 'members' ||
+                  query.operation === 'panel_metrics' ||
                   isMemberUpdate(query) ||
                   query.operation === 'member_card' ||
                   query.operation === 'member_image' ||

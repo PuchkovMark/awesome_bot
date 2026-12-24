@@ -1,3 +1,4 @@
+import { panelMetrics } from './cabinet-panel-metrics';
 import { isMemberUpdate } from '../contracts/cabinet-participants';
 import { refreshProtocol } from '../contracts/cabinet-refresh';
 import { readMemberImage } from './cabinet-member-image';
@@ -69,6 +70,7 @@ export function cabinetOperations(options: {
   const reports = cabinetReports(options);
   const budgets = cabinetBudgets(options);
   return async (actor, query, binding, signal) => {
+    if (query.operation === 'panel_metrics') return panelMetrics(options, actor, query, binding);
     if (query.operation === 'watch') {
       const deadline = performance.now() + 15_000;
       do {

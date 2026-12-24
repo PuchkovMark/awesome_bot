@@ -141,6 +141,14 @@
   font-size: 0.83rem;
   color: var(--cabinet-muted);
 }
+.chat-counts button {
+  min-height: 44px;
+  font: inherit;
+  color: inherit;
+  gap: 0.4em;
+  padding: 0;
+  text-align: start;
+}
 .chat-counts b {
   color: var(--cabinet-text);
   font-variant-numeric: tabular-nums;

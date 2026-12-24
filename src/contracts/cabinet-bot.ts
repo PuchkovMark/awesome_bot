@@ -1,4 +1,4 @@
-import { validTopic } from './cabinet-refresh';
+import { validTopic, validPolls, type PanelQuery, type PanelMetrics } from './cabinet-refresh';
 import { reminderQuery, type ReminderQuery, type CabinetSchedule } from './cabinet-reminders';
 import { controlQuery, controlReceipt } from './cabinet-controls';
 import type { CabinetWatch, CabinetLiveSnapshot } from './cabinet-live';
@@ -169,6 +169,7 @@ export type CabinetValue =
   | CabinetLiveSnapshot
   | MemberChatList
   | MemberReport
+  | PanelMetrics
   | import('./cabinet-participants').MemberPermission
   | import('./cabinet-participants').MemberMetrics
   | import('./cabinet-participants').MemberDrawings
@@ -188,6 +189,7 @@ export type CabinetQuery =
   | ({ operation: 'local_report'; section: ReportSection; period: CabinetPeriod } & CabinetTarget)
   | CabinetWatch
   | MemberQuery
+  | PanelQuery
   | import('./cabinet-participants').MemberUpdate
   | import('./cabinet-participants').MemberRead
   | { operation: 'chats'; after?: ChatId }
@@ -282,6 +284,13 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
   const controls = controlQuery(target, value);
   if (controls) return controls;
   const count = Object.keys(value).length;
+  if (
+    value.operation === 'panel_metrics' &&
+    count === 5 &&
+    (value.view === 'local' || value.view === 'owner') &&
+    validPolls(value.polls)
+  )
+    return { ...target, operation: 'panel_metrics', view: value.view, polls: value.polls };
   if (value.operation === 'local_chat' && count === 3)
     return { ...target, operation: 'local_chat' };
   if (

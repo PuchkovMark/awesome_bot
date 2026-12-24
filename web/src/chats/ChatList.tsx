@@ -62,6 +62,7 @@ export function ChatList({
     select(next);
     navigate?.(next, replace);
   }
+  const [metric, selectMetric] = useState<'images' | 'web' | 'messages'>();
   const selectedId = target?.chatId;
   function denied(e: CabinetError) {
     if (e.reason === 'stale_request') {
@@ -160,6 +161,7 @@ export function ChatList({
         >
           <ChatDetails
             chat={selected}
+            initialMetric={metric}
             denied={denied}
             tab={tab}
             setTab={(v) => go(selected, v)}
@@ -237,6 +239,7 @@ export function ChatList({
                       aria-pressed={selected?.chatId === chat.chatId}
                       onClick={(event) => {
                         openedFrom.current = event.currentTarget.id;
+                        selectMetric(undefined);
                         go(chat);
                       }}
                     >
@@ -283,51 +286,50 @@ export function ChatList({
                         </Typography>
                       )}
                     </CardActionArea>
-                    <CardActionArea
-                      className="counts-link"
-                      id={'counts-' + chat.chatId}
-                      aria-label={'Активность за сегодня · ' + (chat.title ?? chat.chatId)}
-                      onClick={(event) => {
-                        openedFrom.current = event.currentTarget.id;
-                        go(chat, 'activity');
-                      }}
-                    >
-                      <span className="chat-counts">
-                        {chat.todayMessages !== undefined && (
-                          <span>
-                            Сообщений в журнале{' '}
-                            <b>
-                              <LiveValue>{chat.todayMessages.toLocaleString('ru-RU')}</LiveValue>
-                            </b>
-                          </span>
-                        )}
-                        <span>
-                          С картинками{' '}
-                          <b>
-                            <LiveValue>
-                              {chat.startedAt === null || chat.startedAt > result.through
+                    <div className="counts-link">
+                      <div className="chat-counts">
+                        {(['messages', 'images', 'web'] as const).map((key) => {
+                          if (
+                            key === 'messages' &&
+                            (chat.todayMessages === undefined || chat.kind !== 'group')
+                          )
+                            return null;
+                          const label = {
+                            messages: 'Сообщений в журнале',
+                            images: 'С картинками',
+                            web: 'С веб-поиском',
+                          }[key];
+                          const value =
+                            key === 'messages'
+                              ? chat.todayMessages!.toLocaleString('ru-RU')
+                              : chat.startedAt === null || chat.startedAt > result.through
                                 ? 'Нет данных'
-                                : chat.images}
-                            </LiveValue>
-                          </b>
-                        </span>
-                        <span>
-                          С веб-поиском{' '}
-                          <b>
-                            <LiveValue>
-                              {chat.startedAt === null || chat.startedAt > result.through
-                                ? 'Нет данных'
-                                : chat.web}
-                            </LiveValue>
-                          </b>
-                        </span>
-                      </span>
+                                : chat[key];
+                          return (
+                            <Button
+                              key={key}
+                              id={key + '-' + chat.chatId}
+                              aria-label={label + ' за сегодня · ' + (chat.title ?? chat.chatId)}
+                              onClick={(event) => {
+                                openedFrom.current = event.currentTarget.id;
+                                selectMetric(key);
+                                go(chat, key === 'messages' ? 'conversation' : 'activity');
+                              }}
+                            >
+                              {label}{' '}
+                              <b>
+                                <LiveValue>{value}</LiveValue>
+                              </b>
+                            </Button>
+                          );
+                        })}
+                      </div>
                       {chat.startedAt !== null &&
                         chat.startedAt > result.day &&
                         chat.startedAt <= result.through && (
                           <small>Данные с {utcTime(chat.startedAt)} UTC</small>
                         )}
-                    </CardActionArea>
+                    </div>
                   </Card>
                 ))}
               </List>

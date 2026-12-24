@@ -112,15 +112,24 @@ export function CabinetNavigation({
   children,
   status,
   personal = false,
+  initialMetric,
 }: {
   place?: Place;
   view: View;
   children: ReactNode;
   status?: ReactNode;
   personal?: boolean;
+  initialMetric?: 'messages' | 'web' | 'images' | undefined;
 }) {
   const session = useContext(CabinetSession);
-  const memory = useMemo(createSelection, [place?.scope, view, place?.role]);
+  const memory = useMemo(() => {
+    const selection = createSelection();
+    if (initialMetric === 'messages')
+      Object.assign(selection.latest, { messages: 'today', destination: 'messages' });
+    else if (initialMetric)
+      Object.assign(selection.latest, { metric: initialMetric, report: 'today' });
+    return selection;
+  }, [place?.scope, view, place?.role, initialMetric]);
   const mobile = useMediaQuery('(max-width: 899px)');
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const standalone = useState(false);
