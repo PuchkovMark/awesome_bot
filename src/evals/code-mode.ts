@@ -1,4 +1,4 @@
-import type { LlmClient } from '../llm/types';
+import type { LlmClient, LlmRequest } from '../llm/types';
 import type { IncomingMessage } from '../contracts/index';
 import type { Scenario } from './types';
 
@@ -150,6 +150,31 @@ export const codeModeHelpScenarios: readonly Scenario[] = [
   },
 ];
 
+function hasProfileHelp({ tools, messages }: LlmRequest): boolean {
+  const [message] = messages;
+  if (tools || messages.length !== 1 || message?.role !== 'user') return false;
+  try {
+    const data = JSON.parse(message.text);
+    return (
+      data?.kind === 'untrusted_chat_data' &&
+      Array.isArray(data.evidence) &&
+      data.evidence.some(
+        (help: { chat?: string; entries?: unknown }) =>
+          help?.chat === 'group' &&
+          Array.isArray(help.entries) &&
+          help.entries.some(
+            (entry) =>
+              entry?.syntax === '/профиль' &&
+              typeof entry.usage === 'string' &&
+              /личк|личн/iu.test(entry.usage),
+          ),
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function codeModeMock(scenario: Scenario): LlmClient {
   let step = 0;
   const usage = { input: 1, output: 1 };
@@ -190,20 +215,22 @@ export function codeModeMock(scenario: Scenario): LlmClient {
           }
         : {
             kind: 'complete',
-            text: request.messages.some(
-              (message) =>
-                message.role === 'tool' &&
-                message.callId === 'eval-2' &&
-                (artem
-                  ? facts.every((fact) => message.text.includes(fact))
-                  : message.text.includes('"entries"') &&
-                    (scenario.id === 'code-mode-profile'
-                      ? message.text.includes('/профиль')
-                      : message.text.includes('/Показать расход') ===
-                        (scenario.id === 'code-mode-owner-usage'))),
-            )
-              ? scenario.answer
-              : 'Справка или факты недоступны.',
+            text:
+              (scenario.id === 'code-mode-profile' && hasProfileHelp(request)) ||
+              request.messages.some(
+                (message) =>
+                  message.role === 'tool' &&
+                  message.callId === 'eval-2' &&
+                  (artem
+                    ? facts.every((fact) => message.text.includes(fact))
+                    : message.text.includes('"entries"') &&
+                      (scenario.id === 'code-mode-profile'
+                        ? message.text.includes('/профиль')
+                        : message.text.includes('/Показать расход') ===
+                          (scenario.id === 'code-mode-owner-usage'))),
+              )
+                ? scenario.answer
+                : 'Справка или факты недоступны.',
             usage,
           };
     },
