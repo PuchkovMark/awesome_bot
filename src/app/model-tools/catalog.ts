@@ -26,6 +26,7 @@ interface CodeSelection {
   offerSkill: boolean;
   replyToMeme?: boolean;
   privateMeme?: boolean;
+  initiativeMemeHint?: string;
   creationSchema: LlmToolDescription | undefined;
   topicReading: boolean;
 }
@@ -139,7 +140,12 @@ export function codeSchemas(input: CodeSelection) {
       offer(tool);
   if (!groupCatalog || input.replyToMeme || input.privateMeme) {
     const joke = available.find((tool) => tool.name === 'make_meme');
-    if (joke) offer(joke, 0);
+    if (joke) {
+      // При инициативе пояснения к рисункам могут не поместиться. Сам список
+      // разрешённых сцен остаётся в схеме, которую проверяет реестр.
+      const brief = input.initiativeMemeHint;
+      offer(brief && !fits([...offered, joke], 0) ? { ...joke, description: brief } : joke, 0);
+    }
   }
   if (groupCatalog && creationSchema) offer(creationSchema, 1024);
   const read = topicReading && available.find((t) => t.name === 'read_topic');

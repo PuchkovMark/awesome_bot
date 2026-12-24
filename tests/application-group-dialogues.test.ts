@@ -272,9 +272,11 @@ test('до клиента дошли только разрешённые лим�
 
 test('отказ вызова вне списка не открывает архив и не выдаёт верный ответ', async () => {
   const scene = { ...get('project-none'), schemas: 'standard' as const };
+  const requests: LlmRequest[] = [];
   const row = await runDialogue(scene, {
     client: {
       async complete(req) {
+        requests.push(req);
         if (!req.messages.some((m) => m.role === 'tool'))
           return toolCall('run_code', {
             code: 'return await callTool("history_search",{query:"Облачный город"});',
@@ -289,6 +291,12 @@ test('отказ вызова вне списка не открывает арх
   expect(sample.calls[0]!.schemas).toContain('history_discussion');
   expect(sample.tools).toEqual(['run_code']);
   expect(sample.toolOutcomes).toEqual(['denied']);
+  expect(requests).toHaveLength(2);
+  for (const request of requests) {
+    const context = JSON.parse(request.messages[0]!.text!);
+    expect(context).not.toHaveProperty('historyExcerpts');
+    expect(context).not.toHaveProperty('remembered');
+  }
   expect(sample.first).toEqual([]);
   expect(sample.last).toEqual([]);
   expect(row.outcome).toBe('failed');

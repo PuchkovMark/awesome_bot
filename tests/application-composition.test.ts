@@ -44,6 +44,40 @@ test('открытие схем и ограничения места не доб
   });
   expect(input.initial[0]?.description).toBe('find_tools');
 });
+test('при инициативе каталог сокращает только пояснения к разрешённым сценам', () => {
+  const initiativeMemeHint = 'Без имён и цитат. Источник current.';
+  const joke: LlmToolDescription = {
+    name: 'make_meme',
+    description: initiativeMemeHint + ' postpone — перенос встречи',
+    parameters: { type: 'object', properties: { scene: { enum: ['postpone'] } } },
+  };
+  const brief = { ...joke, description: initiativeMemeHint };
+  const limit = estimateRequestInput({ ...request, tools: [brief] });
+  const input = {
+    request,
+    limit,
+    groupCatalog: false,
+    reserve: 0,
+    initial: [],
+    available: [joke],
+    native: [],
+    discoveredWrites: new Set<string>(),
+    offerSkill: false,
+    creationSchema: undefined,
+    topicReading: false,
+  };
+  const active = { ...input, initiativeMemeHint };
+  expect(codeSchemas(active)).toEqual({ offered: [brief], noRoom: [] });
+  expect(codeSchemas({ ...active, limit: limit - 1 })).toEqual({
+    offered: [],
+    noRoom: ['make_meme'],
+  });
+  const full = estimateRequestInput({ ...request, tools: [joke] });
+  expect(codeSchemas({ ...active, limit: full }).offered).toEqual([joke]);
+  expect(codeSchemas({ ...active, available: [] }).offered).toEqual([]);
+  expect(codeSchemas({ ...input, privateMeme: true }).offered).toEqual([]);
+});
+
 test('в тесном окне пересказ доступен вместе с файлом в пределах резерва', () => {
   const creationSchema = schemas('create_file')[0]!;
   const native = schemas('chat_recap', 'clarify_recap');

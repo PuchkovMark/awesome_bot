@@ -13,6 +13,9 @@ import type { RuntimeTool, ToolReply } from '../tools/registry';
 
 const denied = { text: '{"status":"denied"}', outcome: 'denied' } as const;
 
+export const initiativeMemeHint =
+  'Одна шутка по ситуации вместо реплики, без имён и цитат. Две короткие строки, source=current. Если неуместно, пропусти.';
+
 export function publishedMeme(
   storage: Storage,
   work: Pick<QueueHandlerInput, 'scope'>,
@@ -100,7 +103,8 @@ export function memeTool(
     access: 'write',
     requiredCapabilities: ['uploadPhoto', 'reply'],
     description: initiative
-      ? 'Одна шутка по ситуации вместо реплики, без имён и цитат. Две короткие строки, source=current. Если неуместно, пропусти. ' +
+      ? initiativeMemeHint +
+        ' ' +
         choices
           .filter((scene) => scene !== 'keep')
           .map((scene) => scene + ' ' + scenes[scene].hint.split(' — ')[0])

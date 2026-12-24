@@ -224,7 +224,11 @@ export function conversationRetrieval(
       }));
       const used = new Set<MemoryEntry>();
       let included: typeof excerpts;
+      let shownOnly = false;
       return {
+        restrictToShown() {
+          shownOnly = true;
+        },
         current: () =>
           memory.current(scope, cutoff, [...used]) &&
           (included?.current() ?? true) &&
@@ -240,6 +244,7 @@ export function conversationRetrieval(
           ),
         ],
         decorate(request: LlmRequest, index: number, limit: number, hasDiscussion = false) {
+          if (shownOnly && !included && !used.size) return request;
           const user = request.messages[index];
           if (user?.role !== 'user' || !user.text) return request;
           const data = JSON.parse(user.text);
@@ -287,6 +292,7 @@ export function conversationRetrieval(
           const step = pair && !event ? 2 : 1;
           for (let i = 0; i < entries.length; i += step) {
             const group = entries.slice(i, i + step);
+            if (shownOnly && group.some((entry) => !used.has(entry))) continue;
             const items = group.map(visible);
             const fitted = fit([...remembered, ...items]);
             if (!fitted) continue;

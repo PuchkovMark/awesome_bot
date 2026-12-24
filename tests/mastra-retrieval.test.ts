@@ -71,7 +71,7 @@ async function example() {
       },
     ],
   };
-  return { first, next, scope, other, outside, input, storage, life };
+  return { first, next, scope, other, outside, input, storage, life, add };
 }
 test('при недоступной E5 видны действующая поправка и неполнота поиска, соседняя группа исключена', async () => {
   const { scope, other, first, next, input, storage, life } = await example();
@@ -103,6 +103,36 @@ test('при недоступной E5 видны действующая поп�
     await storage.close();
   }
 });
+test('после отказа освободившееся место не открывает новые сведения из памяти', async () => {
+  const { scope, input, storage, life, add } = await example();
+  try {
+    const text = 'Обмен книгами начнётся в семь часов.';
+    const source = await add(text, '3');
+    const service = conversationRetrieval(storage, scope, 100);
+    const ask = () => service.prepare('Напомни, где обмен книгами?', () => true, Infinity);
+    const empty = await ask();
+    expect(empty!.decorate(input, 0, 1)).toBe(input);
+    empty!.restrictToShown();
+    expect(empty!.decorate(input, 0, 30000)).toBe(input);
+    expect(empty!.sources()).toEqual([]);
+
+    const full = (await ask())!.decorate(input, 0, 30000);
+    const partial = await ask();
+    const quotes = partial!.decorate(input, 0, estimateRequestInput(full) - 1);
+    const data = JSON.parse(quotes.messages[0]!.text!);
+    expect(data.historyExcerpts).toMatchObject([{ text }]);
+    expect(data.remembered).toBeUndefined();
+    partial!.restrictToShown();
+    expect(partial!.decorate(input, 0, 30000)).toEqual(quotes);
+    expect(partial!.sources()).toEqual([source]);
+    expect(partial!.current()).toBe(true);
+    life.transaction(scope, (db) => db.prepare('DELETE FROM messages WHERE id=?').run(source));
+    expect(partial!.current()).toBe(false);
+  } finally {
+    await storage.close();
+  }
+});
+
 test('слабые совпадения E5 не вытесняют место встречи и прямую поправку из 2048 токенов', async () => {
   const f = await semanticFixture();
   try {

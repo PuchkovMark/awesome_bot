@@ -30,7 +30,7 @@ import { historyCompactor } from '../core/context/compact-working-set';
 import { deepSeekWindow } from '../core/context/model-window';
 import { taskPolicy, taskSession } from './long-task-runner';
 import { longTaskStore } from '../storage/long-task-store';
-import { memeTool, publishedMeme } from './meme-tool';
+import { initiativeMemeHint, memeTool, publishedMeme } from './meme-tool';
 import { vkMentionCommand } from '../channels/vk/normalize';
 import { voiceReplyTools } from './voice-reply-tools';
 import {
@@ -327,7 +327,9 @@ export function applicationTools(
 
     const conversationCatalog = mode === 'code' && !initiative && !recapChoice?.explicit;
     const groupCatalog = group && conversationCatalog;
-    const webResultReserve = 2304;
+    // Результат чтения через run_code до 1 800 байт возвращается вместе
+    // с вызовом и JSON-обёрткой. Такой же запас нужен для веб-поиска.
+    const readingReserve = 2304;
     let loopCurrent = () => work.isCurrent();
     const evidenceSession = group
       ? discussionEvidence(
@@ -863,6 +865,9 @@ export function applicationTools(
     const movementEvidence = new Set<string>();
     const traces: ReturnType<LoopTools['trace']>[number][] = [];
     const remember = (result: ToolExecution) => {
+      // На следующем шаге без схем может стать просторнее. Отказ не должен
+      // открывать модели дополнительные цитаты и факты из автоматического поиска.
+      if (result.outcome === 'denied') remembered?.restrictToShown();
       for (const user of result.subjectIds ?? []) subjects.add(user);
       for (const id of result.sourceIds ?? []) ids.add(id);
       if (result.current) guards.push(result.current);
@@ -1178,7 +1183,7 @@ export function applicationTools(
     // чтения. Проверяем тот же запас, с которым выбирали схемы и историю.
     const resultReserve = useCodeMode
       ? webForRequest
-        ? webResultReserve
+        ? readingReserve
         : 1200
       : nativeReadReserve(histories.length + privateRead.length);
     const groupNotice =
@@ -1237,7 +1242,11 @@ export function applicationTools(
           ? request.system + groupNotice
           : request.system.slice(0, at) + groupNotice + request.system.slice(at);
       const guided = { ...request, system };
-      const reserve = request.tools?.length ? resultReserve : 0;
+      const reserve = request.tools?.some((tool) => tool.name === 'run_code')
+        ? readingReserve
+        : request.tools?.length
+          ? resultReserve
+          : 0;
       return modelInputLimit && estimateRequestInput(guided) + reserve > modelInputLimit
         ? request
         : guided;
@@ -1807,7 +1816,7 @@ export function applicationTools(
           creationSchema &&
           !base.some((tool) => tool.name === creationSchema.name) &&
           fileCurrent() &&
-          fits([...base, creationSchema], webForRequest ? webResultReserve : 0)
+          fits([...base, creationSchema], webForRequest ? readingReserve : 0)
         )
           base = offered = [...base, creationSchema];
         if (!recipientSchema || !recipient || !offerRecipient() || !work.isCurrent() || !valid())
@@ -2350,12 +2359,13 @@ export function applicationTools(
           },
           limit: modelInputLimit ?? Infinity,
           groupCatalog: conversationCatalog,
-          reserve: document ? 3100 : webForRequest ? webResultReserve : 1850,
-          ...(webForRequest && { webReserve: webResultReserve }),
+          reserve: document ? 3100 : webForRequest ? readingReserve : 1850,
+          ...(webForRequest && { webReserve: readingReserve }),
           discoveredWrites,
           offerSkill: groupCatalog,
           replyToMeme,
           privateMeme: !group,
+          ...(initiative && { initiativeMemeHint }),
           creationSchema: creationSchema || undefined,
           topicReading: conversationCatalog && !!topics?.hasTopics,
         });

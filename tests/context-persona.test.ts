@@ -46,9 +46,8 @@ test('Макс применяется в старой беседе и в нов�
       expect(prepared.kind).toBe('ready');
       if (prepared.kind !== 'ready') throw Error();
       const block = persona(prepared.input);
-      expect(prepared.input.system.includes('Ты — Пенёк')).toBe(
-        work.scope.chatId === f.scope.chatId,
-      );
+      const group = work.scope.chatId === f.scope.chatId;
+      expect(prepared.input.system.includes('Ты — Пенёк')).toBe(group);
       expect(block).toMatchObject({
         kind: 'untrusted_persona',
         name: 'Макс',
@@ -61,7 +60,12 @@ test('Макс применяется в старой беседе и в нов�
       expect(block.style).toContain('Сохраняй точность и в шутках.');
       expect(block.style).not.toMatch(/выдум/iu);
       expect(prepared.input.system).not.toMatch(/подтверждённого итога|выдум|гадать/iu);
-      expect(prepared.input.system).toContain('по существу');
+      if (group) {
+        expect(prepared.input.system).toContain('задай один вопрос');
+        expect(prepared.input.system).toContain('сразу по сути');
+      } else {
+        expect(prepared.input.system).toContain('по существу');
+      }
       expect(prepared.metadata.persona).toEqual({
         version: globalRef('max'),
         bytes: Buffer.byteLength(',"persona":' + JSON.stringify(block)),
