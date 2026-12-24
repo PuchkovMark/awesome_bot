@@ -145,6 +145,10 @@ export function ChatReports({
             section={kind === 'tokens' ? 'отчёт о расходе токенов' : 'отчёт об активности'}
             retry={retry}
           />
+        ) : pending && state ? (
+          <span role="status" className="report-wait">
+            Загружаем отчёт…
+          </span>
         ) : pending ? (
           <div role="status" className="report-loading">
             Загружаем отчёт…
@@ -154,7 +158,12 @@ export function ChatReports({
           </div>
         ) : null}
         {state && !denied && (
-          <div className="report-values" inert={!read?.data} aria-hidden={!read?.data}>
+          <div
+            className="report-values"
+            data-switching={pending}
+            inert={!read?.data}
+            aria-hidden={!read?.data}
+          >
             <LiveValuePeriod value={state.report.period}>
               {read?.refreshing && (
                 <span role="status" className="refresh-note">

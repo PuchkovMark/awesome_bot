@@ -1,7 +1,8 @@
+import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import Paper from '@mui/material/Paper';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { type CabinetReport } from '../../../src/contracts/cabinet-reports';
 
@@ -36,6 +37,15 @@ export function HistoryChart({
   const [selected, select] = useState<number | null>(null);
   const active = rows.find((p) => p.at === selected) ?? rows.at(-1);
   if (selected !== null && active?.at !== selected) select(null);
+  const bars = useRef<HTMLDivElement>(null);
+  const index = active ? rows.indexOf(active) : -1;
+  function step(position: number, focus = false) {
+    const item = rows[position];
+    if (!item) return;
+    select(item.at);
+    if (focus) bars.current?.querySelectorAll('button')[position]?.focus({ preventScroll: true });
+  }
+  const unit = { hour: 'час', day: 'день', month: 'месяц' }[data.granularity];
   const label = (at: number) =>
     utc(
       at,
@@ -47,7 +57,7 @@ export function HistoryChart({
     );
   return (
     <Paper component="figure" variant="outlined" className="usage-chart">
-      <figcaption>
+      <figcaption aria-live="polite" aria-atomic="true">
         {active && (
           <>
             <span>{label(active.at)} UTC</span>{' '}
@@ -59,7 +69,27 @@ export function HistoryChart({
           </>
         )}
       </figcaption>
-      <div className="chart-bars" role="group" aria-label={measures[measure]}>
+      <div
+        ref={bars}
+        className="chart-bars"
+        role="group"
+        onKeyDown={(event) => {
+          const next =
+            event.key === 'ArrowLeft'
+              ? index - 1
+              : event.key === 'ArrowRight'
+                ? index + 1
+                : event.key === 'Home'
+                  ? 0
+                  : event.key === 'End'
+                    ? rows.length - 1
+                    : undefined;
+          if (next === undefined) return;
+          event.preventDefault();
+          step(next, true);
+        }}
+        aria-label={measures[measure]}
+      >
         {rows.map((p) => {
           const value = p[measure] ?? null;
           return (
@@ -68,10 +98,13 @@ export function HistoryChart({
               key={p.at}
               className={value === null ? 'missing' : undefined}
               aria-label={label(p.at) + ' UTC, ' + (value === null ? 'нет данных' : count(value))}
+              tabIndex={p === active ? 0 : -1}
               aria-pressed={p === active}
               onFocus={() => select(p.at)}
               onClick={() => select(p.at)}
-              onMouseEnter={() => select(p.at)}
+              onMouseEnter={() => {
+                if (!bars.current?.contains(document.activeElement)) select(p.at);
+              }}
             >
               <i
                 style={{
@@ -86,6 +119,16 @@ export function HistoryChart({
         <div className="chart-axis">
           <span>{label(rows[0]!.at)}</span>
           <span>{label(rows[rows.length - 1]!.at)}</span>
+        </div>
+      )}
+      {rows.length > 1 && (
+        <div className="chart-steps">
+          <Button tabIndex={-1} disabled={index <= 0} onClick={() => step(index - 1)}>
+            Предыдущий {unit}
+          </Button>
+          <Button tabIndex={-1} disabled={index >= rows.length - 1} onClick={() => step(index + 1)}>
+            Следующий {unit}
+          </Button>
         </div>
       )}
     </Paper>

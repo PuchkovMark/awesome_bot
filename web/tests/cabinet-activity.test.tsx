@@ -1,3 +1,4 @@
+import { HistoryChart } from '../src/reports/HistoryChart';
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -91,6 +92,33 @@ test('количество обновляется вместе со средни
     expect(host.textContent).toContain('21 измерение');
   } finally {
     await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+test('одна остановка Tab на графике, стрелки и кнопки выбирают соседний час', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  try {
+    const points = Array.from({ length: 23 }, (_, i) => ({ at: i * 3600000, images: String(i) }));
+    await act(async () =>
+      root.render(<HistoryChart data={{ granularity: 'hour', points }} measure="images" />),
+    );
+    const buttons = host.querySelectorAll('button');
+    expect([...buttons].filter((b) => b.tabIndex === 0)).toEqual([buttons[22]]);
+    await act(async () => buttons[22]!.focus());
+    await act(async () => {
+      buttons[22]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    });
+    expect(document.activeElement).toBe(buttons[21]);
+    expect(buttons[21]!.tabIndex).toBe(0);
+    expect(host.querySelector('figcaption strong')?.textContent).toBe('21');
+    await act(async () => buttons[24]!.click());
+    expect(buttons[22]!.tabIndex).toBe(0);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
     vi.unstubAllGlobals();
   }
 });

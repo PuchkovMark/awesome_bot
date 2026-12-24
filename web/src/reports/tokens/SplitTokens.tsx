@@ -33,7 +33,7 @@ export function SplitTokens({ data }: { data: CabinetSectionData<'tokens'> }) {
       {startCovered(split.startedAt, data.through) && (
         <>
           <TableContainer className="report-table-frame">
-            <Table size="small" className="report-table">
+            <Table size="small" className="report-table token-amounts">
               <TableHead>
                 <TableRow>
                   <TableCell component="th">Попытки модели</TableCell>
@@ -63,7 +63,11 @@ export function SplitTokens({ data }: { data: CabinetSectionData<'tokens'> }) {
           </Typography>
           <p>Расход генератора учитывается отдельно от модели.</p>
           <TableContainer className="report-table-frame">
-            <Table size="small" className="report-table" aria-label="Попытки внешнего генератора">
+            <Table
+              size="small"
+              className="report-table token-amounts"
+              aria-label="Попытки внешнего генератора"
+            >
               <TableHead>
                 <TableRow>
                   <TableCell component="th">Попытки</TableCell>

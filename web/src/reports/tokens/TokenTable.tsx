@@ -36,7 +36,7 @@ export function TokenTable({ data }: { data: CabinetSectionData<'tokens'> }) {
         Подтверждённый расход
       </Typography>
       <TableContainer className="report-table-frame">
-        <Table size="small" className="report-table">
+        <Table size="small" className="report-table token-amounts">
           <TableHead>
             <TableRow>
               <TableCell component="th">Работа</TableCell>
