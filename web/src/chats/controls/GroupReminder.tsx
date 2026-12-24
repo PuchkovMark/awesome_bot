@@ -1,3 +1,4 @@
+import { deadlineLabel, localMinute } from './deadline';
 import { useState } from 'react';
 import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
 import { reminderLength, reminderTextLimit } from '../../../../src/contracts/reminder-text';
@@ -5,18 +6,6 @@ import type { ControlState } from '../../../../src/contracts/cabinet-controls';
 import type { Save } from './useControlCommand';
 
 type Data = Pick<ControlState, 'token' | 'drafts' | 'timezone' | 'mode'>;
-function localMinute(timeZone: string) {
-  const date = new Intl.DateTimeFormat('sv-SE', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(Date.now());
-  return date.replace(' ', 'T');
-}
 export function GroupReminder({
   data,
   save,
@@ -130,7 +119,7 @@ export function GroupReminder({
           onClick={() =>
             save(
               { kind: 'reminder', at, text: text.trim(), draft: draft.draft },
-              'Отправить всем ' + at.replace('T', ' ') + ' (' + data.timezone + ')?\n' + preview,
+              'Отправить всем ' + deadlineLabel(at, data.timezone) + '?\n' + preview,
               draft.expected,
               () => {
                 set((current) => (current === form ? undefined : current));

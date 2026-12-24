@@ -81,7 +81,10 @@ export function Passport({ data, save }: EditorProps) {
           onClick={() =>
             save(
               { kind: 'passport', section, revision: entry.revision, value: null },
-              'Очистить раздел «' + names[section] + '»?',
+              {
+                decision: 'Очистить раздел',
+                text: 'Очистить раздел «' + names[section] + '»? Текст раздела будет удалён.',
+              },
             )
           }
         >

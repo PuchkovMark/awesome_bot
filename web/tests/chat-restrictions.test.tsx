@@ -45,6 +45,9 @@ test('ограничения отсутствующего участника м�
     await click('vk:10');
     expect(node.textContent).not.toContain('Снять права Пенька');
     await click('vk:11');
+    expect(node.textContent).not.toContain('vk:12');
+    expect(node.textContent).toContain('Права Пенька');
+    expect(node.textContent).toContain('Роль в VK');
     await click('Мут');
     expect(save).toHaveBeenCalledOnce();
     const manual = node.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
@@ -59,6 +62,16 @@ test('ограничения отсутствующего участника м�
 
     await act(async () => manual.click());
     const input = node.querySelector<HTMLInputElement>('input[type="datetime-local"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        input,
+        '2001-01-01T12:00',
+      );
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click('Мут');
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(node.textContent).toContain('Укажите будущее время');
     const deadline = '2030-01-09T12:30';
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
@@ -70,7 +83,7 @@ test('ограничения отсутствующего участника м�
     await click('Мут');
     expect(save).toHaveBeenLastCalledWith(
       { kind: 'mute', user: 'vk:11', at: deadline },
-      expect.stringContaining('2030-01-09 12:30 (Europe/Moscow)'),
+      expect.stringContaining('9 января 2030 г. в 12:30 · Europe/Moscow'),
       undefined,
       expect.any(Function),
     );
@@ -132,7 +145,7 @@ test('из карточки тёзки нельзя снять мут друго
     expect(save).not.toHaveBeenCalled();
     await render('vk:1003');
     expect(node.textContent).toContain('VK — Администратор');
-    expect(node.textContent).toContain('Пенёк — Без назначения');
+    expect(node.textContent).toContain('Права Пенька — Без назначения');
     expect(node.textContent).toContain('Мут до ручного снятия');
     const lift = Array.from(node.querySelectorAll('button')).find(
       (b) => b.textContent === 'Снять мут',

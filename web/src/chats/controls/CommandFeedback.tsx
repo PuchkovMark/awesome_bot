@@ -38,11 +38,18 @@ export function CommandFeedback({
         </DialogContent>
         <DialogActions>
           <Button autoFocus onClick={() => command.confirm(false)}>
-            Отмена
+            {command.decision === 'Отменить отправку' ? 'Оставить напоминание' : 'Отмена'}
           </Button>
           <Button
             color={
-              command.decision === 'Отменить отправку' || command.decision === 'Удалить сообщения'
+              command.decision === 'Отменить отправку' ||
+              [
+                'Удалить сообщения',
+                'Очистить раздел',
+                'Завершить опрос',
+                'Исключить один раз',
+                'Забанить',
+              ].includes(command.decision)
                 ? 'error'
                 : 'primary'
             }

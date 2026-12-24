@@ -69,11 +69,19 @@ export function Pins({
           onClick={() =>
             save(
               { ...input, decision: manual ? 'manual' : 'pin' },
-              (manual
-                ? 'Согласовать ручное снятие в VK?'
-                : 'Закрепить это сообщение' + (current ? ' вместо №' + current : '') + '?') +
-                '\n' +
-                label,
+              {
+                decision: manual
+                  ? 'Согласовать снятие'
+                  : current
+                    ? 'Заменить закрепление'
+                    : 'Закрепить сообщение',
+                text:
+                  (manual
+                    ? 'Согласовать ручное снятие в VK?'
+                    : 'Закрепить это сообщение' + (current ? ' вместо №' + current : '') + '?') +
+                  '\n' +
+                  label,
+              },
               undefined,
               () => {
                 if (prompt === null) {

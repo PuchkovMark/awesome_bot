@@ -48,9 +48,7 @@ export function MemberRights({
       );
   const matches = new Set(filtered.map((p) => p.user));
   const restrictions = data.restrictions.filter(({ user }) =>
-    initialMember
-      ? user === initialMember
-      : !term || matches.has(user) || user.toLowerCase().includes(term),
+    selected ? user === selected : !term || matches.has(user) || user.toLowerCase().includes(term),
   );
   const label = member ? [member.name, member.user].filter(Boolean).join(' · ') : '';
   return (
@@ -81,31 +79,20 @@ export function MemberRights({
               select('');
             }}
           />
-          <List sx={{ maxHeight: 240, overflow: 'auto' }} aria-label="Участники беседы">
-            {filtered.slice(0, count).map((p) => (
-              <ListItemButton
-                key={p.user}
-                selected={selected === p.user}
-                onClick={() => {
-                  if (p.user !== selected && canLeaveControls()) select(p.user);
-                }}
-              >
-                <ListItemText
-                  primary={[p.name, p.user].filter(Boolean).join(' · ')}
-                  secondary={'Пенёк — ' + rights[p.bot] + ' · VK — ' + roles[p.role]}
-                />
-              </ListItemButton>
-            ))}
-          </List>
-          {!filtered.length && !restrictions.length && <Typography>Никого не нашли</Typography>}
-          {filtered.length > count && (
-            <Button onClick={() => show((n) => n + 80)}>
-              Показать ещё · осталось {filtered.length - count}
-            </Button>
-          )}
         </>
       )}
-      <Restrictions data={{ ...data, restrictions }} save={save} />
+      {selected && !initialMember && (
+        <Button
+          onClick={() => {
+            if (canLeaveControls()) {
+              select('');
+              search('');
+            }
+          }}
+        >
+          Все ограничения беседы
+        </Button>
+      )}
       {member && (
         <Paper variant="outlined" sx={{ p: 2 }}>
           <Stack spacing={1}>
@@ -115,8 +102,9 @@ export function MemberRights({
                 Открыть карточку участника
               </Button>
             )}
-            <Typography>Пенёк — {rights[member.bot]}</Typography>
-            <Typography>VK — {roles[member.role]}</Typography>
+            <Typography>Права Пенька — {rights[member.bot]}</Typography>
+            <Typography>Роль в VK — {roles[member.role]}</Typography>
+            <Restrictions data={{ ...data, restrictions }} save={save} />
             {!member.present && (
               <Typography color="text.secondary">Присутствие в VK не подтверждено.</Typography>
             )}
@@ -170,6 +158,33 @@ export function MemberRights({
           </Stack>
         </Paper>
       )}
+      {!initialMember && (
+        <>
+          <List sx={{ maxHeight: 240, overflow: 'auto' }} aria-label="Участники беседы">
+            {filtered.slice(0, count).map((p) => (
+              <ListItemButton
+                key={p.user}
+                selected={selected === p.user}
+                onClick={() => {
+                  if (p.user !== selected && canLeaveControls()) select(p.user);
+                }}
+              >
+                <ListItemText
+                  primary={[p.name, p.user].filter(Boolean).join(' · ')}
+                  secondary={'Пенёк — ' + rights[p.bot] + ' · VK — ' + roles[p.role]}
+                />
+              </ListItemButton>
+            ))}
+          </List>
+          {!filtered.length && !restrictions.length && <Typography>Никого не нашли</Typography>}
+          {filtered.length > count && (
+            <Button onClick={() => show((n) => n + 80)}>
+              Показать ещё · осталось {filtered.length - count}
+            </Button>
+          )}
+        </>
+      )}
+      {!member && <Restrictions data={{ ...data, restrictions }} save={save} />}
     </Stack>
   );
 }

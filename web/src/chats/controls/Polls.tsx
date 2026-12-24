@@ -1,3 +1,4 @@
+import { deadlineLabel, pastDeadline, futureHint } from './deadline';
 import { canLeaveControls } from './navigation';
 import { useState } from 'react';
 import {
@@ -45,6 +46,7 @@ export function Polls({
     .split('\n')
     .map((v) => v.trim())
     .filter(Boolean);
+  const past = pastDeadline(at, data.timezone);
   const valid =
     options.length >= 2 &&
     options.length <= 9 &&
@@ -116,7 +118,8 @@ export function Polls({
             <TextField
               label={'Завершение · ' + data.timezone}
               type="datetime-local"
-              helperText="Без даты опрос останется открытым"
+              error={past}
+              helperText={past ? futureHint : 'Без даты опрос останется открытым'}
               value={at}
               onChange={(e) => schedule(e.target.value)}
               slotProps={{ inputLabel: { shrink: true } }}
@@ -130,6 +133,7 @@ export function Polls({
             <Button
               variant="contained"
               disabled={
+                past ||
                 !valid ||
                 !title.trim() ||
                 [...title].length > 200 ||
@@ -143,7 +147,11 @@ export function Polls({
                     '\n' +
                     options.join('\n') +
                     '\n' +
-                    (at ? at + ' ' + data.timezone : 'Без срока'),
+                    (data.pollMode === 'public'
+                      ? 'Открытое голосование номерами в чате'
+                      : 'Голосование кнопками') +
+                    '\n' +
+                    (at ? deadlineLabel(at, data.timezone) : 'Без срока'),
                   undefined,
                   () => {
                     open(false);
@@ -212,12 +220,16 @@ export function Polls({
                             label={'Срок · ' + data.timezone}
                             slotProps={{ inputLabel: { shrink: true } }}
                             type="datetime-local"
+                            error={pastDeadline(pending[p.id], data.timezone)}
+                            helperText={
+                              pastDeadline(pending[p.id], data.timezone) ? futureHint : undefined
+                            }
                             data-unsaved={!!pending[p.id]}
                             value={pending[p.id] ?? ''}
                             onChange={(e) => set({ ...pending, [p.id]: e.target.value })}
                           />
                           <Button
-                            disabled={!pending[p.id]}
+                            disabled={!pending[p.id] || pastDeadline(pending[p.id], data.timezone)}
                             onClick={() =>
                               save(
                                 {
@@ -229,9 +241,7 @@ export function Polls({
                                 'Установить срок для «' +
                                   p.title +
                                   '» — ' +
-                                  pending[p.id] +
-                                  ' ' +
-                                  data.timezone +
+                                  deadlineLabel(pending[p.id]!, data.timezone) +
                                   '?',
                                 undefined,
                                 () => set((current) => ({ ...current, [p.id]: '' })),
@@ -246,7 +256,13 @@ export function Polls({
                         onClick={() =>
                           save(
                             { kind: 'pollChange', id: p.id, revision: p.revision, at: null },
-                            'Завершить опрос «' + p.title + '»?',
+                            {
+                              text:
+                                'Завершить опрос «' +
+                                p.title +
+                                '»? Новые голоса приниматься не будут.',
+                              decision: 'Завершить опрос',
+                            },
                           )
                         }
                       >

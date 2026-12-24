@@ -1,3 +1,4 @@
+import { deadlineLabel, futureHint, pastDeadline } from './deadline';
 import { useState } from 'react';
 import {
   Checkbox,
@@ -101,7 +102,8 @@ export function RestrictMember({
     chooseManual(false);
   }
   const changed = !!at && zone !== data.timezone;
-  const needsTerm = !manual && (!at || changed);
+  const past = pastDeadline(at, data.timezone);
+  const needsTerm = !manual && (!at || changed || past);
   if (!data.moderation)
     return (
       <Alert severity="info">
@@ -112,14 +114,13 @@ export function RestrictMember({
     return <Typography variant="body2">Для этого участника модерация недоступна.</Typography>;
   const { user } = member;
   const existing = data.restrictions.filter((r) => r.user === user);
-  const term =
-    !manual && at ? 'до ' + at.replace('T', ' ') + ' (' + data.timezone + ')' : 'до ручного снятия';
+  const term = !manual && at ? 'до ' + deadlineLabel(at, data.timezone) : 'до ручного снятия';
   return (
     <>
       <Divider />
       <Typography variant="subtitle1">Модерация</Typography>
       <Button
-        color="warning"
+        color="error"
         variant="outlined"
         disabled={!member.kickable}
         onClick={() =>
@@ -149,13 +150,15 @@ export function RestrictMember({
             recordZone(data.timezone);
             setAt(e.target.value);
           }}
-          error={!manual && changed}
+          error={!manual && (changed || past)}
           helperText={
             manual
               ? 'Срок не ограничен. Снять ограничение можно в этом разделе.'
-              : changed
-                ? 'Часовой пояс изменился. Задайте время заново.'
-                : 'Укажите дату и время или выберите «До ручного снятия».'
+              : past
+                ? futureHint
+                : changed
+                  ? 'Часовой пояс изменился. Задайте время заново.'
+                  : 'Укажите дату и время или выберите «До ручного снятия».'
           }
         />
       </Stack>

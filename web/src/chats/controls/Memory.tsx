@@ -26,8 +26,8 @@ export function Memory({
           save(
             { kind: 'clearHistory', ...data.history },
             'Очистить историю Пенька? Записей к удалению — ' +
-              data.history.count +
-              '. Переписка в VK сохранится. Отменить очистку нельзя.',
+              data.history.count.toLocaleString('ru-RU') +
+              '. Новые сообщения после запроса и переписка в VK сохранятся. Отменить очистку нельзя.',
           )
         }
       >

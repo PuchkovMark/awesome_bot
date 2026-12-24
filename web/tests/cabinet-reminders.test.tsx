@@ -133,7 +133,7 @@ test('личное расписание, отказ от отмены и пов�
     expect(host.textContent).toContain('10:00');
     await click('li button', 'Отменить отправку');
     expect(document.querySelector('[role=dialog]')?.textContent).toContain('В личные сообщения');
-    await click('[role=dialog] button', 'Отмена');
+    await click('[role=dialog] button', 'Оставить напоминание');
     expect(requests.filter((q) => q.operation === 'local_change')).toHaveLength(0);
     await click('li button', 'Отменить отправку');
     await click('[role=dialog] button', 'Отменить отправку');
