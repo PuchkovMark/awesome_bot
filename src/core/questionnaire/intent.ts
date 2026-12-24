@@ -1,5 +1,5 @@
 import type { QuestionnaireQuestion } from '../../contracts/questionnaire';
-import { unquotedOriginalParts } from '../author-text';
+import { unquotedOriginalParts, unquotedParts } from '../author-text';
 import { directAnswer, formLines } from './form-lines';
 
 export const intentInstructions =
@@ -56,9 +56,31 @@ function containsPhrase(part: string, phrase: string) {
   return false;
 }
 
+// Одна дословная цитата из вопроса без разметки ещё не подтверждает поле.
+// Проверяем форму всей реплики, не выбирая за модель цель или команду.
+function questionWithoutAnswer(text: string) {
+  return unquotedParts(text).some((part) => {
+    const sentence = part
+      .trim()
+      .replace(/^пенек[\s,]+/u, '')
+      .replace(/^а\s+/u, '');
+    if (!sentence || /[.!?]\s*\p{L}/u.test(sentence)) return false;
+    if (/\?[!?.]*$/u.test(sentence)) return true;
+    const words = sentence.match(/\p{L}+/gu) ?? [];
+    const edge = [words.at(0), words.at(-1)];
+    const possessive = words.some((word) => /^(?:мо[яюейи]|сво[яюейи]|его|ее|их)$/u.test(word));
+    const form = words.some((word) => /^(?:анкет[а-я]*|ответ(?:ы|а|ов)?)$/u.test(word));
+    return (
+      ((possessive || form) &&
+        edge.some((word) => /^(?:где|куда|как|почему|когда)$/u.test(word ?? ''))) ||
+      (form && edge.some((word) => /^(?:покажи|покажешь|покажите)$/u.test(word ?? '')))
+    );
+  });
+}
+
 // Модель может вернуть дословную цитату, опустив стоящее перед ней «не».
 export function confirmsSkip(text: string, quote: string) {
-  if (!/\p{L}/u.test(quote)) return false;
+  if (!/\p{L}/u.test(quote) || questionWithoutAnswer(text)) return false;
   const parts = unquotedOriginalParts(text);
   if (parts.some((part) => /(?<!\p{L})(?:не|ни|нет)(?!\p{L})/iu.test(part))) return false;
   return parts.some((part) => containsPhrase(part, quote));
@@ -82,8 +104,11 @@ export function answerEvidence(source: string, questions: readonly Questionnaire
   const text = directAnswer(source);
   const lines = formLines(text, questions);
   const pairs = lines.filter((item) => 'question' in item);
-  if (!pairs.length)
+  if (!pairs.length) {
+    if (text === source && !positions(text).length && questionWithoutAnswer(text))
+      return () => false;
     return (position: number, value: string) => answerAtPosition(text, position, value);
+  }
   const plain = lines
     .flatMap((item) => ('line' in item && !item.restricted ? [item.line] : []))
     .join('\n');

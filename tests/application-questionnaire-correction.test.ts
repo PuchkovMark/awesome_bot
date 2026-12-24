@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { fixture, until, chat } from './helpers/application-response-fixture';
+import { memberProfile } from '../src/storage/member-profile';
 
 function commands(app: Awaited<ReturnType<typeof fixture>>) {
   let time = 1000;
@@ -42,8 +43,14 @@ test('при удалении ошибочной ручной анкеты ис�
     expect(stale.text).toContain('сохранённые отдельно');
     const edit = await send('/анкета изменить', '5. ');
     await send('5 Исправлено', '№ 5 сохранён', edit);
+    const expected = values.with(4, 'Исправлено');
+    const card = memberProfile(app.db, app.scope, 'vk:42', 'vk:41', false, Date.now());
+    expect(card?.pairs.map((pair) => pair.answer)).toEqual(expected);
     await send('Удалить', 'изменилась', stale);
-    expect((await send('/анкета показать', 'Исправлено')).text).not.toContain('А моя где');
+    const updated = await send('/анкета показать', 'Исправлено');
+    expect(updated.text).not.toContain('А моя где');
+    expect(updated.text.indexOf('Поле 04')).toBeLessThan(updated.text.indexOf('Исправлено'));
+    expect(updated.text.indexOf('Исправлено')).toBeLessThan(updated.text.indexOf('Поле 06'));
     const confirm = await send('/анкета удалить', 'В течение 15 минут');
     await send('Удалить', 'сохранённые отдельно', confirm);
     const view = await send('/анкета', 'Поле 01');

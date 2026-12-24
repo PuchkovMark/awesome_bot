@@ -1,3 +1,5 @@
+import { unquotedParts } from '../author-text';
+
 export const questionnairePhotoHint =
   'Чтобы прикрепить картинку, отправьте /анкета фото с одним своим фото и подтвердите выбор.';
 export const completedQuestionnaireActions =
@@ -43,6 +45,28 @@ export function isSaveSubmittedQuestionnaire(text: string) {
 
 export const ownQuestionnaireView = '/анкета показать';
 export const otherQuestionnaireView = ownQuestionnaireView + ' @участник';
+export const memberQuestionnaireHint =
+  'Чтобы увидеть анкету, отправьте ' +
+  otherQuestionnaireView +
+  '. После @ выберите человека из подсказок VK. Свою анкету можно открыть командой ' +
+  ownQuestionnaireView +
+  '.';
+
+// Проверяем только вывод модели после поиска участников без проверки статуса анкеты.
+// Ни наличие имени, ни пустой список интересов не подтверждают пустую анкету.
+export function unsupportedEmptyQuestionnaire(answer: string) {
+  return unquotedParts(answer).some((part) =>
+    part
+      .split(/[.!?\n]/u)
+      .some(
+        (sentence) =>
+          /(?<!\p{L})анкет[а-я]*(?!\p{L})/iu.test(sentence) &&
+          /(?<!\p{L})(?:пуст(?:а|о|ая)?|только имя|одно имя|нет (?:данных|ответов|анкеты)|анкеты нет|ничего нет|не (?:заполнена|указано|наш[её]л))(?!\p{L})/iu.test(
+            sentence,
+          ),
+      ),
+  );
+}
 
 export function questionnaireGuidance(group: boolean) {
   const command = group
@@ -51,6 +75,7 @@ export function questionnaireGuidance(group: boolean) {
   return (
     '\n' +
     command +
+    ' По просьбе показать анкету подскажи команду просмотра. Не ищи ответы в переписке. participant_search находит человека, не читает анкету. По имени и интересам нельзя судить о заполнении.' +
     ' Вопрос, проверка и разбор анкеты ничего не записывают. Не заявляй о записи данных в профиль. Остальные команды сверяй по справке.'
   );
 }

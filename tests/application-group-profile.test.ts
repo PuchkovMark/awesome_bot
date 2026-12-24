@@ -572,3 +572,43 @@ test('частичная запись и откат сверяются с пол
     await app.close();
   }
 }, 20000);
+
+test('поиск человека по имени не подтверждает пустую анкету', async () => {
+  const app = await fixture({
+    modelContextTokens: 32768,
+    toolMode: 'code',
+    greetings: { members: [41, 42, 73] },
+  });
+  try {
+    await app.storage.messages.append(app.scope, {
+      chatId: app.scope.chatId,
+      isGroupChat: true,
+      role: 'user',
+      timestamp: app.start - 1000,
+      userId: 'vk:73',
+      authorName: 'Артём Лесной',
+      text: 'Всем привет!',
+      messageId: 'greeting',
+    });
+    app.complete
+      .mockResolvedValueOnce(
+        call('run_code', 'find', {
+          finish: true,
+          code: 'return await callTool("participant_search", {query:"Артёма"})',
+        }),
+      )
+      .mockResolvedValueOnce({
+        ...answer,
+        text: 'В анкете Артёма Лесного только имя, интересов не указано — пусто. Больше по нему в данных ничего нет.',
+      });
+    const trace = await app.trace(app.submit('Пенёк, покажи анкету Артёма'), 8500);
+    expect(trace.payload.tools.map((t) => t.name)).toEqual(['participant_search', 'run_code']);
+    const reply = app.sends.at(-1)?.text;
+    expect(reply).toContain('/анкета показать @участник');
+    expect(reply).toContain('VK');
+    expect(reply).not.toMatch(/пусто|только имя|ничего нет/u);
+    expect(app.db.prepare('SELECT 1 FROM questionnaire_progress').get()).toBeUndefined();
+  } finally {
+    await app.close();
+  }
+});

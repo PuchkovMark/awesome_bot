@@ -3,6 +3,8 @@ import { unconfirmedSubmission } from '../core/questionnaire/receipt';
 import { taskSubject } from './task-subject';
 import {
   submittedQuestionnaireHint,
+  memberQuestionnaireHint,
+  unsupportedEmptyQuestionnaire,
   questionnaireGuidance,
   invalidQuestionnaireSyntax,
   privateQuestionnaireViewHint,
@@ -1730,6 +1732,13 @@ export function applicationTools(
             text: group
               ? submittedQuestionnaireHint
               : 'Запись анкеты не подтверждена. Для работы с анкетой открой /помощь анкета.',
+            replacement: true,
+            photos: [],
+            sources: [],
+          };
+        if (participants.unverifiedEmptyForm() && unsupportedEmptyQuestionnaire(text))
+          return {
+            text: group ? memberQuestionnaireHint : privateQuestionnaireViewHint,
             replacement: true,
             photos: [],
             sources: [],

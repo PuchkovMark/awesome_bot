@@ -1,5 +1,6 @@
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope, UserId } from '../contracts/index';
+import type { QuestionnaireRevision } from '../contracts/questionnaire';
 import { legacyQuestionnaire } from '../core/questionnaires/legacy-template';
 import { inferenceField } from './profile-inference-evidence';
 import { publiclyVisibleFact, selectCurrentFacts } from './profile-fact-selection';
@@ -41,12 +42,12 @@ export function questionnaireFields(
     : undefined;
   let limited = false;
   const saved = new Set(submitted);
-  const attempt = db
+  const completed = db
     .prepare(
-      "SELECT attempt FROM questionnaire_progress WHERE chat_id=? AND generation=? AND user_id=? AND state='completed'",
+      "SELECT attempt,template FROM questionnaire_progress WHERE chat_id=? AND generation=? AND user_id=? AND state='completed'",
     )
-    .pluck()
-    .get(scope.chatId, scope.generation, user) as string | undefined;
+    .get(scope.chatId, scope.generation, user) as { attempt: string; template: string } | undefined;
+  const attempt = completed?.attempt;
   let pictureRow = db
     .prepare(
       `SELECT revision,attempt,submitted_fact FROM questionnaire_pictures
@@ -85,13 +86,15 @@ export function questionnaireFields(
   const facts = filled
     ? selectCurrentFacts(db, scope, { kind: 'profile', subjectId: user }, now)
     : [];
-  // В закреплённой редакции одинаковый вопрос может стоять на двух позициях.
-  // У них разные ограничения. Связывать с готовой анкетой можно только однозначное поле.
-  const positions = new Map<string, number>();
-  for (const { row } of facts) {
-    if (row.questionnaireAttempt !== attempt || row.question === null) continue;
-    const label = inferenceField(row.question);
-    positions.set(label, (positions.get(label) ?? 0) + 1);
+  // Порядок задаёт весь закреплённый список, даже если вручную заполнен один пункт.
+  // Одинаковые подписи с разными ограничениями нельзя объединять по тексту.
+  const positions = new Map<string, number | null>();
+  if (completed) {
+    const template = JSON.parse(completed.template) as QuestionnaireRevision;
+    for (const question of template.questions ?? []) {
+      const label = inferenceField(question.text);
+      positions.set(label, positions.has(label) ? null : question.position);
+    }
   }
   for (const fact of facts) {
     const { row } = fact;
@@ -99,7 +102,8 @@ export function questionnaireFields(
     if (!standard && !saved.has(row.id)) continue;
     const label = row.question ?? labels.get(row.fieldKey) ?? row.fieldKey;
     const key = standard ? inferenceField(label) : row.fieldKey;
-    const repeated = (positions.get(key) ?? 0) > 1;
+    const position = positions.get(key);
+    const repeated = position === null;
     if (repeated && !standard && key !== 'interest') continue;
     const slot = key === 'interest' ? key + '\0' + row.value : repeated ? row.fieldKey : key;
     const prev = fields.get(slot);
@@ -118,7 +122,7 @@ export function questionnaireFields(
     fields.set(slot, {
       ...value,
       question: standard ? label : (prev?.question ?? label),
-      position: row.questionPosition ?? prev?.position ?? 10000 + row.id,
+      position: row.questionPosition ?? position ?? prev?.position ?? 10000 + row.id,
     });
   }
   const rows = [...fields.values()].sort((a, b) => a.position - b.position);

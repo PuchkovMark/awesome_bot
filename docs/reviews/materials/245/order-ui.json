@@ -1,0 +1,124 @@
+{
+  "browser": "Chrome",
+  "source": "synthetic",
+  "iframe": "simulated VK Mini Apps",
+  "checks": {
+    "short": [
+      "Запись 01",
+      "Запись 02",
+      "Запись 03",
+      "Запись 04"
+    ],
+    "first": "Сколько лет?",
+    "fifth": "Семейное положение: в поиске своего счастья или уже есть вторая половинка?",
+    "photoShown": 1,
+    "opened": true,
+    "answersShown": 16,
+    "afterRestriction": {
+      "photos": 0,
+      "answers": 0
+    },
+    "back": true,
+    "clip": 0,
+    "overflow": 0,
+    "errors": 0
+  },
+  "passed": [
+    {
+      "theme": "light",
+      "width": 390,
+      "mode": "web",
+      "view": "owner"
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "mode": "web",
+      "view": "local"
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "mode": "iframe",
+      "view": "owner"
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "mode": "iframe",
+      "view": "local"
+    },
+    {
+      "theme": "light",
+      "width": 1320,
+      "mode": "web",
+      "view": "owner"
+    },
+    {
+      "theme": "light",
+      "width": 1320,
+      "mode": "web",
+      "view": "local"
+    },
+    {
+      "theme": "light",
+      "width": 1320,
+      "mode": "iframe",
+      "view": "owner"
+    },
+    {
+      "theme": "light",
+      "width": 1320,
+      "mode": "iframe",
+      "view": "local"
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "mode": "web",
+      "view": "owner"
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "mode": "web",
+      "view": "local"
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "mode": "iframe",
+      "view": "owner"
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "mode": "iframe",
+      "view": "local"
+    },
+    {
+      "theme": "dark",
+      "width": 1320,
+      "mode": "web",
+      "view": "owner"
+    },
+    {
+      "theme": "dark",
+      "width": 1320,
+      "mode": "web",
+      "view": "local"
+    },
+    {
+      "theme": "dark",
+      "width": 1320,
+      "mode": "iframe",
+      "view": "owner"
+    },
+    {
+      "theme": "dark",
+      "width": 1320,
+      "mode": "iframe",
+      "view": "local"
+    }
+  ]
+}

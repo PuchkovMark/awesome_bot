@@ -1,6 +1,46 @@
 import { expect, test } from 'vitest';
 import { fixture, until, answer } from './helpers/application-response-fixture';
 
+test('даже при ошибке обеих оценок вопрос о своей анкете не становится пятым ответом', async () => {
+  const app = await fixture({});
+  try {
+    const progress = () =>
+      app.db
+        .prepare("SELECT state,shown_at,attempt FROM questionnaire_progress WHERE user_id='vk:41'")
+        .get();
+    const fields = () =>
+      app.db
+        .prepare(
+          'SELECT position,value FROM questionnaire_answer_facts a JOIN profile_facts f ON f.id=a.fact_id',
+        )
+        .all();
+    app.at(1000);
+    app.submit('/анкета');
+    await until(() => expect(progress()).toMatchObject({ state: 'active' }));
+    const original = progress();
+    const list = app.sends.find(({ text }) => text.startsWith('Ваш ответ увидят'))!;
+    const submit = async (value: string) => {
+      app.questionnaireIntent.mockResolvedValueOnce({ ...answer, text: '{"intent":"answers"}' });
+      const byNumber = Object.fromEntries(
+        Array.from({ length: 16 }, (_, i) => [i + 1, i === 4 ? value : null]),
+      );
+      app.complete.mockResolvedValueOnce({ ...answer, text: JSON.stringify(byNumber) });
+      await app.published(app.submit(value, 41, list));
+    };
+    app.at(3000);
+    await submit('А моя где');
+    expect(progress()).toEqual(original);
+    expect(fields()).toEqual([]);
+    expect(app.sends.at(-1)?.text).toContain('/анкета показать');
+    app.at(6000);
+    await submit('Замужем');
+    expect(progress()).toMatchObject({ state: 'completed' });
+    expect(fields()).toEqual([{ position: 5, value: 'Замужем' }]);
+  } finally {
+    await app.close();
+  }
+});
+
 test('справка, пустой разбор и вопрос не закрывают список, следующий короткий ответ сохраняется', async () => {
   const app = await fixture({});
   try {

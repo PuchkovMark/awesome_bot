@@ -67,6 +67,9 @@ export function participantTools(
   type Seen = { readonly key: string; readonly participation: number };
   const shown = new Map<UserId, Seen>();
   const ambiguousRefs = new Set<string>();
+  const searched = new Set<UserId>();
+  const emptyForms = new Set<UserId>();
+  let unmatched = false;
   const compare = new Intl.Collator('ru', { sensitivity: 'base' });
   type Mode = 'participant_card' | 'participant_search' | 'participant_list';
   function select(mode: Mode, args: Record<string, unknown>, prior: ReadonlyMap<UserId, Seen>) {
@@ -112,7 +115,7 @@ export function participantTools(
     );
     const limit = mode === 'participant_card' ? 1 : Math.min(Number(args.limit ?? 5), 10);
     const next = new Map(prior);
-    const rows: { ref: string; name: string; address?: string; interests: readonly string[] }[] =
+    const rows: { ref: string; name: string; address?: string; interests?: readonly string[] }[] =
       [];
     const subjects: UserId[] = [];
     const ids = new Set<number>();
@@ -139,7 +142,8 @@ export function participantTools(
         ref: seen.key,
         name: p.name,
         ...(p.address ? { address: p.address } : {}),
-        interests: detail?.interests ?? [],
+        // Поиск возвращает ссылку на человека, а не сведения из его карточки.
+        ...(mode !== 'participant_search' && { interests: detail?.interests ?? [] }),
         ...(detail?.facts ? { facts: detail.facts } : {}),
       });
       for (const id of [...p.sourceIds, ...(detail?.sourceIds ?? [])]) ids.add(id);
@@ -210,11 +214,13 @@ export function participantTools(
           const read = () => {
             const states = permitted() ? questionnaires?.() : undefined;
             if (!states) return;
-            return formPage(roster(), states, args, anchors.get(String(args.ref)));
+            const page = formPage(roster(), states, args, anchors.get(String(args.ref)));
+            return { ...page, empty: page.subjectIds.filter((id) => states.get(id) === 'empty') };
           };
           const result = read();
           if (!result) return { text: '{"error":"unavailable"}', outcome: 'denied' };
           if (fits && !fits(result.text)) return { text: '{}', budgetExhausted: true };
+          for (const id of result.empty) emptyForms.add(id);
           return {
             text: result.text,
             sourceIds: result.sourceIds,
@@ -234,8 +240,12 @@ export function participantTools(
         if (reference && fits && !fits(result.text))
           return { text: '{}', budgetExhausted: true, outcome: 'failed' };
         for (const [id, key] of result.next) shown.set(id, key);
-        if (name === 'participant_search' && result.ambiguous)
-          for (const id of result.subjects) ambiguousRefs.add(result.next.get(id)!.key);
+        if (name === 'participant_search') {
+          if (!result.subjects.length) unmatched = true;
+          for (const id of result.subjects) searched.add(id);
+          if (result.ambiguous)
+            for (const id of result.subjects) ambiguousRefs.add(result.next.get(id)!.key);
+        }
         return {
           text: result.text,
           sourceIds: result.ids,
@@ -264,7 +274,7 @@ export function participantTools(
       ),
       definition(
         'participant_search',
-        'Найти известных участников по публичному имени, обращению или доступному интересу. При тёзках попроси уточнить.',
+        'Поиск по имени, обращению или интересу. При тёзках уточни. Не читает анкету и не возвращает список интересов.',
       ),
       definition(
         'participant_list',
@@ -273,6 +283,8 @@ export function participantTools(
           : 'Показать ограниченный список присутствующих в этой беседе.',
       ),
     ],
+    // Сводка, тёзка или статус другого человека не подтверждают пустую анкету.
+    unverifiedEmptyForm: () => unmatched || [...searched].some((id) => !emptyForms.has(id)),
     labels: () => [...shown.values()].map(({ key }) => key),
     resolve(ref: string) {
       if (!permitted() || ambiguousRefs.has(ref)) return undefined;

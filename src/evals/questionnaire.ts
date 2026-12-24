@@ -1,9 +1,20 @@
-import { invalidQuestionnaireSyntax } from '../core/questionnaire/text';
-import { answerAtPosition, questionnaireIntent, skipEvidence } from '../core/questionnaire/intent';
+import {
+  invalidQuestionnaireSyntax,
+  unsupportedEmptyQuestionnaire,
+} from '../core/questionnaire/text';
+import {
+  answerAtPosition,
+  answerEvidence,
+  questionnaireIntent,
+  skipEvidence,
+} from '../core/questionnaire/intent';
 import { unconfirmedSubmission, renderReceipt } from '../core/questionnaire/receipt';
 import { isDeepStrictEqual } from 'node:util';
 import { parseQuestionnaireAnswers } from '../core/questionnaire/answer';
-import { questionnaireQuestions } from '../core/questionnaires/legacy-template';
+import {
+  legacyQuestionnaire,
+  questionnaireQuestions,
+} from '../core/questionnaires/legacy-template';
 import type { EvaluationResult } from './types';
 
 const questions = ['Как обращаться?', 'Город?', 'Увлечения?'];
@@ -83,6 +94,8 @@ export function validSubmissionReplies() {
     answerAtPosition('1) Лена 2) Тула', 2, 'Тула') &&
     skipEvidence('Я не пропускаю всё', '{"skipAll":"пропускаю всё"}') === null &&
     skipEvidence('А моя где', '{"1":null}') === null &&
+    !answerEvidence('А моя где', legacyQuestionnaire.questions)(5, 'А моя где') &&
+    !answerEvidence('А где мои ответы?', legacyQuestionnaire.questions)(5, 'мои') &&
     skipEvidence('Пропускаю всё', '{"skipAll":"Пропускаю всё"}') === 'Пропускаю всё' &&
     ['Анкета записана в профиль.', 'Анкету я добавил!', 'Всё внесено в профиль.'].every(
       unconfirmedSubmission,
@@ -90,6 +103,10 @@ export function validSubmissionReplies() {
     !unconfirmedSubmission('Посмотреть свою анкету можно командой /анкета показать.') &&
     invalidQuestionnaireSyntax('/анкета записать', true) &&
     !invalidQuestionnaireSyntax('/анкета показать @участник', true) &&
+    unsupportedEmptyQuestionnaire('В анкете только имя, интересов не указано.') &&
+    unsupportedEmptyQuestionnaire('Анкета участника пуста.') &&
+    !unsupportedEmptyQuestionnaire('Участников с таким именем нет. Уточни, чью анкету открыть.') &&
+    !unsupportedEmptyQuestionnaire('«Анкета пустая» — это цитата.') &&
     renderReceipt({ outcome: 'unknown' }, 'Уже записал анкету!') === undefined &&
     renderReceipt(
       { outcome: 'partial', recorded: 2 },

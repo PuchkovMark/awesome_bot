@@ -26,8 +26,10 @@ test('двенадцать человек, общий предел между и
           ['last', members.at(-1)!.user],
         ]),
         () => true,
+        undefined,
+        () => new Map(members.map((person) => [person.user, 'empty'] as const)),
       );
-      return createToolRegistry(
+      const registry = createToolRegistry(
         p.definitions,
         {
           adapter,
@@ -39,6 +41,7 @@ test('двенадцать человек, общий предел между и
         },
         () => true,
       );
+      return { ...registry, unverifiedEmptyForm: p.unverifiedEmptyForm };
     };
     const r = session(),
       issued = await r.schemas();
@@ -46,6 +49,13 @@ test('двенадцать человек, общий предел между и
       r.execute({ id: 'x', name, arguments: JSON.stringify(args) }, issued);
     const search = await run('participant_search', { query: 'Саша' });
     expect(JSON.parse(search.text).participants).toHaveLength(2);
+    expect(JSON.parse(search.text).participants[1]).not.toHaveProperty('interests');
+    expect(r.unverifiedEmptyForm()).toBe(true);
+    await run('participant_list', { forms: 'counts' });
+    await run('participant_list', { forms: 'person', ref: 'reply' });
+    expect(r.unverifiedEmptyForm()).toBe(true);
+    await run('participant_list', { forms: 'empty', limit: 10 });
+    expect(r.unverifiedEmptyForm()).toBe(false);
     const card = JSON.parse((await run('participant_card', { ref: 'reply' })).text);
     expect(card.participants[0].interests).toEqual(['шахматы']);
     expect(
