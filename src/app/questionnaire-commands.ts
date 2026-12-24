@@ -1,4 +1,8 @@
-import { changeQuestionnairePicture, pictureCommand } from './questionnaire-picture';
+import {
+  changeQuestionnairePicture,
+  pictureCommand,
+  pictureRequest,
+} from './questionnaire-picture';
 import type { createVkChannel } from '../channels/vk/channel';
 import { isVkGroupChat } from '../channels/vk/normalize';
 import { vkLocalId } from '../channels/vk/outbound';
@@ -127,6 +131,7 @@ export function createQuestionnaireCommands(options: {
       return null;
     const picture = message.isGroupChat && pictureCommand(message.text);
     if (picture) return picture;
+    if (pictureRequest(message)) return { picture: '' };
     const receipt = message.replyToMessageId ?? message.unverifiedReplyToMessageId;
     if (message.isGroupChat && receipt && prompts.has(scope, message))
       return { managementReply: receipt };

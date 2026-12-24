@@ -7,9 +7,20 @@ import { standardFixture as fixture, chat, peer } from './helpers/application-re
 import { photoAttachment, photoResponse, testPhotoBytes } from './helpers/vk-photos';
 import type { GenerateImage } from '../src/contracts/image-generation';
 
-test.each(['upload', 'archive', 'submitted'])(
-  'фотография анкеты, выбор, подтверждение автора и снятие, источник %s',
-  async (kind) => {
+test.each([
+  ['upload', '/анкета фото'],
+  ['archive', '/анкета фото'],
+  ['submitted', '/анкета фото'],
+  ['upload', 'Пенёк, прикрепи эту картинку к моей анкете'],
+  ['submitted', 'Пенёк, прикрепи эту картинку к моей анкете'],
+  ['upload', 'Пенёк, добавь в мою анкету'],
+  ['submitted', '[club314|Пенёк] Добавь в мою анкету'],
+  ['archive', 'Закрепи этот рисунок в моей анкете'],
+  ['upload', 'Вот эту картину сохранить в анкету'],
+  ['submitted', 'Вот эту картину сохранить в анкету'],
+] as const)(
+  'фотография анкеты, выбор, подтверждение автора и снятие, источник %s, запрос %s',
+  async (kind, request) => {
     const generateImage = vi.fn<GenerateImage>().mockResolvedValue({
       kind: 'ready',
       photo: { mediaType: 'image/png', base64: testPhotoBytes[0] },
@@ -104,20 +115,40 @@ test.each(['upload', 'archive', 'submitted'])(
         expect(app.sends.at(-1)?.attachments).toHaveLength(1);
         app.at(14000);
         const parent = app.message(app.sends.at(-1)!.conversation_message_id);
-        app.submit('/анкета фото', 41, parent);
+        app.submit(request, 41, parent);
       } else {
         const photo = photoAttachment(8);
-        app.submit('/анкета фото', 41, undefined, peer, false, undefined, [photo]);
+        app.submit(
+          '[club314|Пенёк] Прикрепи фото к моей анкете',
+          41,
+          undefined,
+          peer,
+          false,
+          undefined,
+          [photo],
+        );
         await wait(() => expect(app.sends.at(-1)?.text).toContain('своё фото'));
         app.at(8000);
         photo.photo.owner_id = 41;
-        app.submit('/анкета фото', 41, undefined, peer, false, undefined, [photo]);
+        const parent = request.startsWith('Вот ')
+          ? app.message(app.sends.at(-1)!.conversation_message_id)
+          : undefined;
+        const selection = app.submit(request, 41, parent, peer, false, undefined, [photo]);
+        await app.journaled(selection);
+        app.replay(selection);
       }
       const code = () =>
         app.sends.at(-1)?.text.match(/\/анкета фото подтвердить [a-f0-9]{16}/u)?.[0];
       await wait(() => expect(code(), app.sends.at(-1)?.text).toBeDefined());
       expect(app.sends.at(-1)?.text).toContain('30 дней');
       const accept = code()!;
+      expect(app.sends.filter((s) => s.text.includes(accept))).toHaveLength(1);
+      if (kind !== 'archive') {
+        expect(app.complete).not.toHaveBeenCalled();
+        expect(
+          app.db.prepare('SELECT photo_ref FROM questionnaire_picture_choices').pluck().get(),
+        ).toBe('41:8');
+      }
       const saved = () =>
         app.db
           .prepare('SELECT count(*) FROM questionnaire_pictures WHERE image IS NOT NULL')
@@ -190,3 +221,75 @@ test.each(['upload', 'archive', 'submitted'])(
   },
   120000,
 );
+
+test('новое фото в ответе на рисунок имеет приоритет. При потере фото рисунок не подставляется', async () => {
+  const app = await fixture({
+    greetings: { members: [41, 42] },
+    maintainLease: true,
+    threshold: 50,
+    generateImage: async () => ({
+      kind: 'ready',
+      photo: { mediaType: 'image/png', base64: testPhotoBytes[0] },
+    }),
+    uploadReplyPhoto: async () => 'photo-314_45',
+    photoFetch: async () => photoResponse(1),
+  });
+  const waitForReply = (part: string) =>
+    vi.waitFor(() => expect(app.sends.at(-1)?.text).toContain(part), { timeout: 18000 });
+  const choice = () =>
+    app.db.prepare('SELECT user_id,photo_ref,drawing_id FROM questionnaire_picture_choices').all();
+  const picture = () => app.db.prepare('SELECT revision,image FROM questionnaire_pictures').get();
+  const command = () => app.sends.at(-1)!.text.match(/\/анкета фото подтвердить [a-f0-9]{16}/u)![0];
+  try {
+    for (const user of ['vk:41', 'vk:42'])
+      app.db
+        .prepare(
+          "INSERT INTO questionnaire_progress(chat_id,generation,user_id,attempt,presentation,template,state,answers) VALUES(?,?,?,'one','test','{}','completed','[]')",
+        )
+        .run(chat, app.scope.generation, user);
+    app.at(5000);
+    await app.trace(app.submit('[club314|Пенёк] /нарисуй сову'), 18000);
+    const parent = app.message(app.sends.at(-1)!.conversation_message_id);
+    const request = 'Пенёк, прикрепи эту картинку к моей анкете';
+    app.at(14000);
+    app.submit(request, 42, parent);
+    await waitForReply('свой рисунок');
+    expect(choice()).toEqual([]);
+    // В подборке доступен только первый рисунок. Автоматически выбирать его нельзя.
+    app.db
+      .prepare(
+        "UPDATE messages SET attachment_count=2 WHERE chat_id=? AND role='assistant' AND platform_message_id=?",
+      )
+      .run(chat, String(parent.conversation_message_id));
+    app.at(18000);
+    app.submit(request, 41, parent);
+    await waitForReply('укажите номер');
+    expect(choice()).toEqual([]);
+    app.at(20000);
+    app.submit('/анкета фото 1', 41, parent);
+    await waitForReply('15 минут');
+    app.at(22000);
+    app.submit(command());
+    await waitForReply('в анкете сохранил');
+    const previous = picture();
+    expect(previous).toBeDefined();
+    const photos = [photoAttachment(8), photoAttachment(9)];
+    for (const { photo } of photos) photo.owner_id = 41;
+    app.at(26000);
+    app.submit(request, 41, parent, peer, false, undefined, photos);
+    await waitForReply('свой рисунок');
+    expect(choice()).toEqual([]);
+    app.at(30000);
+    const selection = app.submit(request, 41, parent, peer, false, undefined, photos.slice(0, 1));
+    await waitForReply('15 минут');
+    expect(choice()).toEqual([{ user_id: 'vk:41', photo_ref: '41:8', drawing_id: null }]);
+    expect(picture()).toEqual(previous);
+    app.hideVkMessage(selection);
+    app.at(34000);
+    app.submit(command());
+    await waitForReply('Не удалось подтвердить');
+    expect(picture()).toEqual(previous);
+  } finally {
+    await app.close();
+  }
+}, 90000);

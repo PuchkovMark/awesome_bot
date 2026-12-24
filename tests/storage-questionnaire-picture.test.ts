@@ -67,6 +67,15 @@ test('одно фото анкеты, привязка к попытке, ист
     expect(store.commit(subject, old, bytes, 103)).toBeUndefined();
     expect(store.commit({ ...subject, user: twin }, selected, bytes, 103)).toBeUndefined();
     expect(store.commit({ ...subject, scope: second }, selected, bytes, 103)).toBeUndefined();
+    await f.reopen();
+    first = scopeFor(f.storage, first.chatId);
+    subject = { scope: first, user: alice };
+    store = questionnairePictureStore(f.storage);
+    expect(offer(2)).toBeUndefined();
+    expect(store.pending(subject, selected, 103)).toMatchObject({
+      photo_ref: '41:2',
+      expires_at: 900102,
+    });
     expect(store.commit(subject, selected, bytes, 103)).toBe('saved');
     expect(state()).toEqual({ image: bytes, answers: '[]' });
     await f.reopen();

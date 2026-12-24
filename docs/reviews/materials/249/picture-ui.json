@@ -1,0 +1,306 @@
+[
+  {
+    "theme": "light",
+    "width": 390,
+    "mode": "web",
+    "view": "owner",
+    "before": 0,
+    "duringLoading": 0,
+    "photoShown": 1,
+    "opened": true,
+    "answersShown": 16,
+    "afterRestriction": {
+      "photos": 0,
+      "answers": 0
+    },
+    "back": true,
+    "clip": 0,
+    "overflow": 0,
+    "errors": 0
+  },
+  {
+    "theme": "light",
+    "width": 390,
+    "mode": "web",
+    "view": "local",
+    "before": 0,
+    "duringLoading": 0,
+    "photoShown": 1,
+    "opened": true,
+    "answersShown": 16,
+    "afterRestriction": {
+      "photos": 0,
+      "answers": 0
+    },
+    "back": true,
+    "clip": 0,
+    "overflow": 0,
+    "errors": 0
+  },
+  {
+    "theme": "light",
+    "width": 390,
+    "mode": "iframe",
+    "view": "owner",
+    "before": 0,
+    "duringLoading": 0,
+    "photoShown": 1,
+    "opened": true,
+    "answersShown": 16,
+    "afterRestriction": {
+      "photos": 0,
+      "answers": 0
+    },
+    "back": true,
+    "clip": 0,
+    "overflow": 0,
+    "errors": 0
+  },
+  {
+    "theme": "light",
+    "width": 390,
+    "mode": "iframe",
+    "view": "local",
+    "before": 0,
+    "duringLoading": 0,
+    "photoShown": 1,
+    "opened": true,
+    "answersShown": 16,
+    "afterRestriction": {
+      "photos": 0,
+      "answers": 0
+    },
+    "back": true,
+    "clip": 0,
+    "overflow": 0,
+    "errors": 0
+  },
+  {
+    "theme": "light",
+    "width": 1320,
+    "mode": "web",
+    "view": "owner",
+    "before": 0,
+    "duringLoading": 0,
+    "photoShown": 1,
+    "opened": true,
+    "answersShown": 16,
+    "afterRestriction": {
+      "photos": 0,
+      "answers": 0
+    },
+    "back": true,
+    "clip": 0,
+    "overflow": 0,
+    "errors": 0
+  },
+  {
+    "theme": "light",
+    "width": 1320,
+    "mode": "web",
+    "view": "local",
+    "before": 0,
+    "duringLoading": 0,
+    "photoShown": 1,
+    "opened": true,
+    "answersShown": 16,
+    "afterRestriction": {
+      "photos": 0,
+      "answers": 0
+    },
+    "back": true,
+    "clip": 0,
+    "overflow": 0,
+    "errors": 0
+  },
+  {
+    "theme": "light",
+    "width": 1320,
+    "mode": "iframe",
+    "view": "owner",
+    "before": 0,
+    "duringLoading": 0,
+    "photoShown": 1,
+    "opened": true,
+    "answersShown": 16,
+    "afterRestriction": {
+      "photos": 0,
+      "answers": 0
+    },
+    "back": true,
+    "clip": 0,
+    "overflow": 0,
+    "errors": 0
+  },
+  {
+    "theme": "light",
+    "width": 1320,
+    "mode": "iframe",
+    "view": "local",
+    "before": 0,
+    "duringLoading": 0,
+    "photoShown": 1,
+    "opened": true,
+    "answersShown": 16,
+    "afterRestriction": {
+      "photos": 0,
+      "answers": 0
+    },
+    "back": true,
+    "clip": 0,
+    "overflow": 0,
+    "errors": 0
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "mode": "web",
+    "view": "owner",
+    "before": 0,
+    "duringLoading": 0,
+    "photoShown": 1,
+    "opened": true,
+    "answersShown": 16,
+    "afterRestriction": {
+      "photos": 0,
+      "answers": 0
+    },
+    "back": true,
+    "clip": 0,
+    "overflow": 0,
+    "errors": 0
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "mode": "web",
+    "view": "local",
+    "before": 0,
+    "duringLoading": 0,
+    "photoShown": 1,
+    "opened": true,
+    "answersShown": 16,
+    "afterRestriction": {
+      "photos": 0,
+      "answers": 0
+    },
+    "back": true,
+    "clip": 0,
+    "overflow": 0,
+    "errors": 0
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "mode": "iframe",
+    "view": "owner",
+    "before": 0,
+    "duringLoading": 0,
+    "photoShown": 1,
+    "opened": true,
+    "answersShown": 16,
+    "afterRestriction": {
+      "photos": 0,
+      "answers": 0
+    },
+    "back": true,
+    "clip": 0,
+    "overflow": 0,
+    "errors": 0
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "mode": "iframe",
+    "view": "local",
+    "before": 0,
+    "duringLoading": 0,
+    "photoShown": 1,
+    "opened": true,
+    "answersShown": 16,
+    "afterRestriction": {
+      "photos": 0,
+      "answers": 0
+    },
+    "back": true,
+    "clip": 0,
+    "overflow": 0,
+    "errors": 0
+  },
+  {
+    "theme": "dark",
+    "width": 1320,
+    "mode": "web",
+    "view": "owner",
+    "before": 0,
+    "duringLoading": 0,
+    "photoShown": 1,
+    "opened": true,
+    "answersShown": 16,
+    "afterRestriction": {
+      "photos": 0,
+      "answers": 0
+    },
+    "back": true,
+    "clip": 0,
+    "overflow": 0,
+    "errors": 0
+  },
+  {
+    "theme": "dark",
+    "width": 1320,
+    "mode": "web",
+    "view": "local",
+    "before": 0,
+    "duringLoading": 0,
+    "photoShown": 1,
+    "opened": true,
+    "answersShown": 16,
+    "afterRestriction": {
+      "photos": 0,
+      "answers": 0
+    },
+    "back": true,
+    "clip": 0,
+    "overflow": 0,
+    "errors": 0
+  },
+  {
+    "theme": "dark",
+    "width": 1320,
+    "mode": "iframe",
+    "view": "owner",
+    "before": 0,
+    "duringLoading": 0,
+    "photoShown": 1,
+    "opened": true,
+    "answersShown": 16,
+    "afterRestriction": {
+      "photos": 0,
+      "answers": 0
+    },
+    "back": true,
+    "clip": 0,
+    "overflow": 0,
+    "errors": 0
+  },
+  {
+    "theme": "dark",
+    "width": 1320,
+    "mode": "iframe",
+    "view": "local",
+    "before": 0,
+    "duringLoading": 0,
+    "photoShown": 1,
+    "opened": true,
+    "answersShown": 16,
+    "afterRestriction": {
+      "photos": 0,
+      "answers": 0
+    },
+    "back": true,
+    "clip": 0,
+    "overflow": 0,
+    "errors": 0
+  }
+]

@@ -507,6 +507,8 @@ F1.6b выполнена по утверждённым задаче и план�
 
 ## Веха 8. Знакомство
 
+[249. Прикрепить картинку к своей анкете обычной просьбой](tasks/completed/249-questionnaire-picture-request.md) — выполнено 24 декабря 2026 года. [План фичи](plans/completed/249-questionnaire-picture-request.md) · [План реализации](impl-plans/completed/249-questionnaire-picture-request.md) · [Ревью и проверки](reviews/249-questionnaire-picture-request.md)
+
 [245. Исправить заполнение и показ анкеты в беседе](tasks/245-questionnaire-completion.md) — задача, [план фичи](plans/245-questionnaire-completion.md) и [план реализации](impl-plans/245-questionnaire-completion.md) утверждены 23 декабря 2026 года. В работе, включая прикрепление картинки. [Разбор ошибочных завершений и разрывов связи](reviews/245-questionnaire-incident.md).
 
 | № | Фича | Краткая цель | Статус | Спецификации | Прежний этап / изменение |
