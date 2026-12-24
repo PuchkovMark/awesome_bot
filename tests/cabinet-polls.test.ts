@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, test, vi } from 'vitest';
 import { controlFixture } from './helpers/cabinet-controls';
 import { contextCapabilities } from './helpers/context';
@@ -13,17 +14,18 @@ test.each(['owner', 'local'] as const)(
         ? { status: 'confirmed', messageId: '88', timestamp: Date.now(), version: 1 }
         : { status: 'rejected' },
     );
-    const { controls, actor, owner, db, scope, storage } = await controlFixture({
-      responseLimit: 5,
-      adapter: {
-        planAuthor: 'vk:-42',
-        actions: { perform },
-        capabilities: async ({ chatId }) => {
-          const caps = contextCapabilities(chatId);
-          return { ...caps, support: { ...caps.support, edit: 'supported' } };
+    const { controls, actor, owner, db, scope, storage, session, call, target } =
+      await controlFixture({
+        responseLimit: 5,
+        adapter: {
+          planAuthor: 'vk:-42',
+          actions: { perform },
+          capabilities: async ({ chatId }) => {
+            const caps = contextCapabilities(chatId);
+            return { ...caps, support: { ...caps.support, edit: 'supported' } };
+          },
         },
-      },
-    });
+      });
     const { read, save } = controls(view);
     try {
       const poll = {
@@ -66,8 +68,29 @@ test.each(['owner', 'local'] as const)(
       ).toBeTruthy();
       const after = (await read()).polls[0]!;
       expect(after.counts).toEqual([0, 1]);
+      const signature = createHash('sha256')
+        .update(JSON.stringify([p.title, p.options]))
+        .digest('hex');
+      const results = (key = signature) =>
+        call(
+          view === 'owner' ? owner : actor,
+          { operation: 'panel_metrics', view, ...target, polls: [{ id: p.id, signature: key }] },
+          session,
+        );
+      expect(await results()).toEqual({
+        ok: true,
+        value: { history: null, votes: [{ id: p.id, closed: false, counts: [0, 1] }] },
+      });
+      expect(await results('b'.repeat(64))).toEqual({
+        ok: true,
+        value: { history: null, votes: [] },
+      });
       const close = { kind: 'pollChange', id: p.id, revision: after.revision, at: null } as const;
       expect(await save(close, true)).toBe('done');
+      expect(await results()).toEqual({
+        ok: true,
+        value: { history: null, votes: [{ id: p.id, closed: true, counts: [0, 1] }] },
+      });
       expect(await save(close, true)).toBe('conflict');
     } finally {
       await storage.close();

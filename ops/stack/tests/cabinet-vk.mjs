@@ -30,6 +30,10 @@ APIRequest.prototype.make = async function () {
   const data = await base.call(this);
   // Владелец установки отсутствует в обеих группах. Создатель и администратор VK — разные люди.
   if (this.method === 'messages.getConversationMembers') {
+    if (existsSync(dir + 'delay-roster'))
+      await new Promise((resolve) => {
+        setTimeout(resolve, 1400);
+      });
     data.response.items = [
       { member_id: 76, is_admin: true, is_owner: true },
       { member_id: 77, is_admin: true },

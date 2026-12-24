@@ -153,6 +153,9 @@ async function checkDirectory(room, other, owner) {
   if (phase === 'revoked') {
     await denied(directory, browser);
     await denied(card, browser);
+    for (const operation of ['member_check', 'member_stats', 'member_gallery'])
+      await denied({ ...card, operation }, browser);
+    await denied({ ...room, operation: 'watch', view: 'local', topic: 'members' }, browser);
     return;
   }
   const admin = browserFor('vk:74');
@@ -168,7 +171,36 @@ async function checkDirectory(room, other, owner) {
   ]) {
     const result = await call({ ...card, view }, auth);
     assert.equal(result.status, 200);
-    const { user, profile } = await result.json();
+    const { user, profile, profileVersion } = await result.json();
+    const check = await call({ ...card, view, operation: 'member_check' }, auth);
+    assert.equal(check.status, 200);
+    const permission = await check.json();
+    assert.equal(permission.profileVersion, profileVersion);
+    assert.equal('profile' in permission, false);
+    const stats = await call({ ...card, view, operation: 'member_stats' }, auth);
+    assert.equal(stats.status, 200);
+    assert.equal('profile' in (await stats.json()), false);
+    const observe = { ...room, operation: 'watch', view, topic: 'members' };
+    const first = await call(observe, auth);
+    assert.equal(first.status, 200);
+    const snapshot = await first.json();
+    assert.equal(snapshot.topic, 'members');
+    assert.deepEqual(Object.keys(snapshot.changes).sort(), ['participants', 'profile', 'settings']);
+    const wait = new AbortController();
+    const pending = fetch('http://127.0.0.1:5174/api/cabinet', {
+      method: 'POST',
+      headers: auth,
+      signal: wait.signal,
+      body: JSON.stringify({ ...observe, cursor: snapshot.cursor }),
+    }).catch((e) => {
+      if (e.name !== 'AbortError') throw e;
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 250);
+    });
+    wait.abort();
+    await pending;
+    assert.equal((await call(observe, auth)).status, 200);
     assert.equal(user, card.user);
     assert.equal(profile.status, person.form);
     assert.deepEqual(profile.pairs, []);
@@ -215,7 +247,7 @@ async function checkOwner() {
     ['vk:2000000004', 'vk:2000000005'],
   );
   const [a, b] = rooms;
-  if (phase === 'connected' || phase === 'revoked') await checkDirectory(a, b, owner);
+  if (['connected', 'restored', 'revoked'].includes(phase)) await checkDirectory(a, b, owner);
   assert.deepEqual(await list('member_chats'), []);
   const local = { operation: 'local_controls', ...a };
   assert.equal((await call(local, owner)).status, 403);

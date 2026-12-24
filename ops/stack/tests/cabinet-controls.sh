@@ -34,7 +34,9 @@ sql "INSERT OR IGNORE INTO bot_admin_grants(chat_id,user_id,basis,granted_at,gra
 check_controls(){
   docker compose exec -T cabinet node --input-type=module - "$1" <"$root/ops/stack/tests/cabinet-controls.mjs"
 }
+touch "$fixture/delay-roster"
 check_controls connected
+rm -f "$fixture/delay-roster"
 greeted(){ [[ $(sql "SELECT count(*) FROM chat_introductions WHERE state='delivered'") -ge 2 ]]; }
 stack_wait greeted
 check_controls mute
@@ -63,6 +65,8 @@ docker compose stop gateway
 check_controls lift
 check_controls offline
 docker compose start gateway
+stack_wait ready
+docker compose restart penek
 stack_wait ready
 docker compose restart cabinet
 stack_wait stack_healthy cabinet
