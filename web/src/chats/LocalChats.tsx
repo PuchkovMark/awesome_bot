@@ -65,7 +65,7 @@ export function LocalChats({
       resetRights((n) => n + 1);
     }
   }
-  const watch = useCabinetWatch(client, 'local', selected, denied);
+  const watch = useCabinetWatch(client, 'local', selected, denied, selected ? section : 'list');
   const listStamp =
     watch.changes === null
       ? undefined

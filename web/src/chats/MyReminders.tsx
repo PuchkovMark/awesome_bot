@@ -17,7 +17,7 @@ export function MyReminders({
   view: View;
   denied: (e: CabinetError) => void;
 }) {
-  const watch = useCabinetWatch(client, view, undefined, denied);
+  const watch = useCabinetWatch(client, view, undefined, denied, 'mine');
   const [revision, bump] = useState(0);
   const retry = () => bump((n) => n + 1);
   const command = useControlCommand(view, undefined, client, retry, denied);
@@ -35,7 +35,7 @@ export function MyReminders({
             view={view}
             denied={denied}
             command={command}
-            stamp={(watch.changes?.mine ?? '') + '/' + revision}
+            stamp={String(revision)}
           />
         </Box>
       </Stack>

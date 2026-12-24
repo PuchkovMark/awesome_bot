@@ -69,7 +69,13 @@ export function ChatList({
       refresh();
     } else access(e.reason === 'sign_in_required' ? (client.mini ? 'reopen' : 'signin') : 'denied');
   }
-  const watch = useCabinetWatch(client, 'owner', target ?? undefined, denied);
+  const watch = useCabinetWatch(
+    client,
+    'owner',
+    target ?? undefined,
+    denied,
+    target ? tab : 'list',
+  );
   const stamp = selectedId ? watch.changes?.settings : watch.changes?.list;
   const read = useLiveRead<CabinetChats>(
     'owner-chats',

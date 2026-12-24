@@ -1,3 +1,5 @@
+import type { RefreshTopic } from '../../../../src/contracts/cabinet-refresh';
+import { isEditor, type Section } from '../local-route';
 import { useEffect, useEffectEvent, useState } from 'react';
 import type { CabinetTarget } from '../../../../src/contracts/cabinet-bot';
 import type { CabinetWatch } from '../../../../src/contracts/cabinet-live';
@@ -5,19 +7,27 @@ import { CabinetError, type CabinetClient } from '../api';
 
 import type { Changes } from './LiveChanges';
 
-export type Status = 'connecting' | 'live' | 'retry';
+export type Status = 'connecting' | 'live' | 'retry' | 'manual' | 'votes';
+function watchTopic(section: Section | 'mine' | 'list'): RefreshTopic {
+  if (section === 'memory' || section === 'polls') return section;
+  return isEditor(section) || section === 'controls' ? 'access' : section;
+}
 export function useCabinetWatch(
   client: CabinetClient,
   view: CabinetWatch['view'],
   target: CabinetTarget | undefined,
   unavailable: (error: CabinetError) => void,
+  section: Section | 'list' | 'mine',
 ) {
   const chatId = target?.chatId,
     generation = target?.generation;
-  const scope = [view, chatId, generation].join('/');
+  const topic = watchTopic(section);
+  const scope = [view, chatId, generation, topic].join('/');
   const [result, set] = useState<{ scope: string; changes: Changes | null; status: Status }>();
   const deny = useEffectEvent(unavailable);
   useEffect(() => {
+    const manual = topic === 'access' || topic === 'mine';
+    let paused = document.hidden || !navigator.onLine;
     let ended = false,
       cursor: string | undefined,
       changes: Changes | null = null,
@@ -32,19 +42,21 @@ export function useCabinetWatch(
         );
     };
     // Даже при недоступном канале изменений экран можно открыть обычным запросом.
-    const fallback = setTimeout(() => {
-      if (!changes) {
+    let fallback: ReturnType<typeof setTimeout> | undefined;
+    function enableRead() {
+      if (!ended && !paused && !changes) {
         changes = {};
         publish('retry');
       }
-    }, 1300);
+    }
     function startWatch() {
       watch().catch(() => {
         if (!ended) publish('retry');
       });
     }
     async function watch() {
-      if (ended || document.hidden || !navigator.onLine || controller) return;
+      if (ended || paused || controller) return;
+      if (!changes) fallback = setTimeout(enableRead, 1300);
       const flight = new AbortController();
       controller = flight;
       let wait = 100,
@@ -57,6 +69,7 @@ export function useCabinetWatch(
         const result = await client.detail(
           {
             operation: 'watch',
+            topic,
             view,
             ...(chatId !== undefined && generation !== undefined && { chatId, generation }),
             ...(cursor && { cursor }),
@@ -68,7 +81,7 @@ export function useCabinetWatch(
         if (result.cursor !== cursor) changes = result.changes;
         cursor = result.cursor;
         failures = 0;
-        publish('live');
+        publish(manual ? 'manual' : topic === 'polls' ? 'votes' : 'live');
       } catch (error) {
         if (ended || (flight.signal.aborted && !expired)) return;
         if (
@@ -86,34 +99,52 @@ export function useCabinetWatch(
         clearTimeout(deadline);
         if (controller === flight) {
           controller = undefined;
-          if (!ended && (!flight.signal.aborted || expired)) timer = setTimeout(startWatch, wait);
+          clearTimeout(fallback);
+          if (!ended && !paused && (!manual || failures)) timer = setTimeout(startWatch, wait);
         }
       }
     }
-    const resume = () => {
+    const pause = () => {
+      paused = true;
+      clearTimeout(fallback);
       clearTimeout(timer);
       controller?.abort();
       controller = undefined;
-      if (!document.hidden && navigator.onLine) startWatch();
-      else publish('retry');
+      cursor = undefined;
+      if (!navigator.onLine && !document.hidden) publish('retry');
     };
+    const resume = () => {
+      if (document.hidden || !navigator.onLine) return pause();
+      if (!paused) return;
+      paused = false;
+      startWatch();
+    };
+    window.addEventListener('pagehide', pause);
     document.addEventListener('visibilitychange', resume);
     window.addEventListener('online', resume);
     window.addEventListener('offline', resume);
     window.addEventListener('focus', resume);
     window.addEventListener('pageshow', resume);
-    startWatch();
+    if (paused) pause();
+    else startWatch();
     return () => {
       ended = true;
       clearTimeout(fallback);
       clearTimeout(timer);
       controller?.abort();
+      window.removeEventListener('pagehide', pause);
       document.removeEventListener('visibilitychange', resume);
       window.removeEventListener('online', resume);
       window.removeEventListener('offline', resume);
       window.removeEventListener('focus', resume);
       window.removeEventListener('pageshow', resume);
     };
-  }, [client, view, chatId, generation, scope]);
-  return result?.scope === scope ? result : { changes: null, status: 'connecting' as const };
+  }, [client, view, chatId, generation, scope, topic]);
+  return result?.scope === scope
+    ? result
+    : {
+        changes: null,
+        status:
+          topic === 'mine' || topic === 'access' ? ('manual' as const) : ('connecting' as const),
+      };
 }
