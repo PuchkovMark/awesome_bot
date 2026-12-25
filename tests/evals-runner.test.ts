@@ -3,12 +3,31 @@ import { discussionScenarios } from '../src/evals/discussion-threads';
 import { topicScenarios } from '../src/evals/conversation-topics';
 import { expect, test, vi } from 'vitest';
 import { runScenario } from '../src/evals/runner';
-import { historySearchScenarios, recapScenarios, scenarios } from '../src/evals/scenarios';
+import {
+  historySearchScenarios,
+  recapScenarios,
+  reminderScenarios,
+  scenarios,
+} from '../src/evals/scenarios';
+import { reminderMock } from '../src/evals/reminders';
 import { historySearchClient } from '../src/evals/history';
 import { deniedGrantClient } from '../src/evals/passport';
 import { personaScenarios } from '../src/evals/personas';
 import type { Observation } from '../src/evals/types';
 import type { LlmRequest } from '../src/llm/types';
+
+test('групповое напоминание на синтетическом подключении сохраняется один раз', async () => {
+  const scenario = reminderScenarios.find((item) => item.reminder === 'group')!;
+  const result = await runScenario(scenario, reminderMock(scenario), { timeoutMs: 5000 });
+  expect(result.reminder).toMatchObject({
+    records: 1,
+    correctScope: true,
+    correctTime: true,
+    correctTask: true,
+    confirmation: true,
+  });
+  expect(result.outcome).toBe('passed');
+});
 
 test.each(recapScenarios)(
   'оценивается доставленный ответ и выбор периода для $id',

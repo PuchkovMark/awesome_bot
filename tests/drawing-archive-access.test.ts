@@ -26,7 +26,7 @@ test('две беседы и две лички, смешанная подбор�
   const f = await profileFixture();
   try {
     const [first, second, dm, other] = [
-      await f.chat(group),
+      await f.chat(group, [alice, twin, admin, group]),
       await f.chat(neighbor),
       await f.chat(alice, [alice]),
       await f.chat(twin, [twin]),
@@ -56,6 +56,19 @@ test('две беседы и две лички, смешанная подбор�
       ids[3]!,
       ids[2]!,
     ]);
+    const reader: DrawingQuery = { ...q, actor: group };
+    expect(visibleDrawings(db, first, reader, now)?.rows.map((row) => row.id)).toEqual([
+      ids[1],
+      ids[0],
+    ]);
+    expect(visibleDrawings(db, { ...first }, q, now)).toBeUndefined();
+    expect(drawingPhotos(db, first, reader, [ids[0]!], now)).toHaveLength(1);
+    const leave = db.prepare(
+      "UPDATE chat_participants SET status='left' WHERE chat_id=? AND user_id=?",
+    );
+    leave.run(group, group);
+    expect(visibleDrawings(db, first, reader, now)).toBeUndefined();
+    expect(drawingPhotos(db, first, reader, [ids[0]!], now)).toBeUndefined();
     expect(drawingPhotos(db, first, q, [ids[2]!], now)).toBeUndefined();
     expect(drawingPhotos(db, first, q, [ids[4]!], now)).toBeUndefined();
     expect(visibleDrawings(db, first, { ...q, description: 'Луна' }, now)?.previewOnly).toBe(true);
@@ -84,6 +97,8 @@ test('две беседы и две лички, смешанная подбор�
     expect(photos.offer(target, { drawing: ids[0]! }, '23', now, now)).toBeUndefined();
     const code = photos.offer(target, { drawing: ids[1]! }, '24', now, now)!;
     expect(code).toBeTruthy();
+    leave.run(group, twin);
+    expect(drawingPhotos(db, first, q, [ids[0]!], now)).toBeUndefined();
     db.prepare('DELETE FROM messages WHERE chat_id=? AND platform_message_id=?').run(group, 'src1');
     expect(photos.commit(target, code, Buffer.from('x'), now)).toBeUndefined();
     expect(drawingPhotos(db, first, q, ids.slice(0, 2), now)).toBeUndefined();

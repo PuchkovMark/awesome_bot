@@ -97,7 +97,12 @@ export function createPersonaCommands(options: {
         const result = await authorization.selectPersona(
           context,
           request.card.id,
-          { sourceChatId: message.chatId, messageId: sequence, timestamp: message.timestamp },
+          {
+            sourceChatId: message.chatId,
+            messageId: sequence,
+            timestamp: message.timestamp,
+            isGroupChat: message.isGroupChat,
+          },
           isCurrent,
         );
         if (!result.allowed || result.value.status !== 'selected') return;

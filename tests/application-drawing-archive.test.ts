@@ -1,5 +1,8 @@
 import { expect, test, vi } from 'vitest';
 import { answer, fixture, group, peer, until } from './helpers/application-response-fixture';
+import { memberGallery, drawingLifetime, confirmDrawing } from '../src/storage/drawing-archive';
+import { memberStatistics } from '../src/storage/member-statistics';
+import { metricsWindow } from '../src/core/chat-request-metrics';
 import type { GenerateImage } from '../src/contracts/image-generation';
 import type { LlmResult } from '../src/llm/types';
 const image =
@@ -13,9 +16,14 @@ function call(name: string, args: object): LlmResult {
     calls: [{ id: 'call_' + name, name, arguments: JSON.stringify(args) }],
   };
 }
-test.each([peer, 41])(
-  'показ вчерашнего результата и автор повторной выдачи в чате %i',
-  async (destination) => {
+test.each([
+  [peer, 43, 41],
+  [peer, peer, 41],
+  [peer, 43, peer],
+  [41, 41, 41],
+])(
+  'вчерашний рисунок в чате %i и автор повторной выдачи для читателя %i, автор %i',
+  async (destination, reader, author) => {
     const generateImage = vi.fn<GenerateImage>().mockResolvedValue(ready);
     const uploadReplyPhoto = vi.fn(async () => 'photo-' + group + '_45');
     const code = destination === 41;
@@ -23,7 +31,7 @@ test.each([peer, 41])(
       generateImage,
       uploadReplyPhoto,
       maintainLease: true,
-      ...(!code && { greetings: { members: [41, 43] } }),
+      ...(!code && { greetings: { members: [41, 43, peer] } }),
       toolMode: code ? 'code' : 'standard',
       modelContextTokens: 64000,
     });
@@ -37,15 +45,40 @@ test.each([peer, 41])(
       app.at(6000);
       const request = app.submit(
         prefix + '/нарисуй синюю лодку у пристани',
-        41,
+        author,
         undefined,
         destination,
       );
-      await app.trace(request, 20000, destination);
+      const original = await app.trace(request, 20000, destination);
       expect(app.sends.at(-1)?.attachments).toHaveLength(1);
       const archive = () =>
         app.db.prepare('SELECT user_id,delivery,kind FROM drawing_archive').all();
-      expect(archive()).toEqual([{ user_id: 'vk:41', delivery: 'delivered', kind: 'drawing' }]);
+      const user = `vk:${author}` as const;
+      expect(archive()).toEqual([{ user_id: user, delivery: 'delivered', kind: 'drawing' }]);
+      const now = Date.now();
+      const window = metricsWindow('today', now);
+      const gallery = (at: number) =>
+        memberGallery(app.db, app.scope, 'vk:43', user, false, window.from, window.through, at);
+      const events = () =>
+        app.db
+          .prepare("SELECT user_id,operation,outcome FROM member_events WHERE origin LIKE 'work:%'")
+          .all();
+      if (code) expect(events()).toEqual([]);
+      else {
+        const answerId = String(app.sends.at(-1)!.conversation_message_id);
+        confirmDrawing(app.db, app.scope, original.messageId, answerId, now);
+        expect(events()).toEqual([{ user_id: user, operation: 'drawing', outcome: 'delivered' }]);
+        expect(gallery(now)).toMatchObject({
+          count: 1,
+          available: 1,
+          items: [{ kind: 'drawing' }],
+        });
+        expect(memberStatistics(app.db, app.scope, user, window, now)?.actions).toContainEqual({
+          operation: 'drawing',
+          outcome: 'delivered',
+          amount: 1,
+        });
+      }
       const ask = (args: object) => {
         if (code)
           app.complete.mockResolvedValueOnce(call('find_tools', { query: 'drawing_archive' }));
@@ -62,12 +95,7 @@ test.each([peer, 41])(
       };
       app.at(86406000);
       ask({ view: 'show', period: 'yesterday' });
-      const show = app.submit(
-        prefix + 'Покажи рисунки за вчера.',
-        code ? 41 : 43,
-        undefined,
-        destination,
-      );
+      const show = app.submit(prefix + 'Покажи рисунки за вчера.', reader, undefined, destination);
       const report = await app.trace(show, 20000, destination);
       const response = app.sends.at(-1)!;
       const evidence = () => app.complete.mock.calls.at(-1)?.[0].messages.at(-1)?.text ?? '';
@@ -79,17 +107,15 @@ test.each([peer, 41])(
       expect(app.db.prepare('SELECT count(*) FROM drawing_publications').pluck().get()).toBe(2);
       app.at(86450000);
       ask({ view: 'author' });
-      const who = app.submit(
-        prefix + 'Кто заказал этот рисунок?',
-        code ? 41 : 43,
-        response,
-        destination,
-      );
+      const who = app.submit(prefix + 'Кто заказал этот рисунок?', reader, response, destination);
       await app.trace(who, 20000, destination);
       expect(evidence()).toContain('author');
       expect(app.sends.at(-1)?.attachments).toBeUndefined();
       expect(generateImage).toHaveBeenCalledOnce();
       expect(archive()).toHaveLength(1);
+      expect(events()).toHaveLength(code ? 0 : 1);
+      if (!code)
+        expect(gallery(now + drawingLifetime)).toMatchObject({ count: 1, available: 0, items: [] });
     } finally {
       await app.close();
     }

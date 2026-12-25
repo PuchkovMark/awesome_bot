@@ -3,6 +3,45 @@ import { expect, test } from 'vitest';
 
 import type { AuthorizationContext } from '../src/contracts/index';
 import { authConfig, authorizationFixture } from './helpers/authorization-fixture';
+import { chatKind } from '../src/storage/connection-scope';
+
+test('при равных ID выбор персонажа требует групповой роли на момент записи', async () => {
+  const f = await authorizationFixture({ chatKind });
+  const { service, storage } = f;
+  try {
+    const chatId = 'vk:2000000041';
+    const scope = scopeFor(storage, chatId);
+    await storage.chats.create(scope, { responseMode: 'normal', enabled: true, createdAt: 0 });
+    const actor = service.context({ scope, userId: chatId });
+    const owner = service.context({ scope, userId: authConfig.ownerId, kind: 'owner' });
+    const event = {
+      sourceChatId: chatId,
+      messageId: 51,
+      timestamp: 100,
+      isGroupChat: true,
+    } as const;
+    const select = () => service.selectPersona(actor, 'nikon', event, () => true);
+    expect(await select()).toEqual({ allowed: false, code: 'forbidden' });
+    await service.grant(owner, chatId, await service.confirmMembership(scope, chatId));
+    expect((await service.check(actor, 'chat.persona.select')).allowed).toBe(true);
+    expect(
+      await service.selectPersona(actor, 'nikon', { ...event, isGroupChat: false }, () => true),
+    ).toEqual({ allowed: false, code: 'wrong_scope' });
+    await service.remove(owner, chatId);
+    expect(await select()).toEqual({ allowed: false, code: 'forbidden' });
+    expect(await storage.versions.selected(scope, 'persona')).toBeNull();
+    expect(
+      await service.selectPersona(
+        f.member,
+        'nikon',
+        { ...event, sourceChatId: f.member.chatId },
+        () => true,
+      ),
+    ).toEqual({ allowed: false, code: 'wrong_scope' });
+  } finally {
+    await f.close();
+  }
+});
 
 test('учитывает событие изменения прав в исходном диалоге и проверяет доказательство в текущей области', async () => {
   const f = await authorizationFixture();

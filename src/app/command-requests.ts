@@ -19,6 +19,7 @@ import { formatChatControl } from '../core/chat-control/service';
 import {
   commandRequest,
   commandChoice,
+  unambiguousAdminRequest,
   passedCommandChoice,
   questionnaireChoice,
   retryQuestionnaireChoice,
@@ -38,6 +39,30 @@ import { withVkCommandDelivery } from '../channels/vk/command-delivery';
 import { vkLocalId } from '../channels/vk/outbound';
 import type { createVkChannel } from '../channels/vk/channel';
 import type { CommandProposal } from '../contracts/command-action';
+
+function adminTarget(
+  command: CommandProposal,
+  parts: readonly string[],
+  mention: (text: string) => UserId | null,
+) {
+  const requests = parts.filter((part) => /[\p{L}\d]/u.test(part));
+  if (requests.length !== 1) return;
+  let target: UserId | undefined;
+  const words: string[] = [];
+  // Подпись ссылки остаётся внутри одного токена, даже если в ней есть пробелы.
+  const body = requests[0]!.trim().replace(/[.!]+$/u, '');
+  for (const [token] of body.matchAll(/\[[^[\]\r\n]+\]|[^\s,[\]]+|[[\]]/gu)) {
+    const id = isVkUserId(token) ? token : mention(token);
+    if (!id) words.push(token);
+    else if (target) return;
+    else target = id;
+  }
+  if (!unambiguousAdminRequest(command.action, words.join(' '))) return;
+  const proposed = command.argument;
+  if (proposed && (!target || (isVkUserId(proposed) ? proposed : mention(proposed)) !== target))
+    return;
+  return { target };
+}
 
 export function commandRequests(options: {
   storage: Storage;
@@ -404,31 +429,22 @@ export function commandRequests(options: {
     const type = operation.argument;
     let person: UserId | undefined;
     if (type === 'person' && operation.syntax) {
-      // Сверяем целый номер с тем, что написал автор. Цитата и начало длинного ID не выбирают цель.
-      const ids = author
-        .flatMap((part) => part.split(/\s+/u))
-        .filter((word) => word.startsWith('vk:'))
-        .map((word) => word.replace(/[.,!?]$/u, ''));
-      const argument = command.argument;
-      const direct = isVkUserId(argument);
-      person = direct ? argument : mentions[0];
-      if (
-        (argument && !direct && options.channel.questionnaireMention(argument) !== person) ||
-        (person && !isVkUserId(person)) ||
-        (direct && !confirmed && !ids.includes(argument)) ||
-        ids.some((id) => id !== person) ||
-        mentions.some((id) => id !== person) ||
-        (person && source.replyToMessageId && !param && !confirmed) ||
-        (!argument && person && author.length > 1)
-      )
-        return ask(prompts.person, 'parameter.' + operation.action);
+      if (param || confirmed) {
+        if (!isVkUserId(command.argument))
+          return ask(prompts.person, 'parameter.' + operation.action);
+        person = command.argument;
+      } else {
+        const request = adminTarget(command, author, options.channel.questionnaireMention);
+        if (!request || (request.target && source.replyToMessageId))
+          return ask(prompts.person, 'parameter.' + operation.action);
+        person = request.target;
+      }
     }
     if (
       type &&
       type !== 'topic' &&
       type !== 'text' &&
-      ((!command.argument &&
-        !(type === 'person' && (mentions.length === 1 || source.replyToMessageId))) ||
+      ((!command.argument && !(type === 'person' && (person || source.replyToMessageId))) ||
         (type === 'date' && !parseBirthday(command.argument ?? '')) ||
         (type === 'time' && localMinute(command.argument ?? '') === undefined) ||
         (type === 'interval' && !quietInterval(command.argument ?? '')))

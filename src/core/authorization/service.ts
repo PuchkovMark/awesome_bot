@@ -35,6 +35,7 @@ export type AuthorizationResult<T> =
 export interface AuthorizationOptions {
   readonly config: AppConfig['authorization'];
   readonly store: ScopedStorage['authorization'];
+  readonly chatKind?: (scope: ConnectionScope) => 'group' | 'private' | undefined;
   readonly scheduler?: AuthorizationScheduler;
   readonly now?: () => number;
 }
@@ -287,13 +288,16 @@ export async function createAuthorizationService(options: AuthorizationOptions) 
     async selectPersona(
       context: AuthorizationContext,
       personaId: string,
-      event: ControlMessageEvent,
+      event: ControlMessageEvent & { readonly isGroupChat: boolean },
       current: () => boolean,
     ) {
       if (disposed || !authority.contains(context)) return deny('invalid_context');
       if (context.kind !== 'chat' || event.sourceChatId !== context.chatId)
         return deny('wrong_scope');
-      const direct = context.chatId === context.userId;
+      const kind = options.chatKind?.(context.scope);
+      if (!kind || event.isGroupChat !== (kind === 'group')) return deny('wrong_scope');
+      const direct = kind === 'private';
+      if (direct && context.chatId !== context.userId) return deny('wrong_scope');
       return guarded<ReturnType<ScopedAuthorizationTransaction['selectStarterPersona']>>(
         context,
         direct ? 'persona.self.select' : 'chat.persona.select',

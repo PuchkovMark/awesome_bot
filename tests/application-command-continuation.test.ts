@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { alice, twin, group, profileFixture } from './helpers/profile-fact-fixture';
+import { alice, twin, group, neighbor, profileFixture } from './helpers/profile-fact-fixture';
 import { scopeFor } from './helpers/connection-scope';
 import { commandRequestStore } from '../src/storage/command-request-store';
 
@@ -9,10 +9,12 @@ test('уточнение начинается с доставки, пережи�
     let scope = await f.chat();
     const id = await f.message(scope, alice, '10', 30);
     const store = commandRequestStore(f.storage);
+    const second = await f.chat(neighbor);
     expect(store.open(scope, id, alice, 'helpChoose')).toBe(true);
     expect(store.open(scope, id, alice, 'helpChoose')).toBe(false);
     expect(store.pending(scope, alice, '70', 50)).toBeUndefined();
     store.delivered(scope, id, '70', 100);
+    expect(store.pending(second, alice, '70', 120)).toBeUndefined();
     await f.reopen();
     scope = scopeFor(f.storage, group);
     const reopened = commandRequestStore(f.storage);

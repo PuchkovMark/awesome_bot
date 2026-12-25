@@ -4,6 +4,7 @@ import { recordWarning } from '../storage/mute-status';
 import { createPersonaReplies } from './persona-reply';
 import type { PersonaReplies } from '../contracts/persona-reply';
 import { privateContextStore } from '../storage/private-context-store';
+import { chatKind } from '../storage/connection-scope';
 import { conversationCommand } from '../core/context/private-conversation';
 import { answerConversation } from './private-context-commands';
 import { deepSeekWindow } from '../core/context/model-window';
@@ -134,7 +135,7 @@ import { createParticipantSync } from './participant-sync';
 import { silentCommands } from './silent-commands';
 import { birthdayWorker } from './birthday-delivery';
 import { reminderStore } from '../storage/reminder-store';
-import { createGroupReminderHandlers } from './group-reminders';
+import { createGroupReminderHandlers, unconfirmedGroupReminder } from './group-reminders';
 import { createReminderHandlers } from './reminders';
 import { createMediaServices, type MediaDependencies } from './media-services';
 import { forwardedMediaReader } from './document-tools';
@@ -829,6 +830,7 @@ export async function runApplication(
       authorization = await createAuthorizationService({
         config: config.authorization,
         store: storage.authorization,
+        chatKind,
       });
       if (signal.aborted) return;
 
@@ -1149,13 +1151,19 @@ export async function runApplication(
             },
             async unassigned(scope, userId, inGroup, everyone, current, signal) {
               const guard = { signal, isCurrent: current, allow: async () => current() };
-              if (everyone)
+              if (everyone) {
+                const decision = await authorization?.check(
+                  authorization.context({ scope, userId }),
+                  'reminder.group',
+                );
                 await channel.replyGroupControl(
                   scope,
-                  'Общее напоминание не назначено. Для него нужны права администратора бота в этой беседе или создателя бота.',
+                  decision?.allowed === false && decision.code === 'forbidden'
+                    ? 'Общее напоминание не назначено. Для него нужны права администратора бота в этой беседе или создателя бота.'
+                    : unconfirmedGroupReminder,
                   guard,
                 );
-              else if (inGroup)
+              } else if (inGroup)
                 await channel.replyGroupControl(
                   scope,
                   'Проверьте назначение в личке по команде «/мои напоминания».',

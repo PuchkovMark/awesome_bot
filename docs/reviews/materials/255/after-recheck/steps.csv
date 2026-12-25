@@ -1,0 +1,9 @@
+Проверка,Файлов,Прошли,Пропуски,Ошибки,Фильтры Vitest
+8,8,54,0,0,application-command-choice application-command-control application-command-continuation application-command-dispatch application-command-voice application-bot-admin-management vk-administration-evidence evals-penek-commands
+9,10,113,0,0,author-text.unit application-command-control application-command-choice application-command-reminders application-chat-polls questionnaire-intent.unit application-questionnaire-dialogue selection.unit evals-penek-commands
+10,6,111,0,0,application-persona-commands application-persona-tools authorization-policy authorization-service authorization-revocation platform-imports
+11,8,102,0,0,application-group-reminders application-group-reminder-retry application-command-reminders application-reminder-tools application-reminder-destination storage-reminders cabinet-reminders
+12,8,13,0,0,application-drawing-archive drawing-archive-access drawing-archive-restore storage-drawing-archive storage-questionnaire-picture cabinet-member-access cabinet-member-image member-drawings
+13,10,61,1,0,application-drawing-archive application-vk-image-generation storage-image-generation image-generation-recovery storage-drawing-archive member-drawings member-statistics cabinet-member-card web/tests/member-gallery web/tests/member-refresh
+14,16,192,0,0,application-command-control application-vk-inbound-durability application-journal-decisions chat-queue-recovery gateway-inbound gateway-owner-routing gateway-actions gateway-receipts gateway-downtime application-profile-commands application-questionnaire-access application-questionnaire-invitations storage-questionnaire-profile cabinet-readiness cabinet-refresh web/tests/member-refresh
+24 сценария,3,24,0,0,--testTimeout=90000 --hookTimeout=90000 tests/penek-matrix.test.ts tests/penek-drawings.test.ts tests/penek-counts.test.ts

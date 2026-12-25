@@ -1,3 +1,4 @@
+import { chatKind } from './connection-scope';
 import { requireInput } from './validation';
 import { StorageError } from './errors';
 import { randomInt } from 'node:crypto';
@@ -249,7 +250,7 @@ export function createGroupReminderStore(
       return writer((db) => {
         lifecycle.assertScope(db, scope);
         requireInput(
-          scope.chatId !== author && scope.chatId.split(':')[0] === author.split(':')[0],
+          chatKind(scope) === 'group' && scope.chatId.split(':')[0] === author.split(':')[0],
         );
         const replay = db
           .prepare(

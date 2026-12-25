@@ -668,6 +668,9 @@ test('после перезапуска отменённая общая отпр
   let storage = await openStorage(files.path);
   try {
     const f = await fixture(storage);
+    for (const scope of [f.one.scope, { ...f.group }]) {
+      expect(() => f.store.group.save(scope, f.two.userId, 'all', now, fields, now, 10)).toThrow();
+    }
     const result = f.store.group.save(f.group, f.one.userId, 'all', now, fields, now, 10);
     if (result?.kind !== 'saved') throw Error('Ожидалось назначение');
     expect(f.store.group.cancelBroadcast(f.group, result.id, now)).toBe(true);

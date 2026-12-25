@@ -199,6 +199,9 @@ test('отказ VK при загрузке рисунка до отправки
       source: 'generated',
       outcome: 'failed',
     });
+    expect(
+      app.db.prepare("SELECT outcome FROM member_events WHERE operation='drawing'").pluck().all(),
+    ).toEqual(['failed']);
     expect(JSON.stringify(payload)).not.toContain('Сбой VK');
     expect(app.sends.at(-1)).toMatchObject({
       peer_id: peer,
@@ -564,7 +567,7 @@ test.each(['attached', 'two', 'repeat', 'lost', 'withdrawn', 'uncertain', 'ask',
         .mockResolvedValue(answer);
       id = app.submit(
         '[club314|Пенёк] ' + text,
-        41,
+        situation === 'attached' ? peer : 41,
         undefined,
         peer,
         false,
@@ -584,6 +587,13 @@ test.each(['attached', 'two', 'repeat', 'lost', 'withdrawn', 'uncertain', 'ask',
           { mediaType: 'image/png', base64: testPhotoBytes[0] },
         );
         expect(app.sends.at(-1)?.attachments).toEqual(photo);
+        if (situation === 'attached') {
+          expect(
+            app.db
+              .prepare("SELECT user_id,outcome FROM member_events WHERE operation='edit'")
+              .all(),
+          ).toEqual([{ user_id: 'vk:' + peer, outcome: 'delivered' }]);
+        }
       } else {
         expect(generateImage).not.toHaveBeenCalled();
         expect(app.db.prepare('SELECT count(*) FROM image_generation_attempts').pluck().get()).toBe(

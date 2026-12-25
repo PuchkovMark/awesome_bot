@@ -7,21 +7,39 @@ function normalize(text: string) {
 }
 
 export function unquotedText(text: string): string {
-  return normalize(text).replace(pairedQuotes, ' ');
+  return unquotedParts(text).join(' ');
 }
+
+const closing = new Map([
+  ['«', '»'],
+  ['„', '“'],
+  ['“', '”'],
+]);
 
 function quoteEnd(text: string, match: RegExpExecArray): number {
   const end = match.index + match[0].length;
-  const opening = match[0][0];
-  if ((opening !== '«' && opening !== '„' && opening !== '“') || !match[0].includes(opening, 1))
-    return end;
-  const closing = opening === '«' ? '»' : opening === '„' ? '“' : '”';
-  let depth = 1;
+  const outer = closing.get(match[0].charAt(0));
+  if (!outer) return end;
+  const stack = [outer];
+  const inner = /“[^“”]*”/uy;
   for (let position = match.index + 1; position < text.length; position++) {
-    if (text[position] === opening) depth++;
-    if (text[position] === closing && --depth === 0) return position + 1;
+    const mark = text.charAt(position);
+    if (mark === stack.at(-1)) {
+      // В „…“ знак “ может начинать вложенную пару даже сразу за двоеточием.
+      // Если внешняя пара уже “...”, её конец принадлежит внешней цитате.
+      inner.lastIndex = position;
+      if (mark === '“' && stack.at(-2) !== '”' && inner.test(text)) {
+        position = inner.lastIndex - 1;
+        continue;
+      }
+      stack.pop();
+      if (!stack.length) return position + 1;
+    } else {
+      const next = closing.get(mark);
+      if (next) stack.push(next);
+    }
   }
-  return end;
+  return text.length;
 }
 
 /** Каждый участок принадлежит автору, разделённые цитатой участки не склеиваются. */

@@ -155,6 +155,127 @@ test.each([
   },
 );
 
+for (const [action, evidence] of [
+  ['grant', 'назначь администратором Пенька'],
+  ['remove', 'сними права администратора Пенька'],
+] as const) {
+  const mention = '[id42|Саша]';
+  const other = ' Павла. Прошлое сообщение ' + mention;
+  test.each(['„…“', '«…»', '“…”'])(
+    action + ' только в цитате %s не меняет права и не создаёт вопрос',
+    async (quotes) => {
+      const complete = vi.fn(async () => ({
+        ...answer,
+        text: JSON.stringify({ action, evidence, argument: mention }),
+      }));
+      const app = await fixture({
+        commandChoiceClient: { complete },
+        greetings: { members: [41, 42, 73] },
+      });
+      try {
+        await app.storage.authorization.transaction(app.scope, (tx) => {
+          tx.grant({
+            userId: 'vk:41',
+            basis: 'explicit',
+            grantedAt: app.start,
+            grantedBy: 'vk:73',
+          });
+          if (action === 'remove')
+            tx.grant({
+              userId: 'vk:42',
+              basis: 'explicit',
+              grantedAt: app.start,
+              grantedBy: 'vk:41',
+            });
+        });
+        const grants = () =>
+          app.db.prepare('SELECT * FROM bot_admin_grants ORDER BY user_id').all();
+        const before = grants();
+        const id = app.submit('[club314|Пенёк] ' + quotes.replace('…', evidence + ' ' + mention));
+        await app.published(id);
+        app.replay(id);
+        await app.journaled(app.submit('Смотрю результат', 42));
+        expect(grants()).toEqual(before);
+        expect(app.db.prepare('SELECT count(*) FROM command_requests').pluck().get()).toBe(0);
+        expect(complete).toHaveBeenCalledOnce();
+      } finally {
+        await app.close();
+      }
+    },
+  );
+  test.each([
+    [other, undefined, false, false],
+    [other, mention, false, false],
+    [other, 'Павла', false, false],
+    [' Павла', undefined, true, false],
+    ['', undefined, true, true],
+    [' ' + mention, mention, false, true],
+    [' ' + mention, undefined, false, true],
+    [' ' + mention + '. „[id43|Павел]“', mention, false, true],
+    [' ' + mention + '. „Почему не [id43|Павел]?“', mention, false, true],
+  ] as const)(
+    action + ' по просьбе «' + evidence + '%s», аргумент %s, ответ %s',
+    async (suffix, argument, reply, allowed) => {
+      const complete = vi.fn(async () => ({
+        ...answer,
+        text: JSON.stringify({ action, evidence, argument }),
+      }));
+      const app = await fixture({
+        commandChoiceClient: { complete },
+        greetings: { members: [41, 42, 43, 73] },
+      });
+      try {
+        await app.storage.authorization.transaction(app.scope, (tx) => {
+          for (const userId of ['vk:41', 'vk:42', 'vk:43'] as const) {
+            if (userId === 'vk:41' || action === 'remove')
+              tx.grant({ userId, basis: 'explicit', grantedAt: app.start, grantedBy: 'vk:73' });
+          }
+        });
+        const grants = () =>
+          app.db
+            .prepare(
+              "SELECT user_id FROM bot_admin_grants WHERE chat_id=? AND basis='explicit' ORDER BY user_id",
+            )
+            .pluck()
+            .all(app.scope.chatId);
+        const before = grants();
+        const original = reply ? app.submit('Добрый день', 42) : undefined;
+        if (original) await app.journaled(original);
+        const id = app.submit(
+          '[club314|Пенёк] ' + evidence + suffix,
+          41,
+          original ? app.message(original) : undefined,
+        );
+        await until(() => expect(app.sends.length).toBeGreaterThan(0));
+        const expected = !allowed
+          ? before
+          : action === 'grant'
+            ? ['vk:41', 'vk:42']
+            : ['vk:41', 'vk:43'];
+        expect(grants()).toEqual(expected);
+        expect(app.sends[0]?.text).toContain(allowed ? '· vk:42' : 'Укажите одного участника');
+        if (allowed && !reply && !argument) {
+          await app.restart(true);
+          expect(grants()).toEqual(expected);
+        }
+        app.replay(id);
+        await app.journaled(app.submit('Смотрю результат', 43));
+        expect(grants()).toEqual(expected);
+        expect(
+          app.db
+            .prepare('SELECT count(*) FROM messages WHERE chat_id=? AND platform_message_id=?')
+            .pluck()
+            .get(app.scope.chatId, String(id)),
+        ).toBe(1);
+        expect(app.sends.map((s) => 'vk:' + s.peer_id)).toEqual([app.scope.chatId]);
+        expect(complete).toHaveBeenCalledOnce();
+      } finally {
+        await app.close();
+      }
+    },
+  );
+}
+
 test('обрезанный моделью номер не даёт прав другому участнику', async () => {
   const complete = vi.fn(async () => ({
     ...answer,

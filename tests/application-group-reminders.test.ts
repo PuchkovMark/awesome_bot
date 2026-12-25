@@ -59,6 +59,67 @@ function discoverAndAssign(f: Awaited<ReturnType<typeof remindersFixture>>, text
       text: null,
     });
 }
+test.each([41, peer])('одно общее напоминание после повтора и запуска, автор %i', async (actor) => {
+  const f = await remindersFixture();
+  try {
+    f.massAllowed(true);
+    f.db
+      .prepare(
+        "INSERT INTO bot_admin_grants(chat_id,user_id,basis,granted_at,granted_by) VALUES(?,?,'explicit',?,?)",
+      )
+      .run('vk:' + peer, 'vk:' + actor, f.origin, 'vk:73');
+    discoverAndAssign(f, 'созвон');
+    const input = f.send('[club314|Пенёк] Напомни всем через 20 минут про созвон', actor, peer);
+    await until(() => expect(f.sends.length).toBeGreaterThan(0));
+    expect(f.sends[0]?.text).toContain('Напомню всей беседе');
+    expect(f.db.prepare('SELECT author_id,state FROM group_reminders').all()).toEqual([
+      { author_id: 'vk:' + actor, state: 'pending' },
+    ]);
+    f.repeat(input);
+    await f.halt();
+    await f.launch();
+    await f.resolve(`vk:${peer}`);
+    f.repeat(input);
+    f.at(f.origin + 20 * 60_000);
+    await until(() =>
+      expect(f.db.prepare('SELECT state FROM group_reminders').pluck().all()).toEqual([
+        'delivered',
+      ]),
+    );
+    expect(f.sends.filter((s) => s.text.startsWith('@all')).map((s) => s.peer_id)).toEqual([peer]);
+    expect(f.db.prepare('SELECT count(*) FROM group_reminder_inputs').pluck().get()).toBe(1);
+    f.send('/напомни всем через 20 минут про созвон', actor, peer);
+    await until(() =>
+      expect(f.db.prepare('SELECT state FROM group_reminders ORDER BY id').pluck().all()).toEqual([
+        'delivered',
+        'pending',
+      ]),
+    );
+    expect(f.db.prepare('SELECT count(*) FROM group_reminder_inputs').pluck().get()).toBe(2);
+  } finally {
+    await f.close();
+  }
+});
+
+test('сбой записи общего напоминания не оставляет задания и не объясняется правами', async () => {
+  const f = await remindersFixture();
+  try {
+    f.massAllowed(true);
+    f.db.exec(`CREATE TRIGGER fail_input BEFORE INSERT ON group_reminder_inputs
+      BEGIN SELECT RAISE(ABORT, 'test'); END`);
+    discoverAndAssign(f, 'созвон');
+    f.send('[club314|Пенёк] Напомни всем через 20 минут про созвон', 73, peer);
+    await until(() => expect(f.sends.length).toBeGreaterThan(0));
+    expect(f.sends.map((s) => s.text)).toEqual([
+      expect.stringContaining('Не удалось подтвердить сохранение'),
+    ]);
+    expect(f.db.prepare('SELECT count(*) FROM group_reminders').pluck().get()).toBe(0);
+    expect(f.db.prepare('SELECT count(*) FROM group_reminder_inputs').pluck().get()).toBe(0);
+  } finally {
+    await f.close();
+  }
+});
+
 test.each(['отозвана роль', 'отключены массовые упоминания'] as const)(
   'после назначения %s',
   async (change) => {

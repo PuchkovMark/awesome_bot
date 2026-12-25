@@ -1,0 +1,61 @@
+tests/document-worker-isolation.test.ts > отказ в квоте и отмена после допуска завершают процесс и удаляют профиль
+tests/document-worker-isolation.test.ts > повторные преобразования одной установки допускаются по очереди
+tests/application-file-creation.test.ts > отправляет новый docx в чат 41 с заказанной темой без исходного документа
+tests/application-file-creation.test.ts > отправляет новый docx в чат 2000000041 с заказанной темой без исходного документа
+tests/application-file-creation.test.ts > отправляет новый pdf в чат 41 с заказанной темой без исходного документа
+tests/application-file-creation.test.ts > отправляет новый pdf в чат 2000000041 с заказанной темой без исходного документа
+tests/application-file-creation.test.ts > отправляет в чат 41 открываемую книгу со строками и числами в ячейках
+tests/application-file-creation.test.ts > отправляет в чат 2000000041 открываемую книгу со строками и числами в ячейках
+tests/application-file-creation.test.ts > ошибка записи Word завершается пояснением без вложения
+tests/acceptance-comparison.test.ts > 196. Обе версии получают один набор вымышленных входов без внешних вызовов
+tests/application-natural-requests-model.test.ts > 195. Пары просьб, ограничений и обсуждений
+tests/application-group-tool-eval.test.ts > DeepSeek в изолированной беседе, Чипсик, Пенек ты теперь можешь мне фото планеты венеры найти?
+tests/application-group-tool-eval.test.ts > DeepSeek в изолированной беседе, Сократ, Пенёк, найди одно фото с пятнадцатью соснами
+tests/application-group-tool-eval.test.ts > DeepSeek в изолированной беседе, Чипсик, Пенёк, пришли 15 фото в 4К
+tests/application-group-tool-eval.test.ts > DeepSeek в изолированной беседе, Чипсик, Пенёк, найди фотографию планеты Венера
+tests/application-group-tool-eval.test.ts > DeepSeek в изолированной беседе, Сократ, Пенёк, принеси снимок планеты Венера из интернета
+tests/application-group-tool-eval.test.ts > DeepSeek в изолированной беседе, Чипсик, Хочу увидеть скульптуру Венеры в твоём исполнении
+tests/application-group-tool-eval.test.ts > DeepSeek предлагает подтвердить анкету, запись по тексту без доступного фото требует команды
+tests/application-intent-selection-model.test.ts > 196. Согласованная серия с общим пределом обеих версий или отдельная короткая проба
+tests/application-vk-image-generation.test.ts > DeepSeek распознаёт прямой заказ и вежливое продолжение в VK
+tests/application-vk-documents.test.ts > ответ на исходный DOCX передаёт готовый PDF адаптеру внутри Пенька
+tests/application-vk-documents.test.ts > DeepSeek отвечает через Code Mode по синтетическому документу
+tests/application-vk-presentations.test.ts > по лекции с рисунком PPTX читается независимо
+tests/application-vk-presentations.test.ts > по ответу на лекцию сохраняет фото участника, рисунок из документа и новый рисунок на своих слайдах
+tests/delegation-go-comparison.test.ts > проверка на синтетическом составном вопросе через Go
+tests/openai-image-generation.test.ts > настроенный Flare создаёт синтетический JPEG
+tests/history-embeddings.test.ts > локальная E5 выдаёт нормализованный воспроизводимый вектор и учитывает конец сообщения
+tests/history-embeddings.test.ts > реальная E5 находит старое, поступившее при обходе и добавленное после перезапуска
+tests/document-editing.test.ts > правка в ячейке сохраняет структуру Word и вид PDF на двух страницах
+tests/document-editing.test.ts > точечная правка длинного TXT сохраняет все остальные абзацы
+tests/document-reader.test.ts > порядок текста и таблицы в lecture.doc
+tests/document-reader.test.ts > порядок текста и таблицы в lecture.docx
+tests/document-reader.test.ts > листы и сохранённые значения в costs.xls
+tests/document-reader.test.ts > листы и сохранённые значения в costs.xlsx
+tests/document-reader.test.ts > разные слайды и встроенный рисунок в deadlines.ppt
+tests/document-reader.test.ts > разные слайды и встроенный рисунок в deadlines.pptx
+tests/document-reader.test.ts > PDF помечает страницу без текста и сохраняет номер страницы
+tests/document-reader.test.ts > отсутствующий кэш формулы не подменяется вычисленным значением
+tests/document-reader.test.ts > защищённый PDF и повреждённый ZIP получают разные статусы
+tests/document-converter.test.ts > обработчик преобразует lecture.doc с таблицей
+tests/document-converter.test.ts > обработчик преобразует lecture.docx с таблицей
+tests/document-converter.test.ts > русский TXT размером 8 МиБ целиком попадает в обе редакции
+tests/document-converter.test.ts > пакет с распакованным объёмом свыше 64 МиБ отклоняется
+tests/document-converter.test.ts > защищённый режим правки Word требует доступную копию
+tests/document-converter.test.ts > проект VBA внутри DOCX отклоняется до выдачи Word или запуска Writer
+tests/document-converter.test.ts > отмена освобождает конвертер для следующей просьбы
+tests/document-converter.test.ts > создание Word и многостраничной памятки PDF из блоков
+tests/cabinet-container.test.ts > собранный кабинет управляет тестовым VK-ботом через свой сокет с обеих сессий
+tests/chat-summary-go.test.ts > Haiku сохраняет выбор зала, автора обещания и исправленную дату
+tests/chat-summary-go.test.ts > Haiku пересказывает плотный день через приложение и повторяет готовый итог из кеша
+tests/chat-summary-go.test.ts > Haiku готовит плотный день в фоне и отдаёт готовый пересказ
+tests/delegation-comparison-model.test.ts > самостоятельный выбор на одинаковых синтетических данных, только с согласованными пределами
+tests/intent-contract-comparison.test.ts > 195. Сто диалогов с подменёнными источниками и клиентом
+tests/intent-contract-comparison.test.ts > 186/194. Тридцать диалогов на неизменном сценарном клиенте
+tests/natural-first-request-cost.test.ts > 195. Состав первого запроса без генерации текста
+tests/owner-gateway-acceptance.test.ts > один Gateway и приватный SSH-клиент обслуживают изолированный VK
+tests/semantic-history-quality.test.ts > качество русскоязычного поиска с локальной E5
+tests/vk-private-gateway-acceptance.test.ts > установленный Gateway принимает личку тестового адаптера, работает с файлом и возвращает ответ после перезапуска получателя
+tests/vk-private-gateway-acceptance.test.ts > изолированный Gateway удерживает run, следующая страница проходит
+tests/vk-private-gateway-acceptance.test.ts > изолированный Gateway удерживает waitForRun, следующая страница проходит
+tests/vk-private-gateway-acceptance.test.ts > изолированный Gateway удерживает getSessionMessages, следующая страница проходит

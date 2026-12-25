@@ -3,11 +3,19 @@ import { createReminderHandlers } from '../app/reminders';
 import { createGroupReminderHandlers } from '../app/group-reminders';
 import type { ReminderToolPort } from '../app/reminder-tools';
 import { reminderStore } from '../storage/reminder-store';
+import { openStorageForAdapter } from '../storage/storage';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import type { Storage } from '../storage/types';
 import type { ConnectionScope, IncomingMessage, UserId } from '../contracts/index';
 import type { Scenario, ReminderSample } from './types';
 import type { LlmClient } from '../llm/types';
+
+export function openReminderEvaluationStorage(path: string) {
+  return openStorageForAdapter(path, (chatId) => {
+    if (chatId === 'synthetic:main') return 'group';
+    if (chatId === 'synthetic:owner') return 'private';
+  });
+}
 
 export function reminderEvaluation(
   storage: Storage,

@@ -7,9 +7,13 @@ import { reminderTaskText, reminderTimeSource } from '../core/reminders/model-in
 import { formatReminderTime } from '../core/reminders/time';
 import { reminderFields, reminderPrompt, reminderSourcesCurrent } from './reminders';
 import { ReminderLimit, reminderGraceMs, reminderStore } from '../storage/reminder-store';
+import { StorageError } from '../storage/errors';
 import { GroupReminderRateLimit } from '../storage/group-reminder-store';
 import { chatControlStore } from '../storage/chat-control-store';
 import type { Storage } from '../storage/types';
+
+export const unconfirmedGroupReminder =
+  'Не удалось подтвердить сохранение общего напоминания. Проверьте расписание в кабинете.';
 
 function groupCommand(event: IncomingMessage) {
   if (
@@ -92,8 +96,9 @@ export function createGroupReminderHandlers(options: {
         command ? undefined : task,
         'group',
       );
+      let saved;
       try {
-        const saved = store.save(
+        saved = store.save(
           scope,
           event.userId,
           event.messageId,
@@ -103,21 +108,6 @@ export function createGroupReminderHandlers(options: {
           options.limit,
           previous,
         );
-        if (saved?.kind !== 'saved' || !isCurrent()) return;
-        if ('draft' in fields) {
-          await reply(
-            reminderPrompt({ id: saved.id, draft: fields.draft }, undefined)
-              .replaceAll('уточни напоминание', 'уточни общее напоминание')
-              .replace(/Можно ответить «[^»]*». /gu, ''),
-          );
-        } else
-          await reply(
-            'Напомню всей беседе ' +
-              formatReminderTime(fields.dueAt, fields.timezone) +
-              ' (' +
-              fields.timezone +
-              ').',
-          );
       } catch (error) {
         if (error instanceof GroupReminderRateLimit)
           await reply('Сейчас достигнут лимит сообщений беседы. Попробуйте позже.');
@@ -127,8 +117,26 @@ export function createGroupReminderHandlers(options: {
               ? error.message
               : 'Сейчас новое напоминание поставить нельзя.',
           );
+        else if (error instanceof StorageError && error.code === 'operation_failed')
+          await reply(unconfirmedGroupReminder);
         else throw error;
+        return;
       }
+      if (saved?.kind !== 'saved' || !isCurrent()) return;
+      if ('draft' in fields) {
+        await reply(
+          reminderPrompt({ id: saved.id, draft: fields.draft }, undefined)
+            .replaceAll('уточни напоминание', 'уточни общее напоминание')
+            .replace(/Можно ответить «[^»]*». /gu, ''),
+        );
+      } else
+        await reply(
+          'Напомню всей беседе ' +
+            formatReminderTime(fields.dueAt, fields.timezone) +
+            ' (' +
+            fields.timezone +
+            ').',
+        );
     },
     async due(poll: PollMaintenance = (select) => select()) {
       const now = Date.now();

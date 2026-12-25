@@ -1,5 +1,6 @@
 import { statfsSync } from 'node:fs';
 import type { Database } from 'better-sqlite3';
+import { chatKind } from './connection-scope';
 import { memberProfile } from './member-profile';
 import type { Drawing, DrawingQuery, DrawingPage } from '../contracts/drawing-archive';
 import type { ConnectionScope, UserId } from '../contracts/index';
@@ -26,6 +27,8 @@ export function storeDrawing(
   space: typeof fits = fits,
 ) {
   const { chatId, generation } = scope;
+  const kind = chatKind(scope);
+  if (!kind) return false;
   const bytes = Buffer.from(photo.base64, 'base64');
   if (
     !bytes.length ||
@@ -53,10 +56,11 @@ export function storeDrawing(
     { id: number; material: number; user: UserId } | undefined;
   if (
     !source ||
+    (kind === 'private' && source.user !== chatId) ||
     !historySourcesVisible(db, chatId, [...new Set([source.id, source.material])], now)
   )
     return false;
-  if (chatId !== source.user)
+  if (kind === 'group')
     db.prepare(`INSERT OR IGNORE INTO member_events VALUES(?,?,?,?,'work:'||?,?,'unknown',1)`).run(
       chatId,
       generation,
@@ -136,12 +140,21 @@ export function visibleDrawings(
   q: DrawingQuery,
   now: number,
 ): DrawingPage | undefined {
-  if (scope.chatId !== q.actor && !isQuestionnaireMember(db, scope, q.actor)) return;
   return archivePage(db, scope, q, now);
 }
 
-function archivePage(db: Database, scope: ConnectionScope, q: DrawingQuery, now: number) {
+function archivePage(
+  db: Database,
+  scope: ConnectionScope,
+  q: DrawingQuery,
+  now: number,
+  owner = false,
+) {
   const { chatId, generation } = scope;
+  const kind = chatKind(scope);
+  if (!kind || (kind === 'private' && q.actor !== chatId)) return;
+  const outside = kind === 'group' && !isQuestionnaireMember(db, scope, q.actor);
+  if (outside && !owner) return;
   if (
     !db
       .prepare(
@@ -171,8 +184,8 @@ function archivePage(db: Database, scope: ConnectionScope, q: DrawingQuery, now:
  AND (@author IS NULL OR a.user_id=@author)
  AND (@reply IS NULL OR EXISTS(SELECT 1 FROM drawing_publications j JOIN context_visible_messages z ON z.id=j.answer_id
        WHERE j.drawing_id=a.id AND j.answer_id=@reply AND z.chat_id=@chatId))
- AND ((@privateOnly=0 AND a.delivery='delivered') OR (@privateOnly=1 AND a.chat_id=@actor AND a.delivery<>'delivered' AND a.user_id=@actor))
- AND ((a.chat_id=@actor AND a.user_id=@actor) OR (a.chat_id<>@actor AND EXISTS(SELECT 1 FROM chat_participants p WHERE p.chat_id=@chatId AND p.user_id=a.user_id AND p.status='present')))
+ AND ((@privateOnly=0 AND a.delivery='delivered') OR (@privateOnly=1 AND @personal=1 AND a.delivery<>'delivered'))
+ AND ((@personal=1 AND a.user_id=@actor) OR (@personal=0 AND EXISTS(SELECT 1 FROM chat_participants p WHERE p.chat_id=@chatId AND p.user_id=a.user_id AND p.status='present')))
  AND NOT EXISTS(SELECT 1 FROM participant_departures d WHERE d.chat_id=a.chat_id AND d.generation=a.generation
  AND d.user_id=a.user_id AND (d.returned_at IS NULL OR d.needs_verification=1 OR d.purged_at>=a.created_at))
  AND NOT EXISTS(SELECT 1 FROM personal_deletions d WHERE d.chat_id=a.chat_id AND d.generation=a.generation AND d.user_id=a.user_id AND d.confirmed_at IS NOT NULL)
@@ -183,7 +196,8 @@ function archivePage(db: Database, scope: ConnectionScope, q: DrawingQuery, now:
       generation,
       now,
       since,
-      outside: Number(q.actor !== scope.chatId && !isQuestionnaireMember(db, scope, q.actor)),
+      outside: Number(outside),
+      personal: Number(kind === 'private'),
       from: q.from,
       through: Math.min(q.through, now),
       actor: q.actor,
@@ -273,7 +287,7 @@ export function memberGallery(
   offset = 0,
   profile = memberProfile(db, scope, actor, user, owner, now),
 ) {
-  if (!profile) return null;
+  if (chatKind(scope) !== 'group' || !profile) return null;
   const { since } = profile;
   const page =
     since === null
@@ -283,6 +297,7 @@ export function memberGallery(
           scope,
           { actor, author: user, from: Math.max(from, since + 1), through },
           now,
+          owner,
         );
   const rows = page?.rows ?? [];
   const { count, edits } = db
@@ -316,6 +331,7 @@ export function memberImage(
   now: number,
   key: string,
 ) {
+  if (chatKind(scope) !== 'group') return;
   const profile = memberProfile(db, scope, actor, user, owner, now);
   if (!profile || profile.since === null) return;
   if (key.startsWith('profile-')) {
@@ -335,6 +351,7 @@ export function memberImage(
     scope,
     { actor, author: user, from: Math.max(from, profile.since + 1), through },
     now,
+    owner,
   );
   if (!page?.rows.some((row) => row.id === id)) return;
   return db

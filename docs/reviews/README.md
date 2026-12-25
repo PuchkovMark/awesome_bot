@@ -1,5 +1,9 @@
 # Отчёты ревью
 
+[255. Все шесть замечаний к коду Пенька закрыты](255-penek-amendments.md) · 25 декабря 2026 года · [Права](materials/255/after-recheck/rights.csv) · [Совпадения ID](materials/255/after-recheck/services.csv) · [34 сценария в браузере](materials/255/after-recheck/browser.csv)
+
+[255. Повторное ревью кода Пенька, два блокирующих и четыре важных замечания](255-penek-recheck.md) · 25 декабря 2026 года · [Утверждённые поправки 8–13](../tasks/completed/255-penek-review-fixes.md#поправки-по-повторному-ревью-пенька) · [Права](materials/255/recheck/rights.csv) · [Совпадения ID](materials/255/recheck/services.csv)
+
 [256. Пенёк, анкета в разговоре и ответ на реплику VK](256-questionnaire-dialogue-and-replies.md) · 25 декабря 2026 года · [Проверка команд](materials/256/commands.csv) · [16 проверок кабинета](materials/256/ui.csv)
 
 [255. Выбор адресата и первое открытие анкеты](255-penek-review-fixes.md) · 25 декабря 2026 года · [18 сценариев в браузере](materials/255/browser.csv)

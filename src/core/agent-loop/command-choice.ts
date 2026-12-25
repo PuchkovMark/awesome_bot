@@ -79,20 +79,21 @@ export function commandChoice(
   const evidence = input.evidence;
   const author = unquotedOriginalParts(text);
   if (!author.some((part) => part.includes(evidence))) return;
+  const request = entry.action === 'grant' || entry.action === 'remove' ? author.join(' ') : text;
   if (
     entry.textOnly &&
     /(?:^|\s)(?:если|почему|зачем|можно ли|как(?: мне)?|объясни|перескажи|расшифруй|цитирую)(?=\s|[,.:!?]|$)/iu.test(
-      text,
+      request,
     )
   )
     return;
   if (
     entry.textOnly &&
     entry.action !== 'birthdayOptOut' &&
-    /(?:^|\s)(?:не|никогда|отмена|передумал[а]?)(?=\s|[,.:!?]|$)/iu.test(text)
+    /(?:^|\s)(?:не|никогда|отмена|передумал[а]?)(?=\s|[,.:!?]|$)/iu.test(request)
   )
     return;
-  if (entry.textOnly && /[?？]/u.test(text)) return;
+  if (entry.textOnly && /[?？]/u.test(request)) return;
   if (
     entry.action === 'groupReminderCreate' &&
     !author.some(
@@ -132,6 +133,30 @@ export function commandChoice(
     return;
   return { action: entry.action, argument: value };
 }
+
+// Модель может обрезать основание до глагола и пропустить имя. Если помимо
+// просьбы и проверенной ссылки остались другие слова, цель нужно уточнить.
+export function unambiguousAdminRequest(action: string, request: string) {
+  if (action !== 'grant' && action !== 'remove') return false;
+  const words = request
+    .toLowerCase()
+    .replaceAll('ё', 'е')
+    .trim()
+    .split(/[\s,:—–-]+/u);
+  const verb =
+    action === 'grant'
+      ? /^(?:назначить|(?:назначь|сделай|дай|выдай|добавь|поставь|предоставь)(?:те)?)$/u
+      : /^(?:снять|(?:сними|убери|удали|отзови|забери|лиши|отмени|исключи)(?:те)?)$/u;
+  const role = /^админ(?:истратор)?(?:ом|ами|а|ы|ов)?$/u;
+  const modifier =
+    /^(?:пенек|пенька|бота|боту|бот|пожалуйста|права|прав|роль|из|в|на|с|у|для|ему|ей|этой|этом|беседе|чате|группе)$/u;
+  return (
+    words.some((word) => verb.test(word)) &&
+    words.some((word) => role.test(word) || word === 'права') &&
+    words.every((word) => verb.test(word) || role.test(word) || modifier.test(word))
+  );
+}
+
 // Различаем дату автора и другую дату в той же реплике. Слова о себе
 // в соседнем предложении сами по себе не связывают автора с датой.
 function isOwnBirthday(part: string, date: string) {

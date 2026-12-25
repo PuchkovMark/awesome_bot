@@ -36,6 +36,8 @@ import { registerVersions } from './version-registry';
 import { versionLimits } from './version-limits';
 import type { VersionLimits } from '../contracts/versioning';
 import { createLifecycleBackend, registerLifecycle } from './lifecycle-store';
+import type { ChatId } from '../contracts/index';
+import type { ChatKind } from './connection-scope';
 import { createIntroductionStore, registerIntroductionStore } from './chat-introduction-store';
 import { createAdminRecoveryStore, registerAdminRecovery } from './admin-recovery-store';
 import { createChatControlStore, registerChatControl } from './chat-control-store';
@@ -46,9 +48,19 @@ import { openConnection } from './connection';
 import { migrate } from './migrate';
 import type { Storage } from './types';
 
-export async function openStorage(
+type StorageOptions = {
+  readonly versioning?: VersionLimits;
+  readonly messageRetentionDays?: number;
+};
+
+export function openStorage(path: string, options: StorageOptions = {}): Promise<Storage> {
+  return openStorageForAdapter(path, vkChatKind, options);
+}
+
+export async function openStorageForAdapter(
   path: string,
-  options: { readonly versioning?: VersionLimits; readonly messageRetentionDays?: number } = {},
+  classify: (chatId: ChatId) => ChatKind | undefined,
+  options: StorageOptions = {},
 ): Promise<Storage> {
   let limits: VersionLimits;
   try {
@@ -72,7 +84,7 @@ export async function openStorage(
         typeof text === 'string' ? text.normalize('NFC').toLowerCase() : null,
       ),
     );
-    const backend = createLifecycleBackend(connection, vkChatKind);
+    const backend = createLifecycleBackend(connection, classify);
     const versions = createVersionBackend(connection, backend, limits);
     const traces = createTraceBackend(backend);
     const queue = createQueueBackend(connection, backend, traces, options.messageRetentionDays);

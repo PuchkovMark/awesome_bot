@@ -85,6 +85,36 @@ test('список, разрешённый выбор и переигранно�
   }
 });
 
+test.each([41, peer])(
+  'в молчаливой беседе администратор %i выбирает персонажа один раз',
+  async (from) => {
+    const app = await fixture({ vkAdmins: [42] });
+    try {
+      app.setMembers([41, 42, peer, 73]);
+      await app.storage.authorization.transaction(app.scope, (tx) =>
+        tx.grant({
+          userId: `vk:${from}`,
+          basis: 'explicit',
+          grantedAt: app.start,
+          grantedBy: 'vk:73',
+        }),
+      );
+      await app.storage.chats.update(app.scope, { responseMode: 'silent' });
+      const event = app.submit('/персонаж Никон', from);
+      await app.journaled(event);
+      app.replay(event);
+      await app.journaled(app.submit('/персонаж Алекс', 42));
+      await command(app, '/персонаж', 73, peer, 'Текущий персонаж');
+      expect(app.sends.at(-1)?.text).toContain('Текущий персонаж — Никон');
+      expect(
+        app.sends.filter((s) => s.text.includes('отвечает Никон')).map((s) => s.peer_id),
+      ).toEqual([peer]);
+    } finally {
+      await app.close();
+    }
+  },
+);
+
 test('в молчаливой беседе доступна смена владельцем, выключение останавливает команды персонажа', async () => {
   const app = await fixture();
   try {

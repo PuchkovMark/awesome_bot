@@ -50,6 +50,10 @@ test('12 доставок, две доступные работы, повтор 
         available: 1,
       });
       expect(memberImage(db, scope, admin, alice, true, from, now, now, key)).toBeUndefined();
+      expect(memberGallery(db, scope, group, alice, true, from, now, now)).toMatchObject({
+        available: 1,
+      });
+      expect(memberImage(db, scope, group, alice, true, from, now, now, key)).toBeUndefined();
       expect(memberGallery(db, scope, twin, alice, false, from, now, now)).toMatchObject({
         available: 2,
       });

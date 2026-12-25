@@ -154,7 +154,7 @@ Mastra управляет контекстом и инструментами в�
 
 ## Инструменты Пенька для бесед
 
-[255. Выбор адресата команд и первое открытие анкеты](tasks/completed/255-penek-review-fixes.md) — выполнено локально 25 декабря 2026 года. [План фичи](plans/completed/255-penek-review-fixes.md) · [План реализации](impl-plans/completed/255-penek-review-fixes.md) · [Повторное ревью и проверка пяти замечаний](reviews/255-penek-review-fixes.md). Рабочая установка не обновлялась.
+[255. Выбор адресата команд и первое открытие анкеты](tasks/completed/255-penek-review-fixes.md) — выполнено локально 25 декабря 2026 года, включая [поправки 8–13](tasks/completed/255-penek-review-fixes.md#поправки-по-повторному-ревью-пенька). [План фичи](plans/completed/255-penek-review-fixes.md) · [План реализации](impl-plans/completed/255-penek-review-fixes.md) · [Первая приёмка](reviews/255-penek-review-fixes.md) · [Повторное ревью](reviews/255-penek-recheck.md) · [Все 24 сценария после исправлений](reviews/255-penek-amendments.md). Рабочая установка не обновлялась.
 
 [252. Большие ID участников VK в беседах](tasks/completed/252-vk-member-ids.md) — выполнено локально 25 декабря 2026 года. [План фичи](plans/completed/252-vk-member-ids.md) · [План реализации](impl-plans/completed/252-vk-member-ids.md) · [Проверки Пенька, шлюза и кабинета](reviews/252-vk-member-ids.md). Рабочая установка не обновлялась.
 

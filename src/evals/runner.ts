@@ -35,7 +35,7 @@ import { chatSummaryCase } from './scenarios';
 import { deniedGrantClient, seedPassport } from './passport';
 import { seedPersonaProfile } from './personas';
 import { chatPassportStore } from '../storage/chat-passport-store';
-import { reminderEvaluation } from './reminders';
+import { openReminderEvaluationStorage, reminderEvaluation } from './reminders';
 import { applicationTools } from '../app/model-tools';
 import { applicationSummaries } from '../app/chat-summaries';
 import { documentConversions } from '../app/document-conversions';
@@ -367,7 +367,9 @@ async function executeScenario(
   };
 
   try {
-    const storage = await openStorage(path);
+    const storage = scenario.reminder
+      ? await openReminderEvaluationStorage(path)
+      : await openStorage(path);
     let codeAuthorization: Awaited<ReturnType<typeof createAuthorizationService>> | undefined;
     try {
       if (scenario.historySearch === 'failed') {
