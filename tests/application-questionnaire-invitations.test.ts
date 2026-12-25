@@ -51,6 +51,13 @@ function modelAnswers(app: App, answers: Record<string, string | null>) {
   });
 }
 
+function modelNameAnswer(app: App, name: string) {
+  const answers = legacyQuestionnaire.questions.map(
+    ({ position }) => [position, position === 2 ? name : null] as const,
+  );
+  modelAnswers(app, Object.fromEntries(answers));
+}
+
 async function replaceQuestions(app: App, questions: readonly string[], enable = false) {
   const before = app.sends.length;
   app.submit(enable ? '/приглашение вкл' : '/анкета вопросы изменить', 73);
@@ -117,6 +124,36 @@ function enter(app: App, user = 101, members = [73, user], offset = 1000) {
   app.setMembers(members);
   return app.membership('chat_invite_user_by_link', user);
 }
+
+test('большой ID участника не мешает общему приглашению и ответу на анкету', async () => {
+  const newcomer = 3_000_000_042;
+  const app = await fixture({ greetings: { members: [73] } });
+  try {
+    await configure(app, false, true);
+    enter(app);
+    await open(app);
+    const entry = enter(app, newcomer, [73, 101, newcomer], 2000);
+    await until(() =>
+      expect(app.db.prepare('SELECT count(*) FROM greeting_members').pluck().get()).toBe(2),
+    );
+    app.at(31_000);
+    await until(() => expect(states(app)).toEqual([{ state: 'skipped', invitation: 'delivered' }]));
+    const [list] = invitations(app);
+    expect(list?.peer_id).toBe(peer);
+    expect(list?.text.match(/\[id\d+\|/gu)).toEqual(['[id101|', `[id${newcomer}|`]);
+    expect(list?.text.endsWith(defaultList)).toBe(true);
+
+    app.replay(entry);
+    app.at(33_000);
+    modelNameAnswer(app, 'Саша');
+    await app.published(app.submit('Саша', newcomer, list));
+    expect(form(app, newcomer)).toMatchObject({ state: 'completed' });
+    expect(form(app, 101)).toBeUndefined();
+    expect(invitations(app)).toHaveLength(1);
+  } finally {
+    await app.close();
+  }
+});
 
 test('модель приветствует и приглашает, а харнес подставляет адресатов и неизменные вопросы', async () => {
   const { source } = engine();
@@ -524,15 +561,7 @@ test.each([false, true])(
           .get(app.scope.chatId, 'vk:101');
       expect(progress()).toBeUndefined();
       expect(invite.text.endsWith(defaultList)).toBe(true);
-      app.complete.mockResolvedValueOnce({
-        kind: 'complete',
-        text: JSON.stringify(
-          Object.fromEntries(
-            legacyQuestionnaire.questions.map((q) => [q.position, q.position === 2 ? 'Аня' : null]),
-          ),
-        ),
-        usage: { input: 20, output: 10 },
-      });
+      modelNameAnswer(app, 'Аня');
       app.at(33_000);
       const answerId = app.submit('Я Аня. Остальное пропущу.', 101, invite);
       await until(() =>

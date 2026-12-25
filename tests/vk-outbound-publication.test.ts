@@ -6,7 +6,7 @@ import { createVkApi, createVkApiCall } from '../src/channels/vk/api';
 import type { VkApiCall } from '../src/channels/vk/api';
 import type { VkPollTransport } from '../src/channels/vk/long-poll';
 import { createVkRateLimiter } from '../src/channels/vk/rate-limit';
-import type { ChatId } from '../src/contracts/index';
+import type { ChatId, UserId } from '../src/contracts/index';
 import {
   createAgentLoopQueue,
   createLifecycleService,
@@ -593,6 +593,23 @@ describe('публикация VK через очередь и журнал', ()
 });
 
 describe('служебное приглашение к анкете', () => {
+  it('проверяет ID участника отдельно от диапазона адресов бесед', async () => {
+    const { formatQuestionnaireInvitation } =
+      await import('../src/channels/vk/questionnaire-invitation');
+    const invite = (user: UserId) =>
+      formatQuestionnaireInvitation({
+        questions: 'Ваш интерес?',
+        warningDelivered: false,
+        recipients: [{ user, name: 'Саша', confirmedAt: 1 }],
+      });
+    expect(invite('vk:2000000000')).toMatchObject({
+      stage: 'questions',
+      text: expect.stringContaining('[id2000000000|Саша]'),
+    });
+    for (const user of ['vk:0', 'vk:-1', 'vk:012', 'vk:9007199254740992', 'tg:12'] as const)
+      expect(invite(user)).toBeNull();
+  });
+
   it('отделяет полный список и сохраняет порядок упоминаний у границы длины', async () => {
     const { formatQuestionnaireInvitation } =
       await import('../src/channels/vk/questionnaire-invitation');
