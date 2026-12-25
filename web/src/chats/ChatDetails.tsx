@@ -18,7 +18,7 @@ import { ChatSettings } from './settings/ChatSettings';
 import { LiveStatus } from '../shared/live/LiveStatus';
 import { useLiveRead } from '../shared/live/useLiveRead';
 import { useLiveStamp } from '../shared/live/LiveChanges';
-import { useState } from 'react';
+import { useEffectEvent, useLayoutEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import { ControlPanel } from './ControlPanel';
 import { SectionErrorBoundary } from '../shared/ui/SectionErrorBoundary';
@@ -27,7 +27,7 @@ import {
   type CabinetChat,
   type CabinetTrace,
 } from '../../../src/contracts/cabinet-bot';
-import type { CabinetClient, CabinetError } from '../shared/api';
+import { type CabinetClient, CabinetError } from '../shared/api';
 
 const label = (code: string) => mediaLabels[code] ?? code;
 function Trace({ trace, media = true }: { trace: CabinetTrace | null; media?: boolean }) {
@@ -59,9 +59,11 @@ function Trace({ trace, media = true }: { trace: CabinetTrace | null; media?: bo
   );
 }
 export type ChatTab = Section;
+type ConnectionCheck = 'checking' | 'current' | 'failed';
 
 export function ChatDetails({
   denied,
+  connection = 'current',
   chat,
   client,
   back,
@@ -77,13 +79,12 @@ export function ChatDetails({
   tab: ChatTab;
   setTab: (value: ChatTab) => void;
   denied?: (e: CabinetError) => void;
+  connection?: ConnectionCheck;
   refresh: () => void;
   initialMetric?: 'messages' | 'web' | 'images' | undefined;
   liveStatus?: Parameters<typeof LiveStatus>[0]['status'];
 }) {
   const [accessVersion, resetAccess] = useState(0);
-  const [reload, setReload] = useState(0);
-  const stamp = useLiveStamp('diagnostics');
   function closeControls(e: CabinetError) {
     if (e.reason === 'forbidden') {
       resetAccess((n) => n + 1);
@@ -94,16 +95,6 @@ export function ChatDetails({
     if (denied) denied(e);
     else back();
   }
-  const diagnostic = useLiveRead(
-    'diagnostics/' + chat.chatId + '/' + chat.generation,
-    tab === 'diagnostics' && stamp !== undefined ? stamp + '/' + reload : undefined,
-    (_, signal) =>
-      client.detail(
-        { operation: 'diagnostics', chatId: chat.chatId, generation: chat.generation },
-        signal,
-      ),
-  );
-  const diagnostics = diagnostic?.data ?? diagnostic?.error?.message ?? 'Загружаем диагностику…';
   return (
     <CabinetNavigation
       view="owner"
@@ -194,32 +185,136 @@ export function ChatDetails({
             client={client}
             chat={chat}
             refresh={refresh}
-            reload={reload}
           />
         ) : (
-          <Paper component="section" variant="outlined" className="content-card">
-            <Typography component="h2" variant="h6">
-              Последний подтверждённый ответ
-            </Typography>
-            <ReadWarning read={diagnostic} section="диагностику" />
-            {typeof diagnostics === 'string' ? (
-              <p role="status">{diagnostics}</p>
-            ) : (
-              <>
-                <Trace media={false} trace={diagnostics.delivered} />
-                <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>
-                  Последнее обращение
-                </Typography>
-                <Trace trace={diagnostics.latest} />
-              </>
-            )}
-            <Button variant="text" onClick={() => setReload((v) => v + 1)}>
-              Обновить карточку
-            </Button>
-          </Paper>
+          <Diagnostics
+            key={[chat.chatId, chat.generation, chat.revision].join('/')}
+            chat={chat}
+            client={client}
+            connection={connection}
+            refresh={refresh}
+            denied={denied ?? back}
+            openConnection={() => setTab('details')}
+          />
         )}
       </section>
     </CabinetNavigation>
+  );
+}
+
+interface DiagnosticProps {
+  chat: CabinetChat;
+  client: CabinetClient;
+  connection: ConnectionCheck;
+  refresh: () => void;
+  denied: (e: CabinetError) => void;
+  openConnection: () => void;
+}
+
+function Diagnostics({
+  chat,
+  client,
+  connection,
+  refresh,
+  denied,
+  openConnection,
+}: DiagnosticProps) {
+  const [recovery, setRecovery] = useState<'initial' | 'rechecking' | 'manual'>('initial');
+  function check() {
+    setRecovery('rechecking');
+    refresh();
+  }
+  if (connection === 'checking')
+    return (
+      <p role="status" aria-busy="true">
+        Проверяем подключение…
+      </p>
+    );
+  if (connection === 'failed' || recovery === 'manual')
+    return (
+      <Alert severity="warning" role="alert">
+        Не удалось проверить подключение. <Button onClick={check}>Повторить</Button>
+      </Alert>
+    );
+  if (chat.state === 'uncertain')
+    return (
+      <Paper component="section" variant="outlined" className="content-card">
+        <Typography component="h2" variant="h6">
+          Подключение на паузе
+        </Typography>
+        {chat.reason && <p>{pauseReasons[chat.reason]}</p>}
+        <p role="status">Диагностика будет доступна после подтверждения подключения.</p>
+        <Button variant="outlined" onClick={openConnection}>
+          Открыть подключение
+        </Button>
+      </Paper>
+    );
+  return (
+    <ActiveDiagnostics
+      chat={chat}
+      client={client}
+      onAccess={(error) => {
+        if (!error) setRecovery('initial');
+        else if (error.reason !== 'stale_request') denied(error);
+        else if (recovery === 'initial') check();
+        else setRecovery('manual');
+      }}
+    />
+  );
+}
+
+function ActiveDiagnostics({
+  chat,
+  client,
+  onAccess,
+}: {
+  chat: CabinetChat;
+  client: CabinetClient;
+  onAccess: (error?: CabinetError) => void;
+}) {
+  const [reload, setReload] = useState(0);
+  const stamp = useLiveStamp('diagnostics');
+  const diagnostic = useLiveRead(
+    client,
+    stamp !== undefined ? stamp + '/' + reload : undefined,
+    (_, signal) =>
+      client.detail(
+        { operation: 'diagnostics', chatId: chat.chatId, generation: chat.generation },
+        signal,
+      ),
+  );
+  const access = useEffectEvent(onAccess);
+  useLayoutEffect(() => {
+    const error = diagnostic?.error;
+    if (
+      error instanceof CabinetError &&
+      ['stale_request', 'forbidden', 'sign_in_required'].includes(error.reason)
+    )
+      access(error);
+    else if (diagnostic?.data) access();
+  }, [diagnostic?.data, diagnostic?.error]);
+  const diagnostics = diagnostic?.data ?? diagnostic?.error?.message ?? 'Загружаем диагностику…';
+  return (
+    <Paper component="section" variant="outlined" className="content-card">
+      <Typography component="h2" variant="h6">
+        Последний подтверждённый ответ
+      </Typography>
+      <ReadWarning read={diagnostic} section="диагностику" />
+      {typeof diagnostics === 'string' ? (
+        <p role="status">{diagnostics}</p>
+      ) : (
+        <>
+          <Trace media={false} trace={diagnostics.delivered} />
+          <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>
+            Последнее обращение
+          </Typography>
+          <Trace trace={diagnostics.latest} />
+        </>
+      )}
+      <Button variant="text" onClick={() => setReload((v) => v + 1)}>
+        Обновить карточку
+      </Button>
+    </Paper>
   );
 }
 
@@ -229,7 +324,6 @@ interface ControlsProps {
   client: CabinetClient;
   chat: CabinetChat;
   refresh: () => void;
-  reload: number;
 }
 function ChatSettingsPanel(props: ControlsProps) {
   // Квитанция описывает решение по прежнему поколению даже после создания нового.
@@ -240,7 +334,6 @@ function GenerationControls({
   client,
   chat,
   refresh,
-  reload,
   receipt,
   page,
   behavior,
@@ -288,11 +381,11 @@ function GenerationControls({
             client={client}
             chat={chat}
             cmd={mode}
-            reload={reload + settingsVersion}
+            reload={settingsVersion}
           />
         </>
       ) : (
-        <ChatBudget chat={chat} client={client} cmd={budget} reload={reload + budgetVersion} />
+        <ChatBudget chat={chat} client={client} cmd={budget} reload={budgetVersion} />
       )}
       <Button
         onClick={() => {

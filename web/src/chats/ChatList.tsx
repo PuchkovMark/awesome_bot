@@ -80,7 +80,7 @@ export function ChatList({
   );
   const stamp = selectedId ? watch.changes?.settings : watch.changes?.list;
   const read = useChatList<CabinetChats>(
-    'owner-chats',
+    client,
     watch.changes === null ? undefined : (stamp ?? ''),
     reload,
     async (signal) => {
@@ -100,6 +100,7 @@ export function ChatList({
       } while (!signal.aborted);
       throw new Error();
     },
+    tab === 'diagnostics' ? 'verify' : 'live',
   );
   useEffect(() => {
     const e = read?.error;
@@ -166,6 +167,9 @@ export function ChatList({
           >
             <ChatDetails
               chat={selected}
+              connection={
+                read?.current ? 'current' : read?.error && !read.refreshing ? 'failed' : 'checking'
+              }
               initialMetric={metric}
               denied={denied}
               tab={tab}

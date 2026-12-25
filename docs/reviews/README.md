@@ -1,5 +1,7 @@
 # Отчёты ревью
 
+[257. Отчёты больших бесед и диагностика на паузе](257-cabinet-reports-and-paused-diagnostics.md) · 26 декабря 2026 года · [Сравнение времени ответов](materials/257/timings.csv) · [30 проходов в браузере](materials/257/ui.csv) · [Смена периода](materials/257/period.csv)
+
 [255. Все шесть замечаний к коду Пенька закрыты](255-penek-amendments.md) · 25 декабря 2026 года · [Права](materials/255/after-recheck/rights.csv) · [Совпадения ID](materials/255/after-recheck/services.csv) · [34 сценария в браузере](materials/255/after-recheck/browser.csv)
 
 [255. Повторное ревью кода Пенька, два блокирующих и четыре важных замечания](255-penek-recheck.md) · 25 декабря 2026 года · [Утверждённые поправки 8–13](../tasks/completed/255-penek-review-fixes.md#поправки-по-повторному-ревью-пенька) · [Права](materials/255/recheck/rights.csv) · [Совпадения ID](materials/255/recheck/services.csv)

@@ -1,3 +1,4 @@
+import { seedReport, reportTime, smallGroup, reportTotals } from './helpers/cabinet-report-fixture';
 import { test, expect, vi } from 'vitest';
 import { openStorage, scopeFor } from './helpers/connection-scope';
 import { tokenBudgetStore } from '../src/storage/token-budget-store';
@@ -77,5 +78,56 @@ test('назначения попыток, исторический остато
   } finally {
     await storage.close();
     clock.mockRestore();
+  }
+});
+
+test('сводки охватывают доступные источники один раз, независимо от периода расходов', async () => {
+  const storage = await openStorage(':memory:');
+  try {
+    const { target, expected, ids, time } = await seedReport(storage, smallGroup);
+    const reports = cabinetReports({ storage, clock: () => reportTime });
+    for (const period of ['today', 'month'] as const) {
+      const { activity, tokens, rows } = reportTotals(period);
+      const report = reports(target, period)!;
+      expect(report.total).toMatchObject({ ...activity, tokens });
+      expect(report.purposes).toMatchObject({ rows, summary: expected });
+      expect(report.points.some((p) => p.requests === '0')).toBe(true);
+      expect(report.points.some((p) => p.requests === null)).toBe(period === 'month');
+    }
+    const summary = () => reports(target, 'today')?.purposes?.summary;
+    const db = lifecycleBackend(storage).transaction(scopeFor(storage, smallGroup), (db) => db);
+    db.prepare(
+      'INSERT INTO history_retention_boundaries(chat_id,generation,cleared_through) VALUES(?,?,?)',
+    ).run(target.chatId, target.generation, ids[0]);
+    expect(summary()?.pending).toBe(1);
+    db.prepare(
+      "INSERT INTO personal_deletions(code,chat_id,generation,user_id,request_event,requested_at) VALUES('hide',?,?,'vk:31','e',0)",
+    ).run(target.chatId, target.generation);
+    db.prepare("INSERT INTO personal_hidden_messages VALUES(?,'hide',0)").run(ids[7]);
+    expect(summary()).toMatchObject({ pending: 0, reason: 'ready' });
+    db.prepare("UPDATE chat_summaries SET recap_format=1 WHERE level='rolling'").run();
+    db.prepare("UPDATE chat_summaries SET text=NULL WHERE level='day'").run();
+    expect(summary()).toMatchObject({
+      pending: 3,
+      readyThrough: time(4),
+      ready: { fragment: 1, day: 0, rolling: 0 },
+    });
+    db.prepare('DELETE FROM chat_summary_sources WHERE message_id=?').run(ids[2]);
+    expect(summary()).toMatchObject({
+      pending: 6,
+      readyThrough: null,
+      ready: { fragment: 0, day: 0, rolling: 0 },
+    });
+    db.prepare("UPDATE chat_summaries SET text='Готово' WHERE level='day'").run();
+    expect(summary()?.pending).toBe(3);
+    db.prepare('INSERT INTO history_retention_policy VALUES(1,?)').run(reportTime - time(3));
+    expect(summary()).toMatchObject({ pending: 3, readyThrough: null });
+    db.prepare("INSERT INTO personal_hidden_messages VALUES(?,'hide',0)").run(ids[4]);
+    expect(summary()?.pending).toBe(2);
+    expect(() => reports({ ...target, generation: target.generation + 1 }, 'month')).toThrow(
+      expect.objectContaining({ code: 'stale_scope' }),
+    );
+  } finally {
+    await storage.close();
   }
 });

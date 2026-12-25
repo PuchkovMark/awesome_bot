@@ -549,6 +549,8 @@ F1.6b выполнена по утверждённым задаче и план�
 
 ## Веха 10. Личный кабинет
 
+[257. Отчёты больших бесед и диагностика на паузе](tasks/completed/257-cabinet-reports-and-paused-diagnostics.md) — выполнено 26 декабря 2026 года. [План фичи](plans/completed/257-cabinet-reports-and-paused-diagnostics.md) · [План реализации](impl-plans/completed/257-cabinet-reports-and-paused-diagnostics.md) · [Ревью и приёмка](reviews/257-cabinet-reports-and-paused-diagnostics.md). Проверено локально без обновления стенда.
+
 [254. Управление, сводка и навигация кабинета](tasks/completed/254-cabinet-review-fixes.md) — выполнено 25 декабря 2026 года. [План фичи](plans/completed/254-cabinet-review-fixes.md) · [План реализации, шаги 1–23](impl-plans/completed/254-cabinet-review-fixes.md) · [Первая приёмка](reviews/254-cabinet-review-fixes.md) · [Поправки 10–15](reviews/254-cabinet-recovery.md#повторная-проверка-поправок) · [Поправки 16–21 и проверка форм](reviews/254-cabinet-forms.md#повторная-проверка-форм). Приёмка локальная. Стенд не обновлялся.
 
 [253. Обновлять показатели без перезагрузки карточки участника](tasks/completed/253-member-card-refresh.md) — выполнено 25 декабря 2026 года. Сверка прав и обновление цифр разделены, ускорен расчёт расхода по истории. Проверено локально. Публикация в этот этап не входила. [План фичи](plans/completed/253-member-card-refresh.md) · [План реализации](impl-plans/completed/253-member-card-refresh.md) · [Ревью, замеры и проверка интерфейса](reviews/253-member-card-refresh.md).

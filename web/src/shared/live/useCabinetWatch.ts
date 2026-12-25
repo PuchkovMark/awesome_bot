@@ -184,7 +184,11 @@ export function useCabinetWatch(
       stop();
       cursor = undefined;
       expires = 0;
-      if (guarded) {
+      if (topic === 'diagnostics') {
+        // После возврата даже прежняя отметка требует свежего чтения с проверкой прав.
+        changes = null;
+        publish(navigator.onLine ? 'connecting' : 'retry');
+      } else if (guarded) {
         if (!navigator.onLine && !document.hidden) publish('retry', 'failed');
         else publish('manual', changes ? 'paused' : 'checking');
       } else if (!navigator.onLine && !document.hidden) publish('retry');

@@ -103,9 +103,10 @@ function summaryReport(db: Database, range: Range): SummaryCosts | undefined {
     return;
   const limits = readBudget(db, range, true, through).summary!;
   const params = { ...range, ...historyBounds(db, chatId, through) };
-  const valid = `WITH visible AS (SELECT m.id,m.timestamp FROM context_recap_messages m WHERE m.chat_id=@chatId AND m.purpose='conversation'
+  // Иначе проверка покрытия может заново обходить источники сводок для каждого сообщения.
+  const valid = `WITH visible AS MATERIALIZED (SELECT m.id,m.timestamp FROM context_recap_messages m WHERE m.chat_id=@chatId AND m.purpose='conversation'
  AND m.id>@clearedThrough AND m.timestamp>@expiredThrough AND m.timestamp<=@through),
- ready AS (SELECT s.id,s.level,s.ends_at FROM chat_summaries s WHERE s.chat_id=@chatId AND s.generation=@generation
+ ready AS MATERIALIZED (SELECT s.id,s.level,s.ends_at FROM chat_summaries s WHERE s.chat_id=@chatId AND s.generation=@generation
  AND s.text IS NOT NULL AND s.recap_format<>1 AND s.source_count>0 AND s.source_count=(SELECT count(*) FROM chat_summary_sources x JOIN visible v ON v.id=x.message_id WHERE x.summary_id=s.id))`;
   const ready = db
     .prepare(
