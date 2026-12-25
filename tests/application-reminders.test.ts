@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { mention, peer, remindersFixture, until } from './helpers/application-reminders-fixture';
 
 const direct = '[club314|Пенёк] ';
@@ -1033,7 +1033,35 @@ test('групповая просьба подтверждается тольк�
   }
 });
 
-test('закрытая личка и чужие просьбы не создают заданий, уточнение и отмена принадлежат автору', async () => {
+test('чужое обращение, цитата и просьба за группу не создают личных напоминаний', async ({
+  onTestFinished,
+}) => {
+  const network = vi.spyOn(globalThis, 'fetch').mockRejectedValue(Error('Неожиданный запрос'));
+  onTestFinished(() => network.mockRestore());
+  const f = await remindersFixture();
+  try {
+    f.send('[club315|Другое сообщество], /напомни мне через 20 минут взять билет', 41, peer);
+    const requests = [
+      f.send('[club314|Пенёк], /напомни мне через 20 минут позвать [id42|Иру]', 41, peer),
+      f.send(direct + '«Напомни мне взять паспорт завтра в 18:00»', 41, peer),
+      f.send(direct + 'Напомни нам завтра в 18:00', 41, peer),
+    ];
+    const completed = f.db
+      .prepare(
+        `SELECT count(*) FROM queue_jobs q JOIN messages m ON m.id=q.message_id
+       WHERE q.state='terminal' AND m.chat_id=? AND m.platform_message_id IN (?,?,?)`,
+      )
+      .pluck();
+    const ids = requests.map((row) => String(row.conversation_message_id));
+    await until(() => expect(completed.get(f.scope.chatId, ...ids)).toBe(requests.length));
+    expect(f.pending()).toEqual([]);
+    expect(network).not.toHaveBeenCalled();
+  } finally {
+    await f.close();
+  }
+});
+
+test('закрытая личка исключает напоминание, уточнение и отмена принадлежат автору', async () => {
   const f = await remindersFixture();
   try {
     f.privateAccess(41, false);
@@ -1047,10 +1075,6 @@ test('закрытая личка и чужие просьбы не создаю
     expect(f.sends[0]?.text).not.toContain('прочитать письмо');
     expect(f.pending()).toEqual([]);
     f.privateAccess(41, true);
-    f.send('[club315|Другое сообщество], /напомни мне через 20 минут взять билет', 41, peer);
-    f.send('[club314|Пенёк], /напомни мне через 20 минут позвать [id42|Иру]', 41, peer);
-    f.send(direct + '«Напомни мне взять паспорт завтра в 18:00»', 41, peer);
-    f.send(direct + 'Напомни нам завтра в 18:00', 41, peer);
     f.send('/Напомни мне проверить билеты завтра в 18:00');
     await until(() => expect(f.pending()[0]).toMatchObject({ state: 'draft' }));
     const first = f.pending()[0]!.id;

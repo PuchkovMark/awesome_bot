@@ -16,6 +16,7 @@ import type { SafeLogger } from '../../src/logger/index';
 import { openStorage } from '../../src/storage/index';
 import { lifecycleBackend } from '../../src/storage/lifecycle-store';
 import { answer, chat, group, ownerId, peer, until } from './application-response-fixture';
+import { workWords } from './author-work-words';
 import { storageFixture } from './storage-fixture';
 
 interface Message {
@@ -207,6 +208,9 @@ export async function remindersFixture(
       ...(personaClient ? { personaClient } : { personaReplies: existingWording }),
       vk: { api, transport },
       client: { complete },
+      auxiliaryClient: { complete },
+      taskChoiceClient: workWords(),
+      groupReplyClient: { complete: async () => ({ ...answer, text: 'промолчать' }) },
       onboardingIntervalMs: 5,
       reminderIntervalMs: 5,
     });

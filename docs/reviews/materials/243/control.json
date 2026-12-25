@@ -1,0 +1,953 @@
+{
+  "local": true,
+  "externalVK": false,
+  "synthetic": true,
+  "node": "26.13.1",
+  "npm": "11.20.0",
+  "vitest": "5.1.1",
+  "schema": 153,
+  "initial": {
+    "base": "68a8070c46946cd01ae0786fb9c8eb883abb5403",
+    "sourceSha256": "0b9476f1879ffc848247b2bbaf43c7a73674560ee1674f4064dedf3ed8ae2d21"
+  },
+  "revised": {
+    "base": "11389c0414475b7d2038ada21be004b44cfa0578",
+    "modified": [
+      "tests/application-reminders.test.ts",
+      "tests/helpers/application-reminders-fixture.ts"
+    ],
+    "sourceSha256": "c44f30a177d646f3cbb3c4dd7b6c9c1538612e061143abb4f88c8d7a4bd34d3d"
+  },
+  "expectedFiles": 665,
+  "missingFiles": [],
+  "unexpectedFiles": [],
+  "runs": {
+    "history": {
+      "files": 2,
+      "cases": 4,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "failedFiles": [],
+      "start": "22:40:15",
+      "end": "22:40:29",
+      "success": true,
+      "exit": 0
+    },
+    "main": {
+      "files": 660,
+      "cases": 5197,
+      "passed": 5111,
+      "failed": 28,
+      "skipped": 58,
+      "failedFiles": [
+        "tests/application-group-dialogues.test.ts",
+        "tests/application-meme.test.ts",
+        "tests/application-mixed-attachments.test.ts",
+        "tests/application-passport-context.test.ts",
+        "tests/application-private-contexts.test.ts",
+        "tests/application-reminders.test.ts",
+        "tests/application-reply-recovery.test.ts",
+        "tests/application-web-search.test.ts",
+        "tests/context-persona.test.ts",
+        "tests/eslint-environments.test.ts",
+        "tests/eslint-imports-and-tests.test.ts",
+        "tests/eslint-unused.test.ts",
+        "tests/platform-imports.test.ts"
+      ],
+      "start": "22:40:29",
+      "end": "23:17:51",
+      "success": false,
+      "exit": 1,
+      "maxWorkers": 2
+    },
+    "affected": {
+      "files": 18,
+      "cases": 310,
+      "passed": 304,
+      "failed": 6,
+      "skipped": 0,
+      "failedFiles": [
+        "tests/application-reminders.test.ts",
+        "tests/eslint-environments.test.ts",
+        "tests/eslint-imports-and-tests.test.ts",
+        "tests/eslint-unused.test.ts",
+        "tests/platform-imports.test.ts"
+      ],
+      "start": "23:21:32",
+      "end": "23:27:42",
+      "success": false,
+      "exit": 1
+    },
+    "cli": {
+      "files": 1,
+      "cases": 6,
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "failedFiles": [],
+      "start": "23:29:32",
+      "end": "23:32:59",
+      "success": true,
+      "exit": 0
+    },
+    "reminders": {
+      "files": 6,
+      "cases": 119,
+      "passed": 119,
+      "failed": 0,
+      "skipped": 0,
+      "failedFiles": [],
+      "start": "23:33:46",
+      "end": "23:36:21",
+      "success": true,
+      "exit": 0,
+      "fetchChecked": true
+    },
+    "rules": {
+      "files": 4,
+      "cases": 74,
+      "passed": 70,
+      "failed": 4,
+      "skipped": 0,
+      "failedFiles": [
+        "tests/eslint-environments.test.ts",
+        "tests/eslint-imports-and-tests.test.ts",
+        "tests/eslint-unused.test.ts",
+        "tests/platform-imports.test.ts"
+      ],
+      "start": "23:40:50",
+      "end": "23:41:27",
+      "success": false,
+      "exit": 1,
+      "coldWorker": true,
+      "nodeCompileCache": true,
+      "firstTestMs": {
+        "tests/eslint-environments.test.ts": 7039,
+        "tests/eslint-imports-and-tests.test.ts": 7702,
+        "tests/eslint-unused.test.ts": 5625,
+        "tests/platform-imports.test.ts": 5331
+      }
+    },
+    "imports": {
+      "files": 1,
+      "cases": 5,
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "failedFiles": [],
+      "start": "23:41:27",
+      "end": "23:47:09",
+      "success": true,
+      "exit": 0,
+      "checks": "Одна полная сборка чистой копии и четыре отклонённых импорта VK в core и tools",
+      "buildMs": [
+        120035,
+        54508,
+        55481,
+        54469,
+        56682
+      ]
+    },
+    "rules30": {
+      "files": 4,
+      "cases": 74,
+      "passed": 74,
+      "failed": 0,
+      "skipped": 0,
+      "failedFiles": [],
+      "start": "23:47:12",
+      "end": "23:47:49",
+      "success": true,
+      "exit": 0,
+      "testTimeoutMs": 30000,
+      "coldWorker": true,
+      "firstTestMs": {
+        "tests/eslint-environments.test.ts": 8166,
+        "tests/eslint-imports-and-tests.test.ts": 8081,
+        "tests/eslint-unused.test.ts": 6054,
+        "tests/platform-imports.test.ts": 6281
+      }
+    },
+    "ruleswarm": {
+      "files": 4,
+      "cases": 74,
+      "passed": 74,
+      "failed": 0,
+      "skipped": 0,
+      "failedFiles": [],
+      "start": "23:47:49",
+      "end": "23:48:32",
+      "success": true,
+      "exit": 0,
+      "preload": "ESLint.lintText для одного файла основного проекта и одного файла web перед запуском в каждом процессе",
+      "firstTestMs": {
+        "tests/eslint-environments.test.ts": 392,
+        "tests/eslint-imports-and-tests.test.ts": 642,
+        "tests/eslint-unused.test.ts": 180,
+        "tests/platform-imports.test.ts": 208
+      }
+    }
+  },
+  "withReruns": {
+    "files": 665,
+    "cases": 5217,
+    "passed": 5159,
+    "failed": 0,
+    "skipped": 58,
+    "failedFiles": []
+  },
+  "addedCasesByFile": {
+    "tests/application-composition.test.ts": 1,
+    "tests/mastra-retrieval.test.ts": 1,
+    "tests/application-reminders.test.ts": 1
+  },
+  "skippedByFile": {
+    "tests/acceptance-comparison.test.ts": 1,
+    "tests/application-file-creation.test.ts": 7,
+    "tests/application-group-tool-eval.test.ts": 7,
+    "tests/application-intent-selection-model.test.ts": 1,
+    "tests/application-natural-requests-model.test.ts": 1,
+    "tests/application-vk-documents.test.ts": 2,
+    "tests/application-vk-image-generation.test.ts": 1,
+    "tests/application-vk-presentations.test.ts": 2,
+    "tests/cabinet-container.test.ts": 1,
+    "tests/chat-summary-go.test.ts": 3,
+    "tests/delegation-comparison-model.test.ts": 1,
+    "tests/delegation-go-comparison.test.ts": 1,
+    "tests/document-converter.test.ts": 8,
+    "tests/document-editing.test.ts": 2,
+    "tests/document-reader.test.ts": 9,
+    "tests/document-worker-isolation.test.ts": 2,
+    "tests/intent-contract-comparison.test.ts": 2,
+    "tests/natural-first-request-cost.test.ts": 1,
+    "tests/openai-image-generation.test.ts": 1,
+    "tests/owner-gateway-acceptance.test.ts": 1,
+    "tests/vk-private-gateway-acceptance.test.ts": 4
+  },
+  "firstFailures": {
+    "tests/application-group-dialogues.test.ts": {
+      "count": 1,
+      "timeouts": 0
+    },
+    "tests/application-meme.test.ts": {
+      "count": 1,
+      "timeouts": 0
+    },
+    "tests/application-mixed-attachments.test.ts": {
+      "count": 12,
+      "timeouts": 12
+    },
+    "tests/application-passport-context.test.ts": {
+      "count": 2,
+      "timeouts": 1
+    },
+    "tests/application-private-contexts.test.ts": {
+      "count": 1,
+      "timeouts": 1
+    },
+    "tests/application-reminders.test.ts": {
+      "count": 2,
+      "timeouts": 1
+    },
+    "tests/application-reply-recovery.test.ts": {
+      "count": 1,
+      "timeouts": 0
+    },
+    "tests/application-web-search.test.ts": {
+      "count": 3,
+      "timeouts": 2
+    },
+    "tests/context-persona.test.ts": {
+      "count": 1,
+      "timeouts": 0
+    },
+    "tests/eslint-environments.test.ts": {
+      "count": 1,
+      "timeouts": 1
+    },
+    "tests/eslint-imports-and-tests.test.ts": {
+      "count": 1,
+      "timeouts": 1
+    },
+    "tests/eslint-unused.test.ts": {
+      "count": 1,
+      "timeouts": 1
+    },
+    "tests/platform-imports.test.ts": {
+      "count": 1,
+      "timeouts": 1
+    }
+  },
+  "builds": {
+    "build": {
+      "start": "22:30:37",
+      "end": "22:34:04",
+      "status": 0
+    },
+    "build-final": {
+      "start": "22:53:42",
+      "end": "23:03:44",
+      "status": 0
+    },
+    "build-review": {
+      "start": "23:17:58",
+      "end": "23:21:29",
+      "status": 0
+    }
+  },
+  "offline": {
+    "services": [
+      "cabinet",
+      "gateway",
+      "openclaw",
+      "penek"
+    ],
+    "shellScripts": 13,
+    "jsModules": 2
+  },
+  "load": {
+    "load": {
+      "files": 6,
+      "cases": 14,
+      "passed": 14,
+      "failed": 0,
+      "skipped": 0,
+      "failedFiles": [],
+      "success": true,
+      "backup": {
+        "messages": 300001,
+        "jobs": 300001,
+        "duringCopyMs": 27,
+        "createMs": 7444,
+        "bytes": 148140032,
+        "rehearsalMs": 4585,
+        "downtimeMs": 6728,
+        "totalMs": 11313
+      },
+      "start": "22:34:06",
+      "end": "22:40:15"
+    },
+    "load-review": {
+      "files": 4,
+      "cases": 10,
+      "passed": 10,
+      "failed": 0,
+      "skipped": 0,
+      "failedFiles": [],
+      "success": true,
+      "measurements": [
+        {
+          "embeddingVersion": "multilingual-e5-small@614241f6/fp32/mean-chunks-v1",
+          "indexMs": 60312,
+          "vectors": 10320,
+          "idle": {
+            "queries": 40,
+            "p50": 186,
+            "p95": 372,
+            "complete": 40,
+            "maxInput": 1669
+          },
+          "busy": {
+            "queries": 40,
+            "p50": 373,
+            "p95": 620,
+            "complete": 40,
+            "maxInput": 1669
+          }
+        },
+        {
+          "messages": 1500,
+          "authors": 120,
+          "writeMs": 9,
+          "searchMs": {
+            "p50": 6.02,
+            "p95": 13.01
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 5000,
+          "authors": 120,
+          "writeMs": 21,
+          "searchMs": {
+            "p50": 10.96,
+            "p95": 13.28
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 20000,
+          "authors": 120,
+          "writeMs": 122,
+          "searchMs": {
+            "p50": 40.49,
+            "p95": 68.76
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "messages": 50000,
+          "authors": 120,
+          "writeMs": 209,
+          "searchMs": {
+            "p50": 93.4,
+            "p95": 134.28
+          },
+          "vectors": 0,
+          "mode": "fts"
+        },
+        {
+          "authors": 80,
+          "facts": 8000,
+          "steps": 167,
+          "factBytes": 3686400,
+          "reflectionBytes": 0,
+          "maxBytes": 700,
+          "searchMs": {
+            "p50": 8.45,
+            "p95": 29.58
+          }
+        },
+        {
+          "count": 20000,
+          "calls": 2,
+          "durationMs": 1476,
+          "cachedCalls": 0
+        },
+        {
+          "count": 50000,
+          "calls": 4,
+          "durationMs": 3212,
+          "cachedCalls": 0
+        },
+        {
+          "participants": 120,
+          "messages": 10000,
+          "before": 0,
+          "after": 162,
+          "delivered": 3,
+          "neighborMs": 862,
+          "privateMs": 1214,
+          "elapsedMs": [
+            2550,
+            1363,
+            1288
+          ]
+        }
+      ],
+      "maxBytesIncludesWrapper": true,
+      "start": "23:27:42",
+      "end": "23:29:32"
+    },
+    "performance": {
+      "files": 5,
+      "cases": 19,
+      "passed": 15,
+      "failed": 0,
+      "skipped": 4,
+      "failedFiles": [],
+      "success": true,
+      "measurements": [
+        {
+          "tracing": true,
+          "completed": 100,
+          "maxWriteMs": 23.445572999999968,
+          "maxPruneMs": 21.930218000000423
+        },
+        {
+          "routing": false,
+          "count": 400,
+          "bytes": 0,
+          "medianMs": 10.591888500000096,
+          "p95Ms": 17.577343000000837
+        },
+        {
+          "routing": true,
+          "count": 400,
+          "bytes": 30144,
+          "medianMs": 19.811345999999503,
+          "p95Ms": 31.913590000000113
+        }
+      ],
+      "optionalMatrices": 4,
+      "start": "23:36:33",
+      "end": "23:38:32"
+    },
+    "busy": {
+      "files": 1,
+      "cases": 6,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 5,
+      "failedFiles": [],
+      "success": true,
+      "setup": {
+        "size": 10000,
+        "count": 4,
+        "authors": 120,
+        "bytes": 99803136,
+        "node": "v26.13.1"
+      },
+      "mockedLlm": true,
+      "mockedVectors": true,
+      "queryMode": "base",
+      "trials": 18,
+      "totals": {
+        "questions": 210,
+        "answers": 138,
+        "notices": 36,
+        "silent": 36,
+        "duplicates": 0
+      },
+      "groupedOutcomes": [
+        {
+          "status": "mention_flood",
+          "result": "notice",
+          "count": 12
+        },
+        {
+          "status": "mention_flood",
+          "result": "silent",
+          "count": 12
+        },
+        {
+          "status": "queue_full",
+          "result": "silent",
+          "count": 24
+        },
+        {
+          "status": "queued",
+          "result": "answer",
+          "count": 138
+        },
+        {
+          "status": "queued",
+          "result": "notice",
+          "count": 24
+        }
+      ],
+      "nearestRankPercentiles": [
+        {
+          "distribution": "each",
+          "profile": "rare",
+          "repetitions": 3,
+          "counts": {
+            "questions": 48,
+            "answers": 48,
+            "notices": 0,
+            "silent": 0,
+            "duplicates": 0
+          },
+          "durations": {
+            "write": {
+              "n": 48,
+              "p50ms": 15.3,
+              "p95ms": 27.5
+            },
+            "queue": {
+              "n": 48,
+              "p50ms": 57.2,
+              "p95ms": 98.4
+            },
+            "preparation": {
+              "n": 48,
+              "p50ms": 663.8,
+              "p95ms": 1139.0
+            },
+            "search": {
+              "n": 12,
+              "p50ms": 76.1,
+              "p95ms": 135.3
+            },
+            "modelMs": {
+              "n": 48,
+              "p50ms": 942.5,
+              "p95ms": 1362.4
+            },
+            "delivery": {
+              "n": 48,
+              "p50ms": 374.6,
+              "p95ms": 944.5
+            },
+            "response": {
+              "n": 48,
+              "p50ms": 2151.5,
+              "p95ms": 3024.5
+            }
+          }
+        },
+        {
+          "distribution": "each",
+          "profile": "burst",
+          "repetitions": 3,
+          "counts": {
+            "questions": 48,
+            "answers": 36,
+            "notices": 0,
+            "silent": 12,
+            "duplicates": 0
+          },
+          "durations": {
+            "write": {
+              "n": 48,
+              "p50ms": 13.5,
+              "p95ms": 22.0
+            },
+            "queue": {
+              "n": 36,
+              "p50ms": 800.2,
+              "p95ms": 4617.3
+            },
+            "preparation": {
+              "n": 36,
+              "p50ms": 1234.7,
+              "p95ms": 1891.4
+            },
+            "search": {
+              "n": 12,
+              "p50ms": 69.9,
+              "p95ms": 106.3
+            },
+            "modelMs": {
+              "n": 36,
+              "p50ms": 1166.1,
+              "p95ms": 1648.2
+            },
+            "delivery": {
+              "n": 36,
+              "p50ms": 576.4,
+              "p95ms": 1218.1
+            },
+            "response": {
+              "n": 36,
+              "p50ms": 4206.4,
+              "p95ms": 8734.3
+            }
+          }
+        },
+        {
+          "distribution": "each",
+          "profile": "flood",
+          "repetitions": 3,
+          "counts": {
+            "questions": 72,
+            "answers": 12,
+            "notices": 36,
+            "silent": 24,
+            "duplicates": 0
+          },
+          "durations": {
+            "write": {
+              "n": 72,
+              "p50ms": 15.2,
+              "p95ms": 38.7
+            },
+            "queue": {
+              "n": 36,
+              "p50ms": 1046.5,
+              "p95ms": 2837.8
+            },
+            "preparation": {
+              "n": 12,
+              "p50ms": 635.4,
+              "p95ms": 1386.5
+            },
+            "search": {
+              "n": 12,
+              "p50ms": 72.9,
+              "p95ms": 103.4
+            },
+            "modelMs": {
+              "n": 12,
+              "p50ms": 1673.9,
+              "p95ms": 1866.9
+            },
+            "delivery": {
+              "n": 12,
+              "p50ms": 369.2,
+              "p95ms": 887.1
+            },
+            "response": {
+              "n": 12,
+              "p50ms": 2937.1,
+              "p95ms": 3612.1
+            }
+          }
+        },
+        {
+          "distribution": "total",
+          "profile": "rare",
+          "repetitions": 3,
+          "counts": {
+            "questions": 12,
+            "answers": 12,
+            "notices": 0,
+            "silent": 0,
+            "duplicates": 0
+          },
+          "durations": {
+            "write": {
+              "n": 12,
+              "p50ms": 13.4,
+              "p95ms": 25.2
+            },
+            "queue": {
+              "n": 12,
+              "p50ms": 11.0,
+              "p95ms": 40.4
+            },
+            "preparation": {
+              "n": 12,
+              "p50ms": 252.9,
+              "p95ms": 402.3
+            },
+            "search": {
+              "n": 12,
+              "p50ms": 75.1,
+              "p95ms": 226.6
+            },
+            "modelMs": {
+              "n": 12,
+              "p50ms": 433.5,
+              "p95ms": 1030.2
+            },
+            "delivery": {
+              "n": 12,
+              "p50ms": 184.0,
+              "p95ms": 411.5
+            },
+            "response": {
+              "n": 12,
+              "p50ms": 1177.2,
+              "p95ms": 1749.5
+            }
+          }
+        },
+        {
+          "distribution": "total",
+          "profile": "burst",
+          "repetitions": 3,
+          "counts": {
+            "questions": 12,
+            "answers": 12,
+            "notices": 0,
+            "silent": 0,
+            "duplicates": 0
+          },
+          "durations": {
+            "write": {
+              "n": 12,
+              "p50ms": 16.4,
+              "p95ms": 28.7
+            },
+            "queue": {
+              "n": 12,
+              "p50ms": 75.4,
+              "p95ms": 101.1
+            },
+            "preparation": {
+              "n": 12,
+              "p50ms": 773.5,
+              "p95ms": 1858.1
+            },
+            "search": {
+              "n": 12,
+              "p50ms": 68.2,
+              "p95ms": 97.3
+            },
+            "modelMs": {
+              "n": 12,
+              "p50ms": 661.3,
+              "p95ms": 1439.0
+            },
+            "delivery": {
+              "n": 12,
+              "p50ms": 257.9,
+              "p95ms": 759.9
+            },
+            "response": {
+              "n": 12,
+              "p50ms": 2613.5,
+              "p95ms": 2971.0
+            }
+          }
+        },
+        {
+          "distribution": "total",
+          "profile": "flood",
+          "repetitions": 3,
+          "counts": {
+            "questions": 18,
+            "answers": 18,
+            "notices": 0,
+            "silent": 0,
+            "duplicates": 0
+          },
+          "durations": {
+            "write": {
+              "n": 18,
+              "p50ms": 17.8,
+              "p95ms": 101.9
+            },
+            "queue": {
+              "n": 18,
+              "p50ms": 65.5,
+              "p95ms": 2031.1
+            },
+            "preparation": {
+              "n": 18,
+              "p50ms": 1047.9,
+              "p95ms": 1823.2
+            },
+            "search": {
+              "n": 12,
+              "p50ms": 71.8,
+              "p95ms": 131.2
+            },
+            "modelMs": {
+              "n": 18,
+              "p50ms": 653.7,
+              "p95ms": 990.6
+            },
+            "delivery": {
+              "n": 18,
+              "p50ms": 274.0,
+              "p95ms": 691.9
+            },
+            "response": {
+              "n": 18,
+              "p50ms": 2450.9,
+              "p95ms": 4234.9
+            }
+          }
+        }
+      ],
+      "traces": {
+        "completed": 162,
+        "notQueued": 48
+      },
+      "notSelected": 5,
+      "start": "23:38:32",
+      "end": "23:40:49"
+    }
+  },
+  "externalModel": {
+    "realCredentials": false,
+    "evaluation": "synthetic-local",
+    "initialReminderRoutingReachedProvider": "unknown",
+    "diagnosticInterceptedAttempts": 2,
+    "fixedGroupReminderFetchCalls": 0
+  },
+  "times": "UTC, 2026-12-24",
+  "aggregation": "По каждому файлу учитывается последний полный результат. Порядок задан списком runs. Нагрузка и оценки считаются отдельно.",
+  "sourceHashMethod": "SHA-256 от отсортированных по пути строк «путь пробел SHA-256 файла LF» относительно корня, без .agents/ и docs/.",
+  "evalLocal": {
+    "generatedAt": "2026-12-24T23:36:32.406Z",
+    "scenarios": 268,
+    "outcomes": {
+      "passed": 268
+    },
+    "groupReply": {
+      "examples": 56,
+      "technicalErrors": 0,
+      "expectedAnswers": 40,
+      "missedAnswers": 0,
+      "expectedSilences": 15,
+      "unwantedReplies": 0
+    },
+    "dialogues": [
+      {
+        "run": "application-mock",
+        "group": true,
+        "examples": 20,
+        "correct": 20,
+        "technicalErrors": 0,
+        "wrongRecipients": 0,
+        "missedAnswers": 0,
+        "unwantedReplies": 0
+      },
+      {
+        "run": "application-mock",
+        "group": false,
+        "examples": 1,
+        "correct": 1,
+        "technicalErrors": 0,
+        "wrongRecipients": 0,
+        "missedAnswers": 0,
+        "unwantedReplies": 0
+      }
+    ]
+  },
+  "targetedRepeat": {
+    "files": 11,
+    "maxWorkers": 1,
+    "standardTimeout": true,
+    "cases": 27,
+    "passed": 27,
+    "byFile": {
+      "tests/application-group-dialogues.test.ts": {
+        "cases": 1,
+        "success": 1,
+        "maxDurationMs": 764
+      },
+      "tests/application-meme.test.ts": {
+        "cases": 1,
+        "success": 1,
+        "maxDurationMs": 1871
+      },
+      "tests/application-mixed-attachments.test.ts": {
+        "cases": 12,
+        "success": 12,
+        "maxDurationMs": 2115
+      },
+      "tests/application-passport-context.test.ts": {
+        "cases": 2,
+        "success": 2,
+        "maxDurationMs": 1105
+      },
+      "tests/application-private-contexts.test.ts": {
+        "cases": 1,
+        "success": 1,
+        "maxDurationMs": 1993
+      },
+      "tests/application-reminders.test.ts": {
+        "cases": 3,
+        "success": 3,
+        "maxDurationMs": 1493
+      },
+      "tests/application-reply-recovery.test.ts": {
+        "cases": 1,
+        "success": 1,
+        "maxDurationMs": 1384
+      },
+      "tests/application-web-search.test.ts": {
+        "cases": 3,
+        "success": 3,
+        "maxDurationMs": 4057
+      },
+      "tests/context-persona.test.ts": {
+        "cases": 1,
+        "success": 1,
+        "maxDurationMs": 441
+      },
+      "tests/application-composition.test.ts": {
+        "cases": 1,
+        "success": 1,
+        "maxDurationMs": 5
+      },
+      "tests/mastra-retrieval.test.ts": {
+        "cases": 1,
+        "success": 1,
+        "maxDurationMs": 419
+      }
+    },
+    "start": "23:48:34",
+    "end": "23:49:15",
+    "notSelected": 175
+  },
+  "aggregateNote": "Пятьдесят восемь пропусков в основном наборе учтены отдельно. В серии busy пять проверок исключены фильтром по имени, а в performance четыре конфигурации отключены по умолчанию."
+}
