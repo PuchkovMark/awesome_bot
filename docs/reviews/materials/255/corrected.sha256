@@ -1,0 +1,5 @@
+11feadc0e5a1ee633731aa04393f9c754435488178a261c28fcfeb3b86885aef  web/src/chats/ControlPanel.tsx
+2c79832f1ac503c27854dbcd58b7b606e8811fbf3f97a02e0ebdf7558f2a37a2  src/storage/questionnaire-management-store.ts
+3efa7d0e6accbb4d3cf86677e88e969c73a3b86171b581e8b44acc448d95a93b  tests/application-questionnaire-dialogue.test.ts
+4fd2da02c8a38890b3c1fee050e44258f4b22513fd5afaf4f3870cabf70b7ad6  src/storage/profile-fact-store.ts
+8ed0ec238ca8bd4b5eefce5aaf2c240fac5d75dc63c5f948f11859f7073d2ad9  web/tests/cabinet-access-expiry.test.tsx

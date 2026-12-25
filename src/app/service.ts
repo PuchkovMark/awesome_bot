@@ -107,7 +107,7 @@ import { createChatOnboarding } from '../core/chat-onboarding/service';
 import { canonicalTimezone, parseTimezoneCommand } from '../core/chat-onboarding/timezone';
 import { vkLocalId } from '../channels/vk/outbound';
 import { vkIntroductionReplayWindowMs } from '../channels/vk/introduction';
-import { isVkGroupChat, vkChatId } from '../channels/vk/normalize';
+import { isVkGroupChat, isVkGroupChatId, vkChatId } from '../channels/vk/normalize';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createAdminRecoveryService } from '../core/admin-recovery/service';
 import { parseAdminRecoveryCommand } from '../core/admin-recovery/commands';
@@ -330,10 +330,7 @@ export async function runApplication(
       if (externalGateway) clearTransferredRoutes(storage, config.vk.groupId, bridgePeer);
       const bridgeStore = privateBridgeStore(storage, config.vk.groupId, bridgePeer);
       let bridge: Awaited<ReturnType<typeof openPrivateBridge>> | undefined;
-      const group = (chatId: ConnectionScope['chatId']) => {
-        const local = vkLocalId(chatId);
-        return local !== undefined && isVkGroupChat(local);
-      };
+      const group = isVkGroupChatId;
       const llmAdmission = createLlmAdmission(
         config.llmAdmission,
         undefined,

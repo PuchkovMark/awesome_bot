@@ -5,6 +5,7 @@ import { participantProfileAvailable, readDeparture } from './participant-depart
 import { historyBounds } from './history-retention-store';
 import { timestamp } from './validation';
 import { bindQuestionnaireInput } from './questionnaire-evidence';
+import { chatKind } from './connection-scope';
 export const questionnaireHour = 3_600_000;
 const subject = 'chat_id=? AND generation=? AND user_id=?';
 export function isQuestionnaireMember(db: Database, scope: ConnectionScope, user: UserId) {
@@ -48,7 +49,7 @@ export function answerableAttempt(
   receivedAt: number,
 ) {
   timestamp(receivedAt);
-  if (scope.chatId === user) return null;
+  if (chatKind(scope) !== 'group') return null;
   const key = [scope.chatId, scope.generation, user] as const;
   const row = db
     .prepare(

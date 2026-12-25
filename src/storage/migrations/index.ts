@@ -1,3 +1,4 @@
+import { questionnaireGroupAccess } from './154-questionnaire-group-access';
 import { birthdayDelivery } from './153-birthday-delivery';
 import { birthdaySources } from './152-birthday-sources';
 import { commandRequests } from './151-command-requests';
@@ -311,4 +312,5 @@ export const migrations: readonly Migration[] = [
   commandRequests,
   birthdaySources,
   birthdayDelivery,
+  questionnaireGroupAccess,
 ];

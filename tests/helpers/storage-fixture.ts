@@ -59,7 +59,7 @@ export function removeSemanticHistorySchema(db: Database.Database) {
     DROP TRIGGER command_request_hide;
     DROP TRIGGER command_request_departure;
     DROP TABLE command_requests;
-    DELETE FROM schema_migrations WHERE version IN (151,152,153);
+    DELETE FROM schema_migrations WHERE version IN (151,152,153,154);
     DROP TRIGGER memory_retired_hide;
     DROP TRIGGER memory_retired_detach;
     DROP TRIGGER memory_retired_edit;

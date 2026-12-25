@@ -109,7 +109,11 @@ test('переход в молчаливый режим подтверждает
 test.each([
   ['grant', 'назначь администратором Пенька', '«[id3000000042|Саша]»'],
   ['grant', 'назначь администратором Пенька', '«см. @id3000000042 »'],
+  ['grant', 'назначь администратором Пенька', '«у нас @id42 ответил»'],
+  ['grant', 'назначь администратором Пенька', '«слова Павла» @id42'],
   ['remove', 'сними права администратора Пенька', '«[id3000000042|Саша]»'],
+  ['remove', 'сними права администратора Пенька', '«у нас @id42 ответил»'],
+  ['remove', 'сними права администратора Пенька', '«слова Павла» @id42'],
   ['remove', 'сними права администратора Пенька', '\n> @id3000000042'],
   ['grant', 'назначь администратором Пенька', '[id3000000042|Саша]'],
 ] as const)(
@@ -128,7 +132,7 @@ test.each([
         tx.grant({ userId: 'vk:41', basis: 'explicit', grantedAt: app.start, grantedBy: 'vk:73' });
         if (action === 'remove')
           tx.grant({
-            userId: 'vk:3000000042',
+            userId: extra.includes('@id42') ? 'vk:42' : 'vk:3000000042',
             basis: 'explicit',
             grantedAt: app.start,
             grantedBy: 'vk:41',
@@ -140,6 +144,7 @@ test.each([
       await until(() => expect(app.sends.length).toBeGreaterThan(0));
       expect(grants()).toEqual(before);
       expect(app.sends.at(-1)?.text).toContain('Укажите одного участника');
+      expect(app.sends.map((send) => `vk:${send.peer_id}`)).toEqual([app.scope.chatId]);
       app.replay(id);
       await app.journaled(app.submit('Смотрю результат', 42));
       expect(grants()).toEqual(before);

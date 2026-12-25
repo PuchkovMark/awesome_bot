@@ -1,3 +1,4 @@
+import { createConnectionScope, type ChatKind } from './connection-scope';
 import { inPrivateScope, installPrivateContextScope } from './private-context-scope';
 import type { Database } from 'better-sqlite3';
 import type {
@@ -88,7 +89,10 @@ export function removeStoredChat(db: Database, chatId: ChatId): void {
   advanceClock(db);
 }
 
-export function createLifecycleBackend(connection: Connection) {
+export function createLifecycleBackend(
+  connection: Connection,
+  classify: (chatId: ChatId) => ChatKind | undefined,
+) {
   connection.run(installPrivateContextScope);
   const scopes = new WeakMap<object, { revision: number | null; sourceRevision: number | null }>();
   const checks = new WeakSet<object>();
@@ -113,10 +117,7 @@ export function createLifecycleBackend(connection: Connection) {
       : state?.generation === expected.generation && state.revision === expected.revision;
   }
   function issue(state: State, pinRevision = false): ConnectionScope {
-    const scope = Object.freeze({
-      chatId: state.chatId,
-      generation: state.generation,
-    }) as ConnectionScope;
+    const scope = createConnectionScope(state.chatId, state.generation, classify(state.chatId));
     scopes.set(scope, {
       revision: pinRevision ? state.revision : null,
       sourceRevision: state.sourceRevision,

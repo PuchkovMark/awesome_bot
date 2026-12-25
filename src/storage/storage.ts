@@ -4,7 +4,7 @@ import { registerCabinetParticipants } from './cabinet-participants';
 import { registerCabinetResets } from './cabinet-resets';
 import { registerVkPrivateBridge } from './vk-private-bridge';
 import { registerOwnerCommands } from './owner-command-store';
-import { isVkGroupChatId } from '../channels/vk/normalize';
+import { isVkGroupChatId, vkChatKind } from '../channels/vk/normalize';
 import { vkMessageLength } from '../channels/vk/outbound-text';
 import { legacyQuestionnaire } from '../core/questionnaires/legacy-template';
 import { createQuestionnaireStore, registerQuestionnaires } from './questionnaire-store';
@@ -72,7 +72,7 @@ export async function openStorage(
         typeof text === 'string' ? text.normalize('NFC').toLowerCase() : null,
       ),
     );
-    const backend = createLifecycleBackend(connection);
+    const backend = createLifecycleBackend(connection, vkChatKind);
     const versions = createVersionBackend(connection, backend, limits);
     const traces = createTraceBackend(backend);
     const queue = createQueueBackend(connection, backend, traces, options.messageRetentionDays);

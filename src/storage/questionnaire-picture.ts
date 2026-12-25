@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { ConnectionScope, UserId } from '../contracts/index';
 import { lifecycleBackend } from './lifecycle-store';
+import { chatKind } from './connection-scope';
 import type { Storage } from './types';
 import { isQuestionnaireMember } from './questionnaire-input';
 import { profileAdmitted } from './personal-data-store';
@@ -34,7 +35,7 @@ function owner(db: Database, target: Subject, now: number) {
         "SELECT 1 FROM chat_connections c JOIN chats s USING(chat_id) WHERE c.chat_id=? AND c.generation=? AND c.state='active' AND s.enabled=1",
       )
       .get(scope.chatId, scope.generation) ||
-    scope.chatId === user ||
+    chatKind(scope) !== 'group' ||
     !profileAdmitted(db, scope, user, now, 'write') ||
     !isQuestionnaireMember(db, scope, user)
   )

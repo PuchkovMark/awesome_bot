@@ -120,10 +120,15 @@ export function isVkGroupChat(peerId: number): boolean {
   return peerId >= chatPeerStart;
 }
 
-export function isVkGroupChatId(chatId: string): boolean {
-  if (!chatId.startsWith('vk:')) return false;
+export function vkChatKind(chatId: string) {
+  if (!chatId.startsWith('vk:')) return;
   const id = vkId(Number(chatId.slice(3)));
-  return id !== undefined && chatId === `vk:${id}` && isVkGroupChat(id);
+  if (id === undefined || id < 0 || chatId !== `vk:${id}`) return;
+  return isVkGroupChat(id) ? 'group' : 'private';
+}
+
+export function isVkGroupChatId(chatId: string): boolean {
+  return vkChatKind(chatId) === 'group';
 }
 
 export function vkChatId(peerId: number): `vk:${number}` {

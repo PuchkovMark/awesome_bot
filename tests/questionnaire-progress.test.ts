@@ -63,8 +63,8 @@ test('редакции двух бесед закрепляются незави
         .open(27)
         ?.template.questions.map((q) => q.text),
     ).toEqual(['Новый вопрос?', 'Ещё вопрос?']);
-    expect(progress.revision(second, alice)).toEqual(other.template);
-    expect(progress.revision(direct, alice)).toBeNull();
+    expect(progress.revision(second)).toEqual(other.template);
+    expect(progress.revision(direct)).toBeNull();
   } finally {
     await f.close();
   }
@@ -76,7 +76,7 @@ test('у подключённой до редактора группы дейс�
   const storage = await openStorage(files.path);
   try {
     const scope = scopeFor(storage, group);
-    expect(createQuestionnaireProgress(storage).revision(scope, alice)?.questions).toHaveLength(16);
+    expect(createQuestionnaireProgress(storage).revision(scope)?.questions).toHaveLength(16);
   } finally {
     await storage.close();
     files.cleanup();
@@ -419,6 +419,7 @@ test('обычная очередь закрепляет вход вместе �
         role: 'user',
         authorName: 'Анна',
         messageId,
+        isGroupChat: true,
         text: sample.text,
         timestamp: now,
       },

@@ -8,6 +8,79 @@ import { storageFixture } from './helpers/storage-fixture';
 const insert =
   "INSERT INTO messages(chat_id,platform_message_id,user_id,author_name,role,text,timestamp) VALUES ('vk:1','1','vk:2','Имя','user','старый',0)";
 
+test('версия 154 сохраняет прежние допуски анкеты и все ссылки на факты при повторном открытии', () => {
+  const files = storageFixture();
+  let db = new Database(files.path);
+  try {
+    db.pragma('foreign_keys=ON');
+    migrate(db, migrations.slice(0, 153));
+    db.exec(`
+      INSERT INTO chat_connections(chat_id,generation,revision,state)
+        VALUES('vk:2000000043',1,0,'active'),('vk:41',2,0,'active');
+      INSERT INTO chats(chat_id,enabled,response_mode,created_at,timezone)
+        SELECT chat_id,1,'normal',0,'UTC' FROM chat_connections;
+      INSERT INTO chat_participants(chat_id,user_id,role,status,last_seen_at)
+        VALUES('vk:2000000043','vk:41','member','present',1),
+          ('vk:2000000043','vk:2000000043','member','present',1),('vk:41','vk:41','member','present',1);
+      INSERT INTO participant_profiles(chat_id,user_id,created_at,updated_at)
+        SELECT chat_id,user_id,0,1 FROM chat_participants;
+      INSERT INTO profile_facts(id,chat_id,user_id,field_key,value,source_kind,source_user_id,
+        reliability,visibility,created_at,updated_at,generation,source_at,event_key,questionnaire_public_attempt)
+      VALUES
+        (11,'vk:2000000043','vk:41','questionnaire:a','Го','self','vk:41','confirmed','chat',1,1,1,1,'questionnaire:a','a'),
+        (13,'vk:2000000043','vk:41','questionnaire:b','Скрыто','self','vk:41','confirmed','bot',1,1,1,1,'questionnaire:b',NULL),
+        (15,'vk:41','vk:41','questionnaire:c','Личное','self','vk:41','confirmed','bot',1,1,2,1,'questionnaire:c',NULL),
+        (17,'vk:2000000043','vk:2000000043','questionnaire:d','Прежнее','self','vk:2000000043','confirmed','chat',1,1,1,1,'questionnaire:d',NULL);
+      INSERT INTO profile_command_lists VALUES(1,'vk:41',2,'vk:2000000043',1,1);
+      INSERT INTO profile_command_positions VALUES(1,1,11,13,'bot');
+      INSERT INTO profile_fact_rejections VALUES(13,2);
+      INSERT INTO questionnaire_progress(chat_id,generation,user_id,attempt,presentation,template,state)
+        VALUES('vk:2000000043',1,'vk:41','a','shown','{}','completed');
+      INSERT INTO questionnaire_answer_facts VALUES('vk:2000000043',1,'vk:41','a','old',1,1,'Хобби','questionnaire:a',11);
+      INSERT INTO submitted_questionnaire_fields VALUES(13);
+      INSERT INTO legacy_member_fields VALUES(15);
+    `);
+    const access = "UPDATE profile_facts SET questionnaire_public_attempt='d' WHERE id=17";
+    expect(() => db.exec(access)).toThrow(/CHECK/);
+    const contents = () => ({
+      history: db
+        .prepare('SELECT * FROM schema_migrations WHERE version<=153 ORDER BY version')
+        .all(),
+      objects: db
+        .prepare("SELECT name FROM sqlite_schema WHERE type IN ('trigger','index') ORDER BY name")
+        .all(),
+      facts: db.prepare('SELECT * FROM profile_facts ORDER BY id').all(),
+      positions: db.prepare('SELECT * FROM profile_command_positions').all(),
+      rejected: db.prepare('SELECT * FROM profile_fact_rejections').all(),
+      answers: db.prepare('SELECT * FROM questionnaire_answer_facts').all(),
+      submitted: db.prepare('SELECT * FROM submitted_questionnaire_fields').all(),
+      legacy: db.prepare('SELECT * FROM legacy_member_fields').all(),
+    });
+    const before = contents();
+    for (let i = 0; i < 2; i++) {
+      db.close();
+      db = new Database(files.path);
+      db.pragma('foreign_keys=ON');
+      migrate(db);
+      expect(verifyMigrationHistory(db, migrations)).toBe(migrations.length);
+      expect(contents()).toEqual(before);
+      expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
+      expect(db.pragma('foreign_key_check')).toEqual([]);
+    }
+    db.exec(access);
+    for (const change of [
+      "field_key='name'",
+      "source_kind='admin'",
+      "change_kind='visibility'",
+      "visibility='bot'",
+    ])
+      expect(() => db.exec('UPDATE profile_facts SET ' + change + ' WHERE id=17')).toThrow(/CHECK/);
+  } finally {
+    if (db.open) db.close();
+    files.cleanup();
+  }
+});
+
 test.each([
   'общая база',
   'напоминания 80',

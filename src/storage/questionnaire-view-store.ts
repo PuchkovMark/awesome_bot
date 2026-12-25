@@ -1,5 +1,6 @@
 import type { ConnectionScope, UserId } from '../contracts/index';
 import { lifecycleBackend } from './lifecycle-store';
+import { chatKind } from './connection-scope';
 import { readDeparture } from './participant-departures';
 import { isQuestionnaireMember } from './questionnaire-input';
 import { profileAdmitted } from './personal-data-store';
@@ -15,12 +16,10 @@ export function questionnaireViewStore(storage: Storage) {
     author: UserId,
     now: number,
   ) {
-    if (
-      (delivery.chatId !== requester && delivery.chatId !== scope.chatId) ||
-      scope.chatId === requester ||
-      scope.chatId === author
-    )
-      return null;
+    if (chatKind(scope) !== 'group') return null;
+    const sameGroup = delivery.chatId === scope.chatId && delivery.generation === scope.generation;
+    const personal = chatKind(delivery) === 'private' && delivery.chatId === requester;
+    if (!sameGroup && !personal) return null;
 
     return lifecycle.transaction(scope, (db) => {
       lifecycle.assertScope(db, delivery);

@@ -2,11 +2,16 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, test, vi } from 'vitest';
-import type { MemberRead, MemberUpdate } from '../../src/contracts/cabinet-participants';
+import type {
+  MemberMetrics,
+  MemberRead,
+  MemberUpdate,
+} from '../../src/contracts/cabinet-participants';
+import { validMemberResponse } from '../../src/contracts/member-response';
 import { MemberCard } from '../src/reports/participants/MemberCard';
 import { CabinetError, type CabinetClient } from '../src/shared/api';
 import { LiveChanges } from '../src/shared/live/LiveChanges';
-import { testMember } from './member-fixture';
+import { testMember, testMemberMetrics } from './member-fixture';
 
 vi.mock('../src/reports/participants/MessageHistoryChart', () => ({
   default: () => <div>График</div>,
@@ -17,13 +22,20 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function openCard() {
+function openCard(first?: Promise<void>) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
   const data = testMember();
   const check = Promise.withResolvers<void>();
   const permission = {
+    chatId: data.chatId,
+    user: data.user,
+    view: data.view,
+    generation: data.generation,
+    period: data.period,
+    from: data.from,
+    offset: data.offset,
     profileVersion: data.profileVersion,
     drawings: data.gallery.items.map((item) => item.id),
     status: data.profile.status,
@@ -41,8 +53,8 @@ function openCard() {
     if (q.operation === 'member_stats') {
       const count = ++messages;
       if (count === 313) await stats.promise;
-      return {
-        ...data,
+      const values: MemberMetrics = {
+        ...testMemberMetrics(),
         activity: { ...data.activity, messages: count, name: 'Другое имя' },
         stats: {
           ...data.stats,
@@ -53,19 +65,26 @@ function openCard() {
           ],
         },
       };
+      expect(validMemberResponse(q, values)).toBe(true);
+      return values;
     }
+    if (first) await first;
     return data;
   });
   const client = { detail } as unknown as CabinetClient;
-  const render = (participants: string, profile = 'a') =>
+  const render = (
+    participants: string,
+    profile = 'a',
+    target: Partial<Pick<MemberRead, 'view' | 'user' | 'generation'>> = {},
+  ) =>
     act(async () => {
       root.render(
         <LiveChanges.Provider value={{ participants, profile }}>
           <MemberCard
             client={client}
-            chat={data}
-            view="owner"
-            user={data.user}
+            chat={{ ...data, generation: target.generation ?? data.generation }}
+            view={target.view ?? data.view}
+            user={target.user ?? data.user}
             initialPeriod="year"
             back={vi.fn()}
             denied={denied}
@@ -80,6 +99,111 @@ function openCard() {
   }
   return { host, check, permission, stats, denied, render, calls, close, detail };
 }
+
+test('статистика не допускает даже одно поле анкеты или галереи', () => {
+  const data = testMember();
+  const q = { ...data, operation: 'member_stats' as const };
+  const metrics = testMemberMetrics();
+  expect(validMemberResponse(q, metrics)).toBe(true);
+  for (const key of ['profile', 'profileVersion', 'gallery'] as const)
+    expect(validMemberResponse(q, { ...metrics, [key]: data[key] })).toBe(false);
+});
+
+function expectUnopened(f: ReturnType<typeof openCard>) {
+  expect(f.host.textContent).not.toContain('К озеру');
+  expect(f.host.querySelector('.person-contents, img')).toBeNull();
+  expect(f.calls()).not.toContain('member_image');
+}
+
+test.each(['без изменений', 'удалена'])(
+  'первый показ после двух сверок, анкета %s',
+  async (state) => {
+    const first = Promise.withResolvers<void>();
+    const last = Promise.withResolvers<void>();
+    const f = openCard(first.promise);
+    try {
+      await f.render('a');
+      await f.render('a', 'b');
+      await act(async () => first.resolve());
+      expect(f.calls()).toEqual(['member_card', 'member_check']);
+      expect(f.host.querySelector('[role=status]')?.textContent).toContain('Проверяем доступ');
+      expectUnopened(f);
+      f.detail.mockImplementationOnce(async () => {
+        await last.promise;
+        return f.permission;
+      });
+      await f.render('a', 'c');
+      await act(async () => f.check.resolve());
+      expect(f.calls()).toEqual(['member_card', 'member_check', 'member_check']);
+      expectUnopened(f);
+      if (state === 'удалена') {
+        f.permission.profileVersion = 'c'.repeat(43);
+        f.permission.status = 'empty';
+        f.permission.drawings = [];
+      }
+      await act(async () => last.resolve());
+      if (state === 'удалена') {
+        expect(f.host.textContent).not.toContain('К озеру');
+        expect(f.host.textContent).toContain('Обновить карточку');
+        expect(f.calls()).not.toContain('member_image');
+      } else {
+        expect(f.host.textContent).toContain('К озеру');
+        expect(f.calls().filter((op) => op === 'member_image')).toHaveLength(3);
+      }
+    } finally {
+      f.close();
+    }
+  },
+);
+
+test.each(['forbidden', 'unavailable'] as const)(
+  'отказ первой сверки %s исключает старый ответ',
+  async (reason) => {
+    const first = Promise.withResolvers<void>();
+    const f = openCard(first.promise);
+    try {
+      await f.render('a');
+      await f.render('b', 'b');
+      await act(async () => first.resolve());
+      expectUnopened(f);
+      await act(async () => f.check.reject(new CabinetError(reason, 'Нет доступа')));
+      expectUnopened(f);
+      if (reason === 'forbidden') expect(f.denied).toHaveBeenCalledOnce();
+      else {
+        const retry = Array.from(f.host.querySelectorAll('button')).find(
+          (b) => b.textContent === 'Повторить',
+        );
+        f.detail.mockRejectedValueOnce(new CabinetError('forbidden', 'Нет доступа'));
+        await act(async () => retry!.click());
+        expect(f.calls()).toEqual(['member_card', 'member_check', 'member_card']);
+        expectUnopened(f);
+        expect(f.denied).toHaveBeenCalledOnce();
+      }
+    } finally {
+      f.close();
+    }
+  },
+);
+
+test.each([{ user: 'vk:185' }, { view: 'local' }, { generation: 2 }] as const)(
+  'запоздалая сверка не открывает карточку после перехода %j',
+  async (target) => {
+    const first = Promise.withResolvers<void>();
+    const f = openCard(first.promise);
+    try {
+      await f.render('a');
+      await f.render('a', 'b');
+      await act(async () => first.resolve());
+      f.detail.mockRejectedValueOnce(new CabinetError('forbidden', 'Нет доступа'));
+      await f.render('a', 'b', target);
+      await act(async () => f.check.resolve());
+      expect(f.calls()).toEqual(['member_card', 'member_check', 'member_card']);
+      expectUnopened(f);
+    } finally {
+      f.close();
+    }
+  },
+);
 
 test('изменение состава не закрывает фото или анкету и не блокирует экран на время статистики', async () => {
   const f = openCard();

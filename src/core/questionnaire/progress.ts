@@ -10,21 +10,17 @@ import type { QuestionnaireInvitationSource } from '../greetings/invitation';
 export function createQuestionnaireProgress(storage: Storage) {
   const store = questionnaireProgressStore(storage);
   const groups = questionnaireStore(storage);
-  function revision(scope: ConnectionScope, user: UserId) {
-    return scope.chatId === user ? null : groups.current(scope);
-  }
   return {
-    revision,
+    revision: groups.current,
     participant(scope: ConnectionScope, user: UserId) {
       const actor = store.participant(scope, user);
       return {
         ...actor,
-        open: (now: number) => actor.open(now, () => revision(scope, user)),
         command: (
           action: QuestionnaireCommand,
           event: { readonly sequence: number; readonly at: number },
           now: number,
-        ) => actor.command(action, event, now, () => revision(scope, user)),
+        ) => actor.command(action, event, now, () => groups.current(scope)),
       };
     },
     invitations(

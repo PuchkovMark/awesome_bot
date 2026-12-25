@@ -4,8 +4,7 @@ import {
   pictureRequest,
 } from './questionnaire-picture';
 import type { createVkChannel } from '../channels/vk/channel';
-import { isVkGroupChat } from '../channels/vk/normalize';
-import { vkLocalId } from '../channels/vk/outbound';
+import { isVkGroupChatId, vkChatKind } from '../channels/vk/normalize';
 import type {
   AuthorizationContext,
   ChatId,
@@ -127,7 +126,11 @@ export function createQuestionnaireCommands(options: {
   const questionLists = pendingControlPrompts();
   const views = questionnaireViewStore(options.storage);
   function commandOf(scope: ConnectionScope, message: IncomingMessage) {
-    if (message.isBot !== false || (!message.isGroupChat && message.chatId !== message.userId))
+    if (
+      message.isBot !== false ||
+      vkChatKind(scope.chatId) !== (message.isGroupChat ? 'group' : 'private') ||
+      (!message.isGroupChat && message.chatId !== message.userId)
+    )
       return null;
     const picture = message.isGroupChat && pictureCommand(message.text);
     if (picture) return picture;
@@ -181,8 +184,7 @@ export function createQuestionnaireCommands(options: {
     }
     if (context) {
       const chatId = context[1]! as ChatId;
-      const local = vkLocalId(chatId);
-      if (message.isGroupChat || local === undefined || !isVkGroupChat(local)) {
+      if (message.isGroupChat || !isVkGroupChatId(chatId)) {
         await channel.deliverQuestionnairePart(delivery, unavailable, guard);
         return;
       }

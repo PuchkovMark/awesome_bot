@@ -139,6 +139,65 @@ async function requestView(app: App, text: string, user: number, destination = p
   return output;
 }
 
+test('участник с ID беседы открывает, исправляет и читает анкеты после перезапуска', async () => {
+  const app = await fixture({ active: true, greetings: { members: [41, peer, 73] } });
+  try {
+    const view = (user: number, subject: number) =>
+      requestView(app, '/анкета показать @id' + subject, user);
+    await until(() =>
+      expect(
+        app.db
+          .prepare('SELECT status FROM chat_participants WHERE chat_id=? AND user_id=?')
+          .pluck()
+          .get(chat, chat),
+      ).toBe('present'),
+    );
+    expect(await view(41, peer)).toBe('Анкета не заполнена');
+    expect(await view(peer, 41)).toBe('Анкета не заполнена');
+    await fill(app);
+    await completion(app);
+    expect(await view(peer, 41)).toContain('Шахматы');
+    app.at(3000);
+    app.submit('/анкета', peer);
+    await until(() =>
+      expect(
+        app.db
+          .prepare('SELECT state FROM questionnaire_progress WHERE chat_id=? AND user_id=?')
+          .pluck()
+          .get(chat, chat),
+      ).toBe('active'),
+    );
+    app.complete.mockResolvedValueOnce({
+      ...answer,
+      text: JSON.stringify({ 1: 'Футбол', 2: null, 3: null }),
+    });
+    app.at(4000);
+    const input = app.submit('Пенёк, Футбол.', peer);
+    await app.published(input);
+    expect(await view(41, peer)).toContain('Футбол');
+    app.at(5000);
+    app.submit('/анкета изменить', peer);
+    await until(() => expect(app.sends.at(-1)?.text).toContain('1. ' + hobby));
+    app.submit('1 Плавание', peer, app.sends.at(-1)!);
+    await until(() => expect(app.sends.at(-1)?.text).toContain('№ 1 сохранён'));
+    await app.restart(true);
+    app.replay(input);
+    const updated = await view(41, peer);
+    expect(updated).toContain('Плавание');
+    expect(updated).not.toContain('Футбол');
+    expect(await view(peer, 41)).toContain('Шахматы');
+    expect(await requestView(app, '/анкета показать ' + chat + ' @id' + peer, 41, 41)).toBe(
+      updated,
+    );
+    app.setMembers([41, 73]);
+    app.membership('chat_kick_user', peer, peer);
+    await until(() => expect(app.storage.profileFacts.read(app.scope, chat).facts).toEqual([]));
+    expect(await view(41, peer)).toBe('Анкета недоступна.');
+  } finally {
+    await app.close();
+  }
+});
+
 test('беседа и проверенная личка показывают только ответы анкеты, доступные получателю', async () => {
   const app = await setup();
   const stranger = '/анкета [id41|Тёзка]';

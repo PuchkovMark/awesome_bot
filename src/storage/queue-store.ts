@@ -588,7 +588,8 @@ export function createQueueBackend(
                 routed.profileUpdate &&
                 !invitation &&
                 !(
-                  route &&
+                  route?.isGroupChat &&
+                  message.isGroupChat &&
                   !routed.skipQuestionnaire &&
                   answerableAttempt(
                     db,
@@ -714,6 +715,7 @@ export function createQueueBackend(
           if (admission.status === 'queued' && route) {
             const invitation = routed?.questionnaireInvitation;
             if (invitation?.status === 'answer') {
+              requireInput(route.isGroupChat && message.isGroupChat === true);
               requireInput(
                 acceptInvitationInput(
                   db,
@@ -734,7 +736,7 @@ export function createQueueBackend(
                   message.replyToMessageId,
                   admission.jobId,
                 );
-              if (!recap)
+              if (!recap && route.isGroupChat && message.isGroupChat)
                 acceptQuestionnaireInput(
                   db,
                   scope,

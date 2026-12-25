@@ -93,6 +93,7 @@ export function questionnaireAnswerHandler(options: {
     const { scope, messageId } = work;
     const { store } = options;
     if (!store.owns(scope, messageId)) return null;
+    if (!work.route?.isGroupChat) return { outcome: 'interrupted' };
     const read = () => store.pending(scope, messageId, Date.now());
     const allowed = () => !work.signal.aborted && work.isCurrent() && Boolean(read());
     const input = store.claim(scope, messageId, Date.now());

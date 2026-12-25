@@ -6,6 +6,7 @@ import type { ConnectionScope, PublishedPart, UserId } from '../contracts/index'
 import type { QuestionnaireRevision } from '../contracts/questionnaire';
 import type { Storage } from './types';
 import { lifecycleBackend } from './lifecycle-store';
+import { chatKind } from './connection-scope';
 import {
   questionnaireSource,
   acceptQuestionnaireInput,
@@ -81,7 +82,7 @@ export function questionnaireProgressStore(storage: Storage) {
       },
       open(now: number, revision = () => templates.current(scope)) {
         timestamp(now);
-        if (scope.chatId === user) return null;
+        if (chatKind(scope) !== 'group') return null;
         return lifecycle.transaction(scope, (db) => {
           if (!profileAdmitted(db, scope, user, now)) return null;
           const row = read(db);
@@ -222,6 +223,7 @@ export function questionnaireProgressStore(storage: Storage) {
       },
       resume(attempt: string, now: number) {
         timestamp(now);
+        if (chatKind(scope) !== 'group') return null;
         return lifecycle.transaction(scope, (db) => {
           const row = read(db);
           if (
@@ -266,6 +268,7 @@ export function questionnaireProgressStore(storage: Storage) {
         revision: () => QuestionnaireRevision | null,
       ): CommandResult {
         timestamp(now);
+        if (chatKind(scope) !== 'group') return { kind: 'forbidden' };
         return lifecycle.transaction(scope, (db) => {
           const state = readChatControl(db, scope.chatId);
           if (!state.enabled || state.mode === 'silent') return { kind: 'forbidden' };
@@ -313,7 +316,7 @@ export function questionnaireProgressStore(storage: Storage) {
         WHERE p.chat_id=? AND p.generation=? AND i.message_id=? AND p.state='processing'`,
       )
       .get(scope.chatId, scope.generation, id) as (Row & { user_id: UserId }) | undefined;
-    if (!row || row.user_id === scope.chatId) return null;
+    if (!row || chatKind(scope) !== 'group') return null;
     const msg = questionnaireSource(db, scope, row.user_id, id, now, true);
     return (
       msg && { ...msg, attempt: row.attempt, template: view(row, now).template, user: row.user_id }

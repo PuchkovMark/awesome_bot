@@ -1,5 +1,5 @@
-import type { MemberCardData } from '../../src/contracts/cabinet-participants';
-export function testMember(): MemberCardData {
+import type { MemberCardData, MemberMetrics } from '../../src/contracts/cabinet-participants';
+export function testMemberMetrics(): MemberMetrics {
   const through = Date.UTC(2026, 11, 23, 15);
   const from = Date.UTC(2026, 0, 1);
   const total = { count: 312, coverage: 'complete' } as const;
@@ -25,13 +25,6 @@ export function testMember(): MemberCardData {
     },
     coverage: { messages: 'complete', requests: 'complete', tokens: 'none', movements: 'complete' },
     starts: { messages: from, requests: from, tokens: from, movements: from },
-    profileVersion: 'a'.repeat(43),
-    profile: {
-      status: 'filled',
-      pairs: [{ question: 'Куда любишь ездить?', answer: 'К озеру' }],
-      picture: '0123456789abcdef',
-      restricted: false,
-    },
     stats: {
       timeline: {
         points: [{ ...total, at: from }],
@@ -45,6 +38,21 @@ export function testMember(): MemberCardData {
       tokens: [],
       actions: [{ operation: 'reminder', outcome: 'created', amount: 1 }],
       orderKinds: { image: 13, web: 1, both: 0 },
+    },
+  };
+}
+
+export function testMember(): MemberCardData {
+  const metrics = testMemberMetrics();
+  const { through } = metrics;
+  return {
+    ...metrics,
+    profileVersion: 'a'.repeat(43),
+    profile: {
+      status: 'filled',
+      pairs: [{ question: 'Куда любишь ездить?', answer: 'К озеру' }],
+      picture: '0123456789abcdef',
+      restricted: false,
     },
     gallery: {
       count: 12,

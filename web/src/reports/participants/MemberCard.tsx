@@ -97,7 +97,8 @@ function CardContents({
         </Alert>
       );
   }
-  if (!profileData) return <p role="status">Открываем карточку…</p>;
+  if (!profileData)
+    return <p role="status">{blocked ? 'Проверяем доступ…' : 'Открываем карточку…'}</p>;
   const { profile, activity } = profileData;
   const name = activity.name ?? user;
   return (

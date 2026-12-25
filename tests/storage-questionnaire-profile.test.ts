@@ -15,6 +15,7 @@ import {
 } from './helpers/questionnaire-upgrade';
 import { editQuestionnaireAnswer } from '../src/storage/profile-fact-store';
 import { questionnaireViewStore } from '../src/storage/questionnaire-view-store';
+import { questionnairePictureStore } from '../src/storage/questionnaire-picture';
 import { questionnaireProgressStore } from '../src/storage/questionnaire-progress-store';
 import { questionnaireStore } from '../src/storage/questionnaire-store';
 import { questionnaireQuestions } from '../src/core/questionnaires/legacy-template';
@@ -79,6 +80,45 @@ function own(f: Fixture, scope: ConnectionScope, user: UserId = alice) {
     selectOwnProfile(db, scope, user, Date.now()),
   );
 }
+
+test('одинаковые ID не меняют видимость ответов, фото и место доставки', async () => {
+  const f = await profileFixture();
+  try {
+    const scope = await f.chat(group, [group, alice, neighbor]);
+    const other = await f.chat(neighbor, [neighbor, group]);
+    const direct = await f.chat(alice, [alice]);
+    const unknown = await f.chat('vk:unknown', [alice]);
+    const { store, id } = await pending(f, scope, group, '200');
+    expect(store.finish(scope, id, 130, answers, () => true)).toBe(true);
+    for (const target of [direct, unknown])
+      expect(store.participant(target, alice).open(132, () => revision(target))).toBeNull();
+    lifecycleBackend(f.storage).transaction(scope, (db) =>
+      seedLegacyQuestionnaireRestriction(db, scope, group, 3, 135),
+    );
+    const target = { scope, user: group } as const;
+    const images = questionnairePictureStore(f.storage);
+    const code = images.offer(target, { reference: '43:1' }, '201', 140, 140)!;
+    const photo = Buffer.from('Пример');
+    expect(images.commit(target, code, photo, 141)).toBe('saved');
+    await f.reopen();
+    const current = scopeFor(f.storage, scope.chatId);
+    const personal = scopeFor(f.storage, direct.chatId);
+    const adjacent = scopeFor(f.storage, other.chatId);
+    const views = questionnaireViewStore(f.storage);
+    const card = views.read(current, personal, alice, group, 150)!;
+    expect(card.pairs).toEqual([{ question, answer: 'Шахматы' }]);
+    expect(views.load(current, personal, alice, group, card.signature, 150)?.base64).toBe(
+      photo.toString('base64'),
+    );
+    expect(views.read(current, adjacent, neighbor, group, 150)).toBeNull();
+    expect(views.load(current, adjacent, neighbor, group, card.signature, 150)).toBeUndefined();
+    expect(views.read(current, personal, group, alice, 150)).toBeNull();
+    expect(views.read(adjacent, adjacent, neighbor, group, 150)?.filled).toBe(false);
+    expect(views.read(personal, personal, alice, alice, 150)).toBeNull();
+  } finally {
+    await f.close();
+  }
+});
 
 test('прежнее личное задание сохраняет служебное происхождение и не записывает ответ', async () => {
   const f = await profileFixture();

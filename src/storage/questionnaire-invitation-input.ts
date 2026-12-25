@@ -11,6 +11,7 @@ import {
   questionnaireSource,
 } from './questionnaire-input';
 import { requireInput } from './validation';
+import { chatKind } from './connection-scope';
 
 export type InvitationReplyStatus =
   'answer' | 'restart' | 'warning' | 'pending' | 'ignore' | 'guidance';
@@ -44,7 +45,7 @@ function inspect(
   | { status: 'answer'; invitation: Invitation; existing?: Attempt }
   | undefined {
   const sequence = questionnaireMessageSequence(receipt);
-  if (sequence === null || scope.chatId === user) return;
+  if (sequence === null || chatKind(scope) !== 'group') return;
   const invitation = db
     .prepare(
       `SELECT w.id AS windowId,p.stage,w.invitation_template AS template,

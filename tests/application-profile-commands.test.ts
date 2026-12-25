@@ -87,10 +87,15 @@ test('совпадение ID с соседней беседой не откры
       responseMode: 'normal',
       createdAt: 1,
     });
+    const settings = () => app.db.prepare('SELECT * FROM chats ORDER BY chat_id').all();
+    const profiles = () => app.db.prepare('SELECT * FROM profile_facts ORDER BY id').all();
+    const before = { settings: settings(), profiles: profiles() };
     app.submit('/профиль', peer + 1);
     await until(() => expect(app.sends.at(-1)?.text).toContain(hint));
     expect(app.sends.map((row) => row.peer_id)).toEqual([peer]);
+    expect({ settings: settings(), profiles: profiles() }).toEqual(before);
     expect(app.db.prepare('SELECT 1 FROM profile_command_lists').get()).toBeUndefined();
+    expect(app.db.prepare('SELECT 1 FROM profile_command_positions').get()).toBeUndefined();
     expect(app.db.prepare('SELECT 1 FROM profile_command_parts').get()).toBeUndefined();
   } finally {
     await app.close();

@@ -2,6 +2,7 @@ import type { ConnectionScope, UserId } from '../contracts/index';
 import type { Database } from 'better-sqlite3';
 import type { QuestionnaireRevision } from '../contracts/questionnaire';
 import type { LifecycleBackend } from './lifecycle-store';
+import { chatKind } from './connection-scope';
 import type {
   FactSourceKind,
   FactVisibility,
@@ -99,6 +100,7 @@ export function recordQuestionnaireFacts(
   requireInput(db.inTransaction);
   const { chatId, generation } = scope;
   const { userId, messageId, at } = source;
+  const group = chatKind(scope) === 'group';
   const { key, revision } = template.ref;
   if (!Object.keys(answers).length) return;
   ensureProfile(db, chatId, userId, at, now);
@@ -118,13 +120,13 @@ export function recordQuestionnaireFacts(
       answers[position],
       userId,
       messageId,
-      chatId === userId ? 'bot' : 'chat',
+      group ? 'chat' : 'bot',
       now,
       now,
       generation,
       at,
       questionnaireFieldPrefix + attempt,
-      chatId === userId ? null : attempt,
+      group ? attempt : null,
     );
     bind.run(
       chatId,
@@ -299,7 +301,7 @@ export function editQuestionnaireAnswer(
 ) {
   requireInput(
     db.inTransaction &&
-      scope.chatId !== actor &&
+      chatKind(scope) === 'group' &&
       event.scope.chatId === scope.chatId &&
       event.scope.generation === scope.generation,
   );
@@ -439,7 +441,7 @@ export function submittedProfile(
     const request = origin(db, scope, requestId, true, now);
     if (
       !request ||
-      scope.chatId === request.userId ||
+      chatKind(scope) !== 'group' ||
       (!isSaveSubmittedQuestionnaire(request.text) &&
         !db
           .prepare(

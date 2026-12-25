@@ -125,35 +125,61 @@ function enter(app: App, user = 101, members = [73, user], offset = 1000) {
   return app.membership('chat_invite_user_by_link', user);
 }
 
-test('большой ID участника не мешает общему приглашению и ответу на анкету', async () => {
-  const newcomer = 3_000_000_042;
-  const app = await fixture({ greetings: { members: [73] } });
-  try {
-    await configure(app, false, true);
-    enter(app);
-    await open(app);
-    const entry = enter(app, newcomer, [73, 101, newcomer], 2000);
-    await until(() =>
-      expect(app.db.prepare('SELECT count(*) FROM greeting_members').pluck().get()).toBe(2),
-    );
-    app.at(31_000);
-    await until(() => expect(states(app)).toEqual([{ state: 'skipped', invitation: 'delivered' }]));
-    const [list] = invitations(app);
-    expect(list?.peer_id).toBe(peer);
-    expect(list?.text.match(/\[id\d+\|/gu)).toEqual(['[id101|', `[id${newcomer}|`]);
-    expect(list?.text.endsWith(defaultList)).toBe(true);
+test.each([3_000_000_042, peer])(
+  'участник %i получает приглашение и отвечает на анкету',
+  async (newcomer) => {
+    const app = await fixture({ greetings: { members: [73] } });
+    try {
+      await configure(app, false, true);
+      enter(app);
+      await open(app);
+      const entry = enter(app, newcomer, [73, 101, newcomer], 2000);
+      await until(() =>
+        expect(app.db.prepare('SELECT count(*) FROM greeting_members').pluck().get()).toBe(2),
+      );
+      app.at(31_000);
+      await until(() =>
+        expect(states(app)).toEqual([{ state: 'skipped', invitation: 'delivered' }]),
+      );
+      const [list] = invitations(app);
+      expect(list?.peer_id).toBe(peer);
+      expect(list?.text.match(/\[id\d+\|/gu)).toEqual(['[id101|', `[id${newcomer}|`]);
+      expect(list?.text.endsWith(defaultList)).toBe(true);
 
-    app.replay(entry);
-    app.at(33_000);
-    modelNameAnswer(app, 'Саша');
-    await app.published(app.submit('Саша', newcomer, list));
-    expect(form(app, newcomer)).toMatchObject({ state: 'completed' });
-    expect(form(app, 101)).toBeUndefined();
-    expect(invitations(app)).toHaveLength(1);
-  } finally {
-    await app.close();
-  }
-});
+      app.replay(entry);
+      app.at(33_000);
+      modelNameAnswer(app, 'Саша');
+      await app.published(app.submit('Саша', newcomer, list));
+      expect(form(app, newcomer)).toMatchObject({ state: 'completed' });
+      expect(
+        app.db
+          .prepare(
+            `SELECT f.value FROM profile_facts f JOIN questionnaire_progress q
+        ON q.chat_id=f.chat_id AND q.generation=f.generation AND q.user_id=f.user_id
+        AND q.attempt=f.questionnaire_public_attempt WHERE q.chat_id=? AND q.user_id=?`,
+          )
+          .pluck()
+          .all(chat, 'vk:' + newcomer),
+      ).toEqual(['Саша']);
+      expect(form(app, 101)).toBeUndefined();
+      expect(invitations(app)).toHaveLength(1);
+      app.submit('/анкета удалить', newcomer);
+      await until(() => expect(app.sends.at(-1)?.text).toContain('Удалить вашу анкету'));
+      app.submit('Удалить', newcomer, app.sends.at(-1)!);
+      await until(() => expect(form(app, newcomer)).toBeUndefined());
+      await app.journaled(app.submit('Снова Саша', newcomer, list));
+      expect(form(app, newcomer)).toBeUndefined();
+      expect(
+        app.db
+          .prepare('SELECT invitation_attempt FROM greeting_members WHERE user_id=?')
+          .pluck()
+          .get('vk:' + newcomer),
+      ).toEqual(expect.any(String));
+    } finally {
+      await app.close();
+    }
+  },
+);
 
 test('модель приветствует и приглашает, а харнес подставляет адресатов и неизменные вопросы', async () => {
   const { source } = engine();

@@ -1,0 +1,282 @@
+{
+  "date": "2026-12-25",
+  "note": "Изолированные проверки на вымышленных данных. Время указано в миллисекундах. В число штатных тестов входят только итоговые прогоны без повторов по файлам. Проверки дефектов приведены в отчёте отдельно.",
+  "branch": "redesign/personal-harness",
+  "diffBase": "ba373ee3",
+  "behaviorBaseline": "a6cec9a6",
+  "cardCommit": "1d843737",
+  "tools": {
+    "node": "26.13.1",
+    "npm": "11.20.0",
+    "vitest": "5.1.1",
+    "better-sqlite3": "13.2.0",
+    "sqlite": "3.54.1"
+  },
+  "standardTests": 272,
+  "loadTests": 4,
+  "runs": [
+    {
+      "command": "npm test -- --maxWorkers=1 --reporter=verbose tests/gateway-actions.test.ts tests/gateway-birthdays.test.ts tests/gateway-moderation.test.ts tests/gateway-receipts.test.ts tests/gateway-downtime.test.ts tests/gateway-owner-routing.test.ts tests/vk-administration-evidence.test.ts tests/vk-membership-history.test.ts tests/vk-user.unit.test.ts tests/vk-inbound-normalization.test.ts tests/vk-outbound.test.ts tests/vk-outbound-publication.test.ts",
+      "passed": 113,
+      "differentFromManifest": {},
+      "passedByFile": {
+        "tests/vk-outbound-publication.test.ts": 17,
+        "tests/gateway-owner-routing.test.ts": 5,
+        "tests/gateway-actions.test.ts": 13,
+        "tests/gateway-downtime.test.ts": 4,
+        "tests/gateway-birthdays.test.ts": 2,
+        "tests/vk-outbound.test.ts": 20,
+        "tests/vk-inbound-normalization.test.ts": 36,
+        "tests/gateway-receipts.test.ts": 1,
+        "tests/gateway-moderation.test.ts": 4,
+        "tests/vk-administration-evidence.test.ts": 3,
+        "tests/vk-user.unit.test.ts": 7,
+        "tests/vk-membership-history.test.ts": 1
+      }
+    },
+    {
+      "command": "npm test -- --maxWorkers=1 --testTimeout=20000 --reporter=verbose tests/application-birthday-calendar.test.ts tests/application-birthday-delivery.test.ts tests/application-command-control.test.ts tests/application-participant-answers.test.ts tests/application-questionnaire-by-name.test.ts tests/application-bot-admin-management.test.ts tests/application-questionnaire-invitations.test.ts",
+      "passed": 54,
+      "differentFromManifest": {
+        "web/src/app/cabinet-selection.ts": "72c3b6333103dd16342e037e612122379bb8501e3436eab13d6e172b4987a4de",
+        "web/tests/member-directory.test.tsx": "50d96a00b74a572d9af0c5cee8ff4656c6b7c524887f797836a177324a63ebae"
+      },
+      "passedByFile": {
+        "tests/application-questionnaire-invitations.test.ts": 29,
+        "tests/application-command-control.test.ts": 8,
+        "tests/application-questionnaire-by-name.test.ts": 3,
+        "tests/application-bot-admin-management.test.ts": 8,
+        "tests/application-birthday-calendar.test.ts": 2,
+        "tests/application-birthday-delivery.test.ts": 2,
+        "tests/application-participant-answers.test.ts": 2
+      }
+    },
+    {
+      "command": "npm test -- --maxWorkers=1 --testTimeout=20000 --reporter=verbose tests/gateway-downtime.test.ts tests/cabinet-members.test.ts tests/cabinet-owner-controls.test.ts tests/cabinet-reminders.test.ts tests/cabinet-participants.test.ts tests/cabinet-member-card.test.ts tests/cabinet-member-access.test.ts tests/cabinet-refresh.test.ts tests/cabinet-readiness.test.ts tests/cabinet-report-attribution.test.ts web/tests/chat-restrictions.test.tsx web/tests/member-refresh.test.tsx web/tests/member-card.test.tsx web/tests/member-directory.test.tsx",
+      "passed": 69,
+      "differentFromManifest": {
+        "web/src/app/cabinet-selection.ts": "72c3b6333103dd16342e037e612122379bb8501e3436eab13d6e172b4987a4de",
+        "web/tests/member-directory.test.tsx": "50d96a00b74a572d9af0c5cee8ff4656c6b7c524887f797836a177324a63ebae"
+      },
+      "passedByFile": {
+        "tests/cabinet-reminders.test.ts": 12,
+        "tests/gateway-downtime.test.ts": 4,
+        "tests/cabinet-members.test.ts": 2,
+        "tests/cabinet-participants.test.ts": 8,
+        "tests/cabinet-readiness.test.ts": 5,
+        "tests/cabinet-owner-controls.test.ts": 10,
+        "tests/cabinet-member-access.test.ts": 2,
+        "tests/cabinet-report-attribution.test.ts": 2,
+        "web/tests/member-refresh.test.tsx": 7,
+        "web/tests/member-card.test.tsx": 4,
+        "tests/cabinet-member-card.test.ts": 1,
+        "tests/cabinet-refresh.test.ts": 2,
+        "web/tests/cabinet-reminders.test.tsx": 2,
+        "web/tests/chat-restrictions.test.tsx": 2,
+        "web/tests/member-directory.test.tsx": 6
+      }
+    },
+    {
+      "command": "npm test -- --maxWorkers=1 --testTimeout=20000 --reporter=verbose tests/application-journal-decisions.test.ts tests/application-command-continuation.test.ts tests/storage-birthday-delivery.test.ts tests/cabinet-member-filter.test.ts web/tests/member-directory.test.tsx tests/gateway-downtime.test.ts",
+      "passed": 50,
+      "differentFromManifest": {},
+      "passedByFile": {
+        "tests/application-journal-decisions.test.ts": 36,
+        "tests/storage-birthday-delivery.test.ts": 1,
+        "tests/cabinet-member-filter.test.ts": 2,
+        "tests/application-command-continuation.test.ts": 1,
+        "tests/gateway-downtime.test.ts": 4,
+        "web/tests/member-directory.test.tsx": 6
+      }
+    },
+    {
+      "command": "npm run test:queue-load -- member-history member-card",
+      "passed": 4,
+      "differentFromManifest": {}
+    }
+  ],
+  "memberHistory": {
+    "members": 120,
+    "messages": 24000,
+    "attempts": 12000,
+    "direct": [
+      {
+        "at": 1798198152635,
+        "scenario": "member-history",
+        "source": "job",
+        "listMs": 491.63635600000043,
+        "cardMs": 523.1776029999996
+      },
+      {
+        "at": 1798198153352,
+        "scenario": "member-history",
+        "source": "participant",
+        "listMs": 330.18436900000006,
+        "cardMs": 353.2300449999998
+      }
+    ],
+    "socket": {
+      "job": {
+        "initial": "ready",
+        "held": [
+          {
+            "operation": "members",
+            "ms": 361,
+            "ok": true,
+            "model": {
+              "attempts": "200",
+              "input": "1200000",
+              "output": "120000",
+              "unknownInput": "0",
+              "unknownOutput": "0"
+            }
+          },
+          {
+            "operation": "member_card",
+            "ms": 366,
+            "ok": true,
+            "model": {
+              "attempts": "200",
+              "input": "1200000",
+              "output": "120000",
+              "unknownInput": "0",
+              "unknownOutput": "0"
+            }
+          },
+          {
+            "operation": "member_stats",
+            "ms": 390,
+            "ok": true,
+            "model": {
+              "attempts": "200",
+              "input": "1200000",
+              "output": "120000",
+              "unknownInput": "0",
+              "unknownOutput": "0"
+            }
+          }
+        ],
+        "checks": [
+          {
+            "ms": 365,
+            "ready": "ready"
+          },
+          {
+            "ms": 298,
+            "ready": "ready"
+          },
+          {
+            "ms": 347,
+            "ready": "ready"
+          }
+        ]
+      },
+      "participant": {
+        "initial": "ready",
+        "held": [
+          {
+            "operation": "members",
+            "ms": 351,
+            "ok": true,
+            "model": {
+              "attempts": "200",
+              "input": "1200000",
+              "output": "120000",
+              "unknownInput": "0",
+              "unknownOutput": "0"
+            }
+          },
+          {
+            "operation": "member_card",
+            "ms": 344,
+            "ok": true,
+            "model": {
+              "attempts": "200",
+              "input": "1200000",
+              "output": "120000",
+              "unknownInput": "0",
+              "unknownOutput": "0"
+            }
+          },
+          {
+            "operation": "member_stats",
+            "ms": 420,
+            "ok": true,
+            "model": {
+              "attempts": "200",
+              "input": "1200000",
+              "output": "120000",
+              "unknownInput": "0",
+              "unknownOutput": "0"
+            }
+          }
+        ],
+        "checks": [
+          {
+            "ms": 354,
+            "ready": "ready"
+          },
+          {
+            "ms": 293,
+            "ready": "ready"
+          },
+          {
+            "ms": 441,
+            "ready": "ready"
+          }
+        ]
+      }
+    }
+  },
+  "manifestSha256": {
+    "src/app/cabinet-controls.ts": "eeb64092d59d7db0d606f3be4e19448f596a3af5676c951f4732701d6917b633",
+    "src/app/cabinet-members.ts": "788fbec326095aea7a67b754eabd051e8a97e5f165dc76e46d1199a1a8941694",
+    "src/app/cabinet-reminders.ts": "27c49e5e0a93423e26c4140aef7c27d1c6a8b864a2bfd0b6160e97a9492e8de5",
+    "src/app/command-requests.ts": "b54317e0a04d6e8a58bff86843942319c5105663e8db515507044bec1f49fedd",
+    "src/channels/vk/administration-evidence.ts": "511953006014522b517ba4c920d813a53065b8731ed2f997a116bbde2a732c30",
+    "src/channels/vk/channel.ts": "0baf1122728f5c50c4fab36269872d5b3fa1743c97ce396f1c35a88b9ffc4330",
+    "src/channels/vk/gateway-client.ts": "6c67929de65d9797389c05cc0efa3117a47ac27f077f4eff9e3afbd5fe7a53f7",
+    "src/channels/vk/membership-history.ts": "9c240748f4084ee37e85dd74193c165493215a6da100a9bc2f1ac3b10dc68269",
+    "src/channels/vk/outbound.ts": "d159667d9cd272fd60221a998a55eeb70dbec089b9855bd7f43ff0260cda346e",
+    "src/channels/vk/questionnaire-invitation.ts": "a85f24ec413fbbdbf97fc19c31e64901ece3a3fd841bc8fee954a6c094688b70",
+    "src/contracts/cabinet-controls.ts": "83fe27ac82fe99e503453ec669d0b10de0a0987edbf0708afa9cdaf65ac7fdb6",
+    "src/contracts/cabinet-reminders.ts": "02d6b1ff02ad92cf816176997a251cdf478c6c26305cc0d90654ac81f0d6405a",
+    "src/contracts/vk-user.ts": "6092d82ea0d49bff9215472720f4e9b4740cad37fac262ae90c04477d742ccfa",
+    "src/gateway/actions.ts": "388e355723bb9378f317883d317309a91b92398a264d077597954c749192cab3",
+    "src/gateway/birthdays.ts": "f281ad33955f61859dfb155a5e31b3f64ca4c7415fc9adc8b03510062ffa4e1c",
+    "src/gateway/moderation.ts": "37433d28d5e0358bafd166d18e99a923e41a8c2fe9358489d297ba4ce574a1e5",
+    "src/storage/member-statistics.ts": "194e28791a6bda73c298a500131ddeeeb90aa5098f6b6fb75ca58bda0e570d76",
+    "src/storage/participant-history.ts": "d57ad292e2ce6f88a0cceee2a1e9a0fb33257533c67364a69f9a9c1061c20859",
+    "tests/application-birthday-calendar.test.ts": "cce2978079b81e0fcd8a31455df89f05192eb62c180862104aadbd1be1ec8b72",
+    "tests/application-birthday-delivery.test.ts": "887928aa6afa0a01b286d4109834f671388be78ce104e1fbf1eb450dbbf0a060",
+    "tests/application-command-control.test.ts": "5d22b8636eb1b1c5624786d177c14cf7bc7545756aaa482a2da6c2cff5bedd38",
+    "tests/application-participant-answers.test.ts": "4d6934a1f68c2d7eb68a6182a5a047b8f3fdf63c157596dbbcbca63555e40785",
+    "tests/application-questionnaire-by-name.test.ts": "afba45fce6650a14ef0853e8776b9a71a25d832d20765f1889539d650f877c41",
+    "tests/application-questionnaire-invitations.test.ts": "dbdedf3a3cc6c0428f5831ce28c294c2c185f86f4ac4505355aa6486a3b0bdc0",
+    "tests/cabinet-members.test.ts": "5ee8ae9b07ebb730de7b763e26c4f5bf53a17fee8fdc9cb5f65dce7e73442737",
+    "tests/cabinet-owner-controls.test.ts": "8a0216c8887180f2534893025602e1048cf3c86cd4958c325f90daa3f05d4e82",
+    "tests/cabinet-participants.test.ts": "5df64d66e0cf949b41f188ff67ce74a2d79057f6f852f05846824745ea59f6d8",
+    "tests/cabinet-reminders.test.ts": "1fcf5a23cea08ddfaa36d08620a8d24ad1c50078d84d40590c6562b1997785d3",
+    "tests/gateway-actions.test.ts": "2dd8e4dbebdcd613a231f704ff51053046a42143a0b69abc9f46fd78e65f8d49",
+    "tests/gateway-birthdays.test.ts": "bed52fdbe1524338a121defcdd0ebffb9082dc1dbf334beba8c0d155eba3e594",
+    "tests/gateway-downtime.test.ts": "277f78a05d8b7ecfb308ab66cf263d8de6748c17a3ffd38e1f353113e61fdac4",
+    "tests/gateway-moderation.test.ts": "f6445e71c8a4567e5002c69bb972db6e754eb16881a51b20c9e166938b8d7f11",
+    "tests/load/member-history.test.ts": "cc0b5ef79fb384f36fbb60b9643a6ceed851d77237afd6a23ad0e756c27bd60f",
+    "tests/vk-administration-evidence.test.ts": "8122a8f1cb1efdb793c88eef629354cbd9b909418fd1eb5349a44f2ffde56c35",
+    "tests/vk-membership-history.test.ts": "ac3ee00561c2ef39041e768ed3678914b763257ae40434458f0faa9aefae23c6",
+    "tests/vk-outbound-publication.test.ts": "aea56e2a3b071fc5a972562ed457c8510af063ec581b800288eb38e6fc20cd6f",
+    "tests/vk-outbound.test.ts": "910b84a41a2e75c4d622a7bedbb94e05ded0b093464c4f8301e5784f7d3209a1",
+    "tests/vk-user.unit.test.ts": "59fc67cce9e9439d5d12d83d9121febd73f37207bfbc851b880e2a0df557a133",
+    "web/src/app/cabinet-selection.ts": "3866ae5ee184cb14d5a8eacf23d30bf062a5500e09083b4ad6144577282ab6c2",
+    "web/src/reports/participants/MemberCard.tsx": "7ac3dd6e9f3c12041dc8ccebbfb4130834829a4939ba123b3f34ab569248b209",
+    "web/src/reports/participants/MemberStatistics.tsx": "ddd3fd5b010d3a8b37bf216575d89df5677a2176446818fc4668145a9f0b5de6",
+    "web/src/reports/participants/useMemberSnapshot.ts": "f61c7ba9333c701f312c89581b8ee632673fc59ee3195aeb055ac22808e3bc3a",
+    "web/tests/chat-restrictions.test.tsx": "a08f3a3f53100b609644aa7653a21d2e73381369c607db8b0193ea8b1db937a1",
+    "web/tests/member-directory.test.tsx": "83db38d95360ecd7df2ee941b72957cb0a9eba896734075ea5f7a40a26758cd6",
+    "web/tests/member-refresh.test.tsx": "413247c06adc032a51db728292182c36ec7b28707de902356b1ce940c6951ef6"
+  },
+  "build": {
+    "command": "npm run build",
+    "exitCode": 0
+  }
+}

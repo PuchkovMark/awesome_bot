@@ -66,6 +66,7 @@ export function useMemberSnapshot(
   const profile = useLiveStamp('profile');
   const [snapshot, set] = useState<Snapshot>();
   const [revision, reload] = useState(0);
+  const [shownRevision, markShown] = useState<number>();
   const [failure, fail] = useState<{
     error: CabinetError;
     background: boolean;
@@ -81,6 +82,10 @@ export function useMemberSnapshot(
   const guard = [attempt, rejected.size].join('/');
   const blocked = hidden || (!!snapshot && snapshot.guard !== guard);
   const checking = !!snapshot && (blocked || snapshot.checked !== profile);
+  // Сравниваем отметки при отрисовке. Событие могло прийти в том же обновлении,
+  // что и ответ. До первой успешной сверки не монтируем даже миниатюры.
+  const firstCheck = checking && snapshot.revision !== shownRevision;
+  if (snapshot && !checking && snapshot.revision !== shownRevision) markShown(snapshot.revision);
   const data = snapshot?.data;
   const expired = Math.min(...(data?.gallery.items.map((item) => item.expires) ?? []));
   useEffect(() => {
@@ -234,9 +239,9 @@ export function useMemberSnapshot(
     readDrawings,
   ]);
   return {
-    data,
+    data: firstCheck ? undefined : data,
     error: failure?.error,
-    blocked,
+    blocked: blocked || firstCheck,
     area,
     refresh,
     retry: failure?.background ? retry : refresh,

@@ -4,6 +4,7 @@ import type { ConnectionScope, PublishedPart, UserId } from '../contracts/index'
 import type { QuestionnaireRevision } from '../contracts/questionnaire';
 import { claimControlMessage, readChatControl } from './chat-control-store';
 import { lifecycleBackend } from './lifecycle-store';
+import { chatKind } from './connection-scope';
 import { appendMessage } from './messages';
 import { profileAdmitted } from './personal-data-store';
 import { editQuestionnaireAnswer } from './profile-fact-store';
@@ -19,7 +20,7 @@ const promptKey = 'chat_id=? AND generation=? AND receipt=?';
 function permitted(db: Database, scope: ConnectionScope, actor: UserId, at: number) {
   const control = readChatControl(db, scope.chatId);
   return (
-    scope.chatId !== actor &&
+    chatKind(scope) === 'group' &&
     control.enabled &&
     control.mode !== 'silent' &&
     isQuestionnaireMember(db, scope, actor) &&
