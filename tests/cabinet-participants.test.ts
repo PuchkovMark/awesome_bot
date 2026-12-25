@@ -1,5 +1,6 @@
 import { importMemberHistory } from '../src/app/import-member-history';
 import { importParticipantActivity } from '../src/app/import-participant-activity';
+import { memberStatistics } from '../src/storage/member-statistics';
 import { VkApiError } from '../src/channels/vk/api';
 import { deletionRequest, confirmDeletion } from '../src/storage/personal-deletion';
 import { expect, test, vi } from 'vitest';
@@ -130,6 +131,9 @@ test('сверка истории восстанавливает только с
     for (const [key, series] of [
       ['job:' + job + ':1', 'main'],
       ['job:' + job + '0:1', 'main'],
+      ['job:0' + job + ':1', 'main'],
+      ['job:' + job + 'x:1', 'main'],
+      ['bad:' + job + ':1', 'main'],
       ['summary:' + job + ':1', 'main'],
       ['job:' + job + ':2', 'gate_name'],
     ])
@@ -178,6 +182,11 @@ test('сверка истории восстанавливает только с
       model: { input: '6241', output: '613', attempts: '1' },
       generator: { input: '2', unknownOutput: '1' },
     });
+    const breakdown = () =>
+      memberStatistics(db, scope, anna, metricsWindow('today', at + 1), at + 1)?.tokens;
+    expect(breakdown()).toMatchObject([
+      { purpose: 'main', input: '6241', output: '613', attempts: '1' },
+    ]);
     expect(report().messageChecks).toMatchObject({
       confirmed: 2,
       pending: 0,
@@ -200,6 +209,7 @@ test('сверка истории восстанавливает только с
     expect(report().members[0]?.requests).toBe(1);
     db.prepare('UPDATE connection_source_boundaries SET revision=2 WHERE chat_id=?').run(chat);
     expect(report().members[0]).toMatchObject({ messages: 1, requests: null, model: null });
+    expect(breakdown()).toEqual([]);
     expect(report().messageChecks).toMatchObject({ confirmed: 1, pending: 2, excluded: 0 });
     await importParticipantActivity(db, { request }, chat, at);
     const { code } = deletionRequest(db, scope, anna, 'erase-history', at + 2);

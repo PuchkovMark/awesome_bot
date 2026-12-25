@@ -49,11 +49,18 @@ export const reportRequests = `report_requests AS (
  UNION ALL SELECT j.message_id,j.user_id,j.at FROM prior_jobs j WHERE NOT EXISTS(
  SELECT 1 FROM participant_requests r WHERE r.chat_id=@chatId AND r.generation=@generation AND r.message_id=j.message_id))`;
 
-// Префикс ключа попытки выдаёт сама очередь. После номера задания обязательно идёт двоеточие.
-export const priorTokens = `prior_tokens AS (
- SELECT j.user_id,a.admitted_at AS at,a.input_tokens,a.output_tokens,'model' AS source FROM chat_metrics_attempts a
- JOIN prior_jobs j ON j.job=CAST(substr(a.attempt_key,5) AS INTEGER) AND instr(a.attempt_key,'job:'||j.job||':')=1
- WHERE a.chat_id=@chatId AND a.generation=@generation AND a.participant_id IS NULL AND a.series IN ('main','subagent')
+// Материализация даёт SQLite индексируемый номер вместо перебора заданий для каждой попытки.
+// CAST сам по себе не проверяет префикс очереди и двоеточие после номера.
+export const priorModelAttempts = `unassigned_attempts AS MATERIALIZED (
+ SELECT CAST(substr(attempt_key,5) AS INTEGER) AS job,attempt_key,admitted_at,input_tokens,output_tokens
+ FROM chat_metrics_attempts WHERE chat_id=@chatId AND generation=@generation
+ AND participant_id IS NULL AND series IN ('main','subagent')),
+ prior_model_attempts AS (
+ SELECT j.user_id,a.attempt_key,a.admitted_at,a.input_tokens,a.output_tokens FROM unassigned_attempts a
+ JOIN prior_jobs j ON j.job=a.job AND instr(a.attempt_key,'job:'||j.job||':')=1)`;
+
+export const priorTokens = `${priorModelAttempts},prior_tokens AS (
+ SELECT user_id,admitted_at AS at,input_tokens,output_tokens,'model' AS source FROM prior_model_attempts
  UNION ALL SELECT j.user_id,g.at,g.input_tokens,g.output_tokens,'generator' FROM chat_generator_tokens g
  JOIN prior_jobs j ON j.job=g.job WHERE g.chat_id=@chatId AND g.generation=@generation AND g.participant_id IS NULL)`;
 

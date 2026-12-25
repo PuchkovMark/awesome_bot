@@ -543,6 +543,8 @@ F1.6b выполнена по утверждённым задаче и план�
 
 ## Веха 10. Личный кабинет
 
+[253. Обновлять показатели без перезагрузки карточки участника](tasks/completed/253-member-card-refresh.md) — выполнено 25 декабря 2026 года. Сверка прав и обновление цифр разделены, ускорен расчёт расхода по истории. Проверено локально. Публикация в этот этап не входила. [План фичи](plans/completed/253-member-card-refresh.md) · [План реализации](impl-plans/completed/253-member-card-refresh.md) · [Ревью, замеры и проверка интерфейса](reviews/253-member-card-refresh.md).
+
 [251. Возврат в кабинет Пенька без повторной загрузки и удобство управления](tasks/completed/251-cabinet-updates-and-usability.md) — выполнено 25 декабря 2026 года. Обычный возврат на вкладку сохраняет место чтения и ввод. Автоматически обновляются показатели, включая диагностику и состояние подключения. [План фичи](plans/completed/251-cabinet-updates-and-usability.md) · [План реализации](impl-plans/completed/251-cabinet-updates-and-usability.md) · [Результаты 22 замечаний](reviews/251-cabinet-updates-and-usability.md#дизайн-и-удобство) · [Выпуск и границы проверки](reviews/251-cabinet-updates-and-usability.md#выпуск-и-закрытие).
 
 [246. Обзор беседы, аналитика и управление в кабинете Пенька](tasks/246-cabinet-overview.md) — в работе с 24 декабря 2026 года. Владелец утвердил [дополнения 17–21](tasks/246-cabinet-overview.md#дополнения-после-повторной-проверки), [план фичи](plans/246-cabinet-overview.md) и [план реализации](impl-plans/246-cabinet-overview.md) после [повторного ревью](reviews/246-cabinet-ux-recheck.md). [Сайт обновлён](reviews/246-cabinet-overview.md#выпуск-сайта-24-декабря). [Открытые условия приёмки](reviews/246-cabinet-overview.md#что-остаётся-до-закрытия).

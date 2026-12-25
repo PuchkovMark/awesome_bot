@@ -59,6 +59,7 @@ function CardContents({
     pending,
     error,
     refresh,
+    retry,
     rejected,
     reject,
   } = useMemberSnapshot(client, query);
@@ -200,7 +201,7 @@ function CardContents({
               <RefreshReport label="Обновить карточку" onClick={refresh} />
             </div>
             <div aria-busy={!error && pending}>
-              <ReportUpdate pending={pending} previous error={error} retry={refresh} />
+              <ReportUpdate pending={pending} previous error={error} retry={retry} />
               <LiveValuePeriod value={profileData.period}>
                 <MemberStatistics data={profileData}>
                   <div inert={pending}>

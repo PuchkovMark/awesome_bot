@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactNode } from 'react';
 import { mediaLabels } from '../../shared/media-labels';
 import type { MemberCardData } from '../../../../src/contracts/cabinet-participants';
 import { ReportDisclosure } from '../ReportControls';
+import { LiveValue } from '../../shared/ui/LiveValue';
 import { titles } from '../tokens/TokenPurposes';
 import { Tokens } from './MemberTokens';
 const MessageHistoryChart = lazy(() => import('./MessageHistoryChart'));
@@ -94,15 +95,21 @@ function RequestDetails({ data }: { data: MemberCardData }) {
         </div>
         <div>
           <dt>Запросы на рисунки</dt>
-          <dd>{stats.orderKinds.image}</dd>
+          <dd>
+            <LiveValue>{stats.orderKinds.image}</LiveValue>
+          </dd>
         </div>
         <div>
           <dt>Запросы с поиском</dt>
-          <dd>{stats.orderKinds.web}</dd>
+          <dd>
+            <LiveValue>{stats.orderKinds.web}</LiveValue>
+          </dd>
         </div>
         <div>
           <dt>Рисунок и поиск вместе</dt>
-          <dd>{stats.orderKinds.both}</dd>
+          <dd>
+            <LiveValue>{stats.orderKinds.both}</LiveValue>
+          </dd>
         </div>
         {stats.actions
           .filter((a) => !omitted.has(a.operation))
@@ -115,7 +122,9 @@ function RequestDetails({ data }: { data: MemberCardData }) {
                   .join(' · ')}
                 {outcome !== 'count' && ' · ' + (actions[outcome] ?? outcome)}
               </dt>
-              <dd>{amount.toLocaleString('ru-RU')}</dd>
+              <dd>
+                <LiveValue>{amount.toLocaleString('ru-RU')}</LiveValue>
+              </dd>
             </div>
           ))}
       </dl>
@@ -185,15 +194,21 @@ export function MemberStatistics({
       <dl className="person-totals">
         <div>
           <dt>Сообщения</dt>
-          <dd>{activity.messages?.toLocaleString('ru-RU') ?? 'Нет данных'}</dd>
+          <dd>
+            <LiveValue>{activity.messages?.toLocaleString('ru-RU') ?? 'Нет данных'}</LiveValue>
+          </dd>
         </div>
         <div>
           <dt>Обращения</dt>
-          <dd>{activity.requests?.toLocaleString('ru-RU') ?? 'Нет данных'}</dd>
+          <dd>
+            <LiveValue>{activity.requests?.toLocaleString('ru-RU') ?? 'Нет данных'}</LiveValue>
+          </dd>
         </div>
         <div>
           <dt>Рисунки</dt>
-          <dd>{data.gallery.count.toLocaleString('ru-RU')}</dd>
+          <dd>
+            <LiveValue>{data.gallery.count.toLocaleString('ru-RU')}</LiveValue>
+          </dd>
         </div>
       </dl>
       <p className="member-note">

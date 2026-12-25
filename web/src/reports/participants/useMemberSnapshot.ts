@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import type {
   MemberCardData,
+  MemberMetrics,
   MemberPermission,
   MemberSelection,
 } from '../../../../src/contracts/cabinet-participants';
@@ -10,12 +11,31 @@ import { useLiveStamp } from '../../shared/live/LiveChanges';
 type Snapshot = {
   data: MemberCardData;
   checked: string;
+  guard: string;
   statistics: string;
   revision: number;
   changed: boolean;
   verifiedAt: number;
 };
-function verified(previous: Snapshot, permission: MemberPermission, checked: string): Snapshot {
+
+// Меняются счётчики доставленных работ, но набор миниатюр остаётся прежним.
+function drawingTotals(gallery: MemberCardData['gallery'], { stats }: MemberMetrics) {
+  let count = 0,
+    edits = 0;
+  for (const action of stats.actions) {
+    if (action.outcome !== 'delivered') continue;
+    if (action.operation === 'edit') edits += action.amount;
+    if (action.operation === 'drawing') count += action.amount;
+  }
+  return { ...gallery, count: count + edits, edits };
+}
+
+function verified(
+  previous: Snapshot,
+  permission: MemberPermission,
+  checked: string,
+  guard: string,
+): Snapshot {
   const { data } = previous;
   const changed = !data.profileVersion || permission.profileVersion !== data.profileVersion;
   const profile = changed
@@ -30,6 +50,7 @@ function verified(previous: Snapshot, permission: MemberPermission, checked: str
   return {
     ...previous,
     checked,
+    guard,
     changed: previous.changed || changed,
     verifiedAt: permission.through,
     data: { ...data, profile, gallery },
@@ -45,14 +66,21 @@ export function useMemberSnapshot(
   const profile = useLiveStamp('profile');
   const [snapshot, set] = useState<Snapshot>();
   const [revision, reload] = useState(0);
-  const [error, fail] = useState<CabinetError>();
+  const [failure, fail] = useState<{
+    error: CabinetError;
+    background: boolean;
+    retrying?: boolean;
+  }>();
   const [hidden, hide] = useState(document.hidden);
   const [attempt, verify] = useState(0);
   const [rejected, reject] = useState<ReadonlySet<string>>(new Set());
   const focus = useRef<HTMLElement | null>(null);
   const area = useRef<HTMLDivElement>(null);
-  const checked = [profile, attempt, rejected.size].join('/');
-  const blocked = hidden || (!!snapshot && snapshot.checked !== checked);
+  // Общая отметка профилей меняется и от действий других людей. Закрываем
+  // карточку сразу при возврате, истечении срока или отказе в доступе к файлу.
+  const guard = [attempt, rejected.size].join('/');
+  const blocked = hidden || (!!snapshot && snapshot.guard !== guard);
+  const checking = !!snapshot && (blocked || snapshot.checked !== profile);
   const data = snapshot?.data;
   const expired = Math.min(...(data?.gallery.items.map((item) => item.expires) ?? []));
   useEffect(() => {
@@ -101,70 +129,91 @@ export function useMemberSnapshot(
   };
   const full = revision !== snapshot?.revision;
   const periodChanged = data?.period !== period;
-  // Новая статистика дождётся проверки доступа, даже если в беседе непрерывно пишут.
-  const statistics = blocked && snapshot && !full ? snapshot.statistics : current;
-  const metrics = periodChanged || snapshot?.statistics !== statistics;
+  const metrics = periodChanged || snapshot?.statistics !== current;
   const drawings = periodChanged || data?.offset !== offset;
+  const retry = () => fail((last) => last && { ...last, retrying: true });
   useEffect(() => {
-    if (hidden || statistics === undefined || error || (!full && !blocked && !metrics && !drawings))
-      return;
+    if (!failure?.background || failure.retrying || hidden) return;
+    const timer = setTimeout(retry, 5000);
+    return () => clearTimeout(timer);
+  }, [failure, hidden]);
+
+  // Запоминаем отметки на старте. Изменения того же типа не отменяют запрос:
+  // после ответа сравним его отметки с последними и при необходимости дочитаем.
+  const stamps = useEffectEvent(() => ({ checked: profile ?? '', statistics: current ?? '' }));
+  const waiting = failure && !failure.retrying && !(failure.background && drawings);
+  const active =
+    !hidden && current !== undefined && (checking || (!waiting && (full || metrics || drawings)));
+  const readMetrics = !full && !checking && metrics;
+  const readDrawings = !full && !checking && drawings;
+  useEffect(() => {
+    if (!active) return;
+    const { checked, statistics } = stamps();
     const controller = new AbortController();
     const signal = controller.signal;
     const target = { chatId, generation, user, view, period, offset };
-    async function read(stamp: string): Promise<Snapshot> {
+    async function read(): Promise<Snapshot> {
+      if (snapshot && checking) {
+        const { period, offset } = snapshot.data;
+        const permission = await client.detail(
+          { ...target, period, offset, operation: 'member_check' },
+          signal,
+        );
+        if (signal.aborted) return snapshot;
+        // После возврата нельзя показать данные между двумя проверками прав.
+        const confirmed = checked === stamps().checked ? guard : snapshot.guard;
+        return verified(snapshot, permission, checked, confirmed);
+      }
       if (!snapshot || full) {
         const card = await client.detail({ ...target, operation: 'member_card' }, signal);
         return {
           data: card,
           changed: false,
           checked,
-          statistics: stamp,
+          guard,
+          statistics,
           revision,
           verifiedAt: card.through,
         };
       }
       const old = snapshot.data;
-      if (blocked) {
-        const permission = await client.detail(
-          { ...target, period: old.period, offset: old.offset, operation: 'member_check' },
-          signal,
-        );
-        return verified(snapshot, permission, checked);
-      }
       const [values, page] = await Promise.all([
-        metrics ? client.detail({ ...target, operation: 'member_stats' }, signal) : undefined,
-        drawings ? client.detail({ ...target, operation: 'member_gallery' }, signal) : undefined,
+        readMetrics ? client.detail({ ...target, operation: 'member_stats' }, signal) : undefined,
+        readDrawings
+          ? client.detail({ ...target, operation: 'member_gallery' }, signal)
+          : undefined,
       ]);
-      const activity = values
-        ? { ...values.activity, name: values.activity.name ?? old.activity.name }
-        : old.activity;
+      const activity = values ? { ...values.activity, name: old.activity.name } : old.activity;
       return {
         ...snapshot,
-        statistics: stamp,
+        statistics: values ? statistics : snapshot.statistics,
         verifiedAt: page?.through ?? snapshot.verifiedAt,
         data: {
           ...old,
           ...values,
           ...page,
           activity,
+          role: old.role,
           profile: old.profile,
-          gallery: page?.gallery ?? old.gallery,
+          gallery: page?.gallery ?? (values ? drawingTotals(old.gallery, values) : old.gallery),
         },
       };
     }
-    void read(statistics)
+    void read()
       .then((value) => {
-        if (!signal.aborted) set(value);
+        if (signal.aborted) return;
+        set(value);
+        if (!checking) fail(undefined);
       })
       .catch((reason: unknown) => {
         if (signal.aborted) return;
-        const failure =
+        const error =
           reason instanceof CabinetError
             ? reason
             : new CabinetError('unavailable', 'Нет связи с Пеньком.');
-        if (['forbidden', 'stale_request', 'sign_in_required'].includes(failure.reason))
-          set(undefined);
-        fail(failure);
+        const denied = ['forbidden', 'stale_request', 'sign_in_required'].includes(error.reason);
+        if (checking || denied) set(undefined);
+        fail({ error, background: !denied && readMetrics && !readDrawings });
       });
     return () => controller.abort();
   }, [
@@ -175,25 +224,24 @@ export function useMemberSnapshot(
     user,
     period,
     offset,
-    statistics,
-    checked,
+    guard,
     snapshot,
-    hidden,
-    blocked,
+    active,
+    checking,
     revision,
     full,
-    metrics,
-    drawings,
-    error,
+    readMetrics,
+    readDrawings,
   ]);
   return {
     data,
-    error,
+    error: failure?.error,
     blocked,
     area,
     refresh,
+    retry: failure?.background ? retry : refresh,
     changed: snapshot?.changed,
-    pending: full || metrics || drawings,
+    pending: full || drawings,
     rejected,
     reject: (key: string) => reject((previous) => new Set(previous).add(key)),
   };

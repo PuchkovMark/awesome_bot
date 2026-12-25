@@ -74,11 +74,15 @@ export function useChoice<K extends keyof Choices>(key: K, initial: Choices[K]) 
 
 // Карточка скрывает таблицу, соседний отчёт её размонтирует. В обоих случаях
 // возвращаемся к ID после появления строк, а не к тому же номеру в новом составе.
-export function useDirectoryPosition(selected: string | undefined, report?: MemberReport) {
+export function useDirectoryPosition(
+  selected: string | undefined,
+  report?: Pick<MemberReport, 'members'>,
+) {
   const memory = useContext(CabinetSelection)?.memory;
   const [visit] = useState(currentVisit);
   const notice = useRef<HTMLParagraphElement>(null);
   const pending = useRef(memory?.visits.get(visit)?.position);
+  const previousRows = useRef<MemberReport['members']>(undefined);
   const last = useRef(pending.current);
   function remember(event: FocusEvent<HTMLElement>) {
     const user = event.target.dataset.user;
@@ -92,6 +96,7 @@ export function useDirectoryPosition(selected: string | undefined, report?: Memb
   useLayoutEffect(() => {
     if (selected) {
       if (notice.current) notice.current.textContent = '';
+      previousRows.current = report?.members;
       pending.current = {
         user: selected,
         index: report?.members.findIndex((row) => row.user === selected) ?? -1,
@@ -114,11 +119,17 @@ export function useDirectoryPosition(selected: string | undefined, report?: Memb
   function restore(table: HTMLElement) {
     const saved = pending.current;
     if (!saved || selected) return;
-    pending.current = null;
+    // Сначала видны прежние строки. После сверки участник может выпасть из фильтра.
+    const cached = previousRows.current && previousRows.current === report?.members;
+    if (!cached) {
+      pending.current = null;
+      previousRows.current = undefined;
+    }
     const links = [...table.querySelectorAll<HTMLButtonElement>('.participant-link')];
     const original = links.find((link) => link.dataset.user === saved.user);
-    if (notice.current && saved.index >= 0 && !original)
+    if (!cached && notice.current && saved.index >= 0 && !original)
       notice.current.textContent = 'Список обновился. Участника больше нет на этой странице.';
+    if (document.activeElement !== document.body) return;
     const nearest = links[Math.min(saved.index, links.length - 1)];
     const heading = table.closest('section')?.querySelector<HTMLElement>('h3');
     (original ?? nearest ?? heading)?.focus({ preventScroll: true });

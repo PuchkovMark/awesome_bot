@@ -3,7 +3,12 @@ import type { ConnectionScope, UserId } from '../contracts/index';
 import type { MemberStatistics } from '../contracts/cabinet-participants';
 import type { metricsWindow } from '../core/chat-request-metrics';
 import { historyBounds } from './history-retention-store';
-import { activityMessages, priorJobs, reportRequests } from './participant-history';
+import {
+  activityMessages,
+  priorJobs,
+  priorModelAttempts,
+  reportRequests,
+} from './participant-history';
 import { messageChecks, messageTimeline } from './participant-message-timeline';
 import { movementWindow, coverage } from './participant-movements';
 
@@ -69,13 +74,14 @@ export function memberStatistics(
     .get(args) as MemberStatistics['orderKinds'];
   const tokens = db
     .prepare(
-      `WITH ${activityMessages},${priorJobs}
+      `WITH ${activityMessages},${priorJobs},${priorModelAttempts}
  SELECT coalesce(d.purpose,a.series) AS purpose,a.media_mask AS media,count(*) AS attempts,sum(a.failed) AS errors,
  coalesce(sum(d.retry),0) AS retries,coalesce(sum(a.input_tokens),0) AS input,coalesce(sum(a.output_tokens),0) AS output,
  count(*)-count(a.input_tokens) AS unknownInput,count(*)-count(a.output_tokens) AS unknownOutput
  FROM chat_metrics_attempts a LEFT JOIN model_cost_details d USING(chat_id,generation,attempt_key)
  WHERE a.chat_id=@chatId AND a.generation=@generation AND a.admitted_at BETWEEN @from AND @through AND a.series IN ('main','subagent')
- AND (a.participant_id=@user OR (a.participant_id IS NULL AND EXISTS (SELECT 1 FROM prior_jobs p WHERE p.user_id=@user AND instr(a.attempt_key,'job:'||p.job||':')=1)))
+ AND (a.participant_id=@user OR (a.participant_id IS NULL AND a.attempt_key IN
+   (SELECT attempt_key FROM prior_model_attempts WHERE user_id=@user)))
  GROUP BY 1,2 ORDER BY 1,2`,
     )
     .safeIntegers()

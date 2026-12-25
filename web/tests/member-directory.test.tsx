@@ -1,10 +1,68 @@
 // @vitest-environment jsdom
-import { act, useState } from 'react';
+import { act, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, test, vi } from 'vitest';
 import { localHash, localRoute } from '../src/shared/local-route';
 import { MemberDirectory } from '../src/reports/participants/MemberDirectory';
+import { useDirectoryPosition } from '../src/app/cabinet-selection';
+import { testMember } from './member-fixture';
 import type { MemberPage, MemberReport } from '../../src/contracts/cabinet-participants';
+
+test.each([
+  { remaining: true, search: false, target: '[data-user="vk:185"]' },
+  { remaining: false, search: false, target: 'h3' },
+  { remaining: false, search: true, target: 'input' },
+])(
+  'возврат после изменения фильтра сохраняет фокус на $target',
+  ({ remaining, search, target }) => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.stubGlobal('scrollTo', vi.fn());
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const { activity, user } = testMember();
+    const neighbor = { ...activity, user: 'vk:185' as const };
+    const before = { members: [activity, neighbor] };
+    const after = { members: remaining ? [neighbor] : [] };
+    function List({
+      report,
+      selected,
+    }: {
+      report: Pick<MemberReport, 'members'>;
+      selected?: string;
+    }) {
+      const position = useDirectoryPosition(selected, report);
+      const rows = useRef<HTMLDivElement>(null);
+      useLayoutEffect(() => position.restore(rows.current!));
+      return (
+        <section hidden={!!selected}>
+          <p ref={position.notice} role="status" />
+          <h3 tabIndex={-1}>Анкеты сейчас</h3>
+          <input />
+          <div ref={rows}>
+            {report.members.map(({ user }) => (
+              <button key={user} data-user={user} className="participant-link">
+                {user}
+              </button>
+            ))}
+          </div>
+        </section>
+      );
+    }
+    try {
+      act(() => root.render(<List report={before} selected={user} />));
+      act(() => root.render(<List report={before} />));
+      expect(document.activeElement).toBe(host.querySelector('button'));
+      if (search) host.querySelector('input')!.focus();
+      act(() => root.render(<List report={after} />));
+      expect(document.activeElement).toBe(host.querySelector(target));
+      expect(host.querySelector('[role=status]')?.textContent).toContain('Участника больше нет');
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  },
+);
 
 test.each(['local', 'owner'])(
   'ссылка на анкету относится только к разделу участников и своей беседе (%s)',
