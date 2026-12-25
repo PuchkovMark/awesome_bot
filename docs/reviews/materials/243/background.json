@@ -1,0 +1,375 @@
+{
+  "date": "2026-12-25",
+  "source": "08331c6dba8df73fc20a4bb7a67c5fe581aef961",
+  "additionalTest": "tests/load/mastra-background.test.ts",
+  "testSha256": "1c686af69c021e9cbb7db35ba2c9c9eab6b9bd54f24638cf9c0d80ccb1afe2af",
+  "schema": 153,
+  "node": "26.13.1",
+  "npm": "11.20.0",
+  "environment": {
+    "dedicatedHost": false,
+    "synthetic": true,
+    "localE5": true,
+    "externalModel": false,
+    "externalVK": false,
+    "temporaryDatabase": true,
+    "workersPerSuite": 1
+  },
+  "unit": {
+    "passed": 159,
+    "files": 24,
+    "testsPerFile": {
+      "tests/application-llm-admission.test.ts": 16,
+      "tests/application-recap-continuation.test.ts": 3,
+      "tests/application-recap-deepseek.test.ts": 5,
+      "tests/application-recap-recovery.test.ts": 2,
+      "tests/history-embeddings.test.ts": 3,
+      "tests/llm-admission.unit.test.ts": 10,
+      "tests/mastra-answers.test.ts": 2,
+      "tests/mastra-context.test.ts": 2,
+      "tests/mastra-delegation.test.ts": 2,
+      "tests/mastra-group-history.test.ts": 4,
+      "tests/mastra-memory.test.ts": 30,
+      "tests/mastra-model.test.ts": 6,
+      "tests/mastra-observations.test.ts": 10,
+      "tests/mastra-profile-dispatch.test.ts": 6,
+      "tests/mastra-recap-control.test.ts": 1,
+      "tests/mastra-recap.test.ts": 26,
+      "tests/mastra-retrieval.test.ts": 9,
+      "tests/mastra-roles.test.ts": 2,
+      "tests/mastra-runtime.test.ts": 2,
+      "tests/mastra-scorers.test.ts": 7,
+      "tests/mastra-turns.test.ts": 3,
+      "tests/mastra-usage.test.ts": 5,
+      "tests/mastra-workflows.test.ts": 2,
+      "tests/semantic-history-quality.test.ts": 1
+    }
+  },
+  "scenario": {
+    "modelContextTokens": 128000,
+    "syntheticUsagePerCall": {
+      "input": 120,
+      "output": 35
+    },
+    "callsMeaning": "Число вызовов сжатия в фоне",
+    "confirmedMeaning": "Токены по имитации квитанций за сжатие, без выбора периода и диалога",
+    "elapsedMsOrder": [
+      "Группа",
+      "Соседняя беседа",
+      "Личка"
+    ],
+    "elapsedMsIncludesReceiptDelay": true,
+    "recalledMsOrder": [
+      "Проектор",
+      "Афиши"
+    ],
+    "sourceFacts": 3,
+    "participantsRemembered": 2,
+    "expectedDeliveries": 8,
+    "duplicateInputs": 8,
+    "cacheHitsOnRequest": 1,
+    "additionalCompressionCalls": 0
+  },
+  "samples": [
+    {
+      "series": "isolation",
+      "messages": 10000,
+      "authors": 120,
+      "before": 0,
+      "atSend": 0,
+      "during": 32,
+      "elapsedMs": [
+        5460,
+        5449,
+        5443
+      ],
+      "calls": 8,
+      "confirmed": 1240,
+      "recalledMs": [
+        720,
+        818
+      ],
+      "cachedMs": 1741,
+      "remembered": 2
+    },
+    {
+      "series": "load",
+      "messages": 10000,
+      "authors": 120,
+      "before": 0,
+      "atSend": 0,
+      "during": 32,
+      "elapsedMs": [
+        2839,
+        2809,
+        2802
+      ],
+      "calls": 8,
+      "confirmed": 1240,
+      "recalledMs": [
+        539,
+        710
+      ],
+      "cachedMs": 1445,
+      "remembered": 2
+    },
+    {
+      "series": "verify",
+      "messages": 10000,
+      "authors": 120,
+      "before": 0,
+      "atSend": 0,
+      "during": 32,
+      "elapsedMs": [
+        3242,
+        3227,
+        3201
+      ],
+      "calls": 8,
+      "confirmed": 1240,
+      "recalledMs": [
+        573,
+        618
+      ],
+      "cachedMs": 1732,
+      "remembered": 2
+    }
+  ],
+  "load": {
+    "passed": 11,
+    "files": 5,
+    "testsPerFile": {
+      "tests/load/mastra-background.test.ts": 1,
+      "tests/load/mastra-conversation.test.ts": 2,
+      "tests/load/mastra-e5.test.ts": 1,
+      "tests/load/mastra-memory.test.ts": 5,
+      "tests/load/mastra-recap.test.ts": 2
+    }
+  },
+  "otherLoadResults": [
+    {
+      "embeddingVersion": "multilingual-e5-small@614241f6/fp32/mean-chunks-v1",
+      "indexMs": 36754,
+      "vectors": 10320,
+      "idle": {
+        "queries": 40,
+        "p50": 167,
+        "p95": 305,
+        "complete": 40,
+        "maxInput": 1669
+      },
+      "busy": {
+        "queries": 40,
+        "p50": 252,
+        "p95": 393,
+        "complete": 40,
+        "maxInput": 1669
+      }
+    },
+    {
+      "messages": 1500,
+      "authors": 120,
+      "writeMs": 13,
+      "searchMs": {
+        "p50": 8.78,
+        "p95": 21.41
+      },
+      "vectors": 0,
+      "mode": "fts"
+    },
+    {
+      "messages": 5000,
+      "authors": 120,
+      "writeMs": 23,
+      "searchMs": {
+        "p50": 12.58,
+        "p95": 14.32
+      },
+      "vectors": 0,
+      "mode": "fts"
+    },
+    {
+      "messages": 20000,
+      "authors": 120,
+      "writeMs": 88,
+      "searchMs": {
+        "p50": 38.9,
+        "p95": 41.71
+      },
+      "vectors": 0,
+      "mode": "fts"
+    },
+    {
+      "messages": 50000,
+      "authors": 120,
+      "writeMs": 247,
+      "searchMs": {
+        "p50": 95.09,
+        "p95": 145.99
+      },
+      "vectors": 0,
+      "mode": "fts"
+    },
+    {
+      "authors": 80,
+      "facts": 8000,
+      "steps": 167,
+      "factBytes": 3661824,
+      "reflectionBytes": 0,
+      "maxBytes": 700,
+      "searchMs": {
+        "p50": 8.04,
+        "p95": 9.98
+      }
+    },
+    {
+      "participants": 120,
+      "messages": 10000,
+      "before": 0,
+      "after": 98,
+      "delivered": 3,
+      "neighborMs": 837,
+      "privateMs": 1210,
+      "elapsedMs": [
+        1946,
+        786,
+        724
+      ]
+    },
+    {
+      "count": 20000,
+      "calls": 2,
+      "durationMs": 1120,
+      "cachedCalls": 0
+    },
+    {
+      "count": 50000,
+      "calls": 4,
+      "durationMs": 2847,
+      "cachedCalls": 0
+    }
+  ],
+  "evalLocal": {
+    "passed": 268,
+    "groupReply": {
+      "examples": 56,
+      "technicalErrors": 0,
+      "expectedAnswers": 40,
+      "missedAnswers": 0,
+      "expectedSilences": 15,
+      "unwantedReplies": 0
+    },
+    "dialogues": [
+      {
+        "group": true,
+        "examples": 20,
+        "correct": 20,
+        "technicalErrors": 0,
+        "wrongRecipients": 0,
+        "unwantedReplies": 0
+      },
+      {
+        "group": false,
+        "examples": 1,
+        "correct": 1,
+        "technicalErrors": 0,
+        "wrongRecipients": 0,
+        "unwantedReplies": 0
+      }
+    ]
+  },
+  "cleanCopy": {
+    "build": {
+      "startUTC": "09:51:30",
+      "endUTC": "09:53:42",
+      "exit": 0
+    },
+    "load": {
+      "startUTC": "09:53:42",
+      "endUTC": "09:55:12",
+      "exit": 0
+    },
+    "verify": {
+      "startUTC": "09:55:12",
+      "endUTC": "09:55:27",
+      "exit": 0
+    },
+    "evaluate": {
+      "startUTC": "09:55:27",
+      "endUTC": "09:58:25",
+      "exit": 0
+    }
+  },
+  "unblockedDiagnostic": {
+    "permanentTest": false,
+    "method": "Три запроса ставятся при входе в первый вызов сжатия. Ответ подмены и квитанции VK возвращаются без ожидания. processedBeforeAnswers — число реплик, переданных пересказчику к моменту подтверждения всех трёх ответов. after — векторы к концу сценария.",
+    "samples": [
+      {
+        "messages": 10000,
+        "authors": 120,
+        "before": 0,
+        "after": 128,
+        "processedBeforeAnswers": 1323,
+        "indexedBeforeAnswers": 0,
+        "callsBeforeAnswers": 1,
+        "elapsedMs": [
+          1870,
+          1398,
+          1392
+        ],
+        "calls": 8,
+        "confirmed": 1240,
+        "recalledMs": [
+          655,
+          648
+        ],
+        "cachedMs": 1398,
+        "remembered": 2
+      },
+      {
+        "messages": 10000,
+        "authors": 120,
+        "before": 0,
+        "after": 128,
+        "processedBeforeAnswers": 1323,
+        "indexedBeforeAnswers": 0,
+        "callsBeforeAnswers": 1,
+        "elapsedMs": [
+          1955,
+          1175,
+          1160
+        ],
+        "calls": 8,
+        "confirmed": 1240,
+        "recalledMs": [
+          772,
+          614
+        ],
+        "cachedMs": 1450,
+        "remembered": 2
+      },
+      {
+        "messages": 10000,
+        "authors": 120,
+        "before": 0,
+        "after": 160,
+        "processedBeforeAnswers": 1323,
+        "indexedBeforeAnswers": 0,
+        "callsBeforeAnswers": 1,
+        "elapsedMs": [
+          1519,
+          1101,
+          1094
+        ],
+        "calls": 8,
+        "confirmed": 1240,
+        "recalledMs": [
+          656,
+          1011
+        ],
+        "cachedMs": 1427,
+        "remembered": 2
+      }
+    ]
+  }
+}
