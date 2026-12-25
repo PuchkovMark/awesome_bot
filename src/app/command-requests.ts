@@ -19,6 +19,9 @@ import { formatChatControl } from '../core/chat-control/service';
 import {
   commandRequest,
   commandChoice,
+  passedCommandChoice,
+  questionnaireChoice,
+  retryQuestionnaireChoice,
   readQuietInterval,
 } from '../core/agent-loop/command-choice';
 import { estimateRequestInput } from '../core/context/budget';
@@ -29,6 +32,8 @@ import type { Storage } from '../storage/types';
 import { commandCatalog } from './command-catalog';
 import { commandHelp } from './command-help';
 import { commandRequestStore } from '../storage/command-request-store';
+import { questionnaireManagementStore } from '../storage/questionnaire-management-store';
+import { questionnaireCorrection } from '../core/questionnaire/correction';
 import { withVkCommandDelivery } from '../channels/vk/command-delivery';
 import { vkLocalId } from '../channels/vk/outbound';
 import type { createVkChannel } from '../channels/vk/channel';
@@ -118,31 +123,60 @@ export function commandRequests(options: {
       work.voiceTranscript === undefined &&
       /^(?:подтверждаю|подтвердить)[.!]?$/iu.test(text) &&
       available.some((item) => item.action === pending.action && item.textOnly);
-    const resumed: CommandProposal | undefined =
-      param ??
-      (confirmed && pending
-        ? { action: pending.action, ...(pending.argument && { argument: pending.argument }) }
-        : pending?.action === 'helpChoose' &&
-            /^(?:профиль|анкета|напоминания|управление|расход|контексты)$/iu.test(text)
-          ? { action: 'help', argument: text.toLowerCase() }
-          : undefined);
+    const correction = pending?.action === 'formCorrection' && work.voiceTranscript === undefined;
+    const editing =
+      route.isGroupChat &&
+      !source.attachmentCount &&
+      work.voiceTranscript === undefined &&
+      questionnaireCorrection(text, !!source.replyToMessageId);
+    const management = questionnaireManagementStore(storage);
+    const version = correction
+      ? pending.argument
+      : editing
+        ? management.version(scope, source.userId)
+        : undefined;
+    const resumed: CommandProposal | undefined = correction
+      ? { action: 'formEdit' }
+      : (param ??
+        (confirmed && pending
+          ? { action: pending.action, ...(pending.argument && { argument: pending.argument }) }
+          : pending?.action === 'helpChoose' &&
+              /^(?:профиль|анкета|напоминания|управление|расход|контексты)$/iu.test(text)
+            ? { action: 'help', argument: text.toLowerCase() }
+            : undefined));
     const cancel = pending && /^(?:отмена|нет|отменить|не надо)[.!]?$/iu.test(text);
+    const aboutForm = route.isGroupChat && questionnaireChoice(text);
+    let interruptedChoice = false;
     const select = async () => {
       const request = commandRequest(text, available, options.sessionId(scope), work.signal);
-      if (estimateRequestInput(request) + request.maxOutputTokens > options.modelContextTokens)
-        return null;
       const attempts = createJobModelAttempts(work, current, options.admission, undefined, true);
-      const outcome = await attempts.helper(
-        options.client,
-        request,
-        [messageId],
-        0,
-        current,
-        { executor: 'main', step: 0 },
-        undefined,
-        'mode',
-      );
-      return outcome?.kind === 'complete' ? commandChoice(outcome.text, text, available) : null;
+      const askModel = (input: typeof request) => {
+        if (
+          !current() ||
+          estimateRequestInput(input) + input.maxOutputTokens > options.modelContextTokens
+        )
+          return;
+        return attempts.helper(
+          options.client,
+          input,
+          [messageId],
+          0,
+          current,
+          { executor: 'main', step: 0 },
+          undefined,
+          'mode',
+        );
+      };
+      let outcome = await askModel(request);
+      const retry = aboutForm && retryQuestionnaireChoice(request, outcome);
+      if (retry) outcome = await askModel(retry);
+      if (outcome?.kind !== 'complete') {
+        interruptedChoice = aboutForm;
+        return null;
+      }
+      const proposal = commandChoice(outcome.text, text, available);
+      interruptedChoice = aboutForm && !proposal && !passedCommandChoice(outcome.text);
+      return proposal;
     };
     const author = unquotedOriginalParts(text);
     const mentions = [...new Set(author.flatMap((part) => options.channel.mentionedPeople(part)))];
@@ -153,7 +187,7 @@ export function commandRequests(options: {
         ? { action: 'questionnaireView' }
         : (resumed ?? (await select()));
     if (!current()) return { outcome: 'interrupted' };
-    if (!command) return null;
+    if (!command && !interruptedChoice) return null;
     const allowed = async () => {
       const now = await authorization.role(actor);
       return (
@@ -173,6 +207,8 @@ export function commandRequests(options: {
         result: { kind: 'complete', text: body, summary: createAttemptSummary().snapshot(0) },
       };
     }
+    if (!command)
+      return reply('Не удалось разобрать просьбу. Пожалуйста, уточни, что сделать с анкетой.');
     const user = source.userId;
     const sender = vkLocalId(user);
     const ask = async (
@@ -188,6 +224,7 @@ export function commandRequests(options: {
         Number(source.messageId),
         () =>
           options.channel.deliverQuestionnairePart(scope, prompt, {
+            ...(route.isGroupChat && { replyToMessageId: source.messageId, replyAuthor: user }),
             signal: work.signal,
             isCurrent: current,
             allow: allowed,
@@ -197,10 +234,68 @@ export function commandRequests(options: {
         requests.delivered(scope, messageId, receipt.receipt.messageId, Date.now());
       return { outcome: receipt.kind === 'delivered' ? 'completed' : 'failed' };
     };
-    if (pending && (cancel || (resumed && !confirmed))) {
+    if (pending && (cancel || (resumed && !confirmed && !correction))) {
       if (!requests.complete(scope, pending, user, Date.now(), () => true))
         return { outcome: 'interrupted' };
       if (cancel) return reply('Отменил просьбу.');
+    }
+    if (command.action === 'formEdit' && (editing || correction)) {
+      if (
+        !route.isGroupChat ||
+        mentions.length ||
+        source.attachmentCount ||
+        !(await authorization.check(actor, 'onboarding.self.manage', user)).allowed ||
+        !current()
+      )
+        return { outcome: 'interrupted' };
+      if (!version) return reply('Не нашёл доступную анкету для правки.');
+      const change = () =>
+        management.correct(
+          scope,
+          user,
+          messageId,
+          version,
+          correction ? pending.source : messageId,
+        );
+      let result;
+      try {
+        result = correction
+          ? requests.complete(scope, pending, user, Date.now(), change)
+          : change();
+      } catch (error) {
+        if (!(error instanceof StorageError)) throw error;
+        if (!management.corrected(scope, user, messageId))
+          return reply('Не удалось подтвердить изменение. Проверьте анкету.');
+        result = 'saved';
+      }
+      if (result === 'saved')
+        return {
+          ...reply('Ответ в анкете исправлен.'),
+          toolResultsCurrent: () => visible() && management.corrected(scope, user, messageId),
+        };
+      if (result === 'changed' || !result)
+        return reply('Анкета изменилась. Повторите просьбу с новым значением.');
+      if (result === 'value' && !correction)
+        return ask(
+          'Что записать в это поле? Ответьте новым значением или напишите «Отмена».',
+          'formCorrection',
+          version,
+        );
+      if (result === 'position' && !correction)
+        return ask(
+          'Есть несколько подходящих вопросов. Ответьте номером нужного вопроса или напишите «Отмена».',
+          'formCorrection',
+          version,
+        );
+      if (result === 'interest' && !correction)
+        return ask(
+          'В анкете несколько интересов. Ответьте прежним названием нужного интереса или напишите «Отмена».',
+          'formCorrection',
+          version,
+        );
+      return reply(
+        'Уточните поле и новое значение. Например, «Пенёк, измени в моей анкете город на Казань».',
+      );
     }
     if (command.action === 'questionnaireSelf' || command.action === 'questionnaireView') {
       const personal = command.action === 'questionnaireSelf';
@@ -257,7 +352,7 @@ export function commandRequests(options: {
         valid();
       if (!sender || !(await mayView())) return { outcome: 'interrupted' };
       await withVkCommandDelivery(options.groupId, sender, Number(source.messageId), () =>
-        options.questionnaires.showSelected(scope, user, group, subject, {
+        options.questionnaires.showSelected(scope, user, group, subject, source.messageId, {
           signal: work.signal,
           isCurrent: valid,
           allow: mayView,
@@ -371,6 +466,12 @@ export function commandRequests(options: {
           ? requests.complete(scope, pending, user, Date.now(), change)
           : change();
       return notice ? reply(notice) : { outcome: 'interrupted' };
+    }
+    if (operation.action === 'pictureAttach' && source.attachmentCount) {
+      // Явная просьба с собственным вложением обрабатывается на входе. Одного вывода модели для замены недостаточно.
+      return reply(
+        'Чтобы заменить фото, отправьте одну свою фотографию с просьбой «Пенёк, добавь фото в мою анкету».',
+      );
     }
     if (operation.action === 'formSave') {
       if (

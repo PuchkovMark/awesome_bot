@@ -48,6 +48,15 @@ test('команды работают без приглашения и моде�
     await until(() => expect(attempt(app)?.state).toBe('active'));
     const original = attempt(app)!;
     const first = app.sends.find(({ text }) => text.startsWith(groupHint))!;
+    expect(first.reply_message?.conversation_message_id).toBe(open);
+    expect(
+      app.db
+        .prepare(
+          'SELECT reply_to_message_id FROM messages WHERE chat_id=? AND platform_message_id=?',
+        )
+        .pluck()
+        .get(chat, String(first.conversation_message_id)),
+    ).toBe(String(open));
     expect(first.text.endsWith(questionList)).toBe(true);
     expect(first.disableMentions).toBe(1);
     expect(
@@ -417,7 +426,8 @@ test('справка о своих и чужих анкетах следует �
       const help = commandHelp(role, app.scope, true, 'normal', 'vk:41', '/помощь анкета', true);
       expect(help).toContain('/анкета показать —');
       expect(help).toContain('/анкета показать @участник');
-      expect(help).toContain('/сохранить-анкету');
+      expect(help).not.toContain('/сохранить-анкету');
+      expect(help).toContain('Пенёк, сохрани эту анкету');
       expect(help).toContain('Ответить');
       expect(parseQuestionnaireView('/анкета показать @id42')).toBe('@id42');
       expect(parseQuestionnaireView('/анкета показать')).toBe('');

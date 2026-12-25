@@ -46,6 +46,8 @@ function removeMessageReferences(db: Database.Database) {
 export function removeSemanticHistorySchema(db: Database.Database) {
   // Восстанавливаем форму таблиц до отделения приветствий, без новых данных.
   db.exec(`
+    DROP TRIGGER questionnaire_operation_hide;
+    DROP TABLE questionnaire_operations;
     DROP TRIGGER birthday_deliveries_forget;
     DROP TRIGGER birthday_schedule_timezone;
     DROP TRIGGER birthday_schedule_changed;
@@ -59,7 +61,7 @@ export function removeSemanticHistorySchema(db: Database.Database) {
     DROP TRIGGER command_request_hide;
     DROP TRIGGER command_request_departure;
     DROP TABLE command_requests;
-    DELETE FROM schema_migrations WHERE version IN (151,152,153,154);
+    DELETE FROM schema_migrations WHERE version IN (151,152,153,154,155);
     DROP TRIGGER memory_retired_hide;
     DROP TRIGGER memory_retired_detach;
     DROP TRIGGER memory_retired_edit;

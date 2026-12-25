@@ -234,7 +234,8 @@ test('перечень источников F5.8 охватывает табли
       birthdaySettings: 'birthday_schedules',
       pendingCommands: 'command_requests',
       submittedForms: 'submitted_questionnaire_fields',
-      questionnaireEvidence: 'questionnaire_answer_evidence questionnaire_show_receipts',
+      questionnaireEvidence:
+        'questionnaire_answer_evidence questionnaire_show_receipts questionnaire_operations',
       questionnairePictures: 'questionnaire_pictures questionnaire_picture_choices',
       drawings: 'drawing_archive drawing_publications drawing_archive_gaps',
       participantChecks: 'participant_history_rechecks participant_history_missing',

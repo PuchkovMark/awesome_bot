@@ -27,6 +27,39 @@ function folded(text: string) {
   return text.toLowerCase().replaceAll('ё', 'е');
 }
 
+const submissionHeading =
+  /^(?:(?:вот )?моя анкета|(?:сохрани|запиши|запомни) (?:мою анкету|мои ответы))[:.!]?[ \t]*\r?\n/iu;
+export function ownSubmission(text: string) {
+  return submissionHeading.test(answerBody(text));
+}
+
+export function answerBody(text: string) {
+  return text
+    .trim()
+    .replace(/^(?:пен[её]к|\[(?:club|public)\d+\|[^\]\n]+\])(?:[ \t]*[,!:.])?\s+/iu, '');
+}
+
+// Пустая строка или цитата занимает своё место. Удалять её до сверки нельзя.
+export function orderedAnswers(text: string, questions: readonly QuestionnaireQuestion[]) {
+  if (questions.length < 2) return;
+  const rows = answerBody(text)
+    .replace(submissionHeading, '')
+    .split(/\r\n?|[\n\u2028\u2029]/u);
+  if (
+    rows.length !== questions.length ||
+    rows.some(
+      (row) => numberedLine.test(row.trim()) || /^\p{L}[\p{L} ]{0,60}[:=]/u.test(row.trim()),
+    )
+  )
+    return;
+  return rows.map((row) => {
+    const { line, restricted } = clean(row);
+    return restricted || omittedAnswer.test(line) || unquotedOriginalParts(line).length !== 1
+      ? ''
+      : line;
+  });
+}
+
 function startsWithQuestion(line: string, title: string) {
   if (!line.startsWith(title)) return false;
   const rest = line.slice(title.length);
@@ -53,7 +86,11 @@ export function formLines(text: string, questions: readonly QuestionnaireQuestio
     const number = numberedLine.exec(line);
     const body = number?.[2] ?? line;
     const key = folded(body);
-    const matches = headers.filter(({ title }) => startsWithQuestion(key, title));
+    const matches = headers.filter(
+      ({ title }) =>
+        startsWithQuestion(key, title) ||
+        (title.endsWith('?') && key.startsWith(title.slice(0, -1) + ':')),
+    );
     let nextIndex = i + 1;
     while (nextIndex < lines.length && !lines[nextIndex]!.trim()) nextIndex++;
     const next = clean(lines[nextIndex] ?? '');
@@ -75,7 +112,11 @@ export function formLines(text: string, questions: readonly QuestionnaireQuestio
       ? body
       : question
         ? body
-            .slice(question.text.length)
+            .slice(
+              question.text.endsWith('?') && !key.startsWith(folded(question.text))
+                ? question.text.length - 1
+                : question.text.length,
+            )
             .trim()
             .replace(/^[:=–—-]\s*/u, '')
         : '';

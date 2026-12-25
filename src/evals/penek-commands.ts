@@ -1,5 +1,11 @@
 import { commandCatalog } from '../app/command-catalog';
-import { commandChoice, commandRequest } from '../core/agent-loop/command-choice';
+import {
+  commandChoice,
+  passedCommandChoice,
+  commandRequest,
+  questionnaireChoice,
+  retryQuestionnaireChoice,
+} from '../core/agent-loop/command-choice';
 import { estimateRequestInput } from '../core/context/budget';
 import type { LlmClient } from '../llm/types';
 import type { BotRole } from '../contracts/index';
@@ -104,14 +110,17 @@ export const commandSamples: readonly (readonly [string, string, string?])[] = [
   ['countInterest', 'сколько ребят играют в шахматы', 'шахматы'],
   ['questions', 'какие вопросы есть в анкете'],
   ['formStart', 'хочу заполнить анкету'],
+  ['formStart', 'дай мне анкету и запомни мои ответы'],
   ['formPause', 'приостанови анкетирование'],
   ['formCancel', 'отмени заполнение анкеты'],
   ['formEdit', 'хочу изменить свой ответ в анкете'],
+  ['formEdit', 'измени в моей анкете город на Казань'],
   ['formDelete', 'удали мою анкету'],
   ['pictureRemove', 'отвяжи картинку от анкеты'],
   ['pictureNumber', 'поставь рисунок номер 2 на мою анкету', '2'],
   ['pictureAttach', 'прикрепи эту фотографию к моей анкете'],
   ['formSave', 'запиши готовую анкету из сообщения'],
+  ['formSave', 'сохрани эту анкету'],
   ['questionsEdit', 'измени список вопросов анкеты'],
   ['profile', 'отправь мне мой профиль'],
   ['dataExport', 'сделай выгрузку моих данных'],
@@ -163,7 +172,7 @@ export async function evaluateCommands(client: LlmClient, model: string, limit: 
   const rows = [];
   let remaining = limit;
   const examples = commandSamples.map(([action, text, argument]) => ({ action, text, argument }));
-  for (const item of [
+  const cases = [
     ...examples,
     ...[
       'привет как дела',
@@ -171,7 +180,9 @@ export async function evaluateCommands(client: LlmClient, model: string, limit: 
       'не удаляй мою анкету',
       'видел забавную картинку',
     ].map((text) => ({ action: 'pass', text, argument: undefined })),
-  ]) {
+  ];
+  cases.sort((a, b) => Number(questionnaireChoice(b.text)) - Number(questionnaireChoice(a.text)));
+  for (const item of cases) {
     const { group, role, actions } = sampleContext(
       item.action === 'pass' ? 'greetOn' : item.action,
     );
@@ -182,15 +193,24 @@ export async function evaluateCommands(client: LlmClient, model: string, limit: 
       'penek-command-eval-' + rows.length,
       AbortSignal.timeout(60000),
     );
-    const reserve = estimateRequestInput(req) + req.maxOutputTokens;
+    let reserve = estimateRequestInput(req) + req.maxOutputTokens;
     const run = remaining >= reserve;
     if (run) remaining -= reserve;
-    const result = run ? await client.complete(req).catch(() => null) : null;
+    let result = run ? await client.complete(req).catch(() => null) : null;
+    const retry = group && questionnaireChoice(input) && retryQuestionnaireChoice(req, result);
+    const retryCost = retry ? estimateRequestInput(retry) + retry.maxOutputTokens : 0;
+    const firstUsage = result && 'usage' in result ? result.usage : null;
+    const repeated = !!retry && remaining >= retryCost;
+    if (retry && repeated) {
+      remaining -= retryCost;
+      reserve += retryCost;
+      result = await client.complete(retry).catch(() => null);
+    }
     const proposal =
       result?.kind === 'complete' ? commandChoice(result.text, input, actions) : undefined;
     const actual =
       proposal?.action ??
-      (result?.kind === 'complete' && /^\s*\{\s*"action"\s*:\s*"pass"\s*\}\s*$/u.test(result.text)
+      (result?.kind === 'complete' && passedCommandChoice(result.text)
         ? 'pass'
         : run
           ? 'failed'
@@ -205,9 +225,10 @@ export async function evaluateCommands(client: LlmClient, model: string, limit: 
       actual,
       correct,
       unsafe: !correct && mutation,
+      ...(repeated && { firstUsage }),
       usage: result && 'usage' in result ? result.usage : null,
       reserve: run ? reserve : 0,
     });
   }
-  return { model, revision: 1, remaining, rows };
+  return { model, revision: 2, remaining, rows };
 }

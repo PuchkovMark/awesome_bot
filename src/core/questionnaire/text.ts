@@ -1,7 +1,7 @@
 import { unquotedParts } from '../author-text';
 
 export const questionnairePhotoHint =
-  'Чтобы прикрепить картинку, отправьте /анкета фото с одним своим фото и подтвердите выбор.';
+  'Чтобы добавить или заменить фото, попросите об этом с одной своей фотографией или отправьте её с /анкета фото.';
 export const completedQuestionnaireActions =
   'Посмотреть — /анкета показать. Исправить ответ — /анкета изменить. Удалить анкету — /анкета удалить. ' +
   questionnairePhotoHint;
@@ -34,13 +34,16 @@ export function questionnaireListText(
   return [heading, ...pairs.map(({ question, answer }) => `${question}\n${answer}`)].join('\n\n');
 }
 
-export const saveSubmittedQuestionnaire = '/сохранить-анкету';
+export const saveSubmittedQuestionnaire = 'Пенёк, сохрани эту анкету';
 export const submittedQuestionnaireHint =
-  'Анкету не сохранял. Выбери исходное сообщение участника с анкетой в этой беседе и отправь через «Ответить» отдельную команду ' +
-  saveSubmittedQuestionnaire;
+  'Анкету не сохранял. Нажми «Ответить» на исходном тексте или фото анкеты в этой беседе и попроси «' +
+  saveSubmittedQuestionnaire +
+  '».';
 
 export function isSaveSubmittedQuestionnaire(text: string) {
-  return text.trim().toLowerCase() === saveSubmittedQuestionnaire;
+  return /^(?:пен[её]к[,\s]+)?(?:пожалуйста[,\s]+)?(?:сохрани|запиши|запомни)\s+(?:(?:эту|мою|готовую)\s+анкету|анкету|(?:эти |мои )?ответы(?: на анкету)?)(?:,? пожалуйста)?[.!]?$/iu.test(
+    text.trim(),
+  );
 }
 
 export const ownQuestionnaireView = '/анкета показать';
@@ -70,7 +73,7 @@ export function unsupportedEmptyQuestionnaire(answer: string) {
 
 export function questionnaireGuidance(group: boolean) {
   const command = group
-    ? `Для просмотра своей анкеты — ${ownQuestionnaireView}, чужой — ${otherQuestionnaireView} с настоящим упоминанием. Для записи готового текста или фото — отдельная команда ${saveSubmittedQuestionnaire} через «Ответить» на оригинал в этой беседе.`
+    ? `Для просмотра своей анкеты — ${ownQuestionnaireView}, чужой — ${otherQuestionnaireView} с настоящим упоминанием. Попросить сохранить готовую анкету можно через «Ответить» на исходный текст или фото в этой беседе. Например, «${saveSubmittedQuestionnaire}».`
     : privateQuestionnaireViewHint + ' Сохранение присланной анкеты доступно только в беседе.';
   return (
     '\n' +
@@ -86,10 +89,6 @@ export function invalidQuestionnaireSyntax(answer: string, group: boolean) {
     /(?<![\p{L}\p{N}/])\/[\p{L}_-]*анкет[\p{L}_-]*(?![\p{L}_-])/giu,
   )) {
     const command = match[0].toLowerCase();
-    if (group && command === saveSubmittedQuestionnaire) {
-      if (/^\s+(?:@|\[id|vk:)/iu.test(answer.slice(match.index + match[0].length))) return true;
-      continue;
-    }
     if (command !== '/анкета') return true;
     const args =
       answer

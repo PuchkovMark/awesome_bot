@@ -53,6 +53,7 @@ async function fixture(
   options: {
     readonly sendError?: number;
     readonly replyUnavailable?: boolean;
+    readonly parent?: 'missing' | 'temporary' | 'other' | 'unlinked' | 'unavailable';
     readonly empty?: boolean;
     readonly beforePublication?: () => Promise<void>;
     readonly beforeFirstConfirmation?: () => Promise<void>;
@@ -81,6 +82,7 @@ async function fixture(
   let now = 0;
   let blockNext = false;
   const startedAt: number[] = [];
+  let firstRead = true;
   const factory = createVkRateLimiter({
     now: () => now,
     async wait(ms) {
@@ -115,7 +117,15 @@ async function fixture(
       const list = rows.get(target)!;
       if (method === 'messages.getByConversationMessageId') {
         const id = Number(args.conversation_message_ids);
-        if (options.replyUnavailable && id === 7) return { error: { error_code: 917 } };
+        if (id === 7 && options.parent === 'temporary' && firstRead) {
+          firstRead = false;
+          return { error: { error_code: 6 } };
+        }
+        if (id === 7 && options.parent === 'missing') return { response: { items: [] } };
+        if (id === 7 && options.parent === 'other')
+          return { response: { items: [{ ...list.get(id), from_id: 99 }] } };
+        if ((options.replyUnavailable || options.parent === 'unavailable') && id === 7)
+          return { error: { error_code: 917 } };
         if (id === 7 && target === peer) blockNext = true;
         if (id === 8 && target === peer) {
           await options.beforeFirstConfirmation?.();
@@ -132,7 +142,7 @@ async function fixture(
         from_id: -groupId,
         date: date + id,
         text: args.message,
-        ...(args.forward ? { reply_message: list.get(7) } : {}),
+        ...(args.forward && options.parent !== 'unlinked' ? { reply_message: list.get(7) } : {}),
       });
       return { response: [{ peer_id: target, conversation_message_id: id, message_id: 0 }] };
     },
@@ -565,6 +575,37 @@ describe('публикация VK через очередь и журнал', ()
       await f.close();
     }
   });
+
+  it.each([
+    ['missing', 'suppressed', 'no_reply', 0],
+    ['unavailable', 'suppressed', 'reply_unavailable', 0],
+    ['other', 'suppressed', 'reply_mismatch', 0],
+    ['temporary', 'delivered', 'none', 1],
+    ['unlinked', 'unknown', 'publication_failed', 1],
+  ] as const)(
+    'обычный групповой ответ при проверке вопроса %s',
+    async (parent, status, reason, count) => {
+      const f = await fixture({ parent, answer: 'Тестовый ответ' });
+      try {
+        f.submit(peer);
+        await vi.waitFor(
+          async () => {
+            expect((await f.storage.traces.get(f.scopes[0], 1))?.payload.publication).toMatchObject(
+              { status, reason },
+            );
+          },
+          { timeout: 4000 },
+        );
+        expect(f.sends()).toHaveLength(count);
+        if (count) expect(f.sends()[0]?.[1].forward).toBeDefined();
+        const log = await f.storage.messages.list(f.scopes[0], { limit: 5 });
+        if (status === 'delivered') expect(log[1]?.replyToMessageId).toBe('7');
+        else expect(log).toHaveLength(1);
+      } finally {
+        await f.close();
+      }
+    },
+  );
 
   it.each([false, true])(
     'служебное уведомление остаётся ответом и скрывается от контекста, недоступность reply %s',

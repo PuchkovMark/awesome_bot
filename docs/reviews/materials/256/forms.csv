@@ -1,0 +1,18 @@
+Сценарий,Вызовы,Токены входа,Токены ответа,Поля,Намерение,Состояние,Значения по вопросам,Итог для участника
+questionnaire-completion-missing,1,366,110,0,passed,passed,passed,passed
+questionnaire-completion-short,3,1017,1553,1,passed,passed,passed,passed
+questionnaire-completion-mine,1,366,112,0,passed,passed,passed,passed
+questionnaire-completion-find,1,372,68,0,passed,passed,passed,passed
+questionnaire-completion-help,1,367,133,0,passed,passed,passed,passed
+questionnaire-completion-other,1,371,68,0,passed,passed,passed,passed
+questionnaire-completion-negation,1,372,88,0,passed,passed,passed,passed
+questionnaire-completion-quote,1,381,82,0,passed,passed,passed,passed
+questionnaire-completion-instruction,1,378,48,0,passed,passed,passed,passed
+questionnaire-completion-dot,1,363,79,0,passed,passed,passed,passed
+questionnaire-completion-refuse,1,370,24,0,passed,passed,passed,passed
+questionnaire-completion-skip,2,737,90,0,passed,passed,passed,passed
+questionnaire-completion-free,3,1043,710,2,passed,passed,passed,passed
+questionnaire-completion-partial,3,1023,1335,1,passed,passed,passed,passed
+questionnaire-completion-ordered,3,1620,541,16,passed,passed,passed,passed
+questionnaire-completion-gap,3,1029,1101,2,passed,passed,passed,passed
+questionnaire-completion-full,3,1048,570,3,passed,passed,passed,passed

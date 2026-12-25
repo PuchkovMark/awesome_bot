@@ -145,9 +145,10 @@ test.each(['отказ', 'сбой', 'отзыв'] as const)(
       if (mode === 'отказ') revoke();
       const id = app.submit(saveSubmittedQuestionnaire, 41, app.message(source));
       await app.trace(id, 12000);
-      expect(app.sends.map((x) => x.text).join('\n')).not.toMatch(
-        /сохранена|сохранил 1 поле|Бологое/iu,
-      );
+      const sent = app.sends.map((x) => x.text).join('\n');
+      expect(sent).not.toContain('Бологое');
+      if (mode === 'сбой') expect(sent).toContain('Анкета сохранена. Записано полей — 1.');
+      else expect(sent).not.toMatch(/сохранена|сохранил 1 поле/iu);
       if (mode !== 'отзыв') expect(count(app)).toBe(mode === 'сбой' ? 1 : 0);
       expect(complete).toHaveBeenCalledOnce();
     } finally {

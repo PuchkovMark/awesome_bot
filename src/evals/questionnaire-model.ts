@@ -11,7 +11,10 @@ import {
   questionnaireIntent,
   type QuestionnaireIntent,
 } from '../core/questionnaire/intent';
-import { questionnaireQuestions } from '../core/questionnaires/legacy-template';
+import {
+  questionnaireQuestions,
+  legacyQuestionnaire,
+} from '../core/questionnaires/legacy-template';
 import type { LlmClient } from '../llm/types';
 import { openStorage, type Storage } from '../storage/index';
 import { lifecycleBackend } from '../storage/lifecycle-store';
@@ -20,13 +23,32 @@ import { questionnaireFields } from '../storage/questionnaire-fields';
 import { questionnaireProgressStore } from '../storage/questionnaire-progress-store';
 import type { EvaluationResult } from './types';
 
-const questions = ['Ваше имя?', 'В каком городе живёте?', 'Ваше увлечение?'];
+const standard = ['Ваше имя?', 'В каком городе живёте?', 'Ваше увлечение?'];
+const full = [
+  '28',
+  'Ира',
+  'учусь',
+  'дизайнер',
+  'в поиске',
+  'пять лет',
+  'у озера',
+  'чай',
+  'пешие походы',
+  'детективы',
+  'джаз',
+  'активный',
+  'нейтрально',
+  'да',
+  'знакомств',
+  'INTJ',
+];
 interface Sample {
   id: string;
   text: string;
   intent: QuestionnaireIntent;
   values?: readonly (string | null)[];
   pair?: boolean;
+  questions?: readonly string[];
 }
 export const completionCases: readonly Sample[] = [
   { id: 'missing', text: 'А ответы где', intent: 'view_self', pair: true },
@@ -49,6 +71,14 @@ export const completionCases: readonly Sample[] = [
   },
   { id: 'partial', text: '2. Казань', intent: 'answers', values: [null, 'Казань', null] },
   {
+    id: 'ordered',
+    text: full.join('\n'),
+    intent: 'answers',
+    questions: legacyQuestionnaire.questions.map((q) => q.text),
+    values: full,
+  },
+  { id: 'gap', text: 'Ира\n\nШахматы', intent: 'answers', values: ['Ира', null, 'Шахматы'] },
+  {
     id: 'full',
     text: '1. Павел\n2. Тула\n3. Шахматы',
     intent: 'answers',
@@ -56,6 +86,7 @@ export const completionCases: readonly Sample[] = [
   },
 ];
 function syntheticClient(sample: Sample): LlmClient {
+  const questions = sample.questions ?? standard;
   const fields = sample.values?.filter(Boolean).length ?? 0;
   const extraction =
     sample.intent === 'skip'
@@ -78,7 +109,7 @@ function syntheticClient(sample: Sample): LlmClient {
 }
 
 async function prepare(storage: Storage, scope: ConnectionScope, sample: Sample, index: number) {
-  const userId: UserId = `synthetic:author${index}`;
+  const userId: UserId = `vk:${41 + index}`;
   const now = Date.now();
   const { chatId } = scope;
   participantRegistryStore(storage).observe(scope, {
@@ -93,7 +124,7 @@ async function prepare(storage: Storage, scope: ConnectionScope, sample: Sample,
   const actor = questionnaireProgressStore(storage).participant(scope, userId);
   const opened = actor.open(now, () => ({
     ref: { ...scope, key: 'eval', revision: 1 },
-    questions: questionnaireQuestions(questions),
+    questions: questionnaireQuestions(sample.questions ?? standard),
   }));
   if (!opened) throw Error('questionnaire_open');
   actor.takePresentation(now);
@@ -119,6 +150,7 @@ async function assess(
   model: string,
 ): Promise<EvaluationResult> {
   const { scope, sample, actor, id, userId } = input;
+  const questions = sample.questions ?? standard;
   const signal = AbortSignal.timeout(60_000);
   const session = randomUUID();
   const sessionId = () => session;
@@ -226,9 +258,8 @@ export async function runQuestionnaireCompletion(provider?: { client: LlmClient;
       const results: EvaluationResult[] = [];
       const pending = [];
       for (const [index, sample] of completionCases.entries()) {
-        const chatId = sample.pair
-          ? ('synthetic:pair' as const)
-          : (`synthetic:single-${index}` as const);
+        // Изолированные тестовые беседы должны проходить ту же классификацию, что и входящий VK.
+        const chatId = `vk:${2_000_000_100 + (sample.pair ? 0 : index)}` as const;
         const scope =
           sample.pair && index > 0
             ? lifecycle.current(chatId)

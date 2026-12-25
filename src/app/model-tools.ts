@@ -138,7 +138,6 @@ import { groupImageTool } from './group-image-tool';
 
 import { sourceSelection, groupSkillTool } from '../tools/group-skills';
 import type { ImageGeneration } from './image-generation';
-import { participantProfileTool } from '../tools/participant-profile';
 import { actionProgress } from '../storage/action-progress';
 import { photoProductGate } from '../web-search/photo-product-query';
 import { weatherTool } from '../tools/weather';
@@ -1317,8 +1316,6 @@ export function applicationTools(
           members.sourcesVisible(scope, [current.id]),
       );
       if (pause) chatTools.push(pause);
-      if (current.senderBot === false && !current.forwardedIds?.length)
-        chatTools.push(participantProfileTool(principal));
     }
     if (
       (groupRead || (conversationCatalog && work.route.kind === 'direct_message')) &&

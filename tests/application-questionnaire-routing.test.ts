@@ -7,7 +7,8 @@ import { fixture, peer, until } from './helpers/application-response-fixture';
 
 type App = Awaited<ReturnType<typeof fixture>>;
 const body = 'Я Аня. Город пропущу. Люблю походы.';
-const saved = 'Анкета сохранена частично. Записано полей — 2.';
+const saved =
+  'Анкета сохранена частично. Записано полей — 2. Можно дополнить по номеру — 1, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16.';
 
 function attempt(app: App, destination = peer, user = 41) {
   return app.db

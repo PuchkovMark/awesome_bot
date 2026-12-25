@@ -107,7 +107,9 @@ test('публичные ответы доступны сразу и после 
     expect(values(app)).toEqual(['Шахматы', 'Личный факт']);
     expect(app.sends.slice(sent).map(({ text }) => text)).toEqual([
       expect.stringContaining('Ваш ответ увидят участники этой беседы.'),
-      'Анкета сохранена частично. Записано полей — 2.',
+      expect.stringContaining(
+        'Анкета сохранена частично. Записано полей — 2. Можно дополнить по номеру',
+      ),
     ]);
     const previous = await completion(app);
     app.db
@@ -434,7 +436,7 @@ test.each(['номера', 'вопросы и ответы'])(
       );
       await app.journaled(source);
       app.at(4000);
-      const save = app.submit('/сохранить-анкету', 42, app.message(source));
+      const save = app.submit('Пенёк, сохрани эту анкету', 42, app.message(source));
       await app.published(save);
       expect(
         app.db.prepare('SELECT count(*) FROM submitted_questionnaire_fields').pluck().get(),

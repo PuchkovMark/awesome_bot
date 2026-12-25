@@ -9,8 +9,12 @@ import type { LlmAdmission } from '../core/llm-admission';
 import { lifecycleBackend } from '../storage/lifecycle-store';
 import { submittedProfile, submittedProfileTarget } from '../storage/profile-fact-store';
 import { questionnaireStore } from '../storage/questionnaire-store';
-import { submittedFields } from '../core/questionnaire/submitted-form';
+import { mappedSubmission, submittedFields } from '../core/questionnaire/submitted-form';
+import { orderedAnswers, ownSubmission } from '../core/questionnaire/form-lines';
+import { intentInstructions, questionnaireIntent } from '../core/questionnaire/intent';
+import { questionnaireRequest, parseQuestionnaireAnswers } from '../core/questionnaire/answer';
 import { isSaveSubmittedQuestionnaire } from '../core/questionnaire/text';
+import { missingAnswers, submissionResult } from '../core/questionnaire/receipt';
 import { createAttemptSummary } from '../core/agent-loop/summary';
 import { createJobModelAttempts } from '../core/chat-queue/delegated-attempts';
 import { estimateRequestInput } from '../core/context/budget';
@@ -23,7 +27,7 @@ export function validSubmittedReply(
   return Boolean(
     message.isGroupChat &&
     message.isBot === false &&
-    isSaveSubmittedQuestionnaire(message.literalText ?? message.text) &&
+    isSaveSubmittedQuestionnaire(message.text) &&
     !message.hasForwarded &&
     !message.hasOtherAddress &&
     !message.attachments.length &&
@@ -55,13 +59,14 @@ export function submittedQuestionnaireHandler(options: {
   llmAdmission: LlmAdmission;
   inputLimit: number;
   modelName: string;
+  sessionId: (scope: ConnectionScope) => string;
+  maxOutputTokens: number;
 }) {
   const { storage } = options;
   return async (work: QueueHandlerInput, selected = false): Promise<QueueCompletion | null> => {
     if (
       !work.route ||
       work.route.kind === 'initiative' ||
-      (!selected && work.route.kind !== 'name') ||
       !work.route.isGroupChat ||
       work.voiceTranscript !== undefined ||
       work.voiceAnswer
@@ -69,9 +74,21 @@ export function submittedQuestionnaireHandler(options: {
       return null;
     const { scope, messageId } = work;
     const request = await storage.contextMessages.get(scope, messageId);
-    if (!request || (!selected && !isSaveSubmittedQuestionnaire(request.text))) return null;
+    if (!request) return null;
+    const explicit =
+      selected || (work.route.kind === 'name' && isSaveSubmittedQuestionnaire(request.text));
+    if (
+      !explicit &&
+      (!request.text.includes('\n') || (!request.replyToMessageId && !ownSubmission(request.text)))
+    )
+      return null;
+    const templates = questionnaireStore(storage);
+    const template = templates.current(scope);
+    if (!explicit && !template) return null;
     const summary = createAttemptSummary();
     const start = performance.now();
+    let orderedRevision: number | undefined;
+    let missing: readonly number[] = [];
     const reply = async (
       submission: SubmissionReceipt,
       allowed?: () => boolean,
@@ -89,15 +106,20 @@ export function submittedQuestionnaireHandler(options: {
       });
       if (!wording || wording.chatId !== scope.chatId || !wording.current() || !live())
         return { outcome: 'interrupted' };
+      const text =
+        (wording.origin === 'technical' ? submissionResult(submission) : wording.text) +
+        (submission.outcome === 'partial'
+          ? missingAnswers(missing) || ' Автор может дополнить анкету, указав поле и ответ.'
+          : '');
       return {
         outcome: 'completed',
         result: {
           kind: 'complete',
-          text: wording.text,
+          text,
           summary: summary.snapshot(Math.round(performance.now() - start)),
         },
         authored: {
-          text: wording.text,
+          text,
           version: wording.version,
           ...(wording.origin === 'technical' && { technical: true }),
         },
@@ -106,16 +128,20 @@ export function submittedQuestionnaireHandler(options: {
       };
     };
 
-    const form = submittedProfile(lifecycleBackend(storage), scope, messageId);
+    const form = submittedProfile(
+      lifecycleBackend(storage),
+      scope,
+      messageId,
+      explicit ? undefined : (template ?? undefined),
+    );
     const original = form.read();
+    if (!explicit && !original) return null;
     if (
       !original ||
       original.actor !== request.userId ||
       !(await options.authorized(scope, request.userId))
     )
       return reply(unavailable);
-    const templates = questionnaireStore(storage);
-    const template = templates.current(scope);
     let expectedCount = original.existing;
     const visible = () =>
       form.current(original, expectedCount) &&
@@ -146,6 +172,63 @@ export function submittedQuestionnaireHandler(options: {
 
     const questions = template?.questions ?? [];
     let extracted = submittedFields(original.text, questions, []);
+    if (
+      template &&
+      !extracted.ambiguous &&
+      !extracted.fields.length &&
+      orderedAnswers(original.text, questions)
+    ) {
+      const input = questionnaireRequest(
+        template,
+        original.text,
+        options.sessionId(scope),
+        options.maxOutputTokens,
+        work.signal,
+      );
+      if (estimateRequestInput(input) > options.inputLimit) return reply(unreadable);
+      const attempts = createJobModelAttempts(
+        work,
+        current,
+        options.llmAdmission,
+        undefined,
+        selected,
+      );
+      const sources =
+        original.sourceId === messageId ? [messageId] : [messageId, original.sourceId];
+      const classify = await attempts.helper(
+        options.client,
+        { ...input, system: intentInstructions },
+        sources,
+        0,
+        current,
+        { executor: 'main', step: 0 },
+      );
+      const parsed =
+        classify?.kind === 'complete' &&
+        questionnaireIntent(classify.text) === 'answers' &&
+        current()
+          ? await attempts.helper(options.client, input, sources, 0, current, {
+              executor: 'main',
+              step: 1,
+            })
+          : undefined;
+      for (const usage of attempts.helperSummary().flat()) {
+        summary.beginAttempt();
+        summary.recordUsage(usage);
+      }
+      work.recordTrace({
+        model: { name: options.modelName, invoked: 'yes' },
+        summary: summary.snapshot(Math.round(performance.now() - start)),
+      });
+      if (!current()) return { outcome: 'interrupted' };
+      if (parsed?.kind !== 'complete') return reply(unreadable);
+      const answers = parseQuestionnaireAnswers(template, original.text, parsed.text);
+      if (!answers) return reply(unreadable);
+      const mapped = mappedSubmission(questions, answers);
+      extracted = mapped;
+      missing = mapped.missing;
+      orderedRevision = template.ref.revision;
+    }
     let photo: PreparedPhotoAccess | undefined;
     if (!extracted.ambiguous && !extracted.fields.length && original.attachmentCount) {
       const prepared = await options.prepare(work);
@@ -210,9 +293,21 @@ export function submittedQuestionnaireHandler(options: {
       return reply(unavailable);
     let saved: ReturnType<typeof form.save>;
     try {
-      saved = form.save(original, extracted.fields);
+      saved = form.save(original, extracted.fields, extracted.skipped > 0, orderedRevision);
     } catch {
-      // Ошибка после COMMIT не позволяет утверждать, что записи не было, или повторять её.
+      // После ошибки фиксации допустима только сверка квитанции этой просьбы.
+      try {
+        const known = form.receipt(original);
+        if (known) {
+          expectedCount = known.recorded;
+          return await receipt(
+            { outcome: known.partial ? 'partial' : 'saved', recorded: known.recorded },
+            photo,
+          );
+        }
+      } catch {
+        return reply({ outcome: 'unknown' });
+      }
       return reply({ outcome: 'unknown' });
     }
     if (!saved) return reply(unavailable);

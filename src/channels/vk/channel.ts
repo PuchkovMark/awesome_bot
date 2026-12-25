@@ -71,6 +71,8 @@ interface VkChannelDependencies {
 }
 
 type ControlGuard = PublicationGuard & {
+  readonly replyToMessageId?: string;
+  readonly replyAuthor?: UserId;
   readonly questionnairePhoto?: import('../../contracts/presentation-image').PresentationImage;
   readonly receivedId?: (messageId: string) => void;
   readonly fileCaption?: string;
@@ -198,7 +200,7 @@ export function createVkChannel(
     async canReply(scope, requestSignal, sourceId, guard, author) {
       const combined = AbortSignal.any([signal, requestSignal]);
       if (inbound.delivery.blocked(scope.chatId) && !(await inbound.delivery.wait(scope, combined)))
-        return false;
+        return 'reply_unavailable';
       return outbound.canReply(
         scope.chatId,
         sourceId,
@@ -315,7 +317,7 @@ export function createVkChannel(
       if (
         !(await allow()) ||
         !guard.isCurrent() ||
-        !(await outbound.canReply(scope.chatId, action.target, guard, action.userId))
+        (await outbound.canReply(scope.chatId, action.target, guard, action.userId)) !== true
       )
         return rejected;
       const digest = createHash('sha256')
@@ -603,7 +605,8 @@ export function createVkChannel(
         : null;
     },
     massMentionsAllowed,
-    checkReminderSource: outbound.canReply,
+    checkReminderSource: async (...args: Parameters<typeof outbound.canReply>) =>
+      (await outbound.canReply(...args)) === true,
     async sendGroupReminder(
       scope: ConnectionScope,
       text: string,
@@ -698,7 +701,7 @@ export function createVkChannel(
         inlineKeyboard,
       );
     },
-    async replyGroupControl(scope: ConnectionScope, text: string, guard: PublicationGuard) {
+    async replyGroupControl(scope: ConnectionScope, text: string, guard: ControlGuard) {
       if (guard.isCurrent()) {
         await outbound.send({
           ...guard,

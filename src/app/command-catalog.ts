@@ -717,7 +717,8 @@ const operations: readonly CommandAction[] = [
   },
   {
     action: 'formStart',
-    description: 'Начать или продолжить заполнение анкеты',
+    description:
+      'Начать или продолжить заполнение анкеты. «Дай мне анкету и запомни мои ответы» означает выдать вопросы для заполнения. Просмотр готовых ответов — отдельное действие.',
     chat: 'group',
     syntax: '/анкета',
     textOnly: true,
@@ -738,7 +739,8 @@ const operations: readonly CommandAction[] = [
   },
   {
     action: 'formEdit',
-    description: 'Исправить свой ответ в анкете',
+    description:
+      'Исправить или дополнить свой ответ в анкете, например «измени в моей анкете город на Казань». Не меняет список вопросов. Без аргумента.',
     chat: 'group',
     syntax: '/анкета изменить',
     textOnly: true,
@@ -768,7 +770,8 @@ const operations: readonly CommandAction[] = [
   },
   {
     action: 'pictureAttach',
-    description: 'Прикрепить своё вложение или выбранный рисунок к анкете с подтверждением',
+    description:
+      'Сразу добавить или заменить одну свою фотографию по явной просьбе с вложением. Для рисунка нужно подтверждение.',
     chat: 'group',
     syntax: '/анкета фото',
     textOnly: true,

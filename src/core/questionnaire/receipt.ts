@@ -1,5 +1,27 @@
 import type { SubmissionReceipt } from '../../contracts/persona-reply';
 
+// Если модель не смогла сформулировать ответ, сообщаем только итог проверки.
+export function submissionResult(receipt: SubmissionReceipt) {
+  switch (receipt.outcome) {
+    case 'saved':
+      return 'Анкета сохранена. Записано полей — ' + receipt.recorded + '.';
+    case 'partial':
+      return 'Анкета сохранена частично. Записано полей — ' + receipt.recorded + '.';
+    case 'duplicate':
+      return 'Повторно ничего не записал.';
+    case 'empty':
+      return 'Не удалось разобрать ответы. Укажите номера вопросов или подписи полей.';
+    case 'denied':
+      return 'Не удалось подтвердить доступ к анкете.';
+    case 'unknown':
+      return 'Не удалось подтвердить запись. Проверить анкету можно командой /анкета показать.';
+  }
+}
+
+export function missingAnswers(positions: readonly number[]) {
+  return positions.length ? ' Можно дополнить по номеру — ' + positions.join(', ') + '.' : '';
+}
+
 const directions: Record<SubmissionReceipt['outcome'], string> = {
   saved: 'Подтверди запись полей анкеты. Не заявляй о заполнении всех вопросов.',
   partial: 'Сообщи о частичной записи анкеты. Обязательно укажи «частично».',
@@ -45,6 +67,7 @@ export function unconfirmedSubmission(text: string) {
   );
   return (
     change.test(assertions) ||
+    /(?<!\p{L})(?:запомню|сохраню|запишу|внесу|заполню)(?!\p{L})/u.test(assertions) ||
     /(?:уже в (?:базе|профиле)|теперь в (?:базе|профиле)|успешно|готово|все на месте|запись завершена)/u.test(
       assertions,
     )

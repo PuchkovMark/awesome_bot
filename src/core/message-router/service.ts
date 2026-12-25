@@ -272,6 +272,7 @@ export function createMessageRouter(options: RouterOptions) {
           (snapshot) => {
             const answerForm =
               message.isBot === false &&
+              !message.text.trimStart().startsWith('/') &&
               !message.hasForwarded &&
               message.replyAddress !== 'unknown' &&
               (message.isGroupChat || message.chatId === message.userId);

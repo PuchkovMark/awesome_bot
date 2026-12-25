@@ -172,7 +172,7 @@ export function createQuestionnaireCommands(options: {
     delivery: ConnectionScope,
     message: Pick<IncomingMessage, 'userId' | 'isGroupChat'>,
     args: string,
-    guard: PublicationGuard,
+    guard: Parameters<typeof channel.deliverQuestionnairePart>[2],
     ownActions = false,
     selected?: { scope: ConnectionScope; user: IncomingMessage['userId'] },
   ) {
@@ -232,17 +232,14 @@ export function createQuestionnaireCommands(options: {
         : 'Анкета\n\nНет публичных ответов';
       if (actions) text += '\n\n' + actions;
     }
-    if (current() && subject && view.filled && view.picture) {
-      const picture = views.load(scope, delivery, requester, subject, view.signature, Date.now());
-      if (picture && current())
-        await channel.deliverQuestionnairePart(delivery, 'Картинка анкеты.', {
-          ...deliveryGuard,
-          questionnairePhoto: picture,
-        });
-    }
+    const picture =
+      current() && subject && view.filled && view.picture
+        ? views.load(scope, delivery, requester, subject, view.signature, Date.now())
+        : undefined;
     if (current())
       await channel.deliverQuestionnairePart(delivery, text, {
         ...deliveryGuard,
+        ...(picture && { questionnairePhoto: picture }),
         fileCaption: 'В файле — анкета с доступными ответами.' + (actions ? '\n' + actions : ''),
       });
   }
@@ -253,13 +250,16 @@ export function createQuestionnaireCommands(options: {
       requester: IncomingMessage['userId'],
       scope: ConnectionScope,
       user: IncomingMessage['userId'],
+      requestId: string,
       guard: PublicationGuard,
     ) {
       return show(
         delivery,
         { userId: requester, isGroupChat: delivery.chatId === scope.chatId },
         '',
-        guard,
+        delivery.chatId === scope.chatId
+          ? { ...guard, replyToMessageId: requestId, replyAuthor: requester }
+          : guard,
         false,
         { scope, user },
       );
@@ -298,7 +298,15 @@ export function createQuestionnaireCommands(options: {
         current();
       if (!(await allowed())) return;
 
-      const guard = { signal, isCurrent: current, allow: allowed };
+      const guard = {
+        signal,
+        isCurrent: current,
+        allow: allowed,
+        ...(message.isGroupChat && {
+          replyToMessageId: message.messageId,
+          replyAuthor: message.userId,
+        }),
+      };
       if (typeof command !== 'string' && 'picture' in command) {
         options.track(
           changeQuestionnairePicture(
@@ -492,6 +500,7 @@ export function createQuestionnaireCommands(options: {
             sent.receipt,
             Date.now(),
             () => !signal.aborted && current(),
+            message.messageId,
           );
         if (sent.kind === 'failed') {
           // Возврат в показ проверяет поколение и идентификатор показа после смены ревизии.

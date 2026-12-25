@@ -18,6 +18,7 @@ test('каждый предложенный вариант команды име
         ...(argument && { argument }),
       });
     expect(commandChoice(raw, 'Он сказал «' + text + '»', actions)).toBeUndefined();
+    expect(commandChoice(raw, 'Он сказал „' + text + '“', actions)).toBeUndefined();
     if (entry.minimumRole)
       expect(commandChoice(raw, text, commandCatalog('member', group))).toBeUndefined();
     if (entry.textOnly) expect(commandChoice(raw, text + '?', actions)).toBeUndefined();

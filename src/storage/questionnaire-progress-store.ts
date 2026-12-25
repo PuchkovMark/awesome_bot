@@ -137,6 +137,7 @@ export function questionnaireProgressStore(storage: Storage) {
         part: PublishedPart,
         at: number,
         current: () => boolean,
+        requestId?: string,
       ) {
         timestamp(at);
         const receipt = Number(part.messageId);
@@ -144,7 +145,7 @@ export function questionnaireProgressStore(storage: Storage) {
           Number.isSafeInteger(receipt) &&
             receipt > 0 &&
             part.messageId === String(receipt) &&
-            part.replyToMessageId === undefined,
+            part.replyToMessageId === requestId,
         );
         return lifecycle.transaction(scope, (db) => {
           if (!current()) return false;
@@ -160,6 +161,7 @@ export function questionnaireProgressStore(storage: Storage) {
             role: 'assistant',
             senderBot: true,
             messageId: part.messageId,
+            ...(requestId && { replyToMessageId: requestId }),
             userId: part.userId,
             authorName: part.authorName,
             text: part.text,

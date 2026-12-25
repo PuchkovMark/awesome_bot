@@ -7,9 +7,22 @@ import { lifecycleBackend } from './lifecycle-store';
 import { chatKind } from './connection-scope';
 import { appendMessage } from './messages';
 import { profileAdmitted } from './personal-data-store';
-import { editQuestionnaireAnswer } from './profile-fact-store';
+import {
+  createProfileFactStore,
+  editQuestionnaireAnswer,
+  editSubmittedAnswer,
+} from './profile-fact-store';
+import { selectOwnProfile } from './profile-fact-selection';
+import { inferenceField, isKnownInferenceField } from './profile-inference-evidence';
+import { questionnaireStore } from './questionnaire-store';
+import {
+  correctionPosition,
+  correctionValue,
+  questionnaireCorrection,
+} from '../core/questionnaire/correction';
+import { readQuestionnaireChange, recordQuestionnaireChange } from './questionnaire-operations';
+import { questionnaireSource, isQuestionnaireMember } from './questionnaire-input';
 import { questionnaireMessageSequence } from './questionnaire-types';
-import { isQuestionnaireMember } from './questionnaire-input';
 import { submittedQuestionnaireIds } from './questionnaire-fields';
 import type { Storage } from './types';
 import { requireInput } from './validation';
@@ -91,9 +104,153 @@ export function eraseQuestionnaireAttempt(
   ).run(...args, ...args);
   db.prepare('DELETE FROM questionnaire_progress WHERE ' + key).run(...args);
 }
+function correctionState(db: Database, scope: ConnectionScope, user: UserId, now: number) {
+  if (!permitted(db, scope, user, now)) return;
+  const manual = completed(db, scope, user);
+  const ids = new Set(submittedQuestionnaireIds(db, scope, user));
+  const profile = selectOwnProfile(db, scope, user, now);
+  const submitted = profile.filter((f) => ids.has(f.factId));
+  if (!manual && !submitted.length) return;
+  // Номер в готовой анкете относится только к исходному списку, а не к новой редакции.
+  const orderedRevision = manual
+    ? undefined
+    : (db
+        .prepare(
+          `SELECT o.ordered_revision FROM questionnaire_operations o
+     JOIN messages m ON m.id=o.source AND m.chat_id=? AND m.user_id=?
+     WHERE o.generation=? AND o.action='save'
+     ORDER BY o.request DESC LIMIT 1`,
+        )
+        .pluck()
+        .get(scope.chatId, user, scope.generation) as number | null | undefined);
+  const version = createHash('sha256')
+    .update(
+      JSON.stringify([
+        manual?.revision,
+        orderedRevision,
+        submitted.map((f) => [f.factId, f.restrictionId]),
+      ]),
+    )
+    .digest('hex');
+  return { manual, submitted, profile, version, orderedRevision };
+}
+
 export function questionnaireManagementStore(storage: Storage) {
   const lifecycle = lifecycleBackend(storage);
   return {
+    version(scope: ConnectionScope, user: UserId) {
+      return lifecycle.transaction(
+        scope,
+        (db) => correctionState(db, scope, user, Date.now())?.version,
+      );
+    },
+    corrected(scope: ConnectionScope, user: UserId, id: number) {
+      return lifecycle.transaction(
+        scope,
+        (db) =>
+          permitted(db, scope, user, Date.now()) &&
+          readQuestionnaireChange(db, scope, id, 'edit')?.request === id,
+      );
+    },
+    correct(scope: ConnectionScope, user: UserId, id: number, version: string, initial = id) {
+      return lifecycle.transaction(scope, (db) => {
+        const now = Date.now();
+        const state = correctionState(db, scope, user, now);
+        const source = questionnaireSource(db, scope, user, id, now);
+        const request =
+          initial === id ? source : questionnaireSource(db, scope, user, initial, now);
+        if (
+          !request ||
+          !source ||
+          state?.version !== version ||
+          readQuestionnaireChange(db, scope, id, 'edit')
+        )
+          return 'changed';
+        const inReply = Boolean(
+          db
+            .prepare(
+              `SELECT 1 FROM messages q JOIN context_visible_messages p
+          ON p.chat_id=q.chat_id AND p.platform_message_id=q.reply_to_message_id AND p.role='assistant'
+          WHERE q.id=? AND p.id<q.id`,
+            )
+            .get(initial),
+        );
+        const change = questionnaireCorrection(request.text, inReply);
+        if (!change) return 'unclear';
+        const { manual, submitted } = state;
+        const index = correctionPosition(change.field);
+        const ordered =
+          index && state.orderedRevision ? questionnaireStore(storage).current(scope) : null;
+        if (ordered && ordered.ref.revision !== state.orderedRevision) return 'changed';
+        const slot = ordered?.questions.find((q) => q.position === index);
+        const key = inferenceField(slot?.text ?? change.field);
+        if (
+          key.startsWith('questionnaire:') ||
+          (slot && ordered?.questions.filter((q) => inferenceField(q.text) === key).length !== 1)
+        )
+          return 'unclear';
+        const numeric =
+          initial === id || !change.value ? undefined : correctionPosition(source.text.trim());
+        const questions =
+          manual?.template.questions.filter((q) =>
+            index ? q.position === index : inferenceField(q.text.replace(/[?.!]$/u, '')) === key,
+          ) ?? [];
+        const facts = submitted.filter(
+          (f) => f.fieldKey === key || inferenceField(f.fieldKey.replace(/[?.!]$/u, '')) === key,
+        );
+        if (!index && questions.length > 1 && !numeric) return 'position';
+        const position = numeric ?? index ?? questions[0]?.position;
+        const question = questions.find((q) => q.position === position);
+        let fact = facts[0];
+        if (facts.length > 1) {
+          if (!change.value || key !== 'interest') return 'unclear';
+          if (initial === id) return 'interest';
+          const chosen = correctionValue(source.text);
+          const matches = facts.filter((item) => item.value === chosen);
+          if (matches.length !== 1) return 'unclear';
+          fact = matches[0];
+        } else if (numeric && change.value && !question) return 'unclear';
+        const add =
+          !manual &&
+          !fact &&
+          change.supplement &&
+          (slot || isKnownInferenceField(key)) &&
+          !state.profile.some((item) => item.fieldKey === key);
+        if (!question && !fact && !add) return 'unclear';
+        const value = change.value ?? (initial !== id ? correctionValue(source.text) : undefined);
+        if (!value) return 'value';
+        const event = { scope, messageId: source.platformMessageId, at: source.timestamp };
+        const applied = add
+          ? createProfileFactStore(lifecycle).recordSubmittedField(db, scope, user, id, {
+              field: key,
+              value,
+            }) === 'recorded'
+          : fact && (!numeric || key === 'interest')
+            ? editSubmittedAnswer(db, scope, user, fact, value, event, now)
+            : manual &&
+              question &&
+              editQuestionnaireAnswer(
+                db,
+                scope,
+                user,
+                manual.attempt,
+                manual.template,
+                question.position,
+                value,
+                event,
+                now,
+              );
+        if (!applied) return 'unclear';
+        recordQuestionnaireChange(db, scope, {
+          request: id,
+          source: id,
+          action: 'edit',
+          recorded: 1,
+          partial: false,
+        });
+        return 'saved';
+      });
+    },
     open(scope: ConnectionScope, actor: UserId, sequence: number, at: number, now: number) {
       return lifecycle.transaction(scope, (db) => {
         if (
@@ -272,6 +429,8 @@ export function questionnaireManagementStore(storage: Storage) {
           value,
           { scope, messageId: String(sequence), at },
           now,
+          // Нумерованный редактор публикует новый ответ. Обычная правка сохраняет ограничения.
+          'publish',
         )
           ? `Ответ на вопрос № ${position} сохранён.`
           : null;

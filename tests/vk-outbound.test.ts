@@ -53,6 +53,104 @@ function fixture(
   return { outbound, request, sent, keep, chatId: `vk:${peer}` as const };
 }
 
+it.each([true, false])(
+  'длинная анкета и фото одним ответом, в квитанции есть оба вложения %s',
+  async (complete) => {
+    const f = fixture(2_000_000_041, {
+      transform: (row) => ({
+        ...row,
+        attachments: [
+          { type: 'doc', doc: { owner_id: -314, id: 5 } },
+          ...(complete ? [{ type: 'photo', photo: { owner_id: -314, id: 7 } }] : []),
+        ],
+      }),
+    });
+    const text = 'Ответ участника. '.repeat(300);
+    const outbound = createVkOutbound({
+      groupId,
+      api: {
+        request: f.request,
+        uploadReplyPhoto: async () => 'photo-314_7',
+        uploadDocument: async (_peer, file) => {
+          expect(Buffer.from(file.bytes).toString()).toBe(text);
+          return 'doc-314_5';
+        },
+      },
+      prepareControlFile: async (body) => ({
+        text: 'Анкета в файле',
+        file: { name: 'summary.txt', bytes: Buffer.from(body) },
+      }),
+    });
+    const result = await outbound.send({
+      chatId: f.chatId,
+      kind: 'service',
+      text,
+      sendId: 33,
+      replyToMessageId: '7',
+      replyAuthor: 'vk:161',
+      questionnairePhoto: { mediaType: 'image/jpeg', base64: 'AQ==' },
+      isCurrent: () => true,
+      allow: async () => true,
+      beforeSend: () => true,
+      confirmPart: f.keep,
+    });
+    expect(f.sent()).toHaveLength(1);
+    expect(f.sent()[0]?.[1]).toMatchObject({
+      attachment: 'doc-314_5,photo-314_7',
+      message: 'Анкета в файле',
+    });
+    expect(result.kind).toBe(complete ? 'delivered' : 'unknown');
+    if (complete) expect(f.keep.mock.calls[0]?.[0].replyToMessageId).toBe('7');
+    else expect(f.keep).not.toHaveBeenCalled();
+  },
+);
+
+it.each(['upload', 'changed', 'revoked'])(
+  'ошибка загрузки фото оставляет только доступный текст той же версии — %s',
+  async (scenario) => {
+    const f = fixture(2_000_000_041);
+    let current = true;
+    let allowed = true;
+    const outbound = createVkOutbound({
+      groupId,
+      api: {
+        request: f.request,
+        uploadReplyPhoto: async () => {
+          current = scenario !== 'changed';
+          allowed = scenario !== 'revoked';
+          throw new Error('photo unavailable');
+        },
+      },
+      wait: async () => undefined,
+    });
+    const result = await outbound.send({
+      chatId: f.chatId,
+      kind: 'service',
+      text: 'Анкета с доступными ответами',
+      sendId: 34,
+      replyToMessageId: '7',
+      replyAuthor: 'vk:161',
+      questionnairePhoto: { mediaType: 'image/jpeg', base64: 'AQ==' },
+      isCurrent: () => current,
+      allow: async () => allowed,
+      beforeSend: () => true,
+      confirmPart: f.keep,
+    });
+    if (scenario !== 'upload') {
+      expect(f.sent()).toHaveLength(0);
+      expect(result.kind).toBe('failed');
+      return;
+    }
+    expect(result.kind).toBe('delivered');
+    expect(f.sent()).toHaveLength(1);
+    expect(f.sent()[0]?.[1].attachment).toBeUndefined();
+    expect(f.keep.mock.calls[0]?.[0]).toMatchObject({
+      text: 'Анкета с доступными ответами',
+      replyToMessageId: '7',
+    });
+  },
+);
+
 describe('разбиение текста VK', () => {
   it('применяет проверенный предел в байтах и сохраняет Unicode', () => {
     const family = '🧑‍🔬';

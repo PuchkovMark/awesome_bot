@@ -6,6 +6,53 @@ import {
 } from '../../storage/profile-inference-evidence';
 import { formLines, numberedLine, omittedAnswer } from './form-lines';
 
+// Обычный ответ мог содержать вопросы без служебной квитанции показа.
+// Принимаем только полный список в прежнем порядке без вариантов и примеров.
+export function matchesQuestionList(text: string, questions: readonly QuestionnaireQuestion[]) {
+  const lines = text
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (
+    lines.length === questions.length + 1 &&
+    /^(?:вот |твоя |ваша )?(?:анкета|вопросы)[^?]*[:.!]$/iu.test(lines[0]!)
+  )
+    lines.shift();
+  return (
+    lines.length === questions.length &&
+    questions.every(({ position, text }, index) => {
+      const line = lines[index]!;
+      const marker = numberedLine.exec(line);
+      return marker ? Number(marker[1]) === position && marker[2] === text : line === text;
+    })
+  );
+}
+
+export function mappedSubmission(
+  questions: readonly QuestionnaireQuestion[],
+  answers: Readonly<Record<string, string>>,
+) {
+  const fields: SubmittedField[] = [];
+  const missing: number[] = [];
+  const keys = questions.map(({ text }) => inferenceField(text));
+  for (const [index, { position }] of questions.entries()) {
+    const value = answers[position];
+    const field = keys[index]!;
+    if (
+      !value ||
+      value.length > 600 ||
+      !field ||
+      field.startsWith('questionnaire:') ||
+      keys.indexOf(field) !== keys.lastIndexOf(field)
+    ) {
+      missing.push(position);
+      continue;
+    }
+    fields.push({ field, value });
+  }
+  return { fields, skipped: missing.length, missing };
+}
+
 export interface SubmittedField {
   field: string;
   value: string;

@@ -310,7 +310,9 @@ test('разбор на границе очереди, отказ квоты, п
     });
     expect(await run(work)).toMatchObject({
       outcome: 'completed',
-      result: { text: 'Анкета сохранена частично. Записано полей — 2.' },
+      result: {
+        text: 'Анкета сохранена частично. Записано полей — 2. Можно дополнить по номеру — 2.',
+      },
     });
     expect(recordUsage).toHaveBeenCalledTimes(2);
     expect(recording).toHaveBeenCalledOnce();

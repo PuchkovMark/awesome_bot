@@ -9,6 +9,7 @@ import { isQuestionnaireMember } from './questionnaire-input';
 import { profileAdmitted } from './personal-data-store';
 import { readDeparture } from './participant-departures';
 import { drawingPhotos, drawingLifetime, visibleDrawings } from './drawing-archive';
+import { recordQuestionnaireChange, readQuestionnaireChange } from './questionnaire-operations';
 
 interface Choice {
   code: string;
@@ -96,9 +97,32 @@ function choice(db: Database, target: Subject, code: string, now: number) {
     return;
   return row;
 }
+function attachment(db: Database, target: Subject, command: string, at: number, now: number) {
+  const view = owner(db, target, now);
+  if (
+    !view ||
+    at > now + 60000 ||
+    at + 900000 <= now ||
+    !profileAdmitted(db, target.scope, target.user, at, 'write')
+  )
+    return;
+  const id = db
+    .prepare(
+      `SELECT id FROM personal_visible_messages m WHERE chat_id=? AND user_id=? AND platform_message_id=? AND timestamp=?
+ AND role='user' AND sender_bot=0 AND attachment_count=1 AND forwarded_sources IS NULL
+ AND NOT EXISTS (SELECT 1 FROM questionnaire_picture_choices WHERE ${subject} AND CAST(command AS INTEGER)>=CAST(? AS INTEGER))`,
+    )
+    .pluck()
+    .get(target.scope.chatId, target.user, command, at, ...params(target), command);
+  if (typeof id !== 'number' || readQuestionnaireChange(db, target.scope, id, 'picture')) return;
+  return { id, signature: view.signature };
+}
 export function questionnairePictureStore(storage: Storage) {
   const life = lifecycleBackend(storage);
   return {
+    attachment(target: Subject, command: string, at: number, now: number) {
+      return life.transaction(target.scope, (db) => attachment(db, target, command, at, now));
+    },
     drawings(target: Subject, reply: string, now: number) {
       return life.transaction(target.scope, (db) => {
         if (!owner(db, target, now)) return [];
@@ -177,14 +201,26 @@ export function questionnairePictureStore(storage: Storage) {
         return drawingPhotos(db, target.scope, query(target, now), [row.drawing_id], now)?.[0];
       });
     },
-    commit(target: Subject, code: string, bytes: Buffer | undefined, now: number) {
+    commit(
+      target: Subject,
+      code: string,
+      bytes: Buffer | undefined,
+      now: number,
+      direct?: { signature: string; id: number; command: string; at: number },
+    ) {
       return life.transaction(target.scope, (db) => {
         const view = owner(db, target, now);
         if (!view) return;
         if (view.revision === code) return 'duplicate' as const;
-        const item = choice(db, target, code, now);
-        if (!item) return;
-        const remove = item.photo_ref === null && item.drawing_id === null;
+        let remove = false;
+        if (direct) {
+          const source = attachment(db, target, direct.command, direct.at, now);
+          if (!source || source.id !== direct.id || source.signature !== direct.signature) return;
+        } else {
+          const item = choice(db, target, code, now);
+          if (!item) return;
+          remove = item.photo_ref === null && item.drawing_id === null;
+        }
         if (remove ? bytes !== undefined : !bytes?.length || bytes.length > 2097152) return;
         db.prepare(
           `INSERT INTO questionnaire_pictures(chat_id,generation,user_id,attempt,submitted_fact,revision,changed_at,image) VALUES(?,?,?,?,?,?,?,?)
@@ -193,6 +229,14 @@ export function questionnairePictureStore(storage: Storage) {
         db.prepare('DELETE FROM questionnaire_picture_choices WHERE ' + subject).run(
           ...params(target),
         );
+        if (direct)
+          recordQuestionnaireChange(db, target.scope, {
+            request: direct.id,
+            source: direct.id,
+            action: 'picture',
+            recorded: 1,
+            partial: false,
+          });
         return remove ? ('removed' as const) : ('saved' as const);
       });
     },

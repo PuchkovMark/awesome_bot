@@ -102,6 +102,8 @@ export function validSubmissionReplies() {
     ) &&
     !unconfirmedSubmission('Посмотреть свою анкету можно командой /анкета показать.') &&
     invalidQuestionnaireSyntax('/анкета записать', true) &&
+    invalidQuestionnaireSyntax('/сохранить-анкету', true) &&
+    unconfirmedSubmission('Я запомню ответы и сохраню анкету.') &&
     !invalidQuestionnaireSyntax('/анкета показать @участник', true) &&
     unsupportedEmptyQuestionnaire('В анкете только имя, интересов не указано.') &&
     unsupportedEmptyQuestionnaire('Анкета участника пуста.') &&

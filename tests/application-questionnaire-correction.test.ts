@@ -30,7 +30,7 @@ test('при удалении ошибочной ручной анкеты ис�
     const source = app.submit(values.map((v, i) => i + 1 + '. ' + v).join('\n'), 41);
     await app.journaled(source);
     tick();
-    await app.published(app.submit('/сохранить-анкету', 42, app.message(source)));
+    await app.published(app.submit('Пенёк, сохрани эту анкету', 42, app.message(source)));
     // Воспроизводим старое завершение без основания записи.
     app.db
       .prepare(

@@ -1009,6 +1009,8 @@ export async function runApplication(
       const answerSubmitted = submittedQuestionnaireHandler({
         storage,
         personaReplies,
+        sessionId: createLlmSessionId('submission:' + config.sessionSecret, historyRevision),
+        maxOutputTokens: preparation.config.maxOutputTokens,
         authorized: async (scope, userId) => {
           if (!authorization) return false;
           const actor = authorization.context({ scope, userId });
@@ -1106,7 +1108,7 @@ export async function runApplication(
         },
         ...(chooseCommand && { commandAnswer: chooseCommand }),
         async questionnaireAnswer(work) {
-          return (await answerSubmitted(work)) ?? answerQuestionnaire(work);
+          return (await answerQuestionnaire(work)) ?? answerSubmitted(work);
         },
         storage,
         logger,
@@ -1632,7 +1634,10 @@ export async function runApplication(
               journalLabel: 'Управление личными разговорами',
               conversation,
             };
-          if (isSaveSubmittedQuestionnaire(message.text))
+          if (
+            isSaveSubmittedQuestionnaire(message.text) &&
+            (message.isMentioned || /^пен[её]к[,\s]/iu.test(message.text.trim()))
+          )
             return validSubmittedReply(connectedStorage, scope, message)
               ? { action: 'onboarding.self.manage', minimumRole: 'member', saveProfile: true }
               : helpAction;
@@ -1760,7 +1765,17 @@ export async function runApplication(
                     );
             trackPublication(
               message.isGroupChat
-                ? channel.replyGroupControl(context.scope, text, guard)
+                ? channel.replyGroupControl(
+                    context.scope,
+                    text,
+                    isSaveSubmittedQuestionnaire(input)
+                      ? {
+                          ...guard,
+                          replyToMessageId: message.messageId,
+                          replyAuthor: message.userId,
+                        }
+                      : guard,
+                  )
                 : channel.replyPrivateControl(message.userId, text, guard),
             );
             return;

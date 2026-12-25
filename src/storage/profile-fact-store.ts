@@ -1,3 +1,4 @@
+import { ownSubmission } from '../core/questionnaire/form-lines';
 import type { ConnectionScope, UserId } from '../contracts/index';
 import type { Database } from 'better-sqlite3';
 import type { QuestionnaireRevision } from '../contracts/questionnaire';
@@ -14,6 +15,7 @@ import type {
 import { historyBounds } from './history-retention-store';
 import { interestKey, ownInterestRestriction, selectOwnProfile } from './profile-fact-selection';
 import { questionnaireFieldPrefix } from './questionnaire-types';
+import { readQuestionnaireChange, recordQuestionnaireChange } from './questionnaire-operations';
 import type {
   ProfileCommandChange,
   ProfileCommandEvent,
@@ -24,7 +26,7 @@ import { profileAdmitted } from './personal-data-store';
 import { compositeId, object, requireInput } from './validation';
 import type { Storage } from './types';
 import { isSaveSubmittedQuestionnaire } from '../core/questionnaire/text';
-import type { SubmittedField } from '../core/questionnaire/submitted-form';
+import { matchesQuestionList, type SubmittedField } from '../core/questionnaire/submitted-form';
 
 function validate(change: ProfileFactChange) {
   if (change?.kind === 'withdraw') {
@@ -288,6 +290,21 @@ function writeProfileEdit(
   return 'applied';
 }
 
+export function editSubmittedAnswer(
+  db: Database,
+  scope: ConnectionScope,
+  actor: UserId,
+  fact: OwnProfileFact,
+  value: string,
+  event: ProfileCommandEvent,
+  now: number,
+) {
+  requireInput(db.inTransaction && chatKind(scope) === 'group');
+  return (
+    writeProfileEdit(db, scope, actor, fact, { kind: 'correct', value }, event, now) === 'applied'
+  );
+}
+
 export function editQuestionnaireAnswer(
   db: Database,
   scope: ConnectionScope,
@@ -298,6 +315,7 @@ export function editQuestionnaireAnswer(
   value: string,
   event: ProfileCommandEvent,
   now: number,
+  visibility: 'preserve' | 'publish' = 'preserve',
 ) {
   requireInput(
     db.inTransaction &&
@@ -310,8 +328,16 @@ export function editQuestionnaireAnswer(
   const fact = selectOwnProfile(db, scope, actor, now).find((row) => row.fieldKey === field);
   if (fact)
     return (
-      writeProfileEdit(db, scope, actor, fact, { kind: 'correct', value }, event, now, attempt) ===
-      'applied'
+      writeProfileEdit(
+        db,
+        scope,
+        actor,
+        fact,
+        { kind: 'correct', value },
+        event,
+        now,
+        visibility === 'publish' || fact.visibility === 'chat' ? attempt : undefined,
+      ) === 'applied'
     );
   recordQuestionnaireFacts(
     db,
@@ -407,7 +433,33 @@ export function createProfileFactStore(lifecycle: LifecycleBackend) {
       return 'recorded';
     });
   }
-  return { record, writePrivateFact };
+  function recordSubmittedField(
+    db: Database,
+    scope: ConnectionScope,
+    user: UserId,
+    source: number,
+    item: SubmittedField,
+  ) {
+    requireInput(db.inTransaction);
+    const result = record(scope, user, 'self', {
+      subjectId: user,
+      messageId: source,
+      change: { kind: 'set', fieldKey: item.field, value: item.value, reliability: 'unverified' },
+    });
+    if (result !== 'recorded') return result;
+    const linked = db
+      .prepare(
+        `INSERT INTO submitted_questionnaire_fields
+       SELECT f.id FROM profile_facts f JOIN messages m ON m.id=? AND m.chat_id=f.chat_id
+         AND m.platform_message_id=f.source_message_id AND m.user_id=f.user_id
+       WHERE f.chat_id=? AND f.generation=? AND f.user_id=? AND f.field_key=? AND f.value=?
+         AND f.source_kind='self' AND f.change_kind='set'`,
+      )
+      .run(source, scope.chatId, scope.generation, user, item.field, item.value);
+    if (linked.changes !== 1) throw new Error('profile_write_unconfirmed');
+    return result;
+  }
+  return { record, writePrivateFact, recordSubmittedField };
 }
 
 export function submittedProfileTarget(
@@ -434,15 +486,55 @@ export function submittedProfile(
   life: LifecycleBackend,
   scope: ConnectionScope,
   requestId: number,
+  direct?: QuestionnaireRevision,
 ) {
   const records = createProfileFactStore(life);
+  function directTarget(
+    db: Database,
+    request: Origin,
+    template: QuestionnaireRevision,
+    now: number,
+  ) {
+    const bounds = historyBounds(db, scope.chatId, now);
+    const message = db
+      .prepare(
+        `SELECT q.reply_to_message_id AS parent,p.text AS questions FROM messages q
+       JOIN chats c ON c.chat_id=q.chat_id AND c.enabled=1 AND c.response_mode<>'silent'
+       LEFT JOIN context_visible_messages p ON p.chat_id=q.chat_id AND p.platform_message_id=q.reply_to_message_id
+         AND p.id<q.id AND p.role='assistant' AND p.purpose='conversation' AND p.id>? AND p.timestamp>?
+       WHERE q.id=? AND q.chat_id=? AND q.attachment_count=0 AND q.forwarded_sources IS NULL
+         AND NOT EXISTS(SELECT 1 FROM message_voice_recordings WHERE message_id=q.id)
+         AND NOT EXISTS(SELECT 1 FROM questionnaire_progress WHERE chat_id=q.chat_id AND generation=? AND user_id=q.user_id AND state<>'completed')
+         AND NOT EXISTS(SELECT 1 FROM questionnaire_show_receipts WHERE chat_id=q.chat_id AND generation=? AND receipt=q.reply_to_message_id)
+         AND NOT EXISTS(SELECT 1 FROM questionnaire_invitation_parts p JOIN greeting_windows w ON w.id=p.window_id
+           WHERE w.chat_id=q.chat_id AND w.generation=? AND p.receipt=q.reply_to_message_id)`,
+      )
+      .get(
+        bounds.clearedThrough,
+        bounds.expiredThrough,
+        requestId,
+        scope.chatId,
+        scope.generation,
+        scope.generation,
+        scope.generation,
+      ) as { parent: string | null; questions: string | null } | undefined;
+    if (!message) return;
+    if (
+      message.parent
+        ? !message.questions || !matchesQuestionList(message.questions, template.questions)
+        : !ownSubmission(request.text)
+    )
+      return;
+    return { sourceId: requestId, attachmentCount: 0 };
+  }
   function source(db: Database) {
     const now = Date.now();
     const request = origin(db, scope, requestId, true, now);
     if (
       !request ||
       chatKind(scope) !== 'group' ||
-      (!isSaveSubmittedQuestionnaire(request.text) &&
+      (!direct &&
+        !isSaveSubmittedQuestionnaire(request.text) &&
         !db
           .prepare(
             "SELECT 1 FROM command_requests WHERE source=? AND generation=? AND action='formSave' AND receipt IS NULL AND consumed IS NULL",
@@ -451,24 +543,27 @@ export function submittedProfile(
     )
       return;
     // Цель берём только из пары сообщений в журнале. Модель не задаёт ни автора, ни номер.
-    const target = db
-      .prepare(
-        `SELECT s.id AS sourceId, s.attachment_count AS attachmentCount
+    const target = direct
+      ? directTarget(db, request, direct, now)
+      : (db
+          .prepare(
+            `SELECT s.id AS sourceId, s.attachment_count AS attachmentCount
        FROM messages q
        JOIN messages s ON s.chat_id=q.chat_id AND s.platform_message_id=q.reply_to_message_id AND s.id<q.id
        JOIN chats c ON c.chat_id=q.chat_id AND c.enabled=1 AND c.response_mode<>'silent'
        WHERE q.id=? AND q.chat_id=? AND q.attachment_count=0
        AND q.forwarded_sources IS NULL AND s.forwarded_sources IS NULL
        AND NOT EXISTS (SELECT 1 FROM message_voice_recordings WHERE message_id IN (q.id,s.id))`,
-      )
-      .get(requestId, scope.chatId) as
-      { sourceId: number; attachmentCount: number | null } | undefined;
+          )
+          .get(requestId, scope.chatId) as
+          { sourceId: number; attachmentCount: number | null } | undefined);
     if (!target) return;
     const form = origin(db, scope, target.sourceId, true, now);
     if (!form || !profileAdmitted(db, scope, form.userId, form.at, 'write')) return;
     const existing = db
       .prepare(
-        `SELECT count(*) FROM profile_facts WHERE chat_id=? AND generation=? AND user_id=?
+        `SELECT count(*) FROM profile_facts f JOIN submitted_questionnaire_fields b ON b.fact_id=f.id
+        WHERE chat_id=? AND generation=? AND user_id=?
         AND source_message_id=? AND source_kind='self' AND change_kind='set'`,
       )
       .pluck()
@@ -495,25 +590,29 @@ export function submittedProfile(
     read: () => life.transaction(scope, source),
     current: (expected: Submission, count: number) =>
       life.transaction(scope, (db) => matched(db, expected)?.existing === count),
-    save(expected: Submission, fields: readonly SubmittedField[]) {
+    receipt(expected: Submission) {
+      return life.transaction(scope, (db) => {
+        const row = readQuestionnaireChange(db, scope, expected.sourceId, 'save');
+        if (row?.request === requestId && matched(db, expected)?.existing === row.recorded)
+          return row;
+      });
+    },
+    save(
+      expected: Submission,
+      fields: readonly SubmittedField[],
+      partial = false,
+      orderedRevision?: number,
+    ) {
       return life.transaction(scope, (db) => {
         const form = matched(db, expected);
         if (!form) return;
-        if (form.existing) return { recorded: 0, duplicate: form.existing };
+        if (form.existing || readQuestionnaireChange(db, scope, form.sourceId, 'save'))
+          return { recorded: 0, duplicate: form.existing };
         const { sourceId } = form;
         let recorded = 0;
         let duplicate = 0;
         for (const item of fields) {
-          const result = records.record(scope, form.userId, 'self', {
-            subjectId: form.userId,
-            messageId: sourceId,
-            change: {
-              kind: 'set',
-              fieldKey: item.field,
-              value: item.value,
-              reliability: 'unverified',
-            },
-          });
+          const result = records.recordSubmittedField(db, scope, form.userId, sourceId, item);
           if (result === 'blocked') throw new Error('profile_source_unavailable');
           if (item.private) {
             const visibility = records.record(scope, form.userId, 'self', {
@@ -533,14 +632,15 @@ export function submittedProfile(
         }
         // Учитываем только собственные изменения этой анкеты. Фоновые факты не подтверждают команду.
         if (source(db)?.existing !== recorded) throw new Error('profile_write_unconfirmed');
-        const linked = db
-          .prepare(
-            `INSERT INTO submitted_questionnaire_fields
-          SELECT id FROM profile_facts WHERE chat_id=? AND generation=? AND user_id=?
-          AND source_message_id=? AND source_kind='self' AND change_kind='set'`,
-          )
-          .run(scope.chatId, scope.generation, form.userId, form.messageId);
-        if (linked.changes !== recorded) throw new Error('profile_write_unconfirmed');
+        if (recorded)
+          recordQuestionnaireChange(db, scope, {
+            request: requestId,
+            source: sourceId,
+            action: 'save',
+            recorded,
+            partial: partial || duplicate > 0,
+            ...(orderedRevision && { orderedRevision }),
+          });
         return { recorded, duplicate };
       });
     },

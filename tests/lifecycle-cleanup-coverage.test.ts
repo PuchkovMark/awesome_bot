@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { migrate } from '../src/storage/migrate';
 const tables = [
+  'questionnaire_operations',
   'birthday_deliveries',
   'birthday_schedules',
   'birthday_choices',
@@ -246,6 +247,8 @@ const tables = [
   'sqlite_sequence',
 ];
 const others = [
+  'questionnaire_operation_source',
+  'questionnaire_operation_hide',
   'birthdays_due',
   'birthday_part',
   'birthday_deliveries_forget',
@@ -729,6 +732,8 @@ test('уведомления и события следуют за источн�
       ['legacy_drawing_audience', 'drawing_archive'],
       ['member_events', 'chat_connections'],
       ['submitted_questionnaire_fields', 'profile_facts'],
+      ['questionnaire_operations', 'messages'],
+      ['questionnaire_operations', 'chat_connections'],
       ['questionnaire_show_receipts', 'chat_connections'],
       ['questionnaire_answer_evidence', 'questionnaire_inputs'],
       ['author_work_pauses', 'queue_jobs'],

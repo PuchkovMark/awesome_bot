@@ -517,6 +517,8 @@ F1.6b выполнена по утверждённым задаче и план�
 
 ## Веха 8. Знакомство
 
+[256. Заполнять анкету в разговоре и отвечать на конкретное сообщение в VK](tasks/completed/256-questionnaire-dialogue-and-replies.md) — выполнено 25 декабря 2026 года. [План фичи](plans/completed/256-questionnaire-dialogue-and-replies.md) · [План реализации](impl-plans/completed/256-questionnaire-dialogue-and-replies.md) · [Ревью, проверки и ограничения модели](reviews/256-questionnaire-dialogue-and-replies.md). Рабочая установка не обновлялась.
+
 [249. Прикрепить картинку к своей анкете обычной просьбой](tasks/completed/249-questionnaire-picture-request.md) — выполнено 24 декабря 2026 года. [План фичи](plans/completed/249-questionnaire-picture-request.md) · [План реализации](impl-plans/completed/249-questionnaire-picture-request.md) · [Ревью и проверки](reviews/249-questionnaire-picture-request.md)
 
 [245. Исправить заполнение и показ анкеты в беседе](tasks/245-questionnaire-completion.md) — задача, [план фичи](plans/245-questionnaire-completion.md) и [план реализации](impl-plans/245-questionnaire-completion.md) утверждены 23 декабря 2026 года. Изменения включены в [выпуск](reviews/243-251-release-2026-12-25.md). Прикрепление картинки оформлено отдельно в [№249](tasks/completed/249-questionnaire-picture-request.md). [Разбор ошибочных завершений и разрывов связи](reviews/245-questionnaire-incident.md).

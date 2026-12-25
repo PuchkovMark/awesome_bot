@@ -57,16 +57,23 @@ test('версия 154 сохраняет прежние допуски анке
       legacy: db.prepare('SELECT * FROM legacy_member_fields').all(),
     });
     const before = contents();
+    const through154 = migrations.slice(0, 154);
     for (let i = 0; i < 2; i++) {
       db.close();
       db = new Database(files.path);
       db.pragma('foreign_keys=ON');
-      migrate(db);
-      expect(verifyMigrationHistory(db, migrations)).toBe(migrations.length);
+      migrate(db, through154);
+      expect(verifyMigrationHistory(db, through154)).toBe(154);
       expect(contents()).toEqual(before);
       expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
       expect(db.pragma('foreign_key_check')).toEqual([]);
     }
+    migrate(db);
+    expect(verifyMigrationHistory(db, migrations)).toBe(migrations.length);
+    expect(contents()).toMatchObject({
+      ...before,
+      objects: expect.arrayContaining(before.objects),
+    });
     db.exec(access);
     for (const change of [
       "field_key='name'",

@@ -17,6 +17,8 @@ export interface TracePublication {
     | 'tool_source_unavailable'
     | 'response_mode'
     | 'no_reply'
+    | 'reply_unavailable'
+    | 'reply_mismatch'
     | 'notice_period'
     | 'response_rate'
     | 'trace_write_failed'

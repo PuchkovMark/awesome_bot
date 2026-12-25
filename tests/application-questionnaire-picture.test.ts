@@ -95,7 +95,7 @@ test.each([
         app.at(1000);
         const original = app.submit('Имя: Ирина\nГород (только боту): Тула', 41);
         await app.journaled(original);
-        await app.published(app.submit('/сохранить-анкету', 42, app.message(original)));
+        await app.published(app.submit('Пенёк, сохрани эту анкету', 42, app.message(original)));
         app.at(3000);
         app.submit('/анкета', 41);
         await wait(() => expect(app.sends.at(-1)?.text).toContain('Ирина'));
@@ -139,52 +139,72 @@ test.each([
       }
       const code = () =>
         app.sends.at(-1)?.text.match(/\/анкета фото подтвердить [a-f0-9]{16}/u)?.[0];
-      await wait(() => expect(code(), app.sends.at(-1)?.text).toBeDefined());
-      expect(app.sends.at(-1)?.text).toContain('30 дней');
-      const accept = code()!;
-      expect(app.sends.filter((s) => s.text.includes(accept))).toHaveLength(1);
-      if (kind !== 'archive') {
-        expect(app.complete).not.toHaveBeenCalled();
-        expect(
-          app.db.prepare('SELECT photo_ref FROM questionnaire_picture_choices').pluck().get(),
-        ).toBe('41:8');
-      }
       const saved = () =>
         app.db
           .prepare('SELECT count(*) FROM questionnaire_pictures WHERE image IS NOT NULL')
           .pluck()
           .get();
-      expect(saved()).toBe(0);
-      app.at(18000);
-      app.submit(accept, 42);
-      await wait(() => expect(app.sends.at(-1)?.text).toContain('Не удалось подтвердить'));
-      expect(saved()).toBe(0);
-      app.at(21000);
-      app.submit(accept);
-      await wait(() => expect(app.sends.at(-1)?.text).toContain('в анкете сохранил'));
-      expect(saved()).toBe(1);
-      app.at(25000);
-      app.submit(accept);
-      await wait(() => expect(app.sends.at(-1)?.text).toContain('уже применён'));
+      if (kind === 'archive') {
+        await wait(() => expect(code(), app.sends.at(-1)?.text).toBeDefined());
+        expect(app.sends.at(-1)?.text).toContain('30 дней');
+        const accept = code()!;
+        expect(app.sends.filter((s) => s.text.includes(accept))).toHaveLength(1);
+        expect(saved()).toBe(0);
+        app.at(18000);
+        app.submit(accept, 42);
+        await wait(() => expect(app.sends.at(-1)?.text).toContain('Не удалось подтвердить'));
+        expect(saved()).toBe(0);
+        app.at(21000);
+        app.submit(accept);
+        await wait(() => expect(app.sends.at(-1)?.text).toContain('в анкете сохранил'));
+        expect(saved()).toBe(1);
+        app.at(25000);
+        app.submit(accept);
+        await wait(() => expect(app.sends.at(-1)?.text).toContain('уже применён'));
+      } else {
+        await wait(() => expect(app.sends.at(-1)?.text).toContain('в анкете сохранил'));
+        expect(code()).toBeUndefined();
+        expect(saved()).toBe(1);
+        expect(app.complete).not.toHaveBeenCalled();
+        expect(app.db.prepare('SELECT * FROM questionnaire_picture_choices').get()).toBeUndefined();
+        expect(
+          app.db
+            .prepare("SELECT count(*) FROM questionnaire_operations WHERE action='picture'")
+            .pluck()
+            .get(),
+        ).toBe(1);
+      }
       if (kind === 'submitted') {
         app.at(29000);
         const next = photoAttachment(9);
         next.photo.owner_id = 41;
-        app.submit('/анкета фото', 41, undefined, peer, false, undefined, [next]);
-        await wait(() => expect(code()).toBeDefined());
-        const replacement = code()!;
-        expect(replacement).not.toBe(accept);
-        app.at(32000);
-        app.submit(replacement);
-        await wait(() => expect(app.sends.at(-1)?.text).toContain('в анкете сохранил'));
-        expect(saved()).toBe(1);
-        expect(app.db.prepare('SELECT revision FROM questionnaire_pictures').pluck().get()).toBe(
-          replacement.split(' ').at(-1),
+        const revision = () =>
+          app.db.prepare('SELECT revision FROM questionnaire_pictures').pluck().get();
+        const previous = revision();
+        const selection = app.submit(
+          'Пенёк, замени фото в моей анкете',
+          41,
+          undefined,
+          peer,
+          false,
+          undefined,
+          [next],
         );
+        await app.published(selection);
+        expect(app.sends.at(-1)?.text).toContain('в анкете сохранил');
+        expect(code()).toBeUndefined();
+        expect(saved()).toBe(1);
+        expect(revision()).not.toBe(previous);
+        expect(
+          app.db
+            .prepare("SELECT count(*) FROM questionnaire_operations WHERE action='picture'")
+            .pluck()
+            .get(),
+        ).toBe(2);
       }
       app.at(31 * 86400000);
       const n = app.sends.length;
-      app.submit('/анкета показать @id41', 42);
+      const viewRequest = app.submit('/анкета показать @id41', 42);
       await wait(() => expect(app.sends.slice(n).some((r) => !!r.attachments?.length)).toBe(true));
       await wait(() =>
         expect(app.sends.at(-1)?.text).toContain(
@@ -192,6 +212,9 @@ test.each([
         ),
       );
       expect(app.sends.at(-1)?.text).not.toContain('Тула');
+      expect(app.sends.slice(n)).toHaveLength(1);
+      expect(app.sends[n]?.reply_message?.conversation_message_id).toBe(viewRequest);
+      expect(app.sends[n]?.attachments).toHaveLength(1);
       app.at(31 * 86400000 + 6000);
       app.submit('/анкета фото снять');
       await wait(() => expect(code()).toBeDefined());
@@ -223,6 +246,7 @@ test.each([
 );
 
 test('новое фото в ответе на рисунок имеет приоритет. При потере фото рисунок не подставляется', async () => {
+  let loseSource = () => {};
   const app = await fixture({
     greetings: { members: [41, 42] },
     maintainLease: true,
@@ -232,7 +256,10 @@ test('новое фото в ответе на рисунок имеет при�
       photo: { mediaType: 'image/png', base64: testPhotoBytes[0] },
     }),
     uploadReplyPhoto: async () => 'photo-314_45',
-    photoFetch: async () => photoResponse(1),
+    photoFetch: async () => {
+      loseSource();
+      return photoResponse(1);
+    },
   });
   const waitForReply = (part: string) =>
     vi.waitFor(() => expect(app.sends.at(-1)?.text).toContain(part), { timeout: 18000 });
@@ -281,13 +308,14 @@ test('новое фото в ответе на рисунок имеет при�
     expect(choice()).toEqual([]);
     app.at(30000);
     const selection = app.submit(request, 41, parent, peer, false, undefined, photos.slice(0, 1));
-    await waitForReply('15 минут');
-    expect(choice()).toEqual([{ user_id: 'vk:41', photo_ref: '41:8', drawing_id: null }]);
-    expect(picture()).toEqual(previous);
-    app.hideVkMessage(selection);
-    app.at(34000);
-    app.submit(command());
-    await waitForReply('Не удалось подтвердить');
+    loseSource = () => app.hideVkMessage(selection);
+    await app.journaled(selection);
+    await app.emptyPoll();
+    await vi.waitFor(() => expect(picture()).toEqual(previous));
+    expect(choice()).toEqual([]);
+    expect(
+      app.db.prepare("SELECT * FROM questionnaire_operations WHERE action='picture'").get(),
+    ).toBeUndefined();
     expect(picture()).toEqual(previous);
   } finally {
     await app.close();

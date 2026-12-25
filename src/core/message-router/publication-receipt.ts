@@ -39,7 +39,8 @@ export function receiptEffects(input: ReceiptInput) {
   const accumulated =
     topicText !== undefined && answer && !repeated ? topicText + part.text : topicText;
   return {
-    replyValid: !attached || (firstOrRepeat && sameTarget),
+    replyValid:
+      group && previous.size === 0 ? sameTarget : !attached || (firstOrRepeat && sameTarget),
     noticeValid: attached && firstOrRepeat && sameTarget,
     web: answer && !clarification,
     choice:

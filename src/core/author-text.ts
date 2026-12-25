@@ -1,4 +1,4 @@
-const pairedQuotes = /«[^»]*»|“[^”]*”|"[^"\n]*"|\x60[^\x60]*\x60/gu;
+const pairedQuotes = /«[^»]*»|„[^“]*“|“[^”]*”|"[^"\n]*"|\x60[^\x60]*\x60/gu;
 const quoteLine = /^[^\S\r\n]*>.*$/mu;
 const quotePattern = `${pairedQuotes.source}|"[^"]*"|${quoteLine.source}`;
 
@@ -13,8 +13,9 @@ export function unquotedText(text: string): string {
 function quoteEnd(text: string, match: RegExpExecArray): number {
   const end = match.index + match[0].length;
   const opening = match[0][0];
-  if ((opening !== '«' && opening !== '“') || !match[0].includes(opening, 1)) return end;
-  const closing = opening === '«' ? '»' : '”';
+  if ((opening !== '«' && opening !== '„' && opening !== '“') || !match[0].includes(opening, 1))
+    return end;
+  const closing = opening === '«' ? '»' : opening === '„' ? '“' : '”';
   let depth = 1;
   for (let position = match.index + 1; position < text.length; position++) {
     if (text[position] === opening) depth++;

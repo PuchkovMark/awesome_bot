@@ -139,7 +139,7 @@ test('сохранение оригинала ждёт своей очереди
   try {
     submit('1', 'Пенёк, составь отчёт', 'vk:u');
     const first = q.take('owner')!;
-    submit('2', '/сохранить-анкету', 'vk:u');
+    submit('2', 'Пенёк, сохрани эту анкету', 'vk:u');
     submit('3', ' /СОХРАНИТЬ-АНКЕТУ ', 'vk:v');
     expect(q.take('owner', [scope.chatId], undefined, true)).toBeNull();
     expect(q.finish('owner', first, 'completed')).toBe('completed');

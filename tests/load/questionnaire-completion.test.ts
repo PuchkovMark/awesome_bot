@@ -57,7 +57,10 @@ test('задержка модели не закрывает приём анке�
     async function submit(name: string, user: number) {
       const start = performance.now();
       starts.set(name, start);
-      const id = app.submit('Пенёк, меня зовут ' + name, user);
+      const id = app.submit(
+        'Пенёк, ' + ['—', name, ...Array<string>(14).fill('—')].join('\n'),
+        user,
+      );
       await app.journaled(id);
       received.push(performance.now() - start);
       return id;

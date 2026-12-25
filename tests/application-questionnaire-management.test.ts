@@ -44,7 +44,9 @@ async function fill(app: App, start = 1000) {
     ).toBe('completed'),
   );
   await until(() =>
-    expect(app.sends.at(-1)?.text).toBe('Анкета сохранена частично. Записано полей — 2.'),
+    expect(app.sends.at(-1)?.text).toContain(
+      'Анкета сохранена частично. Записано полей — 2. Можно дополнить по номеру',
+    ),
   );
 }
 async function send(

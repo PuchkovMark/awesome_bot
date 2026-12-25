@@ -49,11 +49,11 @@ test.each([41, 3_000_000_042])(
         ),
       );
       app.at(2000);
-      await app.published(app.submit('/сохранить-анкету', 42, app.message(id)));
+      await app.published(app.submit('Пенёк, сохрани эту анкету', 42, app.message(id)));
       app.at(5000);
       async function view(text: string) {
         const start = app.sends.length;
-        app.submit(text, 42);
+        const request = app.submit(text, 42);
         await until(() =>
           expect(
             app.sends
@@ -62,7 +62,10 @@ test.each([41, 3_000_000_042])(
               .join('\n'),
           ).toContain(values[15]!),
         );
-        return app.sends.slice(start).find((m) => m.text.includes(values[15]!))!.text;
+        const result = app.sends.slice(start);
+        expect(result).toHaveLength(1);
+        expect(result[0]?.reply_message?.conversation_message_id).toBe(request);
+        return result[0]!.text;
       }
       const explicit = await view('/анкета показать @id' + author);
       app.at(7000);

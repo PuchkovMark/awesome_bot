@@ -1,7 +1,28 @@
 import { unquotedOriginalParts } from '../author-text';
 import { localMinute } from '../chat-control/local-minute';
 import type { CommandProposal, CommandAction } from '../../contracts/command-action';
-import type { LlmRequest } from '../../llm/types';
+import type { LlmRequest, LlmResult } from '../../llm/types';
+
+export function questionnaireChoice(text: string) {
+  return unquotedOriginalParts(text).some((part) => /(?:^|[^\p{L}])анкет[а-яё]*/iu.test(part));
+}
+
+export function passedCommandChoice(output: string) {
+  return /^\s*\{\s*"action"\s*:\s*"pass"\s*\}\s*$/u.test(output);
+}
+
+export function retryQuestionnaireChoice(
+  request: LlmRequest,
+  result: LlmResult | null | undefined,
+) {
+  if (
+    result?.kind === 'incomplete' ||
+    (result?.kind === 'empty' && result.finishReason === 'length')
+  ) {
+    // Предел выдачи включает рассуждение провайдера. Повторяем только выбор до выполнения действия.
+    return { ...request, maxOutputTokens: 1024 };
+  }
+}
 
 export function commandRequest(
   text: string,

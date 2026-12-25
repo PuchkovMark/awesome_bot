@@ -24,6 +24,10 @@ test('сохранённая анкета относится к автору и�
       app.db.prepare('SELECT COUNT(*) FROM submitted_questionnaire_fields').pluck().get();
     expect(count()).toBe(2);
     app.db.transaction(() => {
+      // В момент миграции 139 основанием служила отдельная команда.
+      app.db
+        .prepare("UPDATE messages SET text='/сохранить-анкету' WHERE role='user' AND text=?")
+        .run(saveSubmittedQuestionnaire);
       app.db.exec(
         'DROP TABLE submitted_questionnaire_fields; DROP INDEX submitted_questionnaire_source;' +
           submittedQuestionnaires.sql,

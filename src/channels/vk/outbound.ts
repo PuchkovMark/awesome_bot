@@ -236,6 +236,19 @@ export function createVkOutbound(options: {
     };
   }
 
+  async function lookupParent(peer: number, cmid: number, guard: VkRequestGuard) {
+    try {
+      return await lookup(peer, cmid, guard);
+    } catch (error) {
+      if (!vkReadRetryable(error) || guard.signal?.aborted || guard.isCurrent?.() === false)
+        throw error;
+      await wait(0, guard.signal);
+      if (guard.isCurrent?.() === false || (guard.allow && !(await guard.allow())))
+        throw new VkRequestCancelled();
+      return lookup(peer, cmid, guard);
+    }
+  }
+
   async function lookupConfirmed(
     peer: number,
     cmid: number,
@@ -599,28 +612,6 @@ export function createVkOutbound(options: {
       ].filter(Boolean).length > 1
     )
       return failed;
-    let controlPhoto: string | undefined;
-    if (input.questionnairePhoto) {
-      if (
-        input.kind !== 'service' ||
-        !input.beforeSend ||
-        !input.isCurrent?.() ||
-        !vkAnswerFits(message, prefix) ||
-        !input.allow ||
-        !(await input.allow())
-      )
-        return failed;
-      const reference = await preparePhoto(
-        peer,
-        input,
-        input.questionnairePhoto,
-        () => null,
-        () => {},
-      );
-      if (!reference || !input.isCurrent() || !(await input.allow())) return failed;
-      controlPhoto = reference.split('_').slice(0, 2).join('_');
-      input = { ...input, mediaReferences: reference };
-    }
     let controlFile: string | undefined;
     let controlFailure = false;
     const longFallback =
@@ -713,13 +704,45 @@ export function createVkOutbound(options: {
       }
       if (!vkAnswerFits(message, prefix)) return failed;
     }
+    let controlPhoto: string | undefined;
+    if (input.questionnairePhoto && !controlFailure) {
+      if (
+        input.kind !== 'service' ||
+        !input.beforeSend ||
+        !input.isCurrent?.() ||
+        !vkAnswerFits(message, prefix) ||
+        !input.allow ||
+        !(await input.allow())
+      )
+        return failed;
+      const reference = await preparePhoto(
+        peer,
+        input,
+        input.questionnairePhoto,
+        () => null,
+        () => {},
+      );
+      // Сбой загрузки до messages.send оставляет доступный текст или файл.
+      // Смена версии карточки или отзыв доступа отменяют всю публикацию.
+      if (input.signal?.aborted || !input.isCurrent() || !(await input.allow())) return failed;
+      if (reference) {
+        controlPhoto = reference.split('_').slice(0, 2).join('_');
+        input = {
+          ...input,
+          mediaReferences: input.mediaReferences
+            ? input.mediaReferences + ',' + reference
+            : reference,
+        };
+      }
+    }
     const replyId = localMessageId(input.replyToMessageId);
     if (
       (!message.trim() && !invitation && !input.voice && !input.generatedPhoto) ||
       (input.replyToMessageId !== undefined && replyId === undefined) ||
       (input.kind === 'notice' && replyId === undefined) ||
       (input.kind === 'service' &&
-        (replyId !== undefined ||
+        ((replyId !== undefined &&
+          (!isVkGroupChat(peer) || !input.replyAuthor || invitation || input.introduction)) ||
           input.sendId === undefined ||
           !Number.isInteger(input.sendId) ||
           input.sendId <= 0 ||
@@ -730,9 +753,9 @@ export function createVkOutbound(options: {
     let parent: VkMessage | undefined;
     if (replyId !== undefined) {
       try {
-        parent = await lookup(peer, replyId, input);
+        parent = await lookupParent(peer, replyId, input);
       } catch {
-        /* Перед отправкой проверяется область источника. */
+        return { kind: 'failed', confirmedParts: 0 };
       }
       if (
         !parent ||
@@ -973,8 +996,8 @@ export function createVkOutbound(options: {
     if (
       !observed ||
       observed.author !== -groupId ||
-      (controlPhoto && observed.media !== controlPhoto) ||
-      (controlFile && observed.media !== controlFile)
+      ((controlPhoto || controlFile) &&
+        observed.media !== [controlFile, controlPhoto].filter(Boolean).join(','))
     )
       return { kind: 'unknown', confirmedParts };
     const replyConfirmed =
@@ -994,7 +1017,8 @@ export function createVkOutbound(options: {
       (!text || observed.text !== text || !expectedLink)
     )
       return { kind: 'unknown', confirmedParts };
-    if (input.kind === 'notice' && !replyConfirmed) return { kind: 'unknown', confirmedParts };
+    if ((input.kind === 'notice' || expectedParent) && !replyConfirmed)
+      return { kind: 'unknown', confirmedParts };
     if (controlFailure) return { kind: 'failed', confirmedParts: 1 };
     const part: PublishedPart = {
       ...(controlFile && { documents: { references: [controlFile.slice(3).replace('_', ':')] } }),
@@ -1083,23 +1107,25 @@ export function createVkOutbound(options: {
       guard: VkRequestGuard,
       author?: PublishedPart['userId'],
       digest?: string,
-    ): Promise<boolean> {
+    ): Promise<boolean | 'reply_unavailable' | 'reply_mismatch'> {
       const peer = vkLocalId(chatId);
       const cmid = localMessageId(sourceId);
       if (peer === undefined || cmid === undefined) return false;
       try {
-        const parent = await lookup(peer, cmid, guard);
-        return (
-          !!parent &&
-          (!author || author === 'vk:' + parent.author) &&
-          (!digest ||
-            digest ===
-              createHash('sha256')
-                .update(vkAddressedText(parent.text, groupId).withoutMention.trim())
-                .digest('hex'))
-        );
+        const parent = await lookupParent(peer, cmid, guard);
+        if (!parent) return false;
+        if (author && author !== 'vk:' + parent.author) return 'reply_mismatch';
+        if (
+          digest &&
+          digest !==
+            createHash('sha256')
+              .update(vkAddressedText(parent.text, groupId).withoutMention.trim())
+              .digest('hex')
+        )
+          return 'reply_mismatch';
+        return true;
       } catch {
-        return false;
+        return 'reply_unavailable';
       }
     },
     async send(input: VkSendRequest): Promise<SendOutcome> {
@@ -1136,6 +1162,7 @@ export function createVkOutbound(options: {
           ...(input.signal && { signal: input.signal }),
           ...(input.allow && { allow: input.allow }),
           ...(input.replyToMessageId && { replyToMessageId: input.replyToMessageId }),
+          ...(input.replyAuthor && { replyAuthor: input.replyAuthor }),
           ...(input.sendId && { sendId: input.sendId }),
           confirmPart() {},
         });

@@ -847,7 +847,7 @@ test(
   },
 );
 
-test('автор может ответить на доставленное уточнение, даже если VK не смог прикрепить его к просьбе', async () => {
+test('уточнение периода требует доступной просьбы, ответ на новое уточнение продолжает сводку', async () => {
   const f = await clarificationFixture();
   try {
     await appendSource(f, 'Вчера договорились о встрече.', 0);
@@ -855,11 +855,20 @@ test('автор может ответить на доставленное ут�
     const initial = f.submit('Пенёк, сделай сводку');
     f.hideVkMessage(initial);
     const prompt = () => f.sends.find((row) => row.text.includes('За какой период'));
+    expect((await f.trace(initial)).payload.publication).toMatchObject({
+      status: 'suppressed',
+      reason: 'no_reply',
+    });
+    expect(prompt()).toBeUndefined();
+    expect(f.db.prepare('SELECT count(*) FROM recap_clarifications').pluck().get()).toBe(0);
+    f.at(5000);
+    const available = f.submit('Пенёк, сделай сводку');
     await until(() => expect(prompt()).toBeDefined());
-    expect(prompt()!.reply_message).toBeUndefined();
+    expect(prompt()!.reply_message?.conversation_message_id).toBe(available);
     await until(() =>
       expect(f.db.prepare('SELECT count(*) FROM recap_clarifications').pluck().get()).toBe(1),
     );
+    f.at(10000);
     const follow = f.submit('вчера', 41, prompt()!);
     await until(() =>
       expect(

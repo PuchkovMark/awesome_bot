@@ -73,7 +73,7 @@ const original=answer && readFileSync(file,'utf8').trim().split('\n').flatMap(JS
   .map(e=>e.object.message).find(m=>m.peer_id===peer_id && m.conversation_message_id===Number(answer));
 if(answer&&!original)throw Error('Нет исходника');
 const message={id,peer_id,from_id:Number(user),date:Math.floor(Date.now()/1000),out:0,
-  conversation_message_id:id,text:answer?'/сохранить-анкету':'Имя: Лариса\nГород (только боту): Кострома',
+  conversation_message_id:id,text:answer?'Пенёк, сохрани эту анкету':'Имя: Лариса\nГород (только боту): Кострома',
   ...(answer&&{reply_message:original})};
 appendFileSync(file,JSON.stringify([{type:'message_new',group_id:42,object:{message}}])+'\n');
 JS

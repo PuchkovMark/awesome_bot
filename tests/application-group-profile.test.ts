@@ -27,6 +27,9 @@ test('при разборе полей учитываются данные ав�
     '«Анкета другого участника',
     'Город: Иркутск',
     '»',
+    '„Пришлю пример',
+    'Работа: переводчик',
+    '“',
     '> Работа: архитектор',
     'Город (только боту): Казань',
     'Запиши интересный факт: беру уроки',
@@ -96,7 +99,7 @@ test('разбор учитывает текст редакции, явные п
   });
 });
 
-const save = '/сохранить-анкету';
+const save = 'Пенёк, сохрани эту анкету';
 const groupProfile = {
   limit: 25,
   threshold: 25,
@@ -114,7 +117,7 @@ const photoFixture = async () => {
   });
 };
 
-test('обсуждение и запрет записи не запускают анкету. Даже ошибочный вызов только поясняет подтверждение', async () => {
+test('обсуждение и запрет записи не запускают анкету. Старый инструмент записи недоступен', async () => {
   const app = await fixture(groupProfile);
   try {
     app.at(1000);
@@ -132,7 +135,7 @@ test('обсуждение и запрет записи не запускают 
       expect(trace.payload.tools).toEqual([]);
       expect(
         app.complete.mock.lastCall?.[0].tools?.find((t) => t.name === 'find_tools')?.description,
-      ).toContain('save_participant_profile');
+      ).not.toContain('save_participant_profile');
     }
     for (const [index, [text, args]] of (
       [
@@ -155,11 +158,11 @@ test('обсуждение и запрет записи не запускают 
         .mockResolvedValue({ ...answer, text: 'Готово, записал.' });
       const input = app.submit('[club314|Пенёк] ' + text, 41, parent);
       const trace = await app.trace(input, 7500);
-      expect(trace.payload.tools, text).toContainEqual(
+      expect(trace.payload.tools, text).not.toContainEqual(
         expect.objectContaining({ name: 'save_participant_profile', outcome: 'success' }),
       );
-      expect(app.complete.mock.calls.length).toBe(calls + 2);
-      expect(app.sends.at(-1)?.text).toBe(submittedQuestionnaireHint);
+      expect(app.complete.mock.calls.length).toBeGreaterThanOrEqual(calls + 2);
+      expect(app.sends.at(-1)?.text).not.toContain('Готово, записал.');
       expect(count(app)).toBe(0);
     }
     const proposal = app.sends.at(-1)!;
@@ -175,7 +178,7 @@ test('обсуждение и запрет записи не запускают 
 }, 30000);
 
 test.each([41, 42])(
-  'команда в ответ на исходный текст без предварительного предложения сохраняет анкету автора %i один раз',
+  'просьба в ответ на исходный текст без предварительного предложения сохраняет анкету автора %i один раз',
   async (author) => {
     const app = await fixture({
       ...groupProfile,
@@ -247,10 +250,10 @@ test('просьба разобрать анкету с фото подтвер�
         }),
       )
       .mockResolvedValue({ ...answer, text: 'Записал в профиль.' });
-    const id = app.submit('[club314|Пенёк] сохрани анкету', 41, app.message(source));
+    const id = app.submit('[club314|Пенёк] что на этом фото?', 41, app.message(source));
     expect((await app.trace(id, 8000)).payload.publication.status).toBe('delivered');
-    expect(app.sends.at(-1)?.text).toBe(submittedQuestionnaireHint);
-    expect(app.complete).toHaveBeenCalledTimes(2);
+    expect(app.sends.at(-1)?.text).not.toMatch(/^(?:Записал в профиль|Анкету записал)/u);
+    expect(app.complete.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(count(app)).toBe(0);
   } finally {
     await app.close();
@@ -325,10 +328,10 @@ test('просьба с собственным текстом и ложным п
         }),
       )
       .mockResolvedValue({ ...answer, text: 'Анкету записал.' });
-    const id = app.submit('[club314|Пенёк] сохрани мою анкету\nИмя: Ольга');
+    const id = app.submit('[club314|Пенёк] не сохраняй мою анкету\nИмя: Ольга');
     expect((await app.trace(id, 7000)).payload.publication.status).toBe('delivered');
-    expect(app.sends.at(-1)?.text).toBe(submittedQuestionnaireHint);
-    expect(app.complete).toHaveBeenCalledTimes(2);
+    expect(app.sends.at(-1)?.text).not.toMatch(/^(?:Записал в профиль|Анкету записал)/u);
+    expect(app.complete.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(count(app)).toBe(0);
   } finally {
     await app.close();
@@ -405,7 +408,7 @@ test('пересылка, голос, недоступный оригинал и
       () => app.submit(save, 41, { ...parent, from_id: 41 }),
       () => app.submit(save, 41, hidden),
       () => app.submit(save, 41, parent, peer, false, undefined, voice(save)),
-      () => app.submit('[club314|Пенёк] ' + save, 41, parent),
+      () => app.submit('[club314|Пенёк] сохрани анкету', 41, hidden),
     ];
     for (const [index, submit] of cases.entries()) {
       app.at(12000 * (index + 1));

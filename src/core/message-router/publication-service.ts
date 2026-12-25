@@ -100,7 +100,7 @@ export interface PublicationPort {
     sourceId?: string,
     guard?: PublicationGuard,
     author?: import('../../contracts/index').UserId,
-  ): Promise<boolean>;
+  ): Promise<boolean | 'reply_unavailable' | 'reply_mismatch'>;
   mentionPresent?(
     scope: ConnectionScope,
     user: import('../../contracts/index').UserId,
@@ -555,7 +555,7 @@ export function createPublicationService(options: {
           work.signal,
           source.messageId,
           guard,
-          decision.kind === 'notice' && route.isGroupChat ? source.userId : undefined,
+          route.isGroupChat && route.kind !== 'initiative' ? source.userId : undefined,
         ),
       );
       if (!readyToSend()) return suppressed(guardReason());
@@ -570,7 +570,8 @@ export function createPublicationService(options: {
       if (!withoutJob && traces.get(scope, jobId)?.payload.publication.status !== 'pending_checks')
         return 'silence';
       if (
-        (decision.kind === 'notice' ||
+        ((route.isGroupChat && route.kind !== 'initiative') ||
+          decision.kind === 'notice' ||
           details.requireReply ||
           action ||
           details.durableRecap ||
@@ -580,7 +581,7 @@ export function createPublicationService(options: {
           voiceAccess) &&
         reply !== true
       )
-        return suppressed('no_reply');
+        return suppressed(typeof reply === 'string' ? reply : 'no_reply');
       if (decision.kind === 'notice' && (!budget || !isRateLimitedNotice(decision.template))) {
         permit =
           notices.reserve(
@@ -708,11 +709,12 @@ export function createPublicationService(options: {
           : undefined;
       const target =
         decision.kind === 'answer' && route.isGroupChat ? details.recipient : undefined;
-      // Для служебной реплики повторно проверяем автора при самой отправке.
+      // Адресат мог измениться между проверкой источника и отправкой.
       let replyAuthor =
-        route.isGroupChat && (details.longTaskFinal || decision.kind === 'notice')
+        route.isGroupChat && route.kind !== 'initiative' && replyToMessageId
           ? source.userId
           : undefined;
+      if (replyAuthor) addressing = 'reply';
       let mention: PublicationRequest['mention'];
       const selectTarget = async (fallback: boolean) => {
         if (!target) return true;
@@ -720,7 +722,7 @@ export function createPublicationService(options: {
         mention = undefined;
         targetCurrent = () => true;
         replyToMessageId = source.messageId;
-        if (!reply || !source.messageId || !options.port || !readyToSend()) return false;
+        if (reply !== true || !source.messageId || !options.port || !readyToSend()) return false;
         const member = () =>
           participants
             .publicMembers(scope, work.messageId)
@@ -734,7 +736,7 @@ export function createPublicationService(options: {
             (await bounded(
               work.signal,
               options.port.canReply(scope, work.signal, target.messageId, guard, target.user),
-            ))
+            )) === true
           ) {
             replyToMessageId = target.messageId;
             replyAuthor = target.user;
@@ -1176,6 +1178,7 @@ export function createPublicationService(options: {
             text,
             ...replyFields(),
             ...(replyAuthor && { replyAuthor }),
+            ...(addressing === 'clarification' && { replyAuthor: source.userId }),
             ...(mention && { mention }),
             ...guard,
             ...(voice && { voice: voice.publication }),
@@ -1306,10 +1309,10 @@ export function createPublicationService(options: {
         ) {
           recipientLost = false;
           if (
-            !(await bounded(
+            (await bounded(
               work.signal,
-              port.canReply(scope, work.signal, source.messageId, guard),
-            )) ||
+              port.canReply(scope, work.signal, source.messageId, guard, source.userId),
+            )) !== true ||
             !(await selectTarget(true)) ||
             !(await guard.allow())
           )

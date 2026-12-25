@@ -18,7 +18,8 @@ test('размеченные реплики проверяют действия,
     fields: 1,
     completed: true,
   });
-  expect(results.filter((r) => r.questionnaire?.completed)).toHaveLength(5);
+  expect(results.filter((r) => r.questionnaire?.completed)).toHaveLength(7);
+  expect(results.find((r) => r.scenarioId.endsWith('-ordered'))?.questionnaire?.fields).toBe(16);
 }, 30000);
 
 test('при ошибке разметки оценка видит пропуск настоящих ответов и не пишет тексты', async () => {
