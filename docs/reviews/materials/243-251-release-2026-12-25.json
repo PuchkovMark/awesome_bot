@@ -1,0 +1,56 @@
+{
+  "testedCommit": "ce8acc807b003a8ac2d981f9d461f06e6d071ef3",
+  "baseRelease": "68a8070c46946cd01ae0786fb9c8eb883abb5403",
+  "botRelease": "11389c0414475b7d2038ada21be004b44cfa0578",
+  "node": "v26.13.1",
+  "synthetic": true,
+  "realVkAcceptance": false,
+  "realModelEvaluation": false,
+  "test": {
+    "command": "npm test -- --maxWorkers=2 --testTimeout=120000 --reporter=verbose",
+    "localE5": true,
+    "startedUtc": "2026-12-25T00:19:05Z",
+    "finishedUtc": "2026-12-25T00:55:27Z",
+    "files": 665,
+    "passedFiles": 656,
+    "totals": {
+      "passed": 5159,
+      "skipped": 58,
+      "failed": 0
+    },
+    "skippedByFile": {
+      "tests/acceptance-comparison.test.ts": 1,
+      "tests/application-file-creation.test.ts": 7,
+      "tests/application-group-tool-eval.test.ts": 7,
+      "tests/application-intent-selection-model.test.ts": 1,
+      "tests/application-natural-requests-model.test.ts": 1,
+      "tests/application-vk-documents.test.ts": 2,
+      "tests/application-vk-image-generation.test.ts": 1,
+      "tests/application-vk-presentations.test.ts": 2,
+      "tests/cabinet-container.test.ts": 1,
+      "tests/chat-summary-go.test.ts": 3,
+      "tests/delegation-comparison-model.test.ts": 1,
+      "tests/delegation-go-comparison.test.ts": 1,
+      "tests/document-converter.test.ts": 8,
+      "tests/document-editing.test.ts": 2,
+      "tests/document-reader.test.ts": 9,
+      "tests/document-worker-isolation.test.ts": 2,
+      "tests/intent-contract-comparison.test.ts": 2,
+      "tests/natural-first-request-cost.test.ts": 1,
+      "tests/openai-image-generation.test.ts": 1,
+      "tests/owner-gateway-acceptance.test.ts": 1,
+      "tests/vk-private-gateway-acceptance.test.ts": 4
+    }
+  },
+  "evaluation": {
+    "command": "npm run eval:local",
+    "passed": 268,
+    "failed": 0,
+    "technicalErrors": 0
+  },
+  "load": {
+    "command": "npm run test:queue-load",
+    "files": 9,
+    "uniquePassed": 21
+  }
+}
